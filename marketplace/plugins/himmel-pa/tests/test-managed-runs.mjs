@@ -64,6 +64,10 @@ const scenarios = [
   { id: 'R11-absent', reason: 'unavailable', setup: (sw) => realFs.rmSync(sw.world.registryPath) },
   { id: 'R63-same-conversation', reason: 'run-ambiguous', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1'), 'run-2': makeRun('run-2', { provider: { kind: 'claude', instanceId: 'i', conversationId: 'conv-run-1' } }) }) },
   { id: 'R63-same-thread-pair', reason: 'run-ambiguous', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1'), 'run-2': makeRun('run-2', { t3: { hostId: 'host-1', projectId: 'p', threadId: 'thread-run-1' } }) }) },
+  { id: 'R53-unknown-state', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { state: 'wide-open' }) }) },
+  { id: 'R53-run-without-provider', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { provider: null }) }) },
+  { id: 'R53-registry-dir-mode', reason: 'unavailable', setup: (sw) => chmodSync(dirname(sw.world.registryPath), 0o755) },
+  { id: 'R53-sessions-unreadable', reason: 'inconclusive', setup: (sw) => realFs.rmSync(sw.world.sessionsDir, { recursive: true }) },
   { id: 'R2-retired', reason: 'retired', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { state: 'retired', stateReason: 'done' }) }) },
 ];
 
@@ -423,6 +427,20 @@ test('R57 a fence never weakens its reason and unfence stays refused on a change
     assert.equal((await mr.unfence('run-1', kept.sources())).reason, 'fenced-conversation-changed');
   } finally {
     kept.world.cleanup();
+  }
+});
+
+test('R9 a second session file for the same process is not a second resumer', async () => {
+  const sw = standardWorld();
+  try {
+    sw.world.addSession({ pid: 200, sessionId: 'conv-run-1', procStart: 2000, file: 'copy.json' });
+    const before = sw.world.hashes();
+    const result = await mr.fence('run-1', 'two-resumers', sw.sources());
+    assert.equal(result.reason, 'evidence-contradicts');
+    assert.deepEqual(sw.world.hashes(), before);
+    assert.equal((await mr.resolveRun(sw.evidence(), sw.sources())).accept, true);
+  } finally {
+    sw.world.cleanup();
   }
 });
 

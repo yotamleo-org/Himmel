@@ -66,9 +66,12 @@ done
 
 [ "$(snapshot)" = "$BEFORE_REAL" ] || fail "R44 the real managedPaths directories changed"
 
-if git -C "$TOP" grep -nE "(import|from|require).*himmel-pa/src" -- . ":!marketplace/plugins/himmel-pa" >/dev/null; then
-  fail "R44 an import of himmel-pa/src exists outside the package"
-fi
+git -C "$TOP" grep -nE "(import|from|require).*himmel-pa/src" -- . ":!marketplace/plugins/himmel-pa" >/dev/null
+case "$?" in
+  1) ;;
+  0) fail "R44 an import of himmel-pa/src exists outside the package" ;;
+  *) fail "R44 git grep could not run" ;;
+esac
 
 if [ -e "$HERE/test_broker.py" ]; then
   python3 -m unittest discover -s "$HERE" -p 'test_broker.py' || fail "python suite"

@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { admitStart, applyProposal, reattestScan, resolveRun } from './managed-runs.mjs';
 import { managedPaths } from './paths.mjs';
@@ -17,7 +17,7 @@ function runSources(env, sources) {
   const defaults = paths.refuse
     ? {}
     : { registryPath: paths.registryFile, runtimeDir: paths.runtimeDir, t3UserData: paths.t3UserData, socketPath: paths.socket };
-  const merged = { sessionsDir: join(homedir(), '.claude', 'sessions'), procRoot: '/proc', ...defaults, ...sources };
+  const merged = { sessionsDir: join(userInfo().homedir, '.claude', 'sessions'), procRoot: '/proc', ...defaults, ...sources };
   if (!merged.attest && merged.runtimeDir) {
     merged.attest = socketAttest(join(merged.runtimeDir, 'broker.sock'), merged.readTimeoutMs ?? 5000);
   }

@@ -60,6 +60,7 @@ export function serveShim(input, output, { socketPath = defaultSocketPath() } = 
     }
   };
   const handle = async (message) => {
+    if (message === null || typeof message !== 'object' || Array.isArray(message)) return fail(null, -32600, 'invalid request');
     const { id, method, params } = message;
     if (method === 'initialize') {
       reply(id, { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'himmel-pa', version: '0.0.0' } });

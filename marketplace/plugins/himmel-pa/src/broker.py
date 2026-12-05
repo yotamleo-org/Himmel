@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 MAX_FRAME = 64 * 1024
@@ -190,11 +191,14 @@ class Broker:
         server.bind(path)
         os.chmod(path, 0o600)
         server.listen(64)
+        server.settimeout(0.25)
         self._server = server
         self.startup()
         while not self._stop.is_set():
             try:
                 conn, _ = server.accept()
+            except socket.timeout:
+                continue
             except OSError:
                 break
             self._readers.submit(self._read_frame, conn)
@@ -211,9 +215,13 @@ class Broker:
         if self._resolver is not None:
             self._resolver.close()
 
-    def _recv_exact(self, conn, count):
+    def _recv_exact(self, conn, count, deadline):
         data = b""
         while len(data) < count:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise socket.timeout("frame deadline")
+            conn.settimeout(remaining)
             chunk = conn.recv(count - len(data))
             if not chunk:
                 raise FrameInvalid("short frame")
@@ -221,11 +229,12 @@ class Broker:
         return data
 
     def _recv_frame(self, conn):
+        deadline = time.monotonic() + self.frame_timeout_s
         try:
-            (length,) = struct.unpack(">I", self._recv_exact(conn, 4))
+            (length,) = struct.unpack(">I", self._recv_exact(conn, 4, deadline))
             if length > MAX_FRAME:
                 raise FrameInvalid("oversized")
-            frame = json.loads(self._recv_exact(conn, length))
+            frame = json.loads(self._recv_exact(conn, length, deadline))
         except (socket.timeout, OSError, ValueError, struct.error) as error:
             raise FrameInvalid(str(error)) from error
         if not isinstance(frame, dict):

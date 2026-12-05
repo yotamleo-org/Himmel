@@ -257,6 +257,38 @@ class FrameTests(BrokerCase):
         self.assertEqual(exchange(path, two), {"refuse": True, "reason": "frame-invalid"})
         self.assertEqual(send(path, {"type": "bogus"}), {"refuse": True, "reason": "frame-invalid"})
 
+    def test_r13_a_trickled_frame_hits_the_whole_frame_deadline(self):
+        broker, path = self.serve(frame_timeout_s=0.6)
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.settimeout(5)
+        conn.connect(path)
+        started = time.time()
+        try:
+            for byte in frame_bytes({"type": "attest", "pid": 1, "procStart": "1"}):
+                conn.sendall(bytes([byte]))
+                time.sleep(0.2)
+                conn.setblocking(False)
+                try:
+                    if conn.recv(1, socket.MSG_PEEK):
+                        break
+                except BlockingIOError:
+                    pass
+                conn.settimeout(5)
+        except OSError:
+            pass
+        conn.settimeout(5)
+        self.assertEqual(read_answer(conn), {"refuse": True, "reason": "frame-invalid"})
+        self.assertLess(time.time() - started, 3)
+        conn.close()
+
+    def test_shutdown_stops_the_accept_loop(self):
+        broker = self.world.make_broker()
+        self.brokers.append(broker)
+        thread, _ = serve_in_thread(broker)
+        broker.shutdown()
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+
     def test_r49_attest_answers_one_bit_and_a_thread_and_never_a_nonce(self):
         broker, path = self.serve()
         start = self.world.add_provider(210, "conv-x")
@@ -509,11 +541,13 @@ class ThroughTheResolver(BrokerCase):
         )
         self.children.append(shim)
         self.world.add_proc(shim.pid, 200, 5000000 + shim.pid, ["node", "shim.mjs"])
+        shim.stdin.write("null\n")
         shim.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}) + "\n")
         shim.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "whoami", "arguments": {"type": "attest", "pid": 1, "procStart": "1", "runId": "run-9"}}}) + "\n")
         shim.stdin.flush()
         shim.stdin.close()
         lines = [json.loads(line) for line in shim.stdout.read().splitlines()]
+        self.assertEqual(lines[0]["error"]["code"], -32600)
         result = next(line["result"] for line in lines if line["id"] == 2)
         answer = json.loads(result["content"][0]["text"])
         self.assertEqual(answer["run"]["runId"], "run-1")

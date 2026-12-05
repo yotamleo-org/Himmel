@@ -74,12 +74,19 @@ function listSessions(sessionsDir, fs) {
   try {
     names = fs.readdirSync(sessionsDir);
   } catch {
-    return [];
+    return null;
   }
+  const seen = new Set();
   return names
     .filter((name) => name.endsWith('.json'))
     .map((name) => validSession(readJson(fs, join(sessionsDir, name))))
-    .filter(Boolean);
+    .filter((record) => {
+      if (!record) return false;
+      const key = `${record.pid}:${record.procStart}:${record.sessionId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 function isLive(sources, record) {
@@ -123,6 +130,23 @@ function conversationFlags(argv) {
   return ids;
 }
 
+const STATES = ['registered', 'pending', 'fenced', 'retired'];
+const isText = (value) => typeof value === 'string' && value !== '';
+
+function validRun(run) {
+  return (
+    run !== null &&
+    typeof run === 'object' &&
+    isText(run.runId) &&
+    isText(run.role) &&
+    isText(run.logicalName) &&
+    STATES.includes(run.state) &&
+    isText(run.t3?.hostId) &&
+    isText(run.t3?.threadId) &&
+    isText(run.provider?.conversationId)
+  );
+}
+
 export function loadRegistry(sources) {
   if (!sources.registryPath) return refuse('registry-path-required');
   const fs = fsOf(sources);
@@ -130,7 +154,7 @@ export function loadRegistry(sources) {
   let fd;
   try {
     const dirStat = fs.lstatSync(dirname(path));
-    if (dirStat.isSymbolicLink() || dirStat.uid !== ownerUid()) return unavailable('registry-dir');
+    if (dirStat.isSymbolicLink() || dirStat.uid !== ownerUid() || (dirStat.mode & 0o077) !== 0) return unavailable('registry-dir');
     fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.uid !== ownerUid() || (stat.mode & 0o077) !== 0) return unavailable('registry-file');
@@ -139,6 +163,7 @@ export function loadRegistry(sources) {
     if (data.schema !== 1 || !Number.isInteger(data.revision) || !data.runs || typeof data.runs !== 'object') {
       return unavailable('registry-schema');
     }
+    if (!Object.values(data.runs).every(validRun)) return unavailable('registry-run');
     return { ok: true, data };
   } catch (error) {
     return unavailable(error.code ?? 'malformed');
@@ -208,7 +233,9 @@ async function judgeProvider(P, sources, mode) {
   if (kind !== 'claude') return refuse('sender-unsupported');
   const argv = readCmdline(sources.procRoot, P.pid, fs) ?? [];
   const argvIds = [...new Set(conversationFlags(argv))];
-  const records = listSessions(sources.sessionsDir, fs).filter((record) => record.pid === P.pid);
+  const allSessions = listSessions(sources.sessionsDir, fs);
+  if (allSessions === null) return refuse('inconclusive');
+  const records = allSessions.filter((record) => record.pid === P.pid);
   const recordIds = [...new Set(records.map((record) => record.sessionId))];
   if (argvIds.length > 1 || recordIds.length > 1) return refuse('shared-process');
   const session = records.find((record) => record.procStart === stat.procStart);
@@ -228,9 +255,7 @@ async function judgeProvider(P, sources, mode) {
   if (threadId !== null && threadId !== run.t3?.threadId) return refuse('evidence-disagrees');
   const changed = run.state === 'fenced' && run.stateReason === 'conversation-changed';
   if (mode === 'holder' && changed) return refuse('conversation-changed');
-  const others = listSessions(sources.sessionsDir, fs).filter(
-    (record) => record.sessionId === conv && record.pid !== P.pid && isLive(sources, record),
-  );
+  const others = allSessions.filter((record) => record.sessionId === conv && record.pid !== P.pid && isLive(sources, record));
   if (others.length > 0) {
     if (mode === 'holder') return refuse('two-resumers');
     if (run.state === 'fenced') return refuse('fenced');
@@ -322,7 +347,9 @@ async function collect(kind, runId, reason, sources) {
     return refuse('fenced-conversation-changed');
   }
   const conv = run.provider.conversationId;
-  const sessions = listSessions(sources.sessionsDir, fs).filter((record) => isLive(sources, record));
+  const listed = listSessions(sources.sessionsDir, fs);
+  if (listed === null) return refuse('inconclusive');
+  const sessions = listed.filter((record) => isLive(sources, record));
   const onConv = sessions.filter((record) => record.sessionId === conv);
   const processOf = (record) => ({ pid: record.pid, procStart: record.procStart });
   if (kind === 'unfence' || kind === 'confirm') {
@@ -468,7 +495,7 @@ export function reattestScan(sources) {
   const server = t3Server(sources);
   if (server === null) return { pairs: [] };
   const pairs = [];
-  for (const record of listSessions(sources.sessionsDir, fs)) {
+  for (const record of listSessions(sources.sessionsDir, fs) ?? []) {
     if (record.entrypoint !== 't3-code' || !isLive(sources, record)) continue;
     const stat = readStat(sources.procRoot, record.pid, fs);
     if (stat.ppid !== server.pid || providerKind(sources.procRoot, record.pid, fs) !== 'claude') continue;
