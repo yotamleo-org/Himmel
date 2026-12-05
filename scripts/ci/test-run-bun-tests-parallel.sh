@@ -118,5 +118,5 @@ printf 'PASS: a bucket with no Ran line is a failure, retried once\n'
 rm -f "$tmp/stub-count" "$tmp/out.xml"
 rc=0
 (cd "$tmp" && BUN_STUB_MODE=ok BUN_STUB_COUNT="$tmp/stub-count" SUITE_LIVE_EXEMPT='' PATH="$tmp/stubbin:$PATH" bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
-{ [ "$rc" -ne 0 ] && [ ! -e "$tmp/out.xml" ] && grep -q 'could not merge the bucket JUnit reports' "$tmp/output"; } || { printf 'FAIL: a bucket that writes no JUnit report must fail the suite (rc=%s)\n' "$rc"; exit 1; }
+{ [ "$rc" -ne 0 ] && [ ! -e "$tmp/out.xml" ] && grep -q 'could not merge the bucket JUnit reports' "$tmp/output" && ! grep -q '\[PASS\]' "$tmp/output"; } || { printf 'FAIL: a bucket that writes no JUnit report must fail the suite (rc=%s)\n' "$rc"; exit 1; }
 printf 'PASS: a missing bucket JUnit report fails the suite instead of merging a partial one\n'

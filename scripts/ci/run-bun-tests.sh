@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
-# Exit: 0 passed (first try or on the single retry), 2 usage or a refused exempt
+# Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
+# not be merged, 2 usage or a refused exempt
 # file, 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
@@ -116,7 +117,11 @@ witness_hit() {
 }
 bucket_rc() {
   local v=1
-  [ ! -s "$logs/$1.$2.rc" ] || v=$(<"$logs/$1.$2.rc")
+  if [ -s "$logs/$1.$2.rc" ]; then
+    v=$(<"$logs/$1.$2.rc")
+  elif witness_hit "$1" "$2"; then
+    v=86
+  fi
   case "$v" in ''|*[!0-9]*) v=1 ;; esac
   printf '%s' "$v"
 }
@@ -148,12 +153,8 @@ merge_junit() {
     }' "${present[@]}" > "$logs/merged.xml" && cp "$logs/merged.xml" "$outfile"
 }
 finish() {
-  local rc="$1"
-  if ! merge_junit && [ "$rc" -eq 0 ]; then
-    printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
-    rc=1
-  fi
-  exit "$rc"
+  merge_junit
+  exit "$1"
 }
 buckets=$(seq 1 "$nb")
 # shellcheck disable=SC2086 # bucket numbers are plain words
@@ -173,8 +174,12 @@ for i in $buckets; do
   cat "$logs/$i.1.log" >> "$logs/1.log"
 done
 if [ -z "$failed" ]; then
+  if ! merge_junit; then
+    printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
+    exit 1
+  fi
   printf '[PASS] %s\n' "$suite"
-  finish 0
+  exit 0
 fi
 start=$SECONDS
 # shellcheck disable=SC2086 # bucket numbers are plain words
