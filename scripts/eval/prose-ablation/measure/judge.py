@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+# billed-opt-in: HIMMEL_BILLED_OK
+if os.environ.get("HIMMEL_BILLED_OK") != "1":
+    sys.exit("judge.py makes billed claude calls: set HIMMEL_BILLED_OK=1")
 RUNS, OUT = sys.argv[1:3]
 arg = lambda name, default: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 MODEL, PASSES, JOBS = arg("--model", "claude-opus-5-5"), int(arg("--passes", "2")), int(arg("--jobs", "6"))

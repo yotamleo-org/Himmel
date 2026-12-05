@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # One isolated replicate: a fresh copy of an arm tree, one headless claude run, transcript kept.
-# usage: run_rep.sh <task> <arm> <rep> <trees dir> <runs dir>
+# usage: HIMMEL_BILLED_OK=1 run_rep.sh <task> <arm> <rep> <trees dir> <runs dir>
+# billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail
+[ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run_rep.sh makes billed claude calls: set HIMMEL_BILLED_OK=1" >&2; exit 2; }
 task=$1; arm=$2; rep=$3; trees=$4; runs=$5
 here="$(cd "$(dirname "$0")" && pwd)"
 run="$runs/$task/$arm/$rep"
