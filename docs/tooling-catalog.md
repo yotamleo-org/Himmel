@@ -21,7 +21,7 @@ All tools, scripts, plugins, skills, hooks, and integrations in active use.
 <!-- BEGIN GENERATED permissions -->
 _Generated from `.claude/settings.json` by `scripts/docs/gen-tooling-catalog.sh`. Edit those files, not this table._
 
-`permissions.deny` (53 entries, always blocked):
+`permissions.deny` (52 entries, always blocked; entries for platforms himmel no longer supports are left out):
 
 ```text
 Bash(git push --force)
@@ -67,7 +67,6 @@ Bash(rm -r *)
 Bash(rm -R *)
 Bash(rm -rf *)
 Bash(rm -Rf *)
-PowerShell(Remove-Item * -Recurse -Force *)
 Edit(.claude/worktrees/**/.env)
 Edit(.claude/worktrees/**/.env.local)
 Edit(.claude/worktrees/**/.env.*.local)
@@ -596,14 +595,14 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 | Event | Matcher | Script | Mode |
 |-------|---------|--------|------|
 | PreToolUse | `Skill` | `marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh` |  |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-docker-privesc.sh` | optional |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-infra-destroy.sh` | optional |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-merged-pr-commit.sh` | optional |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-unresolved-cr-merge.sh` | optional |
-| PreToolUse | `Bash\|PowerShell\|mcp__.*` | `scripts/hooks/block-worker-write-fence.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-graphify-egress.sh` | optional |
-| PreToolUse | `Bash\|PowerShell` | `scripts/hooks/block-rogue-codex-exec.sh` | optional |
-| PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|PowerShell` | `scripts/hooks/block-lesson-enforcement-writes.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-docker-privesc.sh` | optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-infra-destroy.sh` | optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-merged-pr-commit.sh` | optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-unresolved-cr-merge.sh` | optional |
+| PreToolUse | `Bash\|mcp__.*` | `scripts/hooks/block-worker-write-fence.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-graphify-egress.sh` | optional |
+| PreToolUse | `Bash` | `scripts/hooks/block-rogue-codex-exec.sh` | optional |
+| PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` | `scripts/hooks/block-lesson-enforcement-writes.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-implementor-dispatch.sh` | optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-chief-dispatch.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-subagent-model.sh` | optional |

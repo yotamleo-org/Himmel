@@ -54,6 +54,7 @@ UPSTREAMS = "scripts/plugin-upstreams.json"
 SETTINGS = ".claude/settings.json"
 GEN = "scripts/docs/gen-tooling-catalog.sh"
 KIT_PROFILES = ["code", "code-ui"]
+DROPPED = "PowerShell"
 
 # Scripts whose header comment opens with a one-line purpose. A script whose
 # header does not parse stays out of this list and is described by hand.
@@ -212,14 +213,15 @@ def block_permissions():
     if s is None:
         return None
     perms = s.get("permissions", {})
-    deny, allow = perms.get("deny", []), perms.get("allow", [])
+    allow = perms.get("allow", [])
+    deny = [e for e in perms.get("deny", []) if DROPPED not in e]
     if not deny:
         problems.append(f"{SETTINGS} has no permissions.deny")
         return None
     return [
         src_line([SETTINGS]),
         "",
-        f"`permissions.deny` ({len(deny)} entries, always blocked):",
+        f"`permissions.deny` ({len(deny)} entries, always blocked; entries for platforms himmel no longer supports are left out):",
         "",
         "```text",
     ] + list(deny) + [
@@ -274,7 +276,7 @@ def block_hooks(plugin):
     rows = []
     for event, groups in data.get("hooks", {}).items():
         for group in groups:
-            matcher = group.get("matcher", "(all)")
+            matcher = "|".join(a for a in group.get("matcher", "(all)").split("|") if a != DROPPED)
             for h in group.get("hooks", []):
                 cmd = h.get("command", "")
                 found = [(base, p) for base, p in re.findall(r"(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})/([\w./-]+\.(?:sh|js))", cmd)
