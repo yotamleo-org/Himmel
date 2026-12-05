@@ -706,7 +706,7 @@ cmd_status() {
         sg merge-base --is-ancestor "$b1" "$B" 2>/dev/null || continue
         sg cat-file -e "$b1^{commit}" 2>/dev/null || continue
         if carry_disjoint "$b1"; then
-            printf 'INTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0
+            printf 'INTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0  # read-sink-ok: $f is a record under the handover lock dir, matched by rec_matches before this read
         fi
     done
     status_refuse interaction "$prove_cmd" 1
