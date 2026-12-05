@@ -196,5 +196,17 @@ release_lock
 [ "$(field '.chiefs.pn.primary')" = true ] && [ "$(field '.chiefs.pa.primary')" = false ] && ok "the primary flag moves in the confirming write" || bad "primary did not move on confirm"
 [ "$(field '.chiefs.pn.primary_wanted // "gone"')" = gone ] && ok "the pending marker is cleared on confirm" || bad "primary_wanted left behind"
 
+export CP_STATE_DIR="$T/cp-prim2"
+F="$CP_STATE_DIR/chief-target.json"
+INB4="$T/consoles/p4.md"; : > "$INB4"
+expect 0 "primary: a native primary registers while no primary is active" register --chief qn --nwo acme/app --mode native-waiter --inbox "$INB4" --primary
+TOK4="$(sed -n 's/^token_file=//p' "$T/out")"
+expect 0 "primary: a t3 chief then becomes the active primary" register --chief qt --nwo acme/app --mode t3 --thread thr-a --primary
+hold_lock "$INB4"
+expect 0 "primary: the native waiter confirms" env HIMMEL_CP_TOKEN_FILE="$TOK4" bash "$CT" confirm --inbox "$INB4"
+release_lock
+[ "$(field '.chiefs.qt.primary')" = true ] && [ "$(field '.chiefs.qn.primary')" = false ] && ok "a confirm without the operator bypass never displaces a primary that became active meanwhile" || bad "confirm displaced the primary"
+[ "$(field '.chiefs.qn.state')" = active ] && [ "$(field '.chiefs.qn.primary_wanted // "gone"')" = gone ] && ok "the replacement is active and its pending marker is cleared" || bad "confirm state"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -9,7 +9,8 @@
 #   3. <owner/name> is in heartbeat.json "repos"
 #   4. with <pr>: that PR is in state.json's open set for <owner/name>
 #   5. with <inbox>: the poller routes that PR to the active native-waiter chief whose inbox is <inbox>
-#      (state.json's "routed" id, looked up in <cp dir>/chief-target.json)
+#      (state.json's "routed" id and "routed_epoch", looked up in <cp dir>/chief-target.json; a replaced chief
+#      of the same id has a new epoch and does not inherit the route)
 # An unreadable or unparsable flag, heartbeat or state is not healthy: every caller falls back to
 # its behaviour from before the poller existed. Read-only; writes nothing.
 # Env seams: PR_POLL_STATE_DIR (default ~/.himmel/state/pr-poll), CP_STATE_DIR (default ~/.himmel/state/cp),
@@ -36,14 +37,14 @@ fresh="$(jq -r --arg nwo "$nwo" --argjson now "$now" '
 [ -z "$pr" ] && exit 0
 info="$(jq -r --arg nwo "$nwo" --arg pr "$((10#$pr))" '
     ((.open // {}) | to_entries | map(select(.key | ascii_downcase == ($nwo | ascii_downcase))) | .[0].value // {}) as $o
-    | if ($o | has($pr)) and ($o[$pr].truncated != true) then ["ok", ($o[$pr].routed // ""), ($o[$pr].head // "")] | @tsv else "no" end' "$dir/state.json" 2>/dev/null)" || exit 1  # swallow-ok: an unreadable state is not healthy, which is exit 1
-IFS=$'\t' read -r in_set routed head <<EOT
+    | if ($o | has($pr)) and ($o[$pr].truncated != true) then ["ok", (($o[$pr].routed // "-") | tostring), (($o[$pr].routed_epoch // "-") | tostring), (($o[$pr].head // "-") | tostring)] | join(" ") else "no" end' "$dir/state.json" 2>/dev/null)" || exit 1  # swallow-ok: an unreadable state is not healthy, which is exit 1
+read -r in_set routed repoch head <<EOT
 $info
 EOT
 [ "$in_set" = ok ] || exit 1
 if [ -n "$inbox" ]; then
-    [ -n "$routed" ] || exit 1
-    jq -e --arg id "$routed" --arg i "$inbox" '.chiefs[$id] | .mode == "native-waiter" and .state == "active" and .inbox == $i' "${CP_STATE_DIR:-$HOME/.himmel/state/cp}/chief-target.json" >/dev/null 2>&1 || exit 1  # swallow-ok: an unreadable registry is not routed to this inbox, which is exit 1
+    [ "$routed" != - ] && [ "$repoch" != - ] || exit 1
+    jq -e --arg id "$routed" --arg i "$inbox" --arg e "$repoch" '.chiefs[$id] | .mode == "native-waiter" and .state == "active" and .inbox == $i and (.epoch | tostring) == $e' "${CP_STATE_DIR:-$HOME/.himmel/state/cp}/chief-target.json" >/dev/null 2>&1 || exit 1  # swallow-ok: an unreadable registry is not routed to this inbox, which is exit 1
 fi
-[ -z "$head" ] || printf 'head=%s\n' "$head"
+[ "$head" = - ] || printf 'head=%s\n' "$head"
 exit 0

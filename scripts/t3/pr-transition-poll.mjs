@@ -137,7 +137,10 @@ function gql(cfg, query) {
   let j;
   try { j = JSON.parse(r.out); } catch { throw new Error('gh printed no JSON'); }
   if (j.errors?.length || !j.data) throw new Error(`graphql errors ${JSON.stringify(j.errors || []).slice(0, 200)}`);
-  if (cfg.acct) cfg.acct.cost += Number(j.data.rateLimit?.cost) || 0;
+  if (cfg.acct) {
+    cfg.acct.cost += Number(j.data.rateLimit?.cost) || 0;
+    if (j.data.rateLimit?.remaining !== undefined) cfg.acct.remaining = Number(j.data.rateLimit.remaining) || 0;
+  }
   return j.data;
 }
 
@@ -262,6 +265,7 @@ export function scanVerdicts(entries, sinceEpoch) {
         const headM = text.match(/for head `([0-9a-f]{40})`/);
         const verM = text.match(/^## Verdict\s*\n+\s*\*\*(GO|NO-GO)\*\*/m);
         const repoM = text.match(/^repo: (\S+)\s*$/m);
+        if (scope && repoM && repoM[1].toLowerCase() !== scope) continue;
         if (prM && headM && verM) found.push({ pr: Number(prM[1]), head: headM[1], verdict: verM[1], fact: sha(`${p}:${st.mtimeMs}`), repo: (repoM ? repoM[1] : scope).toLowerCase() });
       }
     }
@@ -568,7 +572,8 @@ export function pollOnce(cfg) {
           if (!firstRun && !rowsSeen.has(row.fact)) push(nwo, pr.number, snap.head, snap.ticket, row);
           rowsSeen.add(row.fact);
         }
-        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, routed: chiefs ? route(chiefs, nwo, pr.number, snap.ticket) : null, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_totals: r.comment_totals, ci: snap.ci, rows_seen: [...rowsSeen] };
+        const routed = chiefs ? route(chiefs, nwo, pr.number, snap.ticket) : null;
+        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, routed, routed_epoch: routed ? chiefs[routed].epoch : null, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_totals: r.comment_totals, ci: snap.ci, rows_seen: [...rowsSeen] };
       }
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;
@@ -591,6 +596,7 @@ export function pollOnce(cfg) {
   }
 
   hb.rate_cost = cfg.acct.cost;
+  if (cfg.acct.remaining !== undefined) hb.rate_remaining = cfg.acct.remaining;
   const recovered = prevHb.consecutive_errors > 0;
   const hist = [...(st.rate_hist || []), [now, hb.rate_cost]].filter(([t]) => now - t < 3600);
   const avg = hist.length >= 10 ? hist.reduce((a, [, c]) => a + c, 0) / hist.length : 0;

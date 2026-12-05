@@ -941,3 +941,26 @@ test('the poller records which chief each open PR routes to', () => {
   poll(fx, T0);
   assert.equal(readState(fx).open['acme/app'][7].routed, 'c1');
 });
+
+test('a verdict whose repo header contradicts its repository-scoped directory reaches nobody', () => {
+  const fx = fixture({ chiefs: { c1: t3chief(), c2: t3chief({ nwo: 'acme/lib', threadId: 'thr-2' }) } });
+  fx.env.PR_POLL_VERDICT_DIRS = `acme/lib=${join(fx.d, 'verdicts')}`;
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] }, 'acme/lib': { prs: [pr()] } });
+  poll(fx, T0);
+  const file = join(fx.d, 'verdicts', 'q1', 'judge.md');
+  writeFileSync(file, `# VERDICT q1 - judge\n\n## Verdict\n\n**GO** for head \`${H1}\`.\n\npr: 7\nrepo: acme/app\n`);
+  utimesSync(file, T0 + 30, T0 + 30);
+  poll(fx, T0 + 60);
+  assert.deepEqual(readState(fx).pending.filter((i) => i.kind === 'JUDGE_VERDICT'), []);
+});
+
+test('the poller records the epoch of the chief a PR routes to, and the rate remaining after follow-up pages', () => {
+  const fx = fixture({ chiefs: { c1: t3chief({ epoch: 3 }) } });
+  goLive(fx);
+  writeFileSync(join(fx.d, 'gh', 'resp.json'), JSON.stringify(pagedFirst(true)));
+  writeFileSync(join(fx.d, 'gh', 'resp.2.json'), JSON.stringify({ data: { rateLimit: { cost: 5, remaining: 4985 }, r: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [pr({ number: 8 })] } } } }));
+  assert.equal(poll(fx, T0), 0);
+  assert.equal(readState(fx).open['acme/app'][7].routed_epoch, 3);
+  assert.equal(readHb(fx).rate_remaining, 4985);
+});

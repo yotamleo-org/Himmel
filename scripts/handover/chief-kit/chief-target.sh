@@ -23,6 +23,7 @@
 #           --primary makes this chief the repo's primary; it refuses to displace another chief's active primary.
 #           A mode=t3 entry takes the flag at once; a native-waiter entry carries primary_wanted until `confirm`,
 #           which moves the flag in the same write that activates it, so the current primary stays until then.
+#           Confirm displaces a primary that is active by then only when the registration used the operator bypass.
 #           An epoch is never reused: the registry keeps the highest epoch of every retired or replaced chief id.
 #           CHIEF_CTL_ROLE_OK=1 is the operator bypass for the token binding and the primary displacement.
 # confirm   a native entry goes pending -> active when the caller's $HIMMEL_CP_TOKEN_FILE hashes to the entry's
@@ -187,12 +188,12 @@ do_register() {
     newjson="$(printf '%s' "$json" | jq -c \
         --arg c "$chief" --arg nwo "$nwo" --arg mode "$mode" --arg thread "$thread" --arg inbox "$inbox" \
         --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg press "$press" --arg th "$tok_hash" \
-        --arg ts "$ts_iso" --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson primary "$([ "$primary" -eq 1 ] && echo true || echo false)" '
+        --arg ts "$ts_iso" --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson op "$op_ok" --argjson primary "$([ "$primary" -eq 1 ] && echo true || echo false)" '
         (if $primary and $mode == "t3" then .chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $nwo then .value.primary = false else . end) else . end)
         | .chiefs[$c] = ({nwo: $nwo, mode: $mode, state: $state, doc: (if $doc == "" then null else $doc end),
               manifest: (if $manifest == "" then null else $manifest end), epoch: $epoch, registered_at: $ts,
               registered_epoch: $te, press: $press, primary: ($primary and $mode == "t3")}
-            + (if $primary and $mode != "t3" then {primary_wanted: true} else {} end)
+            + (if $primary and $mode != "t3" then {primary_wanted: true, primary_displace: ($op == 1)} else {} end)
             + (if $mode == "t3" then {threadId: $thread} else {inbox: $inbox, token_sha256: $th} end))')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
@@ -221,8 +222,12 @@ do_confirm() {
         .chiefs[$c].state = "active"
         | if .chiefs[$c].primary_wanted == true then
             (.chiefs[$c].nwo | ascii_downcase) as $n
-            | (.chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $n then .value.primary = false else . end))
-            | .chiefs[$c].primary = true | del(.chiefs[$c].primary_wanted)
+            | ([.chiefs | to_entries[] | select(.key != $c and (.value.nwo | ascii_downcase) == $n and .value.primary == true and .value.state == "active")] | length > 0) as $held
+            | if (.chiefs[$c].primary_displace == true) or ($held | not) then
+                (.chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $n then .value.primary = false else . end))
+                | .chiefs[$c].primary = true
+              else . end
+            | del(.chiefs[$c].primary_wanted) | del(.chiefs[$c].primary_displace)
           else . end')" || die 1 "cannot write chief-target.json"
     printf 'confirmed %s epoch=%s\n' "$id" "$(printf '%s' "$entry" | jq -r '.epoch')"
 }
