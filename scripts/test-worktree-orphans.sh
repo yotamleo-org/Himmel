@@ -116,6 +116,7 @@ run_wt() {
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
+        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "$REPO" || exit 1
         set +e

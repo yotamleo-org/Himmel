@@ -74,6 +74,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/worktree-fresh-lock.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/worktree-fresh-lock.sh"
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+[ ! -r "$SCRIPT_DIR/lib/himmel-tmp.sh" ] || . "$SCRIPT_DIR/lib/himmel-tmp.sh"
 
 # shellcheck disable=SC2016  # literal text, no expansion intended
 USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create the worktree
@@ -655,7 +658,7 @@ is_ignorable_husk_entry() {
 
 STRAY_LIST_HEAD=5
 STRAY_DISCARD_HEAD=20
-WT_DETAIL_LOG="${HIMMEL_WORKTREE_LOG_DIR:-${HOME:-.}/.himmel/logs}/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+WT_DETAIL_LOG="${HIMMEL_WORKTREE_LOG_DIR:-$(himmel_tmp_root 2>/dev/null || echo /dev/null/none)/worktree-logs}/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
 wt_detail_sink() {
     if mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
         printf '%s' "$WT_DETAIL_LOG"
