@@ -12,7 +12,7 @@
 // ${CODEX_RESET_ALERT_STATE:-~/.himmel/state/codex-reset-alert.json}; a failed or
 // refused send records nothing, so the next run retries. Always exits 0.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,12 +20,11 @@ import { fileURLToPath } from "node:url";
 import { readCodexBankValue } from "../lanes/codex-bank-value.mjs";
 
 export type BankValue = { state: string; used_percent: number | null; resets_at: string | null };
-export type Outcome = "below" | "sent" | "suppressed" | "busy" | "unreadable" | "send-failed";
+export type Outcome = "below" | "sent" | "suppressed" | "unreadable" | "send-failed";
 type Env = Record<string, string | undefined>;
 
 const DEFAULT_PCT = 100;
 const KIND = "codex-reset-ready";
-const LOCK_STALE_MS = 90_000;
 const SEND_TIMEOUT_SECS = "10";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -50,14 +49,6 @@ function alertedWindow(path: string): string | null {
   }
 }
 
-function drop(path: string): void {
-  try {
-    rmSync(path, { recursive: true, force: true });
-  } catch {
-    return;
-  }
-}
-
 function dropFile(path: string): void {
   try {
     unlinkSync(path);
@@ -74,34 +65,6 @@ function recordWindow(path: string, resetsAt: string): void {
     renameSync(tmp, path);
   } catch {
     dropFile(tmp);
-  }
-}
-
-type Lock = "held" | "open" | "busy";
-
-const isFresh = (path: string): boolean => Date.now() - statSync(path).mtimeMs < LOCK_STALE_MS;
-
-function takeLock(lock: string): Lock {
-  try {
-    mkdirSync(dirname(lock), { recursive: true });
-    mkdirSync(lock);
-    return "held";
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") return "open";
-  }
-  const aside = `${lock}.stale.${process.pid}`;
-  try {
-    if (isFresh(lock)) return "busy";
-    renameSync(lock, aside);
-    if (isFresh(aside)) {
-      renameSync(aside, lock);
-      return "busy";
-    }
-    drop(aside);
-    mkdirSync(lock);
-    return "held";
-  } catch {
-    return "busy";
   }
 }
 
@@ -134,23 +97,16 @@ export function runCodexResetAlert({
   }
   if (used < thresholdPct(env)) return "below";
   const path = statePath(env);
-  const lock = `${path}.lock`;
-  const held = takeLock(lock);
-  if (held === "busy") return "busy";
+  if (alertedWindow(path) === resetsAt) return "suppressed";
+  let delivered = false;
   try {
-    if (alertedWindow(path) === resetsAt) return "suppressed";
-    let delivered = false;
-    try {
-      delivered = send(alertText(used, resetsAt));
-    } catch {
-      delivered = false;
-    }
-    if (!delivered) return "send-failed";
-    recordWindow(path, resetsAt);
-    return "sent";
-  } finally {
-    if (held === "held") drop(lock);
+    delivered = send(alertText(used, resetsAt));
+  } catch {
+    delivered = false;
   }
+  if (!delivered) return "send-failed";
+  recordWindow(path, resetsAt);
+  return "sent";
 }
 
 if (import.meta.main) {
