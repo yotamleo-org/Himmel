@@ -45,32 +45,8 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   so it can only RECORD a headless call, never introduce one, and its own
   opt-in marker can't survive regeneration. A nested
   `some/dir/CHANGELOG.md` is still checked.
-- **Fork/template drift guards (pre-commit):** telegram-fork-drift (flags
-  the vendored `telegram-himmel` fork drifting from the
-  claude-plugins-official `telegram` version it's pinned to — fail-open if
-  upstream isn't installed locally, fail-closed on detected drift; bypass
-  `SKIP=telegram-fork-drift`), template-himmel-plugins (two invariants on
-  `docs/setup/settings-template.json`, the single list `adopt.sh`/
-  `install-plugins.sh` installs from: every locally-vendored `@himmel`
-  marketplace plugin must be enabled in it, and every marketplace named by an
-  `enabledPlugins` key must have an `extraKnownMarketplaces` entry —
-  `install-plugins.sh` registers ONLY what that map declares, so an
-  unregistered marketplace's plugins can never install and the post-install
-  presence-verify fails the whole run. Fail-closed on drift; a
-  MISSING input is a legitimate skip, but an input that EXISTS and is
-  unreadable fails closed rather than reading as two empty sets), hud-drift
-  (himmel-dev only — the vendored `claude-hud` tree must match its recorded
-  pin in `marketplace/plugins/claude-hud/VENDORED.md`; bypass
-  `HUD_DRIFT_OK=1`).
-- **Repo-integrity guards (pre-commit):** hookspath-misconfig (`core.hooksPath`
-  must be unset or point inside the repo/`git-common-dir` — catches the
-  class of bug where hooks are silently skipped; bypass
-  `HOOKSPATH_OK=1`), artifact-leakage (blocks newly-staged generated
-  artifacts — `node_modules/`, OS junk files, a wrong-package-manager
-  lockfile sitting next to a `bun.lock`),
-  graph-artifact-branch (scoped to `graphify-out/` — blocks staged graph
-  artifacts unless the branch is `chore/graph-publish-*` or
-  `GRAPH_COMMIT_OK=1`).
+- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers.
+- **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`, allowed on `chore/graph-publish-*`) state their rules in their script headers.
 - **Settings portability (pre-commit):** settings-portability (a tracked
   `.claude/settings{,.local}.json` or `.codex/hooks.json` may carry no
   absolute user path — `C:/Users/`, `/Users/`, `/home/<name>/` — and no
@@ -322,16 +298,7 @@ an ancestor of `refs/remotes/origin/main`. Creating a local commit on main —
 refused; a fast-forward to already-published history (`git pull --ff-only`,
 `fetch` + `merge --ff-only`, `reset --hard origin/main`) is not.
 
-Why this hook type: `d05ef8ca` (and three earlier instances) landed directly
-on private main via `git commit --no-verify` then `git push --no-verify`,
-which skips `pre-commit`, `commit-msg` AND `pre-push` wholesale — so
-`check-worktree-isolation.sh`, `check-graph-artifact-branch.sh`,
-`check-commit-msg.sh` and `check-push-target.sh` all fire correctly and were
-verified working, but never RAN. `reference-transaction` is not one of the
-hook types `--no-verify` disables, so it complements those four gates rather
-than replacing them. Server-side branch protection is not an option here:
-both the branch-protection and rulesets APIs return HTTP 403 "Upgrade to
-GitHub Pro" on this private repo.
+Why this hook type: `--no-verify` skips `pre-commit`, `commit-msg` AND `pre-push` wholesale (`d05ef8ca` and three earlier instances landed on private main that way, past hooks that were verified working but never ran); `reference-transaction` is not skipped by it, so it complements those four gates; server-side branch protection returns HTTP 403 "Upgrade to GitHub Pro" on this private repo. History in the `check-main-ref-transaction.sh` header.
 
 Installation: `.git/hooks/` is untracked, so the tracked script alone is NOT
 the protection. `scripts/hooks/install-main-ref-transaction.sh` (called from
@@ -412,16 +379,7 @@ fail-closed that bricks the repo:
   recoverable only by knowing to delete an untracked file under
   `.git/hooks/` that no `git diff` ever shows.
 
-Escape: `MAIN_REF_TRANSACTION_OK=1` as an ordinary PER-COMMAND prefix
-(`MAIN_REF_TRANSACTION_OK=1 git commit --no-verify …`) — unlike
-`EDIT_ON_MAIN_OK` and every other Claude-side hook bypass, this one does NOT
-need the launching-shell rule: `reference-transaction` runs as a direct child
-of `git commit`/`git push` itself, so ordinary environment inheritance
-already reaches it. Using it appends one line to
-`<git-common-dir>/main-ref-overrides.log` (shared by every linked worktree).
-`.single-writer` at the repo root opts a repo out entirely (vaults, state
-repos that commit straight to main by design) — same convention as
-`block-edit-on-main.sh` below.
+Escape: `MAIN_REF_TRANSACTION_OK=1` as an ordinary PER-COMMAND prefix (no launching-shell rule, unlike `EDIT_ON_MAIN_OK`; logged to `<git-common-dir>/main-ref-overrides.log`); `.single-writer` at the repo root opts a repo out. Both are specified in the `check-main-ref-transaction.sh` header.
 
 Known residual, stated plainly rather than left for someone to discover: `git
 -c core.hooksPath=/dev/null commit` bypasses this hook (and any client-side
@@ -504,14 +462,7 @@ both were rejected on review. Anything that lets the runbook OBSERVE the
 argument has already brought the untrusted value inside the boundary it is
 defending — so the refusal has to happen before the prompt is assembled.
 
-**Event-schema note for the next hook author (verified against `claude.exe`
-2.1.251, which disagrees with the published docs on two points that each
-produce a hook that silently never fires):** the payload fields are
-`command_args` and `prompt` — there is no `command_input` and no
-`expanded_prompt`; blocking is top-level `{"decision":"block"}` or exit 2,
-because `hookSpecificOutput.permissionDecision: "deny"` is **PreToolUse-only**;
-and the matcher compares against the bare `command_name` (`pr-check`, no
-leading slash).
+**Event-schema note for the next hook author:** the `block-pr-check-args.sh` header records the `UserPromptExpansion` payload verified against `claude.exe` 2.1.251 (fields `command_args` and `prompt`, block via top-level `{"decision":"block"}` or exit 2, bare `command_name` matcher), which disagrees with the published docs.
 
 ## Claude PreToolUse Hooks
 
@@ -874,12 +825,7 @@ the runner fires matching hooks concurrently, so the slowest matching hook *is*
 what the session waits on. Re-run after adding a hook, or when the harness feels
 sluggish, and update the tiers above if the shape moved.
 
-The invariant is structurally pinned, not prose-enforced:
-`scripts/hooks/bench-hook-stack.test.mjs` asserts that **no** command hook in
-either config is left without a timeout and that every bound sits in the policy
-band — and the pre-commit gate at `.pre-commit-config.yaml`
-(`scripts/hooks + scripts/lib node suites`) already fires on edits
-to both files.
+The invariant is structurally pinned, not prose-enforced: `scripts/hooks/bench-hook-stack.test.mjs` asserts every command hook in both configs carries a timeout inside the allowed band; the `hook-lib-node-suites` entry in `.pre-commit-config.yaml` covers edits to both files.
 
 ### `run-node.sh` / `resolve-node.sh` — dash silent-no-op class
 
@@ -1014,28 +960,9 @@ reading the allow-list, so widening allow rules cannot fix this; a hook
 that reads the literal command and decides itself is the structural fix
 (the structural-over-instructional escalation: instructional command-shape rule → structural hook).
 
-**Inverted contract vs the block-* hooks:**
-- NEVER blocks, NEVER denies. Worst case it stays silent → command falls
-  through to the normal permission flow. It FAILS OPEN (missing jq,
-  unparseable input, anything-not-provably-safe → silent `exit 0`).
-- Only ever EMITS "allow". The destructive deny-list + the block-* deny
-  hooks remain the hard backstop: per CC docs a deny rule and an exit-2
-  hook WIN over a hook "allow", so approving `cat *`/`grep *` here cannot
-  defeat `block-read-secrets` (it exits 2 on a secret read; that wins).
+**Inverted contract vs the block-* hooks:** specified in the `CONTRACT` block of the `auto-approve-safe-bash.sh` header (fails open; only emits allow, one narrow deny carve-out; deny rules and exit-2 hooks win over its allow).
 
-**Auto-approved iff ALL hold:** no command/process substitution
-(`$(` `` ` `` `<(` `>(`); no interpreter shell-out tell (`system(`
-`popen(` `exec(`); no output redirect to a real file (only `>/dev/null`
-and fd-dups tolerated); and every sub-command (split on `| && || ;`)
-resolves — after skipping shell keywords, redirects, and the innocuous
-leading assignments `LANG`/`LANGUAGE`/`LC_*`/`TZ` (plus a bare literal
-`JIRA_PROJECT_KEY=<KEY>`, honoured only when the binary is the Jira CLI's
-`node`; any other `VAR=` prefix falls through) —
-to a binary in the read-only safe set, or `git`/`gh` read-subcommand, or
-the dogfooded Jira CLI (`node …/scripts/jira/dist/index.js …`). Variable
-expansion in ARGUMENTS is fine (binary is still a literal); a variable
-AS the binary (`$cmd …`) falls through. Writes, interpreters (awk/sed
-shell-out), and `git`/`gh` write subcommands deliberately fall through —
+**Auto-approved iff ALL hold:** the `SAFETY MODEL` block of the `auto-approve-safe-bash.sh` header (no substitution, shell-out tell or file redirect; every sub-command resolves to the read-only safe set, a `git`/`gh` read or the Jira CLI). Writes, interpreters (awk/sed shell-out), and `git`/`gh` write subcommands deliberately fall through —
 with ONE exception: a `git push --force-with-lease` on a NON-main branch is
 granted, since the blanket `git push --force*` deny used to block
 even the safe lease form. Bare `git push --force` / `-f`, and any lease push
@@ -1289,12 +1216,7 @@ of two situations it is in, because they differ completely:
   chain stanza to the shared hook. `install-cr-gate.sh` never edits git config
   or a machine-wide hook on anyone's behalf.
 
-**Fork-to-upstream PRs remain gated.** When `gh pr create --repo other/thing`
-targets a repo other than the resolved repo's origin, the hook advises and
-continues checking the local source branch's marker. A pending marker blocks;
-no marker allows. `scripts/hooks/test-check-cr-marker-on-pr-create.sh` Test 14
-covers matching and divergent origins with and without a marker, plus a
-missing-origin case with a marker.
+**Fork-to-upstream PRs remain gated.** `check-cr-marker-on-pr-create.sh` only advises when `gh pr create --repo` names a repo other than the resolved origin; the local source branch's marker still decides (pending blocks, none allows). Covered by `test-check-cr-marker-on-pr-create.sh` item 14.
 
 Known limitations:
 - **The compound-`cd` shape** — `cd /foreign && gh pr create` in one Bash call
@@ -1394,10 +1316,7 @@ standby critics. The Claude floor still requires verified provenance and
 exhaustion evidence, and family mode permits it only for an all-Anthropic
 author set.
 
-`familyOf` groups Claude, Opus, Sonnet, Haiku and Fable under Anthropic.
-GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to Google.
-Grok and Composer map to xAI. In the [model-family table](../../scripts/lib/model-family.cjs), entries from DeepSeek through Mistral map
-to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral, respectively.
+`familyOf` maps model names to families by the token table in [`scripts/lib/model-family.cjs`](../../scripts/lib/model-family.cjs) (Anthropic, OpenAI, Google, xAI, DeepSeek, Alibaba, Zhipu, Moonshot, Meta, Mistral).
 To add a model, update the owner’s alias or token table when the existing
 tokens cannot identify it, and add a mapping case to `test-model-family.sh`.
 
@@ -1563,11 +1482,7 @@ protected by default); the hook then allows edits in that repo (both cases) and
 skips the block entirely. Anchored to the edited file's repo (`repo_real`), so
 a marker in a parent repo cannot leak the opt-out onto a nested repo.
 
-Dependencies: `jq` plus either GNU `realpath -m` (Linux native) or `python3` (macOS default — uses
-`pathlib.Path.resolve(strict=False)` for cross-platform canonicalisation).
-macOS operators who want unprefixed `realpath`:
-`brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`
-(brew installs as `grealpath`; gnubin PATH exposes it as plain `realpath`).
+Dependencies: `jq` plus GNU `realpath -m` or `python3` (see `scripts/hooks/block-edit-on-main.sh:79-93`). macOS: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` (brew installs it as `grealpath`; gnubin exposes plain `realpath`).
 
 ### `block-write-into-main-checkout.sh` — Bash-mediated primary-checkout write fence
 
@@ -2242,10 +2157,7 @@ a write.
 `memory-bash-line-check.sh` also warns when a Bash command names a topic file over
 the cap.
 
-**Capture log.** Every row carries `session_id` (the payload's, empty when
-absent); deny and warn rows also carry `old` and `new` when both sizes are known
-(pointer lines for the index rules, bytes for `topic-cap`). A `topic-cap-undecidable`
-warn row omits them.
+**Capture log.** Row schema: `scripts/hooks/guard-memory-capture.sh` `log_rec`.
 
 Fires on Edit/Write/MultiEdit/NotebookEdit, scoped to the Claude Code
 auto-memory store (`*/.claude/projects/*/memory/*`). The always-loaded
@@ -2516,16 +2428,7 @@ CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
 Bypass: `QMD_UNBOUNDED_OK=1` (launching shell). Spec:
 `scripts/hooks/test-block-bare-qmd-query.sh`.
 
-Before a worker or preflight depends on qmd retrieval, run
-`bash scripts/lib/qmd-key-probe.sh`: one real vec query against
-the qmd server (`QMD_MCP_URL`, default `http://localhost:8181/mcp`), bounded by
-`QMD_KEY_PROBE_TIMEOUT` seconds (default 90). Exit 0 = the server embedded the
-probe query. Exit 1 = the embedding provider answered 401 (`No cookie auth
-credentials found`): the server was started without `QMD_OPENAI_API_KEY`, so
-every vec query fails; restart it with the key. Exit 2 = anything else (nothing
-listening, deadline, bearer-token refusal, unreadable reply). The output is
-fixed text and never carries the key or the Authorization header. Spec:
-`scripts/lib/test-qmd-key-probe.sh`.
+Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; its header states the exit codes (exit 1 = server started without `QMD_OPENAI_API_KEY`, restart it with the key) and the `QMD_MCP_URL` / `QMD_KEY_PROBE_TIMEOUT` defaults. Spec: `scripts/lib/test-qmd-key-probe.sh`.
 
 ### `block-subagent-release-operator.sh`
 
@@ -3584,26 +3487,9 @@ mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
 
-Every GitHub read the hook makes, its own PR lookup and the gate libraries'
-calls alike, goes through the hook's shadow `gh` function, bounded to 10 seconds
-inside one 45-second hook budget. That function calls `gh_read`
-(`scripts/lib/gh-read.sh`), so the reads ride the read-token pool and its REST
-core gate rather than the main token. A call that runs past its bound is killed
-with its whole process tree, and the merge is refused.
+Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
-**On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_cr_gate` (`scripts/lib/forge-bitbucket.sh`)
-instead. Every inline review thread must be resolved (read with the CLI's `pr comments`),
-and the reviewer set must pass at the head: it calls `cr_reviewer_gate`, the same
-predicate GitHub's gate and the release check use, so every hard reviewer needs an
-`avail ok` row and no open finding at the head in the local CR ledger. The head is
-resolved to its full commit locally; one that cannot be resolved blocks. CodeRabbit's
-own status and outside-diff body findings are GitHub-App reads and are not part of the
-Bitbucket gate. It fails **closed**: an unreadable or truncated thread list, an
-unreadable ledger or a failed config read blocks (exit 5), where the
-GitHub gate fails open. Bypass: `CR_MERGE_GATE_OK=1` or `CR_PROFILE=none`. A direct
-`bitbucket pr merge` (or `forge_pr_merge`) typed in a session is denied by
-`block-unresolved-cr-merge.sh`, which names `pr-merge.sh`; it needs both
-`CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` in the launching shell to pass.
+**On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_cr_gate` (`scripts/lib/forge-bitbucket.sh`: unresolved threads, then `cr_reviewer_gate` at the locally resolved head) instead. It fails **closed** (exit 5; the GitHub gate fails open) and does not read CodeRabbit status or outside-diff body findings (GitHub-App reads). Bypass: `CR_MERGE_GATE_OK=1` or `CR_PROFILE=none`; a direct `bitbucket pr merge` is denied by `block-unresolved-cr-merge.sh` unless `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` are set in the launching shell.
 
 <!-- mem:9d6b22f2b7eb -->
 **CodeRabbit posts a STATUS, not a check-run.** This gate used to
@@ -3979,12 +3865,7 @@ merge-gate opt-out read here. So choosing claude-only review also silently drops
 this gate. The per-repo arming preserves that coupling rather than widening it; `CR_APP`
 is the unambiguous availability switch.
 
-**Bypass:** `CR_MERGE_GATE_OK=1` set in the shell that LAUNCHED Claude
-(same session-sticky convention as the other block-* hooks). `CR_PROFILE=none`
-or `CR_APP=0` skip the gate entirely, and a repo that was never armed
-(`git config --local himmel.coderabbit true`) does not gate at all. Precedence,
-highest first: `CR_PROFILE=none` → `CR_APP` (`1` arms, `0` disarms) → the
-repo-scoped `himmel.coderabbit` config → **default: disarmed**.
+**Bypass:** `CR_MERGE_GATE_OK=1` set in the shell that LAUNCHED Claude (session-sticky, like the other block-* hooks); arming precedence (`CR_PROFILE=none`, then `CR_APP`, then repo-scoped `himmel.coderabbit`, default disarmed) is in `cr_app_state`, `scripts/lib/coderabbit-available.sh`.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc` /
@@ -4614,11 +4495,7 @@ config can send a granted command elsewhere). Each ledger row names the ticket
 for its structural fix. A granted
 push, PR or fetch can publish whatever the lane can read, including in a URL.
 
-**Doctor** (`C102-lane-grants`) lists what each lane holds with its wiring
-state and each lane's host lists, and warns on each config problem. When `HOME`
-is not the account home it reads only the `$HOME` config and never the
-account-home file: it warns if that file holds `lane_grants`, and otherwise
-reports that grants were not checked.
+**Doctor** (`C102-lane-grants`): `check_c102_lane_grants` in `scripts/himmel-doctor.sh` prints what `lane_grants_report` (`scripts/lib/lane-grants.sh`) finds.
 
 ### `block-worker-write-fence.sh` — dispatched-worker write fence
 
@@ -4694,17 +4571,7 @@ to ask either.
 
 ### `guard-worker-wakeup.sh` — chief-spawned worker ScheduleWakeup deny
 
-Fires on `ScheduleWakeup`, keyed on `HIMMEL_CONSOLE_LEG=1` (same gate and
-launcher export as `block-worker-askuserquestion.sh`). A worker waits with ONE
-foreground blocking command (`docs/handover/worker-preface.md`); a self-scheduled
-polling wake re-reads the worker's full context just to find "not yet" — a
-cost-program finding. Denies with a `worker wakeup-deny: …` reason naming
-`check-ci.sh --max-wait` / a foreground until-loop / a `SendMessage` to the
-chief as the replacement. Not a worker (marker unset or not `1`) or any other
-`tool_name` → exit 0 with **no output at all**, so it costs an operator or
-chief zero context. Workflow nudge, not a security fence: fails open
-on missing `jq`, malformed, or empty stdin. Claude lane only —
-`ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
+`scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 Suite: `scripts/hooks/test-guard-worker-wakeup.sh`.
 
 ### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
@@ -4758,13 +4625,7 @@ tools. Suites: `scripts/hooks/test-guard-worker-milestone-message.sh` and
 
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
-PreToolUse, matcher `WebFetch`. A URL whose host (or a subdomain of it) is a
-walled host (x.com, twitter.com, mobile.twitter.com, instagram.com, reddit.com,
-redd.it) is denied. Any other host is allowed silently. A workflow convenience,
-not a fence: it fails open on missing `jq`, malformed input or a control
-character in the URL, and makes no network call. Bypass:
-`HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell. Codex has no WebFetch
-tool, so there is no `.codex/hooks.json` twin.
+The hook header states the rule, the fail-open and the bypass `HIMMEL_WEBFETCH_WALLED_OK=1`. Codex has no WebFetch tool, so there is no `.codex/hooks.json` twin.
 
 **One source, two lanes.** The rule lives only in
 `marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh`, wired
@@ -5011,35 +4872,9 @@ token bill; the instructional layer already existed (the
 worker system prompt's read-range sentence, #692) — this is the structural escalation on
 second drift.
 
-Denies (a) a `Read` without `offset`/`limit` of a file over
-`HIMMEL_READ_CLAMP_LINES` (default 2000, the Read tool's page size) lines, naming the file's line count and the exact
-`offset=<n> limit=<m>` pages that cover it (the first 8, then the continuation
-step) so any lane retries in one step; (b) a `Read` whose exact
-`(path, offset, limit)` the same agent already read successfully and whose
-file is unchanged since, naming the recorded timestamp — a *different* range,
-another agent or an edited file is allowed; (c) the equivalent `Bash` shapes (`cat <file>`, `sed -n '1,$p'
-<file>`, `head -n <huge> <file>`) against an over-limit file. An unrecognised
-Bash shape is always allowed — this hook never denies on a guess.
+`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the `offset=<n> limit=<m>` pages so any lane retries in one step.
 
-**Read lifecycle (state `himmel-read-clamp/v2`,
-`scripts/hooks/lib/read-clamp-state.sh`).** A range is consumed only by a Read
-that succeeded and returned all of it, in three hooks the project wirer
-installs: `read-clamp.sh` (PreToolUse) writes a pending record per
-`tool_use_id` with the request key and the file's SHA-256;
-`record-read-clamp.sh` (PostToolUse, its own `Read` group) marks the range read
-only for a `text` result whose `startLine` is the requested offset, which is
-not `truncatedByTokenCap`, which returned its whole limit or reached
-`totalLines`, and whose file hash is unchanged; `read-clamp-failure.sh`
-(PostToolUseFailure, its own `Read` group) drops the pending record. So a
-failed, later-guard-denied or interrupted Read never blocks its own retry.
-State is per session and per actor: `agent_id` inside a subagent, `root` on the
-main thread (the hook payload omits `agent_id` there), hashed on disk, under
-`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/himmel-read-clamp/v2/`; a malformed
-identity skips tracking. Bounds: 256 pending records per actor, expiring after
-an hour, and 2048 read keys per actor, oldest evicted; overflow skips tracking,
-never denies. Only a regular text file up to 1 MiB is hashed: a larger file, a
-binary, an image, PDF or notebook, or a Read with another argument (`pages`,
-`allow_large`) keeps the size check but skips duplicate tracking.
+**Read lifecycle** (state `himmel-read-clamp/v2`): the header of `scripts/hooks/lib/read-clamp-state.sh` states it; `record-read-clamp.sh` and `read-clamp-failure.sh` are wired by `scripts/hooks/wire-hook-bash.mjs`.
 
 **Oversize recovery.** Native token limits stay native: this adds no size
 limit. On the native `File content (N tokens) exceeds maximum allowed tokens
@@ -5080,20 +4915,7 @@ The `api` tier is ADVISORY ONLY — it is a curl/WebFetch, not an
 interceptable named tool, so it never triggers a hard block; it only
 adds a one-line "prefer raw REST before MCP" note to the refusal message.
 
-**Per-service bypass vars** (set in the shell that LAUNCHED Claude Code):
-- `MCP_ALL_OK=1` — global, bypasses every service.
-- `MCP_JIRA_OK=1` — Jira only (backward-compat alias).
-- `MCP_<SERVICE_UPPER>_OK=1` — generic per-service (e.g. `MCP_GITHUB_OK=1`).
-
-**Registry load order:**
-1. `BACKENDS_REGISTRY` env var (test seam — file path).
-2. `scripts/backends.json` at the repo root.
-3. Code-level defaults baked into the hook (backward compatible — works
-   without the JSON file).
-
-Absent or malformed registry → warn to stderr + fall back to code
-defaults (fail open on config read, fail closed on jq parse of the hook
-INPUT itself).
+Bypass vars `MCP_ALL_OK`, `MCP_JIRA_OK` and `MCP_<SERVICE_UPPER>_OK` (launching shell), the registry load order (`BACKENDS_REGISTRY`, `scripts/backends.json`, baked-in `_DEFAULTS`) and the fail modes are in the `scripts/hooks/block-backend-tier.sh` header and registry-load code.
 
 **CLI paths resolve against the PRIMARY checkout, not the invoking one**.
 Every registered `cli` is a path under an untracked `dist/`
