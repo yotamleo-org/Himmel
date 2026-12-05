@@ -124,9 +124,14 @@ def frontmatter(text):
     fm = {}
     if not m:
         return fm
+    last = None
     for line in m.group(1).split("\n"):
+        if line[:1] in (" ", "\t") and last in ("name", "description", "argument-hint"):
+            problems.append(f"frontmatter {last}: continues on a following line, which the generator does not read; write it on one line")
+            continue
         k, sep, v = line.partition(":")
         if sep and re.match(r"^[A-Za-z_-]+$", k):
+            last = k
             v = v.strip()
             if k in ("name", "description", "argument-hint") and v in ("", ">", "|", ">-", "|-", ">+", "|+"):
                 problems.append(f"frontmatter {k}: is a multi-line value, which the generator does not read; write it on one line")
@@ -383,6 +388,10 @@ for bid, build in BLOCKS:
     if page.count(begin) != 1 or page.count(end) != 1 or page.index(begin) > page.index(end):
         problems.append(f"{PAGE} needs exactly one '{begin}' followed by '{end}'")
         continue
+    inner = page[page.index(begin) + len(begin):page.index(end)]
+    if "<!-- BEGIN GENERATED" in inner or "<!-- END GENERATED" in inner:
+        problems.append(f"{PAGE}: another generated block is nested inside '{begin}'")
+        continue
     body = build()
     if body is None:
         continue
@@ -405,7 +414,9 @@ if mode == "check":
 if os.path.islink(target):
     print(f"gen-tooling-catalog: {PAGE} is a symlink; refusing to write through it", file=sys.stderr)
     sys.exit(1)
-with open(target, "w", encoding="utf-8") as fh:
+tmp = target + ".new"
+with open(tmp, "w", encoding="utf-8") as fh:
     fh.write(page)
+os.replace(tmp, target)
 print(f"gen-tooling-catalog: wrote {PAGE}")
 PY

@@ -2106,7 +2106,7 @@ Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googlea
 
 ## Script headers
 
-The first sentence of each script's own header comment and its `Usage:` line, so the page cannot say something the script does not. The per-script sections above carry the rationale; the script is the source of truth for its flags.
+The first sentence of each script's own header comment, so the page cannot say something the script does not. The per-script sections above carry the rationale; the script is the source of truth for its flags.
 
 <!-- BEGIN GENERATED script-headers -->
 _Generated from the header comment of each script named in the table by `scripts/docs/gen-tooling-catalog.sh`. Edit those scripts, not this table; run a script with `--help` for its flags._

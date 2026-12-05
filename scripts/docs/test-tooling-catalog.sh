@@ -183,6 +183,20 @@ else
     bad "folded: fixture" "could not build the fixture"
 fi
 
+if d=$(fixture plainwrap); then
+    printf -- '---\nname: vm\ndescription: first line\n  and a second line\n---\n\nbody\n' >"$d/marketplace/plugins/himmel-ops/skills/vm/SKILL.md"
+    expect_fail "plain wrap: a description continued on the next line fails" "$d" "frontmatter description: continues on a following line"
+else
+    bad "plain wrap: fixture" "could not build the fixture"
+fi
+
+if d=$(fixture nested); then
+    awk '{print} $0 == "<!-- BEGIN GENERATED permissions -->" {print "<!-- BEGIN GENERATED plugins-dormant -->"}' "$d/docs/tooling-catalog.md" >"$d/page.new" && mv "$d/page.new" "$d/docs/tooling-catalog.md"
+    expect_fail "nested: a block marker inside another block fails" "$d" "another generated block is nested inside"
+else
+    bad "nested: fixture" "could not build the fixture"
+fi
+
 if d=$(fixture chain); then
     python3 -I -c 'import json, sys
 p = sys.argv[1]
@@ -255,6 +269,7 @@ fi
 
 if d=$(fixture intro); then
     subst "$d/docs/tooling-catalog.md" "s/^| \`lean-skills\` | .*/| \`lean-skills\` | stale |/"
+    cmp -s "$d/docs/tooling-catalog.md" "$ROOT/docs/tooling-catalog.md" && bad "intro: the planted edit did not change the page"
     strip() { awk '/^<!-- BEGIN GENERATED /{skip=1} !skip{print} /^<!-- END GENERATED /{skip=0}' "$1"; }
     if bash "$GEN" --root "$d" >/dev/null 2>&1 && bash "$GEN" --check --root "$d" >/dev/null 2>&1 \
         && [ "$(strip "$d/docs/tooling-catalog.md")" = "$(strip "$ROOT/docs/tooling-catalog.md")" ] \
