@@ -2169,8 +2169,6 @@ def newest_cite_epoch(key):
     return max(times) if times else 0
 
 def proof_verdict_hold(i):
-    # the newest PROOF VERDICT comment of a proof-only ticket: (verdict, epoch) while it is KEEP or unknown, nothing newer
-    # was said or merged and its window is open; None otherwise (unreadable input never hides a ticket)
     blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
     for n in range(len(blocks) - 1, -1, -1):
         heading, _, text = blocks[n].partition('\n')
