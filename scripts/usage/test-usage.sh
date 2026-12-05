@@ -1047,15 +1047,17 @@ check "route-call: --print shows the rows and writes no store" "7/no" \
 check "route-call: usage-read still returns only ticket records" "0" "$(bash "$READ" --store "$RJSTORE" | jq -s '[.[] | select(.kind == "route-call")] | length')"
 
 RM="$M1/rm"; mkdir -p "$RM/projects/slug" "$RM/cache/launch-logs" "$RM/agents"
-RMA=aaaaaaaa-7777-4777-8777-00000000000a; RMB=aaaaaaaa-7777-4777-8777-00000000000b
+RMA=aaaaaaaa-7777-4777-8777-00000000000a; RMB=aaaaaaaa-7777-4777-8777-00000000000b; RMC=aaaaaaaa-7777-4777-8777-00000000000c
 { brow $RMA 2026-11-04T23:50:00.000Z ma1 "first"; brow $RMA 2026-11-05T00:10:00.000Z ma2 "after midnight"; } > "$RM/projects/slug/$RMA.jsonl"
 { brow $RMB 2026-11-04T23:55:00.000Z mb1 "first"; brow $RMB 2026-11-05T00:20:00.000Z mb2 "after midnight"; } > "$RM/projects/slug/$RMB.jsonl"
+{ brow $RMC 2026-11-04T23:57:00.000Z mc1 "first"; brow $RMC 2026-11-05T00:30:00.000Z mc2 "after midnight"; } | sed 's/"timestamp":"/"timestamp": "/' > "$RM/projects/slug/$RMC.jsonl"
 echo "headed-arm-worker: profile=chief lane=native model=opus role=chief session=rm-a session_id=$RMA launched=2026-11-03T23:49:00Z route_id=none" > "$RM/cache/launch-logs/rm-a.log"
 HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RM/cache" HIMMEL_ROUTE_LEDGER="$RM/none.jsonl" HIMMEL_AGENTS_DIR="$RM/agents" \
   bash "$COMPUTE" --projects "$RM/projects" --ledger "$LEDGER" --store "$RM/store" >/dev/null 2>&1 || true
 rmday() { jq -r --arg s "$1" 'select(.kind == "route-call" and .session == $s and .call == "session") | .day' "$RM/store/records.jsonl"; }
 check "route-call: a session that crosses midnight is dated by its launch record's day, not its first or last turn" "2026-11-03" "$(rmday $RMA)"
 check "route-call: a session with no launch record is dated by its first turn, not its last" "2026-11-04" "$(rmday $RMB)"
+check "route-call: a session whose first turn cannot be read is dated by its last turn" "2026-11-05" "$(rmday $RMC)"
 
 UR="$M1/u"; mkdir -p "$UR/projects/slug"
 UA=aaaaaaaa-6666-4666-8666-00000000000a; UB=aaaaaaaa-6666-4666-8666-00000000000b
