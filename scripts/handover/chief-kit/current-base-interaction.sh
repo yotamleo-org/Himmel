@@ -185,7 +185,11 @@ x3_rows() {
     local sd1="$1" sd2="$2" suite rx m1 m2
     : > "$W/x3.hit"
     sg show refs/b:scripts/ci/tree-invariant-suites.txt 2>/dev/null > "$W/x3.rows" || : > "$W/x3.rows"
-    sg show refs/b:scripts/ci/interaction-x3-exclusions.txt 2>/dev/null | awk -F'\t' '!/^#/ && NF { print $1 }' > "$W/x3.excl" || : > "$W/x3.excl"
+    if [ "${INTERACTION_REPLAY:-0}" = 1 ] && ! sg cat-file -e refs/b:scripts/ci/interaction-x3-exclusions.txt 2>/dev/null; then
+        awk -F'\t' '!/^#/ && NF { print $1 }' "$ANCHOR/scripts/ci/interaction-x3-exclusions.txt" > "$W/x3.excl" || : > "$W/x3.excl"
+    else
+        sg show refs/b:scripts/ci/interaction-x3-exclusions.txt 2>/dev/null | awk -F'\t' '!/^#/ && NF { print $1 }' > "$W/x3.excl" || : > "$W/x3.excl"
+    fi
     while IFS=$'\t' read -r suite rx; do
         case "$suite" in ''|'#'*) continue ;; esac
         [ -n "$rx" ] || continue
