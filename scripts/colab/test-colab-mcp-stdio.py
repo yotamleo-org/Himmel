@@ -819,6 +819,7 @@ class TestHardening(unittest.TestCase):
     def test_delete_all_runtimes_holds_the_journal_lock_throughout(self):
         lock_path = self.state_file + ".lock"
         held_during_calls = []
+        inventory = [{"name": "runtimes/rt-old"}]
 
         class Client:
             def ensure_initialized(self):
@@ -832,15 +833,15 @@ class TestHardening(unittest.TestCase):
                     try:
                         fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     except BlockingIOError:
-                        held_during_calls.append(True)
-                    else:
-                        held_during_calls.append(False)
-                return {"content": [{"type": "text", "text": json.dumps({"runtimes": []})}]}
+                        held_during_calls.append(name)
+                if name == "delete_runtime":
+                    inventory.clear()
+                return {"content": [{"type": "text", "text": json.dumps({"runtimes": list(inventory)})}]}
 
         self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
-        self.mod.delete_all_runtimes(Client(), state_file=self.state_file)
-        self.assertTrue(held_during_calls)
-        self.assertTrue(all(held_during_calls))
+        result = self.mod.delete_all_runtimes(Client(), state_file=self.state_file)
+        self.assertEqual(result["deleted"], ["runtimes/rt-old"])
+        self.assertEqual(held_during_calls, ["list_runtimes", "delete_runtime", "list_runtimes"])
         self.assertEqual(self._read_journal(), [])
 
     def _assert_blocked_by_journal_lock(self, action):

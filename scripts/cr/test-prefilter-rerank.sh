@@ -208,7 +208,7 @@ HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" \
     --input-jsonl "$WORK/unknown_only.jsonl" \
     --output-jsonl "$WORK/unknown_only_out.jsonl" > "$WORK/unknown_only_summary.json" 2> "$WORK/unknown_only.err" || rc=$?
 
-if [ "$rc" -eq 0 ] && python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["calibration_status"] == "not_scored"' "$WORK/unknown_only_summary.json" && python3 - "$WORK/severity_out.jsonl" <<'PY'
+if [ "$rc" -eq 0 ] && python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["calibration_status"] == "not_scored"; rows = [json.loads(ln) for ln in open(sys.argv[2], encoding="utf-8") if ln.strip()]; assert [r["finding_id"] for r in rows] == ["sev-1"]' "$WORK/unknown_only_summary.json" "$WORK/unknown_only_out.jsonl" && python3 - "$WORK/severity_out.jsonl" <<'PY'
 import json, sys
 rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], encoding="utf-8") if ln.strip())}
 assert rows["sev-1"]["shadow_action"] == "keep_unscored" and rows["sev-1"]["severity"] == "blocker"
