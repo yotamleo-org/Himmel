@@ -493,6 +493,20 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
+    },
+    {
+      "id": "tmp-reap",
+      "default_path": "~/.himmel/tmp-reap.log",
+      "override_env": "TMP_REAP_CADENCE_LOG",
+      "writer": "scripts/luna/tmp-reap-cadence.sh",
+      "readers": ["scripts/luna/tmp-reap-cadence.sh"],
+      "format": "text",
+      "rotation": "overwritten by each run",
+      "retention": "last run only",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the arm and status subcommands read its last line. It is the cron redirect target, not an append stream."
     }
   ]
 }
