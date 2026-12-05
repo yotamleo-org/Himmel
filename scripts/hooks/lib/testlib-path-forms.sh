@@ -26,7 +26,7 @@ path_forms() {
     if [ -n "$scratch" ]; then
         n=0
         while ! mkdir "$scratch/pf.$n" 2>/dev/null; do
-            [ -d "$scratch" ] || return 1
+            [ -e "$scratch/pf.$n" ] || return 1
             n=$((n + 1))
         done
         work="$scratch/pf.$n"

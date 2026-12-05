@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+export const BASELINE_MAX = 11;
+
 export function baselineRows(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }
@@ -20,8 +22,7 @@ export function baselineRows(text) {
 export function fileWriteChainHooks(settings) {
   const names = new Set();
   for (const entry of settings?.hooks?.PreToolUse ?? []) {
-    const tokens = String(entry.matcher ?? '').split('|');
-    if (!tokens.includes('Edit') && !tokens.includes('Write')) continue;
+    if (!/\b(Edit|Write)\b/.test(String(entry.matcher ?? ''))) continue;
     for (const h of entry.hooks ?? []) {
       for (const m of String(h.command ?? '').matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)) names.add(m[1]);
     }
@@ -31,7 +32,8 @@ export function fileWriteChainHooks(settings) {
 
 export const readsFilePath = (source) => /tool_input\.file_path|\.file_path\b|\bfile_path\b/.test(source);
 
-export const sourcesHelper = (suite) => /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite);
+export const sourcesHelper = (suite) =>
+  /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite) && /^[^#\n]*\bpath_forms\s+\S/m.test(suite);
 
 export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline }) {
   const guards = chainHooks.filter(readsPath);
@@ -69,6 +71,12 @@ test('the path-forms baseline lists only real gaps (it may only shrink)', () => 
   assert.deepEqual(stale, [], `delete these rows from path-forms-baseline.txt: ${stale.join(', ')}`);
 });
 
+test('the path-forms baseline has not grown', () => {
+  const rows = baselineRows(read(join(HERE, 'path-forms-baseline.txt')));
+  assert.ok(rows.length <= BASELINE_MAX, `path-forms-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so use the helper in the new hook's suite instead of adding a row`);
+  assert.equal(rows.length, BASELINE_MAX, `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
+});
+
 const settingsWith = (matcher, ...cmds) => ({
   hooks: { PreToolUse: [{ matcher, hooks: cmds.map((c) => ({ command: `bash "$CLAUDE_PROJECT_DIR/scripts/hooks/${c}"` })) }] },
 });
@@ -77,6 +85,7 @@ test('only PreToolUse matchers naming Edit or Write are file-write chains', () =
   assert.deepEqual(fileWriteChainHooks(settingsWith('Edit|Write|MultiEdit', 'a.sh', 'b.sh')), ['a.sh', 'b.sh']);
   assert.deepEqual(fileWriteChainHooks(settingsWith('Bash', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks(settingsWith('NotebookEdit', 'a.sh')), []);
+  assert.deepEqual(fileWriteChainHooks(settingsWith('(Edit|Write)', 'a.sh')), ['a.sh']);
 });
 
 test('a hook with a conforming suite passes', () => {
@@ -98,9 +107,11 @@ test('a baselined hook passes, and a stale baseline row fails', () => {
   assert.deepEqual(pathFormsFindings({ chainHooks: ['g.sh'], readsPath: () => false, usesHelper: none, baseline: ['g.sh'] }).stale, ['g.sh']);
 });
 
-test('only a suite line that sources lib/testlib-path-forms.sh counts as using the helper', () => {
-  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n'), true);
-  assert.equal(sourcesHelper('source "$HERE/lib/testlib-path-forms.sh"\n'), true);
-  assert.equal(sourcesHelper('# lib/testlib-path-forms.sh would help here\n'), false);
+test('only a suite that sources lib/testlib-path-forms.sh and calls path_forms counts as using the helper', () => {
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\npath_forms "$p" "$tmp"\n'), true);
+  assert.equal(sourcesHelper('source "$HERE/lib/testlib-path-forms.sh"\nwhile read -r s; do :; done < <(path_forms "$p")\n'), true);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n'), false);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n# path_forms "$p" later\n'), false);
+  assert.equal(sourcesHelper('# lib/testlib-path-forms.sh would help here\npath_forms "$p"\n'), false);
   assert.equal(sourcesHelper('echo hi\n'), false);
 });

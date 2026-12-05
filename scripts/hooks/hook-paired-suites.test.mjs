@@ -12,6 +12,8 @@ import { EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+export const BASELINE_MAX = 14;
+
 export function pluginHookScripts(source) {
   return [...source.matchAll(/script: '([^']+\.sh)'/g)].map((m) => m[1]);
 }
@@ -50,6 +52,12 @@ test('every wired hook has a paired suite or a baseline row', () => {
 test('the paired-suite baseline lists only real gaps (it may only shrink)', () => {
   const { stale } = realFindings();
   assert.deepEqual(stale, [], `delete these rows from paired-suite-baseline.txt: ${stale.join(', ')}`);
+});
+
+test('the paired-suite baseline has not grown', () => {
+  const rows = baselineRows(readFileSync(join(HERE, 'paired-suite-baseline.txt'), 'utf8'));
+  assert.ok(rows.length <= BASELINE_MAX, `paired-suite-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so write the new hook's suite instead of adding a row`);
+  assert.equal(rows.length, BASELINE_MAX, `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
 });
 
 test('a seeded unpaired hook is reported, and a baselined one is not', () => {
