@@ -621,6 +621,23 @@ test('overflow is judged per connection: a full reviews page does not mask misse
   assert.equal(r.out.some((o) => o.kind === 'NEW_HUMAN_COMMENT' && o.arg === 'overflow'), true);
 });
 
+test('a malformed or out-of-range event cursor restarts the sequence from the events on disk', () => {
+  for (const raw of ['Infinity', '1e3', '-4', '1234567890123']) {
+    const fx = fixture();
+    fx.inbox = join(fx.d, 'consoles', 'c.md');
+    setChiefs(fx, { n1: { nwo: 'acme/app', mode: 'native-waiter', inbox: fx.inbox, state: 'active', epoch: 1, primary: true } });
+    goLive(fx);
+    writeFileSync(`${fx.inbox}.wait.cp-cursor`, `${raw}\n`);
+    respond(fx, { 'acme/app': { prs: [pr()] } });
+    poll(fx, T0);
+    respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+    poll(fx, T0 + 60);
+    const evts = readdirSync(`${fx.inbox}.wait.cp-events`);
+    assert.equal(evts.length, 1, raw);
+    assert.match(evts[0], /^000000000001-[0-9a-f]{16}\.evt$/, raw);
+  }
+});
+
 test('an out-of-range event cursor restarts the sequence from the events on disk', () => {
   const fx = fixture();
   fx.inbox = join(fx.d, 'consoles', 'c.md');

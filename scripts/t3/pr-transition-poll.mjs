@@ -359,8 +359,10 @@ function deliverNative(cfg, st, id, entry, now, hb) {
   const mine = st.pending.filter((i) => i.chief === id);
   const dir = `${entry.inbox}.wait.cp-events`;
   let cursor = 0;
-  try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()); } catch { cursor = 0; }
-  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > 999999999999) cursor = 0;
+  try {
+    const raw = readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim();
+    if (/^[0-9]{1,12}$/.test(raw)) cursor = Number(raw);
+  } catch { cursor = 0; }
   st.seq = Math.max(st.seq || 0, cursor, ...listEvents(dir).map((f) => Number(f.slice(0, 12))));
   for (const cls of ['p0', 'p1', 'ride']) {
     const members = mine.filter((i) => i.class === cls);
@@ -370,6 +372,7 @@ function deliverNative(cfg, st, id, entry, now, hb) {
     try {
       mkdirSync(dir, { recursive: true });
       if (!listEvents(dir).some((f) => f.endsWith(`-${kh}.evt`))) {
+        if (st.seq >= 999999999999) throw new Error('event sequence exhausted');
         st.seq += 1;
         persist(cfg, st);
         const body = [`cp-event v1`, `class: ${cls}`, `created: ${now}`, `digest_secs: ${cfg.digestSecs}`, `kinds: ${[...new Set(members.map((m) => m.kind))].join(',')}`, '---', ...members.map((m) => lineOf(m))].join('\n');
