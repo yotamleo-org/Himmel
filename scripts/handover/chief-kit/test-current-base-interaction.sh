@@ -33,6 +33,8 @@ contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: [
 lacks()    { if grep -qF -e "$3" <<< "$2"; then echo "FAIL - $1: [$3] present in [$2]"; fails=$((fails+1)); else echo "ok - $1"; fi; }
 
 tables() {
+  printf '_suite_num() { printf "%%s" "$2"; }\n'
+  grep -m1 '^SUITE_TIMEOUT=' "$SRC/scripts/ci/run-shell-tests.sh"
   awk '/^SKIP_LIST="$/{f=1} f{print} f&&/^"$/{exit}' "$SRC/scripts/ci/run-shell-tests.sh"
   awk '/^SUITE_TIER_DEFAULT="$/{f=1} f{print} f&&/^"$/{exit}' "$SRC/scripts/ci/run-shell-tests.sh"
   awk '/^_suite_timeout_for\(\) \{/{f=1} f{print} f&&/^}$/{exit}' "$SRC/scripts/ci/run-shell-tests.sh"
@@ -41,7 +43,8 @@ stub_runner() {
   printf '#!/usr/bin/env bash\n'
   tables
   cat <<'STUB'
-. "$(dirname "$0")/../lib/portable-timeout.sh" 2>/dev/null
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/scripts/lib/portable-timeout.sh" 2>/dev/null
 only=""
 while [ "$#" -gt 0 ]; do case "$1" in --only-list) only="$2"; shift 2 ;; *) shift ;; esac; done
 inv="${INTERACTION_INVOCATION:-none}"
@@ -73,7 +76,8 @@ while IFS= read -r s; do
       mf "ran 0 $s"; echo "[PASS] $s (1s)"; skipped=$((skipped + 1))
       [ -n "${!nf:-}" ] || [ -z "$d" ] || printf '%s\n' "$s" >> "$d/skip-passes.txt"; continue ;;
   esac
-  bash "$s" > /dev/null 2>&1; rc=$?
+  sout=$(bash "$s" 2>&1); rc=$?
+  [ "$dir" != show ] || printf '%s\n' "$sout"
   if [ "$rc" -eq 0 ]; then echo "[PASS] $s (1s)"; mf "ran 0 $s"; else echo "[FAIL] $s (rc=$rc, 1s)"; mf "ran $rc $s"; fail=1; fi
 done < "$only"
 printf '== Summary ==\n head: x\n PASS: 0\n SKIP: 0\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$fail" "$skipped"
@@ -85,7 +89,7 @@ skel() {
   local d="$1" f
   mkdir -p "$d"/scripts/{ci,lib,cr,handover/chief-kit,hooks,lanes,x,y,lint,cfg,js}
   for f in ci/home-canary.sh ci/live-witness.sh lib/prim.sh lib/canon-path.sh lib/portable-timeout.sh lib/review-default-base.sh lib/go-gate.sh \
-           cr/impacted-suites.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
+           cr/impacted-suites.sh cr/anchor-handoff.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
     cp "$SRC/scripts/$f" "$d/scripts/$f" 2>/dev/null
   done
   stub_runner > "$d/scripts/ci/run-shell-tests.sh"
@@ -95,7 +99,7 @@ skel() {
   printf '# suite\ttier\treason\n' > "$d/scripts/ci/suite-tiers.tsv"
   {
     printf '#!/usr/bin/env bash\nMAX=3\nROW a1\nROW a2\n'
-    for i in 1 2 3 4 5 6 7 8; do printf 'echo spacer%s\n' "$i" >/dev/null; done | sed 's/^/:; /'
+    for i in 1 2 3 4 5 6 7 8; do printf 'echo spacer%s >/dev/null\n' "$i"; done | sed 's/^/:; /'
     printf 'n=$(grep -c "^ROW " "$0")\n[ "$n" -le "$MAX" ]\n'
   } > "$d/scripts/hooks/test-inv.sh"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$d/scripts/lint/test-scan.sh"
@@ -152,7 +156,7 @@ mid_m() { sed -i.bak '3a\
 # m' "$SEED/$1"; rm -f "$SEED/$1.bak"; }
 fx_suite() {
   local i
-  { printf '#!/usr/bin/env bash\n# stub: %s\n' "${2:--}"; for i in 1 2 3 4 5 6; do printf ':\n'; done; printf '%s\nexit %s\n' "${4:-:}" "${3:-0}"; } > "$SEED/$1"
+  { printf '#!/usr/bin/env bash\n# stub: %s\n' "${2:--}"; for i in 1 2 3 4 5 6; do printf ':\n'; done; if [ -n "${4:-}" ]; then printf '%s\nexit $?\n' "$4"; else printf ':\nexit %s\n' "${3:-0}"; fi; } > "$SEED/$1"
 }
 witness_pair() {
   fx_new; fx_seal
@@ -350,7 +354,7 @@ check "(r) DISJOINT" "$(kv class)" DISJOINT
 check "(r) registry untouched" "$(cat "$SEED/scripts/ci/tree-invariant-suites.txt")" "$before"
 
 echo "== (s) canary-only failure: structural =="
-fx_new; fx_suite scripts/x/test-leak.sh - 0 'cat "$HOME/.env"'; fx_seal
+fx_new; fx_suite scripts/x/test-leak.sh show 0 'cat "$HOME/.env"'; fx_seal
 fx_co pr1; fx_append scripts/x/test-leak.sh '# h'; fx_pr 1
 fx_main; mid_m scripts/x/test-leak.sh; fx_push_main "main edits test-leak"
 hx prove 1 "$H"
