@@ -2549,7 +2549,7 @@ check_c40_qmd_vec() {
     fi
 }
 
-check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothing
+_c45_rss_row() {
     local pidfile="${HIMMEL_DOCTOR_QMD_PIDFILE:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid}"
     local ps_bin="${HIMMEL_DOCTOR_QMD_PS:-ps}"
     local ceiling="${QMD_RSS_CEILING_MB:-4096}" pid row rss_kb etime rss_mb
@@ -2560,6 +2560,7 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     row="$("$ps_bin" -o rss= -o etime= -o args= -p "$pid" 2>/dev/null)" || return 0
     case "$row" in *qmd*mcp*) ;; *) return 0 ;; esac
+    _C45_LIVE=1
     read -r rss_kb etime _ <<< "$row"
     case "$rss_kb" in ''|*[!0-9]*) return 0 ;; esac
     rss_mb=$((rss_kb / 1024))
@@ -2569,6 +2570,37 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     else
         emit OK C45-qmd-daemon "qmd daemon pid $pid: RSS $rss_mb MB, up $etime (ceiling $ceiling MB)"  # t13b-ok: doctor report text, starts nothing
     fi
+}
+
+_c45_boot_unit() {
+    local off="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
+    local sc="${HIMMEL_DOCTOR_QMD_SYSTEMCTL:-${QMD_SYSTEMCTL:-systemctl}}"
+    local unit="qmd-daemon.service" out rc=0
+    local fix="bash ${STATION_ROOT:-$REPO_ROOT}/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+    if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$off" ]; then
+        emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"
+        return 0
+    fi
+    [ "${_C45_LIVE:-0}" = 1 ] || return 0
+    [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
+    command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
+    out="$("$sc" --user is-enabled "$unit" 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        emit OK C45-qmd-boot-unit "$unit is enabled -- qmd comes back at login"
+        return 0
+    fi
+    case "$out" in
+        *"Failed to connect"*|*"not been booted"*|*"No medium found"*)
+            emit INFO C45-qmd-boot-unit "the systemd user manager is not reachable -- boot unit $unit not checked"
+            return 0 ;;
+    esac
+    emit WARN C45-qmd-boot-unit "qmd is running on :8181 but $unit is not enabled -- it will not start after a reboot or login" "$fix"
+}
+
+check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothing
+    _C45_LIVE=0
+    _c45_rss_row
+    _c45_boot_unit
 }
 
 check_c49_qmd_embed_model() {
