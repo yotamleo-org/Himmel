@@ -215,8 +215,8 @@ EOF
   while IFS= read -r cmd; do
     [ -n "$cmd" ] || continue
     name=${cmd##*[/:]}
-    git -C "$ROOT" ls-files | grep -Eq "(commands/$name\.md|skills/$name/SKILL\.md)$" ||
-      report "slash command '$cmd' has no command or skill file"
+    found=$(git -C "$ROOT" ls-files | grep -E "(commands/$name\.md|skills/$name/SKILL\.md)$" || true)
+    [ -n "$found" ] || report "slash command '$cmd' has no command or skill file"
   done <<EOF
 $(grep -oE '`/[a-z][a-z0-9:-]*' "$FILE" | sed 's/^`//' | sort -u)
 EOF
