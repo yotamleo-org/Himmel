@@ -984,7 +984,7 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     case "$GO_CONTRACT" in
         legacy)
             go_now=$(date -u +%s) || go_now=""
-            case "${MERGE_ON_GREEN_NOW_EPOCH:-}" in ''|*[!0-9]*) ;; *) [ "${#MERGE_ON_GREEN_NOW_EPOCH}" -le 15 ] && [ "$MERGE_ON_GREEN_NOW_EPOCH" -gt "${go_now:-0}" ] && go_now=$MERGE_ON_GREEN_NOW_EPOCH ;; esac
+            case "${MERGE_ON_GREEN_NOW_EPOCH:-}" in ''|*[!0-9]*) ;; *) [ -n "$go_now" ] && [ "${#MERGE_ON_GREEN_NOW_EPOCH}" -le 15 ] && [ "$MERGE_ON_GREEN_NOW_EPOCH" -gt "$go_now" ] && go_now=$MERGE_ON_GREEN_NOW_EPOCH ;; esac
             if ! [ "$go_now" -lt "$MOG_LEGACY_GO_SUNSET_EPOCH" ] 2>/dev/null; then
                 echo "merge-on-green: PR #$pr_num at $sha: legacy GO without contract; re-run go.sh --contract yes|no $pr_num $sha." >&2
                 audit "REFUSED reason=policy-refused phase=chief-go-legacy repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
