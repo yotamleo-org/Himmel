@@ -50,39 +50,60 @@ make_gh_stub() {
     done
     jq -s . "$d/rows.ndjson" > "$d/rows.json"
     : > "$d/calls.log"
+    : > "$d/assoc.tsv"
     cat > "$d/gh" <<'STUB'
 #!/bin/sh
 # Answers only `gh api graphql`; every call is logged. $d/mode picks a failure:
-# fail (exit 1), ratelimit / partial (GraphQL errors), truncated (hasNextPage), garbage.
+# fail (exit 1), ratelimit / partial (GraphQL errors), truncated / truncated-assoc (hasNextPage), garbage.
+# A query whose structure does not match its variables is refused like GitHub would.
 d=$(dirname "$0")
 echo "$1 $2" >> "$d/calls.log"
 [ "$1" = api ] && [ "$2" = graphql ] || exit 1
 mode=$(cat "$d/mode" 2>/dev/null)
 [ "$mode" = fail ] && exit 1
-: > "$d/names.tmp"
+: > "$d/names.tmp"; : > "$d/oids.tmp"; : > "$d/query.tmp"
 while [ $# -gt 0 ]; do
     case "$1" in
         -f)
             case "$2" in
                 n[0-9]*=*) printf '%s\n' "$2" >> "$d/names.tmp"; printf '%s\n' "$2" >> "$d/args.log" ;;
-                query=*) printf '%s\n' "${2#query=}" >> "$d/query.log" ;;
+                o[0-9]*=*) printf '%s\n' "$2" >> "$d/oids.tmp" ;;
+                query=*) printf '%s\n' "${2#query=}" > "$d/query.tmp"; printf '%s\n' "${2#query=}" >> "$d/query.log" ;;
             esac
             shift 2 ;;
         *) shift ;;
     esac
 done
+gql_validate() {
+    grep -qF 'query($owner:String!,$name:String!' "$3" || return 1
+    n=$(grep -c . "$1"); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(grep -c . "$2")" ] || return 1
+    while IFS= read -r l; do
+        k=${l%%=*}; k=${k#n}
+        grep -qF "b$k:pullRequests(headRefName:\$n$k," "$3" || return 1
+        grep -qF "t$k:object(oid:\$o$k){" "$3" || return 1
+        grep -qF "\$o$k:GitObjectID!" "$3" || return 1
+        o=$(grep "^o$k=" "$2" | head -1); o=${o#o$k=}
+        printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
+    done < "$1"
+}
+gql_validate "$d/names.tmp" "$d/oids.tmp" "$d/query.tmp" || exit 1
 case "$mode" in
     ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
     garbage) echo 'not json'; exit 0 ;;
     nulls) echo '{"data":{"repository":{"b0":null}}}'; exit 0 ;;
     empty) echo '{"data":{"repository":{}}}'; exit 0 ;;
 esac
-jq -n --slurpfile rows "$d/rows.json" --rawfile names "$d/names.tmp" --arg mode "$mode" '
+jq -n --slurpfile rows "$d/rows.json" --rawfile names "$d/names.tmp" --rawfile oids "$d/oids.tmp" --rawfile assoc "$d/assoc.tsv" --arg mode "$mode" '
     $rows[0] as $r
     | ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
+    | ($assoc | split("\n") | map(select(length > 0) | split("\t"))) as $a
     | {data: {repository: ([$n[] | . as $x
+          | ($o | map(select(.k == $x.k))[0].v) as $sha
           | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: ($mode == "truncated")}, nodes: [$r[] | select(.headRefName == $x.v)]}},
-            {key: "t\($x.k)", value: {associatedPullRequests: {nodes: $r}}}] | from_entries)}}
+            {key: "t\($x.k)", value: {associatedPullRequests: {pageInfo: {hasNextPage: ($mode == "truncated-assoc")},
+                nodes: [$r[] | . as $pr | select($pr.headRefOid == $sha or any($a[]; .[0] == $sha and (.[1] | tonumber) == $pr.number))]}}}] | from_entries)}}
     + (if $mode == "partial" then {errors: [{message: "partial"}]} else {} end)'
 STUB
     chmod +x "$d/gh"
@@ -398,12 +419,14 @@ commit_dated "$t/repo" 0 conflict.md "unrelated main version" "main: unrelated"
 git -C "$t/repo" branch -f pr77 "$head9200"
 git -C "$t/repo" branch -D "feat/${kp}-9200-prref" >/dev/null 2>&1
 make_gh_stub "$t/stub" "feat/${kp}-9200-prref:MERGED:77:$head9200"
+printf '%s\t77\n' "$mid9200" >> "$t/stub/assoc.tsv"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r77="$(tsv_row "$out" pr77)"; r78="$(tsv_row "$out" pr78)"; r79="$(tsv_row "$out" pr79)"
 if grepq "$r77" '^LANDED-ELSEWHERE' && grepq "$r77" -F 'merged PR #77'; then pass "pr ref AT the merged head -> LANDED-ELSEWHERE"; else fail "pr ref at merged head -> $r77"; fi
 if grepq "$r78" '^LANDED-ELSEWHERE'; then pass "pr ref BEHIND the merged head -> LANDED-ELSEWHERE"; else fail "pr ref behind merged head -> $r78"; fi
 if grepq "$r79" '^STALE'; then pass "control: pr ref AHEAD of the merged head stays STALE (unlanded commits are never called landed)"; else fail "pr ref ahead of merged head -> $r79"; fi
 make_gh_stub "$t/stub" "feat/${kp}-9200-prref:MERGED:77:$head9200:develop"
+printf '%s\t77\n' "$mid9200" >> "$t/stub/assoc.tsv"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r77="$(tsv_row "$out" pr77)"
 if grepq "$r77" '^STALE'; then pass "control: merged PR into another base does not classify a pr ref LANDED"; else fail "pr ref, other-base PR -> $r77"; fi
@@ -697,7 +720,7 @@ make_gh_stub "$t/stub" "feat/${kp}-9450-fc:MERGED:450:$tip9450"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
 if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'merged PR #450'; then pass "control: healthy lookup -> LANDED-ELSEWHERE"; else fail "control -> $row"; fi
-for mode in fail ratelimit partial truncated garbage nulls empty; do
+for mode in fail ratelimit partial truncated truncated-assoc garbage nulls empty; do
     printf '%s' "$mode" > "$t/stub/mode"
     out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
     row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
@@ -711,7 +734,7 @@ echo "== odd branch names travel as variables, never inside the query text =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 rows=()
 # shellcheck disable=SC2016
-names=("feat/x\"y'z" 'fix/a.b-c' 'feat/q"}){a}#' 'feat/$(touch-pwned)')
+names=("feat/x\"y'z" 'fix/a.b-c' 'feat/q"}){a}#' 'feat/$(>touch-pwned)')
 i=0
 for nm in "${names[@]}"; do
     i=$((i + 1))

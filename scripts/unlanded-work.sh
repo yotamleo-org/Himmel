@@ -192,7 +192,7 @@ forge_run_batch() {
     local -a args=(api graphql -F 'owner=:owner' -F 'name=:repo')
     for ((i = lo; i <= hi; i++)); do
         decl="$decl,\$n$j:String!,\$o$j:GitObjectID!"
-        sel="$sel b$j:pullRequests(headRefName:\$n$j,first:100,states:[OPEN,CLOSED,MERGED]){pageInfo{hasNextPage} nodes{$FORGE_PR_FIELDS}} t$j:object(oid:\$o$j){...on Commit{associatedPullRequests(first:10){nodes{$FORGE_PR_FIELDS}}}}"
+        sel="$sel b$j:pullRequests(headRefName:\$n$j,first:100,states:[OPEN,CLOSED,MERGED]){pageInfo{hasNextPage} nodes{$FORGE_PR_FIELDS}} t$j:object(oid:\$o$j){...on Commit{associatedPullRequests(first:10){pageInfo{hasNextPage} nodes{$FORGE_PR_FIELDS}}}}"
         args+=(-f "n$j=${PAIR_N[i]}" -f "o$j=${PAIR_T[i]}")
         j=$((j + 1))
     done
@@ -201,7 +201,7 @@ forge_run_batch() {
     printf '%s' "$out" | jq -ec --argjson want "$want" '
         if .errors or ((.data.repository | type) != "object")
            or ([.data.repository | to_entries[] | select((.key | startswith("b")) and ((.value.nodes // null) | type) == "array")] | length) != $want
-           or any(.data.repository[]?; type == "object" and .pageInfo.hasNextPage == true)
+           or any(.data.repository[]?; type == "object" and (.pageInfo.hasNextPage == true or .associatedPullRequests.pageInfo.hasNextPage == true))
         then error("incomplete")
         else [.data.repository[] | objects | (.nodes // .associatedPullRequests.nodes // [])[]
               | {headRefName, number, state, headRefOid, baseRefName}] end' >> "$cache_file" 2>/dev/null
@@ -295,7 +295,7 @@ forge_tip_lookup() {
 forge_lookup() {
     local row
     [ "$FORGE_OK" = 1 ] || return 0
-    row="$(awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
+    row="$(awk -F'\t' -v b="$1" '($1 "")==(b "") && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
     [ -n "$row" ] || row="$(awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="MERGED" {print "MERGED\t" $4; exit}' "$lookup_file")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
     row="$(forge_tip_lookup "$2")"

@@ -74,18 +74,38 @@ cat > "$STUB_DIR/gql.sh" <<'GQL'
 #!/usr/bin/env bash
 rows="$(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat \
     | jq -Rn '[inputs | split(" ") | {headRefName: .[0], number: 1, state: "MERGED", headRefOid: .[1], baseRefName: "main"}]')"
-names=""
+names=""; oids=""; q=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        -f) case "$2" in n[0-9]*=*) names="$names$2"$'\n' ;; esac; shift 2 ;;
+        -f) case "$2" in
+                n[0-9]*=*) names="$names$2"$'\n' ;;
+                o[0-9]*=*) oids="$oids$2"$'\n' ;;
+                query=*) q="${2#query=}" ;;
+            esac; shift 2 ;;
         *) shift ;;
     esac
 done
-jq -n --argjson r "$rows" --arg names "$names" '
+gql_validate() {
+    grep -qF 'query($owner:String!,$name:String!' "$3" || return 1
+    n=$(grep -c . "$1"); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(grep -c . "$2")" ] || return 1
+    while IFS= read -r l; do
+        k=${l%%=*}; k=${k#n}
+        grep -qF "b$k:pullRequests(headRefName:\$n$k," "$3" || return 1
+        grep -qF "t$k:object(oid:\$o$k){" "$3" || return 1
+        grep -qF "\$o$k:GitObjectID!" "$3" || return 1
+        o=$(grep "^o$k=" "$2" | head -1); o=${o#o$k=}
+        printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
+    done < "$1"
+}
+gql_validate <(printf '%s' "$names") <(printf '%s' "$oids") <(printf '%s\n' "$q") || exit 1
+jq -n --argjson r "$rows" --arg names "$names" --arg oids "$oids" '
     ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
     | {data: {repository: ([$n[] | . as $x
+          | ($o | map(select(.k == $x.k))[0].v) as $sha
           | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefName == $x.v)]}},
-            {key: "t\($x.k)", value: {associatedPullRequests: {nodes: $r}}}] | from_entries)}}'
+            {key: "t\($x.k)", value: {associatedPullRequests: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefOid == $sha)]}}}] | from_entries)}}'
 GQL
 cat > "$STUB_DIR/gh" <<STUB
 #!/usr/bin/env bash
