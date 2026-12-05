@@ -20,11 +20,13 @@ cfg="$(jq -cn --arg repo "$run/repo" --arg tmp "$run/tmp" --argjson off "$off" '
             filesystem: {allowWrite: [$repo, $tmp]}, network: {allowedDomains: []}}}')"
 echo "plugins-disabled: $off" >"$run/isolation.txt"
 model="${ABL_MODEL:-claude-sonnet-5-5}"; effort="${ABL_EFFORT:-medium}"
+# read-sink-ok: operator-set eval prompt, fed to claude -p as text and never written out
+prompt="$(cat "${ABL_PROMPT:-$here/prompt-$task.md}")" || exit 2
 cd "$run/repo" || exit 2
 env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG=C.UTF-8 TERM=dumb TMPDIR="$run/tmp" \
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
     HIMMEL_INITIATIVE=0 GH_CONFIG_DIR="$run/empty-gh" CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-    timeout "${ABL_TIMEOUT:-3600}" claude -p "$(cat "${ABL_PROMPT:-$here/prompt-$task.md}")" \
+    timeout "${ABL_TIMEOUT:-3600}" claude -p "$prompt" \
     --model "$model" --effort "$effort" \
     --setting-sources project --settings "$cfg" --strict-mcp-config \
     --plugin-dir "$plug/lean-skills" --plugin-dir "$plug/himmel-ops" --plugin-dir "$plug/handover" \
