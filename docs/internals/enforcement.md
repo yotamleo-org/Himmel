@@ -45,8 +45,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   so it can only RECORD a headless call, never introduce one, and its own
   opt-in marker can't survive regeneration. A nested
   `some/dir/CHANGELOG.md` is still checked.
-- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers.
-- **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`, allowed on `chore/graph-publish-*`) state their rules in their script headers.
+- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers. **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`, allowed on `chore/graph-publish-*`) state their rules in their script headers.
 - **Settings portability (pre-commit):** settings-portability (a tracked
   `.claude/settings{,.local}.json` or `.codex/hooks.json` may carry no
   absolute user path — `C:/Users/`, `/Users/`, `/home/<name>/` — and no
@@ -298,7 +297,16 @@ an ancestor of `refs/remotes/origin/main`. Creating a local commit on main —
 refused; a fast-forward to already-published history (`git pull --ff-only`,
 `fetch` + `merge --ff-only`, `reset --hard origin/main`) is not.
 
-Why this hook type: `--no-verify` skips `pre-commit`, `commit-msg` AND `pre-push` wholesale (`d05ef8ca` and three earlier instances landed on private main that way, past hooks that were verified working but never ran); `reference-transaction` is not skipped by it, so it complements those four gates; server-side branch protection returns HTTP 403 "Upgrade to GitHub Pro" on this private repo. History in the `check-main-ref-transaction.sh` header.
+Why this hook type: `d05ef8ca` (and three earlier instances) landed directly
+on private main via `git commit --no-verify` then `git push --no-verify`,
+which skips `pre-commit`, `commit-msg` AND `pre-push` wholesale — so
+`check-worktree-isolation.sh`, `check-graph-artifact-branch.sh`,
+`check-commit-msg.sh` and `check-push-target.sh` all fire correctly and were
+verified working, but never RAN. `reference-transaction` is not one of the
+hook types `--no-verify` disables, so it complements those four gates rather
+than replacing them. Server-side branch protection is not an option here:
+both the branch-protection and rulesets APIs return HTTP 403 "Upgrade to
+GitHub Pro" on this private repo.
 
 Installation: `.git/hooks/` is untracked, so the tracked script alone is NOT
 the protection. `scripts/hooks/install-main-ref-transaction.sh` (called from
