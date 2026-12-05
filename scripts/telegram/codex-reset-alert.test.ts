@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { alertText, runCodexResetAlert, thresholdPct, type BankValue } from "./codex-reset-alert";
 
 const dir = mkdtempSync(join(tmpdir(), "codex-reset-alert-"));
@@ -182,5 +182,59 @@ describe("CLI", () => {
     const c = cli(100, FUTURE_B, "c", { CODEX_USAGE_CACHE: join(dir, "absent.json"), CODEX_USAGE_PROBE_CMD: "true" });
     expect(c.rerun().status).toBe(0);
     expect(existsSync(c.log)).toBe(false);
+  });
+});
+
+describe("serialized by flock -n on the state lock", () => {
+  const haveFlock = spawnSync("flock", ["--version"]).status === 0;
+  const script = join(import.meta.dir, "codex-reset-alert.ts");
+  const access = join(dir, "flock-access.json");
+  writeFileSync(access, JSON.stringify({ allowFrom: [4242] }));
+  const sender = join(dir, "flock-sender.sh");
+  writeFileSync(sender, '#!/usr/bin/env bash\nprintf "%s\\n" "$2" >> "$STUB_LOG"\n');
+  chmodSync(sender, 0o755);
+  const cache = join(dir, "flock-cache.json");
+  writeFileSync(cache, JSON.stringify({
+    capturedAt: new Date().toISOString(),
+    limits: [{ usedPercent: 100, windowDurationMins: 10080, resetsAt: "2099-02-01T00:00:00.000Z" }],
+  }));
+
+  function setup(tag: string) {
+    const log = join(dir, `flock-sent-${tag}.log`);
+    const env = {
+      PATH: process.env.PATH ?? "",
+      HOME: dir,
+      CODEX_USAGE_CACHE: cache,
+      CODEX_RESET_ALERT_STATE: join(dir, `flock-state-${tag}.json`),
+      MERGE_BLOCK_ALERT_CMD: sender,
+      TELEGRAM_ACCESS_PATH: access,
+      STUB_LOG: log,
+    };
+    const lock = `${env.CODEX_RESET_ALERT_STATE}.lock`;
+    const guarded = () => spawnSync("flock", ["-n", lock, "bun", script], { env, encoding: "utf8", timeout: 30_000 });
+    const holder = () =>
+      new Promise<ReturnType<typeof spawn>>((resolve) => {
+        const child = spawn("flock", ["-n", lock, "sh", "-c", "echo held; cat"], { env, stdio: ["pipe", "pipe", "ignore"] });
+        child.stdout?.once("data", () => resolve(child));
+      });
+    return { log, guarded, holder };
+  }
+
+  test.skipIf(!haveFlock)("a run that finds the lock held skips and sends nothing", async () => {
+    const t = setup("held");
+    const holder = await t.holder();
+    expect(t.guarded().status).toBe(1);
+    expect(existsSync(t.log)).toBe(false);
+    holder.stdin?.end();
+  });
+
+  test.skipIf(!haveFlock)("a lock freed by a killed holder lets the next run send", async () => {
+    const t = setup("killed");
+    const holder = await t.holder();
+    const closed = new Promise((resolve) => holder.once("close", resolve));
+    holder.kill("SIGKILL");
+    await closed;
+    expect(t.guarded().status).toBe(0);
+    expect(readFileSync(t.log, "utf8").trim().split("\n")).toHaveLength(1);
   });
 });
