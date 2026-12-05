@@ -658,7 +658,15 @@ is_ignorable_husk_entry() {
 
 STRAY_LIST_HEAD=5
 STRAY_DISCARD_HEAD=20
-WT_DETAIL_LOG="${HIMMEL_WORKTREE_LOG_DIR:-$(himmel_tmp_root 2>/dev/null || echo /dev/null/none)/worktree-logs}/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+WT_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR:-}"
+if [ -z "$WT_LOG_DIR" ]; then
+    if wt_tmp_root="$(himmel_tmp_root 2>/dev/null)"; then
+        WT_LOG_DIR="$wt_tmp_root/worktree-logs"
+    else
+        WT_LOG_DIR="${HOME:-.}/.himmel/logs"
+    fi
+fi
+WT_DETAIL_LOG="$WT_LOG_DIR/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
 wt_detail_sink() {
     if mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
         printf '%s' "$WT_DETAIL_LOG"
