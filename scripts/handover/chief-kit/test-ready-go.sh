@@ -80,6 +80,7 @@ case "$*" in
     # a keyed title makes ready-check read the head and author; neither stub answers them otherwise and the two bounce the call forever
     "pr view "*"--json headRefOid --jq"*) printf '%s\n' "$READY_STUB_HEAD"; exit 0 ;;
     "pr view "*"--json author"*) printf 'someone\n'; exit 0 ;;
+    "pr view "*"--json baseRefName"*) printf '%s\n' "${STUB_BASE:-}"; exit 0 ;;
     *"contents/scripts/ci/ci-trust-paths.txt"*)
         [ "${STUB_TRUST_LIST_FAIL:-0}" = 1 ] && { echo "boom" >&2; exit 1; }
         printf '^scripts/ci/\n'; exit 0 ;;
@@ -306,6 +307,36 @@ sed 's/GH_READ_QUIET=1 GH="\$GH_BIN"/GH="$GH_BIN"/' "$SCRIPT" > "$CT/scripts/han
 RG_SCRIPT="$CT/scripts/handover/chief-kit/ready-go.sh" ttrun "$tmp/ttroot" GH_STUB_READFAIL=auth STUB_FILE=scripts/check-ci.sh READY_GO_ANCHOR="$ANCHOR_CORE"
 check    "8691 control without GH_READ_QUIET=1: the settings JSON is read with the warning" "$(trust_line)" "TRUST: refused list cannot parse .claude/settings.json on main"
 unset RG_SCRIPT
+
+ANCHOR_INT="$tmp/anchor-int"
+cp -R "$ANCHOR" "$ANCHOR_INT"
+cp "$HERE/../../lib/interaction-gate.sh" "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
+mkdir -p "$ANCHOR_INT/scripts/handover/chief-kit"
+git -C "$ANCHOR_INT" remote set-url origin https://github.com/o/r.git
+git -C "$ANCHOR_INT" config "url.$tmp/origin.git.insteadOf" https://github.com/o/r.git
+cat > "$ANCHOR_INT/scripts/handover/chief-kit/current-base-interaction.sh" <<'IHELPER'
+#!/usr/bin/env bash
+case "${STUB_INTERACTION:-refuse}" in
+    ok) printf 'INTERACTION base=%s class=DISJOINT proof=-\n' "$(git -C "$(dirname "$0")/../../.." ls-remote origin refs/heads/main | cut -f1)"; exit 0 ;;
+    *) printf 'INTERACTION-REFUSED reason=interaction\nNEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove %s %s\n' "$2" "$3"; exit 1 ;;
+esac
+IHELPER
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
+check    "interaction shadow: a refused status never fails the READY" "$RC" "0"
+contains "interaction shadow: the WARN line names the cause" "$OUT" "[WARN] 19. interaction (shadow): interaction"
+contains "interaction shadow: ready-go NEXT names prove before the go.sh line" "$OUT" "NEXT: interaction with main (interaction) - run: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
+contains "interaction shadow: the go.sh line still follows" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=ok run --contract yes --to worker --token tok 77 "$SHA"
+check    "interaction pass: exit 0" "$RC" "0"
+contains "interaction pass: item 19 reports the class" "$OUT" "[PASS] 19. interaction: ok class=DISJOINT"
+lacks    "interaction pass: ready-go adds no interaction NEXT" "$OUT" "NEXT: interaction with main"
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=release STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
+lacks    "interaction scope: a non-default base prints no interaction line" "$OUT" "19. interaction"
+sed 's/^INTERACTION_GATE=shadow/INTERACTION_GATE=enforce/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
+check    "interaction enforce: a refused status fails the READY" "$RC" "4"
+contains "interaction enforce: the FAIL line names the cause" "$OUT" "[FAIL] 19. interaction: interaction"
+lacks    "interaction enforce: no GO line" "$OUT" "SENDMESSAGE"
 
 echo
 [ "$fails" -eq 0 ] && { echo "test-ready-go: all passed"; exit 0; }
