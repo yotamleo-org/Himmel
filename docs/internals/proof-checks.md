@@ -61,3 +61,11 @@ again. A result that could not be recorded leaves its row open and is tried on t
 Output is kept under `~/.himmel/state/proof/runs/` (`HIMMEL_PROOF_STATE_DIR`), readable by
 the owner only: `<KEY>-<row>-<day>-<blob>-PASS|FAIL|expired.log` for a reported result, and
 `<KEY>-latest.log` for the newest run. The runner's own lines name the ticket and the result, never what a check printed.
+
+## Shipped checks
+
+| Check | Reads |
+|---|---|
+| `scripts/proof/checks/himmel/11738.sh` | signature records against `round-status --all`: no signed key reads `next=closure` |
+| `scripts/proof/checks/himmel/11774.sh` | the owed ledger: row `o987` is closed on a real commit |
+| `scripts/proof/checks/himmel/11922.sh` | a judge scratch directory under the home disk temp root since the fix merged |
