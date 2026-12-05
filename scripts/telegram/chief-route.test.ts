@@ -3022,6 +3022,7 @@ test.each([
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
   const rounds = ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round");
   expect(rounds.map((r) => r.round)).toEqual([1, 2]);
+  if (changed.includes("(major)")) expect(rounds[1].findings).toMatchObject([{ id: "n1", severity: "major" }]);
   if (changed.includes("operator-critical")) expect(rounds[1].findings).toMatchObject([{ id: "n1", critical: "spend-grant" }]);
   writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, changed));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);

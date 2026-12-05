@@ -1351,7 +1351,7 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
   });
 }
 
-const coreSha = (text: string) => returnSha(text.split("\n").map(l => /^READ(?:-SHA256)?(?:\s|$)/.test(l) ? l.replace(/[0-9a-f]{64}/g, "0".repeat(64)) : l).join("\n"));
+const coreSha = (text: string) => returnSha(text.split("\n").map(l => l.replace(/^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`).replace(/^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/, `$1${"0".repeat(64)}`)).join("\n"));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
