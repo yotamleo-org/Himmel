@@ -13,10 +13,7 @@
 # execs THAT copy, which makes the decision. A PR therefore cannot narrow its
 # own selection except by editing one of those files — and every one of them
 # is a trust path, which forces `full` here and a trust-reviewed GO at merge.
-# A two-parent merge head diffs against its first parent when that parent
-# descends from the given base and sits on the default branch, so a stale
-# webhook base is not blamed on the PR. A base that predates this script
-# decides `full`. Under SUITE_TIER_MODE=pr a
+# A base that predates this script decides `full`. Under SUITE_TIER_MODE=pr a
 # trust path forces `full` only when it is a selector-integrity path (below).
 #
 # Output, one `key value` per line, in this order:
