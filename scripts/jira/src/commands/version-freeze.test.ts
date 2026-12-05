@@ -15,7 +15,7 @@ vi.mock('./admissions-ledger.js', () => ({ appendAdmission: vi.fn(), readAdmissi
 import { request } from '../client.js';
 import { appendAdmission, readAdmissions } from './admissions-ledger.js';
 import { execFileSync } from 'node:child_process';
-import { registerVersionFreeze, probes, mainCiGreen, parseFrozen, owedOpenDefault, bucketDefault } from './version-freeze.js';
+import { registerVersionFreeze, searchKeys, probes, mainCiGreen, parseFrozen, owedOpenDefault, bucketDefault } from './version-freeze.js';
 import { leaveCheck, type Leave } from '../release/leave.js';
 import { mechanismOf, requestedSet } from '../release/version-writes.js';
 import type { OperatorRow } from '../release/types.js';
@@ -178,6 +178,50 @@ describe('version-freeze / version-ready / version-defer', () => {
     });
     await run(['version-ready', 'v1.1.3']);
     expect(out()).toMatch(/FAIL\s+frozen-set.*open: HIM-2/);
+  });
+
+  describe('searchKeys batching', () => {
+    const keys = Array.from({ length: 120 }, (_, i) => `HIM-${i + 1}`);
+    const jqlOf = (c: unknown[]) => decodeURIComponent(String(c[1]).split('jql=')[1].split('&')[0]);
+    const inList = (jql: string) => (/key in \(([^)]*)\)/.exec(jql)?.[1] ?? '').split(',').filter(Boolean);
+    const answer = (jql: string) => {
+      const ks = inList(jql).length > 0 ? inList(jql) : [/^key = (\S+)/.exec(jql)![1]];
+      const issues = ks.map((k) => issue(k, 'done'));
+      return { issues, total: issues.length };
+    };
+
+    it('splits 120 keys into batches of at most 50 and merges without duplicates', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => answer(decodeURIComponent(path.split('jql=')[1].split('&')[0])));
+      const found = await searchKeys([...keys, 'HIM-1', 'HIM-2']);
+      const sent = mockRequest.mock.calls.map((c) => inList(jqlOf(c)));
+      expect(sent.length).toBe(3);
+      expect(Math.max(...sent.map((b) => b.length))).toBeLessThanOrEqual(50);
+      expect(found.map((i) => i.key)).toEqual(keys);
+    });
+
+    it('an HTTP 400 in one batch falls back per key for that batch only', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
+        if (inList(jql).includes('HIM-60')) throw new Error('HTTP 400: gone');
+        if (jql === 'key = HIM-60') throw new Error('HTTP 400: gone');
+        return answer(jql);
+      });
+      const found = await searchKeys(keys);
+      expect(found.map((i) => i.key)).toEqual(keys.filter((k) => k !== 'HIM-60'));
+      const perKey = mockRequest.mock.calls.map((c) => jqlOf(c)).filter((j) => j.startsWith('key = '));
+      expect(perKey.length).toBe(50);
+    });
+
+    it('an HTTP 414 on a batch bisects it instead of failing', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
+        if (inList(jql).length > 20) throw new Error('HTTP 414: URI Too Long');
+        return answer(jql);
+      });
+      const found = await searchKeys(keys);
+      expect(found.map((i) => i.key)).toEqual(keys);
+      expect(mockRequest.mock.calls.map((c) => jqlOf(c)).some((j) => j.startsWith('key = '))).toBe(false);
+    });
   });
 
   it('the done-fold query also catches a Done frozen key whose fixVersion is empty', async () => {
