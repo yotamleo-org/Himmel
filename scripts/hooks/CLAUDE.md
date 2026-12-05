@@ -92,7 +92,7 @@ frozen because a second sanctioned writer (the trust ledger) adds entries. A
 hardcoded count is a wall the next capability that adds a hook has to climb.
 
 ## Merging a hook addition
-A hook listed twice in one chain, or an inventory run repeated, fails `wire-hook-bash.mjs --check`. [enforced: hook-lib-node-suites]
+A hook listed twice in one chain, or an inventory run of two or more hooks repeated, fails `wire-hook-bash.mjs --check`. [enforced: hook-lib-node-suites]
 Before concluding the repo is broken, check whether your branch is behind main. `check_cNN()` ID clashes: `check-doctor-check-ids.sh`.
 
 ## Making a hook actually change behaviour

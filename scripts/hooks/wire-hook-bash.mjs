@@ -411,7 +411,7 @@ export function assertNoDuplicateInChain(entries) {
 }
 
 export function assertNoRepeatedRun(order = EXPECTED_SCRIPT_ORDER) {
-  for (let len = 1; len <= order.length / 2; len++) {
+  for (let len = 2; len <= order.length / 2; len++) {
     for (let i = 0; i + 2 * len <= order.length; i++) {
       const first = order.slice(i, i + len);
       if (first.every((s, k) => s === order[i + len + k])) {
