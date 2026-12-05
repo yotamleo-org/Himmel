@@ -36,7 +36,6 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
 const NWO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
-const SHA_RE = /^[0-9a-f]{40}$/;
 const NODE_ID_RE = /^[A-Za-z0-9_=-]{1,200}$/;
 const TICKET_RE = /[A-Z][A-Z0-9]+-\d+/;
 const attempt = (fn) => { try { fn(); } catch { return false; } return true; };
@@ -529,7 +528,8 @@ export function pollOnce(cfg) {
   for (const [kind, fact] of broadcasts) {
     for (const [id] of active) items.push(item(cfg, rules, { kind, fact, chief: id, chiefSuffix: id }, false, now));
   }
-  const t3Items = chiefs && !firstRun ? t3FailItems(cfg, rules, chiefs, now, hb) : [];
+  const t3Seen = chiefs ? t3FailItems(cfg, rules, chiefs, now, hb) : [];
+  const t3Items = firstRun ? [] : t3Seen;
   items.push(...t3Items);
 
   st.open = { ...st.open, ...nextOpen };
@@ -541,7 +541,7 @@ export function pollOnce(cfg) {
   }
   st.baselined = true;
   persist(cfg, st);
-  if (live && t3Items.seenText) writeAtomic(cfg.t3failSeen, t3Items.seenText);
+  if (t3Seen.seenText) writeAtomic(cfg.t3failSeen, t3Seen.seenText);
 
   if (live && chiefs) {
     for (const it of st.pending) if (!it.chief || !chiefs[it.chief]) it.chief = it.nwo ? route(chiefs, it.nwo, it.pr, it.ticket || '') : null;

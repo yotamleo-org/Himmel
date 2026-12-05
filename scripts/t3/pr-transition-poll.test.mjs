@@ -509,6 +509,24 @@ test('T3_FAIL rows from the helper are forwarded once per (thread, run) as p1 to
   assert.match(fails[0].arg, /thread=thr-9 run=run-1 class=safety_refusal/);
 });
 
+test('shadow runs baseline the historical T3_FAIL rows, log a new one once, and going live forwards neither', () => {
+  const fx = fixture({ chiefs: { c1: t3chief({ doc: join(tmpdir(), 'chief-doc.md') }) }, t3fail: true });
+  writeFileSync(join(fx.d, 't3fail.rows'), 'TKT-1 thr-old run-0 safety_refusal E42 -\n');
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  poll(fx, T0 + 60);
+  writeFileSync(join(fx.d, 't3fail.rows'), 'TKT-1 thr-old run-0 safety_refusal E42 -\nTKT-2 thr-new run-1 safety_refusal E42 -\n');
+  poll(fx, T0 + 120);
+  poll(fx, T0 + 180);
+  poll(fx, T0 + 240);
+  const shadow = readFileSync(fx.pp('shadow.log'), 'utf8');
+  assert.equal(shadow.includes('thr-old'), false);
+  assert.equal(shadow.split('\n').filter((l) => l.includes('thr-new')).length, 1);
+  goLive(fx, T0 + 300);
+  poll(fx, T0 + 360);
+  assert.equal(readState(fx).pending.filter((i) => i.kind === 'T3_FAIL').length, 0);
+});
+
 test('--enable refuses with no active chief; --disable removes the flag and calls systemctl; run cycles never touch enabled', () => {
   const fx = fixture();
   assert.equal(main(['--enable'], fx.env), 1);

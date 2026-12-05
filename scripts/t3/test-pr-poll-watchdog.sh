@@ -11,6 +11,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 export PR_POLL_STATE_DIR="$T/pp" CP_STATE_DIR="$T/cp"
 mkdir -p "$T/pp" "$T/cp" "$T/consoles"
 printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/pages.log"\n' "$T" > "$T/page.sh"
+# read-sink-ok: the stub only reads the message file the watchdog hands it, inside this test's temp dir
 printf '#!/bin/sh\nprintf "%%s %%s %%s\\n" "$2" "$3" "$(cat "$4")" >> "%s/sends.log"\n' "$T" > "$T/send.sh"
 printf '#!/bin/sh\ncat "%s/threads.json"\n' "$T" > "$T/tl.sh"
 printf '#!/bin/sh\n[ -f "%s/unit-failed" ]\n' "$T" > "$T/uf.sh"
@@ -120,6 +121,14 @@ rm -f "$T/pp/enabled"
 run $NOW0 >/dev/null
 [ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
 
+UNITS="$HERE/../station-ops/units"
+for u in himmel-pr-poll.service himmel-pr-poll-watchdog.service; do
+    miss=""
+    for v in PR_POLL_GH PR_POLL_T3_SEND PR_POLL_THREAD_LIST PR_POLL_T3_FAIL_ROWS PR_POLL_SYSTEMCTL PR_POLL_UNIT_FAILED PR_POLL_NOW CHIEF_WAIT_PAGE_CMD PR_POLL_STATE_DIR CP_STATE_DIR; do
+        grep -E '^UnsetEnvironment=' "$UNITS/$u" | grep -qw "$v" || miss="$miss $v"
+    done
+    [ -z "$miss" ] && ok "$u strips the command seams the env file could inject" || bad "$u leaves seams settable:$miss"
+done
 
 if command -v node >/dev/null 2>&1; then
     node --test "$HERE/pr-transition-poll.test.mjs" > "$T/node-suite.log" 2>&1 && ok "the poller node suite (pr-transition-poll.test.mjs) passes" || bad "poller node suite: $(tail -20 "$T/node-suite.log")"

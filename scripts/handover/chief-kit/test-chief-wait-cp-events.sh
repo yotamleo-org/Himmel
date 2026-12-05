@@ -140,6 +140,35 @@ check "(ride) and does not wake" "0" "$(grep -c '^WAKE ' "$WORK/ride.out")"
 check "(ride) the cursor passes it" "1" "$(tr -d '[:space:]' < "$I.wait.cp-cursor")"
 stop_waiter "$WPID"
 
+I="$(new_inbox rideorder)"; register_active "$I"
+evt "$I" 1 ride "$(date +%s)" 120 CLOSED "CLOSED acme/app#9"
+mkdir -p "$WORK/shim"
+cat > "$WORK/shim/date" <<'EOF'
+#!/bin/sh
+if [ -e "$SHIM_INBOX.wait.cp-cursor" ] && [ ! -s "$SHIM_INBOX.wait.housekeeping.since" ] && [ ! -e "$SHIM_INBOX.wait.housekeeping" ]; then echo cursor-before-buffer >> "$SHIM_TRACE"; fi
+exec /usr/bin/date "$@"
+EOF
+chmod +x "$WORK/shim/date"
+SHIM_INBOX="$I" SHIM_TRACE="$WORK/shim.trace"; export SHIM_INBOX SHIM_TRACE
+OLD_PATH="$PATH"; PATH="$WORK/shim:$PATH"
+start "$I" "$WORK/rideorder.out"
+PATH="$OLD_PATH"
+wait_file "$I.wait.housekeeping" "cp-ride" || fail "(ride order) no housekeeping buffer row"
+wait_file "$I.wait.cp-cursor" "1" || fail "(ride order) the cursor never passed the file"
+check "(ride order) the ride row is buffered before the cursor moves" "0" "$(touch "$WORK/shim.trace"; grep -c '^cursor-before-buffer' "$WORK/shim.trace")"
+stop_waiter "$WPID"
+
+I="$(new_inbox hungconfirm)"; register_active "$I"
+evt "$I" 1 p0 "$(date +%s)" 120 CONFLICT "CONFLICT acme/app#7 head=$HEAD40"
+printf '#!/bin/sh\nsleep 120\n' > "$STUB/hang-target.sh"
+CHIEF_WAIT_CHIEF_TARGET="$STUB/hang-target.sh"; export CHIEF_WAIT_CHIEF_TARGET
+start "$I" "$WORK/hung.out"
+unset CHIEF_WAIT_CHIEF_TARGET
+wait_exit "$WPID" 200
+check "(confirm) a hung registry confirm does not stall waiter startup: the p0 still wakes" "WAKE cp-pr CONFLICT" "$(grep '^WAKE ' "$WORK/hung.out" | head -n 1)"
+check "(confirm) and the hung confirm is reported unconfirmed" "1" "$(grep -c '^WARN cp-target-unconfirmed' "$WORK/hung.out.err")"
+stop_waiter "$WPID"
+
 I="$(new_inbox pendevt)"; register_active "$I" pending
 evt "$I" 1 p0 "$(date +%s)" 120 CONFLICT "CONFLICT acme/app#7 head=$HEAD40"
 start "$I" "$WORK/pendevt.out"

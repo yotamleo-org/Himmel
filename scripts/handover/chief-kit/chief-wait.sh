@@ -792,7 +792,7 @@ cp_cursor_file="$inbox.wait.cp-cursor"
 cp_flag_file="${PR_POLL_STATE_DIR:-$HOME/.himmel/state/pr-poll}/watchdog.P0.flag"
 cp_flag_seen="$inbox.wait.cp-flagseen"
 cp_healthy_sh="${CHIEF_WAIT_PR_POLL_HEALTHY:-$REPO/scripts/lib/pr-poll-healthy.sh}"
-if grep -qF -- "$inbox" "$cp_dir/chief-target.json" 2>/dev/null && ! bash "${CHIEF_WAIT_CHIEF_TARGET:-$HERE/chief-target.sh}" confirm --inbox "$inbox" >/dev/null 2>&1 9>&-; then
+if grep -qF -- "$inbox" "$cp_dir/chief-target.json" 2>/dev/null && ! timeout -k 2 10 bash "${CHIEF_WAIT_CHIEF_TARGET:-$HERE/chief-target.sh}" confirm --inbox "$inbox" >/dev/null 2>&1 9>&-; then
     echo "WARN cp-target-unconfirmed $inbox" >&2
 fi
 
@@ -3510,9 +3510,12 @@ cp_events_wake() {
     if [ "$n_p0" -eq 0 ]; then
         if [ "$n_p1" -eq 0 ]; then
             [ "$n_ride" -gt 0 ] || return 1
+            if housekeeping_add cp-ride "$all_kinds"; then
+                printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
+                return 0
+            fi
             printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
-            housekeeping_add cp-ride "$all_kinds" || return 1
-            return 0
+            return 1
         fi
         [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || return 1
     fi
