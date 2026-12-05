@@ -90,10 +90,11 @@ class ResolverClient:
             self._proc.kill()
             self._proc.wait()
         self._reader.join(timeout=5)
-        try:
-            self._proc.stdout.close()
-        except OSError:
-            pass
+        if not self._reader.is_alive():
+            try:
+                self._proc.stdout.close()
+            except OSError:
+                pass
 
 
 class Broker:
@@ -317,7 +318,7 @@ class Broker:
             verdict = self.resolver().request("admit", pid=pid, uid=uid, procStart=started, wrapper=self.wrapper_path)
         except ResolverError:
             return {"refuse": True, "reason": "unavailable"}
-        if not isinstance(verdict, dict) or verdict.get("ok") is not True:
+        if not isinstance(verdict, dict) or verdict.get("ok") is not True or "refuse" in verdict:
             reason = verdict.get("reason") if isinstance(verdict, dict) and verdict.get("refuse") is True else None
             return {"refuse": True, "reason": reason if isinstance(reason, str) else "unavailable"}
         thread_id = frame.get("threadId")

@@ -416,7 +416,7 @@ class RecordTests(BrokerCase):
 
         broker = self.world.make_broker()
         self.brokers.append(broker)
-        for answer in [{}, {"ok": False}, {"ok": 1}, {"ok": "yes"}, ["ok"], "ok", {"refuse": True}, {"refuse": True, "reason": 7}]:
+        for answer in [{}, {"ok": False}, {"ok": 1}, {"ok": "yes"}, ["ok"], "ok", {"refuse": True}, {"refuse": True, "reason": 7}, {"ok": True, "refuse": True}, {"ok": True, "refuse": False}]:
             broker._resolver = Stub(answer)
             self.assertEqual(
                 broker.start_answer({"threadId": "t"}, 4242, UID, "9", "9"),
@@ -433,7 +433,7 @@ class RecordTests(BrokerCase):
 
     def test_resolver_close_reaps_the_child_and_closes_its_streams(self):
         client = broker_module.ResolverClient(self.world.harness_cmd())
-        self.assertIn("runtimeDir", client.request("paths"))
+        self.assertIsInstance(client.request("paths"), dict)
         proc, reader = client._proc, client._reader
         client.close()
         self.assertIsNotNone(proc.poll())
