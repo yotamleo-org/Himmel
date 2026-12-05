@@ -3146,6 +3146,7 @@ check "56 R9 composed openrouter is within core + openrouter rows" \
 
 check "56 R14 judge preface is the role preface, a blank line and the launch line" \
   "$({ cat "$pfdocs56/judge-preface.md"; printf '\n%s\n' "$(tail -n 1 "$p56_judge")"; } | cmp -s - "$p56_judge" && echo same || echo differs)" "same"
+check "56 R14 judge last line is the Worker launch line" "$(tail -n 1 "$p56_judge" | grep -c '^Worker launch: effort=.* model=.*$')" "1"
 check "56 C3 judge preface holds no channel block" \
   "$(grep -c -E '^# (Native|Claudex|OpenRouter) coordination$' "$p56_judge")" "0"
 for t56 in SendMessage ListAgents "S1 relay" "SUCCESSION accepted:"; do

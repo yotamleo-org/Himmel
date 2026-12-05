@@ -29,8 +29,8 @@ most three times. After two hours without GO, write a resume brief. Post
 `BLOCKED go-wait: <pr> <head> resume <brief path>` as your newest bullet,
 release the queue lock and end your turn without `WRAPPED`. The chief's waiter
 keeps re-nudging the chief on that `BLOCKED`, and the chief's GO or a relaunch
-from the brief resumes you. A GO quoted in a brief is not a new authorization. This hold is your only
-permitted stop; the other stops are the standing preface's.
+from the brief resumes you. A GO quoted in a brief is not a new authorization. This GO-wait is your only
+permitted hold; the standing preface's other stops still apply.
 
 Merge-forward (never past a red you introduced) is
 `worker-sections/ci-red.md`; after merge, run `git -C <primary> pull --ff-only`.
