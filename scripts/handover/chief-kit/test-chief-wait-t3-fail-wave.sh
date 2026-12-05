@@ -257,6 +257,17 @@ wait_exit "$WPID"
 check "(S8) the kill-switch flushes an already persisted wave as individual wakes at once" \
     "0|WAKE t3-failed $KP-901 ta run=run:ta:1 class=rate_limit code=429|WAKE t3-failed $KP-902 tb run=run:tb:1 class=rate_limit code=429" \
     "$rc|$(wakes "$WORK/s8c.out")"
+check "(S8) the flushed wave state is gone" "" "$(ls "$I.wait.t3fail.state" 2>/dev/null)"
+stop_waiter "$WPID"
+
+reset_case
+row 903 tc run:tc:1 rate_limit 429 > "$STUB/tf.out"
+plain s8d
+printf '%s %s\n%s\n' "$T0" "$T0" "$KP-901 ta run:ta:1 rate_limit 429 -" > "$I.wait.t3fail.state"
+HIMMEL_T3_FAIL_WAVE_OFF=1 start "$I" "$WORK/s8d.out" --doc "$FD"
+wait_exit "$WPID"
+check "(S8) a fresh failure never postpones an older persisted wave under the kill-switch" \
+    "WAKE t3-failed $KP-901 ta run=run:ta:1 class=rate_limit code=429|WAKE t3-failed $KP-903 tc run=run:tc:1 class=rate_limit code=429" "$(wakes "$WORK/s8d.out")"
 stop_waiter "$WPID"
 
 reset_case
@@ -300,13 +311,25 @@ two_rows() { [ "$(sed 1d "$I.wait.t3fail.state" | wc -l | tr -d '[:space:]')" -g
 wait_cond two_rows || fail "(S12) the second failure never joined the wave"
 set_now $((T0 + 30))
 passes="$(calls)"
-more_calls() { [ "$(calls)" -gt "$passes" ]; }
+more_calls() { [ "$(calls)" -gt "$((passes + 1))" ]; }
 wait_cond more_calls || fail "(S12) no further sampled pass ran"
 check "(S12) 30 s after the first and 15 s after the latest failure the wave is still open" "running|0" "$(still_running "$WPID")|$(nwakes "$WORK/s12.out")"
 set_now $((T0 + 36))
 wait_exit "$WPID"
 check "(S12) a new failure extended the quiet window; the wave flushes 21 s after the latest" \
     "WAKE t3-failed-batch count=2 classes=rate_limit,provider_error threads=$KP-901@ta,$KP-902@tb" "$(wakes "$WORK/s12.out")"
+stop_waiter "$WPID"
+
+reset_case
+row 901 ta run:ta:1 rate_limit 429 > "$STUB/tf.out"
+plain s13
+printf '%s %s\n%s\n' "$T0" "$T0" "$KP-901 ta run:ta:1 rate_limit 429 -" > "$I.wait.t3fail.state"
+start "$I" "$WORK/s13.out" --doc "$FD"
+wait_cond have_calls 2 || fail "(S13) the helper did not run twice"
+set_now $((T0 + 21))
+wait_exit "$WPID"
+check "(S13) a run already in the persisted wave is not added a second time after a crash before the seen write" \
+    "WAKE t3-failed $KP-901 ta run=run:ta:1 class=rate_limit code=429" "$(wakes "$WORK/s13.out")"
 stop_waiter "$WPID"
 
 printf '\n%s failure(s)\n' "$fails"

@@ -3703,6 +3703,10 @@ t3f_pull() {
         if ! { t3_tok "$id" && t3_tok "$run" && t3_tok "$cls" && t3_tok "$code"; }; then continue; fi
         [[ "$reset" =~ ^(-|[0-9][0-9TZ:.+-]*)$ ]] || continue
         grep -qxF -- "$id $run" "$t3f_seen" 2>/dev/null && continue
+        if sed 1d "$t3f_state" 2>/dev/null | awk -v p="$id $run" '$2 " " $3 == p { found = 1 } END { exit !found }'; then
+            seen_add="$seen_add$id $run"$'\n'
+            continue
+        fi
         case $'\n'"$seen_add" in *$'\n'"$id $run"$'\n'*) continue ;; esac
         seen_add="$seen_add$id $run"$'\n'
         key="$id $cls $code"
@@ -3732,19 +3736,21 @@ EOF
     printf '%s\n' "$last_next" | awk 'NF' | atomic_write "$t3f_last" 2>/dev/null
 }
 t3_fail_step() {
-    local now first lastadd wave max rows out
+    local now first lastadd wave max rows out="" pend=""
     [ -n "$console_doc" ] || return 1
-    if [ -n "$1" ]; then
-        out="$(t3f_pull)"
-        [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+    if [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" = 1 ] && [ -s "$t3f_state" ]; then
+        rows="$(sed 1d "$t3f_state")"
+        rm -f "$t3f_state"
+        pend="$(t3f_each "$rows")"
+    fi
+    if [ -n "$1" ]; then out="$(t3f_pull)"; fi
+    if [ -n "$pend$out" ]; then
+        [ -z "$pend" ] || printf '%s\n' "$pend"
+        [ -z "$out" ] || printf '%s\n' "$out"
+        return 0
     fi
     [ -s "$t3f_state" ] || return 1
     rows="$(sed 1d "$t3f_state")"
-    if [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" = 1 ]; then
-        rm -f "$t3f_state"
-        t3f_each "$rows"
-        return 0
-    fi
     now="$(stuck_now)"
     IFS=' ' read -r first lastadd < "$t3f_state"
     first="$(t3f_num "$first" "$now")"; lastadd="$(t3f_num "$lastadd" "$now")"
