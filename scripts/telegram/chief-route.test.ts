@@ -3028,6 +3028,24 @@ test("R-resave: a return sealed to page A, re-saved with a fixed sha and sealed 
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
+test("R-resave: when two rounds share a verdict file, a re-save binds to the latest round and verifies", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-l.md`); const html = join(t.dir, `${ROUND_KEY}-l.html`);
+  const before = front(ROUND_KEY, "# L\n"); const mdText = front(ROUND_KEY, "# L edited\n"); const htmlText = "<h1>L</h1>\n"; writeFileSync(md, before); writeFileSync(html, htmlText);
+  const v = `${md}.critic-spec-r1.md`; const bad = `READ-SHA256 ${"d".repeat(64)} ${html}`;
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(before)} ${md}`, bad));
+  expect((await seal(v, md, sha(before))).code).toBe(0);
+  writeFileSync(md, mdText); writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, bad));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${sha(htmlText)} ${html}`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  const rows = ledgerRows(t.specs, ROUND_KEY); const rounds = rows.filter((r) => r.row === "round");
+  expect(rounds.map((r) => r.round)).toEqual([1, 2]);
+  expect(rows.filter((r) => r.row === "seal")).toMatchObject([{ return_sha: rounds[1].return_sha, read_path: html }]);
+  const verify = await routeCli("ledger-verify", v, "--spec", md);
+  expect(verify.err).toBe(""); expect(verify.code).toBe(0);
+});
+
 test("R-resave: a page sealed, edited, and re-sealed under a return re-saved with its new sha is a new round", async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const md = join(t.dir, `${ROUND_KEY}-e.md`); const before = front(ROUND_KEY, "# E\n"); const after = front(ROUND_KEY, "# E edited\n"); writeFileSync(md, before);

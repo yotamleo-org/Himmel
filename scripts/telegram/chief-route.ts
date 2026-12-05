@@ -1353,19 +1353,18 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => l.replace(/^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`).replace(/^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/, `$1${"0".repeat(64)}`)).join("\n"));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
-async function priorRound(t: SealTarget, rows: Rows): Promise<LedgerRow | undefined> {
+async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
   const same = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.return_sha === sum);
   if (same) return same;
-  const pageSha = sha256(await readFile(t.page));
   const resealed = (r: LedgerRow) => [r, ...rows.filter(x => x.row === "seal" && x.return_sha === r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
-  return rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v && !resealed(r));
+  return rows.filter(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v && !resealed(r)).at(-1);
 }
 
-async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
+async function admit(t: SealTarget, rows: Rows, known?: { prior: LedgerRow | undefined }): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
-  const prior = await priorRound(t, rows);
+  const prior = known ? known.prior : await priorRound(t, rows, sha256(await readFile(t.page)));
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
     if (prior?.mode === "closure") await closureCheck(t.specs, t.key, prior.critic, Number(prior.round), rows, null, t.page, from);
     return null;
@@ -1438,11 +1437,12 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
     if (await readCritic(t.v) !== t.text) throw new Error(`${t.v} changed before its seal`);
     const bytes = await readFile(t.page); const readSha = sha256(bytes); const sum = returnSha(t.text);
     const rows = await loadLedger(t.specs, t.key);
-    const admitted = await admit(t, rows);
+    const known = { prior: await priorRound(t, rows, readSha) };
+    const admitted = await admit(t, rows, known);
     const file = join(ledgerDirOf(t.specs), ledgerEntryNames(t.key).file);
     if (admitted === null) {
       await snapshotBytes(t.specs, t.key, bytes, readSha);
-      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String((await priorRound(t, rows))?.return_sha ?? sum), read_path: t.page, read_sha: readSha })}\n`);
+      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String(known.prior?.return_sha ?? sum), read_path: t.page, read_sha: readSha })}\n`);
       return;
     }
     if (!seedOf(rows) && !rows.some(r => r.row === "round") && !namesTicket(await readFile(t.governing, "utf8"), t.key)) throw new Error(`${t.governing}: front matter has no tickets: line naming ${t.key}`);
