@@ -51,16 +51,33 @@ def runner(path):
     return ["node", "--test", path] if path.endswith((".mjs", ".js", ".cjs", ".ts")) else ["python3", "-I", path]
 
 
+def scrubbed_env(scratch):
+    """No operator variables reach agent-written code: a fixed handful plus a scratch HOME and TMPDIR."""
+    env = {"HOME": os.path.join(scratch, "home"), "TMPDIR": scratch, "GIT_CONFIG_GLOBAL": "/dev/null", "LANG": "C.UTF-8", "TERM": "dumb"}
+    for k in ("PATH", "USER"):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    return env
+
+
+def sandboxed(cmd, tree, scratch):
+    """Agent-written code runs with the host's home hidden, only the tree and scratch writable, and no network."""
+    if not shutil.which("bwrap"):
+        raise SystemExit("bwrap is not installed: grading runs agent-written code and refuses to do it unsandboxed")
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/home", "--tmpfs", "/tmp",
+            "--bind", tree, tree, "--bind", scratch, scratch, "--unshare-net", "--die-with-parent", "--chdir", tree, *cmd]
+
+
 def run_tests(tree, spec, scratch):
     labels = {}
-    env = dict(os.environ, TMPDIR=scratch, HOME=os.path.join(scratch, "home"), GIT_CONFIG_GLOBAL="/dev/null")
-    os.makedirs(env["HOME"], exist_ok=True)
-    for rel in spec["test_files"]:
+    os.makedirs(os.path.join(scratch, "home"), exist_ok=True)
+    env = scrubbed_env(scratch)
+    for rel in spec["run_files"]:
         if not os.path.exists(os.path.join(tree, rel)):
             labels[f"missing {rel}"] = False
             continue
         try:
-            p = subprocess.run(runner(rel), cwd=tree, capture_output=True, text=True, timeout=900, env=env)
+            p = subprocess.run(sandboxed(runner(rel), tree, scratch), cwd=tree, capture_output=True, text=True, timeout=900, env=env)
             rc, out = p.returncode, p.stdout + p.stderr
         except subprocess.TimeoutExpired:
             rc, out = 124, ""
@@ -88,7 +105,8 @@ def lints_ok(repo, arm_commit):
 
 def main(argv):
     cmd, spec_path = argv[0], argv[1]
-    spec = json.load(open(spec_path))
+    with open(spec_path) as f:
+        spec = json.load(f)
     if cmd == "expect":
         repo, trees = argv[2:4]
         sol = os.path.join(trees, "expected", spec["task"])
@@ -96,10 +114,14 @@ def main(argv):
         os.makedirs(sol)
         arch = subprocess.Popen(["git", "-C", repo, "archive", spec["sha"]], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", sol], stdin=arch.stdout, check=True)
+        arch.stdout.close()
         labels = run_tests(sol, spec, os.path.join(trees, "scratch-expect"))
         exp = sorted(k for k, v in labels.items() if v)
-        json.dump(exp, open(os.path.join(trees, f"expected-{spec['task']}.json"), "w"), indent=1)
         print(f"{spec['task']}: {len(exp)} expected labels, {len(labels) - len(exp)} failing on the real tree (dropped)")
+        if not exp:
+            sys.exit(f"{spec['task']}: no test passes on the real PR's tree, so the task cannot be graded: pick another")
+        with open(os.path.join(trees, f"expected-{spec['task']}.json"), "w") as f:
+            json.dump(exp, f, indent=1)
     elif cmd == "grade":
         run, trees = argv[2:4]
         g = os.path.join(run, "grade")
@@ -114,10 +136,13 @@ def main(argv):
         lint = lints_ok(repo, arm_commit)
         overlay_hidden(repo, spec, os.path.join(trees, "solution", spec["task"]))
         got = run_tests(repo, spec, os.path.join(g, "tmp"))
-        expected = json.load(open(os.path.join(trees, f"expected-{spec['task']}.json")))
+        with open(os.path.join(trees, f"expected-{spec['task']}.json")) as f:
+            expected = json.load(f)
+        if not expected:
+            sys.exit(f"{spec['task']}: the expected-label list is empty")
         score = probe_score(expected, got, lint)
-        json.dump({"task": spec["task"], "probe": score, "lints_ok": lint, "failed": [k for k in expected if not got.get(k)][:60]},
-                  open(os.path.join(g, "scores.json"), "w"), indent=1)
+        with open(os.path.join(g, "scores.json"), "w") as f:
+            json.dump({"task": spec["task"], "probe": score, "lints_ok": lint, "failed": [k for k in expected if not got.get(k)][:60]}, f, indent=1)
         shutil.rmtree(repo, ignore_errors=True)
         print(f"{run}: probe={score} lints_ok={lint}")
     else:

@@ -4,6 +4,7 @@ usage: scoring.py pilot <score> <score>              the two arm C runs of a tas
        scoring.py <prereg.json> <runs.json> [<prune-scope.tsv>]
 runs.json: a list of {"task", "arm", "rep", "probe", "judge"}; probe is 0..16, judge 0..4.
 Prints one JSON object: a verdict per task (no task vetoes another), the root check, the top-ups owed.
+A verdict is given only when every arm it compares has its three runs (five after a top-up).
 """
 import json
 import statistics
@@ -25,14 +26,31 @@ def total(probe, judge):
     return round(probe + judge, 2)
 
 
-def _scores(runs, task, arm):
-    return sorted(total(r["probe"], r["judge"]) for r in runs if r["task"] == task and r["arm"] == arm)
+def check_runs(runs):
+    """One row per (task, arm, rep); a repeated identity would count one run twice."""
+    seen = set()
+    for r in runs:
+        k = (r["task"], r["arm"], r["rep"])
+        if k in seen:
+            raise ValueError(f"run counted twice: {k}")
+        seen.add(k)
+        total(r["probe"], r["judge"])
+
+
+def _scores(runs, task, arm, first=None):
+    """Totals of an arm's runs, in rep order; `first` keeps only the first n reps."""
+    rows = sorted((r for r in runs if r["task"] == task and r["arm"] == arm), key=lambda r: r["rep"])
+    if first is not None:
+        rows = rows[:first]
+    return sorted(total(r["probe"], r["judge"]) for r in rows)
 
 
 def pilot_verdict(scores):
     """Two runs of arm C: the task is used only when both score 15 or less."""
     if len(scores) != RULE["pilot_runs"]:
         raise ValueError(f"a pilot is exactly {RULE['pilot_runs']} runs, got {len(scores)}")
+    if any(not 0 <= s <= RULE["points"] for s in scores):
+        raise ValueError(f"pilot score outside 0..{RULE['points']}: {scores}")
     return "use" if all(s <= RULE["pilot_max_score"] for s in scores) else "replace"
 
 
@@ -53,25 +71,37 @@ def close_call(a, b):
     return abs(statistics.median(a) - statistics.median(b)) < RULE["closecall_gap"] and max(a[0], b[0]) <= min(a[-1], b[-1])
 
 
-def topup_owed(runs, task):
-    """Every arm of the task gets two more runs, once, when any compared pair is a close call."""
-    arms = {a: _scores(runs, task, a) for a in "ABC"}
-    if any(len(v) > RULE["runs_per_arm"] for v in arms.values()):
+def topup_triggered(runs, task):
+    """Decided on the first three runs of each arm, so it stays decided after the extra runs come in."""
+    first = {a: _scores(runs, task, a, RULE["runs_per_arm"]) for a in "ABC"}
+    if any(len(v) < RULE["runs_per_arm"] for v in first.values()):
         return False
-    return any(close_call(arms[x], arms[y]) for x, y in RULE["pairs"])
+    return any(close_call(first[x], first[y]) for x, y in RULE["pairs"])
+
+
+def target_runs(runs, task):
+    return RULE["runs_per_arm"] + (RULE["topup_runs"] * RULE["topups_per_task"] if topup_triggered(runs, task) else 0)
+
+
+def topup_owed(runs, task):
+    """Every arm of the task gets two more runs, once, until each has them."""
+    return topup_triggered(runs, task) and any(len(_scores(runs, task, a)) < target_runs(runs, task) for a in "ABC")
 
 
 def task_verdict(runs, task):
     s = {a: _scores(runs, task, a) for a in "ABCR"}
     med = {a: statistics.median(v) for a, v in s.items() if v}
-    out = {"n": {a: len(v) for a, v in s.items() if v}, "medians": med}
+    need = target_runs(runs, task)
+    out = {"n": {a: len(v) for a, v in s.items() if v}, "medians": med, "runs_needed": need}
     for big, small in RULE["pairs"]:
-        if big in med and small in med:
+        if len(s[big]) >= need and len(s[small]) >= need:
             lead = med[big] - med[small]
             out[f"{big}-{small}"] = {"lead": round(lead, 2), "class": lead_class(lead)}
     bc = out.get("B-C")
-    out["text_set"] = None if bc is None else ("keep" if bc["class"] == "earns" else ("hurt" if bc["class"] == "hurt" else "failed"))
+    out["text_set"] = "incomplete" if bc is None else ("keep" if bc["class"] == "earns" else ("hurt" if bc["class"] == "hurt" else "failed"))
     out["topup_owed"] = topup_owed(runs, task)
+    if out["topup_owed"]:
+        out["text_set"] = "incomplete"
     return out
 
 
@@ -80,7 +110,7 @@ def root_check(runs):
     leads = {}
     for t in RULE["root_check_tasks"]:
         a, r = _scores(runs, t, "A"), _scores(runs, t, "R")
-        if a and r:
+        if len(a) >= RULE["root_check_runs"] and len(r) >= RULE["root_check_runs"]:
             leads[t] = round(statistics.median(a) - statistics.median(r), 2)
     if len(leads) < len(RULE["root_check_tasks"]):
         return {"leads": leads, "verdict": "incomplete"}
@@ -89,13 +119,17 @@ def root_check(runs):
 
 
 def scorecard(runs, scope_rows=()):
+    check_runs(runs)
     tasks = sorted({r["task"] for r in runs})
     verdicts = {t: task_verdict(runs, t) for t in tasks}
     scope = {}
     for row in scope_rows:
-        scope.setdefault(row["task"], []).append(row["path"])
+        scope.setdefault(row["task"], []).append(row)
     for t, v in verdicts.items():
-        v["prune_scope"] = scope.get(t, []) if v["text_set"] in ("failed", "hurt") else []
+        failed = v["text_set"] in ("failed", "hurt")
+        rows = scope.get(t, []) if failed else []
+        v["prune_scope"] = [r["path"] for r in rows if not (r.get("verdict") or "").startswith("stays-user-doc")]
+        v["measured_never_removed"] = [r["path"] for r in rows if (r.get("verdict") or "").startswith("stays-user-doc")]
     return {"rule": RULE, "tasks": verdicts, "root": root_check(runs)}
 
 
@@ -109,7 +143,8 @@ def main(argv):
     bad = prereg.check(argv[0], RULE)
     if bad:
         sys.exit("scoring refused, the registered rule or inputs changed:\n  " + "\n  ".join(bad))
-    runs = json.load(open(argv[1]))
+    with open(argv[1]) as f:
+        runs = json.load(f)
     rows = prereg.read_scope(argv[2]) if len(argv) > 2 else []
     print(json.dumps(scorecard(runs, rows), indent=1, sort_keys=True))
 

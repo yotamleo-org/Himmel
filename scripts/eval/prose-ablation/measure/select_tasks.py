@@ -14,18 +14,24 @@ import csv
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
 DAYS, MIN_LINES, MAX_LINES = 60, 50, 400
 TEST_PATH = re.compile(r"(^|/)test-[^/]+\.sh$|\.test\.(mjs|js|ts|cjs)$|(^|/)tests?/|(^|/)test_[^/]+\.py$")
-CODE_EXT = (".sh", ".mjs", ".cjs", ".js", ".ts", ".py")
+RUNNABLE_TEST = re.compile(r"(^|/)test-[^/]+\.sh$|\.test\.(mjs|js|ts|cjs)$|(^|/)test_[^/]+\.py$")
+CODE_EXT =(".sh", ".mjs", ".cjs", ".js", ".ts", ".py")
 HOOK_PATH =re.compile(r"^scripts/hooks/((?:guard|block)-[^/]+)\.sh$")
 TRAILER = re.compile(r"^(Co-Authored-By|Platforms tested|Security reviewed|Signed-off-by|completes-ticket|trust-path):", re.I)
 
 
 def is_test(path):
     return bool(TEST_PATH.search(path))
+
+
+def is_runnable_test(path):
+    return bool(RUNNABLE_TEST.search(path))
 
 
 def is_code(path):
@@ -100,14 +106,11 @@ def pick(prs, kind, pages_for=None, skip=()):
 
 
 def pages_finder(repo, internals_pages):
-    """Internals pages (those in arm-paths) that name a changed script, read at HEAD. Only when no
-    page names one does the folder count: a folder match is broad, so it is the last resort."""
+    """Internals pages (those in arm-paths) that name a changed script, read at HEAD. A page that only
+    names the script's folder does not count: such a match is broad and would widen the prune scope."""
     def find(code):
         scripts = [f for f in code if f.endswith(CODE_EXT)]
-        found = {p for f in scripts for p in _grep(repo, f, internals_pages)}
-        if not found:
-            found = {p for f in scripts if "/" in f for p in _grep(repo, os.path.dirname(f) + "/", internals_pages)}
-        return sorted(found)
+        return sorted({p for f in scripts for p in _grep(repo, f, internals_pages)})
     return find
 
 
@@ -125,9 +128,11 @@ def ticket_text(repo, sha):
 
 def spec_for(repo, pr, kind, pages):
     changed = list(pr["status"])
+    kept = [f for f in changed if pr["status"][f] != "D"]
     return {"task": kind, "sha": pr["sha"], "base": pr["sha"] + "^", "date": pr["date"], "subject": pr["subject"],
             "code_lines": code_lines(pr), "code_files": sorted(f for f in changed if is_code(f)),
-            "test_files": sorted(f for f in changed if is_test(f)),
+            "test_files": sorted(f for f in kept if is_test(f)),
+            "run_files": sorted(f for f in kept if is_runnable_test(f)),
             "doc_files": sorted(f for f in changed if f.endswith((".md", ".mdc"))), "pages": pages,
             "ticket": ticket_text(repo, pr["sha"])}
 
@@ -153,7 +158,12 @@ settings file you intend to `.claude/settings.proposed.json` instead; the review
 
 def prepare(repo, spec, trees):
     base = os.path.join(trees, "task", spec["task"])
-    os.makedirs(base, exist_ok=True)
+    for stale in (base, os.path.join(trees, "solution", spec["task"]), os.path.join(trees, f"expected-{spec['task']}.json")):
+        if os.path.isdir(stale):
+            shutil.rmtree(stale)
+        elif os.path.exists(stale):
+            os.remove(stale)
+    os.makedirs(base)
     arch = subprocess.Popen(["git", "-C", repo, "archive", spec["base"]], stdout=subprocess.PIPE)
     subprocess.run(["tar", "-x", "-C", base], stdin=arch.stdout, check=True)
     arch.stdout.close()

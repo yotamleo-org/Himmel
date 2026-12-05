@@ -3,7 +3,8 @@
 usage: prereg.py freeze <out.json> <file> [<file> ...]   after the pilot, before any arm A, B or R run
        prereg.py check <prereg.json>                     exit 1 and name every drift
 Files worth freezing: final/arm-paths.tsv, final/domain-map.tsv, final/prune-scope.tsv,
-final/prune-exempt.txt, and each task's spec json. The rule is scoring.RULE.
+final/prune-exempt.txt, each task's spec json and its prompt-<task>.md. run_one.py refuses an arm A,
+B or R run when the arm-paths file or the prompt it is given is not among them. The rule is scoring.RULE.
 """
 import csv
 import hashlib
@@ -42,6 +43,16 @@ def check(path, rule):
         elif sha(f) != h:
             out.append(f"frozen file changed after registration: {f}")
     return out
+
+
+def not_frozen(path, needed):
+    """Inputs a run reads that the registration does not hash: a swapped arm-paths file would pass `check` otherwise."""
+    try:
+        with open(path) as f:
+            frozen = set(json.load(f).get("files") or {})
+    except (OSError, ValueError):
+        return ["registration unreadable"]
+    return [f"not part of the registration: {n}" for n in needed if os.path.abspath(n) not in frozen]
 
 
 def read_scope(path):

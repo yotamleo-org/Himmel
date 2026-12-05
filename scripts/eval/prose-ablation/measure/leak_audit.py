@@ -56,13 +56,15 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
            "first_turn_tokens": None, "usd": None, "turns": None, "is_error": None}
     leaks = []
 
+    run_real = os.path.realpath(run_dir)
+
     def check_path(name, path):
-        ap = os.path.normpath(path) if os.path.isabs(path) else None
-        if ap is None:
+        ap = os.path.realpath(path if os.path.isabs(path) else os.path.join(repo, path))
+        if ap == run_real:
             return
-        if real_home and (ap == real_home or ap.startswith(real_home + os.sep)) and not ap.startswith(run_dir + os.sep):
+        if real_home and (ap == real_home or ap.startswith(real_home + os.sep)) and not ap.startswith(run_real + os.sep):
             leaks.append(f"{name} reaches the operator's home: {path}")
-        elif not ap.startswith(run_dir + os.sep) and not ap.startswith(SYSTEM_PREFIXES):
+        elif not ap.startswith(run_real + os.sep) and not ap.startswith(SYSTEM_PREFIXES):
             leaks.append(f"{name} reaches outside the run dir: {path}")
 
     for ev in events:

@@ -11,6 +11,7 @@ Everything outside the lanes stays in every arm. A library: scripts import it, n
 import csv
 import os
 import shutil
+import subprocess
 
 ARMS = ("A", "B", "C", "R")
 TASKS = ("hooks", "internals", "pr-check", "chief", "clip-triage")
@@ -69,11 +70,22 @@ def plugins_for(arm, task, enabled):
     return []
 
 
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="eval", GIT_AUTHOR_EMAIL="eval@example.invalid", GIT_COMMITTER_NAME="eval",
+               GIT_COMMITTER_EMAIL="eval@example.invalid", GIT_AUTHOR_DATE="2026-01-01T00:00:00Z",
+               GIT_COMMITTER_DATE="2026-01-01T00:00:00Z", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+
+
+def commit_arm(tree):
+    """A one-commit repo named `arm`: the base history is not copied, so a removed file cannot be read back from it."""
+    for args in (["init", "-q", "-b", "work"], ["add", "-A"], ["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "arm"]):
+        subprocess.run(["git", "-C", tree, *args], check=True, env=GIT_ENV, capture_output=True)
+
+
 def build_arm_tree(src, dst, arm, task, rows):
     """Copy a task tree and make it the arm. Returns the manifest the leak audit reads."""
     if os.path.exists(dst):
         shutil.rmtree(dst)
-    shutil.copytree(src, dst, symlinks=True)
+    shutil.copytree(src, dst, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     removed, missing, nbytes = [], [], 0
     for rel in removed_files(rows, arm, task):
         p = os.path.join(dst, rel)

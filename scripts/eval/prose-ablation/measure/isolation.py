@@ -79,6 +79,9 @@ def violations(plan, expected_plugins, real_home):
         out.append("sandbox allows network domains")
     if any(v for v in (s.get("enabledPlugins") or {}).values()):
         out.append("settings enable plugins by name: only --plugin-dir may load one")
+    for key in ("HOME", "CLAUDE_CONFIG_DIR", "TMPDIR", "HIMMEL_REPO"):
+        if env.get(key) and not os.path.isabs(env[key]):
+            out.append(f"{key} is a relative path: it would resolve from the repo once the run changes directory")
     for key in ("HOME", "CLAUDE_CONFIG_DIR", "TMPDIR"):
         if not env.get(key) or not inside(env[key]):
             out.append(f"{key} is not inside the run dir: {env.get(key)!r}")

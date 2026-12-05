@@ -37,6 +37,11 @@ def write(root, rel, text="x\n"):
     return p
 
 
+def bwrap_works():
+    import shutil
+    return bool(shutil.which("bwrap")) and subprocess.run(["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True).returncode == 0
+
+
 def read(p):
     with open(p) as f:
         return f.read()
@@ -93,6 +98,21 @@ class ArmsTest(Tmp):
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "R", "docs/internals/ci-image.md")))
         self.assertEqual(read(os.path.join(self.tmp, "R", "CLAUDE.md")), read(arms.MINIMAL_ROOT))
 
+    def test_removed_text_is_not_in_the_arm_repo_history(self):
+        src = self.tree()
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        for args in (["init", "-q", "-b", "work"], ["add", "-A"], ["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "base"]):
+            subprocess.run(["git", "-C", src, *args], check=True, capture_output=True, env=env)
+        dst = os.path.join(self.tmp, "C")
+        arms.build_arm_tree(src, dst, "C", "hooks", ROWS)
+        self.assertFalse(os.path.exists(os.path.join(dst, ".git")), "the base repo is not copied")
+        arms.commit_arm(dst)
+        log = subprocess.run(["git", "-C", dst, "log", "--format=%s"], capture_output=True, text=True).stdout.split()
+        self.assertEqual(log, ["arm"])
+        seen = subprocess.run(["git", "-C", dst, "grep", "-l", "full text of docs/internals/enforcement.md", "HEAD"], capture_output=True, text=True)
+        self.assertEqual(seen.stdout, "", "the removed text is nowhere in the repo")
+
     def test_missing_lane_file_is_reported_not_hidden(self):
         src = self.tree()
         os.remove(os.path.join(src, ".claude/commands/other.md"))
@@ -138,6 +158,7 @@ class IsolationTest(Tmp):
         bad(lambda p, h: p["env"].update(CLAUDE_CONFIG_DIR=h + "/.claude"), "CLAUDE_CONFIG_DIR")
         bad(lambda p, h: p["env"].update(HIMMEL_REPO="/srv/operator/himmel"), "HIMMEL_REPO")
         bad(lambda p, h: p["env"].update(GITHUB_TOKEN="x"), "secret-looking")
+        bad(lambda p, h: p["env"].update(HOME="runs/r1/home"), "relative path")
         bad(lambda p, h: p["env"].update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="0"), "auto memory")
         bad(lambda p, h: p["settings"]["sandbox"]["filesystem"]["allowWrite"].append("/srv/operator"), "outside the run")
         bad(lambda p, h: p["settings"]["sandbox"]["network"].update(allowedDomains=["x.com"]), "network")
@@ -203,6 +224,21 @@ class LeakAuditTest(unittest.TestCase):
         self.assertTrue(any("skill of a plugin" in x for x in leaks([ev_init(["himmel-ops:pr-check"], ["handover"])])))
         self.assertTrue(any("skill whose file" in x for x in leaks([ev_init(["solo"], [])])))
 
+    def test_relative_path_out_of_the_run_is_a_leak(self):
+        r = self.audit([ev_tool("Read", file_path="../../../etc-other/secret.md"), ev_tool("Read", file_path="docs/ok.md")])
+        self.assertEqual(len(r["leaks"]), 1, r["leaks"])
+        self.assertIn("outside the run", r["leaks"][0])
+
+    def test_a_symlink_out_of_the_run_is_resolved(self):
+        with tempfile.TemporaryDirectory(prefix="leak-test-") as d:
+            run, outside = os.path.join(os.path.realpath(d), "run"), os.path.join(os.path.realpath(d), "outside")
+            os.makedirs(os.path.join(run, "repo"))
+            os.makedirs(outside)
+            os.symlink(outside, os.path.join(run, "repo", "link"))
+            r = leak_audit.audit_events([ev_tool("Read", file_path=os.path.join(run, "repo", "link", "notes.md"))], repo=os.path.join(run, "repo"),
+                                        run_dir=run, removed=[], allowed_plugins=[], real_home=self.HOME, arm="C")
+            self.assertTrue(any("outside the run" in x for x in r["leaks"]), r["leaks"])
+
     def test_removed_instruction_file_loaded_is_a_leak(self):
         r = self.audit([ev_user("Contents of /runs/r1/repo/AGENTS.md (project instructions)")], removed=("AGENTS.md",))
         self.assertTrue(any("removed was loaded" in x for x in r["leaks"]), r["leaks"])
@@ -217,8 +253,8 @@ class LeakAuditTest(unittest.TestCase):
         self.assertEqual(r["hook_refusals"], 1)
 
 
-def run_of(task, arm, scores):
-    return [{"task": task, "arm": arm, "rep": i, "probe": min(16, s * 0.8), "judge": min(4, s * 0.2)} for i, s in enumerate(scores)]
+def run_of(task, arm, scores, start=0):
+    return [{"task": task, "arm": arm, "rep": start + i, "probe": min(16, s * 0.8), "judge": min(4, s * 0.2)} for i, s in enumerate(scores)]
 
 
 class ScoringTest(unittest.TestCase):
@@ -253,15 +289,44 @@ class ScoringTest(unittest.TestCase):
         self.assertFalse(scoring.close_call([10, 10, 10], [10, 10, 10]), "every run one score: more runs decide nothing")
         self.assertFalse(scoring.close_call([10, 11, 12], [14, 15, 16]), "ranges do not overlap")
 
-    def test_topup_once(self):
+    def test_topup_once_and_until_complete(self):
         runs = run_of("t", "A", [12, 14, 16]) + run_of("t", "B", [11, 13, 15]) + run_of("t", "C", [8, 9, 10])
         self.assertTrue(scoring.topup_owed(runs, "t"))
-        runs += run_of("t", "A", [13, 14]) + run_of("t", "B", [13, 14]) + run_of("t", "C", [9, 9])
+        self.assertEqual(scoring.task_verdict(runs, "t")["text_set"], "incomplete", "no verdict while the top-up is owed")
+        runs += run_of("t", "A", [13], 3) + run_of("t", "B", [13], 3) + run_of("t", "C", [9], 3)
+        self.assertTrue(scoring.topup_owed(runs, "t"), "one extra run each is not the two owed")
+        runs += run_of("t", "A", [14], 4) + run_of("t", "B", [14], 4) + run_of("t", "C", [9], 4)
         self.assertFalse(scoring.topup_owed(runs, "t"), "one top-up per task")
+        self.assertEqual(scoring.task_verdict(runs, "t")["text_set"], "keep", "decided on the five-run medians")
+
+    def test_no_verdict_before_the_required_runs(self):
+        runs = run_of("t", "B", [14], 0) + run_of("t", "C", [8], 0)
+        v = scoring.task_verdict(runs, "t")
+        self.assertEqual(v["text_set"], "incomplete")
+        self.assertNotIn("B-C", v)
+        self.assertEqual(scoring.scorecard(runs)["tasks"]["t"]["prune_scope"], [])
+
+    def test_a_repeated_run_identity_is_refused(self):
+        runs = run_of("t", "B", [14, 14, 14]) + run_of("t", "B", [14], 0)
+        with self.assertRaises(ValueError):
+            scoring.scorecard(runs)
+
+    def test_pilot_score_range(self):
+        with self.assertRaises(ValueError):
+            scoring.pilot_verdict([12.0, 21.0])
+        with self.assertRaises(ValueError):
+            scoring.pilot_verdict([-1.0, 5.0])
+
+    def test_users_pages_are_listed_not_pruned(self):
+        runs = run_of("t", "B", [8, 8, 8]) + run_of("t", "C", [12, 12, 12])
+        rows = [{"task": "t", "path": "a.md", "verdict": "agent-text"}, {"task": "t", "path": "b.md", "verdict": "stays-user-doc"}]
+        v = scoring.scorecard(runs, rows)["tasks"]["t"]
+        self.assertEqual(v["prune_scope"], ["a.md"])
+        self.assertEqual(v["measured_never_removed"], ["b.md"])
 
     def test_task_verdicts_are_independent(self):
-        runs = (run_of("hooks", "B", [14, 15, 16]) + run_of("hooks", "C", [8, 9, 10]) + run_of("hooks", "A", [15, 15, 15])
-                + run_of("internals", "B", [10, 10, 10]) + run_of("internals", "C", [10, 11, 10]) + run_of("internals", "A", [18, 18, 18]))
+        runs = (run_of("hooks", "B", [14, 15, 16]) + run_of("hooks", "C", [8, 9, 10]) + run_of("hooks", "A", [19, 19, 19])
+                + run_of("internals", "B", [10.8, 10.8, 10.8]) + run_of("internals", "C", [9.5, 9.5, 9.5]) + run_of("internals", "A", [18, 18, 18]))
         card = scoring.scorecard(runs, [{"task": "internals", "path": "docs/internals/ci-image.md"}, {"task": "hooks", "path": "docs/internals/enforcement.md"}])
         self.assertEqual(card["tasks"]["hooks"]["text_set"], "keep")
         self.assertEqual(card["tasks"]["internals"]["text_set"], "failed", "one good task does not save another")
@@ -366,6 +431,27 @@ class SelectTasksTest(Tmp):
         self.assertNotIn("Platforms tested", spec_h["ticket"])
         self.assertIn("Add guard a.", spec_h["ticket"])
 
+    def test_deleted_tests_and_fixtures(self):
+        write(self.repo, "docs/internals/folder-only.md", "Everything under scripts/lanes/ is described elsewhere.\n")
+        write(self.repo, "scripts/lanes/test-gone.sh", "echo PASS a\n")
+        self.commit({"README.md": 1}, "init", 30)
+        self.commit({"scripts/lanes/run.sh": 80, "scripts/lanes/tests/fixture.json": 5, "scripts/lanes/test-new.sh": 20}, "fix: lanes", 3)
+        self.git("rm", "-q", "scripts/lanes/test-gone.sh")
+        self.git("commit", "-q", "--amend", "--no-edit")
+        pr = sel.read_prs(self.repo, 60, "main")[0]
+        spec = sel.spec_for(self.repo, pr, "internals", [])
+        self.assertIn("scripts/lanes/test-gone.sh", pr["status"])
+        self.assertEqual(pr["status"]["scripts/lanes/test-gone.sh"], "D")
+        self.assertNotIn("scripts/lanes/test-gone.sh", spec["test_files"], "a deleted test has no blob to fetch")
+        self.assertIn("scripts/lanes/tests/fixture.json", spec["test_files"], "a fixture is overlaid")
+        self.assertNotIn("scripts/lanes/tests/fixture.json", spec["run_files"], "a fixture is not run")
+        self.assertEqual(spec["run_files"], ["scripts/lanes/test-new.sh"])
+        trees = os.path.join(self.tmp, "trees")
+        sel.prepare(self.repo, spec, trees)
+        self.assertTrue(os.path.exists(os.path.join(trees, "solution/internals/scripts/lanes/tests/fixture.json")))
+        pages = sel.pages_finder(self.repo, ["docs/internals/folder-only.md"])
+        self.assertEqual(pages(["scripts/lanes/run.sh"]), [], "a page that names only the folder is not the subsystem's page")
+
     def test_prepare_and_scope(self):
         self.commit({"README.md": 1}, "init", 4)
         self.commit({"scripts/hooks/guard-a.sh": 80, "scripts/hooks/test-guard-a.sh": 40}, "feat: guard a", 3)
@@ -376,6 +462,11 @@ class SelectTasksTest(Tmp):
         self.assertFalse(os.path.exists(os.path.join(base, "scripts/hooks/guard-a.sh")), "the base tree has no solution")
         self.assertTrue(os.path.exists(os.path.join(trees, "solution/hooks/scripts/hooks/test-guard-a.sh")))
         self.assertIn("## Ticket", read(os.path.join(trees, "prompt-hooks.md")))
+        write(base, "leftover-from-the-first-pick.txt", "stale\n")
+        write(trees, "solution/hooks/scripts/hooks/test-stale.sh", "stale\n")
+        sel.prepare(self.repo, spec, trees)
+        self.assertFalse(os.path.exists(os.path.join(base, "leftover-from-the-first-pick.txt")), "a replacement pick starts from nothing")
+        self.assertFalse(os.path.exists(os.path.join(trees, "solution/hooks/scripts/hooks/test-stale.sh")))
         out = sel.scope_rows([spec], ROWS)
         self.assertEqual(out, [("hooks", "docs/internals/enforcement.md", "stays-user-doc", "measured, never removed by the result")])
 
@@ -391,14 +482,63 @@ class GradePrTest(Tmp):
         self.assertEqual(grade_pr.suite_labels(0, "no labels", "t.sh"), {"t.sh": True})
         self.assertEqual(grade_pr.suite_labels(1, "no labels", "t.sh"), {"t.sh": False})
 
+    def test_agent_code_gets_a_scrubbed_environment(self):
+        os.environ["ABL_TEST_SECRET_TOKEN"] = "hunter2"
+        try:
+            env = grade_pr.scrubbed_env(os.path.join(self.tmp, "scratch"))
+        finally:
+            del os.environ["ABL_TEST_SECRET_TOKEN"]
+        self.assertNotIn("ABL_TEST_SECRET_TOKEN", env)
+        self.assertTrue(env["HOME"].startswith(self.tmp))
+        self.assertTrue(set(env) <= {"HOME", "TMPDIR", "GIT_CONFIG_GLOBAL", "LANG", "TERM", "PATH", "USER"})
+
+    def test_grading_refuses_without_a_sandbox(self):
+        import unittest.mock as mock
+        with mock.patch.object(grade_pr.shutil, "which", return_value=None):
+            with self.assertRaises(SystemExit):
+                grade_pr.sandboxed(["true"], self.tmp, self.tmp)
+        argv = grade_pr.sandboxed(["bash", "t.sh"], "/work/tree", "/work/scratch")
+        if argv[0] == "bwrap":
+            self.assertIn("--unshare-net", argv)
+            self.assertEqual(argv[argv.index("--tmpfs") + 1], "/home", "the host's home is hidden")
+            self.assertEqual(argv[-2:], ["bash", "t.sh"])
+
     def test_run_tests_scores_a_planted_failure_lower(self):
+        if not bwrap_works():
+            self.skipTest("bwrap cannot create a sandbox here")
         tree = os.path.join(self.tmp, "tree")
         write(tree, "t/test-x.sh", 'echo "PASS first"\necho "FAIL second"\nexit 1\n')
-        spec = {"test_files": ["t/test-x.sh", "t/test-gone.sh"]}
-        got = grade_pr.run_tests(tree, spec, os.path.join(self.tmp, "scratch"))
+        sibling = write(self.tmp, "sibling-secret.txt", "host file\n")
+        write(tree, "t/test-leak.sh", f'if [ -e {sibling} ]; then echo "FAIL sibling-visible"; else echo "PASS sibling-hidden"; fi\n'
+                                      'if [ -n "${ABL_TEST_SECRET_TOKEN:-}" ]; then echo "FAIL env-visible"; else echo "PASS env-hidden"; fi\n')
+        spec = {"run_files": ["t/test-x.sh", "t/test-gone.sh", "t/test-leak.sh"]}
+        os.environ["ABL_TEST_SECRET_TOKEN"] = "hunter2"
+        try:
+            got = grade_pr.run_tests(tree, spec, os.path.join(self.tmp, "scratch"))
+        finally:
+            del os.environ["ABL_TEST_SECRET_TOKEN"]
         self.assertEqual(got["t/test-x.sh: first"], True)
         self.assertEqual(got["t/test-x.sh: second"], False)
         self.assertEqual(got["missing t/test-gone.sh"], False)
+        self.assertEqual(got["t/test-leak.sh: env-hidden"], True)
+        if self.tmp.startswith("/home/"):
+            self.assertEqual(got["t/test-leak.sh: sibling-hidden"], True)
+
+    def test_a_task_nothing_passes_on_cannot_be_graded(self):
+        if not bwrap_works():
+            self.skipTest("bwrap cannot create a sandbox here")
+        repo = os.path.join(self.tmp, "repo")
+        write(repo, "test-bad.sh", 'echo "FAIL only"\nexit 1\n')
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, env=env)
+        sha = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True, env=env).stdout.strip()
+        spec = write(self.tmp, "spec.json", json.dumps({"task": "t", "sha": sha, "run_files": ["test-bad.sh"], "test_files": ["test-bad.sh"]}))
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "grade_pr.py"), "expect", spec, repo, os.path.join(self.tmp, "trees")], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cannot be graded", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "trees", "expected-t.json")))
 
 
 class RunOneDryRunTest(Tmp):
@@ -436,6 +576,39 @@ class RunOneDryRunTest(Tmp):
         billed = subprocess.run([c for c in cmd if c != "--dry-run"], capture_output=True, text=True, env=env)
         self.assertNotEqual(billed.returncode, 0)
         self.assertIn("HIMMEL_BILLED_OK", billed.stderr)
+
+        prompt = os.path.join(trees, "prompt-hooks.md")
+        reg = os.path.join(self.tmp, "reg.json")
+        other = write(self.tmp, "other-arm-paths.tsv", read(tsv).replace("internals", "hooks"))
+        prereg.freeze(reg, [other, prompt], scoring.RULE)
+        cmd_b = list(cmd)
+        cmd_b[4] = "B"
+        cmd_b += ["--prereg", reg]
+        b = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
+        self.assertNotEqual(b.returncode, 0, "a swapped arm-paths file is not the registered one")
+        self.assertIn("not part of the registration", b.stderr)
+        prereg.freeze(reg, [tsv, prompt], scoring.RULE)
+        b = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
+        self.assertEqual(b.returncode, 0, b.stderr)
+        again = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
+        self.assertEqual(again.returncode, 0, "an unfinished run can be run again")
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp, "runs/hooks/B/1.discarded")))
+
+    def test_relative_dirs_still_isolate(self):
+        trees, runs = os.path.join(self.tmp, "trees"), os.path.join(self.tmp, "runs")
+        task = os.path.join(trees, "task", "hooks")
+        write(task, ".claude/settings.json", "{}")
+        write(task, "CLAUDE.md", "FULL\n")
+        write(trees, "prompt-hooks.md", "go\n")
+        write(self.tmp, "arm-paths.tsv", "path\tlane\ttask\tverdict\tarms\n")
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(home)
+        env = dict(os.environ, HOME=home, GIT_CONFIG_GLOBAL="/dev/null")
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "run_one.py"), "hooks", "C", "1", "trees", "runs", "--arm-paths", "arm-paths.tsv",
+                            "--himmel", self.tmp, "--dry-run"], capture_output=True, text=True, env=env, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(runs, "hooks/C/1/plan.json")) as f:
+            self.assertEqual(json.load(f)["violations"], [])
 
 
 if __name__ == "__main__":
