@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# himmel-update arms the hourly disk-temp reaper: --only tmp_reap and the status row.
-# The crontab is a state-file fake (TMP_REAP_CADENCE_CRONTAB); nothing touches the real one.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"

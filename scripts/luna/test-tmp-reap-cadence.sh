@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Suite for scripts/luna/tmp-reap-cadence.sh: the HIMMEL-TmpReap cron row that runs the
-# disk-temp reaper hourly.
-#
-# Hermetic: a state-file crontab stands in for the scheduler (TMP_REAP_CADENCE_CRONTAB), HOME and the
-# provenance dir point into a fixture, and the log path is a fixture file. Nothing touches the real crontab.
-# shellcheck disable=SC2015,SC2012  # pass/fail one-liners never fail in the pass arm; ls output is a diagnostic only
+# shellcheck disable=SC2015,SC2012
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

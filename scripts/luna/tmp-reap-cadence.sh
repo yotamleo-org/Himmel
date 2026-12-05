@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# tmp-reap-cadence.sh -- arm, report and disarm the HIMMEL-TmpReap cron row: an hourly run of
-# scripts/tmp-reap.sh --apply, which removes the disk temp root's leaked test and worker scratch once
-# no live process holds it and it has sat unused for two hours.
-#
-#   tmp-reap-cadence.sh arm|status|disarm [--dry-run]
-#
-# The row calls the reaper directly, so there is no runner script. Its last output is written to one log
-# file that each run overwrites. `arm` installs the row, or replaces it when this checkout's path or the
-# tools it needs have moved, and does nothing when the row is already right. `arm --dry-run` prints the row
-# and writes nothing.
-#
-# Exit: 0 done (armed, already armed, status, disarmed, dry run); 1 a bad argument or a file that could not be
-# made; 2 a missing tool (bash, jq or crontab) or a path holding a % at arm time; 3 a crontab that could not be
-# read; 4 the crontab install failed, the rejected tab is left in TMPDIR.
-#
-# Seams (tests): TMP_REAP_CADENCE_CRONTAB (command invoked instead of `crontab`), TMP_REAP_CADENCE_LOG.
+# tmp-reap-cadence.sh arm|status|disarm [--dry-run]
+# Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab) or a path holding a %;
+# 3 crontab unreadable; 4 crontab install failed (the rejected tab is left in TMPDIR).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
