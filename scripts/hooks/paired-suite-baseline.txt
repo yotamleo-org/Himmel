@@ -1,0 +1,16 @@
+# Hooks wired in an inventory with no paired suite (test-<name>.sh or <name>.test.mjs) when this check landed.
+# hook-paired-suites.test.mjs: this list may only shrink. Add a suite, then delete its row here.
+block-agent-native-egress.sh
+block-busy-loop.sh
+block-destructive-commands.sh
+block-token-shaped-web-query.sh
+bus-deliver-sessionstart.sh
+claudex-inbox-hook.sh
+claudex-inbox-sessionstart.sh
+inject-minerva-critic.sh
+memory-index-state-notice.sh
+peer-taint-gate.sh
+peer-taint-mark.sh
+peer-taint-resume.sh
+steer-t3-tool-calls.sh
+suggest-missing-path.sh
