@@ -176,6 +176,28 @@ else
     bad "no description: fixture" "could not build the fixture"
 fi
 
+if d=$(fixture folded); then
+    printf -- '---\nname: vm\ndescription: >-\n  folded text\n---\n\nbody\n' >"$d/marketplace/plugins/himmel-ops/skills/vm/SKILL.md"
+    expect_fail "folded: a multi-line frontmatter description fails instead of printing its marker" "$d" "frontmatter description: is a multi-line value"
+else
+    bad "folded: fixture" "could not build the fixture"
+fi
+
+if d=$(fixture chain); then
+    python3 -I -c 'import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+data["hooks"]["Notification"][0]["hooks"][0]["command"] += " " + sys.argv[2]
+json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/plugins/himmel-ops/hooks/hooks.json" "\"\$CLAUDE_PROJECT_DIR/scripts/hooks/second-chained.sh\""
+    if bash "$GEN" --root "$d" >/dev/null 2>&1 && grep -q 'scripts/hooks/second-chained.sh' "$d/docs/tooling-catalog.md" && grep -q 'scripts/hooks/telegram-notification.sh' "$d/docs/tooling-catalog.md"; then
+        ok "chain: every script of a chained hook command gets a row"
+    else
+        bad "chain: every script of a chained hook command gets a row"
+    fi
+else
+    bad "chain: fixture" "could not build the fixture"
+fi
+
 if d=$(fixture noskill); then
     rm -rf "$d/marketplace/plugins/himmel-ops/skills/vm"
     expect_fail "no skill: a skill deleted from the plugin fails as stale" "$d" "docs/tooling-catalog.md is stale"

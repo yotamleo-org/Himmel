@@ -205,7 +205,7 @@ _Generated from `scripts/plugin-upstreams.json` by `scripts/docs/gen-tooling-cat
 | `superpowers` | `obra/superpowers` | release `v7.0.2` | `22f0b463e7` |
 <!-- END GENERATED plugins-dormant -->
 
-All three are `@claude-plugins-official` installs, available and off by default.
+These are `@claude-plugins-official` installs, available and off by default.
 Candidate profiles (names only, none implemented): `superpowers` → `workflow-full`
 (upstream workflow kit, alternative to lean-skills); `mattpocock-skills` →
 `typescript-coach` (TypeScript/workflow coaching); `coderabbit` →
@@ -2109,18 +2109,18 @@ Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googlea
 The first sentence of each script's own header comment and its `Usage:` line, so the page cannot say something the script does not. The per-script sections above carry the rationale; the script is the source of truth for its flags.
 
 <!-- BEGIN GENERATED script-headers -->
-_Generated from the header comment of each script named in the table by `scripts/docs/gen-tooling-catalog.sh`. Edit those scripts, not this table._
+_Generated from the header comment of each script named in the table by `scripts/docs/gen-tooling-catalog.sh`. Edit those scripts, not this table; run a script with `--help` for its flags._
 
-| Script | What it does (first sentence of its header) | Usage (its `Usage:` header line) |
-|--------|---------------------------------------------|----------------------------------|
-| `scripts/check-plugin-drift.sh` | Proactive upstream-drift report for every externally-sourced plugin himmel ships. |  |
-| `scripts/gen-changelog.sh` | Generate CHANGELOG.md from conventional-commit history (newest first), grouped by version tag: `## [Unreleased]` for commits after the newest version tag, then one `## [<tag>] - <date>` section per release, newest release first. | `gen-changelog.sh regenerate CHANGELOG.md in place` |
-| `scripts/himmel-doctor.sh` | Diagnose common himmel-harness health problems, print a severity-grouped report with remediation, and (on request) file ONE consolidated GitHub issue. |  |
-| `scripts/insights/session-analyzer.sh` | Full-corpus Claude session analyzer for himmel. | `bash scripts/insights/session-analyzer.sh [OPTIONS]` |
-| `scripts/luna-upgrade-all.sh` | Multi-vault luna template upgrade sweep. | `bash scripts/luna-upgrade-all.sh [sweep] [--roots <dirs>] [--registry <path>]` |
-| `scripts/luna/qmd-reindex.sh` | Deterministic qmd index refresh: `qmd update` then `qmd embed`, then a completeness assert. | `bash scripts/luna/qmd-reindex.sh [--qmd-bin PATH] [--qmd-js PATH] [--dry-run]` |
-| `scripts/telegram/dispatch-lane.sh` | Registry-driven implementation-lane dispatcher. |  |
-| `scripts/upstreams/apply-drift-bump.sh` | Mechanically apply ONE upstream pin bump. | `bash scripts/upstreams/apply-drift-bump.sh <name> <new-version> --published <ISO-8601> [--sha256 <hex>] [--dry-run]` |
-| `scripts/ci/run-shell-tests.sh` | Discover + run himmel's hermetic shell suites. | `scripts/ci/run-shell-tests.sh # run all non-skipped suites under scripts/` |
-| `scripts/ci/tmp-sweep.sh` | Sweep himmel's own leftover fixture trees out of %TEMP%. | `bash scripts/ci/tmp-sweep.sh [--apply] [--older-than <hours>] [--root <dir>]` |
+| Script | What it does (first sentence of its header) |
+|--------|---------------------------------------------|
+| `scripts/check-plugin-drift.sh` | Proactive upstream-drift report for every externally-sourced plugin himmel ships. |
+| `scripts/gen-changelog.sh` | Generate CHANGELOG.md from conventional-commit history (newest first), grouped by version tag: `## [Unreleased]` for commits after the newest version tag, then one `## [<tag>] - <date>` section per release, newest release first. |
+| `scripts/himmel-doctor.sh` | Diagnose common himmel-harness health problems, print a severity-grouped report with remediation, and (on request) file ONE consolidated GitHub issue. |
+| `scripts/insights/session-analyzer.sh` | Full-corpus Claude session analyzer for himmel. |
+| `scripts/luna-upgrade-all.sh` | Multi-vault luna template upgrade sweep. |
+| `scripts/luna/qmd-reindex.sh` | Deterministic qmd index refresh: `qmd update` then `qmd embed`, then a completeness assert. |
+| `scripts/telegram/dispatch-lane.sh` | Registry-driven implementation-lane dispatcher. |
+| `scripts/upstreams/apply-drift-bump.sh` | Mechanically apply ONE upstream pin bump. |
+| `scripts/ci/run-shell-tests.sh` | Discover + run himmel's hermetic shell suites. |
+| `scripts/ci/tmp-sweep.sh` | Sweep himmel's own leftover fixture trees out of %TEMP%. |
 <!-- END GENERATED script-headers -->

@@ -128,8 +128,12 @@ def frontmatter(text):
         k, sep, v = line.partition(":")
         if sep and re.match(r"^[A-Za-z_-]+$", k):
             v = v.strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+            if k in ("name", "description", "argument-hint") and v in ("", ">", "|", ">-", "|-", ">+", "|+"):
+                problems.append(f"frontmatter {k}: is a multi-line value, which the generator does not read; write it on one line")
+            elif len(v) >= 2 and v[0] == v[-1] == "'":
                 v = v[1:-1].replace("''", "'")
+            elif len(v) >= 2 and v[0] == v[-1] == '"':
+                v = v[1:-1]
             fm[k] = v
     return fm
 
@@ -142,6 +146,8 @@ def source_cell(entry):
         pj = load_optional(os.path.join(rel, ".claude-plugin", "plugin.json"))
         ver = pj.get("version") if pj else None
         return f"in this repo: {code(rel + '/')}" + (f", version {code(ver)}" if ver else "")
+    if not src.get("url"):
+        problems.append(f"marketplace entry {entry['name']} has no url source; the generator reads only url and git-subdir sources")
     repo = re.sub(r"^https://github\.com/|\.git$", "", src.get("url", ""))
     if src.get("sha"):
         pin = f"sha {code(src['sha'][:10])}"
@@ -284,15 +290,15 @@ def block_hooks(plugin):
                 if not found:
                     problems.append(f"{path}: no hook script in command for {event} {matcher}")
                     continue
-                base, p = found[0]
-                where = f"marketplace/plugins/{plugin}/{p}" if "PLUGIN_ROOT" in base else p
                 cond = []
                 m = re.search(r'--fail-closed-when\s+"([^"]+)"', cmd)
                 if m:
                     cond.append(f"fail-closed when {code(m.group(1))}")
                 if "--optional" in cmd:
                     cond.append("optional")
-                rows.append(f"| {event} | {cell(code(matcher))} | {code(where)} | {cell(', '.join(cond))} |")
+                for base, p in found:
+                    where = f"marketplace/plugins/{plugin}/{p}" if "PLUGIN_ROOT" in base else p
+                    rows.append(f"| {event} | {cell(code(matcher))} | {code(where)} | {cell(', '.join(cond))} |")
     if not rows:
         problems.append(f"{path} lists no hooks")
         return None
@@ -339,26 +345,18 @@ def header(path):
     if not paras:
         problems.append(f"no header comment in {path}")
         return None
-    purpose = re.sub(r"^[\w./-]+\.sh\s+[—-]+\s+", "", paras[0])
-    usage = ""
-    for k, h in enumerate(hdr):
-        m = re.match(r"\s*Usage:\s*(.*)", h)
-        if m:
-            usage = m.group(1).strip() or next((x.strip() for x in hdr[k + 1:] if x.strip()), "")
-            break
-    purpose = first_sentence(purpose)
-    return purpose[:1].upper() + purpose[1:], usage.replace("`", "'")
+    purpose = first_sentence(re.sub(r"^[\w./-]+\.sh\s+[—-]+\s+", "", paras[0]))
+    return purpose[:1].upper() + purpose[1:]
 
 def block_scripts():
     rows = []
     for path in SCRIPTS:
-        h = header(path)
-        if h is None:
+        purpose = header(path)
+        if purpose is None:
             continue
-        purpose, usage = h
-        rows.append(f"| {code(path)} | {cell(purpose)} | {code(cell(usage)) if usage else ''} |")
-    return [f"_Generated from the header comment of each script named in the table by `{GEN}`. Edit those scripts, not this table._", ""] + table(
-        ["Script", "What it does (first sentence of its header)", "Usage (its `Usage:` header line)"], rows)
+        rows.append(f"| {code(path)} | {cell(purpose)} |")
+    return [f"_Generated from the header comment of each script named in the table by `{GEN}`. Edit those scripts, not this table; run a script with `--help` for its flags._", ""] + table(
+        ["Script", "What it does (first sentence of its header)"], rows)
 
 BLOCKS = [
     ("plugins-himmel", block_plugins_himmel),
