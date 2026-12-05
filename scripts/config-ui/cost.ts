@@ -141,13 +141,15 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
 const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
-  "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan. " +
+  "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
   "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
   "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
   "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
 const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
 const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
 const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
+const T3_VENDORS: [RegExp, string][] = [[/^claude/i, "Claude"], [/^gemini/i, "Gemini"], [/^gpt/i, "GPT"], [/^grok/i, "Grok"]];
+const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(model ?? ""))?.[1] ?? "unknown vendor";
 const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
@@ -155,9 +157,9 @@ export type T3Turn = { day: string; thread: string; title: string; session: stri
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
-  providers: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+  providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -244,12 +246,13 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
     return m;
   };
   const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, t3Plan(id), ts, total, [])).sort(byBiggest);
+  const vendors = [...group((t) => t3Vendor(t.model))].map(([id, ts]) => t3Line(id, id, ts, total, [`billed on ${[...new Set(ts.map((t) => t3Plan(t.driver)))].sort().join(", ")}`])).sort(byBiggest);
   const models = [...group((t) => JSON.stringify([t.driver, t.model]))].map(([id, ts]) => t3Line(plain(id), t3ModelPlan(ts[0]), ts, total, [])).sort(byBiggest);
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
     t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
     state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
-    turns: mine.length, providers, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
+    turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }
 

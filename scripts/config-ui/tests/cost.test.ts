@@ -307,6 +307,34 @@ test("cost: bundled models are split by model and billing plan without losing th
   expect(renderCost(m, { open: [] })).toContain("<td>Claude Opus 5.5 · Antigravity</td>");
 });
 
+test("cost: usage rolls up by vendor across plans, so Claude on Antigravity is Claude usage billed to Antigravity", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "agy", driver: "antigravity", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "agy", driver: "antigravity", model: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "gpt", driver: "codex", model: "gpt-6.1-sol", at: T3_DAY, usage },
+  ], { agy: "Agy", native: "Native", gpt: "Gpt" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.vendors.map((v) => [v.name, v.turns, v.usd])).toEqual([["Claude", 2, 1.2], ["Gemini", 1, 0.45], ["GPT", 1, 0.3]]);
+  expect(t3.vendors[0].note).toContain("Antigravity");
+  expect(t3.vendors[0].note).toContain("Claude");
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 2, usd: 1.05 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  const html = renderCost(m, { open: [] });
+  expect(html).toContain('aria-label="T3 Code usage by vendor"');
+  expect(html).toContain("<td>Claude</td>");
+});
+
+test("cost: a model with no known vendor or no model rolls up as unknown vendor, never into another vendor", () => {
+  const { env } = makeT3Home([
+    { thread: "a", driver: "antigravity", at: T3_DAY, usage: use(100_000, 0, 0, 10_000) },
+    { thread: "b", driver: "acpRegistry", model: "auto", at: T3_DAY, usage: UNAVAILABLE },
+  ], { a: "A", b: "B" });
+  expect(readCost(env, T3_DAY).t3!.vendors.map((v) => [v.name, v.turns])).toEqual([["unknown vendor", 2]]);
+});
+
 test("cost: a multi-model turn keeps its tokens but is not priced at one model's rate", () => {
   const { env } = makeT3Home([
     { thread: "mixed", driver: "antigravity", model: "claude-opus-5-5", runModel: "claude-opus-5-5", at: T3_DAY,
