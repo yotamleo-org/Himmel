@@ -1606,6 +1606,15 @@ check "3b: and reads no PR checks or per-key PR search from gh" "$(grep -cE '^gh
 bash "$DRIFT" --docs-dir "$tmp/docs" --snapshot "$tmp/nosnap" >"$tmp/dout" 2>&1
 check "3b: a missing snapshot falls back to the live reads" "$(grep -c '^gh pr checks' "$STUB_LOG")" 1
 check "3b: and finds the same rows" "$(grep -v '^sdrift=' "$tmp/dout")" "$live"
+reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111; checks 7 pass
+printf '%s\n' "In Progress" > "$FX/status.$K"
+TICKET_STATUS_DRIFT_KEY_JOBS=1 drift
+serial=$(grep -v '^sdrift=' "$tmp/dout")
+TICKET_STATUS_DRIFT_KEY_JOBS=8 drift
+check "3b: a pass over keys in parallel gives the rows of a serial pass" "$(grep -v '^sdrift=' "$tmp/dout")" "$serial"
+: > "$STUB_LOG"
+drift
+check "3b: a PR's checks are read once per pass" "$(grep -cE '^gh pr checks 7' "$STUB_LOG")" 1
 reset "To Do"; touch "$FX/pr-list.fail"; rm -rf "$tmp/snap"
 bash "$SWEEP" --snapshot-out "$tmp/snap" >/dev/null 2>&1
 check "3b: an unknown sweep keeps no snapshot" "$([ -e "$tmp/snap/prs.json" ] && echo kept || echo none)" none
