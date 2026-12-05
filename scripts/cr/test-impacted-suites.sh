@@ -2966,11 +2966,15 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$N
 nb_bin=$'scripts/test-\xff.sh'
 mkdir -p "$NB/scripts"
 nb_skip=""
+nb_setup_bad=""
+printf '# probe\n' > "$NB/scripts/nb-probe.sh" && [ -f "$NB/scripts/nb-probe.sh" ] || nb_setup_bad=1
 [ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
-if [ -z "$nb_skip" ]; then
+if [ -z "$nb_skip" ] && [ -z "$nb_setup_bad" ]; then
     { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
 fi
-if [ -n "$nb_skip" ]; then
+if [ -n "$nb_setup_bad" ]; then
+    fail "tree-scan non-UTF-8 name: the fixture directory is not writable"
+elif [ -n "$nb_skip" ]; then
     pass "tree-scan non-UTF-8 name row not applicable here: $nb_skip"
 else
     printf '# base\n' > "$NB/scripts/nb-base.sh"
