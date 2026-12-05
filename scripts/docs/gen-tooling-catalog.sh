@@ -44,7 +44,7 @@ done
 command -v python3 >/dev/null 2>&1 || { echo "gen-tooling-catalog: python3 required" >&2; exit 2; }
 
 python3 -I - "$root" "$mode" <<'PY'
-import glob, json, os, re, sys
+import glob, json, os, re, sys, tempfile
 
 root, mode = sys.argv[1], sys.argv[2]
 PAGE = "docs/tooling-catalog.md"
@@ -414,9 +414,15 @@ if mode == "check":
 if os.path.islink(target):
     print(f"gen-tooling-catalog: {PAGE} is a symlink; refusing to write through it", file=sys.stderr)
     sys.exit(1)
-tmp = target + ".new"
-with open(tmp, "w", encoding="utf-8") as fh:
-    fh.write(page)
-os.replace(tmp, target)
+fd, tmp = tempfile.mkstemp(prefix=".tooling-catalog.", dir=os.path.dirname(target))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(page)
+    os.chmod(tmp, os.stat(target).st_mode & 0o7777)
+    os.replace(tmp, target)
+except BaseException:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    raise
 print(f"gen-tooling-catalog: wrote {PAGE}")
 PY
