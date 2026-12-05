@@ -99,6 +99,11 @@
 #       listing CI selects from), --selector-miss and --paths-file keep it. A suite
 #       names a file it drives on a `# selector: names <basename>...` line, which
 #       always matches, as does a `# shellcheck source=` directive.
+#   impacted-suites.sh --direct-match <commit> --candidates <file> --targets <file>
+#       Print `candidate<TAB>target` for each candidate path (one per line in the
+#       file) whose content at <commit> names a target path under the selector's
+#       direct rule (basename, bare stem, source or `.` line, shellcheck source=).
+#       No closure and no widening; a candidate never pairs with itself.
 #   impacted-suites.sh --plan <base>..<head>
 #       Which impacted suites run on this machine and which are left to CI.
 #       One line per suite: `LOCAL <path> (<reason>)`, `LOCAL-FAST <path>` or
@@ -458,6 +463,7 @@ record=0
 rec_branch=""
 rec_head=""
 lister_mode=0
+dm_commit="" dm_cand="" dm_targets=""
 fast_local_mode=0
 fast_local_gate_mode=0
 fl_gate_source=""
@@ -490,6 +496,15 @@ while [ "$#" -gt 0 ]; do
         --lock-dir)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --lock-dir requires a path" >&2; exit 2; }
             fl_lock_dir="$2"; shift 2 ;;
+        --direct-match)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --direct-match requires a commit" >&2; exit 2; }
+            dm_commit="$2"; shift 2 ;;
+        --candidates)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --candidates requires a file" >&2; exit 2; }
+            dm_cand="$2"; shift 2 ;;
+        --targets)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --targets requires a file" >&2; exit 2; }
+            dm_targets="$2"; shift 2 ;;
         --record) record=1; shift ;;
         --branch)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --branch requires a name" >&2; exit 2; }
@@ -543,6 +558,15 @@ elif [ "$fast_local_mode" -eq 1 ]; then
     fi
 elif [ -n "$fl_state_dir$fl_lock_dir" ]; then
     echo "impacted-suites.sh: state and lock paths require --fast-local" >&2; exit 2
+fi
+
+if [ -n "$dm_commit$dm_cand$dm_targets" ]; then
+    if [ -z "$dm_commit" ] || [ ! -r "$dm_cand" ] || [ ! -r "$dm_targets" ] || [ -n "$range" ] ||
+       [ "$check$plan$record$selector_miss$lister_mode$runner_check_mode$shell_only$fast_local_mode$fast_local_gate_mode" != 000000000 ] ||
+       [ -n "$paths_file$runner_path$run_path$red_file$from_file$rec_branch$rec_head" ]; then
+        echo "impacted-suites.sh: --direct-match <commit> --candidates <file> --targets <file> is its own mode" >&2; exit 2
+    fi
+    range="${dm_commit}..${dm_commit}"
 fi
 
 if [ "$lister_mode" -eq 1 ]; then
@@ -820,6 +844,28 @@ bare_source_ere() {
     { printf '%s(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?' "$src_lead"; needle_tail_ere "$name"; printf '\n'; } || return 1
     { printf 'shellcheck[[:space:]]+source=([^[:space:]]*/)?'; needle_tail_ere "$name"; printf '\n'; } || return 1
 }
+
+if [ -n "$dm_commit" ]; then
+    : > "$work/dm.specs" || io_fail "creating the candidate pathspecs"
+    while IFS= read -r dm_c; do
+        [ -z "$dm_c" ] || printf ':(literal)%s\0' "$dm_c" >> "$work/dm.specs" || io_fail "writing a candidate pathspec"
+    done < "$dm_cand"
+    if [ -s "$work/dm.specs" ]; then
+        while IFS= read -r dm_t; do
+            [ -n "$dm_t" ] || continue
+            : > "$pats"
+            : > "$lits"
+            add_needle "$(file_literal "$dm_t")"
+            add_stem_needle "$dm_t"
+            bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
+            dm_rc=0
+            xargs -0 -n 400 git grep -l -z -E -f "$pats" "$head_sha" -- < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
+            [ "$dm_rc" -lt 124 ] || io_fail "the direct-match grep"
+            LC_ALL=C tr '\0' '\n' < "$work/dm.hits" | sed "s|^${head_sha}:||" | awk -v t="$dm_t" 'NF && $0 != t { printf "%s\t%s\n", $0, t }'
+        done < "$dm_targets"
+    fi
+    exit 0
+fi
 
 varsrc="$work/varsrc"
 : > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"
