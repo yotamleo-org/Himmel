@@ -1,0 +1,186 @@
+// scripts/telegram/codex-reset-alert.test.ts
+// Hermetic: the bank read and the sender are injected; the CLI cases use a
+// fixture cache, a stub sender and a throwaway state dir.
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { alertText, runCodexResetAlert, thresholdPct, type BankValue } from "./codex-reset-alert";
+
+const dir = mkdtempSync(join(tmpdir(), "codex-reset-alert-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const WINDOW_A = "2026-12-12T09:00:00.000Z";
+const WINDOW_B = "2026-12-19T09:00:00.000Z";
+const measured = (used: number, resets: string): BankValue => ({ state: "measured", used_percent: used, resets_at: resets });
+const unknown: BankValue = { state: "unknown", used_percent: null, resets_at: null };
+
+let n = 0;
+function harness(env: Record<string, string | undefined> = {}) {
+  const state = join(dir, `state-${++n}.json`);
+  const sent: string[] = [];
+  const run = (bank: BankValue | (() => BankValue), send: (text: string) => boolean = (t) => (sent.push(t), true)) =>
+    runCodexResetAlert({ env: { CODEX_RESET_ALERT_STATE: state, ...env }, readBank: typeof bank === "function" ? bank : () => bank, send });
+  return { state, sent, run };
+}
+
+describe("threshold", () => {
+  test("defaults to 100", () => expect(thresholdPct({})).toBe(100));
+  test("reads CODEX_EXHAUSTED_ALERT_PCT", () => expect(thresholdPct({ CODEX_EXHAUSTED_ALERT_PCT: "95" })).toBe(95));
+  for (const bad of ["", "abc", "0", "-5", "NaN", "Infinity", "101"]) {
+    test(`falls back to 100 for ${JSON.stringify(bad)}`, () => expect(thresholdPct({ CODEX_EXHAUSTED_ALERT_PCT: bad })).toBe(100));
+  }
+});
+
+describe("alert text", () => {
+  test("names the percent, the reset time and the manual reset", () => {
+    expect(alertText(100, WINDOW_A)).toBe(
+      `Codex weekly bank reached 100% (resets ${WINDOW_A}) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset`,
+    );
+  });
+});
+
+describe("once per reset window", () => {
+  test("below the threshold sends nothing", () => {
+    const h = harness();
+    expect(h.run(measured(97, WINDOW_A))).toBe("below");
+    expect(h.sent).toEqual([]);
+    expect(existsSync(h.state)).toBe(false);
+  });
+
+  test("at the threshold sends one message and records the window", () => {
+    const h = harness();
+    expect(h.run(measured(100, WINDOW_A))).toBe("sent");
+    expect(h.sent).toEqual([alertText(100, WINDOW_A)]);
+    expect(JSON.parse(readFileSync(h.state, "utf8"))).toEqual({ resets_at: WINDOW_A });
+  });
+
+  test("above the threshold alerts", () => {
+    const h = harness();
+    expect(h.run(measured(100.4, WINDOW_A))).toBe("sent");
+    expect(h.sent).toEqual([alertText(100.4, WINDOW_A)]);
+  });
+
+  test("a re-run in the same window is suppressed", () => {
+    const h = harness();
+    h.run(measured(100, WINDOW_A));
+    expect(h.run(measured(100, WINDOW_A))).toBe("suppressed");
+    expect(h.sent).toHaveLength(1);
+  });
+
+  test("a new reset window re-arms and alerts once", () => {
+    const h = harness();
+    h.run(measured(100, WINDOW_A));
+    expect(h.run(measured(100, WINDOW_B))).toBe("sent");
+    expect(h.run(measured(100, WINDOW_B))).toBe("suppressed");
+    expect(h.sent).toEqual([alertText(100, WINDOW_A), alertText(100, WINDOW_B)]);
+  });
+
+  test("a custom threshold applies", () => {
+    const h = harness({ CODEX_EXHAUSTED_ALERT_PCT: "95" });
+    expect(h.run(measured(96, WINDOW_A))).toBe("sent");
+  });
+
+  test("a failed send records nothing, so the next run retries", () => {
+    const h = harness();
+    expect(h.run(measured(100, WINDOW_A), () => false)).toBe("send-failed");
+    expect(existsSync(h.state)).toBe(false);
+    expect(h.run(measured(100, WINDOW_A))).toBe("sent");
+  });
+
+  test("a throwing sender is a failed send", () => {
+    const h = harness();
+    expect(h.run(measured(100, WINDOW_A), () => { throw new Error("boom"); })).toBe("send-failed");
+    expect(existsSync(h.state)).toBe(false);
+  });
+});
+
+describe("unreadable readings never alert and never throw", () => {
+  const cases: [string, () => BankValue][] = [
+    ["unknown state", () => unknown],
+    ["measured without a percent", () => ({ state: "measured", used_percent: null, resets_at: WINDOW_A })],
+    ["measured without a reset time", () => ({ state: "measured", used_percent: 100, resets_at: null })],
+    ["a non-finite percent", () => measured(Number.NaN, WINDOW_A)],
+    ["a reader that throws", () => { throw new Error("cache exploded"); }],
+  ];
+  for (const [name, bank] of cases) {
+    test(name, () => {
+      const h = harness();
+      expect(h.run(bank)).toBe("unreadable");
+      expect(h.sent).toEqual([]);
+      expect(existsSync(h.state)).toBe(false);
+    });
+  }
+
+  test("a corrupt state file reads as no prior alert", () => {
+    const h = harness();
+    writeFileSync(h.state, "{not json");
+    expect(h.run(measured(100, WINDOW_A))).toBe("sent");
+    expect(JSON.parse(readFileSync(h.state, "utf8"))).toEqual({ resets_at: WINDOW_A });
+  });
+
+  test("an unwritable state path still alerts once and does not throw", () => {
+    const sent: string[] = [];
+    const out = runCodexResetAlert({
+      env: { CODEX_RESET_ALERT_STATE: join(dir, "missing", "deeper", "x", "\0bad") },
+      readBank: () => measured(100, WINDOW_A),
+      send: (t) => (sent.push(t), true),
+    });
+    expect(out).toBe("sent");
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("CLI", () => {
+  const script = join(import.meta.dir, "codex-reset-alert.ts");
+  const access = join(dir, "access.json");
+  writeFileSync(access, JSON.stringify({ allowFrom: [4242] }));
+  const sender = join(dir, "stub-sender.sh");
+  writeFileSync(sender, '#!/usr/bin/env bash\nprintf "%s|%s|%s\\n" "$1" "$2" "${3:-}" >> "$STUB_LOG"\n');
+  chmodSync(sender, 0o755);
+
+  function cli(used: number, resets: string, tag: string, extra: Record<string, string> = {}) {
+    const cache = join(dir, `cache-${tag}.json`);
+    writeFileSync(cache, JSON.stringify({
+      capturedAt: new Date().toISOString(),
+      limits: [{ usedPercent: used, windowDurationMins: 10080, resetsAt: resets }],
+    }));
+    const log = join(dir, `sent-${tag}.log`);
+    const env = {
+      PATH: process.env.PATH ?? "",
+      HOME: dir,
+      CODEX_USAGE_CACHE: cache,
+      CODEX_RESET_ALERT_STATE: join(dir, `cli-state-${tag}.json`),
+      MERGE_BLOCK_ALERT_CMD: sender,
+      TELEGRAM_ACCESS_PATH: access,
+      STUB_LOG: log,
+      ...extra,
+    };
+    const rerun = () => spawnSync("bun", [script], { env, encoding: "utf8", timeout: 30_000 });
+    return { rerun, log };
+  }
+
+  const FUTURE_A = "2099-01-01T00:00:00.000Z";
+  const FUTURE_B = "2099-01-08T00:00:00.000Z";
+
+  test("a 100% cache sends once through the shared sender and exits 0", () => {
+    const c = cli(100, FUTURE_A, "a");
+    expect(c.rerun().status).toBe(0);
+    expect(readFileSync(c.log, "utf8").trim().split("\n")).toEqual([`4242|${alertText(100, FUTURE_A)}|codex-reset-ready`]);
+    expect(c.rerun().status).toBe(0);
+    expect(readFileSync(c.log, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
+  test("a 97% cache sends nothing and exits 0", () => {
+    const c = cli(97, FUTURE_A, "b");
+    expect(c.rerun().status).toBe(0);
+    expect(existsSync(c.log)).toBe(false);
+  });
+
+  test("a missing cache sends nothing and exits 0", () => {
+    const c = cli(100, FUTURE_B, "c", { CODEX_USAGE_CACHE: join(dir, "absent.json"), CODEX_USAGE_PROBE_CMD: "true" });
+    expect(c.rerun().status).toBe(0);
+    expect(existsSync(c.log)).toBe(false);
+  });
+});
