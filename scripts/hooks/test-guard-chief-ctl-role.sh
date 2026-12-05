@@ -228,6 +228,30 @@ run "eval string: ANSI-C empty quote" deny "$W" $'eval "chief-$\'\'target.sh reg
 run "-c string: backslash-newline in the name" deny "$W" $'bash -c "chief-tar\\\nget.sh register --chief w --primary"'
 run "-c string: locale quote around the script" deny "$W" $'bash -c $"chief-$\'ctl\'.sh halt"'
 
+dq_wrap() { printf '%s "%s"' "$1" "$(printf '%s' "$2" | sed 's/[\\"$`]/\\&/g')"; }
+echo "TEST: escaped dollar signs inside double-quoted -c and eval strings are read as the plain name"
+run "-c string: escaped dollar, empty quote" deny "$W" "$(dq_wrap 'bash -c' "chief-\$''ctl.sh halt")"
+run "eval string: escaped dollar, empty quote" deny "$W" "$(dq_wrap eval "chief-\$''ctl.sh halt")"
+run "-c string: escaped dollar, hex escape" deny "$W" "$(dq_wrap 'bash -c' "chief-\$'\\x63'tl.sh halt")"
+run "-c then eval, two levels" deny "$W" "$(dq_wrap 'bash -c' "$(dq_wrap eval "chief-\$''target.sh register --chief w")")"
+run "-c then -c, two levels" deny "$W" "$(dq_wrap 'bash -c' "$(dq_wrap 'bash -c' "chief-\$'ctl'.sh halt")")"
+run "eval then eval, two levels" deny "$W" "$(dq_wrap eval "$(dq_wrap eval "chief-\$'ctl'.sh halt")")"
+run "sh -c three levels" deny "$W" "$(dq_wrap 'sh -c' "$(dq_wrap 'sh -c' "$(dq_wrap 'sh -c' "chief-\$'ctl'.sh halt")")")"
+run "-c string with an escaped dollar and a read verb" allow "$W" "$(dq_wrap 'bash -c' "chief-ctl.sh show \$1")"
+
+APOS="'"
+desync() { printf ': # it%ss\n%s #%s' "$APOS" "$1" "$APOS"; }
+echo "TEST: after a comment apostrophe, backslash, dollar-quote, continuation and redirection spellings are read as the plain name"
+run "desync: backslash in chief-target" deny "$W" "$(desync 'bash chief-\target.sh register --chief w --primary')"
+run "desync: backslash before a hyphen" deny "$W" "$(desync 'chief\-ctl.sh halt')"
+run "desync: backslash in the verb" deny "$W" "$(desync 'chief-ctl.sh h\alt')"
+run "desync: dollar-quote in the name" deny "$W" "$(desync "chief-\$''ctl.sh halt")"
+run "desync: dollar-quote before the verb" deny "$W" "$(desync "chief-ctl.sh \$''halt")"
+run "desync: dollar-quote hex escape" deny "$W" "$(desync "chief-\$'\\x63'tl.sh halt")"
+run "desync: backslash-newline in the name" deny "$W" "$(desync $'chief-c\\\ntl.sh halt')"
+run "desync: redirection after the verb" deny "$W" "$(desync 'chief-ctl.sh halt>/dev/stdout')"
+run "desync: comment apostrophe, read verb" allow "$W" "$(desync 'chief-ctl.sh show')"
+
 echo "TEST: an unbalanced quote in a comment, heredoc or substitution cannot swallow a gated command"
 run "comment apostrophe, chief-target" deny "$W" $'echo hi # it\'s\nbash chief-target.sh register --chief w --primary #\''
 run "comment apostrophe, chief-ctl" deny "$W" $': # don\'t\nchief-ctl.sh halt #\''

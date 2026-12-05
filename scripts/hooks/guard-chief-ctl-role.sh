@@ -165,14 +165,28 @@ def strip_prefix(toks):
     return toks
 
 
+def unescape_dq(s):
+    return re.sub(r"\\([$`\"\\])", r"\1", s.replace("\\\n", ""))
+
+
 def classify_both(text, found, depth):
-    classify(text, found, depth)
-    norm = normalize(text)
-    if norm != text:
-        classify(norm, found, depth)
+    plain = unescape_dq(text)
+    forms = []
+    for form in (text, plain, normalize(text), normalize(plain)):
+        if form not in forms:
+            forms.append(form)
+    for form in forms:
+        classify(form, found, depth)
 
 
-SEGMENT_SPLIT = re.compile(r"[\n;&|()`]")
+ANSI_ANY = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+SEGMENT_SPLIT = re.compile(r"[\n;&|()`<>{}]")
+
+
+def strip_marks(text):
+    text = unescape_dq(text)
+    text = ANSI_ANY.sub(lambda m: ansi_body(m.group(1)), text)
+    return re.sub(r"[\\'\"$]", "", text)
 GATED_AFTER = {
     "chief-ctl": AUTH_VERBS,
     "chief-target.sh": {"register", "retire"},
@@ -182,7 +196,7 @@ GATED_AFTER = {
 
 def scan_quote_stripped(text, found):
     classified = {what for _, what in found}
-    for seg in SEGMENT_SPLIT.split(re.sub(r"['\"]", "", text)):
+    for seg in SEGMENT_SPLIT.split(strip_marks(text)):
         words = seg.split()
         for idx, w in enumerate(words):
             base = os.path.basename(w)
