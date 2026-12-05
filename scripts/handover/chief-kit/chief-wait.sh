@@ -3474,11 +3474,11 @@ cp_events_wake() {
     now="$(date +%s)"
     for f in "$cp_events_dir"/[0-9]*.evt; do
         [ -f "$f" ] || continue
-        [ -r "$f" ] || break
         base="${f##*/}"; seq="${base%%-*}"
         case "$seq" in ''|*[!0-9]*) continue ;; esac
         seq=$((10#$seq))
         [ "$seq" -gt "$cursor" ] || continue
+        [ -r "$f" ] || break
         [ "$seq" -le "$max" ] || max="$seq"
         cls=""; created=0; dsecs=120; kinds=""; sect=h; fbody=""
         while IFS= read -r line; do

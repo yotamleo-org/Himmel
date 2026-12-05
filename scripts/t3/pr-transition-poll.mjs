@@ -175,7 +175,7 @@ export function snapshotOf(pr, cfg, ledger) {
     threads: open.map((t) => t.id).sort(),
     cr_threads: open.filter((t) => CODERABBIT.has(t.comments?.nodes?.[0]?.author?.login || '')).map((t) => t.id).sort(),
     mergeable: pr.mergeable, auto: Boolean(pr.autoMergeRequest), comments,
-    comment_total: (pr.comments?.totalCount || 0) + (pr.reviews?.totalCount || 0),
+    comment_totals: [pr.comments?.totalCount || 0, pr.reviews?.totalCount || 0], comment_fetched: [pr.comments?.nodes?.length || 0, pr.reviews?.nodes?.length || 0],
   };
 }
 
@@ -208,11 +208,11 @@ export function evaluate(prev, cur, firstRun) {
     if (c.auto) out.push({ kind: 'AUTO_COMMENT_UNLEDGERED', fact: c.id, arg: '' });
     else if (!c.empty) out.push({ kind: 'NEW_HUMAN_COMMENT', fact: c.id, arg: '' });
   }
-  if (!baseline && Number.isFinite(prev?.comment_total) && cur.comment_total - prev.comment_total > cur.comments.length) {
-    out.push({ kind: 'NEW_HUMAN_COMMENT', fact: `overflow|${cur.comment_total}`, arg: 'overflow' });
+  if (!baseline && Array.isArray(prev?.comment_totals) && cur.comment_totals.some((t, i) => t - (Number(prev.comment_totals[i]) || 0) > cur.comment_fetched[i])) {
+    out.push({ kind: 'NEW_HUMAN_COMMENT', fact: `overflow|${cur.comment_totals.join(",")}`, arg: 'overflow' });
   }
   const seenOut = [...new Set([...(prev?.seen_comments || []), ...cur.comments.map((c) => c.id)])].slice(-SEEN_CAP);
-  return { out, emitted, thread_set: cur.threads, seen_comments: seenOut, comment_total: cur.comment_total };
+  return { out, emitted, thread_set: cur.threads, seen_comments: seenOut, comment_totals: cur.comment_totals };
 }
 
 function loadLedger(file) {
@@ -282,7 +282,7 @@ export function route(chiefs, nwo, pr, ticket) {
     if (!e.manifest) continue;
     const m = readJson(e.manifest, null);
     if (!m) continue;
-    const hasWatch = (m.watch || []).some((w) => Number(w.pr) === pr && (!w.repo || w.repo === nwo || w.repo === '{owner}/{repo}'));
+    const hasWatch = (m.watch || []).some((w) => Number(w.pr) === pr && (!w.repo || String(w.repo).toLowerCase() === String(nwo).toLowerCase() || w.repo === '{owner}/{repo}'));
     const hasRow = ticket && (m.workers || []).some((w) => (`${w.label || ''} ${w.doc || ''}`.toUpperCase().match(/[A-Z][A-Z0-9]+-\d+/g) || []).includes(ticket));
     if (hasWatch || hasRow) return id;
   }
@@ -359,7 +359,8 @@ function deliverNative(cfg, st, id, entry, now, hb) {
   const mine = st.pending.filter((i) => i.chief === id);
   const dir = `${entry.inbox}.wait.cp-events`;
   let cursor = 0;
-  try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()) || 0; } catch { cursor = 0; }
+  try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()); } catch { cursor = 0; }
+  if (!Number.isSafeInteger(cursor) || cursor < 0) cursor = 0;
   st.seq = Math.max(st.seq || 0, cursor, ...listEvents(dir).map((f) => Number(f.slice(0, 12))));
   for (const cls of ['p0', 'p1', 'ride']) {
     const members = mine.filter((i) => i.class === cls);
@@ -491,7 +492,7 @@ export function pollOnce(cfg) {
           if (!firstRun && !rowsSeen.has(row.fact)) push(nwo, pr.number, snap.head, snap.ticket, row);
           rowsSeen.add(row.fact);
         }
-        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_total: r.comment_total, ci: snap.ci, rows_seen: [...rowsSeen] };
+        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_totals: r.comment_totals, ci: snap.ci, rows_seen: [...rowsSeen] };
       }
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;

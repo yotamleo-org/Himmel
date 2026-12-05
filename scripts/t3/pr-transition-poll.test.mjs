@@ -614,6 +614,28 @@ test('more new comments than the 20 fetched surface as an overflow NEW_HUMAN_COM
   assert.match(landed(fx), /P0 NEW_HUMAN_COMMENT acme\/app#7 head=a+ overflow/);
 });
 
+test('overflow is judged per connection: a full reviews page does not mask missed comments', () => {
+  const cur = { head: H1, ci: 'green', threads: [], cr_threads: [], mergeable: 'MERGEABLE', auto: false, comments: new Array(20).fill(0).map((_, i) => ({ id: `r${i}`, cls: 'human', auto: false, empty: false, ledgered: true })), comment_totals: [25, 20], comment_fetched: [5, 20], fail_fact: 'f', ci_fact: 'c' };
+  const prev = { head: H1, emitted: {}, thread_set: [], seen_comments: [], comment_totals: [0, 20] };
+  const r = evaluate(prev, cur, false);
+  assert.equal(r.out.some((o) => o.kind === 'NEW_HUMAN_COMMENT' && o.arg === 'overflow'), true);
+});
+
+test('an invalid event cursor restarts the sequence from the events on disk, never from Infinity', () => {
+  const fx = fixture();
+  fx.inbox = join(fx.d, 'consoles', 'c.md');
+  setChiefs(fx, { n1: { nwo: 'acme/app', mode: 'native-waiter', inbox: fx.inbox, state: 'active', epoch: 1, primary: true } });
+  goLive(fx);
+  writeFileSync(`${fx.inbox}.wait.cp-cursor`, 'Infinity\n');
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 60);
+  const evts = readdirSync(`${fx.inbox}.wait.cp-events`);
+  assert.equal(evts.length, 1);
+  assert.match(evts[0], /^\d{12}-[0-9a-f]{16}\.evt$/);
+});
+
 test('an in-flight digest frozen for an earlier epoch of a chief is discarded, not resent to its successor', () => {
   const fx = fixture({ chiefs: { c1: t3chief({ epoch: 1 }) } });
   goLive(fx);

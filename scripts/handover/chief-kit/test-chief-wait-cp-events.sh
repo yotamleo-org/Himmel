@@ -148,6 +148,16 @@ sleep 2
 check "(p0) a pending entry's event files are not consumed" "0" "$(grep -c '^WAKE ' "$WORK/pendevt.out")"
 stop_waiter "$WPID"
 
+I="$(new_inbox unread)"; register_active "$I"
+evt "$I" 1 p0 "$(date +%s)" 120 CONFLICT "CONFLICT acme/app#7 head=$HEAD40"
+printf '1\n' > "$I.wait.cp-cursor"
+chmod 000 "$I.wait.cp-events/$(printf '%012d' 1)-$(printf '%016x' 1).evt"
+evt "$I" 2 p0 "$(date +%s)" 120 CI_RED "CI_RED acme/app#7 head=$HEAD40"
+start "$I" "$WORK/unread.out"
+wait_exit "$WPID"
+check "(p0) an unreadable file already behind the cursor does not block a later event" "WAKE cp-pr CI_RED" "$(grep '^WAKE ' "$WORK/unread.out" | head -n 1)"
+stop_waiter "$WPID"
+
 I="$(new_inbox flag)"; register_active "$I"
 printf 'pollerdown last_ok=100\n' > "$PR_POLL_STATE_DIR/watchdog.P0.flag"
 start "$I" "$WORK/flag.out"
