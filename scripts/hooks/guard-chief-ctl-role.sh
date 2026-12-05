@@ -5,7 +5,8 @@
 # Gated command shapes (any segment of the command, behind env/exec/command/nohup/time/sudo, bash/sh -c):
 #   chief-ctl[.sh] ship|rule|priority|halt|answer   proof required
 #   chief-target.sh register                        proof required
-#   chief-target.sh retire                          denied for every hooked session, whatever its proof
+#   chief-target.sh retire                          denied for every hooked session, whatever its proof, unless
+#                                                   the operator launched the session with CHIEF_CTL_ROLE_OK=1
 #   chief.sh new|next                               proof required; a segment that names chief.sh and
 #                                                   cannot be parsed is denied
 # Read verbs (show, digest), `chief-target.sh confirm`, `chief.sh wrap|overflow` are not matched.
@@ -32,7 +33,7 @@ set -uo pipefail
 
 input="$(cat)"
 case "$input" in
-    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
+    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*|*'\u'*) ;;
     *) exit 0 ;;
 esac
 
@@ -105,8 +106,9 @@ def classify(cmd, found, depth=0):
         prog = os.path.basename(toks[0])
         if prog in SHELLS:
             rest = toks[1:]
-            if "-c" in rest[:3] and rest.index("-c") + 1 < len(rest):
-                classify(rest[rest.index("-c") + 1], found, depth + 1)
+            cflag = next((i for i, t in enumerate(rest[:4]) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t)), -1)
+            if cflag >= 0 and cflag + 1 < len(rest):
+                classify(rest[cflag + 1], found, depth + 1)
                 continue
             rest = [t for t in rest if not t.startswith("-")]
             if not rest:
@@ -116,7 +118,9 @@ def classify(cmd, found, depth=0):
                 continue
             prog = os.path.basename(toks[0])
         args = toks[1:]
-        if prog.startswith("chief-ctl"):
+        if prog == "eval":
+            classify(" ".join(args), found, depth + 1)
+        elif prog.startswith("chief-ctl"):
             verb = next((a for a in args if not a.startswith("-")), "")
             if verb in AUTH_VERBS:
                 found.append(("proof", "chief-ctl " + verb))

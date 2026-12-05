@@ -700,7 +700,7 @@ reset_state
 export FAKE_GH_HEAD_SHA="deadbeef0501"
 export FAKE_GH_COMMENT_URL="https://github.com/acme/widget/pull/501#issuecomment-7700501"
 run_hook "gh pr create --base main" "https://github.com/acme/widget/pull/501"
-if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -q '^7700501' "$OWN_LEDGER" 2>/dev/null; then
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && awk -F'\t' '$1 == "7700501" { f = 1 } END { exit !f }' "$OWN_LEDGER" 2>/dev/null; then
     pass "ledgered comment id 7700501"
 else
     fail "expected the posted comment id in the own-comment ledger, got rc=$rc" "out: $out"
@@ -710,7 +710,7 @@ echo "TEST: the posted trigger comment id is written to the own-comment ledger (
 reset_state
 export FAKE_GH_COMMENT_URL="https://github.com/acme/widget/pull/502#issuecomment-7700502"
 run_hook "gh pr create --base main" "https://github.com/acme/widget/pull/502"
-if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -q '^7700502' "$OWN_LEDGER" 2>/dev/null; then
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && awk -F'\t' '$1 == "7700502" { f = 1 } END { exit !f }' "$OWN_LEDGER" 2>/dev/null; then
     pass "ledgered comment id 7700502"
 else
     fail "expected the posted comment id in the own-comment ledger, got rc=$rc" "out: $out"

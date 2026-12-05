@@ -78,6 +78,11 @@ run "compound command" deny "$W" "echo hi; chief-ctl.sh rule x a"
 run "env wrapper" deny "$W" "env FOO=1 chief-ctl.sh halt"
 run "nested bash -c" deny "$W" "bash -c 'chief-ctl.sh halt'"
 run "after a pipe" deny "$W" "true | chief-ctl.sh rule x a"
+run "bash -lc" deny "$W" "bash -lc 'chief-ctl.sh halt'"
+run "eval" deny "$W" "eval \"chief-ctl.sh halt\""
+rc=0
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"native-worker-session"}' | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then echo "  PASS: JSON-escaped command text"; PASS=$((PASS+1)); else echo "  FAIL: JSON-escaped command text (rc=$rc)"; FAIL=$((FAIL+1)); fi
 
 echo "TEST: the registered native chief's token proves the role"
 run "native chief rule" allow "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TOKEN"
