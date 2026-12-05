@@ -386,12 +386,12 @@ check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
 SP="$WORK/supersede"; mkdir -p "$SP"
 SPF="$SP/owed.jsonl"
-bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' >/dev/null
-bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' >/dev/null
-bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' >/dev/null
-bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null
-bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null
-bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1 || exit 1
 check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
 before="$(cat "$SPF")"
 for case_row in "o9:1" "o5:1" "o3:2" "o4:2" "o1:2" ":2"; do
@@ -430,10 +430,10 @@ check "12245 the superseding row is still open at the end" "$(bash "$OWE" list -
 SR="$WORK/supersede-role"; mkdir -p "$SR"
 SRF="$SR/owed.jsonl"
 vp='{"actor":"chief","action":"validate-proof","validation":"pending"}'
-bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' >/dev/null
-bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null
-bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null
-bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' >/dev/null
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' >/dev/null || exit 1
 before="$(cat "$SRF")"
 bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
 check "12245 a validate-proof row cannot supersede a live proof row" "$rc" "2"
@@ -445,6 +445,15 @@ check "12245 a validate-proof row can supersede a validate-proof row" "$rc" "0"
 bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o4 >/dev/null 2>&1; rc=$?
 check "12245 a live proof row can supersede a live proof row" "$rc" "0"
 check "12245 the newer rows of both roles stay open" "$(bash "$OWE" list --bucket "$SR" | cut -f1 | tr '\n' ' ')" "o3 o4 "
+
+SA="$WORK/supersede-actor"; mkdir -p "$SA"
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'proof actor' --metadata '{"actor":"proof"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker actor' --metadata '{"actor":"worker"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker action' --metadata '{"actor":"worker","action":"next-step"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SA" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a row with another actor cannot supersede it" "$rc" "2"
+bash "$OWE" close --bucket "$SA" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a row with another action and the same actor cannot supersede it" "$rc" "2"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"
