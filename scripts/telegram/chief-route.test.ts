@@ -2995,6 +2995,19 @@ test("R-sha: returnSha drops CONTENT-SHA256 lines, trailing whitespace and trail
   expect(ledgerRows(t.specs, ROUND_KEY).at(-1)).toMatchObject({ row: "round", round: 2, findings: [{ id: "n1", severity: "major" }] });
 });
 
+test("R-resave: a return re-saved with an edited sha in its READ line is the same round, a distinct round admits", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-r.md`); const mdText = front(ROUND_KEY, "# R\n"); const other = "f".repeat(64); writeFileSync(md, mdText);
+  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC CLEAN", `read ${sha(mdText)} and ${other}`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", `read ${sha(mdText)} and ${"e".repeat(64)}`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  const v2 = `${md}.critic-spec-r2.md`; writeFileSync(v2, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) changed"));
+  expect((await seal(v2, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
 test("R-sha (seeded): a seeded round-3 return sealed on another file writes a seal row, the round stays 3", async () => {
   const t = specsTree(); const md = join(t.dir, `${ROUND_KEY}-s.md`); const html = join(t.dir, `${ROUND_KEY}-s.html`);
   const mdText = front(ROUND_KEY, "# S\n"); const htmlText = "<h1>S</h1>\n";

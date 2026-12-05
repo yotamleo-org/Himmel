@@ -1355,7 +1355,10 @@ type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]
 async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
-  const prior = rows.find(r => r.row === "round" && r.return_sha === sum && (Number(r.epoch) || 0) === rows.checked.epoch);
+  const named = /\.critic-(?:spec|plan)-r(\d+)\.md$/.exec(basename(t.v))?.[1];
+  const sameRound = (r: LedgerRow) => named !== undefined && r.critic === t.kind && r.read_path === t.page && Number(r.round) === Number(named) && r.verdict_path === t.v && r.verdict === lastLine(t.text)
+    && JSON.stringify((r.findings as Finding[] | undefined ?? []).map(f => f.id)) === JSON.stringify(parseFindings(t.text, t.kind, Number(r.round)).findings.map(f => f.id));
+  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || sameRound(r)));
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
     if (prior?.mode === "closure") await closureCheck(t.specs, t.key, prior.critic, Number(prior.round), rows, null, t.page, from);
     return null;
