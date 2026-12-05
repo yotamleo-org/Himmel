@@ -10,6 +10,8 @@ command -v node >/dev/null 2>&1 || { echo "skip - test-launch-preflight.sh: need
 T="$(mktemp -d "${TMPDIR:-/tmp}/launch-preflight-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)"
 trap 'rm -rf "$T"' EXIT
+export HOME="$T/home"
+mkdir -p "$HOME"
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 has() { case "$3" in *"$2"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$3] lacks [$2]"; fails=$((fails+1)) ;; esac; }
