@@ -197,7 +197,17 @@ if [ -n "$title_key" ]; then
     fi
 fi
 
-if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+partial=no
+if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && [ -r "$HIMMEL_WORKER_SESSION_DOC" ] \
+    && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$HIMMEL_WORKER_SESSION_DOC" | sort | head -n 1)" = no ]; then
+    partial=yes
+fi
+# shellcheck source=../lib/pr-body-contract.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/pr-body-contract.sh"
+pr_body_contract_check "$body" "$title_key" "$partial" || exit 1
+
+if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}'>/dev/null 2>&1; then
     echo "ERR worker-pr-open: branch '$branch' has no upstream — push it first" >&2
     exit 1
 fi

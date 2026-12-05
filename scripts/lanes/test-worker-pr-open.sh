@@ -72,7 +72,7 @@ TITLE_FILE="$TMP_ROOT/title.txt"
 BODY_FILE="$TMP_ROOT/body.txt"
 printf 'feat(lanes): [ACME-3031] worker-pr-open.sh publishes a PR from files\n' > "$TITLE_FILE"
 BODY_MARKER="body-text-marker-$$-never-on-the-bash-argv-claude-typed"
-printf '## Summary\n\n%s\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
+printf '## Summary\n\n%s\n\n## Ticket coverage\n- the ask: done\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
     "$BODY_MARKER" > "$BODY_FILE"
 
 ARGV_LOG="$TMP_ROOT/argv.log"
@@ -153,8 +153,8 @@ run_sut() {
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
-    printf '## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n' > "$original"
-    printf '## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n' > "$candidate"
+    printf '## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n\n## Ticket coverage\n- the ask: done\n' > "$original"
+    printf '## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n\n## Ticket coverage\n- the ask: done\n' > "$candidate"
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "faithful PR rewrite publishes" 0 "$rc"
     body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
@@ -208,7 +208,7 @@ err_red=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_red=$?
 assert_eq "missing RED-GREEN evidence is advisory" 0 "$rc_red"
 contains "missing RED-GREEN evidence warns for a code diff" "$err_red" "PR body has no RED-then-GREEN line"
 RED_GREEN_BODY="$TMP_ROOT/red-green-body.txt"
-{ printf 'RED -> GREEN: a test failed before the change and passed after it\n'; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
+{ printf 'RED -> GREEN: a test failed before the change and passed after it\n\n## Ticket coverage\n- the ask: done\n\n'; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
 err_green=$(run_sut "$TITLE_FILE" "$RED_GREEN_BODY" 2>&1 >/dev/null); rc_green=$?
 assert_eq "RED-GREEN evidence in a long body does not refuse publication" 0 "$rc_green"
 not_contains "RED-GREEN evidence in a long body avoids a false warning" "$err_green" "PR body has no RED-then-GREEN line"
@@ -253,6 +253,36 @@ err_e=$(run_sut "$TITLE_FILE" "$EMPTY_BODY" 2>&1 >/dev/null); rc_e=$?
 if [ "$rc_e" -ne 0 ]; then pass "refuses an empty body file (rc!=0)"; else fail "refuses an empty body file (rc!=0)" "got rc=$rc_e"; fi
 contains "refusal names the empty body" "$err_e" "empty"
 
+echo "TEST: PR body contract is checked before the forge is reached"
+: > "$ARGV_LOG"
+unset STUB_OPEN_PR 2>/dev/null || true
+PARTIAL_DOC="$TMP_ROOT/partial-brief.md"
+printf '# brief\n> **Completes ticket:** no\n\n## Results\n' > "$PARTIAL_DOC"
+CB_NONE="$TMP_ROOT/cb-none.txt"
+printf '## Summary\n\nbody\n' > "$CB_NONE"
+err_cb1=$(run_sut "$TITLE_FILE" "$CB_NONE" 2>&1 >/dev/null); rc_cb1=$?
+assert_eq "a body with no coverage list lines is refused" "1" "$rc_cb1"
+contains "the refusal names the coverage syntax" "$err_cb1" "## Ticket coverage"
+not_contains "the refused body never reaches gh" "$(cat "$ARGV_LOG")" "pr create"
+CB_PARTIAL="$TMP_ROOT/cb-partial.txt"
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n' > "$CB_PARTIAL"
+err_cb2=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb2=$?
+assert_eq "a partial body with no remainder is refused" "1" "$rc_cb2"
+contains "the partial refusal names the Remaining syntax" "$err_cb2" "Remaining:"
+CB_HANDED="$TMP_ROOT/cb-handed.txt"
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice two: deferred -> ACME-9\n' > "$CB_HANDED"
+HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_HANDED" >/dev/null 2>&1; rc_cb3=$?
+assert_eq "a partial body whose every ask is handed off is refused" "1" "$rc_cb3"
+CB_REMAIN="$TMP_ROOT/cb-remain.txt"
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\nRemaining: slice two\n' > "$CB_REMAIN"
+HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_REMAIN" >/dev/null 2>&1; rc_cb4=$?
+assert_eq "a valid partial body with Remaining: is accepted" "0" "$rc_cb4"
+: > "$ARGV_LOG"
+HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb5=$?
+assert_eq "a complete-body with no remainder is refused when the brief says partial" "1" "$rc_cb5"
+run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb6=$?
+assert_eq "a valid complete body is accepted" "0" "$rc_cb6"
+
 echo "TEST: create path survives a stderr warning during create"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -288,7 +318,7 @@ echo "TEST: PR body gets a worker-burn: line even when the caller supplied none"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
 NO_BURN_BODY="$TMP_ROOT/no-burn-body.txt"
-printf '## Summary\n\n%s\n' "$BODY_MARKER" > "$NO_BURN_BODY"
+printf '## Summary\n\n%s\n\n## Ticket coverage\n- the ask: done\n' "$BODY_MARKER" > "$NO_BURN_BODY"
 (
     cd "$REPO" || exit 99
     unset CLAUDE_CODE_SESSION_ID CLAUDE_PID
@@ -1136,7 +1166,7 @@ assert_eq "the real register holds nothing of this run" "" "$real_hits"
 
 echo
 echo "===================================="
-echo "test summary: $PASS passed, $FAIL failed"
+echo "test summary:$PASS passed, $FAIL failed"
 echo "===================================="
 [ "$FAIL" -gt 0 ] && exit 1
 exit 0
