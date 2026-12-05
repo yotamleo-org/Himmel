@@ -80,7 +80,25 @@ read their own result back (`list runningvms`, `CurrentSnapshotName`) and exit 1
 the readback disagrees or cannot be read, so a restore that did not happen can never
 pass as a clean base run.
 
-The usage line is in `scripts/lib/vmsdk.py` (header and `usage`); each verb's docstring there states what it does and when it refuses: `snapshot` refuses a guest holding a `.env` unless `--no-secret-scan`, `audit-base` restores over the VM's current state, `clone` defaults to `main` and refuses a non-git or locally modified `~/himmel`, `push` refuses secret-set files, `e2e` runs `scripts/test-install-symmetry-vm.sh`, and `trigger` is single-writer: do not trigger a ticket another writer owns.
+Full usage line from the script:
+
+```
+usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|push FILE [DEST]|trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+```
+
+| Verb | What it does |
+|---|---|
+| `up` | Power on the VM and wait for SSH |
+| `down` | Graceful power-off (pass `graceful=False` in code for hard power-off) |
+| `snapshot NAME [--no-secret-scan]` | Take a named VirtualBox snapshot. REFUSES if the guest holds a `.env` / `.env.*` (fail-closed: a powered-off or unscannable guest is refused too); `--no-secret-scan` is the explicit, loud override |
+| `restore NAME` | Restore to a named snapshot (powers off + restores) |
+| `audit-base NAME` | Restore snapshot `NAME`, run the snapshot secret scan on it, power off. Exits 1 (REFUSING) if the image holds a `.env`; use it before trusting or sharing an old base. Overwrites the VM's current state. If a matrix base is wanted later, rebuild it by staging the RC with `vm_stage_tree` (excludes the secret set) and snapshotting; `snapshot` runs the same scan. |
+| `baseline NAME` | Restore `NAME` if it exists, else provision from scratch and snapshot it — idempotent clean-state shortcut |
+| `clone [REF]` | Shallow-clone the private himmel repo onto the guest (`REF` defaults to `main`). A git checkout already at `~/himmel` (the one baked into `suite-ready-v4`) is fetched and detached at `REF` (a branch, tag or SHA) instead; a non-git or locally modified `~/himmel` is refused |
+| `provision` | Run the per-OS provisioner (`ubuntu-vm-setup.py` or `windows-vm-setup.py`) |
+| `e2e` | Run the install/uninstall symmetry e2e against an Ubuntu VM (delegates to `scripts/test-install-symmetry-vm.sh`) |
+| `push FILE [DEST]` | Copy one host file to the guest via SFTP (`DEST` defaults to `~/handover-inbox/<name>`; `.env*`, `*.local.json` and any other secret-set file refused) |
+| `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then either drives an immediate bounded session (default) or, with `--at`, arms the guest's own `arm-resume.sh` (at/atd backend). `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). `--long-gap` forwards arm-resume's `--long-gap` so a far `--at TIME` (>60 min out) is not refused (rc 9) by the long-gap guard; only valid with `--at`. Single-writer: do not trigger a ticket another writer owns |
 
 **Secret boundary.** Every host→guest copy excludes `.env`,
 `.env.*` and `*.local.json` (incl. `.claude/settings.local.json`), and the guest
