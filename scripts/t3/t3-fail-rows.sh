@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -38,9 +39,7 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
-COMMIT = re.compile(
-    r"""\bgit\b(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:git-dir|work-tree|namespace)\s+\S+|-\S+))*\s+commit\b"""
-)
+GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
 
 
 class Parser(argparse.ArgumentParser):
@@ -119,6 +118,24 @@ def fleet_ids(doc):
             and thread != "pending" and ID.fullmatch(thread)}
 
 
+def has_commit(command):
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:
+        return False
+    for start, word in enumerate(words):
+        if word.rsplit("/", 1)[-1] != "git":
+            continue
+        at = start + 1
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in GIT_VALUE_OPTIONS else 1
+        if at < len(words) and words[at] == "commit":
+            return True
+    return False
+
+
 def trigger_of(message_id):
     message_id = message_id or ""
     if message_id.startswith("mcp:launch:") or message_id.startswith("message:delegated-task"):
@@ -173,7 +190,7 @@ def project(db, owned):
               AND CAST(json_extract(payload_json, '$.exitCode') AS TEXT) = '0'
               AND json_extract(payload_json, '$.input') LIKE '%commit%'"""
     ):
-        if COMMIT.search(command or ""):
+        if has_commit(command or ""):
             commits[thread_id] = commits.get(thread_id, 0) + 1
     return threads, runs, failures, counts, commits
 
