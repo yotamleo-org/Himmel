@@ -264,7 +264,16 @@ run "redirect: named fd before halt" deny "$W" 'chief-ctl.sh {fd}>/dev/null halt
 run "redirect: named fd before retire" deny "$W" 'chief-target.sh {fd}>/dev/null retire --chief w'
 run "redirect: named fd dup before register" deny "$W" 'chief-target.sh {x}<&0 register --chief w'
 run "redirect: named fd before halt in -c" deny "$W" "bash -c 'chief-ctl.sh {fd}>/dev/null halt'"
-run "redirect: named fd after a comment apostrophe" deny "$W" "echo it's; chief-ctl.sh {fd}>/dev/null halt"
+run "redirect: named fd after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh {fd}>/dev/null halt')"
+run "redirect: subscripted named fd retire" deny "$W" 'chief-target.sh {arr[0]}>/dev/null retire --chief w'
+run "redirect: subscripted named fd halt" deny "$W" 'chief-ctl.sh {a[x]}>/dev/null halt'
+run "redirect: subscripted named fd register" deny "$W" 'chief-target.sh {arr[0]}>/dev/null register --chief w'
+run "redirect: digit named fd retire" deny "$W" 'chief-target.sh {1}>/dev/null retire --chief w'
+run "redirect: non-ascii named fd retire" deny "$W" 'chief-target.sh {é}>/dev/null retire --chief w'
+run "redirect: subscripted named fd in -c" deny "$W" "bash -c 'chief-ctl.sh {a[x]}>/dev/null halt'"
+run "redirect: digit named fd in -c" deny "$W" "bash -c 'chief-target.sh {1}>/dev/null retire --chief w'"
+run "redirect: subscripted named fd after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh {a[x]}>/dev/null halt')"
+run "redirect: non-ascii named fd after a comment apostrophe" deny "$W" "$(desync 'chief-target.sh {é}>/dev/null retire --chief w')"
 run "redirect: named fd before a read verb" allow "$W" 'chief-ctl.sh {fd}>/dev/null show'
 run "redirect: inside -c" deny "$W" "bash -c 'chief-ctl.sh </dev/null halt'"
 run "redirect: after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh </dev/null halt')"
