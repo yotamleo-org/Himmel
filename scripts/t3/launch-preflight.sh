@@ -118,12 +118,13 @@ EOF
 }
 
 check_lint() {
-    local brief="$1" profile="$2" ticket out rc=0
+    local brief="$1" profile="$2" ticket projects="" out rc=0
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
+    [ -z "$ticket" ] || projects="${ticket%%-*}"
     if [ "$profile" = maintainer-hooks ]; then
-        out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 JIRA_PROJECTS="${ticket%%-*}" bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
+        out="$(env HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
     else
-        out="$(env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK JIRA_PROJECTS="${ticket%%-*}" bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
+        out="$(env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
     fi
     [ "$rc" -ne 0 ] || return 0
     case "$out" in

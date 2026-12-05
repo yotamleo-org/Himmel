@@ -30,6 +30,7 @@ SHA="$(git -C "$T/repo" rev-parse --short HEAD)"
 
 cat > "$T/lint.sh" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${LINT_ENV_LOG:-}" ] || printf '%s\n' "${JIRA_PROJECTS-unset}" > "$LINT_ENV_LOG"
 case "${LINT_MODE:-pass}" in
     pass) exit 0 ;;
     guard) [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = 1 ] && exit 0
@@ -67,6 +68,13 @@ b="$(brief clean '> **Writes:** scripts/t3/x.sh')"
 run bash "$PF" check "$b" --repo "$T/repo"
 check "clean brief passes" "$rc" 0
 has "clean brief says OK" "PREFLIGHT OK" "$out"
+
+unset JIRA_PROJECTS
+LINT_ENV_LOG="$T/lint-env" run bash "$PF" check "$b" --repo "$T/repo"
+check "a brief with a ticket heading scopes the lint to its project" "$(cat "$T/lint-env")" ABC
+printf 'ROUTE: build\n\n# no ticket here\n' > "$T/nokey.md"
+LINT_ENV_LOG="$T/lint-env" run bash "$PF" check "$T/nokey.md" --repo "$T/repo"
+check "a brief with no ticket heading leaves JIRA_PROJECTS unset" "$(cat "$T/lint-env")" unset
 
 LINT_MODE=guard run bash "$PF" check "$b" --repo "$T/repo"
 check "guard-lib refuses" "$rc" 1
