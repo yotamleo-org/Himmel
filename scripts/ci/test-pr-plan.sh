@@ -255,24 +255,25 @@ for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:clau
   else pass "A8 job $job is ungated"; fi
 done
 
-g checkout -q -B main-moved "$BASE"
-printf '# main moved\n' >> "$SB/scripts/ci/ci-trust-paths.txt"
-g commit -q -am "main advances a trust path"
+g checkout -q -B main-moved "$BASE" || exit 1
+printf '# main moved\n' >> "$SB/scripts/ci/ci-trust-paths.txt" || exit 1
+g commit -q -am "main advances a trust path" || exit 1
 M1=$(g rev-parse HEAD)
-g update-ref refs/remotes/origin/main "$M1"
-g checkout -q -B merge-docs "$M1"
+g update-ref refs/remotes/origin/main "$M1" || exit 1
+g checkout -q -B merge-docs "$M1" || exit 1
 g merge -q --no-ff -m merge "$H_DOCS" || exit 1
 M_DOCS=$(g rev-parse HEAD)
-g checkout -q -B merge-forge "$H_TRUST"
+g checkout -q -B merge-forge "$H_TRUST" || exit 1
 g merge -q --no-ff -m merge "$H_DOCS" || exit 1
 M_FORGE=$(g rev-parse HEAD)
-g checkout -q -B pr-extra "$BASE"
-printf '# edit\n' > "$SB/scripts/ci/extra.txt"
-g add -A; g commit -q -m "trust file in PR"
-g checkout -q -B merge-trust "$M1"
+g checkout -q -B pr-extra "$BASE" || exit 1
+printf '# edit\n' > "$SB/scripts/ci/extra.txt" || exit 1
+g add -A || exit 1
+g commit -q -m "trust file in PR" || exit 1
+g checkout -q -B merge-trust "$M1" || exit 1
 g merge -q --no-ff -m merge pr-extra || exit 1
 M_TRUST=$(g rev-parse HEAD)
-g checkout -q -B merge-oct "$M1"
+g checkout -q -B merge-oct "$M1" || exit 1
 g merge -q --no-ff -m merge "$H_DOCS" "$H_SH" || exit 1
 M_OCT=$(g rev-parse HEAD)
 
