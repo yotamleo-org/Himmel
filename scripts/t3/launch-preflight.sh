@@ -33,7 +33,7 @@ early_exit() {
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
     printf '%s' "$json" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array" >&2; exit 2; }
     flagged="$(printf '%s' "$json" | jq -r '.[] | select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0)
-        | "EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"')"
+        | "EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"')" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
     [ -z "$flagged" ] && return 0
     printf '%s\n' "$flagged"
     return 1
@@ -44,6 +44,7 @@ check_prereqs() {
     if [ "${LAUNCH_PREFLIGHT_NO_FETCH:-0}" != 1 ]; then
         git -C "$repo" fetch -q origin main >/dev/null 2>&1 || echo "PREFLIGHT WARN PREREQ could not fetch origin main; reading the local origin/main" >&2
     fi
+    set -f
     while IFS= read -r line; do
         for tok in $(printf '%s' "$line" | tr '`,;' '   '); do
             if [[ $tok =~ ^[0-9a-f]{7,40}$ ]]; then
@@ -57,9 +58,10 @@ check_prereqs() {
     done <<EOF
 $(sed -n 's/^> \*\*Requires:\*\*[[:space:]]*//p' "$brief")
 EOF
+    set +f
     keys="$(sed -n 's/^> \*\*Depends on:\*\*[[:space:]]*//p' "$brief" | grep -Eo '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)"
     for key in $keys; do
-        if ! found="$(cd "$repo" && "$GH" pr list --state merged --search "$key in:title" --json number --jq 'length' 2>/dev/null)"; then
+        if ! found="$(cd "$repo" && "$GH" pr list --state merged --base main --search "$key in:title" --json number --jq 'length' 2>/dev/null)"; then
             echo "PREFLIGHT WARN PREREQ could not read merged PRs for $key" >&2
         elif [ "${found:-0}" -eq 0 ]; then
             refuse P "PREREQ Depends on $key has no merged PR"
