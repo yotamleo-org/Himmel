@@ -206,15 +206,27 @@ function t3Of(opts: { script: string; env: Record<string, string | undefined> })
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const isRecord = (r: unknown): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r);
 const isCountMap = (r: unknown): r is Record<string, number> => isRecord(r) && Object.values(r).every(isCount);
+const sumCounts = (r: Record<string, number>) => Object.values(r).reduce((a, n) => a + n, 0);
+function countsAgree(r: T3Counts): boolean {
+  const grouped = Object.entries(r.byProviderRole);
+  if (grouped.length !== Object.keys(r.byProvider).length || sumCounts(r.byProvider) !== r.total) return false;
+  const roles = new Map<string, number>();
+  for (const [provider, counts] of grouped) {
+    if (r.byProvider[provider] !== sumCounts(counts)) return false;
+    for (const [role, count] of Object.entries(counts)) roles.set(role, (roles.get(role) ?? 0) + count);
+  }
+  return roles.size === Object.keys(r.byRole).length && Object.entries(r.byRole).every(([role, count]) => roles.get(role) === count);
+}
 function t3CountsOf(opts: { script: string; env: Record<string, string | undefined> }): Promise<T3Counts | null> {
   const script = opts.env.CONFIG_UI_T3_COUNTS || join(dirname(opts.script), "../t3/thread-context-table.sh");
   return cachedT3(script, opts.env, t3CountsCache, t3CountsRuns, () => new Promise((ok) => {
     execFile("bash", [script, "--counts"], { env: opts.env as NodeJS.ProcessEnv, timeout: 20_000, maxBuffer: 256 * 1024 }, (err, stdout) => {
       try {
         const r = err ? null : JSON.parse(stdout);
-        ok(r && isCount(r.total) && isCountMap(r.byProvider) && isCountMap(r.byRole) &&
+        const counts = r && isCount(r.total) && isCountMap(r.byProvider) && isCountMap(r.byRole) &&
           isRecord(r.byProviderRole) && Object.values(r.byProviderRole).every(isCountMap)
-          ? { total: r.total, byProvider: r.byProvider, byRole: r.byRole, byProviderRole: r.byProviderRole as T3Counts["byProviderRole"] } : null);
+          ? { total: r.total, byProvider: r.byProvider, byRole: r.byRole, byProviderRole: r.byProviderRole as T3Counts["byProviderRole"] } : null;
+        ok(counts && countsAgree(counts) ? counts : null);
       } catch { ok(null); }
     });
   }));

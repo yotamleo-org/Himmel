@@ -605,6 +605,23 @@ test("the Fleet differentiates zero T3 counts from an unreadable counts source",
   expect((await (await fleet(missing.port)).json()).t3Counts).toBeNull();
 });
 
+test("the Fleet refuses T3 counts whose totals contradict the provider-role groups", async () => {
+  for (const counts of [
+    { total: 5, byProvider: { codex: 4 }, byRole: { chief: 4 }, byProviderRole: { codex: { chief: 4 } } },
+    { total: 4, byProvider: { codex: 4 }, byRole: { chief: 3 }, byProviderRole: { codex: { chief: 4 } } },
+    { total: 4, byProvider: { codex: 2, antigravity: 2 }, byRole: { chief: 4 }, byProviderRole: { codex: { chief: 3 }, antigravity: { chief: 1 } } },
+  ]) {
+    const { port } = boot({ CONFIG_UI_T3_COUNTS: t3Reader(counts, 0, true), CONFIG_UI_T3_THREADS: t3Reader({ threads: [], owned: [] }) });
+    expect((await (await fleet(port)).json()).t3Counts).toBeNull();
+  }
+});
+
+test("the Fleet shows the T3 section even when the count source is unavailable and the thread list is empty", () => {
+  const src = readFileSync(join(import.meta.dir, "../agui-web/src/Fleet.tsx"), "utf8");
+  const condition = src.match(/\{(fleet[^\n]*?) && <Section id="t3-threads"/)![1];
+  expect(new Function("fleet", `return Boolean(${condition})`)({ t3Counts: null, t3Threads: [] })).toBe(true);
+});
+
 test("a wrapper owned by a T3 provider is that thread's (kind t3), not an orphan", async () => {
   const reader = t3Reader({ threads: [T3_ROW("t-run", { pids: [4247] })], owned: [{ pid: 4247, thread: "t-run" }, { pid: 4248, thread: null }] });
   const { port, dir } = boot({ CONFIG_UI_T3_THREADS: reader });

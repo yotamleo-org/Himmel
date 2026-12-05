@@ -255,12 +255,12 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
     db.run("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?,?,?,?,?)", [sess, t.thread, t.driver, "ok", t.session ?? null, "t", "{}"]);
     db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t",
       JSON.stringify(t.native ? { nativeThreadRef: { driver: t.driver, nativeId: t.native } } : {})]);
-    if (t.runModel) {
+    if (t.runModel != null) {
       db.run("INSERT INTO orchestration_v2_projection_run_attempts VALUES (?,?)", [`attempt-${i}`, `run-${i}`]);
       db.run("INSERT INTO orchestration_v2_projection_runs VALUES (?,?)", [`run-${i}`, JSON.stringify({ modelSelection: { model: t.runModel } })]);
     }
     const payload = { id: `turn-${i}`, nativeTurnRef: { driver: t.driver }, ...(t.model ? { model: t.model } : {}), ...(t.usage ? { turnTokenUsage: t.usage } : {}), ...(t.live ? { tokenUsage: t.live } : {}) };
-    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", t.runModel ? `attempt-${i}` : null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", t.runModel != null ? `attempt-${i}` : null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
   });
   db.close();
   const usage = join(dir, "usage");
@@ -315,6 +315,13 @@ test("cost: a multi-model turn keeps its tokens but is not priced at one model's
   const t3 = readCost(env, T3_DAY).t3!;
   expect(t3.providers[0]).toMatchObject({ usd: null, in: 100_000, out: 10_000, mark: "unpriced" });
   expect(t3.models[0]).toMatchObject({ name: "unknown model · Antigravity", usd: null, turns: 1 });
+});
+
+test("cost: empty usage and run model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", session: "gpt-6.1-sol", runModel: "", at: T3_DAY, usage: { ...use(100_000, 0, 0, 10_000), models: [""] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
 });
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {

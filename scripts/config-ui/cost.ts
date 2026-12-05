@@ -176,8 +176,8 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
         CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
           coalesce(nullif(json_extract(t.payload_json, '$.model'), ''),
-            CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN json_extract(t.payload_json, '$.turnTokenUsage.models[0]') END,
-            json_extract(r.payload_json, '$.modelSelection.model'), s.model) END AS model,
+            CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN nullif(json_extract(t.payload_json, '$.turnTokenUsage.models[0]'), '') END,
+            nullif(json_extract(r.payload_json, '$.modelSelection.model'), ''), s.model) END AS model,
         json_extract(t.payload_json, '$.turnTokenUsage') AS usage, json_extract(t.payload_json, '$.tokenUsage.promptCacheTtlMs') AS ttl
        FROM orchestration_v2_projection_provider_turns t
        LEFT JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id

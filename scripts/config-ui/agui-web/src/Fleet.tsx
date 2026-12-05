@@ -201,7 +201,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {fleet && s.waits.length > 0 && <Section id="waits" title="Long-lived waits" count={s.waits.length} initial={false} className="fleet-waits">
           <Waits waits={s.waits} />
         </Section>}
-        {fleet && (fleet.t3Counts != null || fleet.t3Threads === null || (fleet.t3Threads?.length ?? 0) > 0) && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
+        {fleet && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
           <T3LiveCounts counts={fleet.t3Counts ?? null} />
           <T3Threads threads={fleet.t3Threads ?? null} />
         </Section>}
