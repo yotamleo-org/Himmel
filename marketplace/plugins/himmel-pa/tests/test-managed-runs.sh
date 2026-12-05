@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+, node, git.
-# Runs the himmel-pa suites and the R44 and R54 source checks over src/.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
