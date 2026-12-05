@@ -140,10 +140,11 @@ def classify(cmd, found, depth=0):
                 found.append(("retire", "chief-target.sh retire"))
         elif prog == "chief.sh":
             verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
-            if verb in ("new", "next"):
-                found.append(("proof", "chief.sh " + verb))
-            elif not verb and any(DYNAMIC.search(a) for a in args):
+            first = next((a for a in args if not a.startswith("-")), "")
+            if DYNAMIC.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
                 found.append(("unparsed", ""))
+            elif verb in ("new", "next"):
+                found.append(("proof", "chief.sh " + verb))
         elif any(NAMES.search(t) for t in seg):
             if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg):
                 found.append(("unparsed", ""))
