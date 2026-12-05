@@ -46,19 +46,34 @@ case "${GH_MODE:-merged}" in
     partial) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: no\nRemaining: more"}]' ;;
     yesterday) echo '[{"number":7,"title":"feat(x): [ABC-2] x","body":"completes-ticket: yesterday\n> completes-ticket: yes"}]' ;;
     substring) echo '[{"number":7,"title":"feat(x): [ABC-22] other","body":"completes-ticket: yes"}]' ;;
+    mislabel) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: yes\nRemaining: the second half"}]' ;;
+    deferredstays) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: yes\n\n## Ticket coverage\n- the second half deferred -> ABC-2"}]' ;;
+    handedoff) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: yes\n\n## Ticket coverage\n- the second half deferred -> ABC-9"}]' ;;
+    twoprs) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: yes\nRemaining: more"},{"number":8,"title":"feat(x): [ABC-2] rest","body":"completes-ticket: yes"}]' ;;
     none) echo '[]' ;;
     fail) exit 1 ;;
 esac
 STUB
+cat > "$T/jira-cli.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$JIRA_LOG"
+case "${JIRA_MODE:-open}" in
+    done) echo '{"fields":{"status":{"name":"Done","statusCategory":{"key":"done"}}}}' ;;
+    open) echo '{"fields":{"status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}}}}' ;;
+    junk) echo 'not json' ;;
+    fail) exit 1 ;;
+esac
+STUB
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/jira-never.sh"
 cat > "$T/jira-done.sh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = ABC-2 ]
 STUB
-chmod +x "$T/gh.sh" "$T/jira-done.sh"
+chmod +x "$T/gh.sh" "$T/jira-done.sh" "$T/jira-cli.sh" "$T/jira-never.sh"
 unset LAUNCH_PREFLIGHT_JIRA_DONE
-export GH_LOG="$T/gh.log"
+export GH_LOG="$T/gh.log" JIRA_LOG="$T/jira.log"
 must() { "$@" || { echo "FAIL - setup: $*"; fails=$((fails+1)); }; }
-export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
+export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_JIRA_CLI="$T/jira-cli.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
 
 brief() {
     local f="$T/$1.md"; shift
@@ -117,6 +132,39 @@ GH_MODE=substring run bash "$PF" check "$b" --repo "$T/repo"
 check "a key that is a substring of another key does not match" "$rc" 1
 GH_MODE=partial LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-done.sh" run bash "$PF" check "$b" --repo "$T/repo"
 check "a Done Jira ticket satisfies a dependency" "$rc" 0
+GH_MODE=mislabel run bash "$PF" check "$b" --repo "$T/repo"
+check "a merge marked complete that still carries a Remaining line is refused" "$rc" 1
+has "the mislabelled merge is named" "PREREQ Depends on ABC-2" "$out"
+GH_MODE=deferredstays run bash "$PF" check "$b" --repo "$T/repo"
+check "a deferred line that stays on the ticket is refused" "$rc" 1
+GH_MODE=handedoff run bash "$PF" check "$b" --repo "$T/repo"
+check "a hand-off to another ticket is a remainder and is refused" "$rc" 1
+GH_MODE=twoprs run bash "$PF" check "$b" --repo "$T/repo"
+check "a later clean merge satisfies a dependency past an earlier mislabelled one" "$rc" 0
+GH_MODE=mislabel LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-done.sh" run bash "$PF" check "$b" --repo "$T/repo"
+check "a Done Jira ticket still satisfies a dependency whose merge carries a remainder" "$rc" 0
+
+: > "$JIRA_LOG"
+JIRA_MODE="done" GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "with no override a Done Jira ticket satisfies a dependency" "$rc" 0
+has "the default provider reads the ticket as JSON" "get ABC-2 --json" "$(cat "$JIRA_LOG")"
+JIRA_MODE=open GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "with no override an open Jira ticket does not satisfy a dependency" "$rc" 1
+JIRA_MODE=open GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
+check "an open Jira ticket still passes through a clean merged PR" "$rc" 0
+JIRA_MODE=fail GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "a failing Jira CLI counts as not Done" "$rc" 1
+JIRA_MODE=junk GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "an unreadable Jira answer counts as not Done" "$rc" 1
+LAUNCH_PREFLIGHT_JIRA_CLI="$T/absent-jira.sh" GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "an absent Jira CLI counts as not Done" "$rc" 1
+LAUNCH_PREFLIGHT_JIRA_CLI="$T/absent-jira.sh" GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
+check "an absent Jira CLI leaves the merged PR path working" "$rc" 0
+: > "$JIRA_LOG"
+JIRA_MODE="done" GH_MODE=none LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-never.sh" run bash "$PF" check "$b" --repo "$T/repo"
+check "an explicit provider replaces the default" "$rc" 1
+check "an explicit provider leaves the default unread" "$(wc -c < "$JIRA_LOG" | tr -d ' ')" 0
+
 unset LAUNCH_PREFLIGHT_NO_FETCH
 run bash "$PF" check "$b" --repo "$T/repo"
 check "fetching origin main passes" "$rc" 0
