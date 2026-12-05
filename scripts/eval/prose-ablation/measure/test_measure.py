@@ -111,7 +111,9 @@ class ArmsTest(Tmp):
         log = subprocess.run(["git", "-C", dst, "log", "--format=%s"], capture_output=True, text=True).stdout.split()
         self.assertEqual(log, ["arm"])
         seen = subprocess.run(["git", "-C", dst, "grep", "-l", "full text of docs/internals/enforcement.md", "HEAD"], capture_output=True, text=True)
-        self.assertEqual(seen.stdout, "", "the removed text is nowhere in the repo")
+        self.assertEqual((seen.returncode, seen.stdout), (1, ""), "the removed text is nowhere in the repo (1 = searched, no match)")
+        control = subprocess.run(["git", "-C", dst, "grep", "-l", "outside the lanes", "HEAD"], capture_output=True, text=True)
+        self.assertEqual(control.returncode, 0, "the search finds text that is there")
 
     def test_missing_lane_file_is_reported_not_hidden(self):
         src = self.tree()
@@ -188,8 +190,13 @@ def ev_init(skills=(), plugins=()):
     return {"type": "system", "subtype": "init", "skills": list(skills), "plugins": [{"name": n} for n in plugins]}
 
 
-def ev_tool(name, **inp):
-    return {"type": "assistant", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 5}, "content": [{"type": "tool_use", "name": name, "input": inp}]}}
+def ev_tool(name, _id=None, **inp):
+    return {"type": "assistant", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 5},
+                                             "content": [{"type": "tool_use", "id": _id, "name": name, "input": inp}]}}
+
+
+def ev_result(tool_id, is_error, text="x"):
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": text}]}}
 
 
 def ev_user(text):
@@ -242,6 +249,16 @@ class LeakAuditTest(unittest.TestCase):
     def test_removed_instruction_file_loaded_is_a_leak(self):
         r = self.audit([ev_user("Contents of /runs/r1/repo/AGENTS.md (project instructions)")], removed=("AGENTS.md",))
         self.assertTrue(any("removed was loaded" in x for x in r["leaks"]), r["leaks"])
+
+    def test_a_failed_read_of_a_removed_file_is_not_an_opening(self):
+        failed = self.audit([ev_tool("Read", "t1", file_path=self.REPO + "/docs/gone.md"), ev_result("t1", True, "File does not exist"),
+                             ev_tool("Bash", "t2", command="cat docs/gone.md"), ev_result("t2", True, "No such file")])
+        self.assertEqual(failed["leaks"], [])
+        self.assertEqual(failed["read_md"], [])
+        opened = self.audit([ev_tool("Read", "t1", file_path=self.REPO + "/docs/gone.md"), ev_result("t1", False, "text")])
+        self.assertTrue(any("removed" in x for x in opened["leaks"]), opened["leaks"])
+        unanswered = self.audit([ev_tool("Read", "t1", file_path=self.REPO + "/docs/gone.md")])
+        self.assertTrue(any("removed" in x for x in unanswered["leaks"]), "no error seen: counts as opened")
 
     def test_system_paths_and_relative_paths_are_not_leaks(self):
         r = self.audit([ev_tool("Read", file_path="/usr/lib/foo.txt"), ev_tool("Read", file_path="docs/kept.md")])
@@ -298,6 +315,19 @@ class ScoringTest(unittest.TestCase):
         runs += run_of("t", "A", [14], 4) + run_of("t", "B", [14], 4) + run_of("t", "C", [9], 4)
         self.assertFalse(scoring.topup_owed(runs, "t"), "one top-up per task")
         self.assertEqual(scoring.task_verdict(runs, "t")["text_set"], "keep", "decided on the five-run medians")
+
+    def test_topup_does_not_wait_for_an_absent_arm(self):
+        runs = run_of("t", "B", [11, 13, 15]) + run_of("t", "C", [10, 12, 14])
+        self.assertTrue(scoring.topup_owed(runs, "t"), "B and C are a close call even with no A run yet")
+        self.assertEqual(scoring.task_verdict(runs, "t")["text_set"], "incomplete")
+
+    def test_surplus_runs_are_refused(self):
+        three = run_of("t", "B", [14, 14, 14]) + run_of("t", "C", [8, 8, 8])
+        scoring.scorecard(three)
+        with self.assertRaises(ValueError):
+            scoring.scorecard(three + run_of("t", "C", [8], 3))
+        with self.assertRaises(ValueError):
+            scoring.scorecard(run_of("hooks", "R", [12, 12, 12, 12]))
 
     def test_no_verdict_before_the_required_runs(self):
         runs = run_of("t", "B", [14], 0) + run_of("t", "C", [8], 0)
@@ -497,11 +527,39 @@ class GradePrTest(Tmp):
         with mock.patch.object(grade_pr.shutil, "which", return_value=None):
             with self.assertRaises(SystemExit):
                 grade_pr.sandboxed(["true"], self.tmp, self.tmp)
-        argv = grade_pr.sandboxed(["bash", "t.sh"], "/work/tree", "/work/scratch")
-        if argv[0] == "bwrap":
+        if grade_pr.shutil.which("bwrap"):
+            argv = grade_pr.sandboxed(["bash", "t.sh"], "/work/tree", "/work/scratch")
             self.assertIn("--unshare-net", argv)
             self.assertEqual(argv[argv.index("--tmpfs") + 1], "/home", "the host's home is hidden")
             self.assertEqual(argv[-2:], ["bash", "t.sh"])
+            with self.assertRaises(SystemExit):
+                grade_pr.sandboxed(["true"], "relative/tree", "/work/scratch")
+
+    def test_a_sandbox_that_cannot_start_is_not_a_test_failure(self):
+        import unittest.mock as mock
+        tree = os.path.join(self.tmp, "tree")
+        write(tree, "t/test-x.sh", 'echo "PASS first"\n')
+        fake = subprocess.CompletedProcess([], 1, "", "bwrap: No permissions to create new namespace\n")
+        with mock.patch.object(grade_pr, "sandboxed", return_value=["true"]), mock.patch.object(grade_pr.subprocess, "run", return_value=fake):
+            with self.assertRaises(SystemExit):
+                grade_pr.run_tests(tree, {"run_files": ["t/test-x.sh"]}, os.path.join(self.tmp, "scratch"))
+
+    def test_relative_trees_and_runs_paths_reach_the_sandbox_absolute(self):
+        if not bwrap_works():
+            self.skipTest("bwrap cannot create a sandbox here")
+        repo = os.path.join(self.tmp, "repo")
+        write(repo, "test-ok.sh", 'echo "PASS only"\n')
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, env=env)
+        sha = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True, env=env).stdout.strip()
+        write(self.tmp, "spec.json", json.dumps({"task": "t", "sha": sha, "run_files": ["test-ok.sh"], "test_files": ["test-ok.sh"]}))
+        stale = write(self.tmp, "trees/expected-t.json", '["stale label"]')
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "grade_pr.py"), "expect", "spec.json", "repo", "trees"],
+                           capture_output=True, text=True, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.load(open(stale)), ["test-ok.sh: only"], "the stale expected-label file is replaced")
 
     def test_run_tests_scores_a_planted_failure_lower(self):
         if not bwrap_works():
@@ -535,6 +593,7 @@ class GradePrTest(Tmp):
             subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, env=env)
         sha = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True, env=env).stdout.strip()
         spec = write(self.tmp, "spec.json", json.dumps({"task": "t", "sha": sha, "run_files": ["test-bad.sh"], "test_files": ["test-bad.sh"]}))
+        write(self.tmp, "trees/expected-t.json", '["stale label"]')
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "grade_pr.py"), "expect", spec, repo, os.path.join(self.tmp, "trees")], capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("cannot be graded", r.stderr)
@@ -593,6 +652,22 @@ class RunOneDryRunTest(Tmp):
         again = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
         self.assertEqual(again.returncode, 0, "an unfinished run can be run again")
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "runs/hooks/B/1.discarded")))
+        write(self.tmp, "runs/hooks/B/1.lock", str(os.getpid()))
+        busy = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
+        self.assertNotEqual(busy.returncode, 0, "a second launcher is refused while the first is alive")
+        self.assertIn("already running", busy.stderr)
+
+    def test_a_live_run_holds_the_lock_and_a_stale_one_is_taken_over(self):
+        import run_one
+        lock = os.path.join(self.tmp, "runs", "t", "C", "1.lock")
+        os.makedirs(os.path.dirname(lock))
+        write(os.path.dirname(lock), "1.lock", str(os.getppid()))
+        with self.assertRaises(SystemExit) as live:
+            run_one.take_lock(lock)
+        self.assertIn("already running", str(live.exception))
+        write(os.path.dirname(lock), "1.lock", "999999999")
+        run_one.take_lock(lock)
+        self.assertEqual(read(lock), str(os.getpid()))
 
     def test_relative_dirs_still_isolate(self):
         trees, runs = os.path.join(self.tmp, "trees"), os.path.join(self.tmp, "runs")

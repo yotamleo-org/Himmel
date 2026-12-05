@@ -17,6 +17,7 @@ import sys
 PASS = re.compile(r"^\s*(?:PASS|ok)[: ]\s*(.+?)\s*$")
 FAIL = re.compile(r"^\s*(?:FAIL|not ok)[: ]\s*(.+?)\s*$")
 HIDDEN_POINTS, LINT_POINTS = 14.0, 2.0
+HIDDEN_DIRS = ("/home", "/tmp", "/run", "/root", "/mnt", "/srv", "/media", "/var/tmp")
 
 
 def parse_labels(out):
@@ -64,7 +65,10 @@ def sandboxed(cmd, tree, scratch):
     """Agent-written code runs with the host's home hidden, only the tree and scratch writable, and no network."""
     if not shutil.which("bwrap"):
         raise SystemExit("bwrap is not installed: grading runs agent-written code and refuses to do it unsandboxed")
-    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/home", "--tmpfs", "/tmp",
+    if not os.path.isabs(tree) or not os.path.isabs(scratch):
+        raise SystemExit(f"sandbox paths must be absolute: {tree!r} {scratch!r}")
+    hidden = [arg for d in HIDDEN_DIRS if os.path.isdir(d) for arg in ("--tmpfs", d)]
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", *hidden,
             "--bind", tree, tree, "--bind", scratch, scratch, "--unshare-net", "--die-with-parent", "--chdir", tree, *cmd]
 
 
@@ -79,6 +83,8 @@ def run_tests(tree, spec, scratch):
         try:
             p = subprocess.run(sandboxed(runner(rel), tree, scratch), cwd=tree, capture_output=True, text=True, timeout=900, env=env)
             rc, out = p.returncode, p.stdout + p.stderr
+            if rc != 0 and p.stderr.startswith("bwrap:"):
+                raise SystemExit(f"the sandbox could not start, which is not a test failure: {p.stderr.strip()[:200]}")
         except subprocess.TimeoutExpired:
             rc, out = 124, ""
         labels.update({f"{rel}: {k}": v for k, v in suite_labels(rc, out, rel).items()})
@@ -108,13 +114,18 @@ def main(argv):
     with open(spec_path) as f:
         spec = json.load(f)
     if cmd == "expect":
-        repo, trees = argv[2:4]
+        repo, trees = os.path.abspath(argv[2]), os.path.abspath(argv[3])
+        stale = os.path.join(trees, f"expected-{spec['task']}.json")
+        if os.path.exists(stale):
+            os.remove(stale)
         sol = os.path.join(trees, "expected", spec["task"])
         shutil.rmtree(sol, ignore_errors=True)
         os.makedirs(sol)
         arch = subprocess.Popen(["git", "-C", repo, "archive", spec["sha"]], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", sol], stdin=arch.stdout, check=True)
         arch.stdout.close()
+        if arch.wait() != 0:
+            sys.exit(f"git archive of {spec['sha']} failed")
         labels = run_tests(sol, spec, os.path.join(trees, "scratch-expect"))
         exp = sorted(k for k, v in labels.items() if v)
         print(f"{spec['task']}: {len(exp)} expected labels, {len(labels) - len(exp)} failing on the real tree (dropped)")
@@ -123,8 +134,8 @@ def main(argv):
         with open(os.path.join(trees, f"expected-{spec['task']}.json"), "w") as f:
             json.dump(exp, f, indent=1)
     elif cmd == "grade":
-        run, trees = argv[2:4]
-        g = os.path.join(run, "grade")
+        run, trees = os.path.abspath(argv[2]), os.path.abspath(argv[3])
+        g =os.path.join(run, "grade")
         shutil.rmtree(g, ignore_errors=True)
         os.makedirs(g)
         repo = os.path.join(g, "repo")

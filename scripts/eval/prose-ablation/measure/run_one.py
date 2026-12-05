@@ -5,10 +5,13 @@ usage: run_one.py <task> <arm> <rep> <trees dir> <runs dir> --arm-paths <tsv> --
 needs HIMMEL_BILLED_OK=1 for a real run. Steps: bank preflight (PROCEED only), the registration for
 any arm but the pilot's C (it must name the arm-paths file and the task prompt), the arm tree as a
 one-commit repo, the launch plan and its isolation checks, the run, the leak audit. A plan that fails an
-isolation check is never launched. Exit 0 only for a finished run with no leak; a run that failed or
-leaked is moved to <run>.discarded and can be run again.
+isolation check is never launched. A real run exits 0 only when it finished with no leak; one that
+failed or leaked exits 1 and is not marked done. Starting the same (task, arm, rep) again moves the
+unfinished run to <run>.discarded first; a lock file refuses a second launcher while one is alive.
+--dry-run builds and checks the plan, bills nothing and exits 0.
 """
 # billed-opt-in: HIMMEL_BILLED_OK
+import atexit
 import json
 import os
 import shutil
@@ -28,6 +31,26 @@ def preflight(himmel):
                        env=dict(os.environ, CADENCE_USAGE_LAUNCH="1"))
     lines = p.stdout.strip().splitlines()
     return "NO-VERDICT" if p.returncode != 0 or not lines else lines[-1]
+
+
+def take_lock(path):
+    """One launcher per (task, arm, rep): a second one would move a live run aside and bill the same run twice."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            with open(path) as f:
+                owner = f.read().strip()
+            if owner.isdigit() and os.path.exists(f"/proc/{owner}"):
+                sys.exit(f"{path}: run_one.py pid {owner} is already running this run")
+            os.remove(path)
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        atexit.register(lambda: os.path.exists(path) and os.remove(path))
+        return
+    sys.exit(f"{path}: could not take the run lock")
 
 
 def main(argv):
@@ -51,6 +74,7 @@ def main(argv):
     run_dir = os.path.join(runs, task, arm, str(rep))
     if os.path.exists(os.path.join(run_dir, "done")):
         sys.exit(f"{task}/{arm}/{rep} already done")
+    take_lock(run_dir + ".lock")
     if os.path.exists(run_dir):
         shutil.rmtree(run_dir + ".discarded", ignore_errors=True)
         os.rename(run_dir, run_dir + ".discarded")

@@ -74,9 +74,8 @@ def close_call(a, b):
 def topup_triggered(runs, task):
     """Decided on the first three runs of each arm, so it stays decided after the extra runs come in."""
     first = {a: _scores(runs, task, a, RULE["runs_per_arm"]) for a in "ABC"}
-    if any(len(v) < RULE["runs_per_arm"] for v in first.values()):
-        return False
-    return any(close_call(first[x], first[y]) for x, y in RULE["pairs"])
+    full = {a for a, v in first.items() if len(v) >= RULE["runs_per_arm"]}
+    return any(x in full and y in full and close_call(first[x], first[y]) for x, y in RULE["pairs"])
 
 
 def target_runs(runs, task):
@@ -118,9 +117,19 @@ def root_check(runs):
     return {"leads": leads, "verdict": "keep" if earned else "propose-cut"}
 
 
+def check_surplus(runs, tasks):
+    """An arm never has more runs than the rule allows: extra runs would let a lucky one move the median."""
+    for t in tasks:
+        for a in "ABCR":
+            cap = RULE["root_check_runs"] if a == "R" else target_runs(runs, t)
+            if len(_scores(runs, t, a)) > cap:
+                raise ValueError(f"{t}/{a} has more than the {cap} runs the rule allows")
+
+
 def scorecard(runs, scope_rows=()):
     check_runs(runs)
     tasks = sorted({r["task"] for r in runs})
+    check_surplus(runs, tasks)
     verdicts = {t: task_verdict(runs, t) for t in tasks}
     scope = {}
     for row in scope_rows:
@@ -140,7 +149,7 @@ def main(argv):
         return
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import prereg
-    bad = prereg.check(argv[0], RULE)
+    bad = prereg.check(argv[0], RULE) + (prereg.not_frozen(argv[0], [argv[2]]) if len(argv) > 2 else [])
     if bad:
         sys.exit("scoring refused, the registered rule or inputs changed:\n  " + "\n  ".join(bad))
     with open(argv[1]) as f:

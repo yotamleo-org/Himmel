@@ -55,6 +55,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
            "injected_instruction_files": set(), "hook_refusals": 0, "tool_calls": {},
            "first_turn_tokens": None, "usd": None, "turns": None, "is_error": None}
     leaks = []
+    opened, failed = {}, set()
 
     run_real = os.path.realpath(run_dir)
 
@@ -86,17 +87,21 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
                     check_path(name, inp[key])
                     rel = _rel(inp[key], repo)
                     if name == "Read" and rel.endswith((".md", ".mdc")):
-                        rec["read_md"].add(rel)
+                        opened.setdefault(c.get("id"), set()).add(rel)
                 elif name == "Bash":
                     cmd = inp.get("command", "")
                     if real_home and real_home in cmd and run_dir not in cmd:
                         leaks.append(f"Bash names the operator's home: {cmd[:120]}")
                     for m in MD.findall(cmd):
-                        rec["read_md"].add(_rel(m, repo))
+                        opened.setdefault(c.get("id"), set()).add(_rel(m, repo))
                 elif name == "Skill":
                     rec["skills_invoked"].append(inp.get("skill"))
         elif t == "user":
-            for text in _texts((ev.get("message") or {}).get("content")):
+            content = (ev.get("message") or {}).get("content")
+            for c in content if isinstance(content, list) else []:
+                if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
+                    failed.add(c.get("tool_use_id"))
+            for text in _texts(content):
                 for m in INSTRUCTION.findall(text):
                     rec["injected_instruction_files"].add(m)
                 if HOOK_REFUSAL.search(text):
@@ -104,6 +109,9 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
         elif t == "result":
             rec["turns"], rec["usd"], rec["is_error"] = ev.get("num_turns"), ev.get("total_cost_usd"), ev.get("is_error")
 
+    for tid, rels in opened.items():
+        if tid not in failed:
+            rec["read_md"] |= rels
     for p in sorted(rec["read_md"] & removed):
         leaks.append(f"opened a file its arm removed: {p}")
     for f in sorted(rec["injected_instruction_files"]):
