@@ -13,7 +13,10 @@
 # execs THAT copy, which makes the decision. A PR therefore cannot narrow its
 # own selection except by editing one of those files — and every one of them
 # is a trust path, which forces `full` here and a trust-reviewed GO at merge.
-# A base that predates this script decides `full`. Under SUITE_TIER_MODE=pr a
+# A two-parent merge head diffs against its first parent when that parent
+# descends from the given base and sits on the default branch, so a stale
+# webhook base is not blamed on the PR. A base that predates this script
+# decides `full`. Under SUITE_TIER_MODE=pr a
 # trust path forces `full` only when it is a selector-integrity path (below).
 #
 # Output, one `key value` per line, in this order:
@@ -65,6 +68,13 @@ if ! git rev-parse --verify --quiet "${default_ref}^{commit}" >/dev/null; then
 fi
 if ! git merge-base --is-ancestor "$base_sha" "$default_ref"; then
   verdict_full "base-off-default: ${base_sha} is not an ancestor of ${default_ref}" "$base_sha"
+fi
+if git rev-parse --verify --quiet "${head_sha}^2^{commit}" >/dev/null \
+   && ! git rev-parse --verify --quiet "${head_sha}^3^{commit}" >/dev/null \
+   && merge_p1=$(git rev-parse --verify --quiet "${head_sha}^1^{commit}") \
+   && git merge-base --is-ancestor "$base_sha" "$merge_p1" \
+   && git merge-base --is-ancestor "$merge_p1" "$default_ref"; then
+  base_sha="$merge_p1"
 fi
 selector_blob=$(git rev-parse --verify --quiet "${base_sha}:scripts/cr/impacted-suites.sh") || selector_blob=""
 

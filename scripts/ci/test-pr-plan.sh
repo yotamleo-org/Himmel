@@ -255,6 +255,37 @@ for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:clau
   else pass "A8 job $job is ungated"; fi
 done
 
+g checkout -q -B main-moved "$BASE"
+printf '# main moved\n' >> "$SB/scripts/ci/ci-trust-paths.txt"
+g commit -q -am "main advances a trust path"
+M1=$(g rev-parse HEAD)
+g update-ref refs/remotes/origin/main "$M1"
+g checkout -q -B merge-docs "$M1"
+g merge -q --no-ff -m merge "$H_DOCS"
+M_DOCS=$(g rev-parse HEAD)
+g checkout -q -B merge-forge "$H_TRUST"
+g merge -q --no-ff -m merge "$H_DOCS"
+M_FORGE=$(g rev-parse HEAD)
+g checkout -q -B pr-extra "$BASE"
+printf '# edit\n' > "$SB/scripts/ci/extra.txt"
+g add -A; g commit -q -m "trust file in PR"
+g checkout -q -B merge-trust "$M1"
+g merge -q --no-ff -m merge pr-extra
+M_TRUST=$(g rev-parse HEAD)
+
+out=$(plan "$BASE" "$M_DOCS")
+if all_is "$out" false && [ "$(val "$out" mode)" = impacted ]; then pass "P11 stale base with a merge head: only the PR's own diff is planned"
+else fail "P11 stale base merge head: $out"; fi
+
+out=$(plan "$BASE" "$M_FORGE")
+if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P11 a merge head whose first parent is off the default branch stays full"
+else fail "P11 forged first parent: $out"; fi
+
+out=$(plan "$BASE" "$M_TRUST")
+if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P11 a merge head carrying a trust path stays full"
+else fail "P11 trust merge head: $out"; fi
+g update-ref refs/remotes/origin/main "$BASE"
+
 SHW="$SB/shw"
 mkdir -p "$SHW"
 cp "$SRC_ROOT/scripts/ci/shard-has-work.sh" "$SHW/shard-has-work.sh"
