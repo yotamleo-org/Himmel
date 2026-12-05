@@ -16,6 +16,7 @@ decision 158.) Four options over the same fixtures:
 | `relay_cost.py` | `gen`, `check`, `price`, `report`, `turn-price` (stdlib, no model call) |
 | `run.sh` | runs the arms; one result file per (arm, fixture), so a stopped run resumes |
 | `test-relay-cost.sh` | the suite: stub `claude`, stub preflight, negative controls; no model call |
+| `test-real-bus-delivery.sh` | the real `bus send` to fixture receivers: a succession relay through `relay-batch.sh` with a bus identity, a GO and a ruling from the chief, each byte for byte, a wrong delivery failing, a stub `claude` recording no call |
 
 ## Fixtures
 
@@ -85,7 +86,7 @@ What the numbers are and are not:
   cost-eq (median cache read 167,280 over 5,118 worker turns, `relay_cost.py turn-price`), about 8 times a
   warm Sonnet message here. It is not cheaper end to end.
 
-The `script` proof is partial:
+The `script` arm's proof is partial; `test-real-bus-delivery.sh` closes the real-send gap (the cost measurement on a live relay-session day is still open):
 
 - A GO or ruling goes through a recording stub of the bus send whose input equals the expected text, so it
   checks the harness, not the real `bus send`.
