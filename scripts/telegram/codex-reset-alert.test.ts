@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -190,6 +190,19 @@ describe("CLI", () => {
     expect(existsSync(c.log)).toBe(false);
   });
 
+  test("a run with no alert due writes nothing: no state directory, no lock", () => {
+    const home = join(dir, "pristine-home");
+    mkdirSync(home);
+    const state = join(home, ".himmel", "state", "codex-reset-alert.json");
+    const absent = { CODEX_USAGE_CACHE: join(dir, "absent.json"), CODEX_USAGE_PROBE_CMD: "true" };
+    for (const [tag, extra] of [["d-below", {}], ["d-unknown", absent]] as const) {
+      const c = cli(tag === "d-below" ? 40 : 100, FUTURE_A, tag, { HOME: home, CODEX_RESET_ALERT_STATE: state, ...extra });
+      expect(c.rerun().status).toBe(0);
+      expect(existsSync(c.log)).toBe(false);
+    }
+    expect(readdirSync(home)).not.toContain(".himmel");
+  });
+
   test("a missing cache sends nothing and exits 0", () => {
     const c = cli(100, FUTURE_B, "c", { CODEX_USAGE_CACHE: join(dir, "absent.json"), CODEX_USAGE_PROBE_CMD: "true" });
     expect(c.rerun().status).toBe(0);
@@ -197,7 +210,7 @@ describe("CLI", () => {
   });
 });
 
-describe("serialized by flock -n on the state lock", () => {
+describe("serialized by flock -n on the state lock the CLI takes once an alert is due", () => {
   const haveFlock = spawnSync("flock", ["--version"]).status === 0;
   const script = join(import.meta.dir, "codex-reset-alert.ts");
   const access = join(dir, "flock-access.json");
@@ -223,7 +236,7 @@ describe("serialized by flock -n on the state lock", () => {
       STUB_LOG: log,
     };
     const lock = `${env.CODEX_RESET_ALERT_STATE}.lock`;
-    const guarded = () => spawnSync("flock", ["-n", "-F", lock, "bun", script], { env, encoding: "utf8", timeout: 30_000 });
+    const guarded = () => spawnSync("bun", [script], { env, encoding: "utf8", timeout: 30_000 });
     const holders: ReturnType<typeof spawn>[] = [];
     const holder = () =>
       new Promise<ReturnType<typeof spawn>>((resolve, reject) => {
@@ -241,7 +254,7 @@ describe("serialized by flock -n on the state lock", () => {
     const t = setup("held");
     try {
       await t.holder();
-      expect(t.guarded().status).toBe(1);
+      expect(t.guarded().status).toBe(0);
       expect(existsSync(t.log)).toBe(false);
     } finally {
       t.release();

@@ -4122,10 +4122,7 @@ case "$fh" in ''|*[!0-9]*) fh='?' ;; esac
 case "$wk" in ''|*[!0-9]*) wk='?' ;; esac
 
 bank_status="$(bun "$REPO/scripts/lanes/usage-status.ts" 2>/dev/null | grep '^claudex ' | head -n 1)" || bank_status=""
-codex_alert_state="${CODEX_RESET_ALERT_STATE:-${HOME:+$HOME/.himmel/state/codex-reset-alert.json}}"
-codex_alert_flock=()
-if [ -n "$codex_alert_state" ] && command -v flock >/dev/null 2>&1 && mkdir -p "$(dirname -- "$codex_alert_state")" 2>/dev/null && [ -w "$(dirname -- "$codex_alert_state")" ]; then codex_alert_flock=(flock -n -F "$codex_alert_state.lock"); fi  # prim-ok: the kernel drops a flock when its holder dies, while with_lock refuses a dead owner and would silence the alert for good # swallow-ok: without flock or a state dir the alert runs unserialized
-${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} ${codex_alert_flock[@]+"${codex_alert_flock[@]}"} bun "$REPO/scripts/telegram/codex-reset-alert.ts" </dev/null >/dev/null 2>&1 || true  # swallow-ok: the reset alert is an addition to the tick, never a gate
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} bun "$REPO/scripts/telegram/codex-reset-alert.ts" </dev/null >/dev/null 2>&1 || true  # swallow-ok: the reset alert is an addition to the tick, never a gate
 codex_fh="$(printf '%s\n' "$bank_status" | sed -n 's/.*5h used=\([0-9][0-9.]*\)%.*/\1/p')"
 codex_wk="$(printf '%s\n' "$bank_status" | sed -n 's/.*weekly used=\([0-9][0-9.]*\)%.*/\1/p')"
 if [ -n "$codex_fh" ] || [ -n "$codex_wk" ]; then

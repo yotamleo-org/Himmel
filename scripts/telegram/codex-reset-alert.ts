@@ -14,6 +14,7 @@ type Env = Record<string, string | undefined>;
 const DEFAULT_PCT = 100;
 const KIND = "codex-reset-ready";
 const SEND_TIMEOUT_SECS = "10";
+const LOCKED_FLAG = "--locked";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export function thresholdPct(env: Env): number {
@@ -82,11 +83,9 @@ function sendViaSharedSender(env: Env): (text: string) => boolean {
   };
 }
 
-export function runCodexResetAlert({
-  env = process.env,
-  readBank = () => readCodexBankValue({ env, refresh: () => {} }),
-  send = sendViaSharedSender(env),
-}: { env?: Env; readBank?: () => BankValue; send?: (text: string) => boolean } = {}): Outcome {
+type Due = { used: number; resetsAt: string; path: string };
+
+function dueWindow(env: Env, readBank: () => BankValue): Due | Outcome {
   let bank: BankValue;
   try {
     bank = readBank();
@@ -100,6 +99,19 @@ export function runCodexResetAlert({
   if (used < thresholdPct(env)) return "below";
   const path = statePath(env);
   if (alertedWindow(path) === resetsAt) return "suppressed";
+  return { used, resetsAt, path };
+}
+
+const defaultBank = (env: Env) => () => readCodexBankValue({ env, refresh: () => {} });
+
+export function runCodexResetAlert({
+  env = process.env,
+  readBank = defaultBank(env),
+  send = sendViaSharedSender(env),
+}: { env?: Env; readBank?: () => BankValue; send?: (text: string) => boolean } = {}): Outcome {
+  const due = dueWindow(env, readBank);
+  if (typeof due === "string") return due;
+  const { used, resetsAt, path } = due;
   if (!stateWritable(path)) return "state-unwritable";
   let delivered = false;
   try {
@@ -112,7 +124,28 @@ export function runCodexResetAlert({
   return "sent";
 }
 
+function runUnderLock(env: Env, path: string): void {
+  const lock = `${path}.lock`;
+  try {
+    mkdirSync(dirname(lock), { recursive: true });
+  } catch {
+    runCodexResetAlert({ env });
+    return;
+  }
+  const r = spawnSync("flock", ["-n", "-F", lock, process.execPath, fileURLToPath(import.meta.url), LOCKED_FLAG], {
+    env: env as NodeJS.ProcessEnv,
+    stdio: "ignore",
+    timeout: 20_000,
+  });
+  if (r.error) runCodexResetAlert({ env });
+}
+
 if (import.meta.main) {
-  runCodexResetAlert();
+  if (process.argv.includes(LOCKED_FLAG)) {
+    runCodexResetAlert();
+  } else {
+    const due = dueWindow(process.env, defaultBank(process.env));
+    if (typeof due !== "string") runUnderLock(process.env, due.path);
+  }
   process.exit(0);
 }
