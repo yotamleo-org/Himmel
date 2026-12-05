@@ -123,7 +123,8 @@ expect "ready-check without a ledger row" 1 $rc
 step "post a review finding: it must block"
 rj=$(mktemp "${TMPDIR:-/tmp}/e2e-review.XXXXXX") || exit 1
 printf '{"commit_id":"%s","event":"COMMENT","body":"canned e2e review","comments":[{"path":"canned.txt","line":1,"side":"RIGHT","body":"Canned finding."}]}\n' "$HEAD_SHA" > "$rj"
-gh api "repos/$REPO/pulls/$PR/reviews" --input "$rj" >/dev/null || { echo "review post failed" >&2; exit 1; }
+review_out=$(gh api "repos/$REPO/pulls/$PR/reviews" --input "$rj") || { echo "review post failed" >&2; exit 1; }
+[ -z "$review_out" ] || [ ! -r "$TREE/scripts/lib/pr-poll-own-comment.sh" ] || bash "$TREE/scripts/lib/pr-poll-own-comment.sh" record "$review_out" live-gate-e2e "$PR" >/dev/null || true
 rm -f "$rj"
 bash "$ANCHOR/scripts/cr/ledger-append.sh" avail --branch "$BRANCH" --head "$HEAD_SHA" --model canned-critic --status ok
 ready "$PR" "$HEAD_SHA"; rc=$?
