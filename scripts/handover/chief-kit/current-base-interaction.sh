@@ -38,6 +38,8 @@ WIRING="scripts/cr/impacted-suites.sh scripts/ci/tree-invariant-suites.txt scrip
 
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$LIB/himmel-tmp.sh" || exit 2
+# shellcheck source=../../lib/timeout-bin.sh
+. "$LIB/timeout-bin.sh" || true  # swallow-ok: no GNU timeout leaves each bound unbounded, as timeout-bin.sh prints
 # shellcheck source=../../lib/handover-path.sh
 . "$LIB/handover-path.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
@@ -54,7 +56,7 @@ CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0
 T="" TP="" A="" B="" H="" B0="" DEADLINE=0
 
 sg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
-sgt() { GIT_TERMINAL_PROMPT=0 timeout 300 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
+sgt() { GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 300} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
 ag() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$ANCHOR" "$@"; }
 sha256_stdin() { _go_sha256; }
 is_suite() { printf '%s\n' "$1" | grep -qE "$SUITE_RE"; }
@@ -93,7 +95,7 @@ scratch_fetch() {
     alt=$(ag rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1  # swallow-ok: failure returns and the caller refuses
     mkdir -p "$S/repo/.git/objects/info" || return 1
     printf '%s\n' "$alt/objects" > "$S/repo/.git/objects/info/alternates" || return 1
-    GIT_TERMINAL_PROMPT=0 timeout 180 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$url" "+refs/heads/$def:refs/b" "+refs/pull/$pr/head:refs/h" > /dev/null 2>&1
+    GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 180} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$url" "+refs/heads/$def:refs/b" "+refs/pull/$pr/head:refs/h" > /dev/null 2>&1
 }
 
 r_norm() {
@@ -184,7 +186,7 @@ bounded_dm() {
     [ -s "$cands" ] && [ -s "$targets" ] || return 0
     tl=$(tleft)
     if [ "$tl" -lt 1 ]; then CEIL=1; return 124; fi
-    (cd "$S/repo" && HIMMEL_REPO="$ANCHOR" timeout "$tl" bash "$ANCHOR/scripts/cr/impacted-suites.sh" --direct-match "$commit" --candidates "$cands" --targets "$targets" --strict) || rc=$?
+    (cd "$S/repo" && HIMMEL_REPO="$ANCHOR" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$tl"} bash "$ANCHOR/scripts/cr/impacted-suites.sh" --direct-match "$commit" --candidates "$cands" --targets "$targets" --strict) || rc=$?
     [ "$rc" -ne 124 ] || CEIL=1
     return "$rc"
 }
@@ -351,7 +353,7 @@ run_classify() {
     scratch_init || { CLASS=UNKNOWN; REASON=fetch; return 1; }
     if ! scratch_fetch "$PR"; then CLASS=UNKNOWN REASON=fetch; return 1; fi
     if [ -n "$since" ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
-        GIT_TERMINAL_PROMPT=0 timeout 120 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true  # swallow-ok: a failed top-up fetch surfaces as a missing object later
+        GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true  # swallow-ok: a failed top-up fetch surfaces as a missing object later
     fi
     classify_core "$since" "$judge" || true
     CSECS=$((SECONDS - t0))

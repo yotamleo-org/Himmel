@@ -60,7 +60,9 @@ interaction_target() {
 
 _ig_tip() {
     local out
-    out=$(GIT_TERMINAL_PROMPT=0 timeout 60 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$(_ig_anchor)" ls-remote origin "refs/heads/$1" 2>/dev/null) || return 1
+    # shellcheck source=timeout-bin.sh
+    . "${BASH_SOURCE[0]%/*}/timeout-bin.sh" 2>/dev/null || true  # swallow-ok: no GNU timeout leaves the tip read unbounded, as timeout-bin.sh prints
+    out=$(GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$(_ig_anchor)" ls-remote origin "refs/heads/$1" 2>/dev/null) || return 1
     printf '%s' "${out%%[[:space:]]*}" | grep -E '^[0-9a-f]{40}$'
 }
 
