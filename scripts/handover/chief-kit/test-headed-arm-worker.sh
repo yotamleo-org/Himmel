@@ -3136,7 +3136,7 @@ check "56 R10 the core holds none of the channel or lane words" \
 rc=0; bash "$HERE/../../ci/check-doc-byte-budgets.sh" docs/handover/worker-preface-native.md >/dev/null 2>&1 || rc=$?
 check "56 R5 the native block has a byte budget row" "$rc" "0"
 rowmax56() { bash "$HERE/../../ci/check-doc-byte-budgets.sh" "docs/handover/$1" 2>&1 | sed -n 's/.* <= \([0-9][0-9]*\)$/\1/p'; }
-size56() { printf '%s' "$(( $(wc -c < "$1") - $(tail -n 1 "$1" | wc -c) - 1 ))"; }
+size56() { printf '%s' "$(( $(wc -c < "$1") - $(tail -n 1 "$1" | wc -c) - 1 ))"; } # read-sink-ok: only called with this test's own composed prompt files under $tmp
 check "56 R9 composed native is within core + native rows" \
   "$([ "$(size56 "$p56_native")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-native.md) ))" ] && echo within || echo over)" "within"
 check "56 R9 composed claudex is within core + claudex rows" \
