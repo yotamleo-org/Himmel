@@ -25,12 +25,4 @@ Common invocations:
 
 If your message would otherwise collide with a flag name, use the explicit form: `/handover-commit --message "--push is in the message" --push`.
 
-Exit codes (surfaced by the underlying script):
-- `0` committed (or no changes — nothing to do)
-- `1` usage / input error
-- `2` required tool missing or environment unusable
-- `3` Mode A (inline) refused — move handover state to an external repo + set `HANDOVER_DIR` first
-- `4` commit failed (git error)
-- `5` push failed (commit landed locally, push didn't)
-
 Branching + PR flow are deliberately deferred to a follow-up wedge — they need per-operator workflow preference that's not yet captured by the resolver.

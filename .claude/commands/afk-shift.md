@@ -318,16 +318,6 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    bash scripts/handover/breadcrumb.sh resolve --ticket "$EPIC_OR_RUN_KEY"
    ```
 
-## Flags forwarded to `build-plan.sh`
-
-| Flag | Default | Notes |
-|---|---|---|
-| `--limit N` | 5 | Positive integer; rejected otherwise. |
-| `--project KEY` | HIMMEL in the himmel clone, else `JIRA_PROJECT_KEY` | Any Jira project key. |
-| `--status STATUS` | `To Do,In Progress` | Comma-separated list passed to `jira list`. |
-| `--priority ORDER` | `key-desc` | v1 supports `key-desc` (newest-first). Other values pass through for forward-compat with a future priority-aware jira CLI. |
-| `--out PATH` | _(none)_ | Write plan to a file in addition to stdout. |
-
 ## Out of scope
 
 - Per-agent guardrails beyond the existing PreToolUse hooks — covered separately.
