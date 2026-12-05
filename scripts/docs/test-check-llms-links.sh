@@ -17,6 +17,7 @@
 #
 # Usage: bash scripts/docs/test-check-llms-links.sh
 # Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# shellcheck disable=SC2016
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -304,6 +305,79 @@ expect 1 "reporting: multiple violations in one file"
 expect_says "forbidden (handover state path)" "reporting: first violation printed"
 expect_says "is not tracked at HEAD" "reporting: second violation printed too"
 
+stub_code() {
+  mkdir -p "$R/scripts/himmelctl" "$R/marketplace/plugins/ops/commands"
+  printf "case 'install':\ncase 'scope':\n# --scope --fix\nHIMMEL_UPDATE_CHANNEL=stable\n" > "$R/scripts/himmelctl/bin.js"
+  echo 'doctor' > "$R/marketplace/plugins/ops/commands/doctor.md"
+  git -C "$R" add scripts marketplace
+  git -C "$R" commit -q -m code
+}
+
+named_llms() {
+  printf '%s\n' \
+    'Run `node himmel/scripts/himmelctl/bin.js install --scope user`, then `himmelctl scope set`.' \
+    'Use `/ops:doctor --fix`; channel from `HIMMEL_UPDATE_CHANNEL`; code in `scripts/himmelctl/bin.js`.' \
+    > "$R/llms.txt"
+}
+
+setup_repo || exit 1
+stub_code
+named_llms
+run_check llms.txt
+expect 0 "named things: flags, verbs, env var, slash command and path that exist pass"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Pass `--no-such-flag` too.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: an unknown flag"
+expect_says "flag '--no-such-flag'" "RED named things: names the flag"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Then `himmelctl vanish`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: an unknown himmelctl verb"
+expect_says "verb 'vanish'" "RED named things: names the verb"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Set `HIMMEL_NO_SUCH_VAR`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: an unknown env var"
+expect_says "env var 'HIMMEL_NO_SUCH_VAR'" "RED named things: names the env var"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Run `/ops:ghost`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: an unknown slash command"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Read `scripts/missing/gone.sh`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: a repo path that is not tracked"
+expect_says "repo path 'scripts/missing/gone.sh'" "RED named things: names the path"
+
+setup_repo || exit 1
+stub_code
+named_llms
+printf 'Read `gone.mjs`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: a bare file name with no tracked match"
+
+setup_repo || exit 1
+stub_code
+printf 'Pass `--no-such-flag` and `scripts/missing/gone.sh`.\n' > "$R/docs/setup/install.md"
+run_check docs/setup/install.md
+expect 0 "named things: skipped for a non-llms.txt basename"
+
 REAL_ROOT=$(cd "$HERE/../.." && pwd)
 for needle in 'himmelctl ui' 'docs/ui.md' 'board.mjs' 'tracker.py'; do
   if grep -Fq -- "$needle" "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not name: $needle"; fi
@@ -318,6 +392,10 @@ if [ -f "$REAL_ROOT/docs/ui.md" ]; then
 else
   bad "docs/ui.md is missing"
 fi
+
+RC=0
+OUT=$(bash "$SCRIPT" 2>&1) || RC=$?
+expect 0 "real llms.txt: budget, links, flags, verbs, env vars and paths all hold"
 
 if grep -Fq -- '(docs/README.md)' "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not link docs/README.md"; fi
 if docs_pages=$(git -C "$REAL_ROOT" ls-files ':(glob)docs/*.md') && [ -n "$docs_pages" ]; then ok; else bad "no top-level docs pages enumerated (git ls-files failed or empty)"; fi
