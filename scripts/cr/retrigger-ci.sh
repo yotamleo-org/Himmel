@@ -31,7 +31,7 @@ if [ "$state" != OPEN ]; then
     echo "retrigger-ci: PR $pr is $state, not OPEN — nothing to re-trigger" >&2; exit 2
 fi
 
-row=$(gh api "repos/$repo/actions/runs?branch=$branch&event=pull_request&per_page=50" \
+row=$(gh api "repos/$repo/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
     --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .head_sha == "'"$head"'")] | sort_by(.created_at) | last // empty | [.id, .status, (.conclusion // "")] | @tsv' 2>&1) || {
     echo "retrigger-ci: cannot read the runs for PR $pr: $row" >&2; exit 2
 }

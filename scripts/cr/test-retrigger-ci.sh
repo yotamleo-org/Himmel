@@ -5,7 +5,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/retrigger-ci.sh"
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/retrigger-ci.XXXXXX") || exit 1
 trap 'rm -rf "$ROOT"' EXIT
-mkdir -p "$ROOT/bin"
+mkdir -p "$ROOT/bin" || exit 1
 
 cat > "$ROOT/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -17,12 +17,13 @@ case "$1 $2" in
         exit 0 ;;
     'pr close') exit 0 ;;
     'pr reopen') [ "${REOPEN_FAIL:-0}" = 0 ] || { echo 'reopen refused' >&2; exit 1; }; exit 0 ;;
-    'api repos/octo/demo/actions/runs?branch=feat/x&event=pull_request&per_page=50')
+    'api repos/octo/demo/actions/runs')
         [ "${RUNS_FAIL:-0}" = 0 ] || { echo 'runs boom' >&2; exit 1; }
-        printf '%s' "${RUNS:-}" | jq -r "$4" ;;
+        while [ "$1" != --jq ]; do shift; done
+        printf '%s' "${RUNS:-}" | jq -r "$2" ;;
 esac
 SH
-chmod +x "$ROOT/bin/gh"
+chmod +x "$ROOT/bin/gh" || exit 1
 
 pass=0
 fail=0
@@ -35,6 +36,7 @@ run() {
     CASE=$(mktemp -d "$ROOT/case.XXXXXX") || exit 1; export CASE
     : > "$CASE/calls"
     OUT=$(PATH="$ROOT/bin:$PATH" "$@" 2>&1); RC=$?
+    unset PR_STATE RUNS_FAIL REOPEN_FAIL RUNS
 }
 check() {
     if [ "$1" = "$2" ]; then pass=$((pass + 1)); echo "PASS: $3"

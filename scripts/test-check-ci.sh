@@ -270,7 +270,7 @@ if [ "$cmd" = "api" ]; then
                 json:*) printf '%s' "${GH_STUB_CLASSIC#json:}" | jq -r "$(_jq_arg "$@")" ;;
             esac
             exit 0 ;;
-        repos/octo/demo/actions/runs\?branch=*)
+        repos/octo/demo/actions/runs)
             case "${GH_STUB_RUNS:-none}" in
                 none) : ;;
                 json:*) printf '%s' "${GH_STUB_RUNS#json:}" | jq -r "$(_jq_arg "$@")"; exit $? ;;
