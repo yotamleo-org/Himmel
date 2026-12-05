@@ -66,7 +66,7 @@ expect_says "docs/system-design.md:" "GREEN checks system-design"
 run_check "$REPO"
 expect_rc 0 "GREEN default page set"
 
-cp "$REPO/docs/architecture.md" "$D/planted.md"
+cp "$REPO/docs/architecture.md" "$D/planted.md" || exit 1
 cat >> "$D/planted.md" <<'PLANT'
 
 ```mermaid
@@ -78,7 +78,7 @@ run_check "$REPO" "$D/planted.md"
 expect_rc 1 "RED planted missing path"
 expect_says "scripts/hooks/this-hook-was-never-written.sh' does not exist" "RED names the planted path"
 
-cp "$REPO/docs/system-design.md" "$D/planted-sd.md"
+cp "$REPO/docs/system-design.md" "$D/planted-sd.md" || exit 1
 cat >> "$D/planted-sd.md" <<'PLANT'
 
 ```mermaid
@@ -90,7 +90,7 @@ run_check "$REPO" "$D/planted-sd.md"
 expect_rc 1 "RED planted missing path in system-design copy"
 expect_says "marketplace/plugins/himmel-ops/hooks/gone.json' does not exist" "RED names the system-design plant"
 
-cp "$REPO/docs/architecture.md" "$D/prose.md"
+cp "$REPO/docs/architecture.md" "$D/prose.md" || exit 1
 printf '\nSee `scripts/hooks/prose-only-mention.sh` for details.\n' >> "$D/prose.md"
 run_check "$REPO" "$D/prose.md"
 expect_rc 0 "GREEN a prose-only mention is ignored"
@@ -129,6 +129,15 @@ page bare 'real.sh<br/>refuses'
 run_check "$F" docs/bare.md
 expect_rc 1 "RED bare file name"
 expect_says "bare file name 'real.sh'" "RED bare name says so"
+
+page bare-glob 'missing*.sh'
+run_check "$F" docs/bare-glob.md
+expect_rc 1 "RED bare file-name glob is refused, not skipped"
+
+page tick 'see `scripts/hooks/absent.sh` here'
+run_check "$F" docs/tick.md
+expect_rc 1 "RED a path wrapped in backticks is still checked"
+expect_says "scripts/hooks/absent.sh' does not exist" "RED backtick path is named"
 
 page rootfile '.pre-commit-config.yaml'
 run_check "$F" docs/rootfile.md

@@ -88,13 +88,19 @@ check_page() {
     /*) file=$page ;;
     *) file=$ROOT/$page ;;
   esac
-  if [ ! -f "$file" ]; then
+  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
     echo "check-diagram-paths: no such page: $page" >&2
     exit 2
   fi
 
   lines=$(diagram_lines "$file")
   blocks=$(grep -cE '^```mermaid[[:space:]]*$' "$file")
+  case "$blocks" in
+    '' | *[!0-9]*)
+      echo "check-diagram-paths: cannot read page: $page" >&2
+      exit 2
+      ;;
+  esac
   if [ "$blocks" -eq 0 ]; then
     report "$page: no mermaid diagram"
     return
@@ -103,7 +109,7 @@ check_page() {
   checked=0
   while IFS="$(printf '\t')" read -r lineno text; do
     [ -n "$lineno" ] || continue
-    for tok in $(printf '%s\n' "$text" | tr "\"'(),;:[]{}|" ' ' | tr -s ' ' '\n'); do
+    for tok in $(printf '%s\n' "$text" | tr "\"'\`(),;:[]{}|" ' ' | tr -s ' ' '\n'); do
       tok=${tok%.}
       case "$tok" in
         '' | '~'* | '$'* | '/'* | *'<'* | *'>'* | *'='*) continue ;;
@@ -127,7 +133,7 @@ check_page() {
           fi
           ;;
         *)
-          if [[ $tok =~ ^[A-Za-z0-9_.-]+\.($EXT)$ ]]; then
+          if [[ $tok =~ ^[A-Za-z0-9_.*-]+\.($EXT)$ ]]; then
             if [ -e "$ROOT/$tok" ]; then
               checked=$((checked + 1))
             else
