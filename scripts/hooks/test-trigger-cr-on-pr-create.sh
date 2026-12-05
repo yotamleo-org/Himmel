@@ -91,6 +91,7 @@ if [ "${1:-}" = "pr" ] && [ "${2:-}" = "comment" ]; then
         shift
     done
     printf '%s\n' "$body" >> "${FAKE_GH_COMMENT_LOG:?}"
+    if [ -n "${FAKE_GH_COMMENT_URL:-}" ]; then printf '%s\n' "$FAKE_GH_COMMENT_URL"; fi
     exit 0
 fi
 exit 0
@@ -109,6 +110,8 @@ LEDGER_PATH="$TMP_ROOT/cr-triggered-heads"
 export CR_TRIGGER_LEDGER_PATH="$LEDGER_PATH"
 
 export CR_TRIGGER_REPOS="acme/widget"
+export PR_POLL_STATE_DIR="$TMP_ROOT/pr-poll"
+OWN_LEDGER="$PR_POLL_STATE_DIR/own-comments.tsv"
 
 # shellcheck source=../lib/git-test-env.sh
 # shellcheck disable=SC1091
@@ -122,6 +125,8 @@ reset_state() {
     echo "[]" > "$STATUSES_FILE"
     export FAKE_GH_COMMENT_FAIL=0
     rm -f "$LEDGER_PATH"
+    rm -rf "$PR_POLL_STATE_DIR"
+    unset FAKE_GH_COMMENT_URL 2>/dev/null || true
     unset FAKE_GH_HEAD_SHA 2>/dev/null || true
 }
 
@@ -688,6 +693,37 @@ if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -qxF "acme/widget 6158
     pass "a failing sed kept the pre-strip text: rc 0 and one post"
 else
     fail "expected rc=0, 1 post and the ledger row with a failing sed, got rc=$rc posted=$(posted_count)" "out: $out"
+fi
+
+echo "TEST: the posted trigger comment id is written to the own-comment ledger (head-SHA path)"
+reset_state
+export FAKE_GH_HEAD_SHA="deadbeef0501"
+export FAKE_GH_COMMENT_URL="https://github.com/acme/widget/pull/501#issuecomment-7700501"
+run_hook "gh pr create --base main" "https://github.com/acme/widget/pull/501"
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -q '^7700501' "$OWN_LEDGER" 2>/dev/null; then
+    pass "ledgered comment id 7700501"
+else
+    fail "expected the posted comment id in the own-comment ledger, got rc=$rc" "out: $out"
+fi
+
+echo "TEST: the posted trigger comment id is written to the own-comment ledger (no-head fallback)"
+reset_state
+export FAKE_GH_COMMENT_URL="https://github.com/acme/widget/pull/502#issuecomment-7700502"
+run_hook "gh pr create --base main" "https://github.com/acme/widget/pull/502"
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && grep -q '^7700502' "$OWN_LEDGER" 2>/dev/null; then
+    pass "ledgered comment id 7700502"
+else
+    fail "expected the posted comment id in the own-comment ledger, got rc=$rc" "out: $out"
+fi
+
+echo "TEST: a post with no parseable id still succeeds and writes no ledger row"
+reset_state
+export FAKE_GH_COMMENT_URL="posted"
+run_hook "gh pr create --base main" "https://github.com/acme/widget/pull/503"
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ] && [ ! -s "$OWN_LEDGER" ]; then
+    pass "unparseable output leaves the ledger empty and the hook non-blocking"
+else
+    fail "expected rc=0, 1 post and no ledger row, got rc=$rc" "out: $out"
 fi
 
 echo "TEST: the rtk step keys on the matcher's own command-position class and head list"

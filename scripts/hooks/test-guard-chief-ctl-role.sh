@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Tests for scripts/hooks/guard-chief-ctl-role.sh: the identity proof and the gated command shapes.
+#
+# Usage: bash scripts/hooks/test-guard-chief-ctl-role.sh
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOOK="$SCRIPT_DIR/guard-chief-ctl-role.sh"
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not found" >&2; exit 0; }
+command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not found" >&2; exit 0; }
+
+PASS=0
+FAIL=0
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/chief-ctl-role.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+CP="$TMP/cp"
+DB="$TMP/statev2.sqlite"
+mkdir -p "$CP/auth"
+TOKEN="$CP/auth/exec-chief-a-3.token"
+printf 'role-token-secret-3\n' > "$TOKEN"
+STALE="$CP/auth/exec-chief-a-2.token"
+printf 'role-token-secret-2\n' > "$STALE"
+TOKEN_SHA="$(sha256sum < "$TOKEN" | cut -d' ' -f1)"
+
+write_registry() {
+    jq -n --arg sha "$TOKEN_SHA" '{v:1,chiefs:{
+        "chief-a":{nwo:"acme/widget",mode:"native-waiter",state:"active",epoch:3,inbox:"/x/inbox",token_sha256:$sha},
+        "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
+}
+write_registry
+
+python3 -I - "$DB" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT)")
+con.execute("CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT, payload_json TEXT)")
+rows = [("thread-chief", "pt-chief", "provider-session:x:thread:thread-chief:1", "native-chief-session"),
+        ("thread-worker", "pt-worker", "provider-session:x:thread:thread-worker:1", "native-worker-session")]
+for tid, pid, psid, nid in rows:
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (tid, pid))
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)",
+                (pid, psid, json.dumps({"nativeThreadRef": {"nativeId": nid}})))
+con.commit()
+PY
+
+run() {
+    local name="$1" expect="$2" sid="$3" cmd="$4" payload rc=0 got
+    shift 4
+    payload="$(jq -nc --arg c "$cmd" --arg s "$sid" '{tool_name:"Bash",tool_input:{command:$c}} + (if $s == "" then {} else {session_id:$s} end)')"
+    printf '%s' "$payload" | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" "$@" bash "$HOOK" >/dev/null 2>"$TMP/err" || rc=$?
+    case "$rc" in 0) got=allow ;; 2) got=deny ;; *) got="rc=$rc" ;; esac
+    if [ "$got" = "$expect" ]; then
+        echo "  PASS: $name"; PASS=$((PASS+1))
+    else
+        echo "  FAIL: $name (expected $expect, got $got)"; sed 's/^/    /' "$TMP/err"; FAIL=$((FAIL+1))
+    fi
+}
+
+W=native-worker-session
+C=native-chief-session
+
+echo "TEST: ungated commands pass"
+run "unrelated command" allow "$W" "git status"
+run "chief-ctl show" allow "$W" "bash scripts/chief-ctl.sh show"
+run "chief-ctl digest" allow "$W" "chief-ctl digest"
+run "chief-target confirm" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh confirm --inbox /x"
+run "chief.sh wrap" allow "$W" "bash scripts/handover/chief/chief.sh wrap"
+run "grep names the script only as data" allow "$W" "git add scripts/handover/chief/chief.sh"
+
+echo "TEST 1/3: a worker's authority verb with no proof is denied"
+run "worker chief-ctl rule" deny "$W" "chief-ctl.sh rule x a"
+for verb in ship priority halt answer; do
+    run "worker chief-ctl $verb" deny "$W" "bash scripts/chief-ctl.sh $verb x"
+done
+run "no session id, no token" deny "" "chief-ctl.sh rule x a"
+run "compound command" deny "$W" "echo hi; chief-ctl.sh rule x a"
+run "env wrapper" deny "$W" "env FOO=1 chief-ctl.sh halt"
+run "nested bash -c" deny "$W" "bash -c 'chief-ctl.sh halt'"
+run "after a pipe" deny "$W" "true | chief-ctl.sh rule x a"
+
+echo "TEST: the registered native chief's token proves the role"
+run "native chief rule" allow "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "native chief register" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief c --nwo a/b --mode native-waiter --inbox /i" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "native chief next" allow "" "bash scripts/handover/chief/chief.sh next --doc d.md" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+
+echo "TEST: the registered T3 chief's thread proves the role"
+run "T3 chief rule" allow "$C" "chief-ctl.sh rule x a"
+
+echo "TEST 6: a T3 worker thread other than the registered chief's is denied"
+run "T3 worker thread" deny "$W" "chief-ctl.sh rule x a"
+run "unknown session" deny "no-such-session" "chief-ctl.sh rule x a"
+
+echo "TEST 7: unreadable proof sources are denied"
+run "T3 DB unreadable" deny "$C" "chief-ctl.sh rule x a" GUARD_CHIEF_CTL_T3_DB="$TMP/missing.sqlite"
+mv "$CP/chief-target.json" "$CP/chief-target.json.off"
+run "chief-target.json missing" deny "$C" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+mv "$CP/chief-target.json.off" "$CP/chief-target.json"
+printf 'not json' > "$CP/chief-target.json"
+run "chief-target.json corrupt" deny "$C" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+write_registry
+run "adapter input without a session id" deny "" "chief-ctl.sh rule x a"
+rc=0
+printf 'chief-ctl.sh rule {not json' | CP_STATE_DIR="$CP" bash "$HOOK" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then echo "  PASS: input is not JSON"; PASS=$((PASS+1)); else echo "  FAIL: input is not JSON (rc=$rc)"; FAIL=$((FAIL+1)); fi
+
+echo "TEST 8: a predecessor's token after a succession register is denied"
+run "stale token file" deny "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$STALE"
+run "token outside the auth dir" deny "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TMP/outside.token"
+cp "$TOKEN" "$TMP/outside.token"
+run "token copied outside the auth dir" deny "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TMP/outside.token"
+ln -s "$TOKEN" "$CP/auth/link.token"
+run "symlinked token" deny "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$CP/auth/link.token"
+
+echo "TEST 9: a worker's chief-target register is denied"
+run "worker register --mode t3 --thread" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief w --nwo a/b --mode t3 --thread thread-worker"
+
+echo "TEST 11: a session id equal to provider_session_id but to no nativeId is denied"
+run "provider_session_id as session" deny "provider-session:x:thread:thread-chief:1" "chief-ctl.sh rule x a"
+
+echo "TEST 12: a worker's chief.sh new/next in every form is denied"
+for form in \
+    "chief.sh new --arm" "chief.sh next --arm" \
+    "./scripts/handover/chief/chief.sh new --arm --doc d.md" \
+    "scripts/handover/chief/chief.sh next --arm --doc d.md" \
+    "/abs/repo/scripts/handover/chief/chief.sh new --arm" \
+    "bash scripts/handover/chief/chief.sh new --arm" \
+    "sh /abs/repo/scripts/handover/chief/chief.sh next --arm" \
+    "env CHIEF_ARM_FOREGROUND=1 bash scripts/handover/chief/chief.sh next --arm" \
+    "exec bash scripts/handover/chief/chief.sh new"; do
+    run "worker: $form" deny "$W" "$form"
+done
+run "unparseable chief.sh segment" deny "$C" "bash scripts/handover/chief/chief.sh new --doc 'unterminated" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+
+echo "TEST 14: text overrides are denied, whatever the proof"
+for form in \
+    "HIMMEL_CP_TOKEN_FILE=/x chief-ctl.sh show" \
+    "export HIMMEL_CP_TOKEN_FILE=/x" \
+    "env HIMMEL_CP_TOKEN_FILE=/x bash scripts/handover/chief-kit/chief-target.sh confirm --inbox /i" \
+    "CHIEF_CTL_ROLE_OK=1 chief-ctl.sh rule x a" \
+    "export CHIEF_CTL_ROLE_OK=1" \
+    "env CHIEF_CTL_ROLE_OK=1 chief-ctl.sh halt" \
+    "bash scripts/handover/chief-kit/chief-target.sh register --chief c --succeed-token-file /x" \
+    "bash scripts/handover/chief-kit/chief-target.sh register --chief c --succeed-token-file=/x" \
+    "bash scripts/handover/chief/chief.sh next --succeed-token-file /x"; do
+    run "override: $form" deny "$C" "$form" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+done
+
+echo "TEST 15: retire is denied for every hooked session, whatever its proof"
+run "retire, worker" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh retire --chief x"
+run "retire, T3 chief" deny "$C" "bash scripts/handover/chief-kit/chief-target.sh retire --chief x"
+run "retire, native chief" deny "" "bash scripts/handover/chief-kit/chief-target.sh retire --chief x" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "retire, operator session launched with CHIEF_CTL_ROLE_OK=1" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh retire --chief x" CHIEF_CTL_ROLE_OK=1
+
+echo "TEST: the operator launch bypass proves the role for register"
+run "register with CHIEF_CTL_ROLE_OK=1 in the launching env" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief c --nwo a/b --mode t3 --thread t" CHIEF_CTL_ROLE_OK=1
+
+echo
+echo "test summary: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

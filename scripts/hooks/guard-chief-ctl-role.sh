@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# guard-chief-ctl-role.sh - PreToolUse hook (matcher "Bash"): authority verbs and chief registration run
+# only from the chief registered in chief-target.json, and fail CLOSED when that cannot be proven.
+#
+# Gated command shapes (any segment of the command, behind env/exec/command/nohup/time/sudo, bash/sh -c):
+#   chief-ctl[.sh] ship|rule|priority|halt|answer   proof required
+#   chief-target.sh register                        proof required
+#   chief-target.sh retire                          denied for every hooked session, whatever its proof
+#   chief.sh new|next                               proof required; a segment that names chief.sh and
+#                                                   cannot be parsed is denied
+# Read verbs (show, digest), `chief-target.sh confirm`, `chief.sh wrap|overflow` are not matched.
+#
+# Text overrides are denied outright: any HIMMEL_CP_TOKEN_FILE= or CHIEF_CTL_ROLE_OK= assignment word, and any
+# --succeed-token-file argument, in the command (chief.sh passes that argument itself, where no hook sees it).
+#
+# Proof, either of:
+#   native chief: $HIMMEL_CP_TOKEN_FILE names a regular file under <cp dir>/auth whose sha256 equals the
+#                 token_sha256 of a native-waiter entry. A succession register rotates it, so a predecessor's
+#                 token (stale epoch) no longer matches.
+#   T3 chief:     the hook input session_id equals json_extract(payload_json, '$.nativeThreadRef.nativeId') of a
+#                 provider-thread row whose thread is the threadId of an active mode=t3 entry. provider_session_id
+#                 is never consulted.
+# A missing or unreadable chief-target.json, an unreadable T3 database or an empty session_id means no proof.
+#
+# Bypass (operator, set in the LAUNCHING shell; a per-call prefix does not reach the hook):
+#   CHIEF_CTL_ROLE_OK=1 claude        proves the role; it never allows `retire` text overrides or the
+#                                     --succeed-token-file argument.
+# Env seams: CP_STATE_DIR (default ~/.himmel/state/cp), GUARD_CHIEF_CTL_T3_DB (default
+#   ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite).
+# Exit 0 allow; 2 deny. Platform: bash 3.2-safe; python3 (sqlite3 module).
+set -uo pipefail
+
+input="$(cat)"
+case "$input" in
+    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
+    *) exit 0 ;;
+esac
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "guard-chief-ctl-role: DENIED - python3 is missing, so the caller's role cannot be proven (fail closed)" >&2
+    exit 2
+fi
+
+read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+import hashlib, json, os, re, shlex, sqlite3, sys
+
+AUTH_VERBS = {"ship", "rule", "priority", "halt", "answer"}
+WRAPPERS = {"env", "exec", "command", "nohup", "time", "sudo", "builtin"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
+OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+
+
+def deny(msg):
+    sys.stderr.write("guard-chief-ctl-role: DENIED - " + msg + "\n")
+    sys.stderr.write("Run it from the registered chief session; the operator may launch the session with "
+                     "CHIEF_CTL_ROLE_OK=1 (set in the launching shell, a per-call prefix does not reach the hook).\n")
+    sys.exit(2)
+
+
+def segments(cmd):
+    lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    segs, cur = [], []
+    for tok in lex:
+        if tok and all(c in "();<>|&" for c in tok):
+            if tok in ("(", ")") or "|" in tok or "&" in tok or ";" in tok:
+                if cur:
+                    segs.append(cur)
+                cur = []
+            else:
+                cur.append(tok)
+        else:
+            cur.append(tok)
+    if cur:
+        segs.append(cur)
+    return segs
+
+
+def strip_prefix(toks):
+    toks = list(toks)
+    while toks:
+        t = toks[0]
+        if ASSIGN.match(t) or t in ("!", "{", "if", "then", "do", "else", "while", "until", "export"):
+            toks.pop(0)
+        elif os.path.basename(t) in WRAPPERS:
+            toks.pop(0)
+            while toks and (toks[0].startswith("-") or ASSIGN.match(toks[0])):
+                toks.pop(0)
+        else:
+            break
+    return toks
+
+
+def classify(cmd, found, depth=0):
+    if depth > 4:
+        found.append(("unparsed", ""))
+        return
+    for seg in segments(cmd):
+        toks = strip_prefix(seg)
+        if not toks:
+            continue
+        prog = os.path.basename(toks[0])
+        if prog in SHELLS:
+            rest = toks[1:]
+            if "-c" in rest[:3] and rest.index("-c") + 1 < len(rest):
+                classify(rest[rest.index("-c") + 1], found, depth + 1)
+                continue
+            rest = [t for t in rest if not t.startswith("-")]
+            if not rest:
+                continue
+            toks = strip_prefix(rest)
+            if not toks:
+                continue
+            prog = os.path.basename(toks[0])
+        args = toks[1:]
+        if prog.startswith("chief-ctl"):
+            verb = next((a for a in args if not a.startswith("-")), "")
+            if verb in AUTH_VERBS:
+                found.append(("proof", "chief-ctl " + verb))
+        elif prog == "chief-target.sh":
+            verb = next((a for a in args if not a.startswith("-")), "")
+            if verb == "register":
+                found.append(("proof", "chief-target.sh register"))
+            elif verb == "retire":
+                found.append(("retire", "chief-target.sh retire"))
+        elif prog == "chief.sh":
+            verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
+            if verb in ("new", "next"):
+                found.append(("proof", "chief.sh " + verb))
+        elif any(NAMES.search(t) for t in seg):
+            if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg):
+                found.append(("unparsed", ""))
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        h.update(fh.read())
+    return h.hexdigest()
+
+
+def proof(payload, cp_dir):
+    if os.environ.get("CHIEF_CTL_ROLE_OK") == "1":
+        return None
+    try:
+        with open(os.path.join(cp_dir, "chief-target.json")) as fh:
+            doc = json.load(fh)
+        chiefs = doc["chiefs"]
+        if not isinstance(chiefs, dict):
+            raise ValueError("chiefs")
+    except (OSError, ValueError, KeyError, TypeError):
+        return "chief-target.json is missing or unreadable, so no chief is registered"
+    entries = [e for e in chiefs.values() if isinstance(e, dict)]
+    tok = os.environ.get("HIMMEL_CP_TOKEN_FILE", "")
+    reason = "no role token and no matching T3 thread"
+    if tok:
+        auth = os.path.realpath(os.path.join(cp_dir, "auth"))
+        real = os.path.realpath(tok)
+        if os.path.islink(tok) or not real.startswith(auth + os.sep) or not os.path.isfile(real):
+            reason = "HIMMEL_CP_TOKEN_FILE is not a regular file under the cp auth dir"
+        else:
+            try:
+                digest = sha256_file(real)
+            except OSError:
+                digest = ""
+            for e in entries:
+                if e.get("mode") == "native-waiter" and digest and e.get("token_sha256") == digest:
+                    return None
+            reason = "the role token does not match the current epoch of any registered native chief"
+    sid = payload.get("session_id")
+    if not isinstance(sid, str) or not sid:
+        return reason + "; the hook input has no session_id"
+    db = os.environ.get("GUARD_CHIEF_CTL_T3_DB") or os.path.join(
+        os.environ.get("T3CODE_HOME") or os.path.join(os.path.expanduser("~"), ".t3"), "userdata", "statev2.sqlite")
+    try:
+        con = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=2.0)
+        try:
+            rows = con.execute(
+                "SELECT t.thread_id FROM orchestration_v2_projection_provider_threads pth "
+                "JOIN orchestration_v2_projection_threads t ON t.active_provider_thread_id = pth.provider_thread_id "
+                "WHERE json_extract(pth.payload_json, '$.nativeThreadRef.nativeId') = ?", (sid,)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return reason + "; the T3 thread database is unreadable"
+    threads = {r[0] for r in rows}
+    for e in entries:
+        if e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads:
+            return None
+    return reason + "; this session is not the registered chief's thread"
+
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        deny("the hook input is not valid JSON, so the command cannot be inspected (fail closed)")
+    if not isinstance(payload, dict):
+        deny("the hook input is not an object (fail closed)")
+    if payload.get("tool_name") not in (None, "Bash"):
+        return
+    ti = payload.get("tool_input")
+    cmd = ti.get("command") if isinstance(ti, dict) else None
+    if not isinstance(cmd, str):
+        deny("the hook input has no command string (fail closed)")
+    if "--succeed-token-file" in cmd:
+        deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
+    if OVERRIDE.search(cmd):
+        deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
+    found = []
+    try:
+        classify(cmd, found)
+    except ValueError:
+        if NAMES.search(cmd):
+            deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
+        return
+    if any(k == "unparsed" for k, _ in found):
+        deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
+    for kind, what in found:
+        if kind == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
+            deny(what + " is operator-only; run it from the station shell, not from a hooked session")
+    cp_dir = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
+    for kind, what in found:
+        if kind == "proof":
+            why = proof(payload, cp_dir)
+            if why:
+                deny(what + " needs the registered chief: " + why)
+
+
+main()
+PYEOF
+
+printf '%s' "$input" | python3 -I -c "$PY"
+rc=$?
+[ "$rc" -eq 0 ] && exit 0
+[ "$rc" -eq 2 ] && exit 2
+echo "guard-chief-ctl-role: DENIED - the role check crashed (rc=$rc); fail closed" >&2
+exit 2
