@@ -12,7 +12,7 @@ vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { registerRelease } from '../commands/release.js';
 import { alternativesOf, coreMatch, deadAlternatives, loadCorePatterns, pathIndependentBypass, sizeGuard } from './core.js';
-import { readSignerState } from './engine-core.js';
+import { readOperatorRecords, readSignerState } from './engine-core.js';
 import type { SignerState } from './signer.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 
@@ -411,6 +411,9 @@ describe('core-check decides each key on its own', () => {
     await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', words);
     await run('operator', 'core-bypass', 'R1', '--keys', 'K-5', '--decision', '412', '--verbatim-file', words, '--waive-spec');
     await run('operator', 'core-bypass', 'R1', '--keys', 'K-6', '--decision', '413', '--verbatim-file', words);
+    const rows = readOperatorRecords('core-bypass');
+    expect(rows.find((r) => r.keys?.includes('K-5'))?.waiveSpec).toBe(true);
+    expect(rows.find((r) => r.keys?.includes('K-6'))).not.toHaveProperty('waiveSpec');
     out = [];
     await run('core-check', '--paths', MOG, '--mirror', mirrorOf([{ key: 'K-5' }, { key: 'K-6' }]), '--key', 'K-5', 'K-6');
     expect(out).toEqual([
@@ -524,7 +527,13 @@ describe('the core bypass reads who signs', () => {
     });
 
     it('a verified parent spec covers a gated bypass; an unsigned, missing or self parent does not', () => {
-      const records = [bypass('O-1', T0, 'K-5'), bypass('O-2', T0, 'K-7')];
+      const records = [bypass('O-1', T0, 'K-5'), bypass('O-2', T0, 'K-7'), bypass('O-3', T0, 'K-9')];
+      const selfParented = new Map([...kids, ['K-9', snap('K-9', { parent: 'K-9' })]]);
+      let asked = 0;
+      const okOnSecondAsk = () => (++asked > 1 ? { ok: true as const } : { missing: 'unsigned' });
+      expect(coreMatch([MOG], ['K-9'], { ...ctx(records, none, noSpec), issues: selfParented, specFor: okOnSecondAsk })).toEqual([
+        'BYPASS-NEEDS-SPEC K-9 operator unsigned (bypass: O-3 decision 412)',
+      ]);
       const parentOk = (k: string) => (k === 'E-1' ? { ok: true as const } : { missing: 'no spec-review record' });
       expect(coreMatch([MOG], ['K-5', 'K-7'], ctx(records, none, parentOk))).toEqual([
         'BYPASS K-5 operator O-1 decision 412 (spec inherited from E-1)',
