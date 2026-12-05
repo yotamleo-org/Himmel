@@ -506,7 +506,7 @@
       "schema_version": 1,
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
-      "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the arm and status subcommands read its last line. It is the cron redirect target, not an append stream."
+      "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the status subcommand reads its last line. It is the cron redirect target, not an append stream."
     }
   ]
 }
