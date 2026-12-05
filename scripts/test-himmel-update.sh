@@ -164,6 +164,9 @@ id=123456789; sep=:; kind=gl; head=ey
 echo "bot ${id}${sep}AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx"
 echo "${kind}pat-abcdefghij0123456789"
 echo "jwt ${head}JhbGciOiJIUzI1NiJ9.${head}JzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+printf 'proxy-authorization:\tBASIC\tYWRtaW46cGFzczk5\n'
+echo "authorization: basic c2hvcnQx"
+echo "Basic YWRtaW46"
 echo "basic configuration at 12:34:56 is kept"
 exit 3
 STUB
@@ -189,6 +192,9 @@ assert_lacks "the log redacts OpenAI project keys" "SECRET5678" "$(cat "$t23_log
 assert_lacks "the log redacts URL credentials" "hunter9pass" "$(cat "$t23_log")"
 assert_lacks "the log redacts AWS access keys" "AKIAIOSFODNN7EXAMPLE" "$(cat "$t23_log")"
 assert_lacks "the log redacts Basic auth tokens" "dXNlcjpwYXNzd29yZA" "$(cat "$t23_log")"
+assert_lacks "the log redacts an upper-case tab-separated Basic header" "YWRtaW46cGFzczk5" "$(cat "$t23_log")"
+assert_lacks "the log redacts a lower-case Basic header with a short token" "c2hvcnQx" "$(cat "$t23_log")"
+assert_lacks "the log redacts a bare Basic token of eight characters" "Basic YWRtaW46" "$(cat "$t23_log")"
 assert_lacks "the log redacts Telegram bot tokens" "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx" "$(cat "$t23_log")"
 assert_lacks "the log redacts GitLab tokens" "pat-abcdefghij0123456789" "$(cat "$t23_log")"
 assert_lacks "the log redacts JWTs" "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U" "$(cat "$t23_log")"

@@ -3339,14 +3339,17 @@ function classify(s,   l, p) {
     if (l ~ RE_GRN) return "G"
     return "N"
 }
-function redact_basic(s,   rest, out, m, tok) {
+function redact_basic(s,   rest, out, m, tok, pre, hdr) {
     rest = s; out = ""
-    while (match(rest, "[Bb]asic [A-Za-z0-9+/]+=*")) {
+    while (match(tolower(rest), "basic[ \t]+[a-z0-9+/=_-]+")) {
         m = substr(rest, RSTART, RLENGTH)
-        tok = substr(m, 7)
-        out = out substr(rest, 1, RSTART - 1)
+        pre = substr(rest, 1, RSTART - 1)
+        out = out pre
         rest = substr(rest, RSTART + RLENGTH)
-        if (length(tok) >= 12 && tok !~ /^[a-z]+$/) m = "Basic ***"
+        tok = m
+        sub("^[A-Za-z]+[ \t]+", "", tok)
+        hdr = (tolower(pre) ~ /authorization[ \t]*[:=][ \t]*["']?$/)
+        if (pre !~ /[A-Za-z0-9]$/ && (hdr || (length(tok) >= 8 && tok !~ /^[a-z]+$/))) m = substr(m, 1, 5) " ***"
         out = out m
     }
     return out rest
