@@ -55,6 +55,16 @@ full_plan() {
 git rev-parse --verify --quiet --end-of-options "${base_arg}^{commit}" >/dev/null || full_plan "base-unresolved"
 git rev-parse --verify --quiet --end-of-options "${head_arg}^{commit}" >/dev/null || full_plan "head-unresolved"
 base_sha=$(git rev-parse --verify --quiet --end-of-options "${base_arg}^{commit}")
+default_ref="${IMPSEL_DEFAULT_REF:-refs/remotes/origin/main}"
+head_sha=$(git rev-parse --verify --quiet --end-of-options "${head_arg}^{commit}")
+if git rev-parse --verify --quiet "${default_ref}^{commit}" >/dev/null \
+   && git rev-parse --verify --quiet "${head_sha}^2^{commit}" >/dev/null \
+   && ! git rev-parse --verify --quiet "${head_sha}^3^{commit}" >/dev/null \
+   && merge_p1=$(git rev-parse --verify --quiet "${head_sha}^1^{commit}") \
+   && git merge-base --is-ancestor "$base_sha" "$merge_p1" \
+   && git merge-base --is-ancestor "$merge_p1" "$default_ref"; then
+  base_sha="$merge_p1"
+fi
 
 inputs=$(git show "${base_sha}:${inputs_rel}" 2>/dev/null) || inputs=""
 [ -n "$inputs" ] || full_plan "base-predates-inputs"

@@ -190,14 +190,14 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `denied-launch` | monitor | `scripts/handover/chief-kit/denied-launch-alert.sh` | A worker launch was denied by the classifier; details stay on the station log. |
 | `afk-grant-refused` | monitor | `scripts/hooks/approval-grant-request.sh` | A classifier-refused call got no AFK grant ask: no chief to route it, or the helper refused it (a never-remote rule can never be approved from the phone). The line names the command head and the category; the worker's current chief gets it in its bridge inbox too. |
 | `afk-grant-expired` | escalate | `scripts/lib/afk-sudo-request` | An AFK grant ask expired unanswered: a worker's blocked command did not run. Blocks: that worker. Do: answer its next ask in time, or tell its chief to take another route |
-| `afk-grant-approved` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was approved on the phone: the line names what it was for (the command head and category), the session and its chief, and says that session's next identical call runs once. The chief gets the same line in its bridge inbox. |
+| `afk-grant-approved` | silent | `scripts/lib/afk-sudo-request` | An AFK grant ask was approved on the phone: the line names what it was for (the command head and category), the session and its chief, and says that session's next identical call runs once. The chief gets the same line in its bridge inbox. |
 | `afk-grant-denied` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was denied on the phone, or approved and then refused by the helper: the line names what it was for, the session and its chief, and says nothing ran. The chief gets the same line in its bridge inbox. |
 | `silent-go-merge` | monitor | `scripts/handover/chief-kit/silent-go-merge.sh` | A GO'd PR whose worker went silent was merged by the chief's script. |
-| `claude-only-clear` | monitor | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
+| `claude-only-clear` | silent | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
 | `bypass-result` | monitor | `scripts/station-ops/bypass-launchd.sh` | A bypass worker launch you answered with go or no ran, was refused, or did not run; the outcome is logged on the station. |
 | `version-approval` | escalate | `scripts/handover/chief-kit/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
 | `cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The hourly prompt-cache health check crossed a threshold. |
-| `failure-review` | monitor | `scripts/eval/worker-digest/failure_review.py` | The daily failure review found something in the last 24 hours. |
+| `failure-review` | silent | `scripts/eval/worker-digest/failure_review.py` | The daily failure review found something in the last 24 hours. |
 | `upstream-watch` | monitor | `scripts/upstreams/upstream-watch.sh` | An upstream project the harness tracks has news to review. |
 | `jira-nudge` | monitor | `scripts/hooks/jira-nudge-on-end.sh` | A session committed work tied to a ticket but made no Jira update (advisory). |
 | `luna-sync` | monitor | `scripts/observability/luna-sync-alert.ts` | The luna vault has commits or files waiting to be pushed. |
@@ -261,7 +261,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `spec-signer` | escalate | `scripts/handover/chief-kit/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
-| `critic-floor-only` | monitor | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
+| `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
 | `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
 | `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |

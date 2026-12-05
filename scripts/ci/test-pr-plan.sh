@@ -255,6 +255,45 @@ for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:clau
   else pass "A8 job $job is ungated"; fi
 done
 
+g checkout -q -B main-moved "$BASE" || exit 1
+printf '# main moved\n' >> "$SB/scripts/ci/ci-trust-paths.txt" || exit 1
+g commit -q -am "main advances a trust path" || exit 1
+M1=$(g rev-parse HEAD)
+g update-ref refs/remotes/origin/main "$M1" || exit 1
+g checkout -q -B merge-docs "$M1" || exit 1
+g merge -q --no-ff -m merge "$H_DOCS" || exit 1
+M_DOCS=$(g rev-parse HEAD)
+g checkout -q -B merge-forge "$H_TRUST" || exit 1
+g merge -q --no-ff -m merge "$H_DOCS" || exit 1
+M_FORGE=$(g rev-parse HEAD)
+g checkout -q -B pr-extra "$BASE" || exit 1
+printf '# edit\n' > "$SB/scripts/ci/extra.txt" || exit 1
+g add -A || exit 1
+g commit -q -m "trust file in PR" || exit 1
+g checkout -q -B merge-trust "$M1" || exit 1
+g merge -q --no-ff -m merge pr-extra || exit 1
+M_TRUST=$(g rev-parse HEAD)
+g checkout -q -B merge-oct "$M1" || exit 1
+g merge -q --no-ff -m merge "$H_DOCS" "$H_SH" || exit 1
+M_OCT=$(g rev-parse HEAD)
+
+out=$(plan "$BASE" "$M_DOCS")
+if all_is "$out" false && [ "$(val "$out" mode)" = impacted ]; then pass "P11 stale base with a merge head: only the PR's own diff is planned"
+else fail "P11 stale base merge head: $out"; fi
+
+out=$(plan "$BASE" "$M_FORGE")
+if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P11 a merge head whose first parent is off the default branch stays full"
+else fail "P11 forged first parent: $out"; fi
+
+out=$(plan "$BASE" "$M_TRUST")
+if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P11 a merge head carrying a trust path stays full"
+else fail "P11 trust merge head: $out"; fi
+
+out=$(plan "$BASE" "$M_OCT")
+if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P11 an octopus merge head keeps the given base and stays full"
+else fail "P11 octopus merge head: $out"; fi
+g update-ref refs/remotes/origin/main "$BASE"
+
 SHW="$SB/shw"
 mkdir -p "$SHW"
 cp "$SRC_ROOT/scripts/ci/shard-has-work.sh" "$SHW/shard-has-work.sh"
