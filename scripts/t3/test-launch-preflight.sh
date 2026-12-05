@@ -38,6 +38,7 @@ cat > "$T/gh.sh" <<'STUB'
 case "${GH_MODE:-merged}" in
     merged) echo '[{"number":7,"title":"feat(x): [ABC-2] done","body":"Ticket coverage\ncompletes-ticket: yes"}]' ;;
     partial) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: no\nRemaining: more"}]' ;;
+    yesterday) echo '[{"number":7,"title":"feat(x): [ABC-2] x","body":"completes-ticket: yesterday\n> completes-ticket: yes"}]' ;;
     substring) echo '[{"number":7,"title":"feat(x): [ABC-22] other","body":"completes-ticket: yes"}]' ;;
     none) echo '[]' ;;
     fail) exit 1 ;;
@@ -48,6 +49,7 @@ cat > "$T/jira-done.sh" <<'STUB'
 [ "$1" = ABC-2 ]
 STUB
 chmod +x "$T/gh.sh" "$T/jira-done.sh"
+unset LAUNCH_PREFLIGHT_JIRA_DONE
 export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
 
 brief() {
@@ -92,6 +94,8 @@ GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
 check "completing merged dependency passes" "$rc" 0
 GH_MODE=partial run bash "$PF" check "$b" --repo "$T/repo"
 check "partial merge does not satisfy a dependency" "$rc" 1
+GH_MODE=yesterday run bash "$PF" check "$b" --repo "$T/repo"
+check "a marker that is not a bare yes does not satisfy a dependency" "$rc" 1
 GH_MODE=substring run bash "$PF" check "$b" --repo "$T/repo"
 check "a key that is a substring of another key does not match" "$rc" 1
 GH_MODE=partial LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-done.sh" run bash "$PF" check "$b" --repo "$T/repo"
@@ -99,8 +103,12 @@ check "a Done Jira ticket satisfies a dependency" "$rc" 0
 unset LAUNCH_PREFLIGHT_NO_FETCH
 run bash "$PF" check "$b" --repo "$T/repo"
 check "fetching origin main passes" "$rc" 0
+check "a successful fetch leaves its stamp" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes)" yes
+rm -f "$T/repo/.git/launch-preflight.fetched"
+git -C "$T/repo" remote set-url origin "$T/absent.git"
 run bash "$PF" check "$b" --repo "$T/repo"
-check "a second check inside a minute reuses the fetch" "$rc" 0
+has "a failed fetch warns" "could not fetch origin main" "$out"
+git -C "$T/repo" remote set-url origin "$T/origin.git"
 export LAUNCH_PREFLIGHT_NO_FETCH=1
 GH_MODE=fail run bash "$PF" check "$b" --repo "$T/repo"
 check "unreadable gh warns, does not refuse" "$rc" 0

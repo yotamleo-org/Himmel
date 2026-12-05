@@ -32,7 +32,7 @@ GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 . "$ROOT/scripts/lib/prim.sh"
 FAILS=""
 
-usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [<threads.json>]" >&2; exit 2; }
+usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
@@ -41,7 +41,7 @@ early_exit() {
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
     printf '%s' "$json" | jq -e 'type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array of thread objects" >&2; exit 2; }
     shape='"EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"'
-    [ "$rows" -eq 0 ] || shape='[(.ticket // "-"), .threadId, (.runId // "-"), "early_exit", ((.itemCount // 0) | tostring), "-"] | @tsv'
+    [ "$rows" -eq 0 ] || shape='def d: if . == null or . == "" then "-" else . end; [(.ticket | d), (.threadId | d), (.runId | d), "early_exit", ((.itemCount // 0) | tostring), "-"] | @tsv'
     flagged="$(printf '%s' "$json" | jq -r ".[] | select(.status == \"completed\" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0
         and ((.triggerSource // \"\") | test(\"chief|nudge\"; \"i\") | not)) | $shape")" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
     [ -z "$flagged" ] && return 0
@@ -56,18 +56,19 @@ git_path() {
 }
 
 fetch_main() {
-    local repo="$1" fetch_head lock
-    fetch_head="$(git_path "$repo" FETCH_HEAD)" || return 1
-    [ -z "$(find "$fetch_head" -mmin -1 2>/dev/null)" ] || return 0
+    local repo="$1" stamp lock
+    stamp="$(git_path "$repo" launch-preflight.fetched)" || return 1
+    [ -z "$(find "$stamp" -mmin -1 2>/dev/null)" ] || return 0
     lock="$(git_path "$repo" launch-preflight.lock)" || return 1
-    with_lock "$lock" git -C "$repo" fetch -q origin main >/dev/null 2>&1
+    with_lock "$lock" git -C "$repo" fetch -q origin main >/dev/null 2>&1 || return 1
+    : > "$stamp"
 }
 
 ticket_landed() {
     local key="$1" repo="$2" prs found
     if [ -n "${LAUNCH_PREFLIGHT_JIRA_DONE:-}" ] && "$LAUNCH_PREFLIGHT_JIRA_DONE" "$key" >/dev/null 2>&1; then return 0; fi
-    prs="$(cd "$repo" && "$GH" pr list --state merged --base main --search "$key in:title" --json number,title,body 2>/dev/null)" || return 2
-    found="$(printf '%s' "$prs" | jq --arg k "[$key]" '[.[] | select((.title | contains($k)) and ((.body // "") | test("completes-ticket:[[:space:]]*yes"; "i")))] | length' 2>/dev/null)" || return 2
+    prs="$(cd "$repo" && "$GH" pr list --state merged --base main --limit 100 --search "$key in:title" --json number,title,body 2>/dev/null)" || return 2
+    found="$(printf '%s' "$prs" | jq --arg k "[$key]" '[.[] | select((.title | contains($k)) and ((.body // "") | test("(^|\n)[[:space:]]*completes-ticket:[[:space:]]*yes[[:space:]]*(\r|\n|$)"; "i")))] | length' 2>/dev/null)" || return 2
     [ "${found:-0}" -gt 0 ]
 }
 
