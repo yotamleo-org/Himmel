@@ -82,7 +82,7 @@ function listSessions(sessionsDir, fs) {
     .map((name) => validSession(readJson(fs, join(sessionsDir, name))))
     .filter((record) => {
       if (!record) return false;
-      const key = `${record.pid}:${record.procStart}:${record.sessionId}`;
+      const key = `${record.pid}:${record.procStart}:${record.sessionId}:${record.entrypoint}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -131,16 +131,19 @@ function conversationFlags(argv) {
 }
 
 const STATES = ['registered', 'pending', 'fenced', 'retired'];
+const FENCE_REASONS = ['two-resumers', 'conversation-changed'];
 const isText = (value) => typeof value === 'string' && value !== '';
 
-function validRun(run) {
+function validRun(run, key) {
   return (
     run !== null &&
     typeof run === 'object' &&
     isText(run.runId) &&
+    run.runId === key &&
     isText(run.role) &&
     isText(run.logicalName) &&
     STATES.includes(run.state) &&
+    (run.state !== 'fenced' || FENCE_REASONS.includes(run.stateReason)) &&
     isText(run.t3?.hostId) &&
     isText(run.t3?.threadId) &&
     isText(run.provider?.conversationId)
@@ -163,7 +166,7 @@ export function loadRegistry(sources) {
     if (data.schema !== 1 || !Number.isInteger(data.revision) || !data.runs || typeof data.runs !== 'object') {
       return unavailable('registry-schema');
     }
-    if (!Object.values(data.runs).every(validRun)) return unavailable('registry-run');
+    if (!Object.entries(data.runs).every(([key, run]) => validRun(run, key))) return unavailable('registry-run');
     return { ok: true, data };
   } catch (error) {
     return unavailable(error.code ?? 'malformed');

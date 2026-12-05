@@ -66,6 +66,8 @@ const scenarios = [
   { id: 'R63-same-thread-pair', reason: 'run-ambiguous', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1'), 'run-2': makeRun('run-2', { t3: { hostId: 'host-1', projectId: 'p', threadId: 'thread-run-1' } }) }) },
   { id: 'R53-unknown-state', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { state: 'wide-open' }) }) },
   { id: 'R53-run-without-provider', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { provider: null }) }) },
+  { id: 'R53-run-key-mismatch', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-9') }) },
+  { id: 'R53-fenced-without-reason', reason: 'unavailable', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { state: 'fenced', stateReason: null }) }) },
   { id: 'R53-registry-dir-mode', reason: 'unavailable', setup: (sw) => chmodSync(dirname(sw.world.registryPath), 0o755) },
   { id: 'R53-sessions-unreadable', reason: 'inconclusive', setup: (sw) => realFs.rmSync(sw.world.sessionsDir, { recursive: true }) },
   { id: 'R2-retired', reason: 'retired', setup: (sw) => sw.world.setRegistry({ 'run-1': makeRun('run-1', { state: 'retired', stateReason: 'done' }) }) },
@@ -439,6 +441,17 @@ test('R9 a second session file for the same process is not a second resumer', as
     assert.equal(result.reason, 'evidence-contradicts');
     assert.deepEqual(sw.world.hashes(), before);
     assert.equal((await mr.resolveRun(sw.evidence(), sw.sources())).accept, true);
+  } finally {
+    sw.world.cleanup();
+  }
+});
+
+test('R9 a second session file that disagrees about its entrypoint is not discarded', async () => {
+  const sw = standardWorld();
+  try {
+    sw.world.addSession({ pid: 200, sessionId: 'conv-run-1', procStart: 2000, entrypoint: 'cli', file: '0copy.json' });
+    const result = await mr.fence('run-1', 'two-resumers', sw.sources());
+    assert.notEqual(result.reason, 'evidence-contradicts');
   } finally {
     sw.world.cleanup();
   }
