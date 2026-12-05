@@ -212,29 +212,41 @@ describe("serialized by flock -n on the state lock", () => {
     };
     const lock = `${env.CODEX_RESET_ALERT_STATE}.lock`;
     const guarded = () => spawnSync("flock", ["-n", lock, "bun", script], { env, encoding: "utf8", timeout: 30_000 });
+    const holders: ReturnType<typeof spawn>[] = [];
     const holder = () =>
-      new Promise<ReturnType<typeof spawn>>((resolve) => {
-        const child = spawn("flock", ["-n", lock, "sh", "-c", "echo held; cat"], { env, stdio: ["pipe", "pipe", "ignore"] });
+      new Promise<ReturnType<typeof spawn>>((resolve, reject) => {
+        const child = spawn("flock", ["-n", lock, "sh", "-c", "echo held; exec cat"], { env, stdio: ["pipe", "pipe", "ignore"] });
+        holders.push(child);
+        child.once("error", reject);
+        child.once("close", () => reject(new Error("the lock holder exited before it held the lock")));
         child.stdout?.once("data", () => resolve(child));
       });
-    return { log, guarded, holder };
+    const release = () => holders.forEach((child) => child.kill("SIGKILL"));
+    return { log, guarded, holder, release };
   }
 
   test.skipIf(!haveFlock)("a run that finds the lock held skips and sends nothing", async () => {
     const t = setup("held");
-    const holder = await t.holder();
-    expect(t.guarded().status).toBe(1);
-    expect(existsSync(t.log)).toBe(false);
-    holder.stdin?.end();
+    try {
+      await t.holder();
+      expect(t.guarded().status).toBe(1);
+      expect(existsSync(t.log)).toBe(false);
+    } finally {
+      t.release();
+    }
   });
 
   test.skipIf(!haveFlock)("a lock freed by a killed holder lets the next run send", async () => {
     const t = setup("killed");
-    const holder = await t.holder();
-    const closed = new Promise((resolve) => holder.once("close", resolve));
-    holder.kill("SIGKILL");
-    await closed;
-    expect(t.guarded().status).toBe(0);
-    expect(readFileSync(t.log, "utf8").trim().split("\n")).toHaveLength(1);
+    try {
+      const holder = await t.holder();
+      const closed = new Promise((resolve) => holder.once("close", resolve));
+      holder.kill("SIGKILL");
+      await closed;
+      expect(t.guarded().status).toBe(0);
+      expect(readFileSync(t.log, "utf8").trim().split("\n")).toHaveLength(1);
+    } finally {
+      t.release();
+    }
   });
 });
