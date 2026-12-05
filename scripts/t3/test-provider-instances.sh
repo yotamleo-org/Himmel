@@ -142,6 +142,30 @@ expect_ok "second apply leaves file byte-identical" cmp -s "$S" "$T/after1.json"
 nbak=0; for f in "$T"/settings.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
 expect_eq "apply wrote exactly one timestamped backup" "$nbak" 1
 
+SL="$T/sl"; mkdir -p "$SL"
+printf '{"providerInstances":{}}' > "$SL/real.json"
+ln -s "$SL/real.json" "$SL/link.json"
+sl_before="$(cksum < "$SL/real.json")"
+sl_err="$(bash "$GEN" --apply --settings-file "$SL/link.json" 2>&1 >/dev/null)"; sl_rc=$?
+expect_eq "symlinked settings file is refused rc 2" "$sl_rc" 2
+expect_ok "symlink refusal names the link path" grep -qF "$SL/link.json" <<<"$sl_err"
+expect_eq "symlink target is untouched" "$(cksum < "$SL/real.json")" "$sl_before"
+expect_ok "symlink is still a symlink" test -L "$SL/link.json"
+nbk=0; for f in "$SL"/*.bak.*; do [ -e "$f" ] && nbk=$((nbk+1)); done
+expect_eq "symlink refusal writes no backup" "$nbk" 0
+
+RT="$T/ret"; mkdir -p "$RT"
+printf '{"providerInstances":{}}' > "$RT/settings.json"
+for i in 1 2 3 4 5 6 7; do : > "$RT/settings.json.bak.2026010${i}T000000Z"; done
+: > "$RT/settings.json.bak.notastamp"
+expect_ok "retention: changing run with N=3" env T3_PI_MAX_BACKUPS=3 bash "$GEN" --apply --settings-file "$RT/settings.json"
+nkept=0; for f in "$RT"/settings.json.bak.*T*Z; do [ -e "$f" ] && nkept=$((nkept+1)); done
+expect_eq "retention keeps exactly N stamped backups" "$nkept" 3
+expect_ok "retention keeps the newest backup" test -e "$RT/settings.json.bak.20260107T000000Z"
+expect_fail "retention prunes the oldest backup" test -e "$RT/settings.json.bak.20260101T000000Z"
+expect_ok "retention leaves non-matching files alone" test -e "$RT/settings.json.bak.notastamp"
+expect_rc "bad T3_PI_MAX_BACKUPS is refused" 2 env T3_PI_MAX_BACKUPS=0 bash "$GEN" --settings-file "$RT/settings.json"
+
 expect_ok "empty-resolving profile gets the deny-only instance, rc 0" env T3_PI_PROFILES="alpha,ghost" bash "$GEN" --settings-file "$S"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
@@ -585,7 +609,7 @@ CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 . "$CSG_LIB" || { bad "cannot load $CSG_LIB"; exit 1; }
-SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3CODE_HOME"
+SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3_PI_MAX_BACKUPS T3CODE_HOME"
 PI_KEY="scripts/t3/provider-instances.sh"
 PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
 PI_SCAN_SH=("$GEN" "$HERE/../lanes/profile-settings.sh")
