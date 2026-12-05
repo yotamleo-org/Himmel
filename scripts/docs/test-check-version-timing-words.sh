@@ -102,6 +102,12 @@ run_lint docs/a.md
 expect_fail "undotted deferred to" "docs/a.md:1:"
 
 setup_repo
+printf 'phase %s %s %s.\nphase %s %s %s.3 note\n' "deferred" "to" "$U" "deferred" "to" "$U" >"$R/docs/a.md"
+run_lint docs/a.md
+expect_fail "undotted deferred to at a sentence end" "docs/a.md:1:"
+if has "docs/a.md:2:"; then bad "dotted version after deferred to was reported: $OUT"; else ok; fi
+
+setup_repo
 printf 'ref-following is a %s %s\n' "$U" "follow-up" >"$R/docs/a.md"
 run_lint docs/a.md
 expect_fail "undotted follow-up" "docs/a.md:1:"

@@ -259,7 +259,7 @@ MVP does NOT touch the daily note. It is built once the obsidian-triage Phase 5 
 
 ## Phase 6 — Promotion candidate (not built yet)
 
-MVP does NOT write `00-Inbox/promote-<slug>.md`. It is built to write one when any verdict ∈ {integrate, take-parts}.
+MVP does NOT write `00-Inbox/promote-<slug>.md`. Writing one when any verdict ∈ {integrate, take-parts}.
 
 ## Dry-run mode
 
