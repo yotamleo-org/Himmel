@@ -27,18 +27,7 @@ every time, and the ops lane's context stays small (a verdict line per event).
 
 ## What moves to the ops lane
 
-Run through `ops-run.sh <script> [args]`; the allowlist is in the script:
-
-| Script | Hand-back verdict |
-|---|---|
-| `ready-check.sh <pr> <head>` | `PASS` / `FAIL`, fact `READY-CHECK PASS` |
-| `close-wrapped-worker.sh` | `PASS` (`CLOSABLE`) / `FAIL` |
-| `board.mjs` (render only) | `PASS` / `FAIL` |
-| `worker-event.sh` (wrap bookkeeping) | `PASS` (`HANDLED`) / `ESCALATE` |
-| `wrap-merged.sh` | `PASS` / `FAIL` |
-| `action-zero.sh` (read-only) | `PASS` / `FAIL` |
-| `next-dispatchable.sh` | `PASS` / `FAIL` |
-| `check-ci.sh <pr>` (CI polling) | `PASS` / `FAIL` / `TIMEOUT` |
+Run through `ops-run.sh <script> [args]`; the allowlist and the verdict mapping are in `scripts/handover/chief-kit/ops-run.sh`.
 
 ## Hand-back format
 

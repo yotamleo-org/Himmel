@@ -55,17 +55,7 @@ with no report ever written for it.
 
 ## Exit codes
 
-- `0` — ran clean, no delta.
-- `10` — ran clean, delta found (report written + Telegram sent, best-effort).
-- `2` — instrument failure: `gh` auth/rate-limit/parse failure on any call,
-  the "0 items now vs >0 last-seen" positive-control refusal (never read that as
-  "everything closed" — presume the instrument broke), a required render
-  field (title/url) resolving null/empty, or a broken `handover_root` /
-  report-bucket resolution / report-write on a run that DOES have a delta to
-  report. In every one of the delta-but-failed cases, state is left
-  UNTOUCHED — the inventory itself was fine, only the reporting step failed,
-  and leaving state alone means the same delta is retried next run instead of
-  being permanently marked "seen" with no report ever written for it.
+See the header of `scripts/upstreams/upstream-watch.sh`.
 
 ## A single `jq` wrapper strips CR
 
@@ -84,16 +74,4 @@ even from a capture path the wrapper does not cover.
 
 ## Test seams
 
-Used by `scripts/upstreams/test-upstream-watch.sh` (a fake `gh` driven by a
-`world.json` fixture — see its header for the full harness):
-
-- `UPSTREAM_WATCH_GH` — `gh` binary override.
-- `UPSTREAM_WATCH_ME` — skip `gh api user`; use this login directly.
-- `UPSTREAM_WATCH_STATE_DIR` — overrides the whole `.himmel/upstream-watch`
-  dir.
-- `UPSTREAM_WATCH_HIMMEL_ROOT` — overrides the resolved primary checkout,
-  used for the Telegram `.env` lookup and as the path matched against the
-  handover registry.
-- `HANDOVER_DIR` / `HANDOVER_REGISTRY` — existing handover-system
-  conventions; see `scripts/lib/handover-path.sh` and
-  `scripts/handover/resolve-active-item.sh`.
+See the header of `scripts/upstreams/upstream-watch.sh` and `scripts/upstreams/test-upstream-watch.sh`.
