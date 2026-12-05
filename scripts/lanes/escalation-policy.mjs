@@ -78,7 +78,7 @@ export function decide(policy, request, harness, stepCount) {
     steps,
   };
   const rule = policy.rules.find(r => matches(r.when, ctx));
-  if (!rule || !Object.hasOwn(ACTIONS, rule.tier)) throw new Error('policy has no valid action');
+  if (!rule || typeof rule.tier !== 'string' || !Object.hasOwn(ACTIONS, rule.tier)) throw new Error('policy has no valid action');
   if (rule.tier === 'B' && steps() >= 1) throw new Error('policy has no step cap rule');
   return { tier: rule.tier, action: ACTIONS[rule.tier], ruleId: rule.id, reason: rule.reason };
 }
