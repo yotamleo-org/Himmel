@@ -2,7 +2,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="${RUN_BUN_TESTS_SCRIPT:-$ROOT/scripts/ci/run-bun-tests.sh}"
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/bun-par.XXXXXX") || exit 1
+# shellcheck source=scripts/lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+tmp=$(tmpdir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/fx/sub" "$tmp/runs" || exit 1
 export HOME="$tmp/home"
