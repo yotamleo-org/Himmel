@@ -1354,6 +1354,8 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 const SHA_FIRST = /^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/;
 const PATH_FIRST = /^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/;
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => SHA_FIRST.test(l) ? l.replace(SHA_FIRST, `$1${"0".repeat(64)}$2`) : l.replace(PATH_FIRST, `$1${"0".repeat(64)}`)).join("\n"));
+const returnMatches = (row: { return_sha?: unknown; core_sha?: unknown; verdict_path?: unknown }, text: string, path: string) =>
+  returnSha(text) === row.return_sha || (typeof row.core_sha === "string" && row.verdict_path === path && row.core_sha === coreSha(text));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
@@ -1688,14 +1690,14 @@ export async function cappedReturnEvidence(input: CappedReturnInput, policy: Cap
   const fileRoundOf = (name: unknown) => Number(/-r([1-9]\d*)\.md$/.exec(basename(String(name)))?.[1] ?? 0);
   const before = row ? roundRows(rows, kind).find(r => Number(r.round) === Number(row.round) - 1) : undefined;
   const expectedRound = before && fileRoundOf(before.verdict_path) ? fileRoundOf(before.verdict_path) + 1 : row?.round;
-  if (!row || row.verdict_path !== path || row.return_sha !== sum || row.verdict !== lastLine(text) || fileRound !== expectedRound
+  if (!row || row.verdict_path !== path || !returnMatches(row, text, path) || row.verdict !== lastLine(text) || fileRound !== expectedRound
     || roundRows(rows, kind).filter(r => r.round === row.round).length !== 1) throw new Error(`capped-fold: not the actual latest real ${kind} round`);
   policy.reviewed(text, specSha, kind);
   const findings = cappedFindings(text, kind, row.round, row, policy.headingOk);
   const reRaised = findings.find(f => namedAnswersOf(text).some(a => a.open && a.to === f.id));
   if (reRaised) throw new Error(`capped-fold: ${reRaised.id} re-raises a finding its round had to answer (NAMED-OPEN), so it is never carried; it signs only with its ruling line`);
   if (findings.length && (row.round < CRITIC_ROUND_CAP || !capRefusal(key, rows, kind, row.round + 1))) throw new Error("capped-fold: findings have not reached the refused round cap");
-  const recorded = distinctFiles([sealedFileOf(row, false), ...rows.filter(r => r.row === "seal" && r.return_sha === sum).map(r => sealedFileOf(r, false))]);
+  const recorded = distinctFiles([sealedFileOf(row, false), ...rows.filter(r => r.row === "seal" && r.return_sha === row.return_sha).map(r => sealedFileOf(r, false))]);
   const seals = sealsOf(text); const base = dirname(path);
   const artifactNames = new Set([...seals.map(seal => resolve(base, seal.rel)), spec, plan]);
   const quotes = policy.quotes(text).filter(quote => !policy.closureReads || artifactNames.has(resolve(base, quote.path)));
@@ -1750,13 +1752,13 @@ export async function cappedHistory(rows: Rows, current: readonly string[], read
   const taken = new Set([...current, ...KINDS.flatMap(kind => roundRows(rows, kind).map(row => String(row.verdict_path)))]);
   const recorded = new Map<string, Set<string>>();
   const record = (path: unknown, digest: unknown) => { if (typeof path === "string" && typeof digest === "string") recorded.set(path, (recorded.get(path) ?? new Set<string>()).add(digest)); };
-  for (const row of rows) if (row.row === "round" && (Number(row.epoch) || 0) < epoch) record(row.verdict_path, row.return_sha);
+  for (const row of rows) if (row.row === "round" && (Number(row.epoch) || 0) < epoch) { record(row.verdict_path, row.return_sha); record(row.verdict_path, row.core_sha); }
   if (epoch > 0) for (const kind of KINDS) for (const seeded of (seedOf(rows)?.latest?.[kind] ?? []) as SeededReturn[]) record(seeded.verdict_path, seeded.return_sha);
   const pins: HistoryPin[] = [];
   for (const [path, digests] of recorded) {
     if (taken.has(path) || await realpath(path).catch(() => null) !== path) continue;
     const peek = pinnedRead(path);
-    if (!("bytes" in peek) || !digests.has(returnSha(peek.bytes.toString("utf8")))) continue;
+    if (!("bytes" in peek) || !(digests.has(returnSha(peek.bytes.toString("utf8"))) || digests.has(coreSha(peek.bytes.toString("utf8"))))) continue;
     const got = await reader.read(path, "history");
     if (got.sha256 !== peek.sha256) throw new Error(`capped-fold: evidence changed or is unreadable: ${path}`);
     pins.push({ role: "history", path, sha256: got.sha256 });
@@ -2008,7 +2010,7 @@ async function reclassRecord(specs: string, key: string, o: { round: string; why
   const prev = roundBefore(rows, critic, n).sealed;
   if (x.baseline === "inferred" || !prev.length) throw new Error(`${name} has an inferred baseline or a round ${n - 1} that sealed no file; nothing to re-class`);
   const text = await readFile(String(x.verdict_path), "utf8");
-  if (returnSha(text) !== x.return_sha) throw new Error(`${name}'s return changed since it was sealed`);
+  if (!returnMatches(x, text, String(x.verdict_path))) throw new Error(`${name}'s return changed since it was sealed`);
   const own = distinctFiles([sealedFileOf(x, false), ...raw.filter(y => y.row === "seal" && y.return_sha === x.return_sha).map(y => sealedFileOf(y, false))]);
   for (const list of [prev, own]) {
     const twice = list.find((s, i) => list.findIndex(y => y.read_path === s.read_path) !== i);
@@ -2072,10 +2074,11 @@ export function findingBlock(text: string, id: string): string | null {
   while (end > start + 1 && lines[end - 1].trim() === "") end--;
   return lines.slice(start, end).join("\n");
 }
-async function sealedBlock(b: { id: string; severity: string; verdict_path: string; return_sha: string }): Promise<string> {
+async function sealedBlock(b: { id: string; severity: string; verdict_path: string; return_sha: string }, rows: Rows): Promise<string> {
   if (b.severity === "unrated") return `- **${b.id}** (unrated) [no protocol finding block: ${b.verdict_path} has no finding line for it, so the pack claims no text for it]`;
   const text = await readFile(b.verdict_path, "utf8").catch((e: Error) => { throw new Error(`closure-pack: cannot read ${b.verdict_path} (${e.message}); the block of ${b.id} is unavailable, so no pack is built`); });
-  if (returnSha(text) !== b.return_sha) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
+  const sealed = rows.find(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path) ?? { return_sha: b.return_sha };
+  if (!returnMatches(sealed, text, b.verdict_path)) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
   const block = findingBlock(text, b.id);
   if (block === null) throw new Error(`closure-pack: ${b.id} has no finding block in ${b.verdict_path}; no pack is built`);
   return block;
@@ -2189,7 +2192,7 @@ async function closureWriterBlock(key: string, kind: Kind, rows: Rows, kinds: Ki
       if (finding) blocks.set(`${finding.id}@${finding.return_sha}`, finding);
     }
   }
-  for (const finding of blocks.values()) out.push(await sealedBlock(finding));
+  for (const finding of blocks.values()) out.push(await sealedBlock(finding, rows));
   for (const { row } of decisions) {
     if (typeof row.quote === "string") out.push(`Decision ${row.decision}: ${row.quote}`);
   }
@@ -2287,7 +2290,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     if (!("bytes" in read)) continue;
     const sum = returnSha(read.bytes.toString("utf8"));
     const tracked = Object.hasOwn(scope.preimage, path);
-    if (rounds.some(r => r.return_sha === sum && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+    if (rounds.some(r => (r.return_sha === sum || returnMatches(r, read.bytes.toString("utf8"), path)) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
   const epoch = scope.epoch ?? 0;
   const opened = scope.opened_ts;
@@ -2358,14 +2361,14 @@ async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Ro
   const snaps = await snapshotsOf(specs, key, prev.sealed);
   const out = [closureMarker(key, kind, r, prev.returns[0].return_sha), "", "## open blocking findings"];
   const named = new Set<string>();
-  for (const b of openBlocking(rows).filter(b => b.kind === kind)) { named.add(b.id); out.push(await sealedBlock(b)); }
+  for (const b of openBlocking(rows).filter(b => b.kind === kind)) { named.add(b.id); out.push(await sealedBlock(b, rows)); }
   for (const c of rows.checked.openers.filter(o => o.round === r && o.kinds.includes(kind) && o.row.row === "critical").map(o => o.row)) {
     const f = openerFinding(rows, String(c.id), c.return_sha, [kind]);
-    if (f && !named.has(f.id)) out.push(await sealedBlock(f));
+    if (f && !named.has(f.id)) out.push(await sealedBlock(f, rows));
   }
   for (const x of owedOf(rows).filter(x => x.kind === kind && Number(x.row.opens) === r)) {
     const f = findingsNamed(rows, String(x.row.id)).find(h => h.return_sha === x.row.return_sha);
-    if (f) out.push(await sealedBlock({ id: String(x.row.id), severity: String(f.f.severity), verdict_path: f.verdict_path, return_sha: f.return_sha }), restoreCheckBlock(x));
+    if (f) out.push(await sealedBlock({ id: String(x.row.id), severity: String(f.f.severity), verdict_path: f.verdict_path, return_sha: f.return_sha }, rows), restoreCheckBlock(x));
   }
   out.push("", `## files round ${r - 1} read (sha256)`, ...(prev.sealed.length || r !== CRITIC_ROUND_CAP + 1 ? prev.sealed.map(s => `${s.read_sha}  ${s.read_path}`) : [`(round ${r - 1} sealed no file; the READ-SHA256 lines of the closure return are its baseline)`]), "", `## diff against the round ${r - 1} snapshots`);
   for (const s of prev.sealed) {
@@ -2375,7 +2378,7 @@ async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Ro
   const required = allFindingsOf(latestOf(rows), [kind]);
   if (required.length) {
     out.push("", "## findings the round must answer", `Answer each one on its own line, exactly \`NAMED-FIXED <id> <token>\` when the files now fix it, or \`NAMED-OPEN <id> <token> -> <new id>\` when it is still open, where <new id> is a finding heading of your return. Answer nothing else; the seal refuses a return that misses one.`);
-    for (const f of required) out.push(await sealedBlock(f), `NAMED-CHECK ${f.id} ${namedToken(f)}`);
+    for (const f of required) out.push(await sealedBlock(f, rows), `NAMED-CHECK ${f.id} ${namedToken(f)}`);
   }
   return `${out.join("\n")}\n`;
 }
