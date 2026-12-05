@@ -325,7 +325,7 @@ verify_sha_is_reviewed() {
 }
 
 fast_local_gate_unknown() {
-    local reason="$1" source="$2" head="$3" path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}"
+    local reason="$1" source="$2" head="$3" path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}" host
     if [ "$reason" = phase-unknown ]; then
         printf '→ code-review: FAST-LOCAL WARN %s\n' "$reason" >&2
     else
@@ -336,8 +336,9 @@ fast_local_gate_unknown() {
         path="$HOME/.himmel/state/fast-local-gate.jsonl"
     fi
     [ ! -L "$path" ] && mkdir -p "$(dirname "$path")" || return 0
-    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg gate_source "$source" --arg head "$head" --arg invalid_reason "$reason" \
-      '{ts:$ts,caller:"prepush",phase:"unknown",gate_source:$gate_source,lister_mismatch:0,head:$head,verdict:"error",fails:0,base_differs:0,deferred:0,invalid_reason:$invalid_reason}' >> "$path" || return 0
+    host=$(hostname) || host=unknown
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "${host:-unknown}" --arg gate_source "$source" --arg head "$head" --arg invalid_reason "$reason" \
+      '{v:1,ts:$ts,host:$host,source:"check-cr-before-push",kind:"fast-local-gate",caller:"prepush",phase:"unknown",gate_source:$gate_source,lister_mismatch:0,head:$head,verdict:"error",fails:0,base_differs:0,deferred:0,invalid_reason:$invalid_reason}' >> "$path" || return 0
 }
 
 fast_local_prepush_gate() {

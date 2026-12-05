@@ -220,7 +220,7 @@ lister_id() {
 }
 
 fl_telemetry() {
-    local caller="$1" verdict="$2" source="$3" mismatch="$4" invalid_reason="$5" path state fails=0 base_differs=0 deferred=0
+    local caller="$1" verdict="$2" source="$3" mismatch="$4" invalid_reason="$5" path state host fails=0 base_differs=0 deferred=0
     path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}"
     if [ -z "$path" ]; then
         [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
@@ -235,10 +235,11 @@ fl_telemetry() {
     fi
     [ ! -L "$path" ] || return 0
     mkdir -p "$(dirname "$path")" || return 0
-    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg caller "$caller" --arg phase "$FAST_LOCAL_PHASE" \
+    host=$(hostname) || host=unknown
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "${host:-unknown}" --arg caller "$caller" --arg phase "$FAST_LOCAL_PHASE" \
         --arg gate_source "$source" --argjson lister_mismatch "$mismatch" --arg head "${head_sha:-}" --arg verdict "$verdict" \
         --argjson fails "$fails" --argjson base_differs "$base_differs" --argjson deferred "$deferred" --arg invalid_reason "$invalid_reason" \
-        '{ts:$ts,caller:$caller,phase:$phase,gate_source:$gate_source,lister_mismatch:$lister_mismatch,head:$head,verdict:$verdict,fails:$fails,base_differs:$base_differs,deferred:$deferred,invalid_reason:$invalid_reason}' >> "$path" || return 0
+        '{v:1,ts:$ts,host:$host,source:"impacted-suites",kind:"fast-local-gate",caller:$caller,phase:$phase,gate_source:$gate_source,lister_mismatch:$lister_mismatch,head:$head,verdict:$verdict,fails:$fails,base_differs:$base_differs,deferred:$deferred,invalid_reason:$invalid_reason}' >> "$path" || return 0
 }
 
 fl_gate_error() {

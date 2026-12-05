@@ -2663,6 +2663,7 @@ out=$(cd "$FLR" && env -u HIMMEL_FAST_LOCAL_TELEMETRY HOME="$FLH" HIMMEL_TEST_FI
 if [ ! -e "$FLH/gate-state/fast-local-gate.jsonl" ]; then pass 'FL6b-k fixture telemetry opt-in only'; else fail 'FL6b-k fixture wrote unsolicited telemetry'; fi
 out=$(cd "$FLR" && env -u HIMMEL_FAST_LOCAL_TELEMETRY HOME="$FLH" HIMMEL_TEST_FIXTURE=0 bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source archive-fallback --state-dir "$FLH/gate-state" 2>&1); rc=$?
 if [ -f "$FLH/gate-state/fast-local-gate.jsonl" ] && [ "$(wc -l < "$FLH/gate-state/fast-local-gate.jsonl")" -eq 1 ] && jq -e '.caller=="prepush" and .phase=="enforce" and .gate_source=="archive-fallback"' "$FLH/gate-state/fast-local-gate.jsonl" >/dev/null; then pass 'FL6b-k override telemetry row'; else fail 'FL6b-k missing override telemetry'; fi
+if jq -es 'length > 0 and all(.[]; .v == 1 and (.ts | type == "string" and length > 0) and (.host | type == "string" and length > 0) and .source == "impacted-suites" and .kind == "fast-local-gate")' "$FLH/check.jsonl" "$FLH/gate.jsonl" "$FLH/gate-state/fast-local-gate.jsonl" >/dev/null; then pass 'FL6b-l telemetry envelope'; else fail 'FL6b-l missing telemetry envelope'; fi
 flr_phase shadow
 
 echo "== fast-local record integrity regressions =="

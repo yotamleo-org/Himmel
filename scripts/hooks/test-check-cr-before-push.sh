@@ -2296,6 +2296,7 @@ cp "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "$FL_REPO/scripts/ci/"
 HOOK="$FL_REPO/scripts/hooks/check-cr-before-push.sh"
 fl_push anchor origin "$FL_ORIGIN" PATH="$FL_HOME/bin:$PATH"
 if [ "$rc" -eq 0 ] && [[ "$out" == *'first push of ledger-certified'* ]] && [[ "$out" == *'RED scripts/test-fast.sh'* ]] && [ ! -e "$FL_MARKER" ] && fl_last_telemetry '.phase=="shadow" and .verdict=="fail"'; then pass 'FL7o gate precedes certified first-push return'; else fail 'FL7o certified first push' "$out"; fi
+if jq -es 'length > 0 and any(.[]; .phase == "unknown") and all(.[]; .v == 1 and (.ts | type == "string" and length > 0) and (.host | type == "string" and length > 0) and .kind == "fast-local-gate" and .source == (if .phase == "unknown" then "check-cr-before-push" else "impacted-suites" end))' "$FL_TELEMETRY" >/dev/null; then pass 'FL7p telemetry envelope'; else fail 'FL7p missing telemetry envelope'; fi
 
 echo
 echo "===================================="
