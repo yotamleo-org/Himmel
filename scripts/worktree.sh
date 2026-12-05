@@ -103,7 +103,10 @@ Flags:
                         match the recorded merge are still refused -- never
                         widened by this flag. Every other prune gate (locked,
                         in-use, dirty, primary) still applies unchanged.
-  --pr-cache <file>     Only with --only: take the PR list from <file> (written
+  --time-budget <secs>  Stop between worktrees once the run has taken <secs>
+                        (after at least one visited); a tree is never cut
+                        mid-removal and unvisited trees keep their STUCK rows.
+  --pr-cache <file>     With --only or a plain prune: take the PR list from <file> (written
                         by `worktree.sh pr-cache` or close-facts.sh) instead of
                         walking GitHub. Exits 2, pruning nothing, with an
                         `ERR worktree: --pr-cache: <reason>` line when the file
@@ -157,6 +160,9 @@ BRANCH=""
 PRUNE_ONLY=0
 ONLY_TARGET=""
 PR_CACHE_FILE=""
+TIME_BUDGET=""
+BUDGET_STOPPED=0
+VISITED_KEYS=""
 PR_CACHE_SCOPE_BRANCH=""
 ONLY_ALLOW_UNMERGED=0
 NO_PRUNE=0
@@ -182,6 +188,11 @@ while [ $# -gt 0 ]; do
                 exit 2
             fi
             PR_CACHE_FILE="$2"; shift 2 ;;
+        --time-budget)
+            case "${2:-}" in
+                ''|*[!0-9]*) echo "ERR worktree: --time-budget: needs whole seconds" >&2; exit 2 ;;
+            esac
+            TIME_BUDGET="$((10#$2))"; shift 2 ;;
         --no-prune)   NO_PRUNE=1; shift ;;
         --check)      RESUME_CHECK=1; shift ;;
         --no-install) NO_INSTALL=1; shift ;;
@@ -203,8 +214,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ -n "$PR_CACHE_FILE" ] && [ -z "$ONLY_TARGET" ]; then
-    echo "ERR worktree: --pr-cache: needs --only" >&2
+if [ -n "$PR_CACHE_FILE" ] && [ -z "$ONLY_TARGET" ] && { [ "$ORPHANS" -eq 1 ] || [ "$HEALTH" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ -n "$BRANCH" ]; }; then
+    echo "ERR worktree: --pr-cache: needs --only or a plain prune" >&2
     exit 2
 fi
 
@@ -297,6 +308,15 @@ note_stuck() {
     STUCK_SEEN="${STUCK_SEEN}${1}"$'\t'"${reason}"$'\n'
 }
 
+budget_spent() {
+    [ -n "$TIME_BUDGET" ] && [ "$SECONDS" -ge "$TIME_BUDGET" ] || return 1
+    if [ "$BUDGET_STOPPED" -eq 0 ]; then
+        BUDGET_STOPPED=1
+        echo "clean-garden: time budget of ${TIME_BUDGET}s reached — stopped between worktrees; the rest wait for the next sweep"
+    fi
+    return 0
+}
+
 stuck_state_update() {
     local now key reason first count prior p_first p_count kept="" new_rows=""
     [ "$DRY_RUN" -eq 0 ] || return 0
@@ -324,6 +344,8 @@ $STUCK_SEEN
 EOF
     if [ -n "$ONLY_TARGET" ] && [ -f "$STUCK_STATE" ]; then
         kept=$(awk -F'\t' -v a="$ONLY_WT_KEY" -v b="$ONLY_BR_KEY" '$1 != a && $1 != b' "$STUCK_STATE" 2>/dev/null || true)
+    elif [ "$BUDGET_STOPPED" -eq 1 ] && [ -f "$STUCK_STATE" ]; then
+        kept=$(awk -F'\t' -v visited="$VISITED_KEYS" 'BEGIN { n = split(visited, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") v[a[i]] = 1 } !($1 in v)' "$STUCK_STATE" 2>/dev/null) || return 0
     fi
     if [ -z "$kept" ] && [ -z "$new_rows" ]; then
         rm -f "$STUCK_STATE" 2>/dev/null || true
@@ -469,16 +491,16 @@ load_pr_cache_file() {
     local f="$PR_CACHE_FILE" snap hdr origin scope last n m rows bad
     { [ -f "$f" ] && [ -r "$f" ]; } || pr_cache_refuse "cannot read $f"
     snap=$(cat "$f") || pr_cache_refuse "cannot read $f"
-    hdr=$(printf '%s\n' "$snap" | awk '/^# nwo=/ { sub(/^# nwo=/, ""); print; exit }')
+    hdr=$(printf '%s\n' "$snap" | awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }')
     [ -n "$hdr" ] || pr_cache_refuse "no nwo header"
     origin=$(origin_url_nwo origin) || pr_cache_refuse "origin is not a GitHub remote"
     if [ "$(printf '%s' "$hdr" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$origin" | tr '[:upper:]' '[:lower:]')" ]; then
         pr_cache_refuse "nwo $hdr is not origin $origin"
     fi
     rows=$(printf '%s\n' "$snap" | grep -v -e '^#' -e '^$' || true)
-    bad=$(printf '%s\n' "$rows" | H="$hdr" awk -F'\t' 'NF && $1 != ENVIRON["H"] { print $1; exit }')
+    bad=$(printf '%s\n' "$rows" | H="$hdr" awk -F'\t' '!d && NF && $1 != ENVIRON["H"] { print $1; d = 1 }')
     [ -z "$bad" ] || pr_cache_refuse "row repo $bad is not header $hdr"
-    bad=$(printf '%s\n' "$rows" | awk -F'\t' 'NF && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; exit }')
+    bad=$(printf '%s\n' "$rows" | awk -F'\t' '!d && NF && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }')
     [ -z "$bad" ] || pr_cache_refuse "malformed row: $bad"
     last=$(printf '%s\n' "$snap" | awk 'NF { l = $0 } END { print l }')
     case "$last" in
@@ -488,10 +510,12 @@ load_pr_cache_file() {
     pr_cache_count_unusable "$n" && pr_cache_refuse "no complete trailer"
     m=$(printf '%s\n' "$rows" | grep -c . || true)
     [ "$((10#$n))" -eq "$m" ] || pr_cache_refuse "trailer rows=$n but $m rows"
-    scope=$(printf '%s\n' "$snap" | awk '/^# scope=/ { sub(/^# scope=/, ""); print; exit }')
+    scope=$(printf '%s\n' "$snap" | awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }')
     case "$scope" in
         all) ;;
-        "branch "?*) PR_CACHE_SCOPE_BRANCH="${scope#branch }" ;;
+        "branch "?*)
+            [ -n "$ONLY_TARGET" ] || pr_cache_refuse "needs --only"
+            PR_CACHE_SCOPE_BRANCH="${scope#branch }" ;;
         *) pr_cache_refuse "no usable scope header" ;;
     esac
     ORIGIN_NWO="$hdr"
@@ -1591,6 +1615,11 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
 
+        if [ -n "$VISITED_KEYS" ] && budget_spent; then
+            break
+        fi
+        [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
+
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
         if [ -n "$ONLY_TARGET" ]; then
             only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
@@ -1737,7 +1766,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
     STRAY_HOME="$PRIMARY_WORKTREE/.claude/worktrees"
     STRAY_QUARANTINE_DIR="$(cd "$COMMON_DIR" 2>/dev/null && pwd || printf '%s' "$COMMON_DIR")/stray-quarantine"
-    if [ -d "$STRAY_HOME" ]; then
+    if [ -d "$STRAY_HOME" ] && ! budget_spent; then
         STRAY_FOUND=0
         STRAY_SWEPT=0
         STRAY_FAILED=0
@@ -1745,6 +1774,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         STRAY_RECLAIMED_KIB=0
         while IFS= read -r -d '' stray_dir; do
             [ -n "$stray_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${stray_dir}"$'\n'
             stray_norm=$(cd "$stray_dir" 2>/dev/null && pwd || echo "$stray_dir")
             if [ "$stray_norm" = "$PRIMARY_WORKTREE" ]; then
                 log "  stray-sweep skip primary-looking path: $stray_dir"
@@ -1858,10 +1889,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     fi
 
-    if [ -d "$STRAY_QUARANTINE_DIR" ]; then
+    if [ -d "$STRAY_QUARANTINE_DIR" ] && ! budget_spent; then
         QUAR_REAPED=0
         while IFS= read -r -d '' quar_dir; do
             [ -n "$quar_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${quar_dir}"$'\n'
             quar_sidecar="$quar_dir.himmel-quarantined-at"
             if [ ! -f "$quar_sidecar" ]; then
                 continue

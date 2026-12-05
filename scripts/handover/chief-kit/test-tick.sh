@@ -304,7 +304,10 @@ STUB
     git -C "$repo" worktree add -qb feat/dirty "$W/prune-dirty" || exit 1
     printf 'user work\n' >> "$W/prune-dirty/README"
     touch -d '2 hours ago' "$repo/.git/worktrees/prune-clean/logs/HEAD" "$repo/.git/worktrees/prune-dirty/logs/HEAD"
+    git -C "$repo" remote set-url origin https://github.com/owner/repo.git
+    prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
+        (cd "$repo" && PATH="$bin:$PATH" FORGE=github bash scripts/worktree.sh pr-cache > "$prune_snap.new" && mv "$prune_snap.new" "$prune_snap") || exit 1
         PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TOKEN='' WORKERS='' DOC='' \
             FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" 2>/dev/null
     }
@@ -334,7 +337,7 @@ STUB
 #!/usr/bin/env bash
 case "$*" in
     *"$PRUNE_WRAPPER prune --orphans") printf '%s\n' "$3" > "$PRUNE_BUDGET"; exit 0 ;;
-    *"$PRUNE_WRAPPER prune") printf '%s\n' "$(( $(cat "$PRUNE_CLOCK") + 60 ))" > "$PRUNE_CLOCK"; exit 0 ;;
+    *"$PRUNE_WRAPPER prune "*) printf '%s\n' "$(( $(cat "$PRUNE_CLOCK") + 60 ))" > "$PRUNE_CLOCK"; exit 0 ;;
 esac
 exec /usr/bin/timeout "$@"
 STUB
@@ -350,6 +353,55 @@ STUB
     [ "$fails" -eq 0 ]
 )
 if ! worktree_prune_cases; then fails=$((fails + 1)); fi
+worktree_bounded_cases() (
+    local repo="$W/bound-repo" bin="$W/bound-bin" state="$W/bound-state" snap common sha i
+    mkdir -p "$repo/scripts" "$bin" "$state" || exit 1
+    git init -q -b main "$repo" || exit 1
+    git -C "$repo" config user.email test@example.com
+    git -C "$repo" config user.name test
+    printf 'base\n' > "$repo/README"
+    git -C "$repo" add README
+    git -C "$repo" commit -qm base || exit 1
+    git -C "$repo" remote add origin https://github.com/owner/repo.git
+    printf '#!/usr/bin/env bash\nexec bash %q "$@"\n' "$HERE/../../worktree.sh" > "$repo/scripts/worktree.sh"
+    cat > "$bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *'auth status'*) exit 0 ;;
+    *'repo view'*) echo owner/repo; exit 0 ;;
+esac
+exit 1
+STUB
+    chmod +x "$bin/gh"
+    git -C "$repo" worktree add -qb feat/big "$W/bound-big" || exit 1
+    touch -d '2 hours ago' "$repo/.git/worktrees/bound-big/logs/HEAD"
+    sha="$(git -C "$repo" rev-parse feat/big)"
+    common="$(cd "$repo/.git" && pwd -P)"
+    snap="$state/tick-wt-prs-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
+    {
+        printf '# nwo=owner/repo\n# scope=all\n'
+        for ((i = 0; i < 1000; i++)); do
+            printf 'owner/repo\tfiller/branch-%04d-padding-padding-padding-padding\tclosed\t%040x\n' "$i" "$i"
+        done
+        printf 'owner/repo\tfeat/big\tmerged\t%s\n' "$sha"
+        printf '# complete rows=1001\n'
+    } > "$snap"
+    if [ "$(wc -c < "$snap")" -gt 65536 ]; then pass 'the recorded PR list is over 64 KB'; else fail 'the recorded PR list is under 64 KB'; fi
+    bound_tick() {
+        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TICK_DEADLINE_SEC=240 TICK_WT_PRCACHE_TTL=1800 TOKEN='' WORKERS='' DOC='' \
+            FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" >/dev/null 2>&1
+    }
+    bound_tick
+    if [ ! -d "$W/bound-big" ]; then pass 'a sweep with a recorded PR list reaches its loop and reclaims a tree inside the bound'; else fail 'the sweep died before its prune loop and reclaimed nothing'; fi
+    git -C "$repo" worktree add -qb feat/stale "$W/bound-stale" || exit 1
+    touch -d '2 hours ago' "$repo/.git/worktrees/bound-stale/logs/HEAD"
+    stamp="$state/tick-wt-prune-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
+    touch -d '2 hours ago' "$stamp" "$snap"
+    bound_tick || exit 1
+    if [ -d "$W/bound-stale" ] && [ -e "$stamp" ] && [ "$(find "$stamp" -mmin -60 | wc -l)" -eq 0 ]; then pass 'a stale PR list defers the sweep and keeps the hourly stamp for the next tick'; else fail 'a stale PR list still ran a sweep'; fi
+    [ "$fails" -eq 0 ]
+)
+if ! worktree_bounded_cases; then fails=$((fails + 1)); fi
 if [ "${1:-}" = --worktree-prune-only ]; then
     printf '\n%d failure(s)\n' "$fails"
     [ "$fails" -eq 0 ]; exit $?
