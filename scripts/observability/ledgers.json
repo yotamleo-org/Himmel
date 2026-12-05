@@ -317,6 +317,21 @@
       "grandfathered": false
     },
     {
+      "id": "fast-local-gate",
+      "default_path": "~/.himmel/state/fast-local-gate.jsonl",
+      "override_env": "HIMMEL_FAST_LOCAL_TELEMETRY",
+      "writer": "scripts/cr/impacted-suites.sh",
+      "additional_writers": ["scripts/hooks/check-cr-before-push.sh"],
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "Fast-local check and pre-push gate verdicts, including unknown-phase observations from the push hook. gate_source records anchor or archive provenance."
+    },
+    {
       "id": "weekly-rollup",
       "default_path": "~/.himmel/state/rollup/weekly.jsonl",
       "override_env": "WEEKLY_ROLLUP_FILE",

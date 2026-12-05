@@ -255,11 +255,33 @@ suite in another directory, which "sweep the owning directory" never reaches
 and never ran). `run-shell-tests.sh --impacted <base>..<head>` runs just the
 shell ones; `--impacted` is refused (rc 2) on a range that does not resolve, and
 a suite outside the scan root is named, not silently dropped. `/pr-check` step
-3.6 requires one `PASS` / `SKIP <reason>` / `BLOCKED <denial>` verdict per listed
+3.6 requires one `PASS` / `CI` / `SKIP <reason>` / `BLOCKED <denial>` verdict per listed
 suite (`impacted-suites.sh --check`); a missing one (rc 1) or a `BLOCKED` one (rc 3 — accounted for, but the suite did not run) leaves the row NOT clean.
 References include conservative basename matching through shell sources and
 repo JS/Python imports; generic intermediate shell execute/read chains are not
 followed.
+
+`impacted-suites.sh --plan <base>..<head>` labels unchanged CI-selected
+hermetic shell suites measured at 15 seconds or less at the merge-base
+`LOCAL-FAST`. Run `impacted-suites.sh --fast-local <base>..<head>` on the clean
+worktree at the named head before the other local suites. It uses the existing
+runner under the HOME canary with stop-on-fail off, one station-wide mutex,
+and at most two parallel suites in a worker session. Confirmed failures are
+repeated in isolation and, when still red, at the merge-base.
+The plan's CI count includes the ordinary impacted fast-local suites; the
+separate fast-local count can also include suites outside that list when CI
+selects the full corpus.
+
+The discovery-grade record under the git common directory's `fast-local/`
+binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
+`partial` or `invalid`; per-suite outcomes are `pass`, `fail`, `flaky`,
+`timeout`, `skip`, `unrun` and `pre-existing-base-fail`. Only a standing
+`pass` supports a fast-local `= PASS`. Deferrals use `= CI`; a fast-local
+SKIP requires a chief ruling. The shadow pre-push gate warns on missing,
+stale, invalid or failing records, and logs telemetry to
+`~/.himmel/state/fast-local-gate.jsonl`. CI continues to run unchanged.
+If the mutex wait expires, the attempt is recorded without replacing an
+existing standing record for the same head.
 
 For operator-run dependency measurements, run
 `python3 -I scripts/cr/suite-file-resolver.py --repo . --ref HEAD` to emit the
