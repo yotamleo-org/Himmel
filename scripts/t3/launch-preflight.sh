@@ -10,14 +10,16 @@
 #   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
 #              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body, or when
 #              LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 (a command that tells whether the Jira statusCategory is Done).
-#   ROUTE      scripts/lanes/route.mjs verify disagrees with --model/--effort for the brief's kind (needs --model)
-#   WARN REFUSAL-PRONE (stderr, not a refusal)  a gpt-6.2-sol launch whose title or Writes reads as security work: route Sonnet at high
+#   ROUTE      policy alignment: scripts/lanes/route.mjs verify (routing-table.json) disagrees with --model/--effort for the brief's kind
+#              (needs --model); the refusal prints the table's configured route. Nothing is rerouted on its own.
 # The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
 # early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests, ticket, runId,
 #   triggerSource} and prints `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no
-#   pull request, skipping a run whose triggerSource names a chief or a nudge. --rows prints the tab row chief-wait.sh reads from its
-#   CHIEF_WAIT_T3_FAIL helper instead: `<ticket> <threadId> <runId> early_exit <items> -` (`-` for an empty field).
-# rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage or unreadable input.
+#   pull request, skipping a run whose triggerSource names a chief or a nudge. A flagged run is a blocked outcome for chief review.
+#   --rows prints the tab row chief-wait.sh reads from its CHIEF_WAIT_T3_FAIL helper instead: `<ticket> <threadId> <runId> early_exit
+#   <items> -`. Ids only: ticket is a key or `-`, threadId and runId match [A-Za-z0-9:._/@-]+; a flagged record that fails that is
+#   not printed and makes the command exit 2.
+# rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
 #   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit and Depends on), gh (Depends on).
@@ -36,32 +38,43 @@ usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
-    local rows="$1" src="${2:-}" json flagged shape
+    local rows="$1" src="${2:-}" json flagged bad pick='select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0 and ((.triggerSource // "") | test("chief|nudge"; "i") | not))'
+    local defs='def idok: type == "string" and test("^[A-Za-z0-9:._/@-]+$"); def tkok: . == null or . == "" or (type == "string" and test("^[A-Z][A-Z0-9]*-[0-9]+$")); def ok: (.threadId | idok) and (.runId | idok) and (.ticket | tkok);'
     command -v jq >/dev/null 2>&1 || { echo "launch-preflight: jq is required" >&2; exit 2; }
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
     printf '%s' "$json" | jq -e 'type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array of thread objects" >&2; exit 2; }
-    shape='"EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"'
-    [ "$rows" -eq 0 ] || shape='def d: if . == null or . == "" then "-" else . end; [(.ticket | d), (.threadId | d), (.runId | d), "early_exit", ((.itemCount // 0) | tostring), "-"] | @tsv'
-    flagged="$(printf '%s' "$json" | jq -r ".[] | select(.status == \"completed\" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0
-        and ((.triggerSource // \"\") | test(\"chief|nudge\"; \"i\") | not)) | $shape")" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
+    if [ "$rows" -eq 0 ]; then
+        flagged="$(printf '%s' "$json" | jq -r ".[] | $pick | \"EARLY-EXIT \\(.threadId) items=\\(.itemCount // 0) \\(.title // \"\")\"")" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
+        [ -z "$flagged" ] && return 0
+        printf '%s\n' "$flagged"
+        return 1
+    fi
+    flagged="$(printf '%s' "$json" | jq -r "$defs .[] | $pick | select(ok) | [(.ticket | if . == null or . == \"\" then \"-\" else . end), .threadId, .runId, \"early_exit\", (if (.itemCount | type) == \"number\" then (.itemCount | floor | tostring) else \"0\" end), \"-\"] | @tsv")" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
+    bad="$(printf '%s' "$json" | jq -r "$defs [.[] | $pick | select(ok | not)] | length")" || exit 2
+    [ -z "$flagged" ] || printf '%s\n' "$flagged"
+    if [ "$bad" -gt 0 ]; then echo "launch-preflight: $bad flagged record(s) have no valid ticket, threadId or runId and were not printed" >&2; exit 2; fi
     [ -z "$flagged" ] && return 0
-    printf '%s\n' "$flagged"
     return 1
 }
 
-git_path() {
-    local p
-    p="$(git -C "$1" rev-parse --git-path "$2" 2>/dev/null)" || return 1
-    case "$p" in /*) printf '%s\n' "$p" ;; *) printf '%s/%s\n' "$1" "$p" ;; esac
+common_path() {
+    local d
+    d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+    case "$d" in /*) ;; *) d="$1/$d" ;; esac
+    printf '%s/%s\n' "$d" "$2"
+}
+
+fetch_if_stale() {
+    [ -z "$(find "$2" -mmin -1 2>/dev/null)" ] || return 0
+    git -C "$1" fetch -q origin main >/dev/null 2>&1 || return 1
+    : > "$2"
 }
 
 fetch_main() {
     local repo="$1" stamp lock
-    stamp="$(git_path "$repo" launch-preflight.fetched)" || return 1
-    [ -z "$(find "$stamp" -mmin -1 2>/dev/null)" ] || return 0
-    lock="$(git_path "$repo" launch-preflight.lock)" || return 1
-    with_lock "$lock" git -C "$repo" fetch -q origin main >/dev/null 2>&1 || return 1
-    : > "$stamp"
+    stamp="$(common_path "$repo" launch-preflight.fetched)" || return 1
+    lock="$(common_path "$repo" launch-preflight.lock)" || return 1
+    with_lock "$lock" fetch_if_stale "$repo" "$stamp"
 }
 
 ticket_landed() {
@@ -120,21 +133,14 @@ check_lint() {
 }
 
 check_route() {
-    local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out rc=0
+    local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out detail rc=0
     [ -n "$model" ] || return 0
     [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
     [ -n "$kind" ] || { refuse R "ROUTE the brief has no ROUTE: <kind> line and no --kind"; return 0; }
-    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>&1 >/dev/null)" || rc=$?
-    [ "$rc" -eq 0 ] || refuse R "ROUTE $kind: $(printf '%s' "$out" | tr '\n' ' ')"
-}
-
-check_refusal_prone() {
-    local brief="$1" model="$2" text
-    case "$model" in *gpt-6.2-sol*) ;; *) return 0 ;; esac
-    text="$(sed -n '/^# /{p;q;}' "$brief"; sed -n 's/^> \*\*Writes:\*\*//p' "$brief")"
-    if grep -Eqi 'security|guard|bypass|witness|hook|redact' <<< "$text"; then
-        echo "PREFLIGHT WARN REFUSAL-PRONE gpt-6.2-sol often refuses security, guard, bypass and witness work; route this brief to Sonnet at high" >&2
-    fi
+    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>/dev/null)" || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    detail="$(printf '%s' "$out" | jq -r '"table route " + (.route.alias // "none") + " at " + (.route.effort // "-") + " (rule " + (.route.rule // "-") + "): " + ([.differences[]? | "\(.field) is " + (.given | tostring) + ", the table says " + (.route | tostring)] | join(", "))' 2>/dev/null)" || detail=""
+    refuse R "ROUTE $kind: ${detail:-route.mjs verify refused the launch}"
 }
 
 verb="${1:-}"
@@ -173,7 +179,6 @@ done
 check_lint "$brief" "$profile"
 check_prereqs "$brief" "$repo"
 check_route "$brief" "$model" "$effort" "$instance" "$kind"
-check_refusal_prone "$brief" "$model"
 
 [ -z "$FAILS" ] || exit 1
 echo "PREFLIGHT OK"

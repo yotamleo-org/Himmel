@@ -108,6 +108,16 @@ rm -f "$T/repo/.git/launch-preflight.fetched"
 git -C "$T/repo" remote set-url origin "$T/absent.git"
 run bash "$PF" check "$b" --repo "$T/repo"
 has "a failed fetch warns" "could not fetch origin main" "$out"
+check "a failed fetch leaves no stamp" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes || echo no)" no
+git -C "$T/repo" remote set-url origin "$T/origin.git"
+git -C "$T/repo" worktree add -q -b wt "$T/wt" >/dev/null 2>&1
+run bash "$PF" check "$b" --repo "$T/wt"
+check "a linked worktree fetches" "$rc" 0
+check "the stamp lives in the common git dir" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes)" yes
+check "no stamp lands in the worktree git dir" "$([ -e "$T/repo/.git/worktrees/wt/launch-preflight.fetched" ] && echo yes || echo no)" no
+git -C "$T/repo" remote set-url origin "$T/absent.git"
+run bash "$PF" check "$b" --repo "$T/repo"
+case "$out" in *"could not fetch"*) echo "FAIL - the main checkout reuses the worktree's fresh stamp"; fails=$((fails+1)) ;; *) echo "ok - the main checkout reuses the worktree's fresh stamp" ;; esac
 git -C "$T/repo" remote set-url origin "$T/origin.git"
 export LAUNCH_PREFLIGHT_NO_FETCH=1
 GH_MODE=fail run bash "$PF" check "$b" --repo "$T/repo"
@@ -127,12 +137,10 @@ check "route without kind refuses" "$rc" 1
 run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high --kind build
 check "route with --kind passes" "$rc" 0
 
-b="$(brief sol '> **Writes:** scripts/hooks/guard-x.sh')"
-run bash "$PF" check "$b" --repo "$T/repo" --model gpt-6.2-sol
-has "sol on a guard brief warns" "WARN REFUSAL-PRONE" "$out"
-b="$(brief sol2 '> **Writes:** scripts/t3/x.sh')"
-run bash "$PF" check "$b" --repo "$T/repo" --model gpt-6.2-sol
-case "$out" in *REFUSAL-PRONE*) echo "FAIL - sol on a plain brief must not warn"; fails=$((fails+1)) ;; *) echo "ok - sol on a plain brief does not warn" ;; esac
+b="$(brief align '> **Writes:** scripts/hooks/guard-x.sh')"
+run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
+has "a misaligned route prints the table's configured route" "table route" "$out"
+case "$out" in *REFUSAL-PRONE*) echo "FAIL - no refusal-prone routing remains"; fails=$((fails+1)) ;; *) echo "ok - no refusal-prone routing remains" ;; esac
 
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2
@@ -154,6 +162,23 @@ check "early-exit flags" "$rc" 1
 check "early-exit names only the dead thread" "$out" "EARLY-EXIT dead items=4 safety refusal"
 run bash "$PF" early-exit --rows "$T/threads.json"
 check "early-exit --rows prints the chief-wait failure row" "$out" "$(printf 'ABC-9\tdead\trun:dead:1\tearly_exit\t4\t-')"
+cat > "$T/prose.json" <<'JSON'
+[
+ {"threadId":"ok1","runId":"run:ok1:1","ticket":"ABC-1","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]},
+ {"threadId":"prose id here","runId":"run:x:1","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]},
+ {"threadId":"t3","runId":"run:t3:1","ticket":"see the notes","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]},
+ {"threadId":"t4","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]},
+ {"status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]}
+]
+JSON
+run bash "$PF" early-exit --rows "$T/prose.json"
+check "rows with prose or missing ids exit 2" "$rc" 2
+has "the valid row is still printed" "$(printf 'ABC-1\tok1\trun:ok1:1\tearly_exit\t2\t-')" "$out"
+has "the bad records are counted" "4 flagged record(s)" "$out"
+case "$out" in *prose*|*notes*) echo "FAIL - prose reached the rows output"; fails=$((fails+1)) ;; *) echo "ok - prose never reaches the rows output" ;; esac
+echo '[{"threadId":"nt","runId":"run:nt:1","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]}]' > "$T/noticket.json"
+run bash "$PF" early-exit --rows "$T/noticket.json"
+check "a record with valid ids and no ticket prints a dash" "$out" "$(printf -- '-\tnt\trun:nt:1\tearly_exit\t2\t-')"
 run bash -c "bash '$PF' early-exit < '$T/threads.json'"
 check "early-exit reads stdin" "$rc" 1
 echo '[{"threadId":"ok","status":"completed","itemCount":9,"commitCount":0}]' > "$T/clean.json"
