@@ -3741,9 +3741,10 @@ t3_fail_step() {
     if [ -n "$1" ]; then out="$(t3f_pull)"; fi
     if [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" = 1 ] && [ -s "$t3f_state" ]; then
         rows="$(sed 1d "$t3f_state")"
-        printf '%s\n' "$rows" | awk 'NF { print $2 " " $3 }' >> "$t3f_seen" 2>/dev/null
-        rm -f "$t3f_state"
-        pend="$(t3f_each "$rows")"
+        if printf '%s\n' "$rows" | awk 'NF { print $2 " " $3 }' >> "$t3f_seen" 2>/dev/null; then
+            rm -f "$t3f_state"
+            pend="$(t3f_each "$rows")"
+        fi
     fi
     if [ -n "$pend$out" ]; then
         [ -z "$pend" ] || printf '%s\n' "$pend"

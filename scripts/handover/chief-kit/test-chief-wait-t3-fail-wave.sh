@@ -262,6 +262,16 @@ check "(S8) the flushed runs are recorded as seen" "ta run:ta:1|tb run:tb:1" "$(
 stop_waiter "$WPID"
 
 reset_case
+plain s8e
+mkdir "$I.wait.t3fail.seen"
+printf '%s %s\n%s\n' "$T0" "$T0" "$KP-901 ta run:ta:1 rate_limit 429 -" > "$I.wait.t3fail.state"
+HIMMEL_T3_FAIL_WAVE_OFF=1 start "$I" "$WORK/s8e.out" --doc "$FD"
+wait_cond have_calls 3 || fail "(S8) the helper did not run three times"
+check "(S8) a seen ledger that cannot be written keeps the persisted wave and wakes nothing" "running|0|kept" \
+    "$(still_running "$WPID")|$(nwakes "$WORK/s8e.out")|$([ -s "$I.wait.t3fail.state" ] && echo kept)"
+stop_waiter "$WPID"
+
+reset_case
 row 903 tc run:tc:1 rate_limit 429 > "$STUB/tf.out"
 plain s8d
 printf '%s %s\n%s\n' "$T0" "$T0" "$KP-901 ta run:ta:1 rate_limit 429 -" > "$I.wait.t3fail.state"
