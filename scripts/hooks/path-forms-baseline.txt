@@ -10,3 +10,7 @@ guard-relay-writes.sh
 guard-bus-store.sh
 check-write-hold.sh
 orchestrator-inline-guard.sh
+guard-worker-context-handoff.sh
+plugin/guard-judge-writes.sh
+plugin/guard-rm-writes.sh
+plugin/peer-taint-gate.sh

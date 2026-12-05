@@ -5,28 +5,34 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, '..', '..');
+const PLUGIN = 'plugin/';
+const PLUGIN_HOOKS = join(REPO, 'marketplace', 'plugins', 'himmel-ops', 'hooks');
 
-export const BASELINE_MAX = 11;
+export const BASELINE_MAX = 15;
 
 export function baselineRows(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }
 
 export function fileWriteChainHooks(settings) {
-  const names = new Set();
+  const ids = new Set();
   for (const entry of settings?.hooks?.PreToolUse ?? []) {
-    if (!/\b(Edit|Write)\b/.test(String(entry.matcher ?? ''))) continue;
+    const matcher = String(entry.matcher ?? '');
+    if (!['', '*', '.*'].includes(matcher) && !/\b(Edit|Write)\b/.test(matcher)) continue;
     for (const h of entry.hooks ?? []) {
-      for (const m of String(h.command ?? '').matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)) names.add(m[1]);
+      for (const m of String(h.command ?? '').matchAll(/(scripts|\$\{CLAUDE_PLUGIN_ROOT\})\/hooks\/([A-Za-z0-9._-]+\.sh)/g)) {
+        ids.add(m[1] === 'scripts' ? m[2] : `${PLUGIN}${m[2]}`);
+      }
     }
   }
-  return [...names];
+  return [...ids];
 }
 
 export const readsFilePath = (source) => /tool_input\.file_path|\.file_path\b|\bfile_path\b/.test(source);
 
 export const sourcesHelper = (suite) =>
-  /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite) && /(^[ \t]*|\$\(|<\(|\bif[ \t]+)path_forms[ \t]+\S/m.test(suite);
+  /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite) && /(^[ \t]*|\$\([ \t]*|<\([ \t]*|\bif[ \t]+)path_forms[ \t]+\S/m.test(suite);
 
 export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline }) {
   const guards = chainHooks.filter(readsPath);
@@ -36,20 +42,23 @@ export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline 
   return { unpaired, stale };
 }
 
+export const suiteFor = (id) => (id.startsWith(PLUGIN)
+  ? `marketplace/plugins/himmel-ops/hooks/test-${id.slice(PLUGIN.length).replace(/\.sh$/, '')}.sh`
+  : `scripts/hooks/test-${id.replace(/\.sh$/, '')}.sh`);
+
 export const unpairedMessage = (hooks) =>
-  hooks.map((h) => `${h}: source scripts/hooks/lib/testlib-path-forms.sh in test-${h.replace(/\.sh$/, '')}.sh and assert the same verdict for every spelling`).join('\n');
+  hooks.map((h) => `${h}: source scripts/hooks/lib/testlib-path-forms.sh in ${suiteFor(h)} and assert the same verdict for every spelling`).join('\n');
 
 const read = (p) => readFileSync(p, 'utf8');
 
+const hookPath = (id) => (id.startsWith(PLUGIN) ? join(PLUGIN_HOOKS, id.slice(PLUGIN.length)) : join(HERE, id));
+
 function realFindings() {
-  const settings = JSON.parse(read(join(HERE, '..', '..', '.claude', 'settings.json')));
+  const surfaces = [join(REPO, '.claude', 'settings.json'), join(PLUGIN_HOOKS, 'hooks.json')];
   return pathFormsFindings({
-    chainHooks: fileWriteChainHooks(settings),
-    readsPath: (h) => existsSync(join(HERE, h)) && readsFilePath(read(join(HERE, h))),
-    usesHelper: (h) => {
-      const suite = join(HERE, `test-${h.replace(/\.sh$/, '')}.sh`);
-      return existsSync(suite) && sourcesHelper(read(suite));
-    },
+    chainHooks: [...new Set(surfaces.flatMap((p) => fileWriteChainHooks(JSON.parse(read(p)))))],
+    readsPath: (h) => existsSync(hookPath(h)) && readsFilePath(read(hookPath(h))),
+    usesHelper: (h) => existsSync(join(REPO, suiteFor(h))) && sourcesHelper(read(join(REPO, suiteFor(h)))),
     baseline: baselineRows(read(join(HERE, 'path-forms-baseline.txt'))),
   });
 }
@@ -75,11 +84,17 @@ const settingsWith = (matcher, ...cmds) => ({
   hooks: { PreToolUse: [{ matcher, hooks: cmds.map((c) => ({ command: `bash "$CLAUDE_PROJECT_DIR/scripts/hooks/${c}"` })) }] },
 });
 
-test('only PreToolUse matchers naming Edit or Write are file-write chains', () => {
+test('PreToolUse matchers naming Edit or Write, or matching every tool, are file-write chains', () => {
   assert.deepEqual(fileWriteChainHooks(settingsWith('Edit|Write|MultiEdit', 'a.sh', 'b.sh')), ['a.sh', 'b.sh']);
   assert.deepEqual(fileWriteChainHooks(settingsWith('Bash', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks(settingsWith('NotebookEdit', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks(settingsWith('(Edit|Write)', 'a.sh')), ['a.sh']);
+  assert.deepEqual(fileWriteChainHooks(settingsWith('*', 'a.sh')), ['a.sh']);
+  assert.deepEqual(fileWriteChainHooks({ hooks: { PreToolUse: [{ hooks: [{ command: 'bash "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh"' }] }] } }), ['a.sh']);
+  assert.deepEqual(
+    fileWriteChainHooks({ hooks: { PreToolUse: [{ matcher: 'Bash|Edit', hooks: [{ command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/g.sh"' }] }] } }),
+    ['plugin/run-node.sh', 'plugin/g.sh'],
+  );
 });
 
 test('a hook with a conforming suite passes', () => {
@@ -90,7 +105,8 @@ test('a hook with a conforming suite passes', () => {
 test('a hook with no helper use fails and is named with the fix', () => {
   const f = pathFormsFindings({ chainHooks: ['g.sh', 'bash-only.sh'], readsPath: (h) => h === 'g.sh', usesHelper: () => false, baseline: [] });
   assert.deepEqual(f.unpaired, ['g.sh']);
-  assert.equal(unpairedMessage(f.unpaired), 'g.sh: source scripts/hooks/lib/testlib-path-forms.sh in test-g.sh and assert the same verdict for every spelling');
+  assert.equal(unpairedMessage(f.unpaired), 'g.sh: source scripts/hooks/lib/testlib-path-forms.sh in scripts/hooks/test-g.sh and assert the same verdict for every spelling');
+  assert.equal(unpairedMessage(['plugin/g.sh']), 'plugin/g.sh: source scripts/hooks/lib/testlib-path-forms.sh in marketplace/plugins/himmel-ops/hooks/test-g.sh and assert the same verdict for every spelling');
 });
 
 test('a baselined hook passes, and a stale baseline row fails', () => {
@@ -110,4 +126,6 @@ test('only a suite that sources lib/testlib-path-forms.sh and calls path_forms c
   assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\nforms=$(path_forms "$p" "$tmp")\n'), true);
   assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\necho "every path_forms spelling"\n'), false);
   assert.equal(sourcesHelper('echo hi\n'), false);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\nforms=$( path_forms "$p" "$tmp")\n'), true);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\nwhile read -r s; do :; done < <( path_forms "$p")\n'), true);
 });

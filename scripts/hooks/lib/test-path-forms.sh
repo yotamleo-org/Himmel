@@ -60,6 +60,32 @@ shallow=$(path_forms "/shallowdir/f.txt" "$T/scratch")
 g=$(printf '%s\n' "$shallow" | grep '/grand/shallowdir/f\.txt$')
 if [ -n "$g" ] && [ "$(readlink "${g%/shallowdir/f.txt}")" = / ]; then ok "F12 a path one level below the root gets a grandparent link to /"; else bad "F12 no grandparent spelling for a shallow path: $shallow"; fi
 
+same_file() {
+    local want=$1 forms=$2 form rc=0
+    while IFS= read -r form; do
+        [ "$form" -ef "$want" ] || { rc=1; echo "    names another file: $form"; }
+    done <<EOF
+$forms
+EOF
+    return "$rc"
+}
+
+forms=$(path_forms "$T/a/b/./f.txt" "$T/scratch")
+n=$(printf '%s\n' "$forms" | wc -l | tr -d ' ')
+if same_file "$plain" "$forms" && [ "$n" = 4 ]; then ok "F13 a path whose last directory segment is . gets no detour and every spelling names the file"; else bad "F13 got $n lines: $forms"; fi
+
+mkdir -p "$T/a/b/c"
+forms=$(path_forms "$T/a/b/c/../f.txt" "$T/scratch")
+n=$(printf '%s\n' "$forms" | wc -l | tr -d ' ')
+if same_file "$plain" "$forms" && [ "$n" = 4 ]; then ok "F14 a path whose last directory segment is .. gets no detour and every spelling names the file"; else bad "F14 got $n lines: $forms"; fi
+
+mkdir -p "$T/real/deep" "$T/x"
+printf 'y\n' > "$T/real/deep/f.txt"
+ln -s "$T/real/deep" "$T/x/link"
+forms=$(path_forms "$T/x/link/f.txt" "$T/scratch")
+n=$(printf '%s\n' "$forms" | wc -l | tr -d ' ')
+if same_file "$T/real/deep/f.txt" "$forms" && [ "$n" = 4 ]; then ok "F15 a path whose last directory segment is a symlink gets no detour and every spelling names the file"; else bad "F15 got $n lines: $forms"; fi
+
 echo
 echo "passed=$pass failed=$fail"
 [ "$fail" = 0 ]

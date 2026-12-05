@@ -7,11 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_HOOKS = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks');
 
-export const BASELINE_MAX = 14;
+export const BASELINE_MAX = 8;
 
 export function pluginHookScripts(source) {
   return [...source.matchAll(/script: '([^']+\.sh)'/g)].map((m) => m[1]);
+}
+
+export function pluginDeliveredScripts(source) {
+  return [...source.matchAll(/script: '([^']+\.sh)'[^}\n]*source: 'plugin'/g)].map((m) => m[1]);
 }
 
 export function baselineRows(text) {
@@ -26,17 +31,18 @@ export function pairedSuiteFindings({ scripts, baseline, hasSuite }) {
   return { unpaired, stale };
 }
 
-const hasSuiteOnDisk = (script) => {
+const suiteIn = (dir, script) => {
   const name = script.replace(/\.sh$/, '');
-  return existsSync(join(HERE, `test-${name}.sh`)) || existsSync(join(HERE, `${name}.test.mjs`));
+  return existsSync(join(dir, `test-${name}.sh`)) || existsSync(join(dir, `${name}.test.mjs`));
 };
 
 function realFindings() {
-  const plugin = pluginHookScripts(readFileSync(join(HERE, 'wire-plugin-hook-bash.mjs'), 'utf8'));
+  const source = readFileSync(join(HERE, 'wire-plugin-hook-bash.mjs'), 'utf8');
+  const delivered = new Set(pluginDeliveredScripts(source));
   return pairedSuiteFindings({
-    scripts: [...EXPECTED_SCRIPT_ORDER, ...plugin],
+    scripts: [...EXPECTED_SCRIPT_ORDER, ...pluginHookScripts(source)],
     baseline: baselineRows(readFileSync(join(HERE, 'paired-suite-baseline.txt'), 'utf8')),
-    hasSuite: hasSuiteOnDisk,
+    hasSuite: (s) => suiteIn(HERE, s) || (delivered.has(s) && suiteIn(PLUGIN_HOOKS, s)),
   });
 }
 
@@ -67,4 +73,9 @@ test('a baseline row whose suite now exists, or whose hook is unwired, is stale'
   const all = () => true;
   assert.deepEqual(pairedSuiteFindings({ scripts: ['a.sh'], baseline: ['a.sh'], hasSuite: all }).stale, ['a.sh']);
   assert.deepEqual(pairedSuiteFindings({ scripts: [], baseline: ['gone.sh'], hasSuite: () => false }).stale, ['gone.sh']);
+});
+
+test('only an inventory row marked source plugin is plugin-delivered', () => {
+  const src = "{ event: 'PreToolUse', script: 'a.sh', source: 'plugin' },\n{ event: 'PreToolUse', script: 'b.sh' },\n{ event: 'Stop', script: 'c.sh', failClosedWhen: 'X=1', source: 'plugin' },\n";
+  assert.deepEqual(pluginDeliveredScripts(src), ['a.sh', 'c.sh']);
 });
