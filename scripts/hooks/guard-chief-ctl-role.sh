@@ -54,6 +54,7 @@ WRAPPERS = {"env", "exec", "command", "nohup", "time", "sudo", "builtin"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
+DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 
 
@@ -125,11 +126,15 @@ def classify(cmd, found, depth=0):
             classify(" ".join(args), found, depth + 1)
         elif prog.startswith("chief-ctl"):
             verb = next((a for a in args if not a.startswith("-")), "")
-            if verb in AUTH_VERBS:
+            if DYNAMIC.search(verb):
+                found.append(("unparsed", ""))
+            elif verb in AUTH_VERBS:
                 found.append(("proof", "chief-ctl " + verb))
         elif prog == "chief-target.sh":
             verb = next((a for a in args if not a.startswith("-")), "")
-            if verb == "register":
+            if DYNAMIC.search(verb):
+                found.append(("unparsed", ""))
+            elif verb == "register":
                 found.append(("proof", "chief-target.sh register"))
             elif verb == "retire":
                 found.append(("retire", "chief-target.sh retire"))
@@ -137,6 +142,8 @@ def classify(cmd, found, depth=0):
             verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
             if verb in ("new", "next"):
                 found.append(("proof", "chief.sh " + verb))
+            elif not verb and any(DYNAMIC.search(a) for a in args):
+                found.append(("unparsed", ""))
         elif any(NAMES.search(t) for t in seg):
             if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg):
                 found.append(("unparsed", ""))
