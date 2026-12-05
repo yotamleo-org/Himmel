@@ -1,6 +1,3 @@
-// scripts/telegram/codex-reset-alert.test.ts
-// Hermetic: the bank read and the sender are injected; the CLI cases use a
-// fixture cache, a stub sender and a throwaway state dir.
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

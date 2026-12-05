@@ -1,22 +1,9 @@
 #!/usr/bin/env bun
-// scripts/telegram/codex-reset-alert.ts
-// One operator Telegram per Codex weekly reset window once the measured bank
-// reaches the threshold, so the operator knows when to trigger the manual reset.
-//
-// The reading is codex-bank-value.mjs's, never re-parsed here, and is never
-// refreshed from here (the tick's usage-status read just did that). The send is
-// merge-block-alert.sh's _mba_send, so the operator lookup and the test seams
-// (MERGE_BLOCK_ALERT_CMD, TELEGRAM_ACCESS_PATH) are the shared ones.
-//
-// Dedupe: the last alerted resets_at is kept in
-// ${CODEX_RESET_ALERT_STATE:-~/.himmel/state/codex-reset-alert.json}; a failed or
-// refused send records nothing, so the next run retries. Always exits 0.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-// @ts-expect-error codex-bank-value.mjs ships no type declarations
 import { readCodexBankValue } from "../lanes/codex-bank-value.mjs";
 
 export type BankValue = { state: string; used_percent: number | null; resets_at: string | null };
