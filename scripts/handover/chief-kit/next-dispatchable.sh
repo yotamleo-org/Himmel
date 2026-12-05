@@ -2149,7 +2149,7 @@ def apply_owed_scope(issues, actions, worker_keys, pr_keys):
                  no_scope=bool(code) and not files, nowrite=not code, owed_next=steps)
 
 PROOF_VERDICT_RE = re.compile(r'^PROOF VERDICT (KEEP|CLOSE|unknown)\b', re.I)
-proof_hide_secs = int(os.environ.get('NEXT_DISPATCH_PROOF_HIDE_SECS') or 86400)
+proof_hide_secs = int(re.fullmatch(r'\d+', os.environ.get('NEXT_DISPATCH_PROOF_HIDE_SECS') or '') and os.environ['NEXT_DISPATCH_PROOF_HIDE_SECS'] or 86400)
 
 def stamp_epoch(stamp):
     m = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?', stamp.strip())
@@ -2157,7 +2157,10 @@ def stamp_epoch(stamp):
         return None
     zone = (m.group(2) or 'Z').replace('Z', '+00:00')
     zone = zone if ':' in zone else zone[:3] + ':' + zone[3:]
-    return datetime.datetime.fromisoformat(m.group(1) + zone).timestamp()
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + zone).timestamp()
+    except ValueError:
+        return None
 
 def newest_cite_epoch(key):
     r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct%x09%s'],
