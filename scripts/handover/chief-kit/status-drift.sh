@@ -223,8 +223,8 @@ fi
 partials=""
 lastmerge=""
 OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS="" # swallow-ok: no temp file means ts_owner reads the log per key
-TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar=""
-trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"' EXIT
+TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar="" TS_MEMO_DIR=""
+trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"; [ -z "$TS_MEMO_DIR" ] || rm -rf "$TS_MEMO_DIR"' EXIT
 if [ -f "$LOG" ]; then
     mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
@@ -426,6 +426,7 @@ ts_read_jira() {
     TS_SNAPSHOT_DIR='' _ts_read_jira_get "$1"
 }
 { [ -f "$SNAP/prs.json" ] && [ -f "$SNAP/threads.tsv" ]; } 2>/dev/null || SNAP=""
+[ -n "$SNAP" ] || ts_prefetch_prs < <(jq -r '.[] | [.number, .headRefOid, .baseRefName] | @tsv' <<<"$prs")
 
 VD_EP='def ep: [sub("\\.[0-9]+"; "") | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?<z>Z|[+-][0-9]{2}:?[0-9]{2})$")]
     | if length == 1 then .[0] else error("not a time") end | (.d + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ((.z[1:3] | tonumber) * 3600 + (.z[-2:] | tonumber) * 60) * (if .z[0:1] == "+" then 1 else -1 end) end);'
@@ -487,8 +488,9 @@ cod_raise() {
     add CLOSE-OR-DISPATCH "$key" "$st with no open PR, no live owner and no event since $when ($age h); $last, owed: $ask" jira "the operator closes $key (jira transition $key Done) when nothing remains, or names a worker: dispatch a RESUME worker, or hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>"
 }
 
-while IFS= read -r key; do
-    [ -n "$key" ] || continue
+drift_one_key() {
+    local key=$1 jstatus derived rule result stage wstate_derive pr_state owner_doc open_prs standing xrepo dir worker doc rstate wstate
+    local heads want have owners nown d held okind owho osince odue osrc owhat hhint ppr chieffix wwriter wfix wwho hstale tid tstate cfb
     unset TS_EVENT
     # shellcheck disable=SC2034  # read by ticket-status.sh
     if [ -n "$SNAP" ]; then TS_SNAPSHOT_DIR="$SNAP"; else unset TS_SNAPSHOT_DIR; fi
@@ -513,7 +515,7 @@ while IFS= read -r key; do
         add DONE-WITH-OPEN-PR "$key" "Done with open PR $open_prs" jira "close or retitle the PR, or reopen the ticket by hand"
     fi
 
-    ts_record_read "$key" || continue
+    ts_record_read "$key" || return 0
     worker=$(jq -r '.leg // ""' <<<"$TS_REC")
     doc=$(jq -r '.doc // ""' <<<"$TS_REC")
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
@@ -615,7 +617,31 @@ while IFS= read -r key; do
             add HELD-IN-WORK "$key" "held while ${open_prs:+PR $open_prs open}${open_prs:+${wstate:+ and }}owner $wstate" "ticket-hold.sh" "bash scripts/handover/chief-kit/ticket-hold.sh $key --release"
         fi
     fi
+}
+
+KEY_PAR_DIR=$(tmpdir 2>/dev/null) || KEY_PAR_DIR="" # swallow-ok: no directory means every key runs serially
+KEY_JOBS="${TICKET_STATUS_DRIFT_KEY_JOBS:-12}"
+case "$KEY_JOBS" in ''|*[!0-9]*|0) KEY_JOBS=12 ;; esac
+[ -n "$KEY_PAR_DIR" ] || KEY_JOBS=1
+key_n=0 key_running=0
+while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    if [ -z "$KEY_PAR_DIR" ]; then drift_one_key "$key"; continue; fi
+    key_n=$((key_n + 1))
+    # shellcheck disable=SC2030  # each key writes its own rows file
+    ( rows=""; drift_one_key "$key"; printf '%s' "$rows" > "$KEY_PAR_DIR/$key_n" ) &
+    key_running=$((key_running + 1))
+    if [ "$key_running" -ge "$KEY_JOBS" ]; then wait; key_running=0; fi
 done <<<"$keys"
+wait
+if [ -n "$KEY_PAR_DIR" ]; then
+    for key_f in "$KEY_PAR_DIR"/*; do
+        [ -f "$key_f" ] || continue
+        # shellcheck disable=SC2031  # the rows come back through the per-key files
+        rows="$rows$(cat "$key_f")"$'\n'
+    done
+    rm -rf "$KEY_PAR_DIR"
+fi
 
 DELIVERED_MAX="${DELIVERED_MAX:-10}"
 case "$DELIVERED_MAX" in ''|*[!0-9]*) DELIVERED_MAX=10 ;; esac

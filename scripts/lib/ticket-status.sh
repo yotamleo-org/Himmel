@@ -239,7 +239,45 @@ ts_read_prs() {
     return 0
 }
 
-ts_required_set() {
+_ts_memo_run() {
+    local f out rc
+    if [ -z "${TS_MEMO_DIR:-}" ] || [ ! -d "$TS_MEMO_DIR" ]; then "$@"; return; fi
+    f="$TS_MEMO_DIR/$(printf '%s\037' "$@" | cksum | tr ' ' _)"
+    if [ -f "$f.ok" ]; then cat "$f.out"; return 0; fi
+    out=$("$@") && rc=0 || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        printf '%s\n' "$out" > "$f.out.$$" && mv "$f.out.$$" "$f.out" && : > "$f.ok"
+    fi
+    printf '%s\n' "$out"
+    return "$rc"
+}
+
+ts_required_set() { _ts_memo_run _ts_required_set_live "$@"; }
+ts_pr_class() { _ts_memo_run _ts_pr_class_live "$@"; }
+ts_unresolved_threads() { _ts_memo_run _ts_unresolved_threads_live "$@"; }
+
+ts_prefetch_prs() {
+    local num head base bases="" rows running=0 limit="${TS_PREFETCH_JOBS:-12}"
+    rows=$(cat)
+    [ -n "$rows" ] || return 0
+    case "$limit" in ''|*[!0-9]*|0) limit=12 ;; esac
+    TS_MEMO_DIR=$(tmpdir 2>/dev/null) || { TS_MEMO_DIR=""; return 0; }
+    while IFS=$'\t' read -r num head base; do
+        [ -n "$num" ] || continue
+        case "$bases" in *$'\n'"$base"$'\n'*) continue ;; esac
+        bases="$bases"$'\n'"$base"$'\n'
+        ts_required_set "$base" >/dev/null 2>&1
+    done <<<"$rows"
+    while IFS=$'\t' read -r num head base; do
+        [ -n "$num" ] || continue
+        { ts_pr_class "$num" "$head" "$base"; ts_unresolved_threads "$num"; } >/dev/null 2>&1 &
+        running=$((running + 1))
+        if [ "$running" -ge "$limit" ]; then wait; running=0; fi
+    done <<<"$rows"
+    wait
+}
+
+_ts_required_set_live() {
     local rules classic line
     declare -F ghq_scan_gate >/dev/null 2>&1 || . "$_TS_LIB_DIR/gh-quota.sh"
     if ! line=$(HIMMEL_QUOTA_DIR="${HIMMEL_QUOTA_DIR:-$(ts_state_dir)/quota}" ghq_scan_gate main core ticket-status); then
@@ -294,7 +332,7 @@ _ts_snap_required_set() {
     cat "$f"
 }
 
-ts_pr_class() {
+_ts_pr_class_live() {
     local reqs out rows prows="" st
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         reqs=$(_ts_snap_required_set "$3") || { echo "!required-set"; return 1; }
@@ -333,7 +371,7 @@ ts_pr_class() {
     fi
 }
 
-ts_unresolved_threads() {
+_ts_unresolved_threads_live() {
     local out n
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         awk -F'\t' -v n="$1" '$1 == n { print $2; f = 1; exit } END { exit !f }' "$TS_SNAPSHOT_DIR/threads.tsv" 2>/dev/null
