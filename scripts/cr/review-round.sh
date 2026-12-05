@@ -74,6 +74,8 @@
 # of the branch may start at or after rp_p. --apply writes .round, then .head, then
 # the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
 # or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
+# defer also exits 6, writing nothing, when --defer-to names the PR's own ticket (the
+# first key of the one open PR's title), which ready-check item 7 refuses.
 # defer exits 6 when automatic residual filing cannot resolve the parent from
 # the open PR title (or, before round four, the branch's commit subjects) or
 # cannot create a ticket; supply --defer-to to recover
@@ -3377,6 +3379,18 @@ tracker_jira=0
 if [ "$defer_tracker" = jira ]; then tracker_jira=1; fi
 explicit_defer=0
 if [[ $defer_to =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then explicit_defer=1; fi
+if [ "$explicit_defer" -eq 1 ]; then
+    # shellcheck source=scripts/lib/timeout-bin.sh
+    # shellcheck disable=SC1091
+    . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+    own_title="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr list --head "$branch" --state open \
+        --json title -q 'if length == 1 then .[0].title else "" end' 2>/dev/null)" || own_title=""
+    own_ticket="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sed -n '1p')" || own_ticket=""
+    if [ -n "$own_ticket" ] && [ "$own_ticket" = "$defer_to" ]; then
+        echo "review-round: --defer-to $defer_to is the PR's own ticket; ready-check item 7 refuses a coverage line that defers to the PR's own ticket. Name a separate follow-up ticket; marker remains pending, nothing amended" >&2
+        exit 6
+    fi
+fi
 analysis="$(FULL_HEAD="$full_head" LEDGER="$ledger" BRANCH="$branch" DELTA="$delta_mode" PRE_OK="$pre_ok" PRE_REASON="$pre_reason" CAP_REASON="$cap_reason" DEFER_REASON="$defer_reason" DELTA_REASON="$delta_reason" NOTE_REASON="$note_reason" EARLIER_NOTE_PREFIX="$earlier_note_prefix" EARLIER_NOTE_REASON="$earlier_note_reason" TRACKER_JIRA="$tracker_jira" EXPLICIT_DEFER="$explicit_defer" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
 const findings = new Map(), origSeverities = new Map();
 const pending = [], capDeferred = [], blocking = [], unclassified = [], otherOpen = [];
