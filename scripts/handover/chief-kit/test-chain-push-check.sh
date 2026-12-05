@@ -253,7 +253,7 @@ class PushCheck(unittest.TestCase):
         self.responses([self.pr(10, self.conflict, 'conflict')])
         title, body = self.root / 'title', self.root / 'body'
         title.write_text('feat(handover): [' + KP + '-7711] fixture\n')
-        body.write_text('Fixture body\n')
+        body.write_text('Fixture body\n\n## Ticket coverage\n- the ask: done\n')
         env = dict(self.env, FORGE='github', CR_APP='0', WORKER_SESSION_JIRA_STATUS='0',
                    JIRA_PROJECT_KEY='HIMMEL')
         worker = Path(SUT).parents[2] / 'lanes' / 'worker-pr-open.sh'
