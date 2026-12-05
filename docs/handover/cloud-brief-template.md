@@ -188,8 +188,8 @@ below are the background and the plugin-free variant.
 
    7. Push, open a PR to `main` titled as the commit. The body carries a summary,
       the files changed, the test/shellcheck/impacted-suite results, the line
-      `cloud-pilot: HIMMEL-<n> (<chief id>)`, the `completes-ticket:` line and
-      the `## Ticket coverage` section below.
+      `cloud-pilot: HIMMEL-<n> (<chief id>)`, the `completes-ticket:` line, the
+      `## User summary` section and the `## Ticket coverage` section below.
    8. Turn on `/autofix-pr` for the PR, so the session fixes its own CI reds and
       review comments before the shepherd picks it up.
    9. Do NOT merge, do NOT request reviewers, do NOT touch any other file.
@@ -223,6 +223,9 @@ The `CLOUD-<MARKER>` first-line shape matches the `CLOUD-ACK` reply proven on
 
 ```markdown
 completes-ticket: yes|no
+
+## User summary
+<who notices this change and what is different for them, in plain words; no file paths>
 
 ## Ticket coverage
 - <ask 1 of the ticket> — done

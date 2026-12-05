@@ -312,8 +312,9 @@ gathering, per the rule below.>
 > the cited ticket's body and the diff, and answer: is every ask of the cited
 > ticket(s) done in the diff or deferred to an open ticket? A `done` line the
 > diff does not support, an ask with no line, or a `deferred` line whose key is
-> missing or already Done is a NO-GO line in your verdict. The chief puts the
-> ticket body and the PR body in `## Evidence`.
+> missing or already Done is a NO-GO line in your verdict. Also read the PR body's
+> `## User summary`. When a user could not understand it without the ticket, add a
+> NO-GO line. The chief puts the ticket body and the PR body in `## Evidence`.
 
 > **Docs review (PR-review judges, docs PRs).** When the PR changes a docs
 > page, run the `docs-reviewer` skill at the `JUDGE-REQUEST` head (the head

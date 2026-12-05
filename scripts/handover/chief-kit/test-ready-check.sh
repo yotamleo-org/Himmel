@@ -129,6 +129,13 @@ contains "worktree-run stale primary: names the primary as the stale anchor" "$o
 notcontains "worktree-run stale primary: the refusal prints no TRUST-PATH line" "$out" "TRUST-PATH:"
 
 reset_stubs
+rm -f "$WT_LINKED/scripts/lib/pr_user_summary.py"
+rc=0; out="$(wt_run)" || rc=$?
+check "24 missing helper: exit 1" "$rc" "1"
+contains "24 missing helper: the item fails closed" "$out" "[FAIL] 24. user summary: cannot run the check"
+notcontains "24 missing helper: the item does not pass" "$out" "[PASS] 24."
+
+reset_stubs
 STUB_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"}]'
 rc=0; out="$(run)" || rc=$?
 check "red-check: exit 1" "$rc" "1"
@@ -785,6 +792,7 @@ STUB_BODY='## Summary\nthing\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage missing section: exit 1" "$rc" "1"
 contains "coverage missing section: check 7 fails" "$out" "[FAIL] 7."
+notcontains "coverage missing section: check 24 is not the failure" "$out" "[FAIL] 24."
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-99999\n'
@@ -927,6 +935,36 @@ check "only 7 clean body: exit 0" "$rc" "0"
 contains "only 7 clean body: check 7 passes" "$out" "[PASS] 7."
 contains "only 7 clean body: says PASS" "$out" "COVERAGE-LINT PASS"
 notcontains "only 7 clean body: runs no other check" "$out" "[PASS] 1."
+contains "only 7 clean body: check 24 passes" "$out" "[PASS] 24. user summary: the body opens with a user summary"
+
+reset_stubs
+rc=0; out="$(run)" || rc=$?
+contains "24 default summary: the item passes" "$out" "[PASS] 24. user summary: the body opens with a user summary"
+notcontains "24 default summary: no failure" "$out" "[FAIL] 24."
+
+reset_stubs
+rc=0; out="$(STUB_SUMMARY='' run)" || rc=$?
+check "24 no summary: exit 1" "$rc" "1"
+contains "24 no summary: the item names the reason" "$out" "[FAIL] 24. user summary: no '## User summary' section"
+contains "24 no summary: the template follows, indented seven spaces" "$out" "       ## User summary"
+notcontains "24 no summary: the item does not pass" "$out" "[PASS] 24."
+
+reset_stubs
+rc=0; out="$(STUB_SUMMARY='' run7)" || rc=$?
+check "24 only 7 no summary: exit 1" "$rc" "1"
+contains "24 only 7 no summary: the item names the reason" "$out" "[FAIL] 24. user summary: no '## User summary' section"
+contains "24 only 7 no summary: says FAIL" "$out" "COVERAGE-LINT FAIL"
+
+reset_stubs
+STUB_AUTHOR=app/dependabot; STUB_FILES="package.json"; STUB_PR_TITLE='chore(deps): bump left-pad from 1.0.0 to 1.0.1'
+out="$(STUB_SUMMARY='' run)" || true
+contains "24 Dependabot dependency-only PR with no summary: not needed" "$out" "[PASS] 24. user summary: not needed"
+notcontains "24 Dependabot dependency-only PR with no summary: no failure" "$out" "[FAIL] 24."
+
+reset_stubs
+STUB_AUTHOR=yotamleo; STUB_FILES="package.json"
+out="$(STUB_SUMMARY='' run)" || true
+contains "24 another author's dependency-only PR with no summary: fails" "$out" "[FAIL] 24. user summary: no '## User summary' section"
 
 reset_stubs
 STUB_HEAD=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef STUB_UNRESOLVED=3
