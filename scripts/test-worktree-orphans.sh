@@ -339,7 +339,7 @@ done
 WT_RO=$(mk_detached ro-det 1) || exit 1
 WT_RO_GD=$(git -C "$WT_RO" rev-parse --absolute-git-dir)
 touch "$WT_RO/README"
-touch -d '2 days ago' "$WT_RO_GD/index"
+touch -t 202001010000 "$WT_RO_GD/index"
 MV_LOG="$TMP_ROOT/mv.log"
 MV_SHIM="$TMP_ROOT/mv-bin"
 mkdir -p "$MV_SHIM"
