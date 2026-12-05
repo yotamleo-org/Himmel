@@ -18,7 +18,7 @@ _prc_ids() {
       return 0
       ;;
   esac
-  if printf '%s' "$trimmed" | grep -Eq '^[0-9]+$|^(IC|PRR|PRRC|PRRT|MDEy|MDI0)[A-Za-z0-9_=-]{4,}$'; then
+  if grep -Eq '^[0-9]+$|^(IC|PRR|PRRC|PRRT|MDEy|MDI0)[A-Za-z0-9_=-]{4,}$' <<<"$trimmed"; then
     printf '%s\n' "$trimmed"
     return 0
   fi
