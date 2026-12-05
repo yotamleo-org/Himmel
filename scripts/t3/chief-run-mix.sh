@@ -74,7 +74,28 @@ def connect(path, flags):
     return db
 
 
+def signature(path):
+    parts = []
+    for name in (path, path + "-wal"):
+        try:
+            info = os.stat(name)
+            parts.append((info.st_size, info.st_mtime_ns))
+        except OSError:
+            parts.append(None)
+    return parts
+
+
 def load(path, thread):
+    result = None
+    for _ in range(3):
+        before = signature(path)
+        result = snapshot(path, thread)
+        if signature(path) == before:
+            break
+    return result
+
+
+def snapshot(path, thread):
     wal, shm = path + "-wal", path + "-shm"
     pending = os.path.isfile(wal) and os.path.getsize(wal) > 0
     if not pending:
