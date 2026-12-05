@@ -88,6 +88,7 @@ run "verb hidden in a positional parameter" deny "$W" "bash -c 'chief-ctl.sh \"\
 run "verb from a variable: chief-target" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh \$ACTION --chief w"
 run "verb from a variable: chief.sh" deny "$W" "bash scripts/handover/chief/chief.sh \"\$1\""
 run "dynamic first word before a verb: chief.sh" deny "$W" "bash scripts/handover/chief/chief.sh \"\$1\" wrap"
+run "dynamic first word is denied even for the native chief" deny "" "bash scripts/handover/chief/chief.sh \"\$1\" wrap" HIMMEL_CP_TOKEN_FILE="$TOKEN"
 run "chief.sh wrap with a variable operand" allow "$W" "bash scripts/handover/chief/chief.sh wrap --doc \"\$DOC\""
 run "script -c argument with a read verb" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh confirm -c x"
 run "shell -c with positional parameters, read verb" allow "$W" "bash -c 'chief-ctl.sh show \"\$1\"' _ id"
