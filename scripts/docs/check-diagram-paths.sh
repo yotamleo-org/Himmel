@@ -88,19 +88,22 @@ check_page() {
     /*) file=$page ;;
     *) file=$ROOT/$page ;;
   esac
-  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+  if [ ! -f "$file" ]; then
     echo "check-diagram-paths: no such page: $page" >&2
+    exit 2
+  fi
+  if [ ! -r "$file" ]; then
+    echo "check-diagram-paths: cannot read page: $page" >&2
     exit 2
   fi
 
   lines=$(diagram_lines "$file")
   blocks=$(grep -cE '^```mermaid[[:space:]]*$' "$file")
-  case "$blocks" in
-    '' | *[!0-9]*)
-      echo "check-diagram-paths: cannot read page: $page" >&2
-      exit 2
-      ;;
-  esac
+  grep_rc=$?
+  if [ "$grep_rc" -gt 1 ]; then
+    echo "check-diagram-paths: cannot read page: $page" >&2
+    exit 2
+  fi
   if [ "$blocks" -eq 0 ]; then
     report "$page: no mermaid diagram"
     return
@@ -124,7 +127,7 @@ check_page() {
             case "$tok" in
               */) report "$page:$lineno: '$tok' is not under a repo root; name the full path" ;;
               *)
-                if [[ $last =~ ^[A-Za-z0-9_.*-]+\.($EXT)$ ]]; then
+                if [[ $last =~ ^[A-Za-z0-9_.*?-]+\.($EXT)$ ]]; then
                   report "$page:$lineno: '$tok' is not under a repo root; name the full path"
                 fi
                 ;;
@@ -133,7 +136,7 @@ check_page() {
           fi
           ;;
         *)
-          if [[ $tok =~ ^[A-Za-z0-9_.*-]+\.($EXT)$ ]]; then
+          if [[ $tok =~ ^[A-Za-z0-9_.*?-]+\.($EXT)$ ]]; then
             if [ -e "$ROOT/$tok" ]; then
               checked=$((checked + 1))
             else
