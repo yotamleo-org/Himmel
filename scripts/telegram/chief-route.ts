@@ -1351,14 +1351,17 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
   });
 }
 
-const coreSha = (text: string) => returnSha(text.split("\n").map(l => l.replace(/^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`).replace(/^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/, `$1${"0".repeat(64)}`)).join("\n"));
+const SHA_FIRST = /^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/;
+const PATH_FIRST = /^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/;
+const coreSha = (text: string) => returnSha(text.split("\n").map(l => SHA_FIRST.test(l) ? l.replace(SHA_FIRST, `$1${"0".repeat(64)}$2`) : l.replace(PATH_FIRST, `$1${"0".repeat(64)}`)).join("\n"));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
   const same = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.return_sha === sum);
   if (same) return same;
   const resealed = (r: LedgerRow) => [r, ...rows.filter(x => x.row === "seal" && x.return_sha === r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
-  return rows.filter(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v && !resealed(r)).at(-1);
+  const last = rows.filter(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v).at(-1);
+  return last && !resealed(last) ? last : undefined;
 }
 
 async function admit(t: SealTarget, rows: Rows, known?: { prior: LedgerRow | undefined }): Promise<Admission | null> {

@@ -3046,6 +3046,28 @@ test("R-resave: when two rounds share a verdict file, a re-save binds to the lat
   expect(verify.err).toBe(""); expect(verify.code).toBe(0);
 });
 
+test("R-resave: only the digest of a sha-first READ line is masked, a 64-hex file name after it is not", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-n.md`); const text = front(ROUND_KEY, "# N\n"); writeFileSync(md, text);
+  const v = `${md}.critic-spec-r1.md`; const read = `READ-SHA256 ${sha(text)} ${md}`;
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"a".repeat(64)} ${"b".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"c".repeat(64)} ${"b".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"c".repeat(64)} ${"d".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test("R-resave: a page restored to its earlier bytes after an edit opens a new round, not the old one", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-b.md`); const one = front(ROUND_KEY, "# B\n"); const two = front(ROUND_KEY, "# B edited\n");
+  const v = `${md}.critic-spec-r1.md`; const read = (s: string, n: number) => ret("SPEC CLEAN", `READ-SHA256 ${sha(s)} ${md}`, `READ-SHA256 ${String(n).repeat(64)} elsewhere.md`);
+  for (const [n, s] of [one, two, one].entries()) { writeFileSync(md, s); writeFileSync(v, read(s, n)); expect((await seal(v, md, sha(s))).code).toBe(0); }
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2, 3]);
+});
+
 test("R-resave: a page sealed, edited, and re-sealed under a return re-saved with its new sha is a new round", async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const md = join(t.dir, `${ROUND_KEY}-e.md`); const before = front(ROUND_KEY, "# E\n"); const after = front(ROUND_KEY, "# E edited\n"); writeFileSync(md, before);
