@@ -14,11 +14,15 @@ printf '%s\n' "$*" >> "$CASE/calls"
 case "$1 $2" in
     'pr view')
         [ "${PR_STATE:-OPEN}" != gone ] || { echo 'no pull requests found' >&2; exit 1; }
-        printf 'https://github.com/octo/demo/pull/42\t%s\tabc1234def\tfeat/x\n' "${PR_STATE:-OPEN}"
+        printf 'https://github.com/octo/demo/pull/42\t%s\tabc1234def\tfeat/x&y#z\n' "${PR_STATE:-OPEN}"
         exit 0 ;;
     'pr close') exit 0 ;;
     'pr reopen') [ "${REOPEN_FAIL:-0}" = 0 ] || { echo 'reopen refused' >&2; exit 1; }; exit 0 ;;
     'api repos/octo/demo/actions/runs')
+        case " $* " in
+            *" -X GET -f branch=feat/x&y#z -f event=pull_request "*) : ;;
+            *) echo 'runs lookup missing its method or filter fields' >&2; exit 1 ;;
+        esac
         [ "${RUNS_FAIL:-0}" = 0 ] || { echo 'runs boom' >&2; exit 1; }
         while [ "$1" != --jq ]; do shift; done
         printf '%s' "${RUNS:-}" | jq -r "$2" ;;
@@ -44,10 +48,12 @@ check() {
     else fail=$((fail + 1)); echo "FAIL: $3 -- got '$1' want '$2'"; printf '%s\n' "$OUT"; fi
 }
 called() { grep -c -- "$1" "$CASE/calls" || true; }
+closed_then_reopened() { grep -n -e '^pr close 42' -e '^pr reopen 42' "$CASE/calls" | cut -d: -f2- | tr '\n' ',' ; }
 
 RUNS=$RUNS_NONE run bash "$SCRIPT" 42
 check "$RC" 0 "1 head with no run: rc 0"
 check "$(called 'pr close 42')/$(called 'pr reopen 42')" 1/1 "1 head with no run: PR closed then reopened"
+check "$(closed_then_reopened)" "pr close 42,pr reopen 42," "1 head with no run: close comes before reopen"
 
 RUNS=$RUNS_HEAD run bash "$SCRIPT" 42
 check "$RC" 0 "2 head with a green run: rc 0"
@@ -55,6 +61,7 @@ check "$(called 'pr close')" 0 "2 head with a run is left alone"
 
 RUNS=$RUNS_CANCELLED run bash "$SCRIPT" 42
 check "$(called 'pr close 42')/$(called 'pr reopen 42')" 1/1 "3 head whose only run was cancelled is re-triggered"
+check "$(closed_then_reopened)" "pr close 42,pr reopen 42," "3 cancelled head: close comes before reopen"
 
 RUNS=$RUNS_OTHERWF run bash "$SCRIPT" 42
 check "$(called 'pr reopen 42')" 1 "4 a run of another workflow does not count as ci.yml"

@@ -1087,11 +1087,18 @@ watch_round() {
 }
 
 _no_run_diagnosis() {
-    local pr branch row rid rhead rstatus rconc fix
+    local pr branch nowhead now row rid rhead rstatus rconc fix
     pr=${initial_url##*/pull/}
-    fix="bash scripts/cr/retrigger-ci.sh $pr"
-    branch=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || return 0
+    fix="GH_REPO=$CHECK_CI_CACHE_REPO bash scripts/cr/retrigger-ci.sh $pr"
+    now=$(pr_view --json headRefName,headRefOid --jq '[.headRefName, .headRefOid] | @tsv' 2>/dev/null) || return 0
+    IFS=$'\t' read -r branch nowhead <<EOF
+$now
+EOF
     [ -n "$branch" ] || return 0
+    if [ -n "$nowhead" ] && [ "$nowhead" != "$initial_head" ]; then
+        echo "check-ci: PR $pr head moved from ${initial_head:0:8} to ${nowhead:0:8} while waiting — re-run check-ci on the new head before re-triggering" >&2
+        return 0
+    fi
     row=$(gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
         --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
     if [ -z "$row" ]; then

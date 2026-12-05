@@ -271,6 +271,10 @@ if [ "$cmd" = "api" ]; then
             esac
             exit 0 ;;
         repos/octo/demo/actions/runs)
+            case " $* " in
+                *" -X GET -f branch=feat/x -f event=pull_request "*) : ;;
+                *) echo "runs lookup missing its method or filter fields" >&2; exit 1 ;;
+            esac
             case "${GH_STUB_RUNS:-none}" in
                 none) : ;;
                 json:*) printf '%s' "${GH_STUB_RUNS#json:}" | jq -r "$(_jq_arg "$@")"; exit $? ;;
@@ -667,6 +671,7 @@ if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
             esac
             exit 0 ;;
         *"--json title"*) echo "${GH_STUB_TITLE:-}"; exit 0 ;;
+        *"headRefName,headRefOid"*) printf 'feat/x\t%s\n' "${GH_STUB_NOWHEAD:-${GH_STUB_HEAD_SHA:-sha1}}"; exit 0 ;;
         *"--json headRefName "*) echo "feat/x"; exit 0 ;;
         *url,reviewDecision,headRefOid,baseRefName*)
             head=${GH_STUB_HEAD_SHA:-sha1}
@@ -978,6 +983,7 @@ CLASSIC_OVERRIDE=none
 PRODUCERS_OVERRIDE=none
 STATUSCTX_OVERRIDE=none
 RUNS_OVERRIDE=none
+NOWHEAD_OVERRIDE=
 CHECKS_OVERRIDE="pass:unit-tests"
 CHECKS_AFTER_OVERRIDE=""
 KEEP_ALERT_STATE=0
@@ -1054,6 +1060,7 @@ run() {
         GH_STUB_HEAD_SHA="$HEAD_SHA_OVERRIDE" \
         GH_STUB_STATUSCTX="$STATUSCTX_OVERRIDE" \
         GH_STUB_RUNS="$RUNS_OVERRIDE" \
+        GH_STUB_NOWHEAD="$NOWHEAD_OVERRIDE" \
         GH_STUB_CHECKS="$CHECKS_OVERRIDE" \
         GH_STUB_CHECKS_AFTER="$CHECKS_AFTER_OVERRIDE" \
         HIMMEL_CONSOLE_LEG=0 \
@@ -1093,7 +1100,7 @@ run() {
     ESCALATE_WAIT_OVERRIDE=0; ESCALATE_POLL_OVERRIDE=0; MARKERS_OVERRIDE=""; SLEEP_CMD_OVERRIDE=":"
     CR_PROFILE_OVERRIDE=""; CR_APP_OVERRIDE=1
     FRESHNESS_OVERRIDE=fresh; FILES_OVERRIDE=README.md; CR_BOT_LOGINS_OVERRIDE=""; MPR_OVERRIDE=none; BODY_FILE_OVERRIDE=""; BODY_FILE2_OVERRIDE=""
-    RULES_OVERRIDE=none; CLASSIC_OVERRIDE=none; PRODUCERS_OVERRIDE=none; STATUSCTX_OVERRIDE=none; RUNS_OVERRIDE=none; CHECKS_OVERRIDE="pass:unit-tests"; CHECKS_AFTER_OVERRIDE=""
+    RULES_OVERRIDE=none; CLASSIC_OVERRIDE=none; PRODUCERS_OVERRIDE=none; STATUSCTX_OVERRIDE=none; RUNS_OVERRIDE=none; NOWHEAD_OVERRIDE=; CHECKS_OVERRIDE="pass:unit-tests"; CHECKS_AFTER_OVERRIDE=""
     KEEP_ALERT_STATE=0; ALERT_FAIL_OVERRIDE=""; ACCESS_OVERRIDE="$STUBDIR/access.json"
     MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
     BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
@@ -1167,14 +1174,23 @@ RUNS_OVERRIDE='json:{"workflow_runs":[{"id":11,"head_sha":"oldoldoldold","status
 run never-register --grace 0
 assert_rc 2 "4b older-head rc 2"
 assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
-assert_err_has "bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy"
+assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy with the diagnosed repository"
+assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no ci.yml run exists"
 
 RUNS_OVERRIDE='json:{"workflow_runs":[]}'
 run never-register --grace 0
 assert_rc 2 "4c no-run rc 2"
 assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
-assert_err_has "bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy"
-RUNS_OVERRIDE=none
+assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy with the diagnosed repository"
+assert_err_lacks "4c is not also reported as an older head" "contradictory diagnosis" -iF -- "older head"
+
+RUNS_OVERRIDE='json:{"workflow_runs":[{"id":11,"head_sha":"oldoldoldold","status":"completed","conclusion":"cancelled","created_at":"2026-12-02T16:00:00Z","path":".github/workflows/ci.yml"}]}'
+NOWHEAD_OVERRIDE=sha9moved
+run never-register --grace 0
+assert_rc 2 "4d moved-head rc 2"
+assert_err_has "head moved from sha1 to sha9move" "4d reports the moved head instead of an older head"
+assert_err_lacks "4d does not call the moved head older" "wrong diagnosis" -iF -- "older head"
+RUNS_OVERRIDE=none; NOWHEAD_OVERRIDE=
 
 run red --bogus
 assert_rc 64 "5 unknown option rc 64"
@@ -3042,5 +3058,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 299 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 299"; exit 1; fi
+if [ "$COUNT" -ne 300 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 300"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
