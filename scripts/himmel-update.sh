@@ -1369,7 +1369,7 @@ sync_t3_providers() {
     fi
     echo ""
     echo "==> T3 provider instances"
-    out=$(bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
+    out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
         0:*"(no change)"*)

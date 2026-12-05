@@ -13,7 +13,8 @@
 #              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically.
+#   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
+#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2).
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
@@ -67,7 +68,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
+MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
+case "$MAX_BAK" in ''|*[!0-9]*|0|0[0-9]*|[0-9][0-9][0-9][0-9][0-9]*) die 2 "T3_PI_MAX_BACKUPS must be a positive integer (got '$MAX_BAK')" ;; esac
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$FILE" >/dev/null 2>&1 \
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
@@ -305,6 +309,16 @@ if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
         rm -f "$TMP"
         die 2 "cannot replace $FILE (backup kept at $BAK)"
     fi
+    OLD=()
+    for old in "$FILE".bak.*; do
+        case "${old#"$FILE".bak.}" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;; *) continue ;; esac
+        [ -f "$old" ] && [ ! -L "$old" ] && OLD+=("$old")
+    done
+    i=0
+    while [ $((${#OLD[@]} - i)) -gt "$MAX_BAK" ]; do
+        rm -f "${OLD[$i]}"
+        i=$((i + 1))
+    done
     echo "provider-instances: applied; backup at $BAK" >&2
 fi
 exit 0
