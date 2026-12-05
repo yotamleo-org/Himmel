@@ -260,6 +260,12 @@ run "redirect: here-string before the verb" deny "$W" 'chief-ctl.sh <<<x halt'
 run "redirect: read-write fd before the verb" deny "$W" 'chief-ctl.sh 3<>/dev/null halt'
 run "redirect: chief-target register" deny "$W" 'chief-target.sh </dev/null register --chief w --primary'
 run "redirect: chief-target retire" deny "$W" 'chief-target.sh </dev/null retire --chief w'
+run "redirect: named fd before halt" deny "$W" 'chief-ctl.sh {fd}>/dev/null halt'
+run "redirect: named fd before retire" deny "$W" 'chief-target.sh {fd}>/dev/null retire --chief w'
+run "redirect: named fd dup before register" deny "$W" 'chief-target.sh {x}<&0 register --chief w'
+run "redirect: named fd before halt in -c" deny "$W" "bash -c 'chief-ctl.sh {fd}>/dev/null halt'"
+run "redirect: named fd after a comment apostrophe" deny "$W" "echo it's; chief-ctl.sh {fd}>/dev/null halt"
+run "redirect: named fd before a read verb" allow "$W" 'chief-ctl.sh {fd}>/dev/null show'
 run "redirect: inside -c" deny "$W" "bash -c 'chief-ctl.sh </dev/null halt'"
 run "redirect: after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh </dev/null halt')"
 run "redirect: fd duplication before the verb" deny "$W" 'chief-target.sh 2>&1 register --chief w'

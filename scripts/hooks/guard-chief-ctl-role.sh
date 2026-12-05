@@ -131,7 +131,8 @@ def deny(msg):
 
 
 REDIR_OP = re.compile(r"^(?:<<<|<<|<>|>>|>&|<&|>\||&>>?|[<>])$")
-REDIR_TEXT = re.compile(r"[0-9]*(?:<<<|<<|<>|>>|>&[0-9-]*|<&[0-9-]*|>\||[<>])|&>>?")
+NAMED_FD = re.compile(r"^\{[A-Za-z_][A-Za-z0-9_]*\}$")
+REDIR_TEXT = re.compile(r"(?:[0-9]*|\{[A-Za-z_]\w*\})(?:<<<|<<|<>|>>|>&[0-9-]*|<&[0-9-]*|>\||[<>])|&>>?")
 
 
 def drop_redirections(toks):
@@ -141,7 +142,7 @@ def drop_redirections(toks):
         t = toks[i]
         if REDIR_OP.match(t):
             i += 2
-        elif t.isdigit() and i + 1 < len(toks) and REDIR_OP.match(toks[i + 1]):
+        elif (t.isdigit() or NAMED_FD.match(t)) and i + 1 < len(toks) and REDIR_OP.match(toks[i + 1]):
             i += 3
         else:
             out.append(t)
