@@ -35,10 +35,11 @@ done
 [ -d "$root" ] || { echo "gen-tooling-catalog: no such directory: $root" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "gen-tooling-catalog: python3 required" >&2; exit 2; }
 
-python3 -I - "$root" "$mode" "$here/../handover/chief-kit/platform-dropped.re" <<'PY'
+python3 -I - "$root" "$mode" <<'PY'
 import glob, json, os, re, sys, tempfile
 
-root, mode, dropped_re = sys.argv[1], sys.argv[2], sys.argv[3]
+root, mode = sys.argv[1], sys.argv[2]
+DROPPED_RE = "scripts/handover/chief-kit/platform-dropped.re"
 PAGE = "docs/tooling-catalog.md"
 MARKETPLACE = "marketplace/.claude-plugin/marketplace.json"
 PROFILES = "scripts/lanes/plugin-profiles.json"
@@ -46,8 +47,6 @@ UPSTREAMS = "scripts/plugin-upstreams.json"
 SETTINGS = ".claude/settings.json"
 GEN = "scripts/docs/gen-tooling-catalog.sh"
 KIT_PROFILES = ["code", "code-ui"]
-with open(dropped_re, encoding="utf-8") as fh:
-    DROPPED = re.compile(next(l.strip() for l in fh if l.strip() and not l.startswith("#")), re.I)
 
 # Scripts whose header comment opens with a one-line purpose. A script whose
 # header does not parse stays out of this list and is described by hand.
@@ -90,6 +89,19 @@ def load_optional(path):
             return json.load(fh)
     except (OSError, ValueError):
         return None
+
+def dropped_pattern():
+    text = read_text(DROPPED_RE)
+    lines = [l.strip() for l in (text or "").split("\n") if l.strip() and not l.startswith("#")]
+    if text is not None and not lines:
+        problems.append(f"{DROPPED_RE} holds no pattern")
+    try:
+        return re.compile(lines[0] if lines else "(?!)", re.I)
+    except re.error as e:
+        problems.append(f"unreadable source {DROPPED_RE}: {e}")
+        return re.compile("(?!)")
+
+DROPPED = dropped_pattern()
 
 def cell(text):
     return " ".join(str(text).split()).replace("|", "\\|")
