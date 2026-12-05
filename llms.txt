@@ -33,7 +33,7 @@ Run `bash himmel/scripts/install/scan-duplicates.sh <target-repo>` (read-only). 
 
 ## Enforcement
 
-Structural, not prose: Claude Code PreToolUse/PostToolUse hooks plus `pre-commit` / `commit-msg` / `pre-push` git gates. **Do not read an enumerated hook list from any document; it drifts.** The live inventory is `.claude/settings.json` and `.pre-commit-config.yaml`; every gate's class (HARD / auth-gated / warn-only) and off-switch is in [docs/configuration.md](docs/configuration.md). Off switches are session env vars set in the *launching* shell, never a per-call prefix.
+Structural, not prose: Claude Code PreToolUse/PostToolUse hooks plus `pre-commit` / `commit-msg` / `pre-push` git gates. **Any hook list in a document is a dated snapshot that drifts; the live inventory is** `.claude/settings.json` and `.pre-commit-config.yaml`. [docs/configuration.md](docs/configuration.md) snapshots each gate's class (HARD / auth-gated / warn-only) and off-switch. Off switches are session env vars set in the *launching* shell, never a per-call prefix.
 
 Graph-extraction data egress is fenced by `scripts/guardrails/egress-matrix.json`.
 
@@ -42,7 +42,7 @@ Graph-extraction data egress is fenced by `scripts/guardrails/egress-matrix.json
 - [README.md](README.md) — human overview; the published [docs site](https://yotamleo-org.github.io/Himmel/) and [adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html) are its front door. <!-- env-literal-ok: published docs site -->
 - [glossary](docs/glossary.md) · [stuck playbook](marketplace/plugins/himmel-ops/skills/stuck-playbook/SKILL.md) · [contributing](docs/contributing.md).
 - [docs/why-himmel.md](docs/why-himmel.md) — the five failure modes the harness exists for.
-- [docs/getting-started.md](docs/getting-started.md) — install to first PR-gated loop, ~15 minutes.
+- [docs/getting-started.md](docs/getting-started.md) — install to first PR-gated loop, ten steps.
 - [docs/daily-loop.md](docs/daily-loop.md) — one full loop, worktree to handover, each gate explained where it fires.
 - [docs/architecture.md](docs/architecture.md) · [docs/system-design.md](docs/system-design.md) — the diagrams and the design narrative.
 - [docs/handover/afk-mode.md](docs/handover/afk-mode.md) — unattended end-to-end execution of a scoped ticket.
