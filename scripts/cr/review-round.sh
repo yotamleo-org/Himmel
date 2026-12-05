@@ -517,17 +517,23 @@ growth_excluded_p() {
 }
 nontest_size() {
     _ns_mb="$(git merge-base "$1" "$base_sha" 2>/dev/null)" && [ -n "$_ns_mb" ] || return 1
-    _ns_num="$(git diff -z --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null | tr '\0' '\n')" || return 1
+    _ns_sep="$(printf '\001')"
+    _ns_num="$(git diff -z --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null | tr '\0' '\001')" || return 1
     _ns_tab="$(printf '\t')"
-    _ns_keep=""
-    while IFS="$_ns_tab" read -r _ns_a _ns_d _ns_p; do
+    _ns_total=0
+    while IFS= read -r -d "$_ns_sep" _ns_rec; do
+        _ns_a="${_ns_rec%%"$_ns_tab"*}"
+        _ns_r="${_ns_rec#*"$_ns_tab"}"
+        _ns_d="${_ns_r%%"$_ns_tab"*}"
+        _ns_p="${_ns_r#*"$_ns_tab"}"
         [ -n "$_ns_p" ] || continue
-        growth_excluded_p "$_ns_p" || _ns_keep="$_ns_keep$_ns_a$_ns_tab$_ns_d$_ns_tab$_ns_p
-"
+        growth_excluded_p "$_ns_p" && continue
+        case "$_ns_a$_ns_d" in *[!0-9]*) continue ;; esac
+        _ns_total=$((_ns_total + _ns_a + _ns_d))
     done <<EOF
 $_ns_num
 EOF
-    printf '%s' "$_ns_keep" | awk -F'\t' '$1 == "-" || $2 == "-" { next } NF { n += $1 + $2 } END { print n + 0 }'
+    printf '%s\n' "$_ns_total"
 }
 
 inc_no_markers() {

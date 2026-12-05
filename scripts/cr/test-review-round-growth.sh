@@ -239,8 +239,10 @@ gbranch g15
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
 gadd 'tests/q"uote.sh' 300 q
 gadd 'tests/ünï.sh' 300 u
+gadd 'tests/new
+line.sh' 300 n
 gstart "$gb" "$g_h"
-assert_eq "$gs_rc" 0 "G15 +600 lines in test paths with a quote and non-ASCII bytes exits 0 (err: $gs_err)"
+assert_eq "$gs_rc" 0 "G15 +900 lines in test paths with a quote, non-ASCII bytes and a newline exits 0 (err: $gs_err)"
 
 gbranch g12
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
