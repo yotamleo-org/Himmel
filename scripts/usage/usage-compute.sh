@@ -448,7 +448,7 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
     + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
     + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
 ( $launch[$session] ) as $l
-| ( if $l != null and $l.launched != null then $l.launched[0:10] else ($first // $top.ts // "")[0:10] end ) as $sday
+| ( if $l != null and $l.launched != null then $l.launched[0:10] else ((if $first == "" then null else $first end) // $top.ts // "")[0:10] end ) as $sday
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
 | ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
 | ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
