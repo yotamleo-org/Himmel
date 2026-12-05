@@ -76,7 +76,9 @@
 # holds with a different path, and the first row of an id when another
 # verbatim-decision-<id>-*.txt file exists under a different path (the two paths are named; a
 # file that differs only by a -copied suffix is the same ruling). Superseding by a decision
-# with no ledger row yet is recorded with a warning.
+# with no ledger row yet is recorded with a warning. Exit 3, before anything is read or written: a
+# read-back of an operator reply is owed on the chief inbox (--inbox, else HIMMEL_CHIEF_INBOX, else
+# CHIEF_NAME's bridge inbox; reply-readback.sh gate), or that inbox cannot be resolved.
 #
 # renumber: gives a ruling filed under a number another file already holds a number of its
 # own, under the ledger lock. --file names the verbatim-decision-<id>-<rest>.txt under
