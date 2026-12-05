@@ -73,6 +73,8 @@ done
 case "$mode" in
     ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
     garbage) echo 'not json'; exit 0 ;;
+    nulls) echo '{"data":{"repository":{"b0":null}}}'; exit 0 ;;
+    empty) echo '{"data":{"repository":{}}}'; exit 0 ;;
 esac
 jq -n --slurpfile rows "$d/rows.json" --rawfile names "$d/names.tmp" --arg mode "$mode" '
     $rows[0] as $r
@@ -674,12 +676,12 @@ for i in $(seq 1 50); do
     git -C "$t/repo" checkout -q main
 done
 make_gh_stub "$t/stub" "${rows[@]}"
-out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+out="$(cd "$t/repo" && FORGE_BATCH=20 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 ncalls="$(grep -c . "$t/stub/calls.log")"
 nserial="$(grep -c -v '^api graphql' "$t/stub/calls.log" || true)"
 nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #/' | grep -c .)"
 nlive="$(printf '%s\n' "$out" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c .)"
-if [ "$ncalls" -ge 1 ] && [ "$ncalls" -le 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
+if [ "$ncalls" -ge 1 ] && [ "$ncalls" -le 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s) (batch size 20), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
 if [ "$nland" -eq 25 ] && [ "$nlive" -eq 25 ]; then pass "25 old merged branches LANDED-ELSEWHERE, 25 unmerged UNLANDED-LIVE"; else fail "classification -> landed=$nland live=$nlive"; fi
 rm -rf "$t"
 
@@ -694,7 +696,7 @@ make_gh_stub "$t/stub" "feat/${kp}-9450-fc:MERGED:450:$tip9450"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
 if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'merged PR #450'; then pass "control: healthy lookup -> LANDED-ELSEWHERE"; else fail "control -> $row"; fi
-for mode in fail ratelimit partial truncated garbage; do
+for mode in fail ratelimit partial truncated garbage nulls empty; do
     printf '%s' "$mode" > "$t/stub/mode"
     out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
     row="$(tsv_row "$out" "feat/${kp}-9450-fc")"

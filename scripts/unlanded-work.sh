@@ -116,8 +116,11 @@ if ! git rev-parse --verify -q "${BASE}^{commit}" >/dev/null 2>&1; then
 fi
 
 # shellcheck source=lib/prim.sh
-. "$SELF_DIR/lib/prim.sh" || exit 0
-work_dir="$(tmpdir)" || exit 0
+if ! { . "$SELF_DIR/lib/prim.sh" && work_dir="$(tmpdir)"; }; then
+    echo "unlanded-work: cannot create a work dir — nothing was checked" >&2
+    [ "$HEALTH" = 1 ] && { echo "SWEEP-ERROR (sweep) cannot create a work dir — nothing was checked"; exit 1; }
+    exit 0
+fi
 idx="$work_dir/idx"
 rows_file="$work_dir/rows"
 health_file="$work_dir/health"
@@ -185,7 +188,7 @@ forge_collect_pairs() {
 }
 
 forge_run_batch() {
-    local lo="$1" hi="$2" i j=0 decl="" sel="" out
+    local lo="$1" hi="$2" i j=0 decl="" sel="" out want=$(($2 - $1 + 1))
     local -a args=(api graphql -F 'owner=:owner' -F 'name=:repo')
     for ((i = lo; i <= hi; i++)); do
         decl="$decl,\$n$j:String!,\$o$j:GitObjectID!"
@@ -195,8 +198,9 @@ forge_run_batch() {
     done
     args+=(-f "query=query(\$owner:String!,\$name:String!$decl){repository(owner:\$owner,name:\$name){$sel}}")
     out="$(${tcmd:+"$tcmd" "$FORGE_TIMEOUT"} "$GH_BIN" "${args[@]}" 2>/dev/null)" || return 1
-    printf '%s' "$out" | jq -ec '
+    printf '%s' "$out" | jq -ec --argjson want "$want" '
         if .errors or ((.data.repository | type) != "object")
+           or ([.data.repository | to_entries[] | select((.key | startswith("b")) and ((.value.nodes // null) | type) == "array")] | length) != $want
            or any(.data.repository[]?; type == "object" and .pageInfo.hasNextPage == true)
         then error("incomplete")
         else [.data.repository[] | objects | (.nodes // .associatedPullRequests.nodes // [])[]
@@ -204,10 +208,11 @@ forge_run_batch() {
 }
 
 forge_load() {
-    local n="${#PAIR_N[@]}" lo=0 hi
+    local n="${#PAIR_N[@]}" lo=0 hi bs="${FORGE_BATCH:-100}"
+    case "$bs" in ''|*[!0-9]*|0) bs=100 ;; esac
     : > "$cache_file"
     while [ "$lo" -lt "$n" ]; do
-        hi=$((lo + ${FORGE_BATCH:-100} - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))
+        hi=$((lo + bs - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))
         forge_run_batch "$lo" "$hi" || return 1
         lo=$((hi + 1))
     done
@@ -290,12 +295,12 @@ forge_tip_lookup() {
 forge_lookup() {
     local row
     [ "$FORGE_OK" = 1 ] || return 0
-    row="$(awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
-    [ -n "$row" ] || row="$(awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="MERGED" {print "MERGED\t" $4; exit}' "$lookup_file")"
+    row="$(awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
+    [ -n "$row" ] || row="$(awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="MERGED" {print "MERGED\t" $4; exit}' "$lookup_file")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
     row="$(forge_tip_lookup "$2")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
-    awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="CLOSED" {print "CLOSED\t" $4; exit}' "$lookup_file"
+    awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="CLOSED" {print "CLOSED\t" $4; exit}' "$lookup_file"
 }
 
 diff_failure_cause() {
