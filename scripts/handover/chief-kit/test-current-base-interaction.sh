@@ -461,6 +461,49 @@ check "(ac) plain prove records judge_qid -" "$(grep -c '^judge_qid=-$' "$(recpa
 hx status 1 "$H" --judge q1
 check "(ac) a record for another judge_qid is ignored as missing" "$RC" 1
 
+echo "== (ad) replay: window pairs, witness, thresholds and recall =="
+fx_new; fx_seal
+fx_co pr1; inv_h; fx_pr 1; H1=$H
+fx_co pr3; fx_append scripts/x/other.sh '# h3'; fx_pr 3
+fx_main; inv_m; fx_push_main "main adds b"; B1=$B
+fx_push_main "squash one (#1)"; P1=$B
+fx_append scripts/y/b.sh '# b3'; fx_push_main "main edits b.sh"; B3=$B
+fx_push_main "squash three (#3)"; P3=$B
+fx_co pr2 main; fx_append scripts/x/other.sh '# h2'; fx_pr 2
+fx_main; fx_push_main "squash two (#2)"
+mkdir -p "$TOP/ghbin"
+cat > "$TOP/ghbin/gh" <<'GHSTUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" run list "*) cat "$GH_RUNS" ;;
+  *" pr checks "*) printf '0\n' ;;
+  *" run view "*) printf 'scripts/hooks/test-inv.sh\n' ;;
+esac
+GHSTUB
+chmod +x "$TOP/ghbin/gh"
+printf '%s\tfailure\t2\t11\n%s\tsuccess\t1\t10\n%s\tfailure\t2\t13\n%s\tsuccess\t1\t12\n' "$P1" "$B1" "$P3" "$B3" > "$TOP/runs.tsv"
+refs_before=$(git -C "$ANCHOR" for-each-ref | cksum)
+objs_before=$(git -C "$ANCHOR" count-objects -v | cksum)
+GH_RUNS="$TOP/runs.tsv" PATH="$TOP/ghbin:$PATH" hx replay --witness "$H1" "$B3" "$B1" scripts/hooks/test-inv.sh
+[ "$RC" -eq 1 ] || printf '%s\n' "$ERR"
+check "(ad) a miss on a threshold exits 1" "$RC" 1
+contains "(ad) two pairs replayed, the up-to-date PR skipped" "$OUT" "pairs N=2 N_def=2 interaction=1"
+contains "(ad) witness passes" "$OUT" "T1 witness PASS"
+contains "(ad) threshold 2 misses at 1 of 2" "$OUT" "T2 interaction 1/2 = 50.0% (limit 10%) MISS"
+contains "(ad) threshold 6 reports the classifier" "$OUT" "T6 classifier"
+contains "(ad) recall names the missed pr" "$OUT" "T7 miss pr=3 class=DISJOINT failed-jobs=scripts/hooks/test-inv.sh"
+contains "(ad) recall counts the hit" "$OUT" "T7 recall MISS (1/2 interaction reds classified INTERACTION)"
+contains "(ad) the verdict line" "$OUT" "REPLAY MISS"
+TSV=$(ls "$HANDOVER_DIR"/.locks/interaction/replay-*.tsv)
+check "(ad) the tsv has a header and two rows" "$(wc -l < "$TSV" | tr -d ' ')" 3
+check "(ad) pr 1 is INTERACTION and control-confirmed FAIL" "$(awk -F'\t' '$1 == 1 { print $4 ":" $8 }' "$TSV")" "INTERACTION:FAIL"
+check "(ad) pr 3 is DISJOINT with no floor result" "$(awk -F'\t' '$1 == 3 { print $4 ":" $8 }' "$TSV")" "DISJOINT:-"
+check "(ad) the up-to-date pr 2 has no row" "$(awk -F'\t' '$1 == 2' "$TSV" | wc -l | tr -d ' ')" 0
+check "(ad) replay leaves the anchor refs unchanged" "$(git -C "$ANCHOR" for-each-ref | cksum)" "$refs_before"
+check "(ad) replay leaves the anchor object store unchanged" "$(git -C "$ANCHOR" count-objects -v | cksum)" "$objs_before"
+HIMMEL_CONSOLE_LEG=1 hx replay --witness none --recall off
+check "(ad) a console leg cannot replay" "$RC" 3
+
 echo "== caller refusal =="
 witness_pair
 HIMMEL_CONSOLE_LEG=1 hx prove 1 "$H"

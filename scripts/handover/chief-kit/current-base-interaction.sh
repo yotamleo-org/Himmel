@@ -6,7 +6,7 @@
 #   current-base-interaction.sh classify <pr> <head> [--since <B0>] [--judge <qid>]
 #   current-base-interaction.sh prove    <pr> <head> [--judge <qid>]
 #   current-base-interaction.sh status   <pr> <head> [--b0 <sha> --proof <none|disjoint|proof:sha>] [--judge <qid>]
-#   current-base-interaction.sh replay   [--limit <n>]
+#   current-base-interaction.sh replay   [--limit <n>] [--witness <h> <b> <inc> <suite>|none] [--recall on|off]
 #
 # Everything runs in a scratch repo under the himmel temp root whose object store is the
 # anchor's (alternates); the anchor's refs and objects are never written. Run it by the
@@ -52,6 +52,7 @@ CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0
 T="" TP="" A="" B="" H="" B0="" DEADLINE=0
 
 sg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
+sgt() { GIT_TERMINAL_PROMPT=0 timeout 300 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
 ag() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$ANCHOR" "$@"; }
 sha256_stdin() { _go_sha256; }
 is_suite() { printf '%s\n' "$1" | grep -qE "$SUITE_RE"; }
@@ -473,25 +474,8 @@ prior_flaky() {
     grep -q "^suite=$s .* status=flaky " "$rec"
 }
 
-cmd_prove() {
-    local judge="" pr="$1" head="$2" rec runid cid fsha n=0 s dir ov hov bov res kind reason lines rcs ctlh ctlb st_final secs rcv body any_fail any_retry any_env any_struct
-    shift 2
-    while [ "$#" -gt 0 ]; do
-        case "$1" in --judge) judge="${2:-}"; shift 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
-    done
-    caller_refused && { echo "current-base-interaction: prove is chief-only - a console leg or relay never produces combined proof" >&2; exit 3; }
-    prepare "$pr" "$head"
-    run_classify "" "$judge" || true
-    case "$CLASS" in
-        INTERACTION) ;;
-        *) classify_print; classify_exit; exit $? ;;
-    esac
-    cid=$(classifier_id) || exit 2
-    fsha=$(floor_sha) || exit 2
-    rec="$(rec_dir)/$PR.$H.$B"
-    runid="$(date -u +%Y%m%dT%H%M%SZ).$$"
-    LOGDIR="$(rec_dir)/logs/$PR.$H.$B/$runid"
-    mkdir -p "$LOGDIR" || exit 2
+exec_floor() {
+    local s dir ov hov bov st_final ctlh ctlb rcv secs any_fail any_retry any_env any_struct
     : > "$W/suites.out"
     res="" kind="-" reason="-"
     if [ ! -s "$W/floor" ]; then
@@ -587,6 +571,28 @@ cmd_prove() {
         elif [ "$any_struct" -eq 1 ]; then res=BLOCKED kind=structural
         else res=PASS kind=- reason=-; fi
     fi
+}
+
+cmd_prove() {
+    local judge="" pr="$1" head="$2" rec runid cid fsha n=0 res kind reason lines rcs body
+    shift 2
+    while [ "$#" -gt 0 ]; do
+        case "$1" in --judge) judge="${2:-}"; shift 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
+    done
+    caller_refused && { echo "current-base-interaction: prove is chief-only - a console leg or relay never produces combined proof" >&2; exit 3; }
+    prepare "$pr" "$head"
+    run_classify "" "$judge" || true
+    case "$CLASS" in
+        INTERACTION) ;;
+        *) classify_print; classify_exit; exit $? ;;
+    esac
+    cid=$(classifier_id) || exit 2
+    fsha=$(floor_sha) || exit 2
+    rec="$(rec_dir)/$PR.$H.$B"
+    runid="$(date -u +%Y%m%dT%H%M%SZ).$$"
+    LOGDIR="$(rec_dir)/logs/$PR.$H.$B/$runid"
+    mkdir -p "$LOGDIR" || exit 2
+    exec_floor
     [ -n "$reason" ] || reason=-
     lines=$(cat "$W/suites.out")
     rcs=$(awk '{ for (i = 1; i <= NF; i++) if (index($i, "rc=") == 1) printf "%s%s", (n++ ? "," : ""), substr($i, 4) }' "$W/suites.out")
@@ -682,9 +688,179 @@ cmd_classify() {
     exit $?
 }
 
+dur_secs() {
+    local p="$1" row
+    row=$(sg show refs/b:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
+    [ -n "$row" ] || row=$(sg show refs/h:scripts/ci/suite-durations.tsv 2>/dev/null | awk -F'\t' -v s="$p" '$1 == s { print $2; exit }')  # swallow-ok: a missing row means no row
+    case "$row" in ''|*[!0-9]*) row=$(suite_secs "$LOGDIR/tprime" "$p") ;; esac
+    case "$row" in ''|*[!0-9]*) row=0 ;; esac
+    printf '%s' "$row"
+}
+
+replay_one() {
+    local pr="$1" h="$2" b="$3" t0 s res kind reason rec=""
+    R_CLASS="" R_EDGES="" R_FLOOR="" R_FSECS=0 R_FRES=- R_FKIND=- R_CSECS=0 R_A=""
+    PR="$pr" HEAD_ARG="$h"
+    sg update-ref refs/h "$h" && sg update-ref refs/b "$b" || return 1
+    rm -rf "$W"; mkdir -p "$W"
+    t0=$SECONDS
+    classify_core "" "" || true
+    R_CSECS=$((SECONDS - t0))
+    R_CLASS="$CLASS" R_EDGES="${EDGES:--}" R_A="${A:--}"
+    [ "$CLASS" != UNKNOWN ] || R_FKIND="$REASON"
+    [ "$CLASS" = INTERACTION ] || return 0
+    R_FLOOR="${FLOOR:--}"
+    if [ "$REPLAY_PROVED" -ge "$REPLAY_CAP" ]; then R_FRES=skipped_cap; return 0; fi
+    REPLAY_PROVED=$((REPLAY_PROVED + 1))
+    LOGDIR="$S/replay-logs/$pr"; mkdir -p "$LOGDIR" || return 1
+    exec_floor
+    R_FRES="$res" R_FKIND="$kind"
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        R_FSECS=$((R_FSECS + $(dur_secs "$s")))
+    done < "$W/floor"
+    return 0
+}
+
+replay_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$R_A" "$2" "$R_CLASS" "$R_EDGES" "${R_FLOOR:--}" "$R_FSECS" "$R_FRES" "$R_FKIND" "$R_CSECS"; }
+
+replay_witness() {
+    local wh="$1" wb="$2" winc="$3" wsuite="$4" h b inc ok=1 why=""
+    h=$(sg rev-parse --verify -q "$wh^{commit}") || h=""
+    b=$(sg rev-parse --verify -q "$wb^{commit}") || b=""
+    inc=$(sg rev-parse --verify -q "$winc^{commit}") || inc=""
+    if [ -z "$h" ] || [ -z "$b" ] || [ -z "$inc" ]; then printf 'T1 witness MISS (commits not in the object store)\n'; return 1; fi
+    replay_one witness "$h" "$b" || { printf 'T1 witness MISS (replay failed)\n'; return 1; }
+    [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
+    case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
+    [ "$PROVABLE" = yes ] || { ok=0; why="$why not-eligible"; }
+    [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }
+    classify_core "$inc" "" || true
+    case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS" ;; esac
+    if [ "$ok" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, eligible, FAIL control-confirmed, increment DISJOINT)\n' "$wsuite"; return 0; fi
+    printf 'T1 witness MISS (%s)\n' "$why"
+    return 1
+}
+
+replay_recall() {
+    local nwo="$1" def="$2" runs="$S/runs.tsv" n p b h cls rid green hits=0 miss=0 cand=0 jobs
+    gh -R "$nwo" run list --branch "$def" --event push --workflow CI --limit 1000 --json headSha,conclusion,attempt,databaseId --jq '.[] | [.headSha, .conclusion, (.attempt | tostring), (.databaseId | tostring)] | @tsv' > "$runs" 2> /dev/null || { printf 'T7 recall NOT-EVALUATED (gh run list failed)\n'; return 2; }
+    while IFS=$'\t' read -r n p b h; do
+        rid=$(awk -F'\t' -v p="$p" '$1 == p && $2 == "failure" && $3 + 0 >= 2 { print $4; exit }' "$runs")
+        [ -n "$rid" ] || continue
+        awk -F'\t' -v b="$b" '$1 == b && $2 == "success" { f = 1 } END { exit f ? 0 : 1 }' "$runs" || continue
+        green=$(gh -R "$nwo" pr checks "$n" --json bucket --jq '[.[] | select(.bucket != "pass" and .bucket != "skipping")] | length' 2> /dev/null)  # swallow-ok: an unreadable check list is not counted as green
+        [ "$green" = 0 ] || continue
+        cand=$((cand + 1))
+        cls=$(awk -F'\t' -v n="$n" '$1 == n { print $4; exit }' "$S/rows.tsv")
+        if [ "$cls" = INTERACTION ]; then hits=$((hits + 1)); continue; fi
+        miss=$((miss + 1))
+        jobs=$(gh -R "$nwo" run view "$rid" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(",")' 2> /dev/null)  # swallow-ok: the job names only decorate the miss line
+        printf 'T7 miss pr=%s class=%s failed-jobs=%s\n' "$n" "${cls:-unreplayed}" "${jobs:--}"
+    done < "$S/pairmeta.tsv"
+    if [ "$cand" -eq 0 ]; then printf 'T7 recall PASS (0 interaction reds in the window: 0/0)\n'; return 0; fi
+    if [ "$miss" -eq 0 ]; then printf 'T7 recall PASS (%s/%s interaction reds classified INTERACTION)\n' "$hits" "$cand"; return 0; fi
+    printf 'T7 recall MISS (%s/%s interaction reds classified INTERACTION)\n' "$hits" "$cand"
+    return 1
+}
+
+replay_stats() {
+    awk -F'\t' '
+    function pct(a, b) { return b > 0 ? 100 * a / b : 0 }
+    function srt(arr, n,   i, j, t) { for (i = 2; i <= n; i++) { t = arr[i]; for (j = i - 1; j >= 1 && arr[j] > t; j--) arr[j + 1] = arr[j]; arr[j + 1] = t } }
+    function p95(arr, n) { srt(arr, n); return n ? arr[int((95 * n + 99) / 100)] : 0 }
+    function med(arr, n) { srt(arr, n); return n ? arr[int((n + 1) / 2)] : 0 }
+    {
+        n++; cs[n] = $10 + 0; if ($10 + 0 > cmax) cmax = $10 + 0
+        retry = ($4 == "UNKNOWN") || ($8 == "BLOCKED" && $9 == "retry")
+        envb = ($8 == "BLOCKED" && $9 == "env")
+        capped = ($8 == "skipped_cap")
+        if (retry) unk++
+        if (envb) env++
+        if (capped) cap++
+        if (!retry && !envb && !capped) ndef++
+        if ($4 == "INTERACTION") {
+            inter++; ni++; fs[ni] = $7 + 0
+            sz[ni] = split($6, parts, ",")
+            if ($8 == "PASS") fp++
+        }
+    }
+    END {
+        ok = 1
+        printf "pairs N=%d N_def=%d interaction=%d unknown_or_retry=%d env=%d skipped_cap=%d\n", n, ndef, inter, unk, env, cap
+        if (n == 0) { print "REPLAY-EMPTY"; exit 2 }
+        r = pct(inter, n); printf "T2 interaction %d/%d = %.1f%% (limit 10%%) %s\n", inter, n, r, (r <= 10 ? "PASS" : "MISS"); if (r > 10) ok = 0
+        r = pct(fp, ndef); printf "T3 false positives %d/%d (N_def) = %.1f%% (limit 8%%) %s\n", fp, ndef, r, (r <= 8 ? "PASS" : "MISS"); if (r > 8) ok = 0
+        r = pct(unk, n); r2 = pct(env, n); printf "T4 unknown+retry %d/%d = %.1f%%, env %d/%d = %.1f%% (limit 2%% each) %s\n", unk, n, r, env, n, r2, (r <= 2 && r2 <= 2 ? "PASS" : "MISS"); if (r > 2 || r2 > 2) ok = 0
+        m = med(sz, ni); q = p95(fs, ni); printf "T5 floor median %s suites (limit 5), p95 runtime %ss (limit 120) over %d interaction pairs %s\n", m, q, ni, (m <= 5 && q <= 120 ? "PASS" : "MISS"); if (m > 5 || q > 120) ok = 0
+        q = p95(cs, n); printf "T6 classifier p95 %ss (limit 10), max %ss (limit under 15) over N=%d %s\n", q, cmax, n, (q <= 10 && cmax < 15 ? "PASS" : "MISS"); if (q > 10 || cmax >= 15) ok = 0
+        exit ok ? 0 : 1
+    }' "$1"
+}
+
 cmd_replay() {
-    echo "current-base-interaction: replay is not implemented in this build" >&2
-    exit 2
+    local limit=200 wit="117945d76 a84cacda2 34f23b995 scripts/hooks/test-hook-jq-no-user-library.sh" recall=on url def nwo scan main12 out n p b h a stats_rc=0 t1_rc=0 t7_rc=0 chunk rows=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --limit) limit="${2:-}"; shift 2 ;;
+            --recall) recall="${2:-}"; shift 2 ;;
+            --witness)
+                if [ "${2:-}" = none ]; then wit=none; shift 2
+                else [ "$#" -ge 5 ] || { echo "current-base-interaction: --witness needs <h> <b> <inc> <suite> or none" >&2; exit 2; }; wit="$2 $3 $4 $5"; shift 5; fi ;;
+            *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;;
+        esac
+    done
+    case "$limit" in ''|*[!0-9]*|0) echo "current-base-interaction: --limit must be a positive number" >&2; exit 2 ;; esac
+    caller_refused && { echo "current-base-interaction: replay executes suites and is chief-only" >&2; exit 3; }
+    REPLAY_PROVED=0 REPLAY_CAP=40 INTERACTION_REPLAY=1
+    scratch_init || { echo "current-base-interaction: no scratch" >&2; exit 2; }
+    url=$(ag config --local remote.origin.url 2>/dev/null) || url=""  # swallow-ok: no origin url stops the replay below
+    [ -n "$url" ] || { echo "current-base-interaction: no origin url" >&2; exit 2; }
+    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
+    def="${def#origin/}"; [ -n "$def" ] || def=main
+    nwo="${url%.git}"; nwo="${nwo#*github.com[:/]}"
+    mkdir -p "$S/repo/.git/objects/info" || exit 2
+    printf '%s\n' "$(ag rev-parse --path-format=absolute --git-common-dir)/objects" > "$S/repo/.git/objects/info/alternates" || exit 2
+    sgt fetch -q --no-tags "$url" "+refs/heads/$def:refs/main" > /dev/null 2>&1 || { echo "current-base-interaction: cannot fetch $def" >&2; exit 2; }
+    main12=$(sg rev-parse --short=12 refs/main)
+    scan=$((limit * 8))
+    sg log --first-parent -n "$scan" --format='%H%x09%P%x09%s' refs/main | awk -F'\t' '{ if (match($3, /\(#[0-9]+\)$/)) { n = substr($3, RSTART + 2, RLENGTH - 3); split($2, par, " "); print n "\t" $1 "\t" par[1] } }' > "$S/cand.tsv"
+    awk -F'\t' '{ printf "refs/pull/%s/head\n", $1 }' "$S/cand.tsv" > "$S/cand.refs"
+    # shellcheck disable=SC2046
+    sgt ls-remote "$url" $(cat "$S/cand.refs") 2> /dev/null | awk '{ n = $2; sub(/^refs\/pull\//, "", n); sub(/\/head$/, "", n); printf "+%s:refs/replay/%s\n", $2, n }' > "$S/fetch.specs"  # swallow-ok: an empty listing leaves no pairs and the replay reports N=0
+    split -l 50 "$S/fetch.specs" "$S/fetch.chunk."
+    for chunk in "$S"/fetch.chunk.*; do
+        [ -f "$chunk" ] || continue
+        # shellcheck disable=SC2046
+        sgt fetch -q --no-tags "$url" $(cat "$chunk") > /dev/null 2>&1 || true  # swallow-ok: a head that cannot be fetched is skipped as unreplayable
+    done
+    : > "$S/rows.tsv"; : > "$S/pairmeta.tsv"
+    while IFS=$'\t' read -r n p b; do
+        [ "$rows" -lt "$limit" ] || break
+        [ -n "$b" ] || continue
+        h=$(sg rev-parse --verify -q "refs/replay/$n") || continue
+        a=$(sg merge-base "$b" "$h" 2>/dev/null) || continue  # swallow-ok: no merge base is an unreplayable pair
+        [ "$a" != "$b" ] || continue
+        replay_one "$n" "$h" "$b" || continue
+        replay_row "$n" "$b" >> "$S/rows.tsv"
+        printf '%s\t%s\t%s\t%s\n' "$n" "$p" "$b" "$h" >> "$S/pairmeta.tsv"
+        rows=$((rows + 1))
+    done < "$S/cand.tsv"
+    out="$(rec_dir)/replay-$main12.tsv"
+    mkdir -p "$(rec_dir)" || exit 2
+    { printf 'pr\tA\tB\tclass\tedges\tfloor\tfloor_fast_secs\tfloor_result\tblocked_kind\tclassify_secs\n'; cat "$S/rows.tsv"; } | atomic_write "$out" || exit 2
+    printf 'replay main=%s limit=%s out=%s\n' "$main12" "$limit" "$out"
+    if [ "$wit" = none ]; then printf 'T1 witness NOT-EVALUATED (disabled)\n'; t1_rc=2
+    else
+        # shellcheck disable=SC2086
+        replay_witness $wit || t1_rc=$?
+    fi
+    replay_stats "$S/rows.tsv" || stats_rc=$?
+    if [ "$recall" = on ]; then replay_recall "$nwo" "$def" || t7_rc=$?; else printf 'T7 recall NOT-EVALUATED (disabled)\n'; t7_rc=2; fi
+    if [ "$t1_rc" -eq 1 ] || [ "$stats_rc" -eq 1 ] || [ "$t7_rc" -eq 1 ]; then echo "REPLAY MISS"; exit 1; fi
+    if [ "$t1_rc" -ne 0 ] || [ "$stats_rc" -ne 0 ] || [ "$t7_rc" -ne 0 ]; then echo "REPLAY INCOMPLETE"; exit 2; fi
+    echo "REPLAY PASS"
+    exit 0
 }
 
 case "${1:-}" in
