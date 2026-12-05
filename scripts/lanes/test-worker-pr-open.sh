@@ -7,7 +7,7 @@
 #
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
-unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-pr-open.sh"
@@ -270,9 +270,10 @@ err_cb2=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PA
 assert_eq "a partial body with no remainder is refused" "1" "$rc_cb2"
 contains "the partial refusal names the Remaining syntax" "$err_cb2" "Remaining:"
 CB_HANDED="$TMP_ROOT/cb-handed.txt"
-printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice two: deferred -> ACME-9\n' > "$CB_HANDED"
-HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_HANDED" >/dev/null 2>&1; rc_cb3=$?
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice two: deferred -> ACME-9\n' > "$CB_HANDED" || fail "write the hand-off fixture"
+err_cb3=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_HANDED" 2>&1 >/dev/null); rc_cb3=$?
 assert_eq "a partial body whose every ask is handed off is refused" "1" "$rc_cb3"
+contains "the hand-off refusal names the hand-off" "$err_cb3" "deferred to another ticket"
 CB_REMAIN="$TMP_ROOT/cb-remain.txt"
 printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\nRemaining: slice two\n' > "$CB_REMAIN"
 HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_REMAIN" >/dev/null 2>&1; rc_cb4=$?
