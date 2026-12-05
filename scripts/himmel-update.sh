@@ -1148,7 +1148,11 @@ offer_retired_plugin_removal() {
     local script="$ROOT/scripts/machine-setup/remove-retired-plugin.sh"
     [ -f "$script" ] || return 0
     if [ "$mode" = apply ]; then
-        bash "$script" || true
+        if [ "$UPD_TTY_OUT" = 1 ] && [ -t 0 ] && { : >&8; } 2>/dev/null; then
+            bash "$script" >&8 || true
+        else
+            bash "$script" || true
+        fi
     else
         bash "$script" --advisory-only || true
     fi
@@ -3415,7 +3419,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated"
+    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }

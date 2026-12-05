@@ -113,10 +113,18 @@ echo "Test 21: concise default vs -vvv, and the always-on install log"
 make_repo_channel
 git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
 T21_LOGS="$TMP/t21-logs"
-upd() { HIMMEL_UPDATE_LOG_DIR="$T21_LOGS" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1 || true; }
+upd() {
+    local rc=0 o
+    o=$(HIMMEL_UPDATE_LOG_DIR="$T21_LOGS" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc=$?
+    printf '%s\n@rc=%s\n' "$o" "$rc"
+}
+upd_rc() { printf '%s\n' "$1" | sed -n 's/^@rc=//p' | tail -n 1; }
 concise=$(upd --check)
 verbose=$(upd --check -vvv)
 long_form=$(upd --check --verbose)
+assert_eq "default --check exits 0" "0" "$(upd_rc "$concise")"
+assert_eq "-vvv --check exits 0" "0" "$(upd_rc "$verbose")"
+assert_eq "--verbose --check exits 0" "0" "$(upd_rc "$long_form")"
 assert_contains "default: keeps the status table" "==> update chain status" "$concise"
 assert_lacks "default: drops a routine no-op section" "==> himmel-marketplace plugin install-state" "$concise"
 assert_contains "-vvv: prints the routine section" "==> himmel-marketplace plugin install-state" "$verbose"
@@ -131,7 +139,11 @@ assert_contains "a concise run still logs the full transcript" "==> himmel-marke
 assert_eq "latest log exists" "yes" "$([ -f "$T21_LOGS/himmel-update-latest.log" ] && echo yes || echo no)"
 assert_eq "latest log is mode 0600" "600" "$(file_mode "$T21_LOGS/himmel-update-latest.log")"
 only_out=$(upd --only plugins)
+assert_eq "--only plugins exits 0" "0" "$(upd_rc "$only_out")"
 assert_contains "--only prints the chosen step in full" "==> himmel-marketplace plugin install-state" "$only_out"
+only_log=$(printf '%s\n' "$only_out" | sed -n 's/^log: \([^ ]*\).*/\1/p' | head -n 1)
+assert_eq "latest log is the last run's transcript" "same" "$(cmp -s "$only_log" "$T21_LOGS/himmel-update-latest.log" && echo same || echo differ)"
+assert_eq "latest log is not empty" "yes" "$([ -s "$T21_LOGS/himmel-update-latest.log" ] && echo yes || echo no)"
 
 echo "Test 22: colour only on a colour terminal, never with NO_COLOR / --no-color / a pipe"
 piped=$(upd --check)
@@ -219,7 +231,11 @@ export STUB_SYSTEMCTL_CALLS="$TMP/t24-systemctl.calls"
 cat > "$STUB_BIN/systemctl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_SYSTEMCTL_CALLS"
-[ "${1:-}" != "--user" ] || shift
+[ "${1:-}" = "--user" ] || { echo "stub systemctl: --user is required" >&2; exit 64; }
+shift
+case "${1:-}" in
+    cat|is-active|restart) [ "${2:-}" = telegram-bridge.service ] || { echo "stub systemctl: unexpected unit" >&2; exit 64; } ;;
+esac
 case "${1:-}" in
     cat) [ "${STUB_UNIT_INSTALLED:-1}" = 1 ] ;;
     is-active)
@@ -354,6 +370,28 @@ assert_contains "failed sudo: row is failed" "afk_helper  *failed" "$afk_out"
 afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 afk --only afk_helper) || afk_rc=$?
 assert_eq "fresh helper: sudo is never run" "" "$(cat "$STUB_SUDO_CALLS")"
 assert_lacks "fresh helper: says nothing" "OLDER" "$afk_out"
+
+echo "Test 26: the retired-plugin removal prompt keeps a terminal stdout"
+mkdir -p "$CHECKOUT_DIR/scripts/machine-setup"
+cat > "$CHECKOUT_DIR/scripts/machine-setup/remove-retired-plugin.sh" <<'STUB'
+#!/usr/bin/env bash
+if [ -t 1 ]; then echo tty > "$T26_MARK"; else echo notty > "$T26_MARK"; fi
+STUB
+chmod +x "$CHECKOUT_DIR/scripts/machine-setup/remove-retired-plugin.sh"
+export T26_MARK="$TMP/t26-mark"
+rm -f "$T26_MARK"
+t26_rc=0
+HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+    python3 -I -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 || t26_rc=$?
+assert_eq "terminal update: exits 0" "0" "$t26_rc"
+assert_eq "terminal update: the child sees a terminal stdout" "tty" "$(cat "$T26_MARK" 2>/dev/null)"
+rm -f "$T26_MARK"
+t26_rc=0
+HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+    bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 </dev/null || t26_rc=$?
+assert_eq "piped update: exits 0" "0" "$t26_rc"
+assert_eq "piped update: the child sees no terminal" "notty" "$(cat "$T26_MARK" 2>/dev/null)"
 
 
 echo
