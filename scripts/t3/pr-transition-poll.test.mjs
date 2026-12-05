@@ -963,4 +963,5 @@ test('the poller records the epoch of the chief a PR routes to, and the rate rem
   assert.equal(poll(fx, T0), 0);
   assert.equal(readState(fx).open['acme/app'][7].routed_epoch, 3);
   assert.equal(readHb(fx).rate_remaining, 4985);
+  assert.ok(ghCalls(fx).some((c) => c.includes('after:') && c.includes('rateLimit{cost remaining}')), 'the follow-up query asks for the remaining quota');
 });

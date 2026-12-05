@@ -551,7 +551,7 @@ export function pollOnce(cfg) {
         if (page >= MAX_PAGES) { hb.truncated += 1; break; }
         let next;
         try {
-          next = gql(cfg, `query{rateLimit{cost} r: ${repoSel(nwo)}{pullRequests(states:OPEN,first:50,after:${JSON.stringify(more.pageInfo.endCursor)},orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE} nodes{${PR_FIELDS}}}}}`).r.pullRequests;
+          next = gql(cfg, `query{rateLimit{cost remaining} r:${repoSel(nwo)}{pullRequests(states:OPEN,first:50,after:${JSON.stringify(more.pageInfo.endCursor)},orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE} nodes{${PR_FIELDS}}}}}`).r.pullRequests;
           if (!Array.isArray(next.nodes)) throw new Error('no page');
         } catch { hb.truncated += 1; break; }
         more = next;
