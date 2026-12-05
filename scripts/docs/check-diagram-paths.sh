@@ -118,7 +118,7 @@ check_page() {
             case "$tok" in
               */) report "$page:$lineno: '$tok' is not under a repo root; name the full path" ;;
               *)
-                if printf '%s\n' "$last" | grep -Eq "^[A-Za-z0-9_.*-]+\.($EXT)$"; then
+                if [[ $last =~ ^[A-Za-z0-9_.*-]+\.($EXT)$ ]]; then
                   report "$page:$lineno: '$tok' is not under a repo root; name the full path"
                 fi
                 ;;
@@ -127,7 +127,7 @@ check_page() {
           fi
           ;;
         *)
-          if printf '%s\n' "$tok" | grep -Eq "^[A-Za-z0-9_.-]+\.($EXT)$"; then
+          if [[ $tok =~ ^[A-Za-z0-9_.-]+\.($EXT)$ ]]; then
             if [ -e "$ROOT/$tok" ]; then
               checked=$((checked + 1))
             else
