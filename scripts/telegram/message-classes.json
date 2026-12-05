@@ -142,13 +142,9 @@
     },
     {
       "kind": "afk-grant-approved",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/lib/afk-sudo-request",
-      "pin": "next identical call runs once\" afk-grant-approved",
-      "on-alert": {
-        "do": "info",
-        "why": "an outcome the operator just caused; the chief gets the same line in its bridge inbox"
-      }
+      "pin": "next identical call runs once\" afk-grant-approved"
     },
     {
       "kind": "afk-grant-denied",
@@ -172,13 +168,9 @@
     },
     {
       "kind": "claude-only-clear",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/cr/clear-review-marker.sh",
-      "pin": "_mba_send \"$_fca_chat\" \"$_fca_msg\" claude-only-clear",
-      "on-alert": {
-        "do": "info",
-        "why": "a record of a completed action"
-      }
+      "pin": "_mba_send \"$_fca_chat\" \"$_fca_msg\" claude-only-clear"
     },
     {
       "kind": "cache-health",
@@ -192,12 +184,8 @@
     },
     {
       "kind": "failure-review",
-      "class": "monitor",
-      "sender": "scripts/eval/worker-digest/failure_review.py",
-      "on-alert": {
-        "do": "info",
-        "why": "the daily digest; its router already files the tickets"
-      }
+      "class": "silent",
+      "sender": "scripts/eval/worker-digest/failure_review.py"
     },
     {
       "kind": "upstream-watch",
@@ -885,13 +873,9 @@
     },
     {
       "kind": "critic-floor-only",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/cr/critic-panel.sh",
-      "pin": "critic_loud_alert codex-exhausted critic-floor-only",
-      "on-alert": {
-        "do": "info",
-        "why": "the Claude floor reviewed the PR, so the review counts; the line records that no other critic answered"
-      }
+      "pin": "critic_loud_alert codex-exhausted critic-floor-only"
     },
     {
       "kind": "critic-no-review",
