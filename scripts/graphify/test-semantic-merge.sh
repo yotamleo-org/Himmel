@@ -72,14 +72,14 @@ ids() { python3 "$REPORT" "$1" | cut -d'|' -f1; }
 unrestore_case() {
   local d="$WS/u$1"; mkdir -p "$d"
   python3 "$FIXTURE" "$d/graph.json" "$2" -
-  python3 "$MERGE" unrestore --out "$d" 2>/dev/null
+  python3 "$MERGE" unrestore --out "$d" 2>/dev/null || fail "unrestore $1 exited non-zero"
   UROOT="$d"
 }
 
 echo "T1: unrestore sets aside an evidence-free unlocated ghost that has a located twin"
 unrestore_case 1 base
 got="$(python3 "$REPORT" "$UROOT/graph.json")"
-[ "$got" = "doc,twin | doc>twin:references | " ] && pass "T1 ghost, its edges and its hyperedge set aside" || fail "T1 got: $got"
+[ "$got" = "doc,twin | doc>twin:mentions,doc>twin:references | doc,twin" ] && pass "T1 ghost folded into its twin, no relationship lost" || fail "T1 got: $got"
 
 echo "T2: unrestore keeps a ghost with independent evidence"
 unrestore_case 2 evidence
@@ -103,7 +103,7 @@ merge_case() {
   python3 "$FIXTURE" "$d/out/graph.json" "$2" "$d/scratch/graphify-out/graph.json"
   printf 'doc\n' > "$d/scratch/docs/migration/renamed-identifiers.md"
   printf '{"batch": ["docs/migration/renamed-identifiers.md"], "deleted": [], "changed_total": 1, "backlog": 0}' > "$d/plan.json"
-  python3 "$MERGE" merge --name t --out "$d/out" --scratch "$d/scratch" --plan "$d/plan.json" >/dev/null 2>&1
+  python3 "$MERGE" merge --name t --out "$d/out" --scratch "$d/scratch" --plan "$d/plan.json" >/dev/null 2>&1 || fail "merge $1 exited non-zero"
   MROOT="$d/out"
 }
 

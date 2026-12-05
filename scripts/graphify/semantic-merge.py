@@ -436,10 +436,10 @@ def cmd_unrestore(a):
     graph_path = os.path.join(a.out, "graph.json")
     g = load_json(graph_path)
     ekey = "edges" if "edges" in g and "links" not in g else "links"
+    folded = fold_ghosts(g, ekey)
     gone = {n.get("id") for n in g.get("nodes", [])
             if n.get("_origin") == "semantic" and n.get("_restored")}
-    gone |= set(ghost_twins(g.get("nodes", [])))
-    if not gone:
+    if not (gone or folded):
         return
     g["nodes"] = [n for n in g["nodes"] if n.get("id") not in gone]
     g[ekey] = [e for e in g.get(ekey, [])
@@ -448,7 +448,10 @@ def cmd_unrestore(a):
         g["hyperedges"] = [h for h in g["hyperedges"]
                            if not (h.get("_origin") == "semantic" and set(h.get("nodes", [])) & gone)]
     write_json_atomic(graph_path, g)
-    print("semantic-merge: set aside %d restored semantic node(s) for the rebuild" % len(gone), file=sys.stderr)
+    if gone:
+        print("semantic-merge: set aside %d restored semantic node(s) for the rebuild" % len(gone), file=sys.stderr)
+    if folded:
+        print("semantic-merge: folded %d unlocated duplicate semantic node(s) into their located twins" % folded, file=sys.stderr)
 
 
 def cmd_restore(a):
