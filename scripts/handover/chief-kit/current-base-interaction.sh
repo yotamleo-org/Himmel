@@ -11,8 +11,8 @@
 # Everything runs in a scratch repo under the himmel temp root whose object store is the
 # anchor's (alternates); the anchor's refs and objects are never written. Run it by the
 # anchor's literal path. `prove` is chief-only. Exit codes:
-#   0 ok / PASS / a classification printed   1 FAIL (a control-confirmed interaction red)
-#   2 UNKNOWN or BLOCKED-retry               3 caller refused
+#   0 ok / PASS / a classification printed   1 FAIL (a control-confirmed red), a status refusal, a replay miss
+#   2 UNKNOWN, BLOCKED-retry, usage error    3 caller refused
 #   4 BLOCKED-env, -structural or -budget    5 CONFLICT (behind-main path)
 # A floor over 10 suites or 120s estimated is BLOCKED-budget: it is not run, and the PR falls back to a merge of main.
 #
@@ -176,10 +176,10 @@ parse_delta() {
             } else if (st ~ /^D/) print $0 > (pre ".gone")
             else print $0 > (pre ".cur")
             if (got == need) pend = 0
-        }'
-    LC_ALL=C sort -u "$W/$1.gone" -o "$W/$1.gone"
-    LC_ALL=C sort -u "$W/$1.cur" -o "$W/$1.cur"
-    LC_ALL=C sort -u "$W/$1.cur" "$W/$1.gone" > "$W/$1.all"
+        }' || return 1
+    LC_ALL=C sort -u "$W/$1.gone" -o "$W/$1.gone" || return 1
+    LC_ALL=C sort -u "$W/$1.cur" -o "$W/$1.cur" || return 1
+    LC_ALL=C sort -u "$W/$1.cur" "$W/$1.gone" > "$W/$1.all" || return 1
 }
 
 bounded_dm() {
@@ -302,6 +302,7 @@ classify_core() {
     cat "$W/x3.hit" >> "$W/floor.raw"
     { cat "$W/x1"; awk -F'\t' '{ print $1 }' "$W/x2.pairs" | { grep -vE "$SUITE_RE" || true; }; } | LC_ALL=C sort -u > "$W/f2.targets"
     if [ -s "$W/f2.targets" ]; then
+        : > "$W/f2.out" || { uk scan-failed; return 1; }
         bounded_dm "$TP" "$W/tp.suites" "$W/f2.targets" > "$W/f2.out" 2>/dev/null
         ! dm_bad || return 1
         awk -F'\t' '{ print $1 }' "$W/f2.out" >> "$W/floor.raw"
@@ -399,7 +400,7 @@ rec_matches() {
     [ "$(rec_field "$f" judge_qid)" = "$judge" ] || return 1
     cid=$(classifier_id) || return 1
     [ "$(rec_field "$f" classifier_id)" = "$cid" ] || return 1
-    if [ "$base" = "$B" ]; then
+    if [ "$base" = "$B" ] && [ -n "$T" ]; then
         [ "$(rec_field "$f" combined_tree_sha)" = "$T" ] || return 1
         [ "$(rec_field "$f" floor_sha256)" = "$(floor_sha)" ] || return 1
     fi

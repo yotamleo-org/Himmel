@@ -544,6 +544,11 @@ fx_co pr1; fx_append scripts/lib/hub.sh '# h'; fx_pr 1
 fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"
 hx prove 1 "$H"
 check "(af) three suites at 30s are within budget and run" "$(kv result)" PASS
+PSHA=$( { sha256sum "$(recpath 1 "$H" "$B")" 2>/dev/null || shasum -a 256 "$(recpath 1 "$H" "$B")"; } | cut -d' ' -f1)
+hx status 1 "$H" --b0 "$B" --proof "proof:$PSHA"
+check "(af) a proof at the unchanged base is accepted" "$RC" 0
+hx status 1 "$H" --b0 "$B" --proof "proof:0000"
+check "(af) a proof with the wrong hash is refused" "$RC" 1
 
 echo "== (ag) an option with no value refuses instead of looping =="
 hx status 1 "$H1" --b0
