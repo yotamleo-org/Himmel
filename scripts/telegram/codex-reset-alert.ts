@@ -12,7 +12,7 @@
 // ${CODEX_RESET_ALERT_STATE:-~/.himmel/state/codex-reset-alert.json}; a failed or
 // refused send records nothing, so the next run retries. Always exits 0.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,14 @@ function drop(path: string): void {
   }
 }
 
+function dropFile(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    return;
+  }
+}
+
 function recordWindow(path: string, resetsAt: string): void {
   const tmp = `${path}.${process.pid}`;
   try {
@@ -65,25 +73,35 @@ function recordWindow(path: string, resetsAt: string): void {
     writeFileSync(tmp, `${JSON.stringify({ resets_at: resetsAt })}\n`);
     renameSync(tmp, path);
   } catch {
-    drop(tmp);
+    dropFile(tmp);
   }
 }
 
-function takeLock(lock: string): boolean {
+type Lock = "held" | "open" | "busy";
+
+const isFresh = (path: string): boolean => Date.now() - statSync(path).mtimeMs < LOCK_STALE_MS;
+
+function takeLock(lock: string): Lock {
   try {
     mkdirSync(dirname(lock), { recursive: true });
     mkdirSync(lock);
-    return true;
+    return "held";
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") return true;
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") return "open";
   }
+  const aside = `${lock}.stale.${process.pid}`;
   try {
-    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS) return false;
-    rmSync(lock, { recursive: true, force: true });
+    if (isFresh(lock)) return "busy";
+    renameSync(lock, aside);
+    if (isFresh(aside)) {
+      renameSync(aside, lock);
+      return "busy";
+    }
+    drop(aside);
     mkdirSync(lock);
-    return true;
+    return "held";
   } catch {
-    return false;
+    return "busy";
   }
 }
 
@@ -117,7 +135,8 @@ export function runCodexResetAlert({
   if (used < thresholdPct(env)) return "below";
   const path = statePath(env);
   const lock = `${path}.lock`;
-  if (!takeLock(lock)) return "busy";
+  const held = takeLock(lock);
+  if (held === "busy") return "busy";
   try {
     if (alertedWindow(path) === resetsAt) return "suppressed";
     let delivered = false;
@@ -130,7 +149,7 @@ export function runCodexResetAlert({
     recordWindow(path, resetsAt);
     return "sent";
   } finally {
-    drop(lock);
+    if (held === "held") drop(lock);
   }
 }
 
