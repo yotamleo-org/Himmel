@@ -616,12 +616,6 @@ test("the Fleet refuses T3 counts whose totals contradict the provider-role grou
   }
 });
 
-test("the Fleet shows the T3 section even when the count source is unavailable and the thread list is empty", () => {
-  const src = readFileSync(join(import.meta.dir, "../agui-web/src/Fleet.tsx"), "utf8");
-  const condition = src.match(/\{(fleet[^\n]*?) && <Section id="t3-threads"/)![1];
-  expect(new Function("fleet", `return Boolean(${condition})`)({ t3Counts: null, t3Threads: [] })).toBe(true);
-});
-
 test("a wrapper owned by a T3 provider is that thread's (kind t3), not an orphan", async () => {
   const reader = t3Reader({ threads: [T3_ROW("t-run", { pids: [4247] })], owned: [{ pid: 4247, thread: "t-run" }, { pid: 4248, thread: null }] });
   const { port, dir } = boot({ CONFIG_UI_T3_THREADS: reader });

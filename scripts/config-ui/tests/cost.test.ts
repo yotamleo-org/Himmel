@@ -231,7 +231,7 @@ test("cost: before the first read lands the page says loading, and after a faile
 });
 
 const T3_DAY = "2026-11-24";
-type T3Turn = { thread: string; driver: string; model?: string; runModel?: string; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
+type T3Turn = { thread: string; driver: string; model?: unknown; runModel?: unknown; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
 function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
   const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -320,6 +320,14 @@ test("cost: a multi-model turn keeps its tokens but is not priced at one model's
 test("cost: empty usage and run model fields fall through to the valid legacy session model", () => {
   const { env } = makeT3Home([
     { thread: "legacy", driver: "codex", session: "gpt-6.1-sol", runModel: "", at: T3_DAY, usage: { ...use(100_000, 0, 0, 10_000), models: [""] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
+});
+
+test("cost: non-string model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", model: 17, runModel: { invalid: true }, session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: [42] } },
   ], { legacy: "Legacy" });
   expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
 });

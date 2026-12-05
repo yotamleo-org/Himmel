@@ -7,6 +7,29 @@ import { aguiStaleWarning, rebuildAguiIfStale, startServer } from "../server";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 
+test("the rendered Fleet distinguishes unavailable, empty and populated T3 counts", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { FleetPage } from "./src/Fleet";
+    globalThis.location = { hash: "" };
+    const render = (t3Counts) => renderToStaticMarkup(createElement(FleetPage, {
+      token: "fixture", state: { fleet: { census: "ok", generatedAt: 0, sessions: [], t3Counts, t3Threads: [] }, error: null }
+    }));
+    console.log(JSON.stringify([
+      render(null),
+      render({ total: 0, byProvider: {}, byRole: {}, byProviderRole: {} }),
+      render({ total: 3, byProvider: { codex: 3 }, byRole: { chief: 2, judge: 1 }, byProviderRole: { codex: { chief: 2, judge: 1 } } }),
+    ]));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  const [missing, empty, populated] = JSON.parse(r.stdout.toString());
+  expect(missing).toContain("T3 provider and role counts unavailable.");
+  expect(empty).toContain("0 live T3 threads.");
+  expect(populated).toContain('aria-label="Live T3 threads by provider and role"');
+  expect(populated).toContain('<th scope="row">codex</th><td>2</td><td>1</td><td>3</td>');
+});
+
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const BIN = join(import.meta.dir, "..", "..", "himmelctl", "bin.js");
 const TOKEN = "t".repeat(64);
