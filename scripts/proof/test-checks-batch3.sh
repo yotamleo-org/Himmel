@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-checks-batch3.sh — the batch 3 check scripts under scripts/proof/checks/himmel: the file
-# contract of each, and fixture runs of each per outcome (pass, fail, not yet) on a fixed clock.
-# Exit: 0 = all pass, 1 = a case failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,8 +44,8 @@ mkdir -p "$FAKE"
 PATHX="$FAKE:$JQDIR:/usr/bin:/bin"
 DAY=86400
 set_now() {
-    # shellcheck disable=SC2016
-    printf '#!/bin/sh\nif [ "$1" = "-u" ] && [ "$2" = "+%%s" ]; then echo %s; else exec "%s" "$@"; fi\n' "$1" "$DATE_BIN" > "$FAKE/date"
+    local d='$'
+    printf '#!/bin/sh\nif [ "%s1" = "-u" ] && [ "%s2" = "+%%s" ]; then echo %s; else exec "%s" "%s@"; fi\n' "$d" "$d" "$1" "$DATE_BIN" "$d" > "$FAKE/date"
     chmod +x "$FAKE/date"
 }
 TNOW=1796900000
