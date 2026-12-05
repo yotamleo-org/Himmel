@@ -178,6 +178,16 @@ assert_lacks "the log redacts the words after an unterminated single quote" "tai
 assert_contains "the log keeps a redacted quoted entry" "password=\*\*\*" "$(cat "$t23_log")"
 assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
 
+mkdir -p "$TMP/t23b-bin"
+printf '#!/bin/sh\ncase "$*" in *mode=out*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$TMP/t23b-bin/awk"
+chmod +x "$TMP/t23b-bin/awk"
+t23b_rc=0
+t23b_out=$(PATH="$TMP/t23b-bin:$PATH" HIMMEL_UPDATE_LOG_DIR="$TMP/t23b-logs" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugins 2>&1) || t23b_rc=$?
+assert_eq "an unusable awk does not stop the update" "0" "$t23b_rc"
+assert_contains "an unusable awk is named in a warning" "this awk cannot run the output filter" "$t23b_out"
+assert_contains "an unusable awk still prints the step" "==> himmel-marketplace plugin install-state" "$t23b_out"
+assert_eq "an unusable awk writes no log" "no" "$([ -d "$TMP/t23b-logs" ] && echo yes || echo no)"
+
 echo "Test 24: telegram-bridge.service restarts on telegram changes, skips when absent"
 STUB_BIN="$TMP/t24-bin"
 mkdir -p "$STUB_BIN"

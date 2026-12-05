@@ -527,7 +527,8 @@ the verbosity, to `~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log` (mode
 `~/.himmel/logs/himmel-update-latest.log`. The first line of the output is the
 log path; a failed run ends with a red `✗ himmel-update failed … full log:`
 line naming it. The log redacts `key=value` secrets (api key, token, secret,
-password), `Bearer` tokens and GitHub or Slack token prefixes, but it is a
+password; a quoted value hides the rest of its line), `Bearer` tokens and GitHub
+or Slack token prefixes, but it is a
 transcript of what the steps printed: do not paste it anywhere without reading
 it first. `HIMMEL_UPDATE_LOG_DIR` moves the directory. Logs are not pruned.
 
