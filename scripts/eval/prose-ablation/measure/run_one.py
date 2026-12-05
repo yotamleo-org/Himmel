@@ -7,11 +7,11 @@ any arm but the pilot's C (it must name the arm-paths file and the task prompt),
 one-commit repo, the launch plan and its isolation checks, the run, the leak audit. A plan that fails an
 isolation check is never launched. A real run exits 0 only when it finished with no leak; one that
 failed or leaked exits 1 and is not marked done. Starting the same (task, arm, rep) again moves the
-unfinished run to <run>.discarded first; a lock file refuses a second launcher while one is alive.
+unfinished run to <run>.discarded first; a kernel lock on <run>.lock refuses a second launcher while one is alive.
 --dry-run builds and checks the plan, bills nothing and exits 0.
 """
 # billed-opt-in: HIMMEL_BILLED_OK
-import atexit
+import fcntl
 import json
 import os
 import shutil
@@ -33,28 +33,19 @@ def preflight(himmel):
     return "NO-VERDICT" if p.returncode != 0 or not lines else lines[-1]
 
 
+HELD = []
+
+
 def take_lock(path):
-    """One launcher per (task, arm, rep): a second one would move a live run aside and bill the same run twice."""
+    """One launcher per (task, arm, rep): a second one would move a live run aside and bill the same run twice.
+    A kernel lock on the file: it dies with its process, so there is no stale lock to reclaim."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    mine = f"{path}.{os.getpid()}"
-    with open(mine, "w") as f:
-        f.write(str(os.getpid()))
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        for _ in range(2):
-            try:
-                os.link(mine, path)
-            except FileExistsError:
-                with open(path) as f:
-                    owner = f.read().strip()
-                if owner.isdigit() and os.path.exists(f"/proc/{owner}"):
-                    sys.exit(f"{path}: run_one.py pid {owner} is already running this run")
-                os.remove(path)
-                continue
-            atexit.register(lambda: os.path.exists(path) and os.remove(path))
-            return
-        sys.exit(f"{path}: could not take the run lock")
-    finally:
-        os.remove(mine)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"{path}: another run_one.py holds the lock for this run")
+    HELD.append(fd)
 
 
 def main(argv):

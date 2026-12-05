@@ -2,6 +2,7 @@
 
 Each check refuses a planted violation and passes the clean case. Run through test-measure.sh.
 """
+import fcntl
 import json
 import os
 import subprocess
@@ -260,10 +261,13 @@ class LeakAuditTest(unittest.TestCase):
         unanswered = self.audit([ev_tool("Read", "t1", file_path=self.REPO + "/docs/gone.md")])
         self.assertTrue(any("removed" in x for x in unanswered["leaks"]), "no error seen: counts as opened")
 
-    def test_a_compound_command_that_failed_late_still_counts_its_reads(self):
-        r = self.audit([ev_tool("Bash", "t1", command="cat docs/gone.md && ls /nowhere"), ev_result("t1", True, "No such directory")])
-        self.assertTrue(any("removed" in x for x in r["leaks"]), r["leaks"])
-        self.assertIn("docs/gone.md", r["read_md"])
+    def test_a_failed_compound_command_is_unclear_not_a_leak_and_not_dropped(self):
+        r = self.audit([ev_tool("Bash", "t1", command="test -f docs/gone.md && cat docs/gone.md"), ev_result("t1", True, "exit 1")])
+        self.assertEqual(r["leaks"], [], "the command may have stopped before it read anything")
+        self.assertEqual(r["unclear_reads"], ["docs/gone.md"], "but the record keeps it for the reader")
+        done = self.audit([ev_tool("Bash", "t1", command="cat docs/gone.md && ls"), ev_result("t1", False, "text")])
+        self.assertTrue(any("removed" in x for x in done["leaks"]), done["leaks"])
+        self.assertEqual(done["unclear_reads"], [])
 
     def test_system_paths_and_relative_paths_are_not_leaks(self):
         r = self.audit([ev_tool("Read", file_path="/usr/lib/foo.txt"), ev_tool("Read", file_path="docs/kept.md")])
@@ -657,34 +661,30 @@ class RunOneDryRunTest(Tmp):
         again = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
         self.assertEqual(again.returncode, 0, "an unfinished run can be run again")
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "runs/hooks/B/1.discarded")))
-        write(self.tmp, "runs/hooks/B/1.lock", str(os.getpid()))
+        held = os.open(write(self.tmp, "runs/hooks/B/1.lock", ""), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)
         busy = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
         self.assertNotEqual(busy.returncode, 0, "a second launcher is refused while the first is alive")
-        self.assertIn("already running", busy.stderr)
+        self.assertIn("holds the lock", busy.stderr)
+        os.close(held)
+        free = subprocess.run(cmd_b, capture_output=True, text=True, env=env)
+        self.assertEqual(free.returncode, 0, "a lock left by a dead launcher does not block")
 
-    def test_a_live_run_holds_the_lock_and_a_stale_one_is_taken_over(self):
-        import run_one
-        lock = os.path.join(self.tmp, "runs", "t", "C", "1.lock")
-        os.makedirs(os.path.dirname(lock))
-        write(os.path.dirname(lock), "1.lock", str(os.getppid()))
-        with self.assertRaises(SystemExit) as live:
-            run_one.take_lock(lock)
-        self.assertIn("already running", str(live.exception))
-        write(os.path.dirname(lock), "1.lock", "999999999")
-        run_one.take_lock(lock)
-        self.assertEqual(read(lock), str(os.getpid()))
-        self.assertEqual(sorted(os.listdir(os.path.dirname(lock))), ["1.lock"], "the pid is written before the lock appears, and no temp file stays")
-
-    def test_a_finished_run_is_refused_under_the_lock(self):
+    def test_the_lock_is_taken_before_the_finished_check(self):
         trees, runs = os.path.join(self.tmp, "trees"), os.path.join(self.tmp, "runs")
         write(runs, "hooks/C/1/done", "")
+        held = os.open(write(runs, "hooks/C/1.lock", ""), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)
         write(self.tmp, "arm-paths.tsv", "path\tlane\ttask\tverdict\tarms\n")
         env = dict(os.environ, HOME=os.path.join(self.tmp, "home"), GIT_CONFIG_GLOBAL="/dev/null")
-        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "run_one.py"), "hooks", "C", "1", trees, runs, "--arm-paths",
-                            os.path.join(self.tmp, "arm-paths.tsv"), "--himmel", self.tmp, "--dry-run"], capture_output=True, text=True, env=env)
+        cmd = [sys.executable, "-I", os.path.join(HERE, "run_one.py"), "hooks", "C", "1", trees, runs, "--arm-paths",
+               os.path.join(self.tmp, "arm-paths.tsv"), "--himmel", self.tmp, "--dry-run"]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        self.assertIn("holds the lock", r.stderr, "a launcher that finds the lock taken stops there, whatever the run's state")
+        os.close(held)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("already done", r.stderr)
-        self.assertFalse(os.path.exists(os.path.join(runs, "hooks/C/1.lock")), "the lock is released on exit")
 
     def test_relative_dirs_still_isolate(self):
         trees, runs = os.path.join(self.tmp, "trees"), os.path.join(self.tmp, "runs")

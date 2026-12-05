@@ -56,7 +56,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
            "injected_instruction_files": set(), "hook_refusals": 0, "tool_calls": {},
            "first_turn_tokens": None, "usd": None, "turns": None, "is_error": None}
     leaks = []
-    opened, failed = {}, set()
+    opened, failed, compound, unclear = {}, set(), set(), set()
 
     run_real = os.path.realpath(run_dir)
 
@@ -93,9 +93,10 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
                     cmd = inp.get("command", "")
                     if real_home and real_home in cmd and run_dir not in cmd:
                         leaks.append(f"Bash names the operator's home: {cmd[:120]}")
-                    key = None if COMPOUND.search(cmd) else c.get("id")
+                    if COMPOUND.search(cmd):
+                        compound.add(c.get("id"))
                     for m in MD.findall(cmd):
-                        opened.setdefault(key, set()).add(_rel(m, repo))
+                        opened.setdefault(c.get("id"), set()).add(_rel(m, repo))
                 elif name == "Skill":
                     rec["skills_invoked"].append(inp.get("skill"))
         elif t == "user":
@@ -112,8 +113,11 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
             rec["turns"], rec["usd"], rec["is_error"] = ev.get("num_turns"), ev.get("total_cost_usd"), ev.get("is_error")
 
     for tid, rels in opened.items():
-        if tid is None or tid not in failed:
+        if tid not in failed:
             rec["read_md"] |= rels
+        elif tid in compound:
+            unclear |= rels
+    rec["unclear_reads"] = sorted(unclear - rec["read_md"])
     for p in sorted(rec["read_md"] & removed):
         leaks.append(f"opened a file its arm removed: {p}")
     for f in sorted(rec["injected_instruction_files"]):
