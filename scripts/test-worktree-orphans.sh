@@ -370,7 +370,7 @@ expect "9: --only reports the kept tree as not pruned (rc=1)" "$out" rc_is "$out
 expect "9: the tree with unknown untracked files is kept" "$out" is_dir "$WT_BIG"
 expect "9: the line names the first files and the overflow count" "$out" grepq "$big_line" -F "(+4995 more"
 expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $(( ${#big_line} - ${#WT_BIG} )) -le 200
-expect "9: classify + report under 2 seconds" "$out" test $((t1 - t0)) -le 2
+expect "9: classify + report under 2 seconds" "$out" test $((t1 - t0)) -le 1
 expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
 expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
 git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true

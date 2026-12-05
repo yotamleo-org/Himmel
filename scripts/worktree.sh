@@ -597,14 +597,14 @@ is_branch_mergeable_for_prune() {
 
 ignorable_artifact() {
     case "$1" in
-        AGENTS.md|*/AGENTS.md)                 return 5 ;;
-        package-lock.json|*/package-lock.json) return 5 ;;
-        *.pyc)                                 return 5 ;;
         .codex/*|*/.codex/*)                   return 0 ;;
         .tokensave/*|*/.tokensave/*)           return 0 ;;
         __pycache__/*|*/__pycache__/*)         return 0 ;;
         .vitest/*|*/.vitest/*)                 return 0 ;;
         node_modules/*|*/node_modules/*)       return 3 ;;
+        AGENTS.md|*/AGENTS.md)                 return 5 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
         .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
         .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
         .red-base/*)                           return 4 ;;
