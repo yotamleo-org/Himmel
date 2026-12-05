@@ -1182,6 +1182,23 @@ else
   fail "19-ledger: ledger missing id; rc=$rc19g ledger='$(cat "$sb19/pp/own-comments.tsv" 2>/dev/null)' output: $out19g"
 fi
 
+gh19h="$sb19/gh-19h"
+printf '#!/usr/bin/env bash\necho "posted, no link"\nexit 0\n' > "$gh19h"
+chmod +x "$gh19h"
+out19h=$(PR_POLL_STATE_DIR="$sb19/pp-h" GH_CMD="$gh19h" bash "$RUNNER" "$sb19" --pr 89 2>&1)
+rc19h=$?
+if [ "$rc19h" -eq 0 ] && grepq "$out19h" -F 'NOTE: after-report posted to PR #89' \
+   && grepq "$out19h" -F 'no comment id found' && [ ! -s "$sb19/pp-h/own-comments.tsv" ]; then
+  pass "19-ledger-b: unparseable gh output surfaces the recording error without failing the post"
+else
+  fail "19-ledger-b: rc=$rc19h output: $out19h"
+fi
+if ! grepq "$out19a" -F 'no comment id found'; then
+  pass "19-ledger-c: empty gh output records nothing and prints no recording error"
+else
+  fail "19-ledger-c: empty gh output printed a recording error: $out19a"
+fi
+
 gh19e="$sb19/gh-19e"
 mk_gh19 "$gh19e" 0
 rm -f "$sb19/gh.log"
