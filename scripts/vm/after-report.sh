@@ -460,8 +460,8 @@ if command -v "${GH_CMD:-gh}" >/dev/null 2>&1; then
     fi
     if _gh_report_out=$("${_gh_report_cmd[@]}" 2>/dev/null); then
         _own_comment_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/t3/pr-poll-own-comment.sh"
-        if [ -r "$_own_comment_helper" ]; then
-            bash "$_own_comment_helper" record "$_gh_report_out" vm-after-report "$PR" >/dev/null 2>&1 || true
+        if [ -n "$_gh_report_out" ] && [ -r "$_own_comment_helper" ]; then
+            bash "$_own_comment_helper" record "$_gh_report_out" vm-after-report "$PR" >/dev/null || true
         fi
         echo "NOTE: after-report posted to PR #$PR"
     else

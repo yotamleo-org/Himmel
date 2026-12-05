@@ -124,7 +124,7 @@ step "post a review finding: it must block"
 rj=$(mktemp "${TMPDIR:-/tmp}/e2e-review.XXXXXX") || exit 1
 printf '{"commit_id":"%s","event":"COMMENT","body":"canned e2e review","comments":[{"path":"canned.txt","line":1,"side":"RIGHT","body":"Canned finding."}]}\n' "$HEAD_SHA" > "$rj"
 review_out=$(gh api "repos/$REPO/pulls/$PR/reviews" --input "$rj") || { echo "review post failed" >&2; exit 1; }
-[ ! -r "$TREE/scripts/t3/pr-poll-own-comment.sh" ] || bash "$TREE/scripts/t3/pr-poll-own-comment.sh" record "$review_out" live-gate-e2e "$PR" >/dev/null 2>&1 || true
+[ -z "$review_out" ] || [ ! -r "$TREE/scripts/t3/pr-poll-own-comment.sh" ] || bash "$TREE/scripts/t3/pr-poll-own-comment.sh" record "$review_out" live-gate-e2e "$PR" >/dev/null || true
 rm -f "$rj"
 bash "$ANCHOR/scripts/cr/ledger-append.sh" avail --branch "$BRANCH" --head "$HEAD_SHA" --model canned-critic --status ok
 ready "$PR" "$HEAD_SHA"; rc=$?
