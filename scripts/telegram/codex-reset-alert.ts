@@ -5,9 +5,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readCodexBankValue } from "../lanes/codex-bank-value.mjs";
+import { BASH_BIN } from "./run";
 
 export type BankValue = { state: string; used_percent: number | null; resets_at: string | null };
-export type Outcome = "below" | "sent" | "suppressed" | "unreadable" | "send-failed";
+export type Outcome = "below" | "sent" | "suppressed" | "unreadable" | "send-failed" | "state-unwritable";
 type Env = Record<string, string | undefined>;
 
 const DEFAULT_PCT = 100;
@@ -44,6 +45,19 @@ function dropFile(path: string): void {
   }
 }
 
+function stateWritable(path: string): boolean {
+  const probe = `${path}.${process.pid}.probe`;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(probe, "");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    dropFile(probe);
+  }
+}
+
 function recordWindow(path: string, resetsAt: string): void {
   const tmp = `${path}.${process.pid}`;
   try {
@@ -58,7 +72,7 @@ function recordWindow(path: string, resetsAt: string): void {
 function sendViaSharedSender(env: Env): (text: string) => boolean {
   return (text) => {
     const script = '. "$1" && chat="$(_mba_operator_chat)" && [ -n "$chat" ] && _mba_send "$chat" "$2" "$3" && [ "${_MBA_REFUSED:-0}" != 1 ]';
-    const r = spawnSync("bash", ["-c", script, "_", join(HERE, "..", "lib", "merge-block-alert.sh"), text, KIND], {
+    const r = spawnSync(BASH_BIN, ["-c", script, "_", join(HERE, "..", "lib", "merge-block-alert.sh"), text, KIND], {
       env: { ...env, MERGE_BLOCK_ALERT_TIMEOUT_SECS: env.MERGE_BLOCK_ALERT_TIMEOUT_SECS ?? SEND_TIMEOUT_SECS } as NodeJS.ProcessEnv,
       stdio: "ignore",
       timeout: 15_000,
@@ -85,6 +99,7 @@ export function runCodexResetAlert({
   if (used < thresholdPct(env)) return "below";
   const path = statePath(env);
   if (alertedWindow(path) === resetsAt) return "suppressed";
+  if (!stateWritable(path)) return "state-unwritable";
   let delivered = false;
   try {
     delivered = send(alertText(used, resetsAt));
