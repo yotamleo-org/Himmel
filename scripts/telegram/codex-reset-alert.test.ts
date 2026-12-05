@@ -211,11 +211,11 @@ describe("serialized by flock -n on the state lock", () => {
       STUB_LOG: log,
     };
     const lock = `${env.CODEX_RESET_ALERT_STATE}.lock`;
-    const guarded = () => spawnSync("flock", ["-n", lock, "bun", script], { env, encoding: "utf8", timeout: 30_000 });
+    const guarded = () => spawnSync("flock", ["-n", "-F", lock, "bun", script], { env, encoding: "utf8", timeout: 30_000 });
     const holders: ReturnType<typeof spawn>[] = [];
     const holder = () =>
       new Promise<ReturnType<typeof spawn>>((resolve, reject) => {
-        const child = spawn("flock", ["-n", lock, "sh", "-c", "echo held; exec cat"], { env, stdio: ["pipe", "pipe", "ignore"] });
+        const child = spawn("flock", ["-n", "-F", lock, "sh", "-c", "echo held; exec cat"], { env, stdio: ["pipe", "pipe", "ignore"] });
         holders.push(child);
         child.once("error", reject);
         child.once("close", () => reject(new Error("the lock holder exited before it held the lock")));
