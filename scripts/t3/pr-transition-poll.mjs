@@ -360,7 +360,7 @@ function deliverNative(cfg, st, id, entry, now, hb) {
   const dir = `${entry.inbox}.wait.cp-events`;
   let cursor = 0;
   try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()); } catch { cursor = 0; }
-  if (!Number.isSafeInteger(cursor) || cursor < 0) cursor = 0;
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > 999999999999) cursor = 0;
   st.seq = Math.max(st.seq || 0, cursor, ...listEvents(dir).map((f) => Number(f.slice(0, 12))));
   for (const cls of ['p0', 'p1', 'ride']) {
     const members = mine.filter((i) => i.class === cls);

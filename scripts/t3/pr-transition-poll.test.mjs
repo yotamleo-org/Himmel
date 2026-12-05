@@ -621,19 +621,21 @@ test('overflow is judged per connection: a full reviews page does not mask misse
   assert.equal(r.out.some((o) => o.kind === 'NEW_HUMAN_COMMENT' && o.arg === 'overflow'), true);
 });
 
-test('an invalid event cursor restarts the sequence from the events on disk, never from Infinity', () => {
+test('an out-of-range event cursor restarts the sequence from the events on disk', () => {
   const fx = fixture();
   fx.inbox = join(fx.d, 'consoles', 'c.md');
   setChiefs(fx, { n1: { nwo: 'acme/app', mode: 'native-waiter', inbox: fx.inbox, state: 'active', epoch: 1, primary: true } });
   goLive(fx);
-  writeFileSync(`${fx.inbox}.wait.cp-cursor`, 'Infinity\n');
+  writeFileSync(`${fx.inbox}.wait.cp-cursor`, '1234567890123\n');
+  mkdirSync(`${fx.inbox}.wait.cp-events`, { recursive: true });
+  writeFileSync(join(`${fx.inbox}.wait.cp-events`, `${'1'.padStart(12, '0')}-${'a'.repeat(16)}.evt`), 'cp-event v1\n');
   respond(fx, { 'acme/app': { prs: [pr()] } });
   poll(fx, T0);
   respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
   poll(fx, T0 + 60);
-  const evts = readdirSync(`${fx.inbox}.wait.cp-events`);
-  assert.equal(evts.length, 1);
-  assert.match(evts[0], /^\d{12}-[0-9a-f]{16}\.evt$/);
+  const evts = readdirSync(`${fx.inbox}.wait.cp-events`).sort();
+  assert.equal(evts.length, 2);
+  assert.match(evts[1], /^000000000002-[0-9a-f]{16}\.evt$/);
 });
 
 test('an in-flight digest frozen for an earlier epoch of a chief is discarded, not resent to its successor', () => {
