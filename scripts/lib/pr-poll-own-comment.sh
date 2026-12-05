@@ -3,6 +3,7 @@
 _prc_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=prim.sh
 . "$_prc_dir/prim.sh"
+if ! { [ -r "$_prc_dir/../hooks/lib/hook-jq.sh" ] && . "$_prc_dir/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-poll-own-comment.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 _prc_append() { printf '%s' "$2" >> "$1"; }
 
