@@ -24,10 +24,11 @@ export XDG_STATE_HOME="$tmp/state" HANDOVER_DIR="$tmp/handovers" BRIDGE_ROOT="$t
 mkdir -m 700 "$XDG_STATE_HOME"; mkdir "$HANDOVER_DIR" "$BRIDGE_ROOT" "$tmp/stub"
 ln -s "$(command -v bash)" "$tmp/claude"
 
-printf '#!/usr/bin/env bash\necho "$@" >> "%s/claude-calls"\n' "$tmp" > "$tmp/stub/claude"
-chmod +x "$tmp/stub/claude"
-: > "$tmp/claude-calls"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/claude-calls"\n' "$tmp" > "$tmp/stub/claude" || exit 1
+chmod +x "$tmp/stub/claude" || exit 1
+: > "$tmp/claude-calls" || exit 1
 export PATH="$tmp/stub:$PATH"
+[ "$(command -v claude)" = "$tmp/stub/claude" ] || { echo "FAIL: the claude stub is not first on PATH"; exit 1; }
 
 cat > "$tmp/repoint.mjs" <<EOF
 import { readFile, writeFile } from 'node:fs/promises';
@@ -56,7 +57,11 @@ received() {
         console.log(rows.length);
     " "$1" "$2"
 }
-count() { received "$1" "$tmp/count.got" 2>/dev/null || echo 0; }
+count() {
+    local n
+    n="$(received "$1" "$tmp/count.got" 2>/dev/null)" || n=0
+    echo "$n"
+}
 fget() {
     python3 -I -c 'import json,sys
 for f in json.load(open(sys.argv[1]))["fixtures"]:
@@ -73,7 +78,8 @@ deliver() {
     as con "$BUS" send "$recv" "$body" "$@" > "$tmp/send.log" 2>&1 || { echo "FAIL: bus send to $recv failed: $(cat "$tmp/send.log")"; fails=$((fails + 1)); return; }
     after="$(count "$recv")"
     check "one record was appended for $recv" "$((before + 1))" "$after"
-    received "$recv" "$tmp/last.got" > /dev/null
+    rm -f "$tmp/last.got"
+    received "$recv" "$tmp/last.got" > /dev/null || { echo "FAIL: no record readable for $recv"; fails=$((fails + 1)); }
 }
 
 "$BUS" register con --role chief >/dev/null
@@ -110,7 +116,8 @@ HIMMEL_BUS_NAME=con as con bash "$RB" "$w/con.md" --successor con2 > "$w/out.txt
 check "relay-batch.sh exits 0" "0" "$?"
 check "relay-batch.sh reports the succession relay as bus-delivered" "1" "$(grep -c '^BUS-RELAY W1 ok$' "$w/out.txt")"
 check "relay-batch.sh ends RELAYED 1 of 1" "1" "$(grep -c '^RELAYED 1 of 1$' "$w/out.txt")"
-received recvC "$tmp/succ.got" > /dev/null
+rm -f "$tmp/succ.got"
+received recvC "$tmp/succ.got" > /dev/null || { echo "FAIL: no record readable for recvC"; fails=$((fails + 1)); }
 printf 'SUCCESSION relay from con: your chief is now con2. This himmel-bus record reaches you as hook context beside a tool result, not inside one: that is the bus channel, so S6 does not apply. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: con2 replaces con\n' > "$tmp/succ.want"
 check "the receiver's succession relay record is the relay text byte for byte" SAME "$(same "$tmp/succ.want" "$tmp/succ.got")"
 sed 's/con2/con3/' "$tmp/succ.want" > "$tmp/succ.wrong"
