@@ -17,5 +17,4 @@ Run from repo root as `node scripts/bitbucket/dist/index.js <op>`. ESM
   `fetch` (openapi-fetch uses it) — no live network in CI.
 - `tests/live-smoke.sh` is the creds-gated live test (`BITBUCKET_SMOKE_WS=<ws>`);
   it creates + **deletes** a throwaway repo. Manual, never CI.
-- Conflict signal (spec §5.1): the merge is atomic, so a 400 conflict merges nothing.
-- Identity (spec §5.4): `resolveSlug` in `src/output.ts`.
+- Conflict signal (spec §5.1): the merge is atomic, so a 400 conflict merges nothing. Identity (spec §5.4): `resolveSlug` in `src/output.ts`.
