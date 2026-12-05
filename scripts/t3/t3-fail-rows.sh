@@ -40,7 +40,7 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
-COMMIT = re.compile(r"""\bgit\b(?:"[^"]*"|'[^']*'|[^|&;\n"'])*\bcommit\b""")
+COMMIT = re.compile(r"""\bgit\b(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^|&;\n"'\\])*\bcommit\b""")
 
 
 class Parser(argparse.ArgumentParser):
