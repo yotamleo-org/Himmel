@@ -17,11 +17,11 @@ export function refuseRealPaths(paths) {
     join(home, '.claude'),
     join(home, '.t3'),
   ];
+  const under = (candidate) => real.some((root) => candidate === root || candidate.startsWith(`${root}/`));
   for (const path of Object.values(paths)) {
+    if (under(path)) throw new Error(`fixture path under a real directory: ${path}`);
     const resolved = realpathSync(existsSync(path) ? path : dirname(path));
-    if (real.some((root) => resolved === root || resolved.startsWith(`${root}/`))) {
-      throw new Error(`fixture path under a real directory: ${resolved}`);
-    }
+    if (under(resolved)) throw new Error(`fixture path under a real directory: ${resolved}`);
   }
 }
 

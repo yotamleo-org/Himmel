@@ -628,6 +628,15 @@ test('the suite refuses a fixture path under a real directory', async () => {
   assert.throws(() => refuseRealPaths({ sessionsDir: real }), /real directory/);
 });
 
+test('the suite refuses a fixture path under a real root whether or not it exists', async () => {
+  const { refuseRealPaths } = await import('./fixtures/world.mjs');
+  const home = userInfo().homedir;
+  for (const root of ['.claude', '.t3', join('.local', 'state')]) {
+    const absent = join(home, root, 'absent-fixture-dir', 'file');
+    assert.throws(() => refuseRealPaths({ registryPath: absent }), /real directory/);
+  }
+});
+
 test('G1 the resolver answers a JSON null line as an invalid frame and keeps serving', async () => {
   const input = new PassThrough();
   const output = new PassThrough();
