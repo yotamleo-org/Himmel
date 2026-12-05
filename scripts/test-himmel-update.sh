@@ -107,6 +107,7 @@ assert_lacks() {
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 ESC=$(printf '\033')
 unset NO_COLOR FORCE_COLOR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO HIMMEL_UPDATE_INTERACTIVE HIMMEL_UPDATE_LOGGING
+unset STUB_UNIT_INSTALLED STUB_UNIT_STATE STUB_STATE_SEQ STUB_RESTART_RC STUB_SUDO_RC
 
 echo "Test 21: concise default vs -vvv, and the always-on install log"
 make_repo_channel
@@ -121,8 +122,8 @@ assert_lacks "default: drops a routine no-op section" "==> himmel-marketplace pl
 assert_contains "-vvv: prints the routine section" "==> himmel-marketplace plugin install-state" "$verbose"
 assert_contains "--verbose: prints the routine section" "==> himmel-marketplace plugin install-state" "$long_form"
 assert_contains "-vvv: keeps the status table" "==> update chain status" "$verbose"
-assert_contains "default: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9]*\.log" "$concise"
-assert_contains "-vvv: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9]*\.log" "$verbose"
+assert_contains "default: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9-]*\.log" "$concise"
+assert_contains "-vvv: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9-]*\.log" "$verbose"
 concise_log=$(printf '%s\n' "$concise" | sed -n 's/^log: \([^ ]*\).*/\1/p' | head -n 1)
 assert_eq "log file exists" "yes" "$([ -f "$concise_log" ] && echo yes || echo no)"
 assert_eq "log file is mode 0600" "600" "$(file_mode "$concise_log")"
@@ -147,7 +148,12 @@ echo "Test 23: a failed update is red, names the log, and exits 1"
 make_repo_channel
 git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
-printf '#!/bin/sh\necho "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"\nexit 3\n' > "$TMP/t23-claude"
+cat > "$TMP/t23-claude" <<'STUB'
+#!/bin/sh
+echo "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"
+echo 'token="quotedsecret77"'
+exit 3
+STUB
 chmod +x "$TMP/t23-claude"
 T23_LOGS="$TMP/t23-logs"
 t23_rc=0
@@ -159,6 +165,7 @@ t23_log=$(find "$T23_LOGS" -name 'himmel-update-2*.log' | head -n 1)
 assert_contains "the log holds the failing step" "plugin marketplace update himmel" "$(cat "$t23_log")"
 assert_lacks "the log redacts key=value secrets" "hunter2secret99" "$(cat "$t23_log")"
 assert_lacks "the log redacts GitHub tokens" "ghp_abcdefghijklmnop1234" "$(cat "$t23_log")"
+assert_lacks "the log redacts quoted secrets" "quotedsecret77" "$(cat "$t23_log")"
 assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
 
 echo "Test 24: telegram-bridge.service restarts on telegram changes, skips when absent"
@@ -243,6 +250,7 @@ assert_contains "--check with a telegram change: says it would restart" "would r
 tg_rc=0; tg_out=$(STUB_UNIT_INSTALLED=0 tg) || tg_rc=$?
 assert_eq "full update pulling a telegram change, no unit: exits 0" "0" "$tg_rc"
 assert_lacks "full update pulling a telegram change, no unit: no restart" "restart" "$(tg_calls)"
+assert_contains "full update pulling a telegram change, no unit: row says skipped" "telegram  *skipped.*not installed" "$tg_out"
 
 git -C "$CHECKOUT_DIR" reset --quiet --hard HEAD~1
 tg_rc=0; tg_out=$(tg) || tg_rc=$?

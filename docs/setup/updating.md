@@ -516,7 +516,7 @@ are the same switches as environment variables.
 
 Colour: bold red for errors and failures, yellow for warnings and action
 needed, green for updated or OK, dim for unchanged or skipped. It is on only
-when stdout is a terminal. A pipe or file, `NO_COLOR` set to anything,
+when stdout is a terminal. A pipe or file, a non-empty `NO_COLOR`,
 `TERM=dumb` or `--no-color` gives output with no escape codes at all.
 `FORCE_COLOR=1` turns colour on for a pipe (`NO_COLOR` and `--no-color` still
 win).
@@ -549,7 +549,8 @@ The update refreshes three services itself, so there is no manual follow-up:
   `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
   `telegram-bridge.service` (user unit) is restarted and checked to still be
   active; `HIMMEL_TELEGRAM_CONFIRM_SECS` (default 3) sets the wait. A stopped
-  unit is left stopped, and a machine without the unit skips silently.
+  unit is left stopped, and a machine without the unit (or whose user bus does
+  not answer) gets a `skipped` row naming why while the update goes on.
   `--only telegram` restarts it whether or not the files changed, and says so
   when the unit is absent. `--check` only says `would restart`.
 

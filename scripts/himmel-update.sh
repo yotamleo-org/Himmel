@@ -1971,7 +1971,6 @@ update_telegram_bridge() {
         reason="$unit is not installed (or the user bus did not answer)"
     fi
     if [ -n "$reason" ]; then
-        [ "$mode" = "force" ] || return 0
         STATUS_telegram="skipped"; DETAIL_telegram="$reason — nothing restarted"
         return 0
     fi
@@ -2002,7 +2001,7 @@ update_telegram_bridge() {
         return 1
     fi
     echo "    restarted; $unit is active."
-    STATUS_telegram="updated"; DETAIL_telegram="telegram files changed; $unit restarted and active"
+    STATUS_telegram="updated"; DETAIL_telegram="$unit restarted and active"
     return 0
 }
 
@@ -3292,7 +3291,7 @@ Options (any position):
 
 Every real, --check and --only run writes its full transcript to
 ~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log (mode 0600, copied to
-himmel-update-latest.log) and prints that path at the end. --only prints the
+himmel-update-latest.log) and prints that path first, and again on failure. --only prints the
 chosen step's output in full.
 
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
@@ -3383,7 +3382,7 @@ BEGIN {
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
     RE_ALWAYS = "update chain status|himmel updated"
-    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*[^ \t\"']+"
+    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*[\"']?[^ \t\"']+"
     decided = 1; nbuf = 0; rules_only = 0
 }
 {
@@ -3442,9 +3441,9 @@ upd_finish() {
     exec 8>&- 9>&-
     rm -rf "$UPD_FIFO_DIR"
     if [ -n "$UPD_LOG" ]; then
-        if cp -f "$UPD_LOG" "$UPD_LATEST.tmp" 2>/dev/null; then
-            chmod 600 "$UPD_LATEST.tmp" 2>/dev/null
-            mv -f "$UPD_LATEST.tmp" "$UPD_LATEST" 2>/dev/null
+        if cp -f "$UPD_LOG" "$UPD_LATEST.$$" 2>/dev/null; then
+            chmod 600 "$UPD_LATEST.$$" 2>/dev/null
+            mv -f "$UPD_LATEST.$$" "$UPD_LATEST" 2>/dev/null
         fi
         if [ "$rc" -ne 0 ]; then
             upd_paint "1;31" "✗ himmel-update failed (exit $rc) — full log: $UPD_LOG" >&2
@@ -3467,13 +3466,18 @@ upd_setup_output() {
     ts=$(date +%Y%m%d-%H%M%S)
     if ( umask 077; mkdir -p "$dir" ) 2>/dev/null; then
         UPD_LOG="$dir/himmel-update-$ts.log"
-        [ ! -e "$UPD_LOG" ] || UPD_LOG="$dir/himmel-update-$ts-$$.log"
-        if ! ( umask 077; : > "$UPD_LOG" ) 2>/dev/null; then UPD_LOG=""; fi
+        if ! ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null; then
+            UPD_LOG="$dir/himmel-update-$ts-$$.log"
+            ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null || UPD_LOG=""
+        fi
         [ -z "$UPD_LOG" ] || chmod 600 "$UPD_LOG" 2>/dev/null || true
         UPD_LATEST="$dir/himmel-update-latest.log"
     fi
     base="$dir"
-    [ -n "$UPD_LOG" ] || base="${TMPDIR:-$HOME}"
+    if [ -z "$UPD_LOG" ]; then
+        base="${TMPDIR:-$HOME}"
+        upd_paint "33" "WARNING: no install log — could not create a file in $dir" >&2
+    fi
     UPD_FIFO_DIR=$(mktemp -d "$base/.himmel-update-fifo.XXXXXX" 2>/dev/null) || { UPD_LOG=""; return 0; } # prim-ok: the fifo dir must sit in the private log dir and this script runs from checkouts that do not carry prim.sh
     fifo="$UPD_FIFO_DIR"
     if ! mkfifo "$fifo/out" "$fifo/err" 2>/dev/null; then
