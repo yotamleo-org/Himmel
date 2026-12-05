@@ -3008,6 +3008,16 @@ test("R-resave: a return re-saved with an edited sha in its READ line is the sam
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
+test("R-resave: a re-saved return that changes a finding's severity is not the same round", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-v.md`); const mdText = front(ROUND_KEY, "# V\n"); writeFileSync(md, mdText);
+  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (minor) a nit"));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) a real problem"));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
 test("R-sha (seeded): a seeded round-3 return sealed on another file writes a seal row, the round stays 3", async () => {
   const t = specsTree(); const md = join(t.dir, `${ROUND_KEY}-s.md`); const html = join(t.dir, `${ROUND_KEY}-s.html`);
   const mdText = front(ROUND_KEY, "# S\n"); const htmlText = "<h1>S</h1>\n";
