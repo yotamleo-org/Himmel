@@ -64,8 +64,4 @@ the owner only: `<KEY>-<row>-<day>-<blob>-PASS|FAIL|expired.log` for a reported 
 
 ## Shipped checks
 
-| Check | Reads |
-|---|---|
-| `scripts/proof/checks/himmel/11738.sh` | signature records against `round-status --all`: no signed key reads `next=closure` |
-| `scripts/proof/checks/himmel/11774.sh` | the owed ledger: row `o987` is closed on a real commit |
-| `scripts/proof/checks/himmel/11922.sh` | a judge scratch directory under the home disk temp root since the fix merged |
+None. One-shot historical ticket proofs are executed directly into state-repo audit artifacts rather than checked into `scripts/proof/checks/`; that directory is reserved for temporary proofs that wait on a future event (Decision 1939).

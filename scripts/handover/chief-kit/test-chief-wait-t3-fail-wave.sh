@@ -344,5 +344,50 @@ check "(S13) a run already in the persisted wave is not added a second time afte
     "WAKE t3-failed $KP-901 ta run=run:ta:1 class=rate_limit code=429" "$(wakes "$WORK/s13.out")"
 stop_waiter "$WPID"
 
+reset_case
+plain s14
+PROJ="$WORK/s14proj/himmel"; mkdir -p "$PROJ"
+FD="$PROJ/chief.md"; printf '# chief\n\n## Results\n' > "$FD"
+printf '{"workers":[{"t3_thread":"td"}]}\n' > "$PROJ/chief.fleet.json"
+DB="$WORK/s14proj/state.db"
+sqlite3 "$DB" <<SQL || fail "(S14) the fixture database was not built"
+CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
+INSERT INTO projection_projects VALUES ('p', '$PROJ', NULL);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+INSERT INTO orchestration_v2_projection_threads VALUES ('td', 'p', '$KP-904 worker', NULL, '2026-12-01', NULL, NULL, '{}');
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, completed_at TEXT);
+INSERT INTO orchestration_v2_projection_runs VALUES ('run:td:4', 'td', 4, 'failed', '2026-12-02');
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, type TEXT, payload_json TEXT, updated_at TEXT);
+INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 'run:td:4', 'error', '{"failure":{"class":"rate_limit","code":"429","message":"x"}}', '2026-12-02');
+SQL
+export T3_CTX_DB="$DB" T3_SEND_PROJECT="$PROJ"
+(
+    unset CHIEF_WAIT_T3_FAIL
+    start "$I" "$WORK/s14.out" --doc "$FD"
+    echo "$WPID" > "$WORK/s14.pid"
+)
+WPID="$(cat "$WORK/s14.pid")"
+wait_cond have_state || fail "(S14) the default projection recorded no failure"
+set_now $((T0 + 21))
+wait_exit "$WPID"
+check "(S14) an unset CHIEF_WAIT_T3_FAIL reads failures from the T3 database" \
+    "WAKE t3-failed $KP-904 td run=r4 class=rate_limit code=429" "$(wakes "$WORK/s14.out")"
+stop_waiter "$WPID"
+
+reset_case
+plain s15
+FD="$PROJ/chief.md"
+rm -f "$STUB/tf.default.calls"
+(
+    export CHIEF_WAIT_T3_FAIL=""
+    start "$I" "$WORK/s15.out" --doc "$FD"
+    echo "$WPID" > "$WORK/s15.pid"
+)
+WPID="$(cat "$WORK/s15.pid")"
+sleep 1.5
+check "(S15) an empty CHIEF_WAIT_T3_FAIL disables the failure read even with a failing run in the database" "none|0" "$(have_state && echo recorded || echo none)|$(nwakes "$WORK/s15.out")"
+stop_waiter "$WPID"
+
+
 printf '\n%s failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
