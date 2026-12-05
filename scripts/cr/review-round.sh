@@ -517,7 +517,7 @@ growth_excluded_p() {
 }
 nontest_size() {
     _ns_mb="$(git merge-base "$1" "$base_sha" 2>/dev/null)" && [ -n "$_ns_mb" ] || return 1
-    _ns_num="$(git -c core.quotePath=false diff --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null)" || return 1
+    _ns_num="$(git diff -z --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null | tr '\0' '\n')" || return 1
     _ns_tab="$(printf '\t')"
     _ns_keep=""
     while IFS="$_ns_tab" read -r _ns_a _ns_d _ns_p; do

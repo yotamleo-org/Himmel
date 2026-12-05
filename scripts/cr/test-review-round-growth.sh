@@ -217,7 +217,8 @@ git -C "$repo" checkout -q main
 PATH="$sb:$PATH" bash "$RR" start --pr 77 --head "$base" >/dev/null 2>"$tmp/g10.err"; g10_rc=$?
 g10_err="$(cat "$tmp/g10.err")"
 case "$g10_err" in *"not authorized for a no-checkout review"*) g10_path=pr-auth ;; *) g10_path="other: $g10_err" ;; esac
-assert_eq "$g10_path" pr-auth "G10 start --pr stops at the PR authorization refusal, before any sizing (rc $g10_rc)"
+assert_eq "$g10_path" pr-auth "G10 start --pr stops at the PR authorization refusal, before any sizing"
+assert_eq "$g10_rc" 5 "G10 start --pr exits 5"
 assert_eq "$([ -e "$rdir/outside-77.size0" ] && echo present || echo absent)" absent "G10 start --pr writes no .size0 (rc $g10_rc)"
 
 gbranch g14
@@ -233,6 +234,13 @@ gadd lib/testdata/data.txt 300 g
 gstart "$gb" "$g_h"
 assert_eq "$gs_rc" 0 "G11 +600 lines under fixtures/ and testdata/ exits 0 (err: $gs_err)"
 assert_eq "$(sread "$gb" size0)" "100 $g_h1" "G11 .size0 is unchanged"
+
+gbranch g15
+gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
+gadd 'tests/q"uote.sh' 300 q
+gadd 'tests/ünï.sh' 300 u
+gstart "$gb" "$g_h"
+assert_eq "$gs_rc" 0 "G15 +600 lines in test paths with a quote and non-ASCII bytes exits 0 (err: $gs_err)"
 
 gbranch g12
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
