@@ -184,7 +184,8 @@ Two checks report beside the 19 required contexts and are not required yet.
 - `pr-policy-gate` is the one job of `pr-policy.yml`: PR title lint, code-owner
   review and the live-base plugin version bump, on every pull_request type and on
   review events. No step is gated on the event, so a review-event run cannot report
-  green past a red pull_request run.
+  green past a red pull_request run. Every checker runs from the base tip, never the
+  PR checkout, and the title is read live.
 
 `scripts/ci/test-ci-gate.sh` holds both: a `ci.yml` job that is neither gated by
 `ci-gate` nor excluded fails it, and so does a legacy required context that

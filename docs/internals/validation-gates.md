@@ -256,7 +256,7 @@ Shell-unit CI runs on every pull request and is a required check (it starts with
 item 19 below).
 
 `ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
-the same verdict as the required contexts in two checks. They are shadow checks and
+a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
 are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first

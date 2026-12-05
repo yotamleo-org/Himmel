@@ -198,6 +198,17 @@ else:
     else:
         ok("P6 pr-policy-gate runs title lint, code-owner review and the live-base plugin version bump")
 
+    workspace_code = re.findall(r"(?:bash|node|sh|python3)\s+(?:-\S+\s+)*(?:\./)?scripts/\S+", pol)
+    if workspace_code:
+        bad("P8 a step runs code from the PR workspace: " + "; ".join(workspace_code))
+    else:
+        ok("P8 every checker runs from the base tip, never from the PR checkout")
+
+    if "event.pull_request.title" in pol:
+        bad("P9 the title comes from the event payload; read the live title so a late run never reports a stale one")
+    else:
+        ok("P9 the PR title is read live at run time")
+
     if re.search(r"^permissions:\n  contents: read\n  pull-requests: read\n", pol, re.M):
         ok("P7 token permissions are read-only")
     else:
