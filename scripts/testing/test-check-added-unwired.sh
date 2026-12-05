@@ -158,10 +158,11 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/
 echo "== P proof runner wiring =="
 R="$T/proof-wiring"; mkrepo "$R" ""
 proof=scripts/proof/checks
-ticket=AB9-42
+ticket=ab9/42
+flat=AB9-42
 ordinary=scripts/ordinary.sh
-mkdir -p "$R/$proof/nested" || exit 1
-for path in "$proof/$ticket.sh" "$proof/other.sh" "$proof/nested/$ticket.sh" "$proof/$ticket.mjs" "$ordinary"; do
+mkdir -p "$R/$proof/ab9/nested" "$R/$proof/AB9" || exit 1
+for path in "$proof/$ticket.sh" "$proof/ab9/other.sh" "$proof/ab9/nested/42.sh" "$proof/$ticket.mjs" "$proof/$flat.sh" "$proof/AB9/42.sh" "$ordinary"; do
   printf '\n' > "$R/$path" || exit 1
 done
 git -C "$R" add -A && git -C "$R" commit -qm "feat: add proof cases" || exit 1
@@ -177,7 +178,7 @@ git -C "$R" add -A && git -C "$R" commit -qm "fix: point runner at proof checks"
 
 rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$proof/$ticket.sh" 2>&1) || rc=$?
 { [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
-  && ok "P1 the runner discovers an exact ticket-key check" || no "P1 (rc=$rc): $out"
+  && ok "P1 the runner discovers a check at project/number" || no "P1 (rc=$rc): $out"
 
 unwired_proof_case() {
   local ref="$1" path="$2" label="$3" rc=0 out
@@ -185,13 +186,15 @@ unwired_proof_case() {
   { [ "$rc" -eq 1 ] && grep -qF "UNWIRED $path (script)" <<<"$out"; } \
     && ok "$label" || no "$label (rc=$rc): $out"
 }
-unwired_proof_case HEAD "$proof/other.sh" "P2 a non-ticket name is still UNWIRED"
-unwired_proof_case HEAD "$proof/nested/$ticket.sh" "P3 a nested check is still UNWIRED"
+unwired_proof_case HEAD "$proof/ab9/other.sh" "P2 a non-numeric name is still UNWIRED"
+unwired_proof_case HEAD "$proof/ab9/nested/42.sh" "P3 a deeper nested check is still UNWIRED"
 unwired_proof_case HEAD "$proof/$ticket.mjs" "P4 a non-shell script is still UNWIRED"
 unwired_proof_case "$without_runner" "$proof/$ticket.sh" "P5 a check without a runner at the ref is still UNWIRED"
 unwired_proof_case HEAD "$ordinary" "P6 an ordinary unwired script is still UNWIRED"
 unwired_proof_case "$wrong_directory" "$proof/$ticket.sh" "P7 a runner for a different directory leaves the check UNWIRED"
 unwired_proof_case "$commented_directory" "$proof/$ticket.sh" "P8 a commented runner directory leaves the check UNWIRED"
+unwired_proof_case HEAD "$proof/$flat.sh" "P9 the old flat key name is still UNWIRED"
+unwired_proof_case HEAD "$proof/AB9/42.sh" "P10 an upper-case project directory is still UNWIRED"
 
 echo
 echo "pass=$pass fail=$fail"
