@@ -1357,7 +1357,7 @@ async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
   const core = coreSha(t.text);
-  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || (r.core_sha === core && r.critic === t.kind && r.read_path === t.page && r.verdict_path === t.v)));
+  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || (r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v)));
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
     if (prior?.mode === "closure") await closureCheck(t.specs, t.key, prior.critic, Number(prior.round), rows, null, t.page, from);
     return null;

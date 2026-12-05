@@ -3008,6 +3008,21 @@ test("R-resave: a return re-saved with an edited sha in its READ line is the sam
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
+test("R-resave: a return sealed to page A, re-saved with a fixed sha and sealed to page B, is still round 1; a changed READ path is a new round", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-p.md`); const html = join(t.dir, `${ROUND_KEY}-p.html`);
+  const mdText = front(ROUND_KEY, "# P\n"); const htmlText = "<h1>P</h1>\n"; writeFileSync(md, mdText); writeFileSync(html, htmlText);
+  const v = `${md}.critic-spec-r1.md`; const readMd = `READ-SHA256 ${sha(mdText)} ${md}`;
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${"d".repeat(64)} ${html}`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}.moved`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
 test.each([
   ["a changed severity", "- **n1** (major) a nit"],
   ["an added operator-critical class", "- **n1** (minor; operator-critical: spend-grant) a nit"],
