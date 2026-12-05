@@ -130,8 +130,9 @@ It refuses a CLOSE; chief attribution remains pending.
 Proof inputs are opened nonblocking and without following a final symlink. The
 descriptor must be a regular file no larger than 8 MiB; bounded reads and matching
 descriptor/path identity, size and modification/change times must establish one
-complete snapshot before hashing. Refused, changed, unreadable or oversize evidence
-records stable reconciliation debt without an evidence hash. The same text-input
+complete snapshot before hashing. For a CLOSE recommendation, refused, changed, unreadable
+or oversize evidence records stable reconciliation debt without an evidence hash; a KEEP or
+unknown writes no row. The same text-input
 bound applies to the source brief and mirrored requirements. A real writer failure
 still prevents cleanup.
 
