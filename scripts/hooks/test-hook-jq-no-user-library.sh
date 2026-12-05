@@ -62,6 +62,7 @@ marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
+scripts/cr/impacted-suites.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
@@ -107,6 +108,7 @@ scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
 scripts/hooks/cadence-approve-engines.sh	pending	-	-
 scripts/hooks/cadence-deny-background.sh	pending	-	-
 scripts/hooks/cadence-deny-powershell.sh	pending	-	-
+scripts/hooks/check-cr-before-push.sh	pending	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
 scripts/hooks/check-hook-file-parse.sh	pending	-	-
 scripts/hooks/check-oxlint-hardening.sh	pending	-	-
@@ -210,6 +212,7 @@ scripts/handover/arm-resume.sh	text	scripts/hooks/block-rogue-claude-schedule.sh
 scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
 scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
+scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209

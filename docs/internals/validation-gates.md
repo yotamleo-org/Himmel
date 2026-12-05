@@ -364,13 +364,14 @@ review row; the Telegram approve reply writes the approval row, and hook rows pr
 files. Steps 2 to 2.8 read the fetched ref (`scripts/cr/pr-check-ref/20-step2-lanes.md`); no step
 file from step 3 on describes the route. A live run on a real outside PR is still owed.
 
-**19. suite evidence.** A suite CI runs is run once, in CI: pr-check
-step 3.6 records it `SUITE <p> = CI` (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
+**19. suite evidence.** CI still runs its required suites. Pr-check
+step 3.6 records one verdict per impacted suite (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
 and `ready-check.sh` item 19 needs proof for every impacted suite of
-`origin/main..<head>`. A worker runs on the station only the
-suite its PR changed, with its failing-first proof; a suite CI does not run needs no local run (the
-tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split (`LOCAL <p> (<reason>)`
-or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it) (operator decision 775).
+`origin/main..<head>`. A worker runs the suite its PR changed, with its failing-first proof, and the
+unchanged fast-local class (CI-selected hermetic shell suites measured at 15 seconds or less at the
+merge-base); the fast-local record is discovery-grade, not CI proof. A suite CI does not run needs no
+CI run (the tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split
+(`LOCAL <p> (<reason>)`, `LOCAL-FAST <p> (<reason>)`, or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it).
 A JS/TS suite follows the same rule: it is `CI` when the PR did not change it, `--runner` maps it, it is not
 on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on. A typical PR plans 5 or fewer
 `LOCAL` lines:
