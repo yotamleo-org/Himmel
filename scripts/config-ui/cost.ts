@@ -470,7 +470,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel
   const route: RouteSection = stored
     ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
-  const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day).map((r) => r.session));
+  const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
   return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, phaseSessions), route };
 }
 

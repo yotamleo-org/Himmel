@@ -381,6 +381,26 @@ test("cost: T3 Claude turns are matched to the phase table by session, so a sess
   expect(m.t3!.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ mark: "counted", turns: 2 });
 });
 
+test("cost: a session whose phase rows all carry no dollars is priced on the T3 card, and one with any priced row is not", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-null", driver: "claudeAgent", native: "sess-null-usd", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+    { thread: "th-part", driver: "claudeAgent", native: "sess-part-usd", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-null": "Phase has no dollars", "th-part": "Phase has some dollars" });
+  const rows = [
+    row({ session: "sess-null-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "tests", usd: 2, day: T3_DAY, mark: "counted" }),
+  ];
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const t3 = readCost(env, T3_DAY).t3!;
+  const byName = (n: string) => t3.threads.find((t) => t.name === n)!;
+  expect(byName("Phase has no dollars")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Phase has no dollars").usd).toBeGreaterThan(0);
+  expect(byName("Phase has some dollars")).toMatchObject({ usd: null, mark: "inphase" });
+  expect(t3.usd).toBe(byName("Phase has no dollars").usd);
+});
+
 test("cost: the in-phase-table mark has its own pill style", () => {
   const css = readFileSync(join(import.meta.dir, "..", "public", "app.css"), "utf8");
   expect(css).toMatch(/\.tbl\.ph \.mk\.inphase\{[^}]*border:[^}]*\}/);
