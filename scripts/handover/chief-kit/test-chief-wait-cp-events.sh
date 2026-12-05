@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run: bash scripts/handover/chief-kit/test-chief-wait-cp-events.sh
 set -u
 [ "$(uname -s)" = Linux ] || { echo "SKIP: chief-wait.sh is Linux-only"; exit 0; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
