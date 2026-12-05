@@ -644,7 +644,7 @@
     {
       "corpus": "himmel-code", "provider": "google-colab", "purpose": "inference",
       "verdict": "allow",
-      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Extraction, training and fine-tuning are not inference and stay closed. No private corpus is authorized."
+      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Extraction and fine-tuning are not inference and stay closed; training is opened by the single Decision 1945 cell below. No private corpus is authorized."
     },
     {
       "corpus": "himmel-code", "provider": "google-colab", "purpose": "training",
@@ -654,7 +654,7 @@
     {
       "corpus": "himmel-code", "provider": "google-colab", "purpose": "*",
       "verdict": "deny",
-      "why": "Only the preceding inference cell is authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including extraction, training and fine-tuning, before the public-code wildcard can allow it."
+      "why": "Only the preceding inference and Decision 1945 training cells are authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including extraction and fine-tuning, before the public-code wildcard can allow it."
     },
     {
       "corpus": "himmel-code", "provider": "*", "purpose": "*",
