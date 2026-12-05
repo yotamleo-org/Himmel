@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# test-semantic-merge.sh — hermetic tests for semantic-merge.py's duplicate-ghost handling.
-# Run: bash scripts/graphify/test-semantic-merge.sh
-# shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
+# shellcheck disable=SC2015
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MERGE="$HERE/semantic-merge.py"
