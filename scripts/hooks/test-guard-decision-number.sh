@@ -5,9 +5,11 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$HERE/../.." && pwd -P)
-HOOK="$HERE/guard-decision-number.sh"
+HOOK="${GUARD_DECISION_NUMBER_HOOK:-$HERE/guard-decision-number.sh}"
 SETTINGS="$REPO/.claude/settings.json"
 REFS="$REPO/scripts/handover/chief-kit/fixtures/ruling-refs.tsv"
+# shellcheck source=lib/testlib-path-forms.sh
+. "$HERE/lib/testlib-path-forms.sh"
 
 for t in jq git; do
     command -v "$t" >/dev/null 2>&1 || { echo "FATAL: $t not on PATH"; exit 1; }
@@ -93,6 +95,24 @@ form_rows "R8d -copied twin" "verbatim-decision-1245-first-copied.txt" "verbatim
 form_rows "R8e disposition" "verbatim-disposition-ACME-1-2026-11-29-AB.txt" "dispose new"
 passes "R8f the placeholder control holds through a symlinked bucket" "$T/bucket-link/specs/decisions/verbatim-decision-1300-new.txt"
 cd "$T" || exit 1
+
+echo "=== rows: every path_forms spelling of a refused path gets the plain spelling's refusal"
+mkdir -p "$T/scratch"
+spelled() {
+    local label=$1 name=$2 needle=$3 form forms nform=0
+    forms=$(path_forms "$D/$name" "$T/scratch")
+    while IFS= read -r form; do
+        [ -n "$form" ] || continue
+        nform=$((nform + 1))
+        denies "$label: $form" "$form" "$needle"
+    done <<EOF
+$forms
+EOF
+    if [ "$nform" -ge 5 ]; then ok "$label: $nform spellings tried"; else bad "$label: only $nform spellings tried"; fi
+}
+spelled "PF1 second 1245" "verbatim-decision-1245-second.txt" "verbatim-decision-1245-first.txt"
+spelled "PF2 hand-picked number" "verbatim-decision-1400-new.txt" "next-id"
+spelled "PF3 disposition" "verbatim-disposition-ACME-1-2026-11-29-AB.txt" "dispose new"
 
 echo "=== rows: every ref of the shared fixture list"
 nref=0

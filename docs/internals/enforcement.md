@@ -18,19 +18,11 @@ any hook edit before pushing.
 
 Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
 
-- **Format/lint (pre-commit):** trailing-whitespace, end-of-file-fixer,
-  check-yaml, check-json, shellcheck.
 - **Secrets (pre-commit):** gitleaks (`.gitleaks.toml`), including the
   `himmel-retired-org-name` rule: a retired third-party org's
   name must never reappear in this repo's tracked content (gitleaks scans
   staged/tracked files, not commit-message or PR-metadata text — those stay
   a contributor discipline point, not a structurally enforced surface).
-- **Branch hygiene (pre-commit):** worktree-isolation (blocks commit when
-  branch == main), merged-branch check (warns on commits to already-merged
-  branches).
-- **MCP plugin enforcement (pre-commit):** mcp-plugin-refs (blocks commits
-  referencing Atlassian MCP Jira tools that have a himmel-jira plugin
-  equivalent — see `block-backend-tier.sh` below).
 - **`gh --json` field-name guard (pre-commit):** gh-json-fields (every
   literal `gh <sub> … --json a,b,c` in staged markdown/shell/ts/js is
   checked against the field list `gh <sub> --json __bogus__` prints —
@@ -107,20 +99,9 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   `--frozen-lockfile` on a clean lockfile and the gate used to report that as
   bogus lock drift), uv-lock-integrity, pip-hashes
   (requirements*.txt must use --generate-hashes).
-- **CLAUDE.md budget (pre-commit, himmel-dev only):** claude-md-budget
-  (CLAUDE.md stays under its always-on byte budget).
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
   (egress + voice-policy invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
-- **Node-suite drift gates (pre-commit):** hook-lib-node-suites
-  (`scripts/hooks` + `scripts/lib` node suites),
-  trust-node-suites (`scripts/trust` node suites),
-  profile-manifest-diff (plugin-profile manifest stays pinned).
-- **Skill/command lints (pre-commit):** skill-description-cap (skill/command
-  description stays within 120 chars), command-positional-args
-  (no bare `$<digit>` in a command's fenced code),
-  commands-catalog-drift (`docs/commands-catalog.md` Description column
-  matches command frontmatter).
 - **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
   function above the audited max),
   oxlint-hardening-zero-violations (bug-class hardening — zero violations;
@@ -198,17 +179,6 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   It cannot see a PR-body attestation (the gate's third path, since no PR
   exists yet at commit time), so a message the warning still flags may in
   that one case still pass the gate.
-- **Doc-guard (pre-commit + pre-push, himmel-dev only):** check-doc-guard
-  (blocks ADDING a command/skill file without a matching update to
-  `docs/commands-catalog.md`; gated behind `.himmel-dev` marker so adopters
-  are never affected — see `check-doc-guard.sh` below).
-- **Root instruction files (himmel-dev only):** `agents-md-fresh` checks the staged
-  `AGENTS.md` and `CLAUDE.md` exist and contain content. The portable file has
-  a 5,800-byte ceiling (exclusive). The additive root `GEMINI.md` must stay under 2,048 bytes and contain no context imports.
-- **Template versioning (pre-commit + pre-push, himmel-dev only):**
-  template-version / template-version-push (`check-template-version.sh`,
-  `--pre-push` for the push-time twin) — template content change requires a
-  `metadata.version` bump.
 - **Pre-push:** no-push-to-main (also refuses a NEW branch outside
   `type/slug` | `handover/<TICKET>-<slug>` | `claude/*`;
   bypass `BRANCH_NAME_OK=1`), npm-audit (high+), npm-licenses (allowlist),
@@ -462,27 +432,7 @@ Spec: `scripts/hooks/test-check-main-ref-transaction.sh`.
 
 ### Portable export — `.pre-commit-hooks.yaml`
 
-Worktree isolation was structurally enforced only in himmel; other repos
-the operator works in (notably luna) relied on prose. `.pre-commit-hooks.yaml`
-at the repo root exports two gates other repos opt into via pre-commit's
-remote-repo mechanism (`repo: https://github.com/yotamleo-org/Himmel` +
-pinned `rev:`):
-
-- **`pr-lane-isolation`** (`check-pr-lane-isolation.sh`) — path-scoped:
-  blocks commits on `main` that touch files matched by the CONSUMING
-  repo's `files:` regex. Built for two-lane repos like luna (PR lane =
-  structural paths via PR; plugin lane = vault content straight to main).
-  Without a `files:` filter it matches everything (degrades to full
-  isolation, with offending paths listed).
-- **`worktree-isolation`** (`check-worktree-isolation.sh`) — himmel-grade:
-  blocks EVERY commit on `main`.
-
-Both are `language: script` so they run from pre-commit's clone of himmel
-and can source `scripts/guardrails/lib.sh`. Bypass for a deliberate
-exception: `SKIP=<hook-id> git commit …` (pre-commit native), i.e.
-`SKIP=pr-lane-isolation` or `SKIP=worktree-isolation`.
-Consumer snippet + luna's concrete PR-lane regex:
-[`docs/luna/pr-lane-guard.md`](../luna/pr-lane-guard.md).
+See [`docs/luna/pr-lane-guard.md`](../luna/pr-lane-guard.md) for the consumer setup; `.pre-commit-hooks.yaml` exports `pr-lane-isolation` and `worktree-isolation` (bypass with `SKIP=<hook-id>`).
 
 ## Prompt-stage Hooks (wired in NEITHER lane)
 
@@ -745,12 +695,6 @@ unchanged; only the launcher's own process count falls.
   hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
-- **Our stdout stays one JSON object or empty.** One JSON emitter passes through
-  byte-for-byte; two or more merge (`ask` > `allow`, reasons joined with `" | "`,
-  `additionalContext`/`systemMessage` with newlines, `continue:false`/`stopReason`
-  from any member, any other key dropped with a stderr warning). A member's plain
-  stdout goes to **our stderr**, and a non-blocking non-zero rc is carried only
-  when no member decided.
 - **`timeout` bounds the WHOLE chain, not each member** — a chain is **serial**,
   so the entry's budget is shared by every member. It is therefore sized for the
   chain, never taken as the max of its members: the members' 15 s fast-guard
@@ -807,14 +751,6 @@ unchanged; only the launcher's own process count falls.
   with the launcher reporting what it dropped or denied rather than being
   killed mid-chain with the tail skipped silently.
 
-  **A chain can declare its entry ceiling, so a slow host does not deny an
-  ordinary call for time alone.** The 60 s and 5 s defaults above are for a
-  caller that declares nothing. A `--chain` command may carry
-  `--entry-timeout-s=<n>` as the word right after `--chain`: whole seconds from
-  61 to 600, equal to the entry's own `timeout`. Any other spelling, position or
-  value is refused at argument parsing with exit 2. `wire-hook-bash.mjs --check`
-  refuses an owned entry whose value differs from its `timeout`.
-
   On a declared chain, a must-run member's window is stretched 4 times when the
   chain sees the host is slow:
   - **pace:** once 2 members have run to completion, the lower median of their
@@ -833,11 +769,6 @@ unchanged; only the launcher's own process count falls.
   its protocol is obeyed at any pace. A guard that still does not decide inside
   the stretched window is denied. A chain that sees no slowness keeps the
   windows above.
-
-  Each run-log row carries `host: { declaredS, loadRatio, pace, stretched,
-  preClockMs }`. Each must-run member entry carries its `budget`, and a stretched
-  one also carries `stretched: true` and `baseBudget`, the window it would have
-  had without the stretch.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
