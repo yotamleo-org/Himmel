@@ -16,15 +16,7 @@
 #
 # A block sits between `<!-- BEGIN GENERATED <id> -->` and
 # `<!-- END GENERATED <id> -->`; the first line inside it is a visible line
-# naming the block's sources. Blocks:
-#   plugins-himmel         every entry of marketplace/.claude-plugin/marketplace.json
-#                          with its tier and profiles from scripts/lanes/plugin-profiles.json
-#   plugins-dormant        the standalone entries of scripts/plugin-upstreams.json
-#   permissions            .claude/settings.json permissions
-#   skills-/commands-/hooks-himmel-ops, skills-obsidian-triage
-#                          the plugin's skills/*/SKILL.md, commands/*.md and hooks/hooks.json
-#   kit-profiles           the code kit profiles of scripts/lanes/plugin-profiles.json
-#   script-headers         the header comment of each script in SCRIPTS below
+# naming the block's sources.
 #
 # Exit: 0 written or up to date; 1 stale block, missing marker, missing source
 # or a source the generator cannot describe; 2 usage.

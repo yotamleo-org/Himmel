@@ -3,31 +3,6 @@
 # Suite for the generated plugin blocks of docs/tooling-catalog.md and their
 # generator scripts/docs/gen-tooling-catalog.sh.
 #
-#   1. FRESH    — the committed page equals what the generator builds from the
-#                 manifests (gen-tooling-catalog.sh --check exits 0).
-#   2. CONTROL  — an untouched fixture copy passes, so 3 to 9 fail for their
-#                 planted cause and not for the copy.
-#   3. EDITED   — a hand edit inside a generated block fails as stale.
-#   4. REMOVED  — a plugin deleted from marketplace.json fails as stale (its row
-#                 is still on the page).
-#   5. ADDED    — a plugin added to marketplace.json fails as stale (it has no
-#                 row yet).
-#   6. NO SOURCE— a deleted plugin-upstreams.json fails, naming the file.
-#   7. NO MARKER— a page without a block marker fails, naming the marker.
-#   8. NO ID    — a marketplace entry with no catalog id fails, naming it.
-#   9. SYMLINK  — write mode refuses a docs/tooling-catalog.md that is a symlink
-#                 and leaves the link's target untouched.
-#  10. INTRO    — text outside the blocks survives a write unchanged.
-#  11. SOURCES  — every block names its source on its first line, each named
-#                 source exists, and each table row has the header's columns.
-#  12. PLANTED  — a line added inside each generated block, one case per block,
-#                 fails as stale.
-#  13. SOURCES GONE OR DRIFTED — a script named in the headers table deleted or
-#                 stripped of its header, a changed header, a skill that lost its
-#                 description or was deleted, a hook removed from hooks.json, a
-#                 deny entry removed from settings.json and a kit profile removed
-#                 from the registry each fail, naming the source where they can.
-#
 # Usage: bash scripts/docs/test-tooling-catalog.sh
 # Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
