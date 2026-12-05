@@ -90,6 +90,15 @@ test('a bypass row comes from record --bypass', () => {
   assert.equal(run(ledger, ['record']).status, 2);
 });
 
+test('two bypass records whose keys share their first 200 characters are two rows', () => {
+  const ledger = fresh();
+  const base = `toolu_${'x'.repeat(250)}`;
+  for (const tail of ['a', 'b']) assert.equal(run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--tool-use-id', `${base}${tail}`, '--session', 's1']).status, 0);
+  const got = ofEvent(ledger, 'bypass');
+  assert.equal(got.length, 2);
+  assert.notEqual(got[0].key_digest, got[1].key_digest);
+});
+
 test('verify --helper on an allowed plain judge line leaves one ask row carrying both ids', () => {
   const ledger = fresh();
   const r = run(ledger, ['verify', '--helper', '--route-line', `ROUTE: judge first none ${HEAD}`, '--model', 'opus', '--effort', 'high', '--session', 'sess-1', '--tool-use-id', 'toolu_judge1']);
@@ -157,7 +166,7 @@ test('a pointer longer than the ledger keeps is still recognised as used under a
 
 test('two evidence paths that share their first 200 characters are two ledger identities', () => {
   const ledger = fresh();
-  const stem = `PROJ-77-N1-${'long'.repeat(40)}`;
+  const stem = `PROJ-77-N1-${'x'.repeat(Math.max(0, 210 - dir.length))}`;
   const a = legDoc(`${stem}-a-2026-11-28.md`);
   const b = legDoc(`${stem}-b-2026-11-28.md`);
   assert.equal(a.slice(0, 200), b.slice(0, 200));

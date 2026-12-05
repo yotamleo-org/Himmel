@@ -993,7 +993,7 @@ export function readLedger(path) {
   return rows;
 }
 
-const sameRow = (a, b) => a.event === b.event && (a.key_digest && b.key_digest ? a.key_digest === b.key_digest : a.key === b.key) &&(a.route_id ?? a.refusal) === (b.route_id ?? b.refusal);
+const sameRow = (a, b) => a.event === b.event && (a.key_digest && b.key_digest ? a.key_digest === b.key_digest : a.key === b.key) && (a.route_id ?? a.refusal) === (b.route_id ?? b.refusal);
 
 export function appendLedger(path, rows) {
   const seen = readLedger(path);
@@ -1429,7 +1429,7 @@ export function main(argv) {
       }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
-        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key) };
+        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key), key_digest: digest(who.key) };
         if (present(flags.caller)) row.caller = short(flags.caller);
         for (const k of ['session', 'tool_use_id']) if (present(who[k])) row[k] = short(who[k]);
         writeLedger(path, [row]);
