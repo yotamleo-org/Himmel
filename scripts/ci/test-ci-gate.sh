@@ -204,6 +204,11 @@ else:
     else:
         ok("P8 every checker runs from the base tip, never from the PR checkout")
 
+    if "base.sha" in pol or "BASE_SHA" in pol:
+        bad("P10 a checker is bound to the event-time base sha while the checkers come from the live base tip")
+    else:
+        ok("P10 every checker and the ref it reads share the live base tip")
+
     if "event.pull_request.title" in pol:
         bad("P9 the title comes from the event payload; read the live title so a late run never reports a stale one")
     else:
