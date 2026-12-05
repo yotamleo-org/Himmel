@@ -79,19 +79,26 @@ def signature(path):
     for name in (path, path + "-wal"):
         try:
             info = os.stat(name)
-            parts.append((info.st_size, info.st_mtime_ns))
+            parts.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
         except OSError:
             parts.append(None)
     return parts
 
 
 def load(path, thread):
-    result = None
+    result, failure = None, None
     for _ in range(3):
         before = signature(path)
-        result = snapshot(path, thread)
+        try:
+            result = snapshot(path, thread)
+        except sqlite3.Error as err:
+            failure = err
+            continue
         if signature(path) == before:
-            break
+            return result
+    if result is None:
+        raise failure
+    print("chief-run-mix: warning: the database changed while it was read; figures are a best-effort snapshot", file=sys.stderr)
     return result
 
 
