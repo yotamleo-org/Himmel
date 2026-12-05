@@ -404,9 +404,9 @@ bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=
 check "12245 an older open row cannot supersede a newer one" "$rc" "2"
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
 check "12245 --superseded-by with --key exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10>/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10 >/dev/null 2>&1; rc=$?
 check "12245 superseding an unknown row exits 1" "$rc" "1"
-bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6>/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6 >/dev/null 2>&1; rc=$?
 check "12245 superseding an already closed row exits 1" "$rc" "1"
 check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
 check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "

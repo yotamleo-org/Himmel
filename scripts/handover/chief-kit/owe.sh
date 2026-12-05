@@ -22,8 +22,9 @@
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
 # `close --superseded-by <oM>` closes <oN> because the newer open row <oM> replaces it: exit 2 when <oM> is
 # <oN> itself, is empty or is older than <oN>, 1 when <oN> or <oM> is not an open row, 2 when <oM> has
-# another key or kind than <oN>. It takes no --key or proof flag; the close row carries superseded_by and the shared key (the
-# id <oM> when the rows have none), and <oM> stays open, so its date still binds the proof.
+# another key or kind than <oN>. It takes no --key or proof flag; the close row carries superseded_by
+# and the shared key (the id <oM> when the rows have none), and <oM> stays open, so its date still
+# binds the proof.
 # A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
 # commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
 # checkout that holds this script; a ref or tag named like the key does not count.
