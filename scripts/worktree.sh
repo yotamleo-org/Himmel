@@ -1745,6 +1745,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    if [ "$DRY_RUN" -eq 0 ] && [ $((PRUNED + PARTIAL)) -gt 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ]; then
+        bash "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" --prune-gone --apply >/dev/null 2>&1 || true
+    fi
     [ ! -s "$WT_DETAIL_LOG" ] || echo "clean-garden: full file lists: $WT_DETAIL_LOG"
 
     if [ -n "$ONLY_TARGET" ]; then
