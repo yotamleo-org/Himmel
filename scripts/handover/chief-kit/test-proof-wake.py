@@ -719,6 +719,213 @@ class Readers(Fixture):
         self.assertEqual(self.count('dated', now=self.NOW + 25 * 3600), '0/0')
 
 
+class Sweep(Fixture):
+    COLS = ('id', 'key', 'disposition', 'arg', 'reason', 'text-sha')
+
+    def setUp(self):
+        super().setUp()
+        self.env['PROOF_WAKE_NOW'] = str(self.NOW)
+        self.repo = self.t / 'repo'
+        git = lambda *a: subprocess.run(['git', '-C', str(self.repo), *a], check=True, capture_output=True, text=True,
+                                        env={k: v for k, v in self.env.items() if not k.startswith('GIT_')}).stdout.strip()
+        self.repo.mkdir()
+        git('init', '-q')
+        git('-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '-m', 'one')
+        self.head = git('rev-parse', 'HEAD')
+        git('update-ref', 'refs/remotes/origin/main', self.head)
+
+    def add(self, text, key='ACME-9101', **extra):
+        path = self.bucket / 'owed.jsonl'
+        n = sum(1 for l in path.read_text().splitlines() if l.strip() and json.loads(l).get('op') == 'add') if path.exists() else 0
+        row = {'op': 'add', 'id': 'o%d' % (n + 1), 'ts': '2026-11-20T12:00:00Z', 'epoch': self.NOW - 86400 * 10, 'chief': 'c',
+               'kind': 'proof', 'text': text, **extra}
+        if key:
+            row['key'] = key
+        with open(path, 'a') as f:
+            f.write(json.dumps(row) + '\n')
+        return row['id']
+
+    def eight(self):
+        return [self.add('the live proof: himmel-update installs the pin', due='2026-12-05'),
+                self.add('the next 20 merges show no MERGE-BLOCKED'),
+                self.add('one-week measurement of tick leaks, by 2026-12-08', kind='step', actor='proof', due='2026-12-08'),
+                self.add('the nightly run stays green, three consecutive runs by 2026-12-10'),
+                self.add('run it on a fresh test VM'),
+                self.add('needs a gh-token from the operator'),
+                self.add('the live proof with no ticket', key=''),
+                self.add('the nightly run shows the fix')]
+
+    def sweep(self, *args, repo=None):
+        return self.wake('sweep', '--bucket', str(self.bucket), '--repo', str(repo or self.repo), *args)
+
+    def rows(self):
+        r = self.sweep('--dry-run')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [dict(zip(self.COLS, l.split('\t'))) for l in r.stdout.split('\n') if l]
+
+    def tsv(self, rows, name='sweep.tsv'):
+        path = self.t / name
+        path.write_text(''.join('\t'.join(r[c] for c in self.COLS if c in r) + '\n' for r in rows))
+        return str(path)
+
+    def raw_ledger(self):
+        return (self.bucket / 'owed.jsonl').read_bytes()
+
+    def test_sweep_dispositions(self):
+        ids = self.eight()
+        self.add('a settled proof')
+        self.add('the validation', action='validate-proof')
+        self.add('a ruling', kind='ruling')
+        self.owe('close', '--id', 'o9', '--key', 'ACME-9101', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
+        before = self.raw_ledger()
+        rows = self.rows()
+        self.assertEqual(self.raw_ledger(), before, 'a dry run writes nothing')
+        text = {r['id']: r['text'] for r in self.ledger()}
+        sha = lambda i: hashlib.sha256(text[i].encode()).hexdigest()
+        self.assertEqual([(r['id'], r['key'], r['disposition'], r['arg'], r['text-sha']) for r in rows],
+                         [('o1', 'ACME-9101', 'now', '', sha('o1')), ('o2', 'ACME-9101', 'now', '', sha('o2')),
+                          ('o3', 'ACME-9101', 'wake', 'date:2026-12-08', sha('o3')), ('o4', 'ACME-9101', 'wake', 'date:2026-12-10', sha('o4')),
+                          ('o5', 'ACME-9101', 'staged', 'vm', sha('o5')), ('o6', 'ACME-9101', 'staged', 'gh-token', sha('o6')),
+                          ('o7', '', 'unparsed', '', sha('o7')), ('o8', 'ACME-9101', 'unparsed', '', sha('o8'))])
+        self.assertTrue(all(r['reason'].strip() and '\t' not in r['reason'] for r in rows))
+        self.assertFalse([r for r in rows if r['arg'].split(':')[0] in ('merged', 'merges', 'run', 'load')], 'a legacy row never gets an event wake')
+        listed = subprocess.run(['python3', str(HERE / 'proof_wake.py'), 'proof-row-ids'], input=self.owe('list', '--json'), text=True,
+                                capture_output=True).stdout.split()
+        self.assertEqual([r['id'] for r in rows], listed, 'one TSV row per open proof row')
+        self.assertEqual(ids, listed)
+
+    def test_sweep_window_rules(self):
+        self.add('the nightly run stays green by 2026-12-01', due='2026-12-01')
+        self.add('the nightly run stays green by 2026-12-30', due='2026-12-30')
+        self.add('the nightly run stays green by 2026-12-15', due='2026-12-15')
+        self.add('proof dated far out but runnable now', due='2026-12-30')
+        self.add('after the next merge of ACME-9150 the chief sees it')
+        self.add('verify the pin after 2026-12-10')
+        self.add('verify the pin after 2026-11-30')
+        self.add('The nightly run stays green By 2026-12-12')
+        self.add('Not before 2026-12-10, verify the next nightly run by 2026-12-12')
+        self.add('verify the pin after  2026-12-11')
+        got = [(r['disposition'], r['arg']) for r in self.rows()]
+        self.assertEqual(got, [('now', ''), ('unparsed', ''), ('wake', 'date:2026-12-15'), ('now', ''), ('now', ''),
+                               ('wake', 'date:2026-12-10'), ('now', ''), ('wake', 'date:2026-12-12'),
+                               ('unparsed', ''), ('wake', 'date:2026-12-11')])
+
+    def test_sweep_apply_skips_changed_row(self):
+        self.eight()
+        rows = self.rows()
+        lines = (self.bucket / 'owed.jsonl').read_text().splitlines()
+        edited = json.loads(lines[0])
+        edited['text'] += ' (edited after the tsv)'
+        lines[0] = json.dumps(edited)
+        (self.bucket / 'owed.jsonl').write_text('\n'.join(lines) + '\n')
+        self.owe('close', '--id', 'o4', '--key', 'ACME-9101', '--proof-result', 'FAIL', '--proof-artifact', 'doc:1')
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('skipped o1', r.stdout)
+        self.assertIn('skipped o4', r.stdout)
+        ledger = self.ledger()
+        succ = {x['rewake_of']: x for x in ledger if x.get('rewake_of')}
+        self.assertEqual(sorted(succ), ['o2', 'o3'], 'only the unchanged now and wake rows are rewoken')
+        self.assertEqual(succ['o2']['proof_wake']['kind'], 'now')
+        self.assertNotIn('since', succ['o2']['proof_wake'])
+        self.assertEqual((succ['o3']['proof_wake']['kind'], succ['o3']['proof_wake']['arg']), ('date', '2026-12-08'))
+        self.assertEqual(succ['o3']['proof_wake']['since'], {'sha': self.head, 'ts': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(self.NOW))})
+        for untouched in ('o1', 'o5', 'o6', 'o7', 'o8'):
+            self.assertFalse(next(x for x in ledger if x['id'] == untouched).get('closed'), untouched)
+            self.assertNotIn(untouched, succ)
+        before = self.raw_ledger()
+        again = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.raw_ledger(), before, 'a second apply of the same tsv rewakes nothing')
+
+    def test_sweep_apply_survives_a_refused_row(self):
+        self.eight()
+        rows = self.rows()
+        rows[2]['arg'] = 'date:2026-12-01'
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('skipped o3', r.stdout)
+        self.assertEqual(sorted(x['rewake_of'] for x in self.ledger() if x.get('rewake_of')), ['o1', 'o2', 'o4'])
+
+    def test_sweep_apply_malformed_tsv_changes_nothing(self):
+        self.eight()
+        rows = self.rows()
+        before = self.raw_ledger()
+        for name, mutate in (('short', lambda r: r.pop('reason')), ('verb', lambda r: r.update(disposition='launch')),
+                             ('wakearg', lambda r: r.update(arg='merged:ACME-1')), ('sha', lambda r: r.update({'text-sha': 'abc'})),
+                             ('nowarg', lambda r: r.update(disposition='now', arg='date:2026-12-08'))):
+            bad = [dict(r) for r in rows]
+            mutate(bad[2])
+            r = self.sweep('--apply', self.tsv(bad, name + '.tsv'))
+            self.assertEqual(r.returncode, 2, (name, r.stderr))
+            self.assertEqual(self.raw_ledger(), before, name)
+        r = self.sweep('--apply', str(self.t / 'missing.tsv'))
+        self.assertEqual(r.returncode, 13, r.stderr)
+
+    def test_sweep_empty_bucket(self):
+        r = self.sweep('--dry-run')
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        (self.bucket / 'owed.jsonl').write_text('')
+        r = self.sweep('--dry-run')
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        self.assertEqual(self.sweep('--apply', self.tsv([])).returncode, 0)
+
+    def test_sweep_unreadable_origin_main_applies_nothing(self):
+        self.eight()
+        tsv = self.tsv(self.rows())
+        before = self.raw_ledger()
+        for repo in (self.t / 'nowhere', self.t / 'gh'):
+            r = self.sweep('--apply', tsv, repo=repo)
+            self.assertEqual(r.returncode, 13, r.stderr)
+            self.assertEqual(self.raw_ledger(), before)
+
+    def test_sweep_several_dates_without_due_are_unparsed(self):
+        self.add('the next nightly run after 2026-12-10 or 2026-12-12')
+        self.add('verify the next nightly run between 2026-12-08 and 2026-12-10')
+        self.add('verify the next nightly run between 2026-12-08 and 2026-12-10', due='2026-12-09')
+        got = [(r['disposition'], r['arg']) for r in self.rows()]
+        self.assertEqual(got, [('unparsed', ''), ('unparsed', ''), ('wake', 'date:2026-12-09')])
+
+    def test_sweep_row_holding_a_wake_is_unparsed(self):
+        self.add('the live proof')
+        self.owe('rewake', '--id', 'o1', '--wake', 'now', '--reason', 'swept earlier')
+        rows = self.rows()
+        self.assertEqual([(r['id'], r['disposition']) for r in rows], [('o2', 'unparsed')])
+        self.assertIn('already holds a wake', rows[0]['reason'])
+
+    def test_sweep_apply_rejects_an_impossible_calendar_date(self):
+        self.eight()
+        rows = self.rows()
+        before = self.raw_ledger()
+        rows[2]['arg'] = 'date:2026-02-30'
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('calendar day', r.stderr)
+        self.assertEqual(self.raw_ledger(), before)
+        rows[2]['arg'] = 'date:2026-11-30'
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('skipped o3', r.stdout)
+
+    def test_sweep_apply_exits_13_when_a_rewake_fails(self):
+        self.eight()
+        tsv = self.tsv(self.rows())
+        with open(self.bucket / 'owed.jsonl', 'a') as f:
+            f.write('{not json\n')
+        r = self.sweep('--apply', tsv)
+        self.assertEqual(r.returncode, 13, r.stderr)
+        self.assertIn('failed o1 rc=4', r.stdout)
+        self.assertIn('failed=4', r.stdout)
+
+    def test_sweep_needs_exactly_one_mode(self):
+        self.assertEqual(self.sweep().returncode, 2)
+        self.assertEqual(self.sweep('--dry-run', '--apply', str(self.t / 'x.tsv')).returncode, 2)
+
+    def test_sweep_unreadable_ledger_13(self):
+        (self.bucket / 'owed.jsonl').write_text('{not json\n')
+        self.assertEqual(self.sweep('--dry-run').returncode, 13)
+
+
 class OneRule(unittest.TestCase):
     def test_one_rule_grep(self):
         kit, handover = HERE, HERE.parent
