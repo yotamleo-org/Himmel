@@ -866,7 +866,7 @@ _cfp_gemini_budget() {
         const rows = [].concat(j.standby || [], j.panel || []);
         const r = rows.find((x) => x && !x.drop && x.slug === process.env.GB_SLUG);
         const b = r && r.max_budget_usd;
-        if (typeof b === "number" && Number.isFinite(b) && b > 0) process.stdout.write(b.toFixed(2));
+        if (typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b) process.stdout.write(b.toFixed(2));
       } catch (e) {}' 2>/dev/null || true  # swallow-ok: an unreadable row leaves no budget, which refuses the call
 }
 

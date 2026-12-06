@@ -2575,7 +2575,7 @@ fm_vrun() {
     : > "$fm/gem-$n.log"; : > "$fm/trap-$n.log"
     fm_run "$n" CRITIC_FIRST_PASS="$fm/cfp-v.sh" FM_REAL_CFP="$fm/scripts/cr/critic-first-pass.sh" FM_CFP_STUB="$fm/cfp.sh" \
         CFP_GEMINI_API_LAUNCHER="$fm/gem-stub.mjs" CFP_CLAUDE_API_LAUNCHER="$fm/api-trap.sh" \
-        FM_GEM_LOG="$fm/gem-$n.log" FM_TRAP_LOG="$fm/trap-$n.log" CRITICS_JSON="$fm/reg-gem.json" "$@"
+        FM_GEM_LOG="$fm/gem-$n.log" FM_TRAP_LOG="$fm/trap-$n.log" CRITICS_JSON="$fm/reg-gem.json" FM_GEM_MODE=ok "$@"
 }
 fm_himmel=https://github.com/yotamleo-org/Himmel.git
 
@@ -2651,7 +2651,16 @@ fm_reg gemnb "$FM_CODEX,$FM_CR" "$(cat "$fm/gem-nobudget.json")"
 fm_repo "$fm_himmel"; fm_p14_stamp
 fm_vrun v9 CRITICS_JSON="$fm/reg-gemnb.json"
 check "V9: a row with no cap never reaches the launcher" "$(fm_lines "$fm/gem-v9.log")" "0"
-check_contains "V9: the row reads unavailable""$(cat "$fm/err-v9")" "gemini-api unavailable"
+check_contains "V9: the row reads unavailable" "$(cat "$fm/err-v9")" "gemini-api unavailable"
+
+node -e '
+  const s = JSON.parse("[" + process.argv[1] + "]");
+  for (const r of s) r.max_budget_usd = 0.005;
+  process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$fm_gem_json" > "$fm/gem-subcent.json"
+fm_reg gemsc "$FM_CODEX,$FM_CR" "$(cat "$fm/gem-subcent.json")"
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v10 CRITICS_JSON="$fm/reg-gemsc.json"
+check "V10: a cap finer than a cent never reaches the launcher" "$(fm_lines "$fm/gem-v10.log")" "0"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then
