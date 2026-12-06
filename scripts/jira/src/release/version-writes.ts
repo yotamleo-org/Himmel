@@ -4,18 +4,10 @@ import { underTmp } from '../commands/admissions-ledger.js';
 import { releaseRoot } from './paths.js';
 import { isTestProject } from '../live-test-guard.js';
 
-// The journal of machine Fix Version writes. The client hook records a row only
-// for a write whose own PUT produced the exact newer changelog entry; anything else stays
-// unbound, which is the safe direction. This file does not import history.ts (it imports
-// client.ts); the client hands in a getter and the changelog is read here.
-
 export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string }
 
 export interface WriterRow { site: string; mechanism: string; machine: boolean }
 
-// Every file that writes a Fix Version, with the name each write carries. The classifier reads `machine`;
-// a mechanism not on this list, or a write that names nothing, is `hand`. The enumerating test
-// (version-writes.test.ts, I17) fails on a writing file missing here.
 const CREATE = 'scripts/jira/src/commands/create.ts';
 export const WRITER_TABLE: readonly WriterRow[] = [
   { site: CREATE, mechanism: 'create-residual', machine: true },
@@ -29,7 +21,6 @@ export const WRITER_TABLE: readonly WriterRow[] = [
   { site: 'scripts/handover/merge-on-green.sh', mechanism: 'merge-stamp', machine: true },
   { site: 'scripts/cr/class-recurrence.sh', mechanism: 'class-recurrence', machine: true },
   { site: 'scripts/jira/sync-versions.mjs', mechanism: 'sync-versions', machine: true },
-  // Its ruling already agrees, so an RM write is never a repair input.
   { site: 'scripts/jira/src/commands/release.ts', mechanism: 'rm-apply', machine: false },
   { site: CREATE, mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/operations/create.ts', mechanism: 'hand', machine: false },
@@ -39,7 +30,6 @@ export const WRITER_TABLE: readonly WriterRow[] = [
   { site: 'scripts/handover/chief-kit/versionless-done.sh', mechanism: 'hand', machine: false },
 ];
 
-// A GET against /rest/api/3, handed in by the client (with its own deadline).
 export type Getter = <T>(path: string) => Promise<T>;
 
 export interface WriteRequest {
@@ -56,7 +46,6 @@ export interface PreRead {
   mechanism: string;
   key: string | null;
   set: string[];
-  // The newest Fix Version entry id before the write; null when the key has none (or is being created).
   entry: bigint | null;
 }
 
@@ -142,7 +131,6 @@ export async function setOf(get: Getter, key: string): Promise<string[]> {
 
 type VersionRef = { name?: string };
 
-// The set a body asks for, or null when it names a version by id (or in a shape this does not read).
 export function requestedSet(before: string[], body: unknown): string[] | null {
   const b = body as { fields?: { fixVersions?: VersionRef[] }; update?: { fixVersions?: Array<{ add?: VersionRef; remove?: VersionRef; set?: VersionRef[] }> } };
   const names = (refs: VersionRef[]): string[] | null => (refs.every((r) => typeof r?.name === 'string') ? refs.map((r) => r.name as string) : null);
@@ -215,9 +203,6 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   const newer = await fixVersionEntries(get, pre.key, pre.entry);
   const fresh = newer.filter((e) => pre.entry === null || e.id > pre.entry);
   if (fresh.length === 0) return;
-  // Combined items of every newer entry: one move lands as one entry with two items or as two entries.
-  // The items must equal the requested change as listed, not as netted: a later add-then-remove by someone
-  // else nets to nothing but is an entry this write did not produce.
   const added: string[] = [];
   const removed: string[] = [];
   for (const item of fresh.flatMap((e) => e.items)) {
@@ -241,7 +226,6 @@ export function readVersionWrites(path: string): VersionWriteRow[] {
       const names = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string');
       if (typeof r.ts === 'string' && typeof r.key === 'string' && typeof r.entry === 'string' && typeof r.mechanism === 'string' && names(r.from) && names(r.to)) rows.push(r);
     } catch {
-      // a bad line is skipped
     }
   }
   return rows;

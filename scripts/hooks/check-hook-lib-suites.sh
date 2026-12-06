@@ -34,28 +34,6 @@ fi
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 cd "$repo_root" || { echo "check-hook-lib-suites: cannot cd to $repo_root" >&2; exit 1; }
 
-# scrub the git environment pre-commit exports before running the
-# suites. pre-commit invokes its hooks with GIT_DIR/GIT_INDEX_FILE (and friends)
-# set; `node --test` inherits them, and every `git` the fixtures spawn then
-# resolves against THIS repository instead of the throwaway repo the fixture
-# just created. guardrail-block.test.mjs hands git deliberately malformed
-# configs and asserts git REFUSES them, so under an inherited GIT_DIR those
-# assertions see rc=0 — git never read the fixture's config at all.
-#
-# Measured, same checkout, back to back:
-#   standalone            tests 94 · pass 93 · FAIL 0
-#   with GIT_DIR exported tests 94 · pass 74 · FAIL 16
-#
-# So the suite passed everywhere EXCEPT the surface this hook put it on, and
-# blocked every scripts/hooks + scripts/lib commit repo-wide on failures
-# unrelated to the diff being committed.
-#
-# Order matters: repo_root is derived from `git rev-parse` above, so this must
-# come AFTER that call (it falls back to `pwd` regardless).
-#
-# This unblocks the runner. The DURABLE fix belongs in the suite — the fixture
-# helpers should pass a scrubbed env to every spawn, so the suites are correct
-# under ANY runner rather than correct because one caller cleans up for them.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX \
       GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS
 
@@ -69,11 +47,6 @@ for glob in \
   'scripts/hooks/*.test.mjs' \
   'scripts/lib/*.test.mjs'
 do
-  # ls-guard (the ci.yml:117 idiom): `node --test` reports zero tests and exits
-  # 0 when the glob matches nothing, so a renamed or deleted suite would go
-  # green with nothing executed. `ls` on an unexpanded pattern fails, so we do.
-  # Unquoted on purpose — the SHELL must expand it here, unlike the node call
-  # below where node does its own expansion.
   # shellcheck disable=SC2086
   if ! ls $glob >/dev/null 2>&1; then
     echo "check-hook-lib-suites: no suite matched $glob" >&2

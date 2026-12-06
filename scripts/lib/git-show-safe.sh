@@ -14,14 +14,7 @@
 # is for, not for binary blobs.
 git_show_safe() {
     local ref="$1" path="$2" out rc errfile
-    # stderr goes to its own temp file, never merged into $out: git can print
-    # a warning (e.g. an ambiguous-ref notice) to stderr alongside rc=0, and
-    # 2>&1 would silently splice that warning into the returned blob content.
     errfile=$(mktemp "${TMPDIR:-/tmp}/git-show-safe.XXXXXX") || return 1
-    # The assignment runs inside an `if` condition, not bare: under a
-    # caller's `set -e`, a bare `out=$(git show ...)` would abort the
-    # caller right here on a nonzero rc — before rc is captured, stderr is
-    # reported, or errfile is cleaned up. A checked condition is exempt.
     if out=$(git show "${ref}:${path}" 2>"$errfile"); then
         rc=0
     else

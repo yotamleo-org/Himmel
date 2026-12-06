@@ -17,7 +17,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 command -v node >/dev/null 2>&1 || fail "node required"
 node_bin=$(command -v node)
 bash_bin=$(command -v bash)
@@ -26,8 +26,6 @@ work=$(mktemp -d -t standalone-bundle.XXXXXX) || fail "mktemp failed"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# ── A: install builds a real fixture tree, writes the launcher AND the ──────
-# ── standalone bundle, with correct marker/perms and one ledger row. ────────
 td="$work/caseA"
 mkdir -p "$td/himmel" "$td/bin" "$td/home" "$td/prov" "$td/cache"
 git archive HEAD | tar -x -C "$td/himmel"
@@ -50,10 +48,6 @@ cat > "$td/profile.json" <<'JSON'
 }
 JSON
 
-# A CI runner has no `claude` CLI on PATH; uninstall.sh's [4/8] step halts
-# without one, which caseB's fallback uninstall --dry-run then hits. Stub it
-# so this suite is hermetic (does not depend on the ambient PATH), same
-# pattern as scripts/test-uninstall.sh's fake-HOME stub.
 stubbin="$td/stubbin"
 mkdir -p "$stubbin"
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$stubbin/claude"
@@ -97,16 +91,9 @@ row_count=$(grep -c '"manifest_row":"standalone-uninstaller"' "$td/prov/provenan
 [ "$row_count" -eq 1 ] || fail "caseA: expected exactly one standalone-uninstaller ledger row, got $row_count"
 echo "ok: caseA writes exactly one tree ledger row for this session"
 
-# ── B: RED (then fixed). Once the clone is gone, the launcher falls back ───
-# ── to the bundle's standalone.js: `uninstall --dry-run` works, `status` ────
-# ── reports the checkout as not present. ─────────────────────────────────────
 rm -rf "$td/himmel"
 
 run_fallback() {
-  # cwd must be neutral: uninstall.sh's "current project" step resolves off
-  # the invoking directory, and this test's own worktree is a real himmel
-  # checkout unrelated to the scratch fixture -- run from $td/home instead so
-  # dry-run reports on the fixture's identity, not the worker's own repo.
   (cd "$td/home" && HOME="$td/home" USERPROFILE="$td/home" HIMMEL_PROVENANCE_DIR="$td/prov" \
     PATH="$stubbin:$PATH" node "$td/bin/himmelctl.js" "$@" 2>&1)
 }
@@ -120,8 +107,6 @@ grepq "$dry" 'standalone uninstaller' || fail "caseB: dry-run did not report the
 grepq "$status_out" 'is not present' || fail "caseB: status did not report the checkout as not present: $status_out"
 echo "ok: caseB launcher falls back to standalone.js once the clone is gone (dry-run works, status reports not-present)"
 
-# ── C: a symlinked bundle dir is refused and left exactly as a symlink; ─────
-# ── writeStandaloneBundle returns false. ─────────────────────────────────────
 provC="$work/caseC-prov"
 mkdir -p "$provC" "$work/caseC-elsewhere"
 ln -s "$work/caseC-elsewhere" "$provC/uninstall"
@@ -132,7 +117,6 @@ out=$(HIMMEL_PROVENANCE_DIR="$provC" \
 readlink "$provC/uninstall" | grep -Fq 'caseC-elsewhere' || fail "caseC: symlink target changed"
 echo "ok: caseC a symlinked bundle dir is refused and left untouched"
 
-# ── D: a bundle.json with a higher version is never downgraded. ─────────────
 provD="$work/caseD-prov"
 mkdir -p "$provD"
 rc1=$(HIMMEL_PROVENANCE_DIR="$provD" \

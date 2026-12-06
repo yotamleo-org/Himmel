@@ -15,7 +15,7 @@ PIN=49dd158d1076134a641b33efb035946536778336
 
 PASS=0
 FAIL=0
-check() { # name, command...
+check() {
   local name="$1"; shift
   if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); printf 'PASS: %s\n' "$name"
   else FAIL=$((FAIL + 1)); printf 'FAIL: %s\n' "$name"; fi

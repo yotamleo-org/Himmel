@@ -61,34 +61,6 @@
 # guard below dispatches `wire-pretooluse-hooks.sh <settings> <prefix>`).
 set -euo pipefail
 
-# The hook-command composer -- BOTH the PreToolUse specs and the SessionStart
-# hook object are built through it, so the two can never drift.
-#
-# The JSON layer is escaped by jq, but the
-# `command` it carries is a SHELL string that Claude Code hands to a shell. It
-# lands inside DOUBLE quotes, where exactly four characters keep their meaning
-# -- `\`, `"`, `$` and a backtick -- so shesc() backslash-escapes those four
-# and nothing else. Before this, a checkout at e.g. `/opt/we"ird/clone` yielded
-# `bash "/opt/we"ird/clone/.../X.sh"`, whose unmatched quote is a syntax error:
-# the hook never ran and every installed guard was silently inert there.
-# (Backslashes are already forward-slashed by the callers; escaping them keeps
-# the rule complete for the double-quoted context rather than relying on that.)
-#
-# The ONE exemption is the project-scope prefix, which is the literal,
-# UNEXPANDED `$CLAUDE_PROJECT_DIR` -- Claude Code expands it at hook-fire time,
-# so escaping its `$` (or single-quoting the whole path) would point every
-# project-scope hook at a path that does not exist. That literal is a fixed,
-# metacharacter-free string by construction, so passing it through untouched is
-# safe. $rel — the hook BASENAME — carries no such exemption and is escaped
-# unconditionally: it is an ARGUMENT of the public wire_sessionstart_hook (and
-# of the `--sessionstart` CLI), not a hardcoded literal like the trio's names,
-# so the rule has to cover it or it is only half a rule (CodeRabbit, PR #612).
-# Every real basename is metacharacter-free, so this changes no emitted command.
-#
-# Escaping-in-double-quotes rather than switching to single quotes also
-# keeps the emitted command byte-identical for every ordinary path, so the
-# consumers that pattern-match it (unwire, detect-hook-dup, setup-wire) and
-# every already-installed settings.json are unaffected.
 # shellcheck disable=SC2016  # a jq program: $p/$pfx/$rel are jq bindings, not shell expansions
 WIRE_HOOK_CMD_JQ='
   def shesc($p):
@@ -96,13 +68,6 @@ WIRE_HOOK_CMD_JQ='
        | split("\"") | join("\\\"")
        | split("$")  | join("\\$")
        | split("`")  | join("\\`");
-  # a wired hook whose script no longer exists (a deleted clone
-  # or install prefix) must not exit 127 -- that surfaces as an invisible
-  # hook ERROR (design SS4.3 rules it out). Guard the invocation with
-  # `[ -f ]`: script present -> unchanged behaviour and exit code (a deny
-  # still denies, since `bash "$p"` is the `then` branchs last command);
-  # script missing -> one stderr line naming it, then exit 0 (fails open,
-  # but visibly). `if`/`fi` keeps this bash-3.2 / Git-Bash portable.
   def hookcmd($pfx; $rel):
     ((if $pfx == "$CLAUDE_PROJECT_DIR" then $pfx else shesc($pfx) end)
       + "/scripts/hooks/" + shesc($rel)) as $p
@@ -157,21 +122,6 @@ wire_trio_specs() {
     --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" "$WIRE_TRIO_SPECS_JQ"
 }
 
-# The merge program. For each spec, walk
-# the PreToolUse array in order and rewrite the `command` of every entry that
-# matches the spec's `pat` IN PLACE (its object, its stanza and their key order
-# untouched). If no entry matched at all, the spec's canonical stanza is
-# appended.
-#
-# Dedup is per (spec, MATCHER), not per spec.
-# A hook registered under two DISTINCT matchers -- e.g.
-# block-edit-on-main under a bare `Edit` stanza AND a bare `Write` one -- is two
-# genuinely different registrations, and keeping only the first silently drops
-# the second's tool coverage (the pre-merge code never had this failure mode: it
-# deleted both and appended one canonical stanza covering every tool). So a
-# matcher is recorded the first time it carries the spec, and only a REPEAT
-# under a matcher already carrying it is dropped as a true double-wire. A stanza
-# left with no entries goes with them.
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
 WIRE_PRETOOLUSE_MERGE_JQ='
   def wire($spec):
@@ -236,15 +186,11 @@ repair_pretooluse_matchers() {
   echo "  repaired PreToolUse matchers -> $settings"
 }
 
-# record each wired hook element in the install-provenance ledger
-# (docs/internals/install-provenance.md). Called after the mv with the PRE-write
-# settings JSON; recording is best-effort -- a failed record warns and never
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claude-config-dir.sh"
 
-# user when the settings file sits in the Claude config dir, else project.
 _wire_hooks_scope() {
   local d c
   d="$(cd "$(dirname "$1")" && pwd -P)"
@@ -254,8 +200,6 @@ _wire_hooks_scope() {
   echo project
 }
 
-# _wire_hooks_record <settings> <unit> <rows>: <rows> is JSONL of
-# {op: insert|noop|replace, pre: <old element|null>, post: <element>, cc: <bool>}.
 _wire_hooks_record() {
   local settings="$1" unit="$2" rows="$3" scope r op old new cc
   local -a pre
@@ -279,11 +223,6 @@ _wire_hooks_record() {
   done <<< "$rows"
 }
 
-# _wire_hooks_record_container <settings> <pre-write JSON>: a wire
-# that had to create `.hooks` also records `/hooks`, as wire-statusline.sh does
-# for `/env`, so uninstall can drop the empty object it leaves behind. `.hooks`
-# absent -> create; an explicit `"hooks": null` -> replace with the null kept as
-# the pre-state; an existing object -> no row.
 _wire_hooks_record_container() {
   local settings="$1" base="$2" scope hooks_pre
   hooks_pre="$(printf '%s' "$base" | jq -c 'select(type == "object" and has("hooks")) | .hooks')"
@@ -334,8 +273,6 @@ _wire_pretooluse_specs() {
   if printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
     > "$settings.wirehooks.tmp" && mv "$settings.wirehooks.tmp" "$settings"; then
     local rows
-    # One row per stanza that now carries a himmel hook (deduped when two specs
-    # share a stanza), paired with the pre-write stanza of the same matcher.
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '
       def carries($spec): (.hooks // []) | any(.[]; ((.command // "") | test($spec.pat)));
@@ -353,28 +290,16 @@ _wire_pretooluse_specs() {
       && _wire_hooks_record "$settings" /hooks/PreToolUse "$rows" \
       || echo "wire-pretooluse-hooks: warning: provenance record failed (the hooks are wired; uninstall will keep them)" >&2
   else
-    return 1   # the write failed: never echo success (matches the pre-record `&&` under set -e)
+    return 1
   fi
   echo "  wired PreToolUse hooks -> $settings"
 }
 
-# Wire ONE SessionStart hook object (by basename) into the shared
-# .hooks.SessionStart[].hooks[] array. SessionStart hooks co-reside under a single
-# matcher-less stanza (in himmel's project settings inject-initiative.sh sits
-# beside check-update-available.sh), so we operate at the hook-OBJECT level:
-# strip any existing object whose command basename matches (REPLACE), then append
-# a fresh one into the first matcher-less stanza, or create a standalone stanza if
-# none exists. Dedup-by-basename keeps a moved clone from double-wiring (SC8).
 wire_sessionstart_hook() {
   local settings="$1" prefix="$2" basename="$3" dry_run="${4:-0}"
   command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
   # shellcheck disable=SC1003
   local pfx="${prefix//'\'//}"
-  # The command is composed by jq (hookcmd), not by bash string interpolation,
-  # so the SessionStart hook carries exactly the same shell escaping as the
-  # PreToolUse trio. The dedup test is
-  # built from the SAME escaped string, inside the same jq program, so the two
-  # can never disagree — see the filter below.
   if [[ "$dry_run" -eq 1 ]]; then
     echo "DRY: merge SessionStart hook $basename into $settings (prefix: $prefix)"
     return
@@ -387,17 +312,6 @@ wire_sessionstart_hook() {
     return 1
   fi
   [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ] && base="{}"
-  # Dedup is a LITERAL substring test on the ESCAPED basename, not a regex on
-  # the raw one. Escaping the basename in the command
-  # (the CodeRabbit fix above) left the old `test("scripts/hooks/<raw>[.]sh")`
-  # pattern unable to match its own output, so a re-run APPENDED a duplicate
-  # instead of replacing — measured: 2 hook objects after two wires. Deriving
-  # the needle from the same shesc() the command uses makes disagreement
-  # impossible, and `contains` needs no regex-escaping at all, which the old
-  # `${basename//./[.]}` only ever did for `.` anyway.
-  # an entry wired by a PREVIOUS release (pre-2905) carries the
-  # RAW, unescaped basename, which $needle alone cannot match, so $legacy
-  # widens the dedup to also catch and replace that older text.
   # shellcheck disable=SC2016  # a jq program: $pfx/$hook/$cmd are jq bindings
   if printf '%s' "$base" | jq --arg pfx "$pfx" --arg hook "$basename" \
     "$WIRE_HOOK_CMD_JQ"'
@@ -433,20 +347,11 @@ wire_sessionstart_hook() {
       && _wire_hooks_record "$settings" /hooks/SessionStart "$rows" \
       || echo "wire-pretooluse-hooks: warning: provenance record failed (the hook is wired; uninstall will keep it)" >&2
   else
-    return 1   # the write failed: never echo success (matches the pre-record `&&` under set -e)
+    return 1
   fi
   echo "  wired SessionStart $basename -> $settings"
 }
 
-# wire_sessionend_hook <settings> <clone> [<dry_run>]: wire the one himmel
-# SessionEnd hook (end-session-wiki.sh) with `shell: bash` and `timeout: 30`, as
-# docs/setup/settings-template.json carries it. An entry that already matches
-# _UNWIRE_SE_PAT (adopters registered it by hand) keeps its other keys and gets
-# only `command` rewritten; a repeat of it in a later group is dropped; no match
-# appends a new group. Every other SessionEnd hook, and a group shared with one,
-# survives. The wire writes no entry row (docs/internals/install-provenance.md):
-# a recorded replace of a hand-wired entry would mask the trio helper at
-# uninstall. It does record the `/hooks` container it creates.
 wire_sessionend_hook() {
   local settings="$1" clone="$2" dry_run="${3:-0}" se_pat
   command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
@@ -456,7 +361,6 @@ wire_sessionend_hook() {
     echo "DRY: merge SessionEnd hook end-session-wiki.sh into $settings (prefix: $clone)"
     return
   fi
-  # The pattern lives in the unwire lib, which sets `set -euo pipefail` when sourced.
   se_pat="$( . "$(dirname "${BASH_SOURCE[0]}")/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SE_PAT:-}" )"
   [ -n "$se_pat" ] || { echo "wire-pretooluse-hooks: no SessionEnd pattern from unwire-pretooluse-hooks.sh" >&2; return 1; }
   mkdir -p "$(dirname "$settings")"
@@ -493,12 +397,6 @@ wire_sessionend_hook() {
   echo "  wired SessionEnd end-session-wiki.sh -> $settings"
 }
 
-# Allow both `source wire-pretooluse-hooks.sh` (to call the functions directly,
-# e.g. from adopt.sh which is already `set -euo pipefail`) and direct invocation.
-# Callers that DON'T want this lib's `set -euo pipefail` to leak into their shell
-# (e.g. setup.sh, which runs `set -e` only) invoke it as a subprocess:
-#   bash wire-pretooluse-hooks.sh <settings> <prefix> [<dry>]            # PreToolUse trio
-#   bash wire-pretooluse-hooks.sh --sessionstart <settings> <prefix> <basename> [<dry>]
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--print-hook-set" ]; then
     printf '%s\n' "$WIRE_HOOK_SET_JSON" | jq -c .

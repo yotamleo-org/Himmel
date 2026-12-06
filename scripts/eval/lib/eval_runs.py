@@ -232,7 +232,6 @@ def append_row(row, path=None):
     path = ledger_path(path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     line = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    # One O_APPEND write per row, so concurrent writers never interleave a line.
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
         if os.write(fd, line) != len(line):
@@ -324,8 +323,6 @@ def bootstrap_ci(values, stat=None, level=0.95, b=2000, seed=0, strata=False):
     return {"lo": lo, "hi": hi, "level": level, "method": "bootstrap-percentile"}
 
 
-# --- adapters: an eval's own output -> one row ---------------------------------
-
 def _tsv(path):
     with open(path, encoding="utf-8") as fh:
         lines = [l.rstrip("\n").split("\t") for l in fh if l.strip()]
@@ -371,7 +368,6 @@ def qmd_quality_row(out_dir, golden, modes, scope="all", candidate_limit=40, emb
         "embed_model": embed_model or None,
         "rerank_model": rerank_model or None,
         "golden_sha256": file_sha256(golden),
-        # The retrieval corpus is the index CONTENT, not its path.
         "index_sha256": file_sha256(index) if index and os.path.isfile(index) else None,
     }
     m = dict(meta or {})
@@ -491,9 +487,6 @@ def lane_quality_row(run_dir, run_id, judge_model=None, status="ok"):
     })
     cost = metrics["cost_usd"]
     metrics["cost_per_accepted"] = cost / accepted if cost is not None and accepted else None
-    # Trajectory fields (scripts/eval/lane-quality/trajectory.py):
-    # each rate counts only the rows where its field applies (not null), so a
-    # run dir written before them gets null metrics, never a schema change.
     for k in ("red_before_green", "verify_before_claim"):
         metrics[k + "_rate"] = _finite_mean([1.0 if t[k] else 0.0 for t in tasks if isinstance(t.get(k), bool)])
     metrics["denial_recovery_rate"] = _finite_mean([t.get("denial_recovery") for t in tasks])
@@ -521,12 +514,9 @@ def lane_quality_row(run_dir, run_id, judge_model=None, status="ok"):
                     model=first.get("model"), lane=first.get("lane"), status=status, run_id=run_id,
                     ci=ci, ci_level=0.95 if ci else None, ci_method="bootstrap-percentile" if ci else None,
                     cases=cases, artifact=os.path.abspath(path), reps=reps,
-                    # Each repeat, so pass@k and a per-repeat paired test survive the run dir.
                     meta={"reps": {tid: [{"accept_ok": bool(t.get("accept_ok")), "cost_usd": t.get("cost_usd"),
                                           "wall_s": t.get("wall_s")} for t in g] for tid, g in sorted(by.items())}})
 
-
-# --- CLI ----------------------------------------------------------------------
 
 def _json_arg(ap, name, text, kind=dict):
     if text is None:

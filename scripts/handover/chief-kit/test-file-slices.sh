@@ -14,7 +14,10 @@
 #          on stderr with exit 1 (scripts/jira/src/index.ts prints a thrown message with console.error, exit 1);
 #          a blocked-by step reads `linking ${by} to ${key}`.
 # shellcheck disable=SC2016 # the backticks in fixture text are markdown code spans, never expansions
+# shellcheck disable=SC2059
 set -u
+KP=HIMMEL
+kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/file-slices.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -29,8 +32,8 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3' in: $2)" ;; *) pass "$1" ;; 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/file-slices-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
-SPEC_PATH="$WORK/bucket/specs/designs/HIMMEL-10314-given-scopes.md"
-P=HIMMEL-10314
+SPEC_PATH="$WORK/bucket/specs/designs/${KP}-10314-given-scopes.md"
+P=$KP-10314
 
 cat > "$WORK/stub.cjs" <<'JS'
 const fs = require('fs');
@@ -57,7 +60,7 @@ switch (a[0]) {
     const mode = failMode('create.fail', n);
     if (mode === 'exit') { process.stderr.write('jira: version v9 is closed; pick an open version\n'); process.exit(1); }
     if (mode === 'partial') {
-      process.stderr.write(`jira: PARTIAL: Created ${key} but linking HIMMEL-9001 to ${key} failed: HTTP 500 Internal Server Error; still owed: linking HIMMEL-9001 to ${key}. The ticket exists: finish these by hand, do not re-run create.\n`);
+      process.stderr.write(`jira: PARTIAL: Created ${key} but linking @@KP@@-9001 to ${key} failed: HTTP 500 Internal Server Error; still owed: linking @@KP@@-9001 to ${key}. The ticket exists: finish these by hand, do not re-run create.\n`);
       process.exit(1);
     }
     if (mode === 'unknown') {
@@ -77,15 +80,16 @@ switch (a[0]) {
   default: process.exit(9);
 }
 JS
+kpsub "$WORK/stub.cjs"
 
 LIVE_LIST="$(printf '%s\n' \
-    'HIMMEL-11373	Task	To Do	Safety & enforcement: adopt keeps its plugin floor and tracked files clean' \
-    'HIMMEL-10671	Task	To Do	Safety & enforcement: installers stop writing user scope, closing proof on a fresh VM (S7)' \
-    'HIMMEL-10670	Task	To Do	Safety & enforcement: launch-guard and its readers use the given-scopes list (S6)' \
-    'HIMMEL-10663	Task	Done	Safety & enforcement: the adopted guard chain is checked by launch-guard (S2a)' \
-    'HIMMEL-10629	Task	To Do	Knowledge & steering: the given-scopes design reads in half the length' \
-    'HIMMEL-10319	Task	wont do	Retire the manual machine-wide guardrail install and the launch guard'"'"'s user layer')"
-LIVE_GET_HEAD='HIMMEL-10314	Story	To Do	Safety & enforcement: himmel protects only the projects a user names, and shows that list'
+    ''"$KP"'-11373	Task	To Do	Safety & enforcement: adopt keeps its plugin floor and tracked files clean' \
+    ''"$KP"'-10671	Task	To Do	Safety & enforcement: installers stop writing user scope, closing proof on a fresh VM (S7)' \
+    ''"$KP"'-10670	Task	To Do	Safety & enforcement: launch-guard and its readers use the given-scopes list (S6)' \
+    ''"$KP"'-10663	Task	Done	Safety & enforcement: the adopted guard chain is checked by launch-guard (S2a)' \
+    ''"$KP"'-10629	Task	To Do	Knowledge & steering: the given-scopes design reads in half the length' \
+    ''"$KP"'-10319	Task	wont do	Retire the manual machine-wide guardrail install and the launch guard'"'"'s user layer')"
+LIVE_GET_HEAD=''"$KP"'-10314	Story	To Do	Safety & enforcement: himmel protects only the projects a user names, and shows that list'
 LIVE_GET_META="$(printf '%s\n' 'Labels: operator-directed, phase:sliced, residual, standalone' 'Priority: Medium' 'Fix versions: v1.1.3' 'Sector: Safety & enforcement')"
 
 row() {
@@ -98,7 +102,7 @@ row() {
     printf '0\n' > "$R/spec.rc"
     : > "$R/argv.log"
 }
-epic() { printf 'HIMMEL-10314\tEpic\tTo Do\tSafety & enforcement: given scopes\n\nSector: Safety & enforcement\n' > "$R/get.txt"; }
+epic() { printf ''"$KP"'-10314\tEpic\tTo Do\tSafety & enforcement: given scopes\n\nSector: Safety & enforcement\n' > "$R/get.txt"; }
 filed() { printf '%s\tTask\tTo Do\tSafety & enforcement: %s (%s)\n' "$1" "$3" "$2" >> "$R/list.txt"; }
 writes() { grep -cE '^\["(create|link|edit|transition)"' "$R/argv.log" 2>/dev/null; }
 calls() { grep -cE "^\[\"$1\"" "$R/argv.log" 2>/dev/null; }
@@ -107,9 +111,9 @@ run() { OUT="$(bash "$SUT" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
 body() { printf '%s\n' "$OUT" | awk -v id="$1" '$0 == "--- body " id " ---" {on=1; next} $0 == "--- end " id " ---" {on=0} on'; }
 
 header() {
-    printf -- '---\ntickets: HIMMEL-10314\n'
+    printf -- '---\ntickets: '"$KP"'-10314\n'
     [ "$2" = 1 ] && printf 'revision: r1\n'
-    printf -- '---\n\n# Fixture plan\n\n**Spec:** `specs/designs/HIMMEL-10314-given-scopes.md` r17 (same bucket).\n\n'
+    printf -- '---\n\n# Fixture plan\n\n**Spec:** `specs/designs/'"$KP"'-10314-given-scopes.md` r17 (same bucket).\n\n'
     [ "$1" = 1 ] && printf '**Goal:** himmel loads only in the projects on its list; nothing himmel-owned stays at user scope\nexcept the spec'"'"'s user-kept rows.\n\n'
     return 0
 }
@@ -121,7 +125,7 @@ base() {
     header 1 1
     slice S1 'the list' 'none.' 'scripts/himmelctl/lib/state.js' 'test-himmelctl-projects.sh'
     slice S2 'the adopted chain' 'S1.' 'scripts/lib/launch-guard-p.mjs' 'test-launch-guard-p-adopted.sh'
-    slice S3 'the shared file strips' 'S1, S2. HIMMEL-1 lands in this same PR.' 'scripts/adopt.sh' 'test-adopt-shared-file-clean.sh'
+    slice S3 'the shared file strips' 'S1, S2. '"$KP"'-1 lands in this same PR.' 'scripts/adopt.sh' 'test-adopt-shared-file-clean.sh'
 }
 F="$WORK/plans"; mkdir -p "$F" "$(dirname "$SPEC_PATH")"
 base > "$F/base.md"
@@ -151,7 +155,7 @@ sed 's/^## S\([0-9]\): /## Slice \1 — /' "$F/base.md" > "$F/slice-form.md"
 { header 0 1; base | sed '1,/^## S1:/{/^## S1:/!d;}'; } > "$F/no-goal.md"
 { header 1 0; base | sed '1,/^## S1:/{/^## S1:/!d;}'; } > "$F/no-revision.md"
 edit "$F/base.md" "$F/wrapped.md" S3 'Depends on:' 'Depends on: S1,'
-awk '{print} /^Depends on: S1,$/ {print "S2 (and S3b if it exists)."; print ". Lands with HIMMEL-1."}' "$F/wrapped.md" > "$F/wrapped2.md"
+awk '{print} /^Depends on: S1,$/ {print "S2 (and S3b if it exists)."; print ". Lands with '"$KP"'-1."}' "$F/wrapped.md" > "$F/wrapped2.md"
 mv "$F/wrapped2.md" "$F/wrapped.md"
 { header 1 1
   slice S1 'the list' 'none.' 'scripts/himmelctl/lib/state.js' 'test-himmelctl-projects.sh'
@@ -172,7 +176,7 @@ mv "$F/wrapped2.md" "$F/wrapped.md"
     'RED: `test-fenced.sh`' '```' '' 'Depends on: S1.' '' 'Writes:' '- `scripts/lib/launch-guard-p.mjs` (adopted mode)' '' \
     'RED: `test-launch-guard-p-adopted.sh`: adopted mode passes.' '' 'Done:' '- the RED passes, printing:' '  ```text' '  ok' '  ```' \
     '- the second result holds.' ''
-  printf '%s\n' '## S3: the strips' '' 'Depends on: S2' '```text' 'example' '```' 'HIMMEL-6 is named after the fence.' '' 'Writes:' '- `scripts/adopt.sh` (strips)' \
+  printf '%s\n' '## S3: the strips' '' 'Depends on: S2' '```text' 'example' '```' ''"$KP"'-6 is named after the fence.' '' 'Writes:' '- `scripts/adopt.sh` (strips)' \
     '```text' 'example' '```' '- `scripts/lib/not-this-slice.sh`' '' 'RED: `test-adopt-shared-file-clean.sh`: clean.' '' 'Done:' '- the RED passes.' ''; } > "$F/fenced.md"
 
 row r1; run "$F/base.md" --parent "$P"
@@ -183,21 +187,21 @@ has "R1 S3 is NEW" "$OUT" 'NEW S3 '
 has "R1 counts sum to the sections" "$OUT" '# counts: sections=3 skip=0 filed=0 new=3 refused=0'
 check "R1 the stub log has no write verb (I1)" 0 "$(writes)"
 for id in S1 S2 S3; do if [ -n "$(body $id)" ]; then pass "R1 a body follows $id"; else fail "R1 no body for $id"; fi; done
-lacks "R1 S3's trailing sentence never becomes an edge (I4)" "$(body S3)" 'HIMMEL-1 '
+lacks "R1 S3's trailing sentence never becomes an edge (I4)" "$(body S3)" ''"$KP"'-1 '
 has "R1 S3's Edges line names both slice dependencies" "$(body S3)" 'Edges: S1 (not filed yet) blocks S3 (hard); S2 (not filed yet) blocks S3 (hard)'
 has "R1 the header names the parent, its type and Sector, and the spec-check line" "$OUT" "parent $P (Story, Sector \"Safety & enforcement\") signed: SPEC ok $P"
 
-row r1b; filed HIMMEL-77 S2 'the adopted chain'; run "$F/four-no-red.md" --parent "$P" --skip S1
+row r1b; filed $KP-77 S2 'the adopted chain'; run "$F/four-no-red.md" --parent "$P" --skip S1
 check "R1b a REFUSED row exits 1" 1 "$RC"
 rows="$(printf '%s\n' "$OUT" | grep -E '^(SKIP|FILED|NEW|REFUSED) ' | cut -d' ' -f1-2 | tr -d : | tr '\n' ' ')"
 check "R1b rows in plan order" "SKIP S1 FILED S2 NEW S3 REFUSED S4 " "$rows"
-has "R1b FILED names the listed key" "$OUT" 'FILED S2 HIMMEL-77'
+has "R1b FILED names the listed key" "$OUT" 'FILED S2 '"$KP"'-77'
 has "R1b counts" "$OUT" '# counts: sections=4 skip=1 filed=1 new=1 refused=1'
 check "R1b no body after the SKIP row (spec:F5)" "" "$(body S1)"
 if [ -n "$(body S2)" ]; then pass "R1b a body after the FILED row"; else fail "R1b no body after the FILED row"; fi
 if [ -n "$(body S3)" ]; then pass "R1b a body after the NEW row"; else fail "R1b no body after the NEW row"; fi
 has "R1b a dependency on a skipped id links nothing and is noted" "$(body S3)" 'S1 is skipped'
-has "R1b a dependency on a FILED id resolves to its key" "$(body S3)" 'HIMMEL-77 blocks S3 (hard)'
+has "R1b a dependency on a FILED id resolves to its key" "$(body S3)" ''"$KP"'-77 blocks S3 (hard)'
 
 row r2; run "$F/no-red.md" --parent "$P"
 check "R2 no RED line exits 1" 1 "$RC"; has "R2 names the missing RED line (I3)" "$OUT" 'REFUSED S2: no RED: line'
@@ -217,24 +221,24 @@ check "R4 --apply on a refused section exits 1" 1 "$RC"; check "R4 no write verb
 row r4b; run "$F/cycle.md" --parent "$P" --apply
 check "R4b a cycle exits 1" 1 "$RC"; has "R4b names the cycle" "$OUT" 'REFUSED: cycle'; check "R4b no write verb" 0 "$(writes)"
 
-row r5; filed HIMMEL-77 S2 'the adopted chain'; run "$F/base.md" --parent "$P" --apply
-check "R5 --apply exits 0" 0 "$RC"; has "R5 S2 is FILED" "$OUT" 'FILED S2 HIMMEL-77'
+row r5; filed $KP-77 S2 'the adopted chain'; run "$F/base.md" --parent "$P" --apply
+check "R5 --apply exits 0" 0 "$RC"; has "R5 S2 is FILED" "$OUT" 'FILED S2 '"$KP"'-77'
 check "R5 creates S1 and S3 only (I6)" 2 "$(calls create)"
 has "R5 the first create is S1" "$(nth create 1)" '(S1)"'
 has "R5 the second create is S3" "$(nth create 2)" '(S3)"'
-has "R5 S3's link names the FILED key" "$(nth link 1)" '"link","HIMMEL-9002","--blocked-by","HIMMEL-77"'
+has "R5 S3's link names the FILED key" "$(nth link 1)" '"link","'"$KP"'-9002","--blocked-by","'"$KP"'-77"'
 has "R5 the search reads the parent's linked issues with --limit 500" "$(nth list 1)" "\"list\",\"--jql\",\"issue in linkedIssues($P)\",\"--limit\",\"500\""
-row r5b; filed HIMMEL-77 S2 'the adopted chain'; filed HIMMEL-78 S2 'the adopted chain, by hand'; run "$F/base.md" --parent "$P"
-check "R5b two matches exit 1" 1 "$RC"; has "R5b names the duplicate match" "$OUT" 'REFUSED: S2 matches HIMMEL-77 and HIMMEL-78'
+row r5b; filed $KP-77 S2 'the adopted chain'; filed $KP-78 S2 'the adopted chain, by hand'; run "$F/base.md" --parent "$P"
+check "R5b two matches exit 1" 1 "$RC"; has "R5b names the duplicate match" "$OUT" 'REFUSED: S2 matches '"$KP"'-77 and '"$KP"'-78'
 
 row r6; run "$F/base.md" --parent "$P" --apply
 check "R6 --apply exits 0" 0 "$RC"; check "R6 three creates" 3 "$(calls create)"; check "R6 one link" 1 "$(calls link)"
 c1="$(nth create 1)"; c2="$(nth create 2)"; c3="$(nth create 3)"
 has "R6 creates S1 first" "$c1" '(S1)"'; has "R6 creates S2 second" "$c2" '(S2)"'; has "R6 creates S3 third" "$c3" '(S3)"'
 lacks "R6 S1 has no blocker" "$c1" '--blocked-by'
-has "R6 S2 is blocked by S1's key" "$c2" '"--blocked-by","HIMMEL-9001"'
-has "R6 S3 is blocked by S1's key" "$c3" '"--blocked-by","HIMMEL-9001"'
-check "R6 S3's second blocker is one link" '["link","HIMMEL-9003","--blocked-by","HIMMEL-9002"]' "$(nth link 1)"
+has "R6 S2 is blocked by S1's key" "$c2" '"--blocked-by","'"$KP"'-9001"'
+has "R6 S3 is blocked by S1's key" "$c3" '"--blocked-by","'"$KP"'-9001"'
+check "R6 S3's second blocker is one link" '["link","'"$KP"'-9003","--blocked-by","'"$KP"'-9002"]' "$(nth link 1)"
 for c in "$c1" "$c2" "$c3"; do
     has "R6 a create carries its home" "$c" "\"--follow-up-of\",\"$P\""
     has "R6 a create carries its labels" "$c" '"--labels","standalone"'
@@ -242,16 +246,16 @@ for c in "$c1" "$c2" "$c3"; do
     has "R6 a create carries --desc-file" "$c" '"--desc-file",'
     has "R6 a create is a Task" "$c" '"--type","Task"'
 done
-has "R6 CREATED lines" "$OUT" 'CREATED S3 HIMMEL-9003'
-has "R6 LINKED line" "$OUT" 'LINKED HIMMEL-9002 blocks HIMMEL-9003'
+has "R6 CREATED lines" "$OUT" 'CREATED S3 '"$KP"'-9003'
+has "R6 LINKED line" "$OUT" 'LINKED '"$KP"'-9002 blocks '"$KP"'-9003'
 next_line="$(printf '%s\n' "$OUT" | grep '^NEXT chief:')"
 check "R6d one NEXT chief line, last" "$next_line" "$(printf '%s\n' "$OUT" | tail -1)"
-has "R6d --keys is the parent and the three created keys" "$next_line" "--keys $P,HIMMEL-9001,HIMMEL-9002,HIMMEL-9003 "
+has "R6d --keys is the parent and the three created keys" "$next_line" "--keys $P,${KP}-9001,${KP}-9002,${KP}-9003 "
 has "R6d it names the stub's spec path" "$next_line" "--spec $SPEC_PATH "
 has "R6d it supersedes the stub's O-id" "$next_line" "--supersedes O-v1.1.3-1243 "
 has "R6d it names the plan" "$next_line" "--plan $F/base.md "
-row r6d; filed HIMMEL-77 S2 'the adopted chain'; run "$F/base.md" --parent "$P" --apply
-has "R6d a FILED key is in --keys too" "$(printf '%s\n' "$OUT" | grep '^NEXT chief:')" "--keys $P,HIMMEL-9001,HIMMEL-77,HIMMEL-9002 "
+row r6d; filed $KP-77 S2 'the adopted chain'; run "$F/base.md" --parent "$P" --apply
+has "R6d a FILED key is in --keys too" "$(printf '%s\n' "$OUT" | grep '^NEXT chief:')" "--keys $P,${KP}-9001,${KP}-77,${KP}-9002 "
 
 row r6b; run "$F/dep-m1.md" --parent "$P" --apply
 check "R6b exits 0" 0 "$RC"
@@ -270,26 +274,26 @@ has "R6c an Epic's search reads its children" "$(nth list 1)" "\"parent = $P\""
 row r6e; run "$F/reversed.md" --parent "$P" --apply
 check "R6e exits 0" 0 "$RC"
 has "R6e creates S1 first" "$(nth create 1)" '(S1)"'; has "R6e then S2" "$(nth create 2)" '(S2)"'; has "R6e then S3" "$(nth create 3)" '(S3)"'
-has "R6e S3's blocker is a key printed earlier" "$(nth create 3)" '"--blocked-by","HIMMEL-9001"'
-has "R6e S3's link names a key printed earlier" "$(nth link 1)" '"link","HIMMEL-9003","--blocked-by","HIMMEL-9002"'
+has "R6e S3's blocker is a key printed earlier" "$(nth create 3)" '"--blocked-by","'"$KP"'-9001"'
+has "R6e S3's link names a key printed earlier" "$(nth link 1)" '"link","'"$KP"'-9003","--blocked-by","'"$KP"'-9002"'
 
 row r7; printf '2 exit\n' > "$R/create.fail"; run "$F/base.md" --parent "$P" --apply
-check "R7 a failed create exits 3" 3 "$RC"; has "R7 FILED-SO-FAR" "$OUT" 'FILED-SO-FAR S1=HIMMEL-9001'
+check "R7 a failed create exits 3" 3 "$RC"; has "R7 FILED-SO-FAR" "$OUT" 'FILED-SO-FAR S1='"$KP"'-9001'
 check "R7 no third create (I8)" 2 "$(calls create)"; lacks "R7 no NEXT line after a stop" "$OUT" 'NEXT chief:'
 row r7b; printf '2 partial\n' > "$R/create.fail"; run "$F/base.md" --parent "$P" --apply
-check "R7b PARTIAL exits 3" 3 "$RC"; has "R7b the PARTIAL key is filed so far" "$OUT" 'FILED-SO-FAR S1=HIMMEL-9001 S2=HIMMEL-9002'
+check "R7b PARTIAL exits 3" 3 "$RC"; has "R7b the PARTIAL key is filed so far" "$OUT" 'FILED-SO-FAR S1='"$KP"'-9001 S2='"$KP"'-9002'
 check "R7b no third create" 2 "$(calls create)"
 row r7c; printf '1 exit\n' > "$R/link.fail"; run "$F/base.md" --parent "$P" --apply
 check "R7c a failed link exits 3" 3 "$RC"
-has "R7c FILED-SO-FAR has three keys" "$OUT" 'FILED-SO-FAR S1=HIMMEL-9001 S2=HIMMEL-9002 S3=HIMMEL-9003'
-has "R7c the owed link is printed" "$OUT" "LINK-OWED node $R/stub.cjs link HIMMEL-9003 --blocked-by HIMMEL-9002"
+has "R7c FILED-SO-FAR has three keys" "$OUT" 'FILED-SO-FAR S1='"$KP"'-9001 S2='"$KP"'-9002 S3='"$KP"'-9003'
+has "R7c the owed link is printed" "$OUT" "LINK-OWED node $R/stub.cjs link ${KP}-9003 --blocked-by ${KP}-9002"
 
 row r8; printf 'NO-SPEC %s\n' "$P" > "$R/spec.out"; printf '1\n' > "$R/spec.rc"
 run "$F/base.md" --parent "$P" --apply
 check "R8 NO-SPEC refuses --apply" 1 "$RC"; check "R8 no write verb (I9)" 0 "$(writes)"
 run "$F/base.md" --parent "$P"
 check "R8 the dry run still exits 0" 0 "$RC"; has "R8 the dry run prints the line it got" "$OUT" "signed: NO-SPEC $P"
-row r8b; printf 'SPEC ok %s %s O-v1.1.3-1243\n' "$P" "$WORK/bucket/specs/designs/HIMMEL-9999-other.md" > "$R/spec.out"
+row r8b; printf 'SPEC ok %s %s O-v1.1.3-1243\n' "$P" "$WORK/bucket/specs/designs/${KP}-9999-other.md" > "$R/spec.out"
 run "$F/base.md" --parent "$P" --apply
 check "R8b a spec the plan does not name refuses --apply" 1 "$RC"; check "R8b no write verb" 0 "$(writes)"
 row r8c; printf 'SPEC-STALE %s %s O-v1.1.3-1243\n' "$P" "$SPEC_PATH" > "$R/spec.out"; printf '1\n' > "$R/spec.rc"
@@ -338,10 +342,10 @@ check "R13 exits 1" 1 "$RC"
 row r14; run "$F/wrapped.md" --parent "$P" --apply
 check "R14 a wrapped Depends on files" 0 "$RC"
 c3="$(nth create 3)"
-has "R14 the first id links" "$c3" '"--blocked-by","HIMMEL-9001"'
-has "R14 the id on the continuation links" "$(nth link 1)" '"link","HIMMEL-9003","--blocked-by","HIMMEL-9002"'
+has "R14 the first id links" "$c3" '"--blocked-by","'"$KP"'-9001"'
+has "R14 the id on the continuation links" "$(nth link 1)" '"link","'"$KP"'-9003","--blocked-by","'"$KP"'-9002"'
 check "R14 S3 gets one link only" 1 "$(calls link)"
-lacks "R14 text after the first sentence is never linked" "$(cat "$R/argv.log")" 'HIMMEL-1"'
+lacks "R14 text after the first sentence is never linked" "$(cat "$R/argv.log")" ''"$KP"'-1"'
 has "R14 an if-it-exists id with no heading is dropped and noted" "$OUT" 'NOTE S3: dropped S3b'
 row r14c; run "$F/fenced.md" --parent "$P"
 check "R14 a field line inside a fenced block is body, not a field" 0 "$RC"
@@ -350,7 +354,7 @@ has "R14 the fenced Depends on never becomes a link" "$(body S2)" 'Edges: S1 (no
 has "R14 the fenced RED line never becomes the RED test" "$(body S2)" 'The RED row `test-launch-guard-p-adopted.sh` fails'
 has "R14 a fence nested in a Done bullet keeps the bullets after it" "$(body S2)" '- the second result holds.'
 check "R14 a top-level fence ends the Writes list" 'Writes: scripts/adopt.sh' "$(body S3 | grep '^Writes:')"
-lacks "R14 a top-level fence ends the Depends-on paragraph" "$(body S3)" 'HIMMEL-6'
+lacks "R14 a top-level fence ends the Depends-on paragraph" "$(body S3)" ''"$KP"'-6'
 row r14b; run "$F/tbd-dep.md" --parent "$P"
 check "R14 Depends on: TBD exits 1" 1 "$RC"; has "R14 Depends on: TBD is refused" "$OUT" 'REFUSED S2: Depends on names no slice'
 
@@ -361,23 +365,23 @@ r15() {
 }
 row r15a; r15 'a cycle among NEW slices' 'REFUSED: cycle' "$F/cycle.md" --parent "$P"
 row r15b; r15 'two ## S2: sections' 'REFUSED: two ## S2: sections' "$F/dup-id.md" --parent "$P"
-row r15c; filed HIMMEL-77 S2 x; filed HIMMEL-78 S2 y; r15 'two listed (S2) titles' 'REFUSED: S2 matches' "$F/base.md" --parent "$P"
+row r15c; filed $KP-77 S2 x; filed $KP-78 S2 y; r15 'two listed (S2) titles' 'REFUSED: S2 matches' "$F/base.md" --parent "$P"
 row r15d; i=0; : > "$R/list.txt"; while [ $i -lt 500 ]; do printf 'HIMMEL-%d\tTask\tTo Do\tt%d\n' $((20000 + i)) $i >> "$R/list.txt"; i=$((i + 1)); done
 r15 'a 500-row search' 'REFUSED: the search returned 500 rows' "$F/base.md" --parent "$P"
 row r15e; r15 'a ## Slice 1 — plan' 'REFUSED: no ## S<id>: section' "$F/slice-form.md" --parent "$P"
-row r15f; epic; r15 'an Epic parent with no --proposed-version' 'REFUSED: parent HIMMEL-10314 is an Epic' "$F/base.md" --parent "$P"
-row r15g; filed HIMMEL-77 S2 'the adopted chain'; r15 'a --skip id that is filed' 'REFUSED: S2 is filed as HIMMEL-77; drop it from --skip' "$F/base.md" --parent "$P" --skip S2
+row r15f; epic; r15 'an Epic parent with no --proposed-version' 'REFUSED: parent '"$KP"'-10314 is an Epic' "$F/base.md" --parent "$P"
+row r15g; filed $KP-77 S2 'the adopted chain'; r15 'a --skip id that is filed' 'REFUSED: S2 is filed as '"$KP"'-77; drop it from --skip' "$F/base.md" --parent "$P" --skip S2
 row r15h; run "$F/base.md" --parent "$P" --apply; check "R15 control: the base fixture files" 3 "$(calls create)"
 
 row r16; printf '2 unknown\n' > "$R/create.fail"; run "$F/base.md" --parent "$P" --apply
 check "R16 OUTCOME UNKNOWN exits 3" 3 "$RC"; has "R16 names the slice" "$OUT" 'OUTCOME-UNKNOWN S2: do not re-run until the chief finds or rules out the ticket'
 check "R16 no further call" 2 "$(calls create)"; check "R16 no link after it" 0 "$(calls link)"
 row r16b; printf '2 partial\n' > "$R/create.fail"; run "$F/base.md" --parent "$P" --apply
-check "R16 PARTIAL exits 3" 3 "$RC"; has "R16 PARTIAL key filed so far" "$OUT" 'S2=HIMMEL-9002'
-has "R16 the PARTIAL line is relayed word for word" "$OUT" 'jira: PARTIAL: Created HIMMEL-9002 but linking HIMMEL-9001 to HIMMEL-9002 failed: HTTP 500 Internal Server Error; still owed: linking HIMMEL-9001 to HIMMEL-9002. The ticket exists: finish these by hand, do not re-run create.'
-has "R16 the owed first-dependency link" "$OUT" "LINK-OWED node $R/stub.cjs link HIMMEL-9002 --blocked-by HIMMEL-9001"
-row r16c; filed HIMMEL-77 S1 'the list'; run "$F/cycle.md" --parent "$P"
-check "R16 a cycle written only in a FILED section does not refuse" 0 "$RC"; has "R16 S1 is FILED" "$OUT" 'FILED S1 HIMMEL-77'
+check "R16 PARTIAL exits 3" 3 "$RC"; has "R16 PARTIAL key filed so far" "$OUT" 'S2='"$KP"'-9002'
+has "R16 the PARTIAL line is relayed word for word" "$OUT" 'jira: PARTIAL: Created '"$KP"'-9002 but linking '"$KP"'-9001 to '"$KP"'-9002 failed: HTTP 500 Internal Server Error; still owed: linking '"$KP"'-9001 to '"$KP"'-9002. The ticket exists: finish these by hand, do not re-run create.'
+has "R16 the owed first-dependency link" "$OUT" "LINK-OWED node $R/stub.cjs link ${KP}-9002 --blocked-by ${KP}-9001"
+row r16c; filed $KP-77 S1 'the list'; run "$F/cycle.md" --parent "$P"
+check "R16 a cycle written only in a FILED section does not refuse" 0 "$RC"; has "R16 S1 is FILED" "$OUT" 'FILED S1 '"$KP"'-77'
 
 row r18; run "$F/no-goal.md" --parent "$P" --apply
 check "R18 no Goal exits 1" 1 "$RC"; has "R18 names it" "$OUT" 'REFUSED: no **Goal:** line'; check "R18 no write verb" 0 "$(writes)"

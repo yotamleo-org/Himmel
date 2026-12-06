@@ -19,9 +19,6 @@ import type { QuotaGaugeRecord } from "./quota-gauge";
 
 const NOW_MS = Date.parse("2026-07-04T12:00:00Z");
 
-// Realistic Prometheus model_usage instant-query: qwen3-coder-plus appears in
-// total_tokens TWICE (across apikey_id) and also in input/output/cache series
-// (which must be dropped); qwen-plus once. total_tokens per model is the SUM.
 const REAL_PROM = JSON.stringify({
   status: "success",
   data: {
@@ -43,7 +40,6 @@ test("parseModelUsage: keeps only total_tokens, sums per model across series", (
   expect(usage).not.toBeNull();
   expect(usage).toHaveLength(2);
   const byModel = new Map(usage!.map((u) => [u.model, u.totalTokens]));
-  // 500000 + 100000 (input/output/cache dropped); qwen-plus 250000.
   expect(byModel.get("qwen3-coder-plus")).toBe(600000);
   expect(byModel.get("qwen-plus")).toBe(250000);
 });
@@ -70,15 +66,14 @@ test("buildAlibabaRows: derived used_pct, tier=model, glm_peak null, window/rese
   }
   const coder = rows.find((r) => r.tier === "qwen3-coder-plus")!;
   const plus = rows.find((r) => r.tier === "qwen-plus")!;
-  expect(coder.used_pct).toBe(60);                       // round(100*600000/1_000_000)
+  expect(coder.used_pct).toBe(60);
   expect(coder.note).toBe("consumed=600000/1000000");
-  expect(plus.used_pct).toBe(25);                        // round(100*250000/1_000_000)
+  expect(plus.used_pct).toBe(25);
   expect(plus.note).toBe("consumed=250000/1000000");
 });
 
 test("missing grant (model absent) -> used_pct null, note flags unknowable", () => {
   const usage = parseModelUsage(REAL_PROM)!;
-  // qwen3-coder-plus has NO grant; qwen-plus does.
   const rows = buildAlibabaRows(usage, { "qwen-plus": 1_000_000 }, NOW_MS);
   const coder = rows.find((r) => r.tier === "qwen3-coder-plus")!;
   expect(coder.used_pct).toBeNull();
@@ -108,19 +103,17 @@ test("empty result array -> parseModelUsage null -> ONE invisible row (no fabric
 });
 
 test("garbled / non-success / wrong-shape -> parseModelUsage null", () => {
-  expect(parseModelUsage("not json{")).toBeNull();                       // unparseable string
-  expect(parseModelUsage("")).toBeNull();                                // empty body
+  expect(parseModelUsage("not json{")).toBeNull();
+  expect(parseModelUsage("")).toBeNull();
   expect(parseModelUsage(JSON.stringify({ status: "error", error: "bad_query" }))).toBeNull();
-  expect(parseModelUsage(JSON.stringify({ status: "success" }))).toBeNull();                 // no data
-  expect(parseModelUsage(JSON.stringify({ status: "success", data: {} }))).toBeNull();       // no result
-  expect(parseModelUsage(JSON.stringify({ status: "success", data: { result: "nope" } }))).toBeNull(); // non-array
-  expect(parseModelUsage(42)).toBeNull();                                // primitive
-  // total_tokens label absent entirely -> no usable series -> null
+  expect(parseModelUsage(JSON.stringify({ status: "success" }))).toBeNull();
+  expect(parseModelUsage(JSON.stringify({ status: "success", data: {} }))).toBeNull();
+  expect(parseModelUsage(JSON.stringify({ status: "success", data: { result: "nope" } }))).toBeNull();
+  expect(parseModelUsage(42)).toBeNull();
   const noTotal = JSON.stringify({ status: "success", data: { result: [
     { metric: { model: "x", usage_type: "input_tokens" }, value: [1, "5"] },
   ] } });
   expect(parseModelUsage(noTotal)).toBeNull();
-  // value[1] non-numeric -> that series dropped; if it is the only one -> null
   const badVal = JSON.stringify({ status: "success", data: { result: [
     { metric: { model: "x", usage_type: "total_tokens" }, value: [1, "not-a-number"] },
   ] } });
@@ -129,9 +122,9 @@ test("garbled / non-success / wrong-shape -> parseModelUsage null", () => {
 
 test("alibabaEnvReady: true only with a non-empty url AND both AK+SK", () => {
   expect(alibabaEnvReady({ promUrl: "https://prom.example/api", accessKey: "ak", accessSecret: "sk" })).toBe(true);
-  expect(alibabaEnvReady({ promUrl: "   ", accessKey: "ak", accessSecret: "sk" })).toBe(false); // blank url
-  expect(alibabaEnvReady({ promUrl: "https://prom.example/api", accessKey: "ak" })).toBe(false); // missing SK
-  expect(alibabaEnvReady({ promUrl: "https://prom.example/api", accessSecret: "sk" })).toBe(false); // missing AK
+  expect(alibabaEnvReady({ promUrl: "   ", accessKey: "ak", accessSecret: "sk" })).toBe(false);
+  expect(alibabaEnvReady({ promUrl: "https://prom.example/api", accessKey: "ak" })).toBe(false);
+  expect(alibabaEnvReady({ promUrl: "https://prom.example/api", accessSecret: "sk" })).toBe(false);
   expect(alibabaEnvReady({})).toBe(false);
 });
 
@@ -151,20 +144,18 @@ test("alibabaProbeAppend: found -> rows, no stderr; throw/garbled -> ONE invisib
   const origErr = console.error;
   console.error = () => { stderrCount++; };
   try {
-    await alibabaProbeAppend(() => Promise.resolve(REAL_PROM), GRANTS, NOW_MS, (r) => rows.push(r)); // 2 rows
-    await alibabaProbeAppend(() => Promise.reject(new Error("ENETUNREACH")), GRANTS, NOW_MS, (r) => rows.push(r)); // throw -> invisible
-    await alibabaProbeAppend(() => Promise.resolve("not json{"), GRANTS, NOW_MS, (r) => rows.push(r)); // garbled -> invisible
-    await alibabaProbeAppend(() => Promise.resolve(JSON.stringify({ status: "success", data: { result: [] } })), GRANTS, NOW_MS, (r) => rows.push(r)); // empty -> invisible
+    await alibabaProbeAppend(() => Promise.resolve(REAL_PROM), GRANTS, NOW_MS, (r) => rows.push(r));
+    await alibabaProbeAppend(() => Promise.reject(new Error("ENETUNREACH")), GRANTS, NOW_MS, (r) => rows.push(r));
+    await alibabaProbeAppend(() => Promise.resolve("not json{"), GRANTS, NOW_MS, (r) => rows.push(r));
+    await alibabaProbeAppend(() => Promise.resolve(JSON.stringify({ status: "success", data: { result: [] } })), GRANTS, NOW_MS, (r) => rows.push(r));
   } finally { console.error = origErr; }
-  // 2 (found) + 1 (throw) + 1 (garbled) + 1 (empty) = 5
   expect(rows.length).toBe(5);
   expect(rows[0].source).toBe("alibaba-prometheus");
   expect(rows[0].used_pct).toBe(60);
   expect(rows[1].source).toBe("alibaba-prometheus");
-  expect(rows[2].source).toBe("invisible"); // throw
-  expect(rows[3].source).toBe("invisible"); // garbled
-  expect(rows[4].source).toBe("invisible"); // empty result
-  // stderr fires exactly once per unreadable probe (throw, garbled, empty), never on found.
+  expect(rows[2].source).toBe("invisible");
+  expect(rows[3].source).toBe("invisible");
+  expect(rows[4].source).toBe("invisible");
   expect(stderrCount).toBe(3);
 });
 
@@ -175,7 +166,6 @@ test("latent empty usage[] -> ONE invisible row, never a silent zero-row append"
   expect(rows[0].used_pct).toBeNull();
 });
 
-// ── free-tier grants resolution ───────────────────
 test("DEFAULT_FREE_TIER_GRANT_TOKENS is the documented 1,000,000", () => {
   expect(DEFAULT_FREE_TIER_GRANT_TOKENS).toBe(1_000_000);
 });
@@ -198,7 +188,7 @@ test("parseGrantsOverride: absent/blank -> {} (defaults apply later)", () => {
 test("parseGrantsOverride: valid object -> map; non-positive/non-finite values dropped", () => {
   expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: '{"qwen-plus": 500000}' })).toEqual({ "qwen-plus": 500000 });
   const mixed = parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: '{"a": 100, "b": 0, "c": -5, "d": "x", "e": 200}' });
-  expect(mixed).toEqual({ a: 100, e: 200 });   // b/c non-positive, d non-numeric -> dropped
+  expect(mixed).toEqual({ a: 100, e: 200 });
 });
 
 test("parseGrantsOverride: malformed JSON -> warn to stderr + {} (fall back to defaults)", () => {
@@ -207,15 +197,15 @@ test("parseGrantsOverride: malformed JSON -> warn to stderr + {} (fall back to d
   console.error = () => { stderrCount++; };
   try {
     expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: "not json{" })).toEqual({});
-    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: "[1,2,3]" })).toEqual({});      // non-object body
-    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: '"a string"' })).toEqual({});   // non-object body
-    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: "42" })).toEqual({});            // non-object body
+    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: "[1,2,3]" })).toEqual({});
+    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: '"a string"' })).toEqual({});
+    expect(parseGrantsOverride({ ALIBABA_QUOTA_GRANTS: "42" })).toEqual({});
   } finally { console.error = origErr; }
-  expect(stderrCount).toBe(4);   // one warning per malformed/non-object parse
+  expect(stderrCount).toBe(4);
 });
 
 test("resolveGrants: missing ALIBABA_QUOTA_GRANTS -> blanket 1M default on every reported token model", () => {
-  const usage = parseModelUsage(REAL_PROM)!;   // qwen3-coder-plus + qwen-plus
+  const usage = parseModelUsage(REAL_PROM)!;
   const grants = resolveGrants(usage, {});
   expect(grants).toEqual({ "qwen3-coder-plus": 1_000_000, "qwen-plus": 1_000_000 });
 });
@@ -229,7 +219,7 @@ test("resolveGrants: override REPLACES the default per model key (others still d
 test("resolveGrants: wan* model gets NO token default (used_pct stays null downstream)", () => {
   const usage = [{ model: "wan2.2-t2v", totalTokens: 30 }, { model: "qwen-plus", totalTokens: 250000 }];
   const grants = resolveGrants(usage, {});
-  expect(grants).toEqual({ "qwen-plus": 1_000_000 });   // wan2.2-t2v absent, never fabricated
+  expect(grants).toEqual({ "qwen-plus": 1_000_000 });
   const rows = buildAlibabaRows(usage, grants, NOW_MS);
   const wan = rows.find((r) => r.tier === "wan2.2-t2v")!;
   expect(wan.used_pct).toBeNull();
@@ -246,16 +236,14 @@ test("resolveGrants: an override ON a wan* model applies (operator supplies the 
 
 test("resolveGrants: usage null (probe unreadable) -> only overrides knowable, no blind default", () => {
   const grants = resolveGrants(null, { ALIBABA_QUOTA_GRANTS: '{"qwen-plus": 500000}' });
-  expect(grants).toEqual({ "qwen-plus": 500000 });   // no fabricated defaults without a reported model
+  expect(grants).toEqual({ "qwen-plus": 500000 });
 });
 
 test("resolveGrants + buildAlibabaRows: default makes a previously-unknowable model derivable", () => {
-  // Same input as the shipped "missing grant -> null" test, but grants now resolved
-  // with the free-tier default: qwen3-coder-plus is NO LONGER unknowable.
   const usage = parseModelUsage(REAL_PROM)!;
-  const grants = resolveGrants(usage, {});   // defaults only
+  const grants = resolveGrants(usage, {});
   const rows = buildAlibabaRows(usage, grants, NOW_MS);
   const coder = rows.find((r) => r.tier === "qwen3-coder-plus")!;
-  expect(coder.used_pct).toBe(60);                       // round(100*600000/1_000_000)
+  expect(coder.used_pct).toBe(60);
   expect(coder.note).toBe("consumed=600000/1000000");
 });

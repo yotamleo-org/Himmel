@@ -18,7 +18,6 @@ function repoNwo() {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
   } catch {
-    // no origin: fall through to the error below
   }
   const m = ORIGIN.exec(origin);
   if (m && NWO.test(m[1])) return m[1];

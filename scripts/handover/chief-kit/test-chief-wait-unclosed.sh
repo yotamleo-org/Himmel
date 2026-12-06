@@ -2,6 +2,7 @@
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 # shellcheck disable=SC2154  # fails, W, SUT, HERE come from the sourced tick-test-fixture.sh
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,13 +28,13 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/killstub"
 chmod +x "$W/bin/ps" "$W/bin/killstub"
 export TICK_KILL_BIN="$W/bin/killstub"
 
-chief="$W/handover/HIMMEL-9608-chief-unclosed.md"
+chief="$W/handover/$KP-9608-chief-unclosed.md"
 printf '%s\n' '# chief' > "$chief"
 state_glob="$TICK_STATE_DIR/tick-unclosed*"
 # shellcheck disable=SC2086  # the state glob is meant to expand
 reset() { rm -f $state_glob; printf '%s\n' '# chief' > "$chief"; }
 mkworker() {
-    local f="$W/handover/HIMMEL-97$1-N97$1-$2.md"; shift 2
+    local f="$W/handover/$KP-97$1-N97$1-$2.md"; shift 2
     printf '# worker\n' > "$f"
     local b
     for b in "$@"; do printf '%s\n' "$b" >> "$f"; done
@@ -44,7 +45,7 @@ konsole() { printf '%s 1 %s konsole --separate --workdir /x -p tabtitle=%s -e en
 child() { printf '%s %s 3600 claude --model m -n %s\n' "$1" "$2" "$3"; }
 
 w1="$(mkworker 01 closable '- 12:00 LIVE — working' '- 12:30 WRAPPED — released')"
-mkcmdline 9701 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-9701-N9701-closable work
+mkcmdline 9701 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-9701-N9701-closable work
 mk_pgrep_x "$W/bin-alive" 9701
 mk_pgrep_x "$W/bin-gone"
 export PS_FIXTURE="$W/ps-none.txt"
@@ -99,7 +100,7 @@ alive "$w1" > /dev/null
 check 'a disposition from an earlier episode does not suppress a re-opened window' 'N9701' "$(field unclosed "$(alive "$w1")")"
 
 w2="$(mkworker 02 wrapped '- 12:00 LIVE — working' '- 12:30 WRAPPED — released')"
-{ konsole 5702 "HIMMEL-9702-N9702-wrapped"; child 5703 5702 "HIMMEL-9702-N9702-wrapped"; } > "$W/ps-win2.txt"
+{ konsole 5702 "$KP-9702-N9702-wrapped"; child 5703 5702 "$KP-9702-N9702-wrapped"; } > "$W/ps-win2.txt"
 reset
 export PS_FIXTURE="$W/ps-win2.txt"
 o="$(gone "$w2")"
@@ -113,7 +114,7 @@ check 'a WRAPPED worker with no window and no session is never unclosed' '' "$(f
 
 w3="$(mkworker 03 nolive)"
 touch_ago 3600 "$w3"
-{ konsole 5704 "HIMMEL-9703-N9703-nolive"; child 5705 5704 "HIMMEL-9703-N9703-nolive"; } > "$W/ps-win3.txt"
+{ konsole 5704 "$KP-9703-N9703-nolive"; child 5705 5704 "$KP-9703-N9703-nolive"; } > "$W/ps-win3.txt"
 reset
 export PS_FIXTURE="$W/ps-win3.txt"
 o="$(gone "$w3")"
@@ -121,9 +122,9 @@ contains 'a worker that never went LIVE reads NOLIVE (control)' "$o" 'workers=N9
 check 'row 1: a NOLIVE worker with a live window is named on the next tick' 'N9703' "$(field unclosed "$(gone "$w3")")"
 export PS_FIXTURE="$W/ps-none.txt"
 
-w4="$W/handover/HIMMEL-9608-N301-busy.md"
+w4="$W/handover/$KP-9608-N301-busy.md"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$w4"
-mkcmdline 9704 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-9608-N301-busy work
+mkcmdline 9704 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-9608-N301-busy work
 mk_pgrep_x "$W/bin-busy" 9704
 reset
 busy() { PATH="$W/bin-busy:$PATH" tk "$1"; }
@@ -131,7 +132,7 @@ contains 'a worker holding its lock reads FRESH (control)' "$(busy "$w4")" 'work
 check 'a worker that is still working is never unclosed' '' "$(field unclosed "$(busy "$w4")")"
 
 w6="$(mkworker 06 childless '- 12:00 LIVE — working' '- 12:30 WRAPPED — released')"
-konsole 5706 "HIMMEL-9706-N9706-childless" > "$W/ps-win6.txt"
+konsole 5706 "$KP-9706-N9706-childless" > "$W/ps-win6.txt"
 reset
 export PS_FIXTURE="$W/ps-win6.txt"
 gone "$w6" > /dev/null
@@ -152,10 +153,10 @@ alive "$w1" > /dev/null; alive "$w1" > /dev/null
 printf '%s\n' '- 12:47 **DISPOSITION N9701 closed**' >> "$chief"
 check '(b) a bold disposition bullet with HH:MM clears the field' '' "$(field unclosed "$(alive "$w1")")"
 
-wa="$W/handover/HIMMEL-9707-N9707-a.md"; wb="$W/handover/HIMMEL-9707-N9707b-b.md"
+wa="$W/handover/$KP-9707-N9707-a.md"; wb="$W/handover/$KP-9707-N9707b-b.md"
 for f in "$wa" "$wb"; do printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$f"; done
-mkcmdline 9707 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-9707-N9707-a work
-mkcmdline 9708 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-9707-N9707b-b work
+mkcmdline 9707 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-9707-N9707-a work
+mkcmdline 9708 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-9707-N9707b-b work
 mk_pgrep_x "$W/bin-pair" 9707 9708
 pair() { PATH="$W/bin-pair:$PATH" tk "$wa,$wb"; }
 reset

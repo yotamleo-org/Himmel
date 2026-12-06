@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/colab/colab-mcp-stdio.py."""
 
+import fcntl
+import http.client
 import importlib.util
 import io
 import json
 import os
+import signal
 import tempfile
 import threading
 import unittest
@@ -747,6 +750,238 @@ class TestRoundOneFixes(unittest.TestCase):
         req = urllib.request.Request("http://127.0.0.1/a")
         handler = self.bridge._NoRedirect()
         self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "http://elsewhere/"))
+
+
+class BrokenResponse:
+    def __init__(self, content_type, exc):
+        self.headers = {"Content-Type": content_type}
+        self._exc = exc
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc_info):
+        return False
+
+    def read(self, *_args):
+        raise self._exc
+
+    def readline(self, *_args):
+        raise self._exc
+
+
+class RecordingResponse:
+    headers = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc_info):
+        return False
+
+    def read(self, *_args):
+        return b""
+
+
+class TestHardening(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_bridge_module()
+        self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-hardening.")
+        self.state_file = os.path.join(self._tmpdir.name, "active-runtimes.json")
+
+    def tearDown(self):
+        self._tmpdir.cleanup()
+
+    def _write_journal(self, entries):
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            json.dump({"entries": entries}, fh)
+
+    def _read_journal(self):
+        with open(self.state_file, encoding="utf-8") as fh:
+            return json.load(fh)["entries"]
+
+    def _client(self, **kwargs):
+        return self.mod.ColabMcpClient(
+            url="https://colab.example.invalid/mcp",
+            quota_project="demo-quota-project-123",
+            token_provider=kwargs.pop("token_provider", lambda: self.fake_token),
+            **kwargs,
+        )
+
+    def test_journal_update_waits_for_the_journal_lock(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file=self.state_file, reconcile_on_enter=False)
+        self._assert_blocked_by_journal_lock(
+            lambda: sess._record_state("active", runtime_name="runtimes/rt-1")
+        )
+        self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
+
+    def test_delete_all_runtimes_holds_the_journal_lock_throughout(self):
+        lock_path = self.state_file + ".lock"
+        held_during_calls = []
+        inventory = [{"name": "runtimes/rt-old"}]
+
+        class Client:
+            def ensure_initialized(self):
+                return None
+
+            def list_tools(self):
+                return []
+
+            def call_tool(self, name, arguments=None, on_notification=None):
+                with open(lock_path, "a", encoding="utf-8") as probe:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        held_during_calls.append(name)
+                if name == "delete_runtime":
+                    inventory.clear()
+                return {"content": [{"type": "text", "text": json.dumps({"runtimes": list(inventory)})}]}
+
+        self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
+        result = self.mod.delete_all_runtimes(Client(), state_file=self.state_file)
+        self.assertEqual(result["deleted"], ["runtimes/rt-old"])
+        self.assertEqual(held_during_calls, ["list_runtimes", "delete_runtime", "list_runtimes"])
+        self.assertEqual(self._read_journal(), [])
+
+    def _assert_blocked_by_journal_lock(self, action):
+        started, done = threading.Event(), threading.Event()
+
+        def run():
+            started.set()
+            action()
+            done.set()
+
+        with open(self.state_file + ".lock", "w", encoding="utf-8") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            worker = threading.Thread(target=run)
+            worker.start()
+            self.assertTrue(started.wait(5))
+            self.assertFalse(done.wait(0.3))
+            fcntl.flock(holder, fcntl.LOCK_UN)
+        self.assertTrue(done.wait(5))
+        worker.join(timeout=5)
+
+    def test_reconcile_keeps_entries_recorded_while_it_deletes(self):
+        dead = {"pid": 99999999, "request_id": "r-dead", "runtime_name": "runtimes/rt-dead", "status": "active"}
+        fresh = {"pid": os.getpid(), "request_id": "r-new", "runtime_name": "runtimes/rt-new", "status": "active"}
+        self._write_journal([dead])
+        journal = self
+
+        class Client:
+            def call_tool(self, name, arguments=None, on_notification=None):
+                journal._write_journal([dead, fresh])
+                return {}
+
+        sess = self.mod.ColabRuntimeSession(Client(), state_file=self.state_file, reconcile_on_enter=False)
+        self.assertEqual(sess.reconcile_orphaned_runtimes(), ["runtimes/rt-dead"])
+        self.assertEqual([e["request_id"] for e in self._read_journal()], ["r-new"])
+
+    def test_failed_reap_keeps_its_entry_and_reaps_the_rest(self):
+        entries = [
+            {"pid": 99999999, "request_id": "r-a", "runtime_name": "runtimes/rt-a", "status": "active"},
+            {"pid": 99999999, "request_id": "r-b", "runtime_name": "runtimes/rt-b", "status": "active"},
+        ]
+        self._write_journal(entries)
+        bridge = self.mod
+
+        class Client:
+            def call_tool(self, name, arguments=None, on_notification=None):
+                if arguments["name"] == "runtimes/rt-a":
+                    raise bridge.ColabMcpError("delete failed")
+                return {}
+
+        sess = bridge.ColabRuntimeSession(Client(), state_file=self.state_file, reconcile_on_enter=False)
+        self.assertEqual(sess.reconcile_orphaned_runtimes(), ["runtimes/rt-b"])
+        self.assertEqual([e["request_id"] for e in self._read_journal()], ["r-a"])
+
+    def test_transport_exceptions_during_reads_are_framed(self):
+        excs = (
+            ConnectionResetError(f"reset by peer {self.fake_token}"),
+            TimeoutError("timed out"),
+            http.client.IncompleteRead(b"partial", 10),
+        )
+        for exc in excs:
+            for ctype in ("text/event-stream", "application/json"):
+                with self.subTest(exc=type(exc).__name__, ctype=ctype):
+                    resp = BrokenResponse(ctype, exc)
+                    with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", return_value=resp):
+                        client = self._client()
+                        with self.assertRaises(self.mod.ColabMcpError) as ctx:
+                            client.send_raw_payload({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                        self.assertNotIn(self.fake_token, str(ctx.exception))
+                        out, err = io.StringIO(), io.StringIO()
+                        line = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list"}) + "\n"
+                        rc = self.mod.run_stdio_loop(client, stdin=io.StringIO(line), stdout=out, stderr=err)
+                        self.assertEqual(rc, 0)
+                        framed = [json.loads(ln) for ln in out.getvalue().splitlines()]
+                        self.assertEqual([m["id"] for m in framed], [9])
+                        self.assertIn("error", framed[0])
+                        self.assertNotIn(self.fake_token, out.getvalue() + err.getvalue())
+
+    def test_signal_handler_never_takes_the_token_lock(self):
+        class GuardLock:
+            def __enter__(self):
+                raise AssertionError("token lock taken inside the signal handler")
+
+            def __exit__(self, *_exc_info):
+                return False
+
+        provider = self.mod.AdcTokenProvider()
+        provider._lock = GuardLock()
+        client = self._client(token_provider=provider)
+        client._initialized = True
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file, reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess._install_signal_handlers()
+        try:
+            handler = signal.getsignal(signal.SIGTERM)
+            with self.assertRaises(SystemExit) as cm:
+                handler(signal.SIGTERM, None)
+        finally:
+            sess._restore_signal_handlers()
+        self.assertEqual(cm.exception.code, 128 + signal.SIGTERM)
+        self.assertFalse(sess._closed)
+
+    def test_signal_during_teardown_does_not_interrupt_it(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess._install_signal_handlers()
+        try:
+            sess._closed = True
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+        finally:
+            sess._restore_signal_handlers()
+
+    def test_jupyter_path_segments_are_percent_encoded(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.runtime_info = {"connectionInfo": {"url": "https://rt.example.invalid", "token": "proxy-tok-1"}}
+        seen = []
+
+        def fake_open(req, timeout=None):
+            seen.append(req.full_url)
+            return RecordingResponse()
+
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            sess.upload_bytes("/dir one/a?b#c.bin", b"x")
+            sess.download_bytes("/dir one/a?b#c.bin")
+        base = "https://rt.example.invalid"
+        self.assertEqual(
+            seen,
+            [
+                f"{base}/api/contents/dir%20one",
+                f"{base}/api/contents/dir%20one/a%3Fb%23c.bin",
+                f"{base}/files/dir%20one/a%3Fb%23c.bin",
+            ],
+        )
+
+    def test_cli_url_override_refuses_cleartext_before_any_token(self):
+        err = io.StringIO()
+        with mock.patch.object(self.mod, "AdcTokenProvider", side_effect=AssertionError("token provider built")), \
+                mock.patch.object(self.mod.sys, "stderr", err):
+            rc = self.mod.main(["--url", "http://127.0.0.1:9/mcp", "--list-tools"])
+        self.assertEqual(rc, 1)
+        self.assertIn("https", err.getvalue())
 
 
 if __name__ == "__main__":

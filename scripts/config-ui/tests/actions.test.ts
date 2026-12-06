@@ -6,10 +6,6 @@ import { join } from "node:path";
 import { startServer } from "../server";
 import { stubKeyring } from "./keyring-stub";
 
-// Seams: CONFIG_UI_HIMMELCTL (stub-recorder.js), HIMMEL_REPORT_CADENCE_ROOT (a
-// scratch tree of stub-cadence.sh copies), HOME (scratch: lock + audit), and the
-// function-only opts root (scratch git repo for the registries and cwd), now,
-// actionTimeoutMs, reprobeBudgetMs. No real action, cadence or ~/.himmel is touched.
 const TOKEN = "t".repeat(64);
 const CANARY = "ghp_" + "Z9y8".repeat(8);
 const CADENCES = ["scripts/luna/pipeline-cadence.sh", "scripts/luna/graphmap-cadence.sh", "scripts/luna/qmd-cadence.sh",
@@ -30,7 +26,7 @@ beforeAll(() => {
   reg(["a@m"], ["l1"]);
   git("add", "-A");
   git("commit", "-q", "-m", "reg");
-  reg(["a@m", "dirty@m"], ["l1"]); // a dirty working-tree edit must not widen the list
+  reg(["a@m", "dirty@m"], ["l1"]);
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 beforeEach(() => {
@@ -65,7 +61,6 @@ async function previewId(port: number, body?: Record<string, unknown>) {
 }
 const ARM = { action: "cadence.arm", target: "graphmap" };
 
-// ── T4.1 ────────────────────────────────────────────────────────────────
 test("preview cadence.arm graphmap runs exactly `arm --dry-run` and returns a preview id", async () => {
   const port = boot();
   const r = await preview(port);
@@ -162,7 +157,6 @@ for (const path of ["/api/preview", "/api/run"]) {
   });
 }
 
-// ── T4.3 preview binding ─────────────────────────────────────────────────
 test("a reused preview id is 409", async () => {
   const port = boot();
   const id = await previewId(port);
@@ -210,7 +204,6 @@ test("profile.set needs the verb typed; plain-consent config runs without consen
   expect(recorded()).toContain("himmelctl config set initiative.pr on");
 });
 
-// ── T4.4 lock and process group ──────────────────────────────────────────
 const lockPath = () => join(home, ".himmel/state/config-ui/write.lock");
 
 test("two concurrent runs: the second is 409", async () => {
@@ -247,7 +240,7 @@ test("a lock file holding a dead pid is replaced and the run succeeds", async ()
 
 test("a crashed server's orphaned action group keeps the lock live: 409 until the group is gone", async () => {
   const dead = spawnSync("true").pid!;
-  const orphan = spawn("sleep", ["30"], { detached: true, stdio: "ignore" }); // its own group, pgid = pid
+  const orphan = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
   try {
     mkdirSync(join(lockPath(), ".."), { recursive: true });
     writeFileSync(lockPath(), `${dead} crashed-token ${orphan.pid}`);
@@ -258,7 +251,7 @@ test("a crashed server's orphaned action group keeps the lock live: 409 until th
     await new Promise((r) => orphan.once("exit", r));
     const id = await previewId(port);
     expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
-  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { /* gone */ } }
+  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { } }
 });
 
 test("a live foreign lock is 409", async () => {
@@ -277,7 +270,6 @@ test("a timed-out child's whole process group is killed before the lock is relea
   expect((await r.json()).timedOut).toBe(true);
   expect(existsSync(lockPath())).toBe(false);
   const gc = Number(readFileSync(join(state, "grandchild"), "utf8"));
-  // with no /proc (off Linux) the kill(0) answer stands, so this is not vacuous
   const alive = () => {
     try { process.kill(gc, 0); } catch { return false; }
     try { return !readFileSync(`/proc/${gc}/stat`, "utf8").includes(") Z "); } catch { return true; }
@@ -286,7 +278,6 @@ test("a timed-out child's whole process group is killed before the lock is relea
   expect(alive()).toBe(false);
 });
 
-// ── T4.5 redaction, re-probe, audit ──────────────────────────────────────
 test("a canary printed by a child is absent from preview, run and error bodies", async () => {
   const port = boot({ env: { STUB_LEAK: CANARY } });
   const pr = await preview(port);
@@ -302,11 +293,8 @@ test("a canary printed by a child is absent from preview, run and error bodies",
   expect(ft).not.toContain(CANARY);
 });
 
-// A secret only the keyring holds (no .env, not in the server env) is a redaction literal too.
-// The values have no token shape, so only the literal list can mask them. The env map unpins the preload's keyring-off
-// and empties the names the resolver reads, so a runner that exports one of them cannot decide a row.
 const KEYRING_ONLY = "kr-only-" + "q7x2".repeat(2);
-const SUDO_ONLY = "sudo-pw-1"; // a station secret (not the wizard's), low entropy
+const SUDO_ONLY = "sudo-pw-1";
 const VISIBLE = "visible-q7x2q7x2";
 const keyringEnv = (k: ReturnType<typeof stubKeyring>, leak: string) =>
   ({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HIMMELCTL_SUDO_PASSWORD: "", STUB_LEAK: leak });
@@ -335,11 +323,11 @@ test("one response holding a keyring value and a value no source holds masks onl
 test("a value an action stores is masked in that action's own output, not after the 5 s the list is reused", async () => {
   const k = stubKeyring(dir);
   const port = boot({ env: keyringEnv(k, KEYRING_ONLY) });
-  const id = await previewId(port); // the list is read here, while the keyring holds nothing
-  k.put("FIRECRAWL_API_KEY", KEYRING_ONLY); // what the action stores
+  const id = await previewId(port);
+  k.put("FIRECRAWL_API_KEY", KEYRING_ONLY);
   const rt = await armRun(port, id);
   expect(JSON.parse(rt).rc).toBe(0);
-  expect(rt).toContain("plan: graphmap-cadence"); // the child's output reached the body, so the absence below is the mask's doing
+  expect(rt).toContain("plan: graphmap-cadence");
   expect(rt).not.toContain(KEYRING_ONLY);
 });
 
@@ -347,9 +335,9 @@ test("a keyring that locks after a read does not shrink the list: the value stay
   const k = stubKeyring(dir);
   k.put("FIRECRAWL_API_KEY", KEYRING_ONLY);
   const port = boot({ env: keyringEnv(k, KEYRING_ONLY) });
-  const id = await previewId(port); // read while unlocked
+  const id = await previewId(port);
   k.lock();
-  const rt = await armRun(port, id); // the run drops the reused list: this read finds a locked keyring
+  const rt = await armRun(port, id);
   expect(JSON.parse(rt).rc).toBe(0);
   expect(rt).toContain("plan: graphmap-cadence");
   expect(rt).not.toContain(KEYRING_ONLY);
@@ -361,7 +349,7 @@ test("a keyring locked at the first read and unlocked later is read again once t
   k.lock();
   let t = Date.now();
   const port = boot({ env: keyringEnv(k, KEYRING_ONLY), now: () => t });
-  expect(await (await preview(port)).text()).toContain(KEYRING_ONLY); // a value no read saw cannot be masked: the stated ceiling
+  expect(await (await preview(port)).text()).toContain(KEYRING_ONLY);
   k.unlock();
   t += 6_000;
   const pt = await (await preview(port)).text();
@@ -374,7 +362,7 @@ test("only the keyring switch and the runtime directory are exempt: another pref
   const port = boot({ env: { ...keyringEnv(k, `${VISIBLE} ${KEYRING_ONLY} off`), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_SECRETS_TOKEN: KEYRING_ONLY } });
   const pt = await (await preview(port)).text();
   expect(pt).toContain(VISIBLE);
-  expect(pt).toContain(" off"); // the mode value is not a literal
+  expect(pt).toContain(" off");
   expect(pt).not.toContain(KEYRING_ONLY);
 });
 
@@ -401,7 +389,7 @@ test("a re-probe that omits a requested row is `re-probe incomplete`", async () 
 });
 
 test("an audit append that fails after the action ran still answers 200, flagged `audit: failed`", async () => {
-  mkdirSync(join(home, ".himmel/state/config-ui/actions.jsonl"), { recursive: true }); // a directory: append fails
+  mkdirSync(join(home, ".himmel/state/config-ui/actions.jsonl"), { recursive: true });
   const port = boot();
   const id = await previewId(port);
   const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
@@ -424,13 +412,12 @@ test("each run appends one audit line with an exact key set, table argv and no o
   expect(a).toMatchObject({ action: "cadence.arm", target: "graphmap", value: null, rc: 0, before: { "graphmap-cadence": "off" }, after: { "graphmap-cadence": "ok" } });
 });
 
-// A read-only dir only blocks writes where permissions are enforced (not root, not Windows).
 const enforcesModes = process.platform !== "win32" && process.getuid?.() !== 0;
 (enforcesModes ? test : test.skip)("a run whose runChild rejects (onSpawn cannot write the lock) is still audited as an error with the real argv, and answers 500", async () => {
   const stateDir = join(home, ".himmel/state/config-ui");
   mkdirSync(stateDir, { recursive: true });
-  writeFileSync(join(stateDir, "actions.jsonl"), ""); // exists, so the append still works in a read-only dir
-  const port = boot({ env: { STUB_RO_DIR: stateDir } }); // the before re-probe flips the dir read-only
+  writeFileSync(join(stateDir, "actions.jsonl"), "");
+  const port = boot({ env: { STUB_RO_DIR: stateDir } });
   const id = await previewId(port);
   try {
     const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
@@ -450,12 +437,11 @@ test("the idle window does not shut the server down mid-action; it re-arms when 
   const id = await previewId(port);
   const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
   expect(r.status).toBe(200);
-  expect(idled).toBe(false); // the 300 ms window elapsed during the ~1 s action
+  expect(idled).toBe(false);
   await Bun.sleep(700);
   expect(idled).toBe(true);
 });
 
-// Security headers on every response.
 test("every response carries CSP default-src 'self' and X-Frame-Options DENY", async () => {
   const port = boot();
   const rs = [

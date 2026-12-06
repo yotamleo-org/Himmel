@@ -84,7 +84,6 @@ PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 
-# --- 1. qmd ignore list -------------------------------------------------------
 python3 -I - "$CFG" "$COLLECTION" "$APPLY" "${QMD_IGNORE[@]}" <<'PY'
 import os, sys
 cfg, coll, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
@@ -143,7 +142,6 @@ PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 
-# --- 1b. the cold archive collection -----------------------------------------
 python3 -I - "$CFG" "$ARCHIVE_COLLECTION" "$VAULT" "$ARCHIVE_PATTERN" "$APPLY" <<'PY'
 import os, sys
 cfg, name, vault, pattern, apply = sys.argv[1:6]
@@ -171,7 +169,6 @@ PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 
-# --- 2. graphify corpus exclusion --------------------------------------------
 GI="$VAULT/.graphifyignore"
 gi_missing=()
 for entry in "${GRAPHIFY_IGNORE[@]}"; do
@@ -182,7 +179,6 @@ if [ "${#gi_missing[@]}" -eq 0 ]; then
 else
   echo "luna-index-hygiene: .graphifyignore +${gi_missing[*]}"
   if [ "$APPLY" -eq 1 ]; then
-    # a file without a trailing newline would fuse its last line with ours
     if [ -s "$GI" ] && [ -n "$(tail -c1 "$GI")" ]; then
       printf '\n' >> "$GI" || { echo "luna-index-hygiene: cannot write $GI" >&2; exit 1; }
     fi
@@ -190,7 +186,6 @@ else
   fi
 fi
 
-# --- 3. offload the stale in-vault graphify-out -------------------------------
 if [ -n "$OFFLOAD_ROOT" ]; then
   SRC="$VAULT/graphify-out"
   if [ ! -d "$SRC" ]; then

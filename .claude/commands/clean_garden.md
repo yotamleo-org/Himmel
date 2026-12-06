@@ -7,11 +7,6 @@ Combined worktree gardener.
 
 Default behavior: prune any non-primary worktree whose PR is merged (preferred signal: `gh pr list --state merged`; falls back to `[gone]` branch tracking when gh is unavailable). When a branch name is supplied, also creates the new worktree afterwards.
 
-Safety:
-- Never prunes the primary worktree.
-- Never prunes a worktree with uncommitted changes — warns and skips.
-- `--dry-run` shows the plan without touching anything.
-
 Run:
 
 ```bash

@@ -27,7 +27,7 @@ Aligns with himmel's plugin-marketplace philosophy.
 - [[]]
 
 ## Action Items
-- [ ] Quote the "bounded failure" framing in HIMMEL-132 OSS pitch
+- [ ] Quote the "bounded failure" framing in the OSS pitch
 
 ## Source
 [Read on Substack](https://chensarah.substack.com/p/narrow-ai-solo-dev)

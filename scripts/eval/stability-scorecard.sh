@@ -45,8 +45,6 @@ tsv_path() {
     printf '%s/%s/himmel/specs/research/stability-scorecard.tsv' "$root" "${USER_SLUG:-${USER:-unknown}}"
 }
 
-# main_keys <primary>: HIMMEL keys in the squash subjects (`(#N)` suffix) of main over the last 30 days;
-# fails (cells read unknown) when origin/main cannot be refreshed, so a stale ref never undercounts.
 main_keys() {
     local subjects
     git -C "$1" fetch -q origin main 2>/dev/null || return 1
@@ -54,9 +52,7 @@ main_keys() {
     printf '%s\n' "$subjects" | grep -E '\(#[0-9]+\)$' | grep -oE 'HIMMEL-[0-9]+' | sort -u || true
 }
 
-# src <seam-var> <default command...>: run the seam command if set, else the default.
 src() { local v="$1"; shift; if [ -n "${!v:-}" ]; then bash -c "${!v} \"\$@\"" _ "$@"; else "$@"; fi; }
-# count_rows <seam-var> <cmd...>: rows the command prints; fails (cell reads unknown) when the command fails.
 count_rows() {
     local out n
     out="$(src "$@" 2>/dev/null)" || return 1
@@ -102,7 +98,6 @@ cmd_run() {
             && den="$(printf '%s' "$den" | grep -c . || true)" || den=""
     fi
 
-    # The jira CLI finds its .env through git from its cwd; cron starts in $HOME, so run it from the primary checkout.
     primary="$(resolve_primary)" || primary=""
     if [ -z "$primary" ]; then
         echo "ERR scorecard: cannot resolve the primary checkout, the Jira cells read unknown" >&2
@@ -114,7 +109,6 @@ cmd_run() {
             && esc="$(printf '%s\n' "$escrows" | grep -c . || true)" && [ "$esc" -lt 500 ] || { esc=""; escrows=""; }
     fi
 
-    # Escapes split per class-<id> label (unclassified when none) and per priority, carried in the note cell.
     escnote=""
     if [[ "$esc" =~ ^[0-9]+$ && "$esc" -gt 0 ]]; then
         bycls="$(printf '%s\n' "$escrows" | awk -F'\t' 'NF { n = split($5, l, ","); c = 0; for (i = 1; i <= n; i++) { gsub(/ /, "", l[i]); if (l[i] ~ /^class-/) { t[l[i]]++; c = 1 } } if (!c) t["unclassified"]++ }
@@ -125,7 +119,6 @@ cmd_run() {
             [ "$n" = 0 ] || byp="$byp${byp:+ }$p=$n"
             [ -z "$got" ] || got=$((got + n))
         done
-        # An escape with no priority matches none of the five queries.
         [[ -n "$got" && "$esc" -gt "$got" ]] && byp="$byp${byp:+ }unprioritized=$((esc - got))"
         escnote="; escapes by class: $bycls; by priority: $byp"
     fi
@@ -212,7 +205,6 @@ cmd_arm() {
         echo "DRY scorecard: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -245,7 +237,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "stability-scorecard: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY scorecard: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

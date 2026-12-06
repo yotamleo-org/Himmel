@@ -30,21 +30,19 @@ done
 [ $# -gt 0 ] || usage
 printf '%s' "$IDLE" | grep -Eq '^[0-9]+(\.[0-9]+)?$' || usage
 
-# One line: now_ns forks ctxt cpu_total cpu_busy psi_some_us
 snap() {
   local psi=0
   if [ -r "$PROC/pressure/cpu" ]; then
     psi=$(awk '/^some/ { for (i = 2; i <= NF; i++) if ($i ~ /^total=/) { sub("total=", "", $i); print $i } }' "$PROC/pressure/cpu")
   fi
   awk -v now="$(date +%s%N)" -v psi="${psi:-0}" '
-    # fields 2-9 only: guest and guest_nice are already counted in user and nice
     /^cpu / { t = 0; for (i = 2; i <= 9; i++) t += $i; busy = t - $5 - $6; seen++ }
     /^processes / { f = $2; seen++ }
     /^ctxt / { c = $2; seen++ }
     END { if (seen < 3) exit 1; printf "%s %s %s %.0f %.0f %s\n", now, f, c, t, busy, psi }' "$PROC/stat"
 }
 
-row() { # label start-snap end-snap
+row() {
   echo "$2 $3" | awk -v L="$1" '{
     s = ($7 - $1) / 1e9; if (s <= 0) s = 1e-9
     forks = $8 - $2; ctx = $9 - $3; dt = $10 - $4; db = $11 - $5; psi = $12 - $6

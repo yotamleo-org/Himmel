@@ -26,9 +26,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(mktemp -d)
-# git reports a worktree by its physical path (macOS /var -> /private/var), and
-# the registered-worktree case greps `git worktree list` for the fixture's own
-# spelling: build it from the physical one.
 TMP_ROOT=$(canon_path "$TMP_ROOT")
 TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
@@ -44,9 +41,6 @@ make_repo() {
     }
     git -C "$repo" config user.email t@test.com
     git -C "$repo" config user.name t
-    # a detached `git maintenance run --auto` (spawned by every
-    # commit) prunes admin records whose `gitdir` file is gone — the very state
-    # the 2267 fixture below creates on purpose. No async pruner.
     git -C "$repo" config maintenance.auto false
     printf 'base\n' > "$repo/README"
     git -C "$repo" add README
@@ -55,8 +49,6 @@ make_repo() {
     printf '%s\n' "$repo"
 }
 
-# Age a husk RECURSIVELY: the sweep's freshness gate treats ANY entry modified
-# in the last 24h as in-flight, so fixtures must age the dir and its contents.
 touch_old() {
     find "$1" -exec touch -d '2 days ago' {} + 2>/dev/null \
         || find "$1" -exec touch -t 202001010000 {} +
@@ -127,8 +119,6 @@ mkdir -p "$HUSK_D"
 printf 'dry\n' > "$HUSK_D/file.txt"
 touch_old "$HUSK_D"
 out_d=$(run_clean "$REPO_D" --dry-run) || fail "run_clean exited nonzero (repo-d)" "$out_d"
-# Match by dir basename, not the full $HUSK_D: on Windows the harness path is
-# cygpath-mixed (C:/...) while clean-garden prints the POSIX form (/tmp/...).
 case "$out_d" in
     *"DRY clean-garden: would sweep stray husk "*"/feat+dry-husk"*) pass "dry-run reports would-sweep" ;;
     *) fail "dry-run did not report would-sweep" "$out_d" ;;
@@ -157,7 +147,7 @@ HUSK_F="$REPO_F/.claude/worktrees/feat+deep-fresh"
 mkdir -p "$HUSK_F/nested"
 printf 'old\n' > "$HUSK_F/old.txt"
 touch_old "$HUSK_F"
-printf 'live\n' > "$HUSK_F/nested/live.txt"   # fresh nested write, top dir aged below
+printf 'live\n' > "$HUSK_F/nested/live.txt"
 touch -d '2 days ago' "$HUSK_F" 2>/dev/null || touch -t 202001010000 "$HUSK_F"
 out_f=$(run_clean "$REPO_F") || fail "run_clean exited nonzero (repo-f)" "$out_f"
 if [ -d "$HUSK_F" ]; then
@@ -168,39 +158,13 @@ fi
 
 echo "RUN G: real dead worktree with uncommitted work is refused, not swept"
 REPO_G=$(make_repo repo-g)
-# A real `git worktree add` (unlike the plain mkdir'd husks in RUN A-F) runs
-# through this machine's global core.hooksPath, which auto-creates/refreshes
-# a per-worktree .tokensave/ dir on every git invocation — re-touching files
-# inside the fixture DURING clean-garden's own run and defeating touch_old's
-# freshness aging. Disable it for this throwaway repo only.
 git -C "$REPO_G" config core.hooksPath ""
 mkdir -p "$REPO_G/.claude/worktrees"
 WT_G="$REPO_G/.claude/worktrees/feat+dead-wt"
 git -C "$REPO_G" worktree add -q "$WT_G" -b feat/dead-wt >/dev/null 2>&1
-# Stage real uncommitted work BEFORE de-registering: once the admin record's
-# gitdir backpointer is gone, `git -C "$WT_G"` can no longer resolve the repo
-# at all (fatal: not a git repository) and even staging would fail.
 printf 'uncommitted\n' > "$WT_G/dirty.txt"
 git -C "$WT_G" add dirty.txt
-# De-register the admin record while leaving the worktree dir + its own .git
-# FILE in place, so it looks exactly like the husk shape the sweep sees
-# (present on disk, invisible to `git worktree list`). Removing the whole
-# admin dir (.git/worktrees/feat+dead-wt) breaks the worktree's `.git` file
-# pointer outright, so any git command run from inside it — including
-# classify_worktree's own status/ls-files calls — fails with "not a git
-# repository" (scanfail), not the "tracked" verdict this case needs. Deleting
-# only the "gitdir" backpointer file inside the admin dir is what actually
-# reproduces "died mid-`git worktree remove`": `git worktree list` no longer
-# lists it, while `git -C "$WT_G"` still resolves fine via the worktree's own
-# forward-pointing .git file. Do NOT `git worktree prune` — that would also
-# clean up other state this test doesn't want to touch.
 rm -f "$REPO_G/.git/worktrees/feat+dead-wt/gitdir"
-# `git ... | grep -q` is unsafe under `set -o pipefail` (line 4)
-# — grep exits the instant it matches, git gets SIGPIPE, and the PIPELINE's
-# exit status goes non-zero even when git's own output DID contain the match.
-# That inverts this precondition exactly when it matters: if the worktree is
-# still listed (fixture vacuous), the pipeline can still report "no match"
-# and this would silently take the wrong branch. Capture then match instead.
 wt_list_g=$(git -C "$REPO_G" worktree list --porcelain)
 case "$wt_list_g" in
     *"worktree $WT_G"*) fail "2267-precondition: de-register did not remove feat+dead-wt from worktree list (fixture is vacuous)" ;;
@@ -217,8 +181,6 @@ case "$out_g" in
     *"refusing to sweep"*) pass "2267-refusal message printed" ;;
     *) fail "2267-refusal message missing" "$out_g" ;;
 esac
-# Match by dir basename, not the full $WT_G: on Windows the harness path is
-# cygpath-mixed (C:/...) while clean-garden prints the POSIX form (/tmp/...).
 case "$out_g" in
     *"refusing to sweep "*"/feat+dead-wt"*) pass "2267-refusal names the dead worktree" ;;
     *) fail "2267-refusal did not name the dead worktree" "$out_g" ;;
@@ -229,19 +191,6 @@ case "$out_g" in
 esac
 
 echo "RUN H: find failure on the .git presence probe fails CLOSED (refused, not swept)"
-# prove the presence-check distinguishes find FAILING from find
-# running and finding nothing. Neither chmod nor icacls can force a real I/O
-# failure here portably: icacls is off-limits (himmel's destructive-command
-# guardrail refuses permission mutation outright), and chmod is a documented
-# no-op under Git-Bash/NTFS, so it can't produce an unreadable directory
-# there. Instead this fixture shadows PATH with a `find` wrapper that fails
-# ONLY for the exact `-maxdepth 1 -name .git` presence-check call on this husk
-# (matched by basename, per the RUN D/RUN G cygpath-mixed-vs-POSIX precedent)
-# and delegates every other find call (freshness scan, enumeration, other
-# husks) to the real find unchanged — portable because it works identically
-# whether or not chmod has real semantics on this platform. Vacuity is
-# guarded separately by the `.invoked` marker assertion below, which proves
-# the wrapper was actually exercised.
 REPO_H=$(make_repo repo-h)
 HUSK_H="$REPO_H/.claude/worktrees/feat+find-fail"
 mkdir -p "$HUSK_H"
@@ -285,8 +234,6 @@ case "$out_h" in
     *"presence check could not be completed"*"refusing to sweep"*) pass "2267-refusal took the probefail (presence-check-could-not-complete) arm" ;;
     *) fail "2267-refusal did not take the probefail arm" "$out_h" ;;
 esac
-# Match by dir basename, not the full $HUSK_H: on Windows the harness path is
-# cygpath-mixed (C:/...) while clean-garden prints the POSIX form (/tmp/...).
 case "$out_h" in
     *"refusing to sweep "*"/feat+find-fail"*) pass "2267-refusal names the uninspectable husk" ;;
     *) fail "2267-refusal did not name the uninspectable husk" "$out_h" ;;
@@ -296,7 +243,7 @@ case "$out_h" in
     *) fail "2267-summary did not report 1 refused" "$out_h" ;;
 esac
 
-echo "RUN I: HIMMEL-1738 — husk whose only content is an ignored .env is refused + checkpointed, not swept"
+echo "RUN I: husk whose only content is an ignored .env is refused + checkpointed, not swept"
 REPO_I=$(make_repo repo-i)
 git -C "$REPO_I" config core.hooksPath ""
 printf '.env\n' >> "$REPO_I/.gitignore"
@@ -319,7 +266,7 @@ case "$out_i" in
     *) fail "1738-a: expected a refusal message naming the husk" "$out_i" ;;
 esac
 
-echo "RUN J: HIMMEL-1738 — husk whose only ignored content is tool churn (.tokensave/, node_modules/) is still swept (to quarantine)"
+echo "RUN J: husk whose only ignored content is tool churn (.tokensave/, node_modules/) is still swept (to quarantine)"
 REPO_J=$(make_repo repo-j)
 git -C "$REPO_J" config core.hooksPath ""
 printf '.tokensave/\nnode_modules/\n' >> "$REPO_J/.gitignore"
@@ -347,7 +294,7 @@ else
     fail "1738-b: churn-only husk not found in quarantine (deleted outright, or lost)" "$out_j"
 fi
 
-echo "RUN K: HIMMEL-1738 — a write landing after classification but before the quarantine move survives (no data loss)"
+echo "RUN K: a write landing after classification but before the quarantine move survives (no data loss)"
 REPO_K=$(make_repo repo-k)
 git -C "$REPO_K" config core.hooksPath ""
 mkdir -p "$REPO_K/.claude/worktrees"
@@ -356,10 +303,6 @@ git -C "$REPO_K" worktree add -q "$WT_K" -b feat/race >/dev/null 2>&1
 rm -f "$REPO_K/.git/worktrees/feat+race/gitdir"
 touch_old "$WT_K"
 
-# `du -sk "$stray_dir"` runs after classification and just before the
-# quarantine `mv` — the exact window an earlier change closes. Shadow it to
-# inject a write into the husk at that instant (same PATH-shadowing pattern
-# as RUN H's `find` wrapper), then hand off to the real du unchanged.
 REAL_DU_K=$(command -v du)
 FAKE_BIN_K=$(mktemp -d "${TMPDIR:-/tmp}/himmel-fake-du.XXXXXX")
 cat > "$FAKE_BIN_K/du" <<EOF
@@ -391,7 +334,7 @@ else
     fail "1738-c: raced-in content was lost (destroyed outright, or quarantine missing)" "$out_k"
 fi
 
-echo "RUN L: HIMMEL-1738 — a later run reaps an aged, still-clean quarantined husk; keeps one that gained content"
+echo "RUN L: a later run reaps an aged, still-clean quarantined husk; keeps one that gained content"
 REPO_L=$(make_repo repo-l)
 git -C "$REPO_L" config core.hooksPath ""
 mkdir -p "$REPO_L/.claude/worktrees"
@@ -411,10 +354,6 @@ Q_DIRTY=$(find "$QDIR_L" -mindepth 1 -maxdepth 1 -type d -name 'feat+reap-dirty.
 if [ -n "$Q_CLEAN" ] && [ -n "$Q_DIRTY" ]; then
     pass "1738-d-setup: both husks quarantined"
 
-    # Age both quarantine entries AND their sidecar timestamp files past the
-    # freshness window, then write fresh content into the "dirty" one only —
-    # simulating a write landing AFTER quarantining (distinct from RUN K's
-    # race, which lands BEFORE the move).
     touch_old "$Q_CLEAN"
     touch_old "$Q_DIRTY"
     touch -d '2 days ago' "$Q_CLEAN.himmel-quarantined-at" 2>/dev/null || touch -t 202001010000 "$Q_CLEAN.himmel-quarantined-at"
@@ -438,7 +377,7 @@ else
     fail "1738-d: skipped (setup did not quarantine both husks)"
 fi
 
-echo "RUN M: HIMMEL-3688 — a husk dir name containing a newline is swept as ONE path; a decoy at its first-line fragment (relative to cwd) survives"
+echo "RUN M: a husk dir name containing a newline is swept as ONE path; a decoy at its first-line fragment (relative to cwd) survives"
 REPO_M=$(make_repo repo-m)
 mkdir -p "$REPO_M/victim"
 printf 'important\n' > "$REPO_M/victim/keep.txt"
@@ -473,7 +412,7 @@ else
     fail "3688-a: expected exactly one intact quarantine entry for the newline-named husk (count=$QUAR_M_COUNT)" "$out_m"
 fi
 
-echo "RUN N: HIMMEL-3688 — a quarantined no-.git husk holding real content is kept, not reaped blindly; an empty or node_modules-only one is still reaped"
+echo "RUN N: a quarantined no-.git husk holding real content is kept, not reaped blindly; an empty or node_modules-only one is still reaped"
 REPO_N=$(make_repo repo-n)
 mkdir -p "$REPO_N/.claude/worktrees"
 
@@ -497,9 +436,6 @@ SYMLINK_TARGET="$REPO_N/dummy-symlink-target"
 printf 'target\n' > "$SYMLINK_TARGET"
 ln -s "$SYMLINK_TARGET" "$HUSK_N_SYMLINK/link-to-target"
 touch_old "$HUSK_N_SYMLINK"
-# touch_old's `find -exec touch {} +` follows the symlink (touching its
-# TARGET's mtime, not its own) — age the symlink's own timestamp too, or the
-# freshness gate sees a "just created" entry and skips the husk as in-flight.
 touch -h -d '2 days ago' "$HUSK_N_SYMLINK/link-to-target" 2>/dev/null \
     || touch -h -t 202001010000 "$HUSK_N_SYMLINK/link-to-target"
 

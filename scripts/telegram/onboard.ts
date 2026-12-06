@@ -18,19 +18,6 @@ import { loadBridgeEnv } from "./poller";
 import { pidfilePath, parsePidfile, type PidRec } from "./supervisor";
 import { getUpdates } from "./telegram-api";
 
-// --- lock-path derivation (contract owned by the sibling restart-bridge.sh) ---
-// Mirrors scripts/telegram/restart-bridge.sh's `--print-lock-path` formula
-// exactly: ${BRIDGE_LOCK_DIR:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}/bridge-<sha256(token)[:16]>.lock
-// restart-bridge.sh is the counterpart/authoritative implementation (POSIX
-// launcher lock); this is the TS side of the SAME derivation so onboarding can
-// refuse to start under the identical lock the launcher uses for its
-// single-getUpdates-consumer guarantee. Keep in lockstep if the formula changes.
-// `${VAR:-default}` (restart-bridge.sh's formula) falls back on unset OR
-// empty; JS `??` only catches unset. bus.ts's bridgeRoot() has the same `??`
-// gap, so it can't be reused as-is here. This replicates its fallback
-// A set-but-empty BRIDGE_LOCK_DIR/BRIDGE_ROOT must
-// resolve to the SAME path the shell derives, or the two single-consumer
-// guards can disagree about which lock they're both supposed to hold.
 function envOrDefault(v: string | undefined, fallback: string): string {
   return v === undefined || v === "" ? fallback : v;
 }
@@ -41,8 +28,6 @@ export function lockPathForToken(token: string): string {
   const hash = createHash("sha256").update(token, "utf8").digest("hex").slice(0, 16);
   return join(dir, `bridge-${hash}.lock`);
 }
-
-// --- refuse-to-start check (V4: single-consumer invariant) ---
 
 export const STOP_COMMAND_POSIX = "bash scripts/telegram/restart-bridge.sh stop";
 
@@ -59,9 +44,6 @@ export type ArmedCheckDeps = {
   fileExists: (p: string) => boolean;
 };
 
-// Refuse when ANY of: the supervisor pidfile names a live pid, a bridge process
-// is otherwise detected running, or the launcher lockfile is present. Returns a
-// human reason string (message-ready) or null when it's safe to start.
 export function checkBridgeArmed(deps: ArmedCheckDeps): string | null {
   const rec = deps.pidfileRec();
   if (rec && (deps.isAlive(rec.supervisor) || (rec.poller != null && deps.isAlive(rec.poller)))) {
@@ -84,8 +66,6 @@ function defaultBridgeProcessRunning(): boolean {
   } catch { return false; }
 }
 
-// --- nonce + update matching (V3) ---
-
 export function generateNonce(): string {
   return `onboard-${randomBytes(4).toString("hex")}`;
 }
@@ -98,9 +78,6 @@ export function matchesNonce(update: any, nonce: string): boolean {
 
 export type Identity = { chatId: number; chatType: string; fromId: number | null; label: string };
 
-// Enough to author an access.json entry (chat.id, chat.type, from.id, and a
-// human label), never the raw message body (spec: never the body verbatim
-// beyond what's needed).
 export function extractIdentity(update: any): Identity | null {
   const m = update?.message ?? update?.channel_post;
   const chat = m?.chat;
@@ -121,10 +98,6 @@ export function formatOffer(id: Identity): string {
   return `[onboard] chat.id=${id.chatId} chat.type=${id.chatType} from.id=${id.fromId ?? "n/a"} label=${id.label}`;
 }
 
-// Pure per-batch step. `alreadyConsumed` carries the nonce's used/not-used state
-// across batches (a used nonce is never re-offered, replay rejection). Only
-// updates whose text/caption CONTAINS the nonce are offered; everything else
-// (including a nonce-less message from an unrelated chat) is dropped silently.
 export function collectOffers(updates: any[], nonce: string, alreadyConsumed: boolean): { offers: Identity[]; consumed: boolean } {
   if (alreadyConsumed) return { offers: [], consumed: true };
   const offers: Identity[] = [];
@@ -136,16 +109,11 @@ export function collectOffers(updates: any[], nonce: string, alreadyConsumed: bo
   return { offers, consumed: offers.length > 0 };
 }
 
-// --- token redaction (the URL-embeds-the-token leak from the predecessor PR) ---
-
 export function redactToken(text: string, token: string): string {
   if (!token) return text;
   return text.split(token).join("[REDACTED]");
 }
 
-// getUpdates wrapped so a transport error (whose message/URL can embed the raw
-// token, telegram-api.ts's API() builds `.../bot<token>/method`) is redacted
-// before it ever reaches a log line, never thrown raw.
 export async function safeGetUpdates(token: string, offset: number, timeoutSec: number, f: typeof fetch = fetch): Promise<{ updates: any[]; error: string | null }> {
   try {
     return { updates: await getUpdates(token, offset, timeoutSec, f), error: null };
@@ -155,15 +123,8 @@ export async function safeGetUpdates(token: string, offset: number, timeoutSec: 
   }
 }
 
-// --- CLI ---
-
-const DEFAULT_TIMEOUT_SEC = 300;   // ~5 minutes (brief default)
-const POLL_TIMEOUT_SEC = 30;       // long-poll window per getUpdates call
-// Transport failures (DNS, revoked token, offline host) reject almost
-// instantly, unlike a successful long-poll. Without a delay here the loop
-// would spin at max rate for the whole timeout window. Fixed and small: this
-// is a CLI onboarding aid bounded by DEFAULT_TIMEOUT_SEC, not a long-running
-// service that needs exponential backoff.
+const DEFAULT_TIMEOUT_SEC = 300;
+const POLL_TIMEOUT_SEC = 30;
 const ERROR_BACKOFF_MS = 2000;
 
 const HELP_TEXT = `usage: bun scripts/telegram/onboard.ts [--timeout <seconds>]
@@ -181,11 +142,6 @@ Options:
   --help, -h            print this message and exit
 `;
 
-// Same shape as supervisor.ts's resolveMaxFails: undefined/blank silently
-// takes the default, but a genuinely BAD value (NaN, non-positive) must not
-// silently disable the timeout, `now() < NaN` is always false, so a garbage
-// value would make the poll loop never execute and the CLI would report
-// "timed out after NaNs" instantly. Falls back loudly (warn), not silently.
 export function resolveTimeoutSec(raw: string | undefined, warn: (s: string) => void = (s) => console.error(s)): number {
   if (raw === undefined || raw.trim() === "") return DEFAULT_TIMEOUT_SEC;
   const n = Number(raw);
@@ -223,15 +179,12 @@ export type RunDeps = {
   error?: (s: string) => void;
 };
 
-// Thin main(), extracted-and-tested pieces above (poller.ts/supervisor.ts
-// style). Returns a process exit code rather than calling process.exit itself,
-// so tests can drive it in-process.
 export async function run(deps: RunDeps = {}): Promise<number> {
   const argv = deps.argv ?? process.argv.slice(2);
   const log = deps.log ?? ((s: string) => console.log(s));
   const error = deps.error ?? ((s: string) => console.error(s));
   const { help, timeoutSec: argTimeout } = parseArgs(argv, error);
-  if (help) { log(HELP_TEXT); return 0; }   // never requires a token
+  if (help) { log(HELP_TEXT); return 0; }
 
   const loadToken = deps.loadToken ?? (async () => {
     const env = await loadBridgeEnv();
@@ -263,8 +216,6 @@ export async function run(deps: RunDeps = {}): Promise<number> {
   const fetchFn = deps.fetchFn ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
-  // Own bounded read: an in-memory-only offset, never persisted, the poller's
-  // committed cursor/offset files are never touched (requirement #7).
   let offset = 0;
   let consumed = false;
   while (now() < deadline) {
@@ -273,8 +224,6 @@ export async function run(deps: RunDeps = {}): Promise<number> {
     const { updates, error: fetchErr } = await safeGetUpdates(token, offset, pollSec, fetchFn);
     if (fetchErr) {
       error(`[onboard] getUpdates failed: ${fetchErr}`);
-      // Deadline stays authoritative: cap the backoff to whatever's left so
-      // it can never overshoot the timeout the CLI promised.
       const remainingMs = deadline - now();
       if (remainingMs > 0) await sleep(Math.min(ERROR_BACKOFF_MS, remainingMs));
     }

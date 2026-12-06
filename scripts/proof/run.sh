@@ -7,8 +7,8 @@
 #   run.sh        (no arguments)
 #
 # A proof obligation is an open owed row with a ticket key: kind proof with no
-# action, or kind step with actor proof. A check is scripts/proof/checks/<KEY>.sh
-# as committed at the primary checkout's HEAD, read from git and never from the
+# action, or kind step with actor proof. A check is scripts/proof/checks/<project>/<number>.sh
+# (the key's project in lower case, then its number) as committed at the primary checkout's HEAD, read from git and never from the
 # worktree, run only when that HEAD is on origin/main and only with `# needs: station`.
 #
 #   exit 0  PASS: every obligation of the ticket is closed through owe.sh; the
@@ -91,23 +91,19 @@ chief_row() {
 }
 
 record_pass() {
-    local key="$1" art="$2" row first=1
+    local key="$1" art="$2" row
     shift 2
     for row in "$@"; do
-        if [ "$first" -eq 1 ] || [ "${row#*:}" = proof ]; then
-            bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" \
-                --proof-result PASS --proof-artifact "$art" --ticket "$key" >/dev/null || return 1
-        else
-            bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" >/dev/null || return 1
-        fi
-        first=0
+        bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" \
+            --proof-result PASS --proof-artifact "$art" --ticket "$key" >/dev/null || return 1
     done
 }
 
 run_ticket() {
-    local key="$1" entry blob tmp rc
+    local key="$1" entry blob tmp rc path
     shift
-    entry="$(git_clean -C "$ROOT" ls-tree "$COMMIT" -- "$CHECKS/$key.sh")" || return 1
+    path="$CHECKS/$(printf '%s' "${key%-*}" | tr '[:upper:]' '[:lower:]')/${key##*-}.sh"
+    entry="$(git_clean -C "$ROOT" ls-tree "$COMMIT" -- "$path")" || return 1
     [ -n "$entry" ] || return 0
     read -r _ _ blob _ <<< "$entry"
     tmp="$(TMPDIR="$STATE" tmpdir)" || return 1

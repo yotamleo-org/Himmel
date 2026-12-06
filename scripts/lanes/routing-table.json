@@ -13,10 +13,10 @@
   "efforts": ["low", "medium", "high", "xhigh"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
-    "impl": { "lanes": ["native"], "named_only": ["claudex"] },
-    "think": { "lanes": ["native", "antigravity-t3"], "fallback": { "antigravity-t3": "native-spent" } },
-    "chief": { "lanes": ["native"] },
-    "helper": { "lanes": ["parent"] },
+    "impl": { "lanes": ["native", "codex-t3", "claudex", "antigravity-t3"], "named_only": ["claudex"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
+    "think": { "lanes": ["native", "antigravity-t3", "codex-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "claudex": "explicit-only" } },
+    "chief": { "lanes": ["native", "codex-t3", "claudex", "antigravity-t3"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
+    "helper": { "lanes": ["parent", "codex-t3", "claudex", "antigravity-t3"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
     "api": { "lanes": ["api"], "ends": "refusal" }
   },
   "effort_rules": {
@@ -31,7 +31,7 @@
     "tier-line": { "opens": "pending-class-rows", "words": ["design", "unverified-finding", "tier-return", "operator-ruling"] },
     "operator": { "opens": "by-grant", "note": "Escalation in the signed design O-v1.1.3-1387: operator approval opens one rung, including past a row's top rung" }
   },
-  "leaf_exclusions": { "classes": ["salus", "luna-personal", "luna-clippings", "unreadable"] },
+  "leaf_exclusions": { "classes": ["salus", "luna-personal", "luna-clippings", "unreadable"], "path_patterns": ["(^|/)hooks(/|\\.json$)"] },
   "reason_rules": {
     "blocked_model_patterns": ["^(claude-)?fable([^a-z0-9]|$)"],
     "default_sonnet_agent_types": ["", "general-purpose", "claude", "brief-drafter", "ticket-auditor", "page-reviewer", "comment-sicko", "edit-runner", "haiku-worker"],
@@ -125,6 +125,11 @@
       "today": { "class": "standard", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
       "proposed": { "class": "standard", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
       "pending": {}, "ruling": {} },
+    { "id": "H14", "kinds": ["browser-check"], "family": "helper", "chain": "helper",
+      "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Hydrogen on Antigravity)",
+      "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "pending": {}, "ruling": {} },
     { "id": "J2", "kinds": ["judge"], "family": "judge", "chain": "helper", "api_ok": true, "when": { "finding": true },
       "why": "judge: a re-judge of a later push whose delta class is finding, on Sonnet at high",
       "today": { "class": "standard", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
@@ -200,6 +205,11 @@
       "today": { "class": "deep", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
       "proposed": { "class": "standard", "effort": "high", "review": "opus-pass", "agent_type": null, "top_rung": "deep:high" },
       "pending": {}, "ruling": { "class": "1618 item 3", "review": "1618 item 3" } },
+    { "id": "W12", "kinds": ["ui-implement"], "family": "worker", "chain": "impl",
+      "why": "ui-implement: bounded UI, frontend or computer-use implementation at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude)",
+      "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "deep:high" },
+      "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "deep:high" },
+      "pending": {}, "ruling": {} },
     { "id": "C1", "kinds": ["chief"], "family": "chief", "chain": "chief",
       "why": "a whole chief session on Opus at medium",
       "today": { "class": "deep", "effort": "medium", "review": false, "agent_type": null, "top_rung": "deep:high" },

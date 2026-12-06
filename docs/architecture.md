@@ -4,16 +4,16 @@ Five views of how the harness is wired. For the narrative version (what the
 parts are, how one ticket moves through them and why it is built this way),
 start with [`system-design.md`](system-design.md).
 
-A box that names a repo path points at a file you can open and read. The one
+Every box that names a repo path points at a file or folder you can open, and
+`scripts/docs/check-diagram-paths.sh` fails when one stops resolving. The one
 exception is `scripts/jira/dist/index.js`, a generated build artifact that only
-exists after a build (see "Keeping these accurate" below). The diagrams also contain actor and external-system boxes
+exists after a build. The diagrams also contain actor and external-system boxes
 (`Claude tool call`, `operator`, `Prometheus`, `Telegram`, `Atlassian REST`,
 …) that deliberately name no file.
 
 Words follow the [glossary](glossary.md): the **chief** is the session that
 runs a shift, and each **worker** owns one ticket, one worktree and one pull
-request. Many identifiers still carry the older names until their rename slice
-lands. The chief's command, script and directories are already
+request. Many identifiers still carry the older names. The chief's command, script and directories are already
 `/chief`, `chief.sh` and `chief-kit/`, but its markers say `console`
 (`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG` (exported by
 `headed-arm-worker.sh`). A box shows the new word first and the identifier as it
@@ -47,14 +47,14 @@ and `.pre-commit-config.yaml`; this diagram shows the shape, not the list.
 flowchart TD
     subgraph S1["1 · tool call — in-session, before the call runs"]
         TC["Claude tool call<br/>Bash · Edit · Read · Agent · MCP"]
-        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · block-jira-compound-write · block-tail-pipe-on-gates<br/>block-rogue-claude-schedule · block-chokepoint-env-prefix<br/>block-edit-live-settings · block-write-into-main-checkout<br/>require-quiet-run · read-clamp · guard-pr-check-literal<br/>orchestrator-inline-guard · guard-memory-capture · guard-agent-model<br/>block-backend-tier · mcp-policy · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · auto-arm-on-cap · …"]
+        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · require-quiet-run · guard-pr-check-literal<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
         subgraph PLUG["plugin hook files"]
-            H2["marketplace/plugins/himmel-ops/<br/>hooks/hooks.json — PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>block-graphify-egress · block-rogue-codex-exec<br/>block-lesson-enforcement-writes · block-agent-native-egress<br/>guard-implementor-dispatch · guard-chief-dispatch<br/>guard-subagent-model · guard-chief-foreground · guard-judge-writes · guard-rm-writes<br/>block-busy-loop · block-vault-sweep · redirect-webfetch-walled-hosts · peer-taint-gate"]
-            HG["marketplace/plugins/himmel-guard/<br/>hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(on in the settings template, so adopter projects get it by default)"]
+            H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>guard-implementor-dispatch · guard-subagent-model · guard-judge-writes · …"]
+            HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(on in the settings template, so adopter projects get it by default)"]
             H2 ~~~ HG
         end
         H3["scripts/hooks/guardrail-block.mjs<br/>installs 3 of them into USER scope (~/.claude/settings.json):<br/>auto-approve-safe-bash · block-edit-on-main · block-read-secrets<br/>so they still fire outside a himmel checkout"]
-        H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/<br/>session-run-hook.ts"]
+        H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/session-run-hook.ts"]
         TC --> H1
         TC --> PLUG
         TC --> H4
@@ -63,7 +63,7 @@ flowchart TD
     end
 
     subgraph S2["2 · git commit"]
-        PC["pre-commit stage<br/>.pre-commit-config.yaml<br/>shellcheck · gitleaks · worktree-isolation<br/>guardrail-matrices · artifact-leakage<br/>fail-open-lint · oxlint ratchets"]
+        PC["pre-commit stage<br/>.pre-commit-config.yaml<br/>shellcheck · gitleaks · worktree-isolation<br/>guardrail-matrices · …"]
         CM["commit-msg stage<br/>scripts/hooks/check-commit-msg.sh<br/>conventional commit + ticket ID"]
         PC --> CM
     end
@@ -73,11 +73,11 @@ flowchart TD
     end
 
     subgraph S4["4 · CI — .github/workflows/ci.yml, on the pushed branch"]
-        CI["the jobs, most with a fail-fast twin · plan · ci-quick<br/>secret-scan · commit-lint · plugin-version-bump · lint<br/>node-suites · bun-suites · lanes-and-trust-suites<br/>guardrail-matrices · doc-invariants · security-scan<br/>shell-unit · guard-corpus-full · leak-classes · …"]
+        CI["the jobs, most with a fail-fast twin · plan · ci-quick<br/>secret-scan · commit-lint · lint · node-suites<br/>guardrail-matrices · doc-invariants · shell-unit · …"]
     end
 
     subgraph S5["5 · pull request + merge"]
-        CR["the review-owed marker (CR marker) — three scripts, three roles:<br/>WRITTEN at push by check-cr-before-push.sh<br/>gh pr create REFUSED while it exists<br/>(check-cr-marker-on-pr-create.sh)<br/>CLEARED only by a clean /pr-check<br/>(scripts/cr/clear-review-marker.sh)"]
+        CR["the review-owed marker (CR marker) — three scripts, three roles:<br/>WRITTEN at push by scripts/hooks/check-cr-before-push.sh<br/>gh pr create REFUSED while it exists<br/>(scripts/hooks/check-cr-marker-on-pr-create.sh)<br/>CLEARED only by a clean /pr-check<br/>(scripts/cr/clear-review-marker.sh)"]
         MG["merge gate<br/>scripts/hooks/block-unresolved-cr-merge.sh<br/>consumes the CI result AND review state:<br/>CI green AND zero unresolved threads;<br/>a worker also needs the chief's GO file"]
         MOG["scripts/handover/merge-on-green.sh<br/>the sanctioned merge: squash pinned to the checked head"]
         CR --> MG
@@ -186,9 +186,9 @@ workers that must run in order, because each needs the one before it to merge.
 
 ```mermaid
 flowchart TD
-    OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(chief.sh, chief-kit/)"]
+    OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(scripts/handover/chief/chief.sh,<br/>scripts/handover/chief-kit/)"]
 
-    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by headed-arm-worker.sh)"]
+    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
     CON -.->|"a parallel wave: started together,<br/>collision-checked, capped by HIMMEL_FLEET_CAP"| P2
 
@@ -201,7 +201,7 @@ flowchart TD
 
     subgraph RULES["worker rules"]
         SW["single-writer<br/>many readers, ONE writer.<br/>Never fan parallel writes at one artifact."]
-        QL["queue-lock.sh<br/>one session per handover queue"]
+        QL["scripts/handover/queue-lock.sh<br/>one session per handover queue"]
         SW ~~~ QL
     end
     P1 --> RULES
@@ -289,7 +289,7 @@ stays missing rather than being invented.
 flowchart TD
     subgraph WRITE["writers — hooks, riding existing chokepoints"]
         HK["scripts/observability/session-run-hook.ts<br/>SessionStart · SessionEnd · PreToolUse/PostToolUse on Agent"]
-        SL["session-run-ledger.ts<br/>fixed field order, single O_APPEND write,<br/>rotates at 10MB, never blocks the hook"]
+        SL["scripts/observability/session-run-ledger.ts<br/>fixed field order, single O_APPEND write,<br/>rotates at 10MB, never blocks the hook"]
         LED["~/.himmel/session-runs.jsonl"]
         FLOW["~/.himmel/flow-runs.jsonl<br/>flow runs: pipeline and other cadences,<br/>codex and hermes dispatch, lane verify-return"]
         HK --> SL --> LED
@@ -301,21 +301,21 @@ flowchart TD
         FLOW --> EXP
     end
 
-    subgraph SCRAPE["prometheus.yml as install-grafana.sh renders it"]
+    subgraph SCRAPE["scripts/observability/prometheus.yml, installed by scripts/observability/install-grafana.sh"]
         PROM["Prometheus · scrape_interval 60s<br/>flow-exporter scrape_timeout 30s"]
         EXP --> PROM
     end
 
     subgraph VIEW["Grafana"]
-        DASH["dashboards/himmel-health.json<br/>dashboards/war-room-system.json"]
-        ALERT["provisioning/alerting/rules.yaml<br/>unified alerting — the ONLY delivery path"]
+        DASH["scripts/observability/dashboards/himmel-health.json<br/>scripts/observability/dashboards/war-room-system.json"]
+        ALERT["scripts/observability/provisioning/alerting/rules.yaml<br/>unified alerting — the ONLY delivery path"]
         PROM --> DASH
         PROM --> ALERT
     end
 
-    ALERT --> TG["contact point: a webhook to<br/>grafana-cadence-hook.ts →<br/>scripts/luna/cadence-alert.sh → Telegram"]
+    ALERT --> TG["contact point: a webhook to<br/>scripts/observability/grafana-cadence-hook.ts →<br/>scripts/luna/cadence-alert.sh → Telegram"]
 
-    EXP -.-> M["42 metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value · graphify_shipped_graph_age_seconds<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
+    EXP -.-> M["metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value · graphify_shipped_graph_age_seconds<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
 ```
 
 **The record that never gets written is the important one.** `SessionEnd` is a
@@ -337,7 +337,10 @@ ever delivered. Details and the passivity invariant:
 
 When you move or rename a file a box above names, this file is part of
 the change, the same rule that governs
-[`commands-catalog.md`](commands-catalog.md). The diagrams name examples, not
+[`commands-catalog.md`](commands-catalog.md).
+`bash scripts/docs/check-diagram-paths.sh` checks the diagrams on this page and
+on [`system-design.md`](system-design.md) and names every path that no longer
+resolves. The diagrams name examples, not
 full lists; each set has one source: the hook scripts per surface in the
 `PreToolUse` arrays of `.claude/settings.json` and the himmel-ops `hooks.json`
 (blocking guards plus the advisory `inject-minerva-critic.sh`); the gate ids

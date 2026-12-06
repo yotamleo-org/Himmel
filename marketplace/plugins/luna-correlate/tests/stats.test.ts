@@ -10,14 +10,13 @@ test("betai monotone increasing in x", () => {
 });
 
 test("pearson two-tailed p — n=12, r=0.5 ≈ 0.0978", () => {
-  // df=10, t=0.5*sqrt(10/0.75)=1.8257 → two-tailed p ≈ 0.0978
   expect(pearsonPValue(0.5, 12)).toBeCloseTo(0.0978, 3);
 });
 
 test("pearson p edge cases", () => {
-  expect(pearsonPValue(0.5, 2)).toBe(1); // n<3 → not interpretable
-  expect(pearsonPValue(1, 50)).toBe(0);  // perfect corr
-  expect(pearsonPValue(0, 50)).toBeCloseTo(1, 6); // zero corr → p≈1
+  expect(pearsonPValue(0.5, 2)).toBe(1);
+  expect(pearsonPValue(1, 50)).toBe(0);
+  expect(pearsonPValue(0, 50)).toBeCloseTo(1, 6);
 });
 
 test("pearson negative-perfect correlation yields p=0", () => {

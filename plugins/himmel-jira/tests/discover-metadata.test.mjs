@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Stub the network layer so discoverMetadata runs offline. /project/search
-// deliberately returns the projects in a DIFFERENT order than configured
-// (BETA before ACME) to prove default_project follows the configured order,
-// not the API response order.
 vi.mock('../lib/jira-fetch.mjs', () => ({
   envFilePath: () => '/tmp/unused.env',
   jiraFetch: vi.fn(async (_method, path) => {
@@ -21,8 +17,6 @@ vi.mock('../lib/jira-fetch.mjs', () => ({
         { id: '31', to: { name: 'Done' } },
       ] };
     }
-    // The enhanced /search/jql returns the same `{ issues: [...] }` shape;
-    // return a sample issue so the transitions-parse success path is exercised.
     if (path.startsWith('/search')) return { issues: [{ key: 'ACME-1' }] };
     return {};
   }),
@@ -68,9 +62,6 @@ describe('discoverMetadata default_project ordering', () => {
   });
 
   it('consumes the /search/jql response shape — transitions parse into the cache', async () => {
-    // Guards against a silent regression: if the new endpoint returned a
-    // different shape, search.issues[0].key would be undefined and transitions
-    // would silently stay empty. Proves the success path still works.
     const out = await discoverMetadata(['ACME']);
     expect(out.projects.ACME.transitions).toEqual({ 'To Do': '11', 'In Progress': '21', 'Done': '31' });
   });

@@ -60,12 +60,6 @@ policy="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../guardrails/agent-model-pol
 
 input=$(cat)
 
-# One line: kind <TAB> jbflag <TAB> isj <TAB> status <TAB> model <TAB> type <TAB> reason.
-# jbflag: jb = a judge dispatch with no JUDGE-BRIEF line, - = not. isj: judge =
-# a judge agent type, - = any other. status: none = no
-# ESCALATION line, weak = only unusable reasons, ok = a usable reason. Fields
-# before the last are never empty (an empty model/type is "-"; read collapses
-# empty tabs). A plain allow is the single word "allow".
 verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" '
     def s: if type == "string" then . else "" end;
     def clean: gsub("[\\p{Cc}]"; " ") | gsub("^ +| +$"; "");
@@ -115,8 +109,6 @@ IFS=$'\t' read -r kind jbflag isj status model atype reason <<EOF
 $verdict
 EOF
 
-# JUDGE-BRIEF is declared generator provenance, not proof the generator ran: its
-# absence only warns (no permissionDecision) and never rescues a deny.
 jb_msg="agent-model-judge-brief-warn: a judge dispatch with no 'JUDGE-BRIEF: <nonce>' line. Generate the call with 'python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --dispatch-json' and pass its object unchanged as the Agent input (docs/handover/chief-sections/judge.md)."
 jb_context() {
     [ "$jbflag" = "jb" ] || return 0

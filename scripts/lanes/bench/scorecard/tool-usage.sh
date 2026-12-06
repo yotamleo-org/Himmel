@@ -54,8 +54,6 @@ trap 'rm -rf "$RUN" "$SC_COV"' EXIT
 RUN=$(tmpdir) || { echo "tool-usage: mktemp failed" >&2; exit 1; }
 sc_cov_init || exit 1
 
-# GNU `date -d` first; BSD/macOS `date -j -f` fallback (same convention as
-# extra-metrics.sh's to_epoch()).
 to_epoch() {
     date -d "$1" +%s 2>/dev/null && return 0
     date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$(printf '%s' "$1" | sed 's/\.[0-9]*Z$/Z/')" +%s 2>/dev/null
@@ -67,16 +65,6 @@ if [ -n "$UNTIL" ]; then
 fi
 UNTIL_EPOCH_ARG="${UNTIL_EPOCH:-9999999999}"
 
-# A transcript's records are not guaranteed chronological (a resumed/
-# compacted session can append a record whose timestamp sorts earlier than
-# one physically before it - dead-parts.sh hit the same defect class), so
-# gating the whole file on its head/tail LINES' timestamps can discard a file
-# that still has a genuinely in-window record somewhere in the middle
-# (codex-1). Scan every extracted timestamp and gate on the true min/max
-# instead - dropping any candidate to_epoch can't parse (e.g. a malformed
-# "T99:99:99" mid-file - fixtures/tool-usage/partial-write/ - so it can't
-# masquerade as the file's outer bound); the per-record filters below still
-# do the real per-record selection, this is only the cheap whole-file skip.
 ts_of() { grep -o '"timestamp":"[0-9TZ:.-]*"' "$1" 2>/dev/null | cut -d'"' -f4; }
 
 FILES="$RUN/files.txt"
@@ -91,11 +79,6 @@ EVENTS="$RUN/events.ndjson"; : > "$EVENTS"
 CMDS="$RUN/slashcmds.ndjson"; : > "$CMDS"
 JQ_FAILS="$RUN/jq-fails.txt"; : > "$JQ_FAILS"
 
-# One enrichment pass per file: every tool_use joined with its tool_result
-# (is_error/text, null if the tool never completed - e.g. a hook denial
-# refused it before a result line existed... in practice himmel hooks still
-# emit a tool_result carrying the denial, so null here means genuinely no
-# result was ever recorded, not "denied").
 while IFS= read -r f; do
     [ -r "$f" ] || { sc_cov unreadable; continue; }
     case "$f" in */subagents/*) sc_cov subagent; continue ;; esac
@@ -156,10 +139,6 @@ while IFS= read -r f; do
     ' > "$events_f" 2>>"$JQ_FAILS"; then
         printf '%s\n' "$f" >> "$JQ_FAILS"; sc_cov jq-failed; continue
     fi
-    # cmds_f and events_f are merged into $CMDS/$EVENTS only now - after every
-    # extraction pass for this transcript has succeeded - so a later jq
-    # failure never leaves a partial row behind for a file this loop
-    # otherwise counts as skipped.
     cat "$cmds_f" >> "$CMDS"
     cat "$events_f" >> "$EVENTS"
     sc_cov parsed
@@ -170,16 +149,6 @@ if [ "$n_jq_fail" -gt 0 ]; then
     echo "tool-usage: WARNING: transcript(s) skipped due to jq failure" >&2
 fi
 
-# himmel script / jira-op key extraction, added as a `.script` field. jira
-# ops are keyed `jira:<op>` (never bare `<op>`, so a script literally named
-# `get` can't collide with the jira `get` op); every other tracked script is
-# keyed by its `scripts/...` path substring as it appeared in the command. A
-# chained command (`a.sh && b.sh`) names more than one script, so every match
-# becomes its own row (codex-1 fix) rather than only the branch that matched
-# first — the jira match and the generic scan run independently and their
-# results are unioned, with the jira invocation itself excluded from the
-# generic scan so it is never counted twice.
-#
 SCRIPTED="$RUN/scripted.ndjson"
 if ! jq -c '
     def jira_scripts: if .tool=="Bash" and (.key | test("scripts/jira/dist/index\\.js")) then
@@ -194,7 +163,6 @@ if ! jq -c '
     echo "tool-usage: WARNING: script/jira-op extraction (jq) failed - section 3 may be incomplete" >&2
 fi
 
-# guardrail-friction classification, added as `.friction` {kind, key, sample}.
 FRICTION="$RUN/friction.ndjson"
 if ! jq -c 'select(.is_error==true and (.text // "")!="") | . + {friction: (
     if (.text | test("^(Pre|Post)ToolUse:")) then
@@ -327,12 +295,6 @@ if [ -d "$MEM_DIR" ]; then
 fi
 
 echo "--- 8. eval-candidates"
-# A hook/classifier denial is not itself a defect - it may be correct
-# enforcement (e.g. a destructive-command block working as designed), so its
-# proposed eval asks whether the denial is right, not that it should go away.
-# A script error carries the same ambiguity (codex-5): the script may have
-# exited non-zero on purpose (a validator correctly rejecting bad input), so
-# the proposed eval asks whether the error is expected, not that it is a bug.
 jq -n -r --slurpfile hookfriction "$FRICTION" --slurpfile scripted "$SCRIPTED" '
     ($hookfriction | map(select(.friction!=null)) | group_by(.friction.key) |
       map({defect: .[0].friction.key, evidence: length,

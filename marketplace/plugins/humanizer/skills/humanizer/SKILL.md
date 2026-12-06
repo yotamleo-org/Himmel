@@ -10,7 +10,7 @@ metadata:
   version: "4.0.0"
 disable-model-invocation: true
 ---
-<!-- Vendored from blader/humanizer SKILL.md at a32f24407364c74c812b43c15926d638bee1e072 (MIT, (c) 2025 Siqi Chen). Deviations: one added frontmatter line, disable-model-invocation: true (HIMMEL-5857); body otherwise byte-identical. See ../../VENDORED.md. -->
+<!-- Vendored from blader/humanizer SKILL.md at a32f24407364c74c812b43c15926d638bee1e072 (MIT, (c) 2025 Siqi Chen). Deviations: one added frontmatter line, disable-model-invocation: true; body otherwise byte-identical. See ../../VENDORED.md. -->
 
 # Humanizer: remove AI writing patterns
 

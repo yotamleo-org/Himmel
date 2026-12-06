@@ -1,5 +1,5 @@
 {
-  "_captured": "Read-only GETs on the live Jira (project HIMMEL, issue HIMMEL-6624), 2026-10-20; self, iconUrl and avatarId dropped, versions trimmed to two.",
+  "_captured": "Read-only GETs on the live Jira (project HIMMEL, issue ACME-6624), 2026-10-20; self, iconUrl and avatarId dropped, versions trimmed to two.",
   "issueLinkTypes": [
     {
       "id": "10000",
@@ -300,7 +300,7 @@
   },
   "parent": {
     "id": "36503",
-    "key": "HIMMEL-5654",
+    "key": "ACME-5654",
     "fields": {
       "summary": "CI throughput: local-first review and tests, data-driven CI cuts",
       "status": {

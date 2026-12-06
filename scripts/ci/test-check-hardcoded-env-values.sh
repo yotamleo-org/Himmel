@@ -34,8 +34,6 @@ git -C "$repo" add -A
 git -C "$repo" -c core.hooksPath=/dev/null commit -q -m base || { echo "FAIL: base commit failed"; exit 1; }
 base=$(git -C "$repo" rev-parse HEAD) || { echo "FAIL: base HEAD lookup failed"; exit 1; }
 
-# run_case <name> <expected rc> <path> <content>: commit <content> at <path> on a
-# fresh branch off base, run the lint from the repo cwd, restore to base.
 run_case() {
     local name="$1" want="$2" path="$3" content="$4" rc out head
     git -C "$repo" checkout -q -B case "$base" || { fail "$name: setup checkout failed"; return; }
@@ -122,7 +120,6 @@ echo "== an added line whose text starts with ++ is scanned, not read as a file 
 run_case "added line shaped like a diff file header" 1 scripts/pp.sh "++ b/scripts/pp.sh $SLUG_LINE"
 
 echo "== classes name the value, not the host =="
-# Real line from .github/workflows/ci-image.yml with the owner read from the workflow context.
 # shellcheck disable=SC2016
 GHCR_DERIVED='      IMAGE: ghcr.io/${{ github.repository_owner }}/himmel-ci'
 GHCR_LITERAL='      IMAGE: ghcr.io/someone/himmel-ci'
@@ -151,8 +148,6 @@ if [ "$rc" -eq 1 ]; then pass "PRE_COMMIT_TO_REF is the scanned tip (rc=$rc)"; e
 out=$(cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.noprefix GIT_CONFIG_VALUE_0=true PRE_COMMIT_TO_REF="$tipsha" bash "$LINT" "$base" 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then pass "diff.noprefix does not hide the file (rc=$rc)"; else fail "diff.noprefix does not hide the file: want rc=1 got rc=$rc: $out"; fi
 case "$out" in scripts/tip.sh:1:*|*$'\n'scripts/tip.sh:1:*) pass "diff.noprefix finding names the file" ;; *) fail "diff.noprefix finding names the file: $out" ;; esac
-# A parentless tip (the graph-data channel's publish commit) shares no history with the base, so
-# the base diff has no merge base. Only the exact destination refs/heads/graph-data may skip it.
 orphan=$(cd "$repo" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid git commit-tree "$(git rev-parse "$tipsha^{tree}")" -m orphan) || { echo "FAIL: orphan commit failed"; exit 1; }
 out=$(cd "$repo" && PRE_COMMIT_TO_REF="$orphan" bash "$LINT" "$base" 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "a parentless tip with no destination fails closed (rc=$rc)"; else fail "a parentless tip with no destination fails closed: want rc=2 got rc=$rc: $out"; fi
@@ -166,9 +161,6 @@ out=$(cd "$repo" && PRE_COMMIT_TO_REF="$tipsha" PRE_COMMIT_REMOTE_BRANCH=refs/he
 if [ "$rc" -eq 1 ]; then pass "a graph-data tip that shares history with the base is still scanned (rc=$rc)"; else fail "a graph-data tip that shares history with the base is still scanned: want rc=1 got rc=$rc: $out"; fi
 out=$(cd "$repo" && PRE_COMMIT_TO_REF=0000000000000000000000000000000000000001 PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash "$LINT" "$base" 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "a graph-data tip that is not a commit fails closed (rc=$rc)"; else fail "a graph-data tip that is not a commit fails closed: want rc=2 got rc=$rc: $out"; fi
-# merge-base exits 1 for "no merge base" but 128 for an error. A git on PATH whose merge-base fails
-# with 128 (how git versions differ on a missing parent object, so a stub is the stable way to ask)
-# must not read as "no merge base": the scan is not skipped.
 mkdir -p "$tmp/mbbin"
 real_git=$(command -v git)
 # shellcheck disable=SC2016  # literal stub text, nothing should expand
@@ -228,7 +220,7 @@ if [ "$rc" -eq 0 ]; then pass "a staged literal with a marker passes (rc=$rc)"; 
 git -C "$repo" reset -q --hard "$base"
 
 echo "== --tree scans every tracked file for the non-slug classes =="
-tree_case() { # <name> <want rc> <path> <content>
+tree_case() {
     local name="$1" want="$2" path="$3" content="$4" rc out
     git -C "$repo" checkout -q -B case "$base" || { fail "$name: setup checkout failed"; return; }
     mkdir -p "$repo/$(dirname "$path")" || { fail "$name: setup mkdir failed"; return; }
@@ -243,7 +235,7 @@ tree_case "a clean tree" 0 scripts/clean.sh 'echo ok'
 tree_case "a committed pages url in a runtime file" 1 scripts/site.mjs "const u = 'https://someone.github.io/Repo/';"
 case "$LAST_OUT" in *scripts/site.mjs:1:*pages-url*) pass "tree finding names file, line and class" ;; *) fail "tree finding names file, line and class: $LAST_OUT" ;; esac
 tree_case "a committed ghcr literal" 1 scripts/img.sh "docker pull ghcr.io/someone/image:latest"
-tree_case "a repo slug is left to HIMMEL-6495" 0 scripts/gate.sh "$SLUG_LINE"
+tree_case "a repo slug is out of this gate's scope" 0 scripts/gate.sh "$SLUG_LINE"
 tree_case "a committed jira-mirror path literal is left to the migration slices" 0 scripts/mirror-read.sh "$MIRROR_LINE"
 tree_case "an allowlisted file" 0 scripts/test-gate.sh "const u = 'https://someone.github.io/Repo/';"
 tree_case "a marker with a reason" 0 scripts/site2.mjs "const u = 'https://someone.github.io/Repo/'; // env-literal-ok: public docs link"

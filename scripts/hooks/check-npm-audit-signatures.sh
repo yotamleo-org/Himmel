@@ -4,8 +4,6 @@
 # `npm audit` does not detect.
 set -euo pipefail
 
-# Scoped to scripts/ so we don't recurse into nested worktrees under .claude/.
-# bash 3.2-safe (macOS): no mapfile.
 pkgs=()
 while IFS= read -r _line; do pkgs+=("$_line"); done < <(find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*')
 
@@ -14,13 +12,6 @@ if [ ${#pkgs[@]} -eq 0 ]; then
     exit 0
 fi
 
-# npm ships its own copy of the registry's public keys, and the bundle in npm
-# < 11 carries a key that EXPIRED 2025-01-29. On Debian/Ubuntu's apt npm (9.2.0)
-# `npm audit signatures` therefore fails EVERY package with EEXPIREDSIGNATUREKEY
-# — which reads like a supply-chain alarm when it is really a stale verifier,
-# and it refuses every push on an otherwise-healthy box. Check the
-# tool before believing its verdict. This does NOT weaken the check: an npm too
-# old to verify is refused, never waved through.
 NPM_MIN_MAJOR=11
 npm_checked=0
 npm_ok=0
@@ -56,10 +47,6 @@ fail=0
 for pkg in "${pkgs[@]}"; do
     dir=$(dirname "$pkg")
 
-    # Bun-package detection (mirrors check-npm-audit.sh): `npm audit signatures`
-    # only works on an npm-installed tree with a package-lock; a bun package has
-    # no registry-signed npm manifest to verify, so skip it. Detect via a bun
-    # lockfile or a package.json that drives `bun install`.
     if [ -f "$dir/bun.lock" ] || [ -f "$dir/bun.lockb" ]; then
         echo "→ npm audit signatures: skipping $dir — bun lockfile present (not an npm package)"
         continue
@@ -69,42 +56,19 @@ for pkg in "${pkgs[@]}"; do
         continue
     fi
 
-    # Zero-prod-dep carve-out (mirrors the bun skip above): a package that npm
-    # installs NO production packages for has no registry-signed tarballs to
-    # verify — `npm audit signatures --omit=dev` on it is a no-op, and
-    # `npm ci --omit=dev` legitimately materializes no node_modules — so skip
-    # rather than block on the empty dir (lets a zero-prod-dep
-    # scripts/ package, e.g. a pure vitest/tsc suite, use the npm CI matrix
-    # without tripping this gate). Count EVERY field npm installs under
-    # --omit=dev — dependencies + optional + peer (npm 7+) + bundled — not just
-    # `dependencies`: an optional/peer-only package DOES have signable tarballs,
-    # so skipping on empty `dependencies` alone would silently disable the gate
-    # for it. Read via node (already required for npm); fs.readFileSync so a
-    # "type":"module" package.json still parses under the default CommonJS -e
-    # context. A node crash → exit≠0 → NOT skipped → falls through to the real
-    # block (fail-safe).
     if (cd "$dir" && node -e 'const p=JSON.parse(require("fs").readFileSync("package.json","utf8"));const n=Object.keys(p.dependencies||{}).length+Object.keys(p.optionalDependencies||{}).length+Object.keys(p.peerDependencies||{}).length+Object.keys(p.bundleDependencies||p.bundledDependencies||{}).length;process.exit(n?1:0)') 2>/dev/null; then
         echo "→ npm audit signatures: skipping $dir — no production/optional/peer dependencies (nothing to verify)"
         continue
     fi
 
-    # Block-by-default: missing node_modules means the registry-signed manifest
-    # was never materialized locally, so we cannot verify anything. Letting
-    # the push through would silently disable the gate.
     if [ ! -d "$dir/node_modules" ]; then
         echo "ERROR: npm audit signatures cannot run in $dir — no node_modules." >&2
         echo "       Run \`npm ci\` in $dir before pushing." >&2
         fail=1
         continue
     fi
-    # Fail fast on an unusable npm rather than surfacing its expired-key error
-    # as if the packages were at fault.
     if ! require_npm; then fail=1; continue; fi
     echo "→ npm audit signatures (production) in $dir"
-    # --omit=dev: production-only, matching the sibling check-npm-audit.sh
-    # contract and the hook's registered name "npm audit signatures
-    # (production)". Dev-time tooling with unsigned packages should NOT
-    # block the push path.
     if ! (cd "$dir" && npm audit signatures --omit=dev); then
         fail=1
     fi

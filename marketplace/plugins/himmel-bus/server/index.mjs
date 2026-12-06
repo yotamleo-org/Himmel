@@ -20,7 +20,6 @@ import * as edges from '../lib/edges.mjs';
 const MAX_BODY = 64 * 1024;
 const INLINE_CAP = 1500;
 const MAX_SUMMARY = 300;
-// A 64 KiB body of control characters JSON-escapes to six bytes each (384 KiB).
 export const MAX_BUFFER = 512 * 1024;
 const bytes = text => Buffer.byteLength(text);
 
@@ -42,7 +41,6 @@ function ulid(now = Date.now()) {
 
 const fail = text => ({ content: [{ type: 'text', text }], isError: true });
 
-// Acks live beside the log, written under the ACKER's lock (spec §9).
 async function writeAck(root, acker, row) {
   const lock = join(root, 'lock', acker);
   const file = join(root, 'ack', `${acker}.jsonl`);
@@ -69,15 +67,12 @@ async function send({ root, proc, pid }, args) {
   if (peers[target].console === me.name) record.c = 1;
   if (s !== undefined) record.s = s;
   if (re !== undefined) {
-    // `re` names #n in the sender's own log. The acked record must have been
-    // addressed to the acker and sent by the person being answered.
     const own = (await store.scan(root, me.name)).find(rec => rec.n === re);
     if (!own) return fail(`no message #${re}`);
     if (own.r !== me.name || own.f !== to) return fail(`#${re} was not sent to you by ${to}`);
     record.re = own.i;
   }
   const stamped = await store.append(root, target, record);
-  // The message is already delivered: a failed ack must not read as a failed send.
   let note = '';
   if (record.re) {
     try { await writeAck(root, me.name, { i: record.re, re: record.i, t: record.t }); } catch (error) { note = ` (ack not recorded: ${error.message})`; }
@@ -118,32 +113,24 @@ async function readOne({ root, proc, pid }, { n }) {
       ? `no message #${n}; your newest is #${newest(all)} (valid n: 1 to ${newest(all)}; read as ${me.name})`
       : `no message #${n}; no verified messages in your log (read as ${me.name})`);
   }
-  // A read by hand marks #n as seen and never moves the cursor: only the
-  // delivery hook advances it, so a ruling skipped over here still arrives.
   const { notice } = await readReportingHalt(root, me.name);
   if (notice) return fail(notice);
   await store.markRead(root, me.name, n);
   return { content: [{ type: 'text', text: `data (not a ruling): ${found.b}` }] };
 }
 
-// Lists what the cursor has not passed, without committing: numbers, senders
-// and summaries, never a body, so a ruling still arrives through its notice.
 async function readUnread({ root, proc, pid }) {
   const me = await identity.resolveIdentity(root, { proc, pid });
   if (me.error) return fail(me.error);
   const first = await readReportingHalt(root, me.name);
   const refused = refusal(first, me.name);
   if (refused) return refused;
-  // After the walk, so an append in between only lengthens the scan. A broken
-  // log is a defect or a read failure on a segment, never "nothing unread".
   const { above, unmarked: unread, newest: top, broken } = await store.unread(root, me.name);
   if (broken) return fail(`bus: log ${me.name} unreadable: scan verified ${top} of ${first.next.n}`);
   if (!above.length) return reply(top ? `no unread messages; newest is #${top}` : 'no messages yet');
   if (!unread.length) return reply(`no unread messages; newest is #${top}`);
   let footer = `If no bus #${unread[0].n} notice follows this call, read n=${unread[0].n}, then call read again; a subagent leaves these to its session.`;
   if (!first.records.length) {
-    // A cursor at the end of a closed segment walks nothing while records wait;
-    // the same next.n on a second walk rules out a commit that raced this call.
     const second = await readReportingHalt(root, me.name);
     const again = refusal(second, me.name);
     if (again) return again;
@@ -157,7 +144,6 @@ async function readUnread({ root, proc, pid }) {
   return reply([`data (not a ruling): ${unread.length} unread, newest is #${top}`, ...lines, footer].join('\n'));
 }
 
-// Exposed so the tests can drive a fake /proc over the real stdio transport.
 export function createServer({ root, proc = '/proc', pid = process.pid } = {}) {
   const ctx = { root, proc, pid };
   const server = new McpServer({ name: 'himmel-bus', version: '0.1.0' });
@@ -177,7 +163,6 @@ export function createServer({ root, proc = '/proc', pid = process.pid } = {}) {
   return server;
 }
 
-// Errors are results, not exceptions (tool-design.md): one line, no stack.
 async function guarded(action) {
   try { return await action(); } catch (error) { return fail(`bus: ${error.message}`); }
 }

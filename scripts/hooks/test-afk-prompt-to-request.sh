@@ -27,16 +27,12 @@ cp "$HOOK" "$T/repo/scripts/hooks/afk-prompt-to-request.sh" 2>/dev/null
 cp "$HERE/../lib/git-clean.sh" "$T/repo/scripts/lib/git-clean.sh" || exit 1
 H="$T/repo/scripts/hooks/afk-prompt-to-request.sh"
 RUN="$T/repo/scripts/lib/afk-run"
-# The stub gate-shapes hook allows one shape only.
 cat > "$T/repo/scripts/hooks/permission-allow-gate-shapes.sh" <<'EOF'
 #!/usr/bin/env bash
 case "$(cat)" in *'"command":"bash scripts/cr/review-round.sh"'*)
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}' ;;
 esac
 EOF
-# Fake sudo: logs every call to $T/calls and answers `mode` from $T/mode, refusing when it is absent
-# (helper not installed); `mode -- ARGV` adds `admits=` from $T/admits, and fails as an older helper
-# does when $T/admits is absent.
 cat > "$T/bin/sudo" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$T/calls"
@@ -48,15 +44,13 @@ printf '%s admits=%s\n' "\$(cat "$T/mode")" "\$(cat "$T/admits")"
 EOF
 : > "$T/helper"
 chmod +x "$T/bin/sudo"
-# A systemctl on PATH on every runner, so the plain-argv row does not depend on the host.
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"
 chmod +x "$T/bin/systemctl"
-git init -q -b feat/himmel-8067-x "$T/wt" || exit 1
+git init -q -b feat/acme-8067-x "$T/wt" || exit 1
 mkdir -p "$T/nobranch"
 ON='result=mode mode=afk enabled=true run_enabled=true'
 setmode() { if [ -n "$1" ]; then printf '%s\n' "$1" > "$T/mode"; else rm -f "$T/mode"; fi; }
 
-# run <tool> <command> [cwd] -> hook stdout
 run() {
     jq -cn --arg tool "$1" --arg cmd "$2" --arg cwd "${3:-$T/wt}" \
         '{hook_event_name:"PermissionRequest",session_id:"S-1",cwd:$cwd,tool_name:$tool,tool_input:{command:$cmd}}' \
@@ -64,7 +58,6 @@ run() {
 }
 msg() { printf '%s' "$1" | jq -r '.hookSpecificOutput.decision.message // empty' 2>/dev/null; }
 beh() { printf '%s' "$1" | jq -r '.hookSpecificOutput.decision.behavior // empty' 2>/dev/null; }
-# denies_with <label> <expected afk-run line> <tool> <command> [cwd]
 denies_with() {
     local label="$1" want="$2" out
     shift 2
@@ -75,7 +68,6 @@ denies_with() {
         bad "$label (got: $out)"
     fi
 }
-# passes <label> <tool> <command>
 passes() {
     local label="$1" out
     shift
@@ -86,19 +78,19 @@ passes() {
 echo "== run kind on: a Bash prompt is denied with the exact afk-run line =="
 setmode "$ON"
 denies_with "a plain command is named as its own argv" \
-    "$RUN --session S-1 --ticket HIMMEL-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
     Bash "systemctl restart nginx"
 denies_with "a command with shell syntax runs as bash -c, quoted" \
-    "$RUN --session S-1 --ticket HIMMEL-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'ls /root | head -1')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'ls /root | head -1')" \
     Bash "ls /root | head -1"
 denies_with "no ticket in the branch names ticket none" \
     "$RUN --session S-1 --ticket none --blocked-by prompt --cwd $T/nobranch -- id" \
     Bash "id" "$T/nobranch"
 denies_with "a leading assignment runs as bash -c" \
-    "$RUN --session S-1 --ticket HIMMEL-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'FOO=bar env')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'FOO=bar env')" \
     Bash "FOO=bar env"
 denies_with "a shell builtin runs as bash -c" \
-    "$RUN --session S-1 --ticket HIMMEL-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'cd /work')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'cd /work')" \
     Bash "cd /work"
 out="$(run Bash "id")"
 case "$(msg "$out")" in *AFK_PROMPT_TO_REQUEST_OFF=1*) ok "the deny names its bypass" ;; *) bad "the deny names its bypass (got: $out)" ;; esac
@@ -130,7 +122,7 @@ grep -qx -- '-n /usr/local/libexec/himmel/afk-sudo mode -- systemctl restart ngi
     && ok "the allowlist check names the exact argv" || bad "the allowlist check names the exact argv (calls: $(cat "$T/calls"))"
 printf 'true\n' > "$T/admits"
 denies_with "an admitted command is denied with the afk-run line" \
-    "$RUN --session S-1 --ticket HIMMEL-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
     Bash "systemctl restart nginx"
 rm -f "$T/admits"
 passes "a helper that cannot answer the allowlist check prints nothing" Bash "systemctl restart nginx"

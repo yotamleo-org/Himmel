@@ -1,11 +1,11 @@
 # queue-head	v9	10	doc=chief-doc	pline=59e73a8a	owners=known
-# queue	1	HIMMEL-103	High	in-flight	q bug high
-# queue	2	HIMMEL-104	Highest	incoming	q highest
-# queue	3	HIMMEL-105	High	in-flight	q high in progress
-# queue	4	HIMMEL-101	Medium	incoming	q on the priority line
-# queue	5	HIMMEL-102	Low	incoming	q operator directed
-# queue	6	HIMMEL-106	Medium	incoming	q medium
-# queue	7	HIMMEL-108	Low	incoming	q low
-# queue	8	HIMMEL-107	Lowest	in-flight	q lowest
-# queue	9	HIMMEL-109	no priority	incoming	q null priority
-# queue	10	HIMMEL-110	no priority	incoming	q no priority line
+# queue	1	@@KP@@-103	High	in-flight	q bug high
+# queue	2	@@KP@@-104	Highest	incoming	q highest
+# queue	3	@@KP@@-105	High	in-flight	q high in progress
+# queue	4	@@KP@@-101	Medium	incoming	q on the priority line
+# queue	5	@@KP@@-102	Low	incoming	q operator directed
+# queue	6	@@KP@@-106	Medium	incoming	q medium
+# queue	7	@@KP@@-108	Low	incoming	q low
+# queue	8	@@KP@@-107	Lowest	in-flight	q lowest
+# queue	9	@@KP@@-109	no priority	incoming	q null priority
+# queue	10	@@KP@@-110	no priority	incoming	q no priority line

@@ -12,7 +12,6 @@ const git = (cwd: string, args: string[]) => {
   return r.stdout.toString().trim();
 };
 
-// A repo with a bare origin (never the real remote) and a worker branch cut from main.
 function fixture() {
   const { repo, run } = initHermeticRepo("dispatch-state-");
   const bare = fixtureDir("dispatch-state-origin-");
@@ -50,7 +49,6 @@ test("dirty tree reports worktree_clean: no", () => {
   } finally { f.cleanup(); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// repo/user status config must not hide outstanding changes.
 test("status.showUntrackedFiles=no does not hide an untracked file", () => {
   const f = fixture();
   try {

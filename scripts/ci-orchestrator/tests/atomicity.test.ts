@@ -13,7 +13,6 @@ function resolveBash(): string {
 }
 const PROBE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ci-queue", "atomicity-probe.sh");
 
-// Guards the O_APPEND atomicity property the ledger inherits from quota-gauge.
 describe("O_APPEND atomicity probe", () => {
   test("concurrent OS-level appenders produce no torn/lost lines", () => {
     const out = execFileSync(resolveBash(), [PROBE], { encoding: "utf8" }).trim();

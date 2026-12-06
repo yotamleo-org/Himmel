@@ -47,8 +47,6 @@ _gu_dir=${BASH_SOURCE[0]%/*}
 { [ -r "$_gu_dir/shell-tokenize.sh" ] && . "$_gu_dir/shell-tokenize.sh"; } 2>/dev/null || return 1
 declare -F st_tokenize >/dev/null || return 1
 
-# A single quote and a backslash held in variables: inside "…" a ${w//\'/…}
-# replacement keeps its backslashes on bash 3.2 and loses them on bash 5.
 _GU_SQ="'"
 # shellcheck disable=SC1003 # a lone backslash, not an escaped quote
 _GU_BS='\'
@@ -56,9 +54,6 @@ GU_MAX_DEPTH=8
 GU_MAX_VARIANTS=32
 GU_SHELLS=' bash sh zsh dash ksh mksh ash yash posh '
 
-# _gu_render_word K — GU_RW is word K as shell text that tokenizes back to
-# the same word: bare when its bytes are inert (glob and `$` bytes stay live
-# when the word had them live), else single-quoted. GU_BARE=1 when bare.
 # shellcheck disable=SC2016 # literal $ in the character classes
 _gu_render_word() {
     local w=${ST_W[$1]} re_plain='^[A-Za-z0-9_./:@%+,=~^-]+$'
@@ -71,13 +66,10 @@ _gu_render_word() {
     GU_RW="'${w//$_GU_SQ/$_GU_SQ$_GU_BS$_GU_SQ$_GU_SQ}'"
 }
 
-# _gu_add TEXT — queue one body (a string the shell runs as a command).
 _gu_add() {
     GU_V[${#GU_V[@]}]=$1
 }
 
-# _gu_value WRAP OPT VALUE — a wrapper option's value: a cwd change or an
-# `env -S` command string.
 _gu_value() {
     case "$1:$2" in
         env:C|env:--chdir|sudo:D|sudo:--chdir) GU_SHIFT=1 ;;
@@ -85,7 +77,6 @@ _gu_value() {
     esac
 }
 
-# _gu_short_vals WRAP — the short options of WRAP that take a value.
 _gu_short_vals() {
     case "$1" in
         env) GU_SV=uCS ;;
@@ -102,7 +93,6 @@ _gu_short_vals() {
     esac
 }
 
-# _gu_long_val WRAP OPT — 0 when long option OPT of WRAP takes a separate value.
 _gu_long_val() {
     case "$1:$2" in
         env:--unset|env:--chdir|env:--split-string) return 0 ;;
@@ -118,9 +108,6 @@ _gu_long_val() {
     return 1
 }
 
-# _gu_core S — find segment S's command word past assignments, keywords and
-# wrappers with their options; set GU_CORE[S], GU_LOOKUP[S], GU_STRIP, and
-# GU_XA[S] to the position of the first stripped `xargs`.
 _gu_core() {
     local s=$1 n p=0 k w b wrap='' endopt=0 dur=0 val='' opt l c j
     local -a idx
@@ -136,7 +123,6 @@ _gu_core() {
         if [ "${ST_A[k]}" = 1 ] && { [ -z "$wrap" ] || [ "$wrap" = env ]; }; then
             GU_STRIP=1; p=$((p + 1)); continue
         fi
-        # env takes any NAME=VALUE word as an assignment, quoted or not.
         if [ "$wrap" = env ]; then
             case "$w" in
                 [A-Za-z_]*=*) GU_STRIP=1; p=$((p + 1)); continue ;;
@@ -193,21 +179,11 @@ _gu_core() {
     GU_CORE[s]=$p
 }
 
-# _gu_shell_bodies S — queue the `-c` body of every shell word in segment S,
-# at any position (`find -exec sh -c`, `xargs bash -c`). In a short option
-# bundle, each o/O takes the next word as its value before the body
-# (`bash -co pipefail 'cmd'`).
 _gu_shell_bodies() {
     local s=$1 n j q w b found nval l
     local -a idx
     read -r -a idx <<<"${GU_SW[s]}"
     n=${#idx[@]}
-    # A segment whose command word is a builtin that never executes its
-    # arguments (`echo bash -c 'git stash'`) holds shell words as data
-    # Skipped only when GU_FUNC=0: a top-level call whose whole
-    # text is one plain segment (see guard_unwrap), with a literal allowlisted
-    # command word at position 0. Past a wrapper, a value the option tables
-    # missed (`sudo -R echo bash -c …`) can masquerade as the core word.
     if [ "$n" -gt 0 ] && [ "${GU_CORE[s]:-0}" = 0 ] && [ "$GU_FUNC" = 0 ]; then
         case "${ST_W[idx[0]]}" in
             echo|printf|:|true|false|test|\[) return 0 ;;
@@ -245,8 +221,6 @@ _gu_shell_bodies() {
     done
 }
 
-# _gu_fallback CMD — the tokenizer could not read CMD: 0 (deny) when its raw
-# text shows a shape this lib exists to unwrap.
 _gu_fallback() {
     local re_nest='(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh(\.exe)?["'"'"']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["'"'"']?[-+][A-Za-z]*c'
     local re_eval='(^|[;&|(`[:space:]])eval[[:space:]]'
@@ -257,8 +231,6 @@ _gu_fallback() {
     return 1
 }
 
-# _gu_flatten_params CMD — GU_FLAT is CMD with every `${…}` replaced by a
-# bare `${GU}`, the one expansion shape the tokenizer models.
 _gu_flatten_params() {
     local s=$1 re='\$\{[^}]*\}' out=''
     while [[ $s =~ $re ]]; do
@@ -269,8 +241,6 @@ _gu_flatten_params() {
     GU_FLAT=$out$s
 }
 
-# _gu_strip_heredocs CMD — GU_NOHD is CMD with every heredoc body line
-# dropped (opener and terminator lines kept).
 _gu_strip_heredocs() {
     local line out='' rest d t re='(^|[^<])<<(-?)[[:space:]]*("[A-Za-z_][A-Za-z0-9_]*"|'"'"'[A-Za-z_][A-Za-z0-9_]*'"'"'|[A-Za-z_][A-Za-z0-9_]*)'
     local -a pend=()
@@ -296,8 +266,6 @@ _gu_strip_heredocs() {
     GU_NOHD=${out%$'\n'}
 }
 
-# guard_unwrap HOOK CMD — 0 when no derived form of CMD is denied by HOOK;
-# 2 (the denial already on stderr) when one is, or when a cap is reached.
 guard_unwrap() {
     local hook=$1 cmd=$2 depth=${GUARD_UNWRAP_DEPTH:-0} s k w e sep render='' seg child first
     local trigger=0 nl=$'\n' err rc cwd_env xrender='' xseg vs='' xkept=${GUARD_UNWRAP_XKEPT:-0} ci=0 noskip
@@ -307,15 +275,8 @@ guard_unwrap() {
     GU_CWD_UNKNOWN=0
     [ "${GUARD_UNWRAP_CWD:-}" != unknown ] || GU_CWD_UNKNOWN=1
     case "$depth" in ''|*[!0-9]*) depth=$GU_MAX_DEPTH ;; esac
-    # The marker is ours to set on a child, never an input: read it once and
-    # unset it so a spawn of the hook's own (block-tail-pipe-on-gates.sh's
-    # expanded-form children) never inherits it, and honour it only below the
-    # top call so a caller-set value cannot make every child skipped.
     unset GUARD_UNWRAP_XKEPT
     [ "$depth" -gt 0 ] || xkept=0
-    # A render that already dropped a wrapper no longer shows what the
-    # wrapper's options took, so its child never trusts the data-position
-    # skip. Only ever makes the guard stricter.
     noskip=${GUARD_UNWRAP_NOSKIP:-0}
     unset GUARD_UNWRAP_NOSKIP
 
@@ -343,10 +304,6 @@ guard_unwrap() {
     fi
     # shellcheck disable=SC2034 # read by the sourcing hook
     GU_TOKENIZED=1
-    # The data-position skip is an exact-shape allowlist, not a
-    # kill list: a function, alias or builtin toggle can shadow the name in
-    # ways no word scan sees. It holds only for a top-level call whose whole
-    # text is one plain command, with no expansion, separator or redirect.
     GU_FUNC=1
     if [ "$depth" = 0 ] && [ "$noskip" != 1 ]; then
         case "$cmd" in
@@ -375,7 +332,6 @@ guard_unwrap() {
     done
     [ "$GU_SHIFT" = 0 ] || GU_CWD_UNKNOWN=1
 
-    # Render every segment from its command word on, plus its redirects.
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
         local -a idx=()
@@ -397,8 +353,6 @@ guard_unwrap() {
                 _gu_render_word "${idx[k]}"
                 w=${ST_W[idx[k]]}
                 if [ "${GU_QUOTE_ARGS:-0}" = 1 ] && [ "$k" != "$first" ] && [ "${ST_Q[idx[k]]}" = 1 ]; then
-                    # A quoted argument stays one quoted word: the hook
-                    # tells a quoted pattern from a path by its quotes.
                     GU_RW="'${w//$_GU_SQ/$_GU_SQ$_GU_BS$_GU_SQ$_GU_SQ}'"
                     if [ "${ST_X[idx[k]]}" = 0 ] && [[ $cmd != *"$GU_RW"* ]] \
                         && [[ $cmd != *"\"$w\""* ]]; then
@@ -410,9 +364,6 @@ guard_unwrap() {
                 seg="$seg${seg:+ }$GU_RW"
                 k=$((k + 1))
             done
-            # A stripped xargs runs its command on targets read from stdin,
-            # so `rm` alone is not what runs: the second render keeps the
-            # xargs word on.
             k=${GU_XA[s]:-$first}
             while [ "$k" -lt "$first" ]; do
                 _gu_render_word "${idx[k]}"
@@ -451,14 +402,8 @@ guard_unwrap() {
         return 2
     fi
     if [ "$trigger" = 1 ]; then
-        # The render keeps every shell and eval word at or past the command
-        # word, so the child re-derives those bodies itself. Only `env -S`
-        # strings sit before the command word and are dropped, so only they
-        # are re-added: re-adding a kept body grows the child at every level.
         for e in "${GU_VS[@]+"${GU_VS[@]}"}"; do vs="$vs$nl$e"; done
         children=("$render$vs")
-        # The xargs-kept render renders to itself, so it adds one child, not
-        # a level per depth.
         [ "$xrender" = "$render" ] || children[1]="$xrender$vs"
     else
         child=''
@@ -466,10 +411,6 @@ guard_unwrap() {
         children=("$child")
     fi
 
-    # The xargs-kept child exists only to give the hook the `xargs` word; the
-    # stripped render it would re-derive is its parent's other child, already
-    # scanned. Unwrapping it again costs a depth unit per nested xargs and
-    # doubles the renders.
     [ "$xkept" != 1 ] || children=()
 
     cwd_env=''

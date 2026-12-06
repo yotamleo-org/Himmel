@@ -53,7 +53,6 @@ grep -qF "$RC_ANCHOR" "$SUITE" || { echo "FATAL: RC anchor not found in $SUITE (
 WORK=$(tmpdir) || { echo "FATAL: could not create a scratch directory" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
-# --- 1. static pass: call order -> nearest preceding "# <id> — " label -----
 LABELS="$WORK/labels.txt"
 awk '
     /^# [0-9]+[A-Za-z0-9]* — / {
@@ -62,7 +61,6 @@ awk '
     /^(run |run_in_repo )/ { print (label == "" ? "unlabeled" : label) }
 ' "$SUITE" > "$LABELS"
 
-# --- 2. instrumented copy -----------------------------------------------
 export PROBE_LOG="$WORK/timing.tsv"
 export PROBE_ARGS_LOG="$WORK/args.tsv"
 : > "$PROBE_LOG"
@@ -78,11 +76,6 @@ SEDEOF
 
 SPLICED="$WORK/spliced.sh"
 sed -f "$SEDSCRIPT" "$SUITE" > "$WORK/spliced-pre.sh"
-# The suite derives SCRIPT_DIR/SCRIPT from its OWN location (bare
-# `dirname "${BASH_SOURCE[0]}"`); this splice runs out of a temp dir, where
-# that resolves to a check-ci.sh that does not exist and every case fails
-# rc 127 before gh is ever invoked (same fix as probe-check-ci-escalate.sh).
-# Re-point right after the suite's own assignment -- later wins.
 awk -v d="$SCRIPT_DIR" -v s="$SCRIPT_DIR/check-ci.sh" '
     { print }
     $0 == "SCRIPT=\"$SCRIPT_DIR/check-ci.sh\"" {
@@ -109,9 +102,7 @@ if [ "$N_LABELS" != "$N_TIMING" ]; then
     echo "WARN: label count ($N_LABELS) != timed-case count ($N_TIMING) -- report below is misaligned; suite structure likely changed since this probe was written" >&2
 fi
 
-# --- 3. report -------------------------------------------------------------
 JOINED="$WORK/joined.tsv"
-# label \t COUNT \t mode \t forks \t ms \t family
 paste "$LABELS" "$PROBE_LOG" | awk -F'\t' '
     { family = $1; gsub(/[^0-9].*$/, "", family); print $1"\t"$2"\t"$3"\t"$4"\t"$5"\t"family }
 ' > "$JOINED"

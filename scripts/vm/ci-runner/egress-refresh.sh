@@ -21,7 +21,7 @@ MIRROR_HOSTS="archive.ubuntu.com security.ubuntu.com pypi.org files.pythonhosted
 
 v4=""
 v6=""
-collect() { # one address or CIDR per line on stdin
+collect() {
     local a
     while IFS= read -r a; do
         case "$a" in

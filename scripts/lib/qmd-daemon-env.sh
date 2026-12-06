@@ -9,12 +9,6 @@
 
 qmd_daemon_key_load() {  # t13b-ok: reads the daemon env file, starts nothing
     local cfg="$1" key_trace=0 key_openrouter=0 file_key="" key_missing=0
-    # The provider key is the daemon's, never a session's: take it from the env
-    # file the daemon launcher reads (one line, mode 0600/0400, never sourced)
-    # for any remote model, else `qmd embed` sends no Authorization header and
-    # the provider answers 401. A key from the file replaces whatever this
-    # session carries. Without one, an OpenRouter config drops the session key
-    # and refuses, as the daemon does.
     case "$-" in *x*) key_trace=1 ;; esac
     set +x
     case "${QMD_OPENAI_BASE_URL:-}" in *openrouter.ai*) key_openrouter=1 ;; esac

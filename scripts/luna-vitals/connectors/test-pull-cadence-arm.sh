@@ -39,8 +39,6 @@ assert_has() {
   esac
 }
 
-# Stub himmel root carrying exactly the payload file require_payload checks
-# for on POSIX (the .sh path, invoked with no args by the armed cadence).
 make_root() {
   local root
   root=$(mktemp -d "${TMPDIR:-/tmp}/pull-cadence-test-root.XXXXXX")
@@ -50,7 +48,6 @@ make_root() {
   printf '%s' "$root"
 }
 
-# Fake crontab — same shape as test-upstream-watch-cadence.sh's.
 make_fake_crontab() {
   local state="$1" f="$1/crontab"
   cat > "$f" <<'FAKE'
@@ -77,8 +74,6 @@ new_scratch_posix() {
   printf '%s' "$state"
 }
 
-# run_cadence <state> <args...> — pins PULLCADENCE_* + HIMMEL_OBSERVABILITY_CONFIG
-# so nothing ever reaches a real crontab or the real observability registry.
 run_cadence() {
   local state="$1"; shift
   PULLCADENCE_CRONTAB="$state/crontab" \
@@ -132,7 +127,6 @@ assert_has "$out" "ARMED" "arm: reports ARMED"
 if [ -x "$state/bat/pull-cadence.sh" ]; then pass "arm: runner published + executable"; else fail "arm: runner not published/executable"; fi
 if grep -qF 'HIMMEL-LunaVitalsPull' "$state/tab" 2>/dev/null; then pass "arm: cron entry installed"; else fail "arm: no cron entry installed"; fi
 if registry_has_task "$state/observability.json"; then pass "arm: registered in scratch registry"; else fail "arm: not registered in scratch registry"; fi
-# The arm records a `job register` row so uninstall can remove this line.
 jobs=$(HIMMEL_PROVENANCE_DIR="$state/provenance" bash -c '. "$1/lib/provenance.sh" && . "$1/lib/provenance-read.sh" && prov_read_load >/dev/null && prov_read_units --kind job | jq -r ".unit + \" ours=\" + (.ours|tostring) + \" scheduler=\" + .fields.scheduler"' _ "$SCRIPT_DIR/../..")
 assert_has "$jobs" "HIMMEL-LunaVitalsPull ours=true scheduler=cron" "arm: recorded the cron job row (ours, cron)"
 
@@ -184,15 +178,10 @@ if [ "$rc" -eq 1 ]; then pass "bad --time (rc=1)"; else fail "bad --time — exp
 assert_has "$out" "--time must be HH:MM" "bad --time: rejected for the right reason"
 
 echo "== test: the existing bare (no-args) pull path is untouched =="
-# The connector-pull path itself is covered by pull-cadence.test.ts; this
-# only proves the arm/status/disarm addition did not change ITS dispatch —
-# a bogus PULL_CMD should still reach the pull logic (rc from PULL_CMD, not
-# a usage error), confirming "arm|status|disarm|-h|--help" is the ONLY
-# intercepted $1 shape.
 out=$(PULL_CMD='exit 75' bash "$CADENCE" 2>&1); rc=$?
 if [ "$rc" -eq 75 ]; then pass "bare invocation: still reaches the pull path (rc=75 via PULL_CMD)"; else fail "bare invocation: expected rc=75 got rc=$rc; output: $out"; fi
 
-echo "== test: the real pull path finds bun under cron's minimal PATH (HIMMEL-11187) =="
+echo "== test: the real pull path finds bun under cron's minimal PATH =="
 make_stub_sender() {
   cat > "$1/send.sh" <<'STUB'
 #!/bin/sh

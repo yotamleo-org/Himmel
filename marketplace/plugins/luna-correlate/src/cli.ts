@@ -3,9 +3,6 @@ import { parseKpAuto, KP_CACHE, type KpPoint } from "./kp";
 import { correlate } from "./correlate";
 import type { FactorPoint, Signal } from "./correlate";
 
-// This CLI is the manual Kp path; location factors go through the MCP. Map the
-// {date,kp} cache shape to the generic {date,value} factor and keep the Kp split
-// at 5 / the "Kp-index" label so output matches the MCP correlate.
 const KP_OPTS = { highThreshold: 5, factorLabel: "Kp-index" };
 const kpToFactor = (kp: KpPoint[]): FactorPoint[] => kp.map(p => ({ date: p.date, value: p.kp }));
 
@@ -37,7 +34,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Check cache exists
   const cacheFile = Bun.file(KP_CACHE);
   if (!(await cacheFile.exists())) {
     console.error(`[luna-correlate] ERROR: Kp cache not found at ${KP_CACHE}`);
@@ -53,7 +49,6 @@ async function main(): Promise<void> {
   console.log(JSON.stringify(signal, null, 2));
 }
 
-// Only run main when this file is the entry point (not imported in tests)
 if (import.meta.main) {
   await main();
 }

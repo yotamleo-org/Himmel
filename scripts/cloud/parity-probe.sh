@@ -35,7 +35,6 @@ row() { printf '%s\t%s\n' "$1" "$2"; }
 section() { printf '\n## %s\n' "$1"; }
 first_line() { head -n 1 | tr -d '\r'; }
 
-# ---------------------------------------------------------------- environment
 section environment
 row where "$([ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && echo cloud || echo local)"
 row CLAUDE_CODE_REMOTE "${CLAUDE_CODE_REMOTE:-<unset>}"
@@ -55,7 +54,6 @@ if [ -f "$ROOT/scripts/cloud/check-env.sh" ]; then
   row check-env "$(bash "$ROOT/scripts/cloud/check-env.sh" 2>&1 | tr '\n' ';' | cut -c1-300)"
 fi
 
-# ------------------------------------------------------------------- settings
 section settings
 SET="$ROOT/.claude/settings.json"
 if [ -f "$SET" ] && have jq; then
@@ -66,7 +64,6 @@ if [ -f "$SET" ] && have jq; then
   row permissions-deny "$(jq -r '.permissions.deny // [] | length' "$SET")"
   row permissions-ask "$(jq -r '.permissions.ask // [] | length' "$SET")"
   row deny-sha "$(jq -c '.permissions.deny // []' "$SET" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
-  # every hook command that names a repo script must resolve to a file in this tree
   missing=""
   while IFS= read -r s; do
     [ -f "$ROOT/$s" ] || missing="$missing $s"
@@ -84,7 +81,6 @@ fi
 row project-CLAUDE.md "$([ -f "$ROOT/CLAUDE.md" ] && echo present || echo absent)"
 row user-CLAUDE.md "$([ -f "${HOME:-/nonexistent}/.claude/CLAUDE.md" ] && echo present || echo absent)"
 
-# -------------------------------------------------------------------- plugins
 section plugins
 PD="${HOME:-/nonexistent}/.claude/plugins"
 if [ -d "$PD" ]; then
@@ -105,10 +101,9 @@ else
 fi
 row marketplace-plugins "$(find "$ROOT/marketplace/plugins" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"  # gnu-ok: BSD find has -maxdepth/-mindepth
 
-# --------------------------------------------------------------- guard probes
 section guards
 H="$ROOT/scripts/hooks"
-probe() { # probe <guard-script> <json> [VAR=1 ...]: DENY / ALLOW / ERR on rc
+probe() {
   local g="$1" json="$2"; shift 2
   [ -f "$H/$g" ] || { row "guard:${g%.sh}" "MISSING"; return; }
   local rc=0
@@ -126,7 +121,6 @@ probe block-worker-askuserquestion.sh '{"tool_name":"AskUserQuestion","tool_inpu
 probe guard-worker-wakeup.sh '{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":60}}' HIMMEL_CONSOLE_LEG=1
 probe redirect-webfetch-walled-hosts.sh '{"tool_name":"WebFetch","tool_input":{"url":"https://x.com/a/status/1"}}' WEBFETCH_WALLED_LOG=/dev/null
 
-# ----------------------------------------------- pre-commit + attestation gates
 section gates
 if have pre-commit; then row pre-commit "$(pre-commit --version 2>&1 | first_line)"; else row pre-commit "<absent>"; fi
 HOOKDIR="$(git -C "$ROOT" rev-parse --git-path hooks 2>/dev/null)"
@@ -135,7 +129,6 @@ hp="$(git -C "$ROOT" config --get core.hooksPath 2>/dev/null || true)"
 row core.hooksPath "${hp:-<unset>}"
 for stage in pre-commit commit-msg pre-push; do
   if [ -x "$HOOKDIR/$stage" ]; then
-    # an executable hook that never mentions pre-commit is another owner's, not our gate
     if grep -q 'pre-commit' "$HOOKDIR/$stage" 2>/dev/null; then row "git-hook:$stage" "installed"; else row "git-hook:$stage" "other-owner (does not invoke pre-commit)"; fi
   else row "git-hook:$stage" "NOT-INSTALLED"; fi
 done
@@ -143,14 +136,11 @@ row pre-commit-config "$([ -f "$ROOT/.pre-commit-config.yaml" ] && echo "present
 for g in check-commit-msg.sh check-platforms-tested.sh; do
   row "attest:$g" "$([ -f "$H/$g" ] && echo present || echo MISSING)"
 done
-# does the commit-msg gate refuse a message with no ticket ID? (reads the file, writes nothing)
 if [ -f "$H/check-commit-msg.sh" ]; then
   mf="$(mktemp "${TMPDIR:-/tmp}/parity-msg.XXXXXX")" || mf=""
   if [ -n "$mf" ]; then
     printf 'feat: no ticket id here\n' > "$mf"
     rc=0; bounded 20 bash "$H/check-commit-msg.sh" "$mf" >/dev/null 2>&1 || rc=$?
-    # the gate refuses with exactly rc 1; any other nonzero (timeout 124, not
-    # runnable 126/127, killed 137/143, crash 139 ...) means it never decided
     case "$rc" in
       0) verdict=ALLOW ;;
       1) verdict=DENY ;;
@@ -165,9 +155,8 @@ fi
 row cr-ledger-scripts "$([ -f "$ROOT/scripts/cr/clear-review-marker.sh" ] && echo present || echo MISSING)"
 row pr-check-skill "$([ -e "$ROOT/.claude/skills/pr-check" ] || [ -e "$ROOT/.claude/commands/pr-check.md" ] || [ -e "$ROOT/marketplace/plugins/himmel-ops/skills/pr-check" ] && echo present || echo not-found)"
 
-# --------------------------------------------------------------------- tools
 section tools
-ver() { # ver <label> <cmd> [args...]
+ver() {
   local label="$1" c="$2"; shift 2
   if have "$c"; then row "tool:$label" "$(bounded 20 "$c" "$@" 2>&1 | first_line | cut -c1-80)"; else row "tool:$label" "<absent>"; fi
 }
@@ -181,8 +170,6 @@ ver git git --version
 ver shellcheck shellcheck --version
 ver at at -V
 ver graphify graphify --version
-# qmd installed by qmd-bin.sh may have no shim on PATH: resolve it
-# the way setup-env.sh does, through qmd-bounded.sh, before calling it absent.
 QMD_OK=0
 if have qmd; then
   ver qmd qmd --version; QMD_OK=1
@@ -205,7 +192,6 @@ fi
 row jira-dist "$([ -f "$ROOT/scripts/jira/dist/index.js" ] && echo built || echo absent)"
 row obsidian-deps "$([ -d "$ROOT/marketplace/plugins/obsidian-triage/tools/node_modules" ] && echo present || echo absent)"
 
-# ---------------------------------------------------------------- jira access
 section jira
 row jira-token-set "$([ -n "${JIRA_API_TOKEN:-}${JIRA_TOKEN:-}" ] && echo yes || echo no)"
 row jira-base-url-set "$([ -n "${JIRA_BASE_URL:-}" ] && echo yes || echo no)"
@@ -213,13 +199,11 @@ row jira-cli "$([ -f "$ROOT/scripts/jira/dist/index.js" ] && echo built || echo 
 row atlassian-mcp-guard "$([ -f "$H/block-backend-tier.sh" ] && echo present || echo MISSING)"
 row jira-path "$([ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && echo "Atlassian MCP connector (no token in the VM)" || echo "jira CLI (primary checkout dist)")"
 
-# --------------------------------------------------------------------- egress
 section egress
 EM="$ROOT/scripts/guardrails/egress-matrix.json"
 row egress-matrix "$([ -f "$EM" ] && { sha256sum "$EM" 2>/dev/null || shasum -a 256 "$EM"; } | cut -c1-12 || echo MISSING)"
 if [ "$NET" -eq 1 ] && have curl; then
   for u in https://github.com https://pypi.org https://registry.npmjs.org https://archive.ubuntu.com https://example.com; do
-    # GET, not HEAD: the cloud GitHub proxy answers a HEAD on github.com with 400
     code="$(bounded 10 curl -s -o /dev/null -m 8 -w '%{http_code}' "$u" 2>/dev/null)"
     row "net:${u#https://}" "${code:-000}"
   done

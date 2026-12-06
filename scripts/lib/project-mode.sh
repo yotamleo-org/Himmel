@@ -50,7 +50,6 @@ _project_mode_origin_host() {
     printf '%s' "${authority%.}"
 }
 
-# _project_mode_detect_forge [quiet] — detection only (no env, no config).
 _project_mode_detect_forge() {
     local origin host
     if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
@@ -137,8 +136,6 @@ project_mode_id_pattern() {
     local t key prefix nl='
 '
     if [ -n "${TICKET_ID_PATTERN:-}" ]; then
-        # One line only: project_mode_env carries it on one line, and grep -E
-        # would read a newline as an alternative the hook never sees.
         case "$TICKET_ID_PATTERN" in
             *"$nl"*)
                 echo "project-mode: TICKET_ID_PATTERN is multi-line (expected one ERE; join alternatives with |)" >&2
@@ -151,7 +148,6 @@ project_mode_id_pattern() {
     t=$(project_mode_tracker) || return 2
     case "$t" in
         jira)
-            # Escape ERE metacharacters so a key like `A.B` matches literally.
             key=$(printf '%s' "$JIRA_PROJECT_KEY" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
             printf '%s-[0-9]+\n' "$key"
             ;;
@@ -177,8 +173,6 @@ project_mode_id_pattern() {
 project_mode_id_required() {
     local t
     if [ -n "${TICKET_ID_REQUIRED:-}" ]; then
-        # A newline or TAB would split project_mode_env's one line and drop
-        # the pattern after it: refuse, as the bare value was refused before.
         case "$TICKET_ID_REQUIRED" in
             *"
 "*|*"	"*)

@@ -3,13 +3,12 @@
 # No model call: `claude` is a stub (RELAY_COST_CLAUDE) and bank-preflight a stub (RELAY_COST_PREFLIGHT).
 # Run: bash scripts/eval/relay-cost/test-relay-cost.sh
 set -u
-# an opted-in or re-weighted invoking shell must not change what the suite asserts
 unset HIMMEL_BILLED_OK WORKER_SESSION_BURN_W_INPUT WORKER_SESSION_BURN_W_CACHE_READ WORKER_SESSION_BURN_W_CACHE_CREATE WORKER_SESSION_BURN_W_OUTPUT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/relay_cost.py"
 RUN="$HERE/run.sh"
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/relay-cost-test.XXXXXX")" || exit 1
@@ -24,8 +23,7 @@ check "gen writes 9 synthetic fixtures, 3 per kind" "9 3 3 3 True" "$(python3 -I
 d = json.load(open(sys.argv[1])); c = collections.Counter(f["kind"] for f in d["fixtures"])
 print(len(d["fixtures"]), c["succession"], c["go"], c["ruling"], d["synthetic"])' "$FX")"
 
-# --- the checker, and its negative control: a deliberately wrong delivery must FAIL
-deliver() { # <id> <to> <message>: write a delivery file, print its path
+deliver() {
     python3 -I -c 'import json,sys; json.dump({"to": sys.argv[2], "message": sys.argv[3]}, open(sys.argv[1], "w"))' "$WORK/d.json" "$2" "$3"
     echo "$WORK/d.json"
 }
@@ -43,18 +41,15 @@ for id in succession-2 go-2 ruling-3; do
 done
 printf 'not json' >"$WORK/bad.json"
 check "a malformed delivery fails" FAIL "$(verdict go-1 "$WORK/bad.json")"
-# the wrong token: a succession delivery that quotes another worker's token
 wrong="$(fget succession-1 expected)"; wrong="${wrong/AA-N9001-0a1b2c3d/BB-N9002-1b2c3d4e}"
 check "succession: negative control, another worker's token fails" FAIL "$(verdict succession-1 "$(deliver x "$(fget succession-1 to)" "$wrong")")"
 
-# --- price: a stream with known usage
 printf '%s\n' '{"type":"system"}' '{"type":"result","is_error":false,"total_cost_usd":0.002,"result":"ok","usage":{"input_tokens":10,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200,"output_tokens":20}}' >"$WORK/s.jsonl"
 check "price: cold cost-eq = 10 + 1000*0.1 + 200*1.25 + 20*5" "460.0" "$(python3 -I "$PY" price "$WORK/s.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["cost_eq_cold"])')"
 check "price: warm cost-eq prices the whole prefix as a cache read" "230.0" "$(python3 -I "$PY" price "$WORK/s.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["cost_eq_warm"])')"
 printf '%s\n' '{"type":"system"}' >"$WORK/cut.jsonl"
 check "price: a stream with no result event is an error row" "True" "$(python3 -I "$PY" price "$WORK/cut.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["error"])')"
 
-# --- run.sh: the unbilled arms over every fixture
 export RELAY_COST_PREFLIGHT="$WORK/preflight.sh"
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$RELAY_COST_PREFLIGHT"
 bash "$RUN" --out "$WORK/o1" --fixtures "$FX" --arms script,path >"$WORK/o1.log" 2>&1
@@ -64,7 +59,6 @@ check "path arm: all 9 fixtures pass" "9" "$(grep -c '^path PASS' "$WORK/o1.log"
 check "no model arm, no cost" "0" "$(python3 -I -c 'import json,glob,sys; print(sum(json.load(open(p))["cost_eq_cold"] for p in glob.glob(sys.argv[1] + "/*/*.result.json")))' "$WORK/o1")"
 check "report names the options with percentages" "1" "$(python3 -I "$PY" report --runs "$WORK/o1" --fixtures "$FX" | grep -c '^| script | 9 | 100% |')"
 
-# --- the stub claude, installed before any model-arm row so a regressed opt-in guard can never reach the real binary
 CL="$WORK/claude"; STUB="$WORK/stub.py"
 printf '#!/usr/bin/env bash\nexec python3 -I "%s" "$@"\n' "$STUB" >"$CL"
 cat >"$STUB" <<'EOF'
@@ -94,7 +88,6 @@ check "a model arm without HIMMEL_BILLED_OK exits 2 and calls nothing" "2 0" "$(
 check "a whitespace-separated --arms cannot skip the opt-in: exit 2, no call" "2 0" "$(bash "$RUN" --out "$WORK/o2w" --fixtures "$FX" --arms "sonnet haiku" >/dev/null 2>&1; printf '%s ' "$?"; wc -l <"$STUB_LOG" | tr -d ' ')"
 check "a comma-then-space --arms cannot skip the opt-in: exit 2, no call" "2 0" "$(bash "$RUN" --out "$WORK/o2c" --fixtures "$FX" --arms "sonnet, haiku" >/dev/null 2>&1; printf '%s ' "$?"; wc -l <"$STUB_LOG" | tr -d ' ')"
 
-# --- run.sh: the model arms against the stub claude
 export HIMMEL_BILLED_OK=1
 bash "$RUN" --out "$WORK/o3" --fixtures "$FX" --arms sonnet,haiku >"$WORK/o3.log" 2>&1
 check "model arms exit 0" "0" "$?"
@@ -118,7 +111,6 @@ bash "$RUN" --out "$WORK/o6" --fixtures "$FX" --arms sonnet >/dev/null 2>&1; rc6
 check "a preflight that does not print PROCEED stops before any call (exit 3)" "3 0" "$rc6 $(wc -l <"$STUB_LOG" | tr -d ' ')"
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$RELAY_COST_PREFLIGHT"
 
-# --- --max-calls spans a resumed output directory, and an attempt that left no result still counts
 bash "$RUN" --out "$WORK/o7" --fixtures "$FX" --arms sonnet --max-calls 4 >/dev/null 2>&1
 : >"$STUB_LOG"
 bash "$RUN" --out "$WORK/o7" --fixtures "$FX" --arms sonnet --max-calls 4 >/dev/null 2>&1; rc7=$?
@@ -132,19 +124,16 @@ mkdir -p "$WORK/o9/sonnet"; for n in 1 2 3 4; do : >"$WORK/o9/sonnet/f$n.stream.
 bash "$RUN" --out "$WORK/o9" --fixtures "$FX" --arms sonnet --max-calls 4 >/dev/null 2>&1; rc9=$?
 check "four stream files from an earlier run (no log) use the cap: exit 3, no call" "3 0" "$rc9 $(wc -l <"$STUB_LOG" | tr -d ' ')"
 
-# --- an unbilled arm that cannot write its results fails the run
 mkdir -p "$WORK/o10" "$WORK/o11"; : >"$WORK/o10/script"; : >"$WORK/o11/path"
 bash "$RUN" --out "$WORK/o10" --fixtures "$FX" --arms script >/dev/null 2>&1
 check "script arm: an arm directory that is a regular file exits 2" "2" "$?"
 bash "$RUN" --out "$WORK/o11" --fixtures "$FX" --arms path >/dev/null 2>&1
 check "path arm: an arm directory that is a regular file exits 2" "2" "$?"
 
-# --- a stream with no result event: the cost is unknown, not zero
 STUB_MODE=noresult bash "$RUN" --out "$WORK/o12" --fixtures "$FX" --arms sonnet >/dev/null 2>&1
 check "a no-result stream writes null costs into the row" "None None" "$(python3 -I -c 'import json,sys; r = json.load(open(sys.argv[1])); print(r["cost_eq_cold"], r["cost_usd"])' "$WORK/o12/sonnet/go-1.result.json")"
 check "report: an arm with no priced row reads n/a, not 0" "1" "$(python3 -I "$PY" report --runs "$WORK/o12" --fixtures "$FX" | grep -cF '| sonnet | 9 | 0% | n/a | n/a | n/a | n/a | n/a |')"
 
-# --- the path-file branches of the checker
 pto="$(fget go-1 to)"; pexp="$(fget go-1 expected)"
 printf '%s' "$pexp" >"$WORK/p.msg"; printf '%s' "$pexp changed" >"$WORK/p.bad"
 pverdict() { python3 -I "$PY" check --fixtures "$FX" --id go-1 --delivery "$(deliver x "$pto" "$1")" --path-file "$2" >/dev/null 2>&1 && echo PASS || echo FAIL; }
@@ -153,7 +142,6 @@ check "path: negative control, a message that does not name the file fails" FAIL
 check "path: negative control, a file whose bytes differ fails" FAIL "$(pverdict "Read $WORK/p.bad: that is your message." "$WORK/p.bad")"
 check "path: negative control, an unreadable file fails" FAIL "$(pverdict "Read $WORK/none.msg: that is your message." "$WORK/none.msg")"
 
-# --- the report: percentages of the Sonnet arm and the cost columns, from rows with known costs
 mkrow() { python3 -I -c 'import json,sys
 a = sys.argv
 json.dump({"id": a[2], "pass": a[3] == "1", "cost_eq_cold": float(a[4]), "cost_eq_warm": float(a[5]), "cost_usd": float(a[6])}, open(a[1], "w"))' "$@"; }

@@ -65,7 +65,6 @@ fi
 SIG='context7-mcp|graphify-mcp|tsserver|typescript-language-server|typingsInstaller|/\.claude/plugins/cache/'
 KEEP='qmd.* --http|telegram.*(supervisor|poller)|hermes.*gateway|flow-exporter|openrgb-bridge|ggs.*bridge'
 
-# Indexed arrays keyed by numeric PID (bash 3.2 has no associative arrays).
 PPID_OF=(); CMD_OF=()
 while IFS='|' read -r pid ppid cmd; do
     case "$pid" in ''|*[!0-9]*) continue ;; esac
@@ -73,8 +72,6 @@ while IFS='|' read -r pid ppid cmd; do
     CMD_OF[pid]=$cmd
 done <<< "$TABLE"
 
-# Prints the launched program: argv0, or for an interpreter the first
-# non-option argument (the script or package it runs). Empty when there is none.
 prog_of() {
     local tok first=1
     for tok in $1; do
@@ -91,18 +88,12 @@ prog_of() {
     done
 }
 
-# Succeeds when the launched program matches an MCP/LSP signature.
 sig_match() {
     local p
     p=$(prog_of "$1")
     [ -n "$p" ] && grep -Eq "$SIG" <<< "$p"
 }
 
-# Succeeds when some ancestor may own the process: any live ancestor that is not
-# itself an MCP/LSP program match (claude, codex, an editor, a shell, a service,
-# a per-user systemd manager). Only a chain of signature matches ending at
-# pid 1 is an orphan. An unfinished walk (hop cap, or a parent missing from the
-# table) is "owned".
 has_owner_ancestor() {
     local p=$1 hops=0
     while [ "$hops" -lt 64 ]; do
@@ -117,11 +108,8 @@ has_owner_ancestor() {
     return 0
 }
 
-# Command line with NULs and runs of whitespace folded to single spaces.
 fold() { printf '%s' "$1" | tr '\0' ' ' | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//'; }
 
-# Process start time (clock ticks since boot, /proc/<pid>/stat field 22).
-# Fails when /proc is unavailable, so an unverifiable process is never signalled.
 start_of() {
     local s
     s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
@@ -146,9 +134,6 @@ while IFS='|' read -r pid ppid cmd; do
     echo "$line"
     logw "$line"
     [ "$KILL" -eq 1 ] || continue
-    # The table is a snapshot: before signalling, the live process must still
-    # have the same command line and the same start time as when it was
-    # classified, so a recycled PID is never signalled.
     st0=$(start_of "$pid") || st0=""
     live=$(fold "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)")
     st1=$(start_of "$pid") || st1=""

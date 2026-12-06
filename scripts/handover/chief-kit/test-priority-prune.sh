@@ -14,7 +14,7 @@ SUT="${PRIORITY_PRUNE:-$HERE/priority-prune.sh}"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-same() { # <name> <got> <want>
+same() {
     [ "$2" = "$3" ] && pass "$1" || fail "$1 (got '$2', want '$3')"
 }
 
@@ -22,7 +22,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/priority-prune-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 M="$WORK/jira-mirror/HIMMEL"; mkdir -p "$M"
 
-mk() { # <num> <status> <statusCategory>
+mk() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: []\n---\n\n# HIMMEL-%s: t\n' \
         "$1" "$2" "$3" "$1" > "$M/HIMMEL-$1.md"
 }
@@ -52,16 +52,13 @@ same "prune without --apply writes nothing" "$(cmp -s "$DOC" "$WORK/chief.orig" 
 dropped="$(bash "$SUT" --mirror "$M" --doc "$DOC" 2>&1 >/dev/null)"
 case "$dropped" in *"dropped 7: 6127 6137 6138 6123 6057 6025 6100"*) pass "stderr names the dropped keys" ;; *) fail "stderr names the dropped keys (got '$dropped')" ;; esac
 
-# An open key inside a closed key's group keeps the group.
 printf '%s\n' '## Live state' 'priority: 6123(+5217) 6127(K1) 5993' > "$WORK/g.md"
 same "a closed key's group is kept while it holds an open key" "$(run --doc "$WORK/g.md")" 'priority: (+5217) 5993'
 
-# A key missing from the mirror counts as open.
 printf '%s\n' '## Live state' '- **priority:** 9999 6127' > "$WORK/m.md"
 same "a key missing from the mirror is open" "$(run --doc "$WORK/m.md" --count)" "1/2"
 same "a bulleted bold priority: line keeps its prefix" "$(run --doc "$WORK/m.md")" '- **priority:** 9999'
 
-# Every key closed: the line reads none.
 printf '%s\n' '## Live state' 'priority: 6127 | 6138' > "$WORK/all.md"
 same "every key closed reads none" "$(run --doc "$WORK/all.md")" 'priority: none'
 
@@ -74,26 +71,22 @@ same "NEXT_DISPATCH_MIRROR still wins over the resolver default" "$(res JIRA_PRO
 rm -rf "$JM/ACME"; cp -R "$M" "$JM/HIMMEL"
 same "control: no key set still reads jira-mirror/HIMMEL" "$(res)" "7/14"
 
-# --apply rewrites only the Live state priority: line.
 run --doc "$DOC" --apply >/dev/null
 same "--apply rewrites the Live state line" "$(grep -c '^priority: 6143(K7) | 6125 | ' "$DOC")" "1"
 same "--apply keeps the line above Live state" "$(grep -c '^priority: 6127 above Live state' "$DOC")" "1"
 same "--apply changes no other line" "$(diff "$WORK/chief.orig" "$DOC" | grep -c '^[<>]')" "2"
 same "a pruned line counts no closed key" "$(run --doc "$DOC" --count)" "0/7"
 
-# --apply keeps a CRLF doc's line endings.
-printf '## Live state\r\nlegs: none\r\npriority: 6127 5993\r\n' > "$WORK/crlf.md"
+printf '## Live state\r\nworkers: none\r\npriority: 6127 5993\r\n' > "$WORK/crlf.md"
 run --doc "$WORK/crlf.md" --apply >/dev/null
 same "--apply keeps CRLF line endings" "$(tr -cd '\r' < "$WORK/crlf.md" | wc -c | tr -d ' ')" "3"
 same "--apply prunes a CRLF line" "$(grep -c '^priority: 5993.$' "$WORK/crlf.md")" "1"
 
-# --apply keeps the doc's file mode.
 printf '%s\n' '## Live state' 'priority: 6127 5993' > "$WORK/mode.md"
 chmod 640 "$WORK/mode.md"
 run --doc "$WORK/mode.md" --apply >/dev/null
 same "--apply keeps the doc's file mode" "$(find "$WORK/mode.md" -perm 640)" "$WORK/mode.md"
 
-# No line, no doc, no mirror: exit 1 and print nothing.
 printf '%s\n' '## Live state' 'workers: none' > "$WORK/none.md"
 out="$(run --doc "$WORK/none.md" --count)"; rc=$?
 same "no priority: line exits 1" "$rc" "1"
@@ -101,16 +94,14 @@ same "no priority: line prints nothing" "$out" ""
 bash "$SUT" --mirror "$WORK/no-mirror" --doc "$DOC" --count >/dev/null 2>&1; same "a missing mirror exits 1" "$?" "1"
 bash "$SUT" --mirror "$M" >/dev/null 2>&1; same "no --doc is a usage error" "$?" "2"
 
-# --- --from-chains: the line proposed from chain-state.mjs --json output, print-only.
-# Chain c1 lists B (9002) before A (9001) but A blocks B (A is step 1, B step 2); c2 shares 9001 and holds a
-# Done 9004; c3 lists 9006 before 9005, both step 1; c4 has only Done members.
 cat > "$WORK/reg.json" <<'JSON'
 {"schema":"himmel.chain-registry/1","chains":[
- {"id":"c1","goal":"A then B in one chain","members":["HIMMEL-9002","HIMMEL-9001"]},
- {"id":"c2","goal":"A shared with a second chain","members":["HIMMEL-9003","HIMMEL-9001","HIMMEL-9004"]},
- {"id":"c3","goal":"Two tickets in the same layer","members":["HIMMEL-9006","HIMMEL-9005"]},
- {"id":"c4","goal":"Every member is already Done","members":["HIMMEL-9007"]}]}
+ {"id":"c1","goal":"A then B in one chain","members":["@@KP@@-9002","@@KP@@-9001"]},
+ {"id":"c2","goal":"A shared with a second chain","members":["@@KP@@-9003","@@KP@@-9001","@@KP@@-9004"]},
+ {"id":"c3","goal":"Two tickets in the same layer","members":["@@KP@@-9006","@@KP@@-9005"]},
+ {"id":"c4","goal":"Every member is already Done","members":["@@KP@@-9007"]}]}
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/reg.json"; rm -f "$WORK/reg.json".kpbak  # prim-ok: test fixture placeholder fill
 cat > "$WORK/cs.json" <<JSON
 {"schema":"himmel.chains/1","registry":{"path":"$WORK/reg.json"},
  "chains":[{"id":"c1"},{"id":"c2"},{"id":"c3"},{"id":"c4"}],
@@ -142,7 +133,6 @@ same "--from-chains without a focus-version: line has no rest-of tail" "$(run --
 bash "$SUT" --mirror "$M" --doc "$WORK/fc.md" --from-chains "$WORK/no-such.json" >/dev/null 2>&1; same "--from-chains with a missing state file exits 1" "$?" "1"
 bash "$SUT" --mirror "$M" --doc "$WORK/fc.md" --from-chains "" --apply >/dev/null 2>&1; same "an empty --from-chains value with --apply is a usage error" "$?" "2"
 same "an empty --from-chains value with --apply writes nothing" "$(cmp -s "$WORK/fc.md" "$WORK/fc.orig" && echo same)" "same"
-# The state records the registry's sha256: a registry that changed since is refused, a matching one is read.
 reg_sha="$(sha256sum "$WORK/reg.json" | cut -d' ' -f1)"
 sed "s|\"registry\":{\"path\":\"$WORK/reg.json\"}|\"registry\":{\"path\":\"$WORK/reg.json\",\"sha256\":\"$reg_sha\"}|" "$WORK/cs.json" > "$WORK/cs-sha.json"
 same "--from-chains: a state whose registry sha256 matches is read" "$(run --doc "$WORK/fc.md" --from-chains "$WORK/cs-sha.json")" "$fc"
@@ -151,8 +141,7 @@ out="$(run --doc "$WORK/fc.md" --from-chains "$WORK/cs-badsha.json")"; rc=$?
 same "--from-chains: a registry that changed since the state was read exits 1" "$rc" "1"
 same "--from-chains: a registry that changed prints no proposal" "$out" ""
 
-# --- --stale: <open>/<total> then `low` under 25 % open, then each open key whose fixVersion is not the focus-version.
-mkv() { # <num> <statusCategory> <fixVersions json>
+mkv() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: %s\n---\n\n# HIMMEL-%s: t\n' \
         "$1" "$2" "$3" "$1" > "$M/HIMMEL-$1.md"
 }
@@ -170,9 +159,9 @@ same "--stale: every key closed is 0 open of 4, low" "$(run --doc "$WORK/s4.md" 
 mkv 7004 "To Do" '["v1.1.3"]'
 mkv 7007 "To Do" '["New Version 1"]'
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7007 7004' 'focus-version: v1.1.3' > "$WORK/s9.md"
-same "--stale: a fixVersion name with spaces stays one token" "$(run --doc "$WORK/s9.md" --stale)" "2/5 HIMMEL-7007@New_Version_1"
+same "--stale: a fixVersion name with spaces stays one token" "$(run --doc "$WORK/s9.md" --stale)" "2/5 $KP-7007@New_Version_1"
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7005 7004 7003' 'focus-version: v1.1.3' > "$WORK/s5.md"
-same "--stale: an open v1.1.5 key under focus-version v1.1.3 is named" "$(run --doc "$WORK/s5.md" --stale)" "2/5 HIMMEL-7005@v1.1.5"
+same "--stale: an open v1.1.5 key under focus-version v1.1.3 is named" "$(run --doc "$WORK/s5.md" --stale)" "2/5 $KP-7005@v1.1.5"
 printf '%s\n' '## Live state' 'priority: 7001 7002 7003 7005 7004 7003' 'focus-version: auto' > "$WORK/s6.md"
 same "--stale: focus-version: auto names no off-version key" "$(run --doc "$WORK/s6.md" --stale)" "2/5"
 big="priority:"; for n in $(seq 7101 7180); do mkv "$n" Done '["v1.1.3"]'; big="$big $n"; done

@@ -24,33 +24,20 @@ SKIP=0
 TMP_ROOT=""
 cleanup() {
     [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT" 2>/dev/null || true
-    # T15 registers a throwaway linked worktree of REPO_ROOT
-    # under TMP_ROOT; if the suite exits before its explicit `worktree
-    # remove` runs, prune the now-dangling administrative entry rather than
-    # leaving it behind in the real repo.
     git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 pass() { PASS=$((PASS + 1)); }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1" >&2; }
-# skip <label> -- a case that could not run in this environment. Must NEVER
-# be reported via pass(): a skip credited as a pass hides the fact that
-# nothing was asserted.
 skip() { SKIP=$((SKIP + 1)); echo "SKIP $1"; }
 
-# sed_inplace <sed args...> <file> -- GNU `sed -i -e` and BSD `sed -i -e` differ
-# (BSD reads the `-e` as the backup suffix: "sed: -e: No such file"). An
-# attached suffix works on both; the backup is removed.
 sed_inplace() {
     local f
     for f; do :; done
     sed -i.bak "$@" && rm -f "$f.bak"
 }
 
-# run_bounded <secs> <cmd...> -- `timeout` where present (GNU coreutils, or
-# `gtimeout`), else a bash watchdog: stock macOS has neither. A
-# hang still fails the case (rc 124 from timeout, 143 from the watchdog).
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/timeout-bin.sh"
@@ -74,27 +61,14 @@ is_mingw() {
 }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-# git and node report the physical, native spelling (macOS /private/var, Git
-# Bash C:/Users/runneradmin): build every fixture path from that one.
 TMP_ROOT=$(canon_path_native "$TMP_ROOT") || exit 1
 
-# HERMETIC GIT CONFIG. Without this the fixtures
-# inherit the OPERATOR's global git config — which on a himmel box sets
-# core.hooksPath, so every `git commit`/`git push` below ran the machine's
-# global pre-commit/commit-msg/pre-push hooks. That made the suite both
-# non-hermetic (its result depended on whose machine it ran on) and glacial.
-# It also masked the very finding this round fixes: the effective hooks dir
-# differs from <git-common-dir>/hooks exactly when a global core.hooksPath is
-# set. Pin an EMPTY global config and no system config; the cases that need a
-# global hooksPath set one explicitly (T20).
 GIT_CONFIG_GLOBAL="$TMP_ROOT/empty-gitconfig"
 : > "$GIT_CONFIG_GLOBAL"
 GIT_CONFIG_SYSTEM="$TMP_ROOT/empty-gitsystem"
 : > "$GIT_CONFIG_SYSTEM"
 export GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
 
-# mk_foreign_repo DIR — bare "origin.git" + a clone "work" on main, plus a
-# feat/x branch with one commit ahead. Hermetic: repo-local identity only.
 mk_foreign_repo() {
     d="$1"; mkdir -p "$d/origin.git" "$d/work"
     git init --bare -q "$d/origin.git"
@@ -109,11 +83,6 @@ mk_foreign_repo() {
         || { echo "fixture: origin/HEAD not established in $d/work" >&2; return 1; }
 }
 
-# baked_path_of <hook-file> — the gate path the hook will actually resolve.
-# The hook writes `gate=<printf %q token>`, so parse it with one level of
-# shell parsing, exactly as the hook does at push time. A `sed` stripping a
-# `gate="..."` shape silently returns the WHOLE LINE once %q emits an
-# unquoted or backslash-escaped token.
 baked_path_of() {
     sed -n 's/^# himmel-cr-gate-path: //p' "$1" 2>/dev/null | head -n1
 }
@@ -170,10 +139,6 @@ out=$(bash "$INSTALLER" --target "$notrepo" 2>&1); rc=$?
 echo "T10: --target = the himmel checkout -> exit 2, himmel hooks dir unchanged"
 himmel_hooks_dir=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/hooks
 out=$(bash "$INSTALLER" --target "$REPO_ROOT" 2>&1); rc=$?
-# Assert the PRECISE property, not a whole-directory hash. himmel's hooks dir
-# is live shared state — a concurrent session in this checkout can rewrite a
-# hook mid-run, so a listing comparison flakes red for reasons unrelated to
-# the code under test. What must never happen is OUR gate appearing there.
 leaked=$(grep -lF '# himmel-cr-gate-v1' "$himmel_hooks_dir"/* 2>/dev/null || true)
 [ "$rc" -eq 2 ] && [ -z "$leaked" ] && pass || fail "T10 rc=$rc leaked='$leaked' out=$out"
 
@@ -211,15 +176,6 @@ else
 fi
 
 echo "T15: installer invoked from a THROWAWAY LINKED WORKTREE -> baked path names the PRIMARY checkout"
-# Discriminating worktree-vs-primary must not depend on the SUITE ITSELF being
-# invoked from a linked worktree: run FROM the primary checkout, "this suite's
-# own root" and "expected primary" are the SAME directory and the test would
-# assert nothing. So stand up a
-# genuine throwaway linked worktree of REPO_ROOT (itself either primary or a
-# worktree — irrelevant, `git worktree list` always resolves the SAME
-# primary) and run the installer FROM there, so the worktree-vs-primary
-# discrimination runs unconditionally regardless of where this suite itself
-# was invoked from.
 expected_primary=$(git -C "$REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p;1q')
 if command -v cygpath >/dev/null 2>&1; then
     expected_primary=$(cygpath -m "$expected_primary")
@@ -262,20 +218,11 @@ out=$(bash "$INSTALLER" --target "$d7/work" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Fq "not github.com" && pass || fail "T17 rc=$rc out=$out"
 
 echo "T20: repo-local core.hooksPath='~/hooks' is TILDE-EXPANDED by git, not treated as repo-relative [codex-2]"
-# The old hand-rolled resolver classified `~/hooks` as "relative" and produced
-# "<toplevel>/~/hooks" — a literal '~' directory git never reads.
-# This case must configure a literal tilde path, not an ALREADY-EXPANDED
-# absolute path, which never exercises tilde expansion at all — it asserts
-# nothing the regression could break. Configure a literal `~/hooks` and point
-# HOME at a temp dir so the expansion is observable and hermetic.
 d9="$TMP_ROOT/f9"; mk_foreign_repo "$d9" || exit 1
 fake_home="$TMP_ROOT/fakehome"; mkdir -p "$fake_home"
 # shellcheck disable=SC2088  # the LITERAL tilde is the point: git expands it, we must not
 git -C "$d9/work" config --local core.hooksPath '~/hooks'
 out=$(HOME="$fake_home" bash "$INSTALLER" --target "$d9/work" 2>&1); rc=$?
-# The literal '~' directory is the old bug's signature; it must never appear.
-# $HOME/hooks is OUTSIDE the repo, so per [codex-1] the gate installs
-# per-repo and warns rather than writing into a home-shared dir.
 [ "$rc" -eq 0 ] \
     && [ ! -e "$d9/work/~" ] \
     && [ ! -e "$d9/work/.githooks" ] \
@@ -284,15 +231,11 @@ out=$(HOME="$fake_home" bash "$INSTALLER" --target "$d9/work" 2>&1); rc=$?
     && pass || fail "T20 rc=$rc out=$out"
 
 echo "T21: a GLOBAL-scope core.hooksPath installs PER-REPO and warns [codex-1]"
-# git would run hooks from the shared global dir, so an "installed" report
-# must be accompanied by the warning — and must NOT write into the shared dir
-# (that would arm every repo on the machine).
 d10="$TMP_ROOT/f10"; mk_foreign_repo "$d10" || exit 1
 shared_hooks="$TMP_ROOT/shared-hooks"; mkdir -p "$shared_hooks"
 g10="$TMP_ROOT/gitconfig-global-hookspath"
 printf '[core]\n\thooksPath = %s\n' "$shared_hooks" > "$g10"
 out=$(GIT_CONFIG_GLOBAL="$g10" bash "$INSTALLER" --target "$d10/work" 2>&1); rc=$?
-# No chain present -> must say INERT and name both owner-run remedies.
 [ "$rc" -eq 0 ] \
     && [ -f "$d10/work/.git/hooks/pre-push" ] \
     && [ ! -e "$shared_hooks/pre-push" ] \
@@ -302,8 +245,6 @@ out=$(GIT_CONFIG_GLOBAL="$g10" bash "$INSTALLER" --target "$d10/work" 2>&1); rc=
     && pass || fail "T21 rc=$rc out=$out"
 
 echo "T21b: a GLOBAL hooks dir that CHAINS to the repo hook reports 'should fire', not inert"
-# tokensave's shim shape. The warn must distinguish this from the inert case,
-# or an operator on a chained box learns to ignore a warning that is wrong.
 d12="$TMP_ROOT/f12"; mk_foreign_repo "$d12" || exit 1
 chain_hooks="$TMP_ROOT/chain-hooks"; mkdir -p "$chain_hooks"
 cat > "$chain_hooks/pre-push" <<'CHAIN'
@@ -322,26 +263,13 @@ out=$(GIT_CONFIG_GLOBAL="$g12" bash "$INSTALLER" --target "$d12/work" 2>&1); rc=
     && ! printf '%s' "$out" | grep -Fq "INSTALLED BUT INERT" \
     && pass || fail "T21b rc=$rc out=$out"
 
-# NAMED for what it actually verifies: failed-write preservation is NOT
-# covered here — a regression
-# to a direct truncating write would still pass. Interrupting a write is not
-# portably injectable (chmod on a directory is a no-op under MSYS, and the temp
-# name carries the INSTALLER's $$, so it cannot be pre-created from here). What
-# IS checkable is that the rewrite lands complete and leaves no staging residue.
 echo "T22: a rewrite lands COMPLETE and leaves no staging residue (not failed-write coverage)"
-# The case must not set `core.gate-bump`, which does
-# NOT change the generated content — the installer short-circuits on
-# `already-current` and the write path under test never runs. The assertion
-# passes vacuously. Force a genuine content difference by editing the baked
-# path in the INSTALLED hook (never the real gate), so the installer must
-# actually rewrite, then make the write fail.
 d11="$TMP_ROOT/f11"; mk_foreign_repo "$d11" || exit 1
 bash "$INSTALLER" --target "$d11/work" >/dev/null 2>&1
 hook11="$d11/work/.git/hooks/pre-push"
 sed_inplace -e 's|^gate=.*|gate=/deliberately/different/path.sh|' \
        -e 's|^# himmel-cr-gate-path: .*|# himmel-cr-gate-path: /deliberately/different/path.sh|' "$hook11"
 before11=$(cat "$hook11")
-# Prove the precondition: content now DIFFERS, so a re-install must write.
 out_dry=$(bash "$INSTALLER" --target "$d11/work" --status 2>&1)
 printf '%s' "$out_dry" | grep -Fq "stale" || fail "T22 precondition: edited hook should read 'stale', got: $out_dry"
 out=$(bash "$INSTALLER" --target "$d11/work" 2>&1); rc=$?
@@ -354,14 +282,6 @@ residue=$(find "$d11/work/.git/hooks" -name '*.himmel-tmp.*' 2>/dev/null)
     && pass || fail "T22 rc=$rc residue='$residue' out=$out"
 
 echo "T23: a gate path holding shell/sed metacharacters round-trips intact [codex-3]"
-# The old `sed "s|...|$1|"` into `gate="..."` broke two ways on such a path:
-# `|` closed the sed expression, `&` expanded to the whole match, and a `$` or
-# backtick landing inside double quotes was EVALUATED when the hook ran. Test
-# build_hook_content directly — the installer always bakes a real himmel path,
-# so only a unit-level call can reach this.
-# Stand up a fake "himmel" checkout whose path contains the metacharacters,
-# and run the REAL installer from inside it, so the baked path is produced by
-# production code rather than a re-implementation of it in this test.
 meta_root="$TMP_ROOT/meta&dir\$x"
 mkdir -p "$meta_root/scripts/cr" "$meta_root/scripts/hooks"
 cp "$INSTALLER" "$meta_root/scripts/cr/install-cr-gate.sh"
@@ -374,8 +294,6 @@ d13="$TMP_ROOT/f13"; mk_foreign_repo "$d13" || exit 1
 out=$(bash "$meta_root/scripts/cr/install-cr-gate.sh" --target "$d13/work" 2>&1); rc=$?
 hook13="$d13/work/.git/hooks/pre-push"
 if [ "$rc" -eq 0 ] && [ -f "$hook13" ]; then
-    # What the hook itself resolves after one level of shell parsing — the
-    # exact operation the generated `gate=` line undergoes at push time.
     # shellcheck disable=SC2154  # $gate is assigned by the eval on this line
     seen=$( eval "$(grep -E '^gate=' "$hook13" | head -n1)"; printf '%s' "$gate" )
     want="$meta_root/scripts/hooks/check-cr-before-push.sh"
@@ -386,9 +304,6 @@ else
 fi
 
 echo "T24: the inert-gate remedy names an ABSOLUTE hooks dir, never '.git/hooks' [round-4 codex-1]"
-# In a LINKED WORKTREE `.git` is a FILE, so `core.hooksPath=.git/hooks` points
-# at a directory that does not exist and disables EVERY hook — strictly worse
-# than the inert gate the advice was meant to cure.
 d14="$TMP_ROOT/f14"; mk_foreign_repo "$d14" || exit 1
 shared14="$TMP_ROOT/shared-hooks-14"; mkdir -p "$shared14"
 g14="$TMP_ROOT/gitconfig-global-14"
@@ -399,20 +314,7 @@ out=$(GIT_CONFIG_GLOBAL="$g14" bash "$INSTALLER" --target "$d14/work" 2>&1); rc=
     && ! printf '%s' "$out" | grep -Eq "core\.hooksPath[= ]+'?\.git/hooks'?" \
     && pass || fail "T24 rc=$rc out=$out"
 
-# NOT TESTED HERE: the control-character refusal in install-cr-gate.sh
-# Reaching it needs himmel's own checkout to sit at a
-# path containing a newline, and Windows filenames cannot hold one — every
-# attempt to stage that fixture either fails to create the directory or gets
-# normalised, so the case only ever produced a permanent SKIP. A test that can
-# never run is noise, so it was removed rather than left as decoration. The
-# guard itself is a four-line `case ... *[[:cntrl:]]*) refuse` immediately
-# after the path is resolved; it is inspectable, and it fails CLOSED.
-
 echo "T18a: a bare trailing --target -> usage error, NOT an infinite loop"
-# Regression: `--target) TARGET="${2:-}"; shift 2` looks harmless but `shift 2`
-# with one arg left FAILS, and this script runs without `set -e` — so $# never
-# decreased and the while loop spun forever. A timeout is the only honest
-# assertion for a hang: rc 124 here means the bug is back.
 out=$(run_bounded 15 bash "$INSTALLER" --target 2>&1); rc=$?
 [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -Fq "requires a value" && pass || fail "T18a rc=$rc out=$out"
 
@@ -423,34 +325,12 @@ out=$(run_bounded 15 bash "$INSTALLER" --target "$d/work" --bogus 2>&1); rc=$?
 echo "T19 (e2e, LAST): install then git push origin feat/x -> marker written with pushed SHA"
 d8="$TMP_ROOT/f8"; mk_foreign_repo "$d8" || exit 1
 bash "$INSTALLER" --target "$d8/work" >/dev/null 2>&1
-# mk_foreign_repo's feat/x commit is --allow-empty (identical tree to main),
-# which check-cr-before-push.sh treats as an empty diff and skips the marker
-# entirely. Add one real content change so the gate has something to gate.
 echo "change" > "$d8/work/change.sh"
 git -C "$d8/work" add change.sh
 git -C "$d8/work" commit -q -m "add change"
 pushed_sha=$(git -C "$d8/work" rev-parse feat/x)
 push_out=$(cd "$d8/work" && git push origin feat/x 2>&1); push_rc=$?
 marker="$d8/work/.git/cr-pending/feat/x"
-# No SKIP path for push stderr matching "cannot locate" or
-# "branch-lock library missing": neither string can reach push-time stderr
-# here, so hook infrastructure is never legitimately unavailable.
-#   - "cannot locate" is emitted ONLY by install-cr-gate.sh's own --target
-#     install step ("cannot locate himmel's primary checkout", line ~299) —
-#     that already ran (and succeeded, or this push would hit the hook-not-
-#     installed path instead) several lines above, long before `git push`.
-#     The generated hook itself (build_hook_content) emits exactly one
-#     string on a resolution failure, "himmel CR gate not found at $gate",
-#     which does not match either pattern.
-#   - "branch-lock library missing" is emitted by check-cr-before-push.sh
-#     only when $SCRIPT_DIR/../lib/shared-branch-lock.sh is absent, where
-#     $SCRIPT_DIR resolves (via BASH_SOURCE) to the PRIMARY checkout's own
-#     scripts/hooks/ — the generated hook always `exec bash`s the PRIMARY
-#     checkout's copy. scripts/lib/shared-branch-lock.sh is a tracked file
-#     that ships with every himmel checkout, primary included, so this
-#     requires a corrupted/partial primary checkout to fire — not a
-#     property of "this environment" the way GNU timeout availability is.
-# The assertion below runs unconditionally.
 if [ -f "$marker" ]; then
     field2=$(cut -d'|' -f2 "$marker" | tr -d ' ')
     [ "$field2" = "$pushed_sha" ] && pass || fail "T19 marker field2=$field2 expected=$pushed_sha"

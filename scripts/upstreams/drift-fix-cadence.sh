@@ -78,22 +78,15 @@ resolve_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-# Persistent runner home — deliberately not a temp directory: this task recurs
-# daily and temp sweeps would silently kill the cadence.
 BAT_DIR="${DRIFTFIX_BAT_DIR:-$(resolve_user_home)/.claude/drift-fix-cadence}"
 
-# Resolve the himmel root to the PRIMARY checkout, never this script's own
-# location: arming from a feature worktree
-# would embed that worktree's absolute path in the persistent runner, and the
-# post-merge prune then deletes it — every later fire would cd into nothing.
-# `--git-common-dir` resolves to the PRIMARY .git even from a linked worktree.
 resolve_himmel_root() {
     local common_dir
     command -v git >/dev/null 2>&1 || return 1
     common_dir="$(git -C "$SCRIPT_DIR" rev-parse --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common_dir" ] || return 1
     case "$common_dir" in
-        /*|[A-Za-z]:[/\\]*) : ;;                 # already absolute
+        /*|[A-Za-z]:[/\\]*) : ;;
         *) common_dir="$SCRIPT_DIR/$common_dir" ;;
     esac
     (cd "$(dirname "$common_dir")" 2>/dev/null && pwd)
@@ -113,8 +106,6 @@ BUMP_SCRIPT="$HIMMEL_ROOT/scripts/upstreams/apply-drift-bump.sh"
 TOOL_UPGRADE_SCRIPT="$HIMMEL_ROOT/scripts/upstreams/apply-tool-upgrade.sh"
 RESYNC_SCRIPT="$HIMMEL_ROOT/scripts/upstreams/resync-fork.sh"
 
-# Runner-format version stamp — shared with the sibling cadences so
-# himmel-doctor / himmel-update can spot a runner armed before a format change.
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
@@ -125,29 +116,12 @@ MODEL="sonnet"
 DRY_RUN=0
 FORCE=0
 
-# TWO workers, because upstream drift has two genuinely different repairs and one
-# must not block the other. The `drift` worker is mechanical and lands nightly
-# (a version pin moves, a vendor CLI upgrades). The `resync` worker is a fork
-# REBASE — it is a no-op most nights (upstream tags rarely) and, when it does
-# fire, it can legitimately end in "conflicted, a human must decide". Folding
-# that into the drift worker would let a stuck fork re-sync block routine pin
-# bumps. They are separate scheduled tasks for the same reason pipeline-cadence
-# arms its workers separately.
-#
-# Deliberately ONE script rather than a second near-identical cadence file: the
-# arm/status/disarm/dedup/rollback machinery below is the part that is hard to
-# get right (fail-closed crontab reads and runner restoration), and a copy of
-# it would drift from this one.
 WORKER_SESSION_DRIFT="HIMMEL-DriftFix"
 WORKER_SESSION_RESYNC="HIMMEL-ForkResync"
 
-# Payload invocations; the real runbooks live in
-# .claude/commands/{drift-fix,fork-resync}.md.
 PROMPT_DRIFT="Run /drift-fix to completion. This is the scheduled nightly upstream-drift repair cadence - fully autonomous, no user prompts; follow the runbook exactly, STOP at the open PR, and report what landed. Bring every fork we own current in this same run: a conflicting fork sync is a fork-rebase step to do now (runbook step 2C), never a deferral and never a new ticket; only a fork with an operator hold stays behind. Report each fork as CURRENT, REBASED in this fix, HELD with the hold reason, or OWED to the operator (<command>) for a default-branch fast-forward, which is not a failed run; a failed plain push is reported, never retried."
 PROMPT_RESYNC="Run /fork-resync to completion. This is the scheduled nightly carried-fork re-sync cadence - fully autonomous, no user prompts; audit every BEHIND scripts/upstreams.json entry with a fork block (each entry's own note says whether a non-additive result is a regression to report or an expected known gap), then STOP at the end of step 3; NEVER run resync-fork.sh --push, and run --sync only with --dry-run; push nothing and do not open a branch or PR (the drift fix publishes forks); report every result."
 
-# worker_prompt / worker_log / worker_runner <task-name> — the per-worker lookups, kept as
-# functions rather than an associative array (bash 3.2 has none; macOS ships 3.2).
 worker_prompt() {
     if [ "$1" = "$WORKER_SESSION_RESYNC" ]; then printf '%s' "$PROMPT_RESYNC"; else printf '%s' "$PROMPT_DRIFT"; fi
 }
@@ -217,8 +191,6 @@ MODEL_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --time)
-            # Guard the value slot: `arm --time` with nothing after it would
-            # otherwise die on a raw "shift count out of range" under set -e.
             if [ $# -lt 2 ]; then
                 echo "ERR drift-fix-cadence: --time requires a value (HH:MM)" >&2
                 usage >&2; exit 1
@@ -249,7 +221,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# arm-only flags: reject on status/disarm so the error names the real reason.
 if [ "$TIME_SET" -eq 1 ] && [ "$SUBCMD" != "arm" ]; then
     echo "ERR drift-fix-cadence: --time is arm-only" >&2; exit 1
 fi
@@ -260,8 +231,6 @@ if [ "$MODEL_SET" -eq 1 ] && [ "$SUBCMD" != "arm" ]; then
     echo "ERR drift-fix-cadence: --model is arm-only" >&2; exit 1
 fi
 
-# Validate input BEFORE the platform gate so a bad value is rc 1 everywhere,
-# not rc 2 on whichever platform happens to gate first.
 if ! [[ "$FIRE_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
     echo "ERR drift-fix-cadence: --time must be HH:MM (24h), got: $FIRE_TIME" >&2
     exit 1
@@ -270,8 +239,6 @@ if ! [[ "$RESYNC_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
     echo "ERR drift-fix-cadence: --resync-time must be HH:MM (24h), got: $RESYNC_TIME" >&2
     exit 1
 fi
-# The model lands inside a generated runner; keep it to the shape a
-# model name actually has rather than escaping arbitrary text into a shell.
 if ! [[ "$MODEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
     echo "ERR drift-fix-cadence: --model must be a plain model name (letters, digits, . _ -), got: $MODEL" >&2
     exit 1
@@ -286,10 +253,6 @@ if [ "$PLATFORM" = "unknown" ]; then
     echo "    Supported: Linux/macOS (crontab)" >&2
     exit 2
 fi
-
-# --------------------------------------------------------------------------
-# Shared: payload presence + run-log reporting
-# --------------------------------------------------------------------------
 
 require_payload() {
     if [ ! -f "$GUARD_SCRIPT" ]; then
@@ -318,12 +281,6 @@ require_payload() {
     fi
 }
 
-# Resolve the claude binary. Absolute, so the scheduler's minimal PATH (cron in
-# particular) does not decide whether the cadence can run at all.
-#
-# The override is existence-checked but the PATH lookup is not: `command -v`
-# already guarantees an executable, whereas a hand-set DRIFTFIX_CLAUDE pointing
-# at nothing would arm a cadence that fails silently every night.
 resolve_claude() {
     if [ -n "${DRIFTFIX_CLAUDE:-}" ]; then
         [ -x "$DRIFTFIX_CLAUDE" ] || return 1
@@ -332,7 +289,6 @@ resolve_claude() {
     command -v claude 2>/dev/null
 }
 
-# Explain which arm-time lookup failed.
 claude_unresolved_msg() {
     if [ -n "${DRIFTFIX_CLAUDE:-}" ]; then
         echo "ERR drift-fix-cadence: DRIFTFIX_CLAUDE is set to '$DRIFTFIX_CLAUDE' but that is not an executable file" >&2
@@ -341,8 +297,6 @@ claude_unresolved_msg() {
     fi
 }
 
-# Surface fire evidence: "armed but never succeeding" must be visible from
-# status alone. The runner rotates one prior run to .log.prev.
 status_log() {
     local log="$1" mtime last rc
     if [ -f "$log" ]; then
@@ -367,9 +321,6 @@ status_log() {
     fi
 }
 
-# Best-effort: pre-trust the himmel checkout so an unattended run can't
-# stall on Claude Code's interactive workspace-trust prompt. Never
-# fatal — a pre-seed failure must not block arming.
 pretrust_workspace() {
     local lib="$HIMMEL_ROOT/scripts/lib/ensure-workspace-trust.sh"
     [ -x "$lib" ] || [ -f "$lib" ] || return 0
@@ -381,29 +332,17 @@ pretrust_workspace() {
         || echo "WARN drift-fix-cadence: workspace-trust pre-seed failed for '$HIMMEL_ROOT' (arm continues; first run may prompt to trust the folder)" >&2
 }
 
-# --------------------------------------------------------------------------
-# POSIX (crontab)
-# --------------------------------------------------------------------------
-
-# Shell-quote for a cron command line: printf %q survives the /bin/sh re-parse
-# at fire time. The extra % -> \% pass is cron(5) syntax — an unescaped % ends
-# the command and the remainder becomes stdin.
 cron_escape() {
     local s
     s=$(printf '%q' "$1")
     printf '%s' "${s//%/\\%}"
 }
 
-# Read the crontab into CRON_TAB. Fail-CLOSED: any nonzero rc is fatal UNLESS it
-# matches the trusted no-crontab-yet signature. A failed listing must never read
-# as "nothing armed".
 CRON_TAB=""
 cron_read() {
     local err_file rc
     err_file=$(mktemp -t drift-fix-cadence.err.XXXXXX)
     set +e
-    # LC_ALL=C pins the message shape so the signature grep isn't defeated by
-    # translation.
     CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
     rc=$?
     set -e
@@ -436,16 +375,8 @@ cron_install() {
     rm -f "$err_file" "$tab_file"
 }
 
-# Marker-tagged line for one worker (empty if not armed). Two literal greps, never
-# a shared "HIMMEL-" prefix filter (unlike pipeline-cadence's TASK_PREFIX) —
-# other himmel cadences share that prefix in the same crontab, and a prefix
-# filter here would silently sweep entries this script does not own.
 worker_existing() { printf '%s\n' "$CRON_TAB" | grep -F "# $1" || true; }
 
-# Rotate the log, stamp the fire, cd into the
-# checkout, bounded interactive claude run. All values arrive pre-quoted with
-# printf %q. node_dir is prepended to PATH because an nvm-managed node is not on
-# cron's minimal PATH even when the claude shim itself is absolute (#317).
 # shellcheck disable=SC2016  # $log / $(date) are emitted literally for the runner's own /bin/sh
 emit_runner() {
     local q_root="$1" q_claude="$2" q_prompt="$3" q_log="$4" q_model="$5" q_node_dir="${6:-}"
@@ -455,7 +386,6 @@ emit_runner() {
     if [ -n "$q_node_dir" ]; then
         printf 'PATH=%s:$PATH\nexport PATH\n' "$q_node_dir"
     fi
-    # cron cannot read the macOS Keychain login (SCRUM-4, runner format v24).
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"
     printf 'if [ -f "$log" ]; then mv -f "$log" "$log.prev" 2>/dev/null; fi\n'
@@ -466,11 +396,6 @@ emit_runner() {
     printf '    _rc=$?\n'
     printf '    echo "[exit rc=$_rc]"\n'
     printf '} >> "$log" 2>&1\n'
-    # Exit WITH the payload's status (CR codex-3). The `{ … }` group is not a
-    # subshell, so $_rc survives it. Without this the runner's last command is
-    # the redirected group (effectively the `echo`), so it exited 0 no matter
-    # how the run went — cron would mail nothing and any scheduler-level status
-    # would read success on a failed drift repair.
     printf 'exit "$_rc"\n'
 }
 
@@ -540,42 +465,13 @@ cmd_arm() {
 
     mkdir -p "$BAT_DIR"
 
-    # ONE rewrite: snapshot -> filter out any prior entry for EITHER worker ->
-    # append BOTH new entries -> install once. There is no half-armed state
-    # to roll back — either the whole rewrite lands or neither worker does.
-    # No blank-line strip here (CR glm-2): blank lines are valid crontab
-    # syntax (cron_install just pipes this to `crontab -`), and stripping
-    # them ate the operator's own formatting on every arm/disarm cycle while
-    # disarm's equivalent rewrite below never did. Symmetric with cmd_disarm.
     local newtab
     newtab=$(mktemp -t drift-fix-cadence.cron.XXXXXX)
     printf '%s\n' "$CRON_TAB" | grep -vF "# $WORKER_SESSION_DRIFT" | grep -vF "# $WORKER_SESSION_RESYNC" > "$newtab" || true
 
-    # Snapshot any PRE-EXISTING runner content before overwriting it, so a
-    # failed cron_install below can restore it byte-identical (CR codex-1;
-    # mirrors the pin_text snapshot/restore idiom in apply-drift-bump.sh:
-    # capture before write, restore on failure). A runner that does not
-    # already exist gets no snapshot — see the restore comment below for why
-    # that is fine.
     local snap_dir
     snap_dir=$(tmpdir)
 
-    # restore_runner_snapshots — restore each pre-existing runner's CONTENT
-    # from $snap_dir, never delete it (CR glm-3). A failed install leaves the
-    # crontab UNCHANGED, so under --force the previous entries are still live
-    # and still point at exactly these paths; without this restore, the loop
-    # below would already have overwritten those paths with the NEW,
-    # never-installed config — the operator is told the arm FAILED while the
-    # already-armed cadence has silently been mutated to fire the new body
-    # next time it runs (CR codex-1). Deleting the runners instead — the
-    # ordering cmd_disarm documents (install must succeed BEFORE anything is
-    # removed) — would be worse: that working cadence would fire a missing
-    # file every night, silently: the arm failed AND the pre-existing arm
-    # broke. A runner with no snapshot (first-arm failure, nothing
-    # pre-existed) is simply left as emitted — harmless, since nothing
-    # references it yet and the next successful arm overwrites it. Shared by
-    # BOTH failure paths below (a write/chmod failure mid-loop, and a failed
-    # cron_install) so the discipline is identical whichever one fires.
     restore_runner_snapshots() {
         local _worker _slug
         for _worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do
@@ -594,10 +490,6 @@ cmd_arm() {
         q_prompt=$(printf '%q' "$(worker_prompt "$worker")")
         q_log=$(printf '%q' "$BAT_DIR/$slug.log")
         [ -f "$runner" ] && cp "$runner" "$snap_dir/$slug.sh"
-        # Under set -e (line 59) a write/chmod failure here (e.g. disk full on
-        # worker 2 after worker 1 was already overwritten) would otherwise exit
-        # WITHOUT the restore below — a pre-existing armed runner silently
-        # mutated while the crontab still points at it.
         if ! emit_runner "$q_root" "$q_claude" "$q_prompt" "$q_log" "$q_model" "$q_node_dir" > "$runner" \
            || ! chmod +x "$runner"; then
             echo "ERR drift-fix-cadence: could not write $runner — restoring any pre-existing runners." >&2
@@ -658,7 +550,6 @@ cmd_disarm() {
         [ -n "$existing" ] && any_existing=1
     done
     if [ "$any_existing" -eq 0 ]; then
-        # Trusted-empty read (cron_read exits 2 otherwise) — safe to sweep.
         if [ "$DRY_RUN" -eq 0 ]; then
             rm -f "$BAT_DIR/$(worker_slug "$WORKER_SESSION_DRIFT").sh" "$BAT_DIR/$(worker_slug "$WORKER_SESSION_RESYNC").sh"
         fi
@@ -676,15 +567,10 @@ cmd_disarm() {
     local newtab
     newtab=$(mktemp -t drift-fix-cadence.cron.XXXXXX)
     printf '%s\n' "$CRON_TAB" | grep -vF "# $WORKER_SESSION_DRIFT" | grep -vF "# $WORKER_SESSION_RESYNC" > "$newtab" || true
-    # Ordering invariant: the install must succeed BEFORE the runners are
-    # removed — a failed install leaves the entries live and they must keep
-    # pointing at files that exist.
     cron_install "$newtab" || exit 4
     rm -f "$BAT_DIR/$(worker_slug "$WORKER_SESSION_DRIFT").sh" "$BAT_DIR/$(worker_slug "$WORKER_SESSION_RESYNC").sh"
     echo "drift-fix-cadence: cadence disarmed"
 }
-
-# --------------------------------------------------------------------------
 
 arm_summary() {
     local kind="$1" runner_drift runner_resync log_drift log_resync

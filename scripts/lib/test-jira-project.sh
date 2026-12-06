@@ -20,14 +20,11 @@ cache="$tmp/cache"
 work="$tmp/work"
 mkdir -p "$home" "$conf" "$cache" "$work"
 
-# fixture <himmel.conf text> <.env text>: rewrite both files; an empty .env is still a file,
-# which keeps the loader off the checkout's own .env.
 fixture() {
     printf '%s' "$1" > "$conf/himmel.conf"
     printf '%s' "$2" > "$cache/.env"
 }
 
-# run <function> [VAR=value ...]: print the function's stdout, nothing from stderr.
 run() {
     local fn="$1"; shift
     # shellcheck disable=SC2016  # the child shell expands $1 and $2, not this one
@@ -35,7 +32,7 @@ run() {
         bash -c 'set -u; . "$1"; "$2"' _ "$LIB" "$fn" 2>/dev/null) # read-sink-ok: LIB is this suite's sibling resolver, derived from $0, never caller input
 }
 
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want '$2' got '$3'"; fi
 }
 

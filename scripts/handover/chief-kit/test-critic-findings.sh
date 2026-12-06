@@ -52,8 +52,8 @@ newroot() {
   EXTRA_READ=""
 }
 newsealroot() {
-  newroot "$1"; SPEC="$R/specs/design/HIMMEL-1-subject.md"
-  printf -- '---\ntickets: HIMMEL-1\n---\n# Subject\n' > "$SPEC"
+  newroot "$1"; SPEC="$R/specs/design/ACME-1-subject.md"
+  printf -- '---\ntickets: ACME-1\n---\n# Subject\n' > "$SPEC"
   bun "$REPO_ROOT/scripts/telegram/chief-route.ts" round-seed --all "$R/specs" >/dev/null || { echo "FATAL: round-seed failed in $R/specs"; exit 2; }
 }
 vpath() { printf '%s.critic-%s-r%s.md' "$SPEC" "$1" "$2"; }

@@ -1,7 +1,6 @@
 # Claudex coordination
 
-This preface is appended by `headed-arm-worker.sh --lane claudex`.
-It overrides the native coordination channel in the profile's worker preface.
+Appended by `headed-arm-worker.sh --lane claudex`.
 
 Use the brief's outcome and completion checks to drive the work. State any
 reasonable, reversible assumptions. Continue independent work when a step is

@@ -21,14 +21,18 @@ const row = (o: Partial<PhaseCostRow> & { phase: string; usd: number | null }): 
 const ROWS = [
   row({ session: "w1", phase: "build", usd: 10 }),
   row({ session: "c1", phase: "chief-turns", class: "chief", usd: 20, mark: "counted" }),
-  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,HIMMEL-9260-x" }),
+  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
 ];
 
-function boot() {
+function boot(ledgerLines = 0) {
   const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
   const store = join(dir, "usage"), home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(store); mkdirSync(home); mkdirSync(root);
   writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  if (ledgerLines) {
+    const one = JSON.stringify({ event: 0, route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) }) + "\n";
+    writeFileSync(join(store, "route-ledger.jsonl"), one.repeat(ledgerLines));
+  }
   execFileSync("git", ["init", "-q", root]);
   const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_USAGE_STORE: store } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
@@ -85,9 +89,81 @@ test("cost route: ?day= is passed through and an invalid day is a 400", async ()
   expect((await get("?day=yesterday")).status).toBe(400);
 });
 
+test("cost route: a slow cost read does not hold up another route", async () => {
+  const base = boot(400_000);
+  let busy = true, worst = 0, probes = 0;
+  const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { expect(r.status).toBe(200); await r.json(); }).finally(() => { busy = false; });
+  while (busy) {
+    const t = performance.now();
+    await (await fetch(`${base}/cost.js`)).text();
+    worst = Math.max(worst, performance.now() - t);
+    probes++;
+  }
+  await cost;
+  expect(probes).toBeGreaterThan(3);
+  expect(worst).toBeLessThan(60);
+});
+
+test("cost route: a default-day answer is the same on a second call and with ?day= naming that day", async () => {
+  const base = boot();
+  const get = async (q: string) => (await fetch(`${base}/api/cost${q}`, { headers: { "X-Himmel-Token": TOKEN } })).text();
+  const first = await get("");
+  expect(await get("")).toBe(first);
+  expect(await get(`?day=${DAY}`)).toBe(first);
+});
+
 test("cost nav: the rail lists Cost on both documents and the chief's landing opens it", () => {
   expect(PAGES.map((p: { id: string }) => p.id)).toContain("cost");
   for (const here of ["console", "agui"] as const)
     expect(navLinks({ here, token: TOKEN, current: "cost" }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Cost"]);
   expect(parseLanding(`#t=${"a".repeat(8)}&page=cost`)).toEqual({ token: "a".repeat(8), page: "cost" });
+});
+
+const line = (o: Record<string, unknown>) => ({
+  id: "rule:F-W1", name: "Rule F-W1", baseline: false, launches: 3, asked: "sonnet/medium", effective: "opus/high", drift: 2, unknown: 0,
+  calls: 0, over: 0, share: null, haikuShare: null, flag: false, ...o,
+});
+const routeModel = (route: Record<string, unknown>) => ({
+  state: "nodata", route: { state: "ok", day: DAY, launches: 5, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null },
+    buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: ["design and docs routes with kind drift"], basis: "route basis text", ...route },
+});
+
+test("cost route table: a day with route rows draws asked, effective, drift and unknown per rule", () => {
+  const html = renderCost(routeModel({ lines: [line({}), line({ id: "rule:H10", name: "Rule H10", launches: 1, asked: "haiku/low", effective: "haiku/low", drift: 0 })] }), {});
+  expect(html).toContain("Rule F-W1");
+  expect(html).toContain("sonnet/medium");
+  expect(html).toContain("opus/high");
+  expect(html).toMatch(/Rule F-W1.*?<td class="n">2<\/td>/s);
+  expect(html).toContain("no drift");
+  expect(html).toContain("route basis text");
+});
+
+test("cost route table: an unknown row is drawn as unknown, never as no drift", () => {
+  const html = renderCost(routeModel({ unknown: 2, lines: [line({ id: "rule:Z", name: "Rule Z", drift: 0, unknown: 2 })] }), {});
+  const row = html.match(/<tr[^>]*>(?:(?!<\/tr>).)*Rule Z(?:(?!<\/tr>).)*<\/tr>/s)![0];
+  expect(row).toContain("unknown");
+  expect(row).not.toContain("no drift");
+});
+
+test("cost route table: a launch with no ask is drawn as not asked, never as no drift", () => {
+  const html = renderCost(routeModel({ noRoute: 2, lines: [line({ id: "none:brief-drafter", name: "No route: brief-drafter", asked: "not asked", drift: 0, unknown: 0 })] }), {});
+  const row = html.match(/<tr[^>]*>(?:(?!<\/tr>).)*No route: brief-drafter(?:(?!<\/tr>).)*<\/tr>/s)![0];
+  expect(row).toContain('<td class="n mute">not asked</td>');
+  expect(row).not.toContain("no drift");
+});
+
+test("cost route table: steps by authority, launches with no route and the baseline label", () => {
+  const html = renderCost(routeModel({
+    noRoute: 4, steps: [{ authority: "tier-line", steps: 7, chiefs: 2 }],
+    lines: [line({ id: "baseline:brief-drafter", name: "Before the ledger: brief-drafter", baseline: true, asked: "not asked", effective: "opus/high", drift: 1 })],
+  }), {});
+  expect(html).toContain("tier-line");
+  expect(html).toMatch(/4 launches with no route/);
+  expect(html).toContain("baseline");
+  expect(html).toContain("design and docs routes with kind drift");
+  expect(html).toContain("not recorded");
+});
+
+test("cost route table: no route rows and no steps draw no route table", () => {
+  expect(renderCost(routeModel({ launches: 0 }), {})).not.toContain("Asked against effective");
 });

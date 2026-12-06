@@ -88,6 +88,7 @@ ROLES = [
     {
         "title": "Workers",
         "claims": ["docs/handover/worker-preface.md",
+                   "docs/handover/worker-preface-native.md",
                    "docs/handover/worker-preface-claudex.md",
                    "docs/handover/worker-preface-openrouter.md"],
         "job": s("docs/handover/worker-preface.md", "You are a worker:"),

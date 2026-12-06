@@ -43,7 +43,6 @@ describe('run', () => {
       summaryJq: '.title + " | " + .state',
       cacheRootOverride: dir,
     });
-    // jq tier silently falls through if jq missing; accept either jq result or last-line fallback
     expect(['PR-42 | open', '{"title":"PR-42","state":"open"}']).toContain(res.summary);
   });
 
@@ -70,8 +69,6 @@ describe('run', () => {
   });
 
   it('retry-on-exit eventually succeeds when fixture passes after N tries', async () => {
-    // Verify the retry path runs without erroring; since 'fail' always exits 1,
-    // after 3 attempts (1 initial + 2 retries) it still fails.
     const res = await run({
       tag: 'sandbox',
       cmd: ['node', fakeCli, 'fail'],
@@ -82,14 +79,13 @@ describe('run', () => {
   });
 
   it('retry-on-exit succeeds with file-counter fixture', async () => {
-    // Uses the 'retry' mode which succeeds on the 2nd attempt.
     const stateFile = join(dir, 'retry-state.txt');
     writeFileSync(stateFile, '0');
     const res = await run({
       tag: 'sandbox',
       cmd: ['node', fakeCli, 'retry'],
       retryOn: [1],
-      retryJitterMs: [0, 1], // near-zero jitter to keep test fast
+      retryJitterMs: [0, 1],
       cacheRootOverride: dir,
       env: { RETRY_STATE_FILE: stateFile },
     });
@@ -113,7 +109,6 @@ describe('run', () => {
     expect(res.summary).toBe('post-recovery-ok');
   });
 
-  // B10: tag path traversal
   it('throws on tag with path separator "/"', async () => {
     await expect(run({
       tag: 'foo/bar',
@@ -138,7 +133,6 @@ describe('run', () => {
     })).rejects.toThrow('invalid tag');
   });
 
-  // B11: empty cmd
   it('throws when cmd is empty array', async () => {
     await expect(run({
       tag: 'sandbox',
@@ -147,18 +141,16 @@ describe('run', () => {
     })).rejects.toThrow('cmd must be non-empty');
   });
 
-  // D9: retryJitterMs base >= cap — hoisted to top of run() before side effects
   it('throws when retryJitterMs base >= cap', async () => {
     await expect(run({
       tag: 'sandbox',
       cmd: ['node', fakeCli, 'fail'],
       retryOn: [1],
-      retryJitterMs: [500, 500], // base === cap
+      retryJitterMs: [500, 500],
       cacheRootOverride: dir,
     })).rejects.toThrow('retryJitterMs base must be < cap');
   });
 
-  // --no-cache regression
   it('--no-cache skips index entry write', async () => {
     const res = await run({
       tag: 'sandbox',
@@ -171,7 +163,6 @@ describe('run', () => {
     expect(existsSync(entryFile)).toBe(false);
   });
 
-  // Concurrent same-tag runs produce disjoint log offsets
   it('concurrent same-tag runs produce disjoint log offsets', async () => {
     const [r1, r2] = await Promise.all([
       run({ tag: 'sandbox', cmd: ['node', fakeCli, 'ok'], cacheRootOverride: dir }),
@@ -179,13 +170,11 @@ describe('run', () => {
     ]);
     const e1 = JSON.parse(readFileSync(join(dir, 'sandbox', 'index', `${r1.runId}.json`), 'utf8'));
     const e2 = JSON.parse(readFileSync(join(dir, 'sandbox', 'index', `${r2.runId}.json`), 'utf8'));
-    // Either e1 fully precedes e2 OR e2 fully precedes e1 — never overlapping
     const disjoint =
       (e1.logOffsetEnd <= e2.logOffsetStart) || (e2.logOffsetEnd <= e1.logOffsetStart);
     expect(disjoint).toBe(true);
   });
 
-  // bytesToClient must reflect the emitted (sliced) line, not the raw summary
   it('bytesToClient <= 200 even when summary is very long', async () => {
     const res = await run({
       tag: 'sandbox',
@@ -193,20 +182,16 @@ describe('run', () => {
       cacheRootOverride: dir,
     });
     expect(res.exitCode).toBe(0);
-    // The emitted line is `exit=0 | <summary> | run=<runId>`, capped to 200 chars.
     expect(res.bytesToClient).toBeLessThanOrEqual(200);
-    // And the cached index entry must agree.
     const entryFile = join(dir, 'sandbox', 'index', `${res.runId}.json`);
     const entry = JSON.parse(readFileSync(entryFile, 'utf8'));
     expect(entry.bytesToClient).toBeLessThanOrEqual(200);
     expect(entry.bytesToClient).toBe(res.bytesToClient);
   });
 
-  // SIGKILL → exitCode 137 (POSIX 128+9 convention)
   it.skipIf(process.platform === 'win32')(
     'SIGKILL kills the child and surfaces exitCode 137 (primitive verification)',
     async () => {
-      // Direct verification of the spawn primitive: code=null, signal=SIGKILL.
       const { spawn } = await import('node:child_process');
       const child = spawn(process.execPath, [fakeCli, 'sleep-forever'], {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -218,13 +203,11 @@ describe('run', () => {
       const { code, signal } = await exitPromise;
       expect(code).toBeNull();
       expect(signal).toBe('SIGKILL');
-      // Now verify the runner's mapping logic mirrors POSIX 128+signum:
       const mapped = code === null && signal === 'SIGKILL' ? 137 : (code ?? 1);
       expect(mapped).toBe(137);
     },
   );
 
-  // Higher-fidelity test: drive run() end-to-end with a child that SIGKILLs itself.
   it.skipIf(process.platform === 'win32')(
     'run() returns exitCode 137 when the spawned child receives SIGKILL',
     async () => {

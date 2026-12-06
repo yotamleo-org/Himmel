@@ -26,7 +26,10 @@ NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
          "bypass-result": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
          "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
          "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
-         "claude-only-clear": ("monitor", "scripts/cr/clear-review-marker.sh"),
+         "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
+         "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
+         "critic-floor-only": ("silent", "scripts/cr/critic-panel.sh"),
+         "failure-review": ("silent", "scripts/eval/worker-digest/failure_review.py"),
          "cadence:graph-key-*": ("escalate", "scripts/graphify/semantic-update.sh")}
 NAMED_PINNED = ["cadence:graph-key-*", "version-approval", "claude-only-clear"]
 METHOD3 = ["vault-stall", "vm-maintain-cadence", "graph-channel-publish", "librarian"]
@@ -462,6 +465,12 @@ done
 for c in monitor escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='denial-page']"
   lint_dirty "the quiet kind denial-page set to $c fails the lint (nobody acts on it, so it stays silent)" "denial-page must be silent" --table "$T/named-up.json" --only named
+done
+for k in afk-grant-approved critic-floor-only claude-only-clear failure-review; do
+  for c in monitor escalate; do
+    mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='$k']"
+    lint_dirty "the info-only $k set to $c fails the lint (it only records an outcome, so it stays silent)" "$k must be silent" --table "$T/named-up.json" --only named
+  done
 done
 for c in silent escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-result']"

@@ -34,7 +34,6 @@ fi
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$REPO_ROOT/scripts/lib/timeout-bin.sh"
 
-# Fixture: a host checkout with STUB secrets only (values are the word STUB).
 FIX="$WORK/host"
 mkdir -p "$FIX/.claude" "$FIX/sub/deep" "$FIX/.git/hooks" "$FIX/scripts"
 for f in .env .env.local sub/.env sub/deep/.env.production .claude/settings.local.json \
@@ -45,7 +44,6 @@ echo "KEY=placeholder" > "$FIX/.env.example"
 echo keep > "$FIX/keep.txt"
 echo keep > "$FIX/scripts/run.sh"
 
-# --- T1 RED control: the pre-fix (exclude-free) copy leaks; the scanner sees it
 PRE="$WORK/guest-prefix"; mkdir -p "$PRE"
 tar -C "$FIX" -cf - . | tar -C "$PRE" -xf -
 out=$(vm_guest_scan "$PRE" full 2>&1); rc=$?
@@ -55,7 +53,6 @@ else
   fail_case "T1 control could not fail (rc=$rc): $out"
 fi
 
-# --- T2 tar with the shared excludes carries no secret, keeps the rest
 TARX=(); while IFS= read -r _x; do TARX+=("$_x"); done < <(vm_guest_tar_excludes)
 GT="$WORK/guest-tar"; mkdir -p "$GT"
 tar -C "$FIX" "${TARX[@]}" -cf - . | tar -C "$GT" -xf -
@@ -68,7 +65,6 @@ for f in .env .env.local sub/.env sub/deep/.env.production .claude/settings.loca
   [ -e "$GT/$f" ] && fail_case "T2 $f crossed the boundary via tar"
 done
 
-# --- T2b the emitter must not change the caller's noglob state (either way)
 ( set -f; vm_guest_tar_excludes >/dev/null; case $- in *f*) exit 0 ;; *) exit 1 ;; esac )
 r_on=$?
 ( set +f; vm_guest_tar_excludes >/dev/null; case $- in *f*) exit 1 ;; *) exit 0 ;; esac )
@@ -77,7 +73,6 @@ if [ "$r_on" -eq 0 ] && [ "$r_off" -eq 0 ]; then
   pass "T2b tar-excludes emitter preserves the caller's noglob setting"
 else fail_case "T2b emitter clobbered noglob (kept-on rc=$r_on, kept-off rc=$r_off)"; fi
 
-# --- T3 rsync with the shared excludes (skipped loudly when rsync is absent)
 if command -v rsync >/dev/null 2>&1; then
   RSX=(); while IFS= read -r _x; do RSX+=("$_x"); done < <(vm_guest_rsync_excludes)
   GR="$WORK/guest-rsync"; mkdir -p "$GR"
@@ -87,7 +82,6 @@ if command -v rsync >/dev/null 2>&1; then
   else
     fail_case "T3 rsync+excludes left a secret: $(vm_guest_scan "$GR" full 2>&1)"
   fi
-  # a top-level FILE source argument is filtered too (the symmetry script's shape)
   GR2="$WORK/guest-rsync2"; mkdir -p "$GR2"
   rsync -a "${RSX[@]}" "$FIX/.env" "$FIX/keep.txt" "$GR2/"
   if [ ! -e "$GR2/.env" ] && [ -f "$GR2/keep.txt" ]; then
@@ -99,7 +93,6 @@ else
   echo "SKIP T3 rsync absent"
 fi
 
-# --- T4 profiles: env profile ignores *.local.json, full flags it; .env.example exempt
 ONLY="$WORK/only-local"; mkdir -p "$ONLY/.claude"
 echo x > "$ONLY/.claude/settings.local.json"; echo x > "$ONLY/.env.example"
 if vm_guest_scan "$ONLY" env >/dev/null 2>&1 && ! vm_guest_scan "$ONLY" full >/dev/null 2>&1; then
@@ -114,7 +107,6 @@ else
   fail_case "T4b env profile missed a nested .env"
 fi
 
-# --- T4c a SYMLINKED scan root must be followed (find without -H lists only the link)
 LNK_TGT="$WORK/link-target"; mkdir -p "$LNK_TGT/sub"; echo x > "$LNK_TGT/sub/.env"
 ln -s "$LNK_TGT" "$WORK/link-root"
 if ! vm_guest_scan "$WORK/link-root" env >/dev/null 2>&1; then
@@ -123,18 +115,13 @@ else
   fail_case "T4c a symlinked scan root passed as clean (secret hidden behind the link)"
 fi
 
-# --- TL0..TLn: himmelctl's own lane-profile file must not fail a full scan,
-# and the exemption must stay an allowlist of an inert shape (a fix that merely stopped
-# scanning *.local.json would pass TL1 and fail every control below).
 STUB_PROFILE='{"lanes": [], "profileAllowlist": [], "profileAllowlistScope": ["codex-exec","hermes-oneshot"]}'
-lane_fixture() {  # <name> <content> -> a clone-shaped root holding scripts/lanes/lanes.local.json
+lane_fixture() {
   local d="$WORK/lanes-$1"; mkdir -p "$d/scripts/lanes"
   printf '%s\n' "$2" > "$d/scripts/lanes/lanes.local.json"
   printf '%s' "$d"
 }
 D=$(lane_fixture stub "$STUB_PROFILE")
-# TL0: the fixture is the file that used to trip — the NAME alone flags it (RED control:
-# the pre-fix scan was exactly this find).
 if [ -n "$(find "$D" -name '*.local.json' ! -type d -print)" ]; then
   pass "TL0 control: the 117-byte inert profile is flagged by the NAME-only scan (the pre-fix behaviour)"
 else fail_case "TL0 fixture is not a *.local.json"; fi
@@ -142,7 +129,6 @@ if vm_guest_scan "$D" full >/dev/null 2>&1; then
   pass "TL1 GREEN: the inert lanes profile himmelctl writes no longer trips the full scan"
 else fail_case "TL1 the inert lanes profile still trips the full scan: $(vm_guest_scan "$D" full 2>&1)"; fi
 
-# T4e: the REAL producers (set-lane-override.mjs) emit shapes the scan accepts.
 if command -v node >/dev/null 2>&1; then
   PD="$WORK/lanes-producer"; mkdir -p "$PD/scripts/lanes"
   ( cd "$REPO_ROOT" && node --input-type=module -e '
@@ -153,7 +139,6 @@ if command -v node >/dev/null 2>&1; then
   if [ -s "$PD/scripts/lanes/lanes.local.json" ] && vm_guest_scan "$PD" full >/dev/null 2>&1; then
     pass "TL2 the wizard's own writer output ($(wc -c < "$PD/scripts/lanes/lanes.local.json") bytes) passes the full scan"
   else fail_case "TL2 writer output missing or flagged: $(cat "$PD/scripts/lanes/lanes.local.json" 2>&1)"; fi
-  # T4e2: pin — the closed vocabulary IS the set of wizard-owned registry ids.
   want=$(cd "$REPO_ROOT" && node -e 'console.log(require("./scripts/himmelctl/lib/adopter-profile.js").V1_LANES.map((l)=>l.registryId).sort().join(" "))' 2>&1)
   have=$(_vm_guest_inert_lanes_test | grep -o '(codex-exec|[a-z|-]*)' | head -1 | tr -d '()' | tr '|' '\n' | sort | tr '\n' ' ')
   if [ "$want " = "$have" ]; then pass "TL3 scan vocabulary == PROFILE_LANE_REGISTRY_IDS ($want)"
@@ -162,8 +147,7 @@ else
   echo "SKIP TL2/TL3 (no node on PATH — the producer + vocabulary pins were NOT verified)"
 fi
 
-# TLf..: controls that VARY the suspected cause — each still trips the full scan.
-must_trip() {  # <label> <root>
+must_trip() {
   if vm_guest_scan "$2" full >/dev/null 2>&1; then fail_case "TL$1 passed as clean (must trip the full scan)"
   else pass "TL$1 still trips the full scan"; fi
 }
@@ -173,39 +157,29 @@ must_trip "g a free-text value in the allowlist (credential-shaped id)" \
   "$(lane_fixture badid '{"lanes": [], "profileAllowlist": ["sk-live-0123456789abcdef"], "profileAllowlistScope": ["codex-exec"]}')"
 must_trip "h an id outside the closed vocabulary in a lane entry" \
   "$(lane_fixture badentry '{"lanes": [{"id": "haiku", "probe": {"kind": "never"}}]}')"
-# i: each fixture differs from the accepted base (p4: id codex-exec, kind "always", no extra
-# field) by EXACTLY ONE thing — a fixture carrying two invalid properties would keep tripping
-# on the other one if the scanner were loosened on the property under test.
 must_trip "i1 an invalid probe kind alone (\"env\", no extra field)" \
   "$(lane_fixture badkind '{"lanes": [{"id": "codex-exec", "probe": {"kind": "env"}}]}')"
 must_trip "i2 a VALID probe kind (\"always\") plus an extra field" \
   "$(lane_fixture badprobe '{"lanes": [{"id": "codex-exec", "probe": {"kind": "always", "name": "STUB"}}]}')"
 must_trip "j an empty / non-JSON file" "$(lane_fixture empty '')"
-# k: the SAME inert bytes at any other path are still a hit — the exemption is path-exact.
 K1="$WORK/lanes-otherpath"; mkdir -p "$K1/.claude" "$K1/scripts/lanes"
 printf '%s\n' "$STUB_PROFILE" > "$K1/.claude/settings.local.json"
 must_trip "k1 inert bytes at .claude/settings.local.json" "$K1"
 K2="$WORK/lanes-othername"; mkdir -p "$K2/scripts/lanes"
 printf '%s\n' "$STUB_PROFILE" > "$K2/scripts/lanes/other.local.json"
 must_trip "k2 inert bytes at scripts/lanes/other.local.json" "$K2"
-# l: a symlink named lanes.local.json is not a regular file.
 L1="$WORK/lanes-symlink"; mkdir -p "$L1/scripts/lanes"
 printf '%s\n' "$STUB_PROFILE" > "$L1/real.json"; ln -s ../../real.json "$L1/scripts/lanes/lanes.local.json"
 must_trip "l a symlink named lanes.local.json" "$L1"
-# m: the size cap — an accepted shape padded past 1 KiB is refused, not parsed.
 M1=$(lane_fixture big "$STUB_PROFILE"); head -c 2048 /dev/zero | tr '\0' ' ' >> "$M1/scripts/lanes/lanes.local.json"
 must_trip "m an inert shape padded past 1 KiB" "$M1"
-# o: whitespace is allowed BETWEEN tokens only — inside a closed-vocabulary string it is
-# not (the panel's codex-1: stripping every space would let "codex- exec" read as "codex-exec").
 must_trip "o1 a space inside a vocabulary string (\"codex- exec\")" \
   "$(lane_fixture innerspace '{"lanes": [], "profileAllowlist": ["codex- exec"]}')"
 must_trip "o2 a tab inside a vocabulary string" \
   "$(lane_fixture innertab "$(printf '{"lanes": [], "profileAllowlist": ["codex\texec"]}')")"
 must_trip "o3 a space padding a vocabulary string (\" codex-exec\")" \
   "$(lane_fixture padspace '{"lanes": [], "profileAllowlist": [" codex-exec"]}')"
-# p: the formatting variants the real consumers/writers produce still pass (no regression
-# from making the whitespace structural): compact, indent-2 multi-line, CRLF.
-must_pass() {  # <label> <root>
+must_pass() {
   if vm_guest_scan "$2" full >/dev/null 2>&1; then pass "TL$1 passes the full scan"
   else fail_case "TL$1 flagged: $(vm_guest_scan "$2" full 2>&1)"; fi
 }
@@ -217,13 +191,11 @@ must_pass "p3 CRLF line endings" \
   "$(lane_fixture crlf "$(printf '{\r\n  "lanes": [],\r\n  "profileAllowlist": []\r\n}')")"
 must_pass "p4 the base of the i1/i2 pair: a lane entry with a valid probe and no extra field" \
   "$(lane_fixture okprobe '{"lanes": [{"id": "codex-exec", "probe": {"kind": "always"}}]}')"
-# n: the env profile is untouched (still ignores every *.local.json).
 if vm_guest_scan "$(lane_fixture envprof '{"lanes": [], "token": "STUB"}')" env >/dev/null 2>&1; then
   pass "TLn env profile still ignores *.local.json"; else fail_case "TLn env profile changed"; fi
 
 # shellcheck disable=SC2317,SC2329  # invoked indirectly by vm_guest_assert_clean
 local_runner_early() { bash -c "$1"; }
-# --- T4d a root containing a SPACE is quoted, scanned, and still flags a leak
 SPD="$WORK/sp ace/tree"; mkdir -p "$SPD/sub"; echo x > "$SPD/sub/.env"
 SPC="$WORK/sp ace/clean"; mkdir -p "$SPC"; echo keep > "$SPC/keep.txt"
 if ! vm_guest_scan "$SPD" env >/dev/null 2>&1 && vm_guest_scan "$SPC" env >/dev/null 2>&1; then
@@ -234,9 +206,6 @@ if vm_guest_assert_clean local_runner_early "$SPC" full >/dev/null 2>&1 \
   pass "T4d2 assert_clean works through a runner on a spaced root"
 else fail_case "T4d2 assert_clean on a spaced root wrong"; fi
 
-# --- T4e nested DIRECTORY symlinks are followed. NB: the fixtures live
-# under $WORK, so a TMPDIR inside a skipped system tree (/var, /usr, ...) would
-# legitimately be bounded out and fail here.
 NST_T="$WORK/nest-target"; mkdir -p "$NST_T/proj"; echo x > "$NST_T/proj/.env"
 NST_R="$WORK/nest-root"; mkdir -p "$NST_R/home"; ln -s "$NST_T" "$NST_R/home/checkout"
 out=$(vm_guest_scan "$NST_R" env 2>&1); rc=$?
@@ -244,7 +213,6 @@ if [ "$rc" -ne 0 ] && grep -q '/proj/\.env$' <<< "$out"; then
   pass "T4e a .env behind a nested directory symlink is flagged"
 else fail_case "T4e nested symlinked dir passed as clean (rc=$rc): $out"; fi
 
-# --- T4f two hops: root -> a -> b, the secret sits behind the SECOND link
 HOP_B="$WORK/hop-b"; mkdir -p "$HOP_B"; echo x > "$HOP_B/.env.prod"
 HOP_A="$WORK/hop-a"; mkdir -p "$HOP_A"; ln -s "$HOP_B" "$HOP_A/next"
 HOP_R="$WORK/hop-root"; mkdir -p "$HOP_R"; ln -s "$HOP_A" "$HOP_R/first"
@@ -252,7 +220,6 @@ if ! vm_guest_scan "$HOP_R" env >/dev/null 2>&1; then
   pass "T4f a .env two symlink hops away is flagged"
 else fail_case "T4f a two-hop symlinked secret passed as clean"; fi
 
-# --- T4g loops terminate: a link to an ancestor, and two dirs linking each other
 LP="$WORK/loop-root"; mkdir -p "$LP/a" "$LP/b"; echo keep > "$LP/a/keep.txt"
 ln -s "$LP" "$LP/a/up"; ln -s "$LP/b" "$LP/a/to-b"; ln -s "$LP/a" "$LP/b/to-a"
 # shellcheck disable=SC2016  # the -c script is meant to expand in the child
@@ -261,15 +228,12 @@ if [ "$lp_rc" -eq 0 ] && [ -z "$lp_out" ]; then
   pass "T4g symlink loops (ancestor link, mutual links) terminate clean"
 else fail_case "T4g loop scan did not finish clean (rc=$lp_rc): $lp_out"; fi
 
-# --- T4h file links and dangling links are not directories: nothing to follow
 FL="$WORK/filelink-root"; mkdir -p "$FL"; echo keep > "$FL/plain.txt"
 ln -s "$FL/plain.txt" "$FL/flink"; ln -s "$WORK/no-such-target" "$FL/dangling"
 if vm_guest_scan "$FL" env >/dev/null 2>&1; then
   pass "T4h file symlinks and dangling symlinks do not fail or flag the scan"
 else fail_case "T4h file/dangling symlink broke the scan: $(vm_guest_scan "$FL" env 2>&1)"; fi
 
-# --- T4i the bound: a link into a system tree is NOT followed (never scan /usr, /proc, ...)
-# find is wrapped on PATH to log every start dir; the OK link is the positive control.
 FSTUB="$WORK/findstub"; mkdir -p "$FSTUB"
 REAL_FIND=$(command -v find)
 cat > "$FSTUB/find" <<EOS
@@ -289,7 +253,6 @@ if [ "$bnd_rc" -eq 0 ] && grep -q -- "^-H $(cd -P "$BND_OK" && pwd -P) " "$WORK/
   pass "T4i links into /usr, /proc and / are not followed; a normal link target is scanned"
 else fail_case "T4i bound wrong (rc=$bnd_rc): $bnd_out; log: $(head -8 "$WORK/find.log")"; fi
 
-# --- T4j an unreadable link target fails CLOSED (never a silent clean)
 if [ "$(id -u)" -ne 0 ]; then
   DN_T="$WORK/deny-target"; mkdir -p "$DN_T/locked"; chmod 000 "$DN_T/locked"
   DN_R="$WORK/deny-root"; mkdir -p "$DN_R"; ln -s "$DN_T" "$DN_R/link"
@@ -300,7 +263,6 @@ if [ "$(id -u)" -ne 0 ]; then
   else fail_case "T4j unreadable symlink target did not fail closed (rc=$dn_rc): $dn_out"; fi
 else echo "SKIP T4j running as root (chmod 000 does not deny)"; fi
 
-# --- T4k a skipped nested link is VISIBLE (read-only `scan-skipped:` note, counted), never a refusal
 sk_cmd=$(vm_guest_scan_cmd "$FL" env)
 sk_raw=$(sh -c "$sk_cmd" 2>&1 >/dev/null); sk_rc=$?
 sk_std=$(sh -c "$sk_cmd" 2>/dev/null)
@@ -324,9 +286,6 @@ if vm_guest_assert_clean local_runner_early "$FL" env >/dev/null 2>&1; then
   pass "T4k5 assert_clean is not refused by skip notes alone"
 else fail_case "T4k5 assert_clean refused a tree with only skipped links"; fi
 
-# --- T4l a link whose target sits behind an UNSEARCHABLE ancestor cannot be
-# inspected: it is reported `scan-unscanned:` and the scan REFUSES (fail closed), while a
-# plain dangling link beside the same fixture still does not refuse (T4l2, the control)
 if [ "$(id -u)" -ne 0 ]; then
   UNS="$WORK/unsearchable"; UNL="$WORK/unsearch-root"; mkdir -p "$UNS/inner" "$UNL"; : > "$UNS/inner/.env"
   ln -s "$UNS/inner" "$UNL/behind"; ln -s "$WORK/no-such-target" "$UNL/dangling"
@@ -345,18 +304,14 @@ if [ "$(id -u)" -ne 0 ]; then
   else fail_case "T4l2 a plain dangling link refused or went unreported (rc=$ud_rc): $ud_raw"; fi
 else echo "SKIP T4l running as root (chmod 000 does not deny)"; fi
 
-# --- T4o (judge NO-GO on 03aa2ca9) the walk must not lose what the kernel would
-# refuse: a trailing-newline target, a resolved path at PATH_MAX, a trailing slash on a file, a
-# dangling link as a MIDDLE component, a chained hop, and a hop loop. Every link sits alone in
-# its own scanned root; the locked dir and the intermediate links live OUTSIDE it.
 if [ "$(id -u)" -ne 0 ]; then
   N4="$WORK/t4n"; mkdir -p "$N4/out/locked" "$N4/open"; : > "$N4/out/locked/secret"; : > "$N4/open/file"
   chmod 000 "$N4/out/locked"
-  t4n_check() {   # <case> <refuse|skip> <link-target>
+  t4n_check() {
     local r="$N4/r-$1" raw rc got
     mkdir -p "$r"
     if ! ln -s "$3" "$r/L" 2>/dev/null; then echo "SKIP T4o $1 cannot create the fixture link here"; return 0; fi
-    if [ "${4:-}" = exact ]; then   # byte-exact: $(readlink) strips trailing newlines everywhere, so a sentinel decides
+    if [ "${4:-}" = exact ]; then
       got=$(readlink "$r/L"; printf x)
       if [ "$got" != "$3"$'\n'x ]; then
         echo "SKIP T4o $1 the platform did not store the target byte-exactly; readlink returned: $(printf %s "${got%x}" | od -An -tx1 | tr -s ' \n' ' ')"; return 0
@@ -375,7 +330,7 @@ if [ "$(id -u)" -ne 0 ]; then
   t4n_check newline refuse "$nl_tgt" exact
   pad=""; i=0; while [ "$i" -lt 2030 ]; do pad="$pad./"; i=$((i+1)); done
   if ! ln -s "${pad}../out/locked/secret" "$N4/probe-long" 2>/dev/null; then
-    pad=""; i=0; while [ "$i" -lt 490 ]; do pad="$pad./"; i=$((i+1)); done   # macOS: symlink targets top out at 1024
+    pad=""; i=0; while [ "$i" -lt 490 ]; do pad="$pad./"; i=$((i+1)); done
   fi
   t4n_check pathmax refuse "${pad}../out/locked/secret"
   t4n_check trailing-slash-file refuse "$N4/open/file/"
@@ -388,8 +343,6 @@ if [ "$(id -u)" -ne 0 ]; then
   chmod 755 "$N4/out/locked"
 else echo "SKIP T4o running as root (chmod 000 does not deny)"; fi
 
-# --- T4m an inherited CDPATH must not redirect a RELATIVE root: cd would
-# resolve 'a b' through CDPATH and print the dir, so d became two lines (or the wrong dir)
 CDB="$WORK/cdpath/base"; CDO="$WORK/cdpath/other"; mkdir -p "$CDB/a b" "$CDO/a b" "$CDB/c d" "$CDO/c d"
 : > "$CDB/a b/.env"; : > "$CDO/c d/.env"
 cd_hit=$(cd "$CDB" && CDPATH="$CDO" sh -c "$(vm_guest_scan_cmd 'a b' env)" 2>&1); cd_hrc=$?
@@ -398,8 +351,6 @@ if [ "$cd_hrc" -eq 0 ] && [ "$cd_hit" = "$(cd -P "$CDB/a b" && pwd -P)/.env" ] &
   pass "T4m a relative root is resolved against the cwd, never through CDPATH"
 else fail_case "T4m CDPATH redirected a relative root: hit(rc=$cd_hrc)=[$cd_hit] clean(rc=$cd_crc)=[$cd_cln]"; fi
 
-# --- T4n shared link targets are scanned ONCE: layers k=1..10, each holding
-# two directory links to the next, scanned the innermost layer 2^10 times (a hang)
 LAY="$WORK/layers"; mkdir -p "$LAY/L10"; : > "$LAY/L10/keep.txt"
 for k in 9 8 7 6 5 4 3 2 1 0; do
   mkdir -p "$LAY/L$k"; ln -s "$LAY/L$((k + 1))" "$LAY/L$k/a"; ln -s "$LAY/L$((k + 1))" "$LAY/L$k/b"
@@ -412,7 +363,6 @@ if [ "$lay_rc" -eq 0 ] && [ -z "$lay_out" ] && [ "$lay_n" -eq 1 ]; then
   pass "T4n a 10-layer shared-target fixture scans the innermost layer once (not 2^10)"
 else fail_case "T4n shared targets rescanned: innermost scanned $lay_n time(s) (rc=$lay_rc): $(printf '%s' "$lay_out" | head -3)"; fi
 
-# --- T5 fail closed: missing root, unsafe root text, unknown profile
 if ! vm_guest_scan "$WORK/does-not-exist" env >/dev/null 2>&1; then
   pass "T5 scan of a missing root fails closed"
 else fail_case "T5 missing root passed the scan"; fi
@@ -426,13 +376,11 @@ else fail_case "T5b an unsafe root was accepted"; fi
 if ! vm_guest_scan "$GT" bogus >/dev/null 2>&1; then
   pass "T5c unknown profile refused"
 else fail_case "T5c unknown profile accepted"; fi
-# A leading-hyphen root becomes a find EXPRESSION (-quit scans nothing, -delete deletes).
 hy_ok=1
 for r in -quit -delete -H; do vm_guest_scan_cmd "$r" env >/dev/null 2>&1 && hy_ok=0; done
 if [ "$hy_ok" -eq 1 ]; then pass "T5d leading-hyphen scan roots refused"
 else fail_case "T5d a leading-hyphen scan root was accepted (find option injection)"; fi
 
-# --- T6 vm_guest_assert_clean via a runner (the guest stand-in is a local bash)
 # shellcheck disable=SC2317,SC2329  # invoked indirectly by vm_guest_assert_clean
 local_runner() { bash -c "$1"; }
 if vm_guest_assert_clean local_runner "$GT" full >/dev/null 2>&1; then
@@ -447,10 +395,6 @@ if ! vm_guest_assert_clean dead_runner "$GT" full >/dev/null 2>&1; then
   pass "T6c assert_clean: unreachable guest (runner rc 255) fails closed"
 else fail_case "T6c unreachable guest treated as clean"; fi
 
-# --- T7 the tracked callers use the shared boundary (RED before wiring)
-# Stub ssh + rsync on PATH; run the caller against the REAL repo and inspect
-# what it would have transferred. ssh is the guest stand-in: it logs the command
-# and, for the scan command, emits STUB_LEAK when asked.
 STUB="$WORK/stubbin"; mkdir -p "$STUB"
 cat > "$STUB/ssh" <<'EOS'
 #!/usr/bin/env bash
@@ -476,10 +420,9 @@ exit 0
 EOS
 chmod +x "$STUB"/ssh "$STUB"/rsync "$STUB"/scp
 
-run_caller() { # $1=script $2=leak-or-empty ; args after: the script's args
+run_caller() {
   local script="$1" leak="$2"; shift 2
   : > "$WORK/stub.log"; rm -f "$WORK/stub.log.tarfail" "$WORK/stub.log.tar"
-  # Fresh $HOME so nothing real is read; stubs win on PATH.
   PATH="$STUB:$PATH" STUB_LOG="$WORK/stub.log" STUB_LEAK="$leak" STUB_NO_GUEST_RSYNC="${STUB_NO_GUEST_RSYNC:-}" STUB_FAIL_FIRST_TAR="${STUB_FAIL_FIRST_TAR:-}" STUB_RSYNC_RC="${STUB_RSYNC_RC:-0}" HOME="$WORK/home" \
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 60} bash "${CALLER_ROOT:-$REPO_ROOT}/$script" "$@" </dev/null >"$WORK/caller.out" 2>&1
   echo $?
@@ -505,15 +448,12 @@ else
   fail_case "T7c symmetry script ran on a leaked guest (rc=$rc)"
 fi
 
-# scp fallback (guest without rsync): must be a filtered tar pipe, not scp -r
 STUB_NO_GUEST_RSYNC=1; rc=$(run_caller scripts/test-install-symmetry-vm.sh ""); STUB_NO_GUEST_RSYNC=
 if [ "$rc" -eq 0 ] && ! grep -q '^SCP .* -r ' "$WORK/stub.log" && grep -qE '^SSH .*tar .*-xf -' "$WORK/stub.log"; then
   pass "T7f no-rsync guest: symmetry script stages via tar pipe, not scp -r"
 else
   fail_case "T7f no-rsync fallback failed or still unfiltered (rc=$rc): $(grep -E '^(SCP|SSH .*tar)' "$WORK/stub.log")"
 fi
-# The tar listing is what the host's real tar piped to the (stub) guest; the rsync
-# check reads the sources it was handed. The secret excludes must stay in force on both.
 STAGE_NEED="scripts docs/setup/settings-template.json docs/setup/user-scope-claude-md-template.md marketplace/plugins/claude-hud/config/himmel-config.json"
 rc=$(run_caller scripts/test-install-symmetry-vm.sh "")
 rs_miss=""; for p in $STAGE_NEED; do grep -qF "/./$p" <<< "$(grep '^RSYNC' "$WORK/stub.log")" || rs_miss="$rs_miss $p"; done
@@ -538,12 +478,8 @@ if [ "$u_n" -ge 3 ] && [ -z "$u_miss" ]; then
   pass "T7o all $u_n repo-root reads of the test-uninstall parts are staged by the driver"
 else fail_case "T7o the test-uninstall parts read $u_n repo-root path(s); not staged:${u_miss:- none}"; fi
 
-# luna-upgrade: run against the real template dir (it exists in-repo)
 TMPL_ARGS=()
 rc=$(run_caller scripts/test-luna-upgrade-vm.sh "" "${TMPL_ARGS[@]+"${TMPL_ARGS[@]}"}")
-# The stub guest cannot run the upgrade body, so the script ends on its own
-# vacuity floor (rc=1). Reaching that floor proves the run got PAST staging and
-# the clean-guest scan; an early failure or a REFUSING would not print it.
 if grep -q 'assertions ran (floor' "$WORK/caller.out" && ! grep -q 'REFUSING' "$WORK/caller.out"; then
   pass "T7h clean luna-upgrade run passes staging + scan (ends only on the stub guest's vacuity floor)"
 else
@@ -561,8 +497,6 @@ else
   fail_case "T7e luna-upgrade script ran on a leaked guest (rc=$rc)"
 fi
 
-# A failed stage transfer must STOP the run (set -uo pipefail has no errexit, and
-# a later succeeding pipeline used to mask an earlier failed one).
 for script in scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh; do
   short=${script##*/}
   STUB_NO_GUEST_RSYNC=1 STUB_FAIL_FIRST_TAR=1; rc=$(run_caller "$script" ""); STUB_NO_GUEST_RSYNC='' STUB_FAIL_FIRST_TAR=''
@@ -575,18 +509,11 @@ for script in scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.s
   else fail_case "T7k $short ran on past a failed rsync (rc=$rc): $(tail -2 "$WORK/caller.out")"; fi
 done
 
-# The exclusion list itself must be in force BEFORE any copy: a missing/unreadable
-# helper, or one that yields an empty list, must stop the caller with nothing copied
-# (with empty excludes the secrets would already be in the guest when the post-copy
-# assert fires). CALLER_ROOT points the caller at a private tree it derives its
-# REPO from, so the helper can be removed or blanked without touching the real one.
 for script in scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh; do
   short=${script##*/}
   for variant in missing empty; do
     nh="$WORK/nohelper-$variant"; mkdir -p "$nh/scripts/lib"
     cp "$REPO_ROOT/$script" "$nh/$script"
-    # luna-upgrade exits early without its template; give the private tree one so
-    # the run reaches the staging code (otherwise this control is vacuous).
     mkdir -p "$nh/templates/luna-second-brain/scripts"; : > "$nh/templates/luna-second-brain/scripts/upgrade.sh"
     if [ "$variant" = empty ]; then
       printf 'vm_guest_rsync_excludes() { :; }\nvm_guest_tar_excludes() { :; }\nvm_guest_assert_clean() { return 0; }\n' > "$nh/scripts/lib/vm-guest-excludes.sh"

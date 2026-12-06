@@ -30,7 +30,6 @@ cmd_run() {
     primary="$(resolve_primary)" || return 2
     [ -n "$repo" ] || repo="$primary"
     if [ -z "$snyk_dir" ]; then
-        # Same bucket as snyk-scan.sh; read the existing report, never invoke the scanner.
         # shellcheck source=../lib/handover-path.sh
         . "$SCRIPT_DIR/../lib/handover-path.sh" || return 2
         # shellcheck source=../lib/go-gate.sh
@@ -343,8 +342,6 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# The edit steps run under crontab_locked_rmw on the table it just read;
-# $force and $entry are cmd_arm's locals, visible because cmd_arm is on the call stack.
 arm_edit() {
     [ -z "$(cron_entry)" ] || [ "$force" -eq 1 ] || return 3
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; }

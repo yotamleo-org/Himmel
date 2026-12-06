@@ -1,8 +1,8 @@
 # Harness compatibility — running himmel under Codex (and beyond)
 
 > **Platform tier:** Windows is dropped and its PowerShell twins are
-> removed. Linux and macOS are the **Supported**
-> tier, see the [README support matrix](../../README.md#support-matrix). New scripts
+> removed. Linux is **Supported** and macOS is **Beta**, see the
+> [README support matrix](../../README.md#support-matrix). New scripts
 > target bash (still bash 3.2-safe, for macOS). Windows
 > content below is kept as history.
 
@@ -19,33 +19,32 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 
 > **Per-lane parity?** The living lane-parity index (invariant guard set + lane x dimension table, the successor to this doc's Codex-centric frame) is in [`lane-parity.md`](lane-parity.md).
 
-> **Status:** the **Codex** column is triple-validated (openai/codex source +
-> context7 `/openai/codex` v0.75.0 + official docs, 2026-06-21). The
-> **Cursor / Copilot** columns were audited 2026-06-21
-> (official docs + superpowers' shipped cross-harness manifests); a few cells with
-> no authoritative source are marked *unverified* inline.
+> **Status:** the **Codex** column was validated against the openai/codex
+> source, context7 `/openai/codex` and the official docs. The **Grok Build /
+> Copilot** columns come from the official docs and superpowers' shipped
+> cross-harness manifests; a few cells with no authoritative source are marked
+> *unverified* inline.
 >
-> **Cursor became Grok Build (operator, 2026-11-30).** The station runs Grok
-> Build 3.32.23, the same app renamed (its `product.json` keeps the old
-> internal name, it installs to `/usr/share/cursor/` and it keeps
-> `~/.cursor`). The Grok Build column and deep-dive below carry the
-> 2026-06-21 audit of that app, not re-run.
->
-> This doc is the deliverable of the multi-harness support effort. The ports it
-> recommends are the guardrail hook port, AGENTS.md generation, the
-> Cursor / Copilot audit and per-critic prompt adaptation. The audit
-> spawned follow-ups: Cursor hooks, a rejected Hermes CR-skill integration,
-> soft-deferred Copilot ports, and Codex where-are-we/status context.
-> Selective Codex command/skill ports, including `pr-check`, are now their own
-> track.
+> **Cursor became Grok Build.** The station runs the same app renamed (its
+> `product.json` keeps the old internal name, it installs to
+> `/usr/share/cursor/` and it keeps `~/.cursor`). The Grok Build column and
+> deep-dive below carry an earlier audit of that app, not re-run.
 
 ## Frame matrix
 
-- **Gemini via Antigravity T3:** use generated `AGENTS.md` and the concise
-  `.agents/rules/himmel-lane.md` adaptation (`trigger: always_on` YAML required).
-  A tracked root `GEMINI.md` is refused by `generate.mjs --check` to prevent
-  duplicate injection. The warning budget is 24000 bytes; regenerate after
-  changing `CLAUDE.md` or the preamble.
+- Codex and trusted Grok share the root `AGENTS.md`. Trusted Grok also loads
+  `CLAUDE.md` through Claude compatibility. Codex uses `~/.codex/AGENTS.md`
+  for personal rules. Grok supports `~/.grok/AGENTS.md`.
+- Antigravity loads `AGENTS.md` plus the short root `GEMINI.md`. In standalone
+  Gemini CLI, the latter directs the agent to read the shared rules if they
+  were absent at startup. With `--scope user --with-user-rules` adopters receive one managed user block in
+  `~/.gemini/GEMINI.md`.
+
+Tiers: Claude Code is the primary harness and Codex is supported through hooks
+plus `AGENTS.md` (the README support matrix names only those two).
+Antigravity (T3 Code), Grok Build and Copilot CLI are experimental: operator-run
+with no support promise, and Copilot CLI is soft-deferred (see below). A cell
+for them records what the harness does, not a tier.
 
 | Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|
@@ -66,9 +65,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 
 **Headline.** Two facts dominate the port decisions:
 1. **The rule file is nearly free.** **Codex, Copilot CLI, and Grok Build read
-   `AGENTS.md`** — so the generated repo `AGENTS.md` now carries
-   himmel's rules for those harnesses, with freshness enforced by the
-   `agents-md-fresh` gate.
+   `AGENTS.md`**, which is maintained directly in the repository.
 2. **Skills + subagents are near drop-in; hooks are not.** Grok Build and Copilot
    read `.claude/skills` and `.claude/agents` directly, so himmel's skills +
    subagents largely carry. But each harness's **hook schema differs** —
@@ -96,12 +93,7 @@ and rest on the harness naming the file, except Claude's project `MEMORY.md` and
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
 
-| Row | Loads at turn 0 | Does not load | SessionStart hook can return context | Probe (id, version) |
-|---|---|---|---|---|
-| **turn-0 load: Claude Code** | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's auto-memory `MEMORY.md` | `AGENTS.md` (with a `CLAUDE.md` present; an `AGENTS.md`-only repo was not probed), `AGENT.md`, `GEMINI.md`, `.grok/rules/*.md`, `.agents/rules/*.md` | Yes: `additionalContext` reached the model | session `b2b2bf4a-c374-470a-9f82-cc1782e29b2f`, claude-code 2.1.333 |
-| **turn-0 load: Codex** | `AGENTS.md`; `~/.codex/AGENTS.md` | `CLAUDE.md` (negative control) and every other candidate; no `~/.codex/RTK.md` text | **Unproven**: no hook ran in this probe | no session: `codex debug prompt-input` (model-visible turn-0 input, no hooks run), output sha256 `870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09`, codex-cli 0.172.0 |
-| **turn-0 load: Grok** (folder trusted) | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md`; `~/.claude/CLAUDE.md` (no canary: from `grok inspect` and the session's own report); its two `~/.grok/memory-v2/` `MEMORY.md` indexes (no canary: the session's own report) | `GEMINI.md`, `.agents/rules/*.md` | **Unproven**: both hooks fired and their `additionalContext` did not reach the model; a top-level `systemMessage`, the only field Grok's hook guide says it reads on SessionStart, was not probed | session `a87a3261-67ae-4f25-93fe-5731e09f2f23`, grok 2.0.6 |
-| **turn-0 load: Antigravity** | In a checkout and in a T3-shaped home: `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (`trigger: always_on`). The T3-shaped home also loads its own `AGENTS.md` and `GEMINI.md`, which T3 links from `~/.gemini` | Every `CLAUDE.md` form, `.claude/rules/*.md`, `AGENT.md`, `.grok/rules/*.md` | Yes, as `{"injectSteps":[{"ephemeralMessage":"..."}]}` (proven in the ACP session). A `hookSpecificOutput` reply is refused (seen in the checkout session) | checkout: conversation `34cef91e-e93a-459e-af88-148767f98adc`, agy 1.5.20; T3-shaped home (T3's `agy acp` spawn shape, not a live T3 thread): session `77f459ec-97ae-44dd-86dc-ea986850eab6`, ACP server 1.5.21 |
+Per harness (files loaded, files not loaded, whether a SessionStart hook can return context, probe id and version): `harnesses` and `rows` in [`policy/load-map.json`](../../policy/load-map.json).
 
 ## T3 harness configuration paths
 
@@ -232,25 +224,19 @@ PreToolUse contract mirrors Claude Code's:
 - **env vars:** Codex injects `CLAUDE_PLUGIN_ROOT` **and** `PLUGIN_ROOT` for
   **plugin** hooks ("for OOTB compat with existing plugins"). It does **not**
   inject a project-dir var for project hooks — `cwd` arrives via stdin JSON.
-- **execution:** Codex source falls back to `cmd.exe /C` (Windows) / `$SHELL -lc`
-  (Unix) when no shell is configured, but **live on Windows (0.149.0, 2026-08-21)
-  every hook ran as `pwsh.exe -NoProfile -Command "<command>"`** — see the
+- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
   Windows-runner subsection below for the two traps that follow. A hook entry may
   carry `commandWindows` (alias `command_windows`) as a per-platform override.
 
 <!-- mem:ee5e4645b352 -->
-**The bugs (3 — the third found only by live verification).** himmel's original
-hand-ported `.codex/hooks.json` used `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…`,
-which fails on Windows under Codex because (1) `$CLAUDE_PROJECT_DIR` is **unset**
-for project hooks → path resolves to `/scripts/hooks/…`; and (2) bare `bash` via
-`cmd.exe` hits the **WSL `System32\bash.exe` stub trap** (can't read `C:/`, exit
-127). A live `codex exec` run (codex-cli **0.141.0**, 2026-06-21) surfaced a
-third, deeper one: (3) himmel guardrails signal a block by **exiting 2** (Claude
-convention), but **Codex does not act on exit 2** — it blocks a tool call ONLY
-on a JSON `{"hookSpecificOutput":{"permissionDecision":"deny",…}}` on stdout. A
-guardrail that merely exits 2 is reported as a *failed (non-blocking)* hook and
-**the tool call proceeds**. So even with the path bugs fixed, the guardrails
-would *fire but never block*.
+**Why an adapter exists.** himmel's guardrails signal a block by **exiting 2**
+(Claude convention), but **Codex does not act on exit 2** — it blocks a tool
+call ONLY on a JSON `{"hookSpecificOutput":{"permissionDecision":"deny",…}}` on
+stdout. A guardrail that merely exits 2 is reported as a *failed (non-blocking)*
+hook and **the tool call proceeds**: the guardrails would *fire but never
+block*. Separately, `$CLAUDE_PROJECT_DIR` is **unset** for project hooks, so a
+hand-written `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…` resolves to
+`/scripts/hooks/…`.
 
 **The fix.** Tracked
 `.codex/hooks.json` routes `command` through `.codex/run-hook.sh --sandbox`,
@@ -281,54 +267,47 @@ emits it; a live Codex runtime probe of the auto-arm path (does Codex honour
 additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
-`hookEventName` const stays valid), exit 0. This is what
-`auto-arm-on-subagent-cap.sh` (the lone PostToolUse guardrail) needs: it arms a resume + writes a snapshot during
-execution, then exits 2 only to feed its "write a handover now" message to the
-model — previously the adapter mistranslated that to a **bogus PreToolUse deny**
-(wrong event, and a permission gate for a tool that already ran).
+`hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
+lone PostToolUse guardrail) needs this: it arms a resume and writes a snapshot
+during execution, then exits 2 only to feed its "write a handover now" message
+to the model.
 
 **Warn-only SessionStart/UserPromptSubmit wiring.** Three warn-only
 SessionStart hooks (`inject-initiative`, `inject-where-are-we`,
 `inject-doc-freshness`) are wired into `.codex/hooks.json` SessionStart via
-the platform wrappers with `--sandbox`, alongside `check-update-available`. Because these hooks
-deliver their `<system-reminder>` on **stdout at exit 0** (not exit 2), the
-adapter now wraps such a hook's output into the SAME
+the platform wrappers with `--sandbox`, alongside `check-update-available`.
+These hooks deliver their `<system-reminder>` on **stdout at exit 0** (not exit
+2), so the adapter wraps such a hook's output into the SAME
 `hookSpecificOutput.additionalContext` JSON channel. The wrap is **gated on the
 event** (`hook_event_name ∈ {SessionStart, UserPromptSubmit}`), NOT on the exit
-code: it captures the combined output and always exits 0 (exit-0 stdout AND a
-defensive exit-2's stderr both funnel to additionalContext — there is no deny
-path for these no-permission-gate events). Event-gating means it never touches
-the PreToolUse/PostToolUse path, which does NOT pass a guardrail's
-stdout through either: Codex rejects a Claude `permissionDecision:"allow"`/
-`updatedInput` envelope outright, so an allow from `auto-approve-safe-bash` (or
-the Claude-only `rtk-hook-guard`) is swallowed — a correct no-op, since Codex's
-own approval/sandbox model already governs the call; only a BLOCK reaches Codex,
-as deny JSON. Raw stdout is NOT a reliable Codex context channel (the JSON
-`additionalContext` field is — same reasoning as the 565 exit-2 path), so the
-wrap is correct-by-construction whether or not Codex also honours raw stdout.
+code: it captures the combined output and always exits 0 (there is no deny
+path for these no-permission-gate events). It never touches the
+PreToolUse/PostToolUse path, which does NOT pass a guardrail's stdout through
+either: Codex rejects a Claude `permissionDecision:"allow"`/`updatedInput`
+envelope outright, so an allow from `auto-approve-safe-bash` (or the
+Claude-only `rtk-hook-guard`) is swallowed — a correct no-op, since Codex's own
+approval/sandbox model already governs the call. Raw stdout is NOT a reliable
+Codex context channel (the JSON `additionalContext` field is).
 **Verification scope:** the fixture
 (`scripts/hooks/test-codex-sessionstart-hooks.sh`) proves the adapter emits the
 `additionalContext` JSON end-to-end through `run-hook.sh`; a **live Codex
 SessionStart probe** (does Codex inject that additionalContext into the model at
-session start?) remains pending — the same open follow-up as the 565 PostToolUse
-probe, and it also retroactively covers the pre-existing `check-update-available`
-wiring. Two operational notes: (a) adding hooks changes the trusted set, so the
-next Codex session re-trust-hashes `.codex/hooks.json` (non-interactive
-`codex exec` needs `--dangerously-bypass-hook-trust` until trusted); (b)
-`inject-where-are-we`'s detached background ledger refresh likely won't survive
-Codex's hook sandbox, so under Codex the synchronous render still fires but the
-ledger may not refresh (known limitation; the render is the load-bearing half).
+session start?) remains pending. Two operational notes: (a) adding hooks
+changes the trusted set, so the next Codex session re-trust-hashes
+`.codex/hooks.json` (non-interactive `codex exec` needs
+`--dangerously-bypass-hook-trust` until trusted); (b) `inject-where-are-we`'s
+detached background ledger refresh likely won't survive Codex's hook sandbox, so
+under Codex the synchronous render still fires but the ledger may not refresh
+(known limitation; the render is the load-bearing half).
 
 The guardrails stay single-sourced — they keep working verbatim under Claude
-Code, which never invokes the adapter (only `.codex/hooks.json` does). Verified
-live against codex-cli 0.141.0: a secret read (`block-read-secrets`) is
-**Blocked**; a benign command is allowed. Unit-tested the wrapper,
-exit-2→deny translation, **exit-2→additionalContext for PostToolUse/SessionStart** and explicit `--sandbox` mode parsing
-(`scripts/hooks/test-codex-run-hook.sh`). Live Codex lifecycle probes of
-the auto-arm path remain a follow-up; the no-token fixture is the gate that has
-now passed.
+Code, which never invokes the adapter (only `.codex/hooks.json` does).
+`scripts/hooks/test-codex-run-hook.sh` unit-tests the wrapper, exit-2→deny
+translation, **exit-2→additionalContext for PostToolUse/SessionStart** and
+explicit `--sandbox` mode parsing. Live Codex lifecycle probes of the auto-arm
+path remain a follow-up.
 
-**Setup options / live-verification caveats (codex-cli 0.141.0, Windows):**
+**Setup options and caveats:**
 - **Sandboxed project hooks are the supported setup.** The tracked
   `.codex/hooks.json` passes `--sandbox` to each wrapper invocation. Under
   `-s read-only` hook side effects are suppressed; a writable sandbox (the
@@ -360,68 +339,56 @@ project hooks at the prompt, then re-dispatch. There is no bypass —
 tests presence of a `trusted_hash`, not its validity (Codex recomputes it and
 drops a hook whose definition changed).
 
-**Headless `codex exec` must fail LOUD.**
-Without the headed TUI nobody sees a wedge, so four holes were closed at once.
-(1) **Watchdog.** `scripts/codex/dispatch-codex-exec.sh` ended in an unbounded
-`wait`; the codex-exec lane's `timeoutSeconds` in `scripts/lanes/lanes.json` was
-registry metadata nothing enforced. The run is now timeboxed to
-`CODEX_EXEC_TIMEOUT` (default **1800**, the lane's own number — the suite
-asserts the two match, since the dispatcher keeps it as a literal rather than
-taking a JSON-reader dependency on its hot path). On expiry the process **tree**
-is killed through `scripts/lib/proc-tree.sh` — never a hand-rolled `taskkill` —
-and the dispatch exits **124** (what GNU `timeout` and `run-shell-tests.sh`
-already report) with a `codex-exec: TIMEOUT after Ns - killed tree` line on
-stderr. Start/end rows now land in `~/.himmel/flow-runs.jsonl` exactly as the
-former WSL twin wrote them, `outcome` ∈ `complete|timeout|error`; and the
-job-registry JSON, previously deleted by the script's own EXIT trap, is moved to
-`$CODEX_JOBS_DIR/failed/` on a timeout or nonzero exit — out of the live-jobs
-glob so `reap-mcp-fleet` does not re-report a dead job, but still on disk as
-evidence. (2) **stdin.** `codex exec` reads stdin to EOF even with an argv
-prompt, so an inherited TTY hangs the run before a token is spent; the child now
-gets `</dev/null` when stdin is a terminal, while a genuinely piped brief still
-crosses on `<&0` (the lane's `briefDelivery: "stdin"` depends on it).
-(3) **Hook timeouts on EVERY event.** Every `.codex/hooks.json`
-PreToolUse/PostToolUse entry carries an explicit `timeout` (Codex otherwise
-defaults to 600 s, so one guardrail chain could stall a turn ten minutes);
-`test-codex-hook-parity.sh` now asserts this for all events, not lifecycle only
-(an earlier version had skipped the permission-gate ones). Single-script entries mirror
-their `.claude/settings.json` twin (15, or 60 for `auto-arm-on-cap` /
-`block-edit-on-main`); multi-script **chains** get 60, because Codex runs the
-chain sequentially inside ONE command where Claude wires the same guards as N
-independent entries. Adding a `timeout` field does **not** re-trust: the trust
-key is `<abs path>:<event>:<i>:<j>` (see above), and neither the `command`
-strings nor the entry count/order changed. (4) **Native rogue guard.**
-`scripts/hooks/block-rogue-codex-exec.sh` guards
-raw native `codex exec` (off switch `CODEX_EXEC_RAW_OK=1`), wired in the himmel-ops
-plugin `hooks.json`. Mirroring it into
-`.codex/hooks.json` remains open (a known gap).
+**Headless `codex exec` must fail LOUD.** Without the headed TUI nobody sees a
+wedge, so four guards apply:
+1. **Watchdog.** `scripts/codex/dispatch-codex-exec.sh` is timeboxed to
+   `CODEX_EXEC_TIMEOUT` (default **1800**, the codex-exec lane's
+   `timeoutSeconds` in `scripts/lanes/lanes.json`; the suite asserts the two
+   match, since the dispatcher keeps it as a literal rather than reading JSON on
+   its hot path). On expiry the process **tree** is killed through
+   `scripts/lib/proc-tree.sh` and the dispatch exits **124** with a
+   `codex-exec: TIMEOUT after Ns - killed tree` line on stderr. Start/end rows
+   land in `~/.himmel/flow-runs.jsonl`, `outcome` ∈ `complete|timeout|error`,
+   and the job-registry JSON is moved to `$CODEX_JOBS_DIR/failed/` on a timeout
+   or nonzero exit — out of the live-jobs glob so `reap-mcp-fleet` does not
+   re-report a dead job, but still on disk as evidence.
+2. **stdin.** `codex exec` reads stdin to EOF even with an argv prompt, so the
+   child gets `</dev/null` when stdin is a terminal; a genuinely piped brief
+   still crosses on `<&0` (the lane's `briefDelivery: "stdin"` depends on it).
+3. **Hook timeouts on EVERY event.** Every `.codex/hooks.json`
+   PreToolUse/PostToolUse entry carries an explicit `timeout` (Codex otherwise
+   defaults to 600 s, so one guardrail chain could stall a turn ten minutes);
+   `test-codex-hook-parity.sh` asserts this for all events. Single-script
+   entries mirror their `.claude/settings.json` twin (15, or 60 for
+   `auto-arm-on-cap` / `block-edit-on-main`); multi-script **chains** get 60,
+   because Codex runs the chain sequentially inside ONE command where Claude
+   wires the same guards as N independent entries. A `timeout` field does
+   **not** re-trust: the trust key is `<abs path>:<event>:<i>:<j>` (see above).
+4. **Native rogue guard.** `scripts/hooks/block-rogue-codex-exec.sh` guards raw
+   native `codex exec` (off switch `CODEX_EXEC_RAW_OK=1`), wired in the
+   himmel-ops plugin `hooks.json`. Mirroring it into `.codex/hooks.json` remains
+   open (a known gap).
 
 **Alternative considered — plugin delivery.** Shipping via the `himmel-ops`
 plugin (Codex injects `CLAUDE_PLUGIN_ROOT` for plugin hooks) would fix the *path*
-bugs but **not** the exit-2-vs-JSON one — the adapter translation is required
+bug but **not** the exit-2-vs-JSON one — the adapter translation is required
 regardless of delivery mechanism. Project-file delivery + adapter was chosen as
 the smaller change.
 
-The converse bit himmel later: two SECURITY guards that *do* ship
-via the `himmel-ops` plugin `hooks.json` — `block-docker-privesc.sh`
-and `block-merged-pr-commit.sh` — resolve their script via
-`$CLAUDE_PROJECT_DIR`, which Codex injects for **neither** plugin nor project
-hooks (plugin hooks get `CLAUDE_PLUGIN_ROOT` instead — see §1), so under Codex
-the wrapper's `[ -f "$h" ]` was false and the guards silently no-op'd
-(root-equivalent docker mounts + merged-PR commits went unguarded). Fix: mirror both into `.codex/hooks.json` via the platform wrappers, which
-derives the root from its own location. **Both guards are now live-verified under
-Codex (codex-cli 0.142.0):** with the project `.codex/hooks.json`
-already trusted (no `--dangerously-bypass-hook-trust`), a `codex exec` attempt of
-`docker run … -v /etc:…:rw` and a `git commit` on a merged-PR branch (cwd = a
-merged worktree) each surface as a Codex `PreToolUse Blocked` carrying the guard's
-verbatim reason — so the docker-privesc and merged-PR-commit guards genuinely
-*block* (not just fire) at Codex runtime. Adapter-level probes (a PreToolUse
-payload through the platform wrapper → `permissionDecision:"deny"`, benign control
-allowed) back the same conclusion at zero token cost. The non-security plugin SessionStart
-hooks (`inject-where-are-we` / `inject-doc-freshness`) shared the same
-root-resolution bug; himmel now mirrors them (plus `inject-initiative`) into
-`.codex/hooks.json` SessionStart with the exit-0 `additionalContext` wrap above
-(live Codex firing pending a probe).
+The converse also bit: two SECURITY guards that *do* ship via the `himmel-ops`
+plugin `hooks.json` — `block-docker-privesc.sh` and `block-merged-pr-commit.sh`
+— resolve their script via `$CLAUDE_PROJECT_DIR`, which Codex injects for
+**neither** plugin nor project hooks (plugin hooks get `CLAUDE_PLUGIN_ROOT`
+instead — see §1), so under Codex the wrapper's `[ -f "$h" ]` was false and the
+guards silently no-op'd (root-equivalent docker mounts + merged-PR commits went
+unguarded). Both are therefore mirrored into `.codex/hooks.json` via the
+platform wrappers, which derive the root from their own location, and both
+genuinely *block* (not just fire) at Codex runtime, each surfacing as a Codex
+`PreToolUse Blocked` carrying the guard's verbatim reason. The non-security
+plugin SessionStart hooks (`inject-where-are-we` / `inject-doc-freshness`)
+shared the same root-resolution bug; himmel mirrors them (plus
+`inject-initiative`) into `.codex/hooks.json` SessionStart with the exit-0
+`additionalContext` wrap above (live Codex firing pending a probe).
 
 **SessionEnd → Codex `Stop`.** himmel's three
 SessionEnd hooks — `refresh-where-are-we-on-end` + `jira-nudge-on-end` (himmel-ops
@@ -462,10 +429,8 @@ go there (`end-session-wiki` runs a synchronous transcript scan plus
 an unbounded `curl`) — is not a constraint for this one, because it is
 enqueue-and-exit: the hook writes one queue entry and returns, and the bounded
 worker does the transcript scan and the relay afterwards, outside the event's
-budget. Its entry carries `timeout: 3` (Codex's own cap for the event); measured
-**1.6 s** end to end on this Windows box through `run-hook.sh` + the adapter
-(2026-08-23) — inside the cap, but not by much, so keep that event's wiring to
-enqueue-and-exit hooks only.
+budget. Its entry carries `timeout: 3` (Codex's own cap for the event), a tight
+budget, so keep that event's wiring to enqueue-and-exit hooks only.
 `codex-hook-adapter.sh`'s `Stop` branch now also handles `SessionEnd` — same
 contract, and required for the same reason: that event's output schema is
 input-only, so a hook there must never emit a decision envelope.
@@ -909,16 +874,7 @@ one-time hook re-trust the Trap above already describes.
 the project root, concatenating root→local (local wins), capped at
 `project_doc_max_bytes` (32 KiB).
 
-Himmel now generates a real repo `AGENTS.md` from
-`CLAUDE.md`, adapted to GPT anatomy (see §Prompt anatomy). `CLAUDE.md` remains
-the source of truth; `AGENTS.md` is the Codex/Copilot/Grok Build-facing generated
-artifact with a generated-file banner, explicit precedence ladder, and
-non-Claude-harness reading note. Freshness is enforced by the pre-commit
-`agents-md-fresh` gate, and the direct check is:
-
-```bash
-node scripts/agents-md/generate.mjs --check
-```
+Edit the root `AGENTS.md` directly for portable instructions. Edit `CLAUDE.md` for Claude Code. The two files can change independently.
 
 ### 3. Plugins / marketplace — works
 
@@ -1094,8 +1050,8 @@ port/guard/accept:
 <a id="cursor-priority-second-after-codex"></a>
 
 ### Grok Build (priority: second after Codex)
-- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Grok Build reads
-  `AGENTS.md`, so the generated file works as-is. Optional upside: a
+- **Rule file — ACCEPT (covered by `AGENTS.md`).** Grok Build reads
+  `AGENTS.md`, so the root file works as-is. Optional upside: a
   `.cursor/rules/*.mdc` variant for glob-scoped rules (defer).
 - **Skills / subagents — ACCEPT.** Grok Build reads `.claude/skills` and
   `.claude/agents` directly → near drop-in.
@@ -1107,7 +1063,7 @@ port/guard/accept:
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
 ### Copilot CLI (SOFT-DEFER — no free usage)
-- **Rule file — ACCEPT.** Reads `AGENTS.md` (the generated file covers it);
+- **Rule file — ACCEPT.** Reads `AGENTS.md` (the root file covers it);
   also reads `CLAUDE.md`.
 - **Skills — ACCEPT** (reads `.claude/skills`). **Subagents** `*.agent.md` — port selectively.
 - **Hooks — PORT, with a gotcha.** `.github/hooks/*.json`, fails CLOSED, BUT

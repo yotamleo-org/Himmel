@@ -110,10 +110,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-mcp-profile-providers-test.XXXXXX") || 
 [ -n "$work" ] || fail "mktemp -d produced an empty path"
 trap 'rm -rf "$work"' EXIT
 
-# winpath <path> — MSYS/Git Bash paths confuse node's own path resolution
-# when handed straight through; convert to a Windows-form path there, pass
-# through unchanged elsewhere. Mirrors sibling test-*-manifest.sh's own
-# helper.
 winpath() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
@@ -121,9 +117,6 @@ winpath() {
   esac
 }
 
-# ── case c (preserved, retargeted at qmd-index): a malformed install
-# descriptor (unknown extra field) is REJECTED by manifest-lint, naming the
-# bad field — the only test anywhere of the closed-shape install validator ──
 badManifest="$work/manifest-bad-install.json"
 jq '(.items[] | select(.id == "qmd-index") | .install) |= (. + {"bogus": true})' \
   "$manifest_path" > "$badManifest"
@@ -134,17 +127,6 @@ outC_match=$(printf '%s' "$outC" | grep -E "unexpected field" || true)
   || fail "case c: manifest-lint's rejection should name the unexpected field, got: $outC"
 echo "ok: case c — a malformed install descriptor (extra field) on a still-live item (qmd-index) is rejected, naming the field"
 
-# ── provider invariant checker — text-extracts PLUGIN_SERVERS' keys from
-# build-mcp-profiles.mjs (never imports/runs it — that script has real side
-# effects: reading ~/.claude.json, writing local.*.json, process.exit) ─────
-# Anchoring on indentation alone is indentation-agnostic —
-# it would ALSO match a nested property (e.g. `command:`) if the map were
-# ever reformatted to multi-line entries, silently widening PLUGIN_SERVERS
-# with a false key. Requiring the top-level 2-space indent AND a `{` value
-# on the SAME line (every real entry opens its object right there) makes a
-# future reformat UNDER-count instead — tripping the zero-keys guard below
-# or surfacing as a missing provider, loud rather than silent. Do not relax
-# this back toward a bare `[[:space:]]*`.
 pluginServerKeys=$( (awk '/const PLUGIN_SERVERS = \{/,/^\};/' "$build_profiles" \
   | grep -oE '^  "?[A-Za-z0-9_-]+"?: *\{' | tr -d ' "{' | tr -d ':' | sort -u) || true)
 [ -n "$pluginServerKeys" ] \
@@ -199,13 +181,10 @@ if (failures.length) {
 console.log('OK: every profile member is provided by PLUGIN_SERVERS or OPERATOR_PROVIDED');
 JS
 
-# ── case invariant: the REAL profiles.json satisfies the provider invariant ─
 outInv=$("$node_bin" "$(winpath "$checker")" "$(winpath "$profiles_path")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) \
   || fail "provider invariant: the real profiles.json should satisfy it, got: $outInv"
 echo "ok: case invariant — every real profiles.json member resolves to PLUGIN_SERVERS or OPERATOR_PROVIDED"
 
-# ── RED control (mandatory): a profile member with NO provider and NOT on
-# the allow-list must fail the checker — proves the invariant can go red ───
 redProfiles="$work/profiles-red.json"
 jq '.profiles.minimal += ["definitely-unprovided-server-xyz"]' "$profiles_path" > "$redProfiles"
 outRed=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
@@ -215,10 +194,6 @@ redMatch=$(printf '%s' "$outRed" | grep -F "definitely-unprovided-server-xyz" ||
   || fail "RED control: the failure should name the unprovided member, got: $outRed"
 echo "ok: RED control — an unprovided, non-allow-listed profile member fails the checker, naming it: $outRed"
 
-# ── RED control #2 (mandatory): an EMPTY profile must fail
-# the checker — this is the exact failure build-mcp-profiles.mjs refuses to
-# write (the one that forced the minimal:["graphify"] ruling in the first
-# place), so the invariant must not pass it trivially ────────────────────
 redEmptyProfiles="$work/profiles-red-empty.json"
 jq '.profiles.minimal = []' "$profiles_path" > "$redEmptyProfiles"
 outRedEmpty=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redEmptyProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
@@ -228,17 +203,6 @@ redEmptyMatch=$(printf '%s' "$outRedEmpty" | grep -F "minimal: has no members" |
   || fail "RED control #2: the failure should name the empty profile, got: $outRedEmpty"
 echo "ok: RED control #2 — an empty profile fails the checker, naming it: $outRedEmpty"
 
-# ── RED control #3 (mandatory, ruling-A regression guard): `minimal:
-# ["graphify"]` — the FIRST, REVERSED chief ruling — must fail the
-# checker. graphify-mcp's mcp-registered probe only DETECTS a registration,
-# it does not PERFORM one (no `install` descriptor), so it is not a
-# provisioning source; this locks that fact in so a future editor who tries
-# this exact member again gets a loud, named failure instead of a repeat of
-# the `unresolved server "graphify"` hard-fail this ticket was fixing.
-# RED control #1 (an arbitrary made-up name) already proves the check is
-# not graphify-special-cased — this one specifically proves graphify itself
-# stays red, and cannot silently start passing (e.g. by future code
-# accidentally treating probe-only as sufficient again) ──────────────────
 redGraphifyProfiles="$work/profiles-red-graphify.json"
 jq '.profiles.minimal = ["graphify"]' "$profiles_path" > "$redGraphifyProfiles"
 outRedGraphify=$("$node_bin" "$(winpath "$checker")" "$(winpath "$redGraphifyProfiles")" "$(winpath "$manifest_path")" "$pluginServerKeysCsv" 2>&1) && \
@@ -248,10 +212,6 @@ redGraphifyMatch=$(printf '%s' "$outRedGraphify" | grep -F '"graphify" has no pr
   || fail "RED control #3: the failure should name graphify, got: $outRedGraphify"
 echo "ok: RED control #3 — minimal:[\"graphify\"] (the reverted ruling) fails the checker, naming it: $outRedGraphify"
 
-# ── RED control #4 (mandatory negative control): a manifest item
-# carrying an mcp-registered probe PLUS an install descriptor that registers
-# nothing (type:"config") must NOT count as a provider — install truthiness is
-# not proof of MCP registration, so the manifest is no provider source at all ─
 redInstallManifest="$work/manifest-red-config-install.json"
 jq '.items += [{"id":"fake-config-mcp","probe":{"type":"mcp-registered","server":"fake-config-mcp"},"install":{"type":"config"}}]' \
   "$manifest_path" > "$redInstallManifest"

@@ -18,13 +18,9 @@ import { basename, dirname, join } from "node:path";
 export const CLOUD_RECENT_MS = 72 * 60 * 60 * 1000;
 export const GH_TTL_MS = 60_000;
 const GH_TIMEOUT_MS = 10_000;
-// The one query's windows: PRs per ticket search, newest comments per PR. A window that came back full may have cut
-// off the answer, so a node that needs what is not in it reads unknown rather than working.
 export const CLOUD_PR_PAGE = 10;
 export const CLOUD_COMMENT_WINDOW = 50;
-// How long a poll waits on a GitHub read before answering unknown (the read itself runs on, up to GH_TIMEOUT_MS).
 export const GH_WAIT_MS = 2_000;
-// cloud-route.mjs's REPO_SLUG: the repo its briefs open PRs in.
 const REPO = "yotamleo/Himmel";
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 const SESSION = /^[A-Za-z0-9._+-]{1,160}$/;
@@ -34,8 +30,6 @@ export type CloudPhase = "working" | "done" | "blocked" | "merged" | "closed" | 
 export type CloudPr = { pr: number | null; phase: CloudPhase; url: string | null };
 export type CloudRoute = { ticket: string; brief: string | null; at: number; bucket: string };
 
-// Each ticket's newest routing across every bucket decides: re-routed BLOCKED or LOCAL-NATIVE after a CLOUD-OK is no
-// cloud session.
 export function cloudRoutes(logs: { lines: string[]; bucket: string }[], now: number): CloudRoute[] {
   const newest = new Map<string, { cls: string; brief: string | null; at: number; bucket: string }>();
   for (const { lines, bucket } of logs) {
@@ -52,7 +46,6 @@ export function cloudRoutes(logs: { lines: string[]; bucket: string }[], now: nu
     .map(([ticket, v]) => ({ ticket, brief: v.brief, at: v.at, bucket: v.bucket })).sort((a, b) => a.ticket.localeCompare(b.ticket));
 }
 
-// The chief the brief names (`cloud-pilot: <KEY> (chief <name>)`), read from the bucket the log sits in only.
 export async function consoleOf(r: CloudRoute): Promise<string | null> {
   if (!r.brief || basename(r.brief) !== `cloud-brief-${r.ticket}.md`) return null;
   let text = "";
@@ -61,13 +54,9 @@ export async function consoleOf(r: CloudRoute): Promise<string | null> {
   return name && SESSION.test(name) ? name : null;
 }
 
-// One search per ticket, newest first, aliased t<i> in ticket order, all in one query. Tickets are TICKET-shaped (no
-// quoting).
 export const cloudQuery = (tickets: string[]) =>
   `query{${tickets.map((t, i) => `t${i}:search(query:"repo:${REPO} is:pr in:title ${t} sort:created-desc",type:ISSUE,first:${CLOUD_PR_PAGE}){nodes{...on PullRequest{number state title comments(last:${CLOUD_COMMENT_WINDOW}){nodes{body}}}}}`).join(" ")}}`;
 
-// The batched reply, per ticket; null when the reply is not a usable answer (an errors-only or malformed body). A
-// ticket whose alias is missing or malformed (a partial error) is unknown. The newest PR citing the ticket decides.
 export function cloudPrs(reply: any, tickets: string[]): Map<string, CloudPr> | null {
   const data = reply?.data;
   if (!data || typeof data !== "object") return null;
@@ -77,17 +66,14 @@ export function cloudPrs(reply: any, tickets: string[]): Map<string, CloudPr> | 
     if (!Array.isArray(nodes)) return out.set(t, { pr: null, phase: "unknown", url: null });
     const prs = nodes.filter((n) => Number.isSafeInteger(n?.number) && typeof n.title === "string" && n.title.includes(`[${t}]`))
       .map((n) => {
-        // Comments that did not come back (a partial error) leave an open PR's phase unknown.
         if (!Array.isArray(n.comments?.nodes)) return { n, kind: "unknown", url: null };
         const bodies: string[] = n.comments.nodes.map((c: any) => String(c?.body ?? ""));
         const report = bodies.filter((b) => /^CLOUD-(DONE|BLOCKED)\s/.test(b)).at(-1);
-        // A full window with no report in it may have pushed the report out: unknown, not working.
         if (!report && bodies.length >= CLOUD_COMMENT_WINDOW) return { n, kind: "unknown", url: null };
         const [kind, url] = report ? report.split("\n")[0].trim().split(/\s+/) : [];
         return { n, kind, url: url && URL_RE.test(url) ? url : null };
       });
     const pick = prs.sort((a, b) => b.n.number - a.n.number)[0];
-    // No exact title match on a full page: the PR may sit past it, so unknown, not working.
     if (!pick) return out.set(t, { pr: null, phase: nodes.length >= CLOUD_PR_PAGE ? "unknown" : "working", url: null });
     const phase: CloudPhase = pick.n.state === "MERGED" ? "merged" : pick.n.state === "CLOSED" ? "closed"
       : pick.kind === "unknown" ? "unknown" : pick.kind === "CLOUD-BLOCKED" ? "blocked" : pick.kind === "CLOUD-DONE" ? "done" : "working";
@@ -98,8 +84,6 @@ export function cloudPrs(reply: any, tickets: string[]): Map<string, CloudPr> | 
 
 let cache: { key: string; at: number; value: Promise<Map<string, CloudPr> | null> } | null = null;
 
-// At most one GitHub call per ticket set per GH_TTL_MS; concurrent polls share the call in flight. With waitMs, a read
-// still running after waitMs answers null (unknown) now and keeps filling the cache for the next poll.
 export function readCloudPrs(tickets: string[], o: { gh: string; env: Record<string, string | undefined>; now: number; waitMs?: number }): Promise<Map<string, CloudPr> | null> {
   const key = `${o.gh}\n${tickets.join(",")}`;
   if (!cache || cache.key !== key || o.now - cache.at >= GH_TTL_MS) {

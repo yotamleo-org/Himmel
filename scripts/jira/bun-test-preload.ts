@@ -10,15 +10,11 @@ const fake = {
   homedir: () => process.env.HOME as string,
   userInfo: (...a: unknown[]) => ({ ...(real.userInfo as (...x: unknown[]) => object)(...a), homedir: process.env.HOME }),
 };
-// Patch the module object itself (require() and default imports see it) and mock.module for the
-// named, namespace and dynamic imports, which bun resolves separately.
 osDefault.homedir = fake.homedir;
 osDefault.userInfo = fake.userInfo as typeof osDefault.userInfo;
 mock.module('node:os', () => ({ ...fake, default: osDefault }));
 mock.module('os', () => ({ ...fake, default: osDefault }));
 
-// A Bun.spawn / Bun.spawnSync child with no env inherits the startup environment, so hand it the
-// current one. node:child_process children already follow process.env.
 for (const name of ['spawn', 'spawnSync'] as const) {
   const orig = (Bun[name] as (...x: unknown[]) => unknown).bind(Bun);
   (Bun as unknown as Record<string, unknown>)[name] = (a: any, b?: any) =>

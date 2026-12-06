@@ -18,9 +18,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$(cd "$SCRIPT_DIR/../tools" && pwd)"
 
-# tools/node_modules is gitignored, so a fresh worktree has no
-# js-yaml and every node-driven case fails. CI runs ensure-deps.sh before the
-# shards; do the same here (no-op when present, loud non-zero on failure).
 bash "$TOOLS_DIR/ensure-deps.sh" || { echo "ensure-deps.sh failed; cannot run" >&2; exit 1; }
 # shellcheck disable=SC2034  # SCRIPT used in Test 1/2/4/5 (Tasks 4-6 add those blocks)
 SCRIPT="$TOOLS_DIR/component-scan.mjs"
@@ -40,7 +37,6 @@ assert() {
     fi
 }
 
-# -- Test 1: scripts parse via node --check -------------------------------
 echo "Test 1: scripts parse"
 for f in "$SCRIPT" "$LIB"; do
   if [ ! -r "$f" ]; then assert "$(basename "$f") exists" yes no; else
@@ -50,7 +46,6 @@ for f in "$SCRIPT" "$LIB"; do
   fi
 done
 
-# -- Test 2: usage / arg errors -------------------------------------------
 echo "Test 2: usage on missing --repo"
 node "$SCRIPT" --vault /tmp/x >/dev/null 2>&1; rc=$?
 assert "missing --repo exits 1" 1 "$rc"
@@ -61,7 +56,6 @@ assert "malformed --repo (no slash) exits 1" 1 "$rc"
 node "$SCRIPT" --repo "../../etc" >/dev/null 2>&1; rc=$?
 assert "traversal --repo exits 1" 1 "$rc"
 
-# -- Test 3a: classifyPath rules ------------------------------------------
 echo "Test 3a: classifyPath"
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 cat >"$tmpdir/classify-test.mjs" <<EOF
@@ -98,7 +92,6 @@ EOF
 classify_bad="$(node "$tmpdir/classify-test.mjs" 2>&1 | grep -oE 'CLASSIFY_BAD=[0-9]+' | cut -d= -f2)"
 assert "classifyPath: all cases match" "0" "${classify_bad:-99}"
 
-# -- Test 3b: extractComponent + componentKey + componentSlug -------------
 echo "Test 3b: extractComponent"
 cat >"$tmpdir/extract-test.mjs" <<EOF
 import { extractComponent, componentKey, componentSlug } from "$lib_url";
@@ -176,7 +169,6 @@ grep -q 'SLUG_DISTINCT=true' <<<"$out"        && r=yes || r=no; assert "I-2: dis
 grep -q 'SLUG_STABLE=true' <<<"$out"          && r=yes || r=no; assert "I-2: identical name -> identical slug (dedup)" yes "$r"
 grep -q 'KEY_DISTINCT=true' <<<"$out"         && r=yes || r=no; assert "I-2: distinct empty-slug names -> distinct componentKeys" yes "$r"
 
-# -- Test 3c: selectComponentPaths (filter + cap + tail-skip) -------------
 echo "Test 3c: selectComponentPaths"
 cat >"$tmpdir/select-test.mjs" <<EOF
 import { selectComponentPaths } from "$lib_url";
@@ -203,7 +195,6 @@ grep -q 'SKIPPED=2' <<<"$out"     && r=yes || r=no; assert "select tail-skips be
 grep -q 'ALL=5' <<<"$out"         && r=yes || r=no; assert "select finds 5 components (node_modules excluded)" yes "$r"
 grep -q 'ALL_SKIPPED=0' <<<"$out" && r=yes || r=no; assert "select no skip when under cap" yes "$r"
 
-# -- Test 4: upsertComponentNote — create, dedup seen_in, idempotent ------
 echo "Test 4: upsertComponentNote"
 vault="$tmpdir/cvault"; mkdir -p "$vault/.obsidian"
 script_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$SCRIPT")"
@@ -227,7 +218,6 @@ grep -q 'R3=true' <<<"$out"  && r=yes || r=no;                 assert "4: new re
 grep -q 'alice/repo1' "$note" && grep -q 'bob/repo2' "$note" && r=yes || r=no; assert "4: seen_in lists both repos" yes "$r"
 seen_count=$(grep -cE '^\s+- ' "$note"); [ "$seen_count" -ge 2 ] && r=yes || r=no; assert "4: seen_in has >=2 entries" yes "$r"
 
-# -- Test 4c: cross-repo risk escalation ---------------------
 echo "Test 4c: cross-repo risk escalation"
 vault4c="$tmpdir/cvault4c"; mkdir -p "$vault4c/.obsidian"
 cat >"$tmpdir/escalate-test.mjs" <<EOF
@@ -266,7 +256,6 @@ grep -qE '^trust_tier: "unknown-risk"$' "$note4c"   && r=yes || r=no; assert "4c
 grep -qE '^safety_flag: "red-team\+agent"$' "$note4c" && r=yes || r=no; assert "4c: safety_flag inherited from later flagged repo (quoted)" yes "$r"
 grep -q 'alice/safe' "$note4c" && grep -q 'bob/sketchy' "$note4c" && r=yes || r=no; assert "4c: seen_in lists both repos" yes "$r"
 
-# -- Test 4b: upsertComponentNote — revert-path (malformed frontmatter) ---
 echo "Test 4b: revert-path on malformed frontmatter"
 cat >"$tmpdir/revert-test.mjs" <<EOF
 import { upsertComponentNote } from "$script_url";
@@ -362,7 +351,6 @@ grep -q 'NEG_OK=false' <<<"$out4b"              && r=yes || r=no; assert "4b: ma
 grep -q 'NEG_MSG_HAS_REVERTED=true' <<<"$out4b" && r=yes || r=no; assert "4b: revert message contains 'reverted'" yes "$r"
 grep -q 'NEG_FILE_UNCHANGED=true' <<<"$out4b"   && r=yes || r=no; assert "4b: file byte-identical after revert" yes "$r"
 
-# -- Test 5: path-safety — reject componentsDir escaping the vault --------
 echo "Test 5: path-safety invariant"
 cat >"$tmpdir/escape-test.mjs" <<EOF
 import { upsertComponentNote } from "$script_url";
@@ -376,9 +364,6 @@ EOF
 out="$(node "$tmpdir/escape-test.mjs" 2>&1)"
 grep -q 'ESCAPE=blocked' <<<"$out" && r=yes || r=no; assert "5: componentsDir traversal blocked" yes "$r"
 
-# -- Test 5b: --dry-run never touches disk --------------------------------
-# Uses os.tmpdir() for the vault (native path) — bash mktemp yields POSIX
-# /c/... paths on Windows that the test's own resolve() cannot rebuild.
 echo "Test 5b: dry-run no-write"
 cat >"$tmpdir/dryrun-test.mjs" <<EOF
 import { upsertComponentNote } from "$script_url";
@@ -414,8 +399,6 @@ grep -q 'DRY_CREATE_NOFILE=true' <<<"$out5b"     && r=yes || r=no; assert "5b: d
 grep -q 'DRY_UPDATE_CHANGED=true' <<<"$out5b"    && r=yes || r=no; assert "5b: dry-run escalating update reports changed" yes "$r"
 grep -q 'DRY_UPDATE_BYTES_SAME=true' <<<"$out5b" && r=yes || r=no; assert "5b: dry-run update leaves on-disk bytes unchanged" yes "$r"
 
-# -- Test 5c: CR-1 YAML-escape on create (backslashes) --------------------
-# js-yaml resolves relative to the tools/ dir, so import it by absolute URL.
 echo "Test 5c: YAML-escape on create"
 yaml_url="$(node -e 'console.log(require("url").pathToFileURL(require.resolve("js-yaml")).href)' 2>/dev/null || (cd "$TOOLS_DIR" && node -e 'console.log(require("url").pathToFileURL(require.resolve("js-yaml")).href)'))"
 cat >"$tmpdir/yamlesc-test.mjs" <<EOF
@@ -449,7 +432,6 @@ grep -q 'CR1_OK=true' <<<"$out5c"             && r=yes || r=no; assert "5c: crea
 grep -q 'CR1_YAML_VALID=true' <<<"$out5c"     && r=yes || r=no; assert "5c: created note frontmatter parses as valid YAML" yes "$r"
 grep -q 'CR1_DESC_ROUNDTRIP=true' <<<"$out5c" && r=yes || r=no; assert "5c: backslash description round-trips through YAML" yes "$r"
 
-# -- Test 6: SKILL.md documents --deep + Phase 3.5 + Components dest -------
 echo "Test 6: SKILL --deep wiring"
 SKILL_MD="$PLUGIN_DIR/skills/luna-ingest/SKILL.md"
 grep -q -- '--deep' "$SKILL_MD"                          && r=yes || r=no; assert "6: SKILL documents --deep flag" yes "$r"
@@ -459,7 +441,6 @@ grep -q '30-Resources/Components' "$SKILL_MD"            && r=yes || r=no; asser
 grep -q 'component-scan.mjs' "$SKILL_MD"                 && r=yes || r=no; assert "6: SKILL references the tool" yes "$r"
 grep -q 'integrate.*take-parts\|take-parts.*integrate' "$SKILL_MD" && r=yes || r=no; assert "6: SKILL states ref-scan verdict gate" yes "$r"
 
-# -- Test 7: key disambiguation + polish ------------------------
 echo "Test 7a: key disambiguation, frozen types, desc bound (lib units)"
 cat >"$tmpdir/luna6163-test.mjs" <<EOF
 import { componentKey, componentSlug, COMPONENT_TYPES, extractComponent, normalizeComponentPath } from "$lib_url";
@@ -563,7 +544,6 @@ grep -q 'SIBLING_TWO_FILES=true' <<<"$out7b"   && r=yes || r=no; assert "7b: sib
 grep -q 'PARSEBACK_CHANGED=true' <<<"$out7b"   && r=yes || r=no; assert "7b: non-canonical on-disk tier triggers rewrite" yes "$r"
 grep -q 'PARSEBACK_NORMALISED=true' <<<"$out7b" && r=yes || r=no; assert "7b: parsed-back garbage tier normalised to unknown-risk" yes "$r"
 
-# -- Results summary -------------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

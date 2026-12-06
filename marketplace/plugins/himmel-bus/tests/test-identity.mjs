@@ -17,7 +17,6 @@ async function fixture(t) {
   return { root, state };
 }
 
-// A fake /proc: procs = [{ pid, ppid, comm, start }]. claude is the exe basename.
 async function fakeProc(t, procs) {
   const proc = await mkdtemp(join(tmpdir(), 'bus-proc-'));
   t.after(() => rm(proc, { recursive: true, force: true }));
@@ -31,7 +30,6 @@ async function fakeProc(t, procs) {
 }
 const P = (pid, ppid, comm, start) => ({ pid, ppid, comm, start });
 
-// claude(console) -> bash -> konsole -> claude(worker) -> server
 const chain = [P(1, 0, 'init', 1), P(100, 1, 'claude', 1000), P(101, 100, 'bash', 1001), P(102, 101, 'konsole', 1002),
   P(200, 102, 'claude', 2000), P(300, 200, 'node', 3000)];
 
@@ -292,7 +290,6 @@ test('deliveryTarget: A then live B then unbound C lands at B', async t => {
   assert.equal(await identity.deliveryTarget(root, stamped({ A: 'B', B: 'C', C: null }), 'w', 'A', { proc }), 'B');
 });
 
-// con -> mid -> new: a worker that missed the mid succession catches up in one adopt.
 async function chained(t, root) {
   const all = await fakeProc(t, [...chain, P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
   await bound(root, all);
@@ -333,8 +330,6 @@ test('adopt refuses a chain whose intermediate console is still live, relay or n
   assert.equal((await identity.loadPeers(root)).worker.console, 'con');
 });
 
-// A console stamps its successor at handover (`bus succeed`), so a
-// hop passes on the stamp, live or not, with no per-worker relay record.
 async function allLive(t, root) {
   await chained(t, root);
   const all = await fakeProc(t, [P(1, 0, 'init', 1), P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
@@ -450,22 +445,11 @@ test('CLI: register, bind, status, peers, rebind against real processes', async 
   t.after(() => second.kill());
   assert.equal(run('rebind', 'worker', String(second.pid)).status, 0);
   assert.equal(run('status', 'worker').stdout.trim(), 'live');
-  // the CLI process itself has no bound claude ancestor
   const peers = run('peers');
   assert.notEqual(peers.status, 0);
   assert.match(peers.stderr, /identity unbound/);
   assert.equal((await stat(join(state, 'himmel/bus/peers/worker.json'))).mode & 0o777, 0o600);
 });
-
-// The old role name became `worker`. Old stored records must keep reading while
-// the legacy-names switch is on, and be refused when it is off.
-async function withSwitch(value, body) {
-  const prior = process.env.HIMMEL_LEGACY_NAMES;
-  if (value === undefined) delete process.env.HIMMEL_LEGACY_NAMES; else process.env.HIMMEL_LEGACY_NAMES = value;
-  try { return await body(); } finally {
-    if (prior === undefined) delete process.env.HIMMEL_LEGACY_NAMES; else process.env.HIMMEL_LEGACY_NAMES = prior;
-  }
-}
 
 async function oldRecord(root, name, extra = {}) {
   await writeFile(join(root, 'peers', `${name}.json`),
@@ -480,60 +464,19 @@ test('M2: role worker registers and is stored as worker', async t => {
   assert.equal(JSON.parse(await readFile(join(root, 'peers/w1.json'), 'utf8')).role, 'worker');
 });
 
-test('M2: --role leg is an alias under the switch and is stored as worker', async t => {
-  const { root } = await fixture(t);
-  await identity.register(root, 'con', { role: 'chief' });
-  const peer = await withSwitch(undefined, () => identity.register(root, 'w2', { role: 'leg', chief: 'con' }));
-  assert.equal(peer.role, 'worker');
-  assert.equal(JSON.parse(await readFile(join(root, 'peers/w2.json'), 'utf8')).role, 'worker');
-});
-
-test('M2: a stored role leg record still reads as worker and keeps its edges', async t => {
-  const { root } = await fixture(t);
-  await identity.register(root, 'con', { role: 'chief' });
-  await oldRecord(root, 'old1');
-  await withSwitch(undefined, async () => {
-    const peers = await identity.loadPeers(root);
-    assert.equal(peers.old1.role, 'worker');
-    assert.equal(edges.check(peers, 'old1', 'con').ok, true);
-    assert.equal(await identity.status(root, 'old1'), 'unbound');
-    await identity.register(root, 'j', { role: 'judge', chief: 'con', pair: 'old1' });
-    assert.equal(edges.check(await identity.loadPeers(root), 'j', 'old1').ok, true);
-  });
-});
-
-test('M2: a re-arm of a stored role leg record is adopted as the same registration', async t => {
-  const { root } = await fixture(t);
-  await identity.register(root, 'con', { role: 'chief' });
-  await oldRecord(root, 'old2');
-  const again = await withSwitch(undefined, () => identity.register(root, 'old2', { role: 'worker', chief: 'con' }));
-  assert.equal(again.role, 'worker');
-});
-
-test('M2: edges.check treats a raw role leg peer as worker under the switch only', async () => {
+test('M2: edges.check gives a raw role leg peer no edge', async () => {
   const peers = {
     con: { n: 'con', role: 'chief' },
     a: { n: 'a', role: 'leg', console: 'con' },
     j: { n: 'j', role: 'judge', console: 'con', pair: 'a' },
-  };
-  await withSwitch(undefined, () => assert.equal(edges.check(peers, 'j', 'a').ok, true));
-  await withSwitch('0', () => assert.equal(edges.check(peers, 'j', 'a').ok, false));
-});
-
-test('M2: with the switch off, a worker gets no pair edge to a raw role leg peer', async () => {
-  const peers = {
-    con: { n: 'con', role: 'chief' },
-    a: { n: 'a', role: 'leg', console: 'con' },
     w: { n: 'w', role: 'worker', console: 'con', pair: 'a' },
   };
-  await withSwitch(undefined, () => assert.equal(edges.check(peers, 'w', 'a').ok, true));
-  await withSwitch('0', () => {
-    assert.equal(edges.check(peers, 'w', 'a').ok, false);
-    assert.equal(edges.check(peers, 'a', 'w').ok, false);
-    assert.equal(edges.check(peers, 'a', 'con').ok, false);
-    assert.equal(edges.check(peers, 'con', 'a').ok, false);
-    assert.equal(edges.check(peers, 'w', 'con').ok, true);
-  });
+  assert.equal(edges.check(peers, 'j', 'a').ok, false);
+  assert.equal(edges.check(peers, 'w', 'a').ok, false);
+  assert.equal(edges.check(peers, 'a', 'w').ok, false);
+  assert.equal(edges.check(peers, 'a', 'con').ok, false);
+  assert.equal(edges.check(peers, 'con', 'a').ok, false);
+  assert.equal(edges.check(peers, 'w', 'con').ok, true);
 });
 
 test('M2: a console that names a pair draws no pair edge (only worker, judge and consult pair)', async () => {
@@ -542,60 +485,50 @@ test('M2: a console that names a pair draws no pair edge (only worker, judge and
     con2: { n: 'con2', role: 'chief' },
     w2: { n: 'w2', role: 'worker', console: 'con2' },
   };
-  await withSwitch(undefined, () => {
-    assert.equal(edges.check(peers, 'con', 'w2').ok, false);
-    assert.equal(edges.check(peers, 'w2', 'con').ok, false);
-  });
+  assert.equal(edges.check(peers, 'con', 'w2').ok, false);
+  assert.equal(edges.check(peers, 'w2', 'con').ok, false);
 });
 
-test('M2: with the switch off, --role leg is refused and a stored leg record is not read', async t => {
+test('M2: --role leg is refused and a stored leg record is not read', async t => {
   const { root } = await fixture(t);
   await identity.register(root, 'con', { role: 'chief' });
   await identity.register(root, 'ok', { role: 'worker', chief: 'con' });
   await oldRecord(root, 'old3');
-  await withSwitch('0', async () => {
-    await assert.rejects(identity.register(root, 'w3', { role: 'leg', chief: 'con' }), /invalid role: leg/);
-    await assert.rejects(identity.status(root, 'old3'), /invalid role: leg/);
-    const peers = await identity.loadPeers(root);
-    assert.equal(peers.old3, undefined);
-    assert.equal(peers.ok.role, 'worker');
-  });
+  await assert.rejects(identity.register(root, 'w3', { role: 'leg', chief: 'con' }), /invalid role: leg/);
+  await assert.rejects(identity.status(root, 'old3'), /invalid role: leg/);
+  const peers = await identity.loadPeers(root);
+  assert.equal(peers.old3, undefined);
+  assert.equal(peers.ok.role, 'worker');
 });
 
-test('M2: CLI accepts --role leg under the switch and refuses it with the switch off', async t => {
+test('M2: CLI refuses --role leg', async t => {
   const state = await mkdtemp(join(tmpdir(), 'bus-cli-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  const run = (switchValue, ...args) => spawnSync(process.execPath, [cli, ...args],
-    { env: { ...process.env, XDG_STATE_HOME: state, HIMMEL_LEGACY_NAMES: switchValue }, encoding: 'utf8' });
-  assert.equal(run('1', 'register', 'con', '--role', 'chief').status, 0);
-  assert.equal(run('1', 'register', 'w1', '--role', 'leg', '--chief', 'con').status, 0);
-  assert.equal(JSON.parse(await readFile(join(state, 'himmel/bus/peers/w1.json'), 'utf8')).role, 'worker');
-  const off = run('0', 'register', 'w2', '--role', 'leg', '--chief', 'con');
-  assert.notEqual(off.status, 0);
-  assert.match(off.stderr, /invalid role: leg/);
-  assert.equal(run('0', 'register', 'w3', '--role', 'worker', '--chief', 'con').status, 0);
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args],
+    { env: { ...process.env, XDG_STATE_HOME: state }, encoding: 'utf8' });
+  assert.equal(run('register', 'con', '--role', 'chief').status, 0);
+  const old = run('register', 'w2', '--role', 'leg', '--chief', 'con');
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /invalid role: leg/);
+  assert.equal(run('register', 'w3', '--role', 'worker', '--chief', 'con').status, 0);
 });
 
-// The chief half of the rename, reader stage: `chief` / `--chief` are accepted and
-// canonical, a stored `console` reads as `chief`, and writers still STORE `console`
-// so a reader that predates `chief` keeps every record. `--console` reads as an alias
-// of `--chief` while the legacy-names switch is on.
 async function cliState(t) {
   const state = await mkdtemp(join(tmpdir(), 'bus-cli-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  const run = (switchValue, ...args) => spawnSync(process.execPath, [cli, ...args],
-    { env: { ...process.env, XDG_STATE_HOME: state, HIMMEL_LEGACY_NAMES: switchValue }, encoding: 'utf8' });
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args],
+    { env: { ...process.env, XDG_STATE_HOME: state }, encoding: 'utf8' });
   const raw = async name => JSON.parse(await readFile(join(state, 'himmel/bus/peers', `${name}.json`), 'utf8'));
   return { state, run, raw };
 }
 
 test('M3: CLI registers role chief, --chief and --pair <worker>, the documented command', async t => {
   const { state, run, raw } = await cliState(t);
-  assert.equal(run('0', 'register', 'con', '--role', 'chief').status, 0);
-  assert.equal(run('0', 'register', 'w1', '--role', 'worker', '--chief', 'con').status, 0);
-  const judge = run('0', 'register', 'j1', '--role', 'judge', '--chief', 'con', '--pair', 'w1');
+  assert.equal(run('register', 'con', '--role', 'chief').status, 0);
+  assert.equal(run('register', 'w1', '--role', 'worker', '--chief', 'con').status, 0);
+  const judge = run('register', 'j1', '--role', 'judge', '--chief', 'con', '--pair', 'w1');
   assert.equal(judge.status, 0, judge.stderr);
-  assert.equal(run('0', 'register', 'con2', '--role', 'chief', '--predecessor', 'con').status, 0);
+  assert.equal(run('register', 'con2', '--role', 'chief', '--predecessor', 'con').status, 0);
   assert.equal((await raw('con')).role, 'console');
   const root = await store.busRoot({ stateHome: state });
   const peers = await identity.loadPeers(root);
@@ -603,31 +536,26 @@ test('M3: CLI registers role chief, --chief and --pair <worker>, the documented 
   assert.equal(edges.check(peers, 'w1', 'con').ok, true);
   assert.equal(edges.check(peers, 'j1', 'w1').ok, true);
   assert.equal(edges.check(peers, 'con2', 'con').ok, true);
-  const missing = run('0', 'register', 'w2', '--role', 'worker');
+  const missing = run('register', 'w2', '--role', 'worker');
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /needs --chief/);
 });
 
-test('M3: a stored role console record reads back as chief, switch on or off', async t => {
+test('M3: a stored role console record reads back as chief', async t => {
   const { root } = await fixture(t);
   await writeFile(join(root, 'peers', 'oldcon.json'),
     JSON.stringify({ n: 'oldcon', role: 'console', launched: '2026-10-19T00:00:00.000Z' }) + '\n', { mode: 0o600 });
   await oldRecord(root, 'oldw', { role: 'worker', console: 'oldcon' });
-  for (const value of [undefined, '0']) {
-    await withSwitch(value, async () => {
-      const peers = await identity.loadPeers(root);
-      assert.equal(peers.oldcon.role, 'chief');
-      assert.equal(edges.check(peers, 'oldw', 'oldcon').ok, true);
-      assert.equal(await identity.status(root, 'oldcon'), 'unbound');
-    });
-  }
+  const peers = await identity.loadPeers(root);
+  assert.equal(peers.oldcon.role, 'chief');
+  assert.equal(edges.check(peers, 'oldw', 'oldcon').ok, true);
+  assert.equal(await identity.status(root, 'oldcon'), 'unbound');
   assert.equal(edges.check({ c: { n: 'c', role: 'console' }, w: { n: 'w', role: 'worker', console: 'c' } }, 'w', 'c').ok, true);
   await identity.register(root, 'succ', { role: 'chief', predecessor: 'oldcon' });
   assert.equal((await identity.succeed(root, 'oldcon', 'succ')).successor, 'succ');
 });
 
 test('M3: a reader that predates the chief role still reads every record this code writes', async t => {
-  // The role check of the reader before this change: console, no chief.
   const OLD_ROLES = ['worker', 'console', 'judge', 'consult'];
   const oldReader = text => { const role = JSON.parse(text).role; if (!OLD_ROLES.includes(role)) throw new Error(`invalid role: ${role}`); return role; };
   const { root } = await fixture(t);
@@ -644,27 +572,19 @@ test('M3: a reader that predates the chief role still reads every record this co
   assert.equal(JSON.parse(await readFile(join(root, 'peers', 'con.json'), 'utf8')).successor, 'new');
 });
 
-test('M3: register reads the console option as the chief under the switch only', async t => {
+test('M3: register refuses the console option', async t => {
   const { root } = await fixture(t);
   await identity.register(root, 'con', { role: 'chief' });
-  const peer = await withSwitch(undefined, () => identity.register(root, 'w1', { role: 'worker', console: 'con' }));
-  assert.equal(edges.check(await identity.loadPeers(root), 'w1', 'con').ok, true);
-  assert.equal(peer.console, 'con');
-  await withSwitch('0', () => assert.rejects(identity.register(root, 'w2', { role: 'worker', console: 'con' }), /--console was renamed to --chief/));
+  await assert.rejects(identity.register(root, 'w2', { role: 'worker', console: 'con' }), /--console was renamed to --chief/);
 });
 
-test('M3: CLI accepts --role console always and --console under the switch only', async t => {
-  const { state, run, raw } = await cliState(t);
-  assert.equal(run('1', 'register', 'con', '--role', 'console').status, 0);
+test('M3: CLI accepts --role console and refuses --console', async t => {
+  const { run, raw } = await cliState(t);
+  assert.equal(run('register', 'con', '--role', 'console').status, 0);
   assert.equal((await raw('con')).role, 'console');
-  assert.equal(run('0', 'register', 'con3', '--role', 'console').status, 0);
-  assert.equal(run('1', 'register', 'w1', '--role', 'worker', '--console', 'con').status, 0);
-  const root = await store.busRoot({ stateHome: state });
-  assert.equal(edges.check(await identity.loadPeers(root), 'w1', 'con').ok, true);
-  assert.notEqual(run('1', 'register', 'w2', '--role', 'worker', '--console', 'con', '--chief', 'other').status, 0);
-  const off = run('0', 'register', 'w3', '--role', 'worker', '--console', 'con');
-  assert.notEqual(off.status, 0);
-  assert.match(off.stderr, /--console was renamed to --chief/);
+  const old = run('register', 'w3', '--role', 'worker', '--console', 'con');
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /--console was renamed to --chief/);
 });
 
 test('a 100-character session name registers, loads, formats and shows in the fleet view; 129 is refused', async t => {

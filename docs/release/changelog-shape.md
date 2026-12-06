@@ -30,7 +30,7 @@ and worker mechanics, review gates, CI and test tooling, lint baselines, refacto
 dependency pins.
 
 User sections are written in plain words and contain no ticket key
-(`HIMMEL-123`, in any case) and no PR number (`#123`); both belong in `git log`. The
+(`ABC-123`, in any case) and no PR number (`#123`); both belong in `git log`. The
 internal line gives a count, not a list.
 
 ## How a PR opts in

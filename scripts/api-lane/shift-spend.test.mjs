@@ -46,11 +46,8 @@ const ledgerRow = (ts, five, seven, extra = {}) => JSON.stringify({ ts, worker: 
 
 test('codex tokens: only growth inside [since, until) counts, per session, summed across sessions', () => {
   const root = codexRoot('codex-a', {
-    // session one: 1000 before the shift, 4000 at the last in-window event, 9000 after
     one: [tokenEvent('2026-10-30T21:00:00Z', 1000, 40), tokenEvent('2026-10-30T23:00:00Z', 2500, 41), tokenEvent('2026-10-31T05:59:59Z', 4000, 42), tokenEvent('2026-10-31T06:00:00Z', 9000, 43)],
-    // session two starts inside the shift: its whole growth counts
     two: [tokenEvent('2026-10-31T01:00:00Z', 500, 42), tokenEvent('2026-10-31T02:00:00Z', 800, 42)],
-    // session three is entirely before the shift
     three: [tokenEvent('2026-10-30T10:00:00Z', 7777, 30)],
   });
   const f = codexField(root, SINCE, UNTIL);
@@ -135,20 +132,16 @@ test('claude bank: start, end and peak of both windows from the cadence ledger, 
   assert.equal(f.status, 'ok');
   assert.equal(f.unit, 'percent of the subscription window');
   assert.deepEqual(f.seven_day, { start: 50, end: 55, peak: 55, delta: 5 });
-  // 60 then 30 is a five-hour reset inside the shift: the burn is 10 + 40 up to the reset, then the 30 read after it
   assert.deepEqual(f.five_hour, { start: 10, end: 30, peak: 60, delta: 80, resets: 1 });
   assert.equal(f.samples, 3);
-  // a reset followed by recovery above the start still burns: 40 to 5 is a reset (the 5 read after it was used), then 5 to 45
   writeFileSync(join(T, 'recover.jsonl'), [ledgerRow('2026-10-30T21:00:00Z', '1.0', '40.0'), ledgerRow('2026-10-31T01:00:00Z', '1.0', '5.0'), ledgerRow('2026-10-31T03:00:00Z', '1.0', '45.0')].join('\n'));
   const recover = claudeBankField(join(T, 'recover.jsonl'), SINCE, UNTIL);
   assert.deepEqual(recover.seven_day, { start: 40, end: 45, peak: 45, delta: 45, resets: 1 });
   assert.equal(recover.value, 45);
   assert.match(recover.note, /estimate/);
   assert.match(recover.note, /account change/);
-  // a null or empty utilization is a missing reading, never a measured zero
   writeFileSync(join(T, 'nulls.jsonl'), [ledgerRow('2026-10-31T01:00:00Z', null, '5.0'), ledgerRow('2026-10-31T02:00:00Z', '', '6.0')].join('\n'));
   assert.equal(claudeBankField(join(T, 'nulls.jsonl'), SINCE, UNTIL).status, 'not available');
-  // one weekly reset in a shift with hundreds of readings must not null the whole value
   const many = [ledgerRow('2026-10-30T21:00:00Z', '10.0', '90.0')];
   const minute = (i) => new Date(Date.parse('2026-10-30T22:00:00Z') + i * 60000).toISOString().replace('.000Z', 'Z');
   for (let i = 0; i < 100; i++) many.push(ledgerRow(minute(i), '11.0', '95.0'));
@@ -159,7 +152,6 @@ test('claude bank: start, end and peak of both windows from the cadence ledger, 
   assert.equal(big.samples, 300);
   assert.equal(big.seven_day.resets, 1);
   assert.equal(big.value, 5 + 2 + 5);
-  // a fall inside the shift is read as a reset (the ledger has no account or reset time): the burn counts the reading after it
   writeFileSync(join(T, 'reset.jsonl'), [ledgerRow('2026-10-30T21:00:00Z', '40.0', '99.0'), ledgerRow('2026-10-31T01:00:00Z', '10.0', '13.0')].join('\n'));
   const reset = claudeBankField(join(T, 'reset.jsonl'), SINCE, UNTIL);
   assert.equal(reset.seven_day.delta, 13);
@@ -170,7 +162,6 @@ test('claude bank: start, end and peak of both windows from the cadence ledger, 
   assert.equal(claudeBankField(join(T, 'sparse.jsonl'), SINCE, UNTIL).status, 'not available');
 });
 
-// API lane dollars come from our own launch records (an individual org has no Admin key for the cost report).
 const launch = (ts, account, cost, tokens = [2, 1000, 500], extra = {}) => JSON.stringify({
   ts, job_id: `api-${ts}`, account, model: 'opus', outcome: 'settled', cost_usd: cost, rc: 0, kind: 'judge',
   input_tokens: tokens[0], cache_creation_tokens: tokens[1], cache_read_tokens: tokens[2], ...extra,
@@ -207,7 +198,6 @@ test('api cost: a native-lane or sub-fallback row is not an API run: it is neith
   assert.equal(f.runs, 1);
   assert.equal(f.unpriced_runs, 0);
   assert.equal(f.partial, undefined);
-  // a shift with only subscription rows made no API call: a measured zero, not "carry no cost"
   writeFileSync(file, `${native('2026-10-31T02:00:00Z')}\n`);
   const g = costField(file, SINCE, UNTIL);
   assert.equal(g.status, 'ok');
@@ -222,14 +212,12 @@ test('api cost: a run with no cost is counted apart, never as zero; no launch lo
   assert.equal(f.status, 'ok');
   assert.equal(f.value, '0.250000');
   assert.equal(f.unpriced_runs, 1);
-  // the sum leaves a run out, so it is a floor and says so; a complete sum carries no partial mark
   assert.equal(f.partial, true);
   assert.match(f.note, /at least/);
   assert.deepEqual(f.tokens, { input: 2, cache_creation: 1000, cache_read: 500 });
   writeFileSync(file, `${launch('2026-10-31T02:00:00Z', 'A', '', [null, null, null], { outcome: 'unknown' })}\n`);
   assert.equal(costField(file, SINCE, UNTIL).status, 'not available');
   assert.equal(costField(join(T, 'gone-launches.jsonl'), SINCE, UNTIL).status, 'not available');
-  // the launcher writes 0.000000 for a failed run whose cost it never verified: that is unpriced, while a settled 0.000000 is a measured zero
   writeFileSync(file, [launch('2026-10-31T01:00:00Z', 'A', '0.250000'), launch('2026-10-31T02:00:00Z', 'A', '0.000000', [1, 2, 3], { outcome: 'failed', rc: 1 }),
     launch('2026-10-31T03:00:00Z', 'A', '0.000000'), launch('2026-10-31T04:00:00Z', 'A', '0.100000', [1, 2, 3], { outcome: 'failed', rc: 1 })].join('\n'));
   const failed = costField(file, SINCE, UNTIL);
@@ -237,7 +225,6 @@ test('api cost: a run with no cost is counted apart, never as zero; no launch lo
   assert.equal(failed.runs, 3);
   assert.equal(failed.unpriced_runs, 1);
   assert.equal(failed.partial, true);
-  // a truncated or unreadable line may belong to the shift: the total is a floor, never an unqualified measurement
   writeFileSync(file, `${launch('2026-10-31T01:00:00Z', 'A', '0.250000')}\n{"ts":"2026-10-31T02:00:00Z","cost_us\n`);
   const torn = costField(file, SINCE, UNTIL);
   assert.equal(torn.status, 'ok');
@@ -245,7 +232,6 @@ test('api cost: a run with no cost is counted apart, never as zero; no launch lo
   assert.equal(torn.unreadable_lines, 1);
   writeFileSync(file, `${launch('2026-10-31T01:00:00Z', 'A', '0.250000')}\n\n`);
   assert.equal(costField(file, SINCE, UNTIL).partial, undefined, 'blank lines are not unreadable');
-  // a log that exists but holds no run in the shift is a measured zero
   writeFileSync(file, `${launch('2026-09-01T02:00:00Z', 'A', '5.000000')}\n`);
   const none = costField(file, SINCE, UNTIL);
   assert.equal(none.status, 'ok');
@@ -264,7 +250,6 @@ test('openrouter key: usage figures parsed from the documented shape, a malforme
   assert.equal(f.limit_remaining, 74.5);
   assert.equal(f.value, 3.25);
   assert.equal(openrouterField({ body: { data: { usage: 'a lot' } } }).status, 'not available');
-  // no key: the column says so in its source mark and carries no figure, never a zero
   const nokey = openrouterField({ error: 'openrouter-key-missing' });
   assert.equal(nokey.status, 'not available');
   assert.equal(nokey.source, 'unavailable(no key)');
@@ -301,7 +286,6 @@ test('record: five source-marked fields, none equal to a sum of the others', () 
     assert.equal(r.fields[n].status, 'ok', n);
     assert.ok(r.fields[n].source && r.fields[n].unit, `${n} carries a source mark and a unit`);
   }
-  // codex_tokens ~3300, codex_bank 7, claude_bank 4, api_cost 1.352892, openrouter 3.25
   const values = names.map((n) => Number(r.fields[n].value));
   values.forEach((v, i) => {
     const others = values.reduce((s, x, j) => (j === i ? s : s + x), 0);
@@ -386,7 +370,6 @@ test('cli: with HIMMEL_API_CREDIT_CONFIG set, the launch log is read beside its 
   const run = (extra = []) => JSON.parse(spawnSync(process.execPath, [CLI, '--since', SINCE, '--until', UNTIL, '--codex-sessions', inputs.codexDir, '--cadence-ledger', inputs.ledgerFile, ...extra], { encoding: 'utf8', env }).stdout);
   assert.deepEqual(run().fields.api_cost.per_account, { B: '0.330000' });
   assert.equal(run(['--api-launches', inputs.launchesFile]).fields.api_cost.value, '1.352892', 'the explicit flag still wins');
-  // a config that cannot be read falls back to the HOME state dir
   env.HIMMEL_API_CREDIT_CONFIG = join(T, 'no-such-config.json');
   assert.deepEqual(run().fields.api_cost.per_account, { A: '9.000000' });
 });

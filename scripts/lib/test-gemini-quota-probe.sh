@@ -249,6 +249,8 @@ pf "" "$W/agy-full"
 check "no model named → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
 PF_LANE=antigravity-t3-design pf claude-opus-5-5 "$W/agy-3p-empty"
 check "the design lane draws the same pools → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+PF_LANE=antigravity-t3-creative pf gemini-4-neon "$W/agy-gem-empty"
+check "the creative lane draws the same pools → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
 rm -f "$W/pf-state" "$W/pf-state.third-party"
 GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/pf-state" bash "$SUT" --record "Individual quota reached. Resets in 2h" >/dev/null 2>&1
 pf gemini-4-neon "$W/agy-3p-full"

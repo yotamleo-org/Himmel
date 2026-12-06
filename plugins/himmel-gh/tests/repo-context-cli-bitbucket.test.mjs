@@ -12,14 +12,10 @@ let workDir;
 let cacheRoot;
 let stub;
 
-// FORGE=bitbucket + BITBUCKET_CLI=<node stub> routes the CLI at a node script
-// that echoes fixture JSON — the analogue of the fake-gh PATH shim.
 function envBb(extras = {}) {
   const env = {
     ...process.env,
     FORGE: 'bitbucket',
-    // JSON-array form: exact argv, no space-split — safe when
-    // process.execPath contains a space.
     BITBUCKET_CLI: JSON.stringify([process.execPath, stub]),
     ...extras,
   };
@@ -38,9 +34,6 @@ beforeEach(() => {
   cacheRoot = join(workDir, 'cache');
 });
 
-// BITBUCKET_CLI takes a JSON-array form parsed as exact argv, so a space in
-// process.execPath never reaches the (space-splitting) legacy path — same
-// seam the thread CLIs use.
 describe('repo-context-cli — bitbucket forge', () => {
   it('repo view JSON {workspace, repo_slug} → owner=workspace name=repo_slug', () => {
     writeStub(

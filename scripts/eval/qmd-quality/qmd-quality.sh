@@ -59,7 +59,6 @@ usage() {
 }
 
 while [ "$#" -gt 0 ]; do
-  # A value flag with nothing after it would make `shift 2` fail and loop forever.
   case "$1" in
     --index | --out | --golden | --modes | --scope | --candidate-limit)
       [ "$#" -ge 2 ] || { echo "qmd-quality: $1 needs a value" >&2; usage; } ;;
@@ -86,7 +85,6 @@ MIN_QUERIES="${QMD_QUALITY_MIN_QUERIES:-150}"
 case "$MIN_QUERIES" in
   '' | *[!0-9]* | 0*) echo "qmd-quality: QMD_QUALITY_MIN_QUERIES must be a positive integer, got '$MIN_QUERIES'" >&2; exit 64 ;;
 esac
-# More than 9 digits is past any real golden set and can overflow the shell's integer test.
 [ "${#MIN_QUERIES}" -le 9 ] || { echo "qmd-quality: QMD_QUALITY_MIN_QUERIES must have at most 9 digits, got '$MIN_QUERIES'" >&2; exit 64; }
 n_queries="$(grep -c '[^[:space:]]' "$GOLDEN")"
 if [ "$n_queries" -lt "$MIN_QUERIES" ]; then
@@ -97,13 +95,11 @@ fi
 case "$CAND" in
   '' | *[!0-9]* | 0*) echo "qmd-quality: --candidate-limit must be a positive integer, got '$CAND'" >&2; exit 64 ;;
 esac
-# The snapshot step removes <out>/index.sqlite first; it must never be the source.
 if [ "$SNAPSHOT" -eq 1 ] && [ "$INDEX" -ef "$OUT/index.sqlite" ]; then
   echo "qmd-quality: --index is the snapshot target $OUT/index.sqlite; pick another --out" >&2
   exit 64
 fi
 
-# hf:<user>/<repo>/<file> is cached by qmd as hf_<user>_<file>.
 model_file() {
   local uri="$1" rest user file
   rest="${uri#hf:}"
@@ -112,12 +108,6 @@ model_file() {
   printf 'hf_%s_%s\n' "$user" "$file"
 }
 
-# The SDK embeds queries with QMD_EMBED_MODEL (else the gemma default), and never
-# checks which model made the index's vectors, so a mismatch gives
-# errors or garbage on every vec/hybrid query. Unset: adopt the index's own model,
-# as qmd-embed-model.sh and doctor C49 judge it; set but different: refuse, naming
-# both. Only modes that embed a query (anything but lex) are checked. An index
-# that cannot be read here is left to the eval to report.
 embed_modes="$(printf '%s\n' "$MODES" | tr ',' '\n' | grep -vx lex)"
 if [ -z "$embed_modes" ]; then
   :
@@ -150,7 +140,7 @@ case ",$MODES," in
 esac
 for uri in $need; do
   case "$uri" in
-    openai:*) continue ;; # remote: nothing to cache
+    openai:*) continue ;;
     hf:*) f="$MODELS_DIR/$(model_file "$uri")" ;;
     *) f="$uri" ;;
   esac
@@ -160,7 +150,6 @@ for uri in $need; do
   fi
 done
 
-# A remote role needs the provider key the qmd daemon uses (never printed).
 # shellcheck source=scripts/lib/qmd-daemon-env.sh
 . "$HERE/../../lib/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
 key_rc=0
@@ -168,8 +157,6 @@ qmd_daemon_key_load "${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/in
 [ "$key_rc" -ne 10 ] || { echo "qmd-quality: $QMD_KEY_FILE_PATH holds the provider key but is readable by others (chmod 600 it)" >&2; exit 2; }
 [ "$key_rc" -ne 11 ] || { echo "qmd-quality: an OpenRouter config but no provider key in $QMD_KEY_FILE_PATH" >&2; exit 2; }
 
-# A remote role may only ever see an index the egress matrix allows: run the
-# same gate the daemon launcher runs, on the index this eval will read.
 case " $need " in
   *" openai:"*)
     node "$HERE/../../qmd/qmd-jina-gate.mjs" "${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml" "$INDEX" \
@@ -189,10 +176,6 @@ else
   EVAL_INDEX="$INDEX"
 fi
 
-# The SDK runs llama.cpp in-process; a bun blocked in native code ignores
-# SIGTERM, so each mode gets qmd_bounded's whole-group deadline.
-# One process per mode, each under its own deadline, so a stalled mode (seen
-# while a GPU clock tune was active) is named and stops the run promptly.
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$HERE/../../lib/qmd-bounded.sh"
 : >"$OUT/runs.jsonl"
@@ -209,9 +192,6 @@ bun "$HERE/latency.ts" --runs "$OUT/runs.jsonl" >"$OUT/latency.tsv" || exit 2
 cat "$OUT/scores.tsv"
 echo
 cat "$OUT/latency.tsv"
-# One eval-runs ledger row per run (scripts/eval/lib/eval_runs.py);
-# a ledger failure warns and never changes the eval's result.
-# ledger-row.py adds the bootstrap CIs, per-query cases and the index identity.
 python3 "$HERE/ledger-row.py" "$OUT" --golden "$GOLDEN" --modes "$MODES" --scope "$SCOPE" \
   --candidate-limit "$CAND" --embed-model "${QMD_EMBED_MODEL:-}" --rerank-model "${QMD_RERANK_MODEL:-}" --index "$INDEX" \
   || echo "qmd-quality: WARNING eval-runs row not written" >&2

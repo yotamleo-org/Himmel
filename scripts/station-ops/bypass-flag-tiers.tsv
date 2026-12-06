@@ -8,6 +8,7 @@ BUSY_LOOP_BYPASS	grant	registry	-
 BUS_STORE_GUARD_OK	floor	registry	lets a worker bind itself as its own chief on the bus
 BWIMC_ENGINE	none	scripts/hooks/block-write-into-main-checkout.sh:3518	picks the write guard's engine; never loosens
 CADENCE_POWERSHELL_OK	grant	registry	-
+CHIEF_CTL_ROLE_OK	floor	registry	operator-only bypass for chief-ctl authority verbs and chief-target retire
 CHIEF_DISPATCH_DISABLE	grant	registry	-
 CI_MERGE_GATE_OK	decision	registry	merge on red is a critical incident
 CHIEF_DISPATCH_OK	grant	registry	-

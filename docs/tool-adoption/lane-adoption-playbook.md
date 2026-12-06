@@ -135,15 +135,7 @@ profile**: clone the senior SOUL's structure (identity, working principles,
 precedence ladder, hard limits) but swap the provider-specific line for the
 new lane's actual backend.
 
-**Discrepancy flagged:** the nearest in-repo precedent
-(`scripts/agents-md/debrand.json`) is a **different,
-related** problem: it's the CLAUDE.md → AGENTS.md debranding pass that
-neutralizes Fable-specific identity language (*"the Fable main thread"* →
-*"the main thread"*) so a non-Claude driver reading the shared `CLAUDE.md`
-doesn't misidentify itself. That's about a Codex/GPT session correctly
-NOT reading Claude-branded prose as its own identity — the opposite move
-from authoring a dedicated senior SOUL for a new provider. Both are
-persona-correctness work; they are not the same change.
+Keep model-specific identity and routing instructions in the provider profile. The root `AGENTS.md` serves several harnesses.
 
 ---
 

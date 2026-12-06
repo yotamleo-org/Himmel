@@ -154,7 +154,6 @@ def validate(s):
     missing = [k for k in REQUIRED if not s.get(k) and not (k == 'tier' and dc == 'finding')]
     if missing:
         die('spec missing: %s' % ', '.join(missing))
-    # the label slot of the handover-token grammar (docs/internals/handover-token-grammar.md)
     if not isinstance(s['qid'], str) or not re.fullmatch(r'(?:[A-Za-z]{1,4}[0-9]{1,5}[A-Za-z]{0,2}|[A-Z]{2,8}-[0-9]{1,6})(?:_[a-z]{1,8})?', s['qid']):
         die('qid %r must be up to 4 letters, 1-5 digits and up to 2 letters (j2599a) or a ticket key (PROJ-4999), optionally ending _<up to 8 lower-case letters>' % (s['qid'],))
     if s.get('tickets') is not None and not isinstance(s['tickets'], list):
@@ -662,6 +661,25 @@ def ceilings_of(head):
     return out if out.startswith('CEILINGS:') else 'CEILINGS: not read (ceiling-lookup.sh failed)'
 
 
+INTERACTION_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'current-base-interaction.sh')
+
+
+def interaction_text(pr, head):
+    helper = os.environ.get('GEN_JUDGE_BRIEF_INTERACTION') or INTERACTION_HELPER
+    if helper == 'off':
+        return None
+    try:
+        r = subprocess.run(['bash', helper, 'classify', str(pr), head], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=90)
+        out = r.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        out = ''
+        why = e.__class__.__name__
+    else:
+        why = 'exit %d' % r.returncode
+    return out if out.startswith('class=') else 'INTERACTION: not read (%s)' % why
+
+
 def evidence_text(s):
     n = 0
     out = []
@@ -683,6 +701,14 @@ def evidence_text(s):
              'one still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id '
              'only; never quote its ceiling or trigger.\n\n```text\n%s\n```'
              % (CEILING_LOOKUP, s['head'], ceilings_of(s['head'])))
+    if s.get('pr') and s.get('head'):
+        inter = interaction_text(s['pr'], s['head'])
+        if inter is not None:
+            item('Current-base interaction with main, as `current-base-interaction.sh classify %s %s` printed it when this '
+                 'brief was written. The floor is the machine\'s: you cannot remove or waive a suite, and an '
+                 '`interaction-drop:` line removes nothing. To add a suite the machine missed, end your verdict with one '
+                 '`interaction-add: <suite path>` line per suite; those lines are the only judge input to the floor.\n\n'
+                 '```text\n%s\n```' % (s['pr'], s['head'], inter))
     for k in [s['ticket']] + [t for t in (s.get('tickets') or []) if t != s['ticket']]:
         item('Ticket %s: the ask(s) the change claims to meet '
              '(`JIRA_PROJECT_KEY=%s node <primary checkout>/scripts/jira/dist/index.js get %s`, comments included).'

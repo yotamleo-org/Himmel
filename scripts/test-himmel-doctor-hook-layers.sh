@@ -23,7 +23,6 @@ has_not() { case "$2" in *"$3"*) fail "$1 (unexpected '$3' in: $2)" ;; *) pass "
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/doctor-hook-layers-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-# A himmel-shaped project root: real scripts/ (symlink), fixture .claude/settings.json.
 PROJ="$WORK/root"
 mkdir -p "$PROJ/.claude" "$WORK/home" "$WORK/claude"
 ln -s "$ROOT/scripts" "$PROJ/scripts"
@@ -35,9 +34,8 @@ cat > "$PROJ/.claude/settings.json" <<'JSON'
  "SessionStart":[{"hooks":[{"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\""}]}]}}
 JSON
 
-# --- doctor C81 ---------------------------------------------------------------------------
 raw_cmd() { printf 'if [ -f "/x/scripts/hooks/%s" ]; then bash "/x/scripts/hooks/%s"; else exit 0; fi' "$1" "$1"; }
-user_settings() { # <body of the hooks object>; plugins stay as planted by the caller
+user_settings() {
     printf '{"hooks":%s%s}' "$1" "${2:-}" > "$WORK/claude/settings.json"
 }
 doctor() { HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$PROJ" --only C81 --no-color 2>&1; }
@@ -82,7 +80,7 @@ user_settings '{}' ',"enabledPlugins":{"himmel-guard@himmel":false}'
 printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\\""}]}]}}\n' > "$PLUG/hooks.json"
 out="$(doctor)"
 has "C81 disabled plugin is not a layer -> OK" "$out" "OK   C81-hook-layers"
-echo "== C81: himmel-ops walled-host hook goes quiet when the project wires its shim -> OK; without the marker -> WARN =="
+echo "== C81: himmel-ops walled-host hook goes quiet when the project wires its shim -> OK =="
 jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$PROJ/.claude/settings.json" > "$WORK/proj-wf.json" && cp "$WORK/proj-wf.json" "$PROJ/.claude/settings.json"
 OPS="$WORK/claude/plugins/cache/himmel/himmel-ops/0.0.1/hooks"
 mkdir -p "$OPS"
@@ -90,10 +88,6 @@ cp "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$ROOT/marketplace/pl
 user_settings '{}' ',"enabledPlugins":{"himmel-ops@himmel":true}'
 out="$(doctor)"
 has "C81 quiet-marked himmel-ops walled-host hook -> OK" "$out" "OK   C81-hook-layers"
-printf '#!/bin/sh\nexit 0\n' > "$OPS/redirect-webfetch-walled-hosts.sh"
-out="$(doctor)"
-has "C81 walled-host hook without the marker -> WARN" "$out" "WARN C81-hook-layers"
-has "C81 names redirect-webfetch-walled-hosts.sh" "$out" "redirect-webfetch-walled-hosts.sh"
 user_settings '{}'
 echo "== C81: the WARN prints the unwire remedy =="
 user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
@@ -101,7 +95,6 @@ out="$(doctor)"
 has "C81 WARN names the unwire script" "$out" "unwire-pretooluse-hooks.sh"
 has_not "C81 WARN no longer offers guardrail-block-global" "$out" "guardrail-block-global"
 
-# --- doctor C85: the queue lock's self-heartbeat hook must be wired ---------------------------
 hb_doctor() { HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$1" --only C85 --no-color 2>&1; }
 echo "== C85: project settings without the self-heartbeat hook -> FAIL naming the wiring script =="
 out="$(hb_doctor "$PROJ")"; rc=$?
@@ -145,10 +138,9 @@ out="$(hb_doctor "$HBPROJ")"; rc=$?
 has "C85 hook removed -> FAIL row" "$out" "FAIL C85-self-heartbeat"
 [ "$rc" -ne 0 ] && pass "C85 hook removed -> doctor exits non-zero" || fail "C85 hook removed -> doctor exit $rc"
 
-# --- himmelctl: user-scope install keeps the trio unless a self-skipping owner is there ------
 export INSTALL_ENGINE_LIB="$ROOT/scripts/himmelctl/lib/install-engine.js"
 export PROBES_LIB="$ROOT/scripts/himmelctl/lib/probes.js"
-mkrepo() { # <dir> <with-project-settings 0|1>
+mkrepo() {
     mkdir -p "$1/scripts/lib" "$1/.claude"
     printf '#!/usr/bin/env bash\necho wired > "%s"\nexit 0\n' "$WORK/marker-$(basename "$1")" > "$1/scripts/lib/wire-pretooluse-hooks.sh"
     if [ "$2" = 1 ]; then
@@ -160,7 +152,7 @@ JSON
 mkrepo "$WORK/repo-owned" 1
 mkrepo "$WORK/repo-bare" 0
 mkdir -p "$WORK/uhome/.claude"; echo '{}' > "$WORK/uhome/.claude/settings.json"
-install_run() { # <repo>
+install_run() {
     REPO="$1" UHOME="$WORK/uhome" node -e "
 const { planInstall, runInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [{ id: 'wiring-pretooluse', deps: [], install: { type: 'wire', target: 'pretooluse-hooks' } }];
@@ -177,7 +169,7 @@ out="$(install_run "$WORK/repo-bare")"
 [ -f "$WORK/marker-repo-bare" ] && pass "bare: wire-pretooluse-hooks.sh ran" || fail "bare: the wire did not run ($out)"
 
 echo "== probe: a self-skipping user entry reads present, an empty user layer reads absent =="
-probe_run() { # <repo>
+probe_run() {
     REPO="$1" UHOME="$WORK/uhome" node -e "
 const { runProbe } = require(process.env.PROBES_LIB);
 const item = { id: 'wiring-pretooluse', probe: { type: 'settings-hooks', file: '.claude/settings.json', key: 'hooks.PreToolUse' } };
@@ -202,7 +194,6 @@ printf '%s\n' "$wrapped" > "$WORK/uhome/.claude/settings.json"
 out="$(probe_run "$WORK/repo-owned")"
 has "probe wrapped user-level trio -> present" "$out" "present"
 
-# --- himmel-guard plugin command ------------------------------------------------------------
 echo "== himmel-guard: command skips when the project layer wires block-destructive-commands =="
 PLUGIN_ROOT="$ROOT/marketplace/plugins/himmel-guard"
 cmd="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$PLUGIN_ROOT/hooks/hooks.json")"

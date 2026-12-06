@@ -77,10 +77,8 @@ case "$now" in ''|*[!0-9]*) echo "verdict-retention: HIMMEL_VERDICT_NOW must be 
 # shellcheck source=scripts/lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh" || { echo "verdict-retention: cannot load scripts/lib/load-dotenv.sh" >&2; exit 3; }
-# A shell without HANDOVER_DIR would resolve the stub folder; read the configured root from the primary checkout's .env.
 load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
 
-# iso_epoch <ISO-8601 UTC>: epoch seconds on stdout, rc 1 when unparsable.
 iso_epoch() {
     local e
     # swallow-ok: GNU date rejects BSD syntax and vice versa; both failing returns 1, never a value
@@ -88,7 +86,6 @@ iso_epoch() {
     printf '%s' "$e"
 }
 
-# sha256_of <file>: the file's sha256 as 64 hex, rc 1 when it cannot be hashed.
 sha256_of() {
     local h
     if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum "$1"); else h=$(shasum -a 256 "$1"); fi || return 1
@@ -111,8 +108,6 @@ fi
 bucket="$(cd "$vdir/.." && pwd)"
 ledger="$vdir/_ledger.jsonl"
 
-# The repo the PR numbers and heads must belong to. Resolved once, in this
-# shell, so the lookups below can run in command substitutions.
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 if [ "$GH_READ_BIN" != gh ] && { [ -z "${HIMMEL_VERDICT_PR_STATE_CMD:-}" ] || [ -z "${HIMMEL_VERDICT_HEAD_CHECK_CMD:-}" ]; }; then
@@ -133,8 +128,6 @@ pr_state_raw() {
         "$GH_READ_BIN" pr view "$1" --repo "$repo" --json state,closedAt,mergedAt --jq '[.state, (.closedAt // .mergedAt // "")] | join(" ")'
     fi
 }
-# pr_state <n>: sets PRST to `<STATE> [closedAt]`, rc 1 on a failed lookup.
-# Memoized for this run (many dirs share a PR); a failed lookup is memoized too.
 memo=""
 PRST=""
 pr_state() {
@@ -152,9 +145,6 @@ pr_state() {
     [ "$res" != "-" ]
 }
 
-# head_in_repo <sha>: rc 0 when the commit exists in $repo. A verdict's pr:
-# line carries no repo, so a head that is not in the target repo means the PR
-# number may belong to another repo (a fork) and the verdict is not retired.
 head_check_raw() {
     if [ -n "${HIMMEL_VERDICT_HEAD_CHECK_CMD:-}" ]; then
         "$HIMMEL_VERDICT_HEAD_CHECK_CMD" "$repo" "$1"
@@ -176,11 +166,6 @@ head_in_repo() {
     [ "$res" = yes ]
 }
 
-# assess <qid> <dir> <strict> <min-age-days>: sets keep (empty = retire),
-# files, prs, newest_iso. strict=1: any entry that is not a plain *.md file
-# keeps the dir; strict=0 ignores such entries. Every verdict file must parse
-# and name a PR that is CLOSED or MERGED for at least <min-age-days>, and every
-# verdict head must exist in $repo.
 assess() {
     local e f line word vpr vhead h bad=""
     keep="" files=() prs="" heads="" newest_iso=""
@@ -196,8 +181,6 @@ assess() {
         vhead=$(printf '%s\n' "$line" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p')
         vpr=$(tr -d '\r' < "$f" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }' \
             | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p')
-        # A bad file is only remembered: the PRs and heads of the good files
-        # are still checked first, so an open PR beside it wins.
         if [ -n "$vpr" ]; then case " $prs " in *" $vpr "*) ;; *) prs="$prs $vpr" ;; esac; fi
         if [ -n "$vhead" ]; then case " $heads " in *" $vhead "*) ;; *) heads="$heads $vhead" ;; esac; fi
         if [ -z "$word" ]; then [ -n "$bad" ] || bad="${f##*/} has no parsable verdict line"
@@ -213,14 +196,10 @@ assess() {
     return 0
 }
 
-# ledger_prs <qid>: the PR numbers the ledger rows of <qid> were archived under.
 ledger_prs() {
     jq -r --arg q "$1" 'select(.qid == $q) | .pr' "$ledger" 2>/dev/null | sort -u
 }
 
-# check_prs <min-age-days> <pr>...: sets keep unless every PR is CLOSED or
-# MERGED (and, with an age, for at least that long); newest_iso is the latest
-# close time.
 check_prs() {
     local age="$1" p st state closed ce newest_close=0
     shift
@@ -255,8 +234,6 @@ if [ "$verb" = prune ]; then
     phys_cache=$(cd -- "$cache" && pwd -P) || exit 2
     hroot=$(handover_root) && [ -d "$hroot" ] || { echo "verdict-retention: cannot resolve the handover root; refusing to prune" >&2; exit 3; }
     phys_root=$(cd -- "$hroot" && pwd -P) || exit 3
-    # cd // prints //, which no "/"-anchored pattern below would match: fold a
-    # leading run of slashes to one, then drop the trailing one (so / is "").
     while [ "${phys_root#//}" != "$phys_root" ]; do phys_root="${phys_root#/}"; done
     while [ "${phys_cache#//}" != "$phys_cache" ]; do phys_cache="${phys_cache#/}"; done
     phys_root="${phys_root%/}"
@@ -276,12 +253,9 @@ if [ "$verb" = prune ]; then
         valid_qid "$q" || continue
         recent=$(find "$d" -mtime "-$days" -print -quit) || { echo "FAILED $q: cannot scan for recent files" >&2; rc=1; continue; }
         [ -z "$recent" ] || continue
-        # Only scratch whose PR is provably closed goes: a qid already in the
-        # ledger was archived on that proof; a live verdict dir is assessed now.
         if [ -d "$vdir/$q" ] && [ ! -L "$vdir/$q" ]; then
             assess "$q" "$vdir/$q" 0 0
         elif [ -f "$ledger" ] && grep -qF "\"qid\":\"$q\"" "$ledger"; then
-            # Archived on proof of a closed PR; a PR reopened since keeps its scratch.
             lprs=$(ledger_prs "$q")
             # shellcheck disable=SC2086  # $lprs is a newline-separated list of numbers
             check_prs 0 $lprs
@@ -291,8 +265,6 @@ if [ "$verb" = prune ]; then
         fi
         tag=""
         if [ -n "$keep" ] && [ "$unproven" -gt 0 ]; then
-            # Opt-in: scratch with no PR to prove (never an open PR, a failed
-            # lookup or a head outside the repo) goes once it is old enough.
             case "$keep" in
                 "no verdict dir or ledger row"*|*"has no pr: line"|*"has no parsable verdict line"|empty)
                     recent=$(find "$d" -mtime "-$unproven" -print -quit) || { echo "FAILED $q: cannot scan for recent files" >&2; rc=1; continue; }
@@ -317,7 +289,6 @@ if [ "$verb" = prune ]; then
     exit "$rc"
 fi
 
-# ---- archive ---------------------------------------------------------------
 rc=0 moved=0 kept=0
 for d in "$vdir"/*/; do
     d="${d%/}"

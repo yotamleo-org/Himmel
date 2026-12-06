@@ -1,4 +1,4 @@
-redacted extract of ~/.codex/logs_2.sqlite* rate-limit blob (WS9 fixture, HIMMEL-654).
+redacted extract of ~/.codex/logs_2.sqlite* rate-limit blob (WS9 fixture).
 The Codex CLI persists usage as a JSON blob carrying a `rate_limits` object with a
 `primary` (300-min) and a `secondary` (10080-min / weekly) window; the weekly
 `used_percent` is the real cap signal. Only the shape matters for parseCodexUsage.

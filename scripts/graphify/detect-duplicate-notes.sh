@@ -29,11 +29,6 @@ usage() { echo "usage: detect-duplicate-notes.sh --graph-dir <dir> [--curated-di
 while [ $# -gt 0 ]; do
   case "$1" in
     --graph-dir|--curated-dir)
-      # A value-taking flag with no following argument must still hit
-      # usage() (rc=2), not an undocumented rc=1 -- `shift 2` with only one
-      # positional argument left is itself a FAILING command under
-      # `set -e`, and bash aborts on that failure before usage() ever runs
-      # (codex-1 CR finding). Check the count first.
       [ $# -ge 2 ] || usage
       [ "$1" = "--graph-dir" ] && GRAPH_DIR="$2" || CURATED_DIR="$2"
       shift 2 ;;

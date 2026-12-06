@@ -23,7 +23,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 id=- check=0 user='' action='' doc='' repo=''
-say() { # result [name] detail
+say() {
     if [ $# -eq 3 ]; then printf 'op=reboot-recover id=%s result=%s name=%s detail=%s\n' "$id" "$1" "$2" "$3"
     else printf 'op=reboot-recover id=%s result=%s detail=%s\n' "$id" "$1" "$2"; fi
 }

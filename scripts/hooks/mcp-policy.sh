@@ -57,9 +57,6 @@ elif command -v gtimeout >/dev/null 2>&1; then
     tmo="gtimeout 2"
 fi
 
-# Output: line 1 the audit JSON, line 2 "<apply> <max_bytes>" where apply is
-# deny only when the verdict is deny AND the mode is enforce, then the
-# refusal text.
 # shellcheck disable=SC2016  # jq program, not shell expansion
 out=$(printf '%s' "$input" | $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile reg "$registry" --slurpfile mx "$matrix" '
     . as $raw

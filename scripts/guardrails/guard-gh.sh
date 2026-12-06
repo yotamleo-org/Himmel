@@ -37,7 +37,6 @@ if [ -z "$verb" ]; then
 fi
 shift
 
-# Parse known guard flags out; preserve unknown flags verbatim for forwarding.
 allow_dirty=0
 allow_merged_base=0
 allow_stale=0
@@ -53,21 +52,12 @@ for arg in "$@"; do
     esac
 done
 
-# Emit cleaned argv on stdout (guard `--allow-*` flags stripped). One per
-# line so callers can read with `mapfile -t`. Empty stdout = no forward args.
-# `${forward[@]+"${forward[@]}"}` is the bash-3.2-safe expansion that handles
-# `set -u` + empty arrays correctly (required for macOS default bash).
 emit_forward() {
     for a in "${forward[@]+"${forward[@]}"}"; do
         printf '%s\n' "$a"
     done
 }
 
-# pred_check NAME [ARGS...] - evaluate a predicate fail-closed.
-# Returns the predicate's rc (0 true / 1 false). rc=2 (internal error) is
-# converted to an immediate exit 2 with a verb-tagged diagnostic so the
-# dispatcher never silently fails-OPEN when git is broken or `main` is
-# missing.
 pred_check() {
     local name="$1"; shift
     "$name" "$@"
@@ -96,11 +86,6 @@ You may be opening a PR from stale code. To override, re-issue with --allow-merg
 EOF
             exit 2
         fi
-        # is_dirty is fail-safe rather than fail-closed: a
-        # `git status` failure returns 0 (treat as dirty) with its own
-        # stderr warning, never rc=2. So an uninspectable worktree (e.g. a
-        # corrupt index) takes this WARN path below, not the pred_check
-        # rc=2 exit above - is_dirty's warning precedes guard-gh's own.
         if pred_check is_dirty && [ "$allow_dirty" -eq 0 ]; then
             cat >&2 <<EOF
 guard-gh: WARN pr-create from dirty worktree (uncommitted/untracked changes present).
@@ -114,10 +99,6 @@ EOF
         exit 0
         ;;
     pr-push)
-        # pr-push has no slash command surfacing it today; the predicate is
-        # wired so a future wrapper drops in cleanly. The matrix row for
-        # "target == main" is enforced by check-push-target.sh at the git
-        # layer, so this verb only adds the is_behind warning.
         if pred_check is_behind_origin_main && [ "$allow_stale" -eq 0 ]; then
             cat >&2 <<EOF
 guard-gh: WARN pr-push - branch is behind origin/main.

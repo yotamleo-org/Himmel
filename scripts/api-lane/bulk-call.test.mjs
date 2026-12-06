@@ -61,7 +61,6 @@ function fixture() {
   writeFileSync(p.snapshot, JSON.stringify(snapshot));
   writeFileSync(p.stub, STUB, { mode: 0o700 });
   writeFileSync(p.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
-  // the alert sender is always this stub: no fixture can reach the real Telegram sender
   writeFileSync(p.alert, `#!/bin/bash\necho "type=$TG_NOTIFICATION_TYPE msg=$TG_MESSAGE" >> '${p.alertLog}'\n`, { mode: 0o700 });
   writeFileSync(p.cls, 'An unquoted variable expansion in a test: [ $x = y ].\n');
   writeFileSync(p.a, 'echo one\n[ $x = y ]\n');
@@ -166,16 +165,18 @@ test('a site naming a file that was not asked about is INVALID and no site is ke
 });
 
 test('a reply that is not the JSON object, or has a bad line, is INVALID', () => {
+  const why = (r) => `${r.art?.status}/${r.status}: ${r.art?.reason} | ${r.stderr}`;
   for (const text of ['I found a site in a.sh line 2.', JSON.stringify({ nope: 1 }),
     JSON.stringify({ sites: [{ file: '/x', line: 0, why: '' }] })]) {
     const f = fixture();
     const r = f.run(f.args, { STUB_OUT: result(text) });
-    assert.equal(r.art.status, 'INVALID', text);
-    assert.equal(r.status, 3);
+    assert.equal(r.art?.status, 'INVALID', `${text}: ${why(r)}`);
+    assert.equal(r.status, 3, why(r));
   }
   const f = fixture();
   const bad = result(JSON.stringify({ sites: [{ file: f.p.a, line: 1.5, why: '' }] }));
-  assert.equal(f.run(f.args, { STUB_OUT: bad }).art.status, 'INVALID');
+  const r = f.run(f.args, { STUB_OUT: bad });
+  assert.equal(r.art?.status, 'INVALID', why(r));
 });
 
 test('a fenced JSON reply is accepted; an empty sites array is a valid answer', () => {
@@ -292,8 +293,6 @@ test('--cancel keeps the settle alive when the TERM to the call group lands agai
   const f = fixture();
   const late = join(f.dir, 'late-bin');
   mkdirSync(late);
-  // The shim is the settle's node: it sends the second TERM to its own process group, which is claude-api.sh's
-  // group (qmd_bounded gives the call one), as the bounded wrapper does when its trap runs after the settle began.
   const sent = join(f.dir, 'group-term-sent');
   writeFileSync(join(late, 'node'), `#!/bin/bash\nif [[ " $* " == *" settle "* ]]; then\n  [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$PPID" ] || { kill -TERM -- "-$PPID"; : > "${sent}"; }\n  sleep 0.5\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${late}:${f.env.PATH}`, STUB_HOLD: f.p.hold };
@@ -317,7 +316,6 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   const mark = join(f.dir, 'post-call');
   const groupPidFile = join(f.dir, 'group-sentinel.pid');
   mkdirSync(post);
-  // node resets an inherited signal ignore, so a node sentinel dies on TERM
   writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(cut -d' ' -f3 /proc/$group_sentinel/stat 2>/dev/null) || break\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${post}:${f.env.PATH}` };
   const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -371,7 +369,6 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
 test('--cancel signals only the process that holds the task lock, not a pid the pid file merely names', async () => {
   const f = fixture();
   const bystander = spawn('sleep', ['30'], { stdio: 'ignore' });
-  // Its own process group, so the kill below also takes flock's sleep child.
   const holder = spawn('flock', [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
   mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
   writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);

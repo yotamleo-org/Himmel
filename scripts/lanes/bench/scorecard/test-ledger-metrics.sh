@@ -32,12 +32,6 @@ SCRIPT="$HERE/ledger-metrics.sh"
 FIXTURES="$HERE/fixtures/ledger-metrics"
 fails=0
 
-# Every fixture window below predates the real 2026-09-09
-# cutover, which would make ALL of them "straddling" (requiring a private
-# bundle) under merged-count.sh's default. None of these cases are testing
-# the straddling/bundle path (that's test-merged-count.sh) — they're testing
-# ledger-metrics.sh's own behaviour. Pin the
-# cutover to the epoch so every fixture window here stays non-straddling.
 export SCORECARD_CUTOVER="1970-01-01T00:00:00Z"
 
 check_exit() {
@@ -68,13 +62,6 @@ use_stub() {
 }
 PATH_BASE="$PATH"
 
-# Hermeticity tripwire: a PATH-shadowing gh that records every
-# invocation to a file. Folded into PATH_BASE (below any per-case use_stub,
-# which always prepends in front of PATH_BASE) so it is the last resort gh
-# resolves to if a case reaches it before installing its own stub. If a
-# future change to ledger-metrics.sh's validation order let cases (a)-(d)
-# reach gh before their first use_stub, this records the call and the final
-# assertion below fails instead of a real gh silently absorbing the call.
 TRIPWIRE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/gh-tripwire.XXXXXX") || { echo "FAIL - setup: could not create gh tripwire dir"; exit 1; }
 TRIPWIRE_LOG="$TRIPWIRE_DIR/calls.log"
 : > "$TRIPWIRE_LOG"
@@ -87,45 +74,31 @@ chmod +x "$TRIPWIRE_DIR/gh"
 PATH_BASE="$TRIPWIRE_DIR:$PATH_BASE"
 export PATH="$PATH_BASE"
 
-# Install the default gh stub before the FIRST script invocation:
-# cases (a)-(d) below run before case (e)'s first use_stub, so without this
-# their hermeticity depended entirely on ledger-metrics.sh validating before
-# reaching gh. Every later use_stub call (cases (e)+) overrides this with its
-# own fixture, same as before.
 use_stub stub-gh-ledger
 
-# --- (a) usage: missing --since -> exit 2
 export SCORECARD_LEDGER="$FIXTURES/empty-ledger.jsonl"
 "$SCRIPT" >/dev/null 2>&1
 check_exit "usage: missing --since exits 2" "$?" "2"
 
-# --- (b) usage: unknown argument -> exit 2
 "$SCRIPT" --since 2026-08-01T00:00:00Z --bogus foo >/dev/null 2>&1
 check_exit "usage: unknown argument exits 2" "$?" "2"
 
-# --- (c) missing ledger file -> exit 2
 export SCORECARD_LEDGER="$FIXTURES/does-not-exist.jsonl"
 ERR=$("$SCRIPT" --since 2026-08-01T00:00:00Z 2>&1 >/dev/null)
 check_exit "missing ledger: exits 2" "$?" "2"
 check_contains "missing ledger: error names the missing path" "$ERR" "no ledger at"
 
-# --- (d) bad --since value -> to_epoch fails -> exit 2 (ledger exists, so
-# this is a genuine to_epoch failure, not a ledger-missing false positive)
 export SCORECARD_LEDGER="$FIXTURES/empty-ledger.jsonl"
 ERR=$("$SCRIPT" --since not-a-date 2>&1 >/dev/null)
 check_exit "bad --since: exits 2" "$?" "2"
 check_contains "bad --since: error names the bad value" "$ERR" "bad --since: not-a-date"
 
-# --- (e) gh pr list failure -> exit 1
 export SCORECARD_LEDGER="$FIXTURES/empty-ledger.jsonl"
 use_stub stub-gh-ledger-fail
 ERR=$("$SCRIPT" --since 2026-08-01T00:00:00Z 2>&1 >/dev/null)
 check_exit "gh failure: exits 1" "$?" "1"
 check_contains "gh failure: error names gh pr list" "$ERR" "gh pr list failed"
 
-# --- (f) --repo passthrough: the stub only succeeds if -R custom/repo is
-# present, so a dropped --repo value fails the stub rather than silently
-# querying the wrong repo. Also exercises the empty-merged-PR-list path.
 export SCORECARD_LEDGER="$FIXTURES/empty-ledger.jsonl"
 use_stub stub-gh-ledger-repo
 OUT=$("$SCRIPT" --since 2026-08-01T00:00:00Z --repo custom/repo 2>/dev/null)
@@ -136,7 +109,6 @@ check_contains "repo passthrough: -R custom/repo reaches gh, no merged PRs" \
 check_contains "repo passthrough: empty merged-PR list -> empty window summary" \
     "$OUT" "merged window: (empty) count=0"
 
-# --- (g) 1000-PR-cap WARNING (non-fatal, --limit 1000 boundary)
 export SCORECARD_LEDGER="$FIXTURES/empty-ledger.jsonl"
 use_stub stub-gh-ledger-1000
 ERR=$("$SCRIPT" --since 2000-01-01T00:00:00Z 2>&1 >/dev/null)
@@ -145,8 +117,6 @@ check_contains "1000-PR cap: WARNING printed at exactly 1000 merged PRs" \
     "$ERR" "WARNING: gh pr list returned 1000 merged PRs"
 check_exit "1000-PR cap: warning is non-fatal" "$EXIT" "0"
 
-# --- (h) artifact filter default: a ledger row with no "artifact" field
-# defaults to "diff" and is counted, not silently dropped.
 export SCORECARD_LEDGER="$FIXTURES/artifact-default/ledger.jsonl"
 use_stub stub-gh-ledger-only
 OUT=$("$SCRIPT" --since 2026-08-01T00:00:00Z --until 2026-08-03T00:00:00Z 2>/dev/null)
@@ -157,12 +127,6 @@ check_contains "artifact-default: merged branch with one counted finding" \
 check_contains "artifact-default: crit stat reflects the one default-artifact row" \
     "$OUT" "crit: n=1 sum=1 mean=1.00 median=1.0 max=1"
 
-# --- (i)-(n) main scenario: two merged branches (feat/alpha, fix/beta) in a
-# --since (inclusive) .. --until (exclusive) window; verifies fractional-
-# second mergedAt stripping, the artifact=="diff" filter (excludes an
-# explicit "code" row), the kind filter (excludes an "amend" row), and that
-# a ledger row for a branch NOT in the merged-PR list (orphan/branch) is
-# excluded from every stat.
 export SCORECARD_LEDGER="$FIXTURES/main/ledger.jsonl"
 use_stub stub-gh-ledger
 OUT=$("$SCRIPT" --since 2026-08-02T00:00:00Z --until 2026-08-05T00:00:00Z 2>/dev/null)
@@ -170,7 +134,6 @@ EXIT=$?
 check_exit "main: exits 0" "$EXIT" "0"
 check_contains "main: two merged branches, both with ledger rows" \
     "$OUT" "merged_branches=2 with_ledger_rows=2"
-# The stats say what they were computed over
 check_contains "main: branch coverage beside the stats (both branches joined a ledger row)" \
     "$OUT" "coverage: merged-branches discovered=2 parsed=2 skipped=0 (no-ledger-rows=0)"
 check_contains "main: PR coverage names the PRs the window filter dropped" \
@@ -185,9 +148,6 @@ check_contains "main: crit+imp combined stat" "$OUT" "crit+imp: n=2 mean=2.50 me
 check_contains "main: merged window excludes the at-until PR, strips fractional seconds" \
     "$OUT" "merged window: 2026-08-02T00:00:00Z .. 2026-08-03T12:00:00.123Z count=2"
 
-# --- (o) --until omitted: the window's upper edge defaults far into the
-# future, so the same-branch PR sitting exactly at the (h)-scenario's
-# --until edge is now included.
 export SCORECARD_LEDGER="$FIXTURES/main/ledger.jsonl"
 use_stub stub-gh-ledger
 OUT=$("$SCRIPT" --since 2026-08-02T00:00:00Z 2>/dev/null)

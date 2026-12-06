@@ -39,14 +39,10 @@ elif [ "$rc" -ne 0 ]; then census=unavailable; out=""
 fi
 
 rows=""
-# Read on a non-whitespace separator: tab is IFS whitespace, so an empty name
-# column (a session started without -n) would collapse and shift model into it.
 sep=$(printf '\037')
 out=$(printf '%s\n' "$out" | tr '\t' '\037')
 while IFS="$sep" read -r pid name model autocompact _; do
     case "$pid" in ''|'#'*) continue ;; esac
-    # Helpers share the claude executable but are not sessions. Inspect argv boundaries,
-    # not prompt substrings; a helper flag used as a prompt value is not a flag.
     helper=0 expect=""
     cmdline="${CLAUDE_SESSIONS_PROC:-/proc}/$pid/cmdline"
     if [ -r "$cmdline" ]; then
@@ -61,7 +57,6 @@ while IFS="$sep" read -r pid name model autocompact _; do
     fi
     [ "$helper" -eq 1 ] && continue
     doc="" status=""
-    # Only a plain session name is searched for (find -name would read glob characters as a pattern).
     case "$name" in ''|*[!A-Za-z0-9._+-]*) plain="" ;; *) plain=1 ;; esac
     if [ -n "$root" ] && [ -n "$plain" ]; then
         doc=$(find "$root" -maxdepth 4 -type f -name "$name.md" 2>/dev/null | head -1) # gnu-ok: BSD find also supports -maxdepth

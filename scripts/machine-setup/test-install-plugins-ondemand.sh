@@ -28,14 +28,6 @@
 # Uses git, jq, and mktemp to validate the two-tier install logic.
 set -uo pipefail
 
-# Pin OFF regardless of the ambient environment: some stations export
-# HIMMEL_RECONCILE_PLUGINS=1 for their own operator convenience, and this
-# suite's whole point is asserting what a PLAIN install does on its own
-# (preserve pre-install enables, disable new on-demand installs) — the opt-in subtractive
-# reconcile is a DIFFERENT feature with its own test coverage, and letting it
-# fire here would rewrite enabledPlugins to the full template floor
-# (including never-installed@mp: false) and mask what install-plugins.sh
-# itself just wrote.
 unset HIMMEL_RECONCILE_PLUGINS
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -48,7 +40,6 @@ export REAL_JQ
 FAILED=0
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-install-plugins-ondemand.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# install-plugins.sh now writes the install-provenance ledger; keep it in scratch, never the real ~/.himmel.
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
 assert_rc() {
@@ -76,23 +67,6 @@ assert_not_has() {
     esac
 }
 
-# Stub `claude`: marketplace add → ok; `plugin list` prints whatever
-# $STUB_PRESENT names (space-separated); `plugin enable` records to
-# $ENABLE_LOG (never a real toggle) so case 6 can assert it was never called
-# with an on-demand spec. `plugin install <spec> --scope <scope>` writes
-# enabledPlugins["<spec>"] = true into $STUB_SETTINGS_FILE — this is the
-# faithful bit: the REAL CLI does exactly this as a
-# side effect of a genuinely FRESH install (verified in an empty
-# CLAUDE_CONFIG_DIR — marketplace add + install, then `enabledPlugins`
-# already carries the spec as `true`). A stub that skipped this could never
-# reproduce the fresh-install bug the absent-only on-demand check shipped
-# with, so the "fresh install -> on-demand false" assertions below would pass
-# for the wrong reason (a vacuous test). $STUB_ALREADY_INSTALLED
-# (space-separated) names specs that were ALREADY installed before this run —
-# install is a no-op for those (no settings write), matching the CLI's
-# idempotent re-run behaviour the force-enable step exists to
-# repair in the first place (if a re-install always reset enabledPlugins to
-# true, that drift could never happen).
 STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
@@ -149,9 +123,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/claude"
 
-# Native jq on Windows emits CRLF for raw line output. On Linux, this wrapper
-# reproduces that boundary for the installer's raw/compact non-override set;
-# every other invocation delegates byte-for-byte to the real jq.
 cat > "$STUB_DIR/jq" <<'STUB'
 #!/usr/bin/env bash
 if [ "${STUB_JQ_CRLF_RAW:-0}" = 1 ] && { [ "${1:-}" = "-rn" ] || [ "${1:-}" = "-cn" ]; }; then
@@ -162,10 +133,6 @@ exec "$REAL_JQ" "$@"
 STUB
 chmod +x "$STUB_DIR/jq"
 
-# Two-tier template: two ALWAYS plugins, two ON-DEMAND plugins (both `false`
-# in enabledPlugins AND listed in onDemandPlugins), one plain `false` plugin
-# NOT in onDemandPlugins (must stay uninstalled — case 3), and the
-# documentation-only onDemandConnectors tier (case 7).
 TEMPLATE="$TMP/settings-template.json"
 cat > "$TEMPLATE" <<'JSON'
 {
@@ -187,9 +154,6 @@ cat > "$TEMPLATE" <<'JSON'
 }
 JSON
 
-# Run through the installer's real scope resolver. The CLI stub independently
-# resolves the same scope from its argv and writes the actual scope target; no
-# STUB_SETTINGS_FILE or installer --settings seam participates in these cases.
 run_resolved_scope() {
   local work="$1" scope="$2" present="$3" install_fail="${4:-}" list_fail="${5:-}" already="${6:-}"
   ( cd "$work" && env -u STUB_SETTINGS_FILE \
@@ -200,7 +164,6 @@ run_resolved_scope() {
 
 ALL_PRESENT="always-a@mp always-b@mp ondemand-a@mp ondemand-b@mp"
 
-# ── Local scope normalization: fresh, true override, false, failure/retry ────
 LOCAL_FRESH="$TMP/local-fresh"
 mkdir -p "$LOCAL_FRESH/.claude"
 out=$(run_resolved_scope "$LOCAL_FRESH" local "$ALL_PRESENT"); rc=$?
@@ -268,7 +231,6 @@ else
   echo "FAIL local resolver: malformed settings were modified"; FAILED=$((FAILED + 1))
 fi
 
-# Project summary also uses its actual scope and never advertises /profile.
 PROJECT_SUMMARY="$TMP/project-summary"
 mkdir -p "$PROJECT_SUMMARY/.claude"
 out=$(run_resolved_scope "$PROJECT_SUMMARY" project "$ALL_PRESENT"); rc=$?
@@ -276,7 +238,6 @@ assert_rc "project resolver: summary run exits 0" 0 "$rc"
 assert_has "project summary uses the actual project scope" "claude plugin enable <spec> --scope project" "$out"
 assert_not_has "project summary omits the user-only /profile command" "/profile" "$out"
 
-# ── 1 + 3: install set = ALWAYS UNION on-demand; plain-false stays excluded ──
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="always-a@mp always-b@mp ondemand-a@mp ondemand-b@mp" \
       STUB_SETTINGS_FILE="$TMP/settings-not-created.json" \
       bash "$script" --template "$TEMPLATE" --settings "$TMP/settings-not-created.json" 2>&1); rc=$?
@@ -292,16 +253,12 @@ else
     echo "FAIL missing settings file: fresh install tier state is wrong"; FAILED=$((FAILED + 1))
 fi
 
-# ── 2: presence-verify covers the whole union — a missing ON-DEMAND plugin
-#      fails the install, exactly like a missing always-plugin would ─────────
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="always-a@mp always-b@mp ondemand-a@mp" \
       STUB_SETTINGS_FILE="$TMP/settings-not-created2.json" \
       bash "$script" --template "$TEMPLATE" --settings "$TMP/settings-not-created2.json" 2>&1); rc=$?
 assert_rc "missing on-demand plugin fails the install" 1 "$rc"
 assert_has "names the missing on-demand plugin" "ondemand-b@mp" "$out"
 
-# ── 4: RED control #1 — after a real run, settings ends up with EXACTLY the
-#      ALWAYS tier at true and every onDemandPlugins key at false ───────────
 SETTINGS4="$TMP/settings4.json"
 echo '{}' > "$SETTINGS4"
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="always-a@mp always-b@mp ondemand-a@mp ondemand-b@mp" \
@@ -316,8 +273,6 @@ else
     echo "FAIL RED#1: enabledPlugins mismatch — want $WANT4, got $GOT4"; FAILED=$((FAILED + 1))
 fi
 
-# ── 5: RED control #2 — no-clobber: pre-seed one on-demand spec as `true`
-#      (operator already enabled it); a re-run must NOT flip it back off ────
 SETTINGS5="$TMP/settings5.json"
 cat > "$SETTINGS5" <<'JSON'
 { "enabledPlugins": { "ondemand-a@mp": true } }
@@ -339,10 +294,6 @@ else
     echo "FAIL RED#2: ondemand-b@mp expected false, got $GOT_B"; FAILED=$((FAILED + 1))
 fi
 
-# Native-Windows jq emits CRLF from `-r`; the trailing CR must never become
-# part of an enabledPlugins key when the non-override line set is converted
-# back to JSON. Keep the pre-install true override while asserting the exact
-# final key set, so both halves of the boundary are covered.
 SETTINGS5_CRLF="$TMP/settings5-crlf.json"
 cat > "$SETTINGS5_CRLF" <<'JSON'
 { "enabledPlugins": { "ondemand-a@mp": true } }
@@ -360,13 +311,6 @@ else
     echo "FAIL native-jq CRLF key boundary — want $WANT5_CRLF, got $GOT5_CRLF"; FAILED=$((FAILED + 1))
 fi
 
-# ── 6: force-enable never touches an on-demand spec — installed
-#      + present in `claude plugin list`, still `false` in live settings ────
-# STUB_ALREADY_INSTALLED = all four: this fixture is exactly the
-# drift scenario (already installed, drifted to `false`), so the install loop
-# below must be a no-op for every spec here — a stub that instead wrote `true`
-# on every install call would make this drift state unreachable in the first
-# place, and force-enable would never fire in this test.
 SETTINGS6="$TMP/settings6.json"
 cat > "$SETTINGS6" <<'JSON'
 { "enabledPlugins": { "always-a@mp": false, "always-b@mp": false, "ondemand-a@mp": false, "ondemand-b@mp": false } }
@@ -389,9 +333,6 @@ else
     echo "FAIL: final settings6.json wrong: $(cat "$SETTINGS6")"; FAILED=$((FAILED + 1))
 fi
 
-# ── 7a: a partial install failure must normalize successful fresh on-demand
-#      installs before presence verification exits. The retry must not snapshot
-#      the install side effect as a deliberate pre-existing true override. ───
 SETTINGS7_PARTIAL="$TMP/settings7-partial.json"
 printf '%s\n' '{}' > "$SETTINGS7_PARTIAL"
 out=$(PATH="$STUB_DIR:$PATH" \
@@ -420,10 +361,6 @@ else
     echo "FAIL partial-install retry promoted an install side effect to an override"; FAILED=$((FAILED + 1))
 fi
 
-# ── 7b: a failed `plugin list` has the same ordering requirement. Every
-#      install succeeded and wrote true, but verification still fails closed;
-#      normalization must happen first so the retry cannot preserve those
-#      installer-written values as overrides. ───────────────────────────────
 SETTINGS7_LIST="$TMP/settings7-list.json"
 printf '%s\n' '{}' > "$SETTINGS7_LIST"
 out=$(PATH="$STUB_DIR:$PATH" STUB_LIST_FAIL=1 \
@@ -451,8 +388,6 @@ else
 fi
 
 
-# ── 8: install summary names on-demand specs + neededBy + enable recipe, and
-#      the onDemandConnectors tier ───────────────────────────────────────────
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="always-a@mp always-b@mp ondemand-a@mp ondemand-b@mp" \
       STUB_SETTINGS_FILE="$TMP/settings8.json" \
       bash "$script" --template "$TEMPLATE" --settings "$TMP/settings8.json" 2>&1); rc=$?

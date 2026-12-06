@@ -1,6 +1,6 @@
 {
   "_schema": "known-findings v1. One entry per recurring CR finding CLASS. `kind`: fix = a real defect class with a canonical fix; rebuttal = a false-premise class with a canonical rebuttal (critics are told not to re-raise it unless the code regressed); checklist = a judgment class the self-review asks about. `detector` runs in scripts/cr/known-findings.sh --diff (deterministic, no LLM): added-line-regex = POSIX-ERE over ADDED lines of files matching `globs`; no-test-change = non-test sources under `globs` changed and no test-*.sh/*.test.* file did; removed-flag-in-docs = a `--flag` token deleted from source still appears in a doc that also names that source file; md-fence-no-lang = an added ``` fence with no language in a .md; hook-header-no-fail-direction = a NEW scripts/hooks/*.sh whose header never states fail-open/fail-closed; files under a testdata/ dir are fixture data and never scanned. `learning_match` is the regex --refresh uses to attribute CodeRabbit learnings-export rows (sums their Usage into evidence.learnings_uses). `evidence.ledger` is rewritten by --refresh from the CR ledger (findings whose file matches `globs`, verdicts resolved through amends). `rung` (required) is the TOP rung of the correction ladder the class has reached, highest first: design = the defect cannot be written (structure removes it); gate = a hook / pre-commit / CI check blocks it; advisory = a deterministic detector or lint advisory reports it but nothing blocks; prompt = only critic-prompt / reviewer-instruction text holds it; human = judgment with no automation. A class with a `detector` and no gate is advisory; no detector but `prompt: true` is prompt. Promote a class up the ladder when `known-findings.sh --ladder` queues it (real recurrences: agreed, confirmed or fixed). Optional `match` = a case-insensitive JS regex over the ledger finding text; --ladder attributes a finding to a class only when its file hits `globs` AND its text hits `match`, and skips a class with no `match`. Optional `platform: \"windows\"` = never proposed. A `rebuttal` class is never proposed above prompt (retire instead). Keep the gate-vs-advisory rationale in `coverage`. A missing or unknown rung exits 2 in --list, --ladder and --refresh. Hand-edit everything else; keep ids stable (they are cited in PR comments).",
-  "refreshed_at": "2026-11-25",
+  "refreshed_at": "2026-12-06",
   "classes": [
     {
       "id": "errexit-false-positive",
@@ -26,20 +26,21 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 2,
         "ledger": {
-          "findings": 80,
-          "agreed": 51,
-          "disproved": 20,
-          "deferred": 5,
+          "findings": 95,
+          "agreed": 59,
+          "disproved": 25,
+          "deferred": 7,
           "other": 0,
           "unadjudicated": 4,
           "models": {
-            "codex": 68,
+            "codex": 80,
             "claude": 1,
-            "coderabbit": 11
+            "coderabbit": 12,
+            "claude-floor": 2
           },
-          "disproved_pct": 26
+          "disproved_pct": 27
         },
-        "learnings_rows": 0
+        "learnings_rows": 1
       }
     },
     {
@@ -66,14 +67,14 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 2,
         "ledger": {
-          "findings": 70,
-          "agreed": 44,
-          "disproved": 2,
-          "deferred": 21,
+          "findings": 91,
+          "agreed": 59,
+          "disproved": 3,
+          "deferred": 25,
           "other": 0,
-          "unadjudicated": 3,
+          "unadjudicated": 4,
           "models": {
-            "codex": 63,
+            "codex": 84,
             "claude": 3,
             "coderabbit": 4
           },
@@ -100,14 +101,14 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 40,
-          "agreed": 28,
+          "findings": 49,
+          "agreed": 36,
           "disproved": 0,
           "deferred": 11,
           "other": 0,
-          "unadjudicated": 1,
+          "unadjudicated": 2,
           "models": {
-            "codex": 40
+            "codex": 49
           },
           "disproved_pct": 0
         },
@@ -138,18 +139,18 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 8,
         "ledger": {
-          "findings": 50,
-          "agreed": 21,
-          "disproved": 7,
-          "deferred": 20,
-          "other": 0,
+          "findings": 76,
+          "agreed": 35,
+          "disproved": 10,
+          "deferred": 26,
+          "other": 3,
           "unadjudicated": 2,
           "models": {
-            "codex": 45,
+            "codex": 71,
             "console": 1,
             "coderabbit": 4
           },
-          "disproved_pct": 15
+          "disproved_pct": 14
         },
         "learnings_rows": 0
       }
@@ -178,18 +179,19 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 6,
         "ledger": {
-          "findings": 191,
-          "agreed": 107,
-          "disproved": 16,
-          "deferred": 40,
+          "findings": 224,
+          "agreed": 119,
+          "disproved": 21,
+          "deferred": 55,
           "other": 0,
-          "unadjudicated": 28,
+          "unadjudicated": 29,
           "models": {
-            "codex": 181,
+            "codex": 210,
             "coderabbit": 7,
-            "claude": 3
+            "claude": 5,
+            "claude-floor": 2
           },
-          "disproved_pct": 10
+          "disproved_pct": 11
         },
         "learnings_rows": 0
       }
@@ -219,25 +221,26 @@
         "learnings_uses": 18,
         "cr_app_finding_comments_since_2026-08-10": 20,
         "ledger": {
-          "findings": 268,
-          "agreed": 138,
-          "disproved": 19,
-          "deferred": 106,
+          "findings": 319,
+          "agreed": 167,
+          "disproved": 24,
+          "deferred": 118,
           "other": 0,
-          "unadjudicated": 5,
+          "unadjudicated": 10,
           "models": {
-            "codex": 210,
-            "claude": 14,
+            "codex": 253,
+            "claude": 17,
             "coderabbit-outside": 4,
             "coverage-deferral": 2,
             "worker-scope": 1,
             "": 1,
-            "coderabbit": 30,
-            "worker": 6
+            "coderabbit": 34,
+            "worker": 6,
+            "claude-floor": 1
           },
-          "disproved_pct": 7
+          "disproved_pct": 8
         },
-        "learnings_rows": 5
+        "learnings_rows": 8
       }
     },
     {
@@ -265,18 +268,19 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 2,
         "ledger": {
-          "findings": 21,
-          "agreed": 6,
-          "disproved": 6,
-          "deferred": 6,
+          "findings": 26,
+          "agreed": 7,
+          "disproved": 7,
+          "deferred": 9,
           "other": 0,
           "unadjudicated": 3,
           "models": {
-            "codex": 17,
+            "codex": 20,
             "claude": 1,
-            "coderabbit": 3
+            "coderabbit": 3,
+            "claude-floor": 2
           },
-          "disproved_pct": 33
+          "disproved_pct": 30
         },
         "learnings_rows": 0
       }
@@ -307,19 +311,19 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 16,
         "ledger": {
-          "findings": 18450,
-          "agreed": 10644,
-          "disproved": 2371,
-          "deferred": 4758,
-          "other": 76,
-          "unadjudicated": 601,
+          "findings": 27543,
+          "agreed": 15021,
+          "disproved": 3754,
+          "deferred": 7902,
+          "other": 150,
+          "unadjudicated": 716,
           "models": {
-            "codex": 12871,
-            "coderabbit": 3791,
+            "codex": 21057,
+            "coderabbit": 4257,
             "": 56,
-            "claude": 779,
+            "claude": 1058,
             "console": 2,
-            "coderabbit-outside": 484,
+            "coderabbit-outside": 526,
             "console-judge": 3,
             "gpt-6.1-sol": 4,
             "opus-judge": 2,
@@ -357,13 +361,14 @@
             "judge-OQ-j4610-1": 1,
             "spec-design": 2,
             "worker-N5062": 1,
-            "comment-sicko": 5,
+            "comment-sicko": 18,
             "scope": 1,
             "judge-Fj5547a": 1,
             "variant-sweep": 1,
-            "ticket-coverage": 4
+            "ticket-coverage": 4,
+            "claude-floor": 107
           },
-          "disproved_pct": 13
+          "disproved_pct": 14
         },
         "learnings_rows": 0
       }
@@ -397,18 +402,18 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 21,
         "ledger": {
-          "findings": 19727,
-          "agreed": 11315,
-          "disproved": 2517,
-          "deferred": 5203,
-          "other": 80,
-          "unadjudicated": 612,
+          "findings": 29170,
+          "agreed": 15866,
+          "disproved": 3947,
+          "deferred": 8475,
+          "other": 154,
+          "unadjudicated": 728,
           "models": {
-            "codex": 13718,
-            "coderabbit": 4061,
+            "codex": 22216,
+            "coderabbit": 4537,
             "": 71,
-            "claude": 827,
-            "coderabbit-outside": 529,
+            "claude": 1123,
+            "coderabbit-outside": 572,
             "console": 2,
             "console-judge": 3,
             "gpt-6.1-sol": 5,
@@ -452,13 +457,14 @@
             "judge-OQ-j4610-1": 1,
             "spec-design": 2,
             "worker-N5062": 1,
-            "comment-sicko": 5,
+            "comment-sicko": 18,
             "scope": 1,
             "judge-Fj5547a": 1,
             "variant-sweep": 1,
-            "ticket-coverage": 4
+            "ticket-coverage": 4,
+            "claude-floor": 117
           },
-          "disproved_pct": 13
+          "disproved_pct": 14
         },
         "learnings_rows": 0
       }
@@ -488,17 +494,17 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 11,
-          "agreed": 7,
+          "findings": 17,
+          "agreed": 11,
           "disproved": 4,
-          "deferred": 0,
+          "deferred": 2,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 10,
+            "codex": 16,
             "claude": 1
           },
-          "disproved_pct": 36
+          "disproved_pct": 24
         },
         "learnings_rows": 0
       }
@@ -530,16 +536,16 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 1,
         "ledger": {
-          "findings": 6,
-          "agreed": 4,
+          "findings": 9,
+          "agreed": 7,
           "disproved": 2,
           "deferred": 0,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 6
+            "codex": 9
           },
-          "disproved_pct": 33
+          "disproved_pct": 22
         },
         "learnings_rows": 0,
         "sightings": [
@@ -574,14 +580,14 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 38,
-          "agreed": 16,
-          "disproved": 5,
-          "deferred": 14,
+          "findings": 47,
+          "agreed": 22,
+          "disproved": 6,
+          "deferred": 16,
           "other": 0,
           "unadjudicated": 3,
           "models": {
-            "codex": 34,
+            "codex": 43,
             "claude": 4
           },
           "disproved_pct": 14
@@ -647,22 +653,23 @@
       "coverage": "scripts/hooks/CLAUDE.md prose only. Ledger: scripts/hooks is the largest finding bucket (521 rows); 10 App re-raises on fail-open/closed since 2026-08-10.",
       "prompt": false,
       "evidence": {
-        "learnings_uses": 0,
+        "learnings_uses": 1,
         "cr_app_finding_comments_since_2026-08-10": 10,
         "ledger": {
-          "findings": 60,
-          "agreed": 32,
-          "disproved": 6,
-          "deferred": 18,
+          "findings": 79,
+          "agreed": 39,
+          "disproved": 13,
+          "deferred": 22,
           "other": 0,
-          "unadjudicated": 4,
+          "unadjudicated": 5,
           "models": {
-            "codex": 54,
+            "codex": 71,
             "coderabbit-outside": 1,
-            "claude": 3,
-            "coderabbit": 2
+            "claude": 4,
+            "coderabbit": 2,
+            "claude-floor": 1
           },
-          "disproved_pct": 11
+          "disproved_pct": 18
         },
         "learnings_rows": 6
       }
@@ -687,25 +694,25 @@
       "coverage": "cr-tune already clusters this bucket (test-fixture); no prompt-side carve-out existed before this entry. Ledger: the test-fixture bucket disproves at ~29% vs ~21% overall.",
       "prompt": true,
       "evidence": {
-        "learnings_uses": 1,
+        "learnings_uses": 3,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 216,
-          "agreed": 129,
-          "disproved": 31,
-          "deferred": 49,
+          "findings": 380,
+          "agreed": 213,
+          "disproved": 47,
+          "deferred": 111,
           "other": 0,
-          "unadjudicated": 7,
+          "unadjudicated": 9,
           "models": {
-            "codex": 134,
-            "claude": 11,
+            "codex": 275,
+            "claude": 12,
             "coderabbit-outside": 6,
-            "coderabbit": 61,
+            "coderabbit": 83,
             "coverage-deferral": 4
           },
-          "disproved_pct": 15
+          "disproved_pct": 13
         },
-        "learnings_rows": 10
+        "learnings_rows": 17
       }
     },
     {
@@ -730,16 +737,16 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 1,
-          "agreed": 0,
+          "findings": 2,
+          "agreed": 1,
           "disproved": 0,
           "deferred": 0,
           "other": 0,
           "unadjudicated": 1,
           "models": {
-            "codex": 1
+            "codex": 2
           },
-          "disproved_pct": null
+          "disproved_pct": 0
         },
         "learnings_rows": 1
       }
@@ -763,23 +770,24 @@
         "cr_app_finding_comments_since_2026-08-10": 1,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2335-prcheck-anchor",
+          "branch": "fix/acme-2335-prcheck-anchor",
           "rounds_raised": 3,
           "rounds_disproven": 3,
           "note": "hand-counted from .git/cr-critic-scores.jsonl and PR #2078's CodeRabbit App review comment; evidence.ledger is left unset until --refresh mines it"
         },
         "ledger": {
-          "findings": 7,
-          "agreed": 2,
+          "findings": 10,
+          "agreed": 4,
           "disproved": 3,
-          "deferred": 2,
+          "deferred": 3,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 2,
-            "coderabbit": 5
+            "codex": 4,
+            "coderabbit": 5,
+            "claude": 1
           },
-          "disproved_pct": 43
+          "disproved_pct": 30
         }
       }
     },
@@ -803,24 +811,26 @@
         "learnings_uses": 0,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2321-runbook-twins",
+          "branch": "fix/acme-2321-runbook-twins",
           "rounds_raised": 2,
           "rounds_disproven": 2,
           "note": "hand-counted from this branch panel rounds; evidence.ledger left unset until --refresh mines it"
         },
         "ledger": {
-          "findings": 36,
-          "agreed": 17,
-          "disproved": 4,
-          "deferred": 15,
-          "other": 0,
+          "findings": 105,
+          "agreed": 32,
+          "disproved": 27,
+          "deferred": 45,
+          "other": 1,
           "unadjudicated": 0,
           "models": {
-            "codex": 30,
+            "codex": 63,
             "coverage-deferral": 2,
-            "coderabbit": 4
+            "coderabbit": 4,
+            "claude": 29,
+            "claude-floor": 7
           },
-          "disproved_pct": 11
+          "disproved_pct": 26
         }
       }
     },
@@ -843,23 +853,23 @@
       "coverage": "No structural check: shell-lint does not flag an unchecked mktemp assignment and .coderabbit.yaml has no instruction for it. 3 App raises in the measured window (2026-08-20..09-02) — unchecked mktemp/jq in a positive control, unchecked mktemp for TMP_ROOT, and check_hermetic ignoring a child suite's exit status. All three were legitimate. Shapes (d) and (e) folded in (2026-09-21): ledger rows since 2026-09-04 — assert_not_matches reporting PASS for every nonzero grep status (adc611c), cmp absent from the hermetic HBIN list in test-uninstall.sh (01d38c7, a0f25eb; unadjudicated). No CodeRabbit-export row matches either shape and no deterministic detector exists (a single-line ADDED-line regex cannot see a branch's else arm or a tool list's reachability), so they extend this class instead of minting two prompt entries.",
       "prompt": true,
       "evidence": {
-        "learnings_uses": 0,
+        "learnings_uses": 2,
         "cr_app_finding_comments_since_2026-08-10": 3,
         "ledger": {
-          "findings": 117,
-          "agreed": 66,
-          "disproved": 19,
-          "deferred": 28,
-          "other": 0,
+          "findings": 169,
+          "agreed": 98,
+          "disproved": 24,
+          "deferred": 41,
+          "other": 2,
           "unadjudicated": 4,
           "models": {
-            "codex": 100,
-            "claude": 9,
-            "coderabbit": 5,
+            "codex": 144,
+            "claude": 16,
+            "coderabbit": 6,
             "coderabbit-outside": 1,
             "judge": 2
           },
-          "disproved_pct": 17
+          "disproved_pct": 15
         },
         "learnings_rows": 5
       }
@@ -888,18 +898,19 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 2,
         "ledger": {
-          "findings": 123,
-          "agreed": 78,
-          "disproved": 12,
-          "deferred": 25,
-          "other": 0,
-          "unadjudicated": 8,
+          "findings": 198,
+          "agreed": 117,
+          "disproved": 18,
+          "deferred": 53,
+          "other": 1,
+          "unadjudicated": 9,
           "models": {
-            "codex": 101,
-            "claude": 18,
-            "coderabbit": 2,
+            "codex": 166,
+            "claude": 23,
+            "coderabbit": 5,
             "worker": 1,
-            "coderabbit-outside": 1
+            "coderabbit-outside": 1,
+            "claude-floor": 2
           },
           "disproved_pct": 10
         },
@@ -962,22 +973,23 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 353,
-          "agreed": 240,
-          "disproved": 42,
-          "deferred": 67,
+          "findings": 376,
+          "agreed": 253,
+          "disproved": 48,
+          "deferred": 71,
           "other": 1,
           "unadjudicated": 3,
           "models": {
-            "codex": 338,
-            "coderabbit": 10,
-            "claude": 4,
-            "coderabbit-outside": 1
+            "codex": 355,
+            "coderabbit": 13,
+            "claude": 6,
+            "coderabbit-outside": 1,
+            "claude-floor": 1
           },
-          "disproved_pct": 12
+          "disproved_pct": 13
         },
         "learnings_uses": 0,
-        "learnings_rows": 4
+        "learnings_rows": 7
       }
     },
     {
@@ -1000,18 +1012,18 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 25,
-          "agreed": 13,
+          "findings": 28,
+          "agreed": 16,
           "disproved": 2,
           "deferred": 7,
           "other": 0,
           "unadjudicated": 3,
           "models": {
-            "codex": 23,
+            "codex": 26,
             "worker-scope": 1,
             "coderabbit": 1
           },
-          "disproved_pct": 9
+          "disproved_pct": 8
         },
         "learnings_uses": 0,
         "learnings_rows": 1
@@ -1038,20 +1050,20 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 88,
-          "agreed": 46,
-          "disproved": 13,
-          "deferred": 27,
+          "findings": 141,
+          "agreed": 78,
+          "disproved": 26,
+          "deferred": 35,
           "other": 0,
           "unadjudicated": 2,
           "models": {
-            "codex": 87,
+            "codex": 140,
             "coderabbit": 1
           },
-          "disproved_pct": 15
+          "disproved_pct": 19
         },
         "learnings_uses": 0,
-        "learnings_rows": 4
+        "learnings_rows": 5
       }
     },
     {
@@ -1075,24 +1087,24 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 132,
-          "agreed": 82,
-          "disproved": 25,
-          "deferred": 24,
+          "findings": 245,
+          "agreed": 133,
+          "disproved": 42,
+          "deferred": 68,
           "other": 0,
-          "unadjudicated": 1,
+          "unadjudicated": 2,
           "models": {
-            "codex": 117,
-            "coderabbit": 11,
+            "codex": 210,
+            "coderabbit": 12,
             "console": 1,
             "n3083-leg": 1,
-            "coderabbit-outside": 1,
-            "claude": 1
+            "coderabbit-outside": 3,
+            "claude": 18
           },
-          "disproved_pct": 19
+          "disproved_pct": 17
         },
         "learnings_uses": 0,
-        "learnings_rows": 3
+        "learnings_rows": 4
       }
     },
     {
@@ -1129,7 +1141,7 @@
           "disproved_pct": 0
         },
         "learnings_uses": 0,
-        "learnings_rows": 3
+        "learnings_rows": 4
       }
     },
     {
@@ -1153,21 +1165,22 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 407,
-          "agreed": 238,
-          "disproved": 52,
-          "deferred": 89,
+          "findings": 585,
+          "agreed": 327,
+          "disproved": 86,
+          "deferred": 143,
           "other": 0,
-          "unadjudicated": 28,
+          "unadjudicated": 29,
           "models": {
-            "codex": 373,
-            "claude": 27,
+            "codex": 524,
+            "claude": 47,
             "self": 2,
-            "coderabbit": 3,
+            "coderabbit": 5,
             "worker-verification": 1,
-            "worker-scope": 1
+            "worker-scope": 1,
+            "claude-floor": 5
           },
-          "disproved_pct": 14
+          "disproved_pct": 15
         },
         "learnings_uses": 0,
         "learnings_rows": 0
@@ -1194,26 +1207,27 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 763,
-          "agreed": 397,
-          "disproved": 102,
-          "deferred": 202,
-          "other": 2,
-          "unadjudicated": 60,
+          "findings": 1062,
+          "agreed": 526,
+          "disproved": 158,
+          "deferred": 313,
+          "other": 3,
+          "unadjudicated": 62,
           "models": {
-            "codex": 700,
-            "coderabbit": 34,
+            "codex": 965,
+            "coderabbit": 40,
             "console": 1,
-            "claude": 11,
+            "claude": 31,
             "n3083-leg": 1,
-            "coderabbit-outside": 8,
+            "coderabbit-outside": 12,
             "n3211-self": 2,
             "manual": 2,
             "coverage-deferral": 2,
             "worker": 1,
-            "claude-opus-5-5": 1
+            "claude-opus-5-5": 1,
+            "claude-floor": 4
           },
-          "disproved_pct": 15
+          "disproved_pct": 16
         },
         "learnings_uses": 0,
         "learnings_rows": 0
@@ -1240,18 +1254,20 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 782,
-          "agreed": 434,
-          "disproved": 109,
-          "deferred": 198,
-          "other": 0,
-          "unadjudicated": 41,
+          "findings": 1148,
+          "agreed": 615,
+          "disproved": 161,
+          "deferred": 322,
+          "other": 1,
+          "unadjudicated": 49,
           "models": {
-            "codex": 763,
-            "claude": 16,
+            "codex": 1099,
+            "claude": 30,
             "coderabbit-outside": 1,
             "coderabbit": 1,
-            "": 1
+            "": 1,
+            "comment-sicko": 6,
+            "claude-floor": 10
           },
           "disproved_pct": 15
         },
@@ -1272,25 +1288,25 @@
         "marketplace/**/test-*.sh"
       ],
       "detector": null,
-      "learning_match": "hermeticity|HIMMEL-2642|inherited host environment",
+      "learning_match": "hermeticity|inherited host environment",
       "match": "hermetic|inherit(s|ed)? (the )?(host|caller|ambient|operator)|ambient (env|environment)|leaks? (into|from) (the )?(test|env)",
       "canonical": "For each variable or path the code under test reads (a seam such as a ticket, root or timeout variable, HOME, PATH, a live ledger or config), the suite setup must set or clear it, and the suite must use its own fixtures instead of live host state; otherwise the result depends on the operator's shell. A case that asserts something unrelated to the seam is not a finding.",
       "coverage": "Review layer only (S14): the class is named and no detector exists. Candidate narrow detector for a later ticket: a test-*.sh reading an env var it never sets in setup (extend that class). Plan classifier (ledger-classify.py) re-measure 2026-10-29, counted differently from the evidence block: 22 agreed findings across 16 branches.",
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 56,
-          "agreed": 34,
+          "findings": 71,
+          "agreed": 42,
           "disproved": 8,
-          "deferred": 5,
+          "deferred": 12,
           "other": 0,
           "unadjudicated": 9,
           "models": {
-            "codex": 48,
+            "codex": 62,
             "coderabbit": 2,
-            "claude": 6
+            "claude": 7
           },
-          "disproved_pct": 17
+          "disproved_pct": 13
         },
         "learnings_uses": 0,
         "learnings_rows": 0
@@ -1313,19 +1329,19 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 28,
-          "agreed": 12,
-          "disproved": 4,
-          "deferred": 12,
+          "findings": 38,
+          "agreed": 17,
+          "disproved": 5,
+          "deferred": 16,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 17,
+            "codex": 27,
             "coderabbit": 8,
             "claude": 1,
             "coderabbit-outside": 2
           },
-          "disproved_pct": 14
+          "disproved_pct": 13
         },
         "learnings_uses": 0,
         "learnings_rows": 0
@@ -1381,14 +1397,14 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 16,
-          "agreed": 8,
-          "disproved": 4,
-          "deferred": 4,
+          "findings": 20,
+          "agreed": 10,
+          "disproved": 5,
+          "deferred": 5,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 12,
+            "codex": 16,
             "coderabbit-outside": 4
           },
           "disproved_pct": 25
@@ -1423,15 +1439,15 @@
           "disproved_pct": null
         },
         "learnings_uses": 0,
-        "learnings_rows": 2
+        "learnings_rows": 4
       }
     }
   ],
   "learnings_export": {
-    "rows": 105,
-    "total_uses": 32,
-    "live_rows": 105,
+    "rows": 166,
+    "total_uses": 34,
+    "live_rows": 166,
     "stale_rows": 0,
-    "unmatched_rows": 71
+    "unmatched_rows": 115
   }
 }

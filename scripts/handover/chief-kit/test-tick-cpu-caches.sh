@@ -3,7 +3,7 @@
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); HIMMEL-7641"
+  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12)"
   exit 0
 fi
 

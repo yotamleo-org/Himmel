@@ -24,10 +24,8 @@ why-himmel.md
 getting-started.md
 setup/install.md
 setup/new-machine.md
-hermes-runbook.md
 handover/afk-mode.md
 handover/running-a-chief.md
-glossary.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
@@ -37,7 +35,6 @@ internals/lane-calibration.md
 evals/review-panel.md
 '
 
-# The backticks below are literal page text, not command substitution.
 # shellcheck disable=SC2016
 ALLOW='
 internals/lane-parity.md	`TERMINAL_DESTRUCTIVE` blocks `schtasks`
@@ -58,7 +55,6 @@ done
 
 in_list() { grep -q -x -F "$1" <<< "$2"; }
 
-# hits <page>: the page's matching lines minus its ALLOW lines.
 hits() {
   local page=$1 line allowed rest
   grep -n -E "$PATTERN" "$ROOT/docs/$page" | while IFS= read -r line; do

@@ -51,7 +51,7 @@ grace="${SILENT_ACT_NUDGE_GRACE_SECS:-300}"
 case "$grace" in ''|*[!0-9]*|???????*) grace=300 ;; *) grace=$((10#$grace)) ;; esac
 state="$bucket/silent-act.state"
 
-wdoc="$(jq -r --arg l "$label" '[(.workers // .legs)[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
+wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
 mtime=-
 age=""
 if [ -n "$wdoc" ] && [ -f "$wdoc" ]; then

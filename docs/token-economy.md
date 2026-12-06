@@ -248,20 +248,18 @@ ticket IDs, wrapper plumbing, sub-flag enumerations) that a reader only needs
 
 ### `CLAUDE.md` lean-invoke (measured 2026-08-23)
 
-Audit O5. The root `CLAUDE.md` is the one preload block every harness pays
-(Claude Code loads it directly, Codex and Hermes load the `AGENTS.md` generated
-from it), and it had grown to 19,018 B. Every rule was re-sorted by layer
+Audit O5. At the time of this audit, Claude Code loaded `CLAUDE.md` directly and Codex and Hermes loaded its generated projection. The source had grown to 19,018 B. Every rule was re-sorted by layer
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
 block installed once by `adopt.sh`/`himmel-update`), and a
-pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, ≤ 6,144 B since the lean steering bench) keeps
+pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, ≤ 4,470 B, held in `limits/soft.tsv`) keeps
 it from re-accreting.
 
 **Method.** Tracked bytes straight from the object store (`git show <rev>:<path> | wc -c`)
 for the rule files; the skill/command listing rows reuse the skill/command description figures
 above (name + description chars, `scripts/lanes/skill-cost.mjs` arithmetic) so
-the two audits add without double counting. Tokens are estimated at 4 B/token,
-the same divisor `skill-cost.mjs` prints. "Before" is `main@6215f5e8`, the last
+the two audits add without double counting. Tokens are estimated at 4 B/token;
+`skill-cost.mjs` now prints chars/3.54, the divisor measured since. "Before" is `main@6215f5e8`, the last
 commit before the description cap landed; "after" is this branch.
 
 | Harness | Always-loaded set (himmel's share) | Before (B) | After (B) | Delta | ≈ tokens |

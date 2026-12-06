@@ -37,15 +37,12 @@ DEFAULT_DOCS = os.environ.get('HANDOVER_DIR', HOME + '/Documents/luna/handovers'
 DEFAULT_REPORTS = os.environ.get('HIMMEL_USER_REPORTS') or HOME + '/.himmel/state/user-reports.jsonl'
 RECOVERY_CAP_S = 1800
 
-# git run as a command (line start or after a separator, past VAR= and wrapper words), not git as a search term
 GIT_INVOCATION = (r'(?:^|[;&|(`]|\b(?:then|do|else|if|while))\s*'
                   r'(?:(?:env|time|timeout|xargs|sudo|rtk|command|exec|nice)(?:\s+-{1,2}\w[\w-]*(?:[= ]\w+)?)*'
                   r'(?:\s+\d+(?:\.\d+)?[smhd]?)?\s+|\w+=\S*\s+)*git\b')
 
-# a heredoc opener not followed by a redirect to a settings file (cat <<EOF > settings.json writes it)
 HEREDOC_NOT_TO_SETTINGS = r"(?!-?\s*['\"]?\w+['\"]?\s*>{1,2}\s*\S*settings(?:\.local)?\.json)"
 
-# (regex on reason text, class slug, verdict, evidence) per hook; first match wins.
 HOOK_CLASSES = {
     'guard-pr-check-literal': [
         (r'does not resolve to this root', 'text-mentions-gate-path', 'over-deny',
@@ -225,7 +222,6 @@ HOOK_CLASSES = {
     'agent-model-deny': [(r'.', 'judge-model-override', 'true-positive', 'judge model off its frontmatter tier')],
 }
 
-# ordered rules over the whole tool_result text: (regex, source, class, verdict, evidence)
 TEXT_RULES = [
     (r'worker context checkpoint', 'hook:guard-worker-context-handoff', 'context-guard-lock', 'true-positive',
      'by design at the fill threshold; cost is the unlock ritual'),
@@ -266,9 +262,6 @@ def mask(s):
     return re.sub(r'\s+', ' ', s)[:140]
 
 
-# block-read-secrets refusals are sorted per clause, not under one blanket verdict. The sort reads the
-# refused command out of the refusal text: a real read, tracing turned on, a tracing word or a secret name
-# in quoted text only, an environment dump, or other.
 RS_SECRET_TOK = re.compile(r'(?:^|/)(?:\.env(?:\.[\w.-]+)?|[\w.-]*\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519|ecdsa|dsa)'
                            r'|credentials(?:\.json)?|\.netrc|\.npmrc|\.pgpass|himmel\.conf|secrets?\.[\w.]+)$')
 RS_TRACE_ON = re.compile(r'(?i)(?:^|[\s;&|(`])(?:set\s+[-+]\w*x|(?:set|shopt|setopt|unsetopt)\s+(?:[-+]\w+\s+)*x_?trace'
@@ -315,8 +308,6 @@ def _rs_clause_reads_secret(clause):
         return False
     if os.path.basename(toks[0]) not in RS_GREP:
         return os.path.basename(toks[0]) in RS_READERS and any(RS_SECRET_TOK.search(t) for t in toks[1:])
-    # grep's own reading: an option that takes a value consumes it (attached or the next word), the first
-    # operand is the pattern unless -e/-f/--regexp/--file already gave one, and every later operand is a file.
     need_pattern, rest, i, only_operands = True, toks[1:], 0, False
     while i < len(rest):
         t = rest[i]
@@ -427,7 +418,7 @@ def block_text(b):
 
 def scan_transcript(path, lane, since, until=None, counts=None):
     rows = []
-    pending = []  # (row, ts) pairs awaiting the next non-denied tool_result for recovery time
+    pending = []
     try:
         fh = open(path, errors='replace')
     except OSError:

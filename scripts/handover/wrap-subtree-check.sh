@@ -21,14 +21,13 @@
 # (status rc 11/12) is `WITHHELD: queue lock still held for <doc>` rc 1, any
 # other answer or a status error is `WITHHELD: cannot read the queue lock` rc 2
 # (fail-closed). Without the flag nothing about the queue lock is read.
-# With the lock free and the doc's newest marker bullet a WRAPPED, an owed live proof
-# with no window end date and no outside actor is `WITHHELD: an owed proof has no
-# window end date or outside actor: <row>` rc 1. Read are that WRAPPED bullet (each
-# `owed → WHO`, any case, → or ->, needs ` by YYYY-MM-DD`, or WHO operator, Mac or VM) and the open rows of
-# <dir of the doc>/owed.jsonl keyed to the doc's ticket that owe a proof (kind proof
-# with no actor, or kind step with actor proof), each needing a calendar due, else one by-date in its
-# text. An absent ledger is no rows; an unreadable doc or ledger is `WITHHELD: cannot read`
-# rc 2 (fail-closed).
+# With the lock free and the doc's newest marker bullet a WRAPPED, a worker doc with a merged READY PR is read
+# through `chief-kit/proof_wake.py check` (read-only, no --pull; the rule append-results.sh enforces at the
+# WRAPPED append): a proof row the merge owns that has not run, holds no live wake and needs no outside
+# actor, a proof owed line of the PR body with no row, or an `owed →` phrase naming no owned row id is
+# `WITHHELD: an owed proof is not settled: <BLOCKING line>` rc 1. A doc with no READY bullet or no merged
+# PR (a chief doc always) is not gated. A repo, a merge state or a ledger that cannot be read is
+# `WITHHELD: cannot read ...` rc 2 (fail-closed).
 # Without a pid the session is the nearest ancestor of this script whose argv0
 # is `claude`. The subtree is every descendant of that session EXCEPT this
 # script's own chain (its tool-call wrapper, itself, and its own children) and
@@ -84,7 +83,6 @@ case "$root" in
 esac
 
 self="${WRAP_SUBTREE_SELF:-$$}"
-# No backslashes: the value crosses awk -v, which processes escape sequences.
 window="${WRAP_SUBTREE_START_WINDOW:-10}"
 case "$window" in
     ''|*[!0-9]*)
@@ -93,54 +91,20 @@ case "$window" in
 esac
 harness_re="${WRAP_SUBTREE_HARNESS_RE:-(^|[ /])(mcp-server[^ ]*|[^ ]*qmd([.][a-z]+)? mcp)( |\$)|^([^ ]*/)?caffeinate( -[a-z]+( [0-9]+)?)*\$}"
 
-# the per-render statusline chain. claude-hud's real
-# launch is `sh -c [ -f P ] && exec node P || true`, so argv is exactly `node
-# <abs>/marketplace/plugins/claude-hud/dist/index.js`; it runs `bash <abs>/scripts/
-# statusline/hud-custom-lines.sh`, which runs `[timeout N] bash <abs>/scripts/
-# where-are-we/statusline-segment.sh --cwd <dir>`, which runs `[timeout N] node
-# <abs>/scripts/where-are-we/provision.mjs slice …` — all re-spawned each render
-# at etime 00:00 (a bash `$(…)` subshell shares its parent's argv). A process is
-# chain-exempt only when it AND every ancestor up to the session match one of
-# these four anchored shapes (awk ischain), so a non-chain child, or a chain
-# member beneath a non-chain parent, still withholds. A directory merely named
-# claude-hud, or a script merely named statusline-segment.sh elsewhere, is NOT
-# exempt, and a `/..` anywhere in the argv disqualifies.
-# every DESCENDANT of a chain-shaped direct child of the session is
-# exempt too (via= names that top), so claude-hud's own `git status --porcelain`
-# child does not withhold; a worker-owned git hangs under a tool-call wrapper or the
-# session, never under a chain top, and still withholds.
-# No backslashes: the value crosses awk -v.
 chain_re='^([^ ]*/)?node /[^ ]*/marketplace/plugins/claude-hud/dist/index[.]js$|^([^ ]*/)?(bash|sh) /[^ ]*/scripts/statusline/hud-custom-lines[.]sh$|^(timeout [0-9]+ )?([^ ]*/)?(bash|sh) /[^ ]*/scripts/where-are-we/statusline-segment[.]sh( --cwd [^ ].*)?$|^(timeout [0-9]+ )?([^ ]*/)?node /[^ ]*/scripts/where-are-we/provision[.]mjs slice( .*)?$'
 
-# Claude Code's own plugin refresh: a hardened `git -c core.fsmonitor= -c
-# core.hooksPath=/dev/null -c core.askPass= … <clone|fetch|ls-remote|read-tree>` that
-# is a DIRECT child of the session, whose cwd (read from /proc/<pid>/cwd) is the plugin
-# cache or marketplace dir under <home>/.claude/plugins/ (or its /tmp/claude-lsremote-*
-# probe dir), plus its git descendants (`git remote-https`, `index-pack`, `fetch`),
-# each also running in such a cwd. New pids at etime 00:00 on every run. Matched by
-# shape, cwd and parentage (no marketplace registry read); every argv may name only
 # https://github.com remotes (an ssh, scp-style or other-host remote withholds), and a
-# wrapper, a `/..` argv or cwd, or a non-refresh verb still withholds. Claude Code 2.1.303
-# puts ~40 more `-c key=value` flags between core.askPass and the verb, a `-C <dir>`, and a
-# `-c core.sshCommand=ssh -o BatchMode=yes …` value that holds spaces; the sshCommand value
-# and -C are stripped before the verb is read, and the three core.* flags may sit in any order.
-# A git whose cwd cannot be read (exited between ps and the read, or not ours) withholds;
-# the next run sees a fresh table.
-# No backslashes: the value crosses awk -v.
 mkt_top_re='^([^ ]*/)?git (-c [A-Za-z0-9_.-]+=[^ ]* )*(clone|fetch|ls-remote|read-tree)( |$)'
 mkt_cwd_re='^(marketplaces|cache)(/[^ ]*)?$|^/tmp/claude-lsremote-[A-Za-z0-9]+$'
-# the plugins dir itself is read from $HOME (WRAP_SUBTREE_HOME is the test seam); an empty home matches nothing
 mkt_home="${WRAP_SUBTREE_HOME:-${HOME:-}}"
 mkt_home="${mkt_home%/}"
 
-# -ww: a COLUMNS in the environment would otherwise cut every argv the harness test reads
 ps_out="$(ps -ww -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out="$(ps -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out=""
 if [ -z "$ps_out" ]; then
     printf 'WITHHELD: cannot read the process table (ps failed) — not declaring CLOSABLE\n'
     exit 2
 fi
 
-# cwd of every git / git-remote-https row, one `<pid> <cwd>` line each (WRAP_SUBTREE_PROC is the test seam).
 procdir="${WRAP_SUBTREE_PROC:-/proc}"
 cwds=""
 for gp in $(printf '%s\n' "$ps_out" | awk '$4 ~ /(^|\/)git(-remote-https)?$/ { print $1 }'); do
@@ -173,8 +137,6 @@ function githubonly(p,   a) {
     gsub(/https:\/\/github[.]com\/[A-Za-z0-9_.\/-]+/, "", a)
     return a !~ /:\/\// && a !~ /(^| )[A-Za-z0-9_.@-]+:[^ ]/ && a !~ /(^| )\[[^ ]*\]:/
 }
-# the harness'"'"'s hardened refresh git: the three core.* flags in any order, a clone/fetch/
-# ls-remote/read-tree verb once the sshCommand value (it holds spaces) and -C are stripped
 function ishardened(p,   a) {
     a = arg[p]
     gsub(/ -c core[.]sshCommand=ssh( -o [A-Za-z]+=[A-Za-z]+)+/, "", a)
@@ -194,7 +156,6 @@ function ismkt(p, d,   c) {
 function ischain(p) {
     return arg[p] ~ chainpat && index(arg[p], "/..") == 0
 }
-# [[DD-]HH:]MM:SS -> seconds; -1 for anything else (fails closed in isearly)
 function secs(e,   x, t, n, s, k, d) {
     if (e !~ /^([0-9]+-)?([0-9]+:)?[0-9]+:[0-9]+$/) return -1
     d = 0
@@ -203,8 +164,6 @@ function secs(e,   x, t, n, s, k, d) {
     for (k = 1; k <= n; k++) s = s * 60 + t[k]
     return d * 86400 + s
 }
-# A direct child of the session (the caller checks that), not a tool-call
-# wrapper, forked within win seconds of the session itself.
 function isearly(p,   a, b, d) {
     if (win + 0 == 0 || iswrap(arg[p])) return 0
     a = secs(et[root]); b = secs(et[p])
@@ -236,7 +195,6 @@ END {
     }
     if (root == "" || !(root in ppid)) { print "NOROOT"; exit }
     if (!isclaude(arg[root])) { print "NOTCLAUDE"; exit }
-    # This script'"'"'s own chain: itself and every ancestor below the session.
     p = self
     for (h = 0; h < maxh && p != "" && p != 0 && p != root; h++) { chain[p] = 1; p = ppid[p] }
     n = 0
@@ -254,16 +212,10 @@ END {
             if (q == "" || q == 0) break
             p = q
         }
-        # Ran out of hops without reaching the session or init: cannot prove this
-        # process is outside the subtree, so count it (fail closed).
         if (h >= maxh) under = 1
         if (!under || skip) continue
         if (!harness && ismkt(pid, 0)) { harness = 1; why = "marketplace-refresh"; via = pid }
         if (!harness && allchain) { harness = 1; why = "statusline-chain"; via = pid }
-        # a descendant of a chain node that is itself the session'"'"'s direct
-        # child (claude-hud'"'"'s `git status --porcelain`) inherits the ignore by its
-        # parent chain; a worker-owned process hangs under a tool-call wrapper or the
-        # session, never under a chain top, so it is not reached.
         if (!harness && top != "" && ischain(top)) { harness = 1; why = "statusline-chain"; via = top }
         cmd = substr(arg[pid], 1, 100)
         if (harness) {
@@ -310,41 +262,50 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
         printf 'WITHHELD: cannot read the queue lock for %s (status rc=%s) — not declaring CLOSABLE\n' "$qdoc" "$qrc"
         exit 2
     fi
-    owed_refusal() {
-        printf 'WITHHELD: an owed proof has no window end date or outside actor: %s — run the proof in this session, or name its window (owed → proof by YYYY-MM-DD) or its outside actor (operator, Mac, VM); not declaring CLOSABLE\n' "$1"
-        exit 1
-    }
     [ -r "$qdoc" ] || { printf 'WITHHELD: cannot read %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
     newest="$(sed -n '/^## Results/,$p' "$qdoc" | grep -E '^- [0-9]{2}:[0-9]{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|PARKED-BANK|RESUMED)( |$)' | tail -n 1)"
     case "$newest" in
         "- "[0-9][0-9]:[0-9][0-9]" WRAPPED"*)
-            owed="$(printf '%s\n' "$newest" | grep -oiE '(^|[^[:alnum:]_])owed[[:blank:]]*(→|->)[[:blank:]]*[[:alpha:]][[:alnum:]-]*([[:blank:]]+by[[:blank:]]+[0-9]{4}-[0-9]{2}-[0-9]{2})?')"
-            while IFS= read -r o; do
-                [ -n "$o" ] || continue
-                o="${o#"${o%%[Oo]*}"}"
-                who="$(printf '%s\n' "$o" | sed -E 's/.*(→|->)[[:blank:]]*//; s/[[:blank:]].*//' | tr '[:upper:]' '[:lower:]')"
-                d="$(printf '%s\n' "$o" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
-                if [ -n "$d" ]; then
-                    jq -en --arg d "$d" '(try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d' >/dev/null || owed_refusal "$o"
-                else
-                    case "$who" in operator|mac|vm) ;; *) owed_refusal "$o" ;; esac
-                fi
-            done <<EOF
-$owed
+            kit="$(dirname "${BASH_SOURCE[0]}")/chief-kit"
+            # shellcheck source=chief-kit/close-facts.sh
+            . "$kit/close-facts.sh" || { printf 'WITHHELD: cannot load close-facts.sh — not declaring CLOSABLE\n'; exit 2; }
+            olabel="$(worker_label "$qdoc")"
+            if [[ $olabel =~ ^N[0-9]+[a-z]*$ ]] && [ -n "$(doc_ready_prs "$qdoc")" ]; then
+                orepo="$(doc_repo "$qdoc")"
+                [ -n "$orepo" ] || { printf 'WITHHELD: cannot resolve the repo of %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
+                omerged="$(doc_merged_prs "$orepo" "$qdoc")" || { printf 'WITHHELD: cannot read the merge state of the PRs in %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
+                if [ -n "$omerged" ]; then
+                    onwo="$(origin_nwo "$orepo")" || { printf 'WITHHELD: %s has no GitHub origin — not declaring CLOSABLE\n' "$orepo"; exit 2; }
+                    ospool="$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" \
+                        || { printf 'WITHHELD: cannot resolve the spool path — not declaring CLOSABLE\n'; exit 2; }
+                    # shellcheck source=../lib/himmel-tmp.sh
+                    . "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" || { printf 'WITHHELD: cannot load himmel-tmp.sh — not declaring CLOSABLE\n'; exit 2; }
+                    obdir="$(himmel_tmp_mkdir wrap-subtree-bullet)" || { printf 'WITHHELD: cannot make a temp dir — not declaring CLOSABLE\n'; exit 2; }
+                    obullet="$obdir/bullet"
+                    printf '%s\n' "$newest" | sed -E 's/^- [0-9]{2}:[0-9]{2} //' > "$obullet" \
+                        || { rm -f "$obullet"; rmdir "$obdir"; printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
+                    opr=()
+                    while read -r on osha ots; do
+                        [ -n "$on" ] || continue
+                        opr+=(--pr "$on" --merge-sha "$osha" --merge-ts "$ots")
+                    done <<EOF
+$omerged
 EOF
-            okey="$(basename "$qdoc" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+')"
-            if [ -n "$okey" ]; then
-                if ! olist="$(bash "$(dirname "${BASH_SOURCE[0]}")/chief-kit/owe.sh" list --bucket "$(dirname "$qdoc")" --json)" \
-                    || ! orows="$(printf '%s' "$olist" | jq -r --arg k "$okey" '
-                        def calendar: . as $d | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and (try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d;
-                        def dated: (if (.due // "") != "" then .due
-                            else [(.text // "") | scan("\\bby ([0-9]{4}-[0-9]{2}-[0-9]{2})\\b") | .[0]] | (if length == 1 then .[0] else "" end) end) | calendar;
-                        .[] | select(.key == $k and ((.kind == "proof" and (has("actor") | not)) or (.kind == "step" and .actor == "proof")) and (dated | not))
-                        | .id + " " + (.text | gsub("[\t\n]"; " "))')"; then
-                    printf 'WITHHELD: cannot read the owed ledger for %s — not declaring CLOSABLE\n' "$qdoc"
-                    exit 2
+                    ocheck="$("${PROOF_WAKE_PYTHON:-python3}" "$kit/proof_wake.py" check --bucket "$(cd "$(dirname "$qdoc")" && pwd)" --doc "$qdoc" \
+                        --repo "$onwo" --spool "$ospool" --bullet-text "$obullet" "${opr[@]}" 2>&1)"; orc=$?
+                    rm -f "$obullet"
+                    rmdir "$obdir"
+                    case "$orc" in
+                        0) ;;
+                        12)
+                            printf 'WITHHELD: an owed proof is not settled: %s — run it in this session, or name what it waits on (owe.sh rewake); not declaring CLOSABLE\n' \
+                                "$(printf '%s\n' "$ocheck" | grep -m1 '^BLOCKING')"
+                            exit 1 ;;
+                        *)
+                            printf 'WITHHELD: cannot read the owed proof state of %s (rc=%s): %s — not declaring CLOSABLE\n' "$qdoc" "$orc" "$(printf '%s\n' "$ocheck" | head -n 1)"
+                            exit 2 ;;
+                    esac
                 fi
-                [ -z "$orows" ] || owed_refusal "$(printf '%s\n' "$orows" | head -n 1)"
             fi ;;
     esac
 fi

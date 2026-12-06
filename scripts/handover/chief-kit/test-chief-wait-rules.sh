@@ -167,11 +167,11 @@ wt_lacks() { case "$3" in *"$2"*) fail "$1 ('$2' in '$3')" ;; *) pass "$1" ;; es
 wt_after() {
     if printf '%s\n' "$4" | awk -v h="$2" -v l="$3" '$0 == h { seen = 1; next } seen && index($0, l) == 1 { ok = 1 } END { exit !ok }'; then pass "$1"; else fail "$1 ('$3' not after the line '$2' in '$4')"; fi
 }
-DIGEST_ROW=$'HIMMEL-1\tR1-1\tno operator needed\t0\t\t'
-ASK_ROW=$'HIMMEL-2\tR1-2\toperator must decide\t1\tground\tremedy'
-DIGEST_LINE='rm-refused-digest 1 new: HIMMEL-1@R1-1'
+DIGEST_ROW=$'ACME-1\tR1-1\tno operator needed\t0\t\t'
+ASK_ROW=$'ACME-2\tR1-2\toperator must decide\t1\tground\tremedy'
+DIGEST_LINE='rm-refused-digest 1 new: ACME-1@R1-1'
 
-wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 wt_start; wt_settle || fail 'RR1: the first pass did not end'
 check 'RR1 a digest-only refusal does not wake the waiter' yes "$(wt_alive)"
 wt_has 'RR1 the digest line is in the ride buffer' "$DIGEST_LINE" "$(cat "$WTI.wait.housekeeping" 2>/dev/null)"
@@ -181,22 +181,22 @@ if wt_finish; then
     wt_lacks 'RR2 no WAKE rm-refused-digest line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR2: no wake after the telegram line'; fi
 
-wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=2:HIMMEL-2,HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=2:ACME-2,ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 wt_start
 if wt_finish; then
-    wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused HIMMEL-2@R1-2' "$WT_OUT"
+    wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused ACME-2@R1-2' "$WT_OUT"
     wt_after 'RR3 control: the digest rides that wake under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
     wt_lacks 'RR3 control: the digest has no wake line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR3 control: no wake for an operator-asked refusal'; fi
 
-wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 mkdir "$WTI.wait.housekeeping"
 wt_start
-if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: HIMMEL-1@R1-1' "$WT_OUT"
+if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: ACME-1@R1-1' "$WT_OUT"
 else fail 'RR5: an unwritable ride buffer did not wake'; fi
 rmdir "$WTI.wait.housekeeping"
 
-JL=HIMMEL-9999-PIN-2026-12-02
+JL=ACME-9999-PIN-2026-12-02
 printf '# worker\n\n## Results\n- 19:00 LIVE — started\n' > "$WT/$JL.md"
 wt_reset; printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$WT/$JL.md" "$JL" > "$WT/fleet.json"
 printf '%s\n' "$WT_BASE" | sed "s/ tails=N1:?/ tails=$JL:LIVE/" > "$WT/tick.line"

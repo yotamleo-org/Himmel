@@ -10,14 +10,12 @@ export type OpenKind = (typeof KINDS)[number];
 
 export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-// A bot's numeric id is the part of its token before the colon.
 export function botIdFromToken(token: string): string {
   const i = token.indexOf(":");
   return i < 0 ? "" : token.slice(0, i);
 }
 
 const home = () => process.env.HOME || homedir();
-// The state and config dirs are fixed; tests point HOME at a temp dir.
 export const stateDir = () => join(home(), ".himmel", "peer-bridge");
 export const configDir = () => join(home(), ".config", "himmel", "peer-bridge");
 export const peersFile = () => join(configDir(), "peers.json");

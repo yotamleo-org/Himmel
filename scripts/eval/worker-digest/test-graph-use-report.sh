@@ -8,11 +8,16 @@
 # check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016
 set -u
-# the report reads $HANDOVER_DIR by default; this suite names its handover fixtures explicitly
 unset HANDOVER_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RPT="$HERE/graph-use-report.sh"
 FX="$HERE/fixtures/graph-use"
+QS_BASE="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+mkdir -p "$QS_BASE" || exit 1
+QS="$(mktemp -d "${QS_BASE%/}/graph-use-qmd.XXXXXX")" || exit 1
+trap 'rm -rf "$QS"' EXIT
+source "$HERE/../lib/testlib-kp-stage.sh"
+kp_stage "$HERE/fixtures/graph-use-qmd" "$QS" HIMMEL || exit 1
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
@@ -22,13 +27,10 @@ OUT="$(bash "$RPT" --days 36500 --root "$FX/claude/projects" --root "$FX/claude-
 # shellcheck disable=SC2034
 OUTRC=$?
 check "the report over the fixtures exits 0" '[ "$OUTRC" = 0 ]'
-# cell <scope> <lane> <kind> <column name>: one cell of the table
-# SEC picks the table (graph, the default, or qmd), ROLE narrows it to one role
 cell() { printf '%s\n' "$OUT" | awk -F'\t' -v s="$1" -v l="$2" -v k="$3" -v c="$4" -v sec="${SEC:-graph}" -v r="${ROLE:-}" '
   /^== / { split($0, a, " "); cur = a[2]; next }
   cur == sec && $1 == "scope" { for (i = 1; i <= NF; i++) if ($i == c) col = i }
   cur == sec && $1 == s && $2 == l && $3 == k && (r == "" || $4 == r) { print $col }'; }
-# cells <scope> <lane> <kind> <column>...: several cells joined by /
 cells() { s="$1"; l="$2"; k="$3"; shift 3; out=""; for c in "$@"; do out="$out/$(cell "$s" "$l" "$k" "$c")"; done; echo "${out#/}"; }
 
 check "the report reads 8 + 1 + 2 = 11 journals from two roots and says so" 'grep -q "^graph-use-report: window 36500d, 11 journals in 2 roots" <<<"$OUT"'
@@ -44,13 +46,11 @@ check "himmel projects leave out the other project: claude main query/explain/pa
 check "the share of tool-using himmel claude main journals that called the graph is 80%, and that got an answer 80% (the failed path call sits beside an answered explain)" '[ "$(cells himmel claude main graph_pct graph_ok_pct)" = "80%/80%" ]'
 check "the report states what is counted and what is not" 'grep -q "^counted:" <<<"$OUT" && grep -q "^not counted:" <<<"$OUT"'
 
-# qmd: fixtures/graph-use-qmd holds a console, a leg, two unnamed journals (one outside himmel), a judge and an Explore subagent.
 # shellcheck disable=SC2034
-QOUT="$(bash "$RPT" --days 36500 --root "$FX/../graph-use-qmd/claude/projects" 2>&1)"
+QOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" 2>&1)"
 # shellcheck disable=SC2034
 QRC=$?
 check "the qmd fixtures report exits 0 and prints a graph and a qmd table" '[ "$QRC" = 0 ] && grep -q "^== graph ==" <<<"$QOUT" && grep -q "^== qmd ==" <<<"$QOUT"'
-# qcells <scope> <role> <kind> <column>...: columns of the qmd table's claude row for that role, joined by /
 qcells() { s="$1"; r="$2"; k="$3"; shift 3; out=""; for c in "$@"; do out="$out/$(OUT="$QOUT" SEC=qmd ROLE="$r" cell "$s" claude "$k" "$c")"; done; echo "${out#/}"; }
 check "the console journal (name ends in -chief): 4 calls, 1 shell search, 1 mcp search (plugin name), 1 shell status, 1 mcp get, 2 wrapper" '[ "$(qcells all console main calls search_shell search_mcp other_shell other_mcp wrapper)" = 4/1/1/1/1/2 ]'
 check "the leg journal (HIMMEL-<key>-N<n>): a bare qmd query that failed and an env-prefixed sh qmd-bounded.sh search: 2 searches, 1 bare 1 failed, 1 wrapper" '[ "$(qcells all leg main search_shell bare bare_fail wrapper)" = 2/1/1/1 ]'
@@ -60,10 +60,8 @@ check "all projects add the journal outside himmel to role other: 2 journals, 1 
 check "a judge-ro subagent is role judge, any other subagent is role sub" '[ "$(qcells all judge sub calls search_shell)" = 1/1 ] && [ "$(qcells all sub sub calls search_mcp)" = 1/1 ]'
 check "search_pct is journals with a qmd search over journals that ran a tool" '[ "$(qcells all other main search_pct)" = 50% ]'
 
-# bullets: fixtures/graph-use-qmd/handovers holds 5 leg docs, 1 chief doc and 1 doc without a Results heading.
 # shellcheck disable=SC2034
-BOUT="$(bash "$RPT" --days 36500 --root "$FX/../graph-use-qmd/claude/projects" --handovers "$FX/../graph-use-qmd/handovers" 2>&1)"
-# brow <role> <column>: one cell of the bullets table
+BOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" --handovers "$QS/handovers" 2>&1)"
 brow() { printf '%s\n' "$BOUT" | awk -F'\t' -v r="$1" -v c="$2" '
   /^== / { split($0, a, " "); cur = a[2]; next }
   cur == "bullets" && $1 == "role" { for (i = 1; i <= NF; i++) if ($i == c) col = i }
@@ -75,14 +73,13 @@ check "a doc without a Results heading is not counted and has no role row" '[ -z
 check "a bullet before the Results heading is not read: the leg doc that has one stays no_data, used_or_cited stays 1" '[ "$(brow leg no_data)/$(brow leg used_or_cited)" = 1/1 ]'
 check "--handovers with a missing directory exits 2" 'bash "$RPT" --handovers "$FX/no-such-dir" >/dev/null 2>&1; [ $? = 2 ]'
 # shellcheck disable=SC2034
-MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$FX/../graph-use-qmd/claude/projects" 2>&1)"
+MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$QS/claude/projects" 2>&1)"
 check "--min-tools 5 keeps the leg journal (5 tools) and drops the console journal (4 tools)" '[ "$(OUT="$MOUT" SEC=qmd ROLE=leg cell all claude main journals)" = 1 ] && [ -z "$(OUT="$MOUT" SEC=qmd ROLE=console cell all claude main journals)" ]'
 check "--until-epoch in the past leaves out journals changed since: 0 journals, and says where the window ends" 'grep -q "window 36500d ending at epoch 1000000000, 0 journals" <<<"$(bash "$RPT" --days 36500 --until-epoch 1000000000 --root "$FX/claude/projects" 2>&1)"'
 check "--until-epoch in the year 2100 keeps them: 8 + 1 journals under the claude fixture root" 'grep -q "ending at epoch 4102444800, 9 journals in 1 roots" <<<"$(bash "$RPT" --days 36500 --until-epoch 4102444800 --root "$FX/claude/projects" 2>&1)"'
 check "--until-epoch needs a number" 'bash "$RPT" --until-epoch x >/dev/null 2>&1; [ $? = 2 ]'
 check "--min-tools needs a number" 'bash "$RPT" --min-tools x >/dev/null 2>&1; [ $? = 2 ]'
 
-# ZERO and ZRC are read inside check()'s eval.
 # shellcheck disable=SC2034
 ZERO="$(bash "$RPT" --days 0 --root "$FX/claude/projects" 2>&1)"
 # shellcheck disable=SC2034
@@ -127,9 +124,6 @@ check "a wrapper call that exits 3 or 4 is a miss, exit 1 is a fail, a bare grap
 check "--until-epoch 08 is decimal too: exits 0" 'bash "$RPT" --days 3 --until-epoch 08 --root "$FX/claude/projects" >/dev/null 2>&1; [ $? = 0 ]'
 check "--days 08 with --until-epoch is decimal, not octal: exits 0" 'bash "$RPT" --days 08 --until-epoch 1000000000 --root "$FX/claude/projects" >/dev/null 2>&1; [ $? = 0 ]'
 
-# ok columns: fixtures/graph-use-ok holds r1 a refused graph call and a rg, r2 a graph wrapper miss only, r3 a refused qmd query only,
-# r4 grep -c and git grep -c that merely quote graphify query and qmd query, r5 a refused mcp qmd query (array content), r6 a refused
-# mcp graphify call (string content), r7 an answered mcp qmd query and graphify call, r8 a graph wrapper call and a qmd query with no tool_result.
 # shellcheck disable=SC2034
 OKOUT="$(bash "$RPT" --days 36500 --root "$HERE/fixtures/graph-use-ok/claude/projects" 2>&1)"
 # shellcheck disable=SC2034

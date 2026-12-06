@@ -52,14 +52,10 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-# etime ([[dd-]hh:]mm:ss), not etimes: macOS ps has no etimes keyword.
 table=$(ps -u "$(id -u)" -o pid=,ppid=,etime=,pcpu=,comm=,args= 2>/dev/null) || {
     echo 'hook-copies=?'; exit 3
 }
 
-# The select logic needs the whole table (a parent's comm, a copy's
-# descendants), so it runs as one awk pass. It prints the report rows, then
-# one `kill <pid…>` line naming every copy and its descendants.
 result=$(printf '%s\n' "$table" | awk -v min="$min" -v cpu="$cpu" '
     function secs(e,    d, n, a) {
         d = 0
@@ -69,7 +65,7 @@ result=$(printf '%s\n' "$table" | awk -v min="$min" -v cpu="$cpu" '
     }
     $1 ~ /^[0-9]+$/ {
         pid = $1; ppid[pid] = $2; age[pid] = secs($3); pc[pid] = $4
-        comm[pid] = $5; sub(/.*\//, "", comm[pid])  # macOS ps prints a path
+        comm[pid] = $5; sub(/.*\//, "", comm[pid])
         order[++n] = pid
         script[pid] = ""
         for (i = 6; i <= NF; i++)

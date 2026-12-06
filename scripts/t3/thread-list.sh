@@ -7,14 +7,21 @@
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
 #   threads[]: threadId, title, state (running | waiting | blocked | settled), waitingOn (thread | reply | null),
 #              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
-#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so)
+#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
+#              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
+#              show timed out, or --no-procs skipped the show; a settled thread has no such key)
 #   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
 # Never settles, sends to or starts a thread: it only runs `thread list` and `thread show`.
 # rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
 # rc 3 (--no-procs only) the T3 CLI is not installed.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc).
+# A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
+# A process is attributed to a thread by its cwd matching exactly one thread's worktree, else by a provider registry record
+# whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
+# Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
+# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc),
+# T3_LIST_SHOW_TIMEOUT.
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0
@@ -30,7 +37,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 USERDATA="${T3_USERDATA:-$HOME/.t3/userdata}"
 PROC="${T3_PROC:-/proc}"
-die() { echo "thread-list: $2" >&2; exit "$1"; }
+SHOW_TIMEOUT="${T3_LIST_SHOW_TIMEOUT:-5}"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || { echo "thread-list: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+# shellcheck source=../lib/redact.sh
+. "$HERE/../lib/redact.sh" || { echo "thread-list: cannot load scripts/lib/redact.sh" >&2; exit 2; }
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+die() { echo "thread-list: $(redact_high "$2")" >&2; exit "$1"; }
 
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
@@ -48,12 +62,20 @@ if [ "$NOPROCS" != 1 ]; then
         [ -n "$BOOT" ] && [ "$2" = "$BOOT:${st:-}" ]
     }
     ROOTS=""
+    TAGS=" "
     for f in "$USERDATA"/provider-processes/*.json; do
         [ -f "$f" ] || continue
         owner="$(jq -r '"\(.owner.pid // "") \(.owner.startTime // "")"' "$f" 2>/dev/null)"
         case "${owner%% *}" in ""|*[!0-9]*) continue ;; esac
         same_process "${owner%% *}" "${owner#* }" || continue
         ROOTS="$ROOTS $(jq -r '.processes[]? | select(.pid != null and .startTime != null) | "\(.pid):\(.startTime)"' "$f" 2>/dev/null | tr '\n' ' ')"
+        while IFS="$(printf '\t')" read -r tpid tstart ttid; do
+            case "$tpid" in ""|*[!0-9]*) continue ;; esac
+            case "$ttid" in ""|*[[:space:]=]*) continue ;; esac
+            same_process "$tpid" "$tstart" && TAGS="$TAGS$tpid=$ttid "
+        done <<EOF
+$(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threadId // "") | type == "string") and (.threadId // "") != "") | [.pid, .startTime, .threadId] | @tsv' "$f" 2>/dev/null)
+EOF
     done
     PAIRS=""
     for d in "$PROC"/[0-9]*; do
@@ -78,9 +100,21 @@ if [ "$NOPROCS" != 1 ]; then
         done
     done
 
+    ppid_of() { local q; for q in $PAIRS; do [ "${q%%:*}" = "$1" ] && { printf '%s' "${q##*:}"; return; }; done; }
+    tag_of() {
+        local cur="$1" n=0 rest
+        while [ -n "$cur" ] && [ "$n" -lt 64 ]; do
+            case "$TAGS" in *" $cur="*) rest="${TAGS#* "$cur"=}"; printf '%s' "${rest%% *}"; return ;; esac
+            cur="$(ppid_of "$cur")"; n=$((n+1))
+        done
+    }
+
+    SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
+    trap 'rm -rf "$SHOWDIR"' EXIT
     WT=""
     for id in $(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId'); do
-        p="$("$BIN" thread show "$id" --json 2>/dev/null | jq -r '.thread.worktreePath // empty' 2>/dev/null)"
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "$BIN" thread show "$id" --json > "$SHOWDIR/show" 2>/dev/null || continue
+        p="$(jq -r '.thread.worktreePath // empty' "$SHOWDIR/show" 2>/dev/null)"
         [ -n "$p" ] && WT="$WT$id	$p
 "
     done
@@ -96,15 +130,17 @@ if [ "$NOPROCS" != 1 ]; then
 $WT
 EOF
         fi
-        [ "$hits" -eq 1 ] || tid=""
+        [ "$hits" -eq 1 ] || tid="$(tag_of "$pid")"
         OWNJ="$(printf '%s' "$OWNJ" | jq -c --argjson p "$pid" --arg t "$tid" '. + [{pid: $p, thread: (if $t == "" then null else $t end)}]')"
     done
 else
     OWNJ="[]"
+    WT=""
 fi
 
-printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" '
-    {threads: [.[] | . as $t
+OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" '
+    ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))}) | from_entries) as $paths
+    | {threads: [.[] | . as $t
         | (if .settled == true then "settled"
            elif .blockedOnThreadWait == true then "waiting"
            elif ((.status // "") | test("^(error|failed|blocked)$")) then "blocked"
@@ -116,5 +152,9 @@ printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" '
            createdAt: (.createdAt // null), updatedAt: (.updatedAt // null),
            pullRequests: (.openPullRequestCount // 0), backgroundTasks: ((.pendingBackgroundTasks // []) | length),
            pids: [$owned[] | select(.thread == $t.threadId) | .pid],
-           latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}],
-     owned: $owned}'
+           latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
+          + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)],
+     owned: $owned}')" || die 2 "could not build the thread list"
+OUT="$(redact_high "$OUT")"
+printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"
+printf '%s\n' "$OUT"

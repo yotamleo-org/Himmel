@@ -1,7 +1,10 @@
 # Proof checks
 
 A proof that code can run is a check script merged with the fix:
-`scripts/proof/checks/<KEY>.sh`, one per ticket. `scripts/proof/run.sh` runs the checks of
+`scripts/proof/checks/<project>/<number>.sh`, one per ticket: the key's project in lower case,
+then its number (key `ABC-12` is `abc/12.sh`). The key is split into two path parts because
+`scripts/lint/check-new-ticket-ids.sh` refuses a new file whose name holds a key. A check
+left directly under `checks/` is never run. `scripts/proof/run.sh` runs the checks of
 the tickets that still owe a proof and records each result. It runs at the end of a
 successful `scripts/himmel-update.sh` and once a day in `scripts/doctor-cadence.sh run`. It
 starts no Claude session and makes no paid call; a check must not either.
@@ -47,6 +50,9 @@ repo files by their path from the checkout root, never from `$0`.
 | not yet, up to the expires day | nothing | nothing |
 | not yet, after the expires day | nothing | one chief step row: induce the event, re-aim the check or drop it by ruling |
 
+A PASS closes every proof obligation of the ticket, so write a check only when it reads all of
+them; for a ticket whose rows it cannot all read, leave the check out.
+
 A ticket with more than one open `proof` row gets one PASS line per such row, because
 `owe.sh` asks for one. The FAIL report is made once per ticket, row and check content, and
 the expired report once per ticket and check content: change the check and it can report
@@ -55,3 +61,7 @@ again. A result that could not be recorded leaves its row open and is tried on t
 Output is kept under `~/.himmel/state/proof/runs/` (`HIMMEL_PROOF_STATE_DIR`), readable by
 the owner only: `<KEY>-<row>-<day>-<blob>-PASS|FAIL|expired.log` for a reported result, and
 `<KEY>-latest.log` for the newest run. The runner's own lines name the ticket and the result, never what a check printed.
+
+## Shipped checks
+
+None. One-shot historical ticket proofs are executed directly into state-repo audit artifacts rather than checked into `scripts/proof/checks/`; that directory is reserved for temporary proofs that wait on a future event (Decision 1939).

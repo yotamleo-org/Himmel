@@ -1,7 +1,7 @@
 [
  {
   "databaseId": 1001,
-  "headBranch": "fix/himmel-9001-fixture",
+  "headBranch": "fix/acme-9001-fixture",
   "headSha": "a100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -12,7 +12,7 @@
  },
  {
   "databaseId": 1002,
-  "headBranch": "fix/himmel-9001-fixture",
+  "headBranch": "fix/acme-9001-fixture",
   "headSha": "a200000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -23,7 +23,7 @@
  },
  {
   "databaseId": 1003,
-  "headBranch": "fix/himmel-9001-fixture",
+  "headBranch": "fix/acme-9001-fixture",
   "headSha": "a300000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",
@@ -34,7 +34,7 @@
  },
  {
   "databaseId": 1004,
-  "headBranch": "fix/himmel-9002-fixture",
+  "headBranch": "fix/acme-9002-fixture",
   "headSha": "b100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",
@@ -45,7 +45,7 @@
  },
  {
   "databaseId": 1005,
-  "headBranch": "fix/himmel-9003-fixture",
+  "headBranch": "fix/acme-9003-fixture",
   "headSha": "c100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -56,7 +56,7 @@
  },
  {
   "databaseId": 1006,
-  "headBranch": "fix/himmel-9003-fixture",
+  "headBranch": "fix/acme-9003-fixture",
   "headSha": "c200000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -67,7 +67,7 @@
  },
  {
   "databaseId": 1007,
-  "headBranch": "fix/himmel-9003-fixture",
+  "headBranch": "fix/acme-9003-fixture",
   "headSha": "c300000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",
@@ -78,7 +78,7 @@
  },
  {
   "databaseId": 1008,
-  "headBranch": "fix/himmel-9004-fixture",
+  "headBranch": "fix/acme-9004-fixture",
   "headSha": "d100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "failure",
@@ -89,7 +89,7 @@
  },
  {
   "databaseId": 1009,
-  "headBranch": "fix/himmel-9005-fixture",
+  "headBranch": "fix/acme-9005-fixture",
   "headSha": "e100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -100,7 +100,7 @@
  },
  {
   "databaseId": 1010,
-  "headBranch": "fix/himmel-9005-fixture",
+  "headBranch": "fix/acme-9005-fixture",
   "headSha": "e200000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",
@@ -111,7 +111,7 @@
  },
  {
   "databaseId": 1011,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f100000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "failure",
@@ -122,7 +122,7 @@
  },
  {
   "databaseId": 1012,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f200000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -133,7 +133,7 @@
  },
  {
   "databaseId": 1013,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f300000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "cancelled",
@@ -144,7 +144,7 @@
  },
  {
   "databaseId": 1014,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f400000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",
@@ -155,7 +155,7 @@
  },
  {
   "databaseId": 1015,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f500000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "failure",
@@ -166,7 +166,7 @@
  },
  {
   "databaseId": 1016,
-  "headBranch": "fix/himmel-9006-fixture",
+  "headBranch": "fix/acme-9006-fixture",
   "headSha": "f600000000000000000000000000000000000000",
   "status": "completed",
   "conclusion": "success",

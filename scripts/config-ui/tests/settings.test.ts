@@ -8,8 +8,6 @@ import { buildTable, resolveAction } from "../actions";
 // @ts-ignore plain ES module, no types
 import { slugOf } from "../../../site/src/plugins/remark-docs.mjs";
 
-// Journey J3, the pure half: the Settings page draws the frame-10 groups in order, and every row shows its
-// himmelctl command, when it takes effect and a Learn more link. The browser half is tests/e2e/settings.e2e.ts.
 const GROUPS = ["Plugins", "Review by a second model", "Auto-ship steps", "Scheduled jobs", "Commit rules", "Session switches", "Your install answers"];
 const toggle = (id: string, action: string, target: string, health = "ok", state = "present") => ({
   id, source: "item", group: "core", title: id, health,
@@ -94,7 +92,6 @@ test("Commit rules and Session switches are display-only; their home is ~/.himme
   expect(session).toContain("EDIT_ON_MAIN_OK=1 claude");
 });
 
-// The command and effect text are written once for the page; this holds them to the action table the server runs.
 const ctx = { root: "/r", cadenceRoot: "/h", himmelctl: "/h/scripts/himmelctl/bin.js", plugins: ["p@himmel"], lanes: ["codex"] };
 const table = buildTable(ctx);
 
@@ -131,7 +128,6 @@ test("the rail names the page Configure and keeps its #/config route", () => {
   expect(l).toMatchObject({ label: "Configure", href: "#/config", current: true });
 });
 
-// Settings and Setup are one Configure page: four group tiles, one open at a time, and a Check this install strip.
 const sec = (name: string, collect = "file", status = "not-set") => ({ name, feature: "feature", required: "", collect, example: "", status });
 const setupData = {
   account: { status: "set", user: "me", setLogin: "himmelctl ui set-login" },
@@ -165,7 +161,7 @@ test("the Check this install strip sits under the tile row, runs the old Verify,
   expect(chk).toBeGreaterThan(tiles);
   expect(html).toContain("Check this install");
   expect(html).toContain('data-act="setup-verify"');
-  expect(cfg(null, { verify: { state: "done", ok: 2, info: 0, warn: 1, fail: 1, findings: [{ sev: "FAIL", id: "C65-git-hooks", msg: "m", remedy: "r" }] } })).toMatch(/1 fail[\s\S]*0 warn[\s\S]*setup checks/); // the setup subset's fail and warn, no ok count
+  expect(cfg(null, { verify: { state: "done", ok: 2, info: 0, warn: 1, fail: 1, findings: [{ sev: "FAIL", id: "C65-git-hooks", msg: "m", remedy: "r" }] } })).toMatch(/1 fail[\s\S]*0 warn[\s\S]*setup checks/);
   for (const t of ["secrets", "review", "tracker", "scope"]) {
     expect(cfg(t)).not.toContain('class="chk"');
     expect(cfg(t)).not.toContain("Check this install");

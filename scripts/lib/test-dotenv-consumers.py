@@ -37,12 +37,10 @@ class DotenvConsumers(unittest.TestCase):
         self.assertNotIn('UNRELATED_API_KEY', os.environ)
 
     def test_consumer_keys_still_load_vmsdk(self):
-        # Import does not load .env; only the VM construction path does.
         sys.path.insert(0, str(ROOT / 'scripts/lib'))
         self.addCleanup(lambda: sys.path.remove(str(ROOT / 'scripts/lib')))
         module = module_at(ROOT / 'scripts/lib/vmsdk.py')
         with patch.dict(os.environ, {'HIMMEL_SECRETS_KEYRING': 'off'}, clear=True), patch.object(module, '_env_path', return_value=self.fixture):
-            # A real registry-selected consumer must load only its two keys.
             registry = {'fixture': {'os': 'ubuntu', 'ssh_port': 2222, 'user_env': 'ubuntu_vm_user', 'pass_env': 'ubuntu_vm_pass'}}
             with patch.object(module, '_load_registry', return_value=registry):
                 vm = module.VM('fixture')

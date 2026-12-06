@@ -2,64 +2,9 @@
 description: Diagnose himmel harness health.
 ---
 
-Run `himmel-doctor` to surface the field problems that bite himmel installs —
-chiefly **`node: command not found` from the user-level guardrail hooks**
-(C1-guardrail — a setup-time-baked node path that a node upgrade or a PATH-less
-GUI launch made unresolvable, so every tool call errors and the guardrails fail
-OPEN), a **shadowed claude-obsidian** (prompt-type-hook error after
-autoUpdate shadows the himmel pin), a **dirty single-writer luna vault** (e.g.
-after `/luna-upgrade`, which writes but never commits), a **Bitbucket repo** where
-`/commit-push-pr`'s hardcoded `gh` can't open a PR, and a **repo not in the
-handover registry** (so `handover-resume` finds nothing).
+Run `himmel-doctor` to surface the field problems that bite himmel installs. Each check (`C1-guardrail` through `C42-sweep-health`) prints its finding and remedy; the ids and what each looks for are in `scripts/himmel-doctor.sh`. The C7 merged-PR worktree scan is read-only and points to `/clean`; the C42 alarm lines come from `bash scripts/worktree.sh prune --health`. Install detail for the tool-presence gaps: `docs/setup/new-machine.md`.
 
-It also flags **PATH-fragile MCP servers** (C6-mcp) — servers wired as a bare
-interpreter (`uvx mcp-obsidian`, `bun …`) that a PATH-less macOS GUI launch can't
-find, so the server and all its tools silently fail to start (same root cause as
-the node hook) — and **PATH-fragile hooks** (C6-hooks) — a hook command leading
-with a bare interpreter that is *not installed on this host* (e.g. a
-`deno run …` hook copied onto a host without deno),
-which prints `<interp>: command not found` every session.
-
-It also runs a **merged-PR worktree scan** (C7, read-only) — detects non-primary,
-non-locked worktrees whose branch maps to an already-merged PR (shipped work that
-was never pruned).  C7 only emits findings and points to `/clean` (which dry-runs
-first); it never deletes or modifies anything.  On forge outage (rc 2) it emits a
-single INFO "skipped" rather than a false WARN.
-
-It also reports two **tool-presence gaps up front** (C38/C39, WARN only) that
-`himmel-update` and `refresh-graph-map.sh` otherwise surface only when their own paths run:
-**`uv` missing from PATH** (C38 — graphify is uv-managed, so it never installs/updates;
-remedy `brew install uv` on macOS, the astral curl line elsewhere) and, **on macOS only**,
-**no functional `timeout`/`gtimeout`** (C39 — graph refresh runs unbounded; remedy
-`brew install coreutils`). On other platforms C39 is an OK skip. Install detail:
-`docs/setup/new-machine.md`.
-
-**C41-mcp-argv-key** (WARN only) flags any MCP server whose `args` carry a
-credential — a `--*key*`/`--*token*`/`--*secret*`/`--*password*` flag followed by a value
-(or written `--flag=value`), or an argument shaped like a key. A key on the command line is
-readable by any local user via `ps` or `/proc/<pid>/cmdline`. It scans `~/.claude.json`
-(top level and per-project), the repo `.mcp.json`, the generated
-`.claude/mcp-profiles/local.*.json` and each plugin's `.mcp.json`, and prints the server
-**name and flag only, never the value**. Remedy: move the key into the server's `env` block
-(or a file it reads) and rotate the exposed key.
-
-**C42-sweep-health** (WARN only) runs `bash scripts/worktree.sh prune --health`
-(read-only; prints only alarm lines, nothing when healthy) and WARNs once per line:
-`LOST-COMMITS <branch> pr#<n> ahead=<k>` (commits pushed after the PR merged that never
-shipped), `STUCK <path> <reason> since <ts>` (a worktree/branch the prune sweep keeps
-skipping — 3 sweeps or 24 h, `SWEEP_STUCK_SWEEPS` / `SWEEP_STUCK_HOURS`), and
-`SWEEP-ERROR <branch> <cause>` (the sweep could not classify a branch, e.g. no merge base
-with `origin/main`). A run that cannot happen is INFO, never a false-clean OK.
-
-It is read-only EXCEPT `--fix`, which heals the C1-guardrail node wiring by
-re-baking the 3 user-level guardrail hooks in the **user-scope**
-`~/.claude/settings.json` (outside any repo — the on-main / repo-settings
-self-mod guards do not apply) via `setup-hooks.{sh,ps1} --guardrail-mode global`.
-
-`C1-node` (the old SessionStart/UserPromptSubmit node-hook check, for the
-response-compression plugin himmel no longer carries) is
-**retired**. The remaining check ids were deliberately NOT
-renumbered.
+It is read-only EXCEPT `--fix`, which re-bakes the user-level guardrail hooks via `setup-hooks.sh --guardrail-mode global` (`scripts/himmel-doctor.sh`). The old `C1-node` check is retired; the remaining check ids were deliberately NOT renumbered.
 
 This command runs from **any directory** — resolve the himmel checkout the same
 way `/himmel-ops:himmel-update` does, then run the doctor:

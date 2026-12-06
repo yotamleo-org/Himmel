@@ -29,7 +29,7 @@ set -uo pipefail
 
 # shellcheck source=../../lib/git-clean.sh
 . "$(dirname "$0")/../../lib/git-clean.sh"
-git_env_scrub   # an inherited GIT_DIR would make the worktree check read the wrong repo
+git_env_scrub
 
 lane="${1:-}"; dir="${2:-}"
 if [ -z "$lane" ] || [ -z "$dir" ]; then
@@ -39,10 +39,9 @@ fi
 [ -d "$dir" ] || { echo "worker-pretrust: not a directory: $dir" >&2; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "worker-pretrust: node not on PATH" >&2; exit 2; }
 
-# The trailing "x" keeps $(...) from eating a newline that is part of the directory name.
 abs="$(cd -P "$dir" 2>/dev/null && pwd -P && printf x)" || { echo "worker-pretrust: cannot resolve: $dir" >&2; exit 2; }
-abs="${abs%x}"; abs="${abs%$'\n'}"   # drop the x, then the one newline pwd added
-home="$(cd -P "${WORKER_SESSION_PRETRUST_HOME:-$HOME}" 2>/dev/null && pwd -P)" || { echo "worker-pretrust: cannot resolve HOME" >&2; exit 2; }  # WORKER_SESSION_PRETRUST_HOME: test seam
+abs="${abs%x}"; abs="${abs%$'\n'}"
+home="$(cd -P "${WORKER_SESSION_PRETRUST_HOME:-$HOME}" 2>/dev/null && pwd -P)" || { echo "worker-pretrust: cannot resolve HOME" >&2; exit 2; }
 
 refuse() { echo "worker-pretrust: REFUSED $abs: $1" >&2; exit 3; }
 
@@ -63,7 +62,6 @@ if [ "$ok" -eq 0 ]; then
             "$primary/.claude/worktrees/"?*) [ -n "$primary" ] && ok=1 ;;
         esac
     elif [ -n "$common" ]; then
-        # (c) the primary checkout of an adopter repo (adopted-primary.sh: adapters + registry).
         if bash "$(dirname "$0")/adopted-primary.sh" "$abs" >/dev/null 2>&1; then
             ok=1
         fi
@@ -78,16 +76,6 @@ case "$lane" in
     deepseek) cfg="$home/.claude-deepseek/.claude.json" ;;
     *) echo "worker-pretrust: unknown lane: $lane" >&2; exit 2 ;;
 esac
-# Jailed rows: claude runs inside a bwrap jail where the
-# worktree is bound at another path and ~/.claude-<lane> is a per-row copy, so the
-# flag must land in THAT config under THAT path. WORKER_SESSION_PRETRUST_CONFIG names the
-# config file and WORKER_SESSION_PRETRUST_KEY the project key; the directory is still checked
-# above. The jail can write the row's config dir, so in that mode nothing in it is
-# trusted: the config, its sidecar and its lock must not be symlinks (the host would
-# write through them), the dir must be ours, and the config must not be a real lane
-# config. The key is honoured only with the config, as <repo>/.claude/worktrees/<same
-# last component as the checked dir> with no empty or dot segment (the jail re-binds
-# the same worktree, it never trusts a different one).
 WORKER_SESSION_PRETRUST_KEY="${WORKER_SESSION_PRETRUST_KEY:-}"
 WORKER_SESSION_PRETRUST_CONFIG="${WORKER_SESSION_PRETRUST_CONFIG:-}"
 if [ -n "${WORKER_SESSION_PRETRUST_KEY}" ] && [ -z "${WORKER_SESSION_PRETRUST_CONFIG}" ]; then
@@ -115,19 +103,11 @@ if [ -n "${WORKER_SESSION_PRETRUST_KEY}" ]; then
         *) refuse "WORKER_SESSION_PRETRUST_KEY must be <repo>/.claude/worktrees/${abs##*/}" ;;
     esac
 fi
-# Never create a lane config dir: the lane launcher seeds it, and a dir it did not
-# seed reads to it as a half-seeded one.
 [ -d "$(dirname "$cfg")" ] || { echo "worker-pretrust: lane config dir absent (launcher not seeded yet): $(dirname "$cfg")" >&2; exit 4; }
 
-# Take the lock claude itself takes when it saves this file (claude 2.1.295
-# saveConfigWithLock: proper-lockfile with lockfilePath "<cfg>.lock" - a mkdir
-# directory whose mtime the holder refreshes every 5 s, stale after 10 s), so
-# pretrust and a live claude exclude each other. Nothing may live INSIDE that
-# dir (claude releases it with rmdir), so our owner pid is a sidecar file.
 lock="$cfg.lock"
 owner="$cfg.worker-pretrust.owner"
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
-# Stale = claude's own rule (no mtime refresh for >10 s) AND no live owner of ours.
 lock_reclaimable() {
     local m opid
     m="$(mtime_of "$lock")" || return 1
@@ -136,11 +116,10 @@ lock_reclaimable() {
     [ -n "$opid" ] && kill -0 "$opid" 2>/dev/null && return 1
     return 0
 }
-tries="${WORKER_SESSION_PRETRUST_LOCK_TRIES:-150}"   # x 0.1 s; > a 10 s stale window. WORKER_SESSION_PRETRUST_LOCK_TRIES: test seam
+tries="${WORKER_SESSION_PRETRUST_LOCK_TRIES:-150}"
 waited=0
 # prim-ok: this is claude's own proper-lockfile mkdir protocol (mtime-refreshed, stale after 10 s) so we exclude a live claude; with_lock's flock/PID-file lock would not
 until mkdir "$lock" 2>/dev/null; do
-    # A reclaim that cannot remove the dir falls through to the timeout count below.
     if [ -d "$lock" ] && lock_reclaimable && rmdir "$lock" 2>/dev/null; then
         continue
     fi
@@ -148,11 +127,8 @@ until mkdir "$lock" 2>/dev/null; do
     [ "$waited" -le "$tries" ] || { echo "worker-pretrust: lock timeout: $lock" >&2; exit 5; }
     sleep 0.1
 done
-# The sidecar may be stale or a planted symlink: drop it (rm never follows) and create
-# it O_EXCL (noclobber), so the pid is never written through a link.
 rm -f "$owner" 2>/dev/null
 ( set -C; echo "$$" > "$owner" ) 2>/dev/null || true
-# Release only a lock we still own: a reclaimed-then-retaken lock is the successor's.
 trap '[ "$(cat "$owner" 2>/dev/null)" = "$$" ] && { rm -f "$owner"; rmdir "$lock" 2>/dev/null; }; true' EXIT
 
 WT_KEY="$abs" WT_CONFIG="$cfg" WT_SEAM="${WORKER_SESSION_PRETRUST_CONFIG:+1}" WT_IMPORTS="$([ "$lane" = deepseek ] && echo 1)" node -e '

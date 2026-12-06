@@ -55,11 +55,9 @@ assert_fail() { fail=$((fail + 1)); echo "  FAIL: $1"; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# guard_count <file>  — number of PreToolUse hook objects pointing at the guard
 guard_count() {
     jq '[.hooks.PreToolUse[]?.hooks[]? | select((.command // "") | contains("rtk-hook-guard.sh"))] | length' "$1"
 }
-# bare_count <file>  — number of PreToolUse hook objects still bare `rtk hook claude`
 bare_count() {
     jq '[.hooks.PreToolUse[]?.hooks[]?
          | select((.command // "") | test("^[[:space:]]*rtk[[:space:]]+hook[[:space:]]+claude([[:space:]]|$)"))]
@@ -67,7 +65,6 @@ bare_count() {
 }
 reconcile() { bash "$helper" "$1" "$HIMMEL" >/dev/null 2>&1; }
 
-# ---------- 1. Fresh: one bare entry → one guard ----------
 echo "Test 1: a single bare 'rtk hook claude' becomes one guard entry"
 f="$work/fresh.json"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"rtk hook claude"}]}]}}' > "$f"
@@ -78,7 +75,6 @@ else
     assert_fail "expected 1 guard / 0 bare, got guard=$(guard_count "$f") bare=$(bare_count "$f")"
 fi
 
-# ---------- 2. Idempotency ----------
 echo "Test 2: re-running on an already-reconciled file is a no-op"
 before=$(jq -S . "$f")
 reconcile "$f"
@@ -89,7 +85,6 @@ else
     assert_fail "re-run changed the document or count drifted (guard=$(guard_count "$f"))"
 fi
 
-# ---------- 3. Guard + bare coexist → collapse to one ----------
 echo "Test 3: a guard entry next to a bare entry collapses to ONE guard"
 f="$work/mixed.json"
 jq -n --arg g "$GUARD" '{hooks:{PreToolUse:[
@@ -103,7 +98,6 @@ else
     assert_fail "expected 1 guard / 0 bare, got guard=$(guard_count "$f") bare=$(bare_count "$f")"
 fi
 
-# ---------- 4. Two bare entries (rtk init -g twice) → one guard ----------
 echo "Test 4: two bare entries collapse to ONE guard"
 f="$work/twobare.json"
 jq -n '{hooks:{PreToolUse:[
@@ -117,7 +111,6 @@ else
     assert_fail "expected 1 guard / 0 bare, got guard=$(guard_count "$f") bare=$(bare_count "$f")"
 fi
 
-# ---------- 5. Two guard entries already → collapse ----------
 echo "Test 5: two pre-existing guard entries collapse to ONE"
 f="$work/twoguard.json"
 jq -n --arg g "$GUARD" '{hooks:{PreToolUse:[
@@ -131,7 +124,6 @@ else
     assert_fail "expected 1 guard, got $(guard_count "$f")"
 fi
 
-# ---------- 6. Unrelated hooks + sibling keys preserved ----------
 echo "Test 6: unrelated PreToolUse hooks and sibling keys survive"
 f="$work/preserve.json"
 jq -n '{hooks:{PreToolUse:[
@@ -147,7 +139,6 @@ else
     assert_fail "unrelated content disturbed: $(jq -c . "$f")"
 fi
 
-# ---------- 7. Missing file → no-op, not created ----------
 echo "Test 7: missing settings file → no-op, file not created"
 f="$work/does-not-exist.json"
 if reconcile "$f" && [ ! -e "$f" ]; then
@@ -156,7 +147,6 @@ else
     assert_fail "missing-file path either errored or created the file"
 fi
 
-# ---------- 8. Invalid JSON → refuse, unchanged ----------
 echo "Test 8: invalid JSON → refuse (rc 1), file unchanged"
 f="$work/broken.json"
 printf '{not valid json' > "$f"
@@ -170,7 +160,6 @@ else
     assert_fail "expected rc!=0 and unchanged file, got rc=$rc"
 fi
 
-# ---------- 9. No rtk entry → no-op ----------
 echo "Test 9: settings with no rtk entry → no-op, rc 0, unchanged"
 f="$work/nortk.json"
 jq -n '{hooks:{PreToolUse:[{matcher:"*",hooks:[{type:"command",command:"bash /x/other.sh"}]}]}}' > "$f"
@@ -182,7 +171,6 @@ else
     assert_fail "no-rtk file was modified: $(jq -c . "$f")"
 fi
 
-# ---------- 10. Empty / whitespace-only file → no-op ----------
 echo "Test 10: empty file → no-op, rc 0"
 f="$work/empty.json"
 printf '   \n' > "$f"
@@ -195,7 +183,6 @@ else
     assert_fail "expected rc 0 on empty file, got rc=$rc"
 fi
 
-# ---------- 11. Scope isolation ----------
 echo "Test 11: reconciling one file never touches another (per-scope)"
 user="$work/user.json"
 proj="$work/project.json"
@@ -209,9 +196,6 @@ else
     assert_fail "scope isolation broken: project changed or user count wrong"
 fi
 
-# ---------- 12. No PreToolUse key at all → byte-for-byte unchanged ----------
-# Regression: the DEDUP assignment must not inject a spurious "PreToolUse": []
-# into a settings file that has none (non-destructive / no-op contract).
 echo "Test 12: settings with no hooks.PreToolUse stays byte-for-byte"
 for fixture in '{"theme":"dark"}' '{"hooks":{}}' \
     '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"rtk hook claude"}]}]}}'; do
@@ -226,8 +210,6 @@ for fixture in '{"theme":"dark"}' '{"hooks":{}}' \
     fi
 done
 
-# ---------- 13. Two guard entries in the SAME hooks array → collapse ----------
-# Exercises the intra-array dedup branch (the across-group case is Test 5).
 echo "Test 13: two guards inside one group's hooks array collapse to ONE"
 f="$work/samegroup.json"
 jq -n --arg g "$GUARD" '{hooks:{PreToolUse:[
@@ -240,7 +222,6 @@ else
     assert_fail "expected 1 guard, got $(guard_count "$f")"
 fi
 
-# ---------- 14. matcher + sibling hook preserved when bare swapped in place ----------
 echo "Test 14: a bare entry beside a non-rtk hook keeps matcher + sibling"
 f="$work/matcher.json"
 jq -n '{hooks:{PreToolUse:[
@@ -258,12 +239,6 @@ else
     assert_fail "matcher/sibling not preserved: $(jq -c . "$f")"
 fi
 
-# ---------- 15. Stale guard path + fresh bare → ONE guard at the CURRENT path ----------
-# settings restored from another machine/username/checkout carry a
-# guard entry with an old absolute path. Dedup keeps the FIRST guard in
-# document order, so without the normalize stage the stale entry would win and
-# the freshly swapped one be dropped — setup would report success while the
-# hook points at a missing wrapper.
 echo "Test 15: stale-path guard + new bare entry normalize to the current guard path"
 f="$work/stale.json"
 jq -n '{hooks:{PreToolUse:[
@@ -279,11 +254,6 @@ else
     assert_fail "stale guard survived or wrong path: $(jq -c . "$f")"
 fi
 
-# ---------- 16. Custom command MENTIONING the guard path is never rewritten ----------
-# The normalize stage is deliberately narrower than dedup: only a PLAIN
-# `bash "<path>/rtk-hook-guard.sh"` invocation is rewritten. An operator's
-# custom wrapper that merely mentions the guard path keeps its exact text
-# (non-destructive contract; CR round-5 finding).
 echo "Test 16: a custom wrapper mentioning rtk-hook-guard.sh keeps its exact command"
 f="$work/custom.json"
 custom='bash /x/wrap.sh --then "/opt/other/scripts/hooks/rtk-hook-guard.sh"'
@@ -298,17 +268,10 @@ else
     assert_fail "custom wrapper was rewritten: $(jq -c . "$f")"
 fi
 
-# plain_guard_count <file>  — hook objects whose command IS the current guard
-# (exact match; narrower than guard_count's contains(), which also counts a
-# custom wrapper that mentions the guard path).
 plain_guard_count() {
     jq --arg g "$GUARD" '[.hooks.PreToolUse[]?.hooks[]? | select((.command // "") == $g)] | length' "$1"
 }
 
-# ---------- 17. Custom wrapper BEFORE a real guard → both survive dedup ----------
-# Dedup must collapse only PLAIN guard invocations. A custom wrapper listed
-# first must not swallow the real guard (contains()-era dedup kept the first
-# guard-ish entry in document order, deleting whichever came second).
 echo "Test 17: custom wrapper before a real guard - custom kept verbatim, one plain guard"
 f="$work/custom-first.json"
 jq -n --arg c "$custom" --arg g "$GUARD" '{hooks:{PreToolUse:[
@@ -324,7 +287,6 @@ else
     assert_fail "custom-before-guard mangled: $(jq -c . "$f")"
 fi
 
-# ---------- 18. Custom wrapper AFTER a real guard → both survive dedup ----------
 echo "Test 18: custom wrapper after a real guard - custom kept verbatim, one plain guard"
 f="$work/custom-second.json"
 jq -n --arg c "$custom" --arg g "$GUARD" '{hooks:{PreToolUse:[
@@ -340,7 +302,6 @@ else
     assert_fail "custom-after-guard mangled: $(jq -c . "$f")"
 fi
 
-# ---------- summary ----------
 echo ""
 echo "reconcile-rtk-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

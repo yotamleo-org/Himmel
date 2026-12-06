@@ -25,76 +25,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/trust-clean-checkout.XXXXXX") || { echo "FAIL 
 trap 'rm -rf "$work"' EXIT
 fail=0
 
-# .claude/settings.json is a PRIVATE_PATHS entry in
-# scripts/lib/public-clone-paths.sh: the public mirror deliberately does not
-# carry the operator's live hook wiring, so on a checkout cloned from the
-# public repo this file is genuinely absent, not broken. Every case below
-# pins preconditions of, or round-trips, that one tracked file. "Missing from
-# the working tree" and "not tracked" are DIFFERENT claims (CR panel finding,
-# a private checkout where the file was simply deleted or
-# moved hits the same `[ ! -f ]` branch as the genuine public-mirror omission,
-# and a broken hook inventory would silently read as an intentional skip
-# instead of failing. Skip only when the file is genuinely untracked (the
-# public-mirror case the message names); fail, naming the real cause, when it
-# is tracked but the working copy is missing.
-#
-# is_settings_tracked <repo-dir> <path>: prints tracked|untracked|unknown.
-# NOTE: this function's body is intentionally duplicated verbatim in
-# scripts/codex/test-codex-hook-parity.sh (same defect, same fix
-# codex-1/codex-2) rather than shared from a lib. The brief fixing this
-# restricted edits to those two files only, so extracting a shared
-# scripts/lib/*.sh would itself be a scope violation. Keep the two bodies
-# byte-identical if either ever needs to change.
-#
-# `git ls-files --error-unmatch` alone reads the INDEX, not HEAD
-# codex-1): a STAGED deletion (`git rm --cached`) removes the index entry
-# while HEAD still carries it, so an index-only probe misreports a genuinely
-# tracked, merely-mid-deletion file as untracked: the exact hole this probe
-# exists to close, moved one step along rather than closed (proven in a
-# scratch repo: commit the file, `git rm --cached` it, `ls-files
-# --error-unmatch` -> rc=1 while `git cat-file -e HEAD:<path>` -> rc=0). A
-# freshly `git add`ed-but-not-yet-committed file is the mirror case: present
-# in the index, absent from HEAD, and still legitimately tracked. So
-# "tracked" means present in EITHER the index OR HEAD.
-#
-# HEAD may not exist yet (a fresh repo with no commits). `git rev-parse
-# --verify -q HEAD` failing there is a LOOKUP FAILURE for the HEAD probe, not
-# evidence the path is absent from HEAD, so it must never be read as "not in
-# HEAD"; only the index answer counts while HEAD is unborn.
-#
-# Callers must not conflate "prints untracked" with "the probe could not run":
-# only a probe that genuinely ran and confirmed absence on both index and HEAD
-# may report "untracked". An unresolved git/work-tree precondition prints
-# "unknown" instead, and the caller (below) treats unknown the same as tracked
-# (fail-closed toward FAIL, never toward SKIP).
-#
-# second pass: every probe above
-# was written as `if git ...; then yes; else no; fi`, which collapsed "git
-# ran and confirmed absence" and "git failed to run at all" into the same
-# `no`/`unborn` branch. A corrupted index or an unreadable ref would then
-# read as confirmed absence, and the elif below would call that "untracked".
-# Fixed by keying off the exit STATUS: `git ls-files --error-unmatch` and
-# `git rev-parse --verify -q ...` both use rc=1 for a genuine "not found" and
-# any OTHER nonzero for a real lookup failure (corrupt index, unreadable
-# object, garbage ref). Measured directly, not assumed: a truncated
-# `.git/index` gives ls-files rc=128; a `.git/HEAD` overwritten with garbage
-# gives rev-parse rc=128 even under `-q`; a corrupted tree/commit object
-# reached via `HEAD:<path>` gives rc=128. Only rc=1 maps to a genuine `no`
-# (or `unborn`, for the HEAD-exists check specifically); every other nonzero
-# maps to `unknown`.
-#
-# One deliberate departure from the literal instrument this fix was scoped
-# to: `git cat-file -e HEAD:<path>` does NOT give rc=1 for "not present" on
-# this git (2.55.0). Measured directly: `cat-file -e HEAD:<nonexistent>`
-# gives rc=128 ("fatal: path '<path>' does not exist in '<ref>'"), the SAME
-# rc a corrupted tree object gives. rc alone cannot discriminate genuine
-# absence from corruption through cat-file, so mapping rc==1 to `no` there
-# would never fire for a normal untracked file and would silently break the
-# SKIP path this whole fix protects. `git rev-parse --verify -q
-# "HEAD:<path>"` is the equivalent existence check that DOES carry the
-# needed rc=1-for-absence / rc=128-for-corruption split (measured: absent ->
-# rc=1, corrupt tree -> rc=128, corrupt commit object reached via HEAD:path
-# -> rc=128). Same question, an instrument that actually answers it.
 is_settings_tracked() {
   local dir="$1" path="$2" in_index in_head rc
   command -v git >/dev/null 2>&1 || { echo unknown; return; }
@@ -137,30 +67,16 @@ if [ ! -f "$settings" ]; then
   exit 1
 fi
 
-# Snapshot the tracked file BEFORE any trust invocation. The final
-# never-written check compares against this.
 cp "$settings" "$work/original.json"
-# Now that a snapshot exists, upgrade the cleanup trap: restore the tracked
-# file first if anything left it dirty (including a mid-suite crash), THEN
-# remove the scratch dir, so the checkout is never left modified.
 trap 'cmp -s "$settings" "$work/original.json" || cp "$work/original.json" "$settings"; rm -rf "$work"' EXIT
 
-# The recorder's capability handshake and any hook it might run must never
-# touch the operator's real ledger.
 mkdir -p "$work/ledger"
 HIMMEL_TRUST_LEDGER_DIR="$(winpath "$work/ledger")"
 export HIMMEL_TRUST_LEDGER_DIR
 
-# Every real bin.js `trust` invocation below pins its own cache dir + luna
-# config path. test-suite-hermeticity.sh's check_dir() flags any bin.js
-# spawn missing HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH as a leak onto the
-# operator's real home (Windows: os.homedir() follows USERPROFILE, not HOME,
-# so this is not optional cosmetics).
 cache="$work/himmelctl-cache"
 mkdir -p "$cache"
 
-# 1. Precondition A: no mixed entry. Mirrors the guard: an entry carrying a
-#    shadow-ledger command must carry ONLY that command.
 # shellcheck disable=SC2016
 mixed=$("$node_bin" -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -179,8 +95,6 @@ if [ -n "$mixed" ]; then
   fail=1
 fi
 
-# 2. Precondition B: byte-stable round trip through the wiring script's own
-#    serializer (JSON.stringify(_, null, 2) + "\n").
 # shellcheck disable=SC2016
 if ! "$node_bin" -e '
   const fs = require("fs");
@@ -198,7 +112,6 @@ if ! "$node_bin" -e '
   fail=1
 fi
 
-# 3. `trust status` returns 0 against the checkout itself (--check writes nothing).
 out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$root_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust status 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
@@ -209,16 +122,6 @@ fi
 cmp -s "$settings" "$work/original.json" \
   || { echo "FAIL - trust status modified the tracked settings.json (--check must write nothing); restored from snapshot"; cp "$work/original.json" "$settings"; fail=1; }
 
-# 4. The shipped settings.json ships WIRED, so the script's reversibility
-#    claim (`on` then `off` restores the file byte-for-byte) is a claim
-#    about an UNWIRED baseline, not about the wired file as tracked. Produce
-#    that baseline with a first `off`, then prove `on -> off` round-trips it.
-#    `off -> on` from a WIRED file is NOT byte-stable by design (an emptied
-#    event key is deleted, and `install()` re-adds it (and re-appends any
-#    array entry it repairs) at the END rather than in its original
-#    position), so that direction is deliberately not asserted here. The copy
-#    carries the recorder so assertRecorderPresent/Capable pass; the tracked
-#    checkout is never written.
 proj="$work/proj"
 proj_w="$(winpath "$proj")"
 mkdir -p "$proj/.claude" "$proj/scripts/trust"
@@ -232,10 +135,6 @@ if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$out" | sed 's/^/  /'
   fail=1
 fi
-# A vacuous pass is the failure mode this suite must not have: if `off` left
-# the copy byte-identical to the wired original, it unwired nothing, and the
-# round trip below would then trivially "restore" a baseline that was never
-# actually distinct from the wired file.
 if cmp -s "$work/original.json" "$proj/.claude/settings.json"; then
   echo "FAIL - trust off made no change to the shipped settings.json (nothing was unwired)"
   fail=1
@@ -249,9 +148,6 @@ if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$out" | sed 's/^/  /'
   fail=1
 fi
-# Same non-vacuity guard, for the other direction: `on` must actually wire
-# something back in, or the `off` below would trivially "restore" a file it
-# never changed.
 if cmp -s "$work/unwired.json" "$proj/.claude/settings.json"; then
   echo "FAIL - trust on made no change to the unwired settings.json (nothing was wired)"
   fail=1
@@ -274,9 +170,6 @@ if ! cmp -s "$settings" "$work/original.json"; then
   fail=1
 fi
 
-# adopters cannot enable a recorder the portable core does not
-# ship. Both verbs must explain that limit without changing their exit codes
-# or writing settings; removing dead wiring remains supported.
 adopted="$work/adopted"
 adopted_w="$(winpath "$adopted")"
 mkdir -p "$adopted/.claude"

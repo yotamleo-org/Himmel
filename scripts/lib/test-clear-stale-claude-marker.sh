@@ -18,13 +18,10 @@ set -uo pipefail
 
 LIB="$(cd "$(dirname "$0")" && pwd)/clear-stale-claude-marker.sh"
 
-# probe <shell> -- source the lib in a fresh child shell and print what is left.
-# The child's environment is whatever the caller exported.
 probe() {
   "$1" -c '. "$1"; printf "%s|%s|%s|%s|%s" "${CLAUDE_CODE_CHILD_SESSION:-unset}" "${CLAUDE_PID:-unset}" "${CLAUDECODE:-unset}" "${CLAUDE_CODE_MESSAGING_TOKEN:-unset}" "${CLAUDE_CODE_MESSAGING_SOCKET:-unset}"' probe "$LIB"
 }
 
-# A pid that has certainly exited.
 sleep 0 & dead=$!; wait "$dead"
 
 echo "== Case 1: dead CLAUDE_PID is cleared =="
@@ -38,7 +35,6 @@ kill "$other" 2>/dev/null; wait "$other" 2>/dev/null
 [ "$got" = "unset|unset|unset|unset|unset" ] && pass "unrelated live pid: all markers and messaging vars dropped" || fail "unrelated live pid: got [$got]"
 
 echo "== Case 3: live ancestor CLAUDE_PID is kept (a real claude child) =="
-# The outer bash stands in for claude: it exports its own pid, like claude does.
 got=$(bash -c 'export CLAUDE_PID=$$ CLAUDE_CODE_CHILD_SESSION=1 CLAUDECODE=1 CLAUDE_CODE_MESSAGING_TOKEN=tok CLAUDE_CODE_MESSAGING_SOCKET=/tmp/sock; bash -c ". \"\$1\"; printf \"%s|%s|%s|%s\" \"\${CLAUDE_CODE_CHILD_SESSION:-unset}\" \"\${CLAUDE_PID:-unset}\" \"\${CLAUDE_CODE_MESSAGING_TOKEN:-unset}\" \"\${CLAUDE_CODE_MESSAGING_SOCKET:-unset}\"" x "$1"; echo "|$$"' outer "$LIB")
 want_pid=${got##*|}
 [ "$got" = "1|$want_pid|tok|/tmp/sock|$want_pid" ] && pass "ancestor pid: marker and messaging vars kept" || fail "ancestor pid: got [$got]"

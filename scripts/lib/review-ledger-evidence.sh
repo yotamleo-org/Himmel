@@ -58,8 +58,6 @@ _CR_LEDGER_AMEND_AUTH="$(cd "$(dirname "${BASH_SOURCE[0]}")/../cr" 2>/dev/null &
 cr_ledger_carries_gate() {
     local full_sha="${1:-}"
 
-    # Resolve the FIXED ledger location. Empty (no git dir) => cannot read
-    # evidence => not carried.
     local git_dir
     git_dir=$(git rev-parse --git-common-dir 2>/dev/null || true)
     if [ -z "$git_dir" ]; then
@@ -67,17 +65,8 @@ cr_ledger_carries_gate() {
     fi
     local ledger="$git_dir/cr-critic-scores.jsonl"
 
-    # node reads + evaluates the ledger. Missing => cannot read => not carried.
     command -v node >/dev/null 2>&1 || { printf 'no-node\n'; return 1; }
 
-    # The evaluation mirrors clear-review-marker.sh gates 3-4 verbatim (amend
-    # application, atHead resolution, responder floor, blocking definition). The
-    # block is single-quoted for the shell, so NO apostrophes / backticks /
-    # dollar-braces may appear inside it (same constraint as clear-cr-marker's
-    # twin block). It emits a SPACE-delimited decision line the bash below
-    # parses with `case` (no jq/node second pass needed). carried=<0|1> is the
-    # verdict; responders=/models= ride along for the audit line on a carry,
-    # reason= names the refusal otherwise.
     local line
     line=$(LEDGER="$ledger" FULL_SHA="$full_sha" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
       const fs = require("fs"), e = process.env;
@@ -212,9 +201,6 @@ cr_ledger_carries_gate() {
         printf 'ledger-unreadable\n'; return 1
     fi
 
-    # Parse the decision line (key=value tokens). `case` anchors each token
-    # from its start, so carried= / reason= / responders= / models= never
-    # collide regardless of order.
     local carried="" reason="" responders="" models="" tok
     for tok in $line; do
         case "$tok" in
@@ -232,31 +218,6 @@ cr_ledger_carries_gate() {
     return 1
 }
 
-# cr_ledger_outside_dispositioned <full-sha> <id> <file> <line>
-# Has ONE outside-diff CodeRabbit finding (id from cr_body_outside_findings) been
-# explicitly ADJUDICATED at this exact head? Outside-diff findings live only in a
-# review BODY (no thread to resolve), so the ledger row is the sole disposition
-# path. rc 0 = dispositioned; rc 1 = not (or the evidence cannot be read reliably:
-# no git dir / no node / unreadable ledger / malformed line — fail closed).
-# Same fixed ledger path and same atHead resolution as cr_ledger_carries_gate;
-# a caller-pointed ledger is never read. A disposition row is accepted ONLY when:
-#   kind=finding, finding_id == <id>, head is THIS commit (the ORIGINAL row head:
-#   an amend --set head / file / line is IGNORED for these rows, so a disposition
-#   can never be re-keyed onto another head or finding), file and line equal the
-#   parsed ones as STRINGS (a range like 80-91 is a literal token), AND
-#   verdict deferred + tracked ticket + non-empty reason, OR verdict disproved +
-#   non-empty reason (the clear-cr-marker gate 4 rule). agreed|unaddressed|
-#   conflict or an empty verdict never dispose of it. Severity is NOT consulted:
-#   an explicit disposition suffices at every severity (the operator ruling).
-# Optional 5th arg <current-head> (the PRIOR-head path): when the
-# gate reads CodeRabbit's latest review at a prior head because the current
-# head carries no review, `fixed` is ALSO a disposition — but on evidence only:
-# the reason must name a sha (7-40 hex) that resolves, is an ancestor of (or is)
-# <current-head>, is not the prior head itself and (when the prior head
-# resolves) is not an ancestor of it. A bare "fixed", an unresolvable sha or a
-# sha off this branch never disposes. Without the 5th arg, or when it equals
-# the row's head, `fixed` is refused as before: a fix at the same head is
-# impossible.
 cr_ledger_outside_dispositioned() {
     local full_sha="${1:-}" id="${2:-}" file="${3:-}" line="${4:-}" cur_head="${5:-}"
     [ -n "$full_sha" ] && [ -n "$id" ] && [ -n "$file" ] && [ -n "$line" ] || return 1
@@ -266,7 +227,6 @@ cr_ledger_outside_dispositioned() {
     local ledger="$git_dir/cr-critic-scores.jsonl"
     command -v node >/dev/null 2>&1 || return 1
 
-    # Single-quoted block: NO apostrophes / backticks / dollar-braces inside.
     local out
     out=$(LEDGER="$ledger" FULL_SHA="$full_sha" OD_ID="$id" OD_FILE="$file" OD_LINE="$line" CUR_HEAD="$cur_head" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
       const fs = require("fs"), cp = require("child_process"), e = process.env;

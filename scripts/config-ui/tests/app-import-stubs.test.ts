@@ -7,7 +7,6 @@ import { join } from "node:path";
 
 const read = (rel: string) => readFileSync(join(import.meta.dir, rel), "utf8");
 
-// The local binding of every named import at the top of app.js (`renderConfigure as render` binds `render`).
 function importedNames(appSrc: string): string[] {
   const names: string[] = [];
   for (const m of appSrc.matchAll(/^import\s*\{([^}]*)\}\s*from\s*["'][^"']+["'];?\s*$/gm)) {
@@ -19,7 +18,6 @@ function importedNames(appSrc: string): string[] {
   return names;
 }
 
-// The keys of the `const APP_IMPORT_STUBS = { ... };` block (a plain object of arrow functions), or null when it is absent.
 function stubbedNames(harnessSrc: string): string[] | null {
   const start = harnessSrc.search(/^const APP_IMPORT_STUBS\b/m);
   if (start < 0) return null;

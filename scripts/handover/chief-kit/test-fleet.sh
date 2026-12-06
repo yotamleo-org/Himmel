@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-fleet.sh — Hermetic tests for fleet.mjs, the local fleet status
 # UI (`--serve` page + `--json` / `--out` snapshot). Every external source is a
 # fixture or a stub: the chief doc, worker docs and launch logs are files under a
@@ -11,6 +12,7 @@
 # PLATFORM GUARD: The chief kit is Linux-only (fleet.mjs
 # reads /proc and the konsole/launch logs); this suite exercises a kit script.
 # shellcheck disable=SC2016  # the fixture bullets carry literal backticks, not expansions
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,7 +24,6 @@ fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/fleet-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
-# worker_description reads the tracker and forge seams: pin both off so no row reaches Jira or GitHub.
 export TRACKER=none FORGE=none
 
 pass() { printf 'ok - %s\n' "$1"; }
@@ -36,7 +37,6 @@ B="$ROOT/u/repo"
 LOGS="$W/logs"
 mkdir -p "$B" "$LOGS" "$W/bin" "$W/proc"
 
-# jq-free JSON probe: q '<js expr over s>' < snapshot.json
 cat > "$W/q.mjs" <<'JS'
 import { readFileSync } from 'node:fs';
 const s = JSON.parse(readFileSync(0, 'utf8'));
@@ -46,55 +46,41 @@ process.stdout.write(typeof r === 'string' ? r : JSON.stringify(r));
 JS
 q() { node "$W/q.mjs" "$1"; }
 
-# ------------------------------------------------------------------ fixtures
-# Worker docs. Each carries a nonce and a lock token in its own text: neither may
-# ever reach an output.
-mkleg() {  # mkleg <stem> <model> <results-bullets...>
+mkleg() {
     local stem="$1" model="$2"; shift 2
     {
         printf '# %s — worker (%s, native)\n\n> Your RETASK token is `%s`.\n\n## Results (newest at the bottom)\n\n' "$stem" "$model" "Z-${stem%%-2026*}-abcdef12"
         for b in "$@"; do printf '%s\n' "$b"; done
     } > "$B/$stem-RESUME.md"
 }
-mkleg HIMMEL-9001-N1-alpha-2026-09-22 claude-opus-5 \
+mkleg $KP-9001-N1-alpha-2026-09-22 claude-opus-5 \
     '- 10:00 LIVE — started, release-token `cachyos-x8664-pid7001`' \
     '- 10:30 LIVE — building, nonce `Z-N1-a1a1a1a1` is secret'
-mkleg HIMMEL-9002-N2-beta-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9002-N2-beta-2026-09-22 claude-sonnet-5 \
     '- 10:10 LIVE — headless worker working'
-mkleg HIMMEL-9003-N3-gamma-2026-09-22 claude-opus-5 \
+mkleg $KP-9003-N3-gamma-2026-09-22 claude-opus-5 \
     '- 10:20 LIVE — working on it'
-mkleg HIMMEL-9004-N4-delta-2026-09-22 claude-opus-5 \
+mkleg $KP-9004-N4-delta-2026-09-22 claude-opus-5 \
     '- 10:21 LIVE — working' \
     '- 10:40 BLOCKED — classifier denied `git push`, need a ruling'
-mkleg HIMMEL-9005-N5-eps-2026-09-22 claude-opus-5 \
+mkleg $KP-9005-N5-eps-2026-09-22 claude-opus-5 \
     '- 10:22 FINDING — <script>alert(1)</script> and <img src=x onerror=alert(2)> in a bullet'
-# N5 has no PR; its brief carries a description field, which the row must print.
-{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md"; } > "$W/n5.tmp" && mv "$W/n5.tmp" "$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md"
-mkleg HIMMEL-9006-N6-zeta-2026-09-22 claude-opus-5 \
+{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/$KP-9005-N5-eps-2026-09-22-RESUME.md"; } > "$W/n5.tmp" && mv "$W/n5.tmp" "$B/$KP-9005-N5-eps-2026-09-22-RESUME.md"
+mkleg $KP-9006-N6-zeta-2026-09-22 claude-opus-5 \
     '- 10:23 LIVE — PR 2001 open, watching CI' \
     '- 10:50 READY 2001 0123456789abcdef0123456789abcdef01234567 GREEN'
-mkleg HIMMEL-9007-N7-eta-2026-09-22 claude-opus-5 \
+mkleg $KP-9007-N7-eta-2026-09-22 claude-opus-5 \
     '- 10:24 LIVE — working' \
     '- 11:00 WRAPPED — merged, lock released'
-mkleg HIMMEL-9008-N8-theta-2026-09-22 claude-opus-5 \
+mkleg $KP-9008-N8-theta-2026-09-22 claude-opus-5 \
     '- 10:25 LIVE — lock was lost'
-# N9 is not in the chief's Live state, but holds a lock: it must still get a row.
-mkleg HIMMEL-9009-N9-iota-2026-09-22 claude-opus-5 \
+mkleg $KP-9009-N9-iota-2026-09-22 claude-opus-5 \
     '- 10:26 LIVE — unlisted worker'
-# N10 is a background-mode worker the daemon runs: its process comm is the version string, its
-# Live-state pid is the (dead) launcher wrapper, and no launch log exists. Only the
-# `claude agents --json` row identifies it.
-mkleg HIMMEL-9010-N10-kappa-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9010-N10-kappa-2026-09-22 claude-sonnet-5 \
     '- 10:27 LIVE — background worker via the daemon'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
-# N11 is unlisted (not in Live state) and held only by the sweep, with no launch log
-# and a lock session that carries no pid: the ONLY pid source is a FINISHED bg agents
-# row whose pid (1011) happens to alias a live /proc entry — a stale/reused pid must
-# not resurrect it.
-mkleg HIMMEL-9011-N11-mu-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9011-N11-mu-2026-09-22 claude-sonnet-5 \
     '- 10:28 LIVE — unlisted, bg-finished'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
-# N13 is unlisted, held only by the sweep, with a launch log whose pid= line lands
-# past the first 8192 bytes.
-mkleg HIMMEL-9013-N13-nu-2026-09-22 claude-sonnet-5 \
+mkleg $KP-9013-N13-nu-2026-09-22 claude-sonnet-5 \
     '- 10:29 LIVE — unlisted, pid past 8192 bytes'  # t13b-ok: literal fixture text for a mocked worker row, not real automation
 
 cat > "$B/HIMMEL-nextleg-2026-09-22Z-chief.md" <<'DOC'
@@ -116,47 +102,39 @@ queue: none
 ## Results (newest at the bottom)
 DOC
 
-# /proc fixture: 1001 headed (konsole), 1002 headless (a bg-mode claude), 1004..1006,
-# 1007 (wrapped but alive), 1008 alive. 1003 is absent (dead).
-mkproc() {  # mkproc <pid> <startticks> <argv...>
+mkproc() {
     local pid="$1" start="$2"; shift 2
     mkdir -p "$W/proc/$pid"
     printf '%s\0' "$@" > "$W/proc/$pid/cmdline"
-    # 22 fields; comm may hold spaces and parens.
     printf '%s (my (proc)) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 0\n' "$pid" "$start" > "$W/proc/$pid/stat"
 }
 printf '5000.00 4000.00\n' > "$W/proc/uptime"
-mkproc 1001 100000 konsole --separate -p tabtitle=HIMMEL-9001-N1-alpha -e env worker-claude --model 'claude-opus-5[1m]'
-mkproc 1002 480000 claude --bg -n HIMMEL-9002-N2-beta --model claude-sonnet-5
+mkproc 1001 100000 konsole --separate -p tabtitle=$KP-9001-N1-alpha -e env worker-claude --model 'claude-opus-5[1m]'
+mkproc 1002 480000 claude --bg -n $KP-9002-N2-beta --model claude-sonnet-5
 mkproc 1004 490000 konsole -e claude
 mkproc 1005 490000 konsole -e claude
 mkproc 1006 490000 konsole -e claude
 mkproc 1007 490000 konsole -e claude
 mkproc 1008 490000 konsole -e claude
-mkproc 7009 490000 claude -n HIMMEL-9009-N9-iota
+mkproc 7009 490000 claude -n $KP-9009-N9-iota
 mkproc 1010 300000 2.1.278
 mkproc 1011 490000 konsole -e claude
 mkproc 1013 490000 konsole -e claude
 
-# Launch logs: a headless one (headless=1, pid, session log) and a headed one.
 printf '%s\n' \
-    '2026-09-22_10:10:00 headless=1 pid=1002 name=HIMMEL-9002-N2-beta model=claude-sonnet-5' \
-    "2026-09-22_10:10:01 session-log=$LOGS/N2.session.log" > "$LOGS/HIMMEL-9002-N2-beta.launch.log"
+    '2026-09-22_10:10:00 headless=1 pid=1002 name='"$KP"'-9002-N2-beta model=claude-sonnet-5' \
+    "2026-09-22_10:10:01 session-log=$LOGS/N2.session.log" > "$LOGS/$KP-9002-N2-beta.launch.log"
 printf '%s\n' \
     'earlier line' \
     'tool result: wrote file (token Z-N2-deadbeef leaked here) ok <b>bold</b>' > "$LOGS/N2.session.log"
-printf '%s\n' '2026-09-22_10:00:00 konsole launched pid=1001 for HIMMEL-9001-N1-alpha' > "$LOGS/HIMMEL-9001-N1-alpha.launch.log"
-# N13's launch log: headless=1 up front, but its pid= line is appended after >8192
-# bytes of padding — only a tail read (not just the head) can see it.
+printf '%s\n' '2026-09-22_10:00:00 konsole launched pid=1001 for '"$KP"'-9001-N1-alpha' > "$LOGS/$KP-9001-N1-alpha.launch.log"
 {
-    printf 'headless=1 name=HIMMEL-9013-N13-nu model=claude-sonnet-5\n'
+    printf 'headless=1 name='"$KP"'-9013-N13-nu model=claude-sonnet-5\n'
     head -c 9000 /dev/zero | tr '\0' '#'
     printf '\n'
     printf 'pid=1013\n'
-} > "$LOGS/HIMMEL-9013-N13-nu.launch.log"
+} > "$LOGS/$KP-9013-N13-nu.launch.log"
 
-# queue-lock sweep stub: the real one's line shape. N3 (held, process dead), N8's lock
-# is gone (FREE while alive), N7 released (WRAPPED). N9 is held but unlisted.
 cat > "$W/bin/queue-lock" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -201,26 +179,23 @@ cat > "$W/bin/agents-bad" <<'STUB'
 echo "not json at all"
 STUB
 chmod +x "$W/bin/queue-lock" "$W/bin/bank" "$W/bin/gh" "$W/bin/agents" "$W/bin/agents-bad"
-# `claude agents --json` rows (the real shape): interactive rows carry pid + status,
-# background rows carry state. N10's row is the only thing that names its pid; a
-# finished background row for N7 must not resurrect it as headless.
 cat > "$W/agents.json" <<JSON
-[{"pid":9991,"cwd":"/x","kind":"interactive","startedAt":1,"sessionId":"s1","name":"HIMMEL-9001-N1-alpha","status":"busy"},
- {"id":"abc","cwd":"/x","kind":"background","startedAt":1790000000000,"sessionId":"s2","name":"HIMMEL-9010-N10-kappa","state":"running","pid":1010},
- {"id":"def","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s3","name":"HIMMEL-9007-N7-eta","state":"done","pid":9999},
- {"id":"ghi","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s4","name":"HIMMEL-9011-N11-mu","state":"done","pid":1011}]
+[{"pid":9991,"cwd":"/x","kind":"interactive","startedAt":1,"sessionId":"s1","name":"$KP-9001-N1-alpha","status":"busy"},
+ {"id":"abc","cwd":"/x","kind":"background","startedAt":1790000000000,"sessionId":"s2","name":"$KP-9010-N10-kappa","state":"running","pid":1010},
+ {"id":"def","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s3","name":"$KP-9007-N7-eta","state":"done","pid":9999},
+ {"id":"ghi","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s4","name":"$KP-9011-N11-mu","state":"done","pid":1011}]
 JSON
 cat > "$W/open.json" <<'JSON'
-[{"number":2001,"title":"feat(x): [HIMMEL-9006] zeta","headRefName":"feat/himmel-9006","isDraft":false,
+[{"number":2001,"title":"feat(x): [@@KP@@-9006] zeta","headRefName":"feat/acme-9006","isDraft":false,
   "statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"},{"state":"SUCCESS"}]},
- {"number":2002,"title":"feat(y): [HIMMEL-9001] alpha","headRefName":"feat/himmel-9001","isDraft":false,
+ {"number":2002,"title":"feat(y): [@@KP@@-9001] alpha","headRefName":"feat/acme-9001","isDraft":false,
   "statusCheckRollup":[{"conclusion":"FAILURE","status":"COMPLETED"}]},
- {"number":2003,"title":"feat(z): [HIMMEL-9003] gamma","headRefName":"feat/himmel-9003","isDraft":false,
+ {"number":2003,"title":"feat(z): [@@KP@@-9003] gamma","headRefName":"feat/acme-9003","isDraft":false,
   "statusCheckRollup":[{"conclusion":"ACTION_REQUIRED","status":"COMPLETED"}]}]
 JSON
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/open.json"; rm -f "$W/open.json".kpbak  # prim-ok: test fixture placeholder fill
 
-# bash seam files run by `bash <path>`, gh by exec.
-run() {  # run <args...> — the SUT under the full stub environment
+run() {
     FLEET_QUEUE_LOCK="${FLEET_QUEUE_LOCK:-$W/bin/queue-lock}" FLEET_BANK="${FLEET_BANK:-$W/bin/bank}" \
         FLEET_GH="${FLEET_GH:-$W/bin/gh}" FLEET_AGENTS="${FLEET_AGENTS:-$W/bin/agents}" AG_JSON="${AG_JSON:-$W/agents.json}" \
         FLEET_PROC="$W/proc" GH_OPEN="$W/open.json" HANDOVER_DIR="$ROOT" \
@@ -229,19 +204,16 @@ run() {  # run <args...> — the SUT under the full stub environment
 DOC="$B/HIMMEL-nextleg-2026-09-22Z-chief.md"
 COMMON=(--doc "$DOC" --logs "$LOGS" --handover-root "$ROOT")
 
-# ------------------------------------------------------------------ RED marker
 if [ ! -f "$SUT" ]; then
     fail "fleet.mjs exists"
     printf '%s\n' "test-fleet.sh: $fails failed"
     exit 1
 fi
 
-# ------------------------------------------------------------------ usage
 run --bogus >/dev/null 2>&1; eq "unknown flag exits 2" "$?" "2"
 run --json >/dev/null 2>&1; eq "no --doc exits 2" "$?" "2"
 run --serve --out "$W/x.html" "${COMMON[@]}" >/dev/null 2>&1; eq "--serve with --out exits 2" "$?" "2"
 
-# ------------------------------------------------------------------ snapshot
 J="$(run --json "${COMMON[@]}" 2>"$W/err")"
 eq "snapshot is valid JSON with 12 worker rows (9 listed + 3 unlisted held)" "$(printf '%s' "$J" | q 's.workers.length')" "12"
 eq "fleet is 10/15" "$(printf '%s' "$J" | q 's.fleet.live+"/"+s.fleet.cap')" "10/15"
@@ -251,7 +223,7 @@ eq "headed worker: pid" "$(printf '%s' "$J" | q 'L("N1").pid')" "1001"
 eq "headed worker: model from cmdline" "$(printf '%s' "$J" | q 'L("N1").model')" "claude-opus-5[1m]"
 eq "headed worker: alive" "$(printf '%s' "$J" | q 'L("N1").alive')" "true"
 eq "headed worker: uptime from /proc (5000s up - start 1000s)" "$(printf '%s' "$J" | q 'L("N1").uptimeSec')" "4000"
-eq "headed worker: ticket" "$(printf '%s' "$J" | q 'L("N1").ticket')" "HIMMEL-9001"
+eq "headed worker: ticket" "$(printf '%s' "$J" | q 'L("N1").ticket')" "$KP-9001"
 eq "headed worker: lock FRESH" "$(printf '%s' "$J" | q 'L("N1").lock.state')" "FRESH"
 eq "headed worker: status token is the newest marker bullet" "$(printf '%s' "$J" | q 'L("N1").status.token')" "LIVE"
 eq "headed worker: PR joined on the ticket in the open PR title" "$(printf '%s' "$J" | q 'L("N1").pr.number+":"+L("N1").pr.ci')" "2002:failing"
@@ -274,16 +246,15 @@ eq "agents source: the bg state is carried" "$(printf '%s' "$J" | q 'L("N10").ag
 eq "agents source: an interactive row does not turn a konsole worker headless" "$(printf '%s' "$J" | q 'L("N1").mode+":"+L("N1").pid')" "headed:1001"
 eq "agents source: a finished bg row does not overrule the launcher pid" "$(printf '%s' "$J" | q 'L("N7").pid')" "1007"
 eq "agents source: a finished bg row leaves a konsole worker headed" "$(printf '%s' "$J" | q 'L("N7").mode')" "headed"
-printf '%s\n' '[{"id":"g","kind":"background","startedAt":1790000000000,"name":"HIMMEL-9003-N3-gamma","state":"running"}]' > "$W/agents-nopid.json"
+printf '%s\n' '[{"id":"g","kind":"background","startedAt":1790000000000,"name":"'"$KP"'-9003-N3-gamma","state":"running"}]' > "$W/agents-nopid.json"
 J5="$(AG_JSON="$W/agents-nopid.json" run --json "${COMMON[@]}" 2>/dev/null)"
 eq "agents source: a running bg row with no pid is alive by its state (no proc-dead)" "$(printf '%s' "$J5" | q 'L("N3").mode+":"+L("N3").alive+":"+L("N3").attention.length')" "headless:true:0"
 eq "agents source: healthy headless N10 needs nothing" "$(printf '%s' "$J" | q 'L("N10").attention.length')" "0"
 eq "agents source available: no agents warning" "$(printf '%s' "$J" | q 's.warnings.some(w=>/agents/.test(w))')" "false"
-eq "HIMMEL-3412(a): a finished bg row's stale/reused pid does not resurrect the worker" "$(printf '%s' "$J" | q 'L("N11").alive')" "false"
-eq "HIMMEL-3412(c): a launch-log pid= past byte 8192 is still read from the tail" "$(printf '%s' "$J" | q 'L("N13").pid')" "1013"
-eq "HIMMEL-3412(c): that tail-read pid makes the worker alive" "$(printf '%s' "$J" | q 'L("N13").alive')" "true"
+eq "(a) a finished bg row's stale/reused pid does not resurrect the worker" "$(printf '%s' "$J" | q 'L("N11").alive')" "false"
+eq "(c) a launch-log pid= past byte 8192 is still read from the tail" "$(printf '%s' "$J" | q 'L("N13").pid')" "1013"
+eq "(c) that tail-read pid makes the worker alive" "$(printf '%s' "$J" | q 'L("N13").alive')" "true"
 
-# ------------------------------------------------------------------ attention
 att() { printf '%s' "$J" | q "L(\"$1\").attention.map(a=>a.code).join(',')"; }
 eq "N3: process dead while the lock is held" "$(att N3)" "proc-dead"
 eq "N4: BLOCKED" "$(att N4)" "blocked"
@@ -294,7 +265,6 @@ eq "N8: lock FREE while process alive" "$(att N8)" "lock-lost"
 eq "N2 (healthy headless) needs nothing" "$(att N2)" ""
 eq "attention rows sort first" "$(printf '%s' "$J" | q 's.workers[0].attention.length>0')" "true"
 
-# ------------------------------------------------------------------ safety
 H="$W/fleet.html"
 run --out "$H" "${COMMON[@]}" >/dev/null 2>&1; eq "--out writes the file" "$?" "0"
 HTML="$(cat "$H")"
@@ -310,7 +280,6 @@ lacks "html loads nothing external" "$HTML" 'src="http'
 lacks "html loads no external stylesheet" "$HTML" 'rel="stylesheet"'
 eq "the snapshot page does not poll" "$(printf '%s' "$HTML" | grep -c 'const LIVE = true')" "0"
 
-# ------------------------------------------------------------------ degraded sources
 J2="$(FLEET_BANK=/nonexistent FLEET_GH=/nonexistent run --json "${COMMON[@]}" 2>/dev/null)"
 eq "dead bank + gh: still renders every row" "$(printf '%s' "$J2" | q 's.workers.length')" "12"
 eq "dead bank: fleet is null, not a made-up 0" "$(printf '%s' "$J2" | q 's.fleet===null')" "true"
@@ -325,9 +294,6 @@ for AGCMD in /nonexistent "$W/bin/agents-bad"; do
     eq "agents source ($(basename "$AGCMD")): N10 falls back to the Live-state pid (dead, lock held)" "$(printf '%s' "$J4" | q 'L("N10").mode+":"+L("N10").alive')" "?:false"
 done
 
-# ------------------------------------------------------------------ readSweep rc contract
-# A sweep that dies with an rc other than 0/20 is not a complete sweep, even if it
-# printed some slug= rows before it died: workers go UNKNOWN, not a partial trust.
 cat > "$W/bin/queue-lock-partial" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -346,7 +312,6 @@ eq "sweep rc=1 with partial rows: sweep unavailable warning" "$(printf '%s' "$J6
 eq "sweep rc=1 with partial rows: N1 lock falls back to UNKNOWN, not the partial row" "$(printf '%s' "$J6" | q 'L("N1").lock.state')" "UNKNOWN"
 eq "sweep rc=1: unlisted-held workers (need the sweep to be found) drop out" "$(printf '%s' "$J6" | q 's.workers.length')" "9"
 
-# rc=20 (a flagged lock) is a COMPLETE sweep, not a failure.
 cat > "$W/bin/queue-lock-flagged" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -375,7 +340,6 @@ eq "sweep rc=20 (flagged lock): still a complete sweep, no warning" "$(printf '%
 eq "sweep rc=20: N1 lock resolves normally" "$(printf '%s' "$J7" | q 'L("N1").lock.state')" "FRESH"
 eq "sweep rc=20: every row still renders" "$(printf '%s' "$J7" | q 's.workers.length')" "12"
 
-# ------------------------------------------------------------------ server
 cat > "$W/srv-test.mjs" <<'JS'
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -440,18 +404,15 @@ SRV_RC=0
 SRV="$(FLEET_QUEUE_LOCK="$W/bin/queue-lock" FLEET_BANK="$W/bin/bank" FLEET_GH="$W/bin/gh" \
     FLEET_AGENTS="$W/bin/agents" AG_JSON="$W/agents.json" \
     FLEET_PROC="$W/proc" GH_OPEN="$W/open.json" HANDOVER_DIR="$ROOT" \
-    N5_DOC="$B/HIMMEL-9005-N5-eps-2026-09-22-RESUME.md" \
+    N5_DOC="$B/$KP-9005-N5-eps-2026-09-22-RESUME.md" \
     node "$W/srv-test.mjs" "$SUT" "${COMMON[@]}" 2>&1)" || SRV_RC=$?
 printf '%s\n' "$SRV"
-# an uncaught error in the probe exits non-zero without printing FAIL; do not let that pass
 [ "$SRV_RC" -eq 0 ] || fail "server probe exited $SRV_RC"
 case "$SRV" in *FAIL*) fails=$((fails + $(printf '%s\n' "$SRV" | grep -c '^FAIL'))) ;; esac
 [ -n "$SRV" ] || fail "server probe produced output"
 
-# --serve refuses a non-loopback bind request outright.
 run --serve --port 0 --host 0.0.0.0 "${COMMON[@]}" >/dev/null 2>&1; eq "--host is not a flag (no way to bind off loopback)" "$?" "2"
 
-# --- the page opens dark with no saved choice, whatever the system preference says
 cat > "$W/dark-check.mjs" <<'JS'
 // dark-check.mjs <page.html> <bg var> <text var> <muted var>: DARK-OK when the page's first :root rule (no saved
 // choice) is a dark palette with readable text (WCAG contrast 4.5 for text and muted), no prefers-color-scheme: light

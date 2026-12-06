@@ -860,7 +860,8 @@ const INVARIANTS = {
       const base = decide(t, snap0, ask);
       if (row.pending.class) {
         const onSonnet = decide(t, snap0, { ...ask, caller_model: 'sonnet' });
-        assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
+        if (row.family === 'chief') assert.equal(onSonnet.class, row.proposed.class, `${row.id} allows its coordination or judgement class`);
+        else assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
         const onOpus = decide(t, snap0, { ...ask, caller_model: 'opus', step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
         const noTier = decide(t, snap0, { ...ask, caller_model: 'opus' });
         if (row.today.class === 'deep') assert.equal(noTier.alias, 'opus', `${row.id} today is Opus`);
@@ -895,7 +896,7 @@ const INVARIANTS = {
 
 const BREAKERS = {
   I2(t) { t.alias.opus = 'opus-9'; },
-  I3(t) { t.chains.impl.fallback = { native: 'native-spent' }; },
+  I3(t) { t.chains.impl.fallback = { ...t.chains.impl.fallback, native: 'native-spent' }; },
   I4(t) { t.ladder = t.ladder.filter((rung) => rung !== 'standard:medium'); },
   I5(t) { t.rows.find((r) => r.id === 'J1').proposed.class = 'leaf'; t.rows.find((r) => r.id === 'J1').today.class = 'leaf'; },
   I6(t) { for (const id of ['J1']) { const r = t.rows.find((x) => x.id === id); r.proposed.class = 'standard'; r.today.class = 'standard'; } },
@@ -1538,4 +1539,150 @@ test('with --ticket and --leg, a +1 evidence step on a check output of this tick
   const call = (leg) => helperCli(['--route-line', `ROUTE: research +1 evidence:${check}`, '--model', 'sonnet', '--effort', 'high', '--ticket', 'PROJ-77', '--leg', leg], { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-checkout-l-')) });
   assert.equal(call('N2').status, 0);
   assert.equal(call('N3').status, 1);
+});
+
+test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen kind bounds, chief decision 1802, and Gemini/Codex bank separation', () => {
+  const dir = makeTmpDir('route-multilane-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const v = (line, model, effort, extra = []) => helperCli(['--route-line', line, '--model', model, '--effort', effort, ...extra], env);
+
+  const accepted = v('ROUTE: build', 'gpt-6.2-sol', 'high', ['--instance', 'codex']);
+  assert.equal(accepted.status, 0);
+  const target = JSON.parse(accepted.stdout).route;
+  assert.equal(target.provider, 'openai-codex');
+  assert.equal(target.lane, 'codex-t3');
+  assert.equal(target.alias, target.model);
+  assert.equal(target.effort_sent, 'high');
+  assert.match(target.evidence, /gpt-62-sol-and-astra/);
+
+  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: build', 'gpt-6.2-astra', 'high', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: build', 'gpt-6.1-terra', 'high', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: ui-implement', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
+  assert.equal(v('ROUTE: browser-check', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
+
+  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 0);
+  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: design', 'gemini-4-neon', 'high', ['--instance', 'antigravity_design', '--role', 't3']).status, 0);
+  assert.equal(v('ROUTE: design', 'gemini-4-neon', 'medium', ['--instance', 'antigravity_creative', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+
+  assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
+  assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
+  assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'low', ['--instance', 'antigravity']).status, 1);
+
+  const calls = [];
+  const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
+  assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
+  assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+});
+
+test('judge family constraints hold without lane discovery and conflicting pins are refused', () => {
+  const args = ['ask', '--no-lanes', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', 'abc1234'];
+  const judge = (...extra) => JSON.parse(rcli([...args, ...extra]).stdout);
+  assert.equal(judge().provider, 'anthropic');
+  const excluded = judge('--exclude-family', 'anthropic');
+  assert.ok(excluded.model);
+  assert.notEqual(excluded.provider, 'anthropic');
+  assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
+  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').provider, 'openai-codex');
+  const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
+  const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
+  assert.equal(noAlternative.refusal, 'no-model-for-class');
+
+});
+
+test('chief verification uses the active floor, admits top escalation and returns a usable correction', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-chief-')) };
+  const verify = (kind, model, effort, instance) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance], env));
+  for (const kind of ['chief', 'chief-coordination', 'chief-judgement', 'chief-operator']) {
+    for (const [model, instance] of [['claude-fable-5-2', 'claudeAgent'], ['gpt-6.2-astra', 'codex_relay']]) {
+      const { ok, route } = verify(kind, model, 'high', instance);
+      assert.deepEqual([ok, route.class, route.model, route.effort], [true, 'top', model, 'high'], kind);
+    }
+    const coordination = kind === 'chief-coordination';
+    assert.equal(verify(kind, 'sonnet', 'medium', 'claudeAgent').ok, coordination);
+    for (const [model, instance] of [['gpt-6.2-sol', 'codex_relay'], ['gemini-4-neon', 'antigravity_worker']]) {
+      const medium = verify(kind, model, 'medium', instance);
+      assert.equal(medium.ok, coordination, kind);
+      if (coordination) assert.equal(medium.route.class, 'standard');
+      else assert.equal(verify(kind, medium.route.model, medium.route.effort, instance).ok, true, kind);
+      assert.equal(verify(kind, model, 'high', instance).ok, true, kind);
+    }
+  }
+});
+
+test('explicit instance profiles verify against their driver catalog', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
+  const verify = (instance, model) => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', 'high', '--instance', instance], env));
+  for (const instance of ['CODEX_relay', 'claudex', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
+    assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
+  }
+  assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
+  assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
+  for (const instance of ['AGY', 'google-antigravity']) {
+    const carbon = verify(instance, 'gemini-4-carbon');
+    assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
+  }
+  const claudex = verify('claudex', 'gpt-6.2-sol');
+  assert.deepEqual([claudex.ok, claudex.route.lane, claudex.route.provider], [true, 'claudex', 'openai-codex']);
+  assert.equal(verify('openai-codex', 'gpt-6.2-sol').route.lane, 'codex-t3');
+  assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
+});
+
+test('named-lane selection and cross-lane verification preserve provider pins and family exclusions', () => {
+  const table = loadTable();
+  const liveSnap = snap({
+    lanes: {
+      ...snap().lanes,
+      'codex-t3': lane({ models: { 'gpt-6.2-sol': { bank: 'open' } } }),
+      'antigravity-t3': lane({ models: { 'gemini-4-neon': { bank: 'open' } } }),
+    },
+  });
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'codex-t3', provider: 'anthropic' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, { lanes: null }, { kind: 'build', named_lane: 'codex-t3', provider: 'anthropic' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'codex-t3', provider: 'openai-codex' }, REGISTRY).provider, 'openai-codex');
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'native', provider: 'anthropic' }, REGISTRY).provider, 'anthropic');
+  const sonnetDownSnap = snap({ lanes: { ...liveSnap.lanes, sonnet: lane({ up: false }), opus: lane({ up: true }) } });
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-5' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'design', named_lane: 'native' }, REGISTRY).lane, 'opus');
+
+  const dir = makeTmpDir('route-pin-verify-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const brief = join(dir, 'brief.md');
+  writeFileSync(brief, '> **Writes:** src/a.js\n> **Route:** v1 build standard high native sonnet\n');
+
+  const pinnedHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(pinnedHelper.ok, false);
+  assert.equal(pinnedHelper.route.refusal, 'no-lane');
+
+  const pinnedBrief = out(rcli(['verify', '--brief', brief, '--kind', 'build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(pinnedBrief.ok, false);
+  assert.equal(pinnedBrief.route.refusal, 'no-lane');
+
+  const matchingCrossHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(matchingCrossHelper.ok, true);
+  assert.equal(matchingCrossHelper.route.provider, 'openai-codex');
+
+  const excludedJudgeBad = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(excludedJudgeBad.ok, false);
+  assert.equal(excludedJudgeBad.route.refusal, 'no-lane');
+
+  const excludedJudgeCodex = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(excludedJudgeCodex.ok, true);
+  assert.equal(excludedJudgeCodex.route.provider, 'openai-codex');
+
+  const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
+  assert.equal(excludedJudgeAgy.ok, true);
+  assert.equal(excludedJudgeAgy.route.provider, 'google-antigravity');
 });

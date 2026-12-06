@@ -45,7 +45,10 @@
 #             that follows a move, so it sees the mirror the render reads. A failure is not a FAILED stage:
 #             the page is still published and the run ends `focus=WARN:drift <why>` (exit 0), why being timeout,
 #             rc<n>, budget (its own cut-off), gh, jira, no-sdrift or unknown. A report the pass printed itself
-#             is published; a pass that printed none leaves the last focus-drift.txt as it was.
+#             is published; a pass that printed none leaves the last focus-drift.txt as it was. A budget cut-off
+#             also leaves it as it was while it holds a real sdrift and is under FOCUS_DRIFT_KEEP_S old (default
+#             21600), so a slow pass does not overwrite a healthy file with sdrift=unknown. The pass is bounded at its own
+#             TICKET_STATUS_DRIFT_BUDGET (default 150) plus 30 s.
 #   stale     the STALE feed: drift-summary.mjs --json over the staged report when the pass printed
 #             one, else over the published focus-drift.txt, bounded 30 s. Its `unowned` keys go to <stage>/stale.tsv
 #             (line 1 `state<TAB>complete|partial|unknown`, then one key a line) and to focus-state's stale= line.
@@ -76,7 +79,7 @@
 # --status prints focus=ok | focus=DIRTY:<minutes>m | focus=FAILED:<stage> |
 # focus=WARN:<warn> (a good run whose chains or drift stage failed, or whose version holds a loop or an unreadable link); focus=skip; --mark-dirty marks a ship event the refresh
 # has not yet seen.
-# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 420) and reads
+# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 480) and reads
 # FAILED:timeout. Any FAILED run keeps the last good pass's fields and marks them `fields-stale=1`;
 # `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
 #
@@ -98,6 +101,9 @@ export LC_ALL=C
 # shellcheck source=../../lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/timeout-bin.sh"
+# shellcheck source=../../lib/jira-project.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/jira-project.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 if [ "$GH_READ_BIN" != gh ]; then
@@ -118,8 +124,6 @@ fi
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
-# A shell without HANDOVER_DIR would fall back to the stub folder and skip the chain stage; read the
-# configured root from the primary checkout's .env, as the doctor does (a live value in the environment wins).
 load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, which chains_skip_visible reports below
 
 usage() {
@@ -148,7 +152,7 @@ REL="${REL%%[[:space:]]*}"
 case "$REL" in none*) REL="" ;; esac
 case "$VER" in
     none*) echo "focus=skip"; exit 0 ;;
-    '') [ -n "$REL" ] || { echo "focus=skip"; exit 0; }; VER=auto ;; # a declared release follows its current version
+    '') [ -n "$REL" ] || { echo "focus=skip"; exit 0; }; VER=auto ;;
     auto | auto[[:space:]]*) VER=auto ;;
 esac
 [ "$VER" = auto ] || [[ "$VER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "focus-refresh: '$VER' is not a version name" >&2; exit 2; }
@@ -185,7 +189,6 @@ if [ "$MODE" = status ]; then
     if [ ! -f "$STATEF" ]; then echo "focus=DIRTY:unknown"
     elif [ "$S_status" = FAILED ]; then echo "focus=FAILED:${S_stage:-unknown}"
     elif [ -n "$S_dirty" ]; then echo "focus=DIRTY:$(( ($(now) - S_dirty) / 60 ))m"
-    # a request that landed after the last run read it and saved a clean state
     elif [ -f "$AGAIN" ]; then echo "focus=DIRTY:unknown"
     elif [ "$S_status" = ok ] && [ -n "$S_warn" ]; then echo "focus=WARN:$S_warn"
     elif [ "$S_status" = ok ]; then echo "focus=ok"
@@ -200,7 +203,7 @@ if [ "$MODE" = dirty ]; then
     exit 0
 fi
 
-failed() { # <stage> - the run stops here; the page and the generation stay as they were
+failed() {
     [ -n "$S_dirty" ] || S_dirty=$(now)
     S_status=FAILED S_stage="$1"
     [ -z "$S_sha8" ] || S_fstale=1
@@ -209,13 +212,12 @@ failed() { # <stage> - the run stops here; the page and the generation stay as t
     exit 1
 }
 
-BUDGET="${FOCUS_REFRESH_BUDGET:-420}"
-case "$BUDGET" in '' | *[!0-9]*) BUDGET=420 ;; esac
+BUDGET="${FOCUS_REFRESH_BUDGET:-480}"
+case "$BUDGET" in '' | *[!0-9]*) BUDGET=480 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
 mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
 
-# the supervising process takes the lock before the budgeted child starts, so a killed child never frees it early
 if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
     if command -v flock >/dev/null 2>&1; then
         exec 9>>"$MIR.lock" || { echo "focus-refresh: cannot open $MIR.lock" >&2; exit 2; }
@@ -226,7 +228,7 @@ if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
             exit 0
         fi
     fi
-    rm -f "$AGAIN" # a request made before this run is served by it
+    rm -f "$AGAIN"
 fi
 
 if [ -z "${FOCUS_REFRESH_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
@@ -259,8 +261,6 @@ bounded() {
     if [ -n "$_TIMEOUT_BIN" ]; then "$_TIMEOUT_BIN" -k 2 "$s" "$@"; else "$@"; fi
 }
 
-# focus-version: auto - the first version of the declared release (`release state <R> --json`;
-# exit 3 is the CLI's not-OK status and still prints the state). A failed read is loud, never a stale version.
 if [ "$VER" = auto ]; then
     rel_fail() { echo "focus-refresh: WARN: focus-version: auto: $1; the page is not rendered" >&2; failed release; }
     [[ "$REL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rel_fail "no release: line in the chief doc"
@@ -281,7 +281,7 @@ save_state
 # swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
 stage=$(mktemp -d "$DIR/.focus-stage.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
-trap 'rm -rf "$stage"' EXIT # SIGTERM and SIGINT take the shell down through this trap too (a trap of their own would defer them behind a running child)
+trap 'rm -rf "$stage"' EXIT
 
 if [ -n "$FRESH" ]; then
     MIR="$FRESH"
@@ -292,10 +292,9 @@ else
 fi
 
 ts_scan_gate focus-refresh graphql core || failed sweep:gh
-# the sweep's own budget plus grace (60+20) ends inside the 90 s bound, so it reports why it stopped
 rc=0
 sweep_out=$(TICKET_STATUS_SWEEP_BUDGET=60 TICKET_STATUS_SWEEP_GRACE=20 bounded 90 "${SWEEP[@]}" --repo "$REPO" --snapshot-out "$stage/snap" 2>&1) || rc=$?
-sweep_failed() { # <cause>
+sweep_failed() {
     last=$(printf '%s\n' "$sweep_out" | grep '^status-sweep:' | tail -n 1)
     [ -z "$last" ] || echo "focus-refresh: $last" >&2
     failed "sweep:$1"
@@ -317,17 +316,14 @@ fi
 if [ "$GH_READ_BIN" != gh ]; then prs_gh=(gh_read); else prs_gh=(bounded 60 gh); fi
 GH_READ_NO_MAIN_FALLBACK=1 GH_READ_TIMEOUT=60 "${prs_gh[@]}" pr list --state open --limit 300 --json number,title,headRefName,headRefOid,isDraft,statusCheckRollup > "$stage/prs.json" 2>/dev/null || failed prs
 
-# chains: focus-chains.json regenerated from the chain registry. A registry that is absent (or a handover root or
-# user slug that does not resolve) skips the stage: nothing is configured and a hand-kept file stays. A registry
-# that is there and fails is a WARN, never a FAILED stage: the last good file is read and published as it was.
 CHAINS_NEW="" CHAINS_WARN="" DRAIN_UNCHAINED="" CHAINS_INTEGRITY=""
-chains_registry() { # print the registry path when it resolves
+chains_registry() {
     local root slug
     root=$(handover_root 2>/dev/null) || return 1 # swallow-ok: no handover root means no registry configured
     slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 1 # swallow-ok: no user slug means no registry configured
     printf '%s/%s/himmel/chains.json' "$root" "$slug"
 }
-chains_fail() { # <registry|graph|render> <detail file> - the run goes on with the last good file
+chains_fail() {
     CHAINS_WARN="chains $1"
     # swallow-ok: an unreadable detail file leaves the WARN detail empty; the reason class is already set. read-sink-ok: the detail file is one of this script's own stage files
     echo "focus-refresh: WARN: chains $1: $(head -n 1 "$2" 2>/dev/null | tr -c 'A-Za-z0-9 ._:/=,-' '_' | cut -c1-200); focus-chains.json is as it was" >&2
@@ -343,7 +339,7 @@ print(", ".join(p for p in (part("cycle", [k for c in d["cycles"] for k in c]),
                             part("unknown", [k for u in d["unknown"] for k in (u["key"], u["on"])])) if p))' "$stage/chain-version.json"
 }
 chains_reg=$(chains_registry) || chains_reg=""
-chains_skip_visible() { # a chains.json under the configured root but none under the resolved one is a WARN, never ok
+chains_skip_visible() {
     local cfg slug
     cfg=$(unset HANDOVER_DIR; load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null; printf '%s' "${HANDOVER_DIR:-}") || return 0 # swallow-ok: no configured root means nothing to compare
     slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 0 # swallow-ok: no slug, no registry path to compare
@@ -365,7 +361,6 @@ print(",".join(dict.fromkeys(k for c in json.load(open(sys.argv[1]))["chains"] f
     elif [ -n "$members" ] && ! bounded 120 "${CGRAPH[@]}" --keys "$members" --json > "$stage/chain-graph.json" 2> "$stage/chains.err"; then
         chains_fail graph "$stage/chains.err"
     else
-        # a registry with no chains is valid: the graph of no members is empty and the file holds the drain row alone
         [ -n "$members" ] || echo '{"nodes":[],"edges":[]}' > "$stage/chain-graph.json"
         set -- --graph "$stage/chain-graph.json" --registry "$chains_reg" --mirror "$MIR" --version "$VER" --drain --out "$stage/focus-chains.json"
         [ ! -s "$stage/dispositions.txt" ] || set -- "$@" --dispositions "$stage/dispositions.txt"
@@ -390,12 +385,13 @@ if [ -n "$CHAINS_INTEGRITY" ]; then
     if [ -n "$CHAINS_WARN" ]; then CHAINS_WARN="$CHAINS_WARN, $CHAINS_INTEGRITY"; else CHAINS_WARN="$CHAINS_INTEGRITY"; fi
 fi
 
-# The drift stage is report only: a failure here never stops the page. It is a WARN, as the chains stage is, and the
-# run ends focus=WARN:drift <why> with the page published. A report the pass printed (its own sdrift= line) is still
-# published; a pass that printed none leaves the last drift file as it was. It runs before the render, so the page
-# reads the drift result of its own pass (the STALE feed below).
 rc=0 DRIFT_WARN="" DRIFT_PUBLISH=""
-bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
+DRIFT_BOUND="${TICKET_STATUS_DRIFT_BUDGET:-150}"
+case "$DRIFT_BOUND" in '' | *[!0-9]*) DRIFT_BOUND=150 ;; esac
+DRIFT_BOUND=$((10#$DRIFT_BOUND + 30))
+DRIFT_KEEP="${FOCUS_DRIFT_KEEP_S:-21600}"
+case "$DRIFT_KEEP" in '' | *[!0-9]*) DRIFT_KEEP=21600 ;; esac
+bounded "$DRIFT_BOUND" "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
 sdrift=unknown
 case "$rc" in
     0)
@@ -404,7 +400,13 @@ case "$rc" in
             sdrift=unknown)
                 DRIFT_PUBLISH=1
                 case "$(grep -m 1 '^HEALTH - ' "$stage/drift.txt")" in
-                    'HEALTH - drift:'*) DRIFT_WARN=budget ;;
+                    'HEALTH - drift:'*)
+                        DRIFT_WARN=budget
+                        prev=""
+                        [ ! -f "$DIR/focus-drift.txt" ] || prev=$(tail -n 1 "$DIR/focus-drift.txt") || prev=""
+                        case "$prev" in sdrift=unknown | sdrift= | '') ;; sdrift=?*)
+                            [ -z "$(find "$DIR/focus-drift.txt" -mmin "-$(( (10#$DRIFT_KEEP + 59) / 60 ))")" ] || DRIFT_PUBLISH="" ;;
+                        esac ;;
                     'HEALTH - gh:'*) DRIFT_WARN=gh ;;
                     'HEALTH - jira:'*) DRIFT_WARN=jira ;;
                     *) DRIFT_WARN=unknown ;;
@@ -420,9 +422,6 @@ if [ -n "$DRIFT_WARN" ]; then
     if [ -n "$CHAINS_WARN" ]; then CHAINS_WARN="$CHAINS_WARN, drift $DRIFT_WARN"; else CHAINS_WARN="drift $DRIFT_WARN"; fi
 fi
 
-# The STALE feed: the UNOWNED keys of the drift file this pass used (the staged report when the pass printed its own
-# sdrift= line, else the last published one). stale.tsv is the render's input; S_STALE_NEW is the focus-state line.
-# No drift file, a summary that fails, or one that prints nothing parseable reads state unknown. Never a FAILED stage.
 stale_src=""
 if [ -n "$DRIFT_PUBLISH" ]; then stale_src="$stage/drift.txt"
 elif [ -f "$DIR/focus-drift.txt" ]; then stale_src="$DIR/focus-drift.txt"; fi
@@ -474,11 +473,10 @@ if ! grep -Fq "<meta name=\"himmel-focus\" content=\"$VER $vfp\">" "$OUT" 2>/dev
 fi
 if [ -z "$DRIFT_WARN" ] || [ -n "$DRIFT_PUBLISH" ]; then mv -f "$stage/drift.txt" "$DIR/focus-drift.txt" || failed publish; fi
 [ -z "$CHAINS_NEW" ] || mv -f "$CHAINS_NEW" "$DIR/focus-chains.json" || failed publish
-# Keep the known-checker-bugs file and the checker ticket's Jira links in step. Best effort: a failed sync never fails the refresh.
-ksync_left=$((10#$BUDGET - SECONDS - 5)) # leave the run's own cut-off out of reach, so a slow sync never turns a published refresh into FAILED:timeout
+ksync_left=$((10#$BUDGET - SECONDS - 5))
 [ "$ksync_left" -le 60 ] || ksync_left=60
 if [ "$ksync_left" -ge 5 ]; then
-    KBS_JIRA="${FR_JIRA:-}" bounded "$ksync_left" "${KSYNC[@]}" --checker HIMMEL-7980 --log "$DIR/known-bugs-sync.log" >/dev/null 2>&1 \
+    KBS_JIRA="${FR_JIRA:-}" bounded "$ksync_left" "${KSYNC[@]}" --checker "$(jira_project_key)-7980" --log "$DIR/known-bugs-sync.log" >/dev/null 2>&1 \
         || echo "focus-refresh: WARN: known-bugs-sync failed; the known-checker-bugs file is as it was" >&2
 else
     echo "focus-refresh: WARN: known-bugs-sync skipped; too little of the refresh budget is left" >&2
@@ -490,7 +488,7 @@ fi
 again=""
 [ ! -f "$AGAIN" ] || again=$(cat "$AGAIN")
 if [[ "$again" =~ ^[0-9]+$ ]]; then
-    S_dirty=$again # a request arrived while this run held the lock: its snapshot may predate it
+    S_dirty=$again
 fi
 save_state || failed publish
 if [ -n "$CHAINS_WARN" ]; then echo "focus=WARN:$CHAINS_WARN"; else echo "focus=ok"; fi

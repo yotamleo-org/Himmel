@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { writeThreadCache } from '../lib/thread-cache.mjs';
 
-let dir;        // env-root (mapped to XDG_CACHE_HOME)
-let cacheRoot;  // what the lib's osCacheRoot() resolves to: <dir>/himmel-cli
+let dir;
+let cacheRoot;
 const cli = join(import.meta.dirname, '..', 'lib', 'thread-resolve-cli.mjs');
 
 beforeEach(() => {
@@ -27,7 +27,6 @@ describe('thread-resolve-cli', () => {
     const prefix = Object.keys(data.threads)[0].slice(0, 6);
     const res = runCli(
       ['--owner', 'o', '--repo', 'r', '--number', '1', '--prefix', prefix],
-      // Force the override path (XDG_CACHE_HOME overrides osCacheRoot).
       { XDG_CACHE_HOME: dir, HOME: dir },
     );
     expect(res.status).toBe(0);

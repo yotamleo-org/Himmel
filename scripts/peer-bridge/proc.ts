@@ -7,8 +7,6 @@ export const procHooks = {
 
 export type ProcResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean };
 
-// Runs argv[0] with the rest as arguments (never through a shell), feeds `input`
-// on stdin and caps captured output. A run past timeoutMs is killed.
 export function runProc(argv: string[], opts: { input?: string; env?: NodeJS.ProcessEnv; cwd?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<ProcResult> {
   return new Promise(resolve => {
     const child = procHooks.spawn(argv[0], argv.slice(1), { env: opts.env, cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });

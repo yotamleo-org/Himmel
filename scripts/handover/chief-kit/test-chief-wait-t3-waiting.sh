@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+KP=HIMMEL
 [ "$(uname -s)" = Linux ] || { echo "SKIP: chief-wait.sh is Linux-only"; exit 0; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -227,7 +228,7 @@ stop_waiter "$WPID"
 tw_reset; row > "$STUB/tw.out"
 mkdir -p "$WORK/t8"
 plain t8
-W8="$WORK/t8/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$W8"
+W8="$WORK/t8/$KP-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$W8"
 M8="$WORK/t8/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$W8" > "$M8"
 : > "$STUB/tw.out.1"
 HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/t8a.out" --doc "$FD" --workers-from "$M8"

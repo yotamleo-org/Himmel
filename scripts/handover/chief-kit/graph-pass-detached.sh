@@ -54,8 +54,6 @@ esac
 state_val() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -n 1; }
 series_val() { sed -n "s/^$1=//p" "$SERIES" 2>/dev/null | head -n 1; }
 
-# A recorded pid names a process only while it is alive AND its command line
-# still carries <needle>: a file that outlives a reboot can name a reused pid.
 proc_has() {
     [ -n "$1" ] || return 1
     kill -0 "$1" 2>/dev/null || return 1
@@ -67,7 +65,6 @@ proc_has() {
 pass_running() { proc_has "$1" graph-pass-detached || proc_has "$1" "$PASS"; }
 
 CLAIM="$STATE_DIR/graph-pass.claim"
-# ln is atomic and refuses an existing name, and the claim never shows up empty.
 claim_try() {
     printf '%s\n' "$$" > "$CLAIM.$$" || return 1
     ln "$CLAIM.$$" "$CLAIM" 2>/dev/null  # swallow-ok: ln refusing an existing claim is the not-claimed answer
@@ -195,7 +192,6 @@ cmd_start() {
     fi
 
     sleep 0.2
-    # pid 0 is the caller's own process group, which kill -0 reports alive.
     case "$pid" in ''|*[!0-9]*|0) pid=0 ;; esac
     if [ "$pid" -le 0 ] || { ! kill -0 "$pid" 2>/dev/null && { [ ! -f "$SERIES" ] || [ "$(series_val series)" = failed ]; }; }; then
         echo "graph-pass-detached: the pass exited at once; see $log" >&2

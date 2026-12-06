@@ -17,11 +17,6 @@ resolve_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-# Default vault resolution (cross-platform). Honors
-# LUNA_VAULT_PATH first — the env, else ~/.himmel/himmel.conf (load_dotenv
-# --no-env) — so a configured setup needs no --vault. Otherwise fall back to
-# <home>/Documents/luna via the shared cross-platform home resolver. Explicit
-# --vault always overrides (parsed by the caller).
 default_vault() {
     local v="${LUNA_VAULT_PATH:-}" lib
     lib="$(dirname "${BASH_SOURCE[0]}")/load-dotenv.sh"

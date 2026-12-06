@@ -42,9 +42,6 @@ check_contains "operator-window: transcript coverage triple beside the operator 
 check_contains "operator-window: PR coverage beside the followups metric" \
     "$OUT" "coverage: prs discovered=0 parsed=0 skipped=0 (limit=1000 truncated=no)"
 
-# --- operator-window-fractional: an in-window user message whose timestamp
-# carries fractional seconds must still be counted (jq's fromdateiso8601 rejects a fractional-second suffix
-# unless it is stripped first, same as every bash-level to_epoch()).
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/operator-window-fractional"
 
 OUT=$("$SCRIPT" --since 2026-01-15T00:00:00Z --repo yotamleo/Himmel 2>/dev/null)

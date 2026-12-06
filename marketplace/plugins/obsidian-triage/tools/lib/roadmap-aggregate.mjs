@@ -81,7 +81,7 @@ export function parseSynthesisProposal(content, origin) {
   if (i < 0) return [];
   const collected = [];
   for (i += 1; i < lines.length; i++) {
-    if (/^##\s+/.test(lines[i])) break; // next H2 ends the section
+    if (/^##\s+/.test(lines[i])) break;
     collected.push(lines[i]);
   }
   const text = collected.join(" ").replace(/\s+/g, " ").trim();

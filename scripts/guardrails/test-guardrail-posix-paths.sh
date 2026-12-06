@@ -34,8 +34,6 @@ check_graphify 2 'C:/ does not alias /c/' /c/fake/himmel C:/fake/himmel/doc.md
 check_graphify 0 'bare /c remains a POSIX root' /c /c
 check_graphify 0 '/c/.. traversal resolves into the POSIX corpus' /fake/himmel /c/../fake/himmel/README.md
 
-# No privileged /c directory is needed: the fence normalizes lexically before
-# looking up the real repo, so /c/../<repo> must still protect its hooks.
 checks=$((checks + 1))
 target="/c/..$REPO_ROOT/scripts/hooks/example.sh"
 out=$(env -i PATH="$PATH" HOME="$WS/home" "$BASH_BIN" \

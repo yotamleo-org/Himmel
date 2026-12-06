@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 import { lunarIllumination, lunarPhaseSeries } from "../src/lunar";
 
 test("known full moon ~1.0, known new moon ~0.0", () => {
-  // 2000-01-21 was a full moon (~15 days after the 2000-01-06 new moon anchor).
   expect(lunarIllumination("2000-01-21")).toBeGreaterThan(0.9);
-  // 2000-01-06 is the new-moon anchor.
   expect(lunarIllumination("2000-01-06")).toBeLessThan(0.05);
 });
 

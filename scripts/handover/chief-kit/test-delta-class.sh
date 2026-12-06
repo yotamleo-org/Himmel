@@ -42,7 +42,7 @@ J=$(git rev-parse HEAD)
 trustf="$tmp/trust.txt"
 printf '# comment\n\n^scripts/ci/\n' > "$trustf"
 vf="$tmp/judge.md"
-mkv() {  # <word> <extra lines...>
+mkv() {
     local w="$1"; shift
     { printf '# VERDICT q - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 9\n\n' "$w" "$J"; printf '%s\n' "$@"; } > "$vf"
 }
@@ -50,12 +50,10 @@ mkv GO 'finding: src/a.txt:3-4'
 ledger="$tmp/ledger.jsonl"
 : > "$ledger"
 
-# edit <awk program> <file> - rewrite a file in place without sed -i (GNU and BSD differ)
 edit() { awk "$1" "$2" > "$2.new" && mv "$2.new" "$2"; }
-# step <msg> - commit the work tree, print the new head
 step() { git add -A && git commit -qm "$1" && git rev-parse HEAD; }
 back() { git reset -q --hard "$J"; }
-cls() {  # <new> [extra args]
+cls() {
     local n="$1"; shift
     bash "$SCRIPT" --verdict-file "$vf" --ledger "$ledger" --trust-file "$trustf" "$@" "$J" "$n"
 }
@@ -197,7 +195,6 @@ done < "$repo_trust"
 check "1: delta-class.sh is itself under a ci-trust-paths pattern" "$hit" yes
 mkv GO 'finding: src/a.txt:3-4'
 
-# 8: a merge-forward of origin/main: paths only main changed are not the PR's delta
 base_branch=$(git rev-parse --abbrev-ref HEAD)
 J8=$J
 git checkout -q -b main8a "$J8"; echo "m1" > scripts/ci/y.sh; M=$(step main-trust)
@@ -226,7 +223,6 @@ git update-ref -d refs/remotes/origin/main
 J=$J8
 git checkout -q "$base_branch"
 
-# 8e: the PR's own edit to a trust path (after the judged head) is dropped by resolving to main's exact side
 git checkout -q -b main8e "$J8"; echo "mainx" > scripts/ci/x.sh; M=$(step main-x)
 git checkout -q -b pr8e "$J8"; printf 'pr\n' >> docs/c.md; Jp=$(step pr-judged)
 echo "prx" > scripts/ci/x.sh; step pr-x >/dev/null
@@ -239,7 +235,6 @@ git update-ref -d refs/remotes/origin/main
 J=$J8
 git checkout -q "$base_branch"
 
-# 8f: the PR changed a trust path by the judged head, then reverts it to main's content after the merge-forward
 git checkout -q -b main8f "$J8"; echo "m" > scripts/ci/y.sh; M=$(step main-y)
 git checkout -q -b pr8f "$J8"; echo "prx" > scripts/ci/x.sh; Jp=$(step pr-x)
 git update-ref refs/remotes/origin/main "$M"
@@ -251,7 +246,6 @@ git update-ref -d refs/remotes/origin/main
 J=$J8
 git checkout -q "$base_branch"
 
-# 8g/8h: the PR deletes, then adds, a trust path after a pure merge-forward
 git checkout -q -b main8g "$J8"; echo "m" > scripts/ci/y.sh; M=$(step main-y2)
 git checkout -q -b pr8g "$J8"; printf 'pr\n' >> docs/c.md; Jp=$(step pr-judged2)
 git update-ref refs/remotes/origin/main "$M"
@@ -266,7 +260,6 @@ git update-ref -d refs/remotes/origin/main
 J=$J8
 git checkout -q "$base_branch"
 
-# 8i: an octopus merge in the range fails closed (remerge-diff skips it without failing)
 git checkout -q -b main8i "$J8"; echo "m" > scripts/ci/y.sh; M=$(step main-y3)
 git checkout -q -b side8i "$J8"; echo "d" > docs/d.md; step side >/dev/null
 git checkout -q -b pr8i "$J8"; printf 'pr\n' >> docs/c.md; Jp=$(step pr-judged3)
@@ -304,7 +297,6 @@ J=$J8
 git checkout -q "$base_branch"
 mkv GO 'finding: src/a.txt:3-4'
 
-# 10: a new head that does not descend from the judged head (a rewritten history) is no delta of it
 J10=$J
 printf 'judged\n' >> docs/c.md; Jr=$(step rewritten-judged)
 back
@@ -318,7 +310,6 @@ mkv GO 'finding: src/a.txt:3-4'
 bash "$SCRIPT" >/dev/null 2>&1; check "7: exit 0 even on bad usage" "$?" 0
 out=$(cls "$J"); check "7: an empty delta -> none, one word" "$out" none
 
-# 9: --qid --repo reads the prior verdicts from the adopted repo's bucket
 scratch="/tmp/claude-$(id -u)"
 [ -d "$scratch" ] || mkdir -m 700 "$scratch" || { echo "FAIL: cannot create $scratch"; exit 1; }
 evd="$(mktemp -d "$scratch/delta-class-test.XXXXXX")" || { echo "FAIL: mktemp -d in $scratch failed"; exit 1; }
@@ -342,14 +333,12 @@ hcls() { HANDOVER_DIR="$tmp/root" USER_SLUG=u bash "$SCRIPT" --qid Q9h --ledger 
 check "9: a harness-bucket verdict is found without --repo -> none" "$(hcls)" none
 check "9: an empty --repo never falls back to the harness bucket -> trust" "$(hcls --repo '')" trust
 
-# 11: --qid classifies against a head a delta-noop recorded, through the real judged head
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
     HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q11 GO "$Jq" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
     || { echo "FAIL: cannot write the delta-noop fixture's real verdict"; fails=$((fails+1)); }
 real11=$(find "$tmp/root" -path '*/verdicts/Q11/judge.md' | head -n 1)
 dir11=$(dirname "$real11")
-# a delta-noop record for $Nq: the real verdict's text with the head swapped and the delta header added
-mknoop() {  # <noop head> <delta-judged line value> [file name]
+mknoop() {
     awk -v h="$1" -v dj="$2" '
         /^\*\*GO\*\* for head `/ { print "**GO** for head `" h "`."; next }
         /^pr: / { print; print "delta: no-op"; if (dj != "") print "delta-judged: " dj; print "delta-class: none"; next }
@@ -361,7 +350,7 @@ printf 'more again\n' >> docs/c.md; N11d=$(step docs11d)
 git reset -q --hard "$N11"
 echo "x3" > scripts/ci/x.sh; N11t=$(step trust11)
 git reset -q --hard "$N11d"
-dcls() {  # <judged> <new> [extra args]
+dcls() {
     local j="$1" n="$2"; shift 2
     HANDOVER_DIR="$tmp/root" USER_SLUG=u bash "$SCRIPT" --qid Q11 --ledger "$ledger" --trust-file "$trustf" "$@" "$j" "$n"
 }
@@ -376,7 +365,6 @@ check "11d: a noop that names another noop as its judged head fails closed -> tr
 mknoop "$N11d" ""
 check "11e: a noop record with no delta-judged line fails closed -> trust" "$(dcls "$N11d" "$N11d")" trust
 
-# 11f: write-verdict.sh refuses a no-op as the judged head on its own check, not through the classifier
 printf 'last\n' >> docs/c.md; N11x=$(step docs11x)
 check "11f: the classifier alone calls the delta from a noop-recorded head none" "$(dcls "$Nq" "$N11x")" none
 err11=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
@@ -386,12 +374,10 @@ check "11f: ...yet --delta-noop naming that no-op head is refused rc 2" "$rc11" 
 check "11f: ...by the no-op check, not the classifier" "$(printf '%s\n' "$err11" | grep -c 'is itself a no-op record')" 1
 check "11f: ...and nothing is written" "$([ -e "$dir11/delta-noop-$N11x.md" ] && echo yes || echo no)" no
 
-# 11g: a head that a real verdict also rules on keeps that verdict's findings; the no-op record does not redirect past it
 awk -v h="$Nq" '/^\*\*GO\*\* for head `/ { print "**GO** for head `" h "`."; next } /^finding: / { print "finding: src/b.txt:2"; next } { print }' "$real11" > "$dir11/judge2.md"
 edit 'NR==2 { $0 = "two" } 1' src/b.txt; N11y=$(step edit11y)
 check "11g: a real verdict at a head that also has a no-op record keeps its finding -> finding" "$(dcls "$Nq" "$N11y")" finding
 
-# 11h: a no-op record worded NO-GO is no redirect; 11i: two no-op records for one head naming different targets fail closed
 printf 'z1\n' >> docs/c.md; Nz1=$(step docs11z1)
 printf 'z2\n' >> docs/c.md; Nz2=$(step docs11z2)
 printf 'zf\n' >> docs/c.md; NzF=$(step docs11zf)
@@ -405,12 +391,10 @@ mknoop "$Nz2" "$Jq"
 mknoop "$Nz2" "$Nq" "delta-noop-$Nz2-b"
 check "11i: two no-op records for one head naming different targets -> trust" "$(dcls "$Nz2" "$NzF")" trust
 check "11i: ...and says why on stderr" "$(dcls "$Nz2" "$NzF" 2>&1 >/dev/null | grep -c 'name different judged heads')" 1
-# 11j: write-verdict.sh refuses only a head that holds a no-op record and no real one: $Nq holds both
 err11j=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
     HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q11 GO "$NzF" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" --delta-noop "$Nq" 2>&1 >/dev/null)
 check "11j: a judged head with a real record beside its no-op record is not refused as a no-op" "$(printf '%s\n' "$err11j" | grep -c 'is itself a no-op record')" 0
 
-# 11k: a new head that descends from the real judged head but not from the supplied no-op head is a rewritten history
 prev11=$(git rev-parse HEAD)
 git checkout -q -b side11 "$Nq"
 printf 'side\n' >> docs/c.md; Nside=$(step docs11side)

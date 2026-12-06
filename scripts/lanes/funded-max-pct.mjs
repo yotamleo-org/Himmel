@@ -14,10 +14,6 @@
 export const DEFAULT_FUNDED_MAX_PCT = 90;
 
 export function parseFundedMaxPct(raw, fallback = DEFAULT_FUNDED_MAX_PCT) {
-  // Full-string Number() conversion, not parseFloat: parseFloat("50%") is 50
-  // and parseFloat("0invalid") is 0, silently accepting junk a caller almost
-  // certainly mistyped. Number("") is 0, so blank
-  // input must fall to the default before conversion.
   const text = String(raw ?? "").trim();
   if (text === "") return fallback;
   const n = Number(text);

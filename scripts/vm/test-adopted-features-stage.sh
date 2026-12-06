@@ -18,20 +18,19 @@ trap 'rm -rf "$WORK"' EXIT
 FAILED=0
 pass() { echo "PASS $1"; }
 fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
-expect_rc() { # <label> <want> <got>
+expect_rc() {
   if [ "$2" = "$3" ]; then pass "$1 (rc=$3)"; else fail_case "$1 (want rc=$2, got rc=$3)"; fi
 }
-expect_has() { # <label> <needle> <haystack>
+expect_has() {
   if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail_case "$1 (missing: $2)"; fi
 }
-expect_lacks() { # <label> <needle> <haystack>
+expect_lacks() {
   if grep -qF -- "$2" <<<"$3"; then fail_case "$1 (unexpected: $2)"; else pass "$1"; fi
 }
 
 [ -f "$GUEST" ] || { fail_case "guest script exists: $GUEST"; echo "$FAILED FAILED"; exit 1; }
 [ -f "$DRIVER" ] || { fail_case "driver exists: $DRIVER"; echo "$FAILED FAILED"; exit 1; }
 
-# --- guest helpers (sourced) -----------------------------------------------------
 # shellcheck source=adopted-features-guest.sh
 . "$GUEST"
 
@@ -56,15 +55,12 @@ rows_tally "$WORK/rows-ten.txt" >/dev/null; expect_rc "ten rows (rows 11 to 13 n
 { for n in 1 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'ROW %s PASS r: ok\n' "$n"; done; } > "$WORK/rows-dup.txt"
 rows_tally "$WORK/rows-dup.txt" >/dev/null; expect_rc "thirteen rows with a duplicate id and a missing id fails the stage" 1 $?
 
-# --- guest guard: refuses to adopt anywhere but the VM ----------------------------
 env -i PATH="$PATH" HOME="$WORK/home" bash "$GUEST" "$WORK" >"$WORK/g.out" 2>&1; rc=$?
 expect_rc "guest refuses without the guest marker" 2 "$rc"
 expect_has "...and says why" "HIMMEL_ADOPTED_E2E_GUEST" "$(cat "$WORK/g.out")"
 
-# --- host driver ------------------------------------------------------------------
 BIN="$WORK/bin"; mkdir -p "$BIN"
 LOG="$WORK/calls.log"
-# vmsdk fake: logs "<vm> <verb> ...", succeeds.
 cat > "$BIN/vmsdk" <<'EOS'
 #!/usr/bin/env bash
 echo "vmsdk $*" >> "${FAKE_LOG:?}"
@@ -72,8 +68,6 @@ if [ "$2" = push ] && [ -n "${FAKE_PUSH_COPY:-}" ]; then cp "$3" "$FAKE_PUSH_COP
 if [ -n "${FAKE_FAIL_POST_RUN:-}" ] && grep -q 'adopted-features-guest.sh' "$FAKE_LOG"; then exit 1; fi
 exit "${FAKE_VMSDK_RC:-0}"
 EOS
-# guest-exec fake: logs the command; the guest-script call prints FAKE_GUEST_OUT and
-# exits FAKE_GUEST_RC; every other call (extract, scan, cleanup) succeeds empty.
 cat > "$BIN/guest-exec" <<'EOS'
 #!/usr/bin/env bash
 echo "gx $*" >> "${FAKE_LOG:?}"
@@ -85,7 +79,7 @@ EOS
 chmod +x "$BIN/vmsdk" "$BIN/guest-exec"
 GOOD_OUT="$(printf 'ROW 1 PASS a: x\nROW 2 FINDING b: y\nRESULT: 0 failure(s), 1 finding(s)')"
 
-run_driver() { # <guest-rc> <guest-out> args...
+run_driver() {
   local grc="$1" gout="$2"; shift 2
   : > "$LOG"
   env -i PATH="$PATH" HOME="$WORK/hhome" FAKE_LOG="$LOG" FAKE_GUEST_RC="$grc" FAKE_GUEST_OUT="$gout" FAKE_FAIL_POST_RUN="${FAKE_FAIL_POST_RUN:-}" FAKE_PUSH_COPY="$WORK/pushed.tgz" \
@@ -139,7 +133,6 @@ FAKE_FAIL_POST_RUN=1 run_driver 0 "$GOOD_OUT" himmel-ar-1
 expect_rc "driver exits 3 when the post-run restore or power-off fails" 3 "$DRV_RC"
 if [ ! -e "$WORK/locks/himmel-vm-lock-himmel-ar-1" ]; then pass "...and still releases the vm-lock"; else fail_case "...and still releases the vm-lock (lifecycle failure)"; fi
 
-# A held lock refuses the run and touches no VM.
 env -i PATH="$PATH" HOME="$WORK/hhome" HIMMEL_VM_LOCK_DIR="$WORK/locks" \
   bash -c '. "$1/scripts/vm/vm-lock.sh" && vm_lock_acquire_waiting himmel-ar-1 && sleep 60' _ "$REPO_ROOT" >/dev/null 2>&1 &
 HOLDER=$!
@@ -151,8 +144,7 @@ expect_lacks "...and issues no restore" "restore" "$(cat "$LOG")"
 kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
 rm -rf "$WORK/locks/himmel-vm-lock-himmel-ar-1"
 
-# RED control: --expect-red passes only when the guest FAILS on row 3.
-red_out() { # <failing-row>... -- thirteen rows, the listed ones FAIL, then the RESULT line
+red_out() {
   local n k=0 f
   for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
     f=PASS; for _r in "$@"; do [ "$_r" = "$n" ] && f=FAIL && k=$((k+1)); done
@@ -178,9 +170,6 @@ expect_rc "--expect-red FAILS when the guest died right after row 3 (no thirteen
 run_driver 1 "$(cat "$WORK/red-ten.txt")" --expect-red himmel-ar-1
 expect_rc "--expect-red FAILS on a ten-row result (rows 11 to 13 never ran)" 1 "$DRV_RC"
 
-# --- rows 11 to 13 name their own cause when the installer left the piece out -----------
-# Each runs against a project that lacks what the installer should have put there, so the FAIL
-# text is what the control run shows on the unchanged installer.
 R="$WORK/rowfx"; mkdir -p "$R/p11/.claude" "$R/p12/.claude" "$R/p13" "$R/fh" "$R/bin" "$R/tree/scripts/himmelctl" "$R/w"
 printf '{"env":{}}\n' > "$R/p11/.claude/settings.json"
 printf '{"hooks":{"PreToolUse":[]},"env":{}}\n' > "$R/p12/.claude/settings.json"

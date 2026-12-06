@@ -74,33 +74,18 @@ has() {
     esac
 }
 
-# pin the scratch path ONCE, before arming the trap that consumes
-# it, and never repoint it afterwards. Every fixture below is derived from it.
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/red-control-lint-test.XXXXXX")" || {
     echo "FATAL: could not create scratch dir" >&2; exit 1; }
 trap 'rm -rf "$tmpdir"' EXIT
 
 fx="$tmpdir/fx"
 mkdir -p "$fx/lib"
-# The probe fixtures live OUTSIDE $fx on purpose, so T8's
-# fixture-tree count stays the exact number it was written to assert.
 probes="$tmpdir/probes"
 mkdir -p "$probes"
 
-# --- fixtures ---------------------------------------------------------------
-# Seven shapes, spanning both verdicts. Nothing here touches a real path.
-#
-# The fixture bodies are printf ARGUMENTS, not heredocs, and that is deliberate:
-# a heredoc would put bare `if ...` and `RED confirmed` lines into THIS file, and
-# the lint -- a text matcher by design -- would then flag its own test suite.
-# Measured: with heredoc fixtures the T9 real-tree scan reported a hit inside
-# this file. Quoting each line keeps the `if` off a line start. Same reason
-# scripts/lib/test-red-control.sh writes its mutants this way.
 mk() { local f="$fx/$1"; shift; printf '%s\n' "$@" > "$f"; }
 
 # shellcheck disable=SC2016  # every fixture below is SOURCE TEXT for a scratch
-# script, not an expression for this shell to expand -- expanding it here is
-# exactly the bug the single quotes prevent.
 mk compliant.sh \
     '#!/usr/bin/env bash' \
     '# A compliant control: it drives the contract helper, so the surrounding' \
@@ -162,8 +147,6 @@ mk comment-only.sh \
     '    :' \
     'fi'
 
-# The contract helper own path, carrying the smelly shape verbatim: it is the
-# code that PRINTS the convention string, so it is compliant by construction.
 # shellcheck disable=SC2016  # ditto -- fixture source text.
 mk lib/red-control.sh \
     '#!/usr/bin/env bash' \
@@ -171,14 +154,8 @@ mk lib/red-control.sh \
     '    echo "T5 RED confirmed"' \
     'fi'
 
-# --- probes ------------------------------------------------------
-# Four false-negative shapes the critic panel found. Each was measured NOT
-# flagged (except the last, which was already correct and is pinned so the
-# codex-2 fix cannot over-correct into suppressing it).
 mkp() { local f="$probes/$1"; shift; printf '%s\n' "$@" > "$f"; }
 
-# [codex-1] a separate, already-COMPLETED compliant control above a vacuous one:
-# the old flat 40-line window saw red_control_run/assert and suppressed the hit.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp two-controls.sh \
     '#!/usr/bin/env bash' \
@@ -191,7 +168,6 @@ mkp two-controls.sh \
     '    echo "B RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-1] the same hole reached by a bare COMMENT naming the helper.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp comment-mention.sh \
     '#!/usr/bin/env bash' \
@@ -202,8 +178,6 @@ mkp comment-mention.sh \
     '    echo "C RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-2] a BARE `$?` in a diagnostic echo inside the block -- not a
-# comparison, so it must not buy the control an exemption.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp bare-status.sh \
     '#!/usr/bin/env bash' \
@@ -211,10 +185,6 @@ mkp bare-status.sh \
     '    echo "P2 RED confirmed: the mutant produced a different value (status $? for the record)"' \
     'fi'
 
-# [codex-2] the mechanism codex-2 actually DESCRIBED -- an `rc=$?` capture
-# BEFORE the `if`. That was already flagged correctly (the rc scan starts at the
-# conditional, so a capture above it is out of range); pinned so the fix above
-# cannot regress it into a false negative.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp rc-capture-before-if.sh \
     '#!/usr/bin/env bash' \
@@ -224,9 +194,6 @@ mkp rc-capture-before-if.sh \
     '    echo "P1 RED confirmed: the mutant produced a different value (rc was $rc)"' \
     'fi'
 
-# --- probes ------------------------------------------------------
-# [codex-1] an inner conditional that has already CLOSED above the seed: the
-# backward search used to stop at it and never examine the real vacuous guard.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp nested-inner-if.sh \
     '#!/usr/bin/env bash' \
@@ -240,21 +207,17 @@ mkp nested-inner-if.sh \
     '    echo "R2A RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-1] the nesting walk must still match a one-LINE control ...
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp one-liner.sh \
     '#!/usr/bin/env bash' \
     'if [ "$got" != "$want" ]; then echo "R2F RED confirmed: one-line control"; fi'
 
-# ... and must NOT invent a guard for a seed that sits after a CLOSED one.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp closed-then-seed.sh \
     '#!/usr/bin/env bash' \
     'if [ -n "$note" ]; then echo "note: $note"; fi' \
     'echo "R2G RED confirmed: this seed is inside no conditional at all"'
 
-# [codex-2] `[ "$?" ]` is a nonempty-STRING test: $? always expands to
-# something, so it is true for every exit status and compares nothing.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp bracket-status.sh \
     '#!/usr/bin/env bash' \
@@ -263,7 +226,6 @@ mkp bracket-status.sh \
     '    echo "R2B RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-2] ... and neither does `[ -n "$?" ]`, for the same reason.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp bracket-status-n.sh \
     '#!/usr/bin/env bash' \
@@ -272,16 +234,6 @@ mkp bracket-status-n.sh \
     '    echo "R2E RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-2] the shapes that ARE real exit-status comparisons and must keep their
-# exemption -- the negative controls guarding against over-correction.
-#
-# REPOSITIONED both of these. They used to put the `$?`
-# comparison inside the then-branch, where `$?` is the CONDITIONAL's status --
-# 0 precisely because the branch was taken -- so they were asserting that a
-# shape proving nothing deserved an exemption. Moved onto the conditional line,
-# where `$?` still refers to the command that ran before the `if`, they are
-# genuine mutant-status checks again. Deleting them would have removed the guard
-# entirely; repositioning keeps it.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp status-cmp-eq.sh \
     '#!/usr/bin/env bash' \
@@ -290,10 +242,6 @@ mkp status-cmp-eq.sh \
     'if [ $? -eq 0 ] && [ "$got" != "$want" ]; then' \
     '    echo "R2C RED confirmed: the mutant ran and produced a different value"' \
     'fi'
-# The `!=` spelling is the one that actually exercises the j == c rule: `-eq`
-# and friends already disqualify the conditional as "not an inequality-only
-# test", so this is the shape where crediting `$?` on the conditional line is
-# what keeps the control unflagged.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp status-cmp-ne.sh \
     '#!/usr/bin/env bash' \
@@ -303,8 +251,6 @@ mkp status-cmp-ne.sh \
     '    echo "R2D RED confirmed: the mutant crashed or produced a different value"' \
     'fi'
 
-# the same comparison INSIDE the block: it observes the
-# conditional's own status, never the mutant's, and must not exempt anything.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp status-in-block.sh \
     '#!/usr/bin/env bash' \
@@ -315,13 +261,6 @@ mkp status-in-block.sh \
     '    echo "R3 RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# --- probes ------------------------------------------------------
-# [codex-1] the rc-variable rule used to ask only that an rc-ish variable AND a
-# comparison token appear on the SAME LINE. A human-readable diagnostic
-# satisfies both halves -- the `!=` in the message text bought the exemption --
-# so a control that never compares its mutant's status was credited by its own
-# error string. Same shape as the round-1 bare-`$?` diagnostic hole, one rule
-# over.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp diagnostic-message.sh \
     '#!/usr/bin/env bash' \
@@ -332,11 +271,6 @@ mkp diagnostic-message.sh \
     '    echo "R4 RED confirmed: got != want (rc=$rc)"' \
     'fi'
 
-# --- probes ------------------------------------------------------
-# the adjacency requirement is satisfied by quoted diagnostic
-# TEXT, so the same defect came back in a third spelling. Fixed as a CLASS --
-# an echo/printf line never establishes exit-status evidence -- rather than by
-# tightening the regex against this wording, which would only invite a fourth.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp quoted-adjacent-message.sh \
     '#!/usr/bin/env bash' \
@@ -348,8 +282,6 @@ mkp quoted-adjacent-message.sh \
     '    echo "R5 RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# ... and the message still establishes nothing when a REAL test precedes it,
-# if that test is not an exit-status comparison.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp test-then-echo-message.sh \
     '#!/usr/bin/env bash' \
@@ -362,9 +294,6 @@ mkp test-then-echo-message.sh \
     '    echo "R5B RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# NEGATIVE CONTROL for the same rule: when the segment before the `&&` IS a real
-# exit-status test, the evidence is that test and the trailing echo is
-# irrelevant. Dropping echo segments must not drop this.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp echo-after-real-test.sh \
     '#!/usr/bin/env bash' \
@@ -376,8 +305,6 @@ mkp echo-after-real-test.sh \
     '    echo "R5C RED confirmed: the mutant produced a different value"' \
     'fi'
 
-# [codex-3] a file with TWO genuine smells, used to prove that a failed scan
-# does not read as a clean one.
 # shellcheck disable=SC2016  # fixture source text, not an expression.
 mkp two-smells.sh \
     '#!/usr/bin/env bash' \
@@ -388,7 +315,6 @@ mkp two-smells.sh \
     '    echo "S2 RED confirmed: second vacuous control"' \
     'fi'
 
-# --- harness ----------------------------------------------------------------
 lint_out=""
 lint_rc=0
 run_lint() {
@@ -398,8 +324,6 @@ run_lint() {
 nhits() {
     if [ -z "$lint_out" ]; then echo 0; else printf '%s\n' "$lint_out" | wc -l | tr -d ' '; fi
 }
-# seed_line -- the line the lint OUGHT to name, read out of the fixture itself
-# rather than hardcoded, so an edit to a fixture cannot silently detune a case.
 seed_line() { grep -n 'RED confirmed' "$1" | head -1 | cut -d: -f1; }
 
 echo "[test-red-control-lint] T1 a compliant control (red_control_run/assert) is not flagged"
@@ -451,33 +375,7 @@ has "T8c the inequality fixture is among them" "$lint_out" "smelly-inequality.sh
 has "T8d the existence fixture is among them" "$lint_out" "smelly-existence.sh:"
 
 echo "[test-red-control-lint] T9 the real scripts/ tree is scanned and REPORTED, never gated"
-# Run with NO arguments and from a foreign cwd, which also pins that the default
-# scan root is resolved from the script own location, never from the caller PWD.
-#
-# this case must NOT fail on hits. run-shell-tests.sh keys
-# on a suite's exit status, so failing here would quietly make an advisory tool
-# a gate -- and a heuristic text matcher false-positiving on some future file
-# would then turn the whole shell suite red on unrelated work. The lint's own
-# contract ("advisory only -- a report, never a gate") wins over the
-# convenience of a CI-enforced invariant. Hits are printed for the reader of the
-# suite log and reviewed by a human; the deterministic count assertion that
-# SHOULD fail on a regression is T8's, over the fixture tree.
-#
-# and it must not read EMPTY STDOUT as proof. The lint is
-# deliberately silent on stdout and exits 0 when every scan FAILS, so a broken
-# awk or a failed enumeration produces byte-identical output to a clean tree.
-# Reporting "the invariant holds" from that is absence-of-evidence scored as
-# evidence -- the same class the sibling PR-A fixes as its Finding A, here
-# inside the suite of the very tool built to detect it. Stderr is captured and
-# classified instead.
 
-# t9_classify STDOUT STDERR -- the three-way verdict, factored out so the T19
-# regression drives THIS logic rather than a copy of it.
-#   inconclusive -- the scan itself failed; this run proves nothing either way
-#   hits         -- advisory findings to read (never a suite failure)
-#   clean        -- a clean-scan summary AND no hits: the only verdict allowed
-#                   to claim the invariant
-#   unproven     -- empty stdout with no summary at all: still not "clean"
 t9_classify() {
     case "$2" in
         *"FAILED to scan"*|*"FAILED to enumerate"*|*"the result is incomplete"*)
@@ -577,10 +475,6 @@ eq  "T16g the hit names the RED-confirmed line" \
     "$probes/status-in-block.sh:$(seed_line "$probes/status-in-block.sh")"
 
 echo "[test-red-control-lint] T17 [codex-3] a FAILED scan is reported, never read as a clean one"
-# The vacuous green inside the vacuous-green detector: awk's exit status and
-# stderr used to be discarded, so a broken awk produced a summary byte-identical
-# to a genuinely clean scan. Driven exactly as the panel probe drove it -- a
-# failing awk stub first on PATH, against a file with two real smells.
 stubbin="$tmpdir/stubbin"
 mkdir -p "$stubbin"
 printf '%s\n' '#!/usr/bin/env bash' \
@@ -598,8 +492,6 @@ eq  "T17c no hits are claimed from the failed scan" \
 has "T17d stderr names the file that failed to scan" "$stub_err" "FAILED to scan"
 has "T17e stderr carries awk's own error" "$stub_err" "simulated failure"
 has "T17f the summary says the result is incomplete" "$stub_err" "the result is incomplete"
-# The load-bearing one: the failed run must NOT be able to print the clean-scan
-# summary. Before the fix the two runs were byte-identical on stderr.
 case "$stub_err" in
     *"0 suspect controls in"*)
         bad "T17g a failed scan still printed the clean-scan summary line: $stub_err" ;;
@@ -607,15 +499,9 @@ case "$stub_err" in
 esac
 
 echo "[test-red-control-lint] T18 [codex-1] a FAILED enumeration is reported, never read as a clean scan"
-# The awk hole one layer up: find's exit status used to be discarded, so a
-# traversal failure produced a clean-looking scan over a PARTIAL file list.
-# Driven with a find stub on PATH exactly as T17 drives the awk stub -- and the
-# stub emits ONE real path before failing, so the run has genuine hits AND a
-# reported failure at the same time, which is the shape that actually occurs.
 stubfind="$tmpdir/stubfind"
 mkdir -p "$stubfind"
 # shellcheck disable=SC2016  # stub SOURCE TEXT -- $STUB_FIND_EMIT is read by
-# the stub when it runs, not by this shell when it writes it.
 printf '%s\n' '#!/usr/bin/env bash' \
     '[ -n "${STUB_FIND_EMIT:-}" ] && echo "$STUB_FIND_EMIT"' \
     'echo "find: simulated traversal failure: Permission denied" >&2' \
@@ -645,8 +531,6 @@ eq  "T19b the hit names the RED-confirmed line" \
     "$probes/diagnostic-message.sh:$(seed_line "$probes/diagnostic-message.sh")"
 
 echo "[test-red-control-lint] T20 [codex-2 r4] T9's own logic calls a FAILED scan inconclusive, never clean"
-# The same failing-awk stub T17 uses, driven through the SAME default-root
-# invocation T9 makes -- so this exercises T9's classifier, not a copy of it.
 t20_out="$(cd "$tmpdir" && PATH="$stubbin:$PATH" bash "$LINT" 2>"$tmpdir/t20.err")"
 t20_rc=$?
 t20_err="$(cat "$tmpdir/t20.err")"
@@ -655,8 +539,6 @@ eq  "T20a stdout is empty, byte-identical to a genuinely clean tree" \
 eq  "T20b the exit status is 0, also identical to a clean tree" "$t20_rc" "0"
 eq  "T20c yet the classifier calls it INCONCLUSIVE, not clean" \
     "$(t9_classify "$t20_out" "$t20_err")" "inconclusive"
-# Deterministic unit checks on the classifier itself -- no dependence on what
-# the real tree happens to contain, so these can never gate on the environment.
 eq  "T20d a clean-scan summary with no hits is the only input classed clean" \
     "$(t9_classify "" "red-control-lint: 0 suspect controls in 916 files scanned")" "clean"
 eq  "T20e empty stdout with NO summary is unproven, never clean" \

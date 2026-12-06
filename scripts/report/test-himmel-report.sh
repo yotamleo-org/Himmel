@@ -23,11 +23,9 @@ nfiles() { find "$1" -type f | wc -l | tr -d ' '; }
 export HOME="$TMP/home"; mkdir -p "$HOME"
 unset HIMMEL_USER_REPORTS HIMMEL_REPORT_GH HIMMEL_REPORT_GITLEAKS 2>/dev/null || true
 
-# a scanner that finds nothing, so the suite does not depend on gitleaks being installed
 CLEAN="$TMP/gitleaks-clean"; printf '#!/usr/bin/env bash\nexit 0\n' >"$CLEAN"; chmod +x "$CLEAN"
 export HIMMEL_REPORT_GITLEAKS="$CLEAN"
 
-# a stub gh that records its argv and the body file it was handed
 GH="$TMP/gh-stub"
 cat >"$GH" <<'EOF'
 #!/usr/bin/env bash
@@ -41,7 +39,6 @@ EOF
 chmod +x "$GH"
 export GH_CALLS="$TMP/gh-calls" GH_BODY="$TMP/gh-body"
 
-# fixture refusal: a real guard denial text carrying three secret shapes and a home path
 AKIA="AKIA$(printf 'ABCDEFGHIJKLMNOP')"
 BEARER="Bearer abcdefghij0123456789"
 TG="123456789:$(printf 'ABCdefGHIjklMNOpqrSTUvwxYZ0123456789-')"
@@ -49,11 +46,10 @@ FAKEHOME="/$(printf 'ho')me/someone"
 EMAIL="someone@example.com"
 REFUSAL="$TMP/refusal.txt"
 cat >"$REFUSAL" <<EOF
-PreToolUse:Bash hook error: [x]: guard-pr-check-literal: DENIED - \`cat <<EOF\` (HIMMEL-3383): 'r[0-9a-f]*' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone.
+PreToolUse:Bash hook error: [x]: guard-pr-check-literal: DENIED - \`cat <<EOF\` (ACME-3383): 'r[0-9a-f]*' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone.
 cwd $FAKEHOME/work key $AKIA auth: $BEARER bot $TG mail $EMAIL sandbox $HOME/work
 EOF
 
-# RED: the command exists and drafts without sending
 OUT="$(python3 -I "$REPORT" draft --text-file "$REFUSAL" 2>"$TMP/err")"
 eq "draft exits 0" "$?" "0"
 has "draft says it is not sent" "$OUT" "NOT SENT"
@@ -74,8 +70,6 @@ hasnt "draft file: no sandbox path" "$(cat "$DRAFT" 2>/dev/null)" "$TMP"
 TILDE="$(printf '\176')"; BT="$(printf '\140')"
 has "draft file: sandbox HOME shown as ~" "$(cat "$DRAFT" 2>/dev/null)" "${TILDE}/work"
 
-# each redaction rule on its own: its fixture is short enough that no other rule masks it, so deleting
-# the rule leaks the fixture and its row goes RED
 RULES="$TMP/rules.py"
 cat >"$RULES" <<'EOF'
 import importlib.util, sys
@@ -105,7 +99,6 @@ for RULE in telegram bearer sk akia apikey longrun email; do
   ok_if "rule $RULE is the only one catching its fixture" "$([ "$(python3 -I "$RULES" "$REPORT" alone $RULE)" = yes ] && echo yes)"
 done
 
-# local lesson: known-findings schema, loadable by known-findings.sh
 LESSONS="$HOME/.himmel/known-findings.local.json"
 eq "lesson file has one class" "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["classes"]))' "$LESSONS")" "1"
 LIST="$(KNOWN_FINDINGS_FILE="$LESSONS" bash "$REPO/scripts/cr/known-findings.sh" --list 2>&1)"
@@ -114,7 +107,6 @@ has "known-findings.sh --list names the lesson" "$LIST" "user-text-mentions-gate
 has "guard-override suggestion names the hook" "$OUT" "guard-pr-check-literal"
 has "guard-override suggestion points at the launching shell" "$OUT" "launching shell"
 
-# repeating the same report does not double-count or double-write
 OUT2="$(python3 -I "$REPORT" draft --text-file "$REFUSAL" 2>&1)"
 has "second identical report is recognised" "$OUT2" "already reported"
 OUT2B="$(python3 -I "$REPORT" draft --text-file "$REFUSAL" --note 'a later note that was never saved' 2>&1)"
@@ -122,7 +114,6 @@ hasnt "a repeat prints the saved draft, not the new note" "$OUT2B" "a later note
 eq "lesson file still has one class" "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["classes"]))' "$LESSONS")" "1"
 eq "report ledger has one row" "$(wc -l <"$HOME/.himmel/state/user-reports.jsonl" | tr -d ' ')" "1"
 
-# consent: nothing is sent without --yes
 HIMMEL_REPORT_GH="$GH" python3 -I "$REPORT" send "$ID" >"$TMP/send0.out" 2>&1
 eq "send without --yes exits 4" "$?" "4"
 ok_if "send without --yes never calls gh" "$([ ! -e "$GH_CALLS" ] && echo yes)"
@@ -144,7 +135,6 @@ has "send --yes prints the issue url" "$(cat "$TMP/send1.out")" "issues/1"
 HIMMEL_REPORT_GH="$GH" python3 -I "$REPORT" send "nosuchid" --yes >/dev/null 2>&1
 eq "send of an unknown id exits 2" "$?" "2"
 
-# friction.py: user reports are a third verdict source
 FOUT="$TMP/friction.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2099-01-01T00:00:00Z --days 36500 \
   --projects "$TMP/noproj" --docs "$TMP/nodocs" --reports "$HOME/.himmel/state/user-reports.jsonl" \
@@ -176,7 +166,6 @@ eq "a report row with a non-string source or class is skipped" \
 eq "a report outside the window is not counted" \
   "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["meta"]["user_reports"])' "$TMP/old.json")" "0"
 
-# review-point kind: no hook, so the lesson is a rebuttal and no override suggestion is printed
 RV="$TMP/review.txt"; printf 'critic: bare wait returns before the jobs finish (token=abcdefghijklmnop1234)\n' >"$RV"
 OUT3="$(python3 -I "$REPORT" draft --kind review --class bare-wait-claim --text-file "$RV" 2>&1)"
 eq "review draft exits 0" "$?" "0"
@@ -185,7 +174,6 @@ hasnt "review draft: no guard-override suggestion" "$OUT3" "launching shell"
 hasnt "review draft: token value redacted" "$OUT3" "abcdefghijklmnop1234"
 eq "lesson file now has two classes" "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["classes"]))' "$LESSONS")" "2"
 
-# a failed lesson write is retried: the report counts once the ledger row exists, not once the draft file does
 ROWS="$(wc -l <"$HOME/.himmel/state/user-reports.jsonl" | tr -d ' ')"
 cp "$LESSONS" "$TMP/lessons.bak"; printf '{' >"$LESSONS"
 printf 'a refusal whose lesson write fails\n' >"$TMP/retry.txt"
@@ -197,7 +185,6 @@ eq "the retry succeeds" "$?" "0"
 hasnt "the retry is not treated as already reported" "$(cat "$TMP/retry.out")" "already reported"
 eq "the retry adds the ledger row" "$(wc -l <"$HOME/.himmel/state/user-reports.jsonl" | tr -d ' ')" "$((ROWS + 1))"
 
-# fail closed: a gitleaks hit on the redacted draft refuses and writes nothing new
 STUB="$TMP/gitleaks-stub"; printf '#!/usr/bin/env bash\nexit 1\n' >"$STUB"; chmod +x "$STUB"
 BEFORE="$(nfiles "$HOME/.himmel/reports")"
 printf 'some other refusal text, different bytes\n' >"$TMP/other.txt"
@@ -205,20 +192,17 @@ HIMMEL_REPORT_GITLEAKS="$STUB" python3 -I "$REPORT" draft --text-file "$TMP/othe
 eq "a gitleaks hit exits 3" "$?" "3"
 eq "a gitleaks hit writes no draft" "$(nfiles "$HOME/.himmel/reports")" "$BEFORE"
 
-# two long reports that share their first 2000 characters are distinct reports
 LONG="$(yes 'refusal text' | head -n 200 | tr '\n' ' ')"
 printf '%sA\n' "$LONG" >"$TMP/long-a.txt"; printf '%sB\n' "$LONG" >"$TMP/long-b.txt"
 IDA="$(python3 -I "$REPORT" draft --text-file "$TMP/long-a.txt" 2>&1 | sed -n 's/^report-id: //p')"
 IDB="$(python3 -I "$REPORT" draft --text-file "$TMP/long-b.txt" 2>&1 | sed -n 's/^report-id: //p')"
 ok_if "long reports with a shared prefix get different ids" "$([ -n "$IDA" ] && [ "$IDA" != "$IDB" ] && echo yes)"
 
-# a /Users path is shown as ~ (the other home-path rule, on its own)
 MACHOME="/$(printf 'Us')ers/alice"
 UOUT="$(printf 'at %s/proj done\n' "$MACHOME" | python3 -I "$REPORT" draft --text-file - 2>&1)"
 has "a mac home path is shown as ~" "$UOUT" "${TILDE}/proj"
 hasnt "a mac home path does not leak" "$UOUT" "$MACHOME"
 
-# a bare @name is wrapped in backticks, so the issue notifies nobody
 printf 'denied after @someuser and @org/team asked\n' >"$TMP/mention.txt"
 MOUT="$(python3 -I "$REPORT" draft --text-file "$TMP/mention.txt" 2>&1)"
 has "an @user is wrapped in backticks" "$MOUT" "${BT}@someuser${BT}"
@@ -226,7 +210,6 @@ has "an @org/team is wrapped in backticks" "$MOUT" "${BT}@org/team${BT}"
 hasnt "no bare @user is left" "$MOUT" ' @someuser'
 hasnt "no bare @org/team is left" "$MOUT" ' @org/team'
 
-# send redacts again: a draft edited by hand cannot carry a path, an email or a mention out
 printf 'a refusal that will be hand edited\n' >"$TMP/edit.txt"
 EID="$(python3 -I "$REPORT" draft --text-file "$TMP/edit.txt" 2>&1 | sed -n 's/^report-id: //p')"
 printf 'edited by hand: %s/work %s ping @editor\n' "$FAKEHOME" "$EMAIL" >>"$HOME/.himmel/reports/$EID.md"
@@ -236,12 +219,10 @@ hasnt "sent body: a hand-added home path is redacted" "$(cat "$GH_BODY")" "$FAKE
 hasnt "sent body: a hand-added email is redacted" "$(cat "$GH_BODY")" "$EMAIL"
 has "sent body: a hand-added @name is wrapped" "$(cat "$GH_BODY")" "${BT}@editor${BT}"
 
-# empty input is refused
 : >"$TMP/empty.txt"
 python3 -I "$REPORT" draft --text-file "$TMP/empty.txt" >/dev/null 2>&1
 eq "empty input exits 2" "$?" "2"
 
-# two concurrent sends of one draft file one issue
 GH_SLOW="$TMP/gh-slow"
 printf '#!/usr/bin/env bash\nsleep 1\nexec "%s" "$@"\n' "$GH" >"$GH_SLOW"
 chmod +x "$GH_SLOW"

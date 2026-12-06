@@ -6,6 +6,7 @@
 # Temp git repo + real worktrees + a stub gh whose PR listing honours
 # state=open. Pattern follows scripts/test-clean-only.sh.
 set -uo pipefail
+unset HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM RUN_REPO
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -43,7 +44,6 @@ rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 has_ref() { git -C "$REPO" rev-parse --verify -q "$1" >/dev/null; }
 ref_is() { [ "$(git -C "$REPO" rev-parse --verify -q "$1")" = "$2" ]; }
 
-# ── shared setup ─────────────────────────────────────────────────────────────
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
@@ -69,8 +69,6 @@ mkdir -p "$WT_HOME"
 HANDOVER_ROOT="$TMP_ROOT/handover-root"
 mkdir -p "$HANDOVER_ROOT"
 
-# Stub gh: feat/* = merged PR at its tip, open/* = open PR, anything else has
-# no PR. A state=open listing returns the open rows only, like the real API.
 STUB_DIR="$TMP_ROOT/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/gh" <<'STUB'
@@ -93,8 +91,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/gh"
 
-# mk_wt <name> <branch> [commit] — a branch worktree; commit=1 adds one
-# commit off main so the tip is not on main.
 mk_wt() {
     local name="$1" branch="$2" wt="$WT_HOME/$1"
     git -C "$REPO" worktree add -q "$wt" -b "$branch" >/dev/null 2>&1 || { echo "setup: worktree add $name failed" >&2; exit 1; }
@@ -104,8 +100,6 @@ mk_wt() {
     fi
     echo "$wt"
 }
-# mk_detached <name> [commit] — a detached HEAD worktree; commit=1 leaves a
-# commit no ref points at (the shepherd/judge shape after its run).
 mk_detached() {
     local name="$1" wt="$WT_HOME/$1"
     git -C "$REPO" worktree add -q --detach "$wt" main >/dev/null 2>&1 || { echo "setup: worktree add $name failed" >&2; exit 1; }
@@ -116,14 +110,15 @@ mk_detached() {
     echo "$wt"
 }
 
-# run_wt <args...> — prints combined output then "rc=<n>".
 run_wt() {
     (
         export PATH="${RACE_PATH:+$RACE_PATH:}$STUB_DIR:$PATH"
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
+        export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
+        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
-        cd "$REPO" || exit 1
+        cd "${RUN_REPO:-$REPO}" || exit 1
         set +e
         out=$(bash "$WORKTREE_SH" "$@" 2>&1)
         rc=$?
@@ -131,7 +126,6 @@ run_wt() {
     )
 }
 
-# ── case 1: prune reclaims a detached tree ───────────────────────────────────
 echo "CASE 1: fleet prune reclaims an idle detached tree"
 WT_DET=$(mk_detached det-off 1) || exit 1
 DET_TIP=$(git -C "$WT_DET" rev-parse HEAD)
@@ -142,8 +136,6 @@ WT_DET_IGN=$(mk_detached det-ignored) || exit 1
 printf '.env\n' >> "$(git -C "$WT_DET_IGN" rev-parse --git-common-dir)/info/exclude"
 printf 'SECRET=1\n' > "$WT_DET_IGN/.env"
 WT_MERGED=$(mk_wt merged feat/merged 1) || exit 1
-# An unpushed local-only ref is a ticket's only copy: neither its own
-# worktree's reclaim nor a detached tree sitting on its tip may drop the ref.
 WT_LOCALONLY=$(mk_wt localonly fix/local-only 1) || exit 1
 LOCAL_TIP=$(git -C "$WT_LOCALONLY" rev-parse HEAD)
 WT_DET_ONLOCAL="$WT_HOME/det-onlocal"
@@ -169,21 +161,17 @@ expect "1: unpushed local-only ref still at its tip" "$out" ref_is refs/heads/fi
 expect "1: detached tree on a local-only tip reclaimed" "$out" is_gone "$WT_DET_ONLOCAL"
 expect_not "1: a tip a local ref reaches gets no extra pin" "$out" has_ref "refs/heads/wip/detached-${LOCAL_TIP:0:12}"
 
-# ── case 2: the idle gate keeps a fresh detached tree ────────────────────────
 echo "CASE 2: idle gate"
 WT_FRESH=$(mk_detached det-fresh) || exit 1
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune)
 expect "2: rc=0" "$out" rc_is "$out" 0
 expect "2: freshly used detached tree kept under a 1h gate" "$out" is_dir "$WT_FRESH"
 
-# ── case 3: --only reclaims a named detached tree regardless of age ──────────
 echo "CASE 3: --only <detached>"
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune --only "$WT_FRESH")
 expect "3: rc=0" "$out" rc_is "$out" 0
 expect "3: --only reclaimed the detached tree" "$out" is_gone "$WT_FRESH"
 
-# A commit landing after the worktree list was read: the git shim commits in
-# the tree at the first git call matching RACE_ON, after the prune's checks.
 RACE_DIR="$TMP_ROOT/race-bin"
 mkdir -p "$RACE_DIR"
 cat > "$RACE_DIR/git" <<'SHIM'
@@ -203,7 +191,6 @@ expect "3: a detached tree whose HEAD moved during the prune is kept" "$out" is_
 expect "3: its new commit is still checked out" "$out" test "$(git -C "$WT_RACE" log -1 --format=%s 2>/dev/null)" = race
 expect "3: the moved tree is reported" "$out" grepq "$out" "moved during prune"
 [ -z "$RACE_TIP" ] || git -C "$REPO" worktree remove --force "$WT_RACE" >/dev/null 2>&1
-# The same race on a merged branch tree: branch -D would take the new commit.
 WT_BRACE=$(mk_wt brace feat/brace 1) || exit 1
 out=$(RACE_ON="status --porcelain --untracked-files=no" REAL_GIT="$(command -v git)" RACE_WT="$WT_BRACE" RACE_DONE="$TMP_ROOT/brace-done" RACE_PATH="$RACE_DIR" run_wt prune --only "$WT_BRACE")
 expect "3: the branch race fired" "$out" test -e "$TMP_ROOT/brace-done"
@@ -212,7 +199,6 @@ expect "3: its branch still holds the new commit" "$out" test "$(git -C "$REPO" 
 expect "3: the moved branch is reported" "$out" grepq "$out" "feat/brace moved during prune"
 git -C "$REPO" worktree remove --force "$WT_BRACE" >/dev/null 2>&1
 
-# ── case 4: --orphans flags every unheld leftover ────────────────────────────
 echo "CASE 4: prune --orphans"
 WT_NOPR=$(mk_wt nopr fix/no-pr 1) || exit 1
 WT_MDIRTY=$(mk_wt mdirty feat/mdirty 1) || exit 1
@@ -221,11 +207,11 @@ WT_OPEN=$(mk_wt openpr open/live 1) || exit 1
 WT_LOCKED=$(mk_wt locked fix/locked 1) || exit 1
 git -C "$REPO" worktree lock "$WT_LOCKED" >/dev/null 2>&1
 WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/HIMMEL-1-N1b-x-RESUME.md"
+printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/HIMMEL-2-N2b-x-RESUME.md"
+printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
 old_ts=$(date -d '30 days ago' +%Y%m%d%H%M 2>/dev/null || date -v-30d +%Y%m%d%H%M) || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
-touch -t "$old_ts" "$HANDOVER_ROOT/HIMMEL-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
+touch -t "$old_ts" "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
 
 out=$(run_wt prune --orphans)
 expect "4: rc=1 on an orphan" "$out" rc_is "$out" 1
@@ -243,7 +229,6 @@ expect "4: read-only: merged dirty tree untouched" "$out" is_dir "$WT_MDIRTY"
 out=$(WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect "4b: a tree touched within the idle window is held" "$out" rc_is "$out" 0
 
-# ── case 5: ceiling alarm well below the hard ceiling ────────────────────────
 echo "CASE 5: ceiling alarm"
 out=$(HIMMEL_WORKTREE_ALARM=2 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect "5: rc=1 at the alarm" "$out" rc_is "$out" 1
@@ -251,13 +236,29 @@ expect "5: CEILING line names live/ceiling" "$out" grepq "$out" -E "^CEILING [0-
 out=$(HIMMEL_WORKTREE_ALARM=99 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect_not "5: no CEILING line under the alarm" "$out" grepq "$out" "^CEILING"
 
-# ── case 6: flag hygiene ─────────────────────────────────────────────────────
+mkdir -p "$TMP_ROOT/himmelcfg"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":900,"HIMMEL_WORKTREE_ALARM":2}}\n' > "$TMP_ROOT/himmelcfg/config.json"
+out=$(HIMMEL_WORKTREE_ALARM=99 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect "5b: config alarm beats a higher env alarm" "$out" grepq "$out" -E "^CEILING [0-9]+/900 worktrees \(alarm at 2\)"
+rm -f "$TMP_ROOT/himmelcfg/config.json"
+
+mkdir -p "$TMP_ROOT/t3home/.t3/worktrees/proj"
+git -C "$REPO" worktree add -q -b fix/t3-live "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || { echo "setup: t3 worktree add failed" >&2; exit 1; }
+CLAUDE_LIVE=$(git -C "$REPO" worktree list --porcelain | grep -c "^worktree $REPO/.claude/worktrees/" || true)
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 1)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect "5c: a t3 worktree counts toward the alarm" "$out" grepq "$out" -E "^CEILING $((CLAUDE_LIVE + 1))/100 worktrees \(alarm at $((CLAUDE_LIVE + 1))\)"
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 2)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect_not "5c: the alarm holds one past the combined count" "$out" grepq "$out" "^CEILING"
+expect "5c: the sweep below the alarm ran to its end" "$out" grepq "$out" -E "^rc=[01]$"
+expect_not "5c: the sweep below the alarm reports no counting error" "$out" grepq "$out" "SWEEP-ERROR (orphans) the live worktree count"
+git -C "$REPO" worktree remove --force "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || true
+git -C "$REPO" branch -d fix/t3-live >/dev/null 2>&1 || true
+
 echo "CASE 6: --orphans takes no other flag"
 out=$(run_wt prune --orphans --dry-run)
 expect "6: --orphans --dry-run refused" "$out" rc_is "$out" 1
 expect "6: refusal names --orphans" "$out" grepq "$out" -- "--orphans"
 
-# ── case 7: prune reclaims a clean parked branch tree, never its branch ─────
 echo "CASE 7: fleet prune reclaims an idle clean branch tree with no open PR"
 git -C "$REPO" push -q origin main >/dev/null 2>&1 || { echo "setup: push main failed" >&2; exit 1; }
 WT_PARK=$(mk_wt park fix/park 1) || exit 1
@@ -307,7 +308,6 @@ expect "7: a tree whose branch a live worker doc names is kept" "$out" is_dir "$
 expect "7: a branch that only shares the doc's branch prefix is reclaimed" "$out" is_gone "$WT_PARK_DOC2"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" release "$HANDOVER_ROOT/worker-live.md" >/dev/null 2>&1 || true
 
-# a lock doc that cannot be read leaves "no live worker names this branch" unproven
 WT_PARK_UNREAD=$(mk_wt parkunread fix/park-unread 1) || exit 1
 printf -- '---\nresume_cwd: %s/elsewhere\n---\n\nbranch fix/other\n' "$TMP_ROOT" > "$HANDOVER_ROOT/worker-unread.md"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-unread.md" "orphans-test-unread-$$" >/dev/null 2>&1 \
@@ -332,6 +332,148 @@ else
     expect "7: a parked tree is kept when a lock directory cannot be searched" "$out" is_dir "$WT_PARK_UNREAD3"
 fi
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" release "$HANDOVER_ROOT/worker-unread.md" >/dev/null 2>&1 || true
+
+echo "CASE 8: --dry-run is read-only (no rename probe, no index rewrite)"
+git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p' | grep -F "$WT_HOME/" | while IFS= read -r stale_wt; do
+    git -C "$REPO" worktree remove --force "$stale_wt" >/dev/null 2>&1 || true
+done
+WT_RO=$(mk_detached ro-det 1) || exit 1
+WT_RO_GD=$(git -C "$WT_RO" rev-parse --absolute-git-dir)
+touch "$WT_RO/README"
+touch -t 202001010000 "$WT_RO_GD/index"
+MV_LOG="$TMP_ROOT/mv.log"
+MV_SHIM="$TMP_ROOT/mv-bin"
+mkdir -p "$MV_SHIM"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec %s "$@"\n' "$MV_LOG" "$(command -v mv)" > "$MV_SHIM/mv"
+chmod +x "$MV_SHIM/mv"
+stat_sig() { stat -c '%i %y' "$@" 2>/dev/null || stat -f '%i %m' "$@"; }
+SIG_PARENT_BEFORE=$(stat_sig "$WT_HOME")
+SIG_INDEX_BEFORE=$(stat_sig "$WT_RO_GD/index")
+out=$(RACE_PATH="$MV_SHIM" WORKTREE_ORPHAN_HOURS=0 run_wt prune --dry-run)
+expect "8: rc=0" "$out" rc_is "$out" 0
+expect "8: the idle detached tree was planned for reclaim" "$out" grepq "$out" "would reclaim detached.*ro-det"
+expect "8: no mv ran during --dry-run" "$out" test ! -s "$MV_LOG"
+expect "8: the worktrees parent dir was not modified" "$out" test "$SIG_PARENT_BEFORE" = "$(stat_sig "$WT_HOME")"
+expect "8: the git index was not rewritten" "$out" test "$SIG_INDEX_BEFORE" = "$(stat_sig "$WT_RO_GD/index")"
+expect "8: the tree is still present" "$out" is_dir "$WT_RO"
+git -C "$REPO" worktree remove --force "$WT_RO" >/dev/null 2>&1 || true
+
+echo "CASE 9: a huge untracked list is classified fast and printed capped"
+WT_BIG=$(mk_wt big feat/big 1) || exit 1
+mkdir "$WT_BIG/junk" || exit 1
+seq 1 5000 | sed 's#^#junk/f#' | (cd "$WT_BIG" && xargs touch) || { echo "setup: junk fixture failed" >&2; exit 1; }
+BIG_LOGS="$TMP_ROOT/wtlogs"
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time() * 1000'; }
+elapsed_under_2s() {
+    case "$t0$t1" in ''|*[!0-9]*) return 1 ;; esac
+    [ -n "$t0" ] && [ -n "$t1" ] && [ $((t1 - t0)) -lt 2000 ]
+}
+t0=$(now_ms)
+out=$(HIMMEL_WORKTREE_LOG_DIR="$BIG_LOGS" run_wt prune --only "$WT_BIG")
+t1=$(now_ms)
+big_line=$(printf '%s\n' "$out" | grep "^WARN.*feat/big" | head -1)
+expect "9: --only reports the kept tree as not pruned (rc=1)" "$out" rc_is "$out" 1
+expect "9: the tree with unknown untracked files is kept" "$out" is_dir "$WT_BIG"
+expect "9: the line names the first files and the overflow count" "$out" grepq "$big_line" -F "(+4995 more"
+expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $(( ${#big_line} - ${#WT_BIG} )) -le 200
+expect "9: classify + report under 2 seconds" "$out" elapsed_under_2s
+expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
+expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
+DRY_LOGS="$TMP_ROOT/dry-logs"
+out=$(HIMMEL_WORKTREE_LOG_DIR="$DRY_LOGS" run_wt prune --dry-run --only "$WT_BIG")
+expect "9: --dry-run on the same tree still reports it" "$out" grepq "$out" -F "(+4995 more"
+expect "9: --dry-run creates no log file or log directory" "$out" test ! -e "$DRY_LOGS"
+git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true
+
+echo "CASE 10: one ignorable list (.done, test-temp dirs) for merged trees"
+WT_DONE=$(mk_wt donemark feat/donemark 1) || exit 1
+: > "$WT_DONE/.done"
+WT_TMPD=$(mk_wt tmpdirs feat/tmpdirs 1) || exit 1
+mkdir "$WT_TMPD/.n71001-tmp" "$WT_TMPD/.red-base" || exit 1
+printf 'x\n' > "$WT_TMPD/.n71001-tmp/a.txt"
+printf 'x\n' > "$WT_TMPD/.red-base/b.txt"
+: > "$WT_TMPD/.new"
+WT_REAL=$(mk_wt realnote feat/realnote 1) || exit 1
+printf 'x\n' > "$WT_REAL/notes.txt"
+WT_NTMP=$(mk_wt ntmp feat/ntmp 1) || exit 1
+mkdir -p "$WT_NTMP/.n7x-tmp/deep" || exit 1
+printf 'x\n' > "$WT_NTMP/.n7x-tmp/deep/keep.txt"
+out=$(run_wt prune --dry-run)
+expect "10: a non-numeric .n<name>-tmp dir still blocks the prune" "$out" grepq "$out" "feat/ntmp.*not known strays.*keep.txt"
+expect "10: merged tree holding only .done is prunable" "$out" grepq "$out" -F "would prune feat/donemark"
+expect "10: merged tree holding only test-temp dirs and .new is prunable" "$out" grepq "$out" -F "would prune feat/tmpdirs"
+expect "10: a real untracked file still blocks the prune" "$out" grepq "$out" "feat/realnote.*not known strays.*notes.txt"
+expect "10: dry-run left the .done tree in place" "$out" is_dir "$WT_DONE"
+WT_DET_PY=$(mk_detached detpy) || exit 1
+printf '__pycache__/\n.claude/logs/\n' >> "$(git -C "$WT_DET_PY" rev-parse --git-common-dir)/info/exclude"
+mkdir -p "$WT_DET_PY/__pycache__" "$WT_DET_PY/.claude/logs"
+printf 'x\n' > "$WT_DET_PY/__pycache__/m.pyc"
+printf 'x\n' > "$WT_DET_PY/.claude/logs/l.log"
+out=$(run_wt prune --dry-run)
+expect "10: detached tree holding only __pycache__ and .claude/logs ignored dirs is reclaimable" "$out" grepq "$out" "would reclaim detached.*detpy"
+
+echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
+STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
+mkdir -p "$(dirname "$STUCK_TSV")"
+out=$(run_wt prune)
+printf '%s\t111\t2\told reason\n' "/unvisited/tree" > "$STUCK_TSV"
+mk_wt b11a feat/b11a 1 > /dev/null || exit 1
+WT_B11B=$(mk_wt b11b feat/b11b 1) || exit 1
+touch -d '2 hours ago' "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
+listed_before=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+live_before=$(printf '%s\n' "$listed_before" | grep -c .)
+out=$(run_wt prune --time-budget 0)
+listed_after=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+live_after=$(printf '%s\n' "$listed_after" | grep -c .)
+all_intact() {
+    local p
+    while IFS= read -r p; do
+        [ -e "$p/.git" ] || return 1
+    done <<< "$listed_after"
+}
+only_one_gone() {
+    local gone
+    gone=$(comm -23 <(printf '%s\n' "$listed_before" | sort) <(printf '%s\n' "$listed_after" | sort) | grep -c .)
+    [ "$gone" -eq 1 ]
+}
+expect "11: the sweep says it stopped on its time bound" "$out" grepq "$out" -F "time budget of 0s reached"
+expect "11: no tree is partial or failed" "$out" grepq "$out" -E "0 partial, [0-9]+ skipped, 0 failed"
+expect "11: exactly one tree was removed" "$out" only_one_gone
+expect "11: the registered list shrank by exactly one" "$out" test "$live_after" -eq $((live_before - 1))
+expect "11: the last tree in line was left alone by the prune loop" "$out" is_dir "$WT_B11B"
+expect "11: every registered worktree is whole" "$out" all_intact
+expect "11: the complete prior stuck row of an unvisited tree survives" "$out" test "$(grep -F '/unvisited/tree' "$STUCK_TSV" 2>/dev/null)" = "$(printf '/unvisited/tree\t111\t2\told reason')"
+out=$(run_wt prune)
+expect "11: the left-over tree was prunable, so the stop was the budget" "$out" is_gone "$WT_B11B"
+
+REPO2="$TMP_ROOT/repo2"
+git init -q --initial-branch=main "$REPO2" 2>/dev/null || git init -q "$REPO2"
+git -C "$REPO2" config user.email t@test.com
+git -C "$REPO2" config user.name t
+printf 'base\n' > "$REPO2/README"
+git -C "$REPO2" add README
+git -C "$REPO2" commit -q -m "base"
+git -C "$REPO2" remote add origin https://github.com/owner/repo.git
+HUSK="$REPO2/.claude/worktrees/husk"
+mkdir -p "$HUSK"
+printf 'x\n' > "$HUSK/leftover.txt"
+touch -d '3 days ago' "$HUSK/leftover.txt" "$HUSK"
+mkdir -p "$REPO2/.git/sweep-health"
+printf '%s\t111\t2\told reason\n' "$HUSK" > "$REPO2/.git/sweep-health/stuck.tsv"
+out=$(RUN_REPO="$REPO2" run_wt prune --time-budget 0)
+expect "11: the stray-husk step honours the time bound" "$out" grepq "$out" -F "time budget of 0s reached"
+expect "11: the stray husk was left in place" "$out" is_dir "$HUSK"
+expect "11: the husk's prior stuck row survives" "$out" grepq "$(cat "$REPO2/.git/sweep-health/stuck.tsv" 2>/dev/null)" -F "$HUSK"
+out=$(RUN_REPO="$REPO2" run_wt prune)
+expect "11: without a budget the same husk is swept" "$out" is_gone "$HUSK"
+printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
+out=$(RUN_REPO="$REPO2" run_wt prune --pr-cache "$TMP_ROOT/branch-scoped.snap")
+expect "11: a branch-scoped PR list is refused on a plain prune" "$out" grepq "$out" -F "worktree: --pr-cache: needs --only"
+expect "11: the refusal exits 2" "$out" rc_is "$out" 2
+out=$(run_wt prune --time-budget abc)
+expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
+out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
+expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

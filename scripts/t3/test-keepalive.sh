@@ -25,6 +25,7 @@ cat > "$T/list.json" <<JSON
 [{"threadId":"t1","title":"Manage T3 Code Sync","status":"idle","settled":true,"settledAt":"$NOW"}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LIST="$T/list.json" STUB_LOG="$T/log"
+export T3_SEND_LEDGER="$T/send-ledger.jsonl" T3_SEND_LOCKDIR="$T/send-locks"
 export T3_KEEPALIVE_POLL=1
 
 W="$T/sub/cochief.wake"
@@ -58,6 +59,10 @@ bash "$KA" --max-seconds x >"$T/out" 2>&1; rc=$?
 expect_eq "non-numeric max exits 2" "$rc" 2
 env T3_KEEPALIVE_POLL='' bash "$KA" --wake-file "$T/never.wake" --max-seconds 2 >"$T/out" 2>&1; rc=$?
 expect_eq "empty poll exits 2" "$rc" 2
+
+default_max="$(sed -n 's/^MAX=\([0-9][0-9]*\)$/\1/p' "$KA")"
+expect_eq "default max is a whole number" "$(printf '%s' "$default_max" | grep -Ec '^[0-9]+$')" 1
+expect_eq "default max stays under the 2 h harness cap" "$([ "${default_max:-9999999}" -lt 7200 ] && echo under || echo over)" under
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

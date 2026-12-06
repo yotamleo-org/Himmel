@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of thirteen kinds:
+# for each of fifteen kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -23,7 +23,15 @@
 #                  verdict lands. A younger open marker prints judge-running instead, which never
 #                  wakes; either replaces judge-owed and go-owed for that PR
 #   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
+#   unstamped      an unsettled T3 thread whose worktree branch has no lineage row from its source (t3:<threadId>),
+#                  read through model-family.cjs source-state in the worktree's own repository; a detached,
+#                  default-branch or pruned worktree is left out. The line is
+#                  `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash scripts/t3/impl-family-sweep.sh`;
+#                  the sweep only reads, the chief runs impl-family-sweep.sh. It reads thread-list.sh with the process
+#                  walk, because that is what gives a thread its worktreePath
 #   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
+#   proof-wake     a woken proof row whose wake fired (proof_wake.py fired), staged rows left out: the line names the key
+#                  and its row ids and is printed only; proof-launch.sh launches them and chief-wait.sh never wakes on it
 #   stalled-pr     an open, non-draft PR whose head sha and whose owner's last Results bullet have both been
 #                  unchanged for CHIEF_DUTY_STALL_SECS (default 3600), with owner, last marker, age and the
 #                  one thing it waits on (a ruling, a judge or GO, CI, an operator ask, a launcher state)
@@ -149,10 +157,10 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-legs=$(jq -r '(.workers // .legs // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
-if ! jq -e '(.workers // .legs) | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
+fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""  # swallow-ok: an unreadable manifest reads as no workers, named below
+if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
-    legs=""
+    fleet_rows=""
     fleet_ok=0
 fi
 
@@ -176,7 +184,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         lb=""; om=""
     fi
     owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 live_owner() {
     printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
 }
@@ -271,7 +279,7 @@ resume_wake_why() {
 resume_unowned_rows() {
     local pools labels owned tag key path at st t secs age why br
     pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
-    labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
+    labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
         [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
@@ -475,7 +483,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         nx="bash $qkit/ready-check.sh $pr $head, then the judge or trust review, then bash $qkit/go.sh $pr $head (merges.md)"
     fi
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 items="$items$legitems"
 silent_rows="$(silent_owed_rows)"
 [ -z "$silent_rows" ] || items="$items$silent_rows"$'\n'
@@ -597,7 +605,21 @@ if [ -n "$dispo" ]; then
     if [ ! -d "$mirror" ]; then
         unread "mirror"
     else
+        t3_live=" "
+        t3_rows=""
+        [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)  # swallow-ok: unreadable rows name no T3 owner, so the tickets stay listed
+        if [ -n "$t3_rows" ]; then
+            t3_json=$(timeout -k 2 20 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" --no-procs 2>/dev/null) || t3_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list proves no owner live
+            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
+            while IFS=$'\t' read -r t3_id t3_doc; do
+                [ -n "$t3_id" ] || continue
+                printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
+                case "$(basename "$t3_doc")" in [A-Za-z]*-[0-9]*-N[0-9]*-t3-*) ;; *) continue ;; esac
+                t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
+            done <<< "$t3_rows"
+        fi
         dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
+            case "$t3_live" in *" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue
@@ -607,6 +629,21 @@ if [ -n "$dispo" ]; then
         items="$items$dispatch_lines"$'\n'
     fi
 fi
+
+unst_rc=0
+unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+case "$unst_rc" in 124|137) add "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" ;; esac
+unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
+while IFS=$'\t' read -r unst_id unst_wt; do
+    [ -n "$unst_id" ] || continue
+    unst_gd=$(git -C "$unst_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue  # swallow-ok: a pruned worktree cannot be stamped; impl-family-sweep.sh names it STALE-WORKTREE
+    unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue  # swallow-ok: a detached HEAD cannot be stamped
+    unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue  # swallow-ok: no default branch means no verdict on this worktree
+    [ "$unst_br" != "$unst_def" ] || continue
+    unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null) || continue  # swallow-ok: an unreadable ledger adds no item
+    jq -e --arg s "t3:$unst_id" 'has($s)' <<<"$unst_state" >/dev/null 2>&1 && continue
+    add "$(printf 'DUTY unstamped %s :: %s has no lineage :: next: bash scripts/t3/impl-family-sweep.sh' "$unst_id" "$unst_br")"
+done <<< "$unst_rows"
 
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
@@ -728,12 +765,28 @@ stale_secs="${OWED_STALE_SECS:-14400}"
 case "$stale_secs" in ''|*[!0-9]*) stale_secs=14400 ;; esac
 if [ -s "$bucket/owed.jsonl" ]; then
     if rows=$(bash "$owe_bin" list --bucket "$bucket" 2>/dev/null); then  # swallow-ok: a failed list is reported as unread in the else branch
-        while IFS=$'\t' read -r oid okind oepoch _ _ otext; do
+        proof_json="$(bash "$owe_bin" list --bucket "$bucket" --json)" || proof_json='[]'
+        proof_ids=" $(printf '%s' "$proof_json" | python3 "$kit/proof_wake.py" proof-row-ids | tr '\n' ' ') "
+        while IFS=$'\t' read -r oid okind oepoch okey _ otext; do
             [ -n "$oid" ] || continue
             case "$oepoch" in ''|*[!0-9]*) continue ;; esac
             [ $(( now - oepoch )) -ge "$stale_secs" ] || continue
-            add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")"
+            case "$okey" in [A-Za-z]*-[0-9]*) okey_arg="$(q "$okey")" ;; *) okey_arg="<KEY>" ;; esac
+            case "$proof_ids" in
+                *" $oid "*)
+                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: run it: bash %s/owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s; or name what it waits on: bash %s/owe.sh rewake --bucket %s --id %s --wake date:<YYYY-MM-DD>|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n> --reason <why it cannot run now> --since-sha <merge sha> --since-ts <merge time>' \
+                        "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid" "$okey_arg" "$okey_arg" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
+                *)
+                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
+            esac
         done <<< "$rows"
+        if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
+            while IFS=$'\t' read -r pkey pids; do
+                [ -n "$pkey" ] || continue
+                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows, launched by proof-launch.sh (chief-wait.sh starts it every 30 min); run by hand: bash %s/proof-launch.sh --bucket %s --doc %s --workers-from %s' \
+                    "$pkey" "$pids" "$(q "$kit")" "$(q "$bucket")" "$(q "${doc:-<chief doc>}")" "$(q "$from")")"
+            done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
+        fi
     else
         unread "owed"
     fi

@@ -58,8 +58,6 @@ sha_of() {
 
 trim() { local t="$1"; t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; printf '%s' "$t"; }
 
-# live_field <key> -- value of the first `<key>: ...` line inside `## Live state`
-# (up to the next heading of level >= 2), backticks stripped, trimmed.
 live_field() {
     local raw
     raw="$(awk -v k="$1" '
@@ -83,27 +81,19 @@ main() {
     [ -t 0 ] || IN="$(cat 2>/dev/null)"
     trigger="$(printf '%s' "$IN" | sed -n 's/.*"trigger"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' | head -n 1)"
 
-    # Work dir: never a symlink, created 0700, owned by us.
     [ -L "$WORK" ] && return 0
     if [ ! -d "$WORK" ]; then
         ( umask 077; mkdir -p "$WORK" ) 2>/dev/null || return 0
     fi
     [ -d "$WORK" ] && [ ! -L "$WORK" ] && [ -O "$WORK" ] && [ -w "$WORK" ] || return 0
 
-    # Locate the queue lock + GO dir. Same candidate roots queue-lock.sh
-    # searches on a cross-root release (HANDOVER_DIR, then every registered
-    # repo's handovers/), because a chief is often launched with no exported
-    # HANDOVER_DIR.
     local lock="" root="" lockroot="" gofile="" primary="" candidates="" slug="" owner="" r
-    # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
     # shellcheck source=scripts/lib/handover-path.sh
     . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null
     # shellcheck source=scripts/handover/queue-lock.sh
     . "$REPO/scripts/handover/queue-lock.sh" 2>/dev/null
-    # queue-lock.sh runs `set -uo pipefail` at top level; sourcing it must not
-    # leave nounset on for the rest of this fail-open hook.
     set +u
     primary="$(handover_root 2>/dev/null)" || primary=""
     candidates="$primary
@@ -124,8 +114,6 @@ EOF
     if [ -n "$root" ] && [ -d "$root/.locks/go" ]; then
         local newest pr sha f
         # shellcheck disable=SC2012  # GO filenames are <pr>.<sha>, always [0-9a-f.]
-        # Only ordinary <pr>.<40-hex sha> files: a fix-main-red.<pr>.<sha>.<run>
-        # FIX-GO (go.sh --fix-main-red) shares the directory.
         newest=""
         while IFS= read -r f; do
             if printf '%s\n' "$f" | grep -qE '^[0-9]+\.[0-9a-f]{40}$'; then newest="$f"; break; fi
@@ -152,8 +140,6 @@ trigger=$trigger"
 $(cat "$WORK/last-tick.txt" 2>/dev/null)"
     fi
 
-    # n = highest existing + 1 (numeric); publish by hard link so an existing
-    # snap is never clobbered. Retry a few times against a concurrent fire.
     local tmp attempt=0 f n best=0
     tmp="$WORK/.precompact.$$.tmp"
     ( umask 077; { printf 'sha256=%s\n' "$(printf '%s\n' "$body" | sha_of)"; printf '%s\n' "$body"; } > "$tmp" ) 2>/dev/null || { rm -f "$tmp"; return 0; }

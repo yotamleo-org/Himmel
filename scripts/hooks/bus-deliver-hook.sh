@@ -29,8 +29,6 @@ cur="$root/cur/$name"
 cur_json=""
 [ -f "$cur" ] && cur_json="$(cat "$cur" 2>/dev/null)"
 case "$cur_json" in *'"halted"'*) exit 0 ;; esac
-# Closed (rotated) segments can hold unread mail while the active log is absent
-# or empty, so their presence always falls through to the worker.
 if ! ls "$root/log/$name".[0-9]* >/dev/null 2>&1; then
   [ -f "$log" ] || exit 0  # fail-open-ok: a delivery nudge, not a fence; an unreadable log means no mail is shown, never a permission granted
   size="$(wc -c < "$log" 2>/dev/null | tr -d ' ')"

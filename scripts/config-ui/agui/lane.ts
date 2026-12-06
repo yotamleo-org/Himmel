@@ -47,15 +47,12 @@ export function readCodexBank(text: string, now: number, ttlSeconds = 6 * 3600):
   return w && Number.isFinite(ms) ? { weeklyPct: w.usedPct, capturedAt: ms, resetsAt: Number.isFinite(w.resetsAt) ? w.resetsAt : null } : null;
 }
 
-// claude-codex's launch reading: `<used %>@<epoch ms>`.
 export function codexStartOf(launch: Record<string, string>): { pct: number; at: number } | null {
   const m = /^(\d+(?:\.\d+)?)@(\d+)$/.exec(launch.HIMMEL_CODEX_BANK_START ?? "");
   const pct = m ? Number(m[1]) : NaN, at = m ? Number(m[2]) : NaN;
   return m && Number.isFinite(pct) && pct <= 100 && Number.isSafeInteger(at) && at > 0 ? { pct, at } : null;
 }
 
-// scripts/lanes/lib/burn-weights.sh's defaults: the price-weighted token-equivalent worker-burn.sh reports.
-// cacheRead is the unknown-model default; costRowOf prices a known model from cache-read-weights.tsv.
 export const W = { input: 1, cacheRead: DEFAULT_CACHE_READ, cacheCreate: 1.25, output: 5 };
 type Ids = { session: string; worker: string; ticket: string | null; model: string | null };
 export type Tally = { calls: number; input: number; output: number; cacheRead: number; cacheCreate: number };
@@ -76,9 +73,7 @@ export function costRowOf(a: Ids & { lane: Lane; tally: Tally; codexStart: { pct
     return { ...base, priced_by: "claude-weights", ...counts, cost_eq, ...none };
   }
   if (lane === "openrouter") return { ...base, priced_by: "unpriced", ...counts, cost_eq: null, ...none };
-  // A lower end reading means the weekly window reset under the worker: no delta, rather than a negative burn.
   const start = s?.pct ?? null, end = n?.weeklyPct ?? null;
-  // A start reading older than the current weekly window (resetsAt - 7d) was taken before a reset: no delta either.
   const sameWindow = !!s && !!n && (n.resetsAt === null || s.at >= n.resetsAt - 7 * 86400_000);
   const delta = s && n && sameWindow && start !== null && end !== null && n.capturedAt >= s.at && end >= start ?Math.round((end - start) * 100) / 100 : null;
   return { ...base, priced_by: delta !== null ? "codex-bank" : "unpriced", ...counts, cost_eq: null,

@@ -42,7 +42,7 @@
 # shellcheck disable=SC2016  # the guest commands are single-quoted on purpose: $HOME expands in the guest
 set -uo pipefail
 
-KEEP_DATED=3         # maint-* snapshots kept per VM
+KEEP_DATED=3
 SNAP_PREFIX="maint-"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,7 +77,6 @@ case "$MODE" in
     *) usage ;;
 esac
 
-# --- the pins, read from the files that own them ---------------------------------------------
 pin() { sed -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" "$1" | head -n1; }
 CLAUDE_VER="$(pin "$ROOT/scripts/machine-setup/installer-pins.sh" CLAUDE_VERSION)"
 CLAUDE_SHA="$(pin "$ROOT/scripts/machine-setup/installer-pins.sh" CLAUDE_LINUX_X64_SHA256)"
@@ -87,7 +86,6 @@ PROXY_SHA="$(pin "$ROOT/scripts/setup/cli-proxy-lane.sh" ASSET_SHA256)"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || { echo "vm-maintain.sh: cannot source prim.sh" >&2; exit 2; }
 
-# --- lock + power-off on every exit path ------------------------------------------------------
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh" || { echo "vm-maintain.sh: cannot source vm-lock.sh" >&2; exit 2; }
 HAVE_LOCK=0
@@ -99,7 +97,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fail() { # fail <step> <detail>
+fail() {
     say "FAILED $1 ($VM) - $2"
     exit 1
 }
@@ -112,23 +110,20 @@ acquire() {
     esac
 }
 boot() {
-    BOOTED=1   # set first: a boot that half-worked is still powered off in cleanup
+    BOOTED=1
     sdk "$VM" up >/dev/null || fail boot "vmsdk up failed"
 }
-# guest_step <step> [--sudo] [--timeout N] -- <cmd>: run in the guest, FAILED <step> with the output tail on rc != 0
 guest_step() {
     local step="$1" out rc; shift
     out="$(guest "$@" 2>&1)"; rc=$?
     [ "$rc" -eq 0 ] || fail "$step" "guest command rc=$rc: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
 }
-# guest_out <step> <cmd>: the guest output lands in $OUT (no subshell, so a failure exits the run)
 guest_out() {
     local step="$1" rc; shift
     OUT="$(guest -- "$@" 2>&1)"; rc=$?
     [ "$rc" -eq 0 ] || fail "$step" "guest command rc=$rc: $(printf '%s' "$OUT" | tail -n 3 | tr '\n' ' ')"
 }
 
-# ---------------------------------------------------------------------------------------------
 cmd_run() {
     local snap ver now
     [ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] && [ -n "$PROXY_VER" ] && [ -n "$PROXY_SHA" ] \
@@ -169,8 +164,6 @@ cmd_run() {
     say "OK $VM updated (claude $CLAUDE_VER, cli-proxy $PROXY_VER) and snapshotted as $snap; newest good recorded in $NEWEST"
 }
 
-# record <snapshot>: one line per VM, replaced atomically. The read-modify-write runs under a file lock,
-# because the vm-lock is per VM and two VMs can finish together; a failed read or write leaves the old file.
 record_locked() {
     local keep="" rc
     if [ -e "$NEWEST" ]; then
@@ -185,8 +178,6 @@ record() {
     with_lock "$NEWEST.lock" record_locked "$1" || exit 1
 }
 
-# prune: delete maint-* beyond the last KEEP_DATED. Never any other name. A refused delete (VirtualBox
-# refuses some snapshots that linked clones hang off) is a warning, not a failed update.
 prune() {
     local listing names n drop
     listing="$("$VBOX" snapshot "$VM" list --machinereadable 2>/dev/null)" \
@@ -200,8 +191,6 @@ prune() {
     done
 }
 
-# ---------------------------------------------------------------------------------------------
-# The guest-side check. Prints "PROBE <cli> live|expired <reason>". Standard library only.
 PROBE_PY='
 import glob, json, os, time
 now = time.time()

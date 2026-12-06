@@ -509,7 +509,7 @@ ql_free a
 
 mkco o3 "$HB/o3"; mkm a none; mkm b a; mkm c b
 printf '%s\n' "$B/a.fleet.json" > "$B/t3-relay.owner"
-p1="$B/HIMMEL-1-N1-t3-p-$today.md"; p2="$B/HIMMEL-1-N2-t3-p-$today.md"; p3="$B/HIMMEL-1-N3-t3-p-$today.md"; ax="$B/T3ASK-ax-$today.md"; gx="$B/T3ASK-gone1-$today.md"
+p1="$B/ACME-1-N1-t3-p-$today.md"; p2="$B/ACME-1-N2-t3-p-$today.md"; p3="$B/ACME-1-N3-t3-p-$today.md"; ax="$B/T3ASK-ax-$today.md"; gx="$B/T3ASK-gone1-$today.md"
 for f in "$p1" "$p2" "$p3" "$ax" "$gx"; do printf '# x\n\n## Results (newest at the bottom)\n' > "$f"; done
 for f in "$p1" "$p2" "$ax"; do fmx add "$B/a.fleet.json" --lane t3 --lockless "$f"; done
 fmx t3 set "$B/a.fleet.json" "$p1" --thread pending; fmx t3 set "$B/a.fleet.json" "$p2" --thread pending
@@ -765,6 +765,102 @@ fmx add "$M" --lane t3 --lockless "$ld"
 bash "$BIND" attach --manifest "$M" --doc "$ld" --thread lower1 >/dev/null 2>&1; rc=$?
 check '14. attach refuses a doc whose name carries a lower-case ticket key, rc 3' 3 "$rc"
 check '14. and binds nothing' pending "$(jq -r --arg d "$ld" '.workers[] | select(.doc == $d) | .t3_thread // "pending"' "$M")"
+
+id79="mcp:launch:$(printf 'a%.0s' $(seq 1 68))"
+id128="$(printf 'b%.0s' $(seq 1 128))"
+id129="$(printf 'c%.0s' $(seq 1 129))"
+mkco l1
+check '15. the long id fixture is 79 characters' 79 "${#id79}"
+bash "$BIND" prepare --manifest "$M" --ticket DEMO-1 --label N1 --slug long --writes a.sh >/dev/null 2>&1
+ld1="$B/DEMO-1-N1-t3-long-$today.md"
+bash "$BIND" attach --manifest "$M" --doc "$ld1" --thread "$id129" >/dev/null 2>&1; rc=$?
+check '15. attach refuses a 129 character thread id (rc 2)' 2 "$rc"
+bash "$BIND" attach --manifest "$M" --doc "$ld1" --thread "$id79" >/dev/null 2>&1; rc=$?
+check '15. attach takes a 79 character thread id' "0 $id79" "$rc $(jq -r --arg d "$ld1" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
+bash "$BIND" attach --manifest "$M" --doc "$ld1" --thread "$id128" >/dev/null 2>&1; rc=$?
+check '15. attach takes a thread id at the 128 character bound' "0 $id128" "$rc $(jq -r --arg d "$ld1" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
+mkco l2
+mklist "$(th "$id79" "$RELAY" completed false)" "$(th "$id128" "$RELAY" completed false)" "$(th "$id129" "$RELAY" completed false)"
+scan
+check '15. scan binds the 79 and the 128 character ids and not the 129 one' "1 2 $id79 $id128" "$SRC $(rows) $(jq -r '.workers[].t3_thread' "$M" | tr '\n' ' ' | sed 's/ $//')"
+check '15. and the long ids were notified' 2 "$(sends)"
+
+mkco p1
+mklist "$(th abcdefgh:one "$RELAY" completed false)" "$(th abcdefgh:two "$RELAY" completed false)"
+scan
+check '15. two threads sharing their first 8 characters each get a row (rc 1)' "1 2" "$SRC $(rows)"
+check '15. and each its own doc' 2 "$(jq -r '.workers[].doc' "$M" | sort -u | wc -l | tr -d ' ')"
+check '15. with no refusal and no tombstone' "0 0" "$(grep -c 'BIND-REFUSED' "$T/out") $(jq '(.t3_tombstones // []) | length' "$M")"
+check '15. and each doc names its own thread' 2 "$(for i in one two; do grep -lxF "> **T3 thread:** abcdefgh:$i" "$B"/T3ASK-*.md; done | sort -u | wc -l | tr -d ' ')"
+
+mkco p2
+mklist "$(th abc:def "$RELAY" completed false)" "$(th abc-def "$RELAY" completed false)" "$(th ABC_DEF "$RELAY" completed false)"
+scan
+check '15. thread ids that differ only in punctuation or case each get a row and a doc' "1 3 3" "$SRC $(rows) $(jq -r '.workers[].doc' "$M" | sort -u | wc -l | tr -d ' ')"
+check '15. with no refusal' 0 "$(grep -c 'BIND-REFUSED' "$T/out")"
+
+sig_bind() {
+    local sig="$1" bp
+    mkco "sg-$sig"; mklist "$(th sg1 "$RELAY" completed false)"
+    printf '{"schema":1,"workers":[]}\n' > "$M"
+    export STUB_GL_SLEEP=30
+    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' bash "$BIND" scan --manifest "$M" >"$T/out" 2>"$T/err" & bp=$!
+    for _ in $(seq 1 100); do
+        [ -n "$(find "$B" -name '.t3ask.*' 2>/dev/null)" ] && break
+        sleep 0.1
+    done
+    SIG_LIVE="$(find "$B" -name '.t3ask.*' | wc -l | tr -d ' ')"
+    kill -"$sig" "$bp"; wait "$bp"; SIG_RC=$?
+    unset STUB_GL_SLEEP
+    SIG_LEFT="$(find "$B" -name '.t3ask.*' | wc -l | tr -d ' ')"
+}
+if command -v perl >/dev/null 2>&1; then
+    for sig in TERM INT; do
+        sig_bind "$sig"
+        check "15. $sig mid-bind: the staged ask temp file existed while the gitleaks run was held" 1 "$SIG_LIVE"
+        check "15. $sig mid-bind: the pass ends on the signal" "$([ "$sig" = TERM ] && echo 143 || echo 130)" "$SIG_RC"
+        check "15. $sig mid-bind: the staged .t3ask temp file is removed" 0 "$SIG_LEFT"
+    done
+else
+    echo "skip - 15. TERM and INT mid-bind: perl is missing"
+fi
+
+mkco u1 "$HB/u1"; mkm a none
+for t in pr1 gone1 gone2 gone3 gone4 gone5 gone6 pr2; do
+    ud="$B/T3ASK-$t-$today.md"; printf '# x\n\n> **T3 thread:** %s\n\n## Results (newest at the bottom)\n' "$t" > "$ud"
+    fmx add "$B/a.fleet.json" --lane t3 --lockless "$ud"; fmx t3 set "$B/a.fleet.json" "$ud" --thread "$t" --kind ask --notice sent
+done
+mklist "$(th pr1 "$RELAY" completed false "" 1)" "$(th pr2 "$RELAY" completed false "" 1)"
+printf 'pr1\t1\npr2\t1\n' > "$B/a.fleet.json.t3-pr-seen"
+( flock -x 8; sleep 45 ) 8>>"$B/a.fleet.json.lock" & lockholder=$!
+sleep 0.3
+t0="$(date +%s)"
+timeout -k 2 40 bash "$BIND" scan --manifest "$B/a.fleet.json" >"$T/out" 2>"$T/err"; SRC=$?   # gnu-ok: Linux-only chief kit, GNU timeout
+el=$(( $(date +%s) - t0 ))
+kill "$lockholder" 2>/dev/null; wait "$lockholder" 2>/dev/null
+check "15. the cut pass ran upkeep up to the deadline and did not fail (took ${el}s, rc $SRC)" yes "$([ "$el" -ge 19 ] && [ "$el" -le 26 ] && { [ "$SRC" = 0 ] || [ "$SRC" = 1 ]; } && echo yes)"
+check '15. an upkeep pass cut short by the deadline leaves the pr-seen file as it was' "pr1 pr2" "$(cut -f1 "$B/a.fleet.json.t3-pr-seen" | tr '\n' ' ' | sed 's/ $//')"
+mkco u2 "$HB/u2"; mkm a none
+ud="$B/T3ASK-pr1-$today.md"; printf '# x\n\n> **T3 thread:** pr1\n\n## Results (newest at the bottom)\n' > "$ud"
+fmx add "$B/a.fleet.json" --lane t3 --lockless "$ud"; fmx t3 set "$B/a.fleet.json" "$ud" --thread pr1 --kind ask --notice sent
+mklist "$(th pr1 "$RELAY" completed false "" 1)"
+printf 'pr1\t1\nstale1\t1\n' > "$B/a.fleet.json.t3-pr-seen"
+scan "$B/a.fleet.json"
+check '15. control: a pass that ran to completion rewrites pr-seen without the entry that left' "pr1" "$(cut -f1 "$B/a.fleet.json.t3-pr-seen" | tr '\n' ' ' | sed 's/ $//')"
+
+mkco v1 "$HB/v1"; mkm a none; mkm b a; mkm c b; mkm t none
+printf '%s\n' "$B/a.fleet.json" > "$B/t3-relay.owner"
+for t in ax1 ax2 ax3; do
+    vd="$B/T3ASK-$t-$today.md"; printf '# x\n\n> **T3 thread:** %s\n\n## Results (newest at the bottom)\n' "$t" > "$vd"
+    fmx add "$B/a.fleet.json" --lane t3 --lockless "$vd"; fmx t3 set "$B/a.fleet.json" "$vd" --thread "$t" --kind ask --notice sent
+done
+vt="$B/T3ASK-tx1-$today.md"; printf '# x\n\n> **T3 thread:** ax1\n\n## Results (newest at the bottom)\n' > "$vt"
+fmx add "$B/t.fleet.json" --lane t3 --lockless "$vt"; fmx t3 set "$B/t.fleet.json" "$vt" --thread ax1 --kind ask --notice sent
+fmx t3 unbind "$B/t.fleet.json" ax2 --reason settled
+mklist "$(th ax1 "$RELAY" completed false)" "$(th ax2 "$RELAY" completed false)" "$(th ax3 "$RELAY" completed false)"
+scan "$B/c.fleet.json"
+check '15. takeover prints OWNER-TAKEN with rows=copied' "OWNER-TAKEN a rows=copied" "$(grep OWNER "$T/out")"
+check '15. takeover copies nothing for a thread a third manifest holds or tombstoned, and the free one' "ax3" "$(jq -r '.workers[].t3_thread' "$B/c.fleet.json" | tr '\n' ' ' | sed 's/ $//')"
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-relay-bind.sh"

@@ -2,7 +2,7 @@
 
 himmel is licensed under the [MIT License](LICENSE). This file attributes the
 third-party code it depends on or vendors. The full dependency-license audit
-(HIMMEL-309) covered the combined shipping tree — every npm package plus the
+covered the combined shipping tree — every npm package plus the
 folded `templates/luna-second-brain/` second-brain template — and found a clean,
 fully permissive posture: no GPL/AGPL/LGPL/SSPL or unknown licenses. MIT is clean
 to apply as the root license.
@@ -23,7 +23,7 @@ every push:
 MIT  ISC  BSD-2-Clause  BSD-3-Clause  Apache-2.0  CC0-1.0  Unlicense  0BSD  Python-2.0  PSF-2.0
 ```
 
-As of the HIMMEL-309 audit, the production dependency tree resolved almost
+As of that audit, the production dependency tree resolved almost
 entirely to MIT and ISC, with a small permissive remainder: Apache-2.0
 (`playwright`, `playwright-core`), BSD-2-Clause, and BSD-3-Clause. Two tags worth
 a note, both permissive:
@@ -42,7 +42,7 @@ is an Apache-2.0 fork (see Vendored forks).
 The `templates/luna-second-brain/` template ships a working Obsidian vault that
 includes pre-built community plugins under `.obsidian/plugins/` (enabled by
 default), plus one opt-in plugin vendored under `optional/plugins/`
-(`github-sync` — HIMMEL-3066; not installed by default, see
+(`github-sync`; not installed by default, see
 `.obsidian/PLUGINS-SETUP.md`). Each retains its upstream `LICENSE` file in its
 plugin directory; all are permissive.
 
@@ -63,13 +63,13 @@ under their upstream **Apache-2.0** license:
 - `marketplace/plugins/telegram-himmel` — see its `LICENSE` and `NOTICE`.
 - `scripts/cr/floor-reviewer.md` — the `code-reviewer` agent of `pr-review-toolkit`
   (`anthropics/claude-plugins-official`, Apache-2.0, © Anthropic), modified by
-  himmel: no confidence floor (HIMMEL-480, HIMMEL-1405) and a verify-before-critical
-  rule (HIMMEL-178). See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
+  himmel: no confidence floor and a verify-before-critical
+  rule. See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
   `scripts/cr/NOTICE-floor-reviewer`.
 
 ## Vendored skill content
 
-`marketplace/plugins/lean-skills` (HIMMEL-3064) copies skill directories
+`marketplace/plugins/lean-skills` copies skill directories
 verbatim from two MIT-licensed upstreams, each under its own carried-forward
 license file:
 

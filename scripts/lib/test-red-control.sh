@@ -30,8 +30,6 @@ bad() { fails=$((fails+1)); echo "  FAIL: $1"; }
 eq()  {
     if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 - got '$2' want '$3'"; fi
 }
-# has -- the message must NAME its mode. Point 4 of the contract is a promise
-# to the next reader, so it is asserted like any other behaviour.
 has() {
     case "$2" in
         *"$3"*) ok "$1" ;;
@@ -43,9 +41,6 @@ tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/red-control-test.XXXXXX")" || {
     echo "FATAL: could not create scratch dir" >&2; exit 1; }
 trap 'rm -rf "$tmpdir"' EXIT
 
-# Keep the library's stderr captures inside this suite's own scratch dir, so
-# the EXIT trap above cleans them and nothing lands in /tmp. This is the
-# documented RED_CONTROL_TMPDIR contract, exercised by using it.
 RED_CONTROL_TMPDIR="$tmpdir"
 export RED_CONTROL_TMPDIR
 
@@ -56,10 +51,6 @@ export RED_CONTROL_TMPDIR
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/timeout-bin.sh"
 
-# --- fixtures ---------------------------------------------------------------
-# A "script under test" that prints value=correct, and five mutants of it, one
-# per outcome a real mutation can have. Nothing here touches a real path: these
-# are the mktemp scratch copies the caller discipline requires.
 mut="$tmpdir/mutants"
 mkdir -p "$mut"
 mk() { printf '%s\n' '#!/usr/bin/env bash' "$2" > "$mut/$1"; }
@@ -70,8 +61,6 @@ mk inert.sh   'printf "value=%s\n" "correct"'
 mk silent.sh  'exit 0'
 mk noise.sh   'printf "unrelated=%s\n" "noise"'
 # shellcheck disable=SC2016  # these two are fixture SOURCE TEXT written into
-# a scratch script, not expressions for this shell to expand -- expanding them
-# here is exactly the bug the single quotes prevent.
 mk env.sh     'printf "value=%s\n" "${PROBE:-unset}"'
 # shellcheck disable=SC2016  # ditto -- fixture source text, not an expression.
 mk cwd.sh     'printf "value=%s\n" "$(basename "$PWD")"'
@@ -82,15 +71,8 @@ printf '%s\n' '#!/usr/bin/env bash' \
 
 val() { printf '%s\n' "${1-}" | sed -n 's/^value=//p'; }
 
-# run_case <mutant> -- run a mutant and leave the assert to the caller. Every
-# case goes through red_control_run, which is the only way an exit status is
-# recorded, so no case can accidentally skip contract point (a).
 run_case() { red_control_run -- bash "$mut/$1"; }
 
-# assert_msg -- call red_control_assert IN THIS SHELL (not a command
-# substitution) and capture its output to a file. A subshell would inherit the
-# sourced functions but discard the RED_CONTROL_RAN consumption the helper
-# performs, and T8 below depends on that consumption being real.
 msgfile="$tmpdir/assert.out"
 assert_msg() {
     red_control_assert "$@" >"$msgfile" 2>&1
@@ -214,9 +196,6 @@ red_control_run --bogus x -- true 2>/dev/null
 eq  "T13b an unknown run option is refused" "$?" "$RED_CONTROL_RC_BROKEN"
 
 echo "[test-red-control] T14 the naive '!=' shape accepts 4 of the 5 broken mutants"
-# The defect class itself, pinned. `naive` is the control shape this library
-# replaces: it compares the observed value against the CORRECT one and calls
-# any difference red. Run the same fixtures through both and count.
 naive() { [ "${1-}" != "correct" ]; }
 naive_accepted=0
 contract_accepted=0
@@ -232,12 +211,6 @@ eq  "T14a the naive shape accepts every broken mutant except the inert one" \
 eq  "T14b the contract accepts none of them" "$contract_accepted" "0"
 
 echo "[test-red-control] T15 a run that FAILS SETUP invalidates the previous run"
-# red_control_run used to leave RED_CONTROL_RAN=1 from an
-# earlier run when it returned early, so a caller that does not check its exit
-# status would assert against the PREVIOUS mutant's stdout and pass on stale
-# evidence -- the exact class this library refuses. T29 in
-# scripts/cr/test-pr-check-context.sh makes it reachable: it deliberately
-# leaves its first run unconsumed.
 run_case good.sh
 red_control_run --stderr "$tmpdir/no-such-dir/stderr" -- bash "$mut/good.sh" 2>/dev/null
 eq  "T15a a run whose stderr capture cannot be written returns broken" \
@@ -247,14 +220,6 @@ eq  "T15b the failed setup invalidated the earlier run, so the assert is broken"
     "$arc" "$RED_CONTROL_RC_BROKEN"
 
 echo "[test-red-control] T16 a value-taking option with no value RETURNS, never hangs"
-# `shift 2` with one argument left FAILS and leaves "$@"
-# untouched, so the `while [ $# -gt 0 ]` loop spins on the same token forever.
-# Bounded with `timeout` on purpose: a regression here hangs the suite, and an
-# unbounded assertion could not distinguish "returned broken" from "still
-# running". rc 124 is timeout's own kill signal. The library is sourced INSIDE
-# the timed shell -- a bare `bash -c` inherits no functions.
-# Hang-guard rows: with no GNU timeout/gtimeout (stock macOS) they SKIP, never
-# run unbounded -- a regression would wedge the suite instead of failing it.
 if [ -n "$_TIMEOUT_BIN" ]; then
 # shellcheck disable=SC2016  # \$1 is the INNER shell's positional, passed after the script name -- expanding it here is the bug.
 "$_TIMEOUT_BIN" 5 bash -c '. "$1"; red_control_run --cwd' _ "$SCRIPT_DIR/red-control.sh" >/dev/null 2>&1
@@ -269,9 +234,6 @@ else
 fi
 
 echo "[test-red-control] T17 even the unknown-option path consumes the run"
-# the unknown-option arm returned BEFORE the run was
-# consumed, so a caller error could hand its run to the NEXT assert -- which
-# contradicted this library's own documented "consume on every path" claim.
 run_case good.sh
 assert_msg --label "T17a" --observed "wrong" --nonsense "x"
 eq  "T17a the unknown option is refused" "$arc" "$RED_CONTROL_RC_BROKEN"

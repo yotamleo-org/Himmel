@@ -12,9 +12,6 @@ def strip_code(text: str) -> str:
     return _INLINE.sub("", _FENCE.sub("", text))
 
 def link_target(raw: str) -> str:
-    # Table-escaped alias pipes (`[[target\|alias]]` inside a markdown table use
-    # `\|` so the pipe doesn't break the cell) are plain alias separators — strip
-    # the escape so the target doesn't keep a trailing backslash and dead-link.
     raw = raw.replace("\\|", "|")
     return raw.split("|", 1)[0].split("#", 1)[0].split("^", 1)[0].strip()
 
@@ -70,10 +67,10 @@ def resolve(target: str, idx: dict) -> bool:
     t = _posix(target)
     if t in idx["by_rel"] or (t + ".md") in idx["by_rel"]:
         return True
-    if t in idx["files_on_disk"]:           # non-.md file that exists → not dead
+    if t in idx["files_on_disk"]:
         return True
     base = t.rsplit("/", 1)[-1]
-    if base in idx["by_base"]:               # basename resolves (incl. _done/ relocation)
+    if base in idx["by_base"]:
         return True
     return False
 
@@ -97,22 +94,18 @@ def lint(root: str, cfg: dict, today: str) -> dict:
     for n in idx["notes"]:
         rel = n["relpath"]
         in_bulk = _match(rel, cfg["bulk_dirs"])
-        # dead links (skip data-source files entirely)
         if not n["is_data"]:
             for tgt in dict.fromkeys(n["links"]):
                 if tgt in cfg["known_unbuilt_links"]:
                     emit("dead_link", rel, f"[[{tgt}]] (allowlisted)", True); continue
                 if not resolve(tgt, idx):
                     emit("dead_link", rel, f"[[{tgt}]]", in_bulk)
-        # orphans
         if rel not in inbound:
             exempt = in_bulk or _match(rel, cfg["orphan_exempt"])
             emit("orphan", rel, "no inbound link", exempt)
-        # frontmatter
         if not n["fm"]:
             exempt = in_bulk or _match(rel, cfg["frontmatter_exempt"])
             emit("frontmatter", rel, "no YAML frontmatter", exempt)
-    # duplicates (same basename in >1 path, excluding bulk)
     for base, rels in idx["by_base"].items():
         live = sorted(r for r in rels if not _match(r, cfg["bulk_dirs"]) and not _match(r, cfg.get("duplicate_exempt", [])))
         if len(live) > 1:
@@ -172,12 +165,6 @@ def main(argv=None) -> int:
     res = lint(a.vault, cfg, today)
     if not a.no_report:
         rp = os.path.join(a.vault, cfg["report_path"].replace("{date}", today))
-        # prove the report stays inside the vault before any write
-        # (makedirs would already escape). Resolve BOTH sides to real paths —
-        # symlinks/junctions followed — and require ancestor-or-equal; a
-        # `..`-free report_path can still escape via a symlinked directory, so
-        # a string-shape check proves nothing. Refuse, don't clamp: a
-        # report-only linter should fail loudly, not write somewhere unasked.
         try:
             pathlib.Path(rp).resolve().relative_to(pathlib.Path(a.vault).resolve())
         except ValueError:

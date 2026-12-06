@@ -18,10 +18,6 @@ fi
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT
 
-# Red-first fixture: PR 101 = PENDING (no SUMMARY comment at all), PR 102 =
-# RED (a SUMMARY comment with FAIL: 2), PR 103 = clean (SUMMARY, FAIL: 0,
-# must NOT appear in output), PR 104 = merged but does not touch the fence
-# (must NOT appear in output even though it has no SUMMARY comment).
 GH_STUB1="$TMP_ROOT/gh-stub-mixed.sh"
 cat > "$GH_STUB1" <<'STUB'
 #!/usr/bin/env bash
@@ -63,9 +59,6 @@ else
     fail "mixed fixture" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err1")'"
 fi
 
-# A PR whose comments include unrelated prose ("80/80 pass") must still read
-# as PENDING — the literal '== Summary ==' + 'PASS:' block is what counts,
-# not any mention of test results (this is the exact #2092 shape found live).
 GH_STUB2="$TMP_ROOT/gh-stub-prose.sh"
 cat > "$GH_STUB2" <<'STUB'
 #!/usr/bin/env bash
@@ -90,8 +83,6 @@ else
     fail "prose note" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err2")'"
 fi
 
-# A comments-query failure on one PR is a QUERY-ERROR + nonzero exit, not a
-# swallowed clean result (matching sweep-cr-threads.sh).
 GH_STUB3="$TMP_ROOT/gh-stub-commentfail.sh"
 cat > "$GH_STUB3" <<'STUB'
 #!/usr/bin/env bash
@@ -116,7 +107,6 @@ else
     fail "comments-query failure" "rc=$rc out='$out' err='$err'"
 fi
 
-# Multiple fence args OR together; an exact-file fence matches only that file.
 GH_STUB4="$TMP_ROOT/gh-stub-multifence.sh"
 cat > "$GH_STUB4" <<'STUB'
 #!/usr/bin/env bash
@@ -147,10 +137,6 @@ else
     fail "exact-file fence" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err4")'"
 fi
 
-# A SUMMARY comment posted against an
-# EARLIER revision of the PR (a stale head) must not certify the
-# subsequently-merged head — PR 501's current headRefOid is "new501" but
-# its only SUMMARY comment carries "head: old501".
 GH_STUB5="$TMP_ROOT/gh-stub-stalehead.sh"
 cat > "$GH_STUB5" <<'STUB'
 #!/usr/bin/env bash
@@ -175,9 +161,6 @@ else
     fail "stale-head SUMMARY" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err6")'"
 fi
 
-# A TRUNCATED (budget-expired) report is
-# PENDING regardless of its FAIL count — PR 502 has FAIL: 0 but is marked
-# TRUNCATED, so it must not read as clean.
 GH_STUB6="$TMP_ROOT/gh-stub-truncated.sh"
 cat > "$GH_STUB6" <<'STUB'
 #!/usr/bin/env bash
@@ -202,9 +185,6 @@ else
     fail "TRUNCATED report" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err7")'"
 fi
 
-# An unparseable FAIL count must not default
-# to clean — PR 503's SUMMARY carries the markers + a matching head, but no
-# 'FAIL: <n>' line at all (a malformed/hand-copied report).
 GH_STUB7="$TMP_ROOT/gh-stub-nofailcount.sh"
 cat > "$GH_STUB7" <<'STUB'
 #!/usr/bin/env bash
@@ -229,10 +209,6 @@ else
     fail "unparseable FAIL count" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err8")'"
 fi
 
-# Hitting the merged-PR list limit means
-# older history was not checked — that is a QUERY-ERROR (nonzero exit), not
-# a silently-clean sweep. Generate exactly PR_LIST_LIMIT (200) merged PRs
-# via jq rather than hand-writing them.
 GH_STUB8="$TMP_ROOT/gh-stub-truncatedlist.sh"
 PR_LIST_JSON8=$(jq -nc '[range(1;201) | {number:., headRefOid:"zzz", files:[{path:"docs/unrelated.md"}]}]')
 cat > "$GH_STUB8" <<STUB
@@ -256,9 +232,6 @@ else
     fail "list truncated at the limit" "rc=$rc out='$out' err='$err'"
 fi
 
-# 300+ merges per 30 days is everyday volume, so a list of 250
-# (above the 200 cap of one query, spread over the paged merge days) must
-# certify clean at exit 0, not QUERY-ERROR.
 GH_STUB8B="$TMP_ROOT/gh-stub-250list.sh"
 PR_LIST_JSON8B=$(jq -nc '[range(1;251) | {number:., headRefOid:"zzz", files:[{path:(if . == 250 then "scripts/hooks/x.sh" else "docs/unrelated.md" end)}]}]')
 cat > "$GH_STUB8B" <<STUB
@@ -293,8 +266,6 @@ else
     fail "250-PR window" "rc=$rc out='$out' err='$err'"
 fi
 
-# One failing page of the paged fetch must still refuse to
-# certify (fail-closed), not be skipped.
 GH_STUB8C="$TMP_ROOT/gh-stub-pagefail.sh"
 cat > "$GH_STUB8C" <<'STUB'
 #!/usr/bin/env bash
@@ -320,14 +291,6 @@ else
     fail "failed page" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err9c")'"
 fi
 
-# Author-binding was rejected: this repo's multi-session, multi-machine
-# architecture means the poster and the checker need not share a gh
-# identity, so binding to "whoever gh is currently authenticated as" would
-# silently and permanently reject legitimate reports posted under a
-# different account. PR 601's SUMMARY carries the right head + markers but
-# a DIFFERENT comment author than whatever this run happens to be
-# authenticated as — it must still read clean; only the head-SHA binding
-# (proven above) gates the result, never the author field.
 GH_STUB9="$TMP_ROOT/gh-stub-anyauthor.sh"
 cat > "$GH_STUB9" <<'STUB'
 #!/usr/bin/env bash
@@ -352,8 +315,6 @@ else
     fail "different-author SUMMARY" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err10")'"
 fi
 
-# Malformed JSON on a successful
-# `gh pr list` exit must be a QUERY-ERROR, not a silent "0 PRs, all clean".
 GH_STUB11="$TMP_ROOT/gh-stub-malformed.sh"
 cat > "$GH_STUB11" <<'STUB'
 #!/usr/bin/env bash
@@ -374,9 +335,6 @@ else
     fail "malformed pr-list JSON" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err12")'"
 fi
 
-# Malformed COMMENTS JSON on a
-# successful `gh pr view` exit must be a QUERY-ERROR, not silently folded
-# into the same PENDING outcome an empty/no-match comments list gets.
 GH_STUB12="$TMP_ROOT/gh-stub-malformed-comments.sh"
 cat > "$GH_STUB12" <<'STUB'
 #!/usr/bin/env bash
@@ -402,9 +360,6 @@ else
     fail "malformed comments JSON" "rc=$rc out='$out' err='$err'"
 fi
 
-# Valid-but-wrong-shaped JSON
-# ({} or null, not an array) on a successful gh exit must be a QUERY-ERROR,
-# not read as "0 PRs" (a jq `length` on either also returns a valid 0).
 GH_STUB13="$TMP_ROOT/gh-stub-wrongshape.sh"
 cat > "$GH_STUB13" <<'STUB'
 #!/usr/bin/env bash
@@ -425,8 +380,6 @@ else
     fail "wrong-shaped pr-list JSON" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err14")'"
 fi
 
-# A fence arg WITH a trailing
-# slash must still match — a natural way to spell a directory.
 GH_STUB14="$TMP_ROOT/gh-stub-trailingslash.sh"
 cat > "$GH_STUB14" <<'STUB'
 #!/usr/bin/env bash
@@ -450,8 +403,6 @@ else
     fail "trailing-slash fence arg" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err15")'"
 fi
 
-# A fence arg with a leading ./ must still match (gh lists
-# paths without one), and a bare . is the repo root — it matches every path.
 echo "TEST: a fence arg with a leading ./ still matches"
 out=$(GH_CMD="$GH_STUB14" "$BASE_STATUS" ./scripts/hooks 2>"$TMP_ROOT/err21")
 rc=$?
@@ -472,9 +423,6 @@ else
     fail "bare-. fence arg" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err22")'"
 fi
 
-# A SUMMARY with no scope line at
-# all (an older-format report) must read PENDING, not clean — missing scope
-# means "coverage unknown", not "assume covered".
 GH_STUB15="$TMP_ROOT/gh-stub-noscope.sh"
 cat > "$GH_STUB15" <<'STUB'
 #!/usr/bin/env bash
@@ -499,9 +447,6 @@ else
     fail "missing scope line" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err16")'"
 fi
 
-# A SUMMARY whose scope is a
-# DIFFERENT, non-ancestor subtree (scripts/ci) must not certify an unrelated
-# fence (scripts/hooks) as clean, even though PASS/head/markers all match.
 GH_STUB16="$TMP_ROOT/gh-stub-scopemismatch.sh"
 cat > "$GH_STUB16" <<'STUB'
 #!/usr/bin/env bash
@@ -526,8 +471,6 @@ else
     fail "unrelated scope" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err17")'"
 fi
 
-# A SUMMARY scoped to an ANCESTOR of the fence (a full-tree "scripts" run)
-# DOES certify it — scope need not equal the fence exactly.
 GH_STUB17="$TMP_ROOT/gh-stub-scopeancestor.sh"
 cat > "$GH_STUB17" <<'STUB'
 #!/usr/bin/env bash
@@ -552,10 +495,6 @@ else
     fail "ancestor scope" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err18")'"
 fi
 
-# A PR touching TWO of the
-# requested fences, with a report scoped to only ONE of them, must certify
-# the covered fence but still flag the other as PENDING — not silently skip
-# it because the first-matched fence happened to be clean.
 GH_STUB18="$TMP_ROOT/gh-stub-multifence-partial.sh"
 cat > "$GH_STUB18" <<'STUB'
 #!/usr/bin/env bash
@@ -581,9 +520,6 @@ else
     fail "multi-fence partial coverage" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err19")'"
 fi
 
-# A --changed-since run's
-# CHANGED-SINCE marker means suites were conditionally filtered — not full
-# scope coverage — so it reads PENDING despite an otherwise-clean summary.
 GH_STUB19="$TMP_ROOT/gh-stub-changedsince.sh"
 cat > "$GH_STUB19" <<'STUB'
 #!/usr/bin/env bash
@@ -608,10 +544,6 @@ else
     fail "CHANGED-SINCE report" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err20")'"
 fi
 
-# gh rejects `--comments` combined with `--json` — the stub
-# mimics that real rejection (the other stubs above match on args loosely
-# and never actually enforce it). Certification must reach a real verdict,
-# not a QUERY-ERROR fallback, once the fix drops `--comments`.
 GH_STUB_FLAGPAIR="$TMP_ROOT/gh-stub-flagpair.sh"
 cat > "$GH_STUB_FLAGPAIR" <<'STUB'
 #!/usr/bin/env bash

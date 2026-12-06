@@ -38,7 +38,6 @@ fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 
-# fixture <name>: a copy of the files the generator reads, under $TMP/<name>.
 fixture() {
     local d="$TMP/$1"
     mkdir -p "$d/.claude" "$d/scripts/cr" "$d/scripts/jira/src/commands" || return 1
@@ -49,7 +48,6 @@ fixture() {
     echo "$d"
 }
 
-# expect_fail <case> <root> <stderr substring>
 expect_fail() {
     local err rc
     err=$(bash "$GEN" --check --root "$2" 2>&1 >/dev/null)
@@ -61,12 +59,10 @@ expect_fail() {
     fi
 }
 
-# 1. FRESH
 err=$(bash "$GEN" --check 2>&1 >/dev/null)
 rc=$?
 if [ "$rc" -eq 0 ]; then ok "fresh: docs/team.md equals the generated page"; else bad "fresh: docs/team.md equals the generated page" "rc=$rc: $err"; fi
 
-# 7. CONTROL
 if d=$(fixture control); then
     err=$(bash "$GEN" --check --root "$d" 2>&1 >/dev/null)
     rc=$?
@@ -75,7 +71,6 @@ else
     bad "control: fixture copy" "could not build the fixture"
 fi
 
-# 2. PLANTED
 if d=$(fixture planted); then
     printf -- '---\nname: planner\ndescription: Plans a shift.\nmodel: sonnet\n---\n\nYou plan.\n' >"$d/.claude/agents/planner.md"
     expect_fail "planted: an agent role with no card fails" "$d" "role source with no card: .claude/agents/planner.md"
@@ -83,7 +78,6 @@ else
     bad "planted: fixture" "could not build the fixture"
 fi
 
-# 3. GONE
 if d=$(fixture gone); then
     rm -f "$d/docs/handover/rm-preface.md"
     expect_fail "gone: a card whose role source was deleted fails" "$d" "no longer exists: docs/handover/rm-preface.md"
@@ -91,7 +85,6 @@ else
     bad "gone: fixture" "could not build the fixture"
 fi
 
-# 4. STALE
 if d=$(fixture stale); then
     if [ -f "$d/docs/team.md" ]; then
         printf '<details>\n<summary>The planner</summary>\n\n- **Its job:** plans.\n\n</details>\n' >>"$d/docs/team.md"
@@ -101,7 +94,6 @@ else
     bad "stale: fixture" "could not build the fixture"
 fi
 
-# 5. DRIFT
 if d=$(fixture drift); then
     grep -v '^model:' "$ROOT/.claude/agents/judge-ro.md" >"$d/.claude/agents/judge-ro.md"
     expect_fail "drift: a source that lost a card's anchor fails" "$d" "no frontmatter model: in .claude/agents/judge-ro.md"
@@ -109,7 +101,6 @@ else
     bad "drift: fixture" "could not build the fixture"
 fi
 
-# 8. NO MODEL
 if d=$(fixture nomodel); then
     python3 -I -c 'import json, sys
 p = sys.argv[1]
@@ -121,7 +112,6 @@ else
     bad "no model: fixture" "could not build the fixture"
 fi
 
-# 9. SYMLINK
 if d=$(fixture symlink); then
     printf 'outside\n' >"$TMP/outside.md"
     rm -f "$d/docs/team.md"
@@ -137,7 +127,6 @@ else
     bad "symlink: fixture" "could not build the fixture"
 fi
 
-# 6. NO JS
 if [ -f "$PAGE" ]; then
     opens=$(grep -c '^<details>$' "$PAGE")
     sums=$(grep -c '^<summary>[^<]*</summary>$' "$PAGE")

@@ -25,8 +25,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# bad <msg> — a fixture setup step failed; fail loudly and abort the suite
-# rather than let a downstream control pass for the wrong reason.
 bad() { echo "  FATAL SETUP: $1" >&2; exit 1; }
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
@@ -40,7 +38,6 @@ rc_of() { printf '%s\n' "$1" | sed -n 's/^rc=//p' | tail -1; }
 rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 rc_nonzero() { [ "$(rc_of "$1")" != "0" ]; }
 
-# ── shared setup ─────────────────────────────────────────────────────────────
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-fresh-lock.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
@@ -61,13 +58,50 @@ git -C "$REPO" add README
 git -C "$REPO" commit -q -m "base"
 git -C "$REPO" branch -m main 2>/dev/null || true
 git -C "$REPO" remote add origin https://github.com/owner/repo.git
-# unlanded-work.sh (folded into --health) compares against origin/main; the
-# fixture has no real remote.
 git -C "$REPO" update-ref refs/remotes/origin/main main
 
-# Stub gh: every feat/* branch is a merged PR at its current tip.
 STUB_DIR="$TMP_ROOT/bin"
 mkdir -p "$STUB_DIR"
+cat > "$STUB_DIR/gql.sh" <<'GQL'
+#!/usr/bin/env bash
+rows="$(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat \
+    | jq -Rn '[inputs | split(" ") | {headRefName: .[0], number: 1, state: "MERGED", headRefOid: .[1], baseRefName: "main"}]')"
+names=""; oids=""; q=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -f) case "$2" in
+                n[0-9]*=*) names="$names$2"$'\n' ;;
+                o[0-9]*=*) oids="$oids$2"$'\n' ;;
+                query=*) q="${2#query=}" ;;
+            esac; shift 2 ;;
+        *) shift ;;
+    esac
+done
+gql_validate() {
+    printf '%s\n' "$3" | grep -qF 'query($owner:String!,$name:String!' || return 1
+    n=$(printf '%s\n' "$1" | grep -c .); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(printf '%s\n' "$2" | grep -c .)" ] || return 1
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        k=${l%%=*}; k=${k#n}
+        printf '%s\n' "$3" | grep -qF "b$k:pullRequests(headRefName:\$n$k," || return 1
+        printf '%s\n' "$3" | grep -qF "t$k:object(oid:\$o$k){" || return 1
+        printf '%s\n' "$3" | grep -qF "\$o$k:GitObjectID!" || return 1
+        o=$(printf '%s\n' "$2" | grep "^o$k=" | head -1); o=${o#o$k=}
+        printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
+    done <<GQLEOF
+$1
+GQLEOF
+}
+gql_validate "$names" "$oids" "$q" || exit 1
+jq -n --argjson r "$rows" --arg names "$names" --arg oids "$oids" '
+    ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
+    | {data: {repository: ([$n[] | . as $x
+          | ($o | map(select(.k == $x.k))[0].v) as $sha
+          | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefName == $x.v)]}},
+            {key: "t\($x.k)", value: {associatedPullRequests: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefOid == $sha)]}}}] | from_entries)}}'
+GQL
 cat > "$STUB_DIR/gh" <<'STUB'
 #!/usr/bin/env bash
 # pipefail-ok: this stub has its own shebang and never sets pipefail itself,
@@ -77,6 +111,9 @@ cat > "$STUB_DIR/gh" <<'STUB'
 args="$*"
 if grep -q "auth status" <<<"$args"; then exit 0; fi
 if grep -q "repo view" <<<"$args"; then echo "owner/repo"; exit 0; fi
+if grep -q "api graphql" <<<"$args"; then
+    exec bash "$(dirname "$0")/gql.sh" "$@"
+fi
 if grep -q "api --paginate repos/owner/repo/pulls" <<<"$args"; then
     while IFS=' ' read -r branch sha; do
         printf 'owner/repo\t%s\tmerged\t%s\n' "$branch" "$sha"
@@ -110,7 +147,6 @@ mk_wt() {
 HANDOVER_ROOT="$TMP_ROOT/handover-root"
 mkdir -p "$HANDOVER_ROOT"
 
-# mk_doc <name> <resume_cwd> — a handover doc with resume_cwd: frontmatter.
 mk_doc() {
     local name="$1" cwd="$2" doc="$HANDOVER_ROOT/$1"
     cat > "$doc" <<EOF
@@ -124,13 +160,11 @@ EOF
     printf '%s' "$doc"
 }
 
-# lock_fresh <doc> — a real queue-lock.sh acquire; heartbeat is "now" (FRESH).
 lock_fresh() {
     HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" acquire "$1" "fixture-fresh-$$" >/dev/null 2>&1 \
         || bad "lock_fresh($1): queue-lock acquire failed"
 }
 
-# lock_stale <doc> — acquire, then backdate the heartbeat past the TTL.
 lock_stale() {
     local doc="$1"
     HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" acquire "$doc" "fixture-stale-$$" >/dev/null 2>&1 \
@@ -146,8 +180,6 @@ lock_stale() {
         || bad "lock_stale($doc): owner.json backdate did not persist"
 }
 
-# run_clean <args...> — runs clean-garden.sh from inside the fixture repo with
-# the fixture handover root exported; prints combined output then "rc=<n>".
 run_clean() {
     (
         export PATH="${STUB_DIR}:${PATH}"
@@ -160,10 +192,6 @@ run_clean() {
     )
 }
 
-# mk_wt fails loudly via `bad` from inside the $(...) subshell; that subshell's
-# exit status propagates to the assignment, so each call is checked here too —
-# a `bad` message printed but never checked would leave the suite running on
-# an empty/bogus path.
 WT_FRESH=$(mk_wt wt-fresh feat/fresh) || exit 1
 WT_STALE=$(mk_wt wt-stale feat/stale) || exit 1
 WT_FREE=$(mk_wt wt-free feat/free) || exit 1
@@ -174,9 +202,7 @@ WT_QUOTED_SQ=$(mk_wt wt-quoted-sq feat/quoted-sq) || exit 1
 DOC_FRESH=$(mk_doc doc-fresh.md "$WT_FRESH")
 DOC_STALE=$(mk_doc doc-stale.md "$WT_STALE")
 DOC_ONLY=$(mk_doc doc-only.md "$WT_ONLY")
-mk_doc doc-free.md "$WT_FREE" >/dev/null   # no lock ever taken for this one
-# quoted resume_cwd: values (both styles arm-resume.sh's own reader unquotes,
-# see its T5/T6) must match the SAME as an unquoted one.
+mk_doc doc-free.md "$WT_FREE" >/dev/null
 DOC_QUOTED_DQ=$(mk_doc doc-quoted-dq.md "\"$WT_QUOTED_DQ\"")
 DOC_QUOTED_SQ=$(mk_doc doc-quoted-sq.md "'$WT_QUOTED_SQ'")
 
@@ -186,37 +212,30 @@ lock_fresh "$DOC_ONLY"
 lock_fresh "$DOC_QUOTED_DQ"
 lock_fresh "$DOC_QUOTED_SQ"
 
-# ── case 1: a merged worktree whose worker holds a FRESH lock is skipped ────────
 echo "CASE 1: FRESH lock blocks the fleet-wide sweep"
 out=$(run_clean --prune-only)
 expect "1: FRESH-locked worktree survives" "$out" is_dir "$WT_FRESH"
 expect "1: reason names the worker doc" "$out" grepq "$out" "FRESH queue lock"
 expect "1: reason line cites the doc path" "$out" grepq "$out" -F "$DOC_FRESH"
 
-# ── case 1q: a quoted resume_cwd: value still matches (codex-1) ──────────────
 echo "CASE 1Q: FRESH lock survives a quoted resume_cwd: value"
 expect "1q: double-quoted resume_cwd survives" "$out" is_dir "$WT_QUOTED_DQ"
 expect "1q: double-quoted reason cites the doc path" "$out" grepq "$out" -F "$DOC_QUOTED_DQ"
 expect "1q: single-quoted resume_cwd survives" "$out" is_dir "$WT_QUOTED_SQ"
 expect "1q: single-quoted reason cites the doc path" "$out" grepq "$out" -F "$DOC_QUOTED_SQ"
 
-# release both quoted locks now — they exist only to prove case 1Q and must
-# not leave FRESH-lock skip residue for CASE 6's --health assertion below.
 tok_dq=$(HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" status "$DOC_QUOTED_DQ" 2>/dev/null | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" release "$DOC_QUOTED_DQ" "$tok_dq" >/dev/null 2>&1
 tok_sq=$(HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" status "$DOC_QUOTED_SQ" 2>/dev/null | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" release "$DOC_QUOTED_SQ" "$tok_sq" >/dev/null 2>&1
 run_clean --prune-only >/dev/null
 
-# ── control: a STALE lock does not block the prune ───────────────────────────
 echo "CONTROL: STALE lock is pruned as before"
 expect "2: STALE-locked worktree pruned" "$out" is_gone "$WT_STALE"
 
-# ── control: no lock at all (free) is pruned as before ───────────────────────
 echo "CONTROL: free (unlocked) worktree is pruned as before"
 expect "3: unlocked worktree pruned" "$out" is_gone "$WT_FREE"
 
-# ── case 4: --only on a FRESH-locked worktree refuses with the same reason ───
 echo "CASE 4: --only on a FRESH-locked worktree"
 out=$(run_clean --only "$WT_ONLY")
 expect "4: rc nonzero" "$out" rc_nonzero "$out"
@@ -232,19 +251,12 @@ expect "4b: rc nonzero with a cache file" "$out" rc_nonzero "$out"
 expect "4b: worktree kept with a cache file" "$out" is_dir "$WT_ONLY"
 expect "4b: same FRESH-lock reason with a cache file" "$out" grepq "$out" "FRESH queue lock"
 
-# ── case 5: once the lock is released, the fleet-wide sweep prunes it ────────
 echo "CASE 5: released lock, sweep prunes"
 tok=$(HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" status "$DOC_FRESH" 2>/dev/null | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" release "$DOC_FRESH" "$tok" >/dev/null 2>&1
 out=$(run_clean --prune-only)
 expect "5: previously FRESH-locked worktree pruned once released" "$out" is_gone "$WT_FRESH"
 
-# ── case 6: --health is unaffected once the transient skip resolves ──────────
-# (WT_ONLY's lock was never released, so its own FRESH-lock skip is genuinely
-# still live and correctly feeds the SAME stuck-sweep bookkeeping every other
-# skip reason already uses — releasing it here isolates that from the
-# question this control actually asks: does a RESOLVED FRESH-lock skip leave
-# any --health residue behind? It must not, same as any other resolved skip.)
 echo "CASE 6: --health output unchanged"
 tok_only=$(HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" status "$DOC_ONLY" 2>/dev/null | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" release "$DOC_ONLY" "$tok_only" >/dev/null 2>&1

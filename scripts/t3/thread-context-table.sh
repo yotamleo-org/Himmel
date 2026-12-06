@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Exit: 0 ok, 2 invalid arguments, missing Python or unreadable inputs/cache, 3 no SQLite or database,
 # 4 chief document outside the T3 project bucket.
+# --counts prints {"total","byProvider","byRole","byProviderRole"} over the live (unsettled) threads of the
+# project as one JSON line; with no T3 database it prints zero counts and exits 0.
+# --failed --doc prints one row per failed run of an unsettled fleet thread:
+# <TICKET> <threadId> r<ordinal> <class> <code> <resetAt>, tab-separated, `-` for empty; enum values only, no message text.
+# Error text on stderr goes through redact_high (scripts/lib/redact.sh); titles are never printed.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
@@ -33,9 +38,28 @@ WORKER_PROFILES = {
     "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
 }
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
+ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
+RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 FIELDS = ("ticket", "thread_id", "provider_thread_id", "driver", "instance_id",
           "model", "role", "used_tokens", "limit", "threshold", "turns", "reread_tokens", "settled")
+
+
+def redacted(text):
+    lib = Path(sys.argv[1]).parent.parent / "lib/redact.sh"
+    try:
+        done = subprocess.run(["bash", "-c", '. "$1" && redact_high "$2"', "redact", str(lib), text],
+                              capture_output=True, text=True, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return "message withheld: redaction unavailable"
+    return done.stdout
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        print(f"{self.prog}: error: {redacted(message)}", file=sys.stderr)
+        sys.exit(2)
 
 
 def literal(value):
@@ -102,6 +126,39 @@ def fleet_ids(doc, manifest):
         workers = fleet.get("legs", [])
     return {thread for row in workers if isinstance(thread := row.get("t3_thread"), str)
             and thread != "pending" and ID.fullmatch(thread)}
+
+
+def failed_rows(owned, scope):
+    if not owned:
+        return []
+    return query(f"""
+SELECT t.thread_id, t.title, r.ordinal AS ordinal,
+       CAST(i.payload_json ->> '$.failure.class' AS TEXT) AS class,
+       CAST(i.payload_json ->> '$.failure.code' AS TEXT) AS code,
+       CAST(i.payload_json ->> '$.failure.resetAt' AS TEXT) AS reset_at, MAX(i.updated_at)
+FROM {THREADS} t
+JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id AND r.status = 'failed'
+LEFT JOIN orchestration_v2_projection_turn_items i ON i.run_id = r.run_id AND i.type = 'error'
+WHERE {VISIBLE} AND {scope} AND t.thread_id IN ({ids(sorted(owned))}) AND t.archived_at IS NULL
+  AND COALESCE(t.payload_json ->> '$.settledOverride',
+               CASE WHEN t.payload_json ->> '$.settledAt' IS NOT NULL THEN 'settled' END, '') <> 'settled'
+GROUP BY r.run_id
+ORDER BY r.completed_at, r.run_id
+""")
+
+
+def print_failed(rows):
+    for row in rows:
+        match = TICKET.search(row["title"])
+        thread = row["thread_id"]
+        if not match or not ID.fullmatch(thread):
+            continue
+        reset = row["reset_at"]
+        fields = (match[0], thread, f'r{row["ordinal"]}',
+                  row["class"] if row["class"] and ENUM.fullmatch(row["class"]) else "-",
+                  row["code"] if row["code"] and ENUM.fullmatch(row["code"]) else "-",
+                  reset if reset and RESET.fullmatch(reset) else "-")
+        print(*fields, sep="\t")
 
 
 def role_for(row, profiles, chief_titles, owned):
@@ -225,6 +282,20 @@ def project_rows(scope):
         return scan_project(scope, cache if acquired else None)
 
 
+def count_live(rows):
+    counts = {"total": 0, "byProvider": {}, "byRole": {}, "byProviderRole": {}}
+    for row in rows:
+        if row["settled"]:
+            continue
+        driver = row["driver"] or "unknown"
+        counts["total"] += 1
+        counts["byProvider"][driver] = counts["byProvider"].get(driver, 0) + 1
+        counts["byRole"][row["role"]] = counts["byRole"].get(row["role"], 0) + 1
+        by_role = counts["byProviderRole"].setdefault(driver, {})
+        by_role[row["role"]] = by_role.get(row["role"], 0) + 1
+    return counts
+
+
 def render(rows, args, registry, owned):
     titles = os.environ.get("HIMMEL_T3_CHIEF_TITLES", "Manage T3 Code Sync")
     chief_titles = {title.strip() for title in titles.splitlines() if title.strip()}
@@ -247,6 +318,8 @@ def render(rows, args, registry, owned):
             fields = (row["ticket"], row["thread_id"], pth, model, row["role"],
                       row["used_tokens"], row["limit"], row["reread_tokens"])
             print(*fields, sep="\t")
+    elif args.counts:
+        print(json.dumps(count_live(rows)))
     elif args.json:
         print(json.dumps(rows))
     else:
@@ -258,17 +331,23 @@ def render(rows, args, registry, owned):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="thread-context-table.sh")
+    parser = Parser(prog="thread-context-table.sh")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--json", action="store_true")
+    mode.add_argument("--counts", action="store_true")
     parser.add_argument("--doc", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--over-limit", action="store_true")
+    parser.add_argument("--failed", action="store_true")
     parser.add_argument("--stats", action="store_true")
     args = parser.parse_args(sys.argv[3:])
-    if args.over_limit and (not args.doc or args.table or args.json):
+    if args.failed and (not args.doc or args.over_limit or args.table or args.json or args.counts):
+        parser.error("--failed requires --doc and emits failure rows")
+    if args.over_limit and (not args.doc or args.table or args.json or args.counts):
         parser.error("--over-limit requires --doc and emits wake rows")
+    if args.counts and args.doc:
+        parser.error("--counts covers the whole project and takes no --doc")
     if args.manifest and not args.doc:
         parser.error("--manifest requires --doc")
     project = Path(sys.argv[2])
@@ -279,11 +358,17 @@ def main():
         if bucket.lower() != project.name.lower():
             print(f"off bucket={bucket} project={project.name}")
             return 4
+    if args.counts and not db.is_file():
+        print(json.dumps(count_live([])))
+        return 0
     if not shutil.which(sqlite) or not db.is_file():
         return 3
     registry = json.loads(Path(sys.argv[1]).read_text())
     owned = fleet_ids(args.doc, args.manifest) if args.doc else set()
     scope = project_scope(project)
+    if args.failed:
+        print_failed(failed_rows(owned, scope))
+        return 0
     if args.doc:
         rows = details(f"{scope} AND t.thread_id IN ({ids(sorted(owned))})") if owned else []
         scanned, hits = len(rows), 0
@@ -301,6 +386,6 @@ db = Path(os.environ.get("T3_CTX_DB") or home / "userdata/statev2.sqlite")
 try:
     sys.exit(main())
 except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
-    print(f"thread-context-table: {error}", file=sys.stderr)
+    print(f"thread-context-table: {redacted(str(error))}", file=sys.stderr)
     sys.exit(2)
 PY

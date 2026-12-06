@@ -255,6 +255,10 @@ Shell-unit CI runs on every pull request and is a required check (it starts with
 `ready-check.sh` item 19 reads its shard manifests as suite proof (see
 item 19 below).
 
+`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
+a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
+are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
+
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
 FAIL row of its own in either run, is a `CAP-ALERT`: `run-shell-tests.sh` prints
@@ -364,13 +368,14 @@ review row; the Telegram approve reply writes the approval row, and hook rows pr
 files. Steps 2 to 2.8 read the fetched ref (`scripts/cr/pr-check-ref/20-step2-lanes.md`); no step
 file from step 3 on describes the route. A live run on a real outside PR is still owed.
 
-**19. suite evidence.** A suite CI runs is run once, in CI: pr-check
-step 3.6 records it `SUITE <p> = CI` (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
+**19. suite evidence.** CI still runs its required suites. Pr-check
+step 3.6 records one verdict per impacted suite (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
 and `ready-check.sh` item 19 needs proof for every impacted suite of
-`origin/main..<head>`. A worker runs on the station only the
-suite its PR changed, with its failing-first proof; a suite CI does not run needs no local run (the
-tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split (`LOCAL <p> (<reason>)`
-or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it) (operator decision 775).
+`origin/main..<head>`. A worker runs the suite its PR changed, with its failing-first proof, and the
+unchanged fast-local class (CI-selected hermetic shell suites measured at 15 seconds or less at the
+merge-base); the fast-local record is discovery-grade, not CI proof. A suite CI does not run needs no
+CI run (the tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split
+(`LOCAL <p> (<reason>)`, `LOCAL-FAST <p> (<reason>)`, or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it).
 A JS/TS suite follows the same rule: it is `CI` when the PR did not change it, `--runner` maps it, it is not
 on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on. A typical PR plans 5 or fewer
 `LOCAL` lines:
@@ -440,6 +445,20 @@ manifest that is still missing after retry fails item 19 and names the artifact.
 
 Item 19 checks the selected run's head through the API and reads only the expected files downloaded
 for that run.
+
+Item 19 also carries a current-base sub-step. After the suite evidence it reads the PR's
+`baseRefName` and runs `interaction_gate` (`scripts/lib/interaction-gate.sh`) for it, bounded
+to 15 seconds. It prints `[PASS] 19. interaction: <audit>`, or `[WARN] 19. interaction
+(shadow): <reason>` with an `INTERACTION-NEXT: <command>` line, or `[WARN] 19. interaction
+(shadow): blocked-retry:read-<rc>` when the read failed or timed out. A base that is not the
+default branch is not a target and prints nothing. The gate ships as `INTERACTION_GATE=shadow`,
+so the sub-step never fails item 19 for now; only a flip to enforce, a separate later change,
+turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
+(`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
+the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
+the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
+line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+and cannot remove one.
 
 | Route | Result |
 |---|---|
@@ -574,6 +593,9 @@ Each default above is one knob; changing it touches only the named sentence.
 
 ## Not built yet
 
+- **Two-context ruleset and auto-merge:** the ruleset requires the legacy contexts.
+  Requiring only `ci-gate` and `pr-policy-gate`, a signed stamp of the station
+  checks and `gh pr merge --auto` need a signed design and an operator ruleset step.
 - **Gate state on the Fleet page:** the himmel UI's Fleet page
   (see [Jarvis](../jarvis-subsystems.md#the-surface-the-himmel-ui-and-other-views)) shows
   each worker's stage, but not gate verdicts or trust-tier state.

@@ -20,9 +20,6 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# BANK_ATTRIBUTION_SCRIPT lets a caller point the fixture at a different copy
-# of the script (e.g. a pre-fix revision extracted via `git show`) to prove a
-# RED-before-GREEN transition without touching the working tree.
 SCRIPT="${BANK_ATTRIBUTION_SCRIPT:-$HERE/usage-attribution.sh}"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution.XXXXXX")"
@@ -42,8 +39,6 @@ assert_contains() {
   fi
 }
 
-# --- Session A: named, all 3 wake sources, a duplicate-usage streamed turn,
-#     one sidechain (subagent) turn. -------------------------------------
 SID_A="aaaaaaaa-0000-0000-0000-000000000001"
 cat > "$SLUG_DIR/$SID_A.jsonl" <<EOF
 {"type":"custom-title","customTitle":"Session-A","sessionId":"$SID_A"}
@@ -59,7 +54,6 @@ cat > "$SLUG_DIR/$SID_A.jsonl" <<EOF
 {"type":"assistant","sessionId":"$SID_A","isSidechain":true,"timestamp":"2026-01-01T00:00:08.000Z","requestId":"reqA4","message":{"usage":{"input_tokens":50,"cache_read_input_tokens":500,"cache_creation_input_tokens":25,"output_tokens":100}}}
 EOF
 
-# --- Session B: ai-title only (not "named") -------------------------------
 SID_B="bbbbbbbb-0000-0000-0000-000000000002"
 cat > "$SLUG_DIR/$SID_B.jsonl" <<EOF
 {"type":"ai-title","aiTitle":"Session-B-ai","sessionId":"$SID_B"}
@@ -67,7 +61,6 @@ cat > "$SLUG_DIR/$SID_B.jsonl" <<EOF
 {"type":"assistant","sessionId":"$SID_B","isSidechain":false,"timestamp":"2026-01-01T00:00:02.000Z","requestId":"reqB1","message":{"usage":{"input_tokens":1,"cache_read_input_tokens":2,"cache_creation_input_tokens":3,"output_tokens":4}}}
 EOF
 
-# --- Session C: fully unnamed ---------------------------------------------
 SID_C="cccccccc-0000-0000-0000-000000000003"
 cat > "$SLUG_DIR/$SID_C.jsonl" <<EOF
 {"type":"user","sessionId":"$SID_C","isSidechain":false,"timestamp":"2026-01-01T00:00:01.000Z","message":{"content":"hi"}}
@@ -76,41 +69,23 @@ EOF
 
 OUT="$(bash "$SCRIPT" "$ROOT")"
 
-# Session A: 3 main turns (duplicate reqA1 row counted once), wake 1/1/1,
-# main totals input=33 cache_read=303 cache_create=18 output=63; sub turn=1
-# input=50 cache_read=500 cache_create=25 output=100.
 assert_contains "$OUT" "| Session-A | test-slug | 11111111 | 3 | 33 | 303 | 18 | 63 | 1/1/1 | 1 |" "session A main row"
 assert_contains "$OUT" "| Session-A (subagents) | test-slug | 11111111 | 1 | 50 | 500 | 25 | 100 | - | - |" "session A subagent row"
 
-# Session B: ai-title used as name, single operator turn.
 assert_contains "$OUT" "| Session-B-ai | test-slug | n/a | 1 | 1 | 2 | 3 | 4 | 1/0/0 | 0 |" "session B row"
 
-# Session C: falls back to the sessionId prefix.
 assert_contains "$OUT" "| cccccccc | test-slug | n/a | 1 | 100 | 200 | 300 | 400 | 1/0/0 | 0 |" "session C row"
 
-# Grand total across all 3 sessions (main + sub):
-# A: 33+303+18+63 + 50+500+25+100 = 417 + 675 = 1092
-# B: 1+2+3+4 = 10
-# C: 100+200+300+400 = 1000
-# grand = 2102; attributed (named=true, session A only) = 1092
-# 1092*10000/2102 = 5195.05... round -> 5195 -> 51.95
 assert_contains "$OUT" "attributed 51.95 % of tokens to named sessions (main + subagent tokens combined)" "attributed percentage"
 
-# Total (subagents) row: only session A contributed sub tokens.
 assert_contains "$OUT" "| **total (subagents)** | | | 1 | 50 | 500 | 25 | 100 | | |" "total (subagents) row"
 
-# RED control: a deliberately wrong expectation must NOT be found in the
-# output -- proves the output itself isn't vacuously matching anything.
 red_hit=$(printf '%s' "$OUT" | grep -F "attributed 99.99 % of tokens to named sessions") || true
 if [ -n "$red_hit" ]; then
   echo "FAIL: RED control did not fail -- assertion harness is vacuous" >&2
   FAIL=1
 fi
 
-# RED control on the helper itself: prove
-# assert_contains can actually detect a missing needle, not just that grep
-# can. Runs in a subshell so its deliberate failure never leaks into the
-# real $FAIL.
 if ( FAIL=0
      assert_contains "$OUT" "this needle absolutely does not appear anywhere" "assert_contains self-test" >/dev/null 2>&1
      exit "$FAIL" ); then
@@ -118,15 +93,12 @@ if ( FAIL=0
   FAIL=1
 fi
 
-# --since filters out everything (all fixture rows predate the cutoff).
 OUT_SINCE="$(bash "$SCRIPT" "$ROOT" --since 2099-01-01T00:00:00)"
 assert_contains "$OUT_SINCE" "attributed 0 % of tokens to named sessions (main + subagent tokens combined)" "--since excludes all fixture rows"
 
-# --project filters to the given slug (no-op here, single slug, but must not error).
 OUT_PROJECT="$(bash "$SCRIPT" "$ROOT" --project test-slug)"
 assert_contains "$OUT_PROJECT" "Session-A" "--project keeps the matching slug"
 
-# --top limits the number of session groups shown.
 OUT_TOP1="$(bash "$SCRIPT" "$ROOT" --top 1)"
 assert_contains "$OUT_TOP1" "Session-A" "--top 1 keeps the highest-token session"
 top1_hit=$(printf '%s' "$OUT_TOP1" | grep -F "Session-B-ai") || true
@@ -135,12 +107,6 @@ if [ -n "$top1_hit" ]; then
   FAIL=1
 fi
 
-# --- Session D (separate root): real subagent-file layout
-# (<sessionId>/subagents/*.jsonl, isSidechain:true throughout)
-# plus a wake source set BEFORE the --since cutoff
-#     whose classification must still carry forward to an in-window turn
-#     (title/account/wake tracking must never be gated by --since,
-#     only the counted usage rows are). --------------------------------
 ROOT2="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution-2.XXXXXX")"
 SLUG_DIR2="$ROOT2/test-slug"
 SID_D="dddddddd-0000-0000-0000-000000000004"
@@ -157,11 +123,6 @@ cat > "$SLUG_DIR2/$SID_D/subagents/agent-1.jsonl" <<EOF
 {"type":"assistant","sessionId":"$SID_D","isSidechain":true,"timestamp":"2026-02-01T00:00:12.000Z","requestId":"reqDsub1","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":21,"cache_creation_input_tokens":22,"output_tokens":23}}}
 EOF
 
-# --- Session F (same root): an ORPHANED subagents/ directory -- its own
-#     top-level <sid>.jsonl does not exist (pruned/rotated), but the
-# subagents/ tree survives. Confirmed on this station: the
-# subagent directories must be discovered
-#     independently of the top-level file, not only alongside it. --------
 SID_F="ffffffff-0000-0000-0000-000000000006"
 mkdir -p "$SLUG_DIR2/$SID_F/subagents"
 cat > "$SLUG_DIR2/$SID_F/subagents/agent-1.jsonl" <<EOF
@@ -170,24 +131,13 @@ EOF
 
 trap 'rm -rf "$ROOT" "$ROOT2"' EXIT
 
-# The wake-setting user row (00:00:01) is itself BEFORE the cutoff (00:00:05)
-# and would be excluded from the counted window, but its "cs" classification
-# must still apply to the in-window assistant turn at 00:00:10.
 OUT_D="$(bash "$SCRIPT" "$ROOT2" --since 2026-02-01T00:00:05.000Z)"
 assert_contains "$OUT_D" "| Session-D | test-slug | n/a | 1 | 7 | 8 | 9 | 10 | 0/1/0 | 1 |" "session D wake carries across --since cutoff"
 assert_contains "$OUT_D" "| Session-D (subagents) | test-slug | n/a | 1 | 20 | 21 | 22 | 23 | - | - |" "session D real subagent-file layout is scanned"
 
-# Session F has no top-level file at all, so it is excluded by the
-# --since 00:00:05 cutoff run above (its row is at 00:00:01). Run unfiltered
-# to confirm the orphaned subagent directory is scanned regardless.
 OUT_F="$(bash "$SCRIPT" "$ROOT2")"
 assert_contains "$OUT_F" "| ffffffff (subagents) | test-slug | n/a | 1 | 30 | 31 | 32 | 33 | - | - |" "orphaned subagents/ dir (no sibling top-level file) is scanned"
 
-# --- Session E (separate root): --since has LESS fractional precision than
-# the transcript row -- a cutoff of
-#     "...:05Z" (implicitly .000) must not exclude a row at "...:05.500Z"
-#     just because "." sorts before "Z" in an un-normalized lexicographic
-#     compare. ------------------------------------------------------------
 ROOT3="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution-3.XXXXXX")"
 SLUG_DIR3="$ROOT3/test-slug"
 SID_E="eeeeeeee-0000-0000-0000-000000000005"
@@ -203,7 +153,6 @@ trap 'rm -rf "$ROOT" "$ROOT2" "$ROOT3"' EXIT
 OUT_E="$(bash "$SCRIPT" "$ROOT3" --since 2026-03-01T00:00:05Z)"
 assert_contains "$OUT_E" "| Session-E | test-slug | n/a | 1 | 1 | 1 | 1 | 1 | 1/0/0 | 0 |" "a lower-precision --since does not exclude a higher-precision in-window row"
 
-# --top rejects a negative value (a jq slice-from-the-end index, not a count).
 TOP_NEG_ERR="$(mktemp "${TMPDIR:-/tmp}/test-bank-attribution-top-neg.XXXXXX")"
 top_neg_rc=0
 bash "$SCRIPT" "$ROOT" --top -1 >/dev/null 2>"$TOP_NEG_ERR" || top_neg_rc=$?
@@ -214,11 +163,6 @@ fi
 assert_contains "$(cat "$TOP_NEG_ERR")" "non-negative integer" "--top -1 is rejected with a clear error"
 rm -f "$TOP_NEG_ERR"
 
-# --- Session G (separate root): a malformed transcript file alongside a good
-# one -- the good
-#     session's row must still print, and the run must exit nonzero and
-#     report on stderr that a transcript was skipped, so a caller cannot
-#     mistake a partial report for a complete one. ------------------------
 ROOT4="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution-4.XXXXXX")"
 SLUG_DIR4="$ROOT4/test-slug"
 SID_G="99999999-0000-0000-0000-000000000007"
@@ -244,23 +188,6 @@ assert_contains "$OUT_G" "| Session-G | test-slug | n/a | 1 | 5 | 6 | 7 | 8 | 1/
 assert_contains "$(cat "$BAD_ERR")" "skipped unreadable transcript" "a malformed transcript is reported on stderr, not silently dropped"
 rm -f "$BAD_ERR"
 
-# --- Session H (separate root): the real wake shapes the classifier must
-#     handle -- a cross-session message rendered as plain text ("Another
-#     Claude session sent a message:...", not the old literal
-#     "<cross-session-message" prefix), a monitor/task wake delivered as a
-#     `type:"attachment"` row (`attachment.type:"queued_command"`, not
-#     `type:"user"` text), a skill body inserted as a `type:"user"` row that
-#     must NOT overwrite the wake classification set by the actual triggering
-# row, a genuine operator-typed slash command carrying the
-#     same `<command-name>` prefix but with `isMeta` ABSENT that MUST reset
-# the wake to "op" (this supersedes the fixture row
-#     that pinned the bare-prefix text alone as sufficient to exclude a row;
-#     the real discriminator is isMeta, not the prefix), an injected
-#     command-body row carrying the same prefix WITH `isMeta:true` that must
-#     still be excluded, and the cross-session idle-notice text shape that
-# must classify as "mon". Also exercises the
-#     `first-resp-input` column (ask 2): only the FIRST response to each wake
-#     event counts. -----------------------------------------------------
 ROOT5="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution-5.XXXXXX")"
 SLUG_DIR5="$ROOT5/test-slug"
 SID_H="aaaa1111-0000-0000-0000-000000000009"
@@ -286,22 +213,8 @@ EOF
 trap 'rm -rf "$ROOT" "$ROOT2" "$ROOT3" "$ROOT4" "$ROOT5"' EXIT
 
 OUT_H="$(bash "$SCRIPT" "$ROOT5")"
-# turns: reqH1(op) reqH2(cs, Skill tool_use) reqH3(cs, skill-body row did NOT
-# reset wake) reqH4(mon, queued_command attachment) reqH5(op, genuine
-# operator slash command -- bare prefix, isMeta ABSENT, resets the wake)
-# reqH6(op, injected command body -- same prefix WITH isMeta:true, excluded,
-# wake stays op) reqH7(mon, cross-session idle notice text) ->
-# op/cs/mon = 3/2/2, input sum 100+5+7+9+11+13+15=160.
-# first-resp-input: only the FIRST response per wake event counts ->
-# op=100+11=111 (reqH1, then reqH5's operator wake is a NEW op event since
-# the wake had moved to mon in between; reqH6 is the second op response, not
-# counted), cs=5 (reqH2; reqH3 is the second cs response, not counted),
-# mon=9+15=24 (reqH4, then reqH7's idle-notice wake is a NEW mon event).
 assert_contains "$OUT_H" "| Session-H | test-slug | n/a | 7 | 160 | 0 | 0 | 0 | 3/2/2 | 0 | 111/5/24 |" "session H: rendered cross-session text, queued_command attachment, skill-body exclusion, isMeta-gated command-body exclusion vs genuine operator slash command, idle-notice classification, first-resp-input"
 
-# --- Session I (sixth root): --until closes the shift window. A shift is
-# [opened, closed), not "since opened". One turn before --since, one
-# inside, one exactly AT --until (excluded: the bound is exclusive), one after.
 ROOT6="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution-6.XXXXXX")" || exit 1
 SLUG_DIR6="$ROOT6/test-slug"
 SID_I="bbbb2222-0000-0000-0000-000000000010"
@@ -326,15 +239,12 @@ OUT_I="$(bash "$SCRIPT" "$ROOT6" --since 2026-06-01T10:00:05Z --until 2026-06-01
   || { echo "FAIL: --since/--until run exited non-zero" >&2; FAIL=1; }
 assert_contains "$OUT_I" "| Session-I | test-slug | n/a | 1 | 2 | 0 | 0 | 0 | 1/0/0 | 1 |" "--until: the turn before --since, the turn AT --until and the turn after are not counted"
 assert_contains "$OUT_I" "| Session-I (subagents) | test-slug | n/a | 1 | 16 | 0 | 0 | 0 | - | - |" "--until: a subagent turn after --until is not counted"
-# --until alone (no --since) bounds from the top.
 OUT_I2="$(bash "$SCRIPT" "$ROOT6" --until 2026-06-01T10:00:20Z 2>&1)" \
   || { echo "FAIL: --until run exited non-zero" >&2; FAIL=1; }
 assert_contains "$OUT_I2" "| Session-I | test-slug | n/a | 2 | 3 | 0 | 0 | 0 | 2/0/0 | 1 |" "--until without --since counts everything before the bound"
-# a malformed bound fails loudly, like --since
 if bash "$SCRIPT" "$ROOT6" --until yesterday >/dev/null 2>&1; then
   echo "FAIL: --until accepted a non-timestamp" >&2; FAIL=1
 fi
-# a window that closes before it opens is a caller bug, not an empty shift
 if bash "$SCRIPT" "$ROOT6" --since 2026-06-01T10:00:20Z --until 2026-06-01T10:00:05Z >/dev/null 2>&1; then
   echo "FAIL: --until before --since was accepted" >&2; FAIL=1
 fi

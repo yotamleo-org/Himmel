@@ -38,16 +38,12 @@ function stripCR(s) { return s.endsWith("\r") ? s.slice(0, -1) : s; }
  */
 export function claimTailSkippedRow(content, repoSlug, subjectLink, date) {
   const lines = content.split("\n");
-  // Case-insensitive: repoSlug is lowercased by repoSlugFromCanonical, but the
-  // row's slug is grepped from a Tech page's audit log whose casing is not
-  // guaranteed. Compare lowercased so a mixed-case row still matches.
   const prefix = `- [ ] ${repoSlug.toLowerCase()} `;
   for (let i = 0; i < lines.length; i++) {
     const bare = stripCR(lines[i]);
     if (!bare.toLowerCase().startsWith(prefix)) continue;
     const cr = lines[i].endsWith("\r") ? "\r" : "";
     const oldLine = lines[i];
-    // Flip checkbox + append the promotion note; keep the original tail intact.
     const newBare = bare.replace("- [ ] ", "- [x] ") + ` — promoted → ${subjectLink} (${date})`;
     const newLine = newBare + cr;
     const newLines = lines.slice(0, i).concat([newLine], lines.slice(i + 1));

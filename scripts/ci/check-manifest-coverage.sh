@@ -32,7 +32,6 @@ DEP="$ROOT/.github/dependabot.yml"
 MIN_DAYS=3
 MIN_SECONDS=$((MIN_DAYS * 86400))
 
-# prefix|reason — a manifest under a prefix is deliberately not watched.
 EXEMPT=(
   "marketplace/plugins/claude-hud|vendored tree, moves on a re-vendor (its VENDORED.md)"
   "marketplace/plugins/pstack/skills/statechart/scripts|pinned upstream vendor, moves only on re-vendor (pstack/VENDORED.md)"
@@ -42,8 +41,6 @@ EXEMPT=(
 failures=0
 err() { printf 'ERROR: %s\n' "$*"; failures=$((failures + 1)); }
 
-# Every updates entry sets labels: []: Dependabot's default labels fire a
-# labeled-event CI run per label, and those skipped runs shadow the green run.
 unlabeled=$(sed 's/^[[:space:]]*#.*$//' "$DEP" | awk '
   function flush() { if (n && !ok) print n "\t" eco }
   /^  - package-ecosystem:/ { flush(); n++; ok = 0; eco = $0; sub(/.*package-ecosystem:[ \t]*/, "", eco); gsub(/["\047 \t]/, "", eco); next }
@@ -55,7 +52,6 @@ while IFS=$'\t' read -r n eco; do
   err ".github/dependabot.yml: updates entry $n ($eco) must set labels: []"
 done <<< "$unlabeled"
 
-# eco<TAB>/dir for every watched directory, from `directory:` and `directories:`.
 watched=$(sed 's/^[[:space:]]*#.*$//' "$DEP" | awk '
   function clean(s) { sub(/[ \t]+#.*$/, "", s); gsub(/["\047 \t]/, "", s); return s }
   /^[ \t]*-[ \t]*package-ecosystem:/ { eco = $0; sub(/.*package-ecosystem:/, "", eco); eco = clean(eco); indirs = 0; next }
@@ -65,14 +61,13 @@ watched=$(sed 's/^[[:space:]]*#.*$//' "$DEP" | awk '
   indirs && !/^[ \t]*$/ { indirs = 0 }
 ')
 
-# Tracked files when the root is a git checkout, else every file (test trees).
 if [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$ROOT" ]; then # swallow-ok: not a git root means fall back to find
   files=$(git -C "$ROOT" ls-files) || { echo "manifest-coverage: git ls-files failed in $ROOT" >&2; exit 2; }
 else
   files=$(cd "$ROOT" && find . -type f -not -path '*/node_modules/*' -not -path './.git/*' | sed 's|^\./||') || { echo "manifest-coverage: file discovery failed in $ROOT" >&2; exit 2; }
 fi
 
-exempt_reason() { # <path> -> reason on stdout, rc 0 when exempt
+exempt_reason() {
   local e
   for e in "${EXEMPT[@]}"; do
     case "$1" in "${e%%|*}"/*) printf '%s\n' "${e#*|}"; return 0 ;; esac
@@ -82,8 +77,7 @@ exempt_reason() { # <path> -> reason on stdout, rc 0 when exempt
 
 has_file() { grep -qxF -- "$1" <<< "$files"; }
 
-# <dir>: the repo-relative directory, "" for the root.
-check_buffer() { # <eco> <dir>
+check_buffer() {
   local eco="$1" dir="$2" pre="${2:+$2/}" f v
   case "$eco" in
     npm)

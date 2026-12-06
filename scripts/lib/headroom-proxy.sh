@@ -19,7 +19,7 @@ _headroom_proxy_env_file_active() {
     local _envfile="$1/.env" _line _val
     [ -f "$_envfile" ] || return 1
     while IFS= read -r _line || [ -n "$_line" ]; do
-        _line="${_line%$'\r'}"   # tolerate CRLF .env files
+        _line="${_line%$'\r'}"
         case "$_line" in
             ''|'#'*) continue ;;
             'export '*) _val="${_line#export }" ;;

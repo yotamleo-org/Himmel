@@ -14,9 +14,6 @@
 #   1 — at least one case failed
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline, so a match under `set -o pipefail` can't be reported as a
-# pipeline failure (same helper as test-check-no-secrets.sh).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -42,7 +39,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# ── Case 1: fresh HOME (no target file) → created, both markers + payload ──
 echo "== Case 1: fresh HOME, no target file =="
 home1="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 target1="$home1/.claude/CLAUDE.md"
@@ -63,8 +59,6 @@ fi
 if grepq "$out1" -F "created"; then pass "create status line printed"; else fail "no create status line, got: $out1"; fi
 rm -rf "$home1"
 
-# ── Case 2: existing file, unrelated content → payload appended, original
-#            content preserved as an exact byte-for-byte prefix ──
 echo "== Case 2: existing file, unrelated content =="
 home2="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 mkdir -p "$home2/.claude"
@@ -91,7 +85,6 @@ fi
 if grepq "$out2" -F "appended"; then pass "append status line printed"; else fail "no append status line, got: $out2"; fi
 rm -f "$orig2" "$prefix2"
 
-# ── Case 3: re-run over case 2's result → byte-identical, skip line printed ──
 echo "== Case 3: re-run over an already-wired file =="
 before3="$(mktemp "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 cp "$target2" "$before3"
@@ -111,8 +104,6 @@ fi
 rm -f "$before3"
 rm -rf "$home2"
 
-# ── Case 4: heuristic — existing file has "Simplicity first" but no marker
-#            → left unchanged, heuristic skip line printed ──
 echo "== Case 4: heuristic match (hand-written principles, no marker) =="
 home4="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 mkdir -p "$home4/.claude"
@@ -136,10 +127,6 @@ fi
 rm -f "$before4"
 rm -rf "$home4"
 
-# ── Case 5: template has a BEGIN marker but no END marker → refuse.
-#            A sed range with an unmatched END address prints through EOF, so
-#            without the guard the whole rest of the template would be appended
-#            to the user's CLAUDE.md. ──
 echo "== Case 5: unterminated marker range is refused =="
 home5="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 bad_template="$home5/bad-template.md"
@@ -160,11 +147,6 @@ else
 fi
 rm -rf "$home5"
 
-# ── Case 6: two-target install -- adopt.sh calls
-#            wire_user_claude_md once per user-scope rule file (Claude Code's
-#            ~/.claude/CLAUDE.md AND Codex's ~/.codex/AGENTS.md) so a Codex
-#            adopter isn't left with the principles nowhere. Fresh HOME -> both
-#            created with the marker; re-run -> both byte-identical ──
 echo "== Case 6: two-target install (Claude CLAUDE.md + Codex AGENTS.md) =="
 home6="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 claude_target6="$home6/.claude/CLAUDE.md"
@@ -209,9 +191,6 @@ fi
 rm -f "$before6a" "$before6b"
 rm -rf "$home6"
 
-# ── Case 7: a real install records a provenance block row ──
-# Only a write that happened is recorded: not a dry run, not an idempotent
-# re-run. Runs in a subshell so the sourced provenance lib does not leak.
 echo "== Case 7: provenance block row =="
 home7="$(mktemp -d "${TMPDIR:-/tmp}/h3787.XXXXXX")"
 ledger7="$home7/prov/provenance.jsonl"
@@ -242,37 +221,21 @@ if [ "$(jq -r '[.op,.manifest_row,.marker,(.file_created|tostring)]|join(" ")' <
   pass "row: insert / user-claude-md / marker id / file_created=true"; else fail "row shape wrong: $row7"; fi
 rm -rf "$home7"
 
-# ── Case 8: an older himmel block between the markers is refreshed in place
-#            (u1), and a second run changes nothing (u2) ──
-echo "== Case 8: older block between the markers is refreshed in place =="
+echo "== Case 8: keep personalized marked text across repeated opt-in runs =="
 home8="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
-mkdir -p "$home8/.claude"
-target8="$home8/.claude/CLAUDE.md"
-head8="$home8/head.txt"; tail8="$home8/tail.txt"; want8="$home8/want.txt"
-printf '# my own notes\nbefore the block\n\n' > "$head8"
-printf '\nafter the block\nlast line\n' > "$tail8"
-{ cat "$head8"
-  printf '<!-- BEGIN %s -->\nan older principle line\n<!-- END %s -->\n' "$MARKER" "$MARKER"
-  cat "$tail8"; } > "$target8"
-sed -n "/<!-- BEGIN $MARKER -->/,/<!-- END $MARKER -->/p" "$TEMPLATE" > "$home8/block.txt"
-{ cat "$head8"; cat "$home8/block.txt"; cat "$tail8"; } > "$want8"
-
-out8="$(DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target8" 2>&1)"
-if cmp -s "$want8" "$target8"; then
-  pass "u1: block replaced by the template's, text outside the markers byte-identical"
-else
-  fail "u1: target is not head + template block + tail"
-fi
-if grepq "$out8" -F "refreshed"; then pass "refresh status line printed"; else fail "no refresh status line, got: $out8"; fi
-
-before8="$home8/before.txt"; cp "$target8" "$before8"
-out8b="$(DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target8" 2>&1)"
-if cmp -s "$before8" "$target8" && cmp -s "$want8" "$target8"; then pass "u2: second run changes nothing"; else fail "u2: second run CHANGED the file or the first never refreshed it"; fi
-if grepq "$out8b" -F "already present"; then pass "second run prints the skip line"; else fail "no skip line on second run, got: $out8b"; fi
+target8="$home8/CLAUDE.md"
+printf 'my notes\n<!-- BEGIN %s -->\nmy edited principle\n<!-- END %s -->\nmy footer\n' "$MARKER" "$MARKER" > "$target8"
+cp "$target8" "$home8/original"
+for dry in 1 0 0; do
+  out8=$(DRY_RUN="$dry" wire_user_claude_md "$TEMPLATE" "$target8" 2>&1)
+  if cmp -s "$target8" "$home8/original" && grepq "$out8" -F "$TEMPLATE"; then
+    pass "personalized block retained; template available to compare"
+  else
+    fail "opt-in replaced personal wording or did not name the template"
+  fi
+done
 rm -rf "$home8"
 
-# ── Case 9: heuristic-only target (u3) stays unchanged; the one advisory
-#            names the template path ──
 echo "== Case 9: heuristic-only target, advisory names the template =="
 home9="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home9/.claude"
@@ -284,7 +247,6 @@ if cmp -s "$before9" "$target9"; then pass "u3: heuristic-only target unchanged"
 if grepq "$out9" -F "$TEMPLATE"; then pass "u3: advisory names the template path"; else fail "u3: advisory does not name the template, got: $out9"; fi
 rm -rf "$home9"
 
-# ── Case 10: BEGIN without END (u4) is left unchanged ──
 echo "== Case 10: BEGIN marker with no END marker =="
 home10="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home10/.claude"
@@ -296,9 +258,6 @@ rc10=$?
 if [ "$rc10" -eq 0 ] && cmp -s "$before10" "$target10"; then pass "u4: BEGIN-without-END target unchanged"; else fail "u4: BEGIN-without-END target CHANGED or rc $rc10"; fi
 rm -rf "$home10"
 
-# ── Case 11: the callers (adopt.sh, himmel-update.sh) run under
-#             `set -euo pipefail`, so the append path of a marker-less target
-#             must survive errexit ──
 echo "== Case 11: marker-less target under set -euo pipefail =="
 home11="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home11/.claude"
@@ -319,15 +278,13 @@ grep -q "Use an older line" "$target11" || fail "case 11 setup: the older line w
 # shellcheck disable=SC1091
 ( set -euo pipefail; . "$LIB"; wire_user_claude_md "$TEMPLATE" "$target11" ) >/dev/null 2>&1
 rc11=$?
-if [ "$rc11" -eq 0 ] && ! grep -q "Use an older line" "$target11"; then
-  pass "refresh path survives errexit (rc 0, older line replaced)"
+if [ "$rc11" -eq 0 ] && grep -q "Use an older line" "$target11"; then
+  pass "personal edit survives a repeat opt-in under errexit"
 else
-  fail "refresh path died or did not refresh under errexit (rc $rc11)"
+  fail "repeat opt-in changed personal text or failed under errexit (rc $rc11)"
 fi
 rm -rf "$home11"
 
-# ── Case 12: prose that merely quotes the marker text inside a line is not a
-#             marker line -- the refresh must not overwrite it ──
 echo "== Case 12: quoted marker text in prose is not a block =="
 home12="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home12/.claude"
@@ -342,13 +299,11 @@ if cmp -s "$orig12" "$prefix12"; then pass "quoting prose kept byte-identical"; 
 if grep -qx "<!-- BEGIN $MARKER -->" "$target12" && grep -qx "<!-- END $MARKER -->" "$target12"; then pass "the block was still appended after the quoting prose"; else fail "quoting prose suppressed the install"; fi
 rm -rf "$home12"
 
-# ── Case 13: a read-only target is the operator's choice -- the refresh
-#             refuses, loudly, and leaves it exactly as it was ──
 echo "== Case 13: read-only target is refused and left unchanged =="
 home13="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home13/.claude"
 target13="$home13/.claude/CLAUDE.md"
-printf 'head\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$target13"
+printf 'my read-only instructions\n' > "$target13"
 before13="$home13/before.txt"; cp "$target13" "$before13"
 chmod 444 "$target13"
 if [ -w "$target13" ]; then
@@ -357,16 +312,13 @@ else
   out13="$(DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target13" 2>&1)"
   rc13=$?
   chmod 644 "$target13"
-  if [ "$rc13" -ne 0 ] && cmp -s "$before13" "$target13"; then pass "unwritable target: non-zero rc, target unchanged"; else fail "unwritable target: rc $rc13 or target changed"; fi
+  if [ "$rc13" -eq 0 ] && cmp -s "$before13" "$target13"; then pass "unwritable target: personal file kept, target unchanged"; else fail "unwritable target: rc $rc13 or target changed"; fi
   if grepq "$out13" -F "$target13"; then pass "the refusal names the target"; else fail "no message naming the target, got: $out13"; fi
 fi
 chmod 644 "$target13"
 rm -rf "$home13"
 
-# ── Cases 14-16: the block is only refreshed when the SAME grammar the uninstall
-#                 side uses (unwire-user-claude-md.sh) can tell it from text; any
-#                 doubt leaves the file byte-identical and prints one advisory ──
-refuse_row() { # <label> <printf-format> <args...>: the target must stay byte-identical
+refuse_row() {
   local label="$1" fmt="$2" h t o out rc; shift 2
   h="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
   mkdir -p "$h/.claude"; t="$h/.claude/CLAUDE.md"; o="$h/orig.txt"
@@ -386,49 +338,99 @@ echo "== Case 16: CRLF marker lines are refused =="
 refuse_row "CRLF markers" 'top\r\n<!-- BEGIN %s -->\r\nold\r\n<!-- END %s -->\r\nbottom\r\n' "$MARKER" "$MARKER"
 
 # ── Case 17: a closed fence quoting both markers BEFORE the real block: the quote
-#             is text, only the real block is refreshed ──
-echo "== Case 17: closed fenced quote before the real block =="
+#             and the personal block are both kept ──
+echo "== Case 17: closed fenced quote before the personal block =="
 home17="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home17/.claude"
 target17="$home17/.claude/CLAUDE.md"
 # shellcheck disable=SC2016 # the backticks are literal fence characters
 printf 'how to wire it:\n```\n<!-- BEGIN %s -->\nquoted\n<!-- END %s -->\n```\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\nbottom\n' "$MARKER" "$MARKER" "$MARKER" "$MARKER" > "$target17"
+cp "$target17" "$home17/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target17" >/dev/null 2>&1
-if grep -q '^quoted$' "$target17" && ! grep -q '^old$' "$target17" && [ "$(tail -n 1 "$target17")" = bottom ]; then
-  pass "fenced quote kept, real block refreshed, text below kept"
+if cmp -s "$home17/before" "$target17"; then
+  pass "fenced quote kept, personal block kept, text below kept"
 else
   fail "fenced-quote target not handled as expected"
 fi
 rm -rf "$home17"
 
-# ── Case 18: the refresh keeps the target's mode and a symlink to it ──
-echo "== Case 18: mode and symlink survive the refresh =="
+# ── Case 18: opt-in keeps the target's mode and a symlink to it ──
+echo "== Case 18: mode and symlink survive opt-in =="
 home18="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home18/.claude" "$home18/dotfiles"
 real18="$home18/dotfiles/CLAUDE.md"
 link18="$home18/.claude/CLAUDE.md"
-printf 'head\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$real18"
+printf 'My private dotfile rules.\n' > "$real18"
 chmod 640 "$real18"
 ln -s "$real18" "$link18"
+cp "$real18" "$home18/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$link18" >/dev/null 2>&1
-if [ -L "$link18" ] && ! grep -q '^old$' "$real18"; then pass "symlink kept, the file it points at is refreshed"; else fail "symlink replaced or file not refreshed"; fi
+if [ "$(readlink "$link18")" = "$real18" ] && cmp -s "$home18/before" "$real18"; then pass "symlink kept, the file it points at is unchanged"; else fail "symlink or original text changed"; fi
 if [ -n "$(find "$real18" -prune -perm 640)" ]; then pass "mode 640 preserved"; else fail "mode changed"; fi
 rm -rf "$home18"
 
-# ── Case 19: a target that is only the block (BEGIN on line 1) is refreshed ──
 echo "== Case 19: block starts on line 1 =="
 home19="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home19/.claude"
 target19="$home19/.claude/CLAUDE.md"
 printf '<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$target19"
+cp "$target19" "$home19/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target19" >/dev/null 2>&1
 rc19=$?
-if [ "$rc19" -eq 0 ] && ! grep -q '^old$' "$target19" && [ "$(head -n 1 "$target19")" = "<!-- BEGIN $MARKER -->" ] && [ "$(tail -n 1 "$target19")" = tail ]; then
-  pass "line-1 block refreshed, text below kept"
+if [ "$rc19" -eq 0 ] && cmp -s "$home19/before" "$target19"; then
+  pass "line-1 block kept, text below kept"
 else
-  fail "line-1 block not refreshed (rc $rc19)"
+  fail "line-1 block changed (rc $rc19)"
 fi
 rm -rf "$home19"
+
+gemini_home_cases() (
+  local fixture gemini_tpl target
+  fixture=$(. "$SCRIPT_DIR/lib/himmel-tmp.sh" && himmel_tmp_mkdir user-gemini-md) || exit 1
+  trap 'rm -rf "$fixture"' EXIT
+  export HOME="$fixture/home" T3CODE_HOME="$fixture/t3" PATH="$fixture/bin:/usr/bin:/bin"
+  mkdir -p "$HOME" "$fixture/bin" || exit 1
+  gemini_tpl="$TEMPLATE"
+  target="$HOME/.gemini/GEMINI.md"
+  wire_user_gemini_md "$gemini_tpl" && [ ! -e "$HOME/.gemini" ] || exit 1
+  printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/gemini" && chmod +x "$fixture/bin/gemini" || exit 1
+  DRY_RUN=1 wire_user_gemini_md "$gemini_tpl" && [ ! -e "$target" ] || exit 1
+  mkdir "$HOME/.gemini" && echo 'personal preference' > "$target" || exit 1
+  DRY_RUN=0 wire_user_gemini_md "$gemini_tpl" && cp "$target" "$fixture/installed" || exit 1
+  DRY_RUN=0 wire_user_gemini_md "$gemini_tpl" && cmp -s "$target" "$fixture/installed" || exit 1
+  [ "$(grep -c "<!-- BEGIN $MARKER -->" "$target")" = 1 ] && grep -Fxq 'personal preference' "$target" || exit 1
+  . "$REPO_ROOT/scripts/t3/harness-setup.sh"
+  if harness_setup antigravity; then exit 1; fi
+  mkdir -p "$T3CODE_HOME/userdata/providers/antigravity" && harness_setup antigravity || exit 1
+  mv "$target" "$HOME/.gemini/AGENTS.md" && wire_user_gemini_md "$gemini_tpl" && [ ! -e "$target" ] || exit 1
+  rm "$HOME/.gemini/AGENTS.md" && ln -s "$fixture/missing" "$target" || exit 1
+  wire_user_gemini_md "$gemini_tpl" && [ ! -e "$fixture/missing" ] && [ -L "$target" ]
+)
+if gemini_home_cases; then pass "Gemini user install detects its host and preserves personal files"; else fail "Gemini user install"; fi
+
+partial_write_cases() (
+  local work target
+  work=$(. "$SCRIPT_DIR/lib/himmel-tmp.sh" && himmel_tmp_mkdir user-rule-write) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  target="$work/GEMINI.md"
+  # shellcheck disable=SC2329,SC2059  # the writer invokes this short-write stub; other calls forward to the builtin
+  printf() {
+    if [[ "${2:-}" == "<!-- BEGIN $MARKER -->"* ]]; then
+      builtin printf 'partial block'
+      return 1
+    fi
+    builtin printf "$@"
+  }
+  if wire_user_claude_md "$TEMPLATE" "$target" || [ -e "$target" ]; then exit 1; fi
+  echo 'personal preference' > "$target"
+  cp "$target" "$work/before" || exit 1
+  if wire_user_claude_md "$TEMPLATE" "$target"; then exit 1; fi
+  cmp -s "$target" "$work/before" || exit 1
+  unset -f printf
+  { cat "$work/before" && printf '\n' && sed -n "/<!-- BEGIN $MARKER -->/,/<!-- END $MARKER -->/p" "$TEMPLATE"; } > "$work/expected" || exit 1
+  wire_user_claude_md "$TEMPLATE" "$target" && cmp -s "$work/expected" "$target"
+)
+if partial_write_cases; then pass "a failed write leaves creation and append retryable"; else fail "partial user-rule write reached the destination"; fi
 
 # Final tally
 if [ "$failures" -eq 0 ]; then

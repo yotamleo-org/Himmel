@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -35,9 +36,6 @@ import type { VersionLines } from '../release/lines.js';
 import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
-
-// `jira release <sub>`: the CLI face of the release engine.
-// Callers in other languages read `jira release state <R> --json`.
 
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
   async fixVersions(key) {
@@ -134,7 +132,6 @@ export function ctxFor(release: string, mirrorRoot?: string): Ctx {
   if (!/^[A-Za-z0-9._-]+$/.test(release) || release === '.' || release === '..') throw new Error(`release: bad release name '${release}'`);
   const dir = releaseDir(release);
   const keyPath = releaseKeyPath(release);
-  // A test run never writes the operator's live release state.
   for (const p of process.env.VITEST ? [dir, keyPath] : []) {
     if (!underTmp(p)) throw new Error(`release: ${p} is outside the temp dir under vitest; set HIMMEL_RELEASE_STATE_DIR and HIMMEL_RELEASE_KEY_DIR`);
   }
@@ -275,7 +272,6 @@ export function renderState(s: StateOut, budgets: Record<string, number> = {}): 
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-// The owner/name of this checkout's origin remote, or null: the slug the repair's gh lookups name.
 function originSlug(): string | null {
   const r = spawnSync('git', ['-C', repoRoot, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10_000 });
   const slug = r.status === 0 ? r.stdout.trim().replace(/(\.git)?\/?$/, '').replace(/^.*[:/]([^:/]+\/[^:/]+)$/, '$1') : '';
@@ -316,14 +312,24 @@ export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT
   }
 }
 
+const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'reply-readback.sh');
+
+export function runReadbackGate(script = readbackScript()): void {
+  const hookRunner = createRequire(import.meta.url)(join(repoRoot, 'scripts', 'hooks', 'run-hook-with-bash.js')) as { resolveBash: () => string | null };
+  const bash = hookRunner.resolveBash();
+  if (!bash) throw new Error('release operator spec: the read-back gate cannot run (no usable bash); no record written');
+  const r = spawnSync(bash, [script, 'gate'], { encoding: 'utf8', timeout: 30_000, shell: false });
+  if (r.status === 0) return;
+  const why = r.error ? r.error.message : r.signal ? `killed by ${r.signal}` : `exit ${r.status}`;
+  throw new Error(`release operator spec: the operator read-back gate refused (${why}); no record written\n${(r.stderr ?? '').trim()}`.trimEnd());
+}
+
 export const SPEC_CC_TIMEOUT_MS = 60_000;
 
 export interface SpecCopyArgs { oid: string; keys: string; spec: string; sha: string; page: string }
 
 const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'spec-cc.sh');
 
-// The minerva page of a signed row, only when the row's SPEC verdict seals it (CONTENT-SHA256 <sha> <page>) and
-// the page on disk still hashes to that sha; null otherwise, and the copy goes as a text line.
 export function sealedPage(row: { spec_path?: string | null; verdicts?: Array<{ path: string; sha256: string }> }): string | null {
   if (!row.spec_path) return null;
   const page = row.spec_path.replace(/\.md$/, '.html');
@@ -348,7 +354,6 @@ export function runSpecCopy(a: SpecCopyArgs, timeoutMs = SPEC_CC_TIMEOUT_MS): nu
     console.error(`release: ${seam} is set outside a test fixture (HIMMEL_TEST_FIXTURE is not 1); the spec copy is not sent`);
     return 1;
   }
-  // GNU timeout signals its whole process group, so a send the script started (bun, the sender) dies with it; spawnSync's own timeout reaches only bash.
   const args = [specCopyScript(), a.oid, a.keys, a.spec, a.sha, a.page];
   const opts = { stdio: ['ignore', 'inherit', 'inherit'] as ['ignore', 'inherit', 'inherit'], timeout: timeoutMs + 5_000, killSignal: 'SIGKILL' as const };
   const bounded = spawnSync('timeout', ['-k', '2', String(timeoutMs / 1000), 'bash', ...args], opts);
@@ -374,7 +379,6 @@ export function judgeFor(_ctx: Ctx): Judge {
   return doorJudge;
 }
 
-// The budget lives on the Jira version; an unreachable Jira shows the count alone.
 async function admissionBudgets(versions: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const project = projectKey();
@@ -384,7 +388,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
       const budget = admissionBudget(known.find((k) => k.name === v)?.description);
       if (budget !== undefined) out[v] = budget;
     }
-  } catch { /* count only */ }
+  } catch { }
   return out;
 }
 
@@ -423,7 +427,7 @@ function refuseTestWrite(verb: string): void {
   try {
     root = releaseRoot();
   } catch {
-    return; // the verb reports the unset state itself
+    return;
   }
   const r = spawnSync('bash', [TEST_RUN_GUARD, 'check', `jira-release-${verb}`, root], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 77) throw new Error(`release ${verb}: refused, nothing was written`);
@@ -448,12 +452,10 @@ const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run']);
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
   rel.hook('preAction', (_release, action) => {
-    // leaks reads unless --comment is set: that posts a real Jira comment and updates the breadcrumb state.
     const verb = action.name();
     const postsToJira = action.parent === rel
       && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    // repair reads unless --apply is set: that files requests and writes ledger rows, so it is read-only by option, not by verb.
     const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
@@ -642,8 +644,6 @@ export function registerRelease(program: Command): void {
         await neverOut(ctx, o.key, ver(o.to));
         Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
       }
-      // An out-of-version approval is work permission only (the repair's work check reads it); it files no placement and is no authority for one.
-      // A placement is queued, or refused, by the same checks with or without it.
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');
       const row = { verb: o.verb as Verb, key: o.key, from_v: ver(o.from), to_v: ver(o.to), why: o.why };
@@ -688,7 +688,6 @@ export function registerRelease(program: Command): void {
       const ctx = ctxFor(release);
       const r = withdraw(ctx, o);
       console.log(`WITHDRAWN ${r.req} (${r.state}): ${r.reason}`);
-      // Withdraw is ledger-only; an INTAKE's proposal ends here, so its proposed-* label goes. The request is already withdrawn if this throws.
       if (r.verb === 'INTAKE') await clearProposedLabels(ctx.jira, r.key);
     });
 
@@ -720,7 +719,6 @@ export function registerRelease(program: Command): void {
     .action(async (release: string, o: { doc?: string; mirrorRoot?: string }) => {
       const ctx = ctxFor(release, o.mirrorRoot);
       const stop = new AbortController();
-      // With its last listener gone, Node restores the default action, so a second signal kills as before.
       const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGHUP'];
       const onSignal = (sig: NodeJS.Signals) => {
         for (const s of signals) process.off(s, onSignal);
@@ -926,6 +924,7 @@ export function registerRelease(program: Command): void {
       if (o.signer === 'chief' && (o.verbatimFile === undefined || o.words !== undefined)) {
         throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file, not --words');
       }
+      runReadbackGate();
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes,
         ...(o.signer === 'operator'
@@ -975,8 +974,9 @@ export function registerRelease(program: Command): void {
     .requiredOption('--keys <list>', 'Comma-separated keys the bypass covers')
     .requiredOption('--decision <n>', 'Operator decision number')
     .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .action((release: string, o: { keys: string; decision: string; verbatimFile: string }) => {
-      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim() });
+    .option('--waive-spec', 'The operator waives the signed-spec requirement for these keys')
+    .action((release: string, o: { keys: string; decision: string; verbatimFile: string; waiveSpec?: boolean }) => {
+      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), waiveSpec: o.waiveSpec });
       console.log(`${r.id} core-bypass for ${(r.keys ?? []).join(', ')}`);
     });
   operator.command('out-of-version <release>')

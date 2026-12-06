@@ -11,13 +11,13 @@ index 0fd78b3d9..1ea4f0e2c 100755
                  word+="$c$nx"; have=1; i=$((i + 2)); continue ;;
 -            # ponytail: splits on CR where bash does not (safe direction: a
 -            # bash word still starts with its first sub-token, so a leading
-+            # HIMMEL-5034: split on bash's IFS word separators (space, tab,
++            # ACME-5034: split on bash's IFS word separators (space, tab,
 +            # newline); FF, VT and U+2028 are word bytes to bash, so a root
 +            # walk needs a real separator.
 +            # ponytail: also splits on CR where bash does not (safe direction:
 +            # a bash word still starts with its first sub-token, so a leading
              # flag stays visible); revisit when any flag check relies on a
-             # word's END or suffix rather than its prefix (HIMMEL-3886).
+             # word's END or suffix rather than its prefix (ACME-3886).
 -            [[:space:]])
 +            " "|$'\t'|$'\n'|$'\r')
                  if [ "$have" -eq 1 ]; then
@@ -28,16 +28,16 @@ index 0fd78b3d9..1ea4f0e2c 100755
      *)
          while IFS= read -r seg; do
 -            seg="${seg#"${seg%%[![:space:]]*}"}"   # ltrim
-+            seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only (HIMMEL-5034)
++            seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only (ACME-5034)
              [ -z "$seg" ] && continue
              if segment_is_rootwalk_find "$seg"; then
-                 emit_deny "a root-anchored find with no -maxdepth walks the WHOLE disk and can outlive its parent for 20+ minutes in headless/cadence sessions, where the fall-through prompt is unattended (HIMMEL-2121). Use the Glob tool, or scope it to a repo-rooted directory: find <dir> ... -maxdepth N. One-run bypass: set FIND_ROOTWALK_OK=1 in the LAUNCHING shell."
+                 emit_deny "a root-anchored find with no -maxdepth walks the WHOLE disk and can outlive its parent for 20+ minutes in headless/cadence sessions, where the fall-through prompt is unattended (ACME-2121). Use the Glob tool, or scope it to a repo-rooted directory: find <dir> ... -maxdepth N. One-run bypass: set FIND_ROOTWALK_OK=1 in the LAUNCHING shell."
 @@ -1889,7 +1892,7 @@ ql_unquoted_sep=0
  case "$SCAN_MASK" in *';'*|*'|'*|*'&'*|*$'\n'*) ql_unquoted_sep=1 ;; esac
  ql_segs=0; ql_only=""
  while IFS= read -r seg; do
 -    seg="${seg#"${seg%%[![:space:]]*}"}"   # ltrim
-+    seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only, same as the root-walk loop (HIMMEL-5034)
++    seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only, same as the root-walk loop (ACME-5034)
      [ -z "$seg" ] && continue
      ql_segs=$((ql_segs + 1)); ql_only="$seg"
  done <<EOF
@@ -46,7 +46,7 @@ index 0fd78b3d9..1ea4f0e2c 100755
  all_safe=1
  while IFS= read -r seg; do
 -    seg="${seg#"${seg%%[![:space:]]*}"}"   # ltrim
-+    seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only, same as the root-walk loop (HIMMEL-5034)
++    seg="${seg#"${seg%%[! $'\t']*}"}"   # ltrim space/tab only, same as the root-walk loop (ACME-5034)
      [ -z "$seg" ] && continue
      if ! segment_is_safe "$seg"; then all_safe=0; break; fi
  done <<EOF
@@ -58,7 +58,7 @@ index 60466c98c..8bde24155 100755
  assert "find / VT DENY"                       DENY  "$(decide "$(j_bash "find / -name x${VT}")")"
  assert "find / U+2028 bypass still PASS"      PASS  "$(FIND_ROOTWALK_OK=1 decide "$(j_bash "find / -name x${LS}")")"
  assert "find / maxdepth U+2028 PASS"          PASS  "$(decide "$(j_bash "find / -maxdepth 2 -name x${LS}")")"
-+# HIMMEL-5034 (judge j2194 on HIMMEL-4967): bash splits words on space, tab and
++# ACME-5034 (judge j2194 on ACME-4967): bash splits words on space, tab and
 +# newline only, so a FF/VT/U+2028 inside the keyword or in place of the space
 +# makes ONE word (command not found), never a root walk. No DENY for these.
 +TB=$'\t'
@@ -70,7 +70,7 @@ index 60466c98c..8bde24155 100755
 +assert "find U+2028 / is one word PASS"        PASS  "$(decide "$(j_bash "find${LS}/ -name x")")"
 +assert "for-loop FF find / is one word PASS"   PASS  "$(decide "$(j_bash "for f in a; do ${FF}find / -name x; done")")"
 +assert "tab-separated find / still DENY"       DENY  "$(decide "$(j_bash "find${TB}/ -name x")")"
-+# Judge j2231a on HIMMEL-5034: the queue-lock and all-segments-safe ltrims must
++# Judge j2231a on ACME-5034: the queue-lock and all-segments-safe ltrims must
 +# agree with the root-walk one. A POSIX [[:space:]] ltrim strips U+2029/U+2002/
 +# U+3000 in a UTF-8 locale, so a led `find /` went DENY to ALLOW. Never ALLOW.
 +PS=$'\xe2\x80\xa9'

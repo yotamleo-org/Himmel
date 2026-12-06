@@ -50,9 +50,7 @@ _stall_clear() {
   [ -z "$_reason_file" ] || rm -f "$_reason_file"
 }
 
-# pre-commit prints `- hook id: <id>` per failing hook; a hook that reports the
-# file says `In <file> line N:` (shellcheck) or `File: <file>` (gitleaks).
-_refused_files() { # <captured output>: every file the hooks named, one per line
+_refused_files() {
   printf '%s\n' "$1" | sed -n -e 's/^In \(.*\) line [0-9]*:$/\1/p' -e 's/^File:[[:space:]]*//p'
 }
 _refusal_reason() {
@@ -65,7 +63,7 @@ _refusal_reason() {
   fi
   printf '%s' "${r:-none reported}"
 }
-_stall_reason() { # <captured output>: record `<hook>:<first file>` for vault-status.sh
+_stall_reason() {
   local hook file
   hook="$(printf '%s\n' "$1" | sed -n 's/^- hook id: //p' | head -n1)"
   file="$(_refused_files "$1" | head -n1)"
@@ -73,8 +71,7 @@ _stall_reason() { # <captured output>: record `<hook>:<first file>` for vault-st
   printf '%s:%s\n' "${hook:-none}" "${file:-none}" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
 }
 
-# Browser-profile / tool state that never belongs in a vault.
-_tool_state() { # <repo-relative path>
+_tool_state() {
   case "/$1" in
     */Default/Preferences | */Default/Secure\ Preferences | */Local\ State | \
       */Default/Cache/* | */Default/Code\ Cache/* | */Default/GPUCache/* | */Default/*-journal) return 0 ;;
@@ -82,16 +79,14 @@ _tool_state() { # <repo-relative path>
   return 1
 }
 
-# Heal a refusal caused only by new tool-state files: unstage them and move them
-# out of the vault. Returns 0 when something was quarantined, 1 otherwise.
-_heal_tool_state() { # <captured output of the refused commit>
+_heal_tool_state() {
   local refused f stamp dest n=0
   local -a move=()
   refused="$(_refused_files "$1")"
   [ -n "$refused" ] || return 1
   while IFS= read -r f; do
     _tool_state "$f" || return 1
-    ! git cat-file -e "HEAD:$f" 2>/dev/null || return 1 # a tracked file is not ours to move
+    ! git cat-file -e "HEAD:$f" 2>/dev/null || return 1
   done <<EOF
 $refused
 EOF
@@ -148,8 +143,6 @@ _operation_in_progress() {
     git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1
 }
 
-# Called with the refused commit's captured output. Records the episode's start,
-# and once it is older than the threshold alerts through LUNA_VAULT_ALERT_CMD.
 _stall_note() {
   local out="$1" now first="" alerted="" thr hook file msg
   now="$(date +%s)"
@@ -166,7 +159,7 @@ _stall_note() {
 
   thr="${LUNA_VAULT_STALL_THRESHOLD_MIN:-30}"
   case "$thr" in '' | *[!0-9]*) thr=30 ;; esac
-  thr=$((10#$thr)) # a zero-padded value (08) is decimal, not an invalid octal
+  thr=$((10#$thr))
   [ $((now - first)) -ge $((thr * 60)) ] || return 0
 
   hook="$(printf '%s\n' "$out" | sed -n 's/^- hook id: //p' | head -n1)"
@@ -269,7 +262,6 @@ EOF
   exit "$rc"
 }
 
-# --- flag gate (default OFF) -------------------------------------------------
 _flag="$(printf '%s' "${LUNA_VAULT_AUTOSYNC:-}" | tr '[:upper:]' '[:lower:]')"
 case "$_flag" in
   1 | true | on | yes) ;;
@@ -279,7 +271,6 @@ case "$_flag" in
     ;;
 esac
 
-# Resolve repo root (works from anywhere in the vault).
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   log "not inside a git repo — nothing to sync."
   exit 0
@@ -289,30 +280,20 @@ _stall_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-stall"
 _reason_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-reason"
 _push_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-push-stall"
 
-# github-sync races this script's own commits — both stage,
-# commit and push the same vault on their own schedules. Mutually exclusive;
-# refuse to run rather than let two writers fight over the same tree.
 if [ -f "$REPO_ROOT/.obsidian/community-plugins.json" ] && grep -q '"github-sync"' "$REPO_ROOT/.obsidian/community-plugins.json"; then
   log "github-sync is enabled in this vault — refusing to run (both commit the same tree, so they are mutually exclusive). Disable one of the two sync mechanisms."
   exit 0
 fi
 
-# ON requires a remote — autosync's whole job is to push. No remote → no-op.
 if [ -z "$(git remote)" ]; then
   log "enabled but no remote is configured — nothing to push (no-op)."
   exit 0
 fi
 
-# Nothing staged/unstaged/untracked → nothing to do.
 if [ -z "$(git status --porcelain)" ]; then
   _done_nothing_to_commit "working tree clean — nothing to commit."
 fi
 
-# The commit lands on `main` (a vault is single-writer by design); the
-# worktree-isolation guard requires the `.single-writer` marker for that.
-# Enabling LUNA_VAULT_AUTOSYNC is the operator's explicit opt-in to autosync,
-# so ensure the marker exists — a clone WITH a remote won't have one (setup
-# leaves clones as-is), and without it this commit would be hard-blocked.
 if [ ! -f "$REPO_ROOT/.single-writer" ]; then
   touch "$REPO_ROOT/.single-writer"
   log "created .single-writer (autosync commits to main; the flag is your opt-in)."
@@ -326,7 +307,6 @@ if _operation_in_progress; then
   exit 1
 fi
 
-# Stage the whole vault — its content is the product.
 if ! _stage_all; then
   log "staging failed — NOT committing or pushing." >&2
   exit 1
@@ -335,17 +315,6 @@ if _nothing_staged; then
   _done_nothing_to_commit "nothing to commit outside the PR lane — no-op."
 fi
 
-# Commit THROUGH pre-commit (NEVER --no-verify): the gitleaks/secret hooks are
-# the egress guard. A blocked commit (e.g. an API key slipped in) exits non-zero
-# here, and because the push below is gated on this success, nothing leaves.
-#
-# A pre-commit AUTO-FIXER (e.g. end-of-file-fixer on a staged code/config file) may
-# modify a staged file, which aborts the commit and leaves the tree dirty — at a
-# glance indistinguishable from a real block. So retry ONCE: re-stage the fixer's
-# changes and commit again. A genuine gitleaks/secret rejection survives both
-# passes (gitleaks never auto-fixes, so the second commit fails too) and still
-# aborts the push — the egress guard is fully preserved.
-# The output is captured so a stall alert can name the hook and file, then shown.
 _commit_out=""
 _commit() {
   local rc
@@ -358,7 +327,6 @@ if ! _commit; then
   if [ -z "$(git status --porcelain)" ]; then
     _done_nothing_to_commit "nothing to commit after hooks ran — no-op."
   fi
-  # A hook auto-fixed files — re-stage and retry once.
   if ! _stage_all; then
     log "staging failed — NOT committing or pushing." >&2
     exit 1
@@ -367,7 +335,6 @@ if ! _commit; then
     if _nothing_staged; then
       _done_nothing_to_commit "nothing to commit after retry — no-op."
     fi
-    # Tool state only (a browser profile)? Quarantine it and commit the rest, once.
     _blocked=1
     if _heal_tool_state "$_commit_out"; then
       if _nothing_staged; then

@@ -13,8 +13,6 @@
 
 _CM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/project-mode.sh"
 
-# _cm_resolve <root> <fn> [VAR=value] -- the resolver's answer (or its refusal
-# on stderr, rc 2) in <root>, with an optional candidate set by env.
 _cm_resolve() {
     local root="$1" fn="$2"
     shift 2
@@ -23,7 +21,6 @@ _cm_resolve() {
     (cd "$root" && { [ $# -eq 0 ] || export "$@"; } && . "$_CM_LIB" && $fn)
 }
 
-# _cm_ask <root> <key> <var> <fn> <choices> -- one prompt, one write at most.
 _cm_ask() {
     local root="$1" key="$2" var="$3" fn="$4" choices="$5" cur def ans msg
     cur=$(git -C "$root" config --get "himmel.$key" 2>/dev/null) || cur=""

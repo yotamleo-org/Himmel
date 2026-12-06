@@ -4,5 +4,5 @@
   "baseRefName": "main",
   "mergeStateStatus": "BLOCKED",
   "reviewDecision": null,
-  "source": "HIMMEL-3788: a force_all_os dispatch run posts a failing same-named shell-unit (ubuntu-latest) at the PR head, shadowing the required check"
+  "source": "a force_all_os dispatch run posts a failing same-named shell-unit (ubuntu-latest) at the PR head, shadowing the required check"
 }

@@ -85,18 +85,9 @@ set -uo pipefail
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/bridge-persistence-test.XXXXXX") || exit 1
 [ -n "$WORK" ] || exit 1
-# physical path: provenance ledger rows carry realpaths (macOS /tmp -> /private/tmp)
 WORK=$(cd "$WORK" && pwd -P) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-# to_node_path <path>: every path handed to `node` (as a require() arg or an
-# env var it later fs.*/path.joins) must be Windows-native on Windows: MSYS
-# `mktemp`/`pwd` output (/c/Users/...) is NOT resolvable by node's own module
-# loader or fs calls on native Windows Node, even though bash itself accepts
-# it fine (MODULE_NOT_FOUND / silently-wrong fs paths otherwise). `cygpath -m`
-# (Git Bash) gives a mixed forward-slash Windows path node accepts; a no-op
-# pass-through on real POSIX hosts, where cygpath doesn't exist and isn't
-# needed.
 to_node_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }

@@ -1,4 +1,4 @@
-# Pre-fix reconstruction of HIMMEL-1776 instance 2 (scripts/graphify/
+# Pre-fix reconstruction of fail-open instance 2 (scripts/graphify/
 # refresh-graph-map.sh, provider resolution). An unresolvable endpoint host
 # fell through the case arm to the "anthropic-custom" sentinel, which then
 # reached the egress-matrix eval — where a wildcard cell matched it and the

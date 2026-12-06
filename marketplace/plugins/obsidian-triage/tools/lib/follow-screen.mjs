@@ -84,7 +84,6 @@ export function screenDossier(dossier, { scanFn = defaultScanFn } = {}) {
     try {
       unlinkSync(tmpFile);
     } catch {
-      // best-effort cleanup only
     }
   }
   return dossier;
@@ -113,26 +112,14 @@ export function trimForJudge(dossier) {
   }
   if (out.injection_suspect) {
     const withheld = "[withheld: injection-suspect]";
-    // Blank the untrusted text but keep the object's metadata (tweet stats,
-    // claim kind/status) the judge legitimately needs. The `typeof === "object"`
-    // guard means a non-object entry can never leak its characters through
-    // numeric spread keys while `text` merely looks redacted.
     const redactText = (t) => ({ ...(t && typeof t === "object" ? t : {}), text: withheld });
     if (out.account) out.account.bio = withheld;
     if (out.repos?.sample_descriptions) {
       out.repos.sample_descriptions = out.repos.sample_descriptions.map(() => withheld);
     }
-    // Gap C: the tweet body is often where the injection hit
-    // lives, yet the (top-5) tweets would otherwise still reach the judge.
-    // Redact each tweet's text; the stats/shape are kept so the judge still
-    // sees engagement signal, just never the untrusted body.
     if (out.corpus?.sample_tweets) {
       out.corpus.sample_tweets = out.corpus.sample_tweets.map(redactText);
     }
-    // Claims carry regex-extracted spans of the SAME untrusted bio/tweet text
-    // (extractClaims) and the judge charter reads them, so a suspect account's
-    // claim.text must be withheld too — the sibling of the Gap C tweet leak.
-    // kind/status are preserved for the judge's verified/unverified weighting.
     if (Array.isArray(out.claims)) {
       out.claims = out.claims.map(redactText);
     }

@@ -54,10 +54,6 @@ async function writeAck(root, acker, row) {
   });
 }
 
-// Mirrors the ruling under the worker doc's "## Console Rulings" section by running
-// inbox-send.sh itself (its writer and doc hash-lock), with its own inbox
-// pointed at a scratch dir (delivery is the bus's job) and its author set to
-// the bus identity instead of the CLAUDE_PID/-n recovery.
 async function mirror(from, to, body, doc) {
   const scratch = await mkdtemp(join(tmpdir(), 'bus-doc-'));
   try {

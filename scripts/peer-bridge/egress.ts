@@ -3,14 +3,14 @@ import { hostname as osHostname } from "node:os";
 import { evaluate, loadMatrix } from "../guardrails/egress-matrix-eval.mjs";
 import { cardMessage, type Peer } from "./config";
 import { parseEnvelopeLine } from "./envelope";
-import { ENV_LINE_RE, SIG_LINE_RE } from "./grammar";
+import { ENV_LINE_RE, ENV_V1_LINE_RE, SIG_LINE_RE } from "./grammar";
 import { badHost } from "./host";
 import { runProc } from "./proc";
-import { currentSigningKey, publicKeyOf, verify } from "./sign";
+import { currentSigningKey, pqPublicKeyOf, publicKeyOf, verify } from "./sign";
 
 export type OutCtx = {
   peer: Peer | undefined;
-  kind: string;                 // question | status | info | answer, or a template name
+  kind: string;
   isRoot: boolean;
   isTemplate: boolean;
   tainted?: boolean;
@@ -44,7 +44,6 @@ function matrixAllows(ctx: Pick<OutCtx, "matrix">, corpus: Corpus | "peer-jobs" 
 }
 
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
-// `/seg` not preceded by `:`, `/` or an alphanumeric, a drive path, or `~/`.
 const PATH_RE = /(?<![:/A-Za-z0-9])\/[A-Za-z0-9._~@-]|[A-Za-z]:[\\/]|~\//;
 const ENV_FILE_RE = /(?<![A-Za-z0-9])[A-Za-z0-9_.-]*\.env(?![A-Za-z0-9_])/;
 const AUTHORITY: RegExp[] = [
@@ -105,15 +104,16 @@ export async function checkEnvelopeOutbound(lines: string[], ctx: EnvOutCtx): Pr
   if (lines.length !== 4) return refuse("line-shape");
   const [l1, l2, l3, l4] = lines;
   if (l1 !== `/peer@${peer.theirs.username}`) return refuse("address");
+  if (ENV_V1_LINE_RE.test(l2)) return refuse("legacy-v1-refused");
   const m = ENV_LINE_RE.exec(l2);
   if (!m) return refuse("line-shape");
   if (lines.join("\n").length > (ctx.maxTextChars ?? 4000)) return refuse("too-long");
 
   if (!SIG_LINE_RE.test(l4)) return refuse("signature");
-  let key: { id: string; path: string };
+  let key: { id: string; path: string; pqPath: string };
   try { key = currentSigningKey(ctx.keyDir); } catch { return refuse("no-key"); }
   if (m[1] !== key.id) return refuse("key-id");
-  if (!verify(l2, l3, l4.slice(4), publicKeyOf(key.path))) return refuse("signature");
+  if (!verify(l2, l3, l4.slice(4), publicKeyOf(key.path), pqPublicKeyOf(key.pqPath))) return refuse("signature");
 
   const parsed = parseEnvelopeLine(l3);
   if (!parsed.ok) return refuse("schema");
@@ -131,9 +131,13 @@ export async function checkCardOutbound(text: string, ctx: CardOutCtx): Promise<
   if (!peer) return refuse("unknown-peer");
   if (peer.chatId === null) return refuse("peer-not-live");
   if (ctx.self === undefined) return refuse("no-name");
-  let pub: string;
-  try { pub = publicKeyOf(currentSigningKey(ctx.keyDir).path); } catch { return refuse("no-key"); }
-  if (text !== cardMessage(peer.theirs.username, ctx.self, pub)) return refuse("card-text");
+  let pub: string, pqPub: string;
+  try {
+    const k = currentSigningKey(ctx.keyDir);
+    pub = publicKeyOf(k.path);
+    pqPub = pqPublicKeyOf(k.pqPath);
+  } catch { return refuse("no-key"); }
+  if (text !== cardMessage(peer.theirs.username, ctx.self, pub, pqPub)) return refuse("card-text");
   if (badHost(ctx.self, ctx.hostname ?? osHostname())) return refuse("host");
   if (!matrixAllows(ctx, "peer-pairing")) return refuse("egress-matrix");
   return secretShapes(text, { himmelRoot: ctx.himmelRoot });
@@ -153,7 +157,6 @@ async function secretShapes(text: string, ctx: Pick<OutCtx, "himmelRoot" | "allo
   const inClaude = ctx.claudecode ?? Boolean(process.env.CLAUDECODE);
   const waiver = ctx.allowShape === shape && precision === "low" && ctx.tty === true && !inClaude && !ctx.tainted;
   if (!waiver) return refuse("secret-shape", shape);
-  // The key-block check is the last shape, so a waived low shape cannot hide one.
   return PEM_RE.test(text) ? refuse("secret-shape", "pem") : { ok: true };
 }
 

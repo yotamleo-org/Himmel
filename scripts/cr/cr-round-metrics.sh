@@ -28,7 +28,6 @@
 #
 set -uo pipefail
 # git-env-ok: the only git call is `rev-parse --git-common-dir` to locate the ledger; a caller's GIT_DIR is the intended repo
-# Read-only report, not a gate: no anchor hand-off, it reads whatever copy it ships in.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 
 DAYS=30

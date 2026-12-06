@@ -22,8 +22,19 @@ mkroot() {
     mkdir -p "$r/scripts/ci" "$r/docs/handover" "$r/.claude/commands"
     cp "$SCRIPT_SRC" "$r/scripts/ci/check-doc-byte-budgets.sh" 2>/dev/null || true
     printf 'x' > "$r/$PREFACE"
+    for f in docs/handover/worker-preface-native.md docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md; do printf 'x' > "$r/$f"; done
     printf 'x' > "$r/$TEMPLATE"
     printf 'x' > "$r/$PRCHECK"
+    if [ -f "$HERE/../../limits/soft.tsv" ]; then mkdir -p "$r/limits" && cp "$HERE/../../limits/soft.tsv" "$r/limits/soft.tsv"; fi
+}
+soft_rows() {
+    local r="$1"; shift
+    mkdir -p "$r/limits"
+    printf '# id\tlimit\tunit\tmeasure\treason\n' > "$r/limits/soft.tsv"
+    while [ "$#" -gt 0 ]; do
+        printf '%s\t%s\tbytes\tdoc:%s\tTest row.\n' "$1" "$2" "$3" >> "$r/limits/soft.tsv"
+        shift 3
+    done
 }
 run() {
     local r="$1"; shift
@@ -46,7 +57,7 @@ fi
 echo "== T1: every row within =="
 run "$base"
 n_ok=$(grep -c '^doc-byte-budgets: ok ' <<< "$out")
-if [ "$rc" -eq 0 ] && [ "$n_ok" -eq 3 ]; then pass "exit 0, three ok lines"; else fail "T1 rc=$rc ok=$n_ok out=$out"; fi
+if [ "$rc" -eq 0 ] && [ "$n_ok" -eq 6 ]; then pass "exit 0, six ok lines"; else fail "T1 rc=$rc ok=$n_ok out=$out"; fi
 
 echo "== T2: a file at exactly its max =="
 r="$tmp/t2"; mkroot "$r"; pad "$r/$PREFACE" "$MAX_PREFACE"
@@ -114,6 +125,48 @@ if [ "$rc" -eq 1 ] && grep -qF "$PREFACE is $((MAX_PREFACE + 1)) bytes" <<< "$ou
 else
     fail "T10 rc=$rc out=$out"
 fi
+
+echo "== T11: every real worker preface file has a budget row =="
+root="$(cd "$HERE/../.." && pwd)"
+for f in "$root"/docs/handover/worker-preface*.md; do
+    rel="docs/handover/$(basename "$f")"
+    rc=0; (cd "$root" && bash scripts/ci/check-doc-byte-budgets.sh "$rel" >/dev/null 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then pass "$rel has a row"; else fail "T11 $rel rc=$rc (2 means no row)"; fi
+done
+
+echo "== T12: the limit comes from limits/soft.tsv =="
+r="$tmp/t12"; mkroot "$r"; pad "$r/$PREFACE" 10
+soft_rows "$r" doc.worker-preface 5 "$PREFACE"
+run "$r"
+if [ "$rc" -eq 1 ] && grep -qxF "doc-byte-budgets: $PREFACE is 10 bytes, over its 5-byte budget (+5)" <<< "$out"; then pass "a row lowered below the page turns it over"; else fail "T12 rc=$rc out=$out"; fi
+soft_rows "$r" doc.worker-preface 20 "$PREFACE"
+run "$r"
+if [ "$rc" -eq 0 ] && grep -qxF "doc-byte-budgets: ok $PREFACE 10 <= 20" <<< "$out"; then pass "the same page under a row at 20 is ok"; else fail "T12b rc=$rc out=$out"; fi
+
+echo "== T13: a retired row is skipped =="
+r="$tmp/t13"; mkroot "$r"
+soft_rows "$r" doc.worker-preface - "$PREFACE" doc.chief-template 100 "$TEMPLATE"
+run "$r"
+if [ "$rc" -eq 0 ] && ! grep -qF "$PREFACE" <<< "$out" && grep -qF "ok $TEMPLATE" <<< "$out"; then pass "retired row absent, live row measured"; else fail "T13 rc=$rc out=$out"; fi
+
+echo "== T14: --values prints one path and byte count per live row =="
+r="$tmp/t14"; mkroot "$r"; pad "$r/$PREFACE" 10
+soft_rows "$r" doc.worker-preface 99 "$PREFACE" doc.chief-template - "$TEMPLATE"
+run "$r" --values
+if [ "$rc" -eq 0 ] && [ "$out" = "$(printf '%s\t10' "$PREFACE")" ]; then pass "--values -> path TAB bytes"; else fail "T14 rc=$rc out=$out"; fi
+
+echo "== T15: a missing page names the row to retire, in both modes =="
+r="$tmp/t15"; mkroot "$r"
+soft_rows "$r" doc.worker-preface 99 "$PREFACE" doc.chief-template 99 "$TEMPLATE"; rm -f "$r/$TEMPLATE"
+run "$r"
+if [ "$rc" -eq 2 ] && grep -qF 'retire row doc.chief-template in limits/soft.tsv' <<< "$out"; then pass "no-argument mode prints the retire line"; else fail "T15 rc=$rc out=$out"; fi
+run "$r" --values
+if [ "$rc" -eq 2 ] && grep -qF 'retire row doc.chief-template in limits/soft.tsv' <<< "$out"; then pass "--values prints the retire line"; else fail "T15b rc=$rc out=$out"; fi
+
+echo "== T16: no limits/soft.tsv fails closed =="
+r="$tmp/t16"; mkroot "$r"; rm -rf "$r/limits"
+run "$r"
+if [ "$rc" -eq 2 ]; then pass "exit 2 with no soft file"; else fail "T16 rc=$rc out=$out"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all cases passed"; exit 0; fi

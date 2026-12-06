@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-rulings-in-force.sh — rulings-in-force.sh records rulings in a ledger and renders
 # only the rulings in force into a Current direction block, never dropping a ruling the
 # ledger does not hold. Fixtures are synthetic text in the live block's shapes, in a temp
 # bucket.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +41,6 @@ printf '%s\n\n' '# Current direction, full text (part 1 of 1), byte for byte, wr
 rec() { bash "$SUT" record --bucket "$B" "$@" >/dev/null 2>&1; echo $?; }
 v() { printf 'specs/decisions/verbatim-decision-%s-2026-11-11.txt' "$1"; }
 
-# --- record
 same "record: a first row without --line is refused" "$(rec --id 901 --status in-force --date 2026-11-11 --path "$(v 901)")" "1"
 same "record: a non-numeric id is refused" "$(rec --id x1 --status in-force --date 2026-11-11 --line l --path "$(v 901)")" "1"
 same "record: an unknown status is refused" "$(rec --id 901 --status gone --date 2026-11-11 --line l --path "$(v 901)")" "1"
@@ -57,7 +58,6 @@ same "record: the superseding row keeps the id's line and path" \
     "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])][2]; print(r["id"], r["status"], r["line"], r["path"])' "$L")" \
     "902 superseded-by 903 bravo one line for 902 $(v 902)"
 
-# --- render
 ptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 blk="$ptr
 
@@ -149,7 +149,6 @@ same "render: an index line whose full text is in no companion stays" "$(printf 
 same "render: with those rulings left, the read-all duty stays" "$(printf '%s\n' "$out" | grep '^Full original text' | grep -c 'READ ALL OF those files in your first turn')" "1"
 same "record: superseding by a decision with no ledger row warns" "$(bash "$SUT" record --bucket "$B" --id 905 --status 'superseded-by 9999' --date 2026-11-10 --line 'delta' --path "$(v 905)" 2>&1 >/dev/null | grep -c 'decision 9999 has no ledger row yet')" "1"
 
-# --- 40 rulings in force: the index stays under 12 KB and names every id
 B40="$W/b40"; mkdir -p "$B40/specs/decisions"
 w="$(printf 'word%.0s ' $(seq 1 40))"
 printf '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next\n' > "$B40/specs/decisions/chief-direction-2026-11-11-p1.md"
@@ -348,27 +347,27 @@ for n in 971 972 973 974 975 976 977 978 980 981 982 984 985 986 987 988 989 990
 printf 'OPERATOR words of ruling 971 on %s-9001.\n' "$kk" > "$RD/verbatim-decision-971-operator-11-12-ZK.txt"
 printf 'OPERATOR words of ruling 978 on %s-9001 and %s-9002.\n' "$kk" "$kk" > "$RD/verbatim-decision-978-operator-11-12-ZK.txt"
 rr() { bash "$SUT" record --bucket "$R" --id "$1" --status "${2:-in-force}" --date 2026-11-12 --line "$3" --path "specs/decisions/verbatim-decision-$1-operator-11-12-ZK.txt" "${@:4}" >/dev/null 2>&1; }
-rr 971 in-force 'only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
-rr 972 in-force 'key HIMMEL-9002 is still open'
-rr 973 in-force 'keys HIMMEL-9001 and HIMMEL-9002, one still open'
+rr 971 in-force 'only key '"$KP"'-9001 is closed' --kind disposition --tickets "${kk}-9001"
+rr 972 in-force 'key '"$KP"'-9002 is still open'
+rr 973 in-force 'keys '"$KP"'-9001 and '"$KP"'-9002, one still open'
 rr 974 in-force 'a ruling that names no ticket'
 rr 975 in-force 'the golf rule, later replaced'
 rr 976 in-force 'the golf rule again, replaced by a later ruling'
 rr 977 in-force 'the hotel rule replaces decision 975 and decision 976' --replaces 975
-rr 978 in-force 'a placement on HIMMEL-9001 and HIMMEL-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
-rr 989 in-force 'a rule whose line names only closed HIMMEL-9001' --kind rule
-rr 990 in-force 'an unclassified ruling whose line names only closed HIMMEL-9001'
+rr 978 in-force 'a placement on '"$KP"'-9001 and '"$KP"'-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
+rr 989 in-force 'a rule whose line names only closed '"$KP"'-9001' --kind rule
+rr 990 in-force 'an unclassified ruling whose line names only closed '"$KP"'-9001'
 rr 992 in-force 'the juliet rule never, in any case, replaces decision 972'
 rr 994 in-force 'the kilo rule not only replaces decision 973 but adds a step'
-rr 980 in-force 'first of three on HIMMEL-9100' --topic ninek
-rr 981 in-force 'second of three on HIMMEL-9100' --topic ninek
-rr 982 in-force 'third of three on HIMMEL-9100' --topic ninek
+rr 980 in-force 'first of three on '"$KP"'-9100' --topic ninek
+rr 981 in-force 'second of three on '"$KP"'-9100' --topic ninek
+rr 982 in-force 'third of three on '"$KP"'-9100' --topic ninek
 rr 984 in-force 'fnord one, no ticket key' --topic fnord
 rr 985 in-force 'fnord two, no ticket key' --topic fnord
-rr 986 in-force 'a lone ruling on HIMMEL-9200'
-rr 987 in-force 'a second ruling on HIMMEL-9200, another scope'
+rr 986 in-force 'a lone ruling on '"$KP"'-9200'
+rr 987 in-force 'a second ruling on '"$KP"'-9200, another scope'
 rr 988 in-force 'the india rule never replaces decision 974'
-printf '# closed tickets\nHIMMEL-9001\n' > "$RD/closed-keys.txt"
+printf '# closed tickets\n'"$KP"'-9001\n' > "$RD/closed-keys.txt"
 rptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 rblk="$rptr
 
@@ -487,15 +486,15 @@ same "closed-keys: a mirror file whose front matter never closes is not Done" "$
 V="$W/window"; VD="$V/specs/decisions"; mkdir -p "$VD"
 for n in 991 992 993 994 995 996 997; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$VD/verbatim-decision-$n-x.txt"; done
 vr() { bash "$SUT" record --bucket "$V" --id "$1" --status in-force --date "$2" --line "$3" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:4}" >/dev/null 2>&1; }
-vr 991 2026-11-24 'recent ruling on open HIMMEL-9300'
+vr 991 2026-11-24 'recent ruling on open '"$KP"'-9300'
 vr 992 2026-11-18 'ruling on the first day of the window'
 vr 993 2026-11-10 'older ruling with no topic'
 vr 994 2026-11-05 'older ruling one on a topic' --topic wintopic
 vr 995 2026-11-05 'older ruling two on a topic' --topic wintopic
 printf 'OPERATOR words of ruling 996 on %s-9001.\n' "$kk" > "$VD/verbatim-decision-996-x.txt"
-vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
+vr 996 2026-11-24 'recent ruling whose only key '"$KP"'-9001 is closed' --kind disposition --tickets "${kk}-9001"
 vr 997 2026-11-17 'ruling one day before the window'
-printf 'HIMMEL-9001\n' > "$VD/closed-keys.txt"
+printf ''"$KP"'-9001\n' > "$VD/closed-keys.txt"
 wrender() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" render --bucket "$V" "${@:2}"; }
 wchk() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" check --bucket "$V" "${@:2}"; }
 wptr='Full original text of every ruling below, byte for byte, is in 0 files under the bucket ().'
@@ -522,7 +521,7 @@ Older in force: 997 ruling, 993 older
 Standing rules:
 wintopic: older ruling two on a topic (rulings 995, 994)
 Other verbatim paths:
-991 2026-11-24 recent ruling on open HIMMEL-9300 (verbatim 991-x)
+991 2026-11-24 recent ruling on open $KP-9300 (verbatim 991-x)
 992 2026-11-18 ruling on the first day of the window (verbatim 992-x)
 
 Chain order: one context line."
@@ -614,9 +613,9 @@ TH=verbatim-decision-1374-operator-11-26-tool-health.txt
 DE=verbatim-decision-1374-operator-11-26-DE.txt
 TICKETS="${kk}-11216,${kk}-11217,${kk}-11218,${kk}-11219,${kk}-11220,${kk}-11221,${kk}-8972,${kk}-9256,${kk}-8973,${kk}-9914,${kk}-9929"
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 ~03:05Z the operator answered in the DE chief console.' '' \
-    'Decision 1374 — operator, 2026-11-26, DE shift, on HIMMEL-11053 and HIMMEL-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
+    'Decision 1374 — operator, 2026-11-26, DE shift, on '"$KP"'-11053 and '"$KP"'-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
     'Operator, verbatim:' '"yes"' > "$KD/$DE"
-kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line 'HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
+kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line ''"$KP"'-11053 and '"$KP"'-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 the operator wrote in a T3 session (Tool health failure review), after being shown the tool-failure classes and their tickets.' '' \
     'Decision 1374 — operator, 2026-11-26, on the Tool health failure tickets: place them in v1.1.3 at High priority.' \
     "Keys: ${kk}-11216, ${kk}-11217, ${kk}-11218, ${kk}-11219, ${kk}-11220, ${kk}-11221 (filed this session) and ${kk}-8972, ${kk}-9256, ${kk}-8973, ${kk}-9914, ${kk}-9929 (the unversioned failure-loop tickets for the same classes)." '' \
@@ -627,7 +626,7 @@ printf 'Decision 1431: an old chief ruling dated in its name, its file touched t
 printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
 printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
 printf 'Decision 1434: a ruling whose name carries a date after today.\n' > "$KD/verbatim-decision-1434-2030-01-01-x.txt"
-printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and '"$KP"'-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611260310 "$KD/$TH" "$KD/$DE"
 touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
@@ -671,7 +670,7 @@ same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc 
 thsha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$KD/$TH")"
 mt() { python3 -I -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$1"; }
 thmt="$(mt "$KD/$TH")"
-THLINE='Tool health failure tickets HIMMEL-11216 to 11221 and HIMMEL-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
+THLINE='Tool health failure tickets '"$KP"'-11216 to 11221 and '"$KP"'-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
 same "renumber: the tool-health file of 1374 takes the next free number" "$(kr renumber --bucket "$K" --id 1374 --file "$TH" --date 2026-11-26 --kind disposition --tickets "$TICKETS" --line "$THLINE")" "renumbered: 1374 specs/decisions/$TH is now decision 1442"
 NEW=verbatim-decision-1442-operator-11-26-tool-health.txt
 same "renumber: the new file opens with the renumber line, a blank line, then the old bytes" \
@@ -686,7 +685,7 @@ same "renumber: the new number is recorded in force with the ruling's date, kind
 same "renumber: a file already renumbered is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line x)" "1"
 same "report: a renumbered number prints RENUMBERED and no CLASH" "$(kr report --bucket "$K" | grep -E '^(CLASH|RENUMBERED) ')" "RENUMBERED 1374 to 1442"
 same "find: a renumbered number names where its second file went" "$(kr find --bucket "$K" 1374)" "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)
-1374 2026-11-26 in-force HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
+1374 2026-11-26 in-force $KP-11053 and $KP-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
 1374: $TH is now decision 1442"
 KU="$W/unheld"; KUD="$KU/specs/decisions"; mkdir -p "$KUD"
 printf 'Decision 77: ruling a.\n' > "$KUD/verbatim-decision-77-a.txt"
@@ -711,7 +710,7 @@ for badmove in '"to": 0' '"to": 77'; do
     same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
     mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
 done
-for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "'"$KP"'-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
     KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
     same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"
@@ -918,47 +917,48 @@ same "render: the six-word floor pushing the paragraph past its budget share pri
     "$rc/$(grep -c 'the index paragraph is [0-9]* bytes, over the 100 bytes' "$W/sw.err")" "0/1"
 FA="$W/render-fa"; FAD="$FA/specs/decisions"; mkdir -p "$FAD"
 cat > "$W/fa-lines.txt" <<'EOF'
-signing: HIMMEL-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the (rulings 1603, 1602, 1595, 1592, 1591, 1590, 1585, 1583, 1582, 1577, 1575, 1571, 1567, 1566, 1565, 1557, 1556, 1553, 1540, 1535, 1533, 1532 …
-rounds: HIMMEL-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under (rulings 1599, 1598, 1588, 1587, 1586, 1584, 1576, 1570, 1568, 1564, 1563, 1562, 1561, 1560, 1559, 1558, 1554, 1551, 1550, 1549, 1548 …
+signing: @@KP@@-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the (rulings 1603, 1602, 1595, 1592, 1591, 1590, 1585, 1583, 1582, 1577, 1575, 1571, 1567, 1566, 1565, 1557, 1556, 1553, 1540, 1535, 1533, 1532 …
+rounds: @@KP@@-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under (rulings 1599, 1598, 1588, 1587, 1586, 1584, 1576, 1570, 1568, 1564, 1563, 1562, 1561, 1560, 1559, 1558, 1554, 1551, 1550, 1549, 1548 …
 
-signing: HIMMEL-11581 signed by the chief on round 5 (F31, F32, P29 to the build) …
-rounds: HIMMEL-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50) (rulings 1588, 1587 …
+signing: @@KP@@-11581 signed by the chief on round 5 (F31, F32, P29 to the build) …
+rounds: @@KP@@-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50) (rulings 1588, 1587 …
 
-signing: HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN …
-rounds: HIMMEL-10069 spec r6 closure on r5 F1-F4, past cap on EW's default (rulings 1564, 1563, 1562, 1561, 1560, 1559 …
+signing: @@KP@@-11096 signed by the chief: spec r6 and plan r5 CLEAN …
+rounds: @@KP@@-10069 spec r6 closure on r5 F1-F4, past cap on EW's default (rulings 1564, 1563, 1562, 1561, 1560, 1559 …
 
-signing: HIMMEL-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN) (rulings 1533, 1532 …
-rounds: HIMMEL-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530) (rulings 1531, 1530, 1529, 1528 …
+signing: @@KP@@-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN) (rulings 1533, 1532 …
+rounds: @@KP@@-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530) (rulings 1531, 1530, 1529, 1528 …
 
-signing: HIMMEL-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN) (rulings 1506, 1505 …
+signing: @@KP@@-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN) (rulings 1506, 1505 …
 
-signing: HIMMEL-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284 (rulings 1496 …
+signing: @@KP@@-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284 (rulings 1496 …
 EOF
+sed "s/@@KP@@/$KP/g" "$W/fa-lines.txt" > "$W/fa-lines.txt.new" && mv "$W/fa-lines.txt.new" "$W/fa-lines.txt"
 python3 -I -c '
 import json, os, re, sys
-fa, d = sys.argv[1], sys.argv[2]
+fa, d, kp = sys.argv[1], sys.argv[2], sys.argv[3]
 ids = sorted({int(n) for l in open(fa, encoding="utf-8") for m in re.findall(r"\(rulings ([0-9, ]+)", l) for n in m.split(", ")})
-real = {1592: "HIMMEL-11581 signed by the chief on round 5 (F31, F32, P29 to the build); folder move stays an operator follow-up",
-        1567: "HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN; guard-relaxing residuals go to the operator via EW",
-        1603: "HIMMEL-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the build",
-        1599: "HIMMEL-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under rule 18",
-        1588: "HIMMEL-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50)",
-        1564: "HIMMEL-10069 spec r6 closure on r5 F1-F4, past cap on EW\x27s default",
-        1533: "HIMMEL-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN), O-v1.1.3-1301; unblocks 11051 and 11464",
-        1531: "HIMMEL-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530)",
-        1506: "HIMMEL-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN), O-v1.1.3-1289; O4 = keep on 11051 (H18 closing condition); build applies r5 fixes over the plan Order line",
-        1496: "HIMMEL-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284; two PRs, monitoring first, save after its live proof"}
+real = {1592: "@@KP@@-11581 signed by the chief on round 5 (F31, F32, P29 to the build); folder move stays an operator follow-up",
+        1567: "@@KP@@-11096 signed by the chief: spec r6 and plan r5 CLEAN; guard-relaxing residuals go to the operator via EW",
+        1603: "@@KP@@-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the build",
+        1599: "@@KP@@-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under rule 18",
+        1588: "@@KP@@-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50)",
+        1564: "@@KP@@-10069 spec r6 closure on r5 F1-F4, past cap on EW\x27s default",
+        1533: "@@KP@@-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN), O-v1.1.3-1301; unblocks 11051 and 11464",
+        1531: "@@KP@@-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530)",
+        1506: "@@KP@@-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN), O-v1.1.3-1289; O4 = keep on 11051 (H18 closing condition); build applies r5 fixes over the plan Order line",
+        1496: "@@KP@@-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284; two PRs, monitoring first, save after its live proof"}
 topic = {1592: "signing", 1567: "signing", 1603: "signing", 1533: "signing", 1506: "signing", 1496: "signing",
          1599: "rounds", 1588: "rounds", 1564: "rounds", 1531: "rounds"}
 with open(os.path.join(d, "rulings-in-force.jsonl"), "w") as f:
     for n in ids:
         p = "specs/decisions/verbatim-decision-%d-chief-11-28-C.txt" % n
         open(os.path.join(d, os.path.basename(p)), "w").write("Decision %d.\n" % n)
-        r = {"id": n, "date": "2026-11-28", "line": real.get(n, "ruling %d" % n), "status": "done", "path": p}
+        r = {"id": n, "date": "2026-11-28", "line": real.get(n, "ruling %d" % n).replace("@@KP@@", kp), "status": "done", "path": p}
         if n in topic:
             r["topic"] = topic[n]
         f.write(json.dumps(r) + "\n")
-' "$W/fa-lines.txt" "$FAD"
+' "$W/fa-lines.txt" "$FAD" "$KP"
 fablk="$wptr
 
 $(cat "$W/fa-lines.txt")
@@ -1124,6 +1124,27 @@ same "workarounds: a bucket with no flagged ruling prints nothing" "$(kr workaro
 same "report: a new workaround ruling with no fix ticket is WORKAROUND; a fixed, a field-fixed and an old one are not" \
     "$(kr report --bucket "$WK" | grep -E '^(WORKAROUND |report: )')" "WORKAROUND 2001
 report: 1 problem"
+
+B2="$W/bucket-gate"; D2="$B2/specs/decisions"
+mkdir -p "$D2"
+printf 'OPERATOR words of ruling 911.\n' > "$D2/verbatim-decision-911-2026-12-05.txt"
+RBK="$HERE/reply-readback.sh"
+GI="$W/gate-inbox.md"; : > "$GI"
+bash "$RBK" scan "$GI" 0 '- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work' >/dev/null
+grec() { env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME "$@" bash "$SUT" record --bucket "$B2" --id 911 --status in-force --date 2026-12-05 --line 'one line for 911' --path specs/decisions/verbatim-decision-911-2026-12-05.txt >/dev/null 2>&1; echo $?; }
+same "record gate: --inbox with an open read-back refuses with 3" \
+    "$(env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME bash "$SUT" record --bucket "$B2" --id 911 --status in-force --date 2026-12-05 --line 'one line for 911' --path specs/decisions/verbatim-decision-911-2026-12-05.txt --inbox "$GI" >/dev/null 2>&1; echo $?)" "3"
+same "record gate: HIMMEL_CHIEF_INBOX with an open read-back refuses with 3" "$(grec env HIMMEL_CHIEF_INBOX="$GI")" "3"
+mkdir -p "$W/bridge/consoles"; cp "$GI" "$W/bridge/consoles/neon.md"; cp "$GI.readback" "$W/bridge/consoles/neon.md.readback"
+same "record gate: CHIEF_NAME resolves the bridge inbox and refuses with 3" "$(grec env CHIEF_NAME=neon BRIDGE_ROOT="$W/bridge")" "3"
+same "record gate: a refusal writes nothing" "$([ -e "$D2/rulings-in-force.jsonl" ] && echo written || echo none)" "none"
+bash "$RBK" confirm "$GI" 1 --words "no" >/dev/null
+same "record gate: passes once the read-back is confirmed" "$(grec env HIMMEL_CHIEF_INBOX="$GI")" "0"
+same "record gate: the row is written after the pass" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "1"
+same "record gate: a non-chief session is a no-op" "$(grec env)" "0"
+same "record gate: a non-chief record writes its row" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "2"
+same "record gate: an empty --inbox is a usage error, not an omitted option" \
+    "$(env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME bash "$SUT" record --bucket "$B2" --id 911 --status in-force --inbox '' >/dev/null 2>&1; echo $?)" "2"
 
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?

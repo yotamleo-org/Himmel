@@ -35,7 +35,6 @@ EOF
 chmod +x "$STUB/crontab"
 export JUDGEACC_CRONTAB="$STUB/crontab" JUDGEACC_RUNNER_DIR="$TMP/runner"
 
-# a verdict bucket with one judge GO on a PR that merged at its head, two days ago
 AT="$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 mkdir -p "$TMP/v/q1" "$TMP/mirror"
 printf '# VERDICT q1\n\nwritten-at: %s\npr: 201\nmodel: opus\neffort: high\n\n**GO** for head `aaa1`.\n\nclass: none\n' "$AT" >"$TMP/v/q1/judge.md"
@@ -53,7 +52,6 @@ export JUDGEACC_GH="$STUB/gh"
 
 [ -f "$CAD" ] || { fail "judge-accuracy-cadence.sh is present"; echo "judge-accuracy-cadence: $PASS passed, $FAIL failed"; exit 1; }
 
-# --- the cadence verbs -------------------------------------------------------------------------------
 bash "$CAD" arm --verdicts "$TMP/v" --dry-run >"$TMP/dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -f "$CR/tab" ] && grep -q "DRY judge-accuracy-cadence" "$TMP/dry.out"'
 bash "$CAD" arm --verdicts "$TMP/v" --day 2 --time 07:30 >"$TMP/arm.out" 2>&1
@@ -67,7 +65,6 @@ bash "$CAD" arm --verdicts "$TMP/v" --day 9 --force >/dev/null 2>&1; rc=$?
 check "arm refuses a day outside 0-6" '[ "$rc" = 1 ]'
 check "status shows it armed" 'bash "$CAD" status | grep -q "^ARMED .*HIMMEL-JudgeAccuracy"'
 
-# --- one pass ----------------------------------------------------------------------------------------
 bash "$CAD" run --verdicts "$TMP/v" --mirror "$TMP/mirror" >"$TMP/run.out" 2>&1; rc=$?
 check "run: exit 0" '[ "$rc" = 0 ]'
 check "run: one judge-accuracy row in the ledger" '[ "$(grep -c "\"eval\":\"judge-accuracy\"" "$HIMMEL_EVAL_RUNS_LEDGER")" = 1 ]'
@@ -89,8 +86,6 @@ bash "$CAD" run --verdicts "$TMP/v" --mirror "$TMP/mirror" >"$TMP/run2.out" 2>&1
 rm -f "$TMP/gh-fail"
 check "run: a failing gh is a non-zero exit, no second row, an alert raised" '[ "$rc" != 0 ] && [ "$(grep -c "\"eval\":\"judge-accuracy\"" "$HIMMEL_EVAL_RUNS_LEDGER")" = 1 ] && grep -q "judge-accuracy" "$CADENCE_ALERT_FILE"'
 
-# A step that fails after the judge row is a non-zero exit with an alert, never a clean run: a CodeRabbit
-# measurement that cannot be read and a page that cannot be written. Each runs on its own ledger.
 rm -rf "$CADENCE_ALERT_DEDUPE_DIR"; : >"$CADENCE_ALERT_FILE"
 HIMMEL_EVAL_RUNS_LEDGER="$TMP/runs-cr.jsonl" CR_LEDGER="$TMP/no-such-cr.jsonl" REVIEW_PAGE_FILE="$TMP/page-partial.md" bash "$CAD" run --verdicts "$TMP/v" --mirror "$TMP/mirror" >"$TMP/run3.out" 2>&1; rc=$?
 check "run: an unreadable CodeRabbit ledger is a non-zero exit with an alert" '[ "$rc" != 0 ] && grep -q "failed (exit" "$CADENCE_ALERT_FILE"'

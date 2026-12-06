@@ -34,11 +34,8 @@ const HIMMELCTL_TIMEOUT_MS = 60_000;
 const ID_RE = /^[a-z0-9@._-]+$/;
 const VALUES: readonly string[] = Object.freeze(["on", "off"]);
 const TRACKERS: readonly string[] = Object.freeze(["jira", "local", "none"]);
-// The Setup page's path choices and the himmelctl config path each one writes.
 const PATH_KEYS: Readonly<Record<string, string>> = Object.freeze({ "handover-root": "handover.root", "luna-vault": "luna.vaultPath" });
-// The plugins plugin-profile.sh refuses to disable (critic G11): never a target.
 export const FLOOR: readonly string[] = Object.freeze(["handover@himmel", "himmel-ops@himmel", "qmd@himmel"]);
-// merge and public are guard-class (critic F4): shown, never toggled here.
 const INITIATIVE: readonly string[] = Object.freeze(["execute", "prcheck", "pr", "ticket", "handover"]);
 const GRAPH_CHOICES_PATH: string = (CADENCES as { name: string; script: string }[]).find((c) => c.name === "graph-choices")!.script;
 const CADENCE_PATH: Readonly<Record<string, string>> = Object.freeze({
@@ -70,9 +67,6 @@ const CADENCE_BANK: Readonly<Record<string, string>> = Object.freeze({
 
 export const validId = (s: unknown): s is string => typeof s === "string" && s.length <= 64 && ID_RE.test(s) && !s.startsWith("-");
 
-// D1: plugin and lane targets come from the git-TRACKED registries at HEAD, so
-// a dirty working-tree edit cannot widen them, and never from *.local.json.
-// Any git failure fails closed to no plugin or lane targets.
 function gitJson(root: string, path: string): any {
   try { return JSON.parse(execFileSync("git", ["-C", root, "show", `HEAD:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 })); }
   catch { return null; }
@@ -118,13 +112,11 @@ export function buildTable(ctx: Ctx): Table {
     }],
     ["config.lanes", config("lanes", ctx.lanes, "lane")],
     ["config.initiative", config("initiative", INITIATIVE, "initiative")],
-    // The ticket-ID pattern is typed in the terminal, never a target here.
     ["config.commitRules", {
       targets: ["tracker", "ticket-id-required"], argv: (t, v) => h("config", "set", t === "tracker" ? "commit.tracker" : "commit.ticketIdRequired", v as string), consent: "plain",
       cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "your next commit", bank: none,
       needsValue: true, values: (t) => (t === "tracker" ? TRACKERS : VALUES), rowIds: () => [],
     }],
-    // Tidy up links here; drift-summary.mjs and the doctor read the setting.
     ["config.tracker", {
       targets: ["team-mode"], argv: (_t, v) => h("config", "set", "tracker.teamMode", v as string), consent: "plain",
       cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next Board read and the next doctor run", bank: none,
@@ -138,7 +130,6 @@ export function buildTable(ctx: Ctx): Table {
   ];
   for (const [, s] of specs) { Object.freeze(s.targets); Object.freeze(s); }
   const m = new Map(specs);
-  // A frozen Map still has set/delete; shadow them so the table cannot change.
   for (const k of ["set", "delete", "clear"] as const) Object.defineProperty(m, k, { value: () => { throw new TypeError("action table is frozen"); } });
   return Object.freeze(m);
 }

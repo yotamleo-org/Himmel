@@ -21,8 +21,6 @@ ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# display name <TAB> ledger key as the README writes it <TAB> producer <TAB> the code that writes the key
-# <TAB> where the key sits in its README cell (first, or any for a row that names it in a sentence)
 NUMBERS="$TMP/numbers.tsv"
 cat >"$NUMBERS" <<'EOF' || { echo "test-readme-glossary: manifest write failed" >&2; exit 1; }
 pass@k	pass_at_k	scripts/eval/lib/eval_runs.py	"pass_at_k": _finite_mean(	first
@@ -46,8 +44,6 @@ review precision	precision_pct	scripts/cr/evals-page-gen.py	"precision_pct": pct
 cache read share	read_ratio_pct	scripts/cr/evals-page-gen.py	{"read_ratio_pct": ratio,	first
 EOF
 
-# misses <readme>: prints one line per number with no row (display name in cell 1, `key` in cell 2:
-# at its start for a "first" row, anywhere in it for an "any" row).
 misses() {
     awk -F'\t' -v h="$HEADING" '
         FNR == NR { want[++n] = $1; key[n] = $2; pos[n] = $5; next }

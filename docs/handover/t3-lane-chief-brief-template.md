@@ -23,6 +23,20 @@ and from the deterministic tools, not from your own reasoning. So:
   matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
   ruling rule binds cleanly.
+- Before every worker `delegate_task`, run
+  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>`
+  (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex
+  launch so the Codex weekly bank is checked). Launch only on `PREFLIGHT OK`; a
+  `PREFLIGHT <CODE>` refusal names what would have started the worker blocked. A `PREFLIGHT ROUTE` refusal
+  prints the route the table configures for that kind; relaunch with it, or raise the mismatch to the main
+  chief. A `PREFLIGHT BANK defer until=<time>` refusal means the Codex weekly bank is low: do not start the
+  Codex thread before that time. A `PREFLIGHT BANK reroute lane=<lane> model=<model>` refusal means relaunch
+  with the printed `model` on the provider that serves it (`lane=` may read `parent` or a native alias and is
+  not an instance name). Log which one you did. `PREFLIGHT WARN BANK unknown` means the bank could not be read;
+  it does not block. After each worker completes, run
+  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`; an `EARLY-EXIT` line is a
+  dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic
+  reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |
@@ -42,11 +56,19 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
 - Release your workers' caution-only holds and keep the real ones.
 - Approve review rounds. A spec and plan are signed by the signing helper once a cross-family critic passed
   that exact revision (per the standing rules on spec signing and critic rounds).
-- Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. You run
-  `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, obtain a cross-family judge GO, write the
-  signed GO file via `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
-  `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the one
-  who runs them.
+- Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. Ensure every T3 worker
+  records author provenance (`{{HIMMEL_DIR}}/scripts/cr/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
+  records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,
+  running every changed suite locally), and puts a `RED → GREEN:` line in every code PR body. Refresh the local
+  Jira mirror (`jira mirror`) when a ticket is missing before running `ready-check.sh`.
+- You dispatch a cross-family judge from `{{HIMMEL_DIR}}/docs/handover/t3-judge-brief-template.md` with a
+  recorded `launch-record.sh` dispatch binding and `route_id`. Once the judge signs its verdict, register the
+  verified cross-family verdict in the CR ledger via
+  `{{HIMMEL_DIR}}/scripts/cr/review-round.sh judge-go --cross-family --pr <pr> --branch <branch> --head <head> --verdict <verdict-path>`,
+  then run `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, write the signed GO file via
+  `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
+  `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
+  one who runs them.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 

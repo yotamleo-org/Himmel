@@ -11,16 +11,13 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[
 
 L="$tmp/ci-failures.jsonl"
 {
-    # head h1: two suites failed in run 1, one again in run 2 (a re-run), then a new push
     printf '{"kind":"fail","repo":"o/r","pr":1,"head":"h1","suite":"a","run":1,"rc":1}\n'
     printf '{"kind":"fail","repo":"o/r","pr":1,"head":"h1","suite":"b","run":1,"rc":1}\n'
     printf '{"kind":"fail","repo":"o/r","pr":1,"head":"h1","suite":"a","run":2,"rc":1}\n'
     printf '{"kind":"fail","repo":"o/r","pr":1,"head":"h1","suite":"a","run":2,"rc":1}\n'
     printf '{"kind":"round","repo":"o/r","pr":1,"head":"h1","next":"h2"}\n'
     printf '{"kind":"round","repo":"o/r","pr":1,"head":"h1","next":"h3"}\n'
-    # head h2 of another PR: a failure that went green on a re-run, no new push
     printf '{"kind":"fail","repo":"o/r","pr":2,"head":"h2","suite":"a","run":3,"rc":2}\n'
-    # the same head and PR number in another repo is another head
     printf '{"kind":"fail","repo":"x/y","pr":1,"head":"h1","suite":"a","run":4,"rc":1}\n'
     printf 'not json\n'
     printf '{"kind":"round","repo":"o/r","pr":9,"head":"h9","next":"h10"}\n'
@@ -43,7 +40,6 @@ check "the default path is the station ledger" "${out%%,*}" "suite-fail-ledger: 
 rc=0; bash "$SCRIPT" a b > /dev/null 2>&1 || rc=$?
 check "two arguments: usage, exit 2" "$rc" "2"
 
-# an existing ledger that cannot be read is an error, never a zero count
 if [ "$(id -u)" -ne 0 ]; then
     : > "$tmp/unreadable.jsonl"; chmod 000 "$tmp/unreadable.jsonl"
     rc=0; out=$(bash "$SCRIPT" "$tmp/unreadable.jsonl" 2>&1) || rc=$?

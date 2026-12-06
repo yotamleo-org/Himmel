@@ -258,9 +258,6 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ "$tool" = "Agent" ] || exit 0
 
-# A missing or non-object tool_input, or a model/subagent_type present with a
-# non-null, non-string type, fails open like any unparseable payload; an explicit
-# JSON null means "names no model" and trips exactly like an absent field.
 tool_input_type=$(printf '%s' "$input" | jq -r '.tool_input | type' 2>/dev/null) || exit 0
 [ "$tool_input_type" = "object" ] || exit 0
 

@@ -26,12 +26,10 @@ head_arg="${2:-HEAD}"
 here="$(cd "$(dirname "$0")" && pwd)"
 inputs_rel="scripts/ci/pr-job-gates.txt"
 
-# groups_from_text <text> — the distinct non-benign group names, in file order.
 groups_from_text() {
   printf '%s\n' "$1" | grep -vE '^[[:space:]]*(#|$)' | awk '{print $1}' | grep -v '^benign$' | awk '!s[$0]++'
 }
 
-# emit_all <value> <mode> <reason> <groups...>
 emit_all() {
   local v="$1" m="$2" r="$3" g
   shift 3
@@ -39,8 +37,6 @@ emit_all() {
   for g in "$@"; do printf 'run_%s=%s\n' "$g" "$v"; done
 }
 
-# Without a readable list we cannot name the gates; fall back to the working
-# copy's list so the consumer still gets every run_<group>=true it expects.
 fallback_groups() {
   local f="$here/pr-job-gates.txt" t
   [ -f "$f" ] || return 0
@@ -48,7 +44,7 @@ fallback_groups() {
   groups_from_text "$t"
 }
 
-full_plan() { # full_plan <reason>
+full_plan() {
   local g gs=()
   while IFS= read -r g; do [ -n "$g" ] && gs+=("$g"); done < <(fallback_groups)
   emit_all true full "$1" "${gs[@]}"
@@ -59,6 +55,16 @@ full_plan() { # full_plan <reason>
 git rev-parse --verify --quiet --end-of-options "${base_arg}^{commit}" >/dev/null || full_plan "base-unresolved"
 git rev-parse --verify --quiet --end-of-options "${head_arg}^{commit}" >/dev/null || full_plan "head-unresolved"
 base_sha=$(git rev-parse --verify --quiet --end-of-options "${base_arg}^{commit}")
+default_ref="${IMPSEL_DEFAULT_REF:-refs/remotes/origin/main}"
+head_sha=$(git rev-parse --verify --quiet --end-of-options "${head_arg}^{commit}")
+if git rev-parse --verify --quiet "${default_ref}^{commit}" >/dev/null \
+   && git rev-parse --verify --quiet "${head_sha}^2^{commit}" >/dev/null \
+   && ! git rev-parse --verify --quiet "${head_sha}^3^{commit}" >/dev/null \
+   && merge_p1=$(git rev-parse --verify --quiet "${head_sha}^1^{commit}") \
+   && git merge-base --is-ancestor "$base_sha" "$merge_p1" \
+   && git merge-base --is-ancestor "$merge_p1" "$default_ref"; then
+  base_sha="$merge_p1"
+fi
 
 inputs=$(git show "${base_sha}:${inputs_rel}" 2>/dev/null) || inputs=""
 [ -n "$inputs" ] || full_plan "base-predates-inputs"
@@ -79,7 +85,6 @@ fi
 changed=$(printf '%s\n' "$verdict" | sed -n 's/^changed //p')
 [ -n "$changed" ] || full_plan "no-changed-paths"
 
-# Per-group regex lists, then one pass over the changed paths.
 hit_file=$(mktemp "${TMPDIR:-/tmp}/pr-plan.XXXXXX") || full_plan "mktemp-failed"
 trap 'rm -f "$hit_file"' EXIT
 unknown=""
@@ -94,7 +99,6 @@ while IFS= read -r path; do
     [ -n "$re" ] || continue
     printf '%s\n' "$path" | grep -qE -- "$re"  # pipefail-ok: one path line, far under PIPE_BUF
     rc=$?
-    # grep exits 2 on an invalid regex: that is a broken gate list, not a miss
     [ "$rc" -le 1 ] || full_plan "bad-regex: $grp"
     if [ "$rc" -eq 0 ]; then
       matched=1
@@ -114,7 +118,6 @@ out=""
 for g in "${groups[@]}"; do
   grep -qxF -- "$g" "$hit_file"
   rc=$?
-  # grep exits 2 on an unreadable hit file: that is a broken plan, not a miss
   [ "$rc" -le 1 ] || full_plan "hit-file-unreadable"
   if [ "$rc" -eq 0 ]; then out="${out}run_${g}=true"$'\n'; else out="${out}run_${g}=false"$'\n'; fi
 done

@@ -78,7 +78,6 @@ export function sourceFromClip(link, content) {
   const dur = get("media_video_duration_s");
   return {
     link,
-    // fmScalar strips the quotes of a double-quoted value but not its escapes.
     title: get("title").replace(/\\(["\\])/g, "$1") || link.split("/").pop(),
     kind: kinds[0] || "unsorted",
     kinds,

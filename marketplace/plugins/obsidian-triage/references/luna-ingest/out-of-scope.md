@@ -1,4 +1,4 @@
-# luna-ingest — Out of scope (v2 follow-ups)
+# luna-ingest — Out of scope (not built yet)
 
 Moved verbatim out of `SKILL.md`.
 
@@ -15,4 +15,4 @@ Moved verbatim out of `SKILL.md`.
 - Batch input (`@file-of-urls.txt`)
 - Reverse-chain lookup
 
-Each is a separate ticket (file as sub-tasks before starting v2).
+Each is a separate ticket (file as sub-tasks before starting any of them).

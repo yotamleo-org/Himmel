@@ -53,7 +53,6 @@ fi
 repo_id="${SUITE_FLAKE_REPO_ID:-}"
 if [ -z "$repo_id" ]; then
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  # The id functions are the runner's own: one lib, never a copy.
   # shellcheck source=scripts/lib/flake-repo-id.sh
   . "$here/scripts/lib/flake-repo-id.sh" 2>/dev/null || unreadable
   repo_id=$(_flake_repo_id "$here")
@@ -74,8 +73,6 @@ rows=$(tail -n "$tail_rows" "$ledger" 2>/dev/null \
       'fromjson? | select(type == "object" and .kind == "flake" and .repo == $repo
          and (.ts | type) == "number" and .ts >= $since and (.suite | type) == "string")' 2>/dev/null) || unreadable
 
-# One jq pass over the matching rows; control characters in text print as spaces
-# so a TICK line or a TSV stays one line.
 clean='gsub("[[:cntrl:]]"; " ")'
 case "$format" in
   tick)

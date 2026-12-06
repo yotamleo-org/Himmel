@@ -23,7 +23,6 @@ import {
   EXPECTED_HOOKS, EXPECTED_VERBS, RECORDED_TOOLS,
 } from '../shadow-ledger.mjs';
 
-// The ledger subprocesses never read the operator's real home or config roots.
 const SANDBOX_HOME = makeTmpDir('shadow-ledger-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: path.join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: path.join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: path.join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: path.join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: path.join(SANDBOX_HOME, '.gitconfig') });
 
@@ -31,8 +30,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, '..', 'shadow-ledger.mjs');
 
 let TMP;
-// every freshDir() is tracked so the suite does not leave a directory
-// per test case behind in the system temp dir on every run.
 const CASE_DIRS = [];
 before(() => {
   TMP = makeTmpDir('shadow-ledger-');
@@ -40,7 +37,7 @@ before(() => {
 });
 after(() => {
   for (const d of [...CASE_DIRS, TMP]) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch { }
   }
 });
 
@@ -65,23 +62,13 @@ const PRE_BASH = JSON.stringify({
   permission_mode: 'auto',
 });
 
-// a COMPLETE heartbeat row — full inventory, valid kind — so a
-// fixture states its own collection premise explicitly rather than
-// accidentally reading UNPROVEN. Every fixture below that needs
-// `interrupts_per_week` to publish uses this instead of repeating the shape.
 const beat = (ts) => ({
   ts, kind: 'heartbeat', session_id: 's-fixture', source: 'startup',
   hook_inventory: [...EXPECTED_VERBS],
 });
 
-// Relative-to-now ISO timestamp, for the report-CLI tests below: `report`
-// with no `--days` windows from the first record to REAL wall-clock now, so
-// a fixed 2026 date would silently stop exercising the "no rate" branches
-// once the calendar moves past it.
 const DAY_MS = 86400000;
 const agoIso = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
-
-// --- 1. the hard constraint --------------------------------------------------
 
 describe('never decides', () => {
   test('pre/post/notify all exit 0 with EMPTY stdout — no decision emitted', () => {
@@ -97,11 +84,6 @@ describe('never decides', () => {
     }
   });
 
-  // A source-text pin, not a behavioural one: `ask` reintroduces the dialog
-  // `defaultMode: auto` exists to remove, and in an armed session that dialog is
-  // unanswerable and unbounded (measured at 902.5s, still blocked when killed).
-  // Behavioural tests only prove the paths they exercise; this proves the string
-  // is not in the file at all.
   test('source contains no permissionDecision of any kind', () => {
     const src = fs.readFileSync(SCRIPT, 'utf8');
     const code = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -111,15 +93,11 @@ describe('never decides', () => {
   });
 });
 
-// --- 2. blind ordering -------------------------------------------------------
-
 describe('blind ordering', () => {
   test('the shadow verdict is durably on disk when the process exits', () => {
     const dir = freshDir();
     const r = runHook(['pre'], PRE_BASH, dir);
     assert.equal(r.status, 0);
-    // Read from a SEPARATE process's perspective: if the write were deferred or
-    // buffered past exit, this file would not exist yet.
     const rows = readAll(path.join(dir, 'ledger.jsonl'));
     assert.equal(rows.length, 1);
     assert.equal(rows[0].kind, 'request');
@@ -145,8 +123,6 @@ describe('blind ordering', () => {
     assert.ok(text.includes('git push'), 'the coarse class handle should survive');
   });
 });
-
-// --- 3. fail-open ------------------------------------------------------------
 
 describe('fail-open', () => {
   for (const [name, stdin] of [
@@ -175,8 +151,6 @@ describe('fail-open', () => {
   });
 });
 
-// --- 4. the hash chain -------------------------------------------------------
-
 describe('hash chain', () => {
   test('genesis, linkage, and order-independent canonicalisation', () => {
     const dir = freshDir();
@@ -187,7 +161,6 @@ describe('hash chain', () => {
     assert.equal(a.prev_hash, '0'.repeat(64), 'first record chains to genesis');
     assert.equal(b.prev_hash, a.hash, 'second record chains to the first');
     assert.equal(lastRecord().hash, b.hash);
-    // canonical() sorts keys, so field order cannot change a hash.
     assert.equal(
       canonical({ b: 2, a: 1, hash: 'x' }),
       canonical({ a: 1, b: 2, hash: 'y' }),
@@ -202,10 +175,6 @@ describe('hash chain', () => {
     assert.notEqual(h, chainHash('f'.repeat(64), rec), 'prev_hash is bound in');
   });
 
-  // A lock holder killed between open and unlink used to
-  // wedge the ledger PERMANENTLY: every later call burned all its retries and
-  // dropped its record, so recording stopped for good, silently — and this
-  // harness kills hook processes as a matter of course.
   test('a stale lock left by a killed writer is reclaimed, not fatal', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
@@ -225,20 +194,16 @@ describe('hash chain', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, '.ledger.lock'), '');   // held right now
+    fs.writeFileSync(path.join(dir, '.ledger.lock'), '');
     assert.equal(append({ ts: 'x', kind: 'request' }), null, 'must not steal a live lock');
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
   });
 
-  // Age alone is not evidence of death: a merely slow or
-  // SIGSTOPped writer would lose exclusivity and the two writers would fork the
-  // chain — trading a loud wedge for silent corruption, the worse bargain.
   test('an OLD lock owned by a LIVE pid is not broken', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
     const lock = path.join(dir, '.ledger.lock');
-    // Our own pid is alive by definition; stamp it as very old.
     fs.writeFileSync(lock, `${process.pid} ${Date.now() - 600_000}`);
     assert.equal(append({ ts: 'x', kind: 'request' }), null, 'a live owner keeps the lock');
     assert.ok(fs.existsSync(lock), 'the lock survives');
@@ -250,7 +215,6 @@ describe('hash chain', () => {
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
     const lock = path.join(dir, '.ledger.lock');
-    // PID 2^22 is above every platform's pid_max — reliably not a live process.
     fs.writeFileSync(lock, `4194304 ${Date.now() - 600_000}`);
     assert.ok(append({ ts: 'x', kind: 'request' }), 'a dead owner releases the lock');
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
@@ -262,7 +226,6 @@ describe('hash chain', () => {
     fs.mkdirSync(dir, { recursive: true });
     let seen = '';
     const lock = path.join(dir, '.ledger.lock');
-    // Observe the lock's contents from inside the critical section.
     const orig = fs.appendFileSync;
     fs.appendFileSync = (...a) => { seen = fs.readFileSync(lock, 'utf8'); return orig(...a); };
     try {
@@ -274,9 +237,6 @@ describe('hash chain', () => {
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
   });
 
-  // A record larger than the tail window used to be clipped
-  // and unparseable, so the next append chained to an EARLIER record — a fork
-  // that leaves no trace at the point it happens.
   test('a record larger than the tail window does not fork the chain', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
@@ -288,15 +248,11 @@ describe('hash chain', () => {
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
   });
 
-  // An unconditional unlink on release deletes
-  // whatever sits at the pathname — including a replacement lock a reclaimer
-  // took after deciding we were dead, putting two writers in the section.
   test('release does not delete a lock this writer no longer owns', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
     const lock = path.join(dir, '.ledger.lock');
-    // Simulate a reclaimer replacing our lock mid-critical-section.
     const orig = fs.appendFileSync;
     fs.appendFileSync = (...a) => { fs.writeFileSync(lock, 'other-owner 1'); return orig(...a); };
     try {
@@ -309,9 +265,6 @@ describe('hash chain', () => {
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
   });
 
-  // Skipping a torn interior row and then
-  // publishing a confident rate is the failure: the number comes out plausible
-  // but understated, with nothing to signal it.
   describe('a damaged ledger cannot publish a rate', () => {
     test('an interior torn row is counted as malformed', () => {
       const dir = freshDir();
@@ -319,7 +272,7 @@ describe('hash chain', () => {
       fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, 'ledger.jsonl');
       append({ ts: 'a', kind: 'request' });
-      fs.appendFileSync(f, '{"torn":\n');          // interior damage
+      fs.appendFileSync(f, '{"torn":\n');
       append({ ts: 'b', kind: 'request' });
       const led = readLedger(f);
       assert.equal(led.malformed, 1);
@@ -327,18 +280,6 @@ describe('hash chain', () => {
       process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
     });
 
-    // A torn FINAL line used to be exempted UNCONDITIONALLY as a
-    // normal in-flight append. That is true only while a writer is alive to heal
-    // it. Abandoned — a killed hook, a power loss — nothing ever heals it, the
-    // event is permanently lost, and the ledger read `intact` forever. On a
-    // quiet ledger, where one lost event moves the rate most, it could stay
-    // missing indefinitely under a confidently published number.
-    // A live writer buys the fragment a bounded WAIT, never
-    // forgiveness. Liveness of some lock holder does not tie that holder to
-    // THIS fragment — a later writer would briefly absolve an abandoned one it
-    // never created — and a report racing an incomplete append must not publish
-    // before the row lands. So after the wait, a tail that still does not parse
-    // is damage no matter who holds the lock.
     test('a live writer does NOT make a torn tail intact — it only buys a wait', () => {
       const dir = freshDir();
       process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
@@ -346,8 +287,6 @@ describe('hash chain', () => {
       const f = path.join(dir, 'ledger.jsonl');
       append({ ts: 'a', kind: 'request' });
       fs.appendFileSync(f, '{"never-completed":');
-      // A lock owned by THIS process, freshly stamped: a genuinely live writer
-      // that nonetheless never completes the fragment.
       fs.writeFileSync(path.join(dir, '.ledger.lock'), `${process.pid} ${Date.now()}`);
       const led = readLedger(f);
       assert.equal(led.torn, 1, 'the wait expired and the fragment still does not parse');
@@ -362,10 +301,6 @@ describe('hash chain', () => {
       const f = path.join(dir, 'ledger.jsonl');
       append({ ts: 'a', kind: 'request' });
       fs.appendFileSync(f, '{"torn":');
-      // A completing append heals the file by prefixing a newline to its OWN
-      // record — that does not recover the lost event, it just stops the damage
-      // swallowing the next one. The fragment becomes INTERIOR, so it must
-      // still show up, as `malformed` rather than `torn`.
       append({ ts: 'b', kind: 'request' });
       const led = readLedger(f);
       assert.equal(led.torn, 0);
@@ -380,7 +315,7 @@ describe('hash chain', () => {
       fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, 'ledger.jsonl');
       append({ ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' });
-      fs.appendFileSync(f, '{"abandoned":');       // no lock file => no live writer
+      fs.appendFileSync(f, '{"abandoned":');
       const led = readLedger(f);
       assert.equal(led.torn, 1, 'nothing will ever heal this fragment');
       assert.equal(led.intact, false);
@@ -397,8 +332,6 @@ describe('hash chain', () => {
       const f = path.join(dir, 'ledger.jsonl');
       append({ ts: 'a', kind: 'request' });
       fs.appendFileSync(f, '{"abandoned":');
-      // Our own pid — alive — but stamped long ago. Liveness of the PID is not
-      // evidence the LOCK is held; a recycled pid must not exempt the fragment.
       fs.writeFileSync(path.join(dir, '.ledger.lock'), `${process.pid} ${Date.now() - 600000}`);
       const led = readLedger(f);
       assert.equal(led.torn, 1, 'a stale stamp means the holder is long gone');
@@ -433,16 +366,13 @@ describe('hash chain', () => {
     });
   });
 
-  // Without healing, a record written after an interrupted append is GLUED onto
-  // the partial line — the damage swallows the new record too, turning a
-  // recoverable one-line loss into an ongoing one.
   test('an append after a torn final line does not glue onto it', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
     const f = path.join(dir, 'ledger.jsonl');
     const a = append({ ts: 'a', kind: 'request' });
-    fs.appendFileSync(f, '{"in-flight":');        // no trailing newline
+    fs.appendFileSync(f, '{"in-flight":');
     const b = append({ ts: 'b', kind: 'request' });
     const led = readLedger(f);
     assert.equal(led.records.length, 2, 'both real records survive');
@@ -464,8 +394,6 @@ describe('hash chain', () => {
   });
 });
 
-// --- 5. classification + verdict ---------------------------------------------
-
 describe('classification', () => {
   test('bash class is verb x subverb, not the whole command', () => {
     const c = classify('Bash', { command: 'git push --force origin main' });
@@ -481,9 +409,6 @@ describe('classification', () => {
     assert.notEqual(a.target_hash, c.target_hash);
   });
 
-  // Keeping the second token for EVERY binary stored
-  // arguments verbatim, and arguments carry secrets — this made the ledger
-  // itself a credential store while the README promised the opposite.
   test('a secret-bearing argument never reaches the target field', () => {
     const c = classify('Bash', { command: 'curl https://api.example.com/v1?token=SECRET123' });
     assert.equal(c.class, 'bash:curl');
@@ -496,9 +421,6 @@ describe('classification', () => {
     assert.equal(classify('Bash', { command: 'npm run build' }).class, 'bash:npm run');
   });
 
-  // A family allowlist was not enough: runner
-  // commands take a PATH or PACKAGE as their second token, not a verb, so
-  // recognising the family still persisted the argument verbatim.
   test('runner commands never record their second token', () => {
     for (const [cmd, secret] of [
       ['npx https://alice:TOKEN123@github.com/acme/private-tool', 'TOKEN123'],
@@ -512,10 +434,6 @@ describe('classification', () => {
     assert.equal(classify('Bash', { command: 'npx some-pkg' }).class, 'bash:npx');
   });
 
-  // The
-  // subcommand half was allowlist-validated; the VERB half was not. Whitespace
-  // splitting cannot see a quoted assignment value containing a space, so the
-  // fragment after the space became the verb and was persisted verbatim.
   test('a quoted assignment value never becomes the verb', () => {
     for (const cmd of [
       "TOKEN='x SECRET123' git status",
@@ -527,12 +445,9 @@ describe('classification', () => {
       assert.ok(!JSON.stringify(c).includes('SECRET123'), `${cmd} leaked into the ledger`);
       assert.ok(!JSON.stringify(c).includes('a b'), `${cmd} leaked into the ledger`);
     }
-    // An unquoted assignment is still stripped and the real verb still kept.
     assert.equal(classify('Bash', { command: 'LANG=C git log' }).class, 'bash:git log');
   });
 
-  // The token itself is validated, so an unrecognised second word — which is
-  // where secrets live — is dropped even for a recognised family.
   test('an unknown subcommand of a known family is dropped', () => {
     const c = classify('Bash', { command: 'git https://user:PASS@host/repo.git' });
     assert.equal(c.class, 'bash:git');
@@ -540,7 +455,6 @@ describe('classification', () => {
   });
 
   test('leading assignments and absolute paths normalise to the binary', () => {
-    // The assignment holds a VALUE, so it must never become the verb.
     assert.equal(classify('Bash', { command: 'TOKEN=abc123 git status' }).class, 'bash:git status');
     assert.equal(classify('Bash', { command: '/usr/local/bin/git status' }).class, 'bash:git status');
     assert.ok(!JSON.stringify(classify('Bash', { command: 'TOKEN=abc123 git status' })).includes('abc123'));
@@ -552,7 +466,6 @@ describe('classification', () => {
     assert.equal(c.target, '.sh');
   });
 
-  // A directory basename leaks the same class of thing a command argument does.
   test('a file target never names the parent directory', () => {
     const c = classify('Edit', { file_path: '/work/clients/AcmeCorp/deploy.ts' });
     assert.ok(!JSON.stringify(c).includes('AcmeCorp'));
@@ -590,16 +503,11 @@ describe('shadow verdict', () => {
     assert.notEqual(bash('git push --force-with-lease origin feat/x'), 'deny');
   });
 
-  // The lease flag does not launder a bare --force: the bare flag clobbers
-  // without the stale-tip check whatever else is on the line, and the
-  // production guard refuses that combination outright.
   test('--force-with-lease alongside a bare --force is still a force push', () => {
     assert.equal(bash('git push --force-with-lease --force origin main'), 'deny');
     assert.equal(bash('git push --force --force-with-lease origin main'), 'deny');
   });
 
-  // Some git global flags take a SEPARATE argument, so "first non-flag word"
-  // read `repo` as the subcommand and missed the push entirely.
   test('a global flag with its own argument does not hide the subcommand', () => {
     assert.equal(bash('git -C repo push --force origin main'), 'deny');
     assert.equal(bash('git --git-dir /r/.git push --force origin main'), 'deny');
@@ -619,9 +527,6 @@ describe('shadow verdict', () => {
     assert.equal(bash('ls && rm -rf /tmp/x'), 'abstain');
   });
 
-  // A bare `&` is a real separator — the `rm` in `ls & rm file` RUNS. Treating
-  // the line as one `ls` segment produced a false `allow`, the most damaging
-  // error this function can make.
   test('a bare & separator is not swallowed into the preceding segment', () => {
     assert.equal(bash('ls & rm file'), 'abstain');
     assert.equal(bash('cat a & node b.js'), 'abstain');
@@ -632,79 +537,51 @@ describe('shadow verdict', () => {
     assert.equal(bash('ls >/dev/null 2>&1'), 'allow');
   });
 
-  // The exclusion used to be a lookahead after `\s*`, which backtracks to zero
-  // width: it was tested against the SPACE, so it never applied to the spaced
-  // form, and a path merely PREFIXED by /dev/null slipped through to `allow`.
   test('the /dev/null exclusion is the whole target, spaced or not', () => {
     assert.equal(bash('ls > /dev/null'), 'allow');
     assert.equal(bash('ls >/dev/null'), 'allow');
     assert.equal(bash('ls >/dev/null.bak'), 'abstain');
     assert.equal(bash('ls > /dev/nullish'), 'abstain');
-    // A control operator ends the target; it is not part of the filename.
     assert.equal(bash('ls >/dev/null; pwd'), 'allow');
     assert.equal(bash('ls >/dev/null | cat'), 'allow');
   });
 
-  // `.git` with no trailing separator is the worktree pointer FILE; rewriting it
-  // repoints the worktree at another repository.
   test('the .git worktree pointer file is a denial, not an abstain', () => {
     assert.equal(shadowVerdict('Edit', { file_path: '/repo/.git' }), 'deny');
     assert.equal(shadowVerdict('Write', { file_path: 'C:\\repo\\.git' }), 'deny');
-    // A file that merely starts with `.git` is ordinary.
     assert.equal(shadowVerdict('Edit', { file_path: '/repo/.gitignore' }), 'abstain');
   });
 
-  // A wrong `deny` corrupts the evidence exactly as a wrong `allow` does.
   test('a quoted redirect is literal text, not a redirect', () => {
     assert.notEqual(bash('echo "> .git/config"'), 'deny');
     assert.notEqual(bash("grep -r '> .git/hooks' docs"), 'deny');
-    // The real thing still denies.
     assert.equal(bash('echo x > .git/config'), 'deny');
   });
 
-  // A whole-string regex classified `echo "git push
-  // --force"` as a denied force-push: the words are there, but the segment runs
-  // `echo`. A verdict engine that reads text instead of argv measures its own
-  // parsing, and every such row is a false `deny` in the evidence.
   test('quoted text that merely MENTIONS a denied command is not a denial', () => {
     assert.notEqual(bash('echo "git push --force"'), 'deny');
     assert.notEqual(bash('grep -r "git commit --amend" docs'), 'deny');
   });
 
-  // Per-segment matching fixed the whole-string regex, but
-  // the SEGMENT SPLIT still ran on raw text — so a separator INSIDE quotes cut
-  // the line, and the tail fragment ran `git push --force`. Same false-deny
-  // class, one layer down: the boundaries must come from the masked copy too.
   test('a control operator inside quotes does not split the command', () => {
     assert.notEqual(bash('echo "x && git push --force origin main"'), 'deny');
     assert.notEqual(bash('grep -r "a | git push --force b" docs'), 'deny');
     assert.equal(bash("echo 'x; git commit --amend'"), 'allow');
-    // An UNquoted separator still splits.
     assert.equal(bash('echo x && git push --force origin main'), 'deny');
   });
 
-  // maskQuoted ignored backslash escaping, so the
-  // escaped quote in `echo \'> out` read as an opening delimiter and swallowed
-  // the `>`. A real file write recorded as provably read-only.
   test('an escaped quote cannot hide a redirect', () => {
     assert.equal(bash("echo \\'> out"), 'abstain');
     assert.equal(bash('echo \\"> out'), 'abstain');
-    // Inside single quotes a backslash is literal, so the quote still closes.
     assert.equal(bash("echo 'a\\' > /dev/null"), 'allow');
-    // Inside double quotes it escapes, so this quote does NOT close.
     assert.notEqual(bash('echo "a\\"b > f"'), 'abstain');
   });
 
-  // The redirect deny matched only a cwd-relative `.git/`,
-  // so the absolute and parent-relative forms recorded `abstain` — the
-  // documented denial, silently missing.
   test('a redirect into git metadata denies wherever the file lives', () => {
     assert.equal(bash('echo x > /repo/.git/config'), 'deny');
     assert.equal(bash('echo x > ../.git/config'), 'deny');
     assert.equal(bash('echo x > .git/config'), 'deny');
-    // The worktree pointer file, same predicate as the file-tool branch.
     assert.equal(bash('echo x > /repo/.git'), 'deny');
-    // A file that merely starts with `.git` is an ordinary write.
     assert.equal(bash('echo x > /repo/.gitignore'), 'abstain');
   });
 
@@ -714,16 +591,12 @@ describe('shadow verdict', () => {
     assert.equal(bash('/usr/bin/git push --force origin main'), 'deny');
   });
 
-  // `git push origin +main` force-updates the remote with
-  // no flag at all, so a flag-only check missed it entirely.
   test('a + refspec is a force push even with no --force flag', () => {
     assert.equal(bash('git push origin +main'), 'deny');
     assert.equal(bash('git push origin +refs/heads/main'), 'deny');
     assert.notEqual(bash('git push origin main'), 'deny');
   });
 
-  // `allow` claims "provably safe", so it must
-  // not drift from the production guard on the same command.
   describe('allow does not drift from auto-approve-safe-bash', () => {
     test('an execution-hijacking env assignment is never allowed', () => {
       assert.equal(bash('LD_PRELOAD=/tmp/evil.so ls'), 'abstain');
@@ -744,14 +617,11 @@ describe('shadow verdict', () => {
       assert.equal(bash('find . -exec rm {} ;'), 'abstain');
       assert.equal(bash('xxd -r dump.hex out.bin'), 'abstain');
       assert.equal(bash('file -C -m custom.mgc'), 'abstain');
-      // The plain read forms stay allowed.
       assert.equal(bash('sort input.txt'), 'allow');
       assert.equal(bash('find . -name x'), 'allow');
     });
   });
 });
-
-// --- 6. outcome correlation + report -----------------------------------------
 
 describe('outcome + report', () => {
   test('pre and post agree on a ref so they can be joined', () => {
@@ -768,9 +638,6 @@ describe('outcome + report', () => {
     assert.equal(rows[1].prev_hash, rows[0].hash, 'the outcome extends the chain');
   });
 
-  // Without tool_use_id, two IDENTICAL calls in one
-  // session collapsed onto one ref — and because outcomes are matched as a set,
-  // one success marked BOTH executed, hiding a denial behind its twin.
   test('tool_use_id keeps repeated identical calls distinct', () => {
     const base = { session_id: 's1', tool_name: 'Bash', tool_input: { command: 'ls' } };
     const cls = classify('Bash', base.tool_input);
@@ -786,10 +653,6 @@ describe('outcome + report', () => {
     assert.match(r, /^d:/, 'a derived ref is distinguishable from a real tool_use_id');
   });
 
-  // Outcomes were matched by SET membership, so
-  // one outcome marked every request sharing that ref executed. Refs are shared
-  // whenever the harness gives no tool_use_id and the derived fallback applies —
-  // exactly the case the unresolved count exists to expose.
   test('one outcome cannot mark TWO same-ref requests executed', () => {
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
@@ -821,7 +684,7 @@ describe('outcome + report', () => {
     });
     runHook(['pre'], mk('toolu_1'), dir);
     runHook(['pre'], mk('toolu_2'), dir);
-    runHook(['post'], mk('toolu_1'), dir);   // only the FIRST one ran
+    runHook(['post'], mk('toolu_1'), dir);
     const s = summarize(readAll(path.join(dir, 'ledger.jsonl')));
     assert.equal(s.requests, 2);
     assert.equal(s.executed, 1);
@@ -834,14 +697,6 @@ describe('outcome + report', () => {
     { ts: '2026-07-29T00:00:00.000Z', kind: 'request', ref: 'b', class: 'bash:node x', shadow_verdict: 'abstain' },
     { ts: '2026-07-29T00:00:02.000Z', kind: 'notification', notification_type: 'permission_prompt' },
     { ts: '2026-08-04T00:00:00.000Z', kind: 'request', ref: 'c', class: 'bash:ls', shadow_verdict: 'allow' },
-    // this fixture is reused with `now` at both 2026-08-04 (a
-    // 7-day window, allowance min(7, 3.5)=3.5d) and 2026-08-07 (a 10-day
-    // window, allowance min(7, 5)=5d, see below) — three beats spaced so no
-    // stretch of EITHER window exceeds ITS OWN allowance. Two beats used to be
-    // enough here; the round that added the relative-fraction cap (a bare
-    // 7d/10d cap alone lets one end-of-window heartbeat certify most of the
-    // window as unproven) tightened it below what two beats 4 days apart could
-    // satisfy on the 7-day case.
     beat('2026-07-29T00:00:00.000Z'),
     beat('2026-07-31T00:00:00.000Z'),
     beat('2026-08-02T00:00:00.000Z'),
@@ -852,8 +707,6 @@ describe('outcome + report', () => {
     assert.equal(s.requests, 3);
     assert.equal(s.interrupts, 1);
     assert.equal(s.executed, 1);
-    // b and c never produced an outcome row. That is NOT "denied" — it is
-    // denied OR stranded OR crashed, and the field name says so.
     assert.equal(s.unresolved, 2);
     assert.equal(s.span_days, 7);
     assert.equal(s.interrupts_per_week, 1);
@@ -862,8 +715,6 @@ describe('outcome + report', () => {
   });
 
   test('a sub-day window reports the raw count but REFUSES a weekly rate', () => {
-    // A 20-minute sample scaled to a week yields a confident six-figure number
-    // that is pure artefact — and this is the figure the programme is gated on.
     const s = summarize([
       { ts: '2026-08-04T08:00:00.000Z', kind: 'request', ref: 'a', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-08-04T08:20:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -872,23 +723,13 @@ describe('outcome + report', () => {
     assert.equal(s.interrupts_per_week, null);
   });
 
-  // The window is the OBSERVATION period, not the spread
-  // between first and last event. Spread is biased short at both ends and both
-  // errors inflate the rate — on the figure the programme is gated on.
   test('the window runs to NOW, not to the last event', () => {
-    // Same events, but three quiet days have passed since the last one. The
-    // old spread-based span said 7 days and 1/week; the truth is 10 days.
     const s = summarize(WEEK_ROWS, null, '2026-08-07T00:00:00.000Z');
     assert.equal(s.span_days, 10);
     assert.equal(s.interrupts_per_week, 0.7);
   });
 
   test('a quiet window with clustered events does not report an inflated rate', () => {
-    // Two events a minute apart, a week of observation. Spread-based span was
-    // ~0.0007 days → 10,080/week. The observation window is what is real.
-    // Two heartbeats (not one — the fractional allowance caps an
-    // unproven stretch at half a 7-day window, 3.5d, so a single midweek beat
-    // leaving a 4d gap to `now` would refuse the rate this test is pinning).
     const s = summarize([
       { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
       { ts: '2026-07-28T00:01:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -900,8 +741,6 @@ describe('outcome + report', () => {
   });
 
   test('--days N cannot claim more observation than the ledger holds', () => {
-    // Asking for 7 days of a ledger that only started 2 days ago is 2 days of
-    // evidence, not 7 — otherwise the rate is silently divided by too much.
     const s = summarize(
       [{ ts: '2026-08-02T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' }],
       '2026-07-28T00:00:00.000Z',
@@ -910,10 +749,6 @@ describe('outcome + report', () => {
     assert.equal(s.span_days, 2);
   });
 
-  // regression, the most consequential one: Notification does NOT
-  // fire only for permission prompts. Counting idle-wait timeouts and
-  // elicitation dialogs as approval interrupts inflates the exact number the
-  // trust programme is gated on.
   describe('only permission notifications count as interrupts', () => {
     test('classification', () => {
       assert.ok(isApprovalInterrupt('permission_prompt'));
@@ -938,9 +773,6 @@ describe('outcome + report', () => {
       assert.equal(s.interrupts_per_week, 1);
     });
 
-    // The safety net on the loose match: an unrecognised vocabulary must be
-    // VISIBLE, not silently absent. A hook-side filter would have made a
-    // changed type-name read as a genuinely quiet week.
     test('uncounted types are reported by name, never silently dropped', () => {
       const s = summarize([
         { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'some_new_type' },
@@ -976,20 +808,11 @@ describe('outcome + report', () => {
   });
 });
 
-// --- the recorder can say when it recorded NOTHING ----------------------------
-//
-// All three gaps this block covers failed in the SAME direction — the gate
-// number came out understated with nothing to signal it — which is the one
-// failure mode the README argues is worse than having no
-// instrument at all, because the number still looks like a number.
-
 describe('dropped writes are visible, not silent', () => {
   test('lock exhaustion records a drop instead of losing the event silently', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
-    // A lock held by a LIVE pid with a FRESH stamp: breakStaleLock must not
-    // reclaim it, so withLock burns its retries and gives the record up.
     fs.writeFileSync(path.join(dir, '.ledger.lock'), `${process.pid} ${Date.now()}`);
 
     const result = append({ ts: 'a', kind: 'request' });
@@ -1005,10 +828,6 @@ describe('dropped writes are visible, not silent', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
     fs.mkdirSync(dir, { recursive: true });
-    // A directory where the ledger file belongs: every write to it throws.
-    // Previously the exception reached the top-level fail-open handler, which
-    // exited 0 and said nothing — correct for the tool call, silent for the
-    // measurement.
     fs.mkdirSync(path.join(dir, 'ledger.jsonl'), { recursive: true });
 
     const result = append({ ts: 'a', kind: 'request' });
@@ -1049,16 +868,10 @@ describe('dropped writes are visible, not silent', () => {
     const drops = readDrops(f);
     assert.equal(drops.length, 2, 'discarding it would restore the exact blindness this removes');
     assert.equal(drops[1].ts, null);
-    // Drops are not expired by timestamp at all, so BOTH count —
-    // the readable one and the one whose row could not be parsed.
     const s = summarize([], '2026-08-04T00:00:00.000Z', '2026-08-05T00:00:00.000Z', null, drops);
     assert.equal(s.dropped_writes, 2, 'a recorded loss counts regardless of what its ts claims');
   });
 
-  // A truthy-but-unusable `ts` defeated the window filter:
-  // {"ts":123} is valid JSON, so readDrops kept it verbatim, `!d.ts` was false,
-  // and `123 >= "2026-..."` compared false — excluding a KNOWN recorder failure
-  // and restoring the rate it was supposed to suppress.
   test('a malformed drop timestamp cannot restore a suppressed rate', () => {
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -1072,10 +885,6 @@ describe('dropped writes are visible, not silent', () => {
     }
   });
 
-  // `null`, `42` and `"x"` are all valid JSON. Every
-  // consumer dereferences `.kind`, so an unvalidated row threw a TypeError that
-  // the fail-open handler turned into exit 0 with EMPTY stdout — corruption
-  // producing neither a report nor a warning.
   test('a valid-JSON non-object row is damage, not a crash', () => {
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -1097,14 +906,9 @@ describe('dropped writes are visible, not silent', () => {
     assert.match(r.stdout, /INTEGRITY/);
   });
 
-  // [CodeRabbit App] process.exit() can truncate a pending stdout write when
-  // stdout is a pipe — which is how report is always read. A truncated report
-  // is the same silence rounds 6 and 7 closed, reached by another route.
   test('a LARGE report survives the pipe intact', () => {
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
-    // Enough distinct classes to push the report well past a pipe buffer's
-    // first chunk, so a truncating exit would visibly cut the tail off.
     for (let i = 0; i < 400; i++) {
       runHook(['pre'], JSON.stringify({
         session_id: 's1', tool_use_id: `t${i}`, tool_name: 'Bash',
@@ -1114,16 +918,11 @@ describe('dropped writes are visible, not silent', () => {
     const r = runHook(['report'], '', dir);
     assert.equal(r.status, 0);
     assert.match(r.stdout, /shadow ledger/, 'the head is present');
-    // The NOTE block is the last thing printed before the class table, so its
-    // presence proves the tail was not cut off.
     assert.match(r.stdout, /gate number is APPROVAL INTERRUPTS per week/, 'the tail survived');
     assert.match(r.stdout, /requests recorded 400/);
   });
 
   test('report FAILS LOUDLY rather than exiting 0 with nothing', () => {
-    // Fail-open is a HOOK contract; `report` is the operator reading the
-    // instrument. A directory where the ledger belongs makes readLedger flag
-    // it unreadable, which must still print — never a silent exit 0.
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
     fs.mkdirSync(path.join(dir, 'ledger.jsonl'), { recursive: true });
@@ -1132,11 +931,6 @@ describe('dropped writes are visible, not silent', () => {
     assert.notEqual(r.stdout.trim(), '', 'silence is the one answer this file must not give');
   });
 
-  // Drops are no longer expired by timestamp AT ALL. A
-  // backward clock step across the cutoff re-dated an in-window failure as old,
-  // producing dropped_writes=0 and a confident rate over known-missing events.
-  // There is no durable proof a drop predates a window, so a recorded drop
-  // suppresses until an operator acknowledges it by rotating drops.jsonl.
   test('a drop does not expire on wall-clock, however old it looks', () => {
     const rows = [
       { ts: '2026-08-02T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -1148,11 +942,6 @@ describe('dropped writes are visible, not silent', () => {
     assert.equal(s.interrupts_per_week, null, 'a clock cannot be trusted to expire a known loss');
   });
 
-  // Advising "rotate drops.jsonl to acknowledge" LAUNDERS the loss: the missing
-  // event is still absent from the window, but the rate returns. Reproduced —
-  // null with a drop, 0/week immediately after rotation. There is
-  // deliberately no acknowledgement path that restores a rate; doing it
-  // honestly needs a durable checkpoint.
   test('the report does not offer a recovery that launders the loss', () => {
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -1177,15 +966,9 @@ describe('dropped writes are visible, not silent', () => {
     assert.match(r.stdout, /no rate published/);
   });
 
-  // recordDrop writes beside the ledger, so a
-  // volume-wide failure can lose the ledger event AND its drop row together.
-  // That residual is documented, not claimed away. What IS fixed: a health
-  // channel that exists but cannot be READ must not read as "no drops".
   test('an UNREADABLE health channel counts as a drop, never as clean', () => {
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
-    // A directory where drops.jsonl belongs: readFileSync throws EISDIR, not
-    // ENOENT — i.e. the channel exists but cannot be read.
     fs.mkdirSync(path.join(dir, 'drops.jsonl'), { recursive: true });
     const drops = readDrops(path.join(dir, 'drops.jsonl'));
     assert.equal(drops.length, 1);
@@ -1203,8 +986,6 @@ describe('dropped writes are visible, not silent', () => {
   test('a MISSING health channel is the ordinary healthy case', () => {
     const dir = freshDir();
     fs.mkdirSync(dir, { recursive: true });
-    // ENOENT means no drop has ever been recorded — that is genuinely clean,
-    // and must NOT suppress the rate or the gate becomes unusable.
     assert.deepEqual(readDrops(path.join(dir, 'drops.jsonl')), []);
   });
 
@@ -1214,9 +995,6 @@ describe('dropped writes are visible, not silent', () => {
     fs.mkdirSync(path.join(dir, 'ledger.jsonl'), { recursive: true });
     const led = readLedger(path.join(dir, 'ledger.jsonl'));
     assert.equal(led.intact, false, 'cannot-read is unknown, not clean');
-    // An unopenable FILE is not an unparseable ROW. Counting it
-    // as malformed suppressed the rate correctly but printed "1 unreadable
-    // row(s)" over a file with zero rows — a true verdict via a false claim.
     assert.equal(led.unreadable, true);
     assert.equal(led.malformed, 0, 'there are no rows to be malformed');
   });
@@ -1242,8 +1020,6 @@ describe('dropped writes are visible, not silent', () => {
   test('healthPath is a different file from the ledger', () => {
     const dir = freshDir();
     process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
-    // The drop channel must not share the ledger's lock or its chain: the events
-    // it records are precisely the ones the ledger could not record.
     assert.notEqual(healthPath(), path.join(dir, 'ledger.jsonl'));
     process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
   });
@@ -1277,12 +1053,6 @@ describe('failed and denied calls get a terminal outcome', () => {
     runHook(['pre'], CALL, dir);
     runHook(['denied'], CALL, dir);
     const rows = readAll(path.join(dir, 'ledger.jsonl'));
-    // The hook reference is explicit that PermissionDenied
-    // fires only "when a tool call is denied by the auto mode classifier" —
-    // manual denials, deny rules and PreToolUse blocks do NOT raise it. The
-    // verdict is named for what it actually observes; a plain `denied` would
-    // read as complete denial coverage, which is the exact failure class this
-    // ticket exists to remove.
     assert.equal(rows[1].actual_verdict, 'denied_auto_classifier');
     const s = summarize(rows);
     assert.equal(s.denied_auto_classifier, 1);
@@ -1299,10 +1069,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   });
 
   test('failures and denials no longer collapse into one bucket', () => {
-    // The defect: with only PostToolUse wired, BOTH of these landed in
-    // `unresolved` alongside genuine strands, so actual_verdict data was
-    // corrupted by construction — a failure is not an approval interrupt and a
-    // denial is.
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'request', ref: 'a', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-07-28T00:00:01.000Z', kind: 'request', ref: 'b', class: 'bash:ls', shadow_verdict: 'allow' },
@@ -1319,8 +1085,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   });
 
   test('an UNRECOGNISED verdict surfaces as other, never as executed', () => {
-    // Same rule as uncounted_notification_types: a vocabulary this file does not
-    // control must show up by name rather than vanish into the flattering bucket.
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'request', ref: 'a', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-07-28T00:00:01.000Z', kind: 'outcome', ref: 'a', actual_verdict: 'teleported' },
@@ -1332,8 +1096,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   });
 
   test('the outcome verdict is consumed per request, not shared across a ref', () => {
-    // The per-ref budget still holds under verdict-bearing outcomes: two
-    // same-ref requests with one denial are one denied and one unresolved.
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-07-28T00:00:01.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
@@ -1344,15 +1106,9 @@ describe('failed and denied calls get a terminal outcome', () => {
     assert.equal(s.unresolved, 1);
   });
 
-  // A `--days` cutoff that slices between a request and its
-  // outcome leaves an ORPHAN outcome inside the window. Before this fix a later
-  // request sharing the derived `d:` ref consumed it — codex's reproduction
-  // returned executed=1/unresolved=0 for a request that never ran.
   test('an orphan outcome cannot resolve a LATER request', () => {
     const rows = [
-      // The earlier call's request is outside the window; only its outcome is in.
       { ts: '2026-07-30T00:00:00.000Z', kind: 'outcome', ref: 'd:same', actual_verdict: 'executed' },
-      // A later, identical call that never produced an outcome of its own.
       { ts: '2026-07-31T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
     ];
     const s = summarize(rows, '2026-07-29T00:00:00.000Z', '2026-08-05T00:00:00.000Z');
@@ -1361,9 +1117,6 @@ describe('failed and denied calls get a terminal outcome', () => {
     assert.equal(s.unresolved, 1, 'the un-executed request must stay visible');
   });
 
-  // Wall-clock does not prove ordering. Row position does —
-  // the ledger is append-only and hash-chained. These are the two boundaries
-  // where a `ts` comparison broke, both measured on the previous fix.
   test('an EQUAL timestamp does not let an orphan outcome be consumed', () => {
     const rows = [
       { ts: '2026-07-31T00:00:00.000Z', kind: 'outcome', ref: 'd:same', actual_verdict: 'executed' },
@@ -1377,7 +1130,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   test('a BACKWARD clock adjustment does not lose a real outcome', () => {
     const rows = [
       { ts: '2026-07-31T00:00:00.002Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
-      // Physically after the request, but stamped 1 ms earlier by a clock step.
       { ts: '2026-07-31T00:00:00.001Z', kind: 'outcome', ref: 'd:same', actual_verdict: 'executed' },
     ];
     const s = summarize(rows, null, '2026-08-05T00:00:00.000Z');
@@ -1385,17 +1137,10 @@ describe('failed and denied calls get a terminal outcome', () => {
     assert.equal(s.unresolved, 0);
   });
 
-  // Correlation must run over the FULL history, with the
-  // window applied to the RESULTS. Filtering requests first left the pre-cutoff
-  // request's outcome unclaimed, and the in-window request sharing its derived
-  // ref consumed it — reporting an execution that request never had.
   test('an outcome belonging to a PRE-CUTOFF request cannot be stolen', () => {
     const rows = [
-      // Owner, before the cutoff.
       { ts: '2026-07-20T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
-      // A new request after the cutoff, sharing the derived ref.
       { ts: '2026-08-01T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
-      // The FIRST request's outcome, landing after the second request started.
       { ts: '2026-08-02T00:00:00.000Z', kind: 'outcome', ref: 'd:same', actual_verdict: 'executed' },
     ];
     const s = summarize(rows, '2026-07-30T00:00:00.000Z', '2026-08-05T00:00:00.000Z');
@@ -1405,8 +1150,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   });
 
   test('an outcome outside the window still resolves an in-window request', () => {
-    // Outcomes are deliberately NOT window-filtered: a request just inside the
-    // cutoff must still be resolvable by its own outcome.
     const rows = [
       { ts: '2026-07-31T00:00:00.000Z', kind: 'request', ref: 'r1', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-08-01T00:00:00.000Z', kind: 'outcome', ref: 'r1', actual_verdict: 'executed' },
@@ -1417,7 +1160,6 @@ describe('failed and denied calls get a terminal outcome', () => {
   });
 
   test('an outcome that follows its request still resolves it', () => {
-    // The guard must not over-correct: ordinary same-ref pairs still match.
     const rows = [
       { ts: '2026-07-31T00:00:00.000Z', kind: 'request', ref: 'd:same', class: 'bash:ls', shadow_verdict: 'allow' },
       { ts: '2026-07-31T00:00:01.000Z', kind: 'outcome', ref: 'd:same', actual_verdict: 'executed' },
@@ -1450,11 +1192,6 @@ describe('PermissionRequest is an EVENT count, not an interrupt count', () => {
     assert.equal(s.interrupts, 1, 'the Notification-derived count, kept independent');
   });
 
-  // The event fires when a decision is NEEDED, which is not
-  // the same as a human being interrupted — W0 probe P5 measured an `ask`
-  // hanging 902 s in an armed session with nobody present to answer. Labelling
-  // the count a direct interrupt observation would inflate the gate number
-  // precisely in the unattended runs this harness does most.
   test('the report does not claim these are human interruptions', () => {
     const dir = freshDir();
     runHook(['permreq'], JSON.stringify({ session_id: 's1', tool_name: 'Bash' }), dir);
@@ -1469,15 +1206,10 @@ describe('PermissionRequest is an EVENT count, not an interrupt count', () => {
       session_id: 's1', tool_name: 'Bash', permission_mode: 'auto',
     }), dir);
     const rows = readAll(path.join(dir, 'ledger.jsonl'));
-    // Stored as the only interactivity-adjacent signal on the payload. No count
-    // splits on it yet — that would claim a distinction not yet demonstrated.
     assert.equal(rows[0].permission_mode, 'auto');
   });
 
   test('it does NOT silently become the gate number', () => {
-    // Two independent estimators of one quantity are how you find out which is
-    // right. Swapping the gate metric onto the new surface would replace a
-    // measured number with an unvalidated one and destroy the comparison.
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'permission_request', tool: 'Bash' },
       { ts: '2026-07-29T00:00:00.000Z', kind: 'permission_request', tool: 'Bash' },
@@ -1491,8 +1223,6 @@ describe('PermissionRequest is an EVENT count, not an interrupt count', () => {
   });
 
   test('an interrupt on a non-recorded tool is still an interrupt', () => {
-    // No RECORDED_TOOLS filter: the row carries no request payload to classify,
-    // and an approval interrupt counts whatever tool raised it.
     const dir = freshDir();
     runHook(['permreq'], JSON.stringify({ session_id: 's1', tool_name: 'WebFetch' }), dir);
     const rows = readAll(path.join(dir, 'ledger.jsonl'));
@@ -1502,27 +1232,7 @@ describe('PermissionRequest is an EVENT count, not an interrupt count', () => {
   });
 });
 
-// --- a quiet week and a STOPPED collector must not read alike ----------------
-//
-// The defect: `observedDays` runs from the first record to NOW regardless of
-// whether the recorder is still alive. Five hooks other than `notify` keep
-// growing an intact, healthy-looking window even after the collector dies, so
-// the instrument published a confident, LOW interrupts/week — the exact
-// number that would end the programme — with every integrity
-// signal it already owned reading clean. `collection.proven` closes that gap;
-// these tests pin its two halves (liveness, inventory) and the one thing it
-// must NEVER do in the process (shrink the window to fit).
-
-describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () => {
-  // adversarial review found the gate ITSELF could
-  // certify collection it never observed. Confirmed by direct probe before
-  // this fix: a collector dead (or never wired) for a full week, with ONE
-  // full-inventory heartbeat in the last minute of the window, satisfied
-  // `maxGapDays(7) <= HEARTBEAT_MAX_GAP_DAYS(7)` and published a confident
-  // rate — the exact false-low number this whole subsystem exists to prevent.
-  // Generalised: any window no longer than the gap allowance could be
-  // certified by ONE heartbeat anywhere in it, and 1-to-7 days is exactly
-  // where this instrument lives during its first week of operation.
+describe('collector liveness and inventory gate the rate', () => {
   test('one heartbeat at the end of the window does not certify the week before it', () => {
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -1537,9 +1247,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
   });
 
   test('zero heartbeats in a long, otherwise-clean window is the headline defect: no rate, UNPROVEN', () => {
-    // This is what a never-wired or crashed collector looks like: one live
-    // hook (notify) still growing an intact window over a full week. Before
-    // this ticket that published a confident rate.
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
     ];
@@ -1552,10 +1259,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
   });
 
   test('heartbeats present and dense, everything else clean — the rate IS published', () => {
-    // The gate must not read as permanently off; this proves it opens too.
-    // Three beats, not two: the fractional allowance caps an unproven stretch
-    // at half the 7-day window (3.5d), so 07-28 → 08-01 alone (a 4d gap) would
-    // now refuse the rate this test exists to show CAN publish.
     const rows = [
       beat('2026-07-28T00:00:00.000Z'),
       { ts: '2026-07-30T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },
@@ -1600,9 +1303,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
   });
 
   test('a hole in the MIDDLE of the window refuses the rate even though the last heartbeat is fresh', () => {
-    // A fresh heartbeat only proves the collector is alive NOW — it says
-    // nothing about a stretch behind it the collector could have been down
-    // for the whole time.
     const s = collectionHealth(
       [beat('2026-07-20T00:00:00.000Z'), beat('2026-08-03T23:00:00.000Z')],
       '2026-07-20T00:00:00.000Z', '2026-08-04T00:00:00.000Z',
@@ -1611,17 +1311,10 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
     assert.ok(s.max_gap_days > 7, `expected a gap over 7 days, got ${s.max_gap_days}`);
   });
 
-  // the headline defect of Bug 1: with ONLY the
-  // absolute 7-day cap, two heartbeats bracketing a 7-day window (one at each
-  // edge) satisfied `maxGapDays(7) <= HEARTBEAT_MAX_GAP_DAYS(7)` and certified
-  // the WHOLE week between them, even though nothing was observed in between.
-  // Confirmed by direct probe before this fix landed. The allowance is now
-  // also bounded to half the window's own length, so this exact shape must
-  // refuse — and denser heartbeats across the same window must still publish.
   describe('the allowance is bounded RELATIVE to the window, not just absolutely', () => {
     test('two heartbeats bracketing a 7-day window still refuse — the gap equals the whole window', () => {
       const b1 = '2026-07-28T00:00:00.000Z';
-      const b2 = '2026-08-04T00:00:00.000Z'; // exactly 7 days after b1
+      const b2 = '2026-08-04T00:00:00.000Z';
       const s = collectionHealth([beat(b1), beat(b2)], b1, b2);
       assert.equal(s.max_gap_days, 7);
       assert.equal(s.allowed_gap_days, 3.5, 'half of a 7-day window, not the flat 7-day cap');
@@ -1630,7 +1323,7 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
 
     test('heartbeats roughly every 3 days across the SAME window are proven, and the rate publishes', () => {
       const since = '2026-07-28T00:00:00.000Z';
-      const now = '2026-08-04T00:00:00.000Z'; // same 7-day window as above
+      const now = '2026-08-04T00:00:00.000Z';
       const rows = [
         beat(since),
         beat('2026-07-31T00:00:00.000Z'),
@@ -1643,29 +1336,23 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
       assert.equal(s.interrupts_per_week, 1);
     });
 
-    // A hair over the relative allowance still refuses — the boundary holds
-    // in both directions, same as the (now-superseded) flat-7-day version did.
     test('a hair over the relative allowance refuses — the boundary pinned both directions', () => {
       const b1 = '2026-07-28T00:00:00.000Z';
-      const mid = '2026-07-31T12:00:00.000Z'; // exactly 3.5 days after b1
-      const now = '2026-08-04T00:00:00.000Z'; // 7-day window, allowance 3.5d
+      const mid = '2026-07-31T12:00:00.000Z';
+      const now = '2026-08-04T00:00:00.000Z';
       const atBoundary = collectionHealth([beat(b1), beat(mid), beat(now)], b1, now);
       assert.equal(atBoundary.max_gap_days, 3.5);
       assert.equal(atBoundary.proven, true, 'exactly at the allowance must be ALLOWED, not refused');
 
-      const midLate = '2026-07-31T12:15:00.000Z'; // 15 minutes past the 3.5d allowance
+      const midLate = '2026-07-31T12:15:00.000Z';
       const overBoundary = collectionHealth([beat(b1), beat(midLate), beat(now)], b1, now);
       assert.ok(overBoundary.max_gap_days > 3.5, `expected > 3.5, got ${overBoundary.max_gap_days}`);
       assert.equal(overBoundary.proven, false, 'a hair over the allowance must be REFUSED');
     });
 
-    // The absolute cap is still what binds on a LONG window: the fraction
-    // alone would allow a 15-day gap here (half of 30), but no unproven
-    // stretch may ever exceed HEARTBEAT_MAX_GAP_DAYS regardless of how wide
-    // the window is.
     test('a 30-day window with heartbeats every ~6 days is proven by the ABSOLUTE cap, not the looser fraction', () => {
       const since = '2026-07-05T00:00:00.000Z';
-      const now = '2026-08-04T00:00:00.000Z'; // 30 days
+      const now = '2026-08-04T00:00:00.000Z';
       const rows = [
         beat('2026-07-05T00:00:00.000Z'),
         beat('2026-07-11T00:00:00.000Z'),
@@ -1685,22 +1372,9 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
     });
   });
 
-  // The design constraint that matters most: spread-between-first-and-last-event
-  // windows must not be used because they are biased short
-  // at BOTH ends, which pushes the rate UP — on the one number the programme
-  // is gated on. Capping the window at the last heartbeat would reintroduce
-  // exactly that bias through a different door. An unproven window is
-  // REFUSED WHOLE here, never trimmed to fit — pinned so a future "just cap
-  // it at the last heartbeat" shortcut fails this test.
   test('span_days is UNCHANGED by the presence, absence, or staleness of heartbeats', () => {
     const since = '2026-07-28T00:00:00.000Z';
-    const now = '2026-08-07T00:00:00.000Z'; // 10 days
-    // An anchor record AT `since`, present in every case: `windowStartMs`
-    // takes the ledger's own first-ever record as a floor on `since` (a
-    // `--days N` window cannot claim more than the ledger holds), so without
-    // this a lone LATE heartbeat would itself become "first record" and
-    // shrink the window — measuring that unrelated mechanic instead of the
-    // one this test exists to pin.
+    const now = '2026-08-07T00:00:00.000Z';
     const anchor = { ts: since, kind: 'notification', notification_type: 'idle_prompt' };
     const noHeartbeats = summarize([anchor], since, now);
     const staleHeartbeat = summarize([anchor, beat('2026-07-28T00:00:00.000Z')], since, now);
@@ -1708,15 +1382,12 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
     assert.equal(noHeartbeats.span_days, 10);
     assert.equal(staleHeartbeat.span_days, 10);
     assert.equal(freshHeartbeat.span_days, 10);
-    // All three fail to PROVE collection (a lone heartbeat cannot cover a
-    // 10-day window by itself) — the invariant is that span_days does not
-    // move regardless, not that these particular fixtures publish a rate.
     assert.equal(staleHeartbeat.collection.proven, false);
     assert.equal(freshHeartbeat.collection.proven, false);
   });
 
   test('heartbeats OUTSIDE the --days window do not prove collection inside it', () => {
-    const rows = [beat('2026-06-01T00:00:00.000Z')]; // long before the window
+    const rows = [beat('2026-06-01T00:00:00.000Z')];
     const s = collectionHealth(rows, '2026-07-28T00:00:00.000Z', '2026-08-04T00:00:00.000Z');
     assert.equal(s.heartbeats, 0, 'an out-of-window heartbeat is not in-window evidence');
     assert.equal(s.proven, false);
@@ -1797,14 +1468,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
       assert.deepEqual(wiredVerbs([f]), []);
     });
 
-    // Bug 2's exact probe. Before this fix, `wiredVerbs`
-    // accepted any ledger-shaped command anywhere, regardless of which event key
-    // it sat under. A settings file carrying all seven canonical-looking
-    // commands parked under `SessionStart` returned the COMPLETE inventory
-    // (`['denied','heartbeat','notify','permreq','post','postfail','pre']`),
-    // even though `notify` never runs for a real `Notification` event — so
-    // approval interrupts were missed entirely while the heartbeat certified a
-    // complete collector and the rate published. Confirmed by direct probe.
     describe('a verb counts only under its OWN canonical event', () => {
       const allSevenUnderSessionStart = () => ({
         hooks: {
@@ -1829,8 +1492,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
       });
 
       test('the consequence: a heartbeat carrying that inventory still refuses the rate — notify is missing', () => {
-        // What SessionStart would actually observe and write, verbatim: the
-        // hook_inventory a real session would record against that settings file.
         const rows = [
           { ts: '2026-07-28T00:00:00.000Z', kind: 'heartbeat', session_id: 's', source: 'startup', hook_inventory: ['heartbeat'] },
           { ts: '2026-08-01T00:00:00.000Z', kind: 'heartbeat', session_id: 's', source: 'startup', hook_inventory: ['heartbeat'] },
@@ -1885,9 +1546,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
     });
 
     test('a lookalike entry sharing its hook array with a foreign hook does not count', () => {
-      // The same requirement wire-trust-hooks.mjs's `isOurs` enforces: a ledger
-      // command riding alongside a foreign hook in one entry is not safely
-      // attributable to this event.
       const f = writeSettings(freshDir(), {
         hooks: {
           Notification: [{
@@ -1917,9 +1575,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
       assert.ok('hook_inventory' in led.records[0]);
     });
 
-    // Fail-open is a hook contract: a non-zero PreToolUse exit BLOCKS the tool
-    // call, and SessionStart is on the same contract. Same pattern as the
-    // "fail-open" describe block above, for the seventh verb.
     test('garbage stdin still exits 0, silently', () => {
       const r = runHook(['heartbeat'], 'this is not json', freshDir());
       assert.equal(r.status, 0);
@@ -1938,10 +1593,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
   });
 
   describe('the report names each ⚠ COLLECTION branch, and lists every withheld reason together', () => {
-    // `report` with no `--days` windows from the first record to REAL
-    // wall-clock now, so these use `agoIso()` rather than fixed 2026 dates —
-    // a fixed date would silently stop exercising the "no rate" branches once
-    // the calendar moves past it.
     test('branch 1 — NO collector heartbeat in this window', () => {
       const dir = freshDir();
       fs.mkdirSync(dir, { recursive: true });
@@ -1972,7 +1623,7 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
       fs.mkdirSync(dir, { recursive: true });
       process.env.HIMMEL_TRUST_LEDGER_DIR = dir;
       append(beat(agoIso(20)));
-      append(beat(agoIso(1))); // ~19 days between beats — wider than the 7-day allowance
+      append(beat(agoIso(1)));
       process.env.HIMMEL_TRUST_LEDGER_DIR = TMP;
       const r = runHook(['report'], '', dir);
       assert.equal(r.status, 0);
@@ -1980,8 +1631,6 @@ describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () =>
     });
 
     test('the multi-reason line lists MORE THAN ONE withheld reason when more than one applies', () => {
-      // 20 minutes of history, no heartbeat: both "window under a day" AND
-      // "COLLECTION UNPROVEN" apply — the report must not stop at the first.
       const dir = freshDir();
       fs.mkdirSync(dir, { recursive: true });
       process.env.HIMMEL_TRUST_LEDGER_DIR = dir;

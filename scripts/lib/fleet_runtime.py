@@ -227,8 +227,6 @@ def authorized(record, pid):
 
 
 def slots_root():
-    # Reuse the registered policy fixture seam; ordinary launch environment
-    # cannot relocate the census or manufacture a resource admission proof.
     if os.environ.get('HIMMEL_POLICY_FOLLOWS_HOME') == '1':
         return Path(os.environ.get('HIMMEL_FLEET_SLOTS', str(Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / ('himmel-fleet-' + str(os.getuid()))))).absolute()
     runtime = Path('/run/user', str(os.getuid()))
@@ -281,7 +279,7 @@ def resolve(doc, manifest=''):
     candidates = []
     for path in paths:
         data = read(path)
-        rows = data.get('workers', data.get('legs', []))
+        rows = data.get('workers', [])
         if any(row.get('doc') == doc for row in rows):
             candidates.append(path)
     if manifest:
@@ -397,7 +395,7 @@ def owned_rows(manifest):
     """Include unknown ownership even after legacy manifest removal."""
     manifest = Path(manifest)
     data = read(manifest)
-    rows = data.get('workers', data.get('legs', []))
+    rows = data.get('workers', [])
     anchor = manifest.parent / 'fleet-control.json'
     if anchor.exists():
         control = read(anchor)
@@ -463,7 +461,7 @@ def named_session_alive(name, doc, deadline):
                 return True
         except (OSError, ValueError, UnicodeError):
             if path.exists():
-                return True  # an unreadable candidate cannot prove absence
+                return True
     return False
 
 
@@ -616,7 +614,7 @@ def marker(doc, skip=None):
     try:
         lines = Path(doc).read_text().splitlines()
         return next((line for line in reversed(lines) if re.match(r'^- \d{1,2}:\d{2} [A-Z]', line) and not (skip and re.match(skip, line))), '')
-    except (OSError, ValueError):  # a path holding a NUL byte names no file, as a missing one names none
+    except (OSError, ValueError):
         return ''
 
 
@@ -639,7 +637,7 @@ def worker_keys(doc):
             elif re.match(r'^> \*\*(?:Ticket|Owns)(?: tickets)?:\*\*', line):
                 keys.extend(re.findall(r'[A-Z]+-[0-9]+', line))
     except OSError:
-        pass  # missing remote docs retain the keys in their registered names
+        pass
     return sorted(set(keys))
 
 
@@ -675,7 +673,7 @@ def session_scan(record, deadline):
                 return found, False
         except (OSError, ValueError, UnicodeError):
             if path.exists():
-                absent = False  # unreadable candidates cannot prove absence
+                absent = False
     return None, absent
 
 
@@ -727,7 +725,7 @@ def launch_candidates(record, deadline):
                 carrying.append(who)
         except (OSError, ValueError, UnicodeError, StopIteration):
             if path.exists():
-                unreadable.append((path.name, '?'))  # an existing process the scan cannot read at all cannot be ruled out
+                unreadable.append((path.name, '?'))
     return carrying, unreadable, True
 
 
@@ -896,8 +894,6 @@ def reconcile(attempts, rows, history, deadline, effects=True):
                 release_reservation(record)
             del attempts[aid]
             settled.add(aid)
-        # A copied manifest can retain an old attempt after another manifest
-        # settled it. Its typed terminal receipt also removes that projection.
     rows[:] = [row for row in rows if row.get('attempt', {}).get('attempt_id') not in settled and not (row.get('registration') == 'pending'
         and row.get('attempt', {}).get('attempt_id') not in attempts
         and same_receipt(row.get('attempt', {}), history.get(row.get('attempt', {}).get('attempt_id'), {}))
@@ -969,7 +965,7 @@ def ownership_check(attempts, manifest, doc, name, keys):
     own_row = False
     for sibling in manifest.parent.glob('*.fleet.json'):
         listed = read(sibling)
-        for row in listed.get('workers', []) + listed.get('legs', []):
+        for row in listed.get('workers', []):
             if row.get('registration') != 'pending' and (row.get('doc') == doc or set(worker_keys(row['doc'])) & set(keys)):
                 if sibling.resolve() == manifest.resolve() and row.get('doc') == doc and not row.get('attempt') and unlaunched(doc):
                     own_row = True
@@ -1013,7 +1009,7 @@ def peer_rows_of(manifest, data):
     rows = []
     for source in {manifest, *manifest.parent.glob('*.fleet.json')}:
         peer = read(source)
-        for row in peer.get('workers', peer.get('legs', [])):
+        for row in peer.get('workers', []):
             rows.append(dict(row, ownership='unverified') if peer.get('control') != data.get('control') else row)
     return rows
 
@@ -1226,7 +1222,7 @@ def run(args):
             publish(anchor, control)
             return record
         if args.op == 'finish':
-            if record['phase'] == 'launched':  # launched is terminal: finish never moves it back to unknown
+            if record['phase'] == 'launched':
                 return {'phase': 'launched', 'cause': record.get('cause')}
             args.op = 'outcome'
             args.phase = 'refused' if record['phase'] == 'pending' and not record.get('handoff_started') else 'unknown'
@@ -1292,7 +1288,6 @@ def main():
             args.op = 'begin'
             args.pid = os.getpid()
             args.attempt_id = str(uuid.uuid4())
-            # This process supervises the child through its terminal outcome.
             result = run(args)
             if result.get('managed') is False:
                 return subprocess.call(command)

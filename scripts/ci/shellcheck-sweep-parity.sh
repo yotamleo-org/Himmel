@@ -48,7 +48,6 @@ grep -vE '^(lister\.\.\.|- hook id:|- duration:|- exit code:)|^$' "$T/lister.out
 bytes=$(wc -c < "$T/shell.list" | tr -d ' ')
 [ "$bytes" -lt 1000000 ] || { echo "parity: $bytes bytes of paths do not fit one shellcheck command line" >&2; exit 1; }
 
-# gcc format: path:line:col: severity: message [SCnnnn]
 findings() { grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' "$1" | sort -u; }
 
 echo "parity: $(shellcheck --version | grep '^version')" >&2
@@ -57,7 +56,6 @@ t=$SECONDS
 tr '\n' '\0' < "$T/shell.list" | xargs -0 -s 1500000 sh -c 'shellcheck "$@"; r=$?; [ "$r" -le 1 ] || exit 255' parity-shellcheck ${optv[@]+"${optv[@]}"} --format=gcc > "$T/serial.out" 2>&1
 serial_rc=$?
 echo "parity: serial run took $((SECONDS - t))s" >&2
-# The wrapper turns the linter's findings exit 1 into 0 and any higher exit into 255, which xargs reports as 124
 case "$serial_rc" in 0) ;; *) echo "parity: the serial shellcheck run failed (rc $serial_rc); head of its output:" >&2; head -5 "$T/serial.out" >&2; exit 2 ;; esac
 grep -q 'shellcheck: ' "$T/serial.out" && { echo "parity: the serial shellcheck run reported an error:" >&2; grep 'shellcheck: ' "$T/serial.out" | head -5 >&2; exit 2; }
 t=$SECONDS
@@ -77,7 +75,6 @@ echo "parity: files=$(wc -l < "$T/list" | tr -d ' ') linted=$(wc -l < "$T/shell.
 [ "$missing" -eq 0 ] || { echo "parity: missing (only the serial run reports):" >&2; head -20 "$T/missing" >&2; }
 [ "$extra" -eq 0 ] || { echo "parity: extra (only the sweep reports):" >&2; head -20 "$T/extra" >&2; }
 grep -E 'parallel full sweep|ALL FILES' "$T/sweep.err" >&2
-# a sweep whose hook never ran would pass vacuously
 grep -Eq '^shellcheck\.\.\.+(Passed|Failed)' "$T/sweep.out" || { echo "parity: the sweep never ran the hook; head of its output:" >&2; head -5 "$T/sweep.out" >&2; exit 1; }
 if [ "$sweep" -eq 0 ] && [ "$sweep_rc" -ne 0 ]; then
   echo "parity: the sweep exited $sweep_rc without reporting a finding; head of its output:" >&2

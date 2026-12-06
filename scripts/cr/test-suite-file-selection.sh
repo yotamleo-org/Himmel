@@ -498,7 +498,7 @@ def historical():
         term = 'scripts/ci/test-check-cr-terminology.sh'
         probe = '.claude/commands/zz-oracle-probe.html'
         assert probe in oracle['probes'][term], 'historical .html probe missing'
-        for ticket, path, suite in [('HIMMEL-4453', target, walker), ('HIMMEL-4488', probe, term)]:
+        for ticket, path, suite in [('ACME-4453', target, walker), ('ACME-4488', probe, term)]:
             before = git('rev-parse', 'HEAD')
             changed = repo / path
             changed.parent.mkdir(parents=True, exist_ok=True)
@@ -519,7 +519,7 @@ common = run('git', 'rev-parse', '--path-format=absolute', '--git-common-dir', c
 assert common.returncode == 0, common.stderr
 replay = run('bash', str(root / 'scripts/lib/sandbox-run.sh'), '--read-only', common.stdout.strip(), '--', 'bash', str(root / 'scripts/cr/test-suite-file-selection.sh'), '--historical-inside', cwd=root)
 print(replay.stdout, end='', flush=True)
-assert replay.returncode == 1 and all(marker in replay.stdout for marker in ('MINIMAL-PARENT-FIXTURE', 'RED HIMMEL-4453:', 'RED HIMMEL-4488:')), replay.stderr + replay.stdout
+assert replay.returncode == 1 and all(marker in replay.stdout for marker in ('MINIMAL-PARENT-FIXTURE', 'RED ACME-4453:', 'RED ACME-4488:')), replay.stderr + replay.stdout
 if '--historical' in sys.argv[2:]:
     sys.exit(1)
 

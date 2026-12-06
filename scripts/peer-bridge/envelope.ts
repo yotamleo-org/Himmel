@@ -5,7 +5,7 @@ export const TIMEOUT_S_MAX = 10200;
 export const ALLOWANCE_S = 1200;
 export const LIFETIME_S = 86400;
 export const IAT_FUTURE_SKEW_S = 600;
-export const MAX_LINE_BYTES = 3000;
+export const MAX_LINE_BYTES = 600;
 
 export const RANGES = {
   timeout_s: [60, TIMEOUT_S_MAX], minutes: [0, 180], bytes: [0, 5_242_880],
@@ -31,7 +31,7 @@ export type Outcome = (typeof OUTCOMES)[number];
 export const CAPACITY_STATES = ["idle", "busy", "not-served", "no-vm"] as const;
 export type CapacityState = (typeof CAPACITY_STATES)[number];
 
-export type Common = { v: 1; msg: string; from: string; to: string; chat: string; iat: number; exp: number };
+export type Common = { v: 2; msg: string; from: string; to: string; chat: string; iat: number; exp: number };
 export type Envelope = Common & (
   | { kind: "req"; job: string; op: "run-suite"; sha: string; suites: string[] }
   | { kind: "res"; job: string; state: "accepted" | "cancelled" | "expired" }
@@ -49,7 +49,7 @@ const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 
 const isStr = (v: unknown, re: RegExp): v is string => typeof v === "string" && re.test(v);
 const jstr = (v: string) => JSON.stringify(v);
 
-const lit1: Field = { key: "v", ok: v => v === 1, enc: () => "1" };
+const lit2: Field = { key: "v", ok: v => v === 2, enc: () => "2" };
 const str = (key: string, re: RegExp): Field => ({ key, ok: v => isStr(v, re), enc: jstr });
 const int = (key: string, lo: number, hi: number): Field => ({ key, ok: v => isInt(v, lo, hi), enc: String });
 const oneOf = (key: string, set: readonly string[]): Field => ({ key, ok: v => typeof v === "string" && set.includes(v), enc: jstr });
@@ -70,7 +70,7 @@ const logField: Field = {
 };
 
 const COMMON: Field[] = [
-  lit1, str("msg", HEX8_RE), str("from", STATION_NAME_RE), str("to", STATION_NAME_RE), str("chat", CHAT_RE),
+  lit2, str("msg", HEX8_RE), str("from", STATION_NAME_RE), str("to", STATION_NAME_RE), str("chat", CHAT_RE),
   int("iat", 1, Number.MAX_SAFE_INTEGER), int("exp", 2, Number.MAX_SAFE_INTEGER), oneOf("kind", KINDS),
 ];
 const JOB = str("job", HEX16_RE);
@@ -127,14 +127,15 @@ function encodeFields(rec: Record<string, unknown>): string {
 export function encodeCanonical(e: Envelope): string {
   const bad = problem(e);
   if (bad) throw new Error(`encodeCanonical: ${bad}`);
-  return encodeFields(e as unknown as Record<string, unknown>);
+  const out = encodeFields(e as unknown as Record<string, unknown>);
+  if (Buffer.byteLength(out, "utf8") > MAX_LINE_BYTES) throw new Error(`encodeCanonical: length: over ${MAX_LINE_BYTES} bytes`);
+  return out;
 }
 
 export type ParseResult = { ok: true; env: Envelope } | { ok: false; reason: string };
 
-// JSON.parse keeps the last of two duplicate keys, so only the byte-equality with the re-encode refuses one.
 export function parseEnvelopeLine(line3: string): ParseResult {
-  if (Buffer.byteLength(line3, "utf8") > MAX_LINE_BYTES) return { ok: false, reason: "length: over 3000 bytes" };
+  if (Buffer.byteLength(line3, "utf8") > MAX_LINE_BYTES) return { ok: false, reason: `length: over ${MAX_LINE_BYTES} bytes` };
   if (!/^[\x20-\x7e]+$/.test(line3)) return { ok: false, reason: "ascii: not printable ASCII" };
   let parsed: unknown;
   try { parsed = JSON.parse(line3); } catch { return { ok: false, reason: "json: unparseable" }; }
@@ -147,7 +148,7 @@ export function parseEnvelopeLine(line3: string): ParseResult {
 export type BuildCtx = { from: string; to: string; chat: number; now: number };
 
 export function buildEnvelope(kind: Kind, body: Record<string, unknown>, ctx: BuildCtx): Envelope {
-  const common = { v: 1, msg: mintId(), from: ctx.from, to: ctx.to, chat: String(ctx.chat), iat: ctx.now, exp: ctx.now + LIFETIME_S, kind };
+  const common = { v: 2, msg: mintId(), from: ctx.from, to: ctx.to, chat: String(ctx.chat), iat: ctx.now, exp: ctx.now + LIFETIME_S, kind };
   const env = { ...body, ...common } as Envelope;
   encodeCanonical(env);
   return env;

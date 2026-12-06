@@ -15,8 +15,6 @@ fails=0
 ok()  { echo "  ok   — $1"; }
 bad() { echo "  FAIL — $1"; fails=$((fails + 1)); }
 
-# unpinned_setup_bun <workflow-file>: print "<line>" of each setup-bun step that
-# carries neither an exact bun-version nor bun-version-file in its with: block.
 unpinned_setup_bun() {
   python3 - "$1" <<'PY'
 import re, sys

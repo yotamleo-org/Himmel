@@ -4,10 +4,6 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { behaviourKey, handoverRoot } from '../handover-root.js';
 
-// <handover root>/<user>/<repo>/release/<R>/ (design §5.1). The launcher
-// exports HANDOVER_DIR and USER_SLUG; HIMMEL_RELEASE_STATE_DIR replaces the
-// whole root for tests and for a session outside a launcher.
-
 function primaryRepoName(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const common = execFileSync('git', ['-C', here, 'rev-parse','--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();

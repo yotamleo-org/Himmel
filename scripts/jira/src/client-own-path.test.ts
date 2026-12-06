@@ -10,9 +10,6 @@ const jiraDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const libDir = join(jiraDir, '..', 'lib');
 const policyRel = join('marketplace', 'plugins', 'himmel-ops', 'scripts');
 
-// The CLI reads credentials from its own install path, never the cwd.
-// A fixture install (<root>/scripts/jira/dist + a <root>/.env) is run from an
-// unrelated cwd with no JIRA_* in the environment.
 describe('CLI .env resolution from an unrelated cwd', () => {
   let root: string;
   let cwd: string;
@@ -29,8 +26,6 @@ describe('CLI .env resolution from an unrelated cwd', () => {
     mkdirSync(join(root, policyRel), { recursive: true });
     cpSync(join(jiraDir, '..', '..', policyRel, 'ticket-policy.mjs'), join(root, policyRel, 'ticket-policy.mjs'));
     symlinkSync(join(jiraDir, 'node_modules'), join(installed, 'node_modules'));
-    // The built client imports the shared secrets helper from scripts/lib. The resolver itself is
-    // not installed here, so this fixture never reaches a keyring (the rows below use their own).
     mkdirSync(join(root, 'scripts', 'lib'), { recursive: true });
     cpSync(join(libDir, 'resolve-secrets.mjs'), join(root, 'scripts', 'lib', 'resolve-secrets.mjs'));
     mkdirSync(join(installed, 'src'), { recursive: true });
@@ -58,8 +53,6 @@ describe('CLI .env resolution from an unrelated cwd', () => {
     });
     expect(run.error).toBeUndefined();
     const output = `${run.stdout}${run.stderr}`;
-    // The op reached the request (the fixture host does not resolve): the CLI
-    // started and loaded the .env, rather than crashing before it read it.
     expect(output).toMatch(/jira: get DUMMY-1 failed: .*(fetch failed|ENOTFOUND|fixture\.invalid)/);
     expect(output).not.toContain('JIRA_BASE_URL is not set');
     expect(output).not.toContain('falling back ' + 'to cwd');
@@ -125,8 +118,6 @@ describe('CLI .env resolution from an unrelated cwd', () => {
   });
 });
 
-// Rows S0-R0 and S0-R2 of the secrets-resolver slice: the install carries the real resolver, run over a stub
-// keyring (secret-tool and busctl first on PATH). Dummy values only; no row reaches the station keyring.
 describe('CLI credentials from the keyring', () => {
   let dir: string;
   let root: string;
@@ -135,7 +126,6 @@ describe('CLI credentials from the keyring', () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'jira-keyring-'));
     stub = stubKeyring(dir);
-    // Suite guard: secret-tool and busctl must resolve to the stub dir, or the suite aborts.
     for (const tool of ['secret-tool', 'busctl']) {
       const where = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8', env: stub.env }).stdout.trim();
       if (!where.startsWith(join(dir, 'kbin'))) throw new Error(`${tool} resolves to ${where}, not the stub dir`);

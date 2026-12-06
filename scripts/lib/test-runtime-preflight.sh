@@ -22,23 +22,16 @@ trap 'rm -rf "$work"' EXIT
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/hermetic-path.sh"
 
-# A PATH with the tools the lib needs but with node/npm/bun scrubbed out, so a
-# case only sees the runtimes it stubs in.
 STUB="$work/bin"; mkdir -p "$STUB"
 for _t in bash sh sed tr head cut uname dirname cd git; do
     link_hermetic_tool "$_t" "$STUB" 2>/dev/null || true
 done
-# nvm/volta/fnm are scrubbed too (panel r4 codex-3): the nvm-absent guidance is
-# a verdict about the host, so a developer box with volta installed would
-# otherwise flip that case and make the suite host-dependent.
 BASE_PATH="$STUB:$(scrub_path "$PATH" node npm bun nvm volta fnm)"
 
 NVMRC="$work/nvmrc"; printf '24\n' > "$NVMRC"
 
-# stub <name> <stdout-line> — a runtime that reports one fixed version string.
 stub() { local d="$work/rt"; mkdir -p "$d"; printf '#!/bin/sh\necho %s\n' "$2" > "$d/$1"; chmod +x "$d/$1"; }
 rt_reset() { rm -rf "$work/rt"; mkdir -p "$work/rt"; }
-# scan <extra-env...> — run the scan with the stub runtimes first on PATH.
 scan() { env PATH="$work/rt:$BASE_PATH" RUNTIME_PREFLIGHT_NVMRC="$NVMRC" \
     "$@" bash -c ". '$LIB'; runtime_preflight_scan"; }
 
@@ -86,7 +79,6 @@ else
 fi
 
 echo "== node that will not say what it is -> RUNTIME-DRIFT node-unreadable =="
-# A gate that shrugs at an unreadable runtime is not a gate (panel r1 codex-1).
 rt_reset; stub npm 10.0.0
 printf '#!/bin/sh\nexit 3\n' > "$work/rt/node"; chmod +x "$work/rt/node"
 out="$(scan)"; rc=$?
@@ -97,9 +89,6 @@ else
 fi
 
 echo "== a pin that is not a version -> never coerced into a comparison =="
-# `24foo` must not read as major 24 (panel r1 codex-3). Since r6 the file it
-# came from is also reported rather than skipped, so the assertion is that the
-# scan says pin-unreadable — never that it compared against 24.
 rt_reset; stub node v26.7.0; stub npm 10.0.0
 BADPIN="$work/nvmrc-bad"; printf '24foo\n' > "$BADPIN"
 out="$(env PATH="$work/rt:$BASE_PATH" RUNTIME_PREFLIGHT_NVMRC="$BADPIN" \
@@ -115,7 +104,6 @@ if [ "$(env RUNTIME_PREFLIGHT_NVMRC="$BADPIN" bash -c ". '$LIB'; runtime_preflig
 else
     fail "semver pin misread"
 fi
-# A dot with nothing behind it is malformed too (panel r2 codex-2).
 for _bad in '24.' '24...' '24.1.2.3' 'lts/iron'; do
     printf '%s\n' "$_bad" > "$BADPIN"
     if [ -z "$(env RUNTIME_PREFLIGHT_NVMRC="$BADPIN" bash -c ". '$LIB'; runtime_preflight_pin")" ]; then
@@ -126,8 +114,6 @@ for _bad in '24.' '24...' '24.1.2.3' 'lts/iron'; do
 done
 
 echo "== a present-but-unusable pin -> RUNTIME-DRIFT pin-unreadable =="
-# An alias pin leaves the mandatory node rule unenforceable; skipping it would
-# let strict mode pass without checking node at all (panel r6 codex-1).
 rt_reset; stub node v26.7.0; stub npm 10.0.0
 printf 'lts/iron\n' > "$BADPIN"
 out="$(env PATH="$work/rt:$BASE_PATH" RUNTIME_PREFLIGHT_NVMRC="$BADPIN" \
@@ -148,7 +134,6 @@ else
 fi
 
 echo "== the npm detector unreachable -> RUNTIME-DRIFT npm-uncheckable =="
-# A mandatory rule that cannot be evaluated must not pass silently (codex-2).
 LIBCOPY="$work/isolated/runtime-preflight.sh"; mkdir -p "$work/isolated"
 cp "$LIB" "$LIBCOPY"
 rt_reset; stub node v24.9.0; stub npm 10.0.0
@@ -195,8 +180,6 @@ else
 fi
 
 echo "== bun that will not report a version -> RUNTIME-DRIFT bun-unreadable =="
-# "Release only" is asserted positively, so an unreadable answer is not a pass
-# (panel r4 codex-2).
 rt_reset; stub node v24.9.0; stub npm 10.0.0
 printf '#!/bin/sh\nexit 4\n' > "$work/rt/bun"; chmod +x "$work/rt/bun"
 out="$(scan)"; rc=$?
@@ -207,8 +190,6 @@ else
 fi
 
 echo "== bun 1..4 -> RUNTIME-DRIFT bun-unreadable (digits and dots is not enough) =="
-# panel r5 codex-1: the release rule runs through the shared version parser, so
-# a digits-and-dots string that is not a version is still refused.
 rt_reset; stub node v24.9.0; stub npm 10.0.0; stub bun 1..4
 out="$(scan)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" '^RUNTIME-DRIFT bun-unreadable 1..4$'; then
@@ -218,8 +199,6 @@ else
 fi
 
 echo "== a node --version that only STARTS with digits -> node-unreadable =="
-# `v24-corrupt` must not be read as major 24 and silently match the pin
-# (panel r4 codex-1).
 rt_reset; stub node v24-corrupt; stub npm 10.0.0
 out="$(scan)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" '^RUNTIME-DRIFT node-unreadable v24-corrupt$'; then
@@ -229,7 +208,6 @@ else
 fi
 
 echo "== a finding whose value contains spaces survives into the banner =="
-# A detector path must not be truncated at its first space (codex-2).
 SPACED="$work/with space/runtime-preflight.sh"; mkdir -p "$work/with space"
 cp "$LIB" "$SPACED"
 rt_reset; stub node v24.9.0; stub npm 10.0.0
@@ -241,7 +219,6 @@ else
     fail "spaced path truncated: $out"
 fi
 
-# ── severity policy ───────────────────────────────────────────────────────────
 rt_reset; stub node v26.7.0; stub npm 10.0.0
 pf() { env PATH="$work/rt:$BASE_PATH" RUNTIME_PREFLIGHT_NVMRC="$NVMRC" \
     "$@" bash -c ". '$LIB'; runtime_preflight run-shell-tests" 2>&1; }

@@ -29,7 +29,6 @@ export CODEX_HOME="$TMP/codex-home"
 export XDG_CACHE_HOME="$TMP/xdg-cache"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" "$XDG_CACHE_HOME/qmd" || exit 1
 unset HIMMEL_UPDATE_CHANNEL
-# Keep git from reading the operator's global/system config.
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig-global" GIT_CONFIG_NOSYSTEM=1
 
 pass=0
@@ -58,10 +57,6 @@ FIX="$TMP/fix"
 mkdir -p "$FIX/hooks" || exit 1
 export FIX
 CTL="$TMP/ctl.sh"
-# Stub himmelctl. `status --json`: pre-commit-hooks is degraded while
-# $FIX/hooks/pre-commit is absent; luna-sources is a permanent credential red
-# (unless $FIX/no-cred). `ensure --items <ids> --yes` logs the call and
-# "installs" the hook into the fixture dir.
 cat > "$CTL" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
@@ -91,7 +86,7 @@ exit 0
 STUB
 chmod +x "$CTL"
 
-run_update() { # run_update <only-item>; sets OUT / RC
+run_update() {
     RC=0
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
@@ -221,7 +216,7 @@ cat > "$TMP/qmdbin/qmd" <<'STUB'
 echo "$*" >> "$FIX/qmd.log"
 STUB
 chmod +x "$TMP/qmdbin/qmd"
-run_update_qmd() { # run_update_qmd <only-item>
+run_update_qmd() {
     RC=0
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/qmdbin:/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
@@ -267,7 +262,7 @@ MRTAB="$TMP/mr-tab"; : > "$MRTAB"
 # shellcheck disable=SC2016  # the stub's own ${1:-} stays literal
 printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "%s"; fi\n' "$MRTAB" "$MRTAB" > "$TMP/mr-crontab"
 chmod +x "$TMP/mr-crontab"
-mr_update() { # mr_update <only-item>
+mr_update() {
     reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"
     RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" HANDOVER_DIR="$TMP/mr-ho" \
         MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_RUNNER_DIR="$TMP/mr-runner" \

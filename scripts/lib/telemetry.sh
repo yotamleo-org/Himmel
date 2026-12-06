@@ -27,7 +27,6 @@
 #   $SKILL_TELEMETRY_DIR/skill-usage.jsonl   (default ~/.claude/telemetry)
 #   {"v":1,"ts":"<UTC ISO8601>","session_id":"<id|->","repo":"<name|->",
 #    "skill":"<skill>","event":"<event>","<key>":"<value>",...}
-# Full format spec + analysis guidance: docs/tool-adoption/telemetry.md.
 #
 # Env knobs:
 #   SKILL_TELEMETRY_DISABLE=<any non-empty value>
@@ -61,17 +60,13 @@ _telemetry_json_escape() {
     printf '%s' "$s"
 }
 
-# Resolve the sink directory (no mkdir — emit does that lazily).
 telemetry_root() {
     printf '%s' "${SKILL_TELEMETRY_DIR:-$HOME/.claude/telemetry}"
 }
 
-# telemetry_emit <skill> <event> [key=value ...]
-# Appends ONE JSONL record. Always returns 0; never writes to stdout.
 telemetry_emit() {
     [ -n "${SKILL_TELEMETRY_DISABLE:-}" ] && return 0
     local skill="${1:-}" event="${2:-}"
-    # Nothing useful to record without both — quiet no-op (fail-open).
     [ -n "$skill" ] && [ -n "$event" ] || return 0
     shift 2 || return 0
 
@@ -93,12 +88,11 @@ telemetry_emit() {
     for kv in "$@"; do
         case "$kv" in
             *=*) ;;
-            *) continue ;;  # malformed extra — skip, never fail
+            *) continue ;;
         esac
         key="${kv%%=*}"
         val="${kv#*=}"
         [ -n "$key" ] || continue
-        # Skip keys that collide with reserved fields to avoid duplicate JSON keys.
         case "$key" in
             v|ts|session_id|repo|skill|event) continue ;;
         esac
@@ -106,8 +100,6 @@ telemetry_emit() {
     done
     line="$line}"
 
-    # Single appending write — atomic for lines under PIPE_BUF, which a
-    # one-line record always is. Errors are swallowed: fail-open.
     printf '%s\n' "$line" >> "$root/skill-usage.jsonl" 2>/dev/null || true
     return 0
 }

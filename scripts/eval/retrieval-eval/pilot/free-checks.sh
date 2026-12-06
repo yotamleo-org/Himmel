@@ -31,7 +31,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/free-checks.XXXXXX") || exit 2  # prim-ok: Linux-
 trap 'rm -rf "$T"' EXIT
 : > "$T/results"
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$T/results"; }
-suite() { # <check id> <suite file> [args] -- PASS, FAIL, or SKIP when the suite skipped any row
+suite() {
   local log="$T/$1.log"
   $runner "$HERE/$2" "${@:3}" > "$log" 2>&1
   local rc=$?

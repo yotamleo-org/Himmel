@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { envFilePath, jiraFetch } from '../lib/jira-fetch.mjs';
 
-// The shared stub keyring (secret-tool + busctl first on PATH): no row here reaches a real keyring.
 const KEYRING_STUB = fileURLToPath(new URL('../../../scripts/lib/fixtures/keyring-stub.sh', import.meta.url));
 function stubKeyring(dir, items = {}) {
   expect(spawnSync('bash', ['-c', 'TMP="$1"; . "$2"', '_', dir, KEYRING_STUB], { encoding: 'utf8' }).status).toBe(0);

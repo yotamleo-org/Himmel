@@ -35,6 +35,7 @@ mkdir -p "$P/scripts/lib" "$KIT" "$CHECKS" "$BUCKET" "$W/jira"
 cp "$REAL"/scripts/lib/*.sh "$REAL"/scripts/lib/*.tsv "$P/scripts/lib/"
 cp "$HERE/run.sh" "$P/scripts/proof/run.sh"
 cp "$REAL/scripts/handover/chief-kit/owe.sh" "$KIT/owe-real.sh"
+cp "$REAL/scripts/handover/chief-kit/proof_wake.py" "$KIT/proof_wake.py"
 cat > "$KIT/owe.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$OWE_LOG"
@@ -53,8 +54,14 @@ chmod +x "$W/jira-stub"
 export OWE_LOG="$W/owe.log" JIRA_DIR="$W/jira" OWE_JIRA_CLI="$W/jira-stub" OWE_NOW_EPOCH=1796126400
 : > "$OWE_LOG"
 
+check_file() {
+    local dir
+    dir="$CHECKS/$(printf '%s' "${1%-*}" | tr '[:upper:]' '[:lower:]')"
+    mkdir -p "$dir"
+    printf '%s/%s.sh' "$dir" "${1##*-}"
+}
 put_check() {
-    { echo '#!/usr/bin/env bash'; echo "# expires: $2"; echo "# needs: $3"; printf '%s\n' "$4"; } > "$CHECKS/$1.sh"
+    { echo '#!/usr/bin/env bash'; echo "# expires: $2"; echo "# needs: $3"; printf '%s\n' "$4"; } > "$(check_file "$1")"
 }
 put_check PRJ-1 2026-12-20 station 'echo marker-pass; env; exit 0'
 put_check PRJ-2 2026-12-20 station 'echo marker-fail; exit 1'
@@ -67,7 +74,10 @@ put_check PRJ-9 2026-12-20 station 'echo committed; exit 2'
 put_check PRJ-11 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-12 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-13 2026-12-20 operator 'echo ran > ~/operator-ran; exit 0'
-printf '#!/usr/bin/env bash\n# needs: station\nexit 0\n' > "$CHECKS/PRJ-14.sh"
+printf '#!/usr/bin/env bash\n# needs: station\nexit 0\n' > "$(check_file PRJ-14)"
+put_check AB2-15 2026-12-20 station 'echo digit-project; exit 0'
+put_check PRJ-16 2026-12-20 station 'echo flat; exit 0'
+mv "$(check_file PRJ-16)" "$CHECKS/PRJ-16.sh"
 
 git init -q "$P"
 git -C "$P" add -A
@@ -76,7 +86,8 @@ git -C "$P" update-ref refs/remotes/origin/main HEAD
 put_check PRJ-9 2026-12-20 station 'echo ran > ~/edited-ran; exit 0'
 put_check PRJ-10 2026-12-20 station 'echo ran > ~/untracked-ran; exit 0'
 
-add_proof() { bash "$KIT/owe-real.sh" add --bucket "$BUCKET" --chief tester --kind proof --key "$1" --text "$1 live proof" >/dev/null; }
+add_proof() { bash "$KIT/owe-real.sh" add --bucket "$BUCKET" --chief tester --kind proof --key "$1" --text "$1 live proof" \
+    --metadata '{"due":"2026-12-14"}' >/dev/null; }
 add_step() {
     bash "$KIT/owe-real.sh" add --bucket "$BUCKET" --chief tester --kind step --key "$1" --text "$1 step" \
         --metadata "{\"actor\":\"$2\",\"due\":\"2026-12-14\"}" >/dev/null
@@ -86,7 +97,7 @@ add_proof PRJ-1
 add_step PRJ-1 proof
 add_step PRJ-1 chief
 bash "$KIT/owe-real.sh" add --bucket "$BUCKET" --chief tester --kind proof --key PRJ-1 --text 'PRJ-1 validate' \
-    --metadata '{"action":"validate-proof","validation":"pending"}' >/dev/null
+    --metadata '{"action":"validate-proof","validation":"pending","due":"2026-12-14"}' >/dev/null
 add_proof PRJ-2
 add_step PRJ-2 proof
 for k in 3 4 5 6 7 8 9 10 13 14; do add_proof "PRJ-$k"; done
@@ -94,6 +105,8 @@ add_step PRJ-11 proof
 add_step PRJ-11 proof
 add_proof PRJ-12
 add_proof PRJ-12
+add_proof AB2-15
+add_proof PRJ-16
 
 open_n() {
     bash "$KIT/owe-real.sh" list --bucket "$BUCKET" --json | jq --arg k "$1" '[.[] | select(.key == $k
@@ -109,7 +122,7 @@ run_proofs() { (cd "$W" && HIMMEL_BUCKET_DIR="$BUCKET" LEAKED_SETTING=leak bash 
 run_proofs
 check "the run exits 0" 0 "$?"
 check "PASS closes every proof row of the ticket" 0 "$(open_n PRJ-1)"
-check "PASS posts one PROOF line" 1 "$(lines_n PRJ-1 '^PROOF ')"
+check "PASS posts one PROOF line per closed proof row" 3 "$(lines_n PRJ-1 '^PROOF ')"
 check "the PROOF line names the kind-proof row, PASS and the kept output" 1 "$(lines_n PRJ-1 "^PROOF o2 PASS 2026-12-01 $HOME/.himmel/state/proof/runs/PRJ-1-o2-2026-12-01-[0-9a-f]*-PASS\.log$")"
 check "PASS leaves the chief step and the validate-proof row" "o4 o5" "$(bash "$KIT/owe-real.sh" list --bucket "$BUCKET" --json | jq -r '[.[] | select(.key == "PRJ-1") | .id] | join(" ")')"
 art="$(sed -n 's/^PROOF o2 PASS [^ ]* //p' "$JIRA_DIR/PRJ-1")"
@@ -118,7 +131,7 @@ check "the check gets a scrubbed environment" 0 "$(grep -c LEAKED_SETTING "$art"
 check "the check is told the bucket" 1 "$(grep -cx "PROOF_BUCKET=$BUCKET" "$art")"
 check "the kept output is private" 1 "$(find "$art" -perm 600 | grep -c .)"
 check "no check output reaches the runner's own output" 0 "$(grep -c marker- "$W/out")"
-check "PASS with step rows alone posts one PROOF line" 1 "$(lines_n PRJ-11 '^PROOF ')"
+check "PASS with step rows alone posts one PROOF line per row" 2 "$(lines_n PRJ-11 '^PROOF ')"
 check "... and closes them all" 0 "$(open_n PRJ-11)"
 check "PASS with two kind-proof rows closes both" 0 "$(open_n PRJ-12)"
 check "... each on its own PROOF line, which owe.sh requires" 2 "$(lines_n PRJ-12 '^PROOF o[0-9]* PASS ')"
@@ -147,6 +160,8 @@ check "... and posts nothing" 0 "$(lines_n PRJ-8 .)"
 check "an edited check is not run: the committed one is" 1 "$(open_n PRJ-9)"
 check "an untracked check is not run" 1 "$(open_n PRJ-10)"
 check "a check with no expires line is not run" 1 "$(open_n PRJ-14)"
+check "a project with a digit finds its check under the lower-case project" 0 "$(open_n AB2-15)"
+check "a check left at the old flat path is not run" 1 "$(open_n PRJ-16)"
 
 before="$(cksum < "$BUCKET/owed.jsonl")"
 run_proofs

@@ -6,8 +6,6 @@
 # fixed paths under the temp repo's own .git.
 set -uo pipefail
 
-# grep -q against text with NO pipeline (pipefail + early grep -q exit trap;
-# same helper as test-clear-cr-marker.sh).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +19,6 @@ FAIL=0
 pass() { PASS=$((PASS + 1)); }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1" >&2; }
 
-# make_repo — temp git repo with one commit on branch `feat/x`; sets tmp + sha.
 make_repo() {
     tmp=$(fixture_mktemp_dir) || return 1
     (
@@ -38,13 +35,11 @@ make_repo() {
     sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
 }
 
-# write_marker <tmp> <branch> <sha>
 write_marker() {
     mkdir -p "$1/.git/cr-pending/$(dirname "$2")"
     printf '2026-08-04T10:00:00+02:00 | %s | full\n' "$3" > "$1/.git/cr-pending/$2"
 }
 
-# write_ledger <tmp> <jsonl-lines...>
 write_ledger() {
     local t="$1"; shift
     : > "$t/.git/cr-critic-scores.jsonl"
@@ -55,8 +50,6 @@ write_ledger() {
 avail_ok() { printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok"}' "$1"; }
 finding()  { printf '{"kind":"finding","branch":"feat/x","head":"%s","model":"codex","finding_id":"codex-1","severity":"%s","file":"a.sh","line":1,"verdict":"%s"}' "$1" "$2" "$3"; }
 
-# make_repo_sha256 — same as make_repo, but a SHA-256 object-format repo, so
-# `sha` comes back 64 hex chars instead of 40.
 make_repo_sha256() {
     tmp=$(fixture_mktemp_dir) || return 1
     (
@@ -163,17 +156,17 @@ rm -rf "$tmp"
 
 echo "T8: --ticket scopes the sweep with key boundaries (digit AND letter suffixes excluded)"
 make_repo || exit 1
-git -C "$tmp" branch -q feat/himmel-11-a feat/x
-git -C "$tmp" branch -q feat/himmel-110-b feat/x
-git -C "$tmp" branch -q feat/himmel-11abc-c feat/x
-write_marker "$tmp" feat/himmel-11-a    "2222222222222222222222222222222222222222"
-write_marker "$tmp" feat/himmel-110-b   "2222222222222222222222222222222222222222"
-write_marker "$tmp" feat/himmel-11abc-c "2222222222222222222222222222222222222222"
-out=$(cd "$tmp" && bash "$AUDIT" --ticket HIMMEL-11 2>&1); rc=$?
-[ "$rc" -eq 1 ] && grepq "$out" "branch=feat/himmel-11-a" && ! grepq "$out" "branch=feat/himmel-110-b" \
-    && ! grepq "$out" "branch=feat/himmel-11abc-c" \
+git -C "$tmp" branch -q feat/acme-11-a feat/x
+git -C "$tmp" branch -q feat/acme-110-b feat/x
+git -C "$tmp" branch -q feat/acme-11abc-c feat/x
+write_marker "$tmp" feat/acme-11-a    "2222222222222222222222222222222222222222"
+write_marker "$tmp" feat/acme-110-b   "2222222222222222222222222222222222222222"
+write_marker "$tmp" feat/acme-11abc-c "2222222222222222222222222222222222222222"
+out=$(cd "$tmp" && bash "$AUDIT" --ticket ACME-11 2>&1); rc=$?
+[ "$rc" -eq 1 ] && grepq "$out" "branch=feat/acme-11-a" && ! grepq "$out" "branch=feat/acme-110-b" \
+    && ! grepq "$out" "branch=feat/acme-11abc-c" \
     && pass || fail "T8 rc=$rc out=$out"
-out2=$(cd "$tmp" && bash "$AUDIT" --ticket HIMMEL-9 2>&1); rc2=$?
+out2=$(cd "$tmp" && bash "$AUDIT" --ticket ACME-9 2>&1); rc2=$?
 [ "$rc2" -eq 0 ] && [ -z "$out2" ] && pass || fail "T8b (no-match ticket must be silent rc 0) rc=$rc2 out=$out2"
 rm -rf "$tmp"
 
@@ -214,36 +207,13 @@ rm -rf "$tmp"
 echo "T14: SHA-256 repo, an ABBREVIATED (40-63 char) head still counts as review evidence"
 make_repo_sha256 || exit 1
 write_marker "$tmp" feat/x "$sha"
-# A 50-char abbreviation is shorter than the real 64-char tip but LONGER than
-# the old hardcoded 40-char ceiling a naive fix would have rejected it under.
 write_ledger "$tmp" "$(avail_ok "${sha:0:50}")"
 out=$(cd "$tmp" && bash "$AUDIT" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && grepq "$out" "reason=gates-may-pass" && ! grepq "$out" "reason=no-review-at-tip" \
     && pass || fail "T14 rc=$rc out=$out"
 rm -rf "$tmp"
 
-# T15: foreign-repo fence — cr-pending-audit.sh resolves
-# everything via `git rev-parse --path-format=absolute --git-common-dir` off
-# cwd (no -C — see the script header), so it already reports on whichever
-# repo the caller's cwd sits in; no --repo flag was added. Prove it: a marker
-# written into a genuinely foreign temp repo (this file's own make_repo, NOT
-# the himmel checkout) is reported by branch, and himmel's own real
-# cr-pending/ listing is untouched (read-only script — ANY change is a
-# failure).
-#
-# The REAL himmel checkout's git-common-dir — resolved off $SCRIPT_DIR, which
-# sits inside it whether run from the primary checkout or a worktree (both
-# share one git-common-dir).
 HIMMEL_GITDIR="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)"
-# The no-touch assertion must be CONCURRENCY-SAFE (codex CR round, matching
-# the same fix already applied to this diff's test-clear-cr-marker.sh T15):
-# himmel's own cr-pending/ is LIVE shared state — another session (a
-# parallel /pr-check, another worktree's push) can legitimately add a
-# marker while this suite runs, and a whole-directory hash comparison would
-# then fail for a reason that has nothing to do with the code under test.
-# Assert the precise property instead: no entry ADDED during this run may
-# name the fixture branch (feat/x) — unrelated concurrent entries are
-# ignored, a leaked fixture marker is still caught.
 list_pending() {
     if [ -d "$HIMMEL_GITDIR/cr-pending" ]; then
         ( cd "$HIMMEL_GITDIR/cr-pending" && find . -type f | sort )

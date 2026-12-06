@@ -35,13 +35,11 @@ assert() {
     fi
 }
 
-# ── Build a temp vault with fixture F ────────────────────────────────────────
 tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 EV="$tmp/Clippings/_evidence"
 mkdir -p "$EV/_rejected" "$tmp/30-Resources/Concepts" "$tmp/_Templates"
 
-# Concept-C pair: 2 distinct authors, 2 distinct domains, tag context-windows.
 cat > "$EV/alice-cw.md" <<'EOF'
 ---
 type: article
@@ -72,7 +70,6 @@ tags:
 Bob on context windows.
 EOF
 
-# Same-URL dup pair: same canonical URL after dropping ?source=, tag rag-caching.
 cat > "$EV/dup-a.md" <<'EOF'
 ---
 type: article
@@ -103,7 +100,6 @@ tags:
 RAG caching, clipped twice (same article).
 EOF
 
-# A rejected clip that ALSO carries context-windows — must be excluded entirely.
 cat > "$EV/_rejected/junk-cw.md" <<'EOF'
 ---
 type: article
@@ -118,7 +114,6 @@ EOF
 
 LEDGER="$tmp/.synthesize-stubs.ledger.jsonl"
 
-# ── 1. APPLY — create stubs ──────────────────────────────────────────────────
 echo "Test group 1: apply"
 out1="$(node "$TOOL" "$tmp" --apply 2>&1)"
 printf '%s
@@ -129,38 +124,31 @@ stub="$tmp/30-Resources/Concepts/Context Windows.md"
 if [ -f "$stub" ]; then f=yes; else f=no; fi
 assert "context-windows stub created" "yes" "$f"
 
-# Count stub pages under Concepts (must be exactly 1 — dups produce none)
 nstubs="$(find "$tmp/30-Resources/Concepts" -type f -name '*.md' | wc -l | tr -d ' ')"
 assert "exactly 1 stub page created (dups produce 0)" "1" "$nstubs"
 
 if grep -qF 'status: stub' "$stub" 2>/dev/null; then f=yes; else f=no; fi
 assert "stub page has status: stub" "yes" "$f"
 
-# Evidence section wikilinks both contributors
 if grep -qF '[[Clippings/_evidence/alice-cw]]' "$stub" && grep -qF '[[Clippings/_evidence/bob-cw]]' "$stub"; then f=yes; else f=no; fi
 assert "stub Evidence wikilinks both contributors" "yes" "$f"
 
-# promoted_to stamped on both contributors
 if grep -qF 'promoted_to:' "$EV/alice-cw.md" && grep -qF 'promoted_to:' "$EV/bob-cw.md"; then f=yes; else f=no; fi
 assert "promoted_to stamped on both contributors" "yes" "$f"
 
-# dup contributors NOT stamped (no stub fired for them)
 if grep -qF 'promoted_to:' "$EV/dup-a.md"; then f=stamped; else f=clean; fi
 assert "dup clip NOT stamped (collapsed to 1, no stub)" "clean" "$f"
 
-# ledger written with an entry for the stub
 if [ -f "$LEDGER" ] && grep -qF 'Context Windows' "$LEDGER"; then f=yes; else f=no; fi
 assert "generation-ledger written with stub entry" "yes" "$f"
 
 if grep -qF 'subject_sha256' "$LEDGER" 2>/dev/null; then f=yes; else f=no; fi
 assert "ledger entry records subject_sha256 (divergence baseline)" "yes" "$f"
 
-# Re-run apply is idempotent: no second stub, no duplicate ledger create-entry
 node "$TOOL" "$tmp" --apply >/dev/null 2>&1
 nstubs2="$(find "$tmp/30-Resources/Concepts" -type f -name '*.md' | wc -l | tr -d ' ')"
 assert "re-apply is idempotent (still 1 stub)" "1" "$nstubs2"
 
-# ── 2. REVERT divergence guard — UNTOUCHED page is reverted ───────────────────
 echo "Test group 2: revert untouched"
 out2="$(node "$TOOL" "$tmp" --revert "$LEDGER" 2>&1)"
 printf '%s
@@ -172,12 +160,9 @@ assert "untouched stub IS reverted (page removed)" "removed" "$f"
 if grep -qF 'promoted_to:' "$EV/alice-cw.md"; then f=stamped; else f=cleared; fi
 assert "promoted_to cleared on contributor after revert" "cleared" "$f"
 
-# ── 3. REVERT divergence guard — TOUCHED page is refused ──────────────────────
 echo "Test group 3: revert touched (divergence refusal)"
-# Re-create the stub
 node "$TOOL" "$tmp" --apply >/dev/null 2>&1
 [ -f "$stub" ] || { echo "  FAIL  re-create stub for divergence test"; fail=$((fail+1)); }
-# Operator edits the page
 printf '\n## Operator note\nHand-edited.\n' >> "$stub"
 
 out3="$(node "$TOOL" "$tmp" --revert "$LEDGER" 2>&1)"
@@ -190,17 +175,12 @@ assert "TOUCHED stub is NOT reverted (divergence guard refuses)" "present" "$f"
 if grep -qiE 'diverg|refus|skip' <<<"$out3"; then f=yes; else f=no; fi
 assert "revert reports divergence refusal" "yes" "$f"
 
-# ── 4. Subject-name collision: two distinct tags title-case to one page ───────
-# Distinct tags `local-first` and `local first` both resolve to "Local First".
-# Each group fires independently (>=2 clips, distinct authors). The merge pass
-# must yield ONE page listing ALL contributors, ONE ledger entry, and revert
-# must un-stamp every contributor (no stranded promoted_to).
 echo "Test group 4: subject-name collision merge"
 tmp4="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp" "$tmp4"' EXIT
 EV4="$tmp4/Clippings/_evidence"
 mkdir -p "$EV4" "$tmp4/30-Resources/Concepts"
-mkclip() { # $1=file $2=author $3=url $4=tag
+mkclip() {
   cat > "$EV4/$1" <<EOF
 ---
 type: article
@@ -724,7 +704,6 @@ assert "http and https make two pages, each with its own two clips" "2 2 2" "$(p
 assert "an https clip is never listed on the http page" "0" "$(grep -c '/hs-' "$C17/Http.md" 2>/dev/null)"
 assert "a planned workflow subject extends the existing Workflows!.md and makes no second page" "1 2" "$(pages_like "$C17" Workflow | wc -w | tr -d ' ') $(grep -c '^- \[\[Clippings/_evidence/wf-' "$C17/Workflows!.md" 2>/dev/null)"
 
-# ── summary ──────────────────────────────────────────────────────────────────
 echo ""
 echo "test-synthesize-stubs: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

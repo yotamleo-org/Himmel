@@ -27,11 +27,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 T="$(mktemp -d -t gcp-net-test.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
-# describe exits 1 with gcloud's "was not found" (resource absent) unless
-# $STUB_EXISTS is set, or with a PERMISSION_DENIED error when $STUB_DESCRIBE_ERR
-# is set; STUB_FAIL=<word> makes any call whose text contains the word fail. A
-# --metadata-from-file=startup-script=<file> is copied to $STUB_LOG.startup, as
-# net-up deletes its temp file.
 cat > "$T/gcloud" <<'STUB'
 #!/usr/bin/env bash
 printf 'GCLOUD %s\n' "$*" >> "$STUB_LOG"
@@ -59,10 +54,7 @@ chmod +x "$T/gcloud"
 
 export GCLOUD="$T/gcloud" STUB_LOG="$T/log"
 run() { : > "$STUB_LOG"; rm -f "$STUB_LOG.startup"; bash "$SUT" "$@" > "$T/out" 2>&1; echo $?; }
-# rules_create -> the logged `rules create` lines
 rules_create() { grep 'network-firewall-policies rules create' "$STUB_LOG"; }
-# covered <host> <squid conf>: 0 when a dstdomain entry matches the host (exact, or
-# a leading-dot entry for the domain and its subdomains).
 covered() {
     local h="$1" f="$2" d
     while read -r d; do
@@ -74,13 +66,11 @@ covered() {
     return 1
 }
 
-# 1. no subcommand and an unknown subcommand are usage errors that call gcloud never.
 for a in "" bogus; do
     rc="$(run $a)"
     if [ "$rc" -eq 2 ] && [ ! -s "$STUB_LOG" ]; then ok "'${a:-<none>}' is a usage error (rc 2), no gcloud call"; else bad "'${a:-<none>}': rc=$rc"; fi
 done
 
-# 2. net-up builds the network pieces, in order, once each.
 rc="$(run net-up)"
 if [ "$rc" -eq 0 ]; then ok "net-up exits 0"; else bad "net-up rc=$rc: $(cat "$T/out")"; fi
 grep -q 'compute networks create himmel-ci-net .*--subnet-mode=custom' "$STUB_LOG" && ok "VPC himmel-ci-net is custom-mode" || bad "no custom-mode VPC create"
@@ -95,7 +85,6 @@ order="$(grep -o -E 'networks create|subnets create|routers create|nats create|i
 want="networks create,subnets create,routers create,nats create,instances create,network-firewall-policies create,associations create,"
 if [ "$order" = "$want" ]; then ok "pieces are created in dependency order, association last"; else bad "create order: $order"; fi
 
-# 2b. the proxy VM: one squid host, no external IP, shielded, minimal identity, no SSH.
 pvm="$(grep 'compute instances create' "$STUB_LOG")"
 if [ "$(echo "$pvm" | grep -c .)" -eq 1 ]; then ok "exactly one VM is created by net-up"; else bad "net-up creates $(echo "$pvm" | grep -c .) VMs"; fi
 for f in --no-address --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring --no-service-account --no-scopes \
@@ -105,7 +94,6 @@ for f in --no-address --shielded-secure-boot --shielded-vtpm --shielded-integrit
 done
 if echo "$pvm" | grep -q -E -- '--address|--network-interface|access-config'; then bad "proxy VM may get an external address"; else ok "proxy VM has no external address flag"; fi
 
-# 3. deny-all ingress and deny-all egress exist, log, and are the lowest-precedence rules.
 ing="$(rules_create | grep -- '--direction=INGRESS' | grep -- '--action=deny')"
 egr="$(rules_create | grep -- '--direction=EGRESS' | grep -- '--action=deny')"
 if [ -n "$ing" ] && echo "$ing" | grep -q -- '--src-ip-ranges=0.0.0.0/0' && echo "$ing" | grep -q -- '--enable-logging' && echo "$ing" | grep -q -- '--layer4-configs=all'; then ok "deny-all ingress rule logs"; else bad "deny-all ingress missing or not logging: $ing"; fi
@@ -114,16 +102,12 @@ maxallow="$(rules_create | grep -- '--action=allow' | sed -E 's/.*rules create (
 mindeny="$(rules_create | grep -- '--action=deny' | sed -E 's/.*rules create ([0-9]+) .*/\1/' | sort -n | head -1)"
 if [ -n "$maxallow" ] && [ -n "$mindeny" ] && [ "$maxallow" -lt "$mindeny" ]; then ok "every allow outranks every deny"; else bad "allow max=$maxallow deny min=$mindeny"; fi
 
-# 4. the allow rules: runners reach only the proxy port (and the Google APIs by exact
-#    FQDN); only the proxy host may open to the world, and only on web ports.
 allow_egress="$(rules_create | grep -- '--action=allow' | grep -- '--direction=EGRESS')"
 allow_ingress="$(rules_create | grep -- '--action=allow' | grep -- '--direction=INGRESS')"
 world="$(rules_create | grep -- '--action=allow' | grep -E -- '0\.0\.0\.0/0|::/0')"
 if [ "$(echo "$world" | grep -c .)" -eq 1 ] && echo "$world" | grep -q -- "--src-ip-ranges=$PROXY_IP/32" && echo "$world" | grep -q -- '--layer4-configs=tcp:80,tcp:443'; then
     ok "the one allow rule open to the world is sourced from the proxy IP, tcp:80/443 only"
 else bad "world-open allow rules: $world"; fi
-# the proxy VM installs squid at boot through its own egress, not through squid: that
-# allow must come from the proxy /32, admit 80/443 to the world and outrank the deny-all egress.
 pout_prio="$(echo "$world" | sed -E 's/.*rules create ([0-9]+) .*/\1/')"
 egr_prio="$(echo "$egr" | sed -E 's/.*rules create ([0-9]+) .*/\1/')"
 if [ -n "$pout_prio" ] && [ -n "$egr_prio" ] && [ "$pout_prio" -lt "$egr_prio" ] && echo "$world" | grep -q -- '--direction=EGRESS' \
@@ -143,15 +127,11 @@ if [ "$(echo "$allow_ingress" | grep -c .)" -eq 1 ] && echo "$allow_ingress" | g
     ok "the only allow ingress is runners to the proxy on tcp:3128 (debug is off by default)"
 else bad "allow ingress by default: $allow_ingress"; fi
 
-# 5. the proxy allowlist (squid conf shipped in the startup script): the fixture is
-#    every https host ci.yml fetches; GitHub's documented runner hosts too.
 conf="$STUB_LOG.startup"
 [ -s "$conf" ] && ok "net-up ships a startup script with the squid config" || bad "no startup script captured"
 if grep -q -E '^http_port 3128$' "$conf" && grep -q -E '^http_access deny all$' "$conf" && ! grep -q -E '^http_access allow all$' "$conf" \
     && [ "$(grep '^http_access' "$conf" | tail -1)" = "http_access deny all" ]; then ok "squid listens on 3128 and ends with http_access deny all"; else bad "squid access rules"; fi
 grep -q -E '^acl safe_ports port 80 443$' "$conf" && grep -q -E '^http_access deny !safe_ports$' "$conf" && ok "squid allows only ports 80 and 443" || bad "squid port restriction missing"
-# an IP-literal CONNECT must not pass on a reverse-DNS name: every dstdomain line
-# is -n, and the IP-literal denies (v4 and v6) come before the allow.
 nacl="$(grep -c -E '^acl allowed_hosts dstdomain ' "$conf")"
 nflag="$(grep -c -E '^acl allowed_hosts dstdomain -n ' "$conf")"
 if [ "$nacl" -gt 0 ] && [ "$nacl" = "$nflag" ]; then ok "every squid dstdomain line is -n ($nflag)"; else bad "squid dstdomain lines without -n: $((nacl - nflag)) of $nacl"; fi
@@ -174,15 +154,12 @@ for h in example.com evil.githubusercontent.com.attacker.net core.windows.net.at
     if covered "$h" "$conf"; then bad "$h must not be on the proxy allowlist"; else ok "$h is not on the proxy allowlist"; fi
 done
 
-# 6. every gcloud call is impersonated, in project himmel-ci, never the default VPC.
 total="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 imp="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- "--impersonate-service-account=$SA")"
 prj="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- '--project=himmel-ci')"
 if [ "$total" -gt 0 ] && [ "$total" -eq "$imp" ] && [ "$total" -eq "$prj" ]; then ok "all $total gcloud calls impersonate the runner SA in himmel-ci"; else bad "calls=$total impersonated=$imp project=$prj"; fi
 if grep '^GCLOUD ' "$STUB_LOG" | grep -q -E '(network|networks|--network)[= ]default( |$)'; then bad "a call targets the default VPC"; else ok "no call targets the default VPC"; fi
 
-# 7. net-up is idempotent: with everything present it creates nothing, updates every
-#    rule, and refreshes the proxy's startup script without recreating the VM.
 export STUB_EXISTS=1
 rc="$(run net-up)"
 if [ "$rc" -eq 0 ] && ! grep -q -E ' create ' "$STUB_LOG"; then ok "net-up on an existing network creates nothing"; else bad "idempotency: rc=$rc creates=$(grep -c ' create ' "$STUB_LOG")"; fi
@@ -192,7 +169,6 @@ if grep -q 'instances add-metadata himmel-ci-proxy .*--metadata-from-file=startu
     && ! grep -q 'instances reset' "$STUB_LOG"; then ok "net-up refreshes the proxy startup script in place and does not reset the VM"; else bad "no startup-script refresh on an existing proxy"; fi
 unset STUB_EXISTS
 
-# 8. a failing create fails net-up (no silent half-built network).
 export STUB_FAIL="routers create"
 rc="$(run net-up)"
 if [ "$rc" -ne 0 ] && ! grep -q 'network-firewall-policies' "$STUB_LOG"; then ok "net-up stops at the first failed create"; else bad "failed router create: rc=$rc"; fi
@@ -202,7 +178,6 @@ rc="$(run net-up)"
 if [ "$rc" -ne 0 ] && ! grep -q 'network-firewall-policies create' "$STUB_LOG"; then ok "net-up never builds the policy when the proxy VM fails"; else bad "failed proxy create: rc=$rc"; fi
 unset STUB_FAIL
 
-# 9. debug-on adds ONLY the IAP rule; debug-off removes ONLY it.
 rc="$(run debug-on)"
 n_calls="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 iap="$(rules_create)"
@@ -221,11 +196,9 @@ export STUB_EXISTS=1
 rc="$(run debug-on)"
 if [ "$rc" -eq 0 ] && [ -z "$(rules_create)" ]; then ok "debug-on is idempotent"; else bad "debug-on twice: rc=$rc"; fi
 unset STUB_EXISTS
-# debug-off with no rule present is not an error.
 rc="$(run debug-off)"
 if [ "$rc" -eq 0 ]; then ok "debug-off with no IAP rule exits 0"; else bad "debug-off absent: rc=$rc"; fi
 
-# 10. net-down removes what net-up built, in reverse order, and only that.
 export STUB_EXISTS=1
 rc="$(run net-down)"
 if [ "$rc" -eq 0 ]; then ok "net-down exits 0"; else bad "net-down rc=$rc: $(cat "$T/out")"; fi
@@ -241,15 +214,12 @@ export STUB_EXISTS=1
 grep '^GCLOUD ' "$STUB_LOG" | grep -q -E ' (delete|create) .*default' && bad "net-down touched a default resource" || ok "net-down never touches default"
 unset STUB_EXISTS
 
-# 11. status reads and never writes, and shows the proxy.
 export STUB_EXISTS=1
 rc="$(run status)"
 if [ "$rc" -eq 0 ] && ! grep -q -E ' (create|delete|update) ' "$STUB_LOG" && grep -q 'describe' "$STUB_LOG"; then ok "status only reads"; else bad "status: rc=$rc"; fi
 if grep -q -E '^proxy himmel-ci-proxy.*present' "$T/out"; then ok "status shows the proxy VM"; else bad "status lacks the proxy line: $(cat "$T/out")"; fi
 unset STUB_EXISTS
 
-# 12. a failed lookup (permission, auth, API) is not "absent": nothing is created
-# or deleted on it, the command fails, and status reports it as unknown.
 export STUB_DESCRIBE_ERR=1
 rc="$(run debug-off)"
 if [ "$rc" -ne 0 ] && ! grep -q -E ' (delete|create|update) ' "$STUB_LOG"; then ok "debug-off fails on a lookup error instead of reporting the rule absent"; else bad "debug-off lookup error: rc=$rc"; fi
@@ -261,7 +231,6 @@ rc="$(run status)"
 if [ "$rc" -eq 0 ] && grep -q 'unknown' "$T/out" && ! grep -q 'absent' "$T/out"; then ok "status reports a failed lookup as unknown"; else bad "status lookup error: rc=$rc out=$(cat "$T/out")"; fi
 unset STUB_DESCRIBE_ERR
 
-# 13. proxy-env prints what a runner exports to reach the proxy; no gcloud call.
 rc="$(run proxy-env)"
 env_out="$(cat "$T/out")"
 if [ "$rc" -eq 0 ] && [ ! -s "$STUB_LOG" ] && echo "$env_out" | grep -q -F "HTTPS_PROXY=http://$PROXY_IP:3128" && echo "$env_out" | grep -q -F "HTTP_PROXY=http://$PROXY_IP:3128" \
@@ -271,9 +240,6 @@ if [ "$rc" -eq 0 ] && [ ! -s "$STUB_LOG" ] && echo "$env_out" | grep -q -F "HTTP
     ok "proxy-env prints upper- and lowercase http(s)_proxy and a no_proxy for the metadata server and googleapis"
 else bad "proxy-env: rc=$rc out=$env_out"; fi
 
-# 14. gcloud's absent-rule error for a firewall-policy rule (captured from the live
-# net-up) reads as absence, so the rules are created; a different priority error
-# stays a failed lookup and creates nothing.
 export STUB_RULE_ERR="ERROR: (gcloud.compute.network-firewall-policies.rules.describe) Invalid value for field 'priority': '1000'. The firewall policy does not contain a rule at priority 1000."
 rc="$(run net-up)"
 if [ "$rc" -eq 0 ] && [ -n "$(rules_create)" ]; then ok "an absent rule at a priority is read as absence and created"; else bad "absent-rule net-up: rc=$rc out=$(cat "$T/out")"; fi
@@ -282,9 +248,6 @@ rc="$(run net-up)"
 if [ "$rc" -ne 0 ] && [ -z "$(rules_create)" ]; then ok "any other priority error stays a failed lookup"; else bad "other priority error: rc=$rc"; fi
 unset STUB_RULE_ERR
 
-# 15. the association is looked up on the policy (gcloud has no associations
-# describe): present when the policy lists it, absent when it does not, and a
-# failed policy lookup creates nothing.
 export STUB_EXISTS=1 STUB_NO_ASSOC=1
 rc="$(run net-up)"
 if [ "$rc" -eq 0 ] && grep -q 'associations create' "$STUB_LOG" && ! grep -q 'associations describe' "$STUB_LOG"; then ok "a policy listing no association gets one created"; else bad "no-assoc net-up: rc=$rc out=$(cat "$T/out")"; fi

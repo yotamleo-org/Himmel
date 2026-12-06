@@ -13,8 +13,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# The command the gate exec's when opted in — prints a sentinel so we can prove
-# it ran (or didn't). Absolute path so it needs no PATH.
 tmp_root="$(mktemp -d)"
 trap 'rm -rf "$tmp_root"' EXIT
 SENTINEL="$tmp_root/child.sh"
@@ -24,7 +22,6 @@ printf 'CHILD-RAN:%s\n' "$*"
 EOF
 chmod +x "$SENTINEL"
 
-# A child that echoes stdin — MCP is stdio JSON-RPC, so stdin must survive the gate.
 STDIN_CHILD="$tmp_root/cat.sh"
 printf '#!/bin/sh\ncat\n' > "$STDIN_CHILD"; chmod +x "$STDIN_CHILD"
 

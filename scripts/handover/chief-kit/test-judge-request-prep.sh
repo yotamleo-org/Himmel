@@ -22,6 +22,7 @@ mkdir -p "$WORK/handovers" "$WORK/bin"
 
 H1=1111111111111111111111111111111111111111
 H2=2222222222222222222222222222222222222222
+KP=HIMMEL
 CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
 
 cat > "$WORK/bin/gh" <<'SH'
@@ -45,18 +46,18 @@ LUNA="$WORK/luna"
 git init -q "$LUNA" && git -C "$LUNA" remote add origin https://github.com/fixture/luna.git || exit 1
 
 B="$WORK/bucket"; mkdir -p "$B/judge-desk"
-DOC="$B/HIMMEL-9001-N1-fixture-worker-2026-11-29.md"
+DOC="$B/${KP}-9001-N1-fixture-worker-2026-11-29.md"
 printf -- '---\ndescription: "fixture worker"\n---\n\n## Results\n\n- 14:02 LIVE — PR 6501 opened; JUDGE-REQUEST 6501 %s sent to the chief\n' "$H1" > "$DOC"
 printf '## Results\n\n- 14:05 LIVE JUDGE-REQUEST 6502 %s\n' "$H1" > "$B/other.md"
 python3 -I -c 'import json,sys; json.dump({"schema":1,"workers":[{"doc":d,"label":"N1","lane":"native"} for d in sys.argv[2:]]},open(sys.argv[1],"w"))' "$B/chief.fleet.json" "$DOC" "$B/other.md"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9001] a fixture change"}\n' "$H1" > "$WORK/pr-6501.json"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9002] a moved head"}\n' "$H2" > "$WORK/pr-6502.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] a fixture change"}\n' "$H1" "$KP" > "$WORK/pr-6501.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9002] a moved head"}\n' "$H2" "$KP" > "$WORK/pr-6502.json"
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9004] no request"}\n' "$H1" > "$WORK/pr-6504.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9004] no request"}\n' "$H1" "$KP" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
 himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
-printf '{"headRefOid":"%s","title":"fix(x): [HIMMEL-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
+printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
 printf '{"workers": 1}\n' > "$B/bad.fleet.json"
 printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
@@ -86,7 +87,7 @@ eq "block: the Agent input is one JSON object with judge-ro and the explicit mod
 eq "block: the Agent input carries the judge-brief line" "$(printf '%s' "$ai" | jq -r '.prompt' 2>/dev/null | grep -c '^JUDGE-BRIEF: ')" 1
 eq "block: five lines (header, class, pr and head, brief, Agent input)" "$(printf '%s\n' "$so" | grep -c '^')" 5
 has "block: the header names the qid" "$(printf '%s\n' "$so" | sed -n 1p)" "JUDGE-PREP j6501a"
-eq "block: ticket read from the PR title" "$(printf '%s' "$ai" | jq -r '.description' 2>/dev/null)" "Judge j6501a on HIMMEL-9001"
+eq "block: ticket read from the PR title" "$(printf '%s' "$ai" | jq -r '.description' 2>/dev/null)" "Judge j6501a on ${KP}-9001"
 
 [ -n "$ai" ] || fail "guard: no Agent input to pipe (the guard fails open on an empty payload)"
 payload="$(printf '%s' "$ai" | jq -c '{tool_name:"Agent",tool_input:.}' 2>/dev/null)"
@@ -138,12 +139,6 @@ has "moved head: the reason names the PR's current head" "$se" "$H2"
 eq "moved head: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
 eq "moved head: nothing on stdout" "$so" ""
 
-prep 6504 "$H1"
-if [ "$rc" != 0 ]; then pass "no request: non-zero"; else fail "no request: rc 0"; fi
-has "no request: the reason says so" "$se" "no JUDGE-REQUEST"
-eq "no request: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
-eq "no request: nothing on stdout" "$so" ""
-
 prep 6503 "$H1"
 if [ "$rc" != 0 ]; then pass "no ticket key: non-zero"; else fail "no ticket key: rc 0"; fi
 has "no ticket key: the reason says so" "$se" "ticket key"
@@ -174,6 +169,89 @@ has "marker refused: the reason is the generator's" "$se" "never hand-build the 
 eq "marker refused: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
 eq "marker refused: nothing on stdout" "$so" ""
 rm -f "$GS/judge-pending"
+
+prep 6501 "$H1" --letter FT
+eq "letter: rc 0" "$rc" 0
+has "letter: the qid carries the prefix" "$(printf '%s\n' "$so" | sed -n 1p)" "JUDGE-PREP FTj6501a"
+has "letter: the nonce opens with the letter" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "FT-FTj6501a-"
+prep 6501 "$H1" --letter ft
+if [ "$rc" = 2 ]; then pass "letter: lower case is a usage error"; else fail "letter: lower case rc $rc"; fi
+prep 6501 "$H1" --letter FTXY
+if [ "$rc" = 2 ]; then pass "letter: four letters is a usage error"; else fail "letter: four letters rc $rc"; fi
+
+prep 6501 "${H1:0:7}"
+eq "short head: 7 hex resolves, rc 0" "$rc" 0
+has "short head: the block names the full head" "$so" "pr: 6501 head: $H1"
+prep 6501 "${H1:0:39}"
+eq "short head: 39 hex resolves, rc 0" "$rc" 0
+prep 6501 "${H2:0:7}"
+if [ "$rc" != 0 ]; then pass "short head mismatch: non-zero"; else fail "short head mismatch: rc 0"; fi
+has "short head mismatch: the reason names the PR's head" "$se" "$H1"
+eq "short head mismatch: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
+eq "short head mismatch: nothing on stdout" "$so" ""
+prep 6501 "${H1:0:6}"
+if [ "$rc" = 2 ]; then pass "short head: 6 hex is a usage error"; else fail "short head: 6 hex rc $rc"; fi
+prep 6501 "ABCDEF1"
+if [ "$rc" = 2 ]; then pass "short head: upper case is a usage error"; else fail "short head: upper case rc $rc"; fi
+
+prep 6504 "$H1"
+eq "no request: the live head is judged, rc 0" "$rc" 0
+has "no request: the block names the head" "$so" "pr: 6504 head: $H1"
+has "no request: stderr says the bullet was absent" "$se" "no JUDGE-REQUEST 6504"
+has "no request: the brief names the PR in place of a worker document" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "PR 6504 at its live head"
+prep 6504
+eq "no head: the live head is judged, rc 0" "$rc" 0
+has "no head: the block names the live head" "$so" "pr: 6504 head: $H1"
+prep 6502 "$H1"
+if [ "$rc" != 0 ]; then pass "no request control: a moved head still refuses"; else fail "no request control: moved head rc 0"; fi
+prep 6504 ""
+if [ "$rc" = 2 ]; then pass "empty head: a usage error, not the live head"; else fail "empty head: rc $rc"; fi
+printf '{"headRefOid":"%s","title":"feat(x): no ticket key and no request"}\n' "$H1" > "$WORK/pr-6505.json"
+prep 6505 "$H1"
+eq "no request and no ticket key: one reason line, no warning before it" "$(printf '%s\n' "$se" | grep -c '^')" 1
+
+SCOPE="${GS#"$HANDOVER_DIR"/}"
+mkdir -p "$WORK/home"
+export HOME="$WORK/home"
+bash -c '. "$1/scripts/lib/go-gate.sh" && go_key_ensure' _ "$REPO_ROOT" >/dev/null 2>&1 || fail "re-judge: cannot create the GO key under the sandbox home"
+nogo() {
+    local d="$GS/verdicts/$1" f
+    mkdir -p "$d"; f="$d/judge.md"
+    {
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        printf '# VERDICT %s - judge\n\nwriter-session: s\nwritten-at: 2026-11-01T00:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\n' "$1" "$3" "$2"
+        [ -z "$4" ] || printf '%s\n' "$4"
+        printf '\n## Evidence checked\n\nclass: other\n'
+    } > "$f"
+    printf 'mac: %s\n' "$(bash -c '. "$1/scripts/lib/go-gate.sh"; go_verdict_mac "$2" "$3" "$4" < "$5"' _ "$REPO_ROOT" "$SCOPE" "$1" judge "$f")" >> "$f"
+}
+rm -rf "$GS/verdicts"
+nogo j6501a 6501 "$H1" "nogo-cause: ci"
+B="$GS" prep 6501 "$H1"
+if [ "$rc" != 0 ]; then pass "re-judge: a same-head NO-GO refuses without a flag"; else fail "re-judge: rc 0 with no flag"; fi
+has "re-judge: the reason names the earlier qid and rejudge_reason" "$se" "j6501a"
+eq "re-judge: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
+B="$GS" prep 6501 "$H1" --rejudge-reason "the base moved after the first read"
+eq "re-judge: --rejudge-reason dispatches, rc 0" "$rc" 0
+has "re-judge: the next qid is taken" "$(printf '%s\n' "$so" | sed -n 1p)" "JUDGE-PREP j6501b"
+B="$GS" prep 6501 "$H1" --supersedes j6501a
+eq "re-judge: --supersedes of a ci NO-GO dispatches, rc 0" "$rc" 0
+has "re-judge: the judge's write line pins the record" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "--supersedes j6501a/judge:"
+B="$GS" prep 6501 "$H1" --supersedes j6501z
+if [ "$rc" != 0 ]; then pass "re-judge: --supersedes of a qid with no NO-GO refuses"; else fail "re-judge: unknown supersedes rc 0"; fi
+nogo j6501c 6501 "$H1" "nogo-cause: authority"
+B="$GS" prep 6501 "$H1" --supersedes j6501a --supersedes j6501c
+if [ "$rc" != 0 ]; then pass "re-judge: an authority NO-GO without --ruling refuses"; else fail "re-judge: authority without ruling rc 0"; fi
+B="$GS" prep 6501 "$H1" --supersedes j6501a --supersedes j6501c --ruling 1797
+eq "re-judge: an authority NO-GO with --ruling dispatches, rc 0" "$rc" 0
+has "re-judge: the write line cites the ruling" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "--ruling 1797"
+B="$GS" prep 6501 "$H1" --ruling x
+if [ "$rc" = 2 ]; then pass "re-judge: a non-numeric --ruling is a usage error"; else fail "re-judge: ruling x rc $rc"; fi
+B="$GS" prep 6501 "$H1" --delta-class bogus
+if [ "$rc" = 2 ]; then pass "re-judge: a bad --delta-class is a usage error"; else fail "re-judge: delta-class bogus rc $rc"; fi
+B="$GS" prep 6501 "$H1" --delta-class finding --rejudge-reason "the finding was fixed"
+eq "re-judge: --delta-class finding dispatches a Sonnet delta judge" "$rc,$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r '.model')" "0,sonnet"
+has "re-judge: the delta judge carries the DELTA-JUDGE line" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "DELTA-JUDGE: $H1"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

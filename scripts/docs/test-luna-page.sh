@@ -53,7 +53,6 @@ if command -v qmd >/dev/null 2>&1; then
   [ -s "$QMD_HELP" ] || { echo "FAIL: qmd is installed but qmd --help printed nothing" >&2; exit 1; }
 fi
 
-# check <case> <page>: prints one violation per line; empty output = clean.
 check() {
   python3 -I - "$1" "$2" "$ROOT" "$QMD_HELP" <<'PY'
 import os, re, sys
@@ -183,7 +182,7 @@ print("\n".join(bad))
 PY
 }
 
-run_case() { # run_case <label> <case> <page>
+run_case() {
   local out
   if ! out="$(check "$2" "$3")"; then bad "$1" "the checker itself failed"; return; fi
   if [ -z "$out" ]; then ok "$1"; else bad "$1" "$out"; fi
@@ -201,9 +200,8 @@ fi
 run_case "OTHER: no unchecked command in a code block" other "$PAGE"
 run_case "IMAGE: star map with alt text, title, description and caption; no vault path" image "$PAGE"
 
-# --- controls: each fixture carries one defect its case must catch
 cp "$PAGE" "$TMP/README.md"
-control() { # control <label> <case> <line to append above For maintainers> [clean]
+control() {
   local out
   rm -f "$TMP/control-page.md"
   if ! python3 -I -c 'import sys; t=open(sys.argv[1]).read(); open(sys.argv[2],"w").write(t.replace("\n## For maintainers", "\n" + sys.argv[3] + "\n\n## For maintainers", 1))' \

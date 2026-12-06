@@ -1,0 +1,16 @@
+# Read by hook-path-forms.test.mjs
+block-unexpanded-file-path.sh
+guard-judge-write-scope.sh
+block-edit-on-main.sh
+block-edit-live-settings.sh
+guard-memory-capture.sh
+block-bank-lift-writes.sh
+block-himmel-config-writes.sh
+guard-relay-writes.sh
+guard-bus-store.sh
+check-write-hold.sh
+orchestrator-inline-guard.sh
+guard-worker-context-handoff.sh
+plugin/guard-judge-writes.sh
+plugin/guard-rm-writes.sh
+plugin/peer-taint-gate.sh

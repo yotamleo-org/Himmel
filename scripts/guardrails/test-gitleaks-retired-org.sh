@@ -39,10 +39,6 @@ new_repo() {
     printf '%s\n' "$d"
 }
 
-# scan_staged <repo> -- runs the real pre-commit scanner (gitleaks protect
-# --staged) against himmel's own .gitleaks.toml; returns gitleaks' exit code
-# (0 = no leaks, non-zero = leaks found / blocked) and writes a JSON report to
-# $REPORT for detected_our_rule() to inspect.
 REPORT="$WS/report.json"
 scan_staged() {
     rm -f "$REPORT"
@@ -50,14 +46,10 @@ scan_staged() {
         --report-format json --report-path "$REPORT" >/dev/null 2>&1
 }
 
-# detected_our_rule -- true only if the last scan_staged report shows OUR
-# rule fired, not merely that gitleaks exited non-zero for some other reason.
 detected_our_rule() {
     [ -f "$REPORT" ] && grep -q '"RuleID": *"himmel-retired-org-name"' "$REPORT" 2>/dev/null
 }
 
-# T1 -- RED: the retired org's name, built at runtime, staged -> blocked by
-# our specific rule (not merely blocked for some unrelated reason).
 r="$(new_repo)"
 fixture="$(printf 'kn%sstic' o)"
 printf '%s appears in this text\n' "$fixture" > "$r/f.txt"
@@ -68,7 +60,6 @@ else
     pass "T1 retired org name is blocked by the pre-commit scanner"
 fi
 
-# T1b -- same fixture, mixed case, still blocked by our rule (case-insensitive).
 r="$(new_repo)"
 fixture_mixed="$(printf 'Kn%sSTIC' O)"
 printf 'org: %s\n' "$fixture_mixed" > "$r/f.txt"
@@ -79,7 +70,6 @@ else
     pass "T1b mixed-case retired org name is blocked (case-insensitive)"
 fi
 
-# T2 -- control: ordinary text passes.
 r="$(new_repo)"
 printf 'ordinary text with nothing sensitive in it\n' > "$r/f.txt"
 git -C "$r" add f.txt
@@ -89,7 +79,6 @@ else
     fail "T2 ordinary text passes"
 fi
 
-# T3 -- control: near-miss "knot" does not match.
 r="$(new_repo)"
 printf 'a knot in the rope\n' > "$r/f.txt"
 git -C "$r" add f.txt
@@ -99,7 +88,6 @@ else
     fail "T3 near-miss 'knot' passes"
 fi
 
-# T4 -- control: near-miss "stick" does not match.
 r="$(new_repo)"
 printf 'a walking stick\n' > "$r/f.txt"
 git -C "$r" add f.txt

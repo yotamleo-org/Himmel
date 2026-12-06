@@ -23,14 +23,11 @@ fi
 # shellcheck source=fleet-slots-shield.sh
 . "$LIB"
 
-# Pin a fake XDG dir so the "default production path" is deterministic and the
-# controls never depend on (or touch) the operator's real /run/user state.
 FAKE_XDG="$W/fake-xdg"
 DEFAULT_PATH="$FAKE_XDG/himmel-fleet-$(id -u)"
 TMP_SUITE="$W/suite-tmp"
 mkdir -p "$TMP_SUITE"
 
-# T1: the resolver mirrors usage-preflight.sh:390 / arm-resume.sh:1221.
 out=$(env -u HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR="$FAKE_XDG" bash -c ". '$LIB'; fleet_slots_resolve")
 check "T1a default resolves to XDG/himmel-fleet-uid" "$DEFAULT_PATH" "$out"
 out=$(HIMMEL_FLEET_SLOTS="$W/x" XDG_RUNTIME_DIR="$FAKE_XDG" bash -c ". '$LIB'; fleet_slots_resolve")
@@ -38,14 +35,11 @@ check "T1b HIMMEL_FLEET_SLOTS override wins" "$W/x" "$out"
 out=$(HIMMEL_FLEET_SLOTS="" XDG_RUNTIME_DIR="$FAKE_XDG" bash -c ". '$LIB'; fleet_slots_resolve")
 check "T1c empty override falls back to the default (same :- as bank-preflight)" "$DEFAULT_PATH" "$out"
 
-# T2: the shield exports a per-run dir inside TMP and passes.
 out=$(env -u HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR="$FAKE_XDG" bash -c ". '$LIB'; fleet_slots_shield '$TMP_SUITE' && printf %s \"\$HIMMEL_FLEET_SLOTS\"" 2>&1)
 rc=$?
 check "T2a shield rc=0" "0" "$rc"
 check "T2b shield exports <TMP>/fleet-slots" "$TMP_SUITE/fleet-slots" "$out"
 
-# T3 (RED controls): the isolation assertion must FAIL on every shape that
-# would let a suite reserve outside its TMP.
 env -u HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR="$FAKE_XDG" bash -c ". '$LIB'; fleet_slots_assert_isolated '$TMP_SUITE'" >/dev/null 2>"$W/err.default"
 check "T3a unset override (default production path) is refused" "1" "$?"
 if grep -q "$DEFAULT_PATH" "$W/err.default"; then r=named; else r=silent; fi
@@ -59,8 +53,6 @@ check "T3e sibling dir sharing TMP's name prefix is refused" "1" "$?"
 HIMMEL_FLEET_SLOTS="$TMP_SUITE" bash -c ". '$LIB'; fleet_slots_assert_isolated '$TMP_SUITE'" >/dev/null 2>&1
 check "T3f TMP itself (not a dir strictly inside it) is refused" "1" "$?"
 
-# T4: an XDG_RUNTIME_DIR already pinned under TMP is isolated with no override
-# (the identity/queue-lock/long-gap/worker-lifecycle shape).
 env -u HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR="$TMP_SUITE/xdg" bash -c ". '$LIB'; fleet_slots_assert_isolated '$TMP_SUITE'" >/dev/null 2>&1
 check "T4 XDG pinned under TMP passes without an override" "0" "$?"
 

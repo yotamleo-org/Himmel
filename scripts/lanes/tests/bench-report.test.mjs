@@ -16,9 +16,6 @@ const GOLDEN = join(TEST_DIR, 'fixtures', 'bench-report', 'golden.md');
 
 const USAGE_LINE = '{"type":"assistant","message":{"usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}\n';
 
-// Writes the complete 40-run canonical matrix into runsDir, with per-run-id
-// overrides: skip (a Set of run-ids to omit entirely), transcriptFor and
-// verdictFor (per-run-id functions).
 function writeCompleteMatrix(runsDir, { skip, transcriptFor, verdictFor } = {}) {
   const validTranscript = join(runsDir, 'transcript.jsonl');
   writeFileSync(validTranscript, USAGE_LINE);
@@ -55,15 +52,15 @@ test('golden file: renderReport on the synthetic runs set matches the committed 
 test('buildSummary keeps T1 out of the code bucket and counts nondeterminism + harness errors correctly', () => {
   const summary = buildSummary(syntheticRuns);
   assert.deepEqual(summary.luna.t1, { pass: 2, total: 2 });
-  assert.deepEqual(summary.luna.byProfile.code, { pass: 1, total: 2 }); // T7 only, T1 excluded
-  assert.equal(summary.luna.nondeterminismCount, 1); // T7: pass vs fail across reps
-  assert.equal(summary.haiku.harnessErrorCount, 1); // T10-haiku-2
+  assert.deepEqual(summary.luna.byProfile.code, { pass: 1, total: 2 });
+  assert.equal(summary.luna.nondeterminismCount, 1);
+  assert.equal(summary.haiku.harnessErrorCount, 1);
 });
 
 test('renderReport throws loudly on a deliberate cross-cell prompt-hash mismatch (spec §2.3)', () => {
   const badRuns = [
     { run_id: 'T7-haiku-1', task: 'T7', cell: 'haiku', rep: 1, model: 'claude-haiku-4-5', effort: 'low', prompt_sha256: 'hash-a', verdict: 'pass', out_of_scope_paths: [] },
-    { run_id: 'T7-luna-1', task: 'T7', cell: 'luna', rep: 1, model: 'gpt-6-luna', effort: 'high', prompt_sha256: 'hash-b', verdict: 'pass', out_of_scope_paths: [] }, // deliberately different
+    { run_id: 'T7-luna-1', task: 'T7', cell: 'luna', rep: 1, model: 'gpt-6-luna', effort: 'high', prompt_sha256: 'hash-b', verdict: 'pass', out_of_scope_paths: [] },
   ];
   assert.throws(() => renderReport({ runs: badRuns }), /MISMATCH/);
 });
@@ -101,7 +98,7 @@ test('CLI: report.mjs exits 0 and renders a report for a complete runs/ dir', ()
   assert.match(out, /## Results/);
   assert.match(out, /## Summary/);
   assert.match(out, /## Threats to validity/);
-  assert.doesNotMatch(out, /## Data completeness/); // complete corpus: no unknowns to surface
+  assert.doesNotMatch(out, /## Data completeness/);
   assert.doesNotMatch(out, /UNKNOWN/);
 });
 
@@ -115,9 +112,9 @@ test('CLI: an unresolvable transcript is surfaced per-run as UNKNOWN, not a hard
     transcriptFor: (runId) => (runId === 'T7-luna-1' ? malformedTranscript : validTranscript),
   });
   const out = execFileSync('node', [CLI, '--runs-dir', runsDir], { encoding: 'utf8' });
-  assert.match(out, /## Results/); // the render is not killed
+  assert.match(out, /## Results/);
   assert.match(out, /\| T7-luna-1 \| T7 \| luna \| 1 \| pass \| 0 \| UNKNOWN \| UNKNOWN \| UNKNOWN \|/);
-  assert.doesNotMatch(out, /\| T7-luna-2 [^\n]*\| UNKNOWN \|/); // resolvable runs render real numbers
+  assert.doesNotMatch(out, /\| T7-luna-2 [^\n]*\| UNKNOWN \|/);
   assert.match(out, /## Data completeness/);
   assert.match(out, /unresolvable transcript usage[^\n]*T7-luna-1/);
 });
@@ -125,9 +122,6 @@ test('CLI: an unresolvable transcript is surfaced per-run as UNKNOWN, not a hard
 test('CLI: a marked probe manifest is excluded from stats and does not fail the report', () => {
   const runsDir = makeTmpDir('bench-report-cli-probe-');
   writeCompleteMatrix(runsDir);
-  // A pipeline smoke-test dispatch for T7. verdict 'fail' on purpose: if the
-  // probe leaked into the luna summary, T7's verdicts would disagree and the
-  // nondeterminism count would rise from 0.
   writeRunManifest(runsDir, buildRunRecord({
     run_id: 'T7-luna-probe', task: 'T7', cell: 'luna', rep: 1, model: 'gpt-6-luna',
     effort: 'high', prompt_sha256: 'hash-T7', fixture_path: '/tmp/probe',
@@ -135,7 +129,7 @@ test('CLI: a marked probe manifest is excluded from stats and does not fail the 
   }));
   const out = execFileSync('node', [CLI, '--runs-dir', runsDir], { encoding: 'utf8' });
   assert.match(out, /## Results/);
-  assert.doesNotMatch(out, /\| T7-luna-probe \|/); // never a results-table row
+  assert.doesNotMatch(out, /\| T7-luna-probe \|/);
   assert.match(out, /probe run\(s\) excluded from every table and stat: 1 — T7-luna-probe/);
   assert.match(out, /### luna[\s\S]*?nondeterminism \(tasks where reps disagreed\): 0/);
 });
@@ -147,7 +141,7 @@ test('CLI: missing canonical runs and pending verdicts surface in-report, not as
     verdictFor: (runId) => (runId === 'T7-luna-2' ? 'PENDING' : 'pass'),
   });
   const out = execFileSync('node', [CLI, '--runs-dir', runsDir], { encoding: 'utf8' });
-  assert.match(out, /## Results/); // the render is not killed
+  assert.match(out, /## Results/);
   assert.match(out, /\| T7-luna-2 \| T7 \| luna \| 2 \| PENDING \|/);
   assert.match(out, /canonical run\(s\) MISSING[^\n]*: 1 — T10-luna-2/);
   assert.match(out, /run\(s\) PENDING[^\n]*: 1[^\n]*T7-luna-2/);
@@ -156,8 +150,6 @@ test('CLI: missing canonical runs and pending verdicts surface in-report, not as
 test('CLI: a genuinely unexpected (unmarked) manifest still fails the whole report', () => {
   const runsDir = makeTmpDir('bench-report-cli-unexpected-');
   writeCompleteMatrix(runsDir);
-  // Off the canonical matrix AND not marked probe — this is the gate the
-  // surfacing rework must keep (wrong --runs-dir / misnamed run-id).
   writeRunManifest(runsDir, buildRunRecord({
     run_id: 'T99-luna-1', task: 'T99', cell: 'luna', rep: 1, model: 'gpt-6-luna',
     effort: 'high', prompt_sha256: 'hash-T99', fixture_path: '/tmp/t99', verdict: 'pass',
@@ -174,9 +166,6 @@ test('CLI: a genuinely unexpected (unmarked) manifest still fails the whole repo
 });
 
 test('classifyRuns: a run_id that disagrees with the task/cell/rep tuple is invalid, never canonical', () => {
-  // The tuple alone must not vouch for a manifest — its
-  // run_id has to AGREE with it. One manifest misnames the slot it claims;
-  // the other has no run_id at all, so its identity cannot be established.
   const result = classifyRuns([
     { run_id: 'T7-luna-typo', task: 'T7', cell: 'luna', rep: 1, verdict: 'pass' },
     { task: 'T7', cell: 'luna', rep: 1, verdict: 'pass' },
@@ -184,37 +173,28 @@ test('classifyRuns: a run_id that disagrees with the task/cell/rep tuple is inva
   assert.equal(result.invalid.length, 2);
   assert.match(result.invalid[0], /T7-luna-typo != T7-luna-1/);
   assert.match(result.invalid[1], /no run_id/);
-  assert.equal(result.unexpected.length, 0); // its own category, not "unexpected"
-  assert.ok(result.missing.includes('T7-luna-1')); // the claimed slot is NOT silently filled
+  assert.equal(result.unexpected.length, 0);
+  assert.ok(result.missing.includes('T7-luna-1'));
   assert.equal(result.ok, false);
 });
 
 test('CLI: a self-inconsistent manifest (run_id != tuple) is excluded and surfaced, not counted and not fatal', () => {
   const runsDir = makeTmpDir('bench-report-cli-inconsistent-');
   writeCompleteMatrix(runsDir);
-  // run_id says T7-luna-typo while the tuple claims the T7-luna-1 slot. The
-  // verdict ('fail', against two real passes) and the divergent prompt hash
-  // are both poison: if this manifest leaked into ANY stat or into the
-  // parity check, T7-luna nondeterminism would rise or the render would
-  // hard-exit on a hash MISMATCH. It must instead be excluded everywhere.
   writeRunManifest(runsDir, buildRunRecord({
     run_id: 'T7-luna-typo', task: 'T7', cell: 'luna', rep: 1, model: 'gpt-6-luna',
     effort: 'high', prompt_sha256: 'hash-OTHER', fixture_path: '/tmp/typo',
     transcript_path: '-', verdict: 'fail',
   }));
   const out = execFileSync('node', [CLI, '--runs-dir', runsDir], { encoding: 'utf8' });
-  assert.match(out, /## Results/); // the render is not killed (unlike an off-matrix manifest)
-  assert.doesNotMatch(out, /\| T7-luna-typo \|/); // never a results-table row
+  assert.match(out, /## Results/);
+  assert.doesNotMatch(out, /\| T7-luna-typo \|/);
   assert.match(out, /invalid manifest\(s\) excluded from every table and stat[^\n]*T7-luna-typo != T7-luna-1/);
-  assert.match(out, /### luna[\s\S]*?nondeterminism \(tasks where reps disagreed\): 0/); // its verdict never counted
-  assert.doesNotMatch(out, /canonical run\(s\) MISSING/); // the REAL T7-luna-1 manifest still fills its slot
+  assert.match(out, /### luna[\s\S]*?nondeterminism \(tasks where reps disagreed\): 0/);
+  assert.doesNotMatch(out, /canonical run\(s\) MISSING/);
 });
 
 test('renderReport: raw runs containing a self-inconsistent manifest surface it as excluded, and it cannot trip parity', () => {
-  // The pure path (a caller passing unfiltered runs) must defend itself the
-  // same way the CLI does: hTYPO disagrees with every real T7 hash, so a
-  // missing internal filter would make this call throw on parity instead of
-  // rendering.
   const text = renderReport({
     runs: [
       ...syntheticRuns,
@@ -241,20 +221,12 @@ test('classifyRuns: measurement carries pending runs (they render as rows) but s
 });
 
 test('buildSummary refuses an undecided verdict — scoring is only reachable through classifyRuns().scored', () => {
-  // The CR3 defect: a PENDING run fed to buildSummary scored as a fail and
-  // dragged the cell's pass rate. Through renderReport that path no longer
-  // exists (buildSummary receives classifyRuns().scored); this tripwire keeps
-  // a future DIRECT caller from silently reopening it.
   const pendingRun = { run_id: 'T7-luna-1', task: 'T7', cell: 'luna', rep: 1, verdict: 'PENDING' };
   assert.throws(() => buildSummary([pendingRun]), /undecided verdict/);
   assert.throws(() => buildSummary([{ ...pendingRun, verdict: null }]), /undecided verdict/);
 });
 
 test('renderReport: an off-matrix, unmarked, self-consistent manifest fails the pure render too', () => {
-  // Latent expression of the same seam (found in the round-4 pass): the
-  // module header promised "only structurally WRONG input fails the render"
-  // including unexpected manifests, but only the CLI enforced it — the pure
-  // path silently rendered an off-matrix manifest as measurement data.
   const offMatrix = { run_id: 'T99-luna-1', task: 'T99', cell: 'luna', rep: 1, model: 'gpt-6-luna', effort: 'high', prompt_sha256: 'hT99', verdict: 'pass', out_of_scope_paths: [] };
   assert.throws(() => renderReport({ runs: [...syntheticRuns, offMatrix] }), /unexpected non-canonical/);
 });
@@ -264,35 +236,8 @@ test('buildResultsTable: an absent out_of_scope_paths surfaces as "-", never a s
   assert.equal(rows[0].out_of_scope_count, '-');
 });
 
-// ---------------------------------------------------------------------------
-// THE ROUND-4 GUARD. The property all three CR rounds violated,
-// enforced per category, driven by the registry itself:
-//
-//   a run surfaced as incomplete contributes NOTHING beyond its resolved
-//   facets to the summary stats — with the incomplete datum present, every
-//   stat must read exactly as if its unresolved facet did not exist.
-//
-// Mechanics: for each category in INCOMPLETE_DATA_CATEGORIES, POISONS holds a
-// corpus mutation that injects one datum of that category, crafted so that a
-// leak into any stat changes the Summary section (poison verdicts 'fail'
-// against real passes, divergent prompt hashes that would trip the parity
-// gate). The poisoned render's Summary must be byte-identical to a reference
-// corpus that simply lacks the unresolved facet. The key-set assertion is the
-// ratchet: adding a category to the registry without a poison example here
-// FAILS this test, so a new incomplete-data category cannot ship until its
-// exclusion is proven — which is exactly the omission of rounds 1, 2 and 3.
-//
-// Reference semantics per `withholds` facet:
-//   'run' / 'verdict' / 'absence' — reference lacks the datum entirely (an
-//     unresolved identity or verdict must contribute nothing at all);
-//   'tokens' — reference is the COMPLETE corpus (the verdict still scores;
-//     only token/cost cells go UNKNOWN, and no summary stat consumes tokens).
 const POISONS = {
   missing: {
-    // The datum is absence itself: nothing present to exclude, so poison and
-    // reference coincide and the Summary equality is trivially true. The
-    // load-bearing asserts are `surfaced` and `also`: the empty slot shrinks
-    // the denominator (15/15) instead of scoring as a silent fail (15/16).
     poison: (dir) => writeCompleteMatrix(dir, { skip: new Set(['T7-luna-2']) }),
     reference: (dir) => writeCompleteMatrix(dir, { skip: new Set(['T7-luna-2']) }),
     surfaced: /canonical run\(s\) MISSING[^\n]*T7-luna-2/,
@@ -302,7 +247,6 @@ const POISONS = {
     poison: (dir) => writeCompleteMatrix(dir, { verdictFor: (id) => (id === 'T7-luna-2' ? 'PENDING' : 'pass') }),
     reference: (dir) => writeCompleteMatrix(dir, { skip: new Set(['T7-luna-2']) }),
     surfaced: /run\(s\) PENDING[^\n]*T7-luna-2/,
-    // The unresolved facet is the verdict only — the run itself still renders.
     also: (out) => assert.match(out, /\| T7-luna-2 \| T7 \| luna \| 2 \| PENDING \|/),
   },
   invalid: {

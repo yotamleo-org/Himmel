@@ -58,15 +58,11 @@ done
 SEV_REGEX='CRITICAL|HIGH|IMPORTANT'
 REPORT="$SESSION_DIR/gate-report.jsonl"
 
-# Cheap-lane gate (spec D6): claude-lane blocking fails are fixed in place, not
-# corpus'd here. This check runs BEFORE any write, so a claude-lane branch never
-# creates the report file.
 if [ -n "$BRANCH" ] && [ "$(lane_classify "$BRANCH")" = "claude" ]; then
   echo "emit-gate-fail: $BRANCH is claude-lane — blocking fails fixed in place, not corpus'd (spec D6)."
   exit 0
 fi
 
-# Resolve input — '-' reads stdin; else must be a readable file.
 if [ "$INPUT" = "-" ]; then
     INPUT_CONTENT=$(cat)
 elif [ -f "$INPUT" ] && [ -r "$INPUT" ]; then
@@ -76,9 +72,6 @@ else
     exit 1
 fi
 
-# Same grammar as file-deferred-issues.sh (bullets/backticks stripped, LINE
-# optional), with the blocking severity set. `set +e` lets us inspect grep's rc
-# without pipefail exiting; rc=1 (no match) is fine, rc>1 is a real error.
 set +e
 # shellcheck disable=SC2016  # single-quoted sed expressions are intentional (literal regex)
 blocking=$(printf '%s\n' "$INPUT_CONTENT" \
@@ -90,7 +83,6 @@ rc=$?; set -e
 
 while IFS= read -r line; do
   [ -z "$line" ] && continue
-  # idempotent: skip if this exact finding is already recorded
   if [ -f "$REPORT" ] && node -e '
     const fs=require("fs"),[rp,f]=process.argv.slice(1);
     const hit=fs.readFileSync(rp,"utf8").split("\n").filter(Boolean)

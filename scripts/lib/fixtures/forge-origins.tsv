@@ -1,4 +1,4 @@
-# HIMMEL-3325: origin URL -> forge, one case per line: <expected><TAB><origin url>.
+# Origin URL -> forge, one case per line: <expected><TAB><origin url>.
 # expected = github | bitbucket | none (neither: forge_detect exits 3).
 # Read by BOTH origin matchers so they are checked against the same table and
 # cannot drift apart: scripts/lib/test-forge.sh (forge_detect) and
@@ -52,7 +52,7 @@ none	https://github.com.example.net/o/r.git
 none	https://gitlab.com/github.com/o/r.git
 none	github.com/repo.git
 none	bitbucket.org/repo.git
-# --- HIMMEL-3358: a fully-qualified host carries one terminal DNS dot; every matcher strips exactly one
+# --- a fully-qualified host carries one terminal DNS dot; every matcher strips exactly one
 bitbucket	https://bitbucket.org./team/repo.git
 bitbucket	https://user@bitbucket.org./t/r.git
 bitbucket	https://bitbucket.org.:443/t/r.git

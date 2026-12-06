@@ -44,7 +44,6 @@
 #      CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl)
 # Exit: 0 (advisory — a match is NOT a failure), 2 usage / missing input / unknown detector type, 3 (--diff --area only) an open hit.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
@@ -55,10 +54,6 @@ PROMO_N="${KNOWN_FINDINGS_PROMOTE_N:-}" PROMO_M="${KNOWN_FINDINGS_PROMOTE_M:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --diff)      MODE="diff"
-                 # Range optional (panel r5 codex-1): a bare `--diff` resolves
-                 # <default-branch>...HEAD itself, so the runbook line stays a
-                 # literal single command the permission allow-list can match
-                 # instead of a `$(...)`/`||` compound.
                  if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then RANGE="$2"; shift 2; else RANGE=""; shift; fi;;
     --prompt)    MODE=prompt; shift;;
     --list)      MODE=list; shift;;
@@ -83,8 +78,6 @@ case "$OPT_BRANCH" in -*|*[[:space:][:cntrl:]]*) echo "known-findings.sh: --bran
 case "$OPT_HEAD" in *[!0-9a-f]*) echo "known-findings.sh: --head must be 7 to 40 lowercase hex characters (got '$OPT_HEAD')" >&2; exit 2;; esac
 [ -z "$OPT_HEAD" ] || [ "${#OPT_HEAD}" -ge 7 ] && [ "${#OPT_HEAD}" -le 40 ] || { echo "known-findings.sh: --head must be 7 to 40 lowercase hex characters (got '$OPT_HEAD')" >&2; exit 2; }
 [ "$AREA" = 0 ] || [ "$MODE" = diff ] || { echo "known-findings.sh: --area is valid only with --diff" >&2; exit 2; }
-# --refresh writes the catalogue, so it targets the caller's tree however this copy was entered
-# (relative hand-off or the absolute anchor spelling); an explicit KNOWN_FINDINGS_FILE wins.
 if [ "$MODE" = refresh ] && [ -z "${KNOWN_FINDINGS_FILE:-}" ]; then
   _kf_top="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git rev-parse --show-toplevel 2>/dev/null)" || _kf_top=""  # swallow-ok: no git tree is reported just below
   KF="$_kf_top/scripts/cr/known-findings.json"
@@ -102,8 +95,6 @@ if [ "$MODE" = diff ]; then
   fi
   DIFF_FILE="$(mktemp "${TMPDIR:-/tmp}/known-findings.XXXXXX")" || { echo "known-findings.sh: mktemp failed" >&2; exit 2; }
   trap 'rm -f "$DIFF_FILE"' EXIT
-  # -U0: added/removed lines only; -M: renames keep their new path. A failed
-  # git diff must surface, never read as "clean".
   if ! git diff -U0 -M --no-color "$RANGE" > "$DIFF_FILE" 2>/dev/null; then
     echo "known-findings.sh: git diff $RANGE failed" >&2; exit 2
   fi

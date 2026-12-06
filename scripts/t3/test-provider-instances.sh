@@ -142,6 +142,38 @@ expect_ok "second apply leaves file byte-identical" cmp -s "$S" "$T/after1.json"
 nbak=0; for f in "$T"/settings.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
 expect_eq "apply wrote exactly one timestamped backup" "$nbak" 1
 
+SL="$T/sl"; mkdir -p "$SL"
+printf '{"providerInstances":{}}' > "$SL/real.json"
+ln -s "$SL/real.json" "$SL/link.json"
+sl_before="$(cksum < "$SL/real.json")"
+sl_err="$(bash "$GEN" --apply --settings-file "$SL/link.json" 2>&1 >/dev/null)"; sl_rc=$?
+expect_eq "symlinked settings file is refused rc 2" "$sl_rc" 2
+expect_ok "symlink refusal names the link path" grep -qF "$SL/link.json" <<<"$sl_err"
+expect_eq "symlink target is untouched" "$(cksum < "$SL/real.json")" "$sl_before"
+expect_ok "symlink is still a symlink" test -L "$SL/link.json"
+nbk=0; for f in "$SL"/*.bak.*; do [ -e "$f" ] && nbk=$((nbk+1)); done
+expect_eq "symlink refusal writes no backup" "$nbk" 0
+
+RT="$T/ret"; mkdir -p "$RT"
+printf '{"providerInstances":{}}' > "$RT/settings.json"
+for i in 1 2 3 4 5 6 7; do : > "$RT/settings.json.bak.2026010${i}T000000Z"; done
+: > "$RT/settings.json.bak.notastamp"
+expect_ok "retention: changing run with N=3" env T3_PI_MAX_BACKUPS=3 bash "$GEN" --apply --settings-file "$RT/settings.json"
+nkept=0; for f in "$RT"/settings.json.bak.*T*Z; do [ -e "$f" ] && nkept=$((nkept+1)); done
+expect_eq "retention keeps exactly N stamped backups" "$nkept" 3
+expect_ok "retention keeps the newest backup" test -e "$RT/settings.json.bak.20260107T000000Z"
+expect_fail "retention prunes the oldest backup" test -e "$RT/settings.json.bak.20260101T000000Z"
+expect_ok "retention leaves non-matching files alone" test -e "$RT/settings.json.bak.notastamp"
+for badn in 0 00 007 123456 x; do
+    expect_rc "bad T3_PI_MAX_BACKUPS '$badn' is refused" 2 env T3_PI_MAX_BACKUPS="$badn" bash "$GEN" --settings-file "$RT/settings.json"
+done
+: > "$RT/settings.json.bak.1xT2Z"
+ln -s "$RT/settings.json" "$RT/settings.json.bak.20250101T000000Z"
+printf '{"providerInstances":{"x":{"driver":"cursor"}}}' > "$RT/settings.json"
+expect_ok "retention: changing run with N=1" env T3_PI_MAX_BACKUPS=1 bash "$GEN" --apply --settings-file "$RT/settings.json"
+expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.bak.1xT2Z"
+expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
+
 expect_ok "empty-resolving profile gets the deny-only instance, rc 0" env T3_PI_PROFILES="alpha,ghost" bash "$GEN" --settings-file "$S"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
@@ -342,14 +374,14 @@ expect_eq "launchArgs the script wrote earlier are refreshed" "$(artifact_of "$(
 cat > "$T/agy-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  --list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; echo design; exit 0 ;;
+  --list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; echo "${STUB_PROFILE:-design}"; exit 0 ;;
   --check)
     printf '%s' "${T3CODE_HOME-unset}" > "${STUB_HOME_FILE:?}"
     printf 'ran\n' >> "${STUB_HOME_FILE}.runs"
     if [ -n "${STUB_ERR:-}" ]; then echo "$STUB_ERR" >&2; fi
     if [ "${STUB_OUT+set}" = set ]; then printf '%s' "$STUB_OUT"; [ -z "$STUB_OUT" ] || echo
-    elif [ "${STUB_RC:-0}" = 0 ]; then echo "OK antigravity_design"
-    else echo "NOT OK antigravity_design; home missing"; fi
+    elif [ "${STUB_RC:-0}" = 0 ]; then echo "OK antigravity_$3"
+    else echo "NOT OK antigravity_$3; home missing"; fi
     exit "${STUB_RC:-0}" ;;
 esac
 exit 2
@@ -502,11 +534,90 @@ real_env env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" bash "$GEN" -
 expect_eq "R8 after the home is applied: rc 0" "$rc" 0
 expect_eq "R8 after the home is applied: the key is present" "$(jq -r '.providerInstances|has("antigravity_design")' "$AS")" true
 
+for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay release-manager operator user console-judge; do
+    for driver in codex antigravity; do
+        id="${driver}_$role"
+        jq -n --arg id "$id" --arg d "$driver" '{providerInstances:{($id):{driver:$d,enabled:true}}}' > "$AS"
+        original="$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")"
+        set_cfg "$(jq -cn --arg id "$id" '{t3:{relay_instances:[$id]}}')"
+        out="$(agy_run)"; rc=$?
+        expect_eq "existing denied $id is not modified or advertised as a relay: rc" "$rc" 0
+        expect_fail "denied $id is not suggested" grep -qx "$id" <<<"$out"
+        expect_eq "denied $id gets no relay copy" "$(jq -r --arg id "${id}_relay" '.providerInstances | has($id)' "$AS")" false
+        expect_eq "denied $id original row is retained" "$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")" "$original"
+    done
+    fresh_as
+    agy_run STUB_PROFILE="$role" >/dev/null; rc=$?
+    expect_eq "denied Antigravity profile $role does not abort generation" "$rc" 0
+    expect_eq "denied Antigravity profile $role is not emitted" "$(jq -r --arg id "antigravity_$role" '.providerInstances | has($id)' "$AS")" false
+done
+rm -f "$CFG"
+for alias in agy_worker custom-agy; do
+    fresh_as "$(jq -cn --arg id "$alias" '{providerInstances:{($id):{driver:"antigravity",enabled:true}}}')"
+    set_cfg "$(jq -cn --arg id "$alias" '{t3:{relay_instances:[$id]}}')"
+    agy_run >/dev/null; rc=$?
+    expect_eq "Antigravity alias $alias generator succeeds" "$rc" 0
+    expect_eq "Antigravity alias $alias gets no relay copy" "$(jq -r --arg id "${alias}_relay" '.providerInstances | has($id)' "$AS")" false
+done
+rm -f "$CFG"
+for want in 0 1; do
+    fresh_as
+    agy_run STUB_PROFILE=worker STUB_RC="$want" >/dev/null; rc=$?
+    expect_eq "worker check rc $want: generator succeeds" "$rc" 0
+    present=false; if [ "$want" = 0 ]; then present=true; fi
+    expect_eq "worker check rc $want: emitted only when ready" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" "$present"
+done
+fresh_as '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","enabled":true}}}'
+out="$(agy_run STUB_PROFILE=worker STUB_RC=0)"
+expect_ok "ready existing worker is suggested for narrowing" grep -qx antigravity_worker <<<"$out"
+out="$(agy_run STUB_PROFILE=worker STUB_RC=1)"
+expect_fail "stale worker is not suggested for narrowing" grep -qx antigravity_worker <<<"$out"
+expect_eq "stale worker settings are retained for operator repair" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" true
+for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '--yolo' '-c sandbox_mode=danger-full-access' '--config approval_policy=never'; do
+    jq -n --arg a "$args" '{providerInstances:{codex_worker:{driver:"codex",config:{launchArgs:$a}}}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "unsafe Codex launch args are refused ($args)" "$rc" 3
+    expect_ok "unsafe Codex settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+for shape in '{"launchArgs":[]}' '{"config":{"launchArgs":{}}}'; do
+    jq -n --argjson c "$shape" '{providerInstances:{codex_worker:({driver:"codex"} + $c)}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "malformed launchArgs refused ($shape)" "$rc" 3
+    expect_ok "malformed launchArgs settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+for shape in '{"launchArgs":""}' '{"env":{}}' '{"environment":[]}'; do
+    jq -n --argjson c "$shape" '{providerInstances:{antigravity_worker:{driver:"antigravity",config:$c}}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "Antigravity override refused ($shape)" "$rc" 3
+    expect_ok "Antigravity override settings unchanged" cmp -s "$AS" "$T/as.orig"
+    jq -n --argjson c "$shape" '{providerInstances:{alias:({driver:"antigravity"} + $c)}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "top-level Antigravity override refused on alias ($shape)" "$rc" 3
+    expect_ok "top-level override settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+printf '%s' '{"providerInstances":{"codex_worker":{"driver":"codex","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}' > "$AS"
+cp "$AS" "$T/as.orig"
+agy_run >/dev/null; rc=$?
+expect_eq "worker merge authority refused" "$rc" 3
+expect_ok "worker merge authority settings unchanged" cmp -s "$AS" "$T/as.orig"
+printf '%s' '{"providerInstances":{"claudeAgent_chief":{"driver":"claudeAgent","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}' > "$AS"
+agy_run >/dev/null; rc=$?
+expect_eq "Claude chief merge authority remains valid" "$rc" 0
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","config":{"launchArgs":"--dangerously-skip-permissions"}}}}' > "$AS"
+cp "$AS" "$T/as.orig"
+agy_run >/dev/null; rc=$?
+expect_eq "unsafe input is not silently overwritten by a generated instance" "$rc" 3
+expect_ok "unsafe input file is byte-identical" cmp -s "$AS" "$T/as.orig"
+
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 . "$CSG_LIB" || { bad "cannot load $CSG_LIB"; exit 1; }
-SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3CODE_HOME"
+SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3_PI_MAX_BACKUPS T3CODE_HOME"
 PI_KEY="scripts/t3/provider-instances.sh"
 PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
 PI_SCAN_SH=("$GEN" "$HERE/../lanes/profile-settings.sh")

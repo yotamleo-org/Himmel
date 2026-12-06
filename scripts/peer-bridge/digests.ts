@@ -19,8 +19,6 @@ const cursorFile = (peerDir: string, sid: string) => join(peerDir, "cursors", si
 
 const mac = (key: Buffer, sid: string, peer: string, n: number) => createHmac("sha256", key).update(`ack|${sid}|${peer}|${n}`).digest("hex").slice(0, 16);
 
-// `<n>x<mac>`: alphanumeric, bound to the session id and the peer, so another
-// session's token advances nothing.
 export const ackToken = (key: Buffer, sid: string, peer: string, n: number): string => `${n}x${mac(key, sid, peer, n)}`;
 
 export function parseAck(key: Buffer, sid: string, peer: string, token: string): number | null {

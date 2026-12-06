@@ -745,7 +745,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
 
 Pass **`--profile worker-impl`** on a native-lane worker: it narrows
 the worker's plugin set, appends the standing rules from
-[`worker-preface.md`](worker-preface.md) to its system prompt (which is why the v3
+[`worker-preface.md`](worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP
@@ -1243,7 +1243,7 @@ worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
 you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
 --successor <it>` once. Either run disarms the marker, so the waiter never runs the batch a
-second time. That run sends each native worker one himmel-bus relay record naming
+second time. That run starts no model call. It sends each native worker one himmel-bus relay record naming
 the successor (the bus proves you sent it, so the record carries no token), and each claudex
 worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
 fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
@@ -1313,7 +1313,7 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-Relay cost eval (`scripts/eval/relay-cost/README.md`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
+Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
 **Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
 line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
@@ -1661,7 +1661,10 @@ its subagent children too.
   brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
   holds no background task, so T3 closes it 120 s after its last turn and you
   launch a fresh one. [`docs/internals/t3-relay.md`](../internals/t3-relay.md).
-  `scripts/t3/keepalive.sh` is no longer part of any relay contract.
+  `scripts/t3/keepalive.sh` is no longer part of any relay contract. Run by hand, its
+  default `--max-seconds` is 7000, under the 2-hour cap (7,200,000 ms) the harness puts
+  on a background Bash command, so it ends with `KEEPALIVE-EXPIRED` before the harness
+  kills it.
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -1770,6 +1773,46 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 - **Act only on the stem ticket's PR.** A path A thread may open a PR only for the ticket
   key in its doc stem. Merge or review only a PR whose title carries that key; any other
   PR a T3 thread opens is not yours to act on.
+
+### Stamp the author model of a T3 thread
+
+The cross-family review gate reads which model authored a branch from signed lineage rows in that branch's repository
+ledger. A native or claudex worker is stamped at launch by `headed-arm-worker.sh`. A T3 thread is not: the chief stamps
+it. `chief-duty-sweep.sh` prints `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash
+scripts/t3/impl-family-sweep.sh` for an unsettled thread whose worktree branch has no row from its source
+(`t3:<threadId>`); `DUTY unstamped ?` means the thread list timed out or was killed and no thread was checked. Run that sweep. For each unsettled thread with a worktree it appends one row for the thread's
+current model (none again until the model changes) and prints a line only for a thread it could not stamp:
+
+- `UNSTAMPABLE <threadId> <model>`: the model maps to no family (`auto`, a router). An `unknown` row was appended, which
+  holds the branch. Stamp it for the real model with the chief override below, or declare no model author.
+- `STALE-WORKTREE <threadId> <path>`: the worktree is gone or is not a usable repository. Nothing was appended. A thread
+  that settled or whose worktree was pruned before any pass is an unstamped branch too: use the chief override.
+- `STAMP-FAILED <threadId> <code>`: the row was not written or did not verify (13), or there is no readable GO signing
+  key (14).
+
+A detached or default-branch worktree is skipped, and the sweep appends nothing for it.
+
+**The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
+thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
+branch's worktree: `bash scripts/cr/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
+or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the
+source is `t3:<threadId>`; the sweep never overrides a source whose newest row has actor `chief`. The writer appends
+nothing when the newest row for the source already holds the same model, whoever wrote it: to take over a sweep row
+that names the model you want, retire it first with `--void <source> --model <id> --actor chief --worktree <path>`, then
+stamp.
+
+**After a GO-key rotation** every earlier row stops verifying and the branch is held. A re-stamp does not clear that:
+each old row stays active and unverified until a signed void retires it. For each open branch, and each source and model
+its old rows name, void first, then stamp: `bash scripts/cr/set-impl-family.sh --void <source> --model <id> --actor chief
+--worktree <path>`, then the stamp. A void appended after the new stamp retires the new row too. Re-apply a chief
+override with its `--actor chief` stamp before the sweep runs on that thread, or the sweep, which no longer sees the old
+chief row, replaces it with a sweep row; threads with no override take the sweep. The sweep stamps only a thread's
+current model, so for a thread that ran another model earlier, stamp every model its old rows name with `--actor chief`
+(void first, as above) before the sweep: a branch's authors are all its verified rows, not only the newest. Such a
+thread is chief-owned from then on, so the sweep skips it: stamp each later model change yourself with `--actor chief`.
+This is a same-uid
+ceiling: the key and the ledger are readable by the account that runs the chief, so the signature stops a stray edit,
+not a hostile one.
 
 ### Every chief runs operations on a cheap model
 

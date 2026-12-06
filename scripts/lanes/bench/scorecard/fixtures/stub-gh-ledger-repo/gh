@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic gh stub for test-ledger-metrics.sh's --repo passthrough check
-# (HIMMEL-2981): fails loudly unless the exact -R custom/repo argument is
+# (ACME-2981): fails loudly unless the exact -R custom/repo argument is
 # present, so a dropped --repo value shows up as a stub error, not a silent
 # wrong-repo query.
 set -u

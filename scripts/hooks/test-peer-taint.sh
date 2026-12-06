@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Tests for the peer-bridge taint hooks in marketplace/plugins/himmel-ops/hooks/:
-# peer-taint-gate.sh (PreToolUse). Each row runs the hook under a temp HOME.
-# Mutation rows run a row against a temp copy of the hook with one guard removed
-# (each guard line carries a `# guard:<name>` tag) and expect that row to turn red.
 # Usage: bash scripts/hooks/test-peer-taint.sh
 set -uo pipefail
 unset PEER_DESK CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR
@@ -22,8 +18,6 @@ trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 ALLOW_JSON='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
 
-# new_home [bare]: a temp HOME with the state dir S, the key dir C and peers.json
-# naming ABS as himmelRoot. `bare` creates neither dir.
 new_home() {
     H="$(mktemp -d "$tmp/h.XXXXXX")" || exit 1
     S="$H/.himmel/peer-bridge"
@@ -37,7 +31,6 @@ new_home() {
     printf '{"himmelRoot":"%s"}\n' "$ABS" > "$C/peers.json"
 }
 
-# run_hook HOOK INPUT [VAR=VALUE...]: sets RC, OUT, ERR.
 run_hook() {
     local h="$1" in="$2"
     shift 2
@@ -50,12 +43,10 @@ jb() { jq -cn --arg s "$1" --arg t "$2" --arg c "$3" '{session_id:$s,tool_name:$
 jf() { jq -cn --arg s "$1" --arg t "$2" --arg k "$3" --arg v "$4" '{session_id:$s,tool_name:$t,tool_input:{($k):$v}}'; }
 
 expect() {
-    # expect LABEL WANT_RC [WANT_OUT]
     if [ "$RC" = "$2" ] && { [ $# -lt 3 ] || [ "$OUT" = "$3" ]; }; then pass "$1"; else fail "$1" "rc=$RC out=$OUT err=$ERR"; fi
 }
 
 mutant() {
-    # mutant NAME SED_EXPR: a copy of the gate with one guard changed, in the plugin dir layout.
     local d="$tmp/mut-$1"
     mkdir -p "$d"
     sed "$2" "$GATE" > "$d/peer-taint-gate.sh"
@@ -196,23 +187,26 @@ if [ -s "$S/hooked/sU" ]; then pass "the read shape writes hooked/<sid> untainte
 echo "== mutation rows: each guard removed turns its row red =="
 new_home
 : > "$S/taint/sT"
-mutant ctl '/# guard:ctl$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant ctl '/^    case "$cmd" in \*\[\[:cntrl:\]\]\*) return 0 ;; esac$/d'
 run_hook "$MUT" "$(jb sT Bash "$(send_cmd "$ABS" $'line one\nrm -rf ~')")"
 if [ "$RC" = 0 ]; then pass "no control-byte check: the newline row turns red"; else fail "no control-byte check: the newline row turns red" "rc=$RC"; fi
-mutant floor '/# guard:floor$/d'
+mutant floor '/^    path_floor$/d'
 run_hook "$MUT" "$(jf sU Read file_path "$S/goomal/inbox.jsonl")"
 if [ "$RC" = 0 ]; then pass "no path floor: the inbox Read row turns red"; else fail "no path floor: the inbox Read row turns red" "rc=$RC"; fi
-mutant desk '/# guard:desk$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant desk '/^    if \[ -n "${PEER_DESK:-}" \]; then restricted=1; fi$/d'
 run_hook "$MUT" "$(jb sD Bash 'ls /')" PEER_DESK=goomal
 if [ "$RC" = 0 ]; then pass "no desk restriction: the desk non-shape Bash row turns red"; else fail "no desk restriction: the desk non-shape Bash row turns red" "rc=$RC"; fi
 mutant desktool 's/^\(    if \[ -n "..PEER_DESK:-}" \] && .* != Bash \]; then\)$/\1 :; fi; if false; then/'
 run_hook "$MUT" "$(jb sD Monitor "$(read_cmd "$ABS")")" PEER_DESK=goomal
 if [ "$RC" = 0 ]; then pass "no desk tool check: the desk Monitor row turns red"; else fail "no desk tool check: the desk Monitor row turns red" "rc=$RC"; fi
-mutant failclosed 's/|| deny "unparsable hook input" # guard:failclosed$/|| exit 0/'
+mutant failclosed 's/|| deny "unparsable hook input"$/|| exit 0/'
 run_hook "$MUT" "$(jb sU Bash 'git status')" PATH="$tmp/stubjq:$PATH"
 if [ "$RC" = 0 ]; then pass "fail-open default: the stub-jq row turns red"; else fail "fail-open default: the stub-jq row turns red" "rc=$RC"; fi
 new_home bare
-mutant inert '/# guard:inert$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant inert '/^if \[ ! -e "$S" \] \&\& \[ ! -e "$C" \]; then exit 0; fi$/d'
 run_hook "$MUT" "$(jb s1 Bash 'git status')" PATH="$tmp/nojq"
 if [ "$RC" != 0 ]; then pass "no inert exit: the jq-absent row turns red"; else fail "no inert exit: the jq-absent row turns red" "rc=$RC"; fi
 
@@ -220,7 +214,6 @@ MARKER_JS="$PLUG/peer-marker.mjs"
 MARK="$PLUG/peer-taint-mark.sh"
 RESUME="$PLUG/peer-taint-resume.sh"
 
-# sign KEYFILE NONCE: a fence marker signed with the key in KEYFILE.
 sign() {
     node --input-type=module -e "import { signFence } from '$MARKER_JS'; import { readFileSync } from 'node:fs'; process.stdout.write(signFence(readFileSync(process.argv[1]), process.argv[2]));" "$1" "$2"
 }
@@ -233,9 +226,6 @@ new_keyed_home() {
 }
 pending_count() { local n=0 f; for f in "$S/taint/$1".pending.*; do [ -e "$f" ] && n=$((n+1)); done; echo "$n"; }
 
-# stub_hooks NAME HOOK_SED: a hooks dir holding a (possibly mutated) mark hook, the
-# real node launcher and a stub verifier driven by STUB_RC, STUB_FIFO, STUB_TOUCH,
-# STUB_SLEEP and STUB_THROW. Sets SH to the hook path.
 stub_hooks() {
     local d="$tmp/stub-$1"
     mkdir -p "$d"
@@ -258,8 +248,6 @@ wait_pending() {
     while [ "$(pending_count "$1")" = 0 ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done
 }
 
-# concurrent HOOK ORDER: two mark hooks on one sid, one verified (rc 0) and one
-# not (rc 1). The first one blocks on a fifo until the second has finished.
 concurrent() {
     local h="$1" order="$2" fifo first_rc second_rc pid
     fifo="$tmp/fifo-$order"
@@ -356,7 +344,7 @@ else
     if [ "$(pending_count sLk)" = 1 ]; then pass "resume with an unreadable transcript keeps a provisional mark"; else fail "resume with an unreadable transcript keeps a provisional mark"; fi
     chmod 600 "$tmp/locked.jsonl"
     # shellcheck disable=SC2016 # sed text, not shell
-    sed 's/^if \[ "\$scan" = clean \]; then exit 0; fi # guard:scan$/if [ "$scan" != marked ]; then exit 0; fi/' "$RESUME" > "$tmp/mut-resume.sh"
+    sed 's/^if \[ "\$scan" = clean \]; then exit 0; fi$/if [ "$scan" != marked ]; then exit 0; fi/' "$RESUME" > "$tmp/mut-resume.sh"
     chmod 000 "$tmp/locked.jsonl"
     run_hook "$tmp/mut-resume.sh" "$(jq -cn --arg p "$tmp/locked.jsonl" '{session_id:"sLm",hook_event_name:"SessionStart",source:"resume",transcript_path:$p}')"
     if [ "$(pending_count sLm)" = 0 ]; then pass "an inspection failure read as clean: the unreadable-transcript row turns red"; else fail "an inspection failure read as clean: the unreadable-transcript row turns red"; fi
@@ -366,34 +354,35 @@ fi
 echo "== mark hook mutation rows =="
 new_keyed_home
 # shellcheck disable=SC2016 # sed text, not shell
-stub_hooks mkeep 's/^    \*) : ;; # guard:keep$/    *) rm -f "$own" ;;/'
+stub_hooks mkeep 's/^    \*) : ;;$/    *) rm -f "$own" ;;/'
 run_hook "$SH" "$(jpost sX PostToolUse x "out $GOOD")" STUB_THROW=1
 if [ "$(pending_count sX)" = 0 ]; then pass "other outcome clears: the throwing-verifier row turns red"; else fail "other outcome clears: the throwing-verifier row turns red"; fi
-mkdir -p "$tmp/mpf"; sed '/# guard:prefilter$/d' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"; cp "$PLUG/run-node.sh" "$PLUG/resolve-node.sh" "$MARKER_JS" "$tmp/mpf/"
+mkdir -p "$tmp/mpf"
+# shellcheck disable=SC2016 # sed text, not shell
+sed '/^case "$input" in \*.<<<PEER-UNTRUSTED.\*) ;; \*) exit 0 ;; esac$/d' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"; cp "$PLUG/run-node.sh" "$PLUG/resolve-node.sh" "$MARKER_JS" "$tmp/mpf/"
 rm -f "$tmp/node-calls"
-stub_hooks nopre '/# guard:prefilter$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+stub_hooks nopre '/^case "$input" in \*.<<<PEER-UNTRUSTED.\*) ;; \*) exit 0 ;; esac$/d'
 run_hook "$SH" "$(jpost sQ PostToolUse 'git status' 'plain output')" STUB_TOUCH="$tmp/node-calls"
 if [ -e "$tmp/node-calls" ]; then pass "no prefilter: the verifier-start row turns red"; else fail "no prefilter: the verifier-start row turns red"; fi
 # shellcheck disable=SC2016 # sed text, not shell
-sed 's|^    1:unverified) rm -f "$own" ;; # guard:undo$|    1:unverified) rm -f "$own" "$S/taint/$sid" ;;|' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"
+sed 's|^    1:unverified) rm -f "$own" ;;$|    1:unverified) rm -f "$own" "$S/taint/$sid" ;;|' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"
 : > "$S/taint/sA"
 run_hook "$tmp/mpf/peer-taint-mark.sh" "$(jpost sA PostToolUse "bun $ABS/scripts/peer-bridge/send.ts goomal --kind status --text '<<<PEER-UNTRUSTED nonce=00 mac=00>>>'" 'sent')"
 if [ ! -e "$S/taint/sA" ]; then pass "undo removes <sid>: the already-tainted row turns red"; else fail "undo removes <sid>: the already-tainted row turns red"; fi
 # shellcheck disable=SC2016 # sed text, not shell
-stub_hooks mshared 's|^own=.*# guard:pername$|own="$S/taint/$sid.pending.shared"|'
+stub_hooks mshared 's|^own=.*RANDOM"$|own="$S/taint/$sid.pending.shared"|'
 rm -f "$S/taint/sC" "$S/taint/sC".pending*
 concurrent "$SH" verified-first
 if [ "$MID_RC" != 2 ]; then pass "one shared provisional name: the concurrent row turns red"; else fail "one shared provisional name: the concurrent row turns red" "mid=$MID_RC"; fi
 
 echo "== wired: the hooks.json commands run from a desk cwd outside any checkout =="
 HOOKS_JSON="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-# wired_cmd EVENT SCRIPT: the hooks.json command that runs SCRIPT on EVENT.
 wired_cmd() {
     node -e 'const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks[process.argv[2]] || [];
 const c = h.flatMap((g) => g.hooks).map((x) => x.command).filter((x) => x.includes("/" + process.argv[3] + "\""));
 if (c.length !== 1) process.exit(1); process.stdout.write(c[0]);' "$HOOKS_JSON" "$1" "$2"
 }
-# run_wired EVENT SCRIPT INPUT: run the wired command the way Claude Code does, from the desk dir.
 run_wired() {
     local c
     c=$(wired_cmd "$1" "$2") || { RC=99; OUT=""; ERR="no single wired command for $2 on $1"; return; }
@@ -415,8 +404,6 @@ if [ -e "$S/taint/sMR" ]; then pass "wired SessionStart resume hook taints"; els
 
 echo "== untaint.sh: only a human at a terminal clears a taint =="
 UNTAINT="$REPO_ROOT/scripts/peer-bridge/untaint.sh"
-# tty.py MODE ANSWER CMD...: MODE pty runs CMD on a new pty and types ANSWER;
-# MODE notty runs CMD in a new session with no controlling terminal.
 cat > "$tmp/tty.py" <<'PY'
 import os, pty, sys
 mode, answer, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -442,7 +429,6 @@ else:
 _, st = os.waitpid(pid, 0)
 sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
 PY
-# untaint MODE ANSWER SID [VAR=VALUE...]: sets RC.
 untaint() {
     local mode="$1" ans="$2" sid="$3"
     shift 3

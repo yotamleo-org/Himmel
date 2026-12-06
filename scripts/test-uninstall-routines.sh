@@ -32,8 +32,6 @@ real_ledger_state() {
 REAL_LEDGER_BEFORE=$(real_ledger_state)
 
 TMPDIR="$(cd -P -- "${TMPDIR:-/tmp}" && pwd)" || exit 1; export TMPDIR
-# an empty /tmp/.git kept appearing on this host. Record which of these
-# already exist so the end-of-suite guard fails if THIS suite creates one.
 GIT_LEAK_PRE=""; for _p in /tmp/.git "${TMPDIR:-/tmp}/.git"; do [ -e "$_p" ] && GIT_LEAK_PRE="$GIT_LEAK_PRE $_p"; done
 SUITE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/uninstall-routines.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$SUITE_TMP"' EXIT
@@ -42,11 +40,7 @@ fails=0
 check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 has(){ case "$3" in *"$2"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] not in output"; printf '%s\n' "$3" | tail -n 15 | sed 's/^/    | /'; fails=$((fails+1)) ;; esac; }
 
-# ---- fakes ------------------------------------------------------------------
 mkdir -p "$SUITE_TMP/bin"
-# crontab: -l prints $FAKE_CRON_FILE (rc 1 + "no crontab" when the file is
-# absent); FAKE_CRON_FAIL=1 makes -l fail rc 2 with stderr; `-` replaces the
-# file with stdin. Every call's argv lands in $FAKE_CRON_LOG.
 cat > "$SUITE_TMP/bin/crontab" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_CRON_LOG"
@@ -71,8 +65,6 @@ cat > "$SUITE_TMP/bin/loginctl" <<'EOF'
 printf '%s\n' "$*" >> "$FAKE_LOGINCTL_LOG"
 exit 0
 EOF
-# at family: $FAKE_AT_DIR/<id> holds a job body; atq lists the ids, at -c <id>
-# prints the body, atrm <id> deletes it.
 cat > "$SUITE_TMP/bin/atq" <<'EOF'
 #!/usr/bin/env bash
 for f in "$FAKE_AT_DIR"/*; do [ -f "$f" ] && printf '%s\tMon Jan  1 00:00:00 2099 a tester\n' "$(basename "$f")"; done
@@ -108,7 +100,6 @@ new_case() {
   MARKETS_JSON="$CASE_DIR/markets.json"; printf '[]\n' > "$MARKETS_JSON"
 }
 
-# A fake claude so the plugin steps never reach a real one.
 cat > "$SUITE_TMP/bin/claude" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
@@ -131,10 +122,9 @@ run_uninstall() {
     PATH="${RUN_PATH:-$SUITE_TMP/bin:$PATH}" USER=tester \
     bash "$repo_root/scripts/uninstall.sh" "$@" </dev/null 2>&1 )
 }
-# flags that isolate the step under test
 BASE_FLAGS=(--yes --keep-telegram-state --skip-plugins --skip-hooks --skip-settings)
 
-seed_job() { # <marker> <scheduler> <preexisted>
+seed_job() {
   ( prov_begin --writer cadence-arm -- "seed-$1" >/dev/null
     prov_record register job - --unit "$1" --scope user --class code --writer cadence-arm \
       --field "scheduler=\"$2\"" --field "preexisted=$3" >/dev/null
@@ -209,8 +199,7 @@ check "A6 recorded at job removed" "$([ -f "$CASE_DIR/at/7" ] && echo present ||
 check "A6 unrecorded lookalike at job kept" "$([ -f "$CASE_DIR/at/8" ] && echo present || echo gone)" "present"
 check "A6 user at job kept" "$([ -f "$CASE_DIR/at/9" ] && echo present || echo gone)" "present"
 
-# ---- B: the telegram-bridge systemd unit ------------------------------------
-seed_unit() { # <linger true|false|null> [create|replace]
+seed_unit() {
   printf '[Service]\nExecStart=/bin/true\n' > "$UNIT"
   ( prov_begin --writer bridge-persistence -- "seed-unit" >/dev/null
     if [ "${2:-create}" = replace ]; then
@@ -267,9 +256,6 @@ run_uninstall "${BASE_FLAGS[@]}" >/dev/null
 check "B5 operator's unit bytes back" "$(grep -c operators-own "$UNIT" 2>/dev/null)" "1"
 check "B5 no disable --now" "$(grep -c 'disable --now' "$SYSTEMCTL_LOG")" "0"
 
-# pty_run <cmd-string> <uninstall.sh args...>: util-linux script(1) takes the
-# command as a string (-c); BSD/macOS script(1) has no -c/-e and takes the argv
-# after the file. Probed by --version (BSD script rejects it), not keyed off uname.
 pty_run() {
   local cmd="$1"; shift
   if script --version >/dev/null 2>&1; then
@@ -282,8 +268,6 @@ pty_run() {
   fi
 }
 
-# run_uninstall_tty <keystrokes> <flags...>: the same run under a pty with the
-# keystrokes typed, so the interactive [d]elete override is reachable.
 run_uninstall_tty() {
   local keys="$1"; shift
   local cmd
@@ -334,9 +318,6 @@ check "B6 no loginctl call" "$(grep -c . "$LOGINCTL_LOG")" "0"
 has "B6 DRY line for disable" "DRY: systemctl --user disable --now telegram-bridge.service" "$out"
 
 echo "==== B10: no systemctl on PATH -- --purge-state holds the backup of the unit it could not restore ===="
-# A PATH of symlinks to every tool the run needs except systemctl: the unit is
-# kept `no-systemctl`, its original never comes back, and the backup is the
-# only copy of the operator's unit.
 NOSYS_BIN="$SUITE_TMP/nosys-bin"; mkdir -p "$NOSYS_BIN"
 for _t in "$SUITE_TMP"/bin/*; do ln -sf "$_t" "$NOSYS_BIN/$(basename "$_t")"; done
 for _t in bash env jq git grep sed awk date mkdir rm mv cp cat find head tail tr sort uniq dirname basename readlink realpath ls chmod touch mktemp id uname wc cut sleep stat sha256sum shasum od dd tee xargs ln printf test hostname whoami ps rmdir diff cmp expr tty; do
@@ -354,8 +335,7 @@ has "B10 names the held backup" "refusing --purge-state" "$out"
 check "B10 provenance ledger kept" "$([ -f "$CASE_DIR/prov/provenance.jsonl" ] && echo present || echo gone)" "present"
 check "B10 operator's unit backup survives" "$(grep -rl operators-own "$CASE_DIR/prov/provenance-backups" 2>/dev/null | wc -l | tr -d ' ')" "1"
 
-# ---- C: recorded project targets other than $PWD ----------------------------
-seed_project() { # <dir>: wire himmel hooks into <dir>/.claude/settings.json under this case's ledger
+seed_project() {
   mkdir -p "$1/.claude"
   printf '{"foreign":"keep-me"}\n' > "$1/.claude/settings.json"
   bash "$lib/wire-pretooluse-hooks.sh" "$1/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null
@@ -421,7 +401,6 @@ check "C5 nonzero rc" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero
 check "C5 symlink destination untouched" "$(cmp -s "$CASE_DIR/elsewhere-c5/.claude/settings.json" "$CASE_DIR/settings.before" && echo same || echo changed)" "same"
 has "C5 refusal names the symlink" "symlinked target" "$out"
 
-# ---- D: env-key removal already on the ledger path (S6) ---------------------
 echo "==== D: CLAUDE_HUD_ALLOW_EXTRA_CMD env key removed on the ledger path ===="
 new_case d
 printf '{"foreign":"keep-me"}\n' > "$CASE_SETTINGS"
@@ -431,7 +410,6 @@ run_uninstall --yes --keep-telegram-state --skip-plugins --skip-hooks --skip-tas
 check "D env key removed" "$(jq -r '.env.CLAUDE_HUD_ALLOW_EXTRA_CMD // "absent"' "$CASE_SETTINGS")" "absent"
 check "D foreign key survives" "$(jq -r .foreign "$CASE_SETTINGS")" "keep-me"
 
-# ---- E: docs-only rows in the final Kept report -----------------------------
 echo "==== E: third-party-caches + tool register rows reported as kept ===="
 new_case e
 ( prov_begin --writer machine-setup -- seed-e >/dev/null
@@ -443,10 +421,8 @@ kept_block=${out##*NOT touched (by design):}
 has "E tool row reported under NOT touched" "qmd" "$kept_block"
 has "E third-party-caches named, not a bare dash" "(third-party-caches)" "$kept_block"
 
-# ---- tripwire ---------------------------------------------------------------
 check "real ledger untouched" "$(real_ledger_state)" "$REAL_LEDGER_BEFORE"
 
-# this suite must not leave a .git in /tmp or $TMPDIR.
 for _p in /tmp/.git "${TMPDIR:-/tmp}/.git"; do
   case " $GIT_LEAK_PRE " in *" $_p "*) continue ;; esac
   [ -e "$_p" ] && check "suite created $_p" present absent

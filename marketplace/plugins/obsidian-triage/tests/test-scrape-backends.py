@@ -103,7 +103,6 @@ def reset():
 URL = "https://example.com/post?token=SECRET123&x=1"
 BODY_MARK = "PAGEBODY-DO-NOT-LOG"
 
-# --- ledger: firecrawl scrape appends one line, credits from response -------
 reset()
 stub_urlopen([json.dumps({"success": True, "data": {"markdown": f"# T\n\n{BODY_MARK}",
                                                    "metadata": {"creditsUsed": 3}}})])
@@ -120,13 +119,11 @@ check("ledger: registry min_envelope v/ts/host/source/kind present",
 raw = LEDGER.read_text() if LEDGER.exists() else ""
 check("ledger: no key, query string, token or page body", all(s not in raw for s in ("KEY-abc123", "SECRET123", "token=", BODY_MARK)))
 
-# documented cost (1) when the response carries no credits field
 reset()
 stub_urlopen([json.dumps({"success": True, "data": {"markdown": "# T\n\nbody"}})])
 mod.FirecrawlClient("k", budget=5).scrape(URL)
 check("ledger: documented cost 1 when response has no credits", (ledger_lines() or [{}])[0].get("credits") == 1)
 
-# a transport failure spends nothing but is still attributable
 reset()
 stub_urlopen([OSError("boom")])
 try:
@@ -136,7 +133,6 @@ except OSError:
 row = (ledger_lines() or [{}])[0]
 check("ledger: failed call logged with credits 0", row.get("credits") == 0 and row.get("ok") is False)
 
-# --- jina reader ------------------------------------------------------------
 reset()
 stub_urlopen(["Title: Hello\n\nURL Source: https://example.com/post\n\nMarkdown Content:\n# Hello\n\nreal body text\n"])
 md = mod.JinaReaderClient().scrape("https://example.com/post")
@@ -155,8 +151,6 @@ try:
 except RuntimeError:
     check("jina: empty markdown raises", True)
 
-# a 200 whose preamble reports the target's own error is
-# an error page, not content — raise instead of writing it into the clip.
 reset()
 stub_urlopen(["Title: Just a moment\n\nURL Source: https://example.com/post\n\nWarning: Target URL returned error 403: Forbidden\n\nMarkdown Content:\nEnable JavaScript and cookies to continue\n"])
 try:
@@ -166,8 +160,6 @@ except RuntimeError:
     check("jina: 200 carrying a target-error warning raises", True)
 check("jina: that fetch is still ledgered (the call happened)", len(ledger_lines()) == 1)
 
-# a 200 whose body does not parse as JSON still spent the
-# call — ledger it at the documented cost, ok=false, not as a free transport error.
 reset()
 stub_urlopen(["<html>not json</html>"])
 try:
@@ -178,7 +170,6 @@ row = (ledger_lines() or [{}])[0]
 check("ledger: transport ok + parse failure counts the credit, ok=false",
       row.get("credits") == mod.FirecrawlClient.SCRAPE_COST and row.get("ok") is False)
 
-# --- local-headless slot: Scrapling stealth fetcher -----------
 class FakeRoute:
     def __init__(self, url, page=None):
         frame = type("Frame", (), {"page": page})()
@@ -256,11 +247,10 @@ class FetchRecorder:
         self.calls = []
         self.page = page or FakePage()
         self.exc = exc
-        self.browser = browser  # the fake Playwright page handed to page_setup
+        self.browser = browser
 
     def fetch(self, url, **kw):
         self.calls.append((url, kw))
-        # like Scrapling 0.4.15: run page_setup before navigating, swallow its errors
         if kw.get("page_setup"):
             self.browser = self.browser or FakeBrowserPage()
             try:
@@ -319,9 +309,6 @@ check("local-headless: no cookie sent to a host the jar does not cover", not rec
 check("local-headless: missing cookie dir is no constraint",
       mod.LocalHeadlessClient(cookie_dir=SCRATCH / "nope").scrape("https://example.com/") != "")
 
-# The jar's media-host cookies (the IG / X / YouTube / Reddit
-# burner accounts) are never sent, whatever HIMMEL_MEDIA_COOKIES says; other
-# hosts keep theirs.
 MEDIA_JAR = SCRATCH / "media-cookies"
 MEDIA_JAR.mkdir()
 (MEDIA_JAR / "media.txt").write_text(
@@ -371,7 +358,6 @@ for label, r, expect in (("HTTP 403", FetchRecorder(page=FakePage(status=403)), 
     except Exception as e:
         check(f"local-headless: {label} raises (chain falls through)", expect in str(e))
 
-# --- per-request private-host enforcement ---------------------
 def verdict_for(setup, url):
     bp = FakeBrowserPage()
     setup(bp)
@@ -448,10 +434,9 @@ if callable(setup):
         bp.ws_routes[0][1](w)
         check(f"local-headless: websocket {u} -> {want}", w.verdict == want)
 
-    # redirect hops: page.route never sees them, CDP Fetch.requestPaused does
     bp = FakeBrowserPage()
     setup(bp)
-    popup_route = FakeRoute("https://example.com/popup", object())  # a different page than the fetched one
+    popup_route = FakeRoute("https://example.com/popup", object())
     bp.routes[0][1](popup_route)
     check("local-headless: a popup's request is refused even to a public host", popup_route.verdict == "abort")
     check("local-headless: a popup (context page event) gets its own CDP guard",
@@ -554,8 +539,6 @@ if callable(setup):
     class NoCdpPage(FakeBrowserPage):
         ctx_class = NoCdpCtx
 
-    # Scrapling swallows a page_setup exception and navigates anyway, so a failed
-    # install must leave a browser that denies everything and a refused scrape
     for label, page_cls in (("no websocket routing", NoWsPage), ("CDP session fails", NoCdpPage)):
         bad = FetchRecorder(browser=page_cls())
         install_local(bad)
@@ -576,7 +559,6 @@ try:
 except mod.BackendNotImplemented:
     check("local-headless: scrapling not installed -> BackendNotImplemented", True)
 
-# --- chain: order, silent fall-through, budget ------------------------------
 check("chain default order local-headless,jina,firecrawl",
       [b.name for b in mod.build_scrape_chain({"FIRECRAWL_API_KEY": "k"}, 5).backends] == ["local-headless", "jina", "firecrawl"])
 check("chain: no firecrawl key drops firecrawl, keeps jina",
@@ -612,7 +594,6 @@ try:
 except Exception:
     check("chain: all backends failed raises", True)
 
-# firecrawl's own cap holds even when the run cap allows more
 reset()
 stub_urlopen([OSError("j"), json.dumps({"success": True, "data": {"markdown": "ok\n\nbody"}}),
               OSError("j")])
@@ -624,11 +605,9 @@ except Exception:
     pass
 check("chain: firecrawl capped at its budget (second run call spends nothing)", len(fc_lines()) == 1)
 
-# repeated backend names mint one client (one firecrawl budget)
 check("chain: duplicate backend names collapse",
       [b.name for b in mod.build_scrape_chain({"FIRECRAWL_API_KEY": "k", "HARVEST_SCRAPE_BACKEND": "firecrawl,firecrawl"}, 5).backends] == ["firecrawl"])
 
-# wrong-shaped but valid JSON is ledgered once and raises cleanly
 reset()
 stub_urlopen([json.dumps({"success": True, "data": "not-an-object"})])
 try:
@@ -638,7 +617,6 @@ except RuntimeError:
     check("firecrawl: wrong-shape response raises", True)
 check("firecrawl: wrong-shape response ledgered exactly once", len(fc_lines()) == 1)
 
-# --- process_clip: gate + marker with the chain -----------------------------
 THIN = "---\ntype: article\nsource: https://example.com/post\n---\nshort.\n"
 
 
@@ -674,7 +652,6 @@ fk = FakeChain()
 mod.process_clip(p, False, fk, mod.UrlRules())
 check("process_clip: skip-host list holds on the chain", fk.calls == [])
 
-# the real chain with the local-headless slot live: gate + skip-host run first
 rec = FetchRecorder()
 install_local(rec)
 real = mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES)], 5)
@@ -812,7 +789,6 @@ check("process_clip: a clip naming an internal host is a deferred partial, nothi
       g == "~" and "private address" in m and "harvest_defer_count: 1" in t and "harvested_at" not in t and SEEN == [] and fc_lines() == [])
 mod.TODAY = "2026-10-04"
 
-# --- registry, per-site routing, kill switch, caps -------------
 import contextlib
 
 FC_OK = json.dumps({"success": True, "data": {"markdown": "# From fc\n\nbody"}})
@@ -835,7 +811,6 @@ def names(chain, url):
 
 KEYED = {"FIRECRAWL_API_KEY": "k"}
 
-# registry: one table, every lookup resolves through it
 reg = mod.BACKEND_REGISTRY
 check("registry: local-headless, jina, firecrawl registered", set(reg) == {"local-headless", "jina", "firecrawl"})
 check("registry: rows carry needs_key, cap and egress_host",
@@ -849,7 +824,6 @@ try:
 except ValueError as e:
     check("registry: unknown env name error names the valid set", "bogus" in str(e) and "jina" in str(e) and "firecrawl" in str(e))
 
-# (a) per-site routing
 v = vault_with(
     "# comment\n"
     "example.com/** skip=jina\n"
@@ -872,8 +846,6 @@ _c = mod.build_scrape_chain({}, 5)
 _c.routes = mod.load_backend_routes(vault_with("x.test/** only=firecrawl\n"))
 check("routing: only= never re-adds a backend the key gate dropped", names(_c, "https://x.test/") == [])
 
-# each spelling (raw + canonical) is routed on its own and the
-# result is their intersection, so a broad-first line never widens the gate.
 def helper_permits(routes, url):
     """The yt/ig/x helpers' local-headless gate, as in yt-scrapling-meta.py."""
     hit = routes.match(url)
@@ -899,8 +871,6 @@ check("dual spelling: the spellings' permitted sets intersect", names(_c, YT) ==
 r = mod.load_backend_routes(vault_with("youtube.com skip=local-headless\n"))
 check("dual spelling: a canonical-only host rule still reaches the www spelling", not helper_permits(r, YT))
 
-# S2: canonicalize is idempotent on a crafted %26 video id, so a narrow
-# exact-video rule cannot match a different query on the second pass.
 crafted = "https://www.youtube.com/watch?v=X%26a%3Db"
 once = mod.canonicalize(crafted)
 check("canonicalize: idempotent on an encoded & in the video id", mod.canonicalize(once) == once)
@@ -910,7 +880,6 @@ r = mod.load_backend_routes(vault_with("youtube.com/watch?v=X only=jina\n"))
 check("canonicalize: an exact-video only= rule does not match a crafted v=X%26a%3Db",
       r.match(crafted) is None and r.match(once) is None)
 
-# routing file fails closed
 for label, text in (("unknown backend name", "example.com/** skip=bogus\n"),
                     ("malformed line", "example.com/**\n"),
                     ("neither skip nor only", "example.com/** prefer=jina\n"),
@@ -939,7 +908,6 @@ except Exception:
     pass
 check("routing: unreadable file fails closed (nothing sent)", r.error and not SEEN)
 
-# deny and odd-host precedence over routing
 RULES = mod.UrlRules(deny=[("example.com/**", mod._glob_to_regex(mod._norm_target("example.com/**", True)[0]))])
 reset()
 stub_urlopen(["Markdown Content:\n# x\n\nbody\n"])
@@ -956,7 +924,6 @@ p = make_clip("---\ntype: article\nsource: https://ex%41mple.com/post\n---\nshor
 glyph, msg, _ = mod.process_clip(p, False, c, mod.UrlRules())
 check("precedence: odd-host refusal wins over an only= line (no backend called)", glyph == "o" and not SEEN)
 
-# (b) global kill switch
 c = mod.build_scrape_chain({**KEYED, "HARVEST_SCRAPE_DENY": "firecrawl"}, 5)
 check("kill switch: HARVEST_SCRAPE_DENY removes the backend", [b.name for b in c.backends] == ["local-headless", "jina"])
 c.routes = mod.load_backend_routes(vault_with("example.com/** only=firecrawl\n"))
@@ -982,7 +949,6 @@ try:
 except ValueError:
     check("kill switch: `all` does not mask an unknown name", True)
 
-# (b) per-run call cap: env sets it, the flag wins, default unchanged
 check("cap: default is today's value", mod.resolve_firecrawl_budget(None, {}) == mod.FIRECRAWL_DEFAULT_BUDGET == 20)
 check("cap: HARVEST_FIRECRAWL_BUDGET sets it", mod.resolve_firecrawl_budget(None, {"HARVEST_FIRECRAWL_BUDGET": "3"}) == 3)
 check("cap: --firecrawl-budget flag wins over env", mod.resolve_firecrawl_budget(7, {"HARVEST_FIRECRAWL_BUDGET": "3"}) == 7)
@@ -1002,7 +968,6 @@ except Exception:
     pass
 check("cap: a budget of 1 allows exactly one firecrawl call", len(fc_lines()) == 1)
 
-# (b) per-call credit ceiling
 reset()
 stub_urlopen([OSError("j"), fc_credits(30), OSError("j"), FC_OK])
 err = io.StringIO()
@@ -1038,7 +1003,6 @@ try:
 except ValueError:
     check("ceiling: invalid env errors", True)
 
-# stealth/proxy only when explicitly enabled
 reset()
 stub_urlopen([FC_OK])
 mod.build_scrape_chain({**KEYED, "HARVEST_SCRAPE_BACKEND": "firecrawl"}, 5).scrape("https://example.com/a")
@@ -1048,7 +1012,6 @@ reset()
 stub_urlopen([FC_OK])
 mod.build_scrape_chain({**KEYED, "HARVEST_SCRAPE_BACKEND": "firecrawl", "HARVEST_FIRECRAWL_STEALTH": "1"}, 5).scrape("https://example.com/a")
 check("stealth: HARVEST_FIRECRAWL_STEALTH=1 sends proxy=stealth", json.loads(SEEN[0].data.decode()).get("proxy") == "stealth")
-# stealth costs 5, so a ceiling below 5 refuses stealth before any call
 reset()
 stub_urlopen([FC_OK])
 try:
@@ -1071,7 +1034,6 @@ mod.build_scrape_chain({**KEYED, "HARVEST_SCRAPE_BACKEND": "firecrawl", "HARVEST
                         "HARVEST_FIRECRAWL_MAX_CREDITS": "5"}, 20).scrape("https://example.com/a")
 check("stealth: a ceiling of exactly 5 allows stealth", len(fc_lines()) == 1)
 
-# the parse-failure path books the known cost too, so it must honour the ceiling as well
 reset()
 stub_urlopen(["<html>not json</html>", FC_OK])
 c = mod.build_scrape_chain({**KEYED, "HARVEST_SCRAPE_BACKEND": "firecrawl", "HARVEST_FIRECRAWL_MAX_CREDITS": "0"}, 20)
@@ -1083,12 +1045,10 @@ with contextlib.redirect_stderr(err):
         except Exception:
             pass
 check("ceiling: a parse failure (cost 1) trips a ceiling of 0", len(fc_lines()) == 1)
-# the same stderr line as the valid-JSON path
 check("ceiling: the parse-failure trip prints the same stderr line as the valid-JSON path",
       "harvest-clip-body-batch: firecrawl call cost 1 credits (ceiling 0); firecrawl disabled for the rest of this run"
       in err.getvalue())
 
-# a present but non-integer creditsUsed counts as over the ceiling
 for label, val in (("float 30.0", 30.0), ("string '30'", "30"), ("bool true", True), ("null", None), ("float 2.5", 2.5)):
     reset()
     stub_urlopen([OSError("j"), json.dumps({"success": True, "data": {"markdown": "# From fc\n\nbody",
@@ -1105,7 +1065,6 @@ for label, val in (("float 30.0", 30.0), ("string '30'", "30"), ("bool true", Tr
     check(f"ceiling: creditsUsed {label} is over the ceiling (firecrawl stops, line logged)",
           len(fc_lines()) == 1 and "disabled for the rest of this run" in err.getvalue())
 
-# strict integer env parsing, identical to the JS side (ASCII digits only)
 for bad in ("+5", "1_0", "５", "-1", "5.0", "0x5"):
     for key in ("HARVEST_FIRECRAWL_MAX_CREDITS", "HARVEST_FIRECRAWL_BUDGET"):
         try:
@@ -1117,7 +1076,6 @@ for bad in ("+5", "1_0", "５", "-1", "5.0", "0x5"):
 check("env int: surrounding whitespace and leading zeros are accepted", mod._env_int({"K": " 007 "}, "K", 1) == 7)
 check("env int: unset or blank falls back", mod._env_int({}, "K", 3) == 3 and mod._env_int({"K": "  "}, "K", 3) == 3)
 
-# the JS side's name list stays in sync with BACKEND_REGISTRY
 import re
 mjs = (TOOL.parent / "lib" / "follow-web.mjs").read_text(encoding="utf-8")
 m = re.search(r"export const SCRAPE_BACKEND_NAMES = \[([^\]]*)\]", mjs)
@@ -1125,14 +1083,12 @@ js_names = re.findall(r'"([^"]+)"', m.group(1)) if m else None
 check("sync: SCRAPE_BACKEND_NAMES (follow-web.mjs) equals list(BACKEND_REGISTRY), same order",
       js_names == list(mod.BACKEND_REGISTRY))
 
-# no key: jina alone, silently
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
     c = mod.build_scrape_chain({}, 5)
 check("no key: jina-only chain, nothing on stderr",
       [b.name for b in c.backends] == ["local-headless", "jina"] and err.getvalue() == "")
 
-# --- firecrawl unavailable (402/429) parks, never loses ---------
 import contextlib
 import urllib.error
 
@@ -1145,8 +1101,8 @@ os.environ["HARVEST_SCRAPE_BACKEND"] = "jina,firecrawl"
 class Net:
     scrape_calls = 0
     usage_calls = 0
-    scrape = "402"  # 402 | 429 | ok
-    jina = "fail"  # fail | ok
+    scrape = "402"
+    jina = "fail"
     remaining = 0
     reset = "2026-11-01T00:00:00Z"
     usage_fail = False
@@ -1204,8 +1160,6 @@ def run_main(vault, *extra):
             pass
     return out.getvalue(), err.getvalue()
 
-
-# 1. a 402 disables firecrawl after ONE call and parks every item that needed it
 v = mkvault(3)
 Net.scrape, Net.jina, Net.remaining = "402", "fail", 0
 out, err = run_main(v)
@@ -1226,7 +1180,6 @@ check("402: each parked clip is recorded as a partial with no deferral charged",
 check("402: ledger row for the failed call carries the reason",
       any(l.get("reason") == "exhausted" and l.get("ok") is False for l in ledger_lines()))
 
-# 2. still exhausted: the probe says 0, so ZERO scrape calls and nothing is double-parked
 Net.scrape_calls = Net.usage_calls = 0
 Net.scrape, Net.remaining = "ok", 0
 run_main(v)
@@ -1234,17 +1187,15 @@ check("exhausted run: probe made, 0 scrape calls", Net.usage_calls >= 1 and Net.
 check("exhausted run: items stay parked, not duplicated", len([r for r in parked_rows() if r["kind"] == "parked"]) == 3)
 check("exhausted run: nothing resolved", not [r for r in parked_rows() if r["kind"] == "resolved"])
 
-# 3. credit-usage probe fails: fall back to ONE attempt
 Net.scrape_calls = Net.usage_calls = 0
 Net.usage_fail, Net.scrape = True, "ok"
 run_main(v)
 check("probe failure: exactly one firecrawl attempt", Net.scrape_calls == 1)
 Net.usage_fail = False
 
-# 4. recovery: parked items retried FIRST (limit 1 picks a parked clip), then resolved
 v2 = mkvault(2)
 Net.scrape, Net.jina, Net.remaining, Net.scrape_calls = "402", "fail", 0, 0
-run_main(v2, "--limit", "1")  # c0 parked, c1 untouched
+run_main(v2, "--limit", "1")
 first = [r for r in parked_rows() if r["kind"] == "parked" and r["vault"] == str(v2)]
 check("limit 1 parks only the first clip", [r["item"] for r in first] == ["Clippings/c0.md"])
 Net.scrape, Net.remaining, Net.scrape_calls = "ok", 500, 0
@@ -1255,7 +1206,6 @@ check("recovery: parked row resolved + an available row written",
       any(r["kind"] == "resolved" and r["item"] == "Clippings/c0.md" for r in parked_rows())
       and any(r["kind"] == "available" for r in parked_rows()))
 
-# 5. ANY success resolves (jina), a vanished file resolves as gone
 v3 = mkvault(2)
 Net.scrape, Net.jina, Net.remaining = "402", "fail", 0
 run_main(v3)
@@ -1266,7 +1216,6 @@ res = {r["item"]: r for r in parked_rows() if r["kind"] == "resolved" and r["vau
 check("jina success resolves the parked clip", res.get("Clippings/c0.md", {}).get("via") == "jina")
 check("a parked clip whose file is gone resolves as gone", res.get("Clippings/c1.md", {}).get("via") == "gone")
 
-# 6. 429 parks for the next run but claims no reset date
 v4 = mkvault(1)
 Net.scrape, Net.jina, Net.remaining = "429", "fail", 100
 before = len(parked_rows())
@@ -1276,7 +1225,6 @@ check("429: reason rate-limited, no reset date claimed",
       any(r["kind"] == "unavailable" and r["reason"] == "rate-limited" and not r.get("reset") for r in new))
 check("429: item parked", any(r["kind"] == "parked" and r["vault"] == str(v4) for r in new))
 
-# 7. the G-1 gate runs first: a denied URL is never parked
 v5 = mkvault(1, deny="https://example.com/**\n")
 Net.scrape, Net.jina = "402", "fail"
 before = len(parked_rows())

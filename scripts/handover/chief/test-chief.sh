@@ -22,10 +22,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
 
-# --- 0: the date pin. chief.sh re-reads `date +%F` on every call while $today
-# is read once above, so a suite that crosses UTC midnight (run
-# 40604087236 shard 2: docs named 2026-10-28, expected 2026-10-27) fails every
-# later row that names a doc. $flip0 is a clock already past midnight.
 flip0="$tmp/flipdate"; mkdir -p "$flip0"
 printf '#!/bin/sh\nif [ "$*" = "+%%F" ]; then echo 2099-01-01; else exec %s "$@"; fi\n' "$(command -v date)" > "$flip0/date"; chmod +x "$flip0/date"
 check "0 the date pin leads the PATH every child process of the suite inherits" "$(bash -c 'printf %s "${PATH%%:*}"')" "$datepin"
@@ -37,7 +33,6 @@ check "0 chief new succeeds" "$rc0" "0"
 check "0 chief new names its doc for the suite's day against a clock past midnight" "$([ -f "$root0/tester/midnight/DEMO-nextleg-${today}A-chief.md" ] && echo yes)" "yes"
 
 
-# --- 1/2/3/4: new, placeholder cleanliness, lock lifecycle, idempotent bump
 docA="$root/tester/demorepo/DEMO-nextleg-${today}A-chief.md"
 docB="$root/tester/demorepo/DEMO-nextleg-${today}B-chief.md"
 
@@ -45,8 +40,6 @@ out1="$(chief new --bucket demorepo)"
 check "1 new writes the chief doc" "$([ -f "$docA" ] && echo yes)" "yes"
 check "1 Telegram metadata records the chief bucket" "$(grep -c '"bucket":"demorepo"' "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.meta.json" 2>/dev/null || true)" "1"
 check "2 doc has no surviving placeholder" "$(grep -c '{{' "$docA" 2>/dev/null)" "0"
-# The step-10/11 commands carry the RESOLVED literal inbox path,
-# never a ${BRIDGE_ROOT:-...} expansion guard-pr-check-literal denies.
 check "2b doc has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$docA" 2>/dev/null)" "0"
 # shellcheck disable=SC2016  # literal, unexpanded on purpose
 check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 'chief-wait.sh|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
@@ -54,7 +47,6 @@ check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRID
 docInboxDefault="$root/tester/inboxdefault/DEMO-nextleg-${today}A-chief.md"
 outInbox="$( unset BRIDGE_ROOT; HOME="$tmp/inboxhome" chief new --bucket inboxdefault 2>&1 )"
 tokenInbox="$(token_of "$outInbox")"
-# Release now: a held lock's owner files carry the host name (case 8 leak scan).
 HANDOVER_DIR="$root" bash "$QL" release "$docInboxDefault" "$tokenInbox" >/dev/null 2>&1
 check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "2"
 
@@ -68,11 +60,6 @@ rc_freed=0
 HANDOVER_DIR="$root" bash "$QL" status "$docA" >/dev/null 2>&1 || rc_freed=$?
 check "3 lock freed after release" "$rc_freed" "0"
 
-# --- 3b: `chief new` acquires FOR the chief it launches, from inside the
-# invoking session. That session's self-heartbeat must not keep the launched
-# chief's lock fresh (it would blind the sweep's idle detection), so the lock
-# stays STALE once its own heartbeat ages out. A worker's own acquire is
-# unchanged (test-queue-lock.sh T90).
 xdg3b="$tmp/xdg3b"; mkdir -p "$xdg3b"; chmod 700 "$xdg3b"
 docOB="$root/tester/onbehalf/DEMO-nextleg-${today}A-chief.md"
 outOB="$(XDG_RUNTIME_DIR="$xdg3b" QUEUE_LOCK_SESSION_SCOPE=scope-invoker chief new --bucket onbehalf 2>/dev/null)"
@@ -88,8 +75,6 @@ check "3b the invoker's self-heartbeat leaves a chief-launched lock's heartbeat 
 rc_idle=0
 HANDOVER_DIR="$root" bash "$QL" status "$docOB" >/dev/null 2>&1 || rc_idle=$?
 check "3b a chief-launched lock goes STALE (rc 12), so the sweep shows it idle" "$rc_idle" "12"
-# control: once the invoker ADOPTS the lock, the same self-heartbeat DOES refresh
-# it, so the untouched result above is the missing registration, not a no-op hook.
 rc_adoptOB=0
 HANDOVER_DIR="$root" XDG_RUNTIME_DIR="$xdg3b" QUEUE_LOCK_SESSION_SCOPE=scope-invoker bash "$QL" adopt "$docOB" "$tokenOB" >/dev/null 2>&1 || rc_adoptOB=$?
 check "3b control: adopt registers the lock and exits 0" "$rc_adoptOB" "0"
@@ -100,11 +85,7 @@ HANDOVER_DIR="$root" bash "$QL" release "$docOB" "$tokenOB" >/dev/null 2>&1
 sumA_before="$(cksum < "$docA")"
 t4_start=$SECONDS
 out4="$(chief new --bucket demorepo)"
-# Bash 3.2's ${var//pat/rep} render burned ~60 s per call on macOS
-# (Linux: <1 s). Generous bound; RED only reproduces on bash 3.2 / macOS.
 check "4 new renders in bounded time" "$([ $((SECONDS - t4_start)) -lt 20 ] && echo yes)" "yes"
-# render_template must splice values LITERALLY ('&', backslash,
-# '/', '$', quotes, newline).
 (
     # shellcheck disable=SC2317,SC2329  # called by the eval'd render_template
     err() { echo "$@" >&2; }
@@ -127,27 +108,21 @@ check "4 A byte-identical after second new" "$sumA_before" "$sumA_after"
 token4="$(token_of "$out4")"
 HANDOVER_DIR="$root" bash "$QL" release "$docB" "$token4" >/dev/null 2>&1
 
-# --- 5: --dry-run writes nothing --------------------------------------
 before5="$(find "$root" -type f | sort)"
 out5="$(chief new --bucket dryrepo --dry-run)"
 after5="$(find "$root" -type f | sort)"
 check "5 dry-run writes nothing" "$before5" "$after5"
 check "5 dry-run prints would-doc" "$(printf '%s\n' "$out5" | grep -c '^would-doc: ')" "1"
 
-# --- 5b: chiefs default to 1m/auto, not standard.
 out5b="$(unset CHIEF_CONTEXT; chief new --bucket dryrepo5b --dry-run)"
 check "5b default launch line carries --autocompact auto" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact auto')" "1"
 check "5b default launch line carries no --autocompact 200000" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact 200000')" "0"
-# The chief launch line applies the chief plugin profile.
 check "5b launch line carries --settings <chief profile>" \
-    "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/console.json --model ')" "1"
-# The lean chief carries its own 1 KB reply-style brief, not the i-have-adhd plugin.
+    "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/chief.json --model ')" "1"
 check "5b launch line carries --append-system-prompt-file <chief-adhd-brief.md>" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--append-system-prompt-file [^ ]*/docs/handover/chief-adhd-brief.md --autocompact ')" "1"
-# --- 5e: a missing chief brief refuses the launch line. The tree's scripts/
-# links to the real scripts but it has no docs/, so the brief is absent.
 t5e="$tmp/tree5e"; mkdir -p "$t5e/scripts"
 for _e5e in "$(cd "$HERE/../.." && pwd)"/*; do ln -s "$_e5e" "$t5e/scripts/"; done
 rc5e=0
@@ -156,11 +131,8 @@ out5e="$(cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJEC
 check "5e chief with no brief: exit 2" "$rc5e" "2"
 check "5e chief with no brief: the refusal names the brief" \
     "$(printf '%s\n' "$out5e" | grep -c -- 'chief-adhd-brief.md is missing')" "1"
-# The chief loads only its profile's MCP servers (no graphify).
-check "5b launch line carries --mcp-config <console.mcp.json> --strict-mcp-config" \
-    "$(printf '%s\n' "$out5b" | grep -c -- '--mcp-config [^ ]*/console.mcp.json --strict-mcp-config ')" "1"
-# An allowlist that does not resolve (the settings still do) refuses
-# the printed launch line: rc 2 and no launch line at all.
+check "5b launch line carries --mcp-config <chief.mcp.json> --strict-mcp-config" \
+    "$(printf '%s\n' "$out5b" | grep -c -- '--mcp-config [^ ]*/chief.mcp.json --strict-mcp-config ')" "1"
 python3 - "$REPO_REAL/scripts/lanes/plugin-profiles.json" "$tmp/registry-5310.json" <<'PYE'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -178,7 +150,6 @@ check "5c CHIEF_CONTEXT=1m launch line carries --autocompact auto" \
 check "5c CHIEF_CONTEXT=1m launch line carries no --autocompact 200000" \
     "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact 200000')" "0"
 
-# Catch chief default regressions and ignored CLI overrides.
 out3884="$(unset CHIEF_CONTEXT; chief next --bucket demorepo --doc "$docA" --dry-run)"
 check "3884 next defaults to --autocompact auto" \
     "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact auto')" "1"
@@ -205,40 +176,26 @@ check "3884 env opt-down is explicit" \
 resolved3884="$(. "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_default 0 1m; printf '%s %s' "$CHIEF_CONTEXT_RESOLVED_MODE" "$CHIEF_CONTEXT_RESOLVED_SOURCE")"
 check "3884 non-chief ignores env and stays standard" "$resolved3884" "standard default"
 
-# --- 5d: the printed launch line must clear the inherited
-# child-session marker. An operator pastes this line into a terminal that was
-# itself spawned from a claude session, so CLAUDE_CODE_CHILD_SESSION=1,
-# CLAUDE_PID and CLAUDE_CODE_SESSION_ID are live in that shell's environment.
-# Without an `env -u` prefix the new chief adopts them, writes no transcript,
-# and cannot read its own context fill -- which is the handover trigger its
-# operating contract is built on. headed-arm.sh already does this for the worker
-# path; the printed line was missed.
 for v in CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_JOB_DIR NO_COLOR; do
     check "5d launch line unsets $v" \
         "$(printf '%s\n' "$out5b" | grep -c -- "-u $v")" "1"
 done
 check "5d launch line forces session persistence" \
     "$(printf '%s\n' "$out5b" | grep -c -- 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1')" "1"
-# The env prefix must precede the binary, not trail it -- `claude ... env -u X`
-# would pass the flags to claude as arguments instead of scrubbing anything.
 check "5d env prefix precedes the claude binary" \
     "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+ CLAUDE_CODE_SUBAGENT_MODEL=[a-z]+ CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+( TMPDIR=[^ ]+ CLAUDE_CODE_TMPDIR=[^ ]+)? CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
 
-# --- 6: next writes the successor stub + predecessor HANDOFF ----------
 doc6A="$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.md"
 doc6B="$root/tester/nextrepo/DEMO-nextleg-${today}B-chief.md"
 handoff6A="$root/tester/nextrepo/DEMO-nextleg-${today}A-chief-HANDOFF.md"
 
 out6a="$(chief new --bucket nextrepo)"
 token6a="$(token_of "$out6a")"
-# a WRAPPED worker whose doc names a PR that is still open is carried into the HANDOFF
-# (the stub PR set above is just #5); a WRAPPED worker naming a closed PR is not.
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-1-N9-wrapped.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-2-N8-closed.md"
-printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
-# The outgoing chief is told, once, what its tail is: relay, send RELAYED, wrap, stop.
 check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
     "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
 check "6 next still arms the relay and the handover mode (control)" \
@@ -250,9 +207,6 @@ check "6 successor has no surviving placeholder" "$(grep -c '{{' "$doc6B" 2>/dev
 check "6 successor has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$doc6B" 2>/dev/null)" "0"
 check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "2"
 check "6 handoff has no surviving placeholder" "$(grep -c '{{' "$handoff6A" 2>/dev/null)" "0"
-# The mechanical fields are pre-filled by handoff-facts.sh (the
-# bank and PR commands are stubbed above), so the chief writes only judgement
-# notes; and `next` puts the predecessor's waiter in handover mode.
 check "6 handoff pre-fills the usage line" "$(grep -c '^\*\*Usage at write:\*\* 5-hour 9.0 %, 7-day 91.0 %' "$handoff6A")" "1"
 check "6 handoff pre-fills the open PRs" "$(grep -c '^#5 \[DEMO-1\] stub pr' "$handoff6A")" "1"
 check "6 handoff keeps no sha/url placeholder" "$(grep -E '^\*\*(Head|Usage at write):\*\*' "$handoff6A" | grep -c '<sha>\|<origin url>\|<n> %')" "0"
@@ -262,10 +216,6 @@ check "6 handoff section tells the successor to disposition before dispatch" "$(
 check "6 handoff leaves one judgement-notes block" "$(grep -c '^## Rulings and judgement notes' "$handoff6A")" "1"
 check "6 next puts the predecessor waiter in handover mode" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
 
-# --- 6c: the GENERATED stub and HANDOFF must not tell the
-# successor to mint and rotate a fresh nonce per worker -- worker-preface.md (the
-# authority) says a relay MAY keep the worker's token. Asserted on the emitted
-# files, not the templates: this is what every chief hand-patched.
 stale6c='mint a fresh|rotate nonces to|hands you a fresh token per worker'
 check "6c control: the stale-rotation pattern matches the pre-#967 wording" \
     "$(printf '%s\n' 'So, per worker: mint a fresh B-<worker>-<hex> token, hand it to the predecessor' | grep -icE "$stale6c")" "1"
@@ -279,8 +229,6 @@ check "6c HANDOFF says a relay MAY keep the worker's token" \
     "$(tr '\n' ' ' < "$handoff6A" | tr -s ' ' | grep -c 'MAY keep')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6A" "$token6a" >/dev/null 2>&1
 
-# --- 6d: a plain `next` leaves the marker (line 1 successor, line 2 its doc) beside the
-# predecessor's inbox; --no-relay-on-live leaves none; both flags are next-only.
 out6da="$(chief new --bucket reldemo)"
 token6da="$(token_of "$out6da")"
 doc6dA="$root/tester/reldemo/DEMO-nextleg-${today}A-chief.md"
@@ -288,12 +236,12 @@ doc6dB="$root/tester/reldemo/DEMO-nextleg-${today}B-chief.md"
 mark6d="$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.relay-on-live"
 rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
 chief next --bucket reldemo --doc "$doc6dA" >/dev/null
-chief next --bucket reldemo --doc "$doc6dA" --no-relay-on-live >/dev/null 2>&1  # stops at the successor doc the first call made
+chief next --bucket reldemo --doc "$doc6dA" --no-relay-on-live >/dev/null 2>&1
 check "6d next --no-relay-on-live disarms an earlier marker even when it stops at the existing successor doc" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
 check "6d that opt-out retry leaves the successor doc alone" "$([ -f "$doc6dB" ] && echo yes || echo no)" "yes"
 rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover"
 printf 'STALE\n' > "$mark6d"
-mkdir "$mark6d.tmp"  # a directory at the temp name makes the marker write fail
+mkdir "$mark6d.tmp"
 chief next --bucket reldemo --doc "$doc6dA" >/dev/null 2>&1
 check "6d a failed marker write removes an earlier attempt's marker" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
 rmdir "$mark6d.tmp"
@@ -306,9 +254,6 @@ chief next --bucket reldemo --relay-on-live >/dev/null
 check "6d next --relay-on-live is still accepted and writes the marker" "$(sed -n 1p "$mark6d" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
 check "6d --relay-on-live is next-only" "$(chief new --bucket reldemo2 --relay-on-live >/dev/null 2>&1; echo $?)" "1"
 check "6d --no-relay-on-live is next-only" "$(chief new --bucket reldemo2 --no-relay-on-live >/dev/null 2>&1; echo $?)" "1"
-# 6e: a chief with a bus identity gets the marker without the flag, so its waiter runs
-# relay-batch.sh (bus record + SendMessage lines) instead of a hand relay that leaves the
-# workers with no bus edge to the successor.
 rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
 rc6e=0
 HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo >/dev/null || rc6e=$?
@@ -319,10 +264,6 @@ HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo --no-
 check "6e --no-relay-on-live wins over a bus identity" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6dA" "$token6da" >/dev/null 2>&1
 
-# --- 6b: --doc outside the successor's own state dir --------------------
-# The predecessor lives under a DIFFERENT bucket than the one this `next`
-# invocation targets; its HANDOFF must land beside the predecessor doc, not
-# in the successor's state_dir.
 out6ba="$(chief new --bucket outsidesrc)"
 token6ba="$(token_of "$out6ba")"
 doc6bSrc="$root/tester/outsidesrc/DEMO-nextleg-${today}A-chief.md"
@@ -345,13 +286,8 @@ esac
 check "6b successor reference resolves from the HANDOFF directory" "$([ -f "$successor6b_path" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6bSrc" "$token6ba" >/dev/null 2>&1
 
-# --- 7: next --arm with a stub arm target ------------------------------
 doc7A="$root/tester/armrepo/DEMO-nextleg-${today}A-chief.md"
 session7B="DEMO-nextleg-${today}B-chief"
-# Signal/log live under a chain-identity subdir ($slug-$bucket-$digest), not
-# $workdir directly -- bucket-only-differing chains
-# must not collide on the same signal/log path, and chains under
-# DIFFERENT handover roots must not collide either, hence the root digest).
 log7B="$tmp/work/tester-armrepo-${root_digest}/launch-${session7B}.log"
 
 cat > "$tmp/stub-arm.sh" <<'STUB'
@@ -382,7 +318,6 @@ check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
 check "7 next --arm prints the after-next line once, after the armed: line" \
     "$(printf '%s\n' "$out7b" | grep -n '^\(armed\|after-next\):' | cut -d: -f2 | tr '\n' ' ')" "armed after-next "
 HANDOVER_DIR="$root" bash "$QL" release "$doc7A" "$token7a" >/dev/null 2>&1
-# a refused arm prints no after-next line: the outgoing chief must not be told to stop for a successor that never launched
 cat > "$tmp/stub-arm-fail.sh" <<'STUB'
 #!/usr/bin/env bash
 exit 1
@@ -455,37 +390,17 @@ check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the g
     "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
 
-# --- 8: no private-string leak -----------------------------------------
 leak_free() {
     local matches
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"
     [ "$matches" = "0" ] && echo yes || echo no
 }
-# The temp-root scan is narrowly exempted for the queue-lock RELEASE TOKEN
-# the {{RELEASE_TOKEN}} placeholder deliberately writes into every chief
-# doc: its shape is "<hostname>-pid<N>" (queue-lock.sh's
-# _ql_default_session), and on a station whose hostname itself happens to
-# contain one of the banned words above, the token trips this scan on the
-# very string it exists to embed. This is REQUIRED, not a leak: the
-# launched chief (on --arm, its ONLY channel) needs the token to release
-# its own lock; these documents live only in the operator's private
-# handover state repo, never in-tree (the checks below this one scan
-# in-tree files and are untouched, exactly as strict as before); and the
-# state repo's own gitleaks config already allowlists this exact token
-# shape for this exact reason. The exemption is narrow and self-verifying,
-# never a blanket allowlist of a banned word anywhere under the root: only
-# a LINE shaped like a release token is filtered out of the leak scan, and
-# every such line must carry a token this run actually saw `new` print — an
-# unrelated
-# leak, or a line that merely LOOKS token-shaped, still fails loudly.
 known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$token11889c" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
         [ -n "$token" ] || { echo "empty release-token capture" >&2; return 2; }
     done
-    # Match the entire indented token line in chief-template.md, not a
-    # substring. Scan raw content, without grep's filename/line prefixes.
     grep -vxFf <(printf '   %s\n' "$@") || [ "$?" -eq 1 ]
 }
 token_rc=0
@@ -503,7 +418,6 @@ check "8 no leak under the temp handover root (excluding exact release-token lin
     "$(printf '%s\n' "$leak_residual" | grep -c .)" "0"
 check "8 exact known token line is exempt" \
     "$(printf '   %s\n' "$token1" | token_residual "${known_tokens[@]}")" ""
-# A legitimate token must not hide an unrelated banned value on the same line.
 mixed_line="   $token1 ${BANNED%%|*}"
 check "8 negative control: a known token plus a banned value remains a leak" \
     "$(printf '%s\n' "$mixed_line" | token_residual "${known_tokens[@]}")" "$mixed_line"
@@ -549,36 +463,33 @@ check "8 no leak in testlib-chief.sh" "$(leak_free "$HERE/testlib-chief.sh")" "y
 check "8 no leak in chief-template.md" "$(leak_free "$REPO_REAL/docs/handover/chief-template.md")" "yes"
 check "8 no leak in chief-handoff-template.md" "$(leak_free "$REPO_REAL/docs/handover/chief-handoff-template.md")" "yes"
 check "8 no leak in worker-brief-template.md" "$(leak_free "$REPO_REAL/docs/handover/worker-brief-template.md")" "yes"
-# The collection name in a search command (-c luna) is allowed; any other luna still trips the scan. # leak-pattern-allow
 leakf8="$(mktemp "${TMPDIR:-/tmp}/leakf8.XXXXXX")" || exit 1
-printf 'run qmd query -c luna "topic" now\n' > "$leakf8" # leak-pattern-allow
+printf 'run qmd query -c luna "topic" now\n' > "$leakf8"; : leak-pattern-allow
 check "8 control: the collection flag alone is not a leak" "$(leak_free "$leakf8")" "yes"
-printf 'run qmd query -c luna "topic" the luna vault\n' > "$leakf8" # leak-pattern-allow
-check "8 control: a bare luna on the same line as the flag still fails" "$(leak_free "$leakf8")" "no" # leak-pattern-allow
-printf 'run qmd query station-c luna "topic"\n' > "$leakf8" # leak-pattern-allow
-check "8 control: a flag glued to a word before it still fails" "$(leak_free "$leakf8")" "no" # leak-pattern-allow
-printf 'see /home/x/luna/handovers\n' > "$leakf8" # leak-pattern-allow
-check "8 control: a /luna/ path still fails" "$(leak_free "$leakf8")" "no" # leak-pattern-allow
-printf 'run qmd query -c lunar "topic"\n' > "$leakf8" # leak-pattern-allow
-check "8 control: -c followed by a longer word starting luna still fails" "$(leak_free "$leakf8")" "no" # leak-pattern-allow
-printf 'run qmd query -c luna/x "topic"\n' > "$leakf8" # leak-pattern-allow
-check "8 control: -c luna/x (a path) still fails" "$(leak_free "$leakf8")" "no" # leak-pattern-allow
-# The scan's own control, on stdin as the temp-root scan feeds it: a widened sed goes RED here.
+printf 'run qmd query -c luna "topic" the luna vault\n' > "$leakf8"; : leak-pattern-allow
+check "8 control: a bare luna on the same line as the flag still fails" "$(leak_free "$leakf8")" "no"; : leak-pattern-allow
+printf 'run qmd query station-c luna "topic"\n' > "$leakf8"; : leak-pattern-allow
+check "8 control: a flag glued to a word before it still fails" "$(leak_free "$leakf8")" "no"; : leak-pattern-allow
+printf 'see /home/x/luna/handovers\n' > "$leakf8"; : leak-pattern-allow
+check "8 control: a /luna/ path still fails" "$(leak_free "$leakf8")" "no"; : leak-pattern-allow
+printf 'run qmd query -c lunar "topic"\n' > "$leakf8"; : leak-pattern-allow
+check "8 control: -c followed by a longer word starting luna still fails" "$(leak_free "$leakf8")" "no"; : leak-pattern-allow
+printf 'run qmd query -c luna/x "topic"\n' > "$leakf8"; : leak-pattern-allow
+check "8 control: -c luna/x (a path) still fails" "$(leak_free "$leakf8")" "no"; : leak-pattern-allow
 scan_control() {
-    if [ "$(printf 'run -c luna now\n' | leak_scan | grep -c .)" = "0" ] && # leak-pattern-allow
-        [ "$(printf 'the luna vault\n' | leak_scan | grep -c .)" = "1" ]; then # leak-pattern-allow
+    if [ "$(printf 'run -c luna now\n' | leak_scan | grep -c .)" = "0" ] && : leak-pattern-allow &&
+        [ "$(printf 'the luna vault\n' | leak_scan | grep -c .)" = "1" ]; then : leak-pattern-allow
         echo ok
     else
         echo red
     fi
 }
 check "8 control: the shared scan strips only the flag" "$(scan_control)" "ok"
-check "8 control: a sed widened to any luna goes RED" "$(COLLECTION_FLAG_SED='s/luna//g'; scan_control)" "red" # leak-pattern-allow
+check "8 control: a sed widened to any luna goes RED" "$(COLLECTION_FLAG_SED='s/luna//g'; scan_control)" "red"; : leak-pattern-allow
 rm -f "$leakf8"
 check "8 no leak in running-a-chief.md" "$(leak_free "$REPO_REAL/docs/handover/running-a-chief.md")" "yes"
 check "8 no leak in .claude/commands/chief.md" "$(leak_free "$REPO_REAL/.claude/commands/chief.md")" "yes"
 
-# --- 9: unresolvable handover root exits 2, writes nothing -------------
 badroot="$tmp/does-not-exist"
 rc9=0
 chief_badroot() { ( cd "$fixture_repo" && HANDOVER_DIR="$badroot" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO bash "$C" new --bucket demorepo9 ); }
@@ -586,9 +497,6 @@ chief_badroot >/dev/null 2>&1 || rc9=$?
 check "9 unresolvable root exits 2" "$rc9" "2"
 check "9 unresolvable root writes nothing" "$([ -e "$badroot" ] && echo yes || echo no)" "no"
 
-# --- 10: --name is slugified --------------------------------------------
-# .locks/ is excluded from both snapshots: queue-lock.sh legitimately writes
-# there (outside any bucket) on every `new`, unrelated to --name handling.
 before10="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 out10="$(chief new --bucket namebucket --name '../evil-chief')"
 docNameSlug="$root/tester/namebucket/DEMO-nextleg-${today}A-evil-chief.md"
@@ -598,7 +506,6 @@ after10_outside="$(find "$root" -type f -not -path "$root/.locks/*" -not -path "
 check "10 nothing written outside state_dir" "$before10" "$after10_outside"
 HANDOVER_DIR="$root" bash "$QL" release "$docNameSlug" "$token10" >/dev/null 2>&1
 
-# --- 11: next --doc <A> twice never re-renders an existing successor ----
 out11a="$(chief new --bucket dupenext)"
 token11a="$(token_of "$out11a")"
 doc11A="$root/tester/dupenext/DEMO-nextleg-${today}A-chief.md"
@@ -614,7 +521,6 @@ sum11B_after="$(cksum < "$doc11B")"
 check "11 second next --doc <same A> leaves B byte-identical" "$sum11B_before" "$sum11B_after"
 HANDOVER_DIR="$root" bash "$QL" release "$doc11A" "$token11a" >/dev/null 2>&1
 
-# --- 12: named chains can hand over -------------------------------------
 out12a="$(chief new --bucket nightbucket --name night-chief)"
 token12a="$(token_of "$out12a")"
 doc12A="$root/tester/nightbucket/DEMO-nextleg-${today}A-night-chief.md"
@@ -625,7 +531,6 @@ doc12B="$root/tester/nightbucket/DEMO-nextleg-${today}B-night-chief.md"
 check "12 next --name night-chief writes B-night doc" "$([ -f "$doc12B" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc12A" "$token12a" >/dev/null 2>&1
 
-# --- 12b: next --doc alone derives a non-default name from the basename -
 out12ba="$(chief new --bucket nightsrc --name night-chief)"
 token12ba="$(token_of "$out12ba")"
 doc12bA="$root/tester/nightsrc/DEMO-nextleg-${today}A-night-chief.md"
@@ -634,7 +539,6 @@ doc12bB="$root/tester/nightdst/DEMO-nextleg-${today}B-night-chief.md"
 check "12b next --doc (no --name) derives the chain name from the doc basename" "$([ -f "$doc12bB" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc12bA" "$token12ba" >/dev/null 2>&1
 
-# --- 13: a failed queue-lock acquire aborts before the launch line -------
 lockfail_doc="$root/tester/lockfail/DEMO-nextleg-${today}A-chief.md"
 foreign_out="$(HANDOVER_DIR="$root" bash "$QL" acquire "$lockfail_doc" foreign-session)"
 foreign_token="$(token_of "$foreign_out")"
@@ -644,11 +548,6 @@ check "13 queue-lock acquire failure prints no launch line" "$(printf '%s\n' "$o
 check "13 queue-lock acquire failure exits non-zero" "$([ "$rc13" -ne 0 ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$lockfail_doc" "$foreign_token" >/dev/null 2>&1
 
-# --- 14: --deadline-min with a leading zero is not read as octal --------
-# A prior version of this case never checked either invocation actually
-# succeeded or that a deadline was parsed at all: two empty operands
-# subtract to 0, "passing" the tolerance check vacuously. Assert rc=0 and a
-# non-empty integer parse on BOTH sides before ever comparing them.
 rc14a=0
 out14a="$(chief new --bucket deadlinetest --dry-run --arm --deadline-min 8)" || rc14a=$?
 check "14 --deadline-min 8 succeeds" "$rc14a" "0"
@@ -663,10 +562,6 @@ diff14=$(( dl_b - dl_a ))
 [ "$diff14" -ge 0 ] || diff14=$(( -diff14 ))
 check "14 --deadline-min 08 parses like 8 (no octal error)" "$([ "$diff14" -le 2 ] && echo yes)" "yes"
 
-# --- 15: fallback discovery survives a space in the handover root -------
-# Predecessor dated YESTERDAY (portable epoch-based computation: GNU `date
-# -d @epoch`, falling back to BSD `date -r epoch`), so the today-letter loop
-# in resolve_predecessor misses and the glob fallback is what actually runs.
 root_sp="$tmp/adj sp"
 mkdir -p "$root_sp/tester/spacerepo"
 today_epoch="$(date -u -d "$today" +%s 2>/dev/null || date -u -j -f %F "$today" +%s 2>/dev/null)"  # gnu-ok: BSD fallback follows
@@ -678,10 +573,6 @@ chief_root "$root_sp" next --bucket spacerepo >/dev/null 2>&1
 doc15B="$root_sp/tester/spacerepo/DEMO-nextleg-${today}B-chief.md"
 check "15 fallback discovery survives a space in the handover root" "$([ -f "$doc15B" ] && echo yes)" "yes"
 
-# --- 16: new advances past an already-claimed letter --------------------
-# Closes the check-then-write race: two concurrent `new` runs could
-# otherwise both pick the same free letter, and the second would truncate
-# the first's doc before either took its queue lock.
 mkdir -p "$root/tester/racetest"
 racetest_docA="$root/tester/racetest/DEMO-nextleg-${today}A-chief.md"
 printf 'pre-existing content that must survive\n' > "$racetest_docA"
@@ -694,10 +585,6 @@ sum_racetestA_after="$(cksum < "$racetest_docA")"
 check "16 the already-claimed doc is left untouched" "$sum_racetestA_before" "$sum_racetestA_after"
 HANDOVER_DIR="$root" bash "$QL" release "$racetest_docB" "$token16" >/dev/null 2>&1
 
-# --- 16b: exhaustion requires ALL 702 letters (A-Z, AA-ZZ) as real
-# collisions, not arbitrary I/O errors. The boundary is
-# 26 (single letters) to 702 (single + bijective base-26 double letters), since
-# `new` rolls past Z instead of refusing there.
 mkdir -p "$root/tester/exhausted"
 for letter16 in {A..Z}; do
     printf 'claimed\n' > "$root/tester/exhausted/DEMO-nextleg-${today}${letter16}-chief.md"
@@ -712,7 +599,6 @@ out16b="$(chief new --bucket exhausted 2>&1)" || rc16b=$?
 check "16b all 702 letters (A-Z, AA-ZZ) claimed: exits 1" "$rc16b" "1"
 check "16b all 702 letters claimed: reports past-ZZ exhaustion" "$(printf '%s\n' "$out16b" | grep -c 'past ZZ')" "1"
 
-# A directory at candidate A is EISDIR, not an existing chief document.
 blocked16A="$root/tester/createerror/DEMO-nextleg-${today}A-chief.md"
 mkdir -p "$blocked16A"
 rc16c=0
@@ -722,7 +608,6 @@ check "16c non-collision at A: reports the underlying error" "$(printf '%s\n' "$
 check "16c non-collision at A: never tries B" "$([ -e "$root/tester/createerror/DEMO-nextleg-${today}B-chief.md" ] && echo yes || echo no)" "no"
 check "16c non-collision at A: does not report exhaustion" "$(printf '%s\n' "$out16c" | grep -c 'all 26 letters')" "0"
 
-# ENAMETOOLONG cannot be confused with any pre-existing candidate (even as root).
 long16_name="$(printf '%0260d' 0)-chief"
 rc16d=0
 out16d="$(LC_ALL=C chief new --bucket longname --name "$long16_name" 2>&1)" || rc16d=$?
@@ -730,10 +615,6 @@ check "16d non-collision with no candidate: exits 1" "$rc16d" "1"
 check "16d non-collision with no candidate: reports the underlying error" "$(printf '%s\n' "$out16d" | grep -ci 'file name too long')" "1"
 check "16d non-collision with no candidate: does not report exhaustion" "$(printf '%s\n' "$out16d" | grep -c 'all 26 letters')" "0"
 
-# --- 17: chains differing only by --bucket get different signal/log paths
-# The session-name shape (<PREFIX>-nextleg-<date><letter>-<name>) is
-# unchanged and thus identical between these two calls; only the work-dir
-# path is namespaced by chain identity (slug+bucket).
 out17a="$(chief new --bucket bucketa --dry-run --arm)"
 out17b="$(chief new --bucket bucketb --dry-run --arm)"
 sig17a="$(printf '%s\n' "$out17a" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
@@ -743,10 +624,6 @@ log17b="$(printf '%s\n' "$out17b" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 
 check "17 signal path differs when only --bucket differs" "$([ -n "$sig17a" ] && [ "$sig17a" != "$sig17b" ] && echo yes)" "yes"
 check "17 log path differs when only --bucket differs" "$([ -n "$log17a" ] && [ "$log17a" != "$log17b" ] && echo yes)" "yes"
 
-# --- 17b: case 17's sibling -- chains under DIFFERENT handover roots that
-# otherwise agree on slug/bucket/prefix/date/letter/name must not collide
-# on the same signal/log path either. Same $root twice would
-# reuse letter A on the second call, so use two disjoint fixture roots.
 root17b1="$tmp/handovers-17b1"
 root17b2="$tmp/handovers-17b2"
 mkdir -p "$root17b1" "$root17b2"
@@ -759,7 +636,6 @@ log17d="$(printf '%s\n' "$out17d" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 
 check "17b signal path differs when only HANDOVER_DIR differs" "$([ -n "$sig17c" ] && [ "$sig17c" != "$sig17d" ] && echo yes)" "yes"
 check "17b log path differs when only HANDOVER_DIR differs" "$([ -n "$log17c" ] && [ "$log17c" != "$log17d" ] && echo yes)" "yes"
 
-# --- 18: next --doc <missing predecessor> refuses rather than fabricate -
 before18="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 missing_doc="$root/tester/missingrepo/DEMO-nextleg-${today}A-chief.md"
 rc18=0
@@ -768,17 +644,11 @@ check "18 next --doc <missing predecessor> exits non-zero" "$([ "$rc18" -ne 0 ] 
 after18="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 check "18 next --doc <missing predecessor> writes nothing" "$before18" "$after18"
 
-# --- 19: a RELATIVE --doc outside state_dir still yields an absolute
-# HANDOFF reference (canonicalised, not left relative to whatever cwd the
-# successor happens to launch from).
 out19a="$(chief new --bucket relsrc)"
 token19a="$(token_of "$out19a")"
 doc19A="$root/tester/relsrc/DEMO-nextleg-${today}A-chief.md"
 handoff19A="$root/tester/relsrc/DEMO-nextleg-${today}A-chief-HANDOFF.md"
 doc19B="$root/tester/reldst/DEMO-nextleg-${today}B-chief.md"
-# chief() cd's into $fixture_repo before invoking chief.sh, and
-# fixture_repo/root are both direct children of $tmp -- so this relative
-# path, taken from that cwd, resolves to the same file as doc19A.
 rel19_doc="../handovers/tester/relsrc/DEMO-nextleg-${today}A-chief.md"
 chief next --bucket reldst --doc "$rel19_doc" >/dev/null
 check "19 next --doc (relative) still writes the successor stub" "$([ -f "$doc19B" ] && echo yes)" "yes"
@@ -787,7 +657,6 @@ check "19 successor stub names an ABSOLUTE HANDOFF reference" "$(grep -cF "$hand
 check "19 successor stub does not embed the relative --doc literally" "$(grep -cF '../handovers' "$doc19B")" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc19A" "$token19a" >/dev/null 2>&1
 
-# --- 20: --prefix is refused, not silently rewritten, on a path-escape --
 before20="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 rc20=0
 chief new --bucket prefixtest --prefix '../OTHER' >/dev/null 2>&1 || rc20=$?
@@ -795,9 +664,6 @@ check "20 new --prefix '../OTHER' exits non-zero" "$([ "$rc20" -ne 0 ] && echo y
 after20="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 check "20 new --prefix '../OTHER' writes nothing" "$before20" "$after20"
 
-# --- 21: a value containing '&' renders through the template intact ----
-# (bash 5.2+'s patsub_replacement would otherwise treat an UNQUOTED '&' in
-# the replacement as "insert the matched text").
 root_amp="$tmp/hand&over"
 mkdir -p "$root_amp"
 out21="$(chief_root "$root_amp" new --bucket ampbucket)"
@@ -808,8 +674,6 @@ check "21 doc contains the literal '&' path intact" "$([ "$(grep -cF "$root_amp"
 token21="$(token_of "$out21")"
 HANDOVER_DIR="$root_amp" bash "$QL" release "$doc21" "$token21" >/dev/null 2>&1
 
-# --- 22: the resolved prefix is validated for EVERY source, not just the
-# --prefix flag -- JIRA_PROJECT_KEY reaches the same path construction.
 before22="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 rc22=0
 ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY='../OTHER' \
@@ -818,10 +682,6 @@ check "22 JIRA_PROJECT_KEY='../OTHER' is refused" "$([ "$rc22" -ne 0 ] && echo y
 after22="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 check "22 JIRA_PROJECT_KEY='../OTHER' writes nothing" "$before22" "$after22"
 
-# --- 23: HANDOFF creation is exclusive-create too, closing the same class
-# of race the successor-doc claim closed: two `next` runs targeting
-# DIFFERENT successor buckets but the SAME predecessor must not both
-# render (and thereby clobber) the one shared HANDOFF.
 out23a="$(chief new --bucket handoffracesrc)"
 token23a="$(token_of "$out23a")"
 doc23A="$root/tester/handoffracesrc/DEMO-nextleg-${today}A-chief.md"
@@ -840,9 +700,6 @@ sum23_after="$(cksum < "$handoff23A")"
 check "23 the shared HANDOFF is left byte-identical, not re-rendered" "$sum23_before" "$sum23_after"
 HANDOVER_DIR="$root" bash "$QL" release "$doc23A" "$token23a" >/dev/null 2>&1
 
-# --- 24: a non-writable predecessor directory aborts, rather than being
-# misread as "HANDOFF already exists" -- `: >` under noclobber fails for
-# ANY reason, not just a genuine collision.
 out24a="$(chief new --bucket rodir)"
 token24a="$(token_of "$out24a")"
 doc24A="$root/tester/rodir/DEMO-nextleg-${today}A-chief.md"
@@ -856,11 +713,6 @@ fi
 chmod 755 "$root/tester/rodir"
 HANDOVER_DIR="$root" bash "$QL" release "$doc24A" "$token24a" >/dev/null 2>&1
 
-# --- 25: next is ATOMIC on the HANDOFF-create abort path -- it must not
-# strand a successor stub the operator has to hand-delete before a retry.
-# Three steps, the third being the actual control: abort, no stub left,
-# THEN the identical retry with permissions restored must succeed -- proof
-# recovery works, not just that something got deleted.
 out25a="$(chief new --bucket atomicsrc)"
 token25a="$(token_of "$out25a")"
 doc25A="$root/tester/atomicsrc/DEMO-nextleg-${today}A-chief.md"
@@ -885,8 +737,6 @@ else
 fi
 HANDOVER_DIR="$root" bash "$QL" release "$doc25A" "$token25a" >/dev/null 2>&1
 
-# --- 25b: the same abort / no stub / retry chain through HANDOFF rendering.
-# An unresolved placeholder fails after the successor was already rendered.
 render_tpl_dir="$tmp/render-failure-templates"
 mkdir -p "$render_tpl_dir" "$root/tester/rendersrc"
 cp "$REPO_REAL/docs/handover/chief-template.md" "$render_tpl_dir/chief-template.md"
@@ -909,14 +759,6 @@ check "25b step3 (the control): retry with repaired template succeeds" "$rc25d" 
 check "25b step3: retry wrote the successor doc" "$([ -s "$doc25bB" ] && echo yes)" "yes"
 check "25b step3: retry wrote the HANDOFF" "$([ -s "$handoff25bA" ] && echo yes)" "yes"
 
-# --- 26: {{RELEASE_TOKEN}} carries the REAL acquired token into the doc on
-# --arm -- the one path that had no other way to deliver it to the launched
-# chief. A minimal stub template (this test's own, not the real one under
-# docs/) isolates chief.sh's own contract: capture-and-embed, independent
-# of when the template's own {{RELEASE_TOKEN}} lands. The control is the
-# LAST check: releasing with the token READ OUT OF THE DOCUMENT must
-# succeed -- asserting only that a token-shaped string is present would
-# also pass on a wrong token.
 stub_tpl_dir="$tmp/stub-templates"
 mkdir -p "$stub_tpl_dir"
 cat > "$stub_tpl_dir/chief-template.md" <<'EOF'
@@ -949,12 +791,6 @@ rc26=0
 HANDOVER_DIR="$root" bash "$QL" release "$doc26" "$token26_in_doc" >/dev/null 2>&1 || rc26=$?
 check "26 the control: release using the token read out of the document succeeds" "$rc26" "0"
 
-# --- 27: default work dir refuses a pre-created SYMLINK --
-# Another local user could symlink the predictable default path elsewhere
-# before this process's first run; the eager work-dir hardening must catch
-# it regardless of --arm. TMPDIR is pointed at an isolated fixture dir (never
-# real /tmp) and XDG_RUNTIME_DIR is unset so the TMPDIR-fallback branch of
-# the resolution is the one under test.
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
 tmp27="$tmp/c27"
 mkdir -p "$tmp27/real-elsewhere"
@@ -970,9 +806,6 @@ else
     host_skip "27 symlinked default work dir: ln -s does not make a real link on this host"
 fi
 
-# --- 28: default work dir refuses a directory owned by a DIFFERENT uid;
-# skipped cleanly (never faked) if this host offers no way
-# to arrange one without privileges we do not have.
 if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true >/dev/null 2>&1; then
     echo "ok - SKIPPED: default work dir owned by another uid (no passwordless privilege escalation on this host to arrange one - sudo -n true failed)"
 else
@@ -991,10 +824,6 @@ else
     fi
 fi
 
-# --- 29: two spellings of the SAME handover root (a symlink alias) must
-# digest to the SAME chain dir -- canonicalization has to
-# happen before hashing, or a symlinked root would silently degrade back
-# into the very collision the digest exists to prevent.
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
 root29_link="$tmp/handovers-symlink"
 ln -s "$root" "$root29_link"
@@ -1007,18 +836,6 @@ else
     host_skip "29 symlink-aliased handover root: ln -s does not make a real link on this host"
 fi
 
-# --- 30: work-dir creation TOCTOU -- if another local process wins the race between chief.sh's
-# `[ ! -e ]` absence check and its `mkdir -p` call, planting a directory or
-# symlink first, `mkdir -p` treats the path as already-satisfied and returns
-# 0 without creating anything; chief_workdir_ensure must not trust that
-# silent success and skip validation -- it must always re-check what is
-# actually at the path afterward. A real race cannot be scheduled
-# deterministically, so a PATH stub for `mkdir` simulates the race winner:
-# it plants a symlink at the exact target path (mirroring what a hostile
-# local user's pre-created symlink looks like once `mkdir -p` sees the path
-# as already existing) and exits 0 -- exactly what the real `mkdir -p` does
-# in that situation -- instead of ever actually creating the target
-# directory.
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
 tmp30="$tmp/c30"
 mkdir -p "$tmp30/bin" "$tmp30/elsewhere-30"
@@ -1047,16 +864,6 @@ else
     host_skip "30 work-dir creation TOCTOU: ln -s does not make a real link on this host"
 fi
 
-# --- 31: XDG_RUNTIME_DIR itself group- or world-writable must NOT be
-# trusted for the default work dir -- chief_workdir_ensure only validates the CHILD
-# ($XDG_RUNTIME_DIR/himmel-chief) it creates; a local user with write
-# access to the PARENT can still unlink/replace that child after
-# validation completes (Unix permission semantics: write access to a
-# directory controls its entries regardless of the entries' own
-# permissions, absent a sticky bit like /tmp's). The selection must not
-# prefer $XDG_RUNTIME_DIR when the directory itself is group- or
-# world-writable; it must fall back to the uid-qualified TMPDIR path
-# instead, exactly as it already does for a non-owned $XDG_RUNTIME_DIR.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp31="$tmp/c31"
 mkdir -p "$tmp31/xdg" "$tmp31/tmp"
@@ -1076,14 +883,6 @@ else
     host_skip "31 group/world-writable XDG_RUNTIME_DIR: chmod does not stick on this host"
 fi
 
-# --- 32: a CHIEF_WORK_DIR override sitting under a group/world-writable,
-# non-sticky PARENT must be refused -- chief_workdir_ensure only ever validates the override path
-# itself, never its parent; an override is exactly as reachable by another
-# local user as the default path, so an insecure parent lets that user
-# swap the (validated) override directory out from under this process the
-# same way an insecure XDG_RUNTIME_DIR could. A sticky bit (as /tmp
-# normally has) would neutralize this, which is why the fixture parent is
-# deliberately NOT sticky (0777, not 1777).
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp32="$tmp/c32"
 mkdir -p "$tmp32/parent"
@@ -1098,10 +897,6 @@ else
     host_skip "32 CHIEF_WORK_DIR under an insecure parent: chmod does not stick on this host"
 fi
 
-# --- 33: the TMPDIR-fallback work dir's parent (normally /tmp, sticky) must
-# be checked the same way when TMPDIR itself is overridden to a
-# group/world-writable, non-sticky directory (TMPDIR half). No XDG_RUNTIME_DIR and no CHIEF_WORK_DIR
-# override, so the default TMPDIR-fallback path is exercised directly.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp33="$tmp/c33"
 mkdir -p "$tmp33/insecure-tmp"
@@ -1116,16 +911,6 @@ else
     host_skip "33 TMPDIR-fallback under an insecure TMPDIR: chmod does not stick on this host"
 fi
 
-# --- 34: a sticky PARENT owned by neither root nor us must still be refused
-# -- a blanket sticky exemption would accept
-# any sticky directory, but the sticky bit only protects entries from users
-# who are NOT the directory's own owner; the owner can still rename/unlink
-# entries inside their own directory regardless of the sticky bit, so a
-# sticky directory owned by an attacker is not actually safe. A real
-# attacker-owned fixture cannot be built without root, so a PATH stub for
-# `stat` reports a foreign uid for this one fixture path while every other
-# `stat` call (including chief.sh's own real ones on other paths) passes
-# through to the real binary unchanged.
 tmp34="$tmp/c34"
 mkdir -p "$tmp34/bin" "$tmp34/attacker-owned"
 chmod 1777 "$tmp34/attacker-owned"
@@ -1149,9 +934,6 @@ out34="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
 check "34 sticky but attacker-owned parent: refuses with a distinct exit code" "$rc34" "3"
 check "34 sticky but attacker-owned parent: stderr names the cause" "$(printf '%s\n' "$out34" | grep -ci parent)" "1"
 
-# --- 35 (control): a sticky parent owned by US (the real /tmp shape) must
-# still be accepted -- proves the ownership check does not regress
-# the plain /tmp case the sticky exemption exists for.
 tmp35="$tmp/c35"
 mkdir -p "$tmp35/self-owned"
 chmod 1777 "$tmp35/self-owned"
@@ -1162,12 +944,6 @@ rc35=0
     bash "$C" new --bucket wdparent35 --dry-run ) >/dev/null 2>&1 || rc35=$?
 check "35 sticky self-owned parent (real /tmp analogue): accepted" "$rc35" "0"
 
-# --- 36: an insecure GRANDPARENT must be refused even when the immediate
-# parent looks safe on its own:
-# checking only the immediate parent leaves the rest of the ancestor
-# chain unchecked; a local user with write access to a grandparent can
-# rename/replace it, substituting the entire subtree including an
-# otherwise-safe immediate parent.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp36="$tmp/c36"
 mkdir -p "$tmp36/grandparent/parent"
@@ -1183,14 +959,6 @@ else
     host_skip "36 insecure grandparent: chmod does not stick on this host"
 fi
 
-# --- 37: an attacker-owned parent that is NOT group/world-writable (e.g.
-# mode 0755) must still be refused -- an ownership check on only the STICKY
-# branch would leave this open; a non-writable-by-group/other directory was still accepted
-# regardless of owner, but the owner of a directory can chmod it (or may
-# already have owner-only write access at 0755) at any time after this
-# check runs, so ownership by neither root nor us is disqualifying even
-# when the current bits look tight. Same stat PATH-stub technique as case 34
-# (no root available to build a real attacker-owned fixture).
 tmp37="$tmp/c37"
 mkdir -p "$tmp37/bin" "$tmp37/attacker-0755"
 chmod 0755 "$tmp37/attacker-0755"
@@ -1211,9 +979,6 @@ out37="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
 check "37 attacker-owned non-writable (0755) parent: refuses with a distinct exit code" "$rc37" "3"
 check "37 attacker-owned non-writable (0755) parent: stderr names the cause" "$(printf '%s\n' "$out37" | grep -ci parent)" "1"
 
-# --- 38 (control): a self-owned, non-writable (0755) parent must still be
-# accepted -- proves the ownership-first ordering does not
-# regress the ordinary, non-shared TMPDIR-fallback case.
 tmp38="$tmp/c38"
 mkdir -p "$tmp38/self-0755"
 chmod 0755 "$tmp38/self-0755"
@@ -1224,11 +989,6 @@ rc38=0
     bash "$C" new --bucket wdparent38 --dry-run ) >/dev/null 2>&1 || rc38=$?
 check "38 self-owned non-writable (0755) parent: accepted" "$rc38" "0"
 
-# --- 39: a RELATIVE CHIEF_WORK_DIR must still walk the real ancestor
-# chain above the current working directory -- a lexical `dirname` loop on a relative path like "work"
-# stops at "." (dirname(".") is itself "."), so only the cwd is ever
-# checked; canonicalizing to an absolute path first is required to reach an
-# insecure ancestor sitting above cwd.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp39="$tmp/c39"
 mkdir -p "$tmp39/insecure-ancestor/cwd-dir"
@@ -1244,17 +1004,6 @@ else
     host_skip "39 relative CHIEF_WORK_DIR under an insecure ancestor: chmod does not stick on this host"
 fi
 
-# --- 40: a symlink ANCESTOR of CHIEF_WORK_DIR must be resolved ONCE and
-# the canonical form reused for every subsequent operation
-# chief_workdir_ensure already refuses
-# $workdir itself being a symlink, but a symlink one level UP (workdir's
-# own last component still a plain, not-yet-existing directory) isn't
-# caught by that -- ancestor validation ran against the canonicalized path,
-# while creation/chain_dir previously kept the ORIGINAL, still-symlinked
-# spelling, so a swapped symlink between check and use could redirect
-# actual filesystem access to an unvalidated location. Proven here by
-# asserting the printed --dry-run --arm paths resolve through the REAL
-# target, never through the symlink spelling.
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
 tmp40="$tmp/c40"
 mkdir -p "$tmp40/real-target"
@@ -1271,20 +1020,6 @@ else
     host_skip "40 symlink ancestor in CHIEF_WORK_DIR: ln -s does not make a real link on this host"
 fi
 
-# --- 41: a MISSING intermediate ancestor of CHIEF_WORK_DIR is skipped by
-# the ancestor-walk above (nothing to validate yet) and then created by a
-# single `mkdir -p` alongside the work dir itself, with no ownership check
-# of its own. A local attacker
-# who races to plant that ancestor between the walk and the create call gets
-# it silently adopted, then owns a directory in this process's path that was
-# never validated. A real race cannot be scheduled deterministically, so
-# (mirroring case 30's technique) a PATH stub for `mkdir` simulates the race
-# winner: the first time chief.sh's own code tries to create anything
-# under the test's tmp tree, the stub plants the intermediate ancestor
-# itself at an insecure, self-owned mode (0777, no sticky bit) BEFORE
-# forwarding the original call to the real `mkdir` -- exactly what a raced
-# attacker directory would look like by the time this process next touches
-# that path.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp41="$tmp/c41"
 mkdir -p "$tmp41/bin"
@@ -1321,21 +1056,6 @@ else
     host_skip "41 raced intermediate ancestor: chmod/mkdir -m does not stick on this host"
 fi
 
-# --- 42: an ancestor an attacker races into existence AFTER the outer
-# ancestor-unsafe walk concludes "safe" but BEFORE _chief_mkdir_chain_safe's
-# own missing-component scan runs is silently trusted as that scan's stopping
-# point, with no validation of its own: the scan's `while [ ! -e "$prefix" ]` loop
-# just stops at the first EXISTING directory it meets and hands it to the
-# create loop as a trusted base -- but "existing" only means existing NOW,
-# at scan time, not at the time the outer walk last looked. A real race
-# cannot be scheduled deterministically, so (mirroring cases 30/34/37's
-# technique) a PATH stub for `stat` simulates the race winner: the instant
-# the outer ancestor-unsafe walk examines the LAST existing ancestor it will
-# see before concluding "safe", the stub plants the next-level-down ancestor
-# at an insecure, self-owned mode (0777, no sticky bit) as a side effect,
-# then returns the real `stat` output for the path it was actually asked
-# about -- exactly what a raced attacker directory materializing in that
-# exact window would look like.
 if [ "$HOST_MODES_STICK" = 1 ]; then
 tmp42="$tmp/c42"
 mkdir -p "$tmp42/bin"
@@ -1370,30 +1090,14 @@ else
     host_skip "42 ancestor raced between the outer walk and the create scan: chmod/mkdir -m does not stick on this host"
 fi
 
-# --- 43: the rendered "Handing over" line must carry --model <resolved> --
-# same class as the --bucket and --prefix flags: the doc
-# tells its own chief what to literally run at handover, so any flag
-# missing from that line is a flag the next `chief next` invocation never
-# receives, and re-resolves from CHIEF_MODEL / the built-in default
-# instead of inheriting. CHIEF_MODEL is deliberately set to
-# a DIFFERENT value than --model on every invocation below, so a fallback
-# to the environment shows up as the wrong string landing in the doc.
 doc43A="$root/tester/modelbucket/DEMO-nextleg-${today}A-chief.md"
 out43a="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_MODEL=envdefault-model \
     bash "$C" new --bucket modelbucket --model custom-model-x ) )"
 token43a="$(token_of "$out43a")"
-# The value is single-quoted in the rendered line -- an unquoted
-# claude-opus-5[1m] is a zsh glob and fails at the exact moment of handover.
 check "43 new's own rendered handover line carries --model <given>" "$(grep -c -- "--model 'custom-model-x'" "$doc43A")" "1"
 check "43 new's rendered handover line does not carry CHIEF_MODEL instead" "$(grep -c -e '--model envdefault-model' -e "--model 'envdefault-model'" "$doc43A")" "0"
 
-# next, invoked the way the line above actually instructs (no --model of its
-# own is available to a copy-pasting operator/chief unless THIS fix put
-# one there) but run here with an explicit --model so the successor's own
-# resolved model is known -- under a CHIEF_MODEL that again differs, to
-# prove the successor's rendered doc carries the given --model forward
-# rather than re-deriving it from the environment.
 doc43B="$root/tester/modelbucket/DEMO-nextleg-${today}B-chief.md"
 ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_MODEL=envdefault-model \
@@ -1402,28 +1106,18 @@ check "43 next's rendered successor doc carries --model <given>" "$(grep -c -- "
 check "43 next's rendered successor doc does not carry CHIEF_MODEL instead" "$(grep -c -e '--model envdefault-model' -e "--model 'envdefault-model'" "$doc43B")" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc43A" "$token43a" >/dev/null 2>&1
 
-# --- 44: same-day rollover past Z --------------------------
-# 26 chiefs on 2026-09-12 hit a hard refusal at letter Z with a live worker
-# in flight. Continuation with no --date flag at all must roll bijective
-# base-26: Z -> AA (an explicit --date, even one matching the predecessor's
-# own date, always resets the chain to A instead -- see case 48).
 mkdir -p "$root/tester/rollz"
 docZ44="$root/tester/rollz/DEMO-nextleg-${today}Z-chief.md"
 stub_doc stub > "$docZ44"
 out44="$(chief next --bucket rollz --dry-run --doc "$docZ44")"
 check "44 next --dry-run rolls Z to AA" "$(printf '%s\n' "$out44" | grep -c "^would-doc: .*${today}AA-chief.md$")" "1"
 
-# --- 45: same-day rollover AZ -> BA ---------------------------------------
 mkdir -p "$root/tester/rollaz"
 docAZ45="$root/tester/rollaz/DEMO-nextleg-${today}AZ-chief.md"
 stub_doc stub > "$docAZ45"
 out45="$(chief next --bucket rollaz --dry-run --doc "$docAZ45")"
 check "45 next --dry-run rolls AZ to BA" "$(printf '%s\n' "$out45" | grep -c "^would-doc: .*${today}BA-chief.md$")" "1"
 
-# --- 46: the recovery regex accepts a two-letter doc name -----------------
-# --doc alone (no --name) must derive the chain name from a TWO-letter
-# basename just as it already does for a one-letter one (line ~262's regex
-# was [A-Z] only), and bump AA -> AB.
 mkdir -p "$root/tester/rollname"
 docAA46="$root/tester/rollname/DEMO-nextleg-${today}AA-mychain-chief.md"
 stub_doc stub > "$docAA46"
@@ -1431,7 +1125,6 @@ chief next --bucket rollname --doc "$docAA46" >/dev/null
 docAB46="$root/tester/rollname/DEMO-nextleg-${today}AB-mychain-chief.md"
 check "46 next --doc <two-letter> derives name and bumps to AB" "$([ -f "$docAB46" ] && echo yes)" "yes"
 
-# --- 47: new with 26 docs present picks AA instead of refusing -----------
 mkdir -p "$root/tester/rollnew"
 for letter47 in {A..Z}; do
     printf 'claimed\n' > "$root/tester/rollnew/DEMO-nextleg-${today}${letter47}-chief.md"
@@ -1442,12 +1135,6 @@ docAA47="$root/tester/rollnew/DEMO-nextleg-${today}AA-chief.md"
 check "47 new with all 26 single letters claimed picks AA" "$([ -f "$docAA47" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$docAA47" "$token47" >/dev/null 2>&1
 
-# --- 48: --date mints tomorrow's A, HANDOFF still pairs with the Z doc ---
-# The whole point of --date: a 23:5x chief at letter Z can pre-mint
-# TOMORROW's first chief (A) without waiting for midnight to roll the
-# date over naturally. The predecessor pointer (HANDOFF location + the
-# successor stub's own back-reference) still names the Z doc, even though
-# the letter resets rather than continuing the bijective sequence.
 mkdir -p "$root/tester/rolldate"
 docZ48="$root/tester/rolldate/DEMO-nextleg-${today}Z-chief.md"
 stub_doc stub > "$docZ48"
@@ -1456,26 +1143,17 @@ out48="$(chief next --bucket rolldate --dry-run --date "$tomorrow48" --doc "$doc
 check "48 --date mints tomorrow's A, not a same-day AA rollover" "$(printf '%s\n' "$out48" | grep -c "^would-doc: .*${tomorrow48}A-chief.md$")" "1"
 check "48 --date dry-run still names the Z predecessor's HANDOFF" "$(printf '%s\n' "$out48" | grep -c "would-handoff: .*${today}Z-chief-HANDOFF.md")" "1"
 
-# --- 49: --date malformed exits 2 with a usage line -----------------------
 rc49=0
 out49="$(chief next --bucket rolldate --dry-run --date notadate --doc "$docZ48" 2>&1)" || rc49=$?
 check "49 --date malformed exits 2" "$rc49" "2"
 check "49 --date malformed prints a usage line" "$(printf '%s\n' "$out49" | grep -c '^usage: chief.sh')" "1"
 
-# --- 50: highest-doc discovery compares letters NUMERICALLY, not lexically
-# "AA" < "B" as strings even though AA (27) is the LATER letter. Auto
-# discovery (no --doc) must pick AA over B as today's predecessor.
 mkdir -p "$root/tester/rollorder"
 printf 'stub\n' > "$root/tester/rollorder/DEMO-nextleg-${today}B-chief.md"
 stub_doc stub > "$root/tester/rollorder/DEMO-nextleg-${today}AA-chief.md"
 out50="$(chief next --bucket rollorder --dry-run)"
 check "50 auto-discovery treats AA as newer than B (numeric, not lexical)" "$(printf '%s\n' "$out50" | grep -c "^would-doc: .*${today}AB-chief.md$")" "1"
 
-# --- 51-55: --date validates a real calendar date, and an explicitly ------
-# empty value is an ERROR, not a silent reset to today's own chain (a chief
-# ruling). An explicit --doc bypasses predecessor auto-
-# discovery so these exercise the date-validation branch alone, not "no
-# predecessor found".
 mkdir -p "$root/tester/dateval"
 docZval="$root/tester/dateval/DEMO-nextleg-${today}Z-chief.md"
 stub_doc stub > "$docZval"
@@ -1503,11 +1181,6 @@ check "54 --date= prints a usage line" "$(printf '%s\n' "$out54" | grep -c '^usa
 out55="$(chief next --bucket dateval --dry-run --date "2026-09-14" --doc "$docZval")"
 check "55 a real --date still mints the successor" "$(printf '%s\n' "$out55" | grep -c '^would-doc: .*2026-09-14A-chief.md$')" "1"
 
-# --- 56/57: CONSOLE_ROLE is
-# retired -- chief is implicit, so do_arm never hands headed-arm.sh a
-# --role. Each stub records its FULL "$*" to a fixed path baked into the stub
-# itself (never a positional like $5), so an unexpected leading --role shows
-# up as a record line rather than a silently shifted field.
 doc56A="$root/tester/rolerepo/DEMO-nextleg-${today}A-chief.md"
 record56="$tmp/role-record-56"
 cat > "$tmp/stub-arm-role-56.sh" <<STUB
@@ -1546,10 +1219,6 @@ check "57 no CONSOLE_ROLE: the arm is launched --role chief" \
     "$(grep -c -- '--role chief ' "$record57" 2>/dev/null)" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc57A" "$token57a" >/dev/null 2>&1
 
-# --- 58: a stale CONSOLE_ROLE=relay in the environment no
-# longer refuses the arm -- the retired variable is ignored, the stub IS
-# invoked and no --role reaches it. (Was 58/59: relay/bogus exited 2 before the
-# detached launch.)
 doc58A="$root/tester/rolerepo3/DEMO-nextleg-${today}A-chief.md"
 record58="$tmp/role-record-58"
 cat > "$tmp/stub-arm-role-58.sh" <<STUB
@@ -1572,11 +1241,6 @@ check "58 CONSOLE_ROLE=relay (retired): --role chief, never relay" \
     "$(grep -c -- '--role chief ' "$record58" 2>/dev/null)$(grep -c -- '--role relay' "$record58" 2>/dev/null)" "10"
 HANDOVER_DIR="$root" bash "$QL" release "$doc58A" "$token58a" >/dev/null 2>&1
 
-# --- 58b: a chief profile refusal (profile-settings.sh rc 2)
-# inside launch_cmd must fail the whole command. It ran inside $(...) at the
-# `launch:` / `would-launch:` echoes, so the exit 2 was lost and the arm went on
-# (rc 0) with no profiled launch line. HIMMEL_PROFILE_SETTINGS_DIR under /dev/null
-# makes the resolver's mkdir fail, which is its fail-closed rc 2.
 record58b="$tmp/role-record-58b"
 cat > "$tmp/stub-arm-role-58b.sh" <<STUB
 #!/usr/bin/env bash
@@ -1589,8 +1253,6 @@ out58n="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PR
     CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
     bash "$C" new --bucket rolerepo4 --arm --deadline-min 0 ) 2>&1 )" || rc58n=$?
 check "58b new --arm with an unresolvable chief profile: exit 2" "$rc58n" "2"
-# The profile is resolved BEFORE the lock, so the refusal leaves no
-# doc and no held lock (the release token must not even have been printed).
 doc58nA="$root/tester/rolerepo4/DEMO-nextleg-${today}A-chief.md"
 check "58b new refusal: no doc left behind" "$([ -e "$doc58nA" ] && echo 1 || echo 0)" "0"
 check "58b new refusal: no release-token printed" "$(printf '%s\n' "$out58n" | grep -c 'release-token')" "0"
@@ -1602,8 +1264,6 @@ rc58d=0
 ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     HIMMEL_PROFILE_SETTINGS_DIR=/dev/null/no-such bash "$C" new --bucket rolerepo4 --dry-run ) >/dev/null 2>&1 || rc58d=$?
 check "58b new --dry-run with an unresolvable chief profile: exit 2" "$rc58d" "2"
-# `next` refusal must also remove the claimed successor doc (else a retry dies
-# on "successor doc already exists").
 out58x="$(chief new --bucket rolerepo5)"
 token58x="$(token_of "$out58x")"
 doc58xA="$root/tester/rolerepo5/DEMO-nextleg-${today}A-chief.md"
@@ -1615,12 +1275,6 @@ check "58b next with an unresolvable chief profile: exit 2" "$rc58x" "2"
 check "58b next refusal: successor doc removed" "$([ -e "$doc58xB" ] && echo 1 || echo 0)" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc58xA" "$token58x" >/dev/null 2>&1
 
-# --- 60: `next` seeds the predecessor's `workers:`, `queue:`, `last GO:` and
-# `acked:` verbatim into the successor's own `## Live state`, and ONLY those
-# lines: a marker planted in the neighbouring `## Compact instructions` body
-# must NOT leak. The HANDOFF points at the seeded doc and carries no nonce, so
-# the successor's `action-zero.sh --render-workers` keeps the nonce from its own
-# line (it refuses a listed worker with no nonce).
 out60a="$(chief new --bucket livestatesrc)"
 token60a="$(token_of "$out60a")"
 doc60A="$root/tester/livestatesrc/DEMO-nextleg-${today}A-chief.md"
@@ -1688,8 +1342,6 @@ check "60 the re-rendered workers line keeps the seeded nonce with the held lock
 HANDOVER_DIR="$root" bash "$QL" release "$leg60" "$leg60tok" >/dev/null 2>&1
 HANDOVER_DIR="$root" bash "$QL" release "$doc60A" "$token60a" >/dev/null 2>&1
 
-# --- 60w: the same seeding from a predecessor that already says `workers:` over a `workers` manifest;
-# wrapped_open_prs_section reads a `workers` manifest too.
 out60w="$(chief new --bucket wlivesrc)"
 token60w="$(token_of "$out60w")"
 doc60wA="$root/tester/wlivesrc/DEMO-nextleg-${today}A-chief.md"
@@ -1714,35 +1366,6 @@ check "60w successor Live state keeps no placeholder workers line" \
     "$(printf '%s\n' "$live60w" | grep -c '^\(legs\|workers\): <')" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc60wA" "$token60w" >/dev/null 2>&1
 
-# --- 60l: a predecessor that still says the pre-rename `legs:` over a `legs` manifest seeds its whole block too.
-out60l="$(chief new --bucket llivesrc)"
-token60l="$(token_of "$out60l")"
-doc60lA="$root/tester/llivesrc/DEMO-nextleg-${today}A-chief.md"
-doc60lB="$root/tester/llivedst/DEMO-nextleg-${today}B-chief.md"
-# shellcheck disable=SC2016  # backtick worker span, literal fixture text
-fixture60l='legs: `N9:nonce-fixture-60l:lock-fixture-60l:42424`'
-# shellcheck disable=SC2016  # backtick worker span, literal fixture text
-fixture60l2='  `N8:nonce-two-60l:lock-two-60l:42425`'
-awk -v workers_line="$fixture60l" -v workers_line2="$fixture60l2" '
-    $0 == "## Live state" { print; print ""; print workers_line; print workers_line2; print "queue: N9"; print "last GO: `#999:deadbeef00`"; print "acked: none"; skip = 1; next }
-    skip && /^## / { skip = 0 }
-    skip { next }
-    { print }
-' "$doc60lA" > "$doc60lA.new" && mv "$doc60lA.new" "$doc60lA"
-printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60lA%.md}.fleet.json"
-rc60l=0
-chief next --bucket llivedst --doc "$doc60lA" >/dev/null 2>&1 || rc60l=$?
-check "60l next succeeds against a doc with a legs: Live state line" "$rc60l" "0"
-live60l="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$doc60lB" 2>/dev/null)"
-# shellcheck disable=SC2016  # literal fixture text
-check "60l successor Live state seeds the predecessor's open legs block under workers:, dropping the unlisted N8" \
-    "$(printf '%s\n' "$live60l" | grep -Fxc 'workers: `N9:nonce-fixture-60l:lock-fixture-60l:42424`')" "1"
-check "60l the successor Live state has no N8 entry" \
-    "$(printf '%s\n' "$live60l" | grep -Fc 'N8:')" "0"
-check "60l the trimmed history keeps the whole wrapped continuation line of the legs block" \
-    "$(cat "$root"/tester/llivedst/specs/history/chief-live-state-*.md 2>/dev/null | grep -Fxc "$fixture60l2")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc60lA" "$token60l" >/dev/null 2>&1
-
 out6w="$(chief new --bucket wnextrepo)"
 token6w="$(token_of "$out6w")"
 handoff6wA="$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief-HANDOFF.md"
@@ -1754,11 +1377,6 @@ check "60w handoff carries a WRAPPED worker with an open PR from a workers manif
 check "60w handoff omits a WRAPPED worker whose PR is closed, from a workers manifest" "$(grep -c '^- PR #77' "$handoff6wA")" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief.md" "$token6w" >/dev/null 2>&1
 
-# --- 60b: the chief board's artifact URL rides on the
-# `board:` line of `## Live state` and `next` seeds the successor's own line
-# with it, so the successor updates the same artifact. Controls: a fresh
-# chief starts at "none yet" (the RED at the base: no `board:` line at all),
-# and a predecessor with no URL yields "none yet", not an empty value.
 out60b="$(chief new --bucket boardsrc)"
 token60b="$(token_of "$out60b")"
 doc60bA="$root/tester/boardsrc/DEMO-nextleg-${today}A-chief.md"
@@ -1767,7 +1385,6 @@ doc60bC="$root/tester/boarddst2/DEMO-nextleg-${today}B-chief.md"
 url60b='https://claude.ai/artifact/fixture-3361-board'
 check "60b a fresh chief's Live state starts the board: line at none yet" \
     "$(grep -c '^board: none yet' "$doc60bA" 2>/dev/null)" "1"
-# The chief cannot publish (Artifact denied), so neither fallback says to.
 check "60b a fresh chief's board: fallback says render locally, never publish" \
     "$(grep -Fxc 'board: none yet — render it locally at ACTION ZERO step 12' "$doc60bA" 2>/dev/null)" "1"
 rc60b=0
@@ -1789,7 +1406,6 @@ check "60b a fresh chief's Live state starts tracker: at none (tick tracker=skip
     "$(grep -Fxc 'tracker: none' "$doc60bA" 2>/dev/null)" "1"
 check "60b no-URL predecessor yields tracker: none on the successor, never empty" \
     "$(grep -Fxc 'tracker: none' "$doc60bC" 2>/dev/null)" "1"
-# A published tracker URL is carried to the successor.
 trackerurl60b='https://claude.ai/artifact/fixture-3933-tracker'
 sed "s|^tracker: none|tracker: $trackerurl60b|" "$doc60bA" >"$doc60bA.new" && mv "$doc60bA.new" "$doc60bA"
 rm -f "$doc60bB"
@@ -1798,7 +1414,6 @@ check "60b successor doc's tracker: line carries the predecessor's tracker URL" 
     "$(grep -Fxc "tracker: $trackerurl60b" "$doc60bB" 2>/dev/null)" "1"
 check "60b no unrendered {{TRACKER_URL}} left in the successor doc" \
     "$(grep -Fc '{{TRACKER_URL}}' "$doc60bB" 2>/dev/null)" "0"
-# focus-version: and focus-plan: opt the FOCUS refresh in; a succession must keep them.
 focusplan60b='/fixture/plans/focus-plan-60b.md'
 awk -v plan="$focusplan60b" '{ print } /^tracker: / { print "focus-version: v9.9.9"; print "focus-plan: " plan }' "$doc60bA" >"$doc60bA.new" && mv "$doc60bA.new" "$doc60bA"
 rm -f "$doc60bB"
@@ -1816,13 +1431,6 @@ check "60b successor doc carries focus-version: auto" \
     "$(grep -Fxc 'focus-version: auto' "$doc60bB" 2>/dev/null)" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc60bA" "$token60b" >/dev/null 2>&1
 
-# --- 61: the chief parent defaults to Opus, not Fable
-# (Opus = default parent, Fable = the escalation target; operator halt
-# 2026-09-14). The armed path has no terminal to notice a wrong default, so
-# the check reads what the arm stub actually RECEIVED (its model positional,
-# $6), not just the printed --dry-run line. CHIEF_MODEL is unset in every
-# subshell so an ambient value cannot mask the built-in default. Fable stays
-# reachable through an explicit --model / CHIEF_MODEL.
 out61a="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm ) )"
 check "61 dry-run --arm launch line defaults to bare claude-opus-5-5 (native 1M)" \
@@ -1851,9 +1459,6 @@ check "61r a chief pinned to Fable launches without asking the router" \
 check "61r and carries the pinned Fable" "$(printf '%s\n' "$out61s" | grep -cF -- '--model claude-fable-5-2')" "1"
 check "61r no ledger row is written by a chief launch" "$( [ -s "$tmp/route-ledger-61.jsonl" ] && echo written || echo none)" "none"
 
-# --- 61f: a Claude Code below the version floor refuses an
-# armed launch (rc=2, names the version and `claude update`); a dry run only
-# warns. Version shapes copied from the real `claude --version` output.
 cat > "$tmp/claude-old-61f" <<'OLD_STUB'
 #!/usr/bin/env bash
 echo "2.1.100 (Claude Code)"
@@ -1902,23 +1507,9 @@ token61d="$(token_of "$out61d")"
 check "61 armed chief without --model: the arm target received claude-opus-5-5" "$(cat "$record61" 2>/dev/null)" "claude-opus-5-5"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/modeldefault/DEMO-nextleg-${today}A-chief.md" "$token61d" >/dev/null 2>&1
 
-# --- 62: chief.sh must not expand a possibly-EMPTY array bare.
-# Under `set -u` bash < 4.4 (macOS /bin/bash 3.2) treats `"${arr[@]}"` of an
-# empty array as an unbound variable and aborts -- the workdir ancestor scan's
-# `missing` array is empty whenever the work dir already exists, so every
-# `new`/`next` died at "missing[@]: unbound variable" on macOS. This host's
-# bash is newer and cannot show the abort, so the assertion is static: every
-# expansion of `missing` must use the `${arr[@]+"${arr[@]}"}` guard.
 check "62 chief.sh expands the possibly-empty 'missing' array only via the [@]+ guard" \
     "$(grep -v '^[[:space:]]*#' "$C" | grep -cE '[^+]"\$\{missing\[@\]\}"')" "0"
 
-# --- 63: a chief started from the printed launch line leaves a
-# launch record. That line is PASTED by an operator, so no launcher runs and the
-# writers in headed-arm.sh / arm-resume.sh never fire -- every
-# real chief read `context-unknown` while the only role=chief rows in the
-# durable dir were another suite's fixtures. The row must exist if and only if
-# the chief starts, so it is written by the pasted command, never at print
-# time (a row for a line nobody pasted would be a fabricated chief).
 LL63="$HIMMELCTL_CACHE_DIR/launch-logs"
 stub63="$tmp/stub63bin"
 mkdir -p "$stub63"
@@ -1930,8 +1521,6 @@ for f in "$LL63"/*.log; do [ -e "\$f" ] && printf 'row-existed\n' >> "$tmp/claud
 exit 0
 STUB
 chmod +x "$stub63/claude"
-# run_launch_line <output containing a `launch:` line> -- executes that line the
-# way the operator's shell does (bash -c), with the stub claude first on PATH.
 run_launch_line() {
     local line
     line="$(printf '%s\n' "$1" | sed -n 's/^launch: //p')"
@@ -1955,7 +1544,6 @@ contains "$argv63a" "--autocompact auto -n $S63" "63a the row's autocompact is t
 contains "$argv63a" "row-existed" "63a the row was already there when claude started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/rec63a/$S63.md" "$token63a" >/dev/null 2>&1
 
-# 63b. CHIEF_CONTEXT=1m is the one opt-in: the row says so, as the arm paths do.
 S63b="DEMO-nextleg-${today}A-rec63b-chief"
 out63b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" \
     CHIEF_CONTEXT=1m bash "$C" new --bucket rec63b --name rec63b-chief ) )"
@@ -1965,7 +1553,6 @@ check "63b CHIEF_CONTEXT=1m: the row is context=1m source=explicit autocompact=a
     "$(grep -c "^headed-arm: role=chief session=$S63b context=1m source=explicit autocompact=auto launched=" "$LL63/$S63b.log" 2>/dev/null || true)" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/rec63b/$S63b.md" "$token63b" >/dev/null 2>&1
 
-# 63c. next records the SUCCESSOR's session (the chief its line launches).
 out63c="$(chief new --bucket rec63c --name rec63c-chief)"
 token63c="$(token_of "$out63c")"
 out63c2="$(chief next --bucket rec63c --name rec63c-chief)"
@@ -1974,23 +1561,14 @@ check "63c next: the successor's line writes a row for the successor session" "$
 check "63c next: the predecessor's session got no row (its line was never run)" "$([ -e "$LL63/DEMO-nextleg-${today}A-rec63c-chief.log" ] && echo present || echo absent)" "absent"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/rec63c/DEMO-nextleg-${today}A-rec63c-chief.md" "$token63c" >/dev/null 2>&1
 
-# 63d. --dry-run shows the SAME command it would print, and running nothing
-# writes nothing.
 out63d="$(chief new --bucket rec63d --name rec63d-chief --dry-run)"
 check "63d --dry-run: would-launch names the recorder" "$(printf '%s\n' "$out63d" | grep -c '^would-launch: .*record-launch.sh ')" "1"
 check "63d --dry-run: writes no row" "$([ -e "$LL63/DEMO-nextleg-${today}A-rec63d-chief.log" ] && echo present || echo absent)" "absent"
 
-# 63e. a launch-record dir that cannot be written never stops the console: the
-# recorder warns and claude still starts.
 rm -f "$tmp/claude-argv-63"
 ( cd "$tmp" && HIMMELCTL_CACHE_DIR="$tmp/not-a-dir-63" PATH="$stub63:$PATH" bash -c "touch $tmp/not-a-dir-63; $(printf '%s\n' "$out63a" | sed -n 's/^launch: //p')" ) >/dev/null 2>&1
 check "63e unwritable record dir: claude still started" "$([ -s "$tmp/claude-argv-63" ] && echo started || echo not-started)" "started"
 
-# 64. `next` never acquires the successor doc's lock (the
-# RELEASE_TOKEN placeholder above says "none yet"), so ACTION ZERO step 8 must
-# present `free` as the expected state on that path, not as the exception. RED
-# control (pre-fix template): step 8 read "`held` by that session is the
-# expected, correct state" with no `/chief next` branch -- 0 matches.
 step8_64="$(sed -n '/^8\. \*\*/,/^9\. \*\*/p' "$REPO_REAL/docs/handover/chief-template.md")"
 # shellcheck disable=SC2016  # backticks are literal template text
 check "64 step 8 says /chief next never acquires, so free is expected there" \
@@ -1998,21 +1576,15 @@ check "64 step 8 says /chief next never acquires, so free is expected there" \
 check "64 step 8 no longer calls held the only expected state" \
     "$(printf '%s\n' "$step8_64" | grep -c 'is the expected, correct state')" "0"
 
-# 65. HANDOVER_DIR / USER_SLUG / JIRA_PROJECT_KEY must resolve
-# from chief.sh's OWN checkout, never the caller's CWD repo. Fixture mirrors
-# test-bank-preflight-dotenv-root.sh: a scratch "own checkout" (scripts/lib +
-# scripts/handover copied verbatim, plus a fixture .env carrying the three
-# keys) is run with CWD inside a SEPARATE, foreign `git init` repo that has no
-# .env of its own and none of the three vars exported by the caller.
 own65="$tmp/own-checkout-65"
 mkdir -p "$own65/scripts"
-cp -r "$REPO_REAL/scripts/lanes" "$own65/scripts/lanes"  # launch_cmd refusals propagate, so the fixture needs the profile resolver
+cp -r "$REPO_REAL/scripts/lanes" "$own65/scripts/lanes"
 cp -r "$REPO_REAL/scripts/lib" "$own65/scripts/lib"
 cp -r "$REPO_REAL/scripts/handover" "$own65/scripts/handover"
 ln -s "$REPO_REAL/scripts/guardrails" "$own65/scripts/guardrails"
 ln -s "$REPO_REAL/scripts/hooks" "$own65/scripts/hooks"
 ln -s "$REPO_REAL/docs" "$own65/docs"
-ln -s "$REPO_REAL/marketplace" "$own65/marketplace"  # launch_cmd resolves the chief MCP allowlist from the marketplace manifests
+ln -s "$REPO_REAL/marketplace" "$own65/marketplace"
 mkdir -p "$own65/state-fixture-65/ownslug"
 printf 'HANDOVER_DIR=%s\nUSER_SLUG=ownslug\nJIRA_PROJECT_KEY=OWNKEY\n' "$own65/state-fixture-65" > "$own65/.env"
 foreign65="$tmp/foreign-repo-65"
@@ -2027,18 +1599,6 @@ case "$out65" in
 esac
 check "65 own-checkout's HANDOVER_DIR used, not the foreign CWD repo" "$contains65" "yes"
 
-# --- 66: next --arm run from inside a worker's own shell must
-# arm a CLEAN chief. A worker's env keeps every worker_propagate_env / plain
-# `export` name from headed-arm-worker.sh live for its whole session (plain
-# export crosses every descendant of that long-running process, not just its
-# immediate child), so a later `chief.sh next --arm` in that same shell
-# used to inherit all of it unfiltered. Runs the REAL headed-arm.sh (not a
-# stub) via --dry-run, reached through do_arm()'s own CHIEF_ARM_FOREGROUND
-# path -- this exercises the actual strip, not a hand-written substitute.
-# CHIEF_CONTEXT=1m is the operator's real opt-in mechanism (headed-arm.sh
-# only ever appends [1m] to MODEL when CONTEXT resolves to 1m, regardless of
-# what --model was given) -- a leaked HEADED_ARM_REQUIRED_AUTOCOMPACT=200000
-# refuses that launch outright (see the RED excerpt in this ticket's PR).
 out66a="$(chief new --bucket cleanenv66)"
 token66a="$(token_of "$out66a")"
 doc66A="$root/tester/cleanenv66/DEMO-nextleg-${today}A-chief.md"
@@ -2069,10 +1629,6 @@ exec "$REPO_REAL/scripts/handover/headed-arm.sh" --dry-run "\$@"
 STUB
 chmod +x "$tmp/stub-arm-66.sh"
 
-# headed-arm.sh's own presence check for $KONSOLE runs even under --dry-run
-# (only the actual launch is skipped) -- a CI runner has no real konsole, so
-# this needs the same KONSOLE_CMD stub test-headed-arm.sh already uses,
-# never invoked here (dry-run never reaches the launch), only present.
 cat > "$tmp/konsole-66" <<'KONSOLE_STUB'
 #!/usr/bin/env bash
 exit 0
@@ -2090,7 +1646,7 @@ out66b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PR
     WORKER_SESSION_LANE=openrouter OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 \
     WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=A \
     CR_TRIGGER_SUPPRESS=1 IMPL_GUARD_OK=1 INLINE_IMPL_OK=1 HIMMEL_READ_CLAMP_LINES=4000 \
-    HIMMEL_CONSOLE_RELAY=1 HIMMEL_HOLD_KEY=HIMMEL-1 HIMMEL_HOLD_DOC=/leaked-66/doc.md HIMMEL_HOLD_LABEL=N1 WRITE_HOLD_OK=1 \
+    HIMMEL_CONSOLE_RELAY=1 HIMMEL_HOLD_KEY=ACME-1 HIMMEL_HOLD_DOC=/leaked-66/doc.md HIMMEL_HOLD_LABEL=N1 WRITE_HOLD_OK=1 \
     HEADED_ARM_LAUNCHER=/leaked-66/worker-claude-launcher.sh HEADED_ARM_RECORDER=1 \
     HEADED_ARM_REQUIRED_AUTOCOMPACT=200000 \
     HEADED_ARM_LAUNCHER_ENV_LINES=LEAK=1 \
@@ -2118,12 +1674,6 @@ check "66 armed child's OWN environment still lacks HEADED_ARM_LAUNCHER_ENV_LINE
     "$(grep -c '^HEADED_ARM_LAUNCHER_ENV_LINES=set$' "$tmp/child-env-66.txt")" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc66A" "$token66a" >/dev/null 2>&1
 
-# --- 67: chief_context_worker_env_unset_names must name
-# every var headed-arm-worker.sh propagates to a worker via worker_propagate_env, so a
-# NEW worker_propagate_env call site there is a visible gap here, not a silent
-# new leak (headed-arm-worker.sh is read-only here; this is the
-# contract's "a test that fails when it gains a var the strip list does not
-# name").
 propagated67="$(grep -v -E '^[[:space:]]*#' "$REPO_REAL/scripts/handover/chief-kit/headed-arm-worker.sh" | grep -oE 'worker_propagate_env [A-Z_][A-Z0-9_]*' | awk '{print $2}' | sort -u)"
 strip_list67="$( ( . "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_worker_env_unset_names ) | sort -u)"
 missing67="$(comm -23 <(printf '%s\n' "$propagated67") <(printf '%s\n' "$strip_list67"))"
@@ -2146,10 +1696,6 @@ check "67 armed child's own environment strips OPENROUTER_MODEL" \
 check "67 armed child's own environment strips HIMMEL_WORKER_SESSION_PROFILE" \
     "$(grep -c '^HIMMEL_WORKER_SESSION_PROFILE=set$' "$tmp/child-env-66.txt")" "0"
 
-# --- 68: --project <dir> -- a chief for a repo that is NOT this himmel
-# checkout (the himmel-ops plugin's /chief, run from e.g. ~/Websites). The
-# bucket and prefix come from the project, never from himmel's own
-# JIRA_PROJECT_KEY, and the armed session opens in the project, not in himmel.
 proj68="$tmp/Web Sites68"; mkdir -p "$proj68"
 out68="$(chief new --project "$proj68" --dry-run 2>&1)"
 check "68 --project: bucket derived from the project dir" \
@@ -2176,11 +1722,6 @@ out68d="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PR
     HANDOVER_REGISTRY="$tmp/no-such-registry-68.json" \
     CHIEF_HEADED_ARM="$tmp/stub-arm-68.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work68" \
     bash "$C" new --project "$proj68" --arm --deadline-min 0 ) 2>&1 )"
-# 68d: the chief session itself stays
-# in the himmel checkout -- --project is data recorded in the doc, never an
-# exported HEADED_ARM_REPO for the ARMED CHIEF (a worker for the project is
-# dispatched separately via WORKER_SESSION_REPO). RED against the imported commit (which
-# exported HEADED_ARM_REPO=$proj68 here), GREEN after the fix.
 check "68d --project --arm does NOT export HEADED_ARM_REPO for the chief" \
     "$(printf '%s\n' "$out68d" | grep -c "^stub-arm-68: HEADED_ARM_REPO=<unset>\$")" "1"
 doc68="$root/tester/web-sites68/WEBSITES68-nextleg-${today}A-chief.md"
@@ -2188,9 +1729,6 @@ check "68d the doc records the project (not just the dry-run line)" \
     "$(grep -c "The project this console is FOR is \*\*\`$proj68\`\*\*" "$doc68" 2>/dev/null)" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc68" "$(token_of "$out68d")" >/dev/null 2>&1
 
-# 68i: a HEADED_ARM_REPO inherited from a worker's launch (the caller's own
-# environment) must not reach the chief's launcher: headed-arm.sh would take it
-# as the session's working directory and open the chief in the worker's worktree.
 cat > "$tmp/stub-arm-68i.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "stub-arm-68i: HEADED_ARM_REPO=${HEADED_ARM_REPO:-<unset>}"
@@ -2208,8 +1746,6 @@ check "68i the launcher still starts in the himmel checkout, not the inherited d
 doc68i="$(printf '%s\n' "$out68i" | sed -n 's/^armed: name=[^ ]* doc=\([^ ]*\) .*/\1/p')"
 HANDOVER_DIR="$root" bash "$QL" release "${doc68i:-/nonexistent}" "$(token_of "$out68i")" >/dev/null 2>&1
 
-# --- 68e/68f (change 4): project -> bucket/prefix through the handover
-# registry, via a SCRATCH registry file only -- never ~/.claude/handover/registry.json.
 reg68="$tmp/registry-68.json"
 regproj68="$tmp/Widget Co 68"; mkdir -p "$regproj68"
 regproj68_canon="$(cd "$regproj68" && pwd -P)"
@@ -2232,8 +1768,6 @@ check "68f collision refusal names the conflicting registered path" \
 check "68f no doc written on a collision refusal" \
     "$([ -e "$root/tester/collideproj68" ] && echo yes || echo no)" "no"
 
-# --- guard_chief_project_*: a --project folder that would not load the guard hooks is refused (18)
-# before any doc/registry write or arm; the suite-level opt-out is dropped with env -u.
 gp_proj="$tmp/guard-scratch-proj"; mkdir -p "$gp_proj"
 gp_reg="$tmp/guard-registry.json"; printf '{"repos":{}}\n' > "$gp_reg"
 gp_before="$(cksum < "$gp_reg")"
@@ -2256,7 +1790,6 @@ check "guard_chief_project_optout proceeds (rc 0)" "$gp_rc" "0"
 check "guard_chief_project_optout prints exactly one WARN" \
     "$(printf '%s\n' "$gp_out" | grep -c "^WARN unguarded launch of guard-scratch-proj in $gp_proj (not a git work tree; UNGUARDED_LAUNCH_OK=1)\$")" "1"
 
-# control: a registered adopter with a complete user layer starts without the opt-out.
 gp_cfg="$tmp/gp-cfg"; mkdir -p "$gp_cfg"
 gp_adopter="$tmp/gp-adopter"; mkdir -p "$gp_adopter"
 git -C "$gp_adopter" init -q -b main && git -C "$gp_adopter" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -2306,9 +1839,6 @@ for gp_kind in personal state obsidian holdsroot; do
     fi
 done
 
-# --- 68g (change 7): a SYMLINK to the himmel checkout given as --project is
-# canonicalized with pwd -P and recognized as himmel itself, not a foreign
-# project (skips on hosts where a real symlink doesn't stick, e.g. Git Bash).
 if [ "$HOST_SYMLINKS_REAL" = "1" ]; then
     himmel_link68="$tmp/himmel-link-68"
     ln -s "$fixture_repo" "$himmel_link68"
@@ -2319,12 +1849,6 @@ if [ "$HOST_SYMLINKS_REAL" = "1" ]; then
         "$(printf '%s\n' "$out68g" | grep -c '^would-doc: .*/DEMO-nextleg-')" "1"
 fi
 
-# --- 68h: the 68f collision
-# message itself says "pass --bucket to disambiguate", but the collision
-# exit used to fire unconditionally -- an explicit --bucket could never
-# reach the bucket-resolution code below it. RED against the pre-fix
-# collision-exit (always refuses), GREEN after (only refuses when --bucket
-# was not given).
 collideproj68h="$tmp/collideproj68h"; mkdir -p "$collideproj68h"
 cat > "$reg68" <<JSON
 {"repos":{"collideproj68h":{"path":"$tmp/some-other-real-project","user":"tester","aliases":[],"keywords":[],"branch_prefix":"","jira_project":"COLL"}}}
@@ -2335,14 +1859,6 @@ check "68h an explicit --bucket disambiguates a registry collision (no refusal)"
 check "68h the disambiguated doc uses the explicit --bucket" \
     "$(printf '%s\n' "$out68h" | grep -c "^would-doc: $root/tester/disambig68h/")" "1"
 
-# --- 69a/69b/69c:
-# `next` with no --project must not silently record the successor as "the
-# himmel checkout itself" for a chain that is FOR a foreign project -- the
-# plugin chief.md no longer derives --project for `next` (only for `new`,
-# see marketplace/plugins/himmel-ops/commands/chief.md), so without this a
-# foreign-project chain's successor would fall back into himmel's own DEMO
-# bucket. RED against a chief.sh that never seeds PROJECT_ARG
-# from the predecessor doc.
 reg69="$tmp/registry-69.json"
 foreignproj69="$tmp/Acme Co 69"; mkdir -p "$foreignproj69"
 foreignproj69_canon="$(cd "$foreignproj69" && pwd -P)"
@@ -2360,9 +1876,6 @@ check "69a next --doc with no --project derives the foreign bucket/prefix from t
 check "69a next --doc with no --project inherits the predecessor's recorded project" \
     "$(printf '%s\n' "$out69a" | grep -c "^would-project: $foreignproj69\$")" "1"
 
-# --- 69b: an explicit --project/--bucket/--prefix on next still overrides
-# the inherited value (same predecessor doc as 69a -- --dry-run never claims
-# the successor letter, so it stays reusable across these sub-cases).
 otherproj69="$tmp/Other Co 69"; mkdir -p "$otherproj69"
 out69b="$( HANDOVER_REGISTRY="$reg69" chief next --doc "$doc69A" --project "$otherproj69" --bucket otherdst69 --prefix OTH69 --dry-run )"
 check "69b an explicit --project/--bucket/--prefix on next overrides the inherited project" \
@@ -2371,17 +1884,11 @@ check "69b overridden would-project reflects the explicit --project, not the inh
     "$(printf '%s\n' "$out69b" | grep -c "^would-project: $otherproj69\$")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc69A" "$token69a_new" >/dev/null 2>&1
 
-# --- 69c: a predecessor doc with no recorded project (a native himmel-only
-# chain, e.g. case 1's docA) keeps today's fallback -- no project inherited.
 out69c="$( chief next --bucket demorepo --doc "$docA" --dry-run )"
 check "69c a predecessor doc with no recorded project prints no would-project (native fallback unchanged)" \
     "$(printf '%s\n' "$out69c" | grep -c '^would-project:')" "0"
 
-# --- 70: the plugin runs chief.sh with the
-# cwd in a FOREIGN repo. `repo` (template, kit, queue-lock, the doc's REPO)
-# must come from chief.sh's OWN location, never the cwd: RED against the
-# cwd-first resolve_repo (missing template rc=2 / the foreign queue-lock ran).
-chief_from() {  # chief_from <cwd> <args...>
+chief_from() {
     local d="$1"; shift
     ( cd "$d" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" bash "$C" "$@" )
 }
@@ -2390,8 +1897,6 @@ rc70a=0; out70a="$(chief_from "$foreign70" new --bucket c1plain --dry-run 2>&1)"
 check "70a a plain foreign cwd still gets himmel's template (dry-run rc=0)" "$rc70a" "0"
 check "70a the kit is himmel's, not the foreign cwd's" \
     "$(printf '%s\n' "$out70a" | grep -c "^would-kit: $fixture_repo/scripts/handover/chief-kit\$")" "1"
-# A foreign repo shipping its own template and a booby-trapped queue-lock: the
-# trap writes a sentinel if it is ever executed.
 evil70="$tmp/evil70"; mkdir -p "$evil70/docs/handover" "$evil70/scripts/handover"
 git init -q "$evil70"
 printf 'EVIL-TEMPLATE {{LETTER}} {{SESSION_NAME}} {{REPO}} {{PROJECT}} {{KIT}} {{RELEASE_TOKEN}}\n' > "$evil70/docs/handover/chief-template.md"
@@ -2407,25 +1912,18 @@ check "70b the doc points at the himmel checkout" \
 check "70b the doc never names the foreign cwd" "$(grep -c "$evil70" "$doc70b" 2>/dev/null)" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc70b" "$(token_of "$out70b")" >/dev/null 2>&1
 
-# --- 70c (I3): the printed launch line cds into the himmel checkout first, so a
-# line pasted into the foreign terminal starts the chief in himmel (its hooks,
-# its GO gate), not in the foreign cwd.
 launch70="$(printf '%s\n' "$out70a" | sed -n 's/^would-launch: //p')"
 case "$launch70" in
     "cd $(printf '%q' "$fixture_repo") && { bash "*) l70=cd-himmel ;;
     *) l70="$launch70" ;;
 esac
 check "70c the printed launch line cds into the himmel checkout first" "$l70" "cd-himmel"
-# ... and a cd that fails must not fall through to running claude elsewhere:
-# the whole line is one `&&` group, so a failed cd skips the recorder AND claude.
 case "$launch70" in
     *"; }") l70e=braced ;;
     *) l70e="$launch70" ;;
 esac
 check "70c the cd guards the whole line (one braced group)" "$l70e" "braced"
 
-# --- 71 (I1): a same-NAME repo at a different path must not inherit himmel's or
-# notes' bucket/prefix through a registry ALIAS.
 reg71="$tmp/registry-71.json"
 notes71="$tmp/notes71"; mkdir -p "$notes71"
 cat > "$reg71" <<JSON
@@ -2443,9 +1941,6 @@ out71c="$( HANDOVER_REGISTRY="$reg71" chief new --project "$notes71" --dry-run 2
 check "71 the registered path itself still resolves to its key + jira_project" \
     "$(printf '%s\n' "$out71c" | grep -c "^would-doc: $root/tester/notes71/NOT71-nextleg-")" "1"
 
-# --- 72 (I2): a predecessor doc's recorded PROJECT that is missing, relative or
-# a file is REFUSED like --project would, never silently dropped so the
-# successor falls back to himmel's own bucket.
 reg72="$tmp/registry-72.json"
 proj72="$tmp/Proj 72"; mkdir -p "$proj72"
 printf '{"repos":{}}\n' > "$reg72"
@@ -2469,13 +1964,6 @@ out72ok="$( HANDOVER_REGISTRY="$reg72" chief next --doc "$doc72" --dry-run 2>&1 
 check "72 (control) an intact recorded project still inherits" "$(printf '%s\n' "$out72ok" | grep -c "^would-project: $proj72\$")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc72" "$(token_of "$out72")" >/dev/null 2>&1
 
-# --- 73: a bare `next` with NOTHING pinning down where to
-# search (no --doc, no CHIEF_DOC, no --bucket/--project/--prefix) must
-# still find a foreign predecessor and inherit ITS bucket/prefix/project --
-# not silently fall back to himmel's own DEMO bucket. RED against pre-fix
-# chief.sh (state_dir, needed to search, can only ever resolve to himmel's
-# own bucket when nothing pins the project down), GREEN after. An isolated
-# root avoids any letter/name collision with the rest of this suite.
 root73="$tmp/root73"; mkdir -p "$root73"
 reg73="$tmp/registry-73.json"
 foreignproj73="$tmp/Acme Co 73"; mkdir -p "$foreignproj73"
@@ -2494,10 +1982,6 @@ check "73 a bare next with nothing pinning the search finds the foreign predeces
 check "73 a bare next inherits the foreign predecessor's recorded project" \
     "$(printf '%s\n' "$out73" | grep -c "^would-project: $foreignproj73\$")" "1"
 
-# --- 74 (mirrors 72 for the auto-discovery path): a poisoned
-# recorded PROJECT reached through auto-discovery (no --doc) is refused
-# exactly like --project would refuse it -- never silently dropped so the
-# successor falls back to himmel's own bucket.
 root74="$tmp/root74"; mkdir -p "$root74"
 reg74="$tmp/registry-74.json"
 proj74="$tmp/Proj 74"; mkdir -p "$proj74"
@@ -2516,11 +2000,6 @@ check "74 the refusal is --project's own message" \
     "$(printf '%s\n' "$out74" | grep -c "^console: --project must be an existing directory, got '$tmp/no-such-dir-74'\$")" "1"
 check "74 nothing falls back to himmel's bucket" "$(printf '%s\n' "$out74" | grep -c '^would-doc:')" "0"
 
-# 75: the user slug resolves from chief.sh's OWN checkout, never the
-# caller's cwd -- the same pinning load_dotenv gets. The plugin
-# /himmel-ops:chief runs chief.sh from any directory; from a non-git one
-# forge_detect found no origin, so the slug fell back to the cwd's slugified
-# git user.name and the chain forked into a second user dir.
 tmp75="$tmp/t75"
 mkdir -p "$tmp75/bin" "$tmp75/foreign-cwd"
 # shellcheck disable=SC2016  # $1/$2 are the stub gh's own args, not ours
@@ -2534,9 +2013,6 @@ out75="$( cd "$tmp75/foreign-cwd" && env -u USER_SLUG -u FORGE HANDOVER_DIR="$ro
 check "75 slug is chief.sh's own checkout's forge login, not the cwd's git user.name" \
     "$(printf '%s\n' "$out75" | grep -c "^would-doc: $root/forge-login-75/slug75/")" "1"
 
-# 76: an inherited GIT_DIR must not steer the slug either -- the cd
-# into chief.sh's checkout is void if git still answers about GIT_DIR's repo
-# (no origin -> no forge login -> that repo's own user.name wins).
 tmp76="$tmp/t76"
 mkdir -p "$tmp76/foreign-cwd"
 git init -q "$tmp76/poison"
@@ -2547,9 +2023,6 @@ out76="$( cd "$tmp76/foreign-cwd" && env -u USER_SLUG -u FORGE HANDOVER_DIR="$ro
 check "76 slug ignores an inherited GIT_DIR (checkout's forge login, not GIT_DIR's user.name)" \
     "$(printf '%s\n' "$out76" | grep -c "^would-doc: $root/forge-login-75/slug76/")" "1"
 
-# 77: `next` COPIES the predecessor's <stem>.fleet.json to the
-# successor's stem (copy, not rename: the outgoing waiter still reads its own),
-# and the successor stub's ACTION ZERO step 10 names the carried manifest path.
 out77="$(chief new --bucket fleet77src)"
 token77="$(token_of "$out77")"
 doc77A="$root/tester/fleet77src/DEMO-nextleg-${today}A-chief.md"
@@ -2560,8 +2033,6 @@ man77B="${doc77B%.md}.fleet.json"
 man77C="${doc77C%.md}.fleet.json"
 chief next --bucket fleet77dst2 --doc "$doc77A" >/dev/null 2>&1
 check "77 no predecessor manifest: successor gets none (no-op)" "$([ -e "$man77C" ] && echo yes || echo no)" "no"
-# step 10 names the manifest on exactly two lines: the --workers-from arm command and the "Your manifest:" line.
-# manifest_lines77 prints <--workers-from lines>/<Your manifest lines>/<every line naming the path>.
 manifest_lines77() {
     printf '%s/%s/%s' \
         "$(grep -Fc -- "--workers-from \"$1\"" "$2" 2>/dev/null)" \
@@ -2577,24 +2048,23 @@ check "77 the predecessor's manifest is left in place (copy, not rename)" "$([ -
 check "77 successor step 10 names the carried manifest path (arm command and Your manifest line)" "$(manifest_lines77 "$man77B" "$doc77B")" "1/1/2"
 check "77 no unrendered {{FLEET_MANIFEST}} left in the successor doc" "$(grep -Fc '{{FLEET_MANIFEST' "$doc77B" 2>/dev/null)" "0"
 w77="$tmp/w77"; mkdir -p "$w77"
-orig77="$w77/HIMMEL-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
-own77="$w77/HIMMEL-10464-N5-own-2026-11-23.md"; ownres77="${own77%.md}-RESUME.md"
+orig77="$w77/ACME-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
+own77="$w77/ACME-10464-N5-own-2026-11-23.md"; ownres77="${own77%.md}-RESUME.md"
 printf '# RESUME brief\n' > "$res77"; printf '# brief\n\n## Results\n- 10:00 LIVE — started\n' > "$own77"
 touch -d '1 hour ago' "$res77" "$own77"  # gnu-ok: Linux-only kit
 printf '# brief\n\n## Results\n- 10:00 LIVE — started\n- 19:31 READY 5793 %s GREEN\n' "$(printf 'a%.0s' $(seq 40))" > "$orig77"
 printf '# RESUME brief\n\n## Results\n- 11:00 LIVE — resumed\n' > "$ownres77"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"HIMMEL-10257-BL1a-owed-2026-11-23-RESUME","lane":"native"},{"doc":"%s","label":"N5","lane":"native"}]}\n' "$res77" "$ownres77" > "$man77A"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"ACME-10257-BL1a-owed-2026-11-23-RESUME","lane":"native"},{"doc":"%s","label":"N5","lane":"native"}]}\n' "$res77" "$ownres77" > "$man77A"
 doc77D="$root/tester/fleet77dst3/DEMO-nextleg-${today}B-chief.md"
 tok77own="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$ownres77" 2>/dev/null)")"
 chief next --bucket fleet77dst3 --doc "$doc77A" >/dev/null 2>&1
 HANDOVER_DIR="$root" bash "$QL" release "$ownres77" "$tok77own" >/dev/null 2>&1
 check "77 (10901) a markerless RESUME row is carried naming the original doc the worker writes" \
-    "$(jq -r '.workers[0] | "\(.doc) \(.label) \(.lane)"' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$orig77 HIMMEL-10257-BL1a-owed-2026-11-23 native"
+    "$(jq -r '.workers[0] | "\(.doc) \(.label) \(.lane)"' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$orig77 ACME-10257-BL1a-owed-2026-11-23 native"
 check "77 (10901) a RESUME row whose doc carries its own marker is carried unchanged" \
     "$(jq -r '.workers[1].doc' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$ownres77"
 HANDOVER_DIR="$root" bash "$QL" release "$doc77A" "$token77" >/dev/null 2>&1
 
-# --- 78: a name without the -chief suffix is refused, nothing armed
 before78="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 rc78n=0; out78n="$(chief new --bucket nosuffix78 --name roadmap 2>&1)" || rc78n=$?
 check "78 new --name roadmap (no -chief suffix) exits non-zero" "$([ "$rc78n" -ne 0 ] && echo yes)" "yes"

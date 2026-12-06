@@ -20,8 +20,6 @@ PAGE=$REPO/docs/setup/remote-setup.md
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/guide-lint.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-# extract_blocks <page> <dir>: writes <dir>/block-NNN (the block text), <dir>/block-NNN.meta
-# ("<line the block starts on><TAB><language tag>") and <dir>/error when a fence is never closed.
 extract_blocks() {
     awk -v out="$2" '
         /^[[:space:]]*```/ {
@@ -46,7 +44,6 @@ extract_blocks() {
     ' "$1"
 }
 
-# lint_page <page>: prints one line per finding; returns 1 when there is any.
 lint_page() {
     local page=$1 dir findings=0 meta file start lang sh hits ln rest s
     dir=$(mktemp -d "$WORK/lint.XXXXXX") || return 2
@@ -91,7 +88,6 @@ lint_page() {
     [ "$findings" -eq 0 ]
 }
 
-# done_lines <page>: the DONE lines inside text blocks.
 done_lines() {
     local dir meta file lang
     dir=$(mktemp -d "$WORK/done.XXXXXX") || return 2
@@ -105,7 +101,6 @@ done_lines() {
     done
 }
 
-# helper_done_regexes: one anchored regex per rs_done template in remote-setup.sh.
 helper_done_regexes() {
     local tpl
     grep -o 'rs_done "[^"]*"' "$HERE/remote-setup.sh" | sed 's/^rs_done "//; s/"$//' | while IFS= read -r tpl; do
@@ -113,7 +108,6 @@ helper_done_regexes() {
     done
 }
 
-# line_matches_helper <regexes> <line>: 0 when the line matches any regex.
 line_matches_helper() {
     local re
     while IFS= read -r re; do
@@ -125,14 +119,11 @@ EOF
     return 1
 }
 
-# ── the self-tests ──────────────────────────────────────────────────────
-
 PASS=0
 FAILN=0
 ok() { PASS=$((PASS + 1)); printf 'ok: %s\n' "$1"; }
 bad() { FAILN=$((FAILN + 1)); printf 'FAIL: %s\n' "$1" >&2; }
 
-# lint_fails <name> <page> <text the findings must hold>
 lint_fails() {
     if (unset CI; lint_page "$2") > "$WORK/f.out" 2>&1; then
         bad "$1: the lint passed"
@@ -143,12 +134,11 @@ lint_fails() {
     fi
 }
 
-lint_passes() { # lint_passes <name> <page>
+lint_passes() {
     if (unset CI; lint_page "$2") > "$WORK/f.out" 2>&1; then ok "$1"; else bad "$1: the lint failed: $(cat "$WORK/f.out")"; fi
 }
 
-# A PATH holding everything on the current PATH except one tool.
-path_without() { # path_without <tool> <dir>
+path_without() {
     local d f n
     mkdir -p "$2"
     for d in $(printf '%s' "$PATH" | tr ':' ' '); do
@@ -161,7 +151,7 @@ path_without() { # path_without <tool> <dir>
     done
 }
 
-fixture() { # fixture <name> <lines...>: a page under $WORK
+fixture() {
     local f=$WORK/$1.md
     shift
     printf '%s\n' "$@" > "$f"
@@ -183,7 +173,6 @@ t_guide_commands_parse_in_bash_zsh_fish() {
     if [ -n "$missing" ]; then
         bad "guide_commands_parse_in_bash_zsh_fish: CI=true and not installed:$missing, so the page was not parsed in it"
     elif [ -z "$out" ]; then ok guide_commands_parse_in_bash_zsh_fish; else bad "guide_commands_parse_in_bash_zsh_fish: $out"; fi
-    # the lint really runs each shell: a command only fish rejects is caught
     if command -v fish > /dev/null 2>&1; then
         p=$(fixture fish-only '```bash' 'echo ${HOME}' '```')
         lint_fails guide_parse_catches_a_fish_only_syntax_error "$p" "does not parse in fish"
@@ -201,7 +190,6 @@ t_guide_lint_fails_without_fish_in_ci() {
     else
         bad "guide_lint_fails_without_fish_in_ci: failed, but not for the missing fish: $(cat "$WORK/ci.out")"
     fi
-    # outside CI a missing fish only warns (CI is unset for the child: GitHub Actions sets it for this very run)
     if env -u CI PATH="$WORK/nofish" bash "$HERE/test-remote-setup-guide.sh" --lint "$p" > /dev/null 2>&1; then
         ok guide_lint_only_warns_without_fish_outside_ci
     else
@@ -224,7 +212,6 @@ EOF
     else
         bad "guide_done_lines_match_helper: $n DONE lines on the page, not matching the helper:$unmatched"
     fi
-    # control: a DONE line the helper does not print is caught
     p=$(fixture wrong-done '```text' 'DONE: bot - reachable' '```')
     if line_matches_helper "$regexes" "$(done_lines "$p")"; then
         bad "guide_done_lines_control: a wrong DONE line matched"
@@ -251,18 +238,14 @@ t_guide_lint_catches_placeholder_outside_terminal_sections() {
     lint_fails guide_lint_catches_an_unclosed_fence "$p" "never closed"
 }
 
-# fix_phrases <page>: the first-column phrase of each row of a FIX table, cut where a placeholder starts.
 fix_phrases() {
     sed -n 's/^| `\([^`]*\)` |.*/\1/p' "$1" | sed -e 's/ *\.\.\..*$//' -e 's/ N .*$//' | grep -v '^$'
 }
 
-# fix_missing <page> [source...]: the FIX-table phrases that no line of the helper can print (the helper's
-# own sources unless some are given).
 fix_missing() {
     local page=$1 phrase missing="" code
     shift
     [ $# -gt 0 ] || set -- "$HERE/remote-setup.sh" "$HERE/lib.sh"
-    # code only: a whole-line comment and a trailing "  # note" are not something the helper prints
     code=$(cat "$@" | sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#[[:space:]].*$//') # read-sink-ok: reads only the helper's own sources, which the suite passes in itself
     while IFS= read -r phrase; do
         [ -n "$phrase" ] || continue
@@ -284,7 +267,6 @@ t_guide_fix_rows_exist_in_helper() {
     fi
     p=$(fixture fix-drift '| The line says | What to do |' '|---|---|' '| `no helper prints this phrase` | Do something. |')
     if [ -n "$(fix_missing "$p")" ]; then ok guide_fix_rows_control_catches_a_drifted_row; else bad "guide_fix_rows_control: a phrase nothing prints passed"; fi
-    # a phrase that survives only in a comment is not printed by anything
     printf '%s\n' '# no helper prints this phrase' 'rs_fix "something else"' > "$WORK/src-comment-only.sh"
     printf '%s\n' 'rs_fix "no helper prints this phrase: do it" # a trailing note' > "$WORK/src-code.sh"
     if [ -n "$(fix_missing "$p" "$WORK/src-comment-only.sh")" ]; then ok guide_fix_rows_control_rejects_a_comment_only_phrase; else bad "guide_fix_rows_control: a phrase found only in a comment passed"; fi
@@ -306,8 +288,6 @@ t_guide_part_4_is_written() {
     if [ -z "$missing" ] && [ "$order_ok" = 1 ]; then ok guide_part_4_is_written_in_order; else bad "guide_part_4_is_written_in_order: missing:$missing in order: $order_ok"; fi
 }
 
-# The pointer in peer-bridge.md names the manual steps as the way to customize the allowlist and caps,
-# not as the same procedure: the guided command authorizes the peer bot only.
 t_peer_bridge_pointer_does_not_call_the_manual_steps_equivalent() {
     local line
     line=$(grep -F 'Part 4 of the remote setup guide' "$REPO/docs/internals/peer-bridge.md" | head -n 1)

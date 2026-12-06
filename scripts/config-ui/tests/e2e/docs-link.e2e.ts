@@ -26,7 +26,6 @@ test("J2. the rail shows Docs linking to the public site, in a new tab, with no 
 
 test("J2. the console reads the shared tokens: light and dark values, system fonts", async ({ page }) => {
   await open(page, "light");
-  // dark is the default, also under a light system preference; only a saved light choice flips it
   expect(await token(page, "--bg")).toBe("#0C1319");
   expect(await token(page, "--ok")).toBe("#7FD1A0");
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));

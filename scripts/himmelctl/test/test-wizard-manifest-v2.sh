@@ -48,13 +48,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -71,13 +64,10 @@ node_bin=$(command -v node)
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
 lint_w="$(winpath "$lint")"
 
-# A minimal, otherwise-valid two-item base manifest: item "a" carries no
-# deps, item "b" deps on "a". Each case below starts from this base and
-# perturbs exactly one thing.
 base_manifest() {
   cat <<'JSON'
 {
@@ -112,15 +102,9 @@ base_manifest > "$base_manifest_path"
 base_manifest_w="$(winpath "$base_manifest_path")"
 
 run_lint() {
-  # $1 = manifest path
   "$node_bin" "$lint_w" "$(winpath "$1")"
 }
 
-# mutate_base <out-path> <js-mutation-expr-on-m>: load the base fixture,
-# apply a JS mutation to `m`, write it to <out-path>. the base/out
-# paths are passed as process.argv args (node -e "script" argv1 argv2),
-# never interpolated into the JS source string. A checkout path carrying
-# an apostrophe or space would otherwise break the quoting.
 mutate_base() {
   local out="$1" mutation="$2"
   "$node_bin" -e "
@@ -131,7 +115,6 @@ require('fs').writeFileSync(outPath, JSON.stringify(m, null, 2));
 " "$base_manifest_w" "$(winpath "$out")"
 }
 
-# ── case a: install.type:"bogus" -> exit 1 ─────────────────────────────────
 caseA="$work/case-a.json"
 mutate_base "$caseA" "m.items[0].install = { type: 'bogus' };"
 set +e
@@ -142,7 +125,6 @@ grepq "$errA" "a:" || fail "case a: error should be a per-item message naming it
 grepq "$errA" -i "install.type" || fail "case a: error should mention install.type (got: $errA)"
 echo "ok: case a — install.type:bogus exits 1 with a per-item message"
 
-# ── case b: removable:"per-item" with no unwire -> exit 1 ─────────────────
 caseB="$work/case-b.json"
 mutate_base "$caseB" "m.items[0].removable = 'per-item';"
 set +e
@@ -152,7 +134,6 @@ set -e
 grepq "$errB" "a:" || fail "case b: error should be a per-item message naming item 'a' (got: $errB)"
 echo "ok: case b — removable:per-item with no unwire exits 1"
 
-# ── case c: scopes:["projects"] (typo) -> exit 1 ───────────────────────────
 caseC="$work/case-c.json"
 mutate_base "$caseC" "m.items[0].scopes = ['projects'];"
 set +e
@@ -163,7 +144,6 @@ grepq "$errC" "a:" || fail "case c: error should be a per-item message naming it
 grepq "$errC" -i "scopes" || fail "case c: error should mention scopes (got: $errC)"
 echo "ok: case c — scopes:[projects] (not in enum) exits 1"
 
-# ── case d: unknown extra item key -> exit 1 ───────────────────────────────
 caseD="$work/case-d.json"
 mutate_base "$caseD" "m.items[0].bogusExtraKey = 'nope';"
 set +e
@@ -174,7 +154,6 @@ grepq "$errD" "a:" || fail "case d: error should be a per-item message naming it
 grepq "$errD" -i "bogusExtraKey" || fail "case d: error should name the unknown key (got: $errD)"
 echo "ok: case d — an unknown extra item key exits 1 (schema stays closed)"
 
-# ── case e: deps[] cycle (a deps b, b deps a) -> exit 1 ────────────────────
 caseE="$work/case-e.json"
 mutate_base "$caseE" "m.items[0].deps = ['b'];"
 set +e
@@ -184,14 +163,12 @@ set -e
 grepq "$errE" -i "cycle" || fail "case e: error should name the cycle (got: $errE)"
 echo "ok: case e — a deps[] cycle exits 1 naming it"
 
-# ── case f: the real manifest.json (post-v2) lints clean -> exit 0 ────────
 set +e
 outF=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$lint_w" 2>&1); rcF=$?
 set -e
 [ "$rcF" -eq 0 ] || fail "case f: the real manifest.json should lint clean (got rc=$rcF): $outF"
 echo "ok: case f — the real manifest.json lints clean via the MANIFEST_PATH seam"
 
-# ── case g: a non-array 'scopes' (a bare string) -> exit 1, clear message ──
 caseG="$work/case-g.json"
 mutate_base "$caseG" "m.items[0].scopes = 'project';"
 set +e
@@ -201,7 +178,6 @@ set -e
 grepq "$errG" -F "'scopes' must be an array" || fail "case g: error should say scopes must be an array (got: $errG)"
 echo "ok: case g — a non-array scopes exits 1 with a clear message (not a silently-skipped enum check)"
 
-# ── case h: a non-string deps[] entry (a number) -> exit 1, no crash ──────
 caseH="$work/case-h.json"
 mutate_base "$caseH" "m.items[1].deps = [42];"
 set +e
@@ -214,7 +190,6 @@ if grepq "$errH" -i 'TypeError\|stack\|at Object'; then
 fi
 echo "ok: case h — a non-string deps[] entry exits 1 with a clear message, no crash"
 
-# ── case i: install.type:"config" key XOR keys shape ──────────────
 caseI_both="$work/case-i-both.json"
 mutate_base "$caseI_both" "m.items[0].install = { type: 'config', key: 'FOO', keys: ['FOO', 'BAR'] };"
 set +e
@@ -232,7 +207,6 @@ set -e
 [ "$rcI2" -eq 0 ] || fail "case i: install.type:config with a valid 'keys' array (no 'key') should lint clean (got rc=$rcI2): $errI2"
 echo "ok: case i (part 2) — install.type:config with a valid 'keys' array (no 'key') is accepted"
 
-# ── case j: probe has 4 keys + install has a singular 'key' -> exit 1
 caseJ="$work/case-j.json"
 mutate_base "$caseJ" "
 m.items[0].probe = { type: 'settings-key', file: '.env', keys: ['A', 'B', 'C', 'D'] };
@@ -245,7 +219,6 @@ set -e
 grepq "$errJ" -F 'singular' || fail "case j: error should call out the singular key vs multi-key probe mismatch (got: $errJ)"
 echo "ok: case j — install.type:config with a singular 'key' against a probe checking multiple keys exits 1"
 
-# ── case k: probe has 4 keys + install.keys missing one -> exit 1 ─
 caseK="$work/case-k.json"
 mutate_base "$caseK" "
 m.items[0].probe = { type: 'settings-key', file: '.env', keys: ['A', 'B', 'C', 'D'] };
@@ -258,8 +231,6 @@ set -e
 grepq "$errK" -F 'missing=[D]' || fail "case k: error should name the missing key 'D' (got: $errK)"
 echo "ok: case k — install.keys missing one of the probe's keys exits 1, naming the missing key"
 
-# ── case l: install.keys == the probe's key set exactly -> accepted
-# (the real jira-env-keys shape) ────────────────────────────────────────────
 caseL="$work/case-l.json"
 mutate_base "$caseL" "
 m.items[0].probe = { type: 'settings-key', file: '.env', keys: ['A', 'B', 'C', 'D'] };
@@ -271,9 +242,6 @@ set -e
 [ "$rcL" -eq 0 ] || fail "case l: install.keys matching the probe's key set exactly should lint clean (got rc=$rcL): $errL"
 echo "ok: case l — install.keys covering exactly the probe's key set is accepted"
 
-# ── case m: install/unwire both type:"wire" but MISMATCHED targets
-# -> exit 1, naming both. removable:'per-item' set alongside so the
-# biconditional check (h) doesn't ALSO fire and confuse the assertion. ─────
 caseM="$work/case-m.json"
 mutate_base "$caseM" "
 m.items[0].install = { type: 'wire', target: 'statusline' };
@@ -288,8 +256,6 @@ grepq "$errM" -F "install.target 'statusline'" || fail "case m: error should nam
 grepq "$errM" -F "unwire.target 'pretooluse-hooks'" || fail "case m: error should name unwire.target 'pretooluse-hooks' (got: $errM)"
 echo "ok: case m — mismatched install/unwire wire targets exit 1, naming both"
 
-# ── case n: install/unwire both type:"wire" with MATCHING targets
-# -> accepted (the real wiring-statusline/wiring-pretooluse shape). ────────
 caseN="$work/case-n.json"
 mutate_base "$caseN" "
 m.items[0].install = { type: 'wire', target: 'statusline' };
@@ -302,16 +268,6 @@ set -e
 [ "$rcN" -eq 0 ] || fail "case n: matching install/unwire wire targets should lint clean (got rc=$rcN): $errN"
 echo "ok: case n — matching install/unwire wire targets are accepted"
 
-# ── case o: the REVERSE half of the
-# removable<=>unwire biconditional case b pins. Case b only asserts
-# removable:'per-item' WITHOUT unwire exits 1. A one-directional check
-# never catches the converse: an `unwire` someone added and forgot to mark
-# removable:'per-item' (a removable item the disable planner could never
-# pick up, since towardDisabled keys on item.removable === 'per-item'). Both
-# shapes here lint-exit 1 AND the message must NAME the biconditional
-# relationship, not just the item, so a reader (or a grep) can tell this is
-# the removable<=>unwire rule firing, not some other violation.
-# part 1: unwire present, `removable` MISSING entirely ───────────────────────
 caseO_missing="$work/case-o-missing.json"
 mutate_base "$caseO_missing" "m.items[0].unwire = { type: 'wire', target: 'statusline' };"
 set +e
@@ -320,13 +276,10 @@ set -e
 [ "$rcO1" -eq 1 ] || fail "case o: unwire present with NO removable should exit 1 (got rc=$rcO1): $errO1"
 grepq "$errO1" -F "removable === 'per-item' iff 'unwire' is present" \
   || fail "case o: error should identify the removable<=>unwire relationship (got: $errO1)"
-# hasUnwire=true distinguishes THIS direction from case b's (hasUnwire=false).
-# Proves the message carries the converse half, not just the one case b pins.
 grepq "$errO1" -F "hasUnwire=true" \
   || fail "case o: error should report hasUnwire=true (the unwire-present direction, distinct from case b) (got: $errO1)"
 echo "ok: case o (part 1) — unwire present with no removable exits 1, naming the biconditional"
 
-# part 2: unwire present, removable present but NOT 'per-item' ───────────────
 caseO_wrong="$work/case-o-wrong.json"
 mutate_base "$caseO_wrong" "
 m.items[0].unwire = { type: 'wire', target: 'statusline' };
@@ -340,9 +293,6 @@ grepq "$errO2" -F "removable === 'per-item' iff 'unwire' is present" \
   || fail "case o: error should identify the removable<=>unwire relationship (got: $errO2)"
 echo "ok: case o (part 2) — unwire present with removable not 'per-item' exits 1, naming the biconditional"
 
-# ── case p: offboard value outside the closed
-# vocabulary -> exit 1, naming the bad value. Mirrors case c's enum-mutation
-# shape (scopes entry not in its enum) for the newer offboard field. ────────
 caseP="$work/case-p.json"
 mutate_base "$caseP" "m.items[0].offboard = 'bogus';"
 set +e
@@ -353,8 +303,6 @@ grepq "$errP" -F "offboard 'bogus' not in [unwire, advise, keep]" \
   || fail "case p: error should name the bad offboard value and the closed vocabulary (got: $errP)"
 echo "ok: case p (part 1) — offboard:'bogus' (not in the closed vocabulary) exits 1"
 
-# part 2: a valid offboard value ('advise') lints clean, pins the positive
-# path so case p isn't just "any offboard value fails". ────────────────────
 caseP_valid="$work/case-p-valid.json"
 mutate_base "$caseP_valid" "m.items[0].offboard = 'advise';"
 set +e
@@ -363,9 +311,6 @@ set -e
 [ "$rcP2" -eq 0 ] || fail "case p: offboard:'advise' (a valid value) should lint clean (got rc=$rcP2): $errP2"
 echo "ok: case p (part 2) — offboard:'advise' (a valid closed-vocabulary value) is accepted"
 
-# ── case q: probe type 'settings-key' field 'expect', a
-# non-boolean value exits 1, 'expect' paired with 'keys' (not 'key') exits 1,
-# and a valid boolean 'expect' paired with 'key' lints clean. ─────────────
 caseQ_type="$work/case-q-type.json"
 mutate_base "$caseQ_type" "m.items[0].probe = { type: 'settings-key', file: '.claude/settings.json', key: 'A', expect: 'yes' };"
 set +e
@@ -394,11 +339,6 @@ set -e
 [ "$rcQ3" -eq 0 ] || fail "case q: a valid boolean probe.expect paired with singular 'key' should lint clean (got rc=$rcQ3): $errQ3"
 echo "ok: case q (part 3) — probe.expect:true paired with singular 'key' is accepted"
 
-# ── cases r-w: provenance.kinds ──────────────────────────
-# Every item uninstall would tear down (offboard 'unwire', the default when the
-# field is absent) must name the ledger kinds its writers record, so the ledger
-# reader has a manifest row to hold the writers to. advise/keep items write
-# nothing himmel removes: kinds are optional there but shape-checked when set.
 prov_kinds_sh=$(sed -n 's/^_PROV_KINDS="\(.*\)"$/\1/p' "$repo_root/scripts/lib/provenance.sh" | tr -s ' ' | sed 's/^ //;s/ $//')
 [ -n "$prov_kinds_sh" ] || fail "case r: could not read _PROV_KINDS from scripts/lib/provenance.sh"
 
@@ -428,8 +368,6 @@ errT=$(run_lint "$caseT" 2>&1); rcT=$?
 set -e
 [ "$rcT" -eq 1 ] || fail "case t: an unknown kind should exit 1 (got rc=$rcT): $errT"
 grepq "$errT" -F "'bogus'" || fail "case t: error should name the unknown kind (got: $errT)"
-# The lint's vocabulary must equal the helper's: a kind the lint rejects but
-# prov_record accepts (or the reverse) is drift. Compare the two lists.
 lint_kinds=$(sed -n "s/.*provenance.kinds entry 'bogus' not in \[\(.*\)\].*/\1/p" <<< "$errT" | head -n 1 | tr -d ',')
 # shellcheck disable=SC2086 # the kind lists are space-separated words on purpose
 [ "$(printf '%s\n' $lint_kinds | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' $prov_kinds_sh | LC_ALL=C sort | tr '\n' ' ')" ] \
@@ -463,9 +401,6 @@ set -e
 [ "$rcW" -eq 1 ] || fail "case w: a malformed provenance on an advise item should still exit 1 (got rc=$rcW): $errW"
 echo "ok: case w — provenance is shape-checked wherever it appears"
 
-# ── case x: probe type 'settings-key' field 'verifyHudConfig'
-# shape: non-boolean -> exit 1; paired with 'keys' -> exit 1 (same key XOR
-# keys constraint as verifyPluginSet/verifyScript) ─────────────────────────
 caseX_bool="$work/case-x-bool.json"
 mutate_base "$caseX_bool" "m.items[0].probe = { type: 'settings-key', file: '.claude/settings.json', key: 'A', verifyHudConfig: 'yes' };"
 set +e
@@ -492,7 +427,6 @@ set -e
 [ "$rcX3" -eq 0 ] || fail "case x: a valid boolean verifyHudConfig with a singular 'key' should lint clean (got rc=$rcX3): $errX3"
 echo "ok: case x (part 3) — a valid verifyHudConfig probe lints clean"
 
-# ── case y: the optional Health-page keys healthScope + repo ──
 caseY_ok="$work/case-y-ok.json"
 mutate_base "$caseY_ok" "m.items[0].healthScope = 'project'; m.items[0].repo = 'himmel';"
 set +e

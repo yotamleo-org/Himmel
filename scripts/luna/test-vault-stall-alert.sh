@@ -51,7 +51,7 @@ cat >"$TMP/kind-sender.sh" <<EOF
 printf '%s|%s\n' "\$#" "\${3-}" >"$TMP/kind.log"
 EOF
 chmod +x "$TMP/kind-sender.sh"
-kind_of() { # [<HIMMEL_ALERT_KIND>]: the argc and kind the seam received
+kind_of() {
     local rc=0
     rm -f "$TMP/kind.log" "$VAULT_STALL_ALERT_STATE"
     if [ "$#" -gt 0 ]; then
@@ -121,7 +121,6 @@ HIMMEL_ALERT_KIND=cadence:qmd-reindex send_with sender.sh "same line"
 HIMMEL_ALERT_KIND=cadence:qmd-reindex send_with sender.sh "same line"
 assert_eq "V14 another sender's repeated line is left to that sender: both are sent" "2" "$(sent_count)"
 
-# The fixture refusal runs everywhere; the guard's own refusal needs Linux, where the guard runs.
 rc=0
 env -u MERGE_BLOCK_ALERT_CMD HIMMEL_TEST_FIXTURE=1 BRIDGE_ROOT='' TELEGRAM_ACCESS_PATH="$TMP/access.json" \
     bash "$SINK" "from a test" 2>/dev/null || rc=$?

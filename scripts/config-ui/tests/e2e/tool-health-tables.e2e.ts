@@ -10,8 +10,6 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// the real rollup builds the response, so the fixture has the shape the server sends; it is an ES module and the
-// Playwright runner loads specs as CommonJS, so a child node runs it
 const ROLLUP = pathToFileURL(join(__dirname, "../../../eval/worker-digest/tool-health.mjs")).href;
 const rollupToolHealth = (evals: object[], failures: object[], now: number, opts: object) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e",
   `import { rollupToolHealth } from ${JSON.stringify(ROLLUP)}; const [e, f, n, o] = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(rollupToolHealth(e, f, new URLSearchParams(), n, {}, o)));`,
@@ -38,7 +36,6 @@ const INVENTORY = {
     { id: "hooks-project", reads: "the project's .claude/settings.json hooks block, read at runtime from the checkout the session started in", state: "absent", reason: "needs a session record from a session started in this checkout", found: null }],
   tools: [{ kind: "skill", source: "alpha@himmel", name: "alpha:one" },
     { kind: "mcp", source: "mcp-config", name: "qmd", configured_in: ["mcp-profiles", "the project .mcp.json", "the user settings file"], loads_in_chief: true }],
-  // the wiring text of one hook is long, as on the real station: it takes the width the short columns need
   hooks: ["block-destructive-commands.sh", "block-read-secrets.sh", "auto-approve-safe-bash.sh"].map((name) => ({ kind: "hook", source: "project", name, runs_twice: false,
     wired: [["PreToolUse", "Bash"], ["PreToolUse", "PowerShell"], ["PreToolUse", "Edit|Write|MultiEdit|NotebookEdit"], ["PreToolUse", "mcp__plugin_example_example__.*|mcp__claude_ai_Example_MCP__.*"]] })),
   clis: [{ name: "rtk", path: "~/bin/rtk", version: "9.9.9", state: "ok" }, { name: "qmd", path: null, version: null, state: "absent" }],
@@ -56,11 +53,9 @@ async function open(page: Page, route: string, section: string) {
   await page.waitForLoadState("networkidle");
 }
 
-// every problem in the data tables of the given sections (the five tables of the ticket): [where, what]
 async function problems(page: Page, sections: string[]) {
   return page.evaluate((sel) => {
     const out: string[] = [];
-    // a word is a run of characters between spaces and hyphens (a hyphen is a place a line may end); it breaks when its box spans two lines
     const broken = (el: Element) => {
       const out: string[] = [];
       const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -75,9 +70,8 @@ async function problems(page: Page, sections: string[]) {
       return out;
     };
     for (const t of document.querySelectorAll(sel.map((s) => `${s} table.data`).join(", "))) {
-      if (!t.getClientRects().length) continue; // inside a closed details
+      if (!t.getClientRects().length) continue;
       const where = t.closest("section")?.id || "table";
-      // a column that holds free text (td.wrap) may break anywhere; every other header and value keeps each word whole
       for (const c of t.querySelectorAll("th, td:not(.wrap)")) for (const w of broken(c)) out.push(`${where}: ${c.tagName === "TH" ? "header" : "value"} word "${w}" breaks`);
       const scroll = t.closest(".scroll")!;
       const wide = t.getBoundingClientRect().width > scroll.clientWidth + 1;
@@ -107,7 +101,6 @@ for (const width of [1280, 390]) {
   }
 }
 
-// the check itself: a squeezed cell is reported, so a scan that finds nothing cannot pass for a clean page
 test("a squeezed cell is reported", async ({ page }) => {
   h = await boot();
   await page.setViewportSize({ width: 1280, height: 900 });

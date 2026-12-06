@@ -1,0 +1,156 @@
+docs/internals/ci-image.md	# CI image — prebuilt tooling	today, so a job starts from a ready environment that only ch	4	203	b5b36864e8a6	.github/ci-image/Dockerfile
+docs/internals/ci-image.md	- **Source:** `.github/ci-image/Dockerfile` (Ubuntu 24.04, b	  and `gcp-runner-startup.sh`, and fails when the Dockerfile	16	1399	9e8528fba702	.github/ci-image/Dockerfile, .github/workflows/ci-image.yml, scripts/ci/test-ci-image.sh
+docs/internals/ci-image.md	## Contents	1001 like the hosted runner's, with passwordless sudo, so jo	13	963	5a9e0abe53a3	.github/ci-image/Dockerfile
+docs/internals/ci-image.md	## How ci.yml uses it	`shell-unit-shard`, `guard-corpus-full`).	16	801	0ca85b78c345	.github/workflows/ci.yml container blocks
+docs/internals/ci-image.md	- **Host fallback:** an empty image means no container (the	  (`vars.HIMMEL_VM_RUNNER`, `vars.CI_GCP`), which run on the	11	1010	524c4bba8a7e	ci.yml, scripts/ci/test-ci-container-jobs.sh
+docs/internals/ci-image.md	- **The default ref** is digest-pinned and identical in ever	  event, and checks the host-step gating.	4	290	37bf9bdd6644	ci.yml, scripts/ci/test-ci-container-jobs.sh
+docs/internals/ci-orchestrator.md	# CI Orchestrator	> scripts, which land with P1.	16	878	7724ea6d3ea2	scripts/ci-orchestrator/
+docs/internals/ci-orchestrator.md	## Lanes (5, one adapter each — 1:1)	GCP runner network: the ephemeral GCP runners (`scripts/ci/g	11	1606	453fae9da302	scripts/ci-orchestrator/src lane adapters; scripts/ci/gcp-net.sh
+docs/internals/ci-orchestrator.md	## Routing order (pure — `src/routing.ts`)	6. else `defer` (backpressure — the job stays queued, never	15	813	ef957fa72ace	scripts/ci-orchestrator/src/routing.ts
+docs/internals/ci-orchestrator.md	## Architecture — VM-owned queue, two daemons	  verdict kept `verdict-known, status-unposted` and retried	28	2023	b742b3326249	src/ledger.ts, server.ts, client.ts, scheduler.ts, reporter.ts
+docs/internals/ci-orchestrator.md	## Environment	| `$HOME/.himmel/ci-workprofile` | Manual work-profile toggl	7	455	cc9d8290667d	scripts/ci-orchestrator/
+docs/internals/ci-orchestrator.md	## CLI (`scripts/ci-orchestrator/bin/ci-orchestrator`)	- `measure` — exits 2: the shell harness that measures today	7	459	69de51cc60fd	scripts/ci-orchestrator/bin/ci-orchestrator
+docs/internals/ci-orchestrator.md	## Reading the queue	`lease-expire` after a `claim` (with no verdict) returns the	5	263	0ec497c841d0	scripts/ci-orchestrator/src/ledger.ts
+docs/internals/code-comments.md	### The new-comment gate	`scripts/statusline`) does not.	62	4761	9dd4699e5d94	scripts/lint/check-new-comments.sh, comment-count.awk, comment-baseline.tsv
+docs/internals/code-comments.md	`bash scripts/lint/check-new-comments.sh --write-baseline` r		6	411	6b4903314491	check-new-comments.sh --write-baseline
+docs/internals/code-comments.md	### The history-comment gate	evaluate), at pre-commit and in CI.	26	1972	12870fc182e1	scripts/lint/check-history-comments.sh, ticket-refs.awk, ticket-ref-allow.tsv
+docs/internals/code-comments.md	### The strict ticket-key lint	`scripts/lint/test-check-new-ticket-ids.sh`.	12	801	9028193afad1	scripts/lint/check-new-ticket-ids.sh
+docs/internals/code-comments.md	- **Writing a row.** `scripts/ledger/ceiling-add.sh add --fi	  of many rows at once.	7	502	fa61017ad137	scripts/ledger/ceiling-add.sh
+docs/internals/code-comments.md	- **Keeping it fresh.** The himmel-update gap audit lists op	  record the ceiling with `ceiling-add.sh add`, then delete	6	460	b9b014b62ef2	scripts/ledger/ceiling-lookup.sh, check-history-comments.sh
+docs/internals/crypto-inventory.md	## Signatures	is not stored or sent off the station.	16	958	ac9c23fe25bb	scripts/peer-bridge/sign.ts, scripts/cr/claude-floor.mjs
+docs/internals/crypto-inventory.md	## MACs	constant-time comparisons.	16	839	05a64a38dff9	scripts/peer-bridge/chain.ts, scripts/lib/go-gate.sh, scripts/lib/afk-sudo/approval_broker.py
+docs/internals/crypto-inventory.md	## Hashes	| MD5 | `md5sum` in `scripts/eval/ci-metrics.sh` | Cache key	9	1193	241852d1eeb6	grep createHash/hashlib across scripts/
+docs/internals/crypto-inventory.md	## Randomness	weaken a CSPRNG.	5	180	192926b7853c	grep randomBytes/secrets
+docs/internals/crypto-inventory.md	## Transport and SSH key exchange	| rclone 1.76.0 to Google Drive | Go 1.27.3 `crypto/tls` | H	11	1231	49f60d32989e	scripts/machine-setup/make-cloudinit-seed.py, vmsdk.py
+docs/internals/fork-adapters.md	## Registry row	| `tier` | `CORE`, `LIGHT` or `PARK`: how much of the himmel	12	1084	7a19279a3807	scripts/guardrails/himmel-adapters.json
+docs/internals/fork-adapters.md	Roles: a runtime dependency is installed or loaded by himmel	is left out of the third-party credits page.	9	688	f4779737df1b	scripts/guardrails/himmel-adapters.json
+docs/internals/fork-adapters.md	## Branch protection	reference; `--only <owner/repo>` limits a run to one fork.	15	1091	17cf81672270	scripts/upstreams/protect-forks.sh
+docs/internals/fork-adapters.md	- The judge, the signed GO and CodeRabbit cover only our car	  without it the whole PR is reviewed.	6	414	00f8cd6e8670	scripts/cr/critic-panel.sh
+docs/internals/handover-system.md	## v2 multi-repo registry (preferred for skills)	convention enforced by `scripts/worktree.sh` (`feat|fix|chor	31	1724	38807cd94154	marketplace/plugins/handover/skills/handover/SKILL.md, marketplace/plugins/handover/skills/handover/references/resolution.md, scripts/worktree.sh, handover regi
+docs/internals/handover-system.md	**Auto-branch + commit + push:**	`bash scripts/handover/test-auto-commit.sh`.	21	1048	118d8df6367d	scripts/handover/auto-commit.sh
+docs/internals/handover-system.md	**PR open/update + squash finisher:**	`## Ticket` (HIMMEL-N link).	7	391	ab254953b0fa	scripts/handover/pr-open.sh
+docs/internals/handover-system.md	PR-create failures are best-effort: the branch is still push	test: `bash scripts/handover/test-pr-open.sh`.	16	818	0d181c9d07c1	scripts/handover/pr-merge.sh
+docs/internals/handover-system.md	**Session-end consolidation sweep:**	`bash scripts/handover/test-flush.sh` (14/14 pass).	20	867	fd76f7436378	scripts/handover/flush.sh
+docs/internals/handover-system.md	Previously the skill resolved per-repo state under	back to the flat layout otherwise.	8	465	d02584f0fbe9	marketplace/plugins/handover/skills/handover/SKILL.md resolver
+docs/internals/handover-system.md	## Single-root resolver (still wired for scripts)	  ```	22	1062	cc93e0e1f305	scripts/lib/handover-path.sh
+docs/internals/handover-system.md	Consumed by `scripts/handover/auto-commit.sh`,	vars absent) by default.	8	416	942fc1c6fe20	scripts/handover/arm-resume.sh --automerge
+docs/internals/handover-system.md	## Durable resume breadcrumb + resolver (C3)	flagged recovery; valid → deterministic).	32	1888	247c25af0b41	scripts/handover/breadcrumb.sh, test-breadcrumb.sh
+docs/internals/handover-system.md	`scripts/handover/worker-resume-brief.sh <worker-doc> [--bra		13	887	343a4f4d2ad7	scripts/handover/worker-resume-brief.sh
+docs/internals/handover-system.md	## Periodic seat-liveness reconcile	`bash scripts/handover/test-reconcile-cadence.sh`.	22	1544	46dbda867bc3	scripts/handover/reconcile-cadence.sh, reconcile-workers.sh
+docs/internals/handover-system.md	## User-slug resolution		18	853	66be247509e6	scripts/lib/user-slug.sh
+docs/internals/hardcoded-env-values.md	## Inventory	lint class.	18	1817	6fe3baeedbd5	scripts/ci/check-hardcoded-env-values.sh + hardcoded-env-values-allow.txt
+docs/internals/hardcoded-env-values.md	## Config surface		8	263	66f70bdd513b	scripts/lib/env-value.sh
+docs/internals/hardcoded-env-values.md	## Lint	- `/home/runner`, the CI runner user	17	691	3f241e1d9935	scripts/ci/check-hardcoded-env-values.sh
+docs/internals/hardcoded-env-values.md	Wired in three places:	  allowlist, and `--tree` on every event from the checkout	6	291	a8f869e26fc1	.pre-commit-config.yaml, CI lint job
+docs/internals/himmel-bus-a2a.md	## Mapping	| local files and hooks | HTTP/JSON-RPC, gRPC, SSE, push | *	17	1430	05b00c661688	marketplace/plugins/himmel-bus/lib/a2a.mjs
+docs/internals/himmel-bus-a2a.md	## AgentCard	intent. No `securitySchemes`, no `provider`, no URL anywhere	9	522	078d18d4b58e	marketplace/plugins/himmel-bus/lib/a2a.mjs agentCard
+docs/internals/lane-parity.md	## Invariant guard set	- `auto-arm-on-subagent-cap` (PostToolUse) -- a cap detector	30	1327	64502f28058c	.claude/settings.json + scripts/hooks/*.sh, .pre-commit-config.yaml
+docs/internals/lane-parity.md	### Write-authority / external-write fence (a cross-lane dim	| copilot / cursor | `deferred` |	15	1901	cc7863cc4301	scripts/hooks/test-block-terminal-write-fence.sh, scripts/hermes/assets/parity_guard.py
+docs/internals/lane-parity.md	## Lane-parity index	no row of its own in this index yet.	22	1798	fec0baa8650a	scripts/parity/test-guard-conformance.sh, .codex/hooks.json
+docs/internals/lane-parity.md	## Guard-firing conformance sub-table (deny-guard x lane)	- Any deny-guard with no lane proving test is `GAP` by const	62	5264	7e91be3cefaf	scripts/hooks/test-codex-run-hook.sh, scripts/hooks/test-block-*.sh
+docs/internals/lane-parity.md	## Web read per lane	| copilot / cursor | `deferred`: none by design (`--deny-url	13	1105	58d96f9361b7	scripts/hooks/antigravity-hook-adapter.sh, .codex/config
+docs/internals/lane-parity.md	## T3 preview browser: the `previewBrowser` profile option	  and quote the page read in its result.	33	2178	4d3648763334	scripts/lanes/plugin-profiles.json, scripts/t3/test-t3-guard-conformance.sh
+docs/internals/lane-parity.md	## What `parity_guard.py` enforces under hermes (both engine	fence hermes carries.	41	6803	7b27624dee4e	scripts/hermes/assets/parity_guard.py, wire_parity_guard.py
+docs/internals/lane-parity.md	<!-- BEGIN cli-lane-parity -->	| `guard:steer-t3-tool-calls.sh` | has | gap-ticketed: .code	92	18417	d1ac91b8e867	.claude/settings.json, .codex/hooks.json, scripts/hooks/antigravity-hook-adapter.sh
+docs/internals/lane-parity.md	Reading the gaps:	  that later runs on Codex or Antigravity turns its row into	16	3139	5638888a44d5	.codex/hooks.json, scripts/hooks/guard-t3-route.sh
+docs/internals/lesson-audit.md	## The flow		36	1723	e6a1448d0e5b	scripts/lessons/sample-audit.mjs
+docs/internals/lesson-audit.md		  pipeline checks before it's allowed to run.	47	2358	ca274a2d40e3	scripts/lessons/sample-audit.mjs
+docs/internals/lesson-provenance.md	## Two serializations, same fields		9	471	e605fafb55ec	scripts/lessons/validate-lesson.mjs
+docs/internals/lesson-provenance.md	## Field table	| `audit` | no | Written **only** by the deliverable-2 sampl	16	1770	fece8db7f6e6	scripts/lessons/validate-lesson.mjs (SCOPE_TAGS, enums)
+docs/internals/lesson-provenance.md	## What the validator rejects	ids are the audit's addressing keys).	25	1319	93144f378e30	scripts/lessons/validate-lesson.mjs
+docs/internals/lesson-provenance.md	## Write-fence (deliverable 3)		13	731	5b0921187a2d	scripts/guardrails/lesson-write-fence.sh
+docs/internals/lesson-provenance.md	without `-delete`/`-exec`/`git` read-verbs/interpreters runn	itself sits outside the fence's write path.	130	8619	76b42b0c8a67	scripts/guardrails/lesson-write-fence.sh
+docs/internals/lesson-provenance.md	The deny-list — `scripts/guardrails/enforcement-paths.json`,	  subtree: frame-shaping rules and their generated Codex/her	23	1472	2cd75223d5f3	scripts/guardrails/enforcement-paths.json
+docs/internals/mcp-servers.md	| Server / client | Owner and repository evidence | SDK vers	| `himmel-bus` server | Implemented: `marketplace/plugins/hi	29	8401	48481e8e516b	marketplace/plugins/*/package.json, scripts/guardrails/mcp-policy.json
+docs/internals/mcp-servers.md	`bash scripts/himmel-doctor.sh --only C82` lists every MCP s	`mcpCatalog`) and runtime built-ins such as easel. For each	5	627	e985acc4533b	scripts/himmel-doctor.sh --only C82
+docs/internals/mcp-servers.md	## Negotiated revision per server	| External and hosted servers in the inventory above | Unver	30	3065	06f1e69fa960	scripts/jira/src/mcp.ts, marketplace/plugins/*/server.ts
+docs/internals/mcp-servers.md	## Tasks and elicitation (protocol 2026-07-28)	- `claude --bg` and third-party-provider sessions are pendin	27	2009	da3291775205	scripts/jira/src/mcp.ts, marketplace/plugins/himmel-bus/server/index.mjs
+docs/internals/mcp-servers.md	## Pilot migration	the new stdio test calls no network tool.	23	1483	dc78c901b270	marketplace/plugins/luna-correlate/server.ts, scripts/plugin-test.sh
+docs/internals/mcp-servers.md	## The v1 gate	silently counted as compliant.	17	949	e04ca4b23e27	scripts/lint/check-mcp-sdk-v1.sh, .pre-commit-config.yaml no-mcp-sdk-v1
+docs/internals/mcp-servers.md	## Reproduce the inventory	[MCP specification 2025-11-25](https://modelcontextprotocol.	18	1155	aef5548b554d	git grep, scripts/plugin-test.sh
+docs/internals/operator-voice.md	6. **Every ask goes to Telegram and the console.** Operator:	   than its console list does.	20	1807	0fbe4aca7367	scripts/hooks/stop-chief-ask-mirror.sh, scripts/handover/chief-kit/ask-mirror.sh
+docs/internals/operator-voice.md	12. **Telegram text stays clean on a phone, and a long messa	    resent once. Only chief replies are converted; every oth	9	752	b4f331138d80	scripts/telegram/telegram-api.ts
+docs/internals/peer-bridge.md	# Peer bridge		23	991	e47eb5f25aca	scripts/peer-bridge/ (config paths in setup.ts)
+docs/internals/peer-bridge.md	   bun scripts/peer-bridge/setup.ts add example --peer-bot-i	when a peer name does not match `^[a-z0-9][a-z0-9-]{0,31}$`.	78	4182	2d242647d9f2	scripts/peer-bridge/setup.ts, units/himmel-peer-bridge.service
+docs/internals/peer-bridge.md	## What crosses the wire	`maxPerMinute` 10.	32	1720	e44c12fdd7d3	scripts/peer-bridge/ admission, deadlines, caps
+docs/internals/peer-bridge.md	## The typed path (slice B1)	  terminal.	88	7395	8cc3fe678797	scripts/peer-bridge/envelope.ts, scripts/peer-bridge/setup.ts, config.ts addTrustedKey
+docs/internals/peer-bridge.md	### The envelope	a model.	49	4122	982c6cc22c5a	scripts/peer-bridge/envelope.ts
+docs/internals/peer-bridge.md	### Serving, approval and budgets	  asked for starts. The peer sees silence and its own deadli	31	2086	745c58cb1672	scripts/peer-bridge/policy.ts, jobstate.ts
+docs/internals/peer-bridge.md	### Job states and deadlines	host-only network.	67	4091	c0dddd0b028a	scripts/peer-bridge/jobstate.ts, scripts/peer-bridge/runner.ts, scripts/lib/vmsdk-job.py
+docs/internals/peer-bridge.md	### What a chief sees	it shows the resolved job and waits for a typed `yes`.	33	2061	6ed09afb98c6	scripts/peer-bridge/jobs.ts, resolve.ts, routes.test.ts
+docs/internals/peer-bridge.md	### Outbound	neither is shown. The tainted desk is still the only path fo	19	1218	d1f4c08ee397	scripts/peer-bridge/egress.ts checkEnvelopeOutbound
+docs/internals/peer-bridge.md	## The peer desk	says so and the message escalates with that reason instead o	57	3319	de50725603f0	scripts/peer-bridge/desk.sh, read.ts, send.ts
+docs/internals/peer-bridge.md	### Triage and the notify chain	On the Telegram side an unusable key means no record is writ	87	5428	c0912e2db030	scripts/peer-bridge/threads.ts effectiveRoute, notify.ts
+docs/internals/peer-bridge.md	### The chief's tell (`tell.ts`)	Accepted residuals).	50	3040	f111e3e16cc0	scripts/peer-bridge/tell.ts
+docs/internals/peer-bridge.md	## Trust model	  the operator's chat, never in the group.	53	3409	362eecae4e53	scripts/peer-bridge/policy.test.ts, routes.test.ts
+docs/internals/peer-bridge.md	## Audit trail	`S/notify/sent/` for 7 days.	21	1329	ad56b68cc3c5	scripts/peer-bridge/chain.ts verifyChain
+docs/internals/peer-bridge.md	## Tests	- `bash scripts/hooks/test-peer-taint.sh` covers the taint h	19	1194	aeb6a5d2f80c	scripts/ci/run-bun-tests.sh, scripts/peer-bridge/*.test.ts
+docs/internals/script-runtime-practices.md	### Defork round 2 results (PR #1912)	N=1 mean 1.65s, N=16 P95 7.4s, 0 skips, ~3.2 chains/s.	20	723	b9bbcd69dfb5	scripts/hooks chain members; station-ops sweep-contention
+docs/internals/script-runtime-practices.md	### Beyond the hook chain	  remaining ~30s.	8	463	6ecf69f1f52f	scripts/lib/py-armor.sh py_armor_capture
+docs/internals/script-runtime-practices.md	## 3. Why the guardrails hold shape	| Auto-approve gateway | Only ever grants | One documented d	15	961	483fc450abec	docs/internals/enforcement.md; scripts/hooks/CLAUDE.md
+docs/internals/script-runtime-practices.md	### Chain budgets (`scripts/hooks/run-hook-with-bash.js`)	[enforcement.md](enforcement.md), "A chain can declare its e	8	512	c674a30cdf18	scripts/hooks/run-hook-with-bash.js
+docs/internals/script-runtime-practices.md	- **Load experiments respect the safety envelope** built int	  `sweep-contention`: avail ≥ 12 GiB, commit ≤ 80%, ≤ 250 ba	2	154	1d275d894190	station-ops sweep-contention
+docs/internals/script-runtime-practices.md	Accepted guards for shape (a), enforced by the same predicat	`# mktemp-unchecked-ok: <reason>`.	12	831	ad538bb76d2c	scripts/lib/unchecked-mktemp.sh
+docs/internals/t3-antigravity-profiles.md	# T3 Antigravity profiles	shape; without it every MCP call on every Antigravity thread	11	735	38a018ca0a99	scripts/t3/antigravity-profiles.sh, antigravity-profiles.json
+docs/internals/t3-antigravity-profiles.md	Optional registry fields per profile:	  Chrome aborts with `Socket path too long`; the short path	33	3117	015788198842	scripts/t3/antigravity-profiles.json; antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md	## Profiles	`ffmpeg -c:v libx264 -pix_fmt yuv420p`).	11	1296	2fae9036a2e3	scripts/t3/antigravity-profiles.json
+docs/internals/t3-antigravity-profiles.md	## What it writes	so an offline `--apply` exits 2.	18	1093	6054f54f98e5	scripts/t3/antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md	## The login		16	1123	728a6f66d8ea	scripts/t3/antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md		`HEAD` must equal the commit, or the run stops (rc 2).	10	628	3aa60e6eee13	scripts/t3/antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md	## Hooks first	`skills.json`. If the installer fails or the key is missing,	6	387	227d0c4b92c1	scripts/t3/antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md	## The fence rule	link points.	19	1403	5cf530bec0e1	scripts/hooks/block-antigravity-read-fence.sh
+docs/internals/t3-antigravity-profiles.md	## What a thread may call	on each admitted call still applies.	18	1164	010c7698c788	scripts/hooks/antigravity-hook-adapter.sh; scripts/guardrails/mcp-policy.json
+docs/internals/t3-antigravity-profiles.md	## Use	(below).	41	3109	c3682febb18f	scripts/t3/antigravity-profiles.sh
+docs/internals/t3-antigravity-profiles.md	### The seams are fenced		12	849	f887ca4e429a	scripts/chokepoints.json; scripts/lib/chokepoint-seam-guard.sh
+docs/internals/t3-antigravity-profiles.md		name is added to the list.	13	955	8e4918ff7b4f	scripts/chokepoints.json; scripts/lib/chokepoint-seam-guard.sh
+docs/internals/t3-antigravity-profiles.md	## himmel-update	`~/.agents/skills` (including worktrees) are refused (rc 2).	38	3276	c4ad3957b576	scripts/himmel-update.sh; scripts/t3/harness-links.sh
+docs/internals/t3-antigravity-profiles.md	## Doctor	`NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check	20	1358	b145156f64bf	scripts/himmel-doctor.sh C104, C123
+docs/internals/t3-antigravity-profiles.md	## Smoke	command it runs may write its own hook log.	25	1982	4e87f3063f4d	scripts/t3/antigravity-profiles.sh --smoke
+docs/internals/t3-antigravity-profiles.md	## Test	worktree: on the primary checkout a suite that sets a regist	6	385	52406cce05f9	scripts/t3/test-antigravity-profiles.sh
+docs/internals/t3-relay.md	## The profile	plugins and allow-lists exactly `himmel-bus`.	17	1024	5f0eeaee03d0	scripts/lanes/plugin-profiles.json t3-relay; scripts/t3/test-relay-launch.sh
+docs/internals/t3-relay.md	## Launching one	  refuses too (rc 4), because "no live relay" is then unprov	16	922	c6916f68c68f	scripts/t3/relay-launch.sh
+docs/internals/testing.md	The current example is `scripts/one-shot/check-leg-term.sh [	The current example is `scripts/one-shot/check-leg-term.sh [	1	263	481ef710e9a0	scripts/one-shot/check-leg-term.sh
+docs/internals/testing.md	## Corpus/replay containment	The canary's execution control is only a harmless touch in a	31	2212	4275945b23fb	scripts/lib/sandbox-run.sh
+docs/internals/testing.md	## Chokepoint fixtures and the seam guard	gets exit 96 by design. Point it at a scratch copy instead.	10	631	e44da9794ac2	scripts/lib/chokepoint-seam-guard.sh
+docs/internals/testing.md	To verify a branch on macOS on demand, dispatch `os-verify`:	whose diff is docs-only reports `0 impacted shell suites` an	14	668	9c709ca4e77e	.github/workflows/os-verify.yml
+docs/internals/testing.md	### macOS runs on its own cadence, not the nightly		10	531	3a85fa35d692	.github/workflows/macos-cadence.yml
+docs/internals/testing.md	lists its two `macos-cadence` checks as skipped, which use n	```	10	552	867b2c23de12	.github/workflows/macos-cadence.yml
+docs/internals/testing.md	**Breakage metric.** Every cadence run's `summary` job recor	red/new counts, new suites) then `runs` and `new_breakages`	14	735	d3071392c589	scripts/ci/macos-breakage.sh
+docs/internals/testing.md	`bash scripts/ci/run-shell-tests.sh --list [scan-root]` prin	`bash scripts/ci/cr-first-measure.sh` measures how many CI r	5	407	e9c002f054b0	scripts/ci/run-shell-tests.sh
+docs/internals/testing.md	## Running a brand-new suite before its first commit	selects it.	21	1029	9e7f57d486ef	scripts/quiet-run.sh
+docs/internals/testing.md	## Local suite-result ledger	prints `<red>/<runs>  <suite>` for every suite with a red ru	10	631	a5fc8aa1e3f9	scripts/quiet-run.sh
+docs/internals/testing.md	## Impacted suites — which suites a change actually reaches	a suite outside the scan root is named, not silently dropped	10	690	17c30d9bf2c1	scripts/cr/impacted-suites.sh
+docs/internals/testing.md	References include conservative basename matching through sh	followed.	3	165	d1637892f409	scripts/cr/impacted-suites.sh
+docs/internals/testing.md	`impacted-suites.sh --plan <base>..<head>` labels unchanged	existing standing record for the same head.	21	1381	730eacddcc4b	scripts/cr/impacted-suites.sh
+docs/internals/testing.md	For operator-run dependency measurements, run	residual investigation and nightly disposition are deferred	13	953	991f8fde1695	scripts/cr/suite-file-resolver.py
+docs/internals/testing.md	A `*.test.mjs`/`.js`/`.ts` suite's own runner is not "whatev	not yet cover.	8	547	9c56f70c0d60	scripts/cr/impacted-suites.sh
+docs/internals/testing.md	### PR shards run the impacted suites	would not have selected.	39	1800	3bf961d754b0	scripts/ci/impacted-selection.sh
+docs/internals/testing.md	### PR jobs and shard setup skip when the diff cannot reach	plan and needs no matrix of its own.	43	2874	0e72ecee32e7	scripts/ci/pr-plan.sh
+docs/internals/testing.md	## A suite never writes the station's live state (the decoy	- **Reads never trip it.** Only existence and mtime are look	19	1225	48f4c4c88274	scripts/ci/live-witness.sh
+docs/internals/testing.md	- **Exempt list:** `scripts/ci/live-write-exempt.txt` quaran	step) the same way and exits 86 on a hard hit.	18	1218	3e6e3bfb93d6	scripts/ci/live-witness.sh
+docs/internals/testing.md	## A failed suite is retried once; a pass on retry is a FLAK	  detail` lists each row.	18	1077	3cbb41efb675	scripts/ci/run-shell-tests.sh
+docs/internals/testing.md	## Scan roots — what the corpus covers	the shards, and locally run that once (it exits non-zero on	15	1008	15c4373868bf	scripts/ci/run-shell-tests.sh
+docs/internals/testing.md	The CI and merge flow, including when to quarantine and when	The CI and merge flow, including when to quarantine and when	1	133	cc513a54ee3b	scripts/ci/run-shell-tests.sh
+docs/internals/testing.md	## Shard assignment — the duration ledger	- `SUITE_DURATIONS=<path>` overrides the ledger path (the sh	50	3508	99c272a3faf2	scripts/ci/run-shell-tests.sh
+docs/internals/testing.md	**Refresh** — replay one `shell-unit-shard` matrix run's log	bumped on demand, not maintained by CI.	11	391	62d4caf465c7	scripts/ci/suite-durations.tsv
+docs/internals/testing.md	Three suites ship:	  turn makes more than one of them; asserting zero out-of-sc	59	4191	3184f927b351	marketplace/plugins/*/evals/
+docs/internals/testing.md	### T13(b) marker-only exemption	strip, which this gate keeps unchanged.	81	5442	a2a74f313370	scripts/parity/test-t13b-daemon-prose.sh
+docs/internals/testing.md	## VM round trip — station-only, never CI	armed-crontab checks.	13	823	e516666134c1	scripts/vm/provenance-roundtrip.sh
+docs/internals/testing.md	## Superseded runs under a runner backlog	into `tick.sh` or the worker ship flow.	12	769	cae6389c3661	scripts/ci/cancel-superseded-runs.sh
+docs/internals/validation-gates.md	**Where the record is read:** ready-check item 22 reads the	marker.	5	325	634cf2ee1d51	scripts/handover/chief-kit/ready-check.sh
+docs/internals/validation-gates.md	**Verdict persistence:** the validating session records the	(NOT the CR ledger, which carries critic findings, not lane	8	605	60c892628357	scripts/handover/chief-kit/write-verdict.sh
+docs/internals/validation-gates.md	The clarification this needs: a **registry fallback is NOT		47	3047	75b989e31226	scripts/cr/critic-panel.sh
+docs/internals/validation-gates.md	## 7. Shell-unit CI	item 19 below).	5	472	3c4c0fb2ebed	.github/workflows/ci.yml
+docs/internals/validation-gates.md	`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`	`CAP-FAIL` line. CI uploads the `CAP-ALERT` lines as a `cap-	11	826	efbb2589bb45	scripts/ci/run-shell-tests.sh
+docs/internals/validation-gates.md	with publication subject to its permission classifier. The c	by login and id; a listed author prints `[SKIP] 16h/16i list	22	1605	940e5da1185e	scripts/handover/chief-kit/ready-check.sh
+docs/internals/validation-gates.md	reads its lists from the script's own checkout and fails clo	dropped citation or critic exit 4, else `pass`. The row carr	22	1844	e7106fd52ba8	scripts/cr/outside-security-audit.sh
+docs/internals/validation-gates.md	not outside or not at that head; 6 stage 1 is incomplete; 7	--fetch-only` call. **Status: runs on main, not yet proved o	25	2235	0b185dc1f486	scripts/cr/pr-check-outside.sh
+docs/internals/validation-gates.md	review row; the Telegram approve reply writes the approval r	CI run (the tier-skipped row below). `impacted-suites.sh --p	11	914	b5e996f03b1e	scripts/cr/impacted-suites.sh
+docs/internals/validation-gates.md	A JS/TS suite follows the same rule: it is `CI` when the PR	|---|---|	6	270	6406006d70e9	scripts/handover/chief-kit/ready-check.sh
+docs/internals/validation-gates.md	| ruled SKIP | that row lists it in `ruled_skip` (`SUITE <p>	`js-suite-manifest-<job>` belongs to the job whose name is `	50	5425	db128a1c33ca	scripts/handover/chief-kit/ready-check.sh
+docs/internals/validation-gates.md	is not in the list, proves nothing, and its suites read `CI	| A second writer inside `shell-unit-manifest-*`: the `claud	19	1730	38a0275f29f4	scripts/handover/chief-kit/ready-check.sh
+docs/internals/validation-gates.md	| A PR's own code writes a false line from a test or a sourc	The ledger never changes a verdict.	12	1200	f7c69c17f18e	scripts/cr/suite-fail-ledger.sh
+docs/internals/validation-gates.md	Lane-rubric verdict persistence is the signed lane record, a	| G3 CodeRabbit | the PR head | none of ours; the first thre	17	1477	67f1f3d2ddfa	scripts/ci/ship-loop-measure.py
+docs/internals/validation-gates.md	at the push is not built yet. G7 runs once every gate has an	reported failed has an `unavailable` row with a provider-fai	23	1823	d9029485bfee	scripts/cr/review-round.sh
+docs/internals/validation-gates.md	that writes no fresh `unavailable` row counts. Panel exits 2	no-op chain, as `go.sh` does.	30	2826	f1b691047478	scripts/handover/chief-kit/write-verdict.sh
+docs/internals/validation-gates.md	The supersede is safe for a `ci` NO-GO only because merge-on	a head or finding id with no finding row is refused and writ	14	971	9764091340bb	scripts/cr/ledger-append.sh

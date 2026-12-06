@@ -17,7 +17,6 @@ _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 
 TMPBASE="${TMPDIR:-/tmp}/test-nwc-$$"
 mkdir -p "$TMPBASE"
-# git lists worktrees by physical path; macOS $TMPDIR sits behind a /var symlink
 TMPBASE="$(cd "$TMPBASE" && pwd -P)"
 # shellcheck disable=SC2064
 trap 'rm -rf "$TMPBASE"' EXIT
@@ -81,8 +80,44 @@ else
     _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
 
-# PATH shim around git: GIT_SHIM_SLOW_ADD=<sec> delays `worktree add` (widens
-# the count-then-create window); GIT_SHIM_FAIL_LIST=1 fails `worktree list`.
+mkdir -p "$HOME/.himmel"
+export HIMMEL_CONFIG_DIR="$HOME/.himmel"
+cfgset() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
+live_claude() { git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true; }
+
+NAME="config ceiling beats a higher env ceiling: creation is refused"
+LIVE_NOW=$(live_claude)
+cfgset "$LIVE_NOW"
+rc=0; HIMMEL_WORKTREE_CEILING=500 mk fix/nwc-cfg || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$REPO/.claude/worktrees/fix+nwc-cfg" ] && grep -Fq "worktree ceiling" "$TMPBASE/err"; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
+
+NAME="config ceiling raised above env lets the branch through"
+cfgset $(( LIVE_NOW + 5 ))
+rc=0; HIMMEL_WORKTREE_CEILING=1 mk fix/nwc-cfg || rc=$?
+if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-cfg" ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
+
+NAME="t3 worktrees count against the same ceiling"
+mkdir -p "$HOME/.t3/worktrees/proj"
+git -C "$REPO" worktree add -q -b nwc-t3 "$HOME/.t3/worktrees/proj/nwc-t3"
+BOTH=$(( $(live_claude) + 1 ))
+cfgset "$BOTH"
+rc=0; mk fix/nwc-t3-over || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$REPO/.claude/worktrees/fix+nwc-t3-over" ] && grep -Fq "worktree ceiling" "$TMPBASE/err"; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc both=$BOTH err=[$(cat "$TMPBASE/err")]"
+fi
+rm -f "$HOME/.himmel/config.json"
+git -C "$REPO" worktree remove --force "$HOME/.t3/worktrees/proj/nwc-t3"
+
 REAL_GIT=$(command -v git)
 SHIMDIR="$TMPBASE/shim"
 mkdir -p "$SHIMDIR"

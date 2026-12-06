@@ -10,8 +10,9 @@
 # straight after a timing word: until, till, after, before, following, by,
 # once, "at the close of", "at the end of", "by the close of", "by the end of",
 # the prefix "post-", or a version name followed by close / closes / closed /
-# closing / ship / ships ("at the vN.N close"). A version used only as a name
-# does not match.
+# closing / ship / ships ("at the vN.N close"). An undotted version (vN) is a
+# hit only after deferred / postponed / pushed / punted to (or until), or
+# before follow-up / follow-ups. A version used only as a name does not match.
 #
 # Exempt (a version name is a name there): the version field of a ticket (a
 # line naming fixVersion / "fix version" / "version field"), a tag (a line
@@ -37,9 +38,11 @@ set -uo pipefail
 ROOT=$(git rev-parse --show-toplevel)
 
 VER='v[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?'
+UVER='v[0-9]+[a-z]?'
 TIMING='(until|till|after|before|following|by|once|at the (close|end) of|by the (close|end) of)'
+DEFER='(deferred|defers?|postponed|punted|pushed)[[:space:]]+(out[[:space:]]+)?(to|until)'
 FILLER='(the |this |next |that |our )?'
-HIT_RE="(^|[^A-Za-z0-9_-])${TIMING}[[:space:]]+${FILLER}${VER}([^A-Za-z0-9]|\$)|(^|[^A-Za-z0-9_])post-${VER}([^A-Za-z0-9]|\$)|(^|[^A-Za-z0-9_])${VER}[[:space:]]+(close[sd]?|closing|ships?)([^A-Za-z0-9]|\$)"
+HIT_RE="(^|[^A-Za-z0-9_-])${TIMING}[[:space:]]+${FILLER}${VER}([^A-Za-z0-9]|\$)|(^|[^A-Za-z0-9_])post-${VER}([^A-Za-z0-9]|\$)|(^|[^A-Za-z0-9_])${VER}[[:space:]]+(close[sd]?|closing|ships?)([^A-Za-z0-9]|\$)|(^|[^A-Za-z0-9_-])${DEFER}[[:space:]]+${FILLER}${UVER}\.?([^A-Za-z0-9.-]|\$)|(^|[^A-Za-z0-9_-])${UVER}[[:space:]]+follow-ups?([^A-Za-z0-9]|\$)"
 EXEMPT_RE='fixVersion|fix version|version field|git tag|refs/tags|version-timing-ok[[:space:]]*$'
 
 exempt_file() {
