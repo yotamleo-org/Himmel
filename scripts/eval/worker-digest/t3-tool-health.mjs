@@ -67,5 +67,5 @@ export function t3Evals(rows, skip = new Set()) {
         first_ts: Date.parse(`${f.first}T00:00:00Z`), last_ts: Date.parse(`${f.last}T23:59:59Z`), tool_call_ids: [] })) },
     };
   });
-  return { evals, threads: new Set(evals.map((e) => e.run_id.split(':')[1])).size, calls, deduped: dropped.size };
+  return { evals, threads: new Set([...groups.values()].map((g) => g.thread)).size, calls, deduped: dropped.size };
 }
