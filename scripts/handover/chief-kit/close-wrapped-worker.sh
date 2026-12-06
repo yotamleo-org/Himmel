@@ -80,6 +80,14 @@
 # TERM goes to that one pid only - it never signals a non-matching pid, and
 # 0 or >1 matches is a refusal, not a best guess.
 #
+# The proof backstop. A worker doc with a `READY <pr> <head> GREEN` bullet whose PR is
+# merged must leave no owned proof row unsettled. Every close path (the signal, CLOSED-ALREADY, a HALTED
+# tail, --finished and a hand-off BLOCKED) runs it after every refusing check, just before the TERM or the
+# CLOSED-ALREADY return: proof_wake.py pulls the spool, rebuilds a PR-body owed line that has no row, and
+# judges (check --backstop); each row still blocking gets `owe.sh rewake --wake now` (once: a retried close
+# finds it passing) and the close prints `PROOF-ESCAPED <label> <ids> -> wake now`. What cannot be settled is
+# exit 11. --check reads only (no pull, no rewake). Not for --chief, a doc with no READY bullet or no merged PR.
+#
 # After the signal the close does no housekeeping of its own and makes no GitHub
 # call. It writes one close record (doc, label, pid, proc_start, session id,
 # transcript, names, config and projects dirs, worktrees, repo, predecessor,
@@ -148,7 +156,10 @@
 #  10  refused (--finished) - the doc names no PR, the PR is not MERGED or cannot be read, no named
 #      worktree exists, or a named worktree is dirty or not at the PR's head
 #  11  refused - the transcript version needs a live probe; chief-wait wakes
-#      once with the named cause instead of silently retrying exit 7
+#      once with the named cause instead of silently retrying exit 7. Or (the proof backstop,
+#      below) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
+#      be resolved, gh cannot be read, or an owed row or PR-body line can be neither woken nor
+#      rebuilt; its message opens `owed proof state not settled` and names the id or line
 #  12  refused (--reap-window) - the window still holds a live process: a live claude (named with its
 #      session) or any other, each printed; claude lines first
 #  13  refused (--reap-window) - the pid is not a himmel konsole window, is gone, or was recycled
@@ -170,8 +181,6 @@ WRAP_SUBTREE_CHECK="${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}"
 LIVE_SUBAGENTS="${LIVE_SUBAGENTS_BIN:-$HERE/live-subagents.sh}"
 CLOSE_SWEEP="${CLOSE_SWEEP_BIN:-$HERE/close-sweep.sh}"
 CLOSE_SWEEP_STATE="${CLOSE_SWEEP_STATE_DIR:-$HOME/.himmel/state/close-sweep}"
-GH_READ_BIN="$HERE/../../lib/gh-read.sh"
-FINISHED_GH="${CLOSE_WRAPPED_WORKER_GH:-$GH_READ_BIN}"
 
 usage() {
     echo "usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <doc> | [--check] --sweep --fleet <manifest> | [--check] --reap-window <pid>" >&2
@@ -352,8 +361,15 @@ if [ ! -f "$DOC" ] || [ ! -r "$DOC" ]; then
     exit 2
 fi
 
+# shellcheck source=scripts/handover/chief-kit/close-facts.sh
+# shellcheck disable=SC1091
+if ! . "$HERE/close-facts.sh"; then
+    echo "close-wrapped-worker: cannot load scripts/handover/chief-kit/close-facts.sh" >&2
+    exit 1
+fi
+
 finished_gate() {
-    local pr wts wt view state fhead first="" wt_head wt_dirty
+    local pr wts wt merged fhead repo first="" wt_head wt_dirty
     pr=$(grep -E '^- .*(READY|PR) #?[0-9]+' "$DOC" | tail -n 1 | grep -oE '(READY|PR) #?[0-9]+' | tail -n 1 | grep -oE '[0-9]+') || pr=""
     if [ -z "$pr" ]; then
         echo "close-wrapped-worker: refusing --finished - $DOC names no PR (a READY <n> or PR <n> bullet)" >&2
@@ -370,14 +386,15 @@ EOF
         echo "close-wrapped-worker: refusing --finished - no worktree named in $DOC exists, so none can be proven clean" >&2
         exit 10
     fi
-    if ! view=$(cd "$first" && GH_READ_QUIET=1 "$FINISHED_GH" pr view "$pr" --json state,headRefOid,mergeCommit 2>&1); then
-        echo "close-wrapped-worker: refusing --finished - cannot read PR #$pr: $view" >&2
+    repo="$(doc_repo "$DOC")"
+    [ -n "$repo" ] || repo="$first"
+    if ! merged=$(pr_merged_commit "$repo" "$pr"); then
+        echo "close-wrapped-worker: refusing --finished - cannot read PR #$pr (gh could not be read or timed out)" >&2
         exit 10
     fi
-    state=$(printf '%s' "$view" | jq -r '.state // empty')
-    fhead=$(printf '%s' "$view" | jq -r '.headRefOid // empty')
-    if [ "$state" != MERGED ] || [ -z "$fhead" ]; then
-        echo "close-wrapped-worker: refusing --finished - PR #$pr is '${state:-unreadable}', not MERGED" >&2
+    fhead="${merged##* }"
+    if [ -z "$merged" ] || [ -z "$fhead" ]; then
+        echo "close-wrapped-worker: refusing --finished - PR #$pr is not MERGED" >&2
         exit 10
     fi
     while IFS= read -r wt; do
@@ -724,12 +741,85 @@ if ! . "$HERE/worker-transcripts.sh"; then
     echo "close-wrapped-worker: cannot load scripts/handover/chief-kit/worker-transcripts.sh" >&2
     exit 1
 fi
-# shellcheck source=scripts/handover/chief-kit/close-facts.sh
-# shellcheck disable=SC1091
-if ! . "$HERE/close-facts.sh"; then
-    echo "close-wrapped-worker: cannot load scripts/handover/chief-kit/close-facts.sh" >&2
-    exit 1
-fi
+
+proof_backstop() {
+    local repo merged nwo label bucket spool pr sha ts rc out ids id line first_pr="" unsettled=""
+    local -a pr_args
+    local py="${PROOF_WAKE_PYTHON:-python3}" kit="$HERE"
+    [ "$CHIEF_MODE" -eq 0 ] || return 0
+    label="$(worker_label "$DOC")"
+    [[ $label =~ ^N[0-9]+[a-z]*$ ]] || return 0
+    [ -n "$(doc_ready_prs "$DOC")" ] || return 0
+    repo="$(doc_repo "$DOC")"
+    if [ -z "$repo" ]; then
+        echo "close-wrapped-worker: refusing - owed proof state not settled: cannot resolve the repo for $DOC: no named worktree resolves and the bucket has no registry repo; add the bucket to the handover registry or name the worktree in the doc" >&2
+        exit 11
+    fi
+    if ! merged="$(doc_merged_prs "$repo" "$DOC")"; then
+        echo "close-wrapped-worker: refusing - owed proof state not settled: cannot read the merge state of the PRs in $DOC (gh could not be read or timed out); retry shortly" >&2
+        exit 11
+    fi
+    [ -n "$merged" ] || return 0
+    if ! nwo="$(origin_nwo "$repo")" || ! spool="$(. "$kit/../../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl"; then
+        echo "close-wrapped-worker: refusing - owed proof state not settled: cannot resolve the GitHub repo or the spool path of $DOC" >&2
+        exit 11
+    fi
+    bucket="$(cd "$(dirname "$DOC")" && pwd)"
+    pr_args=()
+    while read -r pr sha ts; do
+        [ -n "$pr" ] || continue
+        [ -n "$first_pr" ] || first_pr="$pr"
+        pr_args+=(--pr "$pr" --merge-sha "$sha" --merge-ts "$ts")
+    done <<EOF
+$merged
+EOF
+    if [ "$CHECK_MODE" -eq 1 ]; then
+        "$py" "$kit/proof_wake.py" check --backstop --bucket "$bucket" --doc "$DOC" --repo "$nwo" --spool "$spool" "${pr_args[@]}" >/dev/null 2>&1
+        rc=$?
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 12 ]; then
+            echo "close-wrapped-worker: refusing - owed proof state not settled: the owed-proof state of $DOC could not be read (rc $rc); a real close would refuse with exit 11" >&2
+            exit 11
+        fi
+        return 0
+    fi
+    out="$("$py" "$kit/proof_wake.py" check --backstop --pull --label "$label" --bucket "$bucket" --doc "$DOC" --repo "$nwo" --spool "$spool" "${pr_args[@]}" 2>&1)"
+    rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        12) ;;
+        *)
+            printf '%s\n' "$out" >&2
+            echo "close-wrapped-worker: refusing - owed proof state not settled: the owed-proof state of $DOC could not be read (rc $rc); run it, rewake it, or rebuild it from PR #$first_pr's body" >&2
+            exit 11 ;;
+    esac
+    ids=""
+    while IFS= read -r line; do
+        case "$line" in
+            "BLOCKING "*)
+                id="$(printf '%s' "$line" | awk '{print $2}')"
+                if [[ $id =~ ^o[1-9][0-9]*$ ]]; then ids="$ids $id"; else unsettled="${unsettled:-${line#BLOCKING }}"; fi ;;
+        esac
+    done <<EOF
+$out
+EOF
+    if [ -n "$unsettled" ]; then
+        printf '%s\n' "$out" >&2
+        echo "close-wrapped-worker: refusing - owed proof state not settled: $unsettled; run it, rewake it, or rebuild it from PR #$first_pr's body" >&2
+        exit 11
+    fi
+    for id in $ids; do
+        if ! bash "$kit/owe.sh" rewake --bucket "$bucket" --id "$id" --wake now --reason "escaped the wrap gate ($label)" >/dev/null; then
+            echo "close-wrapped-worker: refusing - owed proof state not settled: $id; run it, rewake it, or rebuild it from PR #$first_pr's body (owe.sh rewake refused it)" >&2
+            exit 11
+        fi
+    done
+    if ! out="$("$py" "$kit/proof_wake.py" check --backstop --bucket "$bucket" --doc "$DOC" --repo "$nwo" --spool "$spool" "${pr_args[@]}" 2>&1)"; then
+        printf '%s\n' "$out" >&2
+        echo "close-wrapped-worker: refusing - owed proof state not settled:${ids:- none named}; run it, rewake it, or rebuild it from PR #$first_pr's body" >&2
+        exit 11
+    fi
+    echo "PROOF-ESCAPED $label${ids} → wake now"
+}
 
 ident=$(worker_identity "$DOC")
 doc_stem="$(basename "$DOC" .md)"
@@ -870,6 +960,7 @@ if [ "$match_count" -eq 0 ] && [ "$CHIEF_MODE" -eq 0 ]; then
     fi
     names_shown="$(printf '%s' "$names" | tr -s ',' | sed -E 's/^,//; s/,$//')"
     echo "CLOSED-ALREADY: $(worker_label "$DOC") has no live session under [$names_shown]; nothing to signal"
+    proof_backstop
     [ "$CHECK_MODE" -eq 1 ] && exit 0
     settled_json=$(python3 -I "$HERE/../../lib/fleet_runtime.py" ended-attempts --doc "$DOC" ${FLEET_MANIFEST:+--manifest "$FLEET_MANIFEST"}) || settled_json=""
     for settled_id in $(printf '%s' "$settled_json" | jq -r '.settled[]?'); do
@@ -945,6 +1036,8 @@ if [ "$subagents_rc" -ne 0 ]; then
     exit 7
 fi
 
+if [ "$CHIEF_MODE" -eq 0 ]; then proof_backstop; fi
+
 if [ "$CHECK_MODE" -eq 1 ]; then
     echo "SAFE-TO-CLOSE: pid $matched ($(worker_label "$DOC")) has no live subtree or subagent; nothing was signalled"
     exit 0
@@ -971,15 +1064,7 @@ fi
 echo "close-wrapped-worker: sent TERM to pid $matched (worker $(worker_label "$DOC"))"
 
 DOC_WORKTREES=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$DOC" | sort -u)
-rec_wt=$(printf '%s\n' "$DOC_WORKTREES" | sed -n 1p)
-rec_repo=""
-if [ -n "$rec_wt" ]; then
-    rec_common=$(cf_git "$rec_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rec_common=""
-    case "$rec_common" in
-        */.git) rec_repo="${rec_common%/.git}" ;;
-        *) rec_repo="${rec_wt%/.claude/worktrees/*}"; [ -d "$rec_repo" ] || rec_repo="" ;;
-    esac
-fi
+rec_repo="$(doc_repo "$DOC")"
 rec_label=$(worker_label "$DOC")
 rec_sid=""
 case "$digest_sid" in ????????-????-????-????-????????????) rec_sid="$digest_sid" ;; esac

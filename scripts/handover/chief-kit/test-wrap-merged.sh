@@ -52,9 +52,9 @@ cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "gh $*" >> "$WM_CALLS"
 if [ "$WM_PR_STATE" = MERGED ]; then
-    printf '{"state":"MERGED","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$WM_HEAD_OID" "$WM_MERGE_OID"
+    printf '{"state":"MERGED","headRefOid":"%s","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T00:00:00Z"}\n' "$WM_HEAD_OID" "$WM_MERGE_OID"
 else
-    printf '{"state":"%s","headRefOid":"%s","mergeCommit":null}\n' "$WM_PR_STATE" "$WM_HEAD_OID"
+    printf '{"state":"%s","headRefOid":"%s","mergeCommit":null,"mergedAt":null}\n' "$WM_PR_STATE" "$WM_HEAD_OID"
 fi
 EOF
 cat > "$W/bin/close" <<'EOF'
@@ -87,6 +87,8 @@ chmod +x "$W"/bin/*
 export WM_GH="$W/bin/gh" WM_CLOSE="$W/bin/close" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
 export WM_PRIMARY="$W/primary" WM_CALLS="$W/calls" WM_HEAD_OID="$HEAD_OID" WM_MERGE_OID="$MERGE_OID"
 mkdir -p "$W/primary"
+git -C "$W/primary" init -q
+git -C "$W/primary" remote add origin https://github.com/owner/repo.git
 TTREAD=ghp_READTOKEN0123456789
 mkdir -p "$W/ttroot" "$W/emptyroot" "$W/tt" "$W/himmelcfg"
 printf 'himmel_github_token_vm2=%s\n' "$TTREAD" > "$W/ttroot/.env"
@@ -148,6 +150,7 @@ fixture
 WM_PR_STATE=OPEN run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "4: rc 3" "$rc" 3
 contains "4: names the step" "$out" "pr-state"
+contains "4: keeps the OPEN wording worker-event.sh keys its close-only fallback on" "$out" "step pr-state failed: PR #777 is 'OPEN', not MERGED"
 lacks "4: close not called" "$calls" "close "
 lacks "4: an unmerged PR re-renders no board" "$calls" "board "
 check "4: chief doc unchanged" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
@@ -519,16 +522,16 @@ ttwm() {
 ttwm "$W/ttroot" GH_STUB_MAINFAIL=rate
 check "27 main spent: rc 0" "$rc" 0
 contains "27 main spent: the PR reads as merged" "$out" "wrap-merged: merged pr=777 sha=abcdef01"
-check "27 main spent: the merge-state read logs tok=read" "$(ttn '^tok=read argv=pr view 777 --json state,mergeCommit$')" 1
+check "27 main spent: the merge-state read logs tok=read" "$(ttn '^tok=read argv=pr view 777 --repo owner/repo --json state,mergeCommit,mergedAt,headRefOid$')" 1
 check "27 main spent: no read logs tok=main" "$(ttn '^tok=main ')" 0
 ttwm "$W/ttroot" GH_STUB_READFAIL=auth
 check "27 read token refused, main healthy: rc 0" "$rc" 0
 lacks "27 read token refused: the pr-state message carries no gh-read: line" "$out" "gh-read:"
-check "27 read token refused: the read tried the read token first" "$(ttn '^tok=read argv=pr view 777 --json state,mergeCommit$')" 1
-check "27 read token refused: and fell back to main" "$(ttn '^tok=main argv=pr view 777 --json state,mergeCommit$')" 1
+check "27 read token refused: the read tried the read token first" "$(ttn '^tok=read argv=pr view 777 --repo owner/repo --json state,mergeCommit,mergedAt,headRefOid$')" 1
+check "27 read token refused: and fell back to main" "$(ttn '^tok=main argv=pr view 777 --repo owner/repo --json state,mergeCommit,mergedAt,headRefOid$')" 1
 ttwm "$W/emptyroot"
 check "27 control, no read token: rc 0" "$rc" 0
-check "27 control: the merge-state read logs tok=main" "$(ttn '^tok=main argv=pr view 777 --json state,mergeCommit$')" 1
+check "27 control: the merge-state read logs tok=main" "$(ttn '^tok=main argv=pr view 777 --repo owner/repo --json state,mergeCommit,mergedAt,headRefOid$')" 1
 check "27 control: no call logs tok=read" "$(ttn '^tok=read ')" 0
 WTR="$W/wtrepo"; WTBIN="$W/wtbin"; mkdir -p "$WTBIN" "$W/wt-handover"
 git init -q --initial-branch=main "$WTR" 2>/dev/null || { git init -q "$WTR"; git -C "$WTR" symbolic-ref HEAD refs/heads/main; }
@@ -626,7 +629,7 @@ cat > "$RACE/shim/git" <<EOF
 repo=.; sub="\${1:-}"
 if [ "\$sub" = -C ]; then repo="\$2"; sub="\${3:-}"; fi
 if [ "\$sub" = fetch ]; then
-    "$REALGIT" "\$@"; rc=\$?
+    "$REALGIT" -c "url.$RACE/o.git.insteadOf=https://github.com/owner/repo.git" "\$@"; rc=\$?
     gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
     printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
     exit \$rc
@@ -643,6 +646,13 @@ check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
 check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
 check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
+git -C "$RACE/p" remote set-url origin https://github.com/owner/repo.git
+git -C "$RACE/p2" remote set-url origin https://github.com/owner/repo.git
+cat > "$RACE/shim/git2" <<EOF
+#!/usr/bin/env bash
+exec "$REALGIT" -c "url.$RACE/o.git.insteadOf=https://github.com/owner/repo.git" "\$@"
+EOF
+chmod +x "$RACE/shim/git2"
 fixture
 RACE_SIDE="$SIDE_P" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
@@ -653,9 +663,23 @@ contains "30: the bullet is logged" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 git -C "$RACE/p2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
 printf 'c\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m c; git -C "$RACE/s" push -q origin main 2>/dev/null
 fixture
-WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p2" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+WM_GIT="$RACE/shim/git2" WM_PRIMARY="$RACE/p2" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30b: a diverged primary fails the step, rc 5" "$rc" 5
 contains "30b: names the step" "$out" "step pull failed"
+
+fixture
+WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing - owed proof state not settled: o1; run it, rewake it, or rebuild it from PR #777's body" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "11532-wrap-merged-exit-11: the code passes through" "$rc" 11
+contains "11532-wrap-merged-exit-11: names the step and exit 11" "$out" "step close-wrapped-worker failed: close-wrapped-worker.sh exited 11"
+contains "11532-wrap-merged-exit-11: says an owed proof is unsettled" "$out" "an owed proof of this merge is not settled"
+contains "11532-wrap-merged-exit-11: keeps the close's own line" "$out" "owed proof state not settled: o1"
+lacks "11532-wrap-merged-exit-11: no pull" "$calls" "fetch origin"
+lacks "11532-wrap-merged-exit-11: no MERGED bullet" "$(tail -n 1 "$CHIEF")" "MERGED #777"
+contains "11532-wrap-merged-exit-11: the board is still re-rendered" "$calls" "board --doc $CHIEF --changed"
+fixture
+WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing to signal pid 5 - unprobed-version=9.9" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "11532-wrap-merged-exit-11: an unprobed-version exit 11 passes through too" "$rc" 11
+lacks "11532-wrap-merged-exit-11: and is not called an owed proof" "$out" "an owed proof of this merge"
 
 check "28: no case wrote the default mirror's versions file" "$SENT_BEFORE" "$(cksum < "$SENT" 2>/dev/null)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails FAILED"; exit 1; }

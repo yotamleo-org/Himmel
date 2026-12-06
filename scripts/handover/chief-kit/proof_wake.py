@@ -289,13 +289,32 @@ def now_epoch():
         return int(time.time())
 
 
-def row_passes(row, today, backstop):
+NOTICE_EVENTS = ('proof-wake-expired', 'proof-launch-failed')
+LAUNCH_FAILED_IDS = re.compile(r'the proof launch for ((?:o[1-9][0-9]*(?: |(?= failed)))+) failed')
+
+
+def noticed_ids(rows):
+    """The ids whose expiry or exhausted launch already has its chief notice (open or acknowledged)."""
+    ids = set()
+    for row in rows:
+        if row.get('action') != 'notify' or row.get('event') not in NOTICE_EVENTS:
+            continue
+        ids.add(row.get('source_id'))
+        if row['event'] == 'proof-launch-failed':
+            m = LAUNCH_FAILED_IDS.search(row.get('text', ''))
+            ids.update(m.group(1).split() if m else [])
+    return ids
+
+
+def row_passes(row, today, backstop, noticed=frozenset()):
     wake = row.get('proof_wake')
     if isinstance(wake, dict) and validate_wake(wake) is None:
         expired = bool(wake.get('expires')) and today > parse_day(wake['expires'])
         if wake['kind'] in WAKE_KINDS and not expired and wake['attempt'] <= MAX_ATTEMPT:
             return True
         if backstop and wake['kind'] == 'now' and wake['reason'].startswith('escaped the wrap gate'):
+            return True
+        if backstop and (expired or wake['attempt'] >= MAX_ATTEMPT) and row.get('id') in noticed:
             return True
     staging = load_staging()
     return any(who in ('operator', 'vm', 'mac') for _, who, _ in staging.needs_for_row(row.get('text', ''), ''))
@@ -346,8 +365,9 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
                 walked.add(row['id'])
                 mine_ids.add(row['id'])
         sha0, ts0 = prs[0][1], prs[0][2]
+        noticed = noticed_ids(rows)
         for row in mine:
-            if row.get('closed') or row_passes(row, today, backstop):
+            if row.get('closed') or row_passes(row, today, backstop, noticed):
                 continue
             sha, ts = merges.get(row.get('source_pr'), (sha0, ts0))
             out.append('BLOCKING %s %s %s' % (row['id'], row.get('key', ''), row.get('text', '')))

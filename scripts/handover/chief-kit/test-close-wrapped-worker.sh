@@ -121,6 +121,23 @@ exit 1
 STUB
 chmod +x "$GH_STUB"
 
+FACTS_DIR="$W/facts"
+mkdir -p "$FACTS_DIR"
+cat > "$W/bin/gh-facts" <<'STUB'
+#!/usr/bin/env bash
+echo "facts-gh $*" >> "$CALLS_LOG"
+pr="$3"
+[ ! -e "$CWL_FACTS_DIR/fail-$pr" ] || exit 1
+if [ -f "$CWL_FACTS_DIR/pr-$pr.json" ]; then cat "$CWL_FACTS_DIR/pr-$pr.json"; else printf '{"state":"OPEN","mergeCommit":null,"mergedAt":null,"headRefOid":""}\n'; fi
+STUB
+cat > "$W/bin/gh-body" <<'STUB'
+#!/usr/bin/env bash
+echo "body-gh $*" >> "$CALLS_LOG"
+cat "$CWL_FACTS_DIR/body-$3" 2>/dev/null
+exit 0
+STUB
+chmod +x "$W/bin/gh-facts" "$W/bin/gh-body"
+
 CLEAN_STUB="$W/bin/clean.sh"
 cat > "$CLEAN_STUB" <<'STUB'
 #!/usr/bin/env bash
@@ -219,6 +236,8 @@ DOC="$W/ACME-9-N1-demo-2026-01-01-RESUME.md"
 SESSION_NAME="ACME-9-N1-demo-2026-01-01"
 WT="$W/wt/one"
 mkdir -p "$WT/.claude/worktrees/demo"
+git -C "$WT" init -q
+git -C "$WT" remote add origin https://github.com/owner/repo.git
 
 mkdoc() {
     local marker="$1"; shift
@@ -246,6 +265,8 @@ run() {
         LIVE_SUBAGENTS_BIN="${CWL_LIVE_SUBAGENTS_BIN:-$LSA_STUB}" \
         CLOSE_SWEEP_BIN="${CWL_SWEEP_BIN-$SWEEP_STUB}" CLOSE_SWEEP_STATE_DIR="${CWL_SWEEP_STATE-$SWEEP_STATE}" \
         HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
+        CLOSE_FACTS_GH="${CLOSE_WRAPPED_WORKER_GH:-$W/bin/gh-facts}" CWL_FACTS_DIR="$FACTS_DIR" PROOF_WAKE_GH="$W/bin/gh-body" \
+        TICKET_STATUS_STATE_DIR="$W/state" OWE_NOW_EPOCH=1796126400 PROOF_WAKE_NOW=1796126400 \
         bash "${CWL_SCRIPT:-$SCRIPT}" "$@"
 }
 reset_calls() { : > "$CALLS"; : > "$CALLS.reap"; : > "$CALLS.sweep"; : > "$CALLS.lsa"; : > "$CALLS.wt"; rm -rf "$SWEEP_STATE"; }
@@ -2428,7 +2449,7 @@ P_SID_RES="5d22a528-d2ca-4310-bb10-f9425076d556"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: 124c9350-276c-45c9-9ff0-ef5d59f31d47\n---\n# worker\n\n## Results (newest at the bottom)\n- 15:59 LIVE — N5106 effort=high model=claude-sonnet-5-5, release-token `cachyos-x8664-pid688250`; HEAD b91ae459\n- 17:26 LIVE — PR 4925 head a3060429 pushed\n- 17:44 BLOCKED — context 33 %%, RESUME written: %s\n- 17:46 FINDING — PR 4925 shard 10 red is my diff\n- 20:00 WRAPPED — halted by chief US; work handed to N5106b (RESUME doc), PR 4925 merged as 800c183ee\n' "$P_RES" > "$P_ORIG"
 # shellcheck disable=SC2016  # literal fixture token delimiters
-printf -- '---\nsession_ids: %s\n---\n\n> **Prior art:** original brief %s and PR 4925\n\n## Results (newest at the bottom)\n- 17:56 bus-adopt: adopted: ACME-9502-N5106b-direction-companions-gate-2026-11-07 chief UP → UQ [via anchor]\n- 17:56 LIVE — resumed PR 4925 at a3060429; release-token `cachyos-x8664-pid811657` effort=medium model=claude-sonnet-5-5\n- 19:31 READY 4925 40b8054a1262a70fa1a8f3b0b7d53ea9116cc900 GREEN\n- 19:54 WRAPPED — PR 4925 squash-merged as 800c183ee; lock released\n' "$P_SID_RES" "$(basename "$P_ORIG")" > "$P_RES"
+printf -- '---\nsession_ids: %s\n---\n\n> **Prior art:** original brief %s and PR 4925 (worktree %s)\n\n## Results (newest at the bottom)\n- 17:56 bus-adopt: adopted: ACME-9502-N5106b-direction-companions-gate-2026-11-07 chief UP → UQ [via anchor]\n- 17:56 LIVE — resumed PR 4925 at a3060429; release-token `cachyos-x8664-pid811657` effort=medium model=claude-sonnet-5-5\n- 19:31 READY 4925 40b8054a1262a70fa1a8f3b0b7d53ea9116cc900 GREEN\n- 19:54 WRAPPED — PR 4925 squash-merged as 800c183ee; lock released\n' "$P_SID_RES" "$(basename "$P_ORIG")" "$WT/.claude/worktrees/demo" > "$P_RES"
 P_N_ORIG="ACME-9502-N5106-direction-companions-gate-2026-11-07"
 P_N_RES="ACME-9502-N5106b-direction-companions-gate-2026-11-07"
 rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
@@ -2659,6 +2680,8 @@ unset PROOF_EXPECT_LEDGER PROOF_MIRROR_DIR
 FIN="$W/fin"; FIN_WT="$FIN/.claude/worktrees/demo"
 mkdir -p "$FIN_WT"
 git -C "$FIN_WT" init -q
+git -C "$FIN_WT" remote add origin https://github.com/owner/repo.git
+DOC="$W/handover-root/${DOC##*/}"
 git -C "$FIN_WT" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m one
 FIN_HEAD=$(git -C "$FIN_WT" rev-parse HEAD)
 FIN_MERGE=89abcdef89abcdef89abcdef89abcdef89abcdef
@@ -2670,7 +2693,7 @@ exit 1
 STUB
 chmod +x "$W/bin/gh-fin"
 export CLOSE_WRAPPED_WORKER_GH="$W/bin/gh-fin" CWL_FIN_VIEW="$W/fin-view.json"
-fin_view() { printf '{"state":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$1" "$2" "$FIN_MERGE" > "$CWL_FIN_VIEW"; }
+fin_view() { printf '{"state":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T00:00:00Z"}\n' "$1" "$2" "$FIN_MERGE" > "$CWL_FIN_VIEW"; }
 rm -rf "$W/proc"; mkdir -p "$W/proc"
 mkcmdline 410 claude -n "$SESSION_NAME" work
 pgrep_x_stub 410
@@ -2691,6 +2714,19 @@ reset_calls
 rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
 check "finished: merged, clean at the merged head, lock held, no WRAPPED -> rc 0" "$rc" "0"
 exact_count "finished: kill called once with the matched pid" "$(cat "$CALLS")" "kill -TERM 410" "1"
+
+fin_owe() { OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" "$@" --bucket "$W/handover-root"; }
+printf '#!/bin/sh
+exit 0
+' > "$W/bin/bk-jira"; chmod +x "$W/bin/bk-jira"
+fin_owe add --chief c --kind step --key ACME-9 --text "run the live proof" --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":55}' >/dev/null
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "11532-escaped-finished: rc 0" "$rc" "0"
+contains "11532-escaped-finished: PROOF-ESCAPED" "$out" "PROOF-ESCAPED N1 o1 → wake now"
+check "11532-escaped-finished: the row is woken now, once" "$(fin_owe list --all --json | jq '[.[] | select(.proof_wake.kind == "now")] | length')" "1"
+exact_count "11532-escaped-finished: the TERM still goes" "$(cat "$CALLS")" "kill -TERM 410" "1"
+rm -f "$W/handover-root/owed.jsonl"
 
 touch "$FIN_WT/stray.txt"
 reset_calls
@@ -2734,6 +2770,159 @@ not_contains "finished: no live session while the lock is held is not CLOSED-ALR
 check "finished: that refusal keeps the manifest row" "$(jq --arg d "$DOC" 'any(.workers[]; .doc == $d)' "$fin_manifest")" "true"
 [ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
 unset CLOSE_WRAPPED_WORKER_GH CWL_FIN_VIEW
+
+BK="$W/handover-root/u/bk"
+BKSTEM="ACME-9101-N19101-fixture-2026-12-01"
+BK_SHA="$(printf 'c%.0s' $(seq 1 40))"
+BK_MSHA="$(printf 'd%.0s' $(seq 1 40))"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/bk-jira"
+chmod +x "$W/bin/bk-jira"
+owe_bk() { OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" "$@" --bucket "${BK_BUCKET:-$BK}"; }
+bk_pr_json() { printf '{"state":"MERGED","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T00:00:00Z","headRefOid":"%s"}\n' "$BK_MSHA" "$BK_SHA" > "$FACTS_DIR/pr-$1.json"; }
+bk_row() { owe_bk add --chief c --kind step --key ACME-9101 --text "${1:-run the live proof}" --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9001}'; }
+bk_raw() { printf '{"op":"add","id":"%s","ts":"2026-12-01T12:00:00Z","epoch":1796126400,"chief":"c","kind":"%s","key":"ACME-9101","text":"%s",%s}\n' "$1" "$2" "$3" "$4" >> "$BK/owed.jsonl"; }
+BK_SPENT='"actor":"proof","due":"2026-12-05","source_pr":9001,"proof_wake":{"kind":"now","reason":"run it","attempt":3,"origin_ts":"2026-12-01T10:00:00Z"}'
+bk_wakes() { owe_bk list --all --json | jq '[.[] | select(.proof_wake.kind == "now" and (.proof_wake.reason | startswith("escaped the wrap gate")))] | length'; }
+bk_sum() { cksum < "$BK/owed.jsonl"; }
+bk_start() {
+    rm -rf "$W/proc" "$FACTS_DIR" "$BK"; mkdir -p "$W/proc" "$FACTS_DIR" "$BK"
+    BK_WT_LINE="${BK_WT_LINE-worktree: \`$WT/.claude/worktrees/demo\`}"
+    BKDOC="$BK/${BK_DOC_STEM:-$BKSTEM}.md"
+    printf '# ACME-9101 N19101 worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - starting\n- 09:30 READY 9001 %s GREEN\n%s\n%s\n' "$BK_SHA" "$BK_WT_LINE" "$1" > "$BKDOC"
+    bk_pr_json 9001
+    mkcmdline 700 claude -n "$BKSTEM" work
+    pgrep_x_stub 700
+    reset_calls
+}
+bk_kills() { grep -c -F -x -e "kill -TERM 700" "$CALLS"; }
+
+bk_start "- 10:00 WRAPPED - done"; rid="$(bk_row)"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-escaped-signal: rc 0" "$rc" "0"
+contains "11532-escaped-signal: PROOF-ESCAPED names the label and the row" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+check "11532-escaped-signal: the row is woken now, once" "$(bk_wakes)" "1"
+check "11532-escaped-signal: the TERM still goes" "$(bk_kills)" "1"
+
+bk_start "- 10:00 WRAPPED - done"; rid="$(bk_row)"
+mkcmdline 201 claude -n SOME-OTHER-SESSION work; pgrep_x_stub 201
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-escaped-closed-already: rc 0" "$rc" "0"
+contains "11532-escaped-closed-already: CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+contains "11532-escaped-closed-already: PROOF-ESCAPED" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+check "11532-escaped-closed-already: the row is woken now, once" "$(bk_wakes)" "1"
+check "11532-escaped-closed-already: nothing signalled" "$(bk_kills)" "0"
+
+bk_start "- 10:30 HALTED - fleet pause"; rid="$(bk_row)"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-escaped-halted: rc 0" "$rc" "0"
+contains "11532-escaped-halted: PROOF-ESCAPED" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+check "11532-escaped-halted: the row is woken now, once" "$(bk_wakes)" "1"
+check "11532-escaped-halted: the TERM still goes" "$(bk_kills)" "1"
+
+BK_SUCC="$BK/ACME-9101-N19101b-fixture-2026-12-01-RESUME.md"
+bk_start "- 10:00 BLOCKED - context 34 percent, RESUME written: $BK_SUCC"; rid="$(bk_row)"
+printf '# worker\n\n## Results\n\n- 11:00 LIVE - resumed\n' > "$BK_SUCC"
+bk_acq="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$BK_SUCC" "cwl-test-holder" 2>&1)"
+# shellcheck disable=SC2016  # literal fixture token delimiters
+bk_token="$(printf '%s' "$bk_acq" | sed -n 's/.*release-token: `\([^`]*\)`.*/\1/p')"
+mkcmdline 701 claude -n "ACME-9101-N19101b-fixture-2026-12-01" work; pgrep_x_stub 700 701
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-escaped-handoff-blocked: rc 0" "$rc" "0"
+contains "11532-escaped-handoff-blocked: PROOF-ESCAPED" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+check "11532-escaped-handoff-blocked: the row is woken now, once" "$(bk_wakes)" "1"
+check "11532-escaped-handoff-blocked: the predecessor alone is signalled" "$(bk_kills) $(grep -c -F -x -e 'kill -TERM 701' "$CALLS")" "1 0"
+[ -n "$bk_token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$BK_SUCC" "$bk_token" >/dev/null 2>&1
+
+bk_start "- 10:00 WRAPPED - done"; rid="$(bk_row)"
+rc=0; out=$(CWL_SUBTREE_MODE=withheld run "$BKDOC" 2>&1) || rc=$?
+check "11532-retry-after-exit-6-no-second-rewake: the withheld close is rc 6" "$rc" "6"
+check "11532-retry-after-exit-6-no-second-rewake: a refused close rewakes nothing" "$(bk_wakes)" "0"
+not_contains "11532-retry-after-exit-6-no-second-rewake: nothing escaped yet" "$out" "PROOF-ESCAPED"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+contains "11532-retry-after-exit-6-no-second-rewake: the retry settles it" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+adds_after_first="$(jq -s '[.[] | select(.op == "add")] | length' "$BK/owed.jsonl")"
+reset_calls
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-retry-after-exit-6-no-second-rewake: the second retry closes" "$rc" "0"
+not_contains "11532-retry-after-exit-6-no-second-rewake: it prints no PROOF-ESCAPED" "$out" "PROOF-ESCAPED"
+check "11532-retry-after-exit-6-no-second-rewake: still one wake" "$(bk_wakes)" "1"
+check "11532-retry-after-exit-6-no-second-rewake: no new ledger row" "$(jq -s '[.[] | select(.op == "add")] | length' "$BK/owed.jsonl")" "$adds_after_first"
+
+bk_start "- 10:00 WRAPPED - done"
+bk_raw o1 step "a spent wake" "$BK_SPENT"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-rewake-fails-exit-11: rc 11" "$rc" "11"
+contains "11532-rewake-fails-exit-11: names the unsettled row and its remedy" "$out" "owed proof state not settled: o1; run it, rewake it, or rebuild it from PR #9001's body"
+check "11532-rewake-fails-exit-11: nothing signalled" "$(bk_kills)" "0"
+
+bk_start "- 10:00 WRAPPED - done"; bk_row >/dev/null
+: > "$FACTS_DIR/fail-9001"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-gh-unreadable-exit-11: rc 11" "$rc" "11"
+contains "11532-gh-unreadable-exit-11: says the merge state cannot be read" "$out" "cannot read the merge state of the PRs"
+check "11532-gh-unreadable-exit-11: nothing signalled" "$(bk_kills)" "0"
+
+bk_start "- 10:00 WRAPPED - done"; bk_row >/dev/null
+before="$(bk_sum)"
+rc=0; out_open=$(run --check "$BKDOC" 2>&1) || rc=$?
+check "11532-check-mode-byte-identical: rc 0" "$rc" "0"
+contains "11532-check-mode-byte-identical: SAFE-TO-CLOSE" "$out_open" "SAFE-TO-CLOSE"
+not_contains "11532-check-mode-byte-identical: no PROOF-ESCAPED" "$out_open" "PROOF-ESCAPED"
+check "11532-check-mode-byte-identical: the ledger is byte-identical" "$(bk_sum)" "$before"
+rm -f "$BK/owed.jsonl"
+rc=0; out_none=$(run --check "$BKDOC" 2>&1) || rc=$?
+check "11532-check-mode-byte-identical: the output matches a doc owed nothing" "$out_open" "$out_none"
+check "11532-check-mode-byte-identical: nothing signalled" "$(bk_kills)" "0"
+
+bk_start "- 10:00 WRAPPED - done"; bk_row >/dev/null
+rm -f "$FACTS_DIR/pr-9001.json"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-not-merged-skipped: rc 0" "$rc" "0"
+not_contains "11532-not-merged-skipped: no PROOF-ESCAPED" "$out" "PROOF-ESCAPED"
+check "11532-not-merged-skipped: no wake" "$(bk_wakes)" "0"
+check "11532-not-merged-skipped: the TERM still goes" "$(bk_kills)" "1"
+
+bk_start "- 10:00 WRAPPED - done"
+bk_raw o1 step "a spent wake" "$BK_SPENT"
+bk_raw o2 ruling "ACME-9101: the proof launch for o1 failed 3 times (last: boom); no further attempt" '"actor":"chief","action":"notify","event":"proof-launch-failed","source_id":"o1"'
+before="$(bk_sum)"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-exhausted-wake-not-rewaked: rc 0" "$rc" "0"
+not_contains "11532-exhausted-wake-not-rewaked: no PROOF-ESCAPED" "$out" "PROOF-ESCAPED"
+check "11532-exhausted-wake-not-rewaked: the ledger is byte-identical" "$(bk_sum)" "$before"
+check "11532-exhausted-wake-not-rewaked: the TERM goes" "$(bk_kills)" "1"
+
+BK_DOC_STEM="ACME-9101-N19101b-fixture-2026-12-01-RESUME" bk_start "- 10:00 WRAPPED - done"; rid="$(bk_row)"
+mkcmdline 700 claude -n "ACME-9101-N19101b-fixture-2026-12-01" work
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-resume-doc-backstopped: rc 0" "$rc" "0"
+contains "11532-resume-doc-backstopped: PROOF-ESCAPED" "$out" "PROOF-ESCAPED N19101b $rid → wake now"
+check "11532-resume-doc-backstopped: the row is woken now, once" "$(bk_wakes)" "1"
+
+export HANDOVER_REGISTRY="$W/no-registry.json"
+BK_WT_LINE="" bk_start "- 10:00 WRAPPED - done"; bk_row >/dev/null
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-backstop-empty-repo-exit-11: rc 11" "$rc" "11"
+contains "11532-backstop-empty-repo-exit-11: its own message" "$out" "cannot resolve the repo for $BKDOC: no named worktree resolves and the bucket has no registry repo; add the bucket to the handover registry or name the worktree in the doc"
+check "11532-backstop-empty-repo-exit-11: nothing signalled" "$(bk_kills)" "0"
+
+printf '{"repos":{"k":{"path":"%s","bucket_name":"bk"}}}\n' "$WT" > "$W/registry.json"
+export HANDOVER_REGISTRY="$W/registry.json"
+# shellcheck disable=SC2016  # the backticks are the doc's literal path delimiters
+BK_WT_LINE='worktree: `/gone/home/.t3/worktrees/himmel/t3-pruned-abc`' bk_start "- 10:00 WRAPPED - done"; rid="$(bk_row)"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-backstop-t3-worktree-pruned-resolves: rc 0" "$rc" "0"
+contains "11532-backstop-t3-worktree-pruned-resolves: backstopped through the registry repo" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+unset HANDOVER_REGISTRY
+
+bk_start "- 10:00 WRAPPED - done"
+printf '## Ticket coverage\n- run the live proof: owed → proof by 2026-12-05\n' > "$FACTS_DIR/body-9001"
+rc=0; out=$(run "$BKDOC" 2>&1) || rc=$?
+check "11532-backstop-body-line-without-row-rebuilt: rc 0" "$rc" "0"
+contains "11532-backstop-body-line-without-row-rebuilt: the rebuilt row is escaped" "$out" "PROOF-ESCAPED N19101 o1 → wake now"
+check "11532-backstop-body-line-without-row-rebuilt: the rebuilt row is woken now, once" "$(bk_wakes)" "1"
+check "11532-backstop-body-line-without-row-rebuilt: the TERM goes" "$(bk_kills)" "1"
+rm -rf "$BK" "$FACTS_DIR"; mkdir -p "$FACTS_DIR"
 
 unset RW_HOOK RW_PGREP_BIN
 RW="$W/reapproc"
