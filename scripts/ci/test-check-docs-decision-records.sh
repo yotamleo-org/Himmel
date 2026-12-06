@@ -43,7 +43,7 @@ trap 'if [ -n "$T" ] && [ -d "$T/.git" ]; then chmod -R u+rw "$T"; rm -rf -- "$T
   if [ -n "$K" ] && [ -d "$K/scripts/ci" ]; then rm -rf -- "$K"; fi
   if [ -n "$N" ] && [ -e "$N/.ddr-test" ]; then rm -rf -- "$N"; fi' EXIT
 
-mkt() { local d; d=$(mktemp -d "${TMPDIR:-/tmp}/ddr-test.XXXXXX") || return 1; (cd "$d" && pwd -P); }
+mkt() { local d; d=$(mktemp -d -t ddr-test.XXXXXX) || return 1; (cd "$d" && pwd -P); }
 
 conf() {
   git -C "$1" init -q
