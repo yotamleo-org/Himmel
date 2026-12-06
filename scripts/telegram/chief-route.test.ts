@@ -11310,7 +11310,7 @@ describe("send-file --sign refuses while an operator read-back is owed", () => {
 
   test("confirming the mark lets the send through", async () => {
     const r = root(); note(r); const inbox = withInbox(r);
-    const c = Bun.spawnSync(["bash", RB, "confirm", inbox, "1", "--words", "yes, go"]);
+    const c = Bun.spawnSync([BASH_BIN, RB, "confirm", inbox, "1", "--words", "yes, go"]);
     expect(c.exitCode).toBe(0);
     const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
     expect(res.code).toBe(0);
