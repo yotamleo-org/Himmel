@@ -27,12 +27,16 @@ fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/live-state-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
-export HIMMEL_VMLEASE_PROBE="$tmp/no-vmlease-probe"
 tmp="$(cd "$tmp" && pwd)"
+mkdir -p "$tmp/home" || exit 1
+export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/.cache" XDG_CONFIG_HOME="$tmp/home/.config" XDG_STATE_HOME="$tmp/home/.local/state"
+export HIMMEL_VMLEASE_PROBE="$tmp/no-vmlease-probe"
 export HANDOVER_DIR="$tmp/root" HIMMEL_QUOTA_DIR="$tmp/quota" TICKET_STATUS_STATE_DIR="$tmp/ts-state"
 mkdir -p "$HANDOVER_DIR/b"
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+case "$HOME" in "$tmp"/*) home_scope=temp ;; *) home_scope="$HOME" ;; esac
+check '0. tick runs under a temporary HOME' temp "$home_scope"
 
 con="$HANDOVER_DIR/b/HIMMEL-nextleg-X-chief.md"
 m="${con%.md}.fleet.json"
