@@ -1743,8 +1743,10 @@ def declined_reason(path, key):
     try:
         with open(recommend_path(path, key), encoding='utf-8') as f:
             line = f.readline().rstrip('\n')
-    except OSError:
+    except FileNotFoundError:
         return None
+    except (OSError, UnicodeDecodeError):
+        return 'its recommendation file cannot be read'
     return line[4:] if line.startswith('no: ') else None
 
 

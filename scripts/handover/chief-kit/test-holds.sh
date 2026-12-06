@@ -1189,6 +1189,14 @@ run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
 same "10017 recommend --yes logs yes" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tyes')"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 ... and the ask prints again" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-10017"
+if [ "$(id -u)" != 0 ]; then
+    run hp recommend --repo "$R10" --key PROJ-10017 --no --reason "unreadable case" scripts/ci/rec-10017.sh
+    chmod 000 "$REG/recommend.scripts%2Fci%2Frec-10017.sh.PROJ-10017"
+    run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+    same "10017 an unreadable recommendation file withholds the paste-ready grant (fail closed)" "$RC:$OUT" "0:"
+    rm -f "$REG/recommend.scripts%2Fci%2Frec-10017.sh.PROJ-10017"
+    run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
+fi
 R12="$W/repo-10017-operator"; mkdir -p "$R12/scripts/lib"; git -C "$R12" init -q -b main
 : > "$R12/scripts/lib/rename-aliases.tsv"
 put_row .github/workflows/ci.yml PROJ-9625 holder "$(mkdoc PROJ-9625-case.md)" brief "" "$R12"
