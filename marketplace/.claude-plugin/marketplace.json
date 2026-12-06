@@ -235,7 +235,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/emilkowalski/skills.git",
-        "sha": "cdc447ac47ade70daa931b5134a56f9ba0b26e95"
+        "sha": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf"
       },
       "description": "[emilkowalski/skills, MIT, vendor + attribution only, no carried delta] Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). Manifest-less upstream, so the entry is strict:false with no skills list. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to a full commit sha (upstream has no release tag) per himmel supply-chain policy. Pilot entry of the design kit.",
       "strict": false,
@@ -391,9 +391,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/cathrynlavery/diagram-design.git",
-        "sha": "cb12d83a087af6b5ef188ff85239c2c7d98d0c95"
+        "sha": "8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6"
       },
-      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha cb12d83a087af6b5ef188ff85239c2c7d98d0c95 per himmel supply-chain policy. Design kit, design-diagram profile.",
+      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha 8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6 per himmel supply-chain policy. Design kit, design-diagram profile.",
       "author": {
         "name": "cathrynlavery",
         "url": "https://github.com/cathrynlavery"
@@ -405,7 +405,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/BuilderIO/skills.git",
-        "sha": "69fa115f5841d4b55a102b4fd746dbca5cbabc6b"
+        "sha": "d5f5b84927772e670ec500ed0f3210c25b422243"
       },
       "description": "[BuilderIO/skills, MIT, vendor + attribution only, no carried delta] Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. Explicit HTTPS git url, pinned to a full sha 69fa115f5841 per himmel supply-chain policy. Design kit, design-diagram profile.",
       "strict": true,
@@ -453,7 +453,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/heydamir/unslop.git",
-        "sha": "620163eedb3529d9cd23a3994ed8d287d06f760d"
+        "sha": "8091f22aaf303843caf45528541f746b4767e3de"
       },
       "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 620163eedb35 per himmel supply-chain policy. Design kit, design profile.",
       "strict": true,
@@ -543,7 +543,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/anthropics/skills.git",
-        "sha": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba"
+        "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0"
       },
       "description": "[anthropics/skills, mixed per skill LICENSE.txt: Apache-2.0 for the design skills, source-available for docx/pdf/pptx/xlsx, vendor + attribution only, no carried delta] anthropics/skills: the whole upstream skills/ dir loads (a marketplace skills list cannot subset it), including the source-available docx/pdf/pptx/xlsx; the design ones are theme-factory, brand-guidelines, canvas-design. Explicit HTTPS git url, pinned to a full sha e4bb5d960d87 per himmel supply-chain policy. Design kit, design-reference profile.",
       "strict": false,
@@ -614,9 +614,9 @@
         "source": "git-subdir",
         "url": "https://github.com/upstash/context7.git",
         "path": "skills/find-docs",
-        "sha": "51ccead2e791f5276438e7483903351785074cec"
+        "sha": "864b5aaa70c18658aa052de12e7d19ef9ba49cc4"
       },
-      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 51ccead2e791f5276438e7483903351785074cec per himmel supply-chain policy. Enabled by the `user` profile only.",
+      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 864b5aaa70c18658aa052de12e7d19ef9ba49cc4 per himmel supply-chain policy. Enabled by the `user` profile only.",
       "strict": false,
       "skills": [
         "./"
