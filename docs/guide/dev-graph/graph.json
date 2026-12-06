@@ -643,11 +643,11 @@
       "lane": "leg",
       "phase": "build",
       "label": "RED first",
-      "summary": "One failing assertion before the implementation",
+      "summary": "A failing run first, for a bug fix, a guard row or a scan",
       "sources": [
         {
           "file": "docs/handover/worker-preface.md",
-          "anchor": "RED first — one assertion that fails *before* the implementation"
+          "anchor": "Failing-first, pasted, only for a bug fix, a guard row or a scan."
         }
       ],
       "pos": {
@@ -663,8 +663,8 @@
         "name": "Write a failing test",
         "who": "worker",
         "place": "on the line",
-        "plain": "One test that fails before the change exists, so the fix is proven, not assumed.",
-        "detail": "RED first: a test that fails before the change.",
+        "plain": "For a bug fix, a new guard rule or a scan, a test that fails before the change exists, so the fix is proven, not assumed.",
+        "detail": "Failing-first: a test that fails before the change, for a bug fix, a guard row or a scan.",
         "stage": "build"
       }
     },
