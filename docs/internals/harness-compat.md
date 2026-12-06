@@ -23,8 +23,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 > source, context7 `/openai/codex` and the official docs. The **Grok Build /
 > Copilot** columns come from the official docs and superpowers' shipped
 > cross-harness manifests; a few cells with no authoritative source are marked
-> *unverified* inline. The `CURSOR_PLUGIN_ROOT` and `COPILOT_CLI` env vars are
-> unverified / non-existent in current docs.
+> *unverified* inline.
 >
 > **Cursor became Grok Build.** The station runs the same app renamed (its
 > `product.json` keeps the old internal name, it installs to
@@ -225,7 +224,7 @@ PreToolUse contract mirrors Claude Code's:
 - **env vars:** Codex injects `CLAUDE_PLUGIN_ROOT` **and** `PLUGIN_ROOT` for
   **plugin** hooks ("for OOTB compat with existing plugins"). It does **not**
   inject a project-dir var for project hooks — `cwd` arrives via stdin JSON.
-- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; see the
+- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows every hook runs as `pwsh -Command`, so see the
   Windows-runner subsection below for the two traps that follow. A hook entry may
   carry `commandWindows` (alias `command_windows`) as a per-platform override.
 
@@ -372,7 +371,7 @@ wedge, so four guards apply:
 
 **Alternative considered — plugin delivery.** Shipping via the `himmel-ops`
 plugin (Codex injects `CLAUDE_PLUGIN_ROOT` for plugin hooks) would fix the *path*
-bugs but **not** the exit-2-vs-JSON one — the adapter translation is required
+bug but **not** the exit-2-vs-JSON one — the adapter translation is required
 regardless of delivery mechanism. Project-file delivery + adapter was chosen as
 the smaller change.
 

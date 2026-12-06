@@ -28,8 +28,8 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   Grok harness id is `grok-harness`, not `grok`, because hermes resolves
   `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These
   rows open the egress fence only.
-- **Not a default.** `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the
-  claude-only adopter story).
+- `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the claude-only adopter
+  story).
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
   `google-colab` each have one explicit `himmel-code × inference` allow cell.
@@ -144,11 +144,12 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   Consumers: `graphmap-cadence.sh`'s weekly semantic refresh uses
   `BACKEND="claude-cli"`, drawing the operator's own interactive 5h/weekly
   subscription usage budget (gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps neither
-  lane, so `--backend kimi` hits the undeclared-literal-provider fail-closed
-  path any other unrecognized backend name does. `enrich-chat-notes.py` keeps
-  its `glm` provider entry but its egress gate refuses it, as it refuses
-  `deepseek`.
+  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies, and has
+  no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
+  fail-closed path any other unrecognized backend name does.
+  `enrich-chat-notes.py` offers only `deepseek`, `codex` and `claude`; its
+  egress gate refuses `deepseek`.
 
 ## Corpus resolution (shared primitives, not new ones)
 
