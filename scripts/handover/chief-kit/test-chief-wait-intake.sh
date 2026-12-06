@@ -98,9 +98,11 @@ printf '#!/usr/bin/env bash\ntouch "$STUB/slow.in"\nsleep 20\ncat "$STUB/state.j
 bash "$WAIT" "$inbox" --doc "$chief" > "$WORK/t1.out" 2>/dev/null &
 tp=$!; n=0
 while [ ! -e "$STUB/slow.in" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+if [ -e "$STUB/slow.in" ] && kill -0 "$tp" 2>/dev/null; then pass 'the waiter is inside the slow foreground read when TERM lands'; else fail 'the slow foreground read never started, so TERM landed on nothing'; fi
 kill "$tp" 2>/dev/null; n=0
-while kill -0 "$tp" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
-if kill -0 "$tp" 2>/dev/null; then fail 'a waiter inside a slow foreground read outlived TERM by 5 s'; kill -KILL "$tp" 2>/dev/null; else pass 'TERM ends a waiter that sits inside a slow foreground read within 5 s'; fi
-wait "$tp" 2>/dev/null
+while kill -0 "$tp" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
+if kill -0 "$tp" 2>/dev/null; then fail 'a waiter inside a slow foreground read outlived TERM by 3 s'; kill -KILL "$tp" 2>/dev/null; else pass 'TERM ends a waiter that sits inside a slow foreground read within 3 s'; fi
+wait "$tp" 2>/dev/null; trc=$?
+if [ "$trc" -eq 143 ]; then pass 'the TERM exit status is 143'; else fail "the TERM exit status was $trc, not 143"; fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
