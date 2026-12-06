@@ -4,10 +4,10 @@ source "$(dirname "$0")/_lib.sh"
 SHA=e88de305133888ddd39be9ba1c3954665d1adb89
 vm_fresh
 # shellcheck disable=SC2088 # the guest shell expands the tilde
-out="$(stage "$SHA" '~/himmel-7004')"; expect head "$out" "$SHA"
+out="$(stage "$SHA" '~/acme-7004')"; expect head "$out" "$SHA"
 cat >"$WORK/p.sh" <<'EOF'
 ck() { if [ "$2" = 0 ]; then echo "CHECK $1 PASS"; else echo "CHECK $1 FAIL ${3:-}"; fi; }
-cd ~/himmel-7004 || exit 1
+cd ~/acme-7004 || exit 1
 F=scripts/eval/leg-digest/failure-review-cadence.sh
 [ "$(git rev-parse HEAD)" = e88de305133888ddd39be9ba1c3954665d1adb89 ]; ck a-head $?
 s="$(bash $F status 2>&1)"; echo "$s"; printf '%s' "$s" | grep -q 'not armed'; ck b-status-not-armed $?

@@ -28,7 +28,6 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; echo "$(base
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/load-dotenv.sh"
-# Capture-relevant keys the gate must see the same way the operator's capture run does.
 load_dotenv HIMMEL_OPERATOR_MACHINE CLAUDE_CONFIG_DIR HIMMEL_OBSERVABILITY_CONFIG LANES_REGISTRY HANDOVER_DIR LUNA_VAULT_PATH WHISPER_DIR WHISPER_MODEL
 
 if [ "${HIMMEL_OPERATOR_MACHINE:-}" != "1" ]; then

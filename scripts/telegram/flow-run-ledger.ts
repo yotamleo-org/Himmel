@@ -114,9 +114,6 @@ function lastLines(text: string, n: number): string {
   return lines.slice(Math.max(0, lines.length - n)).join("\n");
 }
 
-// requiredMarker: a zero exit whose log tail lacks the bare
-// completion marker line is a parked/blocked worker, not a complete one (mirrors
-// flow_run_classify in scripts/lib/flow-run-ledger.sh). A missing log is no marker.
 export function classifyOutcome(exitCode: number, logPath?: string | null, extraMarkerRegex?: string, requiredMarker?: string): FlowRunOutcome {
   if (exitCode !== 0) return "error";
   if (!logPath || !existsSync(logPath)) return requiredMarker ? "parked" : "complete";
@@ -126,8 +123,6 @@ export function classifyOutcome(exitCode: number, logPath?: string | null, extra
     try {
       if (new RegExp(extraMarkerRegex).test(tail)) return "truncated";
     } catch {
-      // invalid extra regex: ignore it, but the required-marker check below
-      // still applies (coderabbit #1762 -- mirrors the bash classifier).
     }
   }
   if (requiredMarker && !tail.split(/\r?\n/).some((l) => l === requiredMarker)) return "parked";
@@ -136,16 +131,7 @@ export function classifyOutcome(exitCode: number, logPath?: string | null, extra
 
 export function appendFlowRun(row: FlowRunRow, path?: string): void {
   let p = path ?? ledgerPath();
-  // Mirrors the bash twin's flow_run_append guard: a missed test
-  // redirect must fail LOUD, never silently pollute production telemetry.
-  // run-shell-tests.sh exports HIMMEL_SUITE_LOCK_HELD for the whole suite run
-  // and children inherit it, so a write reaching here with the marker set and
-  // NO explicit path or env override is a fixture that fell back to
-  // ~/.himmel/flow-runs.jsonl. Quarantine it in the suite's own temp root.
   if (path === undefined && process.env.HIMMEL_SUITE_LOCK_HELD && !process.env.HIMMEL_FLOW_RUNS_LEDGER) {
-    // TMPDIR first, so this lands in the same per-suite temp root the bash
-    // twin uses; os.tmpdir() rather than the twin's "/tmp" literal for the
-    // fallback, because a native Windows node process has no /tmp.
     p = join(process.env.TMPDIR || tmpdir(), "flow-runs-unredirected.jsonl");
     console.error(
       `[flow-run-ledger] WARN: shell suite running (HIMMEL_SUITE_LOCK_HELD set) with no HIMMEL_FLOW_RUNS_LEDGER override; row quarantined in ${p} instead of the production ledger. Export HIMMEL_FLOW_RUNS_LEDGER to a scratch path in the fixture that spawned this wrapper.`,
@@ -158,8 +144,6 @@ export function appendFlowRun(row: FlowRunRow, path?: string): void {
       rmSync(p + ".1", { force: true });
       renameSync(p, p + ".1");
     } catch {
-      // best-effort rotation, mirroring the bash twin's `mv -f ... || true`:
-      // a concurrent writer may have already rotated the file away.
     }
   }
   appendFileSync(p, serializeFlowRun(row) + "\n", "utf8");

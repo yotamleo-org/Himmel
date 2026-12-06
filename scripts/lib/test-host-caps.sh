@@ -31,17 +31,8 @@ assert_eq() {
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/host-caps-test.XXXXXX") || { echo "FAIL could not create temp dir"; exit 1; }
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 REAL_PATH="$PATH"
-# Every probe puts its scratch dir under TMPDIR; point that at a suite-private
-# parent so T18 counts only THIS suite's leftovers, never a concurrent run's.
 SCRATCH="$TMP/scratch"; mkdir -p "$SCRATCH"; export TMPDIR="$SCRATCH"
 
-# --- the real host -----------------------------------------------------------
-# A POSIX host that is not root can do all of it; uid 0 ignores read/write bits.
-# Git Bash on NTFS cannot (that is what the probes exist to report), so asserting
-# "capable" there would fail the suite for the very reason the library exists;
-# the simulated hosts below still run everywhere. The real-host expectation is
-# keyed on uname/id -u ONLY to know what THIS host must report -- measuring it
-# with the probe under test would be circular.
 case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*) POSIX_HOST=0 ;;
     *) POSIX_HOST=1 ;;
@@ -67,17 +58,11 @@ assert_rc "T7 host_mode_of with no argument fails" 1 host_mode_of
 assert_eq "T8 host_skip prints the one stdout SKIP line" \
     "SKIP no flock here" "$(host_skip no flock here)"
 
-# --- NTFS/MSYS: chmod is a no-op, ln -s copies -------------------------------
-# A control that cannot fail is not evidence: every stub below is proven to be
-# the one the probe reaches (T9 stat-only, T10 the stub really is first on PATH).
 STUBS="$TMP/stubs-ntfs"; mkdir -p "$STUBS"
 printf '#!/bin/sh\nexit 0\n' > "$STUBS/chmod"
 # shellcheck disable=SC2016 # the stub's own $1/$2 must stay literal
 printf '#!/bin/sh\n# MSYS without the symlink privilege: ln -s copies its source\nshift\nexec cp -R "$1" "$2"\n' > "$STUBS/ln"
 chmod +x "$STUBS/chmod" "$STUBS/ln"
-# hash -r: a prefix-assignment PATH override doesn't invalidate bash's command
-# hash table on every bash (notably macOS's bash 3.2), so `command -v chmod`
-# can return the real /bin/chmod cached from the real-host probes above.
 hash -r
 assert_eq "T9 the chmod stub is the one PATH resolves" "$STUBS/chmod" "$(PATH="$STUBS:$REAL_PATH" command -v chmod)"
 
@@ -88,8 +73,6 @@ assert_rc "T12 no-op chmod: write is NOT deniable" 1 host_can_deny_write
 assert_rc "T13 copying ln: symlinks are NOT real" 1 host_symlinks_real
 PATH="$REAL_PATH"
 
-# --- NTFS again: chmod is fine but `mkdir -m` on an EXISTING dir is refused ----
-# The exact "mkdir: cannot change permissions ... Permission denied" of the nightly.
 MK="$TMP/stubs-mkdir"; mkdir -p "$MK"
 cat > "$MK/mkdir" <<'STUB'
 #!/bin/sh
@@ -105,7 +88,6 @@ assert_rc "T19 mkdir -m refused on an existing dir: modes do NOT stick" 1 host_m
 assert_rc "T20 the same stub still lets plain mkdir + a real chmod work" 0 mkdir -p "$TMP/plain/x"
 PATH="$REAL_PATH"
 
-# --- NTFS: a directory name cannot hold a newline -----------------------------
 if [ "$POSIX_HOST" -eq 1 ]; then
     assert_rc "T21 a POSIX host can name a dir with a newline" 0 host_newline_paths
 else
@@ -124,8 +106,6 @@ assert_rc "T22 newline-refusing mkdir: newline paths are NOT nameable" 1 host_ne
 assert_rc "T23 the same stub still lets an ordinary mkdir work" 0 mkdir -p "$TMP/plain2/x"
 PATH="$REAL_PATH"
 
-# --- macOS: BSD stat only ----------------------------------------------------
-# GNU `stat -c` is rejected; `stat -f %Lp` answers. The probe must fall back.
 BSD="$TMP/stubs-bsd"; mkdir -p "$BSD"
 cat > "$BSD/stat" <<'STUB'
 #!/bin/sh
@@ -144,10 +124,6 @@ else
 fi
 PATH="$REAL_PATH"
 
-# --- MSYS again: `ln -s` "succeeds" by COPYING bash.exe, which then cannot load
-# msys-2.0.dll from a dir that does not hold it (rc 127, "error while loading
-# shared libraries"). Emulated with a `ln` that plants a bash that dies 127 --
-# a copied bash boots fine on Linux, so the failure has to be planted.
 if [ "$POSIX_HOST" -eq 1 ]; then
     assert_rc "T19 an isolated bash boots on a POSIX host" 0 host_isolated_bash_boots
 else
@@ -165,8 +141,6 @@ PATH="$DEADBASH:$REAL_PATH"
 assert_rc "T20 a copied bash that cannot load its runtime: NOT bootable" 1 host_isolated_bash_boots
 PATH="$REAL_PATH"
 
-# --- scratch is always cleaned ----------------------------------------------
-# An unwritable TMPDIR must read as "not capable", never crash the sourcing suite.
 assert_rc "T16 no scratch dir: modes_stick reports incapable" 1 env TMPDIR="$TMP/no/such/dir" bash -c ". '$LIB_DIR/host-caps.sh'; host_modes_stick"
 assert_rc "T17 no scratch dir: symlinks_real reports incapable" 1 env TMPDIR="$TMP/no/such/dir" bash -c ". '$LIB_DIR/host-caps.sh'; host_symlinks_real"
 assert_rc "T21 no scratch dir: isolated_bash_boots reports incapable" 1 env TMPDIR="$TMP/no/such/dir" bash -c ". '$LIB_DIR/host-caps.sh'; host_isolated_bash_boots"

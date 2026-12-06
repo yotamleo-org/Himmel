@@ -15,10 +15,10 @@ trap cleanup EXIT
 
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; [ $# -ge 2 ] && printf '    %s\n' "$2"; FAIL=$((FAIL+1)); }
-assert_contains() {  # name haystack needle
+assert_contains() {
     case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "expected to contain '$3' in: $2" ;; esac
 }
-assert_not_contains() {  # name haystack needle
+assert_not_contains() {
     case "$2" in *"$3"*) fail "$1" "expected NOT to contain '$3' in: $2" ;; *) pass "$1" ;; esac
 }
 assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected='$2' actual='$3'"; fi; }
@@ -36,18 +36,16 @@ mkdir -p "$JSTATE"
 TS_NEW=$(node -e 'console.log(new Date(Date.now()-864e5).toISOString())')
 TS_OLD=$(node -e 'console.log(new Date(Date.now()-30*864e5).toISOString())')
 
-# finding <branch> <id> <file> <ts>; amend <branch> <id> <class> <deferred 0|1>
 finding() {
     printf '{"kind":"finding","ts":"%s","branch":"%s","head":"h-%s","model":"m","finding_id":"%s","severity":"imp","file":"%s","line":1,"verdict":"agreed"}\n' "$4" "$1" "$1" "$2" "$3" >>"$LEDGER"
 }
 amend() {
     if [ "$4" = 1 ]; then
-        printf '{"kind":"amend","ts":"%s","branch":"%s","target_head":"h-%s","finding_id":"%s","set":{"verdict":"deferred","deferred_to":"HIMMEL-1","fu_class":"hardening","class":"%s"}}\n' "$TS_NEW" "$1" "$1" "$2" "$3" >>"$LEDGER"
+        printf '{"kind":"amend","ts":"%s","branch":"%s","target_head":"h-%s","finding_id":"%s","set":{"verdict":"deferred","deferred_to":"ACME-1","fu_class":"hardening","class":"%s"}}\n' "$TS_NEW" "$1" "$1" "$2" "$3" >>"$LEDGER"
     else
         printf '{"kind":"amend","ts":"%s","branch":"%s","target_head":"h-%s","finding_id":"%s","set":{"verdict":"fixed","class":"%s"}}\n' "$TS_NEW" "$1" "$1" "$2" "$3" >>"$LEDGER"
     fi
 }
-# seed <class> <file> <ts> <deferred-count> <branch...>: one finding per branch, the first N deferred
 seed() {
     local class="$1" file="$2" ts="$3" nd="$4" i=0 b; shift 4
     for b in "$@"; do
@@ -58,28 +56,19 @@ seed() {
 }
 
 : >"$LEDGER"
-# 5 merged PRs, 2 deferring: the pair that must fire.
 seed hook-fail-direction scripts/hooks/foo.sh "$TS_NEW" 2 a1 a2 a3 a4 a5
-# 5 merged PRs, only 1 deferring: no fire.
 seed quiet-class scripts/hooks/foo.sh "$TS_NEW" 1 b1 b2 b3 b4 b5
-# 4 merged PRs, 2 deferring: no fire.
 seed small-class scripts/hooks/foo.sh "$TS_NEW" 2 c1 c2 c3 c4
-# 4 merged PRs + 1 unmerged branch (5 branches, 2 deferring): the unmerged one is not a merged PR, no fire.
 seed unmerged-class scripts/hooks/foo.sh "$TS_NEW" 2 d1 d2 d3 d4 d-unmerged
-# 5 PRs and 2 deferring but 30 days old: outside the rolling window.
 seed stale-class scripts/hooks/foo.sh "$TS_OLD" 2 e1 e2 e3 e4 e5
-# 5 PRs, 2 deferring, spread over two areas (3 + 2): neither area reaches 5 PRs.
 seed split-class scripts/hooks/foo.sh "$TS_NEW" 2 g1 g2 g3
 seed split-class scripts/cr/bar.sh "$TS_NEW" 0 g4 g5
-# attribution still missing: never a class.
 seed unattributed scripts/hooks/foo.sh "$TS_NEW" 2 h1 h2 h3 h4 h5
-# 5 PRs, 2 deferring, matches a structural-fix epic member through the members file.
 seed eval-tokenizer-split scripts/hooks/lib/x.sh "$TS_NEW" 2 m1 m2 m3 m4 m5
 
 printf '%s\n' a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c1 c2 c3 c4 d1 d2 d3 d4 e1 e2 e3 e4 e5 g1 g2 g3 g4 g5 h1 h2 h3 h4 h5 m1 m2 m3 m4 m5 >"$MERGED"
 printf 'eval-tokenizer-split TST-5061\n' >"$MEMBERS"
 
-# The Jira stub logs every call; `list` answers from state files keyed on the JQL.
 cat >"$JSTUB" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$JLOG"
@@ -122,7 +111,7 @@ STUB
 chmod +x "$JSTUB"
 
 reset() { rm -rf "$JSTATE"; mkdir -p "$JSTATE"; : >"$JLOG"; }
-run() {  # run [args...]
+run() {
     ( cd "$TMP_ROOT" && JIRA_PROJECT_KEY=TST JIRA_CMD="$JSTUB" JLOG="$JLOG" JSTATE="$JSTATE" \
         JIRA_LIST_FAIL="${JIRA_LIST_FAIL:-}" JIRA_COMMENT_FAIL="${JIRA_COMMENT_FAIL:-}" JIRA_FIXVER_FAIL="${JIRA_FIXVER_FAIL:-}" GH_CMD="${GH_CMD:-false}" \
         bash "$CR" --ledger "$LEDGER" --members "$MEMBERS" "$@" 2>&1 )

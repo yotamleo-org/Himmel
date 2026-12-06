@@ -49,23 +49,12 @@
 
 _ccfg_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# critics_skip_class <text>
-#
-# Splits a critic-skipped (rc 5) detail into the reviewer-gate state it means:
-# `absent` when the critic is not set up on this machine at all (the API lane
-# is off, or no key exists anywhere), so it leaves the reviewer set; else
-# `unavailable` (it is set up but refused this run: credit, reservation, bank
-# not PROCEED, auth pin), which a hard row holds on. The phrases are
-# scripts/api-lane/claude-api.sh's own refusals. The ledger keeps the
-# critic-skipped reason, so rows written before this split classify the same.
 _CCFG_ABSENT_RE='api lane is OFF|roster has no key_id|HIMMEL_API_KEY_ID is absent|no ANTHROPIC_API_KEY and no key file|has no ANTHROPIC_API_KEY line'
 
 critics_skip_class() {
     if printf '%s' "${1:-}" | grep -qE "$_CCFG_ABSENT_RE"; then echo absent; else echo unavailable; fi
 }
 
-# _ccfg_node — an absolute node: PATH first, then where run-node.sh looks (a
-# hook may carry a PATH without node). rc 1 when there is none.
 _ccfg_node() {
     command -v node 2>/dev/null && return 0
     [ -r "$_ccfg_dir/resolve-node.sh" ] || return 1
@@ -73,7 +62,6 @@ _ccfg_node() {
     (. "$_ccfg_dir/resolve-node.sh" && resolve_node)
 }
 
-# _ccfg_local_path <cr-dir> — the overlay path, per the order above.
 _ccfg_local_path() {
     if [ -n "${CRITICS_LOCAL_JSON+x}" ] && [ -n "$CRITICS_LOCAL_JSON" ]; then
         printf '%s\n' "$CRITICS_LOCAL_JSON"; return 0
@@ -119,13 +107,28 @@ const read = (p) => {
 };
 const base = read(e.CCFG_BASE);
 const local = e.CCFG_LOCAL ? read(e.CCFG_LOCAL) : null;
-const rows = (j, p) => {
+const rows = (j, p, field) => {
     if (j === null || typeof j !== "object" || Array.isArray(j)) fail(p, "is not a JSON object");
-    if (j.panel === undefined) return [];
-    if (!Array.isArray(j.panel)) fail(p, "panel is not an array");
-    return j.panel;
+    if (j[field] === undefined) return [];
+    if (!Array.isArray(j[field])) fail(p, field + " is not an array");
+    return j[field];
 };
-const bp = rows(base, e.CCFG_BASE), lp = local ? rows(local, e.CCFG_LOCAL) : [];
+const fraction = (v, p, key) => {
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1)
+        fail(p, key + " must be a number from 0 to 1");
+    return v;
+};
+const topPrecision = (key, fallback) => {
+    const src = local && Object.prototype.hasOwnProperty.call(local, key) ? local : base;
+    if (!Object.prototype.hasOwnProperty.call(src, key)) return fallback;
+    return fraction(src[key], src === local ? e.CCFG_LOCAL : e.CCFG_BASE, key);
+};
+rows(base, e.CCFG_BASE, "panel");
+if (local) rows(local, e.CCFG_LOCAL, "panel");
+const advisory_precision_floor = topPrecision("advisory_precision_floor", 0.60);
+const coderabbit_outside_precision = topPrecision("coderabbit_outside_precision", undefined);
+function mergeRows(field) {
+const bp = rows(base, e.CCFG_BASE, field), lp = local ? rows(local, e.CCFG_LOCAL, field) : [];
 const setBy = new Map();   // slug -> field -> file that set it
 const note = (slug, r, file) => {
     const m = setBy.get(slug) || {};
@@ -149,19 +152,7 @@ for (const r of lp) {
     else { idx.set(r.slug, out.length); out.push(Object.assign({}, r)); }
     note(r.slug, r, e.CCFG_LOCAL);
 }
-const fraction = (v, p, key) => {
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1)
-        fail(p, key + " must be a number from 0 to 1");
-    return v;
-};
-const topPrecision = (key, fallback) => {
-    const src = local && Object.prototype.hasOwnProperty.call(local, key) ? local : base;
-    if (!Object.prototype.hasOwnProperty.call(src, key)) return fallback;
-    return fraction(src[key], src === local ? e.CCFG_LOCAL : e.CCFG_BASE, key);
-};
-const advisory_precision_floor = topPrecision("advisory_precision_floor", 0.60);
-const coderabbit_outside_precision = topPrecision("coderabbit_outside_precision", undefined);
-const panel = out.filter(Boolean).map((r) => {
+return out.filter(Boolean).map((r) => {
     const from = (k) => (setBy.get(r.slug) || {})[k] || e.CCFG_BASE;
     if (r.mode === undefined) r.mode = r.provider === "github-app" ? "best-effort" : "hard";
     else if (r.mode !== "hard" && r.mode !== "best-effort" && r.mode !== "advisory")
@@ -175,13 +166,29 @@ const panel = out.filter(Boolean).map((r) => {
         fail(from("required"), "row " + r.slug + " has required " + JSON.stringify(r.required) + " (want true or false)");
     return r;
 });
+}
+const panel = mergeRows("panel");
+const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
 if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }
 else if (Object.prototype.hasOwnProperty.call(base, "review")) review = base.review;
 if (review !== null && review !== "no_code_review")
     fail(reviewFile, "review is " + JSON.stringify(review) + " (the only value is \"no_code_review\")");
 if (e.CCFG_PROFILE === "none") review = "no_code_review";
-process.stdout.write(JSON.stringify({ review, panel, advisory_precision_floor, coderabbit_outside_precision,
+process.stdout.write(JSON.stringify({ review, panel, standby, advisory_precision_floor, coderabbit_outside_precision,
     files: { base: e.CCFG_BASE, local: e.CCFG_LOCAL || null } }) + "\n");
 '
+}
+
+critics_config_slot() {
+    local node config
+    node=$(_ccfg_node) || { echo "node not found" >&2; return 3; }
+    config=$(critics_config_resolve "${1:-$_ccfg_dir/../cr}") || return $?
+    "$node" -e '
+const { panel, standby } = JSON.parse(process.argv[1]);
+for (const row of panel) {
+    if (row.mode === "hard" && row.provider !== "github-app") console.log(row.slug + "\thard");
+}
+for (const row of standby) console.log(row.slug + "\tstandby");
+' "$config"
 }

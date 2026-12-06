@@ -59,7 +59,6 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$SCHED_STUB/powershell"
 chmod +x "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/powershell"
 export FLEET_PS_CMD="$SCHED_STUB/atq"
 
-# Stub claude: record which of the watched vars it can see.
 STUB_BIN="$TMP/stub-bin"
 mkdir -p "$STUB_BIN"
 cat > "$STUB_BIN/claude" <<'EOF'
@@ -77,14 +76,12 @@ BODY=$(env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(futur
 case "$BODY" in *"cd "*) echo "PASS S0 dry-run yields an at body" ;; *) echo "FAIL S0 no at body"; FAILED=$((FAILED + 1)) ;; esac
 
 NSS=WORKER_SESSION_PROFILE_NO_SETTING_SOURCES
-RETIRED_NSS=LEG_PROFILE_NO_SETTING_SOURCES # old-term-ok
+RETIRED_NSS=LEG_PROFILE_NO_SETTING_SOURCES; : old-term-ok
 SEAM="HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCHER_ENV_LINES
       WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG
       WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_CLAUDE_BIN"
 KEEP="HIMMEL_CONSOLE_LEG HANDOVER_DIR HIMMEL_WORKER"
 REC="$TMP/rec"
-# The env atd replays: the consult's seam plus a worker identity that must survive.
-# No pty (HIMMEL_PTY_SCRIPT_CMD points nowhere): the bare fallback runs the stub directly.
 # shellcheck disable=SC2086
 env PATH="$STUB_BIN:$PATH" CLAUDE_REC="$REC" WATCH="$SEAM $KEEP" HIMMEL_PTY_SCRIPT_CMD="$TMP/no-such-script" \
     HEADED_ARM_LAUNCHER=/x/shim.sh \
@@ -97,33 +94,25 @@ R=$(cat "$REC" 2>/dev/null)
 for v in $SEAM; do
     assert_eq "S1 the resumed session does not inherit $v" "$v=gone" "$(printf '%s\n' "$R" | grep "^$v=")"
 done
-# Counter-examples: identity and guard vars are NOT launch seam; clearing them would widen.
 for v in $KEEP; do
     assert_eq "S2 the resumed session keeps $v" "$v=set" "$(printf '%s\n' "$R" | grep "^$v=")"
 done
 
-# clearing the seam (above) leaves a resumed consult as a bare, UNconfined
-# claude, so arm-resume refuses to arm from inside a consult at all (fail closed).
 rc=0
 OUT3=$(env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu "$NSS=1" bash "$ARM" --time "$(future_time)" \
         --handover "$HANDOVER" --dry-run 2>&1) || rc=$?
 assert_eq "S3 arm-resume from inside a consult refuses (exit 2)" "2" "$rc"
 case "$OUT3" in *"refusing to arm from inside a consult"*) echo "PASS S3 refusal says why" ;; *) echo "FAIL S3 refusal text missing: $OUT3"; FAILED=$((FAILED + 1)) ;; esac
 case "$OUT3" in *"would at -t"*) echo "FAIL S3 an at body was still produced"; FAILED=$((FAILED + 1)) ;; *) echo "PASS S3 no at body" ;; esac
-# Counter-example: an empty value is not a consult (the shim confines only on exactly 1,
-# but any non-empty value refuses, fail closed); empty still arms.
 rc=0
 env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu "$NSS=" bash "$ARM" --time "$(future_time)" \
     --handover "$HANDOVER" --dry-run >/dev/null 2>&1 || rc=$?
 assert_eq "S3 an empty no-setting-sources flag still arms (exit 0)" "0" "$rc"
-# The retired name no longer marks a consult: it is ignored and the arm proceeds.
 rc=0
 env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu "$RETIRED_NSS=1" bash "$ARM" --time "$(future_time)" \
     --handover "$HANDOVER" --dry-run >/dev/null 2>&1 || rc=$?
 assert_eq "S3 the retired no-setting-sources name is ignored and still arms (exit 0)" "0" "$rc"
 
-# the read-only --list-temp-arms sweep arms nothing, so a consult may run it,
-# but ONLY as the sole argument; every other mode, or the flag beside one, still refuses.
 rc=0
 OUT4=$(env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu "$NSS=1" bash "$ARM" --list-temp-arms 2>&1) || rc=$?
 case "$OUT4" in *"refusing to arm from inside a consult"*) echo "FAIL S4 --list-temp-arms refused in a consult: $OUT4"; FAILED=$((FAILED + 1)) ;; *) echo "PASS S4 --list-temp-arms is not refused in a consult" ;; esac
@@ -143,7 +132,7 @@ chmod +x "$SCHED_STUB/crontab" "$SCHED_STUB/headroom"
 mkdir -p "$TMP/apps/Terminal.app" "$TMP/runners"
 dry_body() {
     local mark="$1" kind="$2" plat=linux-gnu term=none proxy=
-    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; esac
+    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; runner-proxied) plat=darwin23 proxy=1 ;; esac
     local -a envs=(env -u HIMMEL_BRIDGE_SESSION PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE="$plat"
                    ARM_TERMINAL_APP="$term" ARM_APP_DIRS="$TMP/apps" ARM_RUNNER_DIR="$TMP/runners")
     [ "$mark" = 1 ] && envs+=(HIMMEL_BRIDGE_SESSION=1)
@@ -152,7 +141,7 @@ dry_body() {
     "${envs[@]}" bash "$ARM" --time "$(future_time)" --handover "$HANDOVER" --dry-run 2>/dev/null \
       | case "$kind" in
           at|at-proxied) awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}' ;;
-          runner)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
+          runner|runner-proxied)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
           command) awk '/^DRY arm-resume: command file \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
         esac
 }
@@ -174,6 +163,14 @@ for kind in at at-proxied runner command; do
     B0=$(dry_body 0 "$kind")
     case "$B0" in *HIMMEL_BRIDGE_SESSION*) echo "FAIL T18 $kind body names the marker with none in the caller's env"; FAILED=$((FAILED + 1)) ;;
         *) echo "PASS T18 $kind body names no marker without one" ;; esac
+done
+for kind in at at-proxied runner runner-proxied; do
+    BT=$(dry_body 0 "$kind")
+    case "$kind" in *-proxied) want=proxied ;; *) want=bare ;; esac
+    case "$BT" in *"mode=proxied"*) got=proxied ;; *) got=bare ;; esac
+    assert_eq "S6 $kind yields the $want body" "$want" "$got"
+    if grep -q -E 'unset ARMAUTOMERGE [A-Z_ ]*[ ]PROMPT_TARGET_OK([ ;]|$)' <<<"$BT"; then echo "PASS S6 the $kind body clears PROMPT_TARGET_OK"
+    else echo "FAIL S6 the $kind body keeps PROMPT_TARGET_OK"; FAILED=$((FAILED + 1)); fi
 done
 wrapped_body() {
     HIMMEL_BRIDGE_SESSION=1 PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none \

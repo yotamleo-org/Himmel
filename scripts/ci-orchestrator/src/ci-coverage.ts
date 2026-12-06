@@ -5,14 +5,6 @@
 // signal (exactly what happened to `shell-unit`).
 import { readFileSync } from "node:fs";
 
-// Extract top-level job ids from a GitHub Actions workflow's `jobs:` block.
-// Deliberately not a full YAML parser (none is a repo dependency yet — see
-// package.json): job ids are exactly-2-space-indented keys under the
-// top-level `jobs:` line, which is how every job in this repo's ci.yml is
-// authored. A line at column 0 after `jobs:` ends the block (next top-level
-// key) — blank lines and column-0 comments are valid YAML inside the block
-// and don't end it, so this only breaks if ci.yml stops being flow-style-free
-// at depth 1.
 export function extractJobIds(yaml: string): string[] {
   const lines = yaml.split("\n");
   const jobsLine = lines.findIndex((l) => /^jobs:\s*$/.test(l));
@@ -31,7 +23,6 @@ export function loadWorkflowJobIds(path: string): string[] {
   return extractJobIds(readFileSync(path, "utf8"));
 }
 
-// missing is empty iff act-matrix.json's model is current with ci.yml.
 export function checkCoverage(jobKeys: string[], modeled: Set<string>, intentionallyAbsent: Set<string>): { missing: string[] } {
   return { missing: jobKeys.filter((k) => !modeled.has(k) && !intentionallyAbsent.has(k)) };
 }

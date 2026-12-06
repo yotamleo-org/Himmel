@@ -6,21 +6,8 @@
 # (stubbed, records every invoked model). Bash 3.2 safe.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# Hermetic: the panel reads CR_PROFILE. Clear ambient values; each
-# case sets CR_PROFILE explicitly.
-# CR_REQUIRE_CROSS_MODEL steers the trivial-diff path, and the
-# panel falls back to .env when it is UNSET — so "unset" is not a hermetic
-# value here. Every case that depends on it states it explicitly; this scrub
-# only stops an ambient export from deciding before they do.
 unset CR_PROFILE CRITIC_PANEL_TIERS CR_TRIVIALITY_OVERRIDE CR_REQUIRE_CROSS_MODEL \
     CRITIC_LEDGER_APPEND CR_LEDGER CRITIC_FIRST_PASS CRITICS_JSON \
     CRITIC_PARALLEL CRITIC_TIMEOUT_SECS CRITIC_PANEL_TOTAL_TIMEOUT_SECS \
@@ -57,15 +44,11 @@ check_contains() {
     fi
 }
 
-# skip <label> -- a case that could not run in this environment. Must NEVER
-# be reported with the "ok - " pass token: a skip credited as a pass hides
-# the fact that nothing was asserted.
 skip() {
     echo "SKIP - $1"
     _skips=$((_skips + 1))
 }
 
-# --- Registry: one free row + one paid row, both answerable by the stub. ---
 FREE_MODEL="vendor/free-model"
 PAID_MODEL="vendor/paid-model"
 JSON="$tmp/critics-tg.json"
@@ -74,7 +57,6 @@ printf '{"panel":[
   {"slug":"paidcrit","model":"%s","provider":"test","tier":"paid"}
 ]}' "$FREE_MODEL" "$PAID_MODEL" > "$JSON"
 
-# --- CFP stub: record each invoked model to TG_CAPTURE, return a valid review. ---
 STUB="$tmp/stub-cfp.sh"
 cat > "$STUB" <<'EOS'
 #!/usr/bin/env bash
@@ -99,7 +81,6 @@ exit 0
 EOS
 chmod +x "$STUB"
 
-# --- Fixtures: trivial (1-file, 1 non-safety code line) vs nontrivial (3 lines). ---
 TRIVIAL_DIFF='diff --git a/src/foo.py b/src/foo.py
 --- a/src/foo.py
 +++ b/src/foo.py
@@ -117,16 +98,12 @@ NONTRIVIAL_DIFF='diff --git a/src/foo.py b/src/foo.py
 +c'
 
 run_case() {
-    # $1=diff $2=out $3=err $4=cap ; caller sets CR_PROFILE / CR_TRIVIALITY_OVERRIDE
     _d="$1"; _o="$2"; _e="$3"; _c="$4"
     : > "$_c"
     printf '%s' "$_d" | CRITICS_JSON="$JSON" CRITIC_FIRST_PASS="$STUB" \
         TG_CAPTURE="$_c" bash "$PANEL" >"$_o" 2>"$_e"
 }
 
-# ===========================================================================
-# Case 1: trivial diff + CR_PROFILE=free,paid -> paid dropped, free runs.
-# ===========================================================================
 CR_PROFILE="free,paid" run_case "$TRIVIAL_DIFF" "$tmp/out1" "$tmp/err1" "$tmp/cap1"
 out1="$(cat "$tmp/out1")"; err1="$(cat "$tmp/err1")"
 check "1: free member invoked" "$(grep -cF -- "$FREE_MODEL" "$tmp/cap1")" "1"
@@ -135,9 +112,6 @@ check_contains "1: skip line names verdict + override hint" "$err1" \
     "triviality-gate verdict=trivial (one-liner) - paid tier skipped (CR_TRIVIALITY_OVERRIDE=full to force)"
 check_contains "1: only the free member responded (1/1)" "$out1" "(1/1 critics responded)"
 
-# ===========================================================================
-# Case 2: nontrivial diff + CR_PROFILE=free,paid -> BOTH invoked (no skip).
-# ===========================================================================
 CR_PROFILE="free,paid" run_case "$NONTRIVIAL_DIFF" "$tmp/out2" "$tmp/err2" "$tmp/cap2"
 out2="$(cat "$tmp/out2")"; err2="$(cat "$tmp/err2")"
 check "2: free member invoked" "$(grep -cF -- "$FREE_MODEL" "$tmp/cap2")" "1"
@@ -145,10 +119,6 @@ check "2: paid member invoked" "$(grep -cF -- "$PAID_MODEL" "$tmp/cap2")" "1"
 check "2: NO triviality skip line" "$(printf '%s\n' "$err2" | grep -cF 'triviality-gate verdict=trivial')" "0"
 check_contains "2: both members responded (2/2)" "$out2" "(2/2 critics responded)"
 
-# ===========================================================================
-# Case 3: CR_TRIVIALITY_OVERRIDE=full + trivial-looking diff -> BOTH invoked.
-# The gate itself maps full -> nontrivial; the panel must not skip paid.
-# ===========================================================================
 CR_PROFILE="free,paid" CR_TRIVIALITY_OVERRIDE=full \
     run_case "$TRIVIAL_DIFF" "$tmp/out3" "$tmp/err3" "$tmp/cap3"
 out3="$(cat "$tmp/out3")"; err3="$(cat "$tmp/err3")"
@@ -157,10 +127,6 @@ check "3: paid member invoked (override forces full panel)" "$(grep -cF -- "$PAI
 check "3: NO triviality skip line under override=full" "$(printf '%s\n' "$err3" | grep -cF 'triviality-gate verdict=trivial')" "0"
 check_contains "3: both members responded (2/2)" "$out3" "(2/2 critics responded)"
 
-# ===========================================================================
-# Case 4: --check mode ignores the gate. --check reads no diff and health-probes
-# rows; --all-tiers must still probe the paid row (the gate never runs there).
-# ===========================================================================
 CHK_INVOKE="$tmp/chk-invoke.sh"
 cat > "$CHK_INVOKE" <<'EOS'
 #!/usr/bin/env bash
@@ -177,20 +143,11 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     check_contains "4: --check --all-tiers probes the paid row (gate not applied)" "$chk_out" "row paidcrit: ok"
     check "4: --check emits NO triviality skip line" "$(printf '%s\n' "$chk_out" | grep -cF 'triviality-gate')" "0"
 else
-    # was "ok - " (a silently-credited pass).
     skip "4: no timeout binary"
     skip "4: no timeout binary"
     skip "4: no timeout binary"
 fi
 
-# ===========================================================================
-# Case 5: paid is the ONLY requested tier, the diff is trivial, and
-# CR_REQUIRE_CROSS_MODEL is NOT set. The panel must NOT silently
-# substitute the registry-default free tier, and must NOT strip to zero
-# responders either: a claude-only run writes no `avail ok` row, so
-# clear-cr-marker refuses no-responders and nothing can produce the floor. It
-# keeps exactly ONE critic, which writes the row the marker needs.
-# ===========================================================================
 PAID_ONLY_JSON="$tmp/critics-paidonly.json"
 printf '{"panel":[{"slug":"paidcrit","model":"%s","provider":"test","tier":"paid"}]}' \
     "$PAID_MODEL" > "$PAID_ONLY_JSON"
@@ -206,16 +163,6 @@ check_contains "5: the surviving critic answered" "$(cat "$tmp/out5")" "(1/1 cri
 check "5: NO paid-tier-skipped line (the strip is total, not partial)" \
     "$(printf '%s\n' "$err5" | grep -cF 'paid tier skipped')" "0"
 
-# ===========================================================================
-# paid is the ONLY tier and the diff is trivial.
-#
-# Dropping the last tier here degrades to claude-only, which clear-cr-marker
-# gate 3b then REFUSES when CR_REQUIRE_CROSS_MODEL=1 (exit 14) — two correct
-# mechanisms, jointly unsatisfiable, so a one-liner could never clear. Observed
-# live twice. The panel now keeps exactly ONE external critic on that path.
-#
-# Two paid rows, to prove "exactly one" is a real cap and not just the registry
-# happening to hold a single paid critic.
 PAID2_MODEL="vendor/paid-model-2"
 JSON2="$tmp/critics-tg2.json"
 printf '{"panel":[
@@ -223,14 +170,13 @@ printf '{"panel":[
   {"slug":"paidcrit2","model":"%s","provider":"test","tier":"paid"}
 ]}' "$PAID_MODEL" "$PAID2_MODEL" > "$JSON2"
 
-run_case2() {  # like run_case but with the two-paid-row registry
+run_case2() {
     _d="$1"; _o="$2"; _e="$3"; _c="$4"
     : > "$_c"
     printf '%s' "$_d" | CRITICS_JSON="$JSON2" CRITIC_FIRST_PASS="$STUB" \
         TG_CAPTURE="$_c" bash "$PANEL" >"$_o" 2>"$_e"
 }
 
-# 6: CR_REQUIRE_CROSS_MODEL=1 -> keep exactly ONE critic, do not exit 1.
 CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=1 \
     run_case2 "$TRIVIAL_DIFF" "$tmp/out6" "$tmp/err6" "$tmp/cap6"
 rc6=$?
@@ -240,22 +186,11 @@ check "6: exactly ONE critic ran" "$(grep -c . "$tmp/cap6")" "1"
 check_contains "6: says why it kept a critic" "$err6" "keeping exactly ONE external critic"
 check_contains "6: names the cap it applied" "$err6" "panel capped to 1 critic"
 check_contains "6: the surviving critic answered" "$out6" "(1/1 critics responded)"
-# the SKIPPED critic (paidcrit2) is
-# configured AND available -- just not consulted to save cost -- so it must
-# get a non-exhaustion avail row too, not silent absence (which looked
-# identical to "never configured" to clear-cr-marker's
-# CR_FLOOR_FALLBACK=claude-only exhaustion check). The surviving critic's own
-# counts (1/1, exit 0) stay exactly as asserted above.
 check_contains "6: dropped critic reported keep-one-skipped" "$err6" \
     "panel-availability: paidcrit2 unavailable (trivial-diff keep-one cap) reason=keep-one-skipped"
 check "6: dropped critic never actually consulted (no ok line)" \
     "$(printf '%s\n' "$err6" | grep -cF 'panel-availability: paidcrit2 ok')" "0"
 
-# 6c: the stderr diagnostic above is not
-# proof a REAL ledger row landed -- prove it against the real
-# ledger-append.sh (this file otherwise stubs CRITIC_LEDGER_APPEND to a
-# no-op), the same way clear-review-marker.sh's CR_FLOOR_FALLBACK=claude-only
-# check will read it: a non-exhaustion reason on a genuine avail row.
 LEDGER6="$tmp/ledger6.jsonl"
 : > "$LEDGER6"
 : > "$tmp/cap6c"
@@ -286,16 +221,12 @@ check "6c: paidcrit2 row is unavailable" "$(printf '%s\n' "$ledger6_summary" | s
 check "6c: paidcrit2 reason is keep-one-skipped (NOT an exhaustion class)" \
     "$(printf '%s\n' "$ledger6_summary" | sed -n 's/^p2-reason=//p')" "keep-one-skipped"
 
-# 7: same shape WITHOUT the cross-model floor keeps ONE critic too
-# (the claude-only path left no responder row to clear on).
 CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=0 \
     run_case2 "$TRIVIAL_DIFF" "$tmp/out7" "$tmp/err7" "$tmp/cap7"
 rc7=$?
 check "7: cross-model unset keeps one critic (rc 0)" "$rc7" "0"
 check "7: exactly one critic was spent" "$(grep -c . "$tmp/cap7")" "1"
 
-# 8: a NONTRIVIAL diff with the floor set is untouched — both paid rows run.
-# The cap must apply to the trivial path only, never narrow a real review.
 CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=1 \
     run_case2 "$NONTRIVIAL_DIFF" "$tmp/out8" "$tmp/err8" "$tmp/cap8"
 check "8: nontrivial diff still runs the whole paid panel" "$(grep -c . "$tmp/cap8")" "2"

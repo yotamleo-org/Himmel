@@ -55,7 +55,8 @@ assert_empty() {
   fi
 }
 
-ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh"
+CLAUDE_USER_SCOPE_SESSION_END_HOOK="end-session-wiki.sh"
+ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh $CLAUDE_USER_SCOPE_SESSION_END_HOOK"
 ANTIGRAVITY_REQUIRED="block-unexpanded-file-path.sh block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh block-agy-salus-egress.sh detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
 ANTIGRAVITY_POST_EXEMPT=""
 
@@ -72,8 +73,6 @@ const claudeBashExempt = {
   "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
-  "check-cr-marker-on-pr-create.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr create)",
-  "block-fork-sync-pr.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr mutations)",
   "block-unresolved-cr-merge.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr merge)",
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
@@ -125,7 +124,7 @@ const adapterSrc = fs.readFileSync("scripts/hooks/antigravity-hook-adapter.sh", 
 const agyGuards = new Set();
 for (const m of adapterSrc.matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
   const s = m[1];
-  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh") continue;
+  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh") continue;
   agyGuards.add(s);
 }
 const runCmdBlock = adapterSrc.match(/^\s*run_command\)([\s\S]*?)^\s*;;/m);

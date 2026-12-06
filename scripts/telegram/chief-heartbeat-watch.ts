@@ -38,30 +38,14 @@ export function parseHeartbeat(raw: string): Heartbeat | null {
   return { hb: Number(m[1]), pid: Number(m[2]), key: m[3], tick: m[4] as Heartbeat["tick"], state: m[5] as Heartbeat["state"], reason: m[6] };
 }
 
-// Default staleness threshold. The heartbeat is rewritten on every poll
-// (CHIEF_WAIT_POLL_SEC, default 1s) in the common case, but chief-wait.sh
-// only reaches that write AFTER a due tick's sample() call returns, and a
-// single tick call may legitimately block the waiter for up to
-// CHIEF_WAIT_TICK_TIMEOUT (default 120s: a slow `gh`/jira/bank-preflight
-// call, not a dead waiter) before the next heartbeat write. 3x that ceiling
-// clears the worst legitimate gap with margin, so a slow-but-alive tick never
-// reads as a silent kill. Configurable by the caller (poller.ts wires
-// TELEGRAM_HEARTBEAT_STALE_MS through its own intervalEnvMs, matching every
-// other bridge interval).
-export const DEFAULT_STALE_MS = 3 * 120_000; // 360s
+export const DEFAULT_STALE_MS = 3 * 120_000;
 
 export type SessionAliveFn = (consoleName: string) => Promise<boolean>;
 export type AlertFn = (consoleName: string, ageSec: number) => Promise<void>;
-// consoleName -> already alerted for the CURRENT stale episode. Cleared the
-// moment the heartbeat is fresh again or the chief exits cleanly, so the
-// next stale episode alerts once more (re-armed, not one-shot forever).
 export type AlertedState = Map<string, boolean>;
 
 const WAIT_SUFFIX = ".md.wait";
 
-// Scans <root>/consoles/*.md.wait — the heartbeat files chief-wait.sh
-// writes next to each chief's own file inbox (consoleInboxPath in
-// chief-route.ts). Never touches the inbox .md files themselves.
 export async function checkStaleHeartbeats(
   root: string,
   nowMs: number,
@@ -79,32 +63,17 @@ export async function checkStaleHeartbeats(
     let raw: string;
     try { raw = await readFile(join(dir, f), "utf8"); } catch { continue; }
     const hb = parseHeartbeat(raw);
-    if (!hb) continue; // malformed, never an alert
-    if (hb.state === "exited") { alerted.set(name, false); continue; } // not stale by definition, re-arms
+    if (!hb) continue;
+    if (hb.state === "exited") { alerted.set(name, false); continue; }
     const ageMs = nowMs - hb.hb * 1000;
-    if (ageMs <= staleMs) { alerted.set(name, false); continue; } // fresh, re-arms
-    if (alerted.get(name)) continue; // already alerted this stale episode
-    if (!(await sessionAlive(name))) continue; // the console process itself is gone — nothing to alert
+    if (ageMs <= staleMs) { alerted.set(name, false); continue; }
+    if (alerted.get(name)) continue;
+    if (!(await sessionAlive(name))) continue;
     await alert(name, Math.round(ageMs / 1000));
     alerted.set(name, true);
   }
 }
 
-// censusSessionAlive: is a live claude session named `consoleName` running,
-// per the same claude_sessions() census tick.sh/ceiling-conformance.sh use
-// (scripts/lanes/lib/claude-sessions.sh, real /proc/<pid>/cmdline argv, no
-// re-derivation of that parsing here). Shells out to the thin
-// chief-census.sh wrapper rather than reimplementing the scan.
-//
-//
-// A genuinely hung child (a stuck pgrep, a wedged /proc read)
-// would otherwise block this await indefinitely on one chief, starving
-// checkStaleHeartbeats's scan loop for every remaining chief. Bound it and
-// treat a timeout the same as any other degraded scan: sessionAlive=false,
-// matching the fail-closed "degraded scan never alerts" stance above, never
-// a manufactured "alive". SPAWN_OWN_GROUP + killTree (not a bare p.kill) so a
-// grandchild the stub/census script itself spawns doesn't survive the kill
-// and keep holding the pipes open.
 export const CENSUS_TIMEOUT_MS = 10_000;
 
 export async function censusSessionAlive(
@@ -117,13 +86,10 @@ export async function censusSessionAlive(
   const timer = setTimeout(() => { timedOut = true; killTree(p.pid, (s: string) => p.kill(s as any)); }, opts.timeoutMs ?? CENSUS_TIMEOUT_MS);
   let stdout: string, exitCode: number;
   try {
-    // Drain stdout AND stderr concurrently with p.exited, an unread stderr
-    // pipe fills its OS buffer and blocks the child from exiting, hanging
-    // this await forever once its diagnostics grow past that buffer.
     [stdout, , exitCode] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   } finally {
     clearTimeout(timer);
   }
-  if (timedOut || exitCode !== 0) return false; // timed-out/degraded/failed scan, never trust a match from it
+  if (timedOut || exitCode !== 0) return false;
   return stdout.split("\n").some((line) => line.split("\t")[1] === consoleName);
 }

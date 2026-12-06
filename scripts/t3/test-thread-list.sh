@@ -2,6 +2,8 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3list-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -14,7 +16,8 @@ cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
-  "thread show") cat "$STUB_DIR/show-$3.json" ;;
+  "thread show") [ ! -f "$STUB_DIR/hang-$3" ] || exec sleep 30
+                 cat "$STUB_DIR/show-$3.json" ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -106,6 +109,45 @@ if [ "$(cat "$T/out")" = "/x/himmel" ]; then ok "L4 --project prints the project
 if [ ! -e "$T/sentinel-called" ]; then ok "L4 --project never calls the CLI"; else bad "L4 --project called the CLI"; fi
 expect_rc "an unknown argument exits 2" 2 bash "$LIST" --nope
 if grep -q 'usage: thread-list.sh \[--no-procs|--project\]' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
+
+touch "$T/hang-t-hang"
+echo '{"thread":{"threadId":"t-hang","worktreePath":"/wt/hang"},"messages":[]}' > "$T/show-t-hang.json"
+jq -c '. + [{"threadId":"t-hang","title":"Stuck show","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/hang.json"
+if [ -n "$_TIMEOUT_BIN" ]; then
+    SECONDS=0
+    STUB_LIST="$T/hang.json" T3_LIST_SHOW_TIMEOUT=1 expect_rc "H1 a hanging thread show still lists" 0 bash "$LIST"
+    if [ "$SECONDS" -lt 20 ]; then ok "H1 the hang is bounded per call (${SECONDS}s)"; else bad "H1 took ${SECONDS}s"; fi
+    expect_jq "H1 every thread is listed, the hanging one too" '[.threads[].threadId] | index("t-hang") != null and index("t-run") != null' 'true'
+    expect_jq "H1 the other threads keep their pids" '.threads[0].pids | sort' '[200,201,202]'
+else
+    ok "H1 skipped: no GNU timeout on this host"
+fi
+rm -f "$T/hang-t-hang"
+
+mkproc 220 claude 100 /elsewhere
+mkproc 221 "bash -c (x)" 220 /elsewhere
+mkproc 222 claude 100 /elsewhere
+mkdir -p "$T/userdata2/provider-processes"
+cp "$T/userdata/provider-processes/a.json" "$T/userdata2/provider-processes/a.json"
+echo '{"version":1,"instanceId":"named","owner":{"pid":100,"startTime":"boot-1:100"},"processes":[{"pid":220,"startTime":"boot-1:220","pgid":220,"threadId":"t-reply"}]}' > "$T/userdata2/provider-processes/named.json"
+T3_USERDATA="$T/userdata2" expect_rc "P1 a registry record that names a thread with no worktree path lists" 0 bash "$LIST"
+expect_jq "P1 the named process and its child belong to that thread" '[.owned[] | select(.pid == 220 or .pid == 221) | .thread]' '["t-reply","t-reply"]'
+expect_jq "P1 the thread lists those pids" '.threads[2].pids | sort' '[220,221]'
+expect_jq "P1 an unnamed process with the same cwd keeps thread null" '[.owned[] | select(.pid == 222) | .thread]' '[]'
+expect_jq "P1 a worktree-matched thread keeps its own pids" '.threads[0].pids | sort' '[200,201,202]'
+T3_USERDATA="$T/userdata2" STUB_LIST="$T/twin.json" expect_rc "P2 a registry-named process in a shared worktree still lists" 0 bash "$LIST"
+expect_jq "P2 a process in a worktree two threads share, with no registry name, keeps thread null" '[.owned[] | select(.pid == 202) | .thread]' '[null]'
+
+tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
+jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"
+STUB_LIST="$T/secret.json" expect_rc "S1 a thread title holding a token lists" 0 bash "$LIST"
+if jq -e . "$T/out" >/dev/null 2>&1; then ok "S1 the output is still valid JSON"; else bad "S1 output is not valid JSON"; fi
+expect_jq "S1 the token is replaced inside the title" '.threads[0].title' '"Fix [REDACTED] now"'
+if grep -q "$tok" "$T/out"; then bad "S1 token still in the output"; else ok "S1 the token is gone from the output"; fi
+printf 'boom %s\n' "$tok" > "$T/boom.txt"
+printf '#!/usr/bin/env bash\ncat "%s"\nexit 1\n' "$T/boom.txt" > "$T/boomt3"; chmod +x "$T/boomt3"
+T3_SEND_BIN="$T/boomt3" expect_rc "S2 a failing list exits 2" 2 bash "$LIST"
+if grep -q "$tok" "$T/err"; then bad "S2 token leaked on stderr"; else ok "S2 the token is not on stderr"; fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

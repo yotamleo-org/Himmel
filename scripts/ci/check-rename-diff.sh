@@ -47,8 +47,6 @@ done
 
 [ -r "$registry" ] || { echo "check-rename-diff: cannot read registry $registry" >&2; exit 2; }
 
-# The matcher reads "path:line:text" records on stdin and prints one
-# "path:line: old -> new: text" per hit and always exits 0, so a finding is non-empty output.
 # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
 matcher='
 function blank(n) { return substr(SP, 1, n) }
@@ -141,8 +139,6 @@ BEGIN {
 
 if [ -n "$report" ]; then
     mkdir -p "$report" || { echo "check-rename-diff: cannot create $report" >&2; exit 2; }
-    # git grep exits 1 when nothing matches (fine); the matcher exits 0 even with hits,
-    # so any non-zero status of the pipeline is a broken scan.
     rc=0
     { git -c core.quotePath=false grep -I -n --no-color -e .; g=$?; [ "$g" -le 1 ]; } \
         | awk -v registry="$registry" "$matcher" > "$report/hits.txt" || rc=$?
@@ -164,8 +160,6 @@ fi
 [ -n "$base" ] || { echo "check-rename-diff: no usable base ref" >&2; exit 2; }
 git rev-parse --verify -q "$base^{commit}" >/dev/null || { echo "check-rename-diff: unknown base '$base'" >&2; exit 2; }
 
-# Added lines as "path:line:text". A file header sits between its `diff --git`
-# line and its first hunk, so an added source line reading `++ b/x` is content.
 out=$(git -c core.quotePath=false diff -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --diff-filter=AMR "$base...$tip" \
     | awk '
         /^diff --git / { inhdr = 1; next }

@@ -52,6 +52,10 @@ Gate-policy keys, read by `load_policy` in `scripts/lib/load-dotenv.sh`:
 Then the project file is checked: a policy key it sets replaces the value
 above only when it is stricter (next section).
 
+`CR_IMPL_FAMILY_SINCE` is an operator-only policy key. It sets the UTC cutoff
+date for family-aware review in `YYYY-MM-DD` format. A project file cannot
+set the cutoff. Leaving the key unset keeps legacy review.
+
 The process environment is **not** in the policy list. A gate-policy key can
 only change by editing a file the operator owns, so
 `CR_FLOOR_FALLBACK=claude-only bash scripts/cr/clear-review-marker.sh` does not
@@ -217,6 +221,16 @@ config loud and recoverable:
   `python3 scripts/telegram/config-restore.py enroll`. The restore runs in the
   bridge's process, never in a session: the guard refuses the restore, accept
   and enroll verbs from a Claude session.
+- **One key, one file, and dropped keys.** At the operator's own prompt,
+  `restore <id> --file NAME` puts back one file of the set and
+  `restore <id> --key NAME` puts back one key (a dotted name in `config.json`;
+  add `--file` when two files hold the key). Both are backed up and logged like
+  a whole restore, and neither runs `migrate-env.sh`. A restore's output lists
+  the key names it removes and changes, ahead of the result. When it would
+  remove any, or replace a non-empty `config.json` it cannot parse, it writes
+  nothing without `--yes`. From Telegram that is
+  `/config restore <id> <code> yes`, with a fresh code. The phone route has no
+  `--key` or `--file`: it restores the whole set.
 
 Limit: the seed, backups and audit log are owned by the same uid as every
 session, so a session can read the seed or plant a backup. The TOTP defends
@@ -395,6 +409,16 @@ number); a legacy `.env` line still applies, with the `DEPRECATED` notice, until
 means 4. The project file cannot set it (it has no strict side). The config UI
 shows the cap read-only and names the file to edit; no tool writes it.
 
+The worktree limits are not gate policy and read the process environment:
+`.policy.HIMMEL_WORKTREE_CEILING` (default 100) and
+`.policy.HIMMEL_WORKTREE_ALARM` (default 70) in `config.json`, then the
+variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
+is the one reader and counts the repo's live worktrees under both
+`.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
+(`_new-worktree.sh`, `dispatch-lane.sh`, `spawn-claudex.ts`, `series-next.sh`,
+`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+count. The config UI shows both values read-only beside the fleet cap.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
@@ -420,7 +444,7 @@ works, remove its legacy `.env` line to clear C74's warning.
 Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
 `block-himmel-config-writes.sh`: direct file tools, patches and
 Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a speed bump, not a
+`himmelctl config set` operations remain allowed. This is a soft block, not a
 sandbox: Bash path assembly and symlink aliases retain the guard's documented
 text-matching ceiling. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
@@ -519,8 +543,8 @@ now is state, so it stays in the fleet manifest.
 ## Feature flags
 
 A feature flag ships new behaviour dark and lets one run turn it on. The registry
-is `scripts/lib/flags.tsv`: one row per flag (`name default kind owner removal
-expires description`). A flag is read only through `scripts/lib/flags.sh`
+is `scripts/lib/flags.tsv`: one row per flag (`name default kind expires
+description`). A flag is read only through `scripts/lib/flags.sh`
 (`himmel_flag <name>`, rc 0 on, 1 off, 2 unknown), `flags.py` or `flags.mjs`.
 
 Resolution order, first hit wins: the process env `HIMMEL_FLAG_<NAME>` (`1` or `0`),
@@ -532,7 +556,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **No guard behind a flag.** A flag never wraps a safety rail: not under
   `scripts/hooks/`, not in a gate script, not on a `ci-trust-paths.txt` path.
 - **14-day expiry.** `expires` is 14 days from birth; once it passes, CI goes red on
-  main too. The removal sub-task named in the row deletes the flag and its branches.
+  main too. Deleting the row and its branches removes the flag.
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 

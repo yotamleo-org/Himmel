@@ -10,7 +10,7 @@
 #       stripped (a sibling's values never reach the worker).
 #   W5. every set name reaches the worker.
 #   W6. HIMMEL_WORKER=1 changes nothing: same report with and without it.
-#   W7. --profile worker-vm is leg-vm: a brief naming no test VM is refused.
+#   W7. --profile worker-vm: a brief naming no test VM is refused.
 #   W15. a child a worker launches inherits none of the restore variables.
 #
 # Dry-run only: nothing launches.
@@ -79,17 +79,13 @@ check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
-# the single-writer register lives under HOME: pinned, so nothing here can reach the real one
 export HOME="$T/home"
 mkdir -p "$HOME"
 printf '# PROJ-9999 brief with no test VM named\n' >"$T/doc.md"
-for p in worker-vm leg-vm; do
-    rc=0; out="$(bash "$SCRIPT" --dry-run --profile "$p" PROJ-9999-worker "$T/doc.md" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-    check "W7 --profile $p with no VM in the brief refuses (exit 2)" "$rc" "2"
-    contains "W7 --profile $p names the VM refusal" "$out" "refusing a worker-vm launch"
-done
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-vm PROJ-9999-worker "$T/doc.md" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+check "W7 --profile worker-vm with no VM in the brief refuses (exit 2)" "$rc" "2"
+contains "W7 --profile worker-vm names the VM refusal" "$out" "refusing a worker-vm launch"
 
-# W8. the repo and A/B seams.
 mkdir -p "$T/newrepo"
 out="$(WORKER_SESSION_REPO="$T/newrepo" dry)"
 contains "W8 WORKER_SESSION_REPO alone picks the repo" "$out" "HEADED_ARM_REPO=$T/newrepo"
@@ -97,7 +93,6 @@ rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=300000 dry)" || rc=$?
 check "W8 WORKER_SESSION_AUTOCOMPACT_AB is validated (exit 2)" "$rc" "2"
 contains "W8 the validation sees the value" "$out" "got: 300000"
 
-# W9. a consult refuses its caller-chosen seams.
 mkdir -p "$T/repo9"
 printf '# PROJ-9999 consult brief\n' >"$T/consult.md"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$T/other.sh"
@@ -107,9 +102,6 @@ for seam9 in HEADED_ARM_WORKER_CLAUDE_BIN HEADED_ARM_WORKER_SYSTEMD_RUN HEADED_A
     contains "W9 the $seam9 refusal says so" "$out" "--consult refuses"
 done
 
-# W10. a Sonnet worker profile exports its own guard share (73, so the
-# deny lands 33 % = 330000 tokens, ahead of the earliest 450000 compaction at 343158);
-# the share rides the same native-lane claude-sonnet-5 gate as the 850000 ceiling.
 mkdir -p "$T/notcore-jira"
 cat >"$T/notcore-jira/index.js" <<'NCEOF'
 const a = process.argv.slice(2);
@@ -133,7 +125,7 @@ out="$(dry10 worker-impl "$T/opus-doc10.md" claude-opus-5-5)"
 contains "W10 impl on Opus takes the 850000 ceiling (decision 844)" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 contains "W10 impl on Opus exports the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=87"
 contains "W10 impl on Opus turns the compaction guard on" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-{ cat "$T/opus-doc10.md"; printf 'Test VM: ubuntu_new\n'; } >"$T/opus-vm-doc10.md"   # worker-vm refuses a brief naming no VM
+{ cat "$T/opus-doc10.md"; printf 'Test VM: ubuntu_new\n'; } >"$T/opus-vm-doc10.md"
 for prof10 in worker-docs worker-bus worker-vm worker-e2e; do
     out="$(dry10 "$prof10" "$T/opus-vm-doc10.md" claude-opus-5-5)"
     contains "W10 $prof10 on Opus takes the 850000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
@@ -176,8 +168,6 @@ for bad10 in 0 101 73.5 '"73"'; do
     contains "W10 the refusal names opusContextShare" "$out" "opusContextShare"
 done
 
-# W11. a worker launch carries its holder key, its launch doc and its label; a role that
-# implements nothing carries none, and a key inherited from the worker that armed it is dropped.
 fx10 >"$T/PROJ-9377-N5-case-2026-11-02.md"
 fx10 >"$T/PROJ-9378-plain-notes.md"
 out="$(cd "$T" && bash "$SCRIPT" --dry-run --no-profile PROJ-9377-N5-case PROJ-9377-N5-case-2026-11-02.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
@@ -198,9 +188,6 @@ mkdir -p "$T/repo11"
 out="$(cd "$T" && HIMMEL_HOLD_KEY=PROJ-1 WORKER_SESSION_REPO="$T/repo11" bash "$SCRIPT" --dry-run --consult --profile design-motion PROJ-9377-N5-c "$T/consult.md" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
 contains "W11 a --consult launch carries no key" "$out" "HIMMEL_HOLD_KEY=<unset> HIMMEL_HOLD_DOC=<unset> HIMMEL_HOLD_LABEL=<unset>"
 
-# W12. a settings env pin of CLAUDE_CODE_EFFORT_LEVEL overrides the asked effort (claude 2.1.319,
-# sandboxed HOME, mock API: pin high + `--effort medium` or env medium both still sent high). The launcher
-# warns, never refuses, and stays quiet when the pin matches or there is none. HOME is the sandbox from W7.
 unset CLAUDE_CONFIG_DIR CLAUDE_DIR 2>/dev/null || true
 mkdir -p "$HOME/.claude" "$T/repo12/.claude"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
@@ -220,7 +207,6 @@ printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}\n' >"$T/repo12/.claude/settin
 out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
 contains "W12 a project-settings pin warns too" "$out" "$T/repo12/.claude/settings.json"
 rm -f "$T/repo12/.claude/settings.json"
-# a higher-precedence file that restates the asked effort wins over a user pin: nothing to warn about
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"medium"}}\n' >"$T/repo12/.claude/settings.local.json"
 out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
@@ -230,14 +216,12 @@ out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
 contains "W12 the warning names the winning (project-local) pin" "$out" "$T/repo12/.claude/settings.local.json pins max"
 not_contains "W12 ... and not the overridden user pin" "$out" "$HOME/.claude/settings.json pins"
 rm -f "$HOME/.claude/settings.json" "$T/repo12/.claude/settings.local.json"
-# a settings file the scan cannot read as a pin never changes the launch: same exit, no warning
 for bad12 in '{ not json' '{"env":"high"}' '{"env":["high"]}' '[]'; do
     printf '%s\n' "$bad12" >"$HOME/.claude/settings.json"
     rc=0; out="$(WORKER_SESSION_EFFORT=medium dry)" || rc=$?
     check "W12 an unreadable pin ($bad12) leaves the launch exit 0" "$rc" "0"
     not_contains "W12 an unreadable pin ($bad12) is silent" "$out" "WARNING"
 done
-# no jq on PATH: the scan is skipped, the launch is unchanged even with a real pin present
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
 mkdir -p "$T/nojq-bin"
 for nj12 in /usr/bin/* /bin/*; do
@@ -268,13 +252,13 @@ out="$(dry13 "$T/lt-none-doc.md")"
 not_contains "W13 the Live test none line sets nothing" "$out" "HIMMEL_JIRA_LIVE_TEST="
 out="$(dry13 "$T/doc10.md")"
 not_contains "W13 control: a doc without the line exports nothing" "$out" "HIMMEL_JIRA_LIVE_TEST="
-fx10 "$(lt_line himmel-1)" >"$T/lt-bad-doc.md"
+fx10 "$(lt_line acme-1)" >"$T/lt-bad-doc.md"
 rc=0; out="$(dry13 "$T/lt-bad-doc.md")" || rc=$?
 check "W13 a malformed own= list refuses the launch (exit 2)" "$rc" "2"
-contains "W13 the refusal names the own= list" "$out" "own=himmel-1"
+contains "W13 the refusal names the own= list" "$out" "own=acme-1"
 n13=0
 while IFS= read -r row13; do
-    v13="${row13%%$'\t'*}" want13="${row13#*$'\t'}"   # split by hand: read would drop the empty value's leading tab
+    v13="${row13%%$'\t'*}" want13="${row13#*$'\t'}"
     n13=$((n13 + 1))
     fx10 "$(lt_line "$v13")" >"$T/lt-row$n13.md"
     rc=0; out="$(dry13 "$T/lt-row$n13.md")" || rc=$?
@@ -305,7 +289,91 @@ contains "W14 the refusal names the account variable" "$out" "WORKER_SESSION_API
 rc=0; out="$(WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=E dry)" || rc=$?
 check "W14 an account outside A-D and auto refuses (exit 2)" "$rc" "2"
 
+rc=0; out="$(WORKER_SESSION_EFFORT=high dry)" || rc=$?
+check "W16 a native launch with an asked effort: exit 0" "$rc" "0"
+contains "W16 the effort flag reaches the worker" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+contains "W16 the effort field fact reaches the worker" "$out" "HIMMEL_ROUTE_EFFORT_FIELD=1"
+not_contains "W16 the worker environment has no CLAUDE_CODE_EFFORT_LEVEL" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+guarded_repo="$(cd "$HERE/../../.." && pwd -P)"
+dry_marked() { env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" "$@" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5 2>&1; }
+rc=0; out="$(dry_marked CLAUDE_CODE_EFFORT_LEVEL=banana WORKER_SESSION_EFFORT=high)" || rc=$?
+check "W16 an unknown explicit effort exits 0" "$rc" "0"
+not_contains "W16 ... and its variable does not reach the worker" "$out" "CLAUDE_CODE_EFFORT_LEVEL=banana"
+contains "W16 an unknown explicit effort still plans a launch" "$out" "headed-arm-worker: lane="
+contains "W16 an unknown inherited effort is reported as dropped" "$out" "ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value banana)"
+contains "W16 ... and the asked effort is the one passed" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "W16 ... and the unknown value is not passed on" "$out" "WORKER_SESSION_EFFORT_FLAG=banana"
+nolanes_rc=0
+printf '%s\n' '{"lanes":[]}' >"$T/nolanes.json" || nolanes_rc=$?
+check "W16 the empty lane registry fixture was written" "$nolanes_rc" "0"
+check "W16 the empty lane registry fixture holds no lanes" "$(jq -c '.lanes' "$T/nolanes.json")" "[]"
+rc=0; out="$(dry_marked HEADED_ARM_WORKER_LANES_JSON="$T/nolanes.json" CLAUDE_CODE_EFFORT_LEVEL=banana)" || rc=$?
+check "W16 an unknown explicit effort with no fallback exits 0" "$rc" "0"
+contains "W16 ... and still plans a launch" "$out" "headed-arm-worker: lane="
+not_contains "W16 an unknown explicit effort with no fallback does not reach the worker" "$out" "CLAUDE_CODE_EFFORT_LEVEL=banana"
+not_contains "W16 ... and no effort flag is passed" "$out" "WORKER_SESSION_EFFORT_FLAG="
+out="$(dry_marked CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high)"
+contains "W16 a parent shell's effort variable is ignored; the asked effort is the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+contains "W16 ... and its source is WORKER_SESSION_EFFORT" "$out" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
+not_contains "W16 ... and it does not reach the worker as a variable" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+out="$(HEADED_ARM_LAUNCHER_ENV='CLAUDE_CODE_EFFORT_LEVEL=medium' WORKER_SESSION_EFFORT=high dry)"
+contains "W16 a preset launcher token's value is the one propagated as the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+not_contains "W16 ... and the preset token is dropped" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+out="$(WORKER_SESSION_LANE=claudex dry)"
+contains "W16 a claudex launch still exports the variable at xhigh" "$out" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
+not_contains "W16 ... and propagates no effort flag" "$out" "WORKER_SESSION_EFFORT_FLAG="
+out="$(WORKER_SESSION_EFFORT_FLAG=stale HIMMEL_ROUTE_EFFORT_FIELD=stale HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale WORKER_SESSION_EFFORT=high dry)"
+contains "W16 a stale flag inherited from a worker is replaced by the fresh one" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "W16 ... and no stale value survives" "$out" "=stale"
+rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+contains "W16 a profiled launch also propagates the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
+out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)"
+contains "W16 a user env pin under a profiled launch is reported as overridden by the empty key" "$out" "overrides that pin"
+out="$(WORKER_SESSION_EFFORT=medium dry)"
+contains "W16 a --no-profile launch keeps today's pin warning" "$out" "overrides the asked effort=medium"
+rm -f "$HOME/.claude/settings.json"
+
+WT="$(cd "$HERE/../../.." && pwd)"
+mkdir -p "$T/noclass-repo"
+fxw() { printf '%s\n' '---' 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' '# PROJ-9999 fixture brief' "$@"; }
+fxw '> **Writes:** scripts/ci/x.sh docs/y.md' >"$T/doc-w-trust.md"
+fxw '> **Writes:** docs/y.md docs/z.md' >"$T/doc-w-docs.md"
+fxw >"$T/doc-w-none.md"
+dryw() { WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker "$1" "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1; }
+out="$(WORKER_SESSION_REPO="$WT" dryw "$T/doc-w-trust.md")"
+contains "W17 a brief writing a trust path propagates trust yes" "$out" "HIMMEL_ROUTE_TRUST=yes"
+contains "W17 a himmel worktree propagates its class" "$out" "HIMMEL_ROUTE_CLASS=himmel-code"
+contains "W17 the ticket key is propagated" "$out" "HIMMEL_ROUTE_TICKET=PROJ-9999"
+contains "W17 the leg id is propagated" "$out" "HIMMEL_ROUTE_LEG=worker"
+out="$(WORKER_SESSION_REPO="$WT" dryw "$T/doc-w-docs.md")"
+contains "W17 a brief writing only docs propagates trust no" "$out" "HIMMEL_ROUTE_TRUST=no"
+contains "W17 ... with the same class" "$out" "HIMMEL_ROUTE_CLASS=himmel-code"
+out="$(WORKER_SESSION_REPO="$T/noclass-repo" dryw "$T/doc-w-docs.md")"
+contains "W17 a worktree of no known class still propagates trust" "$out" "HIMMEL_ROUTE_TRUST=no"
+not_contains "W17 ... and propagates no class" "$out" "HIMMEL_ROUTE_CLASS="
+out="$(WORKER_SESSION_REPO="$WT" HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale dryw "$T/doc-w-none.md")"
+not_contains "W17 a brief with no Writes line propagates no trust" "$out" "HIMMEL_ROUTE_TRUST="
+not_contains "W17 ... and no class" "$out" "HIMMEL_ROUTE_CLASS="
+contains "W17 ... but still the ticket" "$out" "HIMMEL_ROUTE_TICKET=PROJ-9999"
+contains "W17 ... the leg" "$out" "HIMMEL_ROUTE_LEG=worker"
+contains "W17 ... and the effort field" "$out" "HIMMEL_ROUTE_EFFORT_FIELD=1"
+out="$(WORKER_SESSION_REPO="$WT" HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale dryw "$T/doc-w-docs.md")"
+contains "W17 over a worker's stale route facts the fresh trust is propagated" "$out" "HIMMEL_ROUTE_TRUST=no"
+not_contains "W17 ... and none of the stale ones survives" "$out" "=stale"
+mkdir -p "$T/failnode"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *route.mjs*facts*) exit 1 ;; esac' "exec $(command -v node) \"\$@\"" >"$T/failnode/node"
+chmod 755 "$T/failnode/node"
+out="$(PATH="$T/failnode:$PATH" WORKER_SESSION_REPO="$WT" dryw "$T/doc-w-trust.md")"
+not_contains "W17 a failed facts run propagates no trust" "$out" "HIMMEL_ROUTE_TRUST="
+not_contains "W17 ... and no class" "$out" "HIMMEL_ROUTE_CLASS="
+contains "W17 ... warns once" "$out" "route facts failed"
+contains "W17 ... and the launch goes on" "$out" "headed-arm-worker: lane="
+
 names="$(bash -c '. "$1"; chief_context_worker_env_unset_names' _ "$HERE/../../lib/chief-context.sh")"
+for v in WORKER_SESSION_EFFORT_FLAG HIMMEL_VERDICT_EFFORT HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG; do
+    check "W16 $v is on the scrub list" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
+done
 for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE; do
     check "W15 $v is stripped from a child launch" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
 done

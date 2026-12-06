@@ -318,10 +318,10 @@ ticket_key() { printf '%s\n' "$1" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 
 
 held_names="$(held_entries | awk -F'\t' '$2 != "-" && $3 != "-" && $4 != "-" { n = split($4, a, ","); for (i = 1; i <= n; i++) print a[i] }')" || exit 3
 
-owned_by_record() { # <KEY> — rc 0 when its worker record reads a state other than wrapped or none
+owned_by_record() {
     local rec_state
     [ -e "$(ts_record_path "$1")" ] || return 1
-    ts_record_read "$1" || return 0  # an unparsable record cannot show the PR unowned
+    ts_record_read "$1" || return 0
     rec_state="$(printf '%s\n' "$TS_REC" | jq -r '.state // "none"' 2>/dev/null)" || return 0  # swallow-ok: an unreadable state cannot show the PR unowned
     case "$rec_state" in wrapped|none) return 1 ;; esac
     return 0

@@ -6,6 +6,7 @@
 # ledger all live in a mktemp dir. Never calls a model or the network.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
+KP=ACME
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -27,23 +28,22 @@ git -C "$REPO" config user.email t@example.com
 git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 n=0
-merge() { # <date> <subject> [cost-eq]
+merge() {
   n=$((n + 1))
   local body="no burn line"
   [ -n "${3:-}" ] && body="worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=$3 floor-share=1%"
   GIT_AUTHOR_DATE="$1T12:00:00Z" GIT_COMMITTER_DATE="$1T12:00:00Z" \
     git -C "$REPO" commit -q --allow-empty -m "$2 (#$n)" -m "$body"
 }
-merge 2026-09-01 'feat(x): [HIMMEL-1] a' 100k
-merge 2026-09-02 'fix(x): [HIMMEL-2] b' 50k
+merge 2026-09-01 'feat(x): ['"${KP}"'-1] a' 100k
+merge 2026-09-02 'fix(x): ['"${KP}"'-2] b' 50k
 git -C "$REPO" tag -a v1.0.0 -m v1.0.0
-merge 2026-09-08 'feat(x): [HIMMEL-3] c' 200k
-merge 2026-09-09 'fix(x): [HIMMEL-3] d' 100k
-merge 2026-09-10 'feat(x): [HIMMEL-4] e' 100k
+merge 2026-09-08 'feat(x): ['"${KP}"'-3] c' 200k
+merge 2026-09-09 'fix(x): ['"${KP}"'-3] d' 100k
+merge 2026-09-10 'feat(x): ['"${KP}"'-4] e' 100k
 GIT_COMMITTER_DATE="2026-09-12T12:00:00Z" git -C "$REPO" tag -a v1.1.0 -m v1.1.0
-merge 2026-09-15 'fix(x): [HIMMEL-5] f main-red'
+merge 2026-09-15 'fix(x): ['"${KP}"'-5] f main-red'
 
-# The self-review stub keeps 6865's output shape; it counts first-parent subjects.
 cat >"$W/self-review.sh" <<'E'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do
@@ -67,11 +67,9 @@ echo "sprawl: none"
 echo "red-main: $r"
 E
 
-# Cache history: two runs in W37 (90 and 94), none elsewhere.
 ts() { python3 -c 'import sys, datetime as d; print(int(d.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp()))' "$1"; }
 printf '{"ts": %s, "overall": 90.0, "roles": {}}\n{"ts": %s, "overall": 94.0, "roles": {}}\n' \
   "$(ts 2026-09-09T10:00:00Z)" "$(ts 2026-09-10T10:00:00Z)" >"$W/cache.jsonl"
-# Flake ledger (run-shell-tests.sh schema): one row in W36, two in W37, one other repo.
 {
   printf '{"kind":"flake","repo":"fx","ts":%s,"suite":"a.sh"}\n' "$(ts 2026-09-03T10:00:00Z)"
   printf '{"kind":"flake","repo":"fx","ts":%s,"suite":"a.sh"}\n' "$(ts 2026-09-09T10:00:00Z)"
@@ -84,7 +82,6 @@ export SELF_REVIEW_SCRIPT="$W/self-review.sh"
 export CACHE_HEALTH_HISTORY="$W/cache.jsonl"
 export SUITE_FLAKE_LEDGER="$W/flake.jsonl" SUITE_FLAKE_REPO_ID=fx
 export WEEKLY_ROLLUP_NOW="2026-09-24T00:00:00Z"
-# Per-ticket usage store fixture (usage-compute.sh records): see the hand sums below.
 export HIMMEL_USAGE_STORE="$DIR/fixtures/weekly-rollup"
 OUT="$W/rollup.jsonl"
 run() { python3 -I "$PY" "$@"; }
@@ -127,24 +124,15 @@ check "unsourced series are named" '["failure_rate_pct","denial_rate_pct","ship_
 check "the week holding now is partial" true "$(f 2026-W39 partial)"
 check "a finished week is not partial" false "$(f 2026-W36 partial)"
 
-# Start vs build cost per ticket, from the usage store (weights: input 1, cache-read 0.1,
-# cache-create 1.25, output 5; subagent counters included; last record per ticket wins).
-# Hand sums, W37 (fixture tickets 3 and 4):
-#   ticket 3 start (console) 1000 + 1000 + 500 + 500 + 500 (sub output) = 3500
-#            build (worker 2000+2000+1000+1000 = 6000, judge 1000) = 7000, total 10500
-#   ticket 4 start 0, build 4000 + 1000 = 5000
-#   week: start 3500, build 12000, start share 3500/15500 = 22.58%, median ticket 7750
-# W36 (ticket 1 has a record, ticket 2 none): start 2000, build 6000, share 25, median 8000.
-# The _chief pool (500 + 500 + 500 = 1500) is tied to no ticket; _unattributed is not chief cost.
 check "a chief session for ticket X is counted against X (start cost)" 3500 "$(f 2026-W37 start_cost_eq)"
 check "build cost is separate from start cost" 12000 "$(f 2026-W37 build_cost_eq)"
-check "the record lists start and build per ticket" '[{"ticket":"HIMMEL-3","start":3500,"build":7000},{"ticket":"HIMMEL-4","start":0,"build":5000}]' \
+check "the record lists start and build per ticket" '[{"ticket":"'"${KP}"'-3","start":3500,"build":7000},{"ticket":"'"${KP}"'-4","start":0,"build":5000}]' \
   "$(row 2026-W37 | jq -c .ticket_costs)"
 check "W37 share spent before the build" 22.58 "$(f 2026-W37 start_share_pct)"
 check "W37 median cost per ticket" 7750 "$(f 2026-W37 cost_per_ticket_median)"
 check "W36 start, build, share and median" "2000 6000 25 8000" \
   "$(row 2026-W36 | jq -r '[.start_cost_eq, .build_cost_eq, .start_share_pct, .cost_per_ticket_median] | map(tostring) | join(" ")')"
-check "W36 lists only the ticket with a usage record" '[{"ticket":"HIMMEL-1","start":2000,"build":6000}]' \
+check "W36 lists only the ticket with a usage record" '[{"ticket":"'"${KP}"'-1","start":2000,"build":6000}]' \
   "$(row 2026-W36 | jq -c .ticket_costs)"
 check "chief cost tied to no ticket stays in the pool, listed" 1500 "$(f 2026-W37 chief_pool_cost_eq)"
 check "a week with no usage record has null start cost" null "$(f 2026-W38 start_cost_eq)"
@@ -153,8 +141,6 @@ HIMMEL_USAGE_STORE="$W/no-store" run write --repo "$REPO" --ref main --weeks 4 -
 check "an absent usage store still exits 0" 0 $?
 check "an absent usage store nulls the start cost and is named" "null null absent" \
   "$(jq -r 'select(.key=="2026-W37") | [.start_cost_eq, .chief_pool_cost_eq, .sources.usage] | map(tostring) | join(" ")' "$W/nostore.jsonl")"
-# A finished week keeps its per-ticket columns when the store no longer matches its tickets,
-# but the chief pool is a store-wide figure and always follows the store.
 mkdir -p "$W/store2"
 printf '{"schema":1,"ticket":"_chief","totals":{"console":{"input":700}}}\n' >"$W/store2/records.jsonl"
 cp "$OUT" "$W/kept-usage.jsonl"
@@ -207,12 +193,11 @@ vrow() { jq -r --arg k "$1" "select(.kind==\"version\" and .key==\$k) | .$2" "$O
 check "v1.1.0 merges are the tag window" 3 "$(vrow v1.1.0 merges)"
 check "v1.1.0 delta merges vs v1.0.0" 1 "$(vrow v1.1.0 delta.merges)"
 
-# A commit landed after the tag but dated inside its window must not enter the version row.
 git clone -q "$REPO" "$W/repo2"
 git -C "$W/repo2" config user.email t@example.com
 git -C "$W/repo2" config user.name t
 GIT_AUTHOR_DATE="2026-09-10T12:00:00Z" GIT_COMMITTER_DATE="2026-09-10T12:00:00Z" \
-  git -C "$W/repo2" commit -q --allow-empty -m 'feat(x): [HIMMEL-9] late (#99)' \
+  git -C "$W/repo2" commit -q --allow-empty -m 'feat(x): ['"${KP}"'-9] late (#99)' \
   -m "worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=900k floor-share=1%"
 OUT3="$W/late.jsonl"
 run write --repo "$W/repo2" --ref main --weeks 0 --versions 2 --out "$OUT3" >/dev/null 2>&1
@@ -223,17 +208,16 @@ check "a post-tag commit stays out of the version cost" 400000 \
 check "rows carry ts, host and source" "true true weekly-rollup" \
   "$(jq -r 'select(.key=="v1.1.0") | [(.ts|type=="number"), (.host|length>0), .source] | map(tostring) | join(" ")' "$OUT3")"
 
-# Merges dated out of order: git stops at a run of commits older than --since unless told to filter.
 git init -q -b main "$W/repo3"
 git -C "$W/repo3" config user.email t@example.com
 git -C "$W/repo3" config user.name t
 git -C "$W/repo3" config commit.gpgsign false
 GIT_AUTHOR_DATE="2026-09-08T12:00:00Z" GIT_COMMITTER_DATE="2026-09-08T12:00:00Z" \
-  git -C "$W/repo3" commit -q --allow-empty -m 'feat(x): [HIMMEL-7] in window (#1)' \
+  git -C "$W/repo3" commit -q --allow-empty -m 'feat(x): ['"${KP}"'-7] in window (#1)' \
   -m "worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=70k floor-share=1%"
 for i in 1 2 3 4 5 6 7; do
   GIT_AUTHOR_DATE="2026-01-0${i}T12:00:00Z" GIT_COMMITTER_DATE="2026-01-0${i}T12:00:00Z" \
-    git -C "$W/repo3" commit -q --allow-empty -m "feat(x): [HIMMEL-8] old $i (#1$i)" -m "no burn line"
+    git -C "$W/repo3" commit -q --allow-empty -m "feat(x): [${KP}-8] old $i (#1$i)" -m "no burn line"
 done
 OUT5="$W/skew.jsonl"
 run write --repo "$W/repo3" --ref main --weeks 1 --end 2026-09-10 --out "$OUT5" >/dev/null 2>&1
@@ -256,10 +240,6 @@ check "review cost line" "cost: cost-eq=400k workers=3 per-ticket=200k (+125k vs
   "$(sed -n 2p "$W/review.out")"
 check "review health line" "health: red-main=0 (+0) cache-hit=92% (n/a) flakes=2 (+2); failure and denial rates: no source yet" \
   "$(sed -n 3p "$W/review.out")"
-jq -c 'if has("workers") then .legs = .workers | del(.workers) else . end' "$OUT" >"$W/old-rows.jsonl"
-run review --version v1.1.0 --file "$W/old-rows.jsonl" >"$W/review-old.out" 2>&1
-check "a row stored before the rename (legs key) still reviews" "cost: cost-eq=400k workers=3 per-ticket=200k (+125k vs v1.0.0)" \
-  "$(sed -n 2p "$W/review-old.out")"
 run review --version v9.9.9 --file "$OUT" >"$W/review2.out" 2>&1
 check "an unknown version reads no data yet" "velocity: no data yet cost: no data yet health: no data yet" \
   "$(tr '\n' ' ' <"$W/review2.out" | sed 's/ $//')"

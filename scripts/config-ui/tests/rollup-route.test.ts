@@ -14,7 +14,6 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 type Row = Record<string, unknown>;
 const week = (key: string, v: Row, delta: Row, partial = false): Row => ({ kind: "week", key, partial, since: key, until: key, delta, ...v });
 const version = (key: string, v: Row, delta: Row): Row => ({ kind: "version", key, partial: false, since: key, until: key, delta, ...v });
-// four finished weeks, one still running, and two versions
 const ROWS: Row[] = [
   week("2026-W40", { merges: 10, cost_eq_per_ticket: 100, red_main: 1 }, { merges: null, cost_eq_per_ticket: null, red_main: null }),
   week("2026-W41", { merges: 14, cost_eq_per_ticket: 100, red_main: 0 }, { merges: 4, cost_eq_per_ticket: 0, red_main: -1 }),
@@ -48,7 +47,6 @@ test("rollup: three cards with the by-week series, both deltas and one plain sen
   expect(r.state).toBe("ok");
   const [velocity, cost, health] = r.cards;
   expect([velocity.id, cost.id, health.id]).toEqual(["velocity", "cost", "health"]);
-  // the running week is not a data point: a partial week would read as a drop
   expect(velocity.spark.map((p: { value: number }) => p.value)).toEqual([10, 14, 12, 18]);
   expect(velocity.week).toMatchObject({ key: "2026-W43", value: 18, delta: 6 });
   expect(velocity.version).toMatchObject({ key: "v1.1.0", value: 30, delta: -10 });

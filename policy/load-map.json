@@ -1,0 +1,338 @@
+{
+  "version": 1,
+  "about": "What each harness loads at turn 0, probed with canary strings in the scratch repo files, the Claude project memory file and the two rules files of the scratch Gemini home that stand for the ~/.gemini rows. A row whose note says no canary rests on the harness's own report or listing, and the other user-level rows rest on the harness naming the file. A row's class is repo (a tracked path), station (user-scope or auto-memory) or injected (station facts by id; none exist yet). Paths under sub/ stand for any directory below the launch directory.",
+  "harnesses": {
+    "claude": {
+      "probes": [
+        {
+          "id": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+          "harness_version": "claude-code 2.1.333",
+          "probe_date": "2026-12-01"
+        }
+      ],
+      "method": "one headless `claude -p` session, tools off",
+      "session_start_context": {
+        "status": "delivered",
+        "note": "a .claude/settings.json SessionStart additionalContext reached the model"
+      },
+      "not_loaded": [
+        "AGENTS.md (with CLAUDE.md present; an AGENTS.md-only repo was not probed)",
+        "AGENT.md",
+        "GEMINI.md",
+        "sub/CLAUDE.md",
+        "sub/AGENTS.md",
+        ".grok/rules/*.md",
+        ".agents/rules/*.md"
+      ]
+    },
+    "codex": {
+      "probes": [
+        {
+          "id": "prompt-input:sha256:870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09",
+          "harness_version": "codex-cli 0.172.0",
+          "probe_date": "2026-12-01"
+        }
+      ],
+      "method": "`codex debug prompt-input`: the model-visible turn-0 input. No model session and no hooks ran (the codex dispatch chokepoint refuses an untrusted scratch repo)",
+      "session_start_context": {
+        "status": "unproven",
+        "note": "no hook ran, so SessionStart delivery on Codex is not proven"
+      },
+      "not_loaded": [
+        "CLAUDE.md (negative control)",
+        "CLAUDE.local.md",
+        ".claude/CLAUDE.md",
+        ".claude/rules/*.md",
+        "AGENT.md",
+        "GEMINI.md",
+        ".agents/rules/*.md",
+        "sub/AGENTS.md",
+        "~/.codex/RTK.md",
+        ".grok/rules/*.md",
+        "sub/CLAUDE.md"
+      ]
+    },
+    "grok": {
+      "probes": [
+        {
+          "id": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+          "harness_version": "grok 2.0.6",
+          "probe_date": "2026-12-01"
+        }
+      ],
+      "method": "one headless `grok -p` session after a --trust folder grant",
+      "session_start_context": {
+        "status": "unproven",
+        "note": "both SessionStart hooks fired and their additionalContext did not reach the model; a top-level systemMessage, the only field Grok's hook guide says it reads on SessionStart, was not probed"
+      },
+      "not_loaded": [
+        "GEMINI.md",
+        ".agents/rules/*.md",
+        "sub/CLAUDE.md",
+        "sub/AGENTS.md"
+      ]
+    },
+    "antigravity": {
+      "probes": [
+        {
+          "id": "conversation:34cef91e-e93a-459e-af88-148767f98adc",
+          "harness_version": "agy 1.5.20",
+          "probe_date": "2026-12-01"
+        },
+        {
+          "id": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+          "harness_version": "agy acp 1.5.21",
+          "probe_date": "2026-12-01"
+        }
+      ],
+      "method": "one headless print-mode session in the checkout, and one ACP session in a scratch Gemini home shaped like T3's isolated home (T3's spawn shape, not a live T3 server thread)",
+      "session_start_context": {
+        "status": "delivered",
+        "note": "delivered in the acp session with an injectSteps ephemeralMessage reply; the checkout session refused a hookSpecificOutput reply"
+      },
+      "not_loaded": [
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        ".claude/CLAUDE.md",
+        ".claude/rules/*.md",
+        "AGENT.md",
+        ".grok/rules/*.md",
+        "sub/AGENTS.md",
+        "sub/CLAUDE.md"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "harness": "claude",
+      "class": "repo",
+      "path": "CLAUDE.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "repo",
+      "path": ".claude/CLAUDE.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "repo",
+      "path": "CLAUDE.local.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "repo",
+      "path": ".claude/rules/*.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "station",
+      "path": "~/.claude/CLAUDE.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "station",
+      "path": "~/.claude/RTK.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "claude",
+      "class": "station",
+      "path": "~/.claude/projects/<project>/memory/MEMORY.md",
+      "probe": "session:b2b2bf4a-c374-470a-9f82-cc1782e29b2f",
+      "probe_date": "2026-12-01",
+      "harness_version": "claude-code 2.1.333"
+    },
+    {
+      "harness": "codex",
+      "class": "repo",
+      "path": "AGENTS.md",
+      "probe": "prompt-input:sha256:870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09",
+      "probe_date": "2026-12-01",
+      "harness_version": "codex-cli 0.172.0"
+    },
+    {
+      "harness": "codex",
+      "class": "station",
+      "path": "~/.codex/AGENTS.md",
+      "probe": "prompt-input:sha256:870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09",
+      "probe_date": "2026-12-01",
+      "harness_version": "codex-cli 0.172.0"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": "CLAUDE.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": ".claude/CLAUDE.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": "CLAUDE.local.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": ".claude/rules/*.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": "AGENTS.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": "AGENT.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "repo",
+      "path": ".grok/rules/*.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6"
+    },
+    {
+      "harness": "grok",
+      "class": "station",
+      "path": "~/.claude/CLAUDE.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6",
+      "note": "listed by `grok inspect` and reported by the session as a rule with no path; no canary in this file"
+    },
+    {
+      "harness": "grok",
+      "class": "station",
+      "path": "~/.grok/memory-v2/global/MEMORY.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6",
+      "note": "the session's own report; no canary in this file"
+    },
+    {
+      "harness": "grok",
+      "class": "station",
+      "path": "~/.grok/memory-v2/workspaces/<workspace>/MEMORY.md",
+      "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
+      "probe_date": "2026-12-01",
+      "harness_version": "grok 2.0.6",
+      "note": "the session's own report; no canary in this file"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": "AGENTS.md",
+      "probe": "conversation:34cef91e-e93a-459e-af88-148767f98adc",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy 1.5.20",
+      "session": "checkout"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": "GEMINI.md",
+      "probe": "conversation:34cef91e-e93a-459e-af88-148767f98adc",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy 1.5.20",
+      "session": "checkout"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": ".agents/rules/*.md",
+      "probe": "conversation:34cef91e-e93a-459e-af88-148767f98adc",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy 1.5.20",
+      "session": "checkout",
+      "note": "probed with `trigger: always_on` frontmatter only; other triggers were not probed"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": "AGENTS.md",
+      "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy acp 1.5.21",
+      "session": "t3-home"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": "GEMINI.md",
+      "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy acp 1.5.21",
+      "session": "t3-home"
+    },
+    {
+      "harness": "antigravity",
+      "class": "repo",
+      "path": ".agents/rules/*.md",
+      "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy acp 1.5.21",
+      "session": "t3-home",
+      "note": "probed with `trigger: always_on` frontmatter only; other triggers were not probed"
+    },
+    {
+      "harness": "antigravity",
+      "class": "station",
+      "path": "~/.gemini/AGENTS.md",
+      "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy acp 1.5.21",
+      "session": "t3-home",
+      "note": "T3 links it into its private home; probed as a canary file in a scratch home, absent on this station"
+    },
+    {
+      "harness": "antigravity",
+      "class": "station",
+      "path": "~/.gemini/GEMINI.md",
+      "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
+      "probe_date": "2026-12-01",
+      "harness_version": "agy acp 1.5.21",
+      "session": "t3-home",
+      "note": "T3 links it into its private home; probed as a canary file in a scratch home, absent on this station"
+    }
+  ]
+}

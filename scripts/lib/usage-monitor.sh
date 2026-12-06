@@ -65,18 +65,12 @@ valid_pct() {
 }
 valid_pct "$five" || exit 0
 valid_pct "$seven" || exit 0
-# resets_at is an ISO-8601 UTC string in the real cache (fractional seconds and a
-# +00:00 offset); a bare epoch is accepted too. Anything else reads as unknown.
 seven_reset_epoch="$(jq -r '.seven_day.resets_at | if type == "number" then floor elif type == "string" then (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try fromdateiso8601 catch empty) else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || seven_reset_epoch=""
 case "$seven_reset_epoch" in ''|*[!0-9]*) seven_reset_epoch="" ;; esac
 five_reset_epoch="$(jq -r '.five_hour.resets_at | if type == "number" then floor elif type == "string" then (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try fromdateiso8601 catch empty) else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || five_reset_epoch=""
 case "$five_reset_epoch" in ''|*[!0-9]*) five_reset_epoch="" ;; esac
 real_now="$now"
 
-# a cache stamped by a different account is the same
-# can't-trust-this-number case valid_pct's own failures above already
-# quiet-no-op on. A missing/unreadable helper degrades to "can't tell",
-# which this treats the same as a mismatch.
 _id_lib="$HERE/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
 # shellcheck disable=SC1090,SC1091
@@ -106,8 +100,6 @@ fi
 state_dir="$(dirname "$state_file")"
 [ "$spare_only" -eq 1 ] || mkdir -p "$state_dir" 2>/dev/null || exit 0
 
-# Stdin rate updates preserve oauth_checked_at; use mtime as well. The OAuth
-# stamp also distinguishes refreshes within the same filesystem timestamp second.
 cache_mtime="$(stat -c %Y "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null || stat -f %m "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || exit 0
 cache_oauth="$(jq -r '.oauth_checked_at | if type == "number" then . else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)"
 cache_stamp="$cache_mtime:$cache_oauth"
@@ -119,9 +111,6 @@ last_seven="$(printf '%s\n' "$last" | awk '{print $3}')"
 last_stamp="$(printf '%s\n' "$last" | awk '{print $4}')"
 
 if [ "$spare_only" -eq 1 ]; then
-    # Read-only: the ring plus this observation, in memory, mirroring the
-    # normal-mode window and reset rules below; the file is never written, so a
-    # later normal run still sees a fresh cache_stamp.
     read -r old_seven_time old_seven now seven <<EOF
 $(awk -v cutoff="$((now - 1800))" -v now="$now" -v cur="$seven" -v stamp="$cache_stamp" '
     $1 ~ /^[0-9]+$/ { lt = $1; ls = $3; lk = $4 }
@@ -138,7 +127,6 @@ EOF
     old_five_time="$now"
 elif [ "$cache_stamp" = "$last_stamp" ]; then
     state=stale
-    # Keep the last measured projections, not a fictitious zero-burn poll.
     now="$last_time"
     five="$last_five"
     seven="$last_seven"
@@ -160,7 +148,6 @@ else
     cutoff=$((now - 1800))
     kept=''
     if [ -r "$samples_file" ]; then
-        # A dash invalidates only the resetting window, retaining the other.
         kept="$(awk -v cutoff="$cutoff" -v now="$now" -v rf="$reset_five" -v rs="$reset_seven" '
             $1 ~ /^[0-9]+$/ && $1 >= cutoff && $1 <= now {
                 if (rf) $2="-"
@@ -243,7 +230,6 @@ printf '%s %s\n' "$state" "$below" | atomic_write "$state_file" 2>/dev/null
 
 codex='?'
 if [ -n "$codex_five" ] || [ -n "$codex_seven" ]; then
-    # a weekly-only row means the 5h window is absent, i.e. no limit
     if [ -z "$codex_five" ] && [ -n "$codex_seven" ]; then codex_five=none; fi
     [ -n "$codex_five" ] || codex_five='?'
     [ -n "$codex_seven" ] || codex_seven='?'

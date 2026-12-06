@@ -45,7 +45,7 @@ function station() {
     mcpServers: { graphify: { args: ["SECRET-ARG-3"], env: { K: "SECRET-ENV-2" } }, context7: { url: "https://SECRET-URL.invalid" } },
     projects: { [repo]: { disabledMcpServers: ["context7"] } },
   });
-  json(join(home, ".himmel", "launch-profiles", "mcp-aaa", "console.mcp.json"), { mcpServers: { qmd: { env: { Q: "SECRET-ENV-3" } }, "himmel-bus": {} } });
+  json(join(home, ".himmel", "launch-profiles", "mcp-aaa", "chief.mcp.json"), { mcpServers: { qmd: { env: { Q: "SECRET-ENV-3" } }, "himmel-bus": {} } });
   json(join(home, ".himmel", "launch-profiles", "mcp-bbb", "chief.mcp.json"), { mcpServers: { qmd: {} } });
   put(join(home, "bin", "rtk"), "#!/bin/sh\necho 'rtk 9.9.9'\n"); chmodSync(join(home, "bin", "rtk"), 0o755);
   return { home, repo, env: { HOME: home, HIMMEL_REPO: repo, PATH: join(home, "bin") } };
@@ -160,7 +160,6 @@ test("a malformed plugin MCP or hooks file reads error with no count, never a sc
   for (const id of ["mcp-plugins", "plugin-items"]) expect(src[id]).toMatchObject({ state: "error", found: null });
 });
 
-// A hook that skips itself is not a double, a declared dual is not a false one, a real duplicate still is.
 function layered() {
   const dir = mkdtempSync(join(tmpdir(), "tool-inventory-layers-")); dirs.push(dir);
   const home = join(dir, "home"), repo = join(dir, "repo"), guard = join(dir, "guard"), ops = join(dir, "ops");

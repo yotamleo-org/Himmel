@@ -47,13 +47,8 @@ _himmel_pty_sq() {
     printf "'%s%s'" "$_hp_o" "$_hp_s"
 }
 
-# Subshell body: the fifo fd and the exported command string stay private to
-# one launch.
 _himmel_pty_run() (
     _hp_script=${HIMMEL_PTY_SCRIPT_CMD:-script}
-    # The fifo lives in a private 0700 dir made by mktemp -d: a bare fifo name in
-    # a shared TMPDIR could be swapped by another user between mkfifo and open,
-    # and whatever replaced it would become the session's stdin.
     _hp_d=
     _hp_f=
     if command -v "$_hp_script" >/dev/null 2>&1 &&
@@ -70,9 +65,6 @@ _himmel_pty_run() (
     fi
     exec 3<>"$_hp_f" || { rm -f "$_hp_f"; rmdir "$_hp_d" 2>/dev/null; exit 1; }
     rm -f "$_hp_f"
-    # A pty made for a non-tty stdin is 0x0, which a TUI can lay itself out
-    # against; give it a sane size. Dropped from the environment before exec so
-    # the prompt does not sit in claude's /proc environ.
     _hp_cmd="unset HIMMEL_PTY_CMD; stty rows 50 cols 200 2>/dev/null; exec"
     for _hp_a in "$@"; do
         _hp_cmd="$_hp_cmd $(_himmel_pty_sq "$_hp_a")"
@@ -82,10 +74,6 @@ _himmel_pty_run() (
     esac
     HIMMEL_PTY_CMD=$_hp_cmd
     export HIMMEL_PTY_CMD
-    # script's own stdout is the pty's output copy (a full TUI paint stream);
-    # atd would mail it, so send it nowhere. stderr stays for script's errors.
-    # Captured, not piped into `grep -q`: no producer to SIGPIPE under a caller's
-    # pipefail, and the case works in the POSIX sh the at body runs under.
     _hp_ver=$("$_hp_script" --version 2>&1)
     case $_hp_ver in
         *util-linux*)
@@ -94,8 +82,6 @@ _himmel_pty_run() (
             "$_hp_script" -qefc 'sh -c "$HIMMEL_PTY_CMD"' /dev/null <&3 3<&- >/dev/null
             ;;
         *)
-            # BSD/macOS: -e (exit with the child's status) is not on every BSD
-            # script, and an unknown flag would abort the launch, so probe it.
             _hp_e=
             if "$_hp_script" -qe /dev/null true </dev/null >/dev/null 2>&1; then _hp_e=e; fi
             exec 3<&-

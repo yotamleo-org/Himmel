@@ -64,7 +64,6 @@ FILE="$STORE/ci-minutes.jsonl"
 WORK="$(tmpdir)"
 trap 'rm -rf "$WORK"' EXIT
 
-# gh api for one call, or die: auth, network, rate limit and a wrong repo land here
 gh_api() {
   local out
   if ! out="$("$GH" api "$@" 2>"$WORK/gh.err")"; then
@@ -73,7 +72,6 @@ gh_api() {
   printf '%s' "$out"
 }
 
-# --- report ------------------------------------------------------------------
 if [ "$MODE" = report ]; then
   FROM_ISO="$(iso "$FROM_E")" || die "cannot format the window start"
   SRC="$FILE"; [ -f "$SRC" ] || { SRC="$WORK/empty"; : > "$SRC"; }
@@ -90,9 +88,6 @@ if [ "$MODE" = report ]; then
   exit 0
 fi
 
-# --- write -------------------------------------------------------------------
-# list_window <from_epoch> <to_epoch>: append every run created in the window to
-# $WORK/runs.jsonl, halving the window while the API listing is short of total_count
 list_window() {
   local f="$1" t="$2" out tot n mid
   out="$(gh_api "repos/$REPO/actions/runs?status=completed&per_page=100&created=$(iso "$f")..$(iso "$t")" --paginate)" || exit 1
@@ -128,8 +123,6 @@ trap 'rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM HUP
 touch "$FILE" || die "cannot write $FILE"
 
-# new runs, and runs listed at a higher attempt than the stored row (a rerun; a
-# row from before run_attempt existed is attempt 1): the run id is the key
 jq -c -s --slurpfile old "$FILE" '
   ($old | map({key: (.run_id | tostring), value: (.run_attempt // 1)}) | from_entries) as $have
   | group_by(.id) | map(max_by(.run_attempt)) | .[]
@@ -152,7 +145,6 @@ while IFS= read -r r; do
        wall_min: (($r.wall_secs / 60 * 100 | round) / 100),
        billed_min: (if $ms == null then "unknown" else (($ms / 60000 * 100 | round) / 100) end)}' > "$WORK/row.json" || die "cannot build the row for run $id"
   if [ "$(jq -r .refresh <<<"$r")" = true ]; then
-    # a rerun: one atomic swap drops the stored row for this id as the new one lands
     if { jq -c --argjson id "$id" 'select(.run_id != $id)' "$FILE" && cat "$WORK/row.json"; } > "$FILE.next"; then
       mv "$FILE.next" "$FILE" || die "cannot rewrite $FILE"
     else

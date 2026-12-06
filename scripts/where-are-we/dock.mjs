@@ -26,14 +26,12 @@ export function parseArgs(argv) {
     else if (t === '--now') {
       const v = argv[++i];
       const n = /^\d+$/.test(v) ? Number(v) : Date.parse(v);
-      a.now = Number.isFinite(n) ? n : null; // unparseable → fall back to deps.now
+      a.now = Number.isFinite(n) ? n : null;
     }
   }
   return a;
 }
 
-// Returns { text, stale }. Unreadable or malformed state reports unknown
-// freshness. Advisory rendering never repairs the ledger or certifies emptiness.
 export function main(argv, deps = { statMtime: defaultStatMtime, readRecords, now: Date.now() }) {
   const a = parseArgs(argv);
   const nowMs = a.now ?? deps.now;
@@ -59,8 +57,6 @@ function defaultStatMtime(p) {
   catch { return null; }
 }
 
-// CLI entry (not exercised by hermetic tests). Always exit 0 (fail-open): the
-// hook treats us as advisory and must never break session start.
 if (isMain(import.meta.url)) {
   try {
     const a = parseArgs(process.argv.slice(2));
@@ -68,7 +64,6 @@ if (isMain(import.meta.url)) {
     process.stdout.write(result.text);
     if (a.staleFlagFile) fs.writeFileSync(a.staleFlagFile, result.stale ? '1' : '0');
   } catch {
-    // fail-open: no stdout, no flag.
   }
   process.exit(0);
 }

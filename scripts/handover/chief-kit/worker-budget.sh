@@ -28,11 +28,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SOFT_DEFAULT=2000
 HARD_DEFAULT=4700
 
-num_env() { # <name> <default> - a bad value warns and falls back, never disables the budget
+num_env() {
   local v="${!1:-$2}"
   case "$v" in
     ''|*[!0-9]*|???????*) v="" ;;
-    *) v="$((10#$v))" ;;  # 10#: a leading zero (08) is not octal
+    *) v="$((10#$v))" ;;
   esac
   if [ -z "$v" ] || [ "$v" -eq 0 ]; then
     printf 'worker-budget: ignoring %s=%s - using %s\n' "$1" "${!1:-$2}" "$2" >&2; v="$2"
@@ -41,7 +41,7 @@ num_env() { # <name> <default> - a bad value warns and falls back, never disable
 }
 SOFT="$(num_env WORKER_COST_SOFT_K "$SOFT_DEFAULT")"
 HARD="$(num_env WORKER_COST_HARD_K "$HARD_DEFAULT")"
-if [ "$HARD" -le "$SOFT" ]; then  # a hard ceiling at or under the soft one would skip the FINDING step
+if [ "$HARD" -le "$SOFT" ]; then
   printf 'worker-budget: soft=%sk and hard=%sk conflict (hard must exceed soft; check WORKER_COST_SOFT_K and WORKER_COST_HARD_K) - both fell back to the defaults %s/%s\n' "$SOFT" "$HARD" "$SOFT_DEFAULT" "$HARD_DEFAULT" >&2
   SOFT="$SOFT_DEFAULT"; HARD="$HARD_DEFAULT"
 fi
@@ -85,7 +85,6 @@ fi
 calls="$(printf '%s\n' "$burn" | sed -n 's/.* calls=\([1-9][0-9]*\) .*/\1/p')"
 raw="$(printf '%s\n' "$burn" | sed -n 's/.* cost-eq=\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}k\{0,1\}\) .*/\1/p')"
 if [ -z "$calls" ] || [ -z "$raw" ]; then echo "worker-budget: cannot parse worker-burn.sh output: $burn" >&2; exit 2; fi
-# worker-burn prints cost-eq as "<n>k" from 1000 up and as a bare number below; work in k
 cost_k="$(awk -v r="$raw" 'BEGIN { if (r ~ /k$/) { sub(/k$/, "", r); printf "%.1f", r } else printf "%.1f", r / 1000 }')"
 
 verdict=OK; rc=0

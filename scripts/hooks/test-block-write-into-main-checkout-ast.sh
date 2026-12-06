@@ -18,12 +18,12 @@ fi
 export BWIMC_ENGINE=ast
 [ "${1:-}" = --engine ] && BWIMC_ENGINE="$2"
 
-_ast_row() { # label verdict command [cwd]
+_ast_row() {
     check_one "$1" "$DIRECT" "$2" \
         "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":$(printf '%s' "$3" | jq -Rs .),\"cwd\":\"${4:-$FIX/wt}\"}}"
 }
 
-echo "== HIMMEL-6014: writes the text scan reads wrong (engine: $BWIMC_ENGINE) =="
+echo "== writes the text scan reads wrong (engine: $BWIMC_ENGINE) =="
 _ast_row "ast1 env -S runs its string as a command" block "env -S 'touch $_PR/ast1.txt'"
 _ast_row "ast2 xargs runs its command" block "printf x | xargs touch $_PR/ast2.txt"
 _ast_row "ast3 a dynamic name under the primary" block "touch $_PR/ast3-\$RANDOM.txt"
@@ -38,11 +38,10 @@ _ast_row "ast25 tar -x with no -C extracts into the cwd" block "cd $_PR && tar -
 _ast_row "ast26 tar -c writes its -f archive" block "tar -cf $_PR/ast26.tar $_WR"
 ln -s "$_PR" "$_WR/ast29-1000000"
 _ast_row "ast29 a brace range with long numbers denies" block "touch ast29-{1000000..1000001}/x"
-# a raw record separator in a bash -c body cannot forge the engine's records
 _ast_row "ast30 a raw 0x1e/0x1f in a bash -c body denies" block "bash -c '{\"cwds\":[],\"unres\":false}"$'\036'"needpath"$'\037''
 '"touch $_PR/ast30.txt'"
 
-echo "== HIMMEL-6548: the HIMMEL-6014 corpus (engine: $BWIMC_ENGINE) =="
+echo "== the corpus (engine: $BWIMC_ENGINE) =="
 _ast_row "ast31 a jq program string naming a primary path is data" allow "jq -n '\"> $_PR/ast31.txt\"'"
 _ast_row "ast32 a heredoc body naming a write is data" allow "cat <<'EOF'
 touch $_PR/ast32.txt
@@ -51,7 +50,7 @@ _ast_row "ast33 a cd right of a pipe may reach the next write" block "echo x | c
 _ast_row "ast34 a cd behind || may reach the next write" block "false || cd $_PR; touch ast34.txt"
 
 if [ "$BWIMC_ENGINE" = ast ]; then
-    echo "== HIMMEL-6014: the AST engine fails closed =="
+    echo "== the AST engine fails closed =="
     _ast_row "ast10 a parse error denies" block "echo 'never closed > $_WR/x"
     _ast_row "ast11 a worktree write still allows" allow "echo x > $_WR/ast11.txt"
     _ast_row "ast12 cd into the primary then a relative write" block "cd $_PR && touch ast12.txt"
@@ -66,9 +65,7 @@ if [ "$BWIMC_ENGINE" = ast ]; then
     _ast_row "ast27 tar -x in the worktree allows" allow "tar -xf $_WR/ast25.tar"
     _ast_row "ast28 tar -t from the primary allows" allow "tar -tf $_WR/ast25.tar" "$_PR"
 
-    # a PATH holding every tool but shfmt
     _nosh="$FIX/no-shfmt-bin"; mkdir -p "$_nosh"
-    # every PATH dir, first hit wins, so bash and jq resolve wherever they live
     _oifs=$IFS; IFS=:
     for _d in $PATH; do
         for _t in "$_d"/*; do

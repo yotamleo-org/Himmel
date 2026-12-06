@@ -43,7 +43,6 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 CHANNEL="$TMP/channels/telegram"
 
-# 1. fresh machine: dir + .env template created, access.json NOT created
 out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" bash "$CLI" 2>&1); rc=$?
 assert_rc "fresh run exits 0" 0 "$rc"
 if [ -d "$CHANNEL" ]; then
@@ -64,11 +63,8 @@ else
 fi
 assert_has "fresh run reports missing pairing" "access.json: MISSING" "$out"
 assert_has "fresh run prints bridge bring-up" "bridge bring-up" "$out"
-# Warp onboarding (removed) — the
-# telegram step must no longer emit any Warp output.
 assert_lacks "fresh run no longer mentions warp" "Warp" "$out"
 
-# 2. idempotence: existing .env (with a token) is never rewritten
 printf 'TELEGRAM_BOT_TOKEN=123:abc\n# operator custom line\n' > "$CHANNEL/.env"
 before=$(cat "$CHANNEL/.env")
 out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" bash "$CLI" 2>&1); rc=$?
@@ -81,7 +77,6 @@ else
 fi
 assert_has "re-run reports token set" ".env: present (token set)" "$out"
 
-# 3. existing pairing is reported, file untouched
 printf '{"allowFrom":["42"]}\n' > "$CHANNEL/access.json"
 before=$(cat "$CHANNEL/access.json")
 out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" bash "$CLI" 2>&1); rc=$?
@@ -94,7 +89,6 @@ else
 fi
 assert_has "paired run reports pairing configured" "pairing configured" "$out"
 
-# 4. empty-token .env is flagged but not rewritten
 printf '# comment only\nTELEGRAM_BOT_TOKEN=\n' > "$CHANNEL/.env"
 out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" bash "$CLI" 2>&1); rc=$?
 assert_rc "empty-token run exits 0" 0 "$rc"

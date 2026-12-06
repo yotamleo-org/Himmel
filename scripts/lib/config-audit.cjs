@@ -1,9 +1,4 @@
 'use strict';
-// scripts/lib/config-audit.cjs — the JS writers' side of config-audit.sh
-// Usage: `const id = pre(file, script)` before a config write,
-// `post(id, file, action, script)` after it. config-audit.sh decides what is
-// station config (a set member, or a file under ~/.claude) and skips the rest.
-// An audit fault warns on stderr and never throws: it must not fail a write.
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');

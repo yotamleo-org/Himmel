@@ -30,18 +30,11 @@ trap 'rm -rf "$TMPBASE"' EXIT
 
 export HOME="$TMPBASE/home"
 mkdir -p "$HOME"
-# HOME alone does not isolate git config: XDG and the system file still load,
-# and an inherited push.default would fail the "no defaults touched" assertion.
 export XDG_CONFIG_HOME="$HOME/.config"
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
-# An inherited repository env (e.g. when run from a git hook) would point every
-# fixture git call, and _new-worktree.sh's primary lookup, at the caller's repo.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-# _new-worktree.sh exports FORGE and GH_CMD into its uniqueness guard, so an
-# inherited FORGE=github would make forge_detect reach gh. Unset
-# FORGE, and point GH_CMD at a tripwire that records any call it still gets.
 unset FORGE GH_CMD
 GH_CALLS="$TMPBASE/gh-calls.log"
 GH_CMD="$TMPBASE/gh-tripwire.sh"
@@ -56,10 +49,6 @@ REPO="$TMPBASE/repo"
 git clone -q "$ORIGIN" "$REPO"
 git -C "$REPO" config user.email "test@test.local"
 git -C "$REPO" config user.name "Test"
-# Cloning a still-empty origin leaves the local default-branch name whatever
-# init.defaultBranch resolves to (main or master, host-dependent) and no
-# origin/HEAD symref; force it to 'main' so default_branch() and this push
-# agree regardless of the host's git config.
 git -C "$REPO" checkout -q -b main
 git -C "$REPO" commit -q --allow-empty -m "init"
 git -C "$REPO" push -q origin HEAD:main
@@ -69,8 +58,6 @@ BRANCH="fix/nwbt-probe"
 WT_RELATIVE=".claude/worktrees/${BRANCH//\//+}"
 WT_PATH="$REPO/$WT_RELATIVE"
 
-# Run for real: FORGE unset so branch_has_merged_pr's forge_detect sees no
-# github remote and the uniqueness guard's gh call is skipped (rc2, WARN-only).
 out_f="$TMPBASE/out.txt"
 err_f="$TMPBASE/err.txt"
 rc=0
@@ -93,7 +80,6 @@ else
     _fail "$NAME" "gh calls=[$(cat "$GH_CALLS")]"
 fi
 
-# Without this, a removed uniqueness guard would pass the no-gh-call check above.
 NAME="the uniqueness guard ran and took its fail-open forge-unreachable branch"
 if grep -Fq "WARN new-worktree: uniqueness-vs-merged-PR check skipped (forge unreachable)" "$err_f"; then
     _pass "$NAME"

@@ -12,8 +12,15 @@ const SCOPE = [
   /^scripts\/hooks\//,
   /^scripts\/ci\/check-/,
   /^scripts\/cr\/clear-(cr|review)-marker\.sh$/,
+  /^scripts\/cr\/set-impl-family\.sh$/,
   /^scripts\/testing\/check-/,
   /^scripts\/handover\/chief-kit\/ready-check\.sh$/,
+  /^scripts\/guardrails\/egress-matrix\.json$/,
+  /^scripts\/guardrails\/egress-matrix-eval\.mjs$/,
+  /^scripts\/handover\/merge-on-green\.sh$/,
+  /^scripts\/lib\/model-family\.cjs$/,
+  /^scripts\/lib\/review-merge-gate\.sh$/,
+  /^scripts\/t3\/impl-family-sweep\.sh$/,
 ];
 
 function inScope(p) {

@@ -74,7 +74,8 @@ A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
-when it is empty, older than the call timeout plus the kill grace, and no recorded holder
+when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,
+decoupled from `HIMMEL_API_CALL_TIMEOUT_S` so a 24 hour batch timeout cannot wedge a crashed lock), and no recorded holder
 (`<lock>.pid`, beside the lock) is running, whether the pid is dead or was never recorded (a
 kill between the lock's `mkdir` and the pid write, or between the pid removal and the lock's
 `rmdir`, records none). A lock with contents, a young lock or a running holder is never
@@ -85,6 +86,17 @@ mid-way leaves its guard; once the guard meets the same rule, the next waiter ta
 instead of removing it, so a slow waiter never removes a newer guard, and the spent guards go
 once the lock is gone. A crashed unnumbered `<lock>.reclaim` never blocks and is removed with
 the lock.
+
+Batch reservations (`reserve --kind batch --intent <digest>`) hold `maximum_usd` until explicitly
+reconciled and are never zero-swept past `HIMMEL_API_CALL_TIMEOUT_S`, so a 24 hour batch can settle late
+without an `already-settled` refusal. A duplicate unsettled `intent` is refused before any remote create,
+and `operation --id <job_id> --operation <op_id>` records the provider operation name beside the reservation
+immediately on create. Monthly grant-cycle rollover is explicit through `rollover --cycle <new_cycle_id>`
+after the operator updates `config.json`: rolling over to the already-active cycle is a no-op
+(`already-current`) when the account has no unresolved discrepancy, while advancing to a new cycle refuses
+any account with unsettled jobs, an unresolved discrepancy, or a target cycle ID already archived in `prior_cycles`,
+then archives the closed cycle's settled spend in `prior_cycles` and opens the new cycle cleanly; implicit
+calendar edits still refuse with `identity-or-cycle-mismatch`.
 
 For every other failure the launcher:
 
@@ -97,6 +109,7 @@ For every other failure the launcher:
    | the lane is off (`HIMMEL_API_LANE` not `on`), any kind | no fallback: the caller chose the API, not the subscription |
    | the request itself was refused (bad argument, run kind, cache TTL, job id or tool grant) | no fallback |
    | the call was granted `Edit`, `Write` or `Bash` and ran (it may have half-done its edits; a rejected account can answer on a later turn) | no fallback; only a refusal before any request (exit 2) falls back |
+   | the call is kind `judge` or `eval` with no granted chain ending in `sub`, and the station grant `api_lane.judge_subscription_fallback_ok` is not `true` (a `critic` call stays stricter: the row above refuses it even with the grant) | no fallback |
    | the native usage preflight says `PROCEED`, `BANK-STALE` or `BANK-UNKNOWN` | **runs the fallback** |
    | the preflight says `SKIPPED-BANK` or `SKIPPED-FLEET` (or nothing) | no fallback |
 
@@ -193,28 +206,35 @@ letters, optionally ending in `sub`:
 | `A,B,sub` | tries A, then B, then runs once on the subscription |
 | `sub` | no API call at all: needs no lane, account or key, so a user with no API still gets their answer |
 
-- **`sub` is refused for a judge, critic or eval call.** Standing rule 28 says those API calls never fall back to
-  the subscription, and it has not been reconciled with decision 1110 (the user's own choice). Until it is, a chain
-  that names `sub` for kind `judge`, `critic` or `eval` is refused before any request
-  (`refused: HIMMEL_API_CHAIN names sub, which a <kind> call never takes`); such a call may still use a chain of
-  account letters. Any other kind (bulk, graphify, other, ...) may end its chain in `sub`.
+- **Judge, critic and eval chains require the operator's grant for `sub`.** The fixed station config in the
+  account's home must set `api_lane.judge_subscription_fallback_ok` to the JSON boolean `true` (decision 1821).
+  An absent, malformed, linked or unreadable config leaves the existing refusal in effect, even with
+  `HIMMEL_API_FALLBACK=on`. The station grant and provider-refusal checks use the first executable Node at
+  `/usr/local/bin/node`, `/usr/bin/node`, or `/opt/homebrew/bin/node`, through `/usr/bin/env -i`.
+  If none is available, the grant cannot be verified and the call uses the existing refusal.
+  With the grant, `sub` alone works without an API account. A mixed chain reaches
+  `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
+  such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
+  but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
+  `sub-fallback`. Other kinds may still end their chains in `sub`.
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
 - **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
   lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
-  dropped from the chain, and a chain of `sub` alone is refused (a judge, critic or eval call is refused a chain
-  naming `sub` before this check, as above).
-- **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
-  budget is passed over, and a marked one is taken only when no other account has room. Each account reads its own
+  dropped from the chain, and a chain of `sub` alone is refused. Judge, critic and eval chains without the
+  station grant are refused before this check.
+- **Order is the list's order**, not the credit grant's expiry. A granted station chain ending in `sub` attempts
+  every account with room in order, even while an exhaustion mark holds. Other chains prefer unmarked accounts
+  and only take a marked account when no unmarked account has room. Each account reads its own
   key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain that names an account it is
   refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
   API call: its subscription run has every API key variable removed, the caller's included.
 - **The walk stops at the first account that answers**, including with an error that is not about credit: the call
-  failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
-  the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
-- **The gates of the failure path still hold.** A critic call never runs on the subscription, whatever the chain
-  says; a call granted `Edit`, `Write` or `Bash` never replays a run that started; the native usage preflight still
+  failed on its own account, not the account's credit, so the next account would fail the same way. For other
+  call kinds the end of the chain or a failed call can reach `sub`.
+- **The gates of the failure path still hold.** A critic call requires a chain and station grant to use the
+  subscription. A call granted `Edit`, `Write` or `Bash` never replays a run that started. The native usage preflight still
   decides the `sub` step; a lane that is off refuses a chain that names an account (a chain of `sub` alone needs no
   lane). A chain is explicit naming, so it skips the himmel-repo-only gate of auto routing and the role map.
 - **A chain of `sub` alone** raises no alert (it is the user's own choice); the launch row is the usual
@@ -421,7 +441,7 @@ secret, only role names and account letters:
 
 Limit: auto routes only from the himmel repo even for a mapped role, upgrade path: plan P1 widens it per repo once the launcher reads the egress matrix (`scripts/guardrails/egress-matrix.json`).
 
-Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a speed bump, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
+Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a soft block, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
 
 ### Caching recommendation for the graph pass
 
@@ -448,12 +468,7 @@ The measured per-run cost and cache read/write split for C is posted on the acco
 `scripts/api-lane/openai-api.mjs` sends one tool-free prompt to the OpenAI Responses API, billed to a named
 OpenAI account, under the same cap / reserve / settle ledger as the Anthropic lane. It keeps its own roster, so
 an OpenAI account and an Anthropic account never share a ledger. It is OFF unless the launching shell sets
-`HIMMEL_API_LANE=on`.
-
-```text
-node scripts/api-lane/openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json] \
-    [--effort none|low|medium|high|xhigh] [--append-system-prompt-file F]
-```
+`HIMMEL_API_LANE=on`. Its flags, environment variables and exit codes are in the header of that script.
 
 With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused).
 For GPT-6.2 Sol and Astra, the launcher sends the system-prompt file as a developer message before
@@ -461,13 +476,12 @@ the user prompt so reusable instructions are eligible for prefix caching. It map
 to `low`. Earlier models keep top-level `instructions` and receive effort as provided.
 [OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
 
-| Env | Meaning |
-|---|---|
-| `HIMMEL_API_LANE=on` | required |
-| `HIMMEL_OPENAI_ACCOUNT=A\|B\|C\|D` | the account to bill; `auto` is refused |
-| `HIMMEL_OPENAI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-openai/config.json` |
-| `HIMMEL_OPENAI_BASE_URL` | test seam, default `https://api.openai.com/v1` |
-| `HIMMEL_API_CALL_TIMEOUT_S` | the call is aborted at this age, default 3600 |
+### Egress
+
+Before it reads the key or reserves credit, the launcher runs the Gemini senders' path scan as `himmel-code`
+inference, the only cell [the egress matrix](egress-matrix.md) opens to `openai-api`. The scan covers the
+prompt, the system-prompt file and the working directory. A `.salus`-marked folder, a PHI root, or a luna or
+handover path refuses with exit 2, and nothing is sent. The launcher has no `--corpus` flag.
 
 ### Setup
 
@@ -508,20 +522,86 @@ Costs are whole micro-dollars, rounded up.
 refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
 most three decimal places.
 
-### Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | the response completed |
-| 1 | an HTTP error, a network error, or an incomplete response (an incomplete one is still settled and its text printed) |
-| 2 | a refusal before any request (the line starts `openai-api: refused:`) |
-| 6 | HTTP 401 or `invalid_api_key` (the account is marked key-rejected), or 429 `insufficient_quota` (marked exhausted) |
-| 124 | the call timed out; its cost is unknown and the reservation is marked unknown |
-
 ### Not in this lane yet
 
 There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch
 record row. A caller names one account, and a failure shows only as the exit code and the stderr line.
+
+## The Gemini lane
+
+`scripts/api-lane/gemini-api.mjs` is the OpenAI launcher's twin for the Gemini Developer API
+(`generateContent`): it requires `--corpus` and `--purpose` alongside `-p`, `--model` and `--max-budget-usd`
+(`--effort` takes `minimal|low|medium|high` and is sent as the thinking level; a model the price table marks
+`effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
+reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
+a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`. Its flags and environment variables
+are in the header of that script; the batch runner's poll interval, `HIMMEL_GEMINI_POLL_MS`, is in the header of
+`scripts/api-lane/gemini-batch.mjs`.
+
+Both Gemini launchers (`gemini-api.mjs` and the batch runner `gemini-batch.mjs`) require `--purpose inference` and at least one `--corpus`. Repeat
+`--corpus` for mixed inputs. Every declared corpus must be permitted for that
+sender. A salus-marked input file or working directory requires `--corpus salus`.
+With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
+The senders also scan the outbound payload for salus markers and protected paths.
+
+`himmel-code` is allowed. `salus` and `gmail` require
+`egress.google_private_corpora_ok` as described in the
+[station opt-in instructions](egress-matrix.md#google-private-corpora-station-opt-in).
+Both senders refuse `voice-audio`. An admitted private send requires the built-in
+Google endpoint or the `http://127.0.0.1:<port>` test seam with a plain path.
+The test seam uses the fixture HOME for the switch, classifier and ledger.
+On the built-in endpoint those checks use the OS account home.
+
+The sender appends a metadata-only attempt to
+`~/.himmel/google-private-egress.jsonl` before reserving credit for a private
+send. An existing ledger that another user can read or write, or that another
+user owns, is refused. The marked-input classifier is killed after 10 seconds.
+A denied corpus, a classifier failure or timeout, or a failed ledger append
+exits 2 before the sender reserves credit or contacts Google.
+
+The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
+without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
+by the caller. `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the environment are never used. The key travels only in the
+`x-goog-api-key` header, never in a URL, and a provider error line is redacted before it is shown. The launcher
+requires the Google roster to set `"enforce_budget": true` and `cap_usd` at or under `"75.000000"` (under the AI
+Studio project spend cap; a Cloud billing budget only alerts, so the spend cap and the enforced roster cap are the
+hard stops).
+
+`maxOutputTokens` (which thinking tokens count toward) is set to what the budget buys at the output rate, at
+most 65536. The call settles at the priced usage: cached input (implicit caching, `cachedContentTokenCount`) at the
+cached rate, thinking tokens as output. A 429 settles at zero and marks nothing; a 401, a 403, or the 400 Google
+answers an unknown key with, marks the key rejected (exit 6).
+
+`scripts/api-lane/gemini-prices.json` holds the Paid-tier Standard and Batch text rates in USD per 1M tokens, copied
+from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing), with `as_of`. Only text rates are
+listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size
+are left out, and a model not listed is refused.
+
+`scripts/api-lane/gemini-batch.mjs` runs many prompts as ONE inline `batchGenerateContent` job at the batch rate, for
+non-interactive callers:
+
+```text
+node scripts/api-lane/gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P
+```
+
+`F` is JSONL, one `{"key": "<id>", "prompt": "<text>"}` per line. The runner reserves under the ledger's `batch` job
+kind with a submission-intent digest before creating the batch (blocking duplicate unsettled submissions), persists
+the provider batch name (`batches/...`) beside the reservation on create, polls to completion, prints one
+`{"key", "ok", "result"|"error"}` line per request in file order, and settles the summed cost. A key rejection (401,
+403, or 400 `API_KEY_INVALID`) during polling marks the account key-rejected, keeps the reservation unknown and exits
+6. A cached input token is billed at the batch input rate, because the page states no batch cache rate. The wait is
+`HIMMEL_API_CALL_TIMEOUT_S` (default 3600); a batch still running then gets a best-effort cancel request, exits 124
+and stays unknown, and because it is a `batch` reservation the ledger holds `maximum_usd` until reconciled instead of
+zero-sweeping it. The runner stays inline-only and never uploads to the Gemini Files API; if any validated 2xx create or poll response carries an
+output `files/...` reference, it sends a best-effort `DELETE` in `finally` once the reservation is settled (reporting
+any failed delete on stderr, never silent), and keeps the file with a stderr note when the reservation remains
+unsettled so reconciliation retains its evidence. Input file references are never deleted.
+
+### Not in this lane yet
+
+There is no `auto` account routing, role map, subscription fallback or Telegram alert.
+Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
+provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 
 ## Test seams
 

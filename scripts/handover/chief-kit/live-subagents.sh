@@ -89,7 +89,6 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$SID" in
-    # hex only: a `?` would admit '/' and walk the path out of <projects>
     [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
     *) echo "live-subagents: no usable session id '${SID}' - cannot decide" >&2; exit 2 ;;
 esac
@@ -262,6 +261,7 @@ if [ -z "$versions" ]; then
 fi
 while IFS= read -r v; do
     if ! ver_in_range "$v"; then
+        printf 'live-subagents-unprobed-version=%s\n' "$v" >&2
         echo "live-subagents: unknown - session $SID has no subagent record and its transcript is Claude Code $v, not a version this check was probed on ($KNOWN_MIN to $KNOWN_MAX) - cannot decide" >&2
         exit 2
     fi
@@ -270,7 +270,6 @@ $versions
 EOF
 
 subdir="${parent%.jsonl}/subagents"
-# an absent registry is "no children"; one we cannot list is not
 if [ -e "$subdir" ] && ! { [ -d "$subdir" ] && [ -r "$subdir" ] && [ -x "$subdir" ]; }; then
     echo "live-subagents: unreadable registry $subdir - cannot decide" >&2
     exit 2
@@ -291,8 +290,6 @@ EOF
     fi
     aid="$(basename "$meta" .meta.json)"
     aid="${aid#agent-}"
-    # newest completion record for this child in the parent transcript
-    # tool-use ids of the SendMessages that resumed this child (input.to == the aid)
     sm_ids=$(grep -F -e "$aid" "$parent" | jq -r --arg a "$aid" '
         select(.type == "assistant")
         | .message.content[]? | select(.type == "tool_use" and .name == "SendMessage" and .input.to == $a) | .id' 2>/dev/null)
@@ -317,14 +314,12 @@ EOF
         ) | .timestamp // empty' 2>/dev/null | sort | tail -n 1)
     child_at=""
     if [ -f "${meta%.meta.json}.jsonl" ]; then
-        # a parse failure could hide a resumed child's newest record: refuse
         if ! child_ts=$(jq -r '.timestamp // empty' "${meta%.meta.json}.jsonl" 2>/dev/null); then
             echo "live-subagents: unreadable child transcript ${meta%.meta.json}.jsonl - cannot decide" >&2
             exit 2
         fi
         child_at=$(printf '%s\n' "$child_ts" | sort | tail -n 1)
     fi
-    # ISO-8601 UTC stamps from one writer compare correctly as strings
     if [ -n "$done_at" ] && { [ -z "$child_at" ] || ! [[ "$child_at" > "$done_at" ]]; }; then
         continue
     fi

@@ -80,8 +80,6 @@ fi
 
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 
-# Gather: produce a list of "kind|plugin|qualified-name|source-path"
-# tuples. Skip dotfiles + non-.md files.
 gather() {
     local sources=()
     [ -d "$HOME/.claude/plugins/cache" ] && sources+=("$HOME/.claude/plugins/cache")
@@ -89,10 +87,8 @@ gather() {
     [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.claude" ] && sources+=("$REPO_ROOT/.claude")
 
     for src in ${sources[@]+"${sources[@]}"}; do
-        # Commands: */commands/*.md
         find "$src" -path '*/commands/*.md' -type f 2>/dev/null | while read -r f; do
             local plugin name kind="command"
-            # Extract plugin name from path
             if [[ "$f" == */plugins/cache/* ]]; then
                 plugin=$(printf '%s' "$f" | sed -E 's|.*/plugins/cache/([^/]+)/.*|\1|')
             elif [[ "$f" == */marketplace/plugins/* ]]; then
@@ -124,15 +120,12 @@ gather() {
             else
                 plugin="local"
             fi
-            # Skill name = parent dir of SKILL.md
             name=$(basename "$(dirname "$f")")
             printf '%s|%s|%s:%s|%s\n' "$kind" "$plugin" "$plugin" "$name" "$f"
         done
     done
 }
 
-# Extract description from a markdown file's frontmatter (between leading
-# `---` markers). Returns "" if no frontmatter or no description: line.
 extract_description() {
     local file="$1"
     awk '
@@ -147,7 +140,6 @@ extract_description() {
     ' "$file"
 }
 
-# Body excerpt: first 40 non-frontmatter lines.
 extract_body() {
     local file="$1"
     awk '
@@ -162,7 +154,6 @@ extract_body() {
     ' "$file"
 }
 
-# Main
 tmp_list=$(mktemp)
 trap 'rm -f "$tmp_list"' EXIT
 gather > "$tmp_list"
@@ -176,8 +167,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 mkdir -p "$OUT_DIR" || { echo "ERR build-skill-index: cannot create $OUT_DIR" >&2; exit 2; }
-# Dedup by qualified name; first-seen wins. A newline-delimited list, not an
-# associative array: macOS ships bash 3.2.
 seen=$'\n'
 written=0
 while IFS='|' read -r kind plugin qname src; do

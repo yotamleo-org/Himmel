@@ -135,7 +135,6 @@ export function deriveTitle({ text, type, source }) {
       const path = u.pathname.replace(/\/+$/, "");
       return `${type} from ${host}${path}`.slice(0, 80);
     } catch {
-      /* fall through */
     }
   }
   return `Telegram ${type}`;

@@ -10,13 +10,13 @@ import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 import { resolveProfile, type LoadSample } from "../workprofile.js";
 
 export type LocalExecOptions = {
-  exec: ExecFn; // the local job runner (e.g. npm test)
-  runnerPath: string; // absolute path to the local run script
-  sample: () => LoadSample; // live load sampler
+  exec: ExecFn;
+  runnerPath: string;
+  sample: () => LoadSample;
   threshold: number;
   now?: () => Date;
   manualToggle?: () => "focus" | "shared" | "drain" | null;
-  cap?: number; // default 1
+  cap?: number;
 };
 
 export function makeLocalExecAdapter(opts: LocalExecOptions): LaneAdapter {
@@ -30,7 +30,6 @@ export function makeLocalExecAdapter(opts: LocalExecOptions): LaneAdapter {
         sample: opts.sample(),
         threshold: opts.threshold,
       });
-      // "up" only when the host will actually lend cycles (shared/drain).
       const up = profile === "shared" || profile === "drain";
       return { up, inFlight: 0, cap };
     },

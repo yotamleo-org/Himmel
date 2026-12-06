@@ -1,9 +1,9 @@
 ---
 name: jira-refresh
-description: Refresh the Jira metadata cache ("refresh jira metadata", "jira cache is stale").
+description: Refresh the Jira metadata cache. Use when asked to "refresh jira metadata" or when the jira cache is stale.
 ---
 
-Run this block. It re-fetches projects, issue types, and transitions into `himmel-cli/jira/metadata.json` under `$XDG_CACHE_HOME` (default `~/.cache`).
+Run this block.
 
 ```bash
 node <himmel>/plugins/himmel-jira/lib/init-cli.mjs --discover

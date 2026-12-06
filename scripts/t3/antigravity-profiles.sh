@@ -21,7 +21,7 @@
 #              and the shared login when the bare login exists. Writes and fetches nothing.
 #   --smoke    one PASS or FAIL line per link a thread on the profile needs: login, himmel hooks (a control
 #              read of the login file must be denied), skills, MCP servers, the T3 instance and its
-#              .t3.instance_allowlist entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
+#              .t3.instance_narrow entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
 #              opens the login file, and curls only an http(s) MCP server URL.
 #   --flag-on  rc 0 when the agy_design_profile flag is on, 1 off, 2 on a bad value (himmel-update reads it here).
 #   --profile  limit to one registry profile (repeatable); default is every profile.
@@ -94,6 +94,10 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
 jq -e '(.profiles | type) == "object"' "$REGISTRY" >/dev/null 2>&1 || die 2 "registry is not a JSON object with an object .profiles: $REGISTRY"
+DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
+denied_role="$(jq -r --arg re "^($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$" '
+    .profiles | to_entries[] | (.key, (.value.fromProfiles // [])[]) | select(test($re; "i"))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
+[ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
 if [ "$MODE" = list ]; then
     [ -z "$SELECTED" ] || die 2 "--list takes no --profile"
     names="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"
@@ -213,7 +217,9 @@ resolve_plugins() {
     done
     ex="$(jq -c --arg p "$p" '.profiles[$p] | if has("excludePlugins") then .excludePlugins else [] end' "$REGISTRY")" || die 2 "malformed excludePlugins for '$p'"
     printf '%s' "$ex" | jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 || die 2 "profile '$p': excludePlugins must be a list of plugin ids"
-    ids="$(jq -r --argjson froms "$froms" --argjson ex "$ex" '. as $d | [$froms[] | $d.profiles[.].enable // []] | add // []
+    ids="$(jq -r --arg p "$p" --argjson froms "$froms" --argjson ex "$ex" '. as $d | [$froms[] as $f |
+        if $p == "worker" then (($d.base // []) - ($d.profiles[$f].drop // [])) + ($d.profiles[$f].enable // []) + ($d.floor // [])
+        else $d.profiles[$f].enable // [] end] | add // []
         | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
         | map(select(. as $i | $ex | index($i) | not)) | .[]' "$PLUGIN_PROFILES")" || die 2 "malformed plugin profiles: $PLUGIN_PROFILES"
     : > "$out"
@@ -554,10 +560,10 @@ run_smoke() {
             smoke_line FAIL instance "T3's settings has no enabled $id (run himmel-update with the agy_design_profile flag on, or provider-instances.sh --apply)"
         fi
         t="$HOME/.himmel/config.json"
-        if [ -f "$t" ] && jq -e --arg i "$id" '(.t3.instance_allowlist // null) | type == "array" and index($i) != null' "$t" >/dev/null 2>&1; then
-            smoke_line PASS allowlist "$id is in .t3.instance_allowlist"
+        if [ -f "$t" ] && jq -e --arg i "$id" '(.t3.instance_narrow // null) | type == "array" and index($i) != null' "$t" >/dev/null 2>&1; then
+            smoke_line PASS allowlist "$id is in .t3.instance_narrow"
         else
-            smoke_line FAIL allowlist "$id is not in .t3.instance_allowlist of ~/.himmel/config.json (paste the line himmel-update printed)"
+            smoke_line FAIL allowlist "$id is not in .t3.instance_narrow of ~/.himmel/config.json (paste the line himmel-update printed)"
         fi
     done
     echo "== local CLIs (optional, INFO only)"
@@ -587,6 +593,13 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
+    if [ "$p" = worker ] && ! jq -e --slurpfile reg "$REGISTRY" '
+        [.entries[].include_only[]] | sort as $actual
+        | ($reg[0].profiles.worker.skillAllow | sort) as $wanted
+        | $actual == $wanted and ($actual | length > 0 and length <= 22 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
+        [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
+        printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
+    fi
 done
 
 RC=0
@@ -615,6 +628,7 @@ for p in $SELECTED; do
             if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
             hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
             [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
+            if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
             if bare_login_present && ! login_ok "$home"; then
                 why="$why; login not shared (run --apply to link the bare antigravity login)"
             fi

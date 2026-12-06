@@ -3,7 +3,6 @@ import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKin
 import { runHash } from "./fleet-model";
 
 const POLL_MS = 5_000;
-// legend colours are theme token names; `vio` is the PR stage's violet.
 const TOKEN: Record<string, string> = { acc: "var(--accent)", ok: "var(--ok)", warn: "var(--warn)", bad: "var(--fail)", mut: "var(--dim)", vio: "var(--vio)" };
 const tone = (b: Board, group: string, key: string) => TOKEN[b.legend[group]?.[key]?.color ?? "mut"] ?? TOKEN.mut;
 const label = (b: Board, group: string, key: string) => b.legend[group]?.[key]?.label ?? key;
@@ -14,7 +13,7 @@ export type BoardState = { board: Board | null; error: string | null };
 export function useBoard(token: string, console: string | null): BoardState {
   const [st, setSt] = useState<BoardState>({ board: null, error: null });
   useEffect(() => {
-    setSt({ board: null, error: null }); // another console's board is never shown for this one
+    setSt({ board: null, error: null });
     if (!console) return;
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
@@ -32,7 +31,6 @@ export function useBoard(token: string, console: string | null): BoardState {
   return st;
 }
 
-// The weekly roll-up for the Trends tab; null until it lands. A failed read is an absent roll-up, shown as "no data yet".
 export function useRollup(token: string): Rollup | null {
   const [r, setR] = useState<Rollup | null>(null);
   useEffect(() => {
@@ -46,7 +44,6 @@ export function useRollup(token: string): Rollup | null {
   return r;
 }
 
-// The page hands the board and the drawer opener down by context, so the fleet rows need no new props.
 export type BoardCtx = { board: Board | null; cards: Map<string, Joined>; open: (worker: string, stage?: Stage) => void };
 export const BoardContext = createContext<BoardCtx>({ board: null, cards: new Map(), open: () => undefined });
 export const useBoardCtx = () => useContext(BoardContext);
@@ -56,7 +53,6 @@ export function Swatch({ board, group, k }: { board: Board; group: string; k: st
   return <span className="bd-chip" style={{ ["--c" as string]: tone(board, group, k) }}>{label(board, group, k)}</span>;
 }
 
-// a key for every colour a section draws; rendered from the JSON's legend, never hard-coded.
 export function Legend({ board, groups }: { board: Board; groups: string[] }) {
   return <details className="bd-legend"><summary>Legend</summary>
     {groups.filter((g) => board.legend[g]).map((g) => <div key={g} className="bd-legend-row"><b>{g}</b>
@@ -73,8 +69,6 @@ export function StageDots({ worker, board, onPick }: { worker: BoardWorker; boar
   })}</span>;
 }
 
-// The chief's notes above the worker list: one card per section, text children only (a body is never parsed as markup).
-// The title clamps to two lines with its full text in data-tip; nothing renders when the chief has written none.
 const SECTION_TONE: Record<string, string> = { info: TOKEN.acc, warn: TOKEN.warn, ok: TOKEN.ok };
 export function SectionsStrip({ sections }: { sections: Section[] }) {
   if (!sections.length) return null;
@@ -92,7 +86,6 @@ export function SectionsStrip({ sections }: { sections: Section[] }) {
 
 export const StateChip =({ board, state }: { board: Board; state: string }) => <Swatch board={board} group="state" k={state} />;
 
-// ---------------------------------------------------------------- Trends
 export type CardId = "workers" | "failures";
 const TITLE: Record<CardId, string> = { workers: "Merged workers today", failures: "Failure classes" };
 const GANTT_MAX = 8;
@@ -257,7 +250,6 @@ function CardTable({ board, card }: { board: Board; card: CardId }) {
     <table className="bd-table"><tbody>{rows.length ? rows.map(([a, b], i) => <tr key={i}><th scope="row">{a}</th><td>{b}</td></tr>) : <tr><td>Nothing to list.</td></tr>}</tbody></table></>;
 }
 
-// ---------------------------------------------------------------- the drawer
 export type Panel = { kind: "worker" } | { kind: "card"; card: CardId } | { kind: "brief"; worker: string; row: string };
 export function useDrawerKeys(drawer: Drawer | null, panel: Panel | null, workers: string[], set: (d: Drawer | null) => void, close: () => void) {
   useEffect(() => {
@@ -335,7 +327,6 @@ export function DrawerView({ token, board, joined, drawer, panel, now, set, setP
 function Transcript({ board, worker, stage, segs }: { board: Board; worker: BoardWorker; stage: Stage; segs: { stage: Stage; from: number; to: number }[] }) {
   const groups = STAGES.filter((s) => worker.timeline.some((b) => b.stage === s) || worker.stages[s]);
   const root = useRef<HTMLDivElement>(null);
-  // scroll only when the stage or the worker changes, not on every poll or clock render
   useEffect(() => { root.current?.querySelector(".sel")?.scrollIntoView?.({ block: "nearest" }); }, [worker.worker, stage]);
   return <div className="bd-transcript" ref={root}>{groups.map((s) => {
     const at = worker.stages[s], bullets = worker.timeline.filter((b) => b.stage === s), seg = segs.find((g) => g.stage === s);

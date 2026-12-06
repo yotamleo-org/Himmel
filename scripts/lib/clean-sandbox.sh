@@ -32,8 +32,6 @@
 set -uo pipefail
 
 SANDBOX_PATH="/usr/local/bin:/usr/bin:/bin"
-# node off the system dirs (macOS setup-node toolcache, Homebrew) must still
-# resolve, or `#!/usr/bin/env node` fixtures die with 'env: node: No such file'.
 node_bin=$(command -v node 2>/dev/null) || node_bin=""
 case "$node_bin" in
     /*)
@@ -88,7 +86,6 @@ if [ -z "$scratch" ]; then
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/clean-sandbox.XXXXXX") || die "could not create a scratch dir under ${TMPDIR:-/tmp}"
 fi
 mkdir -p "$scratch/home" "$scratch/prov" "$scratch/cache" "$scratch/tmp" || die "could not create scratch subdirs under $scratch"
-# Absolute, so a child that changes directory still resolves HOME/TMPDIR here.
 scratch=$(cd "$scratch" && pwd) || die "could not resolve scratch dir '$scratch'"
 
 envargs=(
@@ -102,8 +99,6 @@ notes=""
 nl=$'\n'
 for v in $keep; do
     if printenv "$v" >/dev/null 2>&1; then
-        # Byte-exact: a bare $(printenv VAR) strips trailing newlines. The x
-        # sentinel keeps them; the one newline printenv itself appends goes after.
         val=$(printenv "$v"; printf x)
         val=${val%x}
         envargs+=("$v=${val%"$nl"}")

@@ -115,12 +115,15 @@ not for the step between opening the PR and READY.
 The other pull-request tools stay allowed. No shell hook refuses `gh pr edit`, a thread resolve or `gh run
 rerun`, so `pull_request_update`, `pull_request_respond` and `ci_rerun` keep parity with the shell route. The read,
 list, link and watch tools change nothing a gate guards. `scripts/guardrails/mcp-policy.json` lists the three T3
-server keys with the same 18-tool map, so audit rows carry a class; its destructive tools are all in
-`allow_destructive`, so the guard, not the policy, decides.
+server keys with the same tool map so audit rows carry a class. Its destructive pull-request tools
+are in `allow_destructive` and remain subject to the T3 guard.
+
+The MCP policy refuses `t3_mcp_server_update` as destructive under `t3-code`, `t3_code`, and
+`t3_code_direct`. The unlisted `t3_mcp_servers_read` tool can still run in observe mode.
 
 **Bypass.** `T3_THREAD_TOOLS_OK=1` lifts the refusal, as it does every rule of the guard, and prints the allow to
 stderr. It also lifts a merge that the shell route's GO and trust-path gates would refuse. It reaches a hook three
-ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Cursor), a provider
+ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Grok Build), a provider
 instance whose environment carries it (picked by the operator in the T3 UI, never by an agent), and a terminal
 session launched with it. The Antigravity adapter scrubs every `*_OK` variable, so there nothing lifts it.
 
@@ -149,3 +152,31 @@ thread absent from the list all allow the call. It cannot see a finished task (r
 between the check and the send. Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell. Test seams:
 `T3_STEER_BIN` (the `t3` CLI; default `$HOME/.t3/bin/t3`) and `T3_STEER_PROJECT` (the project the thread list is
 read for; default the Git top-level of the payload's working directory).
+
+## Escalation policy
+
+`scripts/lanes/escalation-policy.json` classifies a request to widen a T3 thread (a mode or model step, or a
+fallback transport) into three tiers. `scripts/lanes/escalation-policy.mjs` evaluates it (first matching rule
+wins), appends one row to the ledger, and returns `{tier, action, ruleId, reason}`. Test suite:
+`scripts/lanes/tests/escalation-policy.test.mjs`.
+
+| Tier | Action | Rules |
+|---|---|---|
+| A | `fail_closed` | A worker, judge, critic, read-only or unknown caller. A harness whose `scripts/harnesses/<id>.json` is missing or lacks `complete: true` (`cursor`, `grok`, `copilot`). A trigger or touched corpus of `salus-phi`, `voice-audio`, `gmail`, `adopter-repo`, `secret-read`, `block-edit-on-main`, `no-push-to-main`, `go-verdict`, `ci-trust-paths`, `external-blast`. An invalid request or an unreadable policy table. Never retried by another route. |
+| B | `auto_escalate` | Chief or dispatcher only, on a `complete: true` harness, one step per thread: `model-ladder`; `mode-step-up` to `auto` or `full-access`; `mcp-fallback` to local `t3-send.sh` only with `writeState: "none"`. Each step must name a `from` and a different `to`. |
+| C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the one-step cap is spent; a ledger that cannot be read; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
+
+Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`, `worker`, `judge`, `critic`,
+`read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]` (strings; anything else is an invalid
+request), `writeState`, `stepsTaken`. The dispatcher fills caller, thread, harness and `touches` from its own
+context, never from a worker's say-so.
+The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the decision and exits 0 for
+`auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
+
+**Ledger.** Every decision appends (best effort: a refusal is returned even when the row cannot be written, but a Tier B step is not) `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
+`~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
+It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so
+the count can refuse a step and never allow one; the larger of that count and the caller's `stepsTaken` is used.
+The count, the decision and the append run under a lock file beside the ledger (`<ledger>.lock`, stale after 30
+seconds), so overlapping callers cannot both take the one step; a Tier B step asks when the lock cannot be taken. A
+row that does not end in a newline is never merged with the next one.

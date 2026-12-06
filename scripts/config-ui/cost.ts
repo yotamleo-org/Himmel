@@ -32,12 +32,10 @@ const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// a ticket key (and what trails it in the same word) never reaches the page; "claude-opus-5-5" is not one
 const KEY_RE = /\[?\b[A-Z][A-Z0-9]*-\d+\b[^\s,\]]*\]?/g;
 const plain = (s: string) => s.replace(KEY_RE, "").replace(/\s+/g, " ").trim();
 const modelLabel = (m: string) => m.split(",").map(plain).filter(Boolean).join(", ") || "unknown model";
 
-// The latest row per (day, session, phase), as usage-read.sh keeps them, less a row the writer closed with zero calls.
 export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
   let out: string;
   try {
@@ -45,7 +43,7 @@ export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
       env: { PATH: env.PATH, HOME: env.HOME, HIMMEL_USAGE_STORE: env.HIMMEL_USAGE_STORE },
       encoding: "utf8", timeout: 65_000, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
     });
-  } catch { return []; } // no store yet, or a store held past the reader's own wait: the page says "no data yet"
+  } catch { return []; }
   const rows: PhaseCostRow[] = [];
   for (const line of out.split("\n")) {
     let r;
@@ -59,7 +57,6 @@ export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
 type PartDef = { id: string; name: string; note: string; of?: (r: PhaseCostRow) => boolean; whole?: boolean };
 type GroupDef = { id: string; name: string; phases: string[]; says: string; parts: PartDef[] };
 const phaseIs = (p: string) => (r: PhaseCostRow) => r.phase === p;
-// A part with `of` is counted from the rows; one without says "not countable yet" (`whole`: it holds the phase's one figure).
 const GROUPS: GroupDef[] = [
   { id: "build", name: "Build and other work", phases: ["build", "agent", "compaction", "retrieval", "boot"], says: "reading, editing and everything between", parts: [
     { id: "build-edit", name: "reading and editing", note: "Read, Edit, Write and every other command", of: phaseIs("build") },
@@ -105,13 +102,11 @@ const GROUPS: GroupDef[] = [
 const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp;
 const sum = (rows: PhaseCostRow[]) => (rows.every((r) => r.usd == null) ? null : round(rows.reduce((a, r) => a + (r.usd ?? 0), 0), 4));
 const pct = (part: number | null, whole: number | null) => (part == null || !whole ? null : round((part / whole) * 100, 1));
-// unpriced wins over derived, derived over counted: a figure is only as sure as its least sure row
 const markOf = (rows: PhaseCostRow[]): Mark => (rows.some((r) => r.mark === "unpriced") ? "unpriced" : rows.some((r) => r.mark === "derived") ? "derived" : "counted");
 const money = (n: number) => n.toFixed(1);
 
 export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   const days = [...new Set(all.filter((r) => DAY_RE.test(r.day)).map((r) => r.day))].sort().reverse();
-  // a day asked for that has no rows is that day with no data, never another day's costs
   if (day && !days.includes(day)) return { state: "nodata", day, days, ...EMPTY };
   const picked = day ?? days[0];
   if (!picked) return { state: "nodata", day: null, days: [], ...EMPTY };
@@ -132,7 +127,6 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
       const u = sum(own);
       return [{ id: d.id, name: d.name, note: d.note, usd: u, share: pct(u, usd), mark: markOf(own) }];
     });
-    // biggest first; a part with no number of its own goes last
     parts.sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
     const made = parts.filter((p) => p.mark !== "nocount" && p.usd).map((p) => `${p.name} ${money(p.usd!)}`).join(" · ") || g.says;
     return [{ order, phase: { id: g.id, name: g.name, usd, share: pct(usd, total), mark: markOf(mine), made, parts } as CostPhase }];
@@ -141,26 +135,31 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   const byModel = new Map<string, PhaseCostRow[]>();
   for (const r of rows) { const k = modelLabel(r.model); byModel.set(k, [...(byModel.get(k) ?? []), r]); }
   const models = [...byModel].map(([model, rs]) => ({ model, usd: sum(rs) })).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
-  // the total is counted from the calls' own usage, so it is counted unless some call has no price (then it covers only the priced ones)
   return { state: "ok", day: picked, days, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
 }
 
 const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
-  "A turn with no model, or a model with no price row, has tokens and no dollars; a provider that reports no usage has neither. " +
-  "Usage T3 Code keeps for subagents apart is not added. T3's Claude sessions write the transcripts the phase table already counts, " +
-  "so the Claude line shows tokens only and no dollars are added twice. Days are UTC.";
-const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Cursor", grok: "Grok", acpRegistry: "ACP registry" };
+  "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
+  "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
+  "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
+  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
+const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
+const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
+const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
+const T3_VENDORS: [RegExp, string][] = [[/^claude/i, "Claude"], [/^gemini/i, "Gemini"], [/^gpt/i, "GPT"], [/^grok/i, "Grok"]];
+const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(model ?? ""))?.[1] ?? "unknown vendor";
+const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
+export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
-  providers: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+  providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -176,17 +175,22 @@ export function readT3Turns(env: Env): T3Turn[] | null {
     db = new Database(file, { readonly: true });
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
-      `SELECT t.thread_id AS thread, th.title AS title, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
-        coalesce(json_extract(t.payload_json, '$.model'),
-          CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN json_extract(t.payload_json, '$.turnTokenUsage.models[0]') END,
-          s.model) AS model,
+      `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
+        CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
+          coalesce(CASE WHEN json_type(t.payload_json, '$.model') = 'text' THEN nullif(json_extract(t.payload_json, '$.model'), '') END,
+            CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 AND json_type(t.payload_json, '$.turnTokenUsage.models[0]') = 'text'
+              THEN nullif(json_extract(t.payload_json, '$.turnTokenUsage.models[0]'), '') END,
+            CASE WHEN json_type(r.payload_json, '$.modelSelection.model') = 'text' THEN nullif(json_extract(r.payload_json, '$.modelSelection.model'), '') END,
+            s.model) END AS model,
         json_extract(t.payload_json, '$.turnTokenUsage') AS usage, json_extract(t.payload_json, '$.tokenUsage.promptCacheTtlMs') AS ttl
        FROM orchestration_v2_projection_provider_turns t
        LEFT JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
        LEFT JOIN orchestration_v2_projection_provider_threads pt ON pt.provider_thread_id = t.provider_thread_id
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
+       LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
+       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
        WHERE t.completed_at IS NOT NULL`,
-    ).all() as { thread: string; title: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+    ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
     for (const r of rows) {
       const day = String(r.at).slice(0, 10);
@@ -196,7 +200,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       const avail = !!u && u.usageStatus === "complete";
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       turns.push({
-        day, thread: r.thread, title: r.title ?? "", driver: r.driver, model: r.model || null, avail,
+        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
         in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
@@ -219,7 +223,7 @@ function t3Line(id: string, name: string, ts: Priced[], total: number | null, ex
 }
 const byBiggest = (a: T3Line, b: T3Line) => (b.usd ?? -1) - (a.usd ?? -1) || T3_RANK[a.mark] - T3_RANK[b.mark] || a.name.localeCompare(b.name);
 
-export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts = true): T3Section {
+export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessions: ReadonlySet<string> = new Set()): T3Section {
   if (!turns) return { state: "nostore", day: day ?? null, days: [], ...T3_EMPTY };
   const days = [...new Set(turns.map((t) => t.day))].sort().reverse();
   const picked = day ?? days[0];
@@ -227,7 +231,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
   let prices: ReturnType<typeof loadPrices> = [];
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
-    const inphase = phaseCounts && t.driver === "claudeAgent";
+    const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
     const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
     const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
     return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
@@ -241,12 +245,14 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
     }
     return m;
   };
-  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, T3_LABEL[id] ?? plain(id), ts, total, [])).sort(byBiggest);
+  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, t3Plan(id), ts, total, [])).sort(byBiggest);
+  const vendors = [...group((t) => t3Vendor(t.model))].map(([id, ts]) => t3Line(id, id, ts, total, [`billed on ${[...new Set(ts.map((t) => t3Plan(t.driver)))].sort().join(", ")}`])).sort(byBiggest);
+  const models = [...group((t) => JSON.stringify([t.driver, t.model]))].map(([id, ts]) => t3Line(plain(id), t3ModelPlan(ts[0]), ts, total, [])).sort(byBiggest);
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
-    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map((t) => T3_LABEL[t.driver] ?? plain(t.driver)))].sort())).sort(byBiggest);
+    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
     state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
-    turns: mine.length, providers, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
+    turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }
 
@@ -261,18 +267,35 @@ export type RouteCallRow = {
 };
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
-  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean;
+  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
+  outcome?: string;
 };
+export type T3OpusLine = { kind: string; session: string; threads: number };
 export type RouteLine = {
   id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number;
   calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
+export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
 export type RouteSection = {
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number; unranked: number;
-  lines: RouteLine[]; steps: RouteStep[]; buildsNoEstimate: number; notRecorded: string[]; basis: string;
+  lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string;
 };
-const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+
+function t3Counts(rows: LedgerRow[]): { t3Opus: T3OpusLine[]; t3NoRoute: number } {
+  const started = rows.filter((l) => l.event === "t3-launch" && l.outcome !== "refused");
+  const opus = new Map<string, T3OpusLine>();
+  for (const l of started) {
+    if (!/opus/i.test(l.asked?.model ?? "")) continue;
+    const kind = l.asked?.kind || "none", session = l.session || "none";
+    const line = opus.get(`${kind}|${session}`) ?? { kind, session, threads: 0 };
+    line.threads++;
+    opus.set(`${kind}|${session}`, line);
+  }
+  const t3Opus = [...opus.values()].sort((a, b) => b.threads - a.threads || a.kind.localeCompare(b.kind) || a.session.localeCompare(b.session));
+  return { t3Opus, t3NoRoute: started.filter((l) => l.outcome === "bypass" || l.outcome === "unchecked").length };
+}
 
 const jsonLines = (file: string, keep: (line: string) => boolean): unknown[] => {
   let text: string;
@@ -349,10 +372,15 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
+  const leafAskRows = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked);
+  const steppedRoutes = new Set(stepRows.filter((l) => l.class !== "leaf" && l.route_id).map((l) => l.route_id));
+  const missed = leafAskRows.filter((l) => l.route_id && steppedRoutes.has(l.route_id)).length;
+  const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
-    unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
+    unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, haikuMiss, buildsNoEstimate,
+    ...t3Counts(ledger.filter((l) => dayOf(l) === picked)), notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
   };
 }
 
@@ -455,7 +483,8 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel
   const route: RouteSection = stored
     ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
-  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok"), route };
+  const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
+  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, phaseSessions), route };
 }
 
 export const readCost = (env: Env, day?: string): CostModel => costFrom(env, day, readStore(env));

@@ -1,2 +1,2 @@
-DELIVERED HIMMEL-9001 owed-closed PR #4480 merged 2026-11-08T10:00:00Z; proof: PROOF o7 PASS 2026-11-08 a.log | writer=jira | fix=the chief closes HIMMEL-9001 (jira transition HIMMEL-9001 Done); or keeps it open with an owed row (owe.sh add --kind step --key HIMMEL-9001) or a hold (ticket-hold.sh HIMMEL-9001)
+DELIVERED @@KP@@-9001 owed-closed PR #4480 merged 2026-11-08T10:00:00Z; proof: PROOF o7 PASS 2026-11-08 a.log | writer=jira | fix=the chief closes @@KP@@-9001 (jira transition @@KP@@-9001 Done); or keeps it open with an owed row (owe.sh add --kind step --key @@KP@@-9001) or a hold (ticket-hold.sh @@KP@@-9001)
 sdrift=1:05bb89f6

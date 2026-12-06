@@ -90,23 +90,23 @@ OWED = 'proof\t2026-12-05\tthe live proof\tthe live proof: owed → proof by 202
 
 
 class Pull(Fixture):
-    def pull(self, key='HIMMEL-9101', pr=9001, label='N1', spool=None, extra=(), env=None):
+    def pull(self, key='ACME-9101', pr=9001, label='N1', spool=None, extra=(), env=None):
         return self.wake('pull', '--bucket', str(self.bucket), '--key', key, '--pr', str(pr), '--label', label,
                          '--spool', str(self.spool if spool is None else spool), *extra, env=env)
 
     def test_pull_labels_only_own_pr(self):
-        self.spool_put('HIMMEL-9101', 9001, [OWED])
-        self.spool_put('HIMMEL-9101', 9002, ['proof\t2026-12-06\tother\tother: owed → proof by 2026-12-06'])
-        self.spool_put('HIMMEL-9102', 9003, [OWED])
+        self.spool_put('ACME-9101', 9001, [OWED])
+        self.spool_put('ACME-9101', 9002, ['proof\t2026-12-06\tother\tother: owed → proof by 2026-12-06'])
+        self.spool_put('ACME-9102', 9003, [OWED])
         r = self.pull(pr=9002, label='N7')
         self.assertEqual(r.returncode, 0, r.stderr)
         rows = [x for x in self.ledger() if x['kind'] == 'step']
-        self.assertEqual([(x['key'], x['source_pr'], x['source_label']) for x in rows], [('HIMMEL-9101', 9002, 'N7')])
+        self.assertEqual([(x['key'], x['source_pr'], x['source_label']) for x in rows], [('ACME-9101', 9002, 'N7')])
         self.assertEqual(r.stdout.split(), [rows[0]['id']])
         self.assertEqual(self.pull(pr=9002, label='N7').stdout.split(), [])
 
     def test_pull_missing_input_13(self):
-        self.spool_put('HIMMEL-9101', 9001, [OWED])
+        self.spool_put('ACME-9101', 9001, [OWED])
         self.assertEqual(self.pull(spool='').returncode, 13)
         self.assertEqual(self.pull(key='NOKEY').returncode, 13)
         self.assertEqual(self.pull(env={'HANDOVER_DIR': str(self.t / 'absent')}).returncode, 13)
@@ -199,7 +199,7 @@ class Predicate(unittest.TestCase):
 
 
 class Check(Fixture):
-    DOC = 'HIMMEL-9101-N19101-fixture-2026-12-01.md'
+    DOC = 'ACME-9101-N19101-fixture-2026-12-01.md'
 
     def setUp(self):
         super().setUp()
@@ -209,19 +209,19 @@ class Check(Fixture):
 
     def row(self, text='run the live proof', pr=9001, due='2026-12-05', extra=None):
         meta = {'actor': 'proof', 'due': due, 'action': 'next-step', 'source_pr': pr, **(extra or {})}
-        return self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'HIMMEL-9101', '--text', text, '--metadata', json.dumps(meta))
+        return self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9101', '--text', text, '--metadata', json.dumps(meta))
 
     def raw(self, **fields):
         path = self.bucket / 'owed.jsonl'
         n = sum(1 for l in path.read_text().splitlines() if '"op":"add"' in l) if path.exists() else 0
         row = {'op': 'add', 'id': 'o%d' % (n + 1), 'ts': '2026-12-01T12:00:00Z', 'epoch': self.NOW, 'chief': 'c', 'kind': 'step',
-               'key': 'HIMMEL-9101', 'text': 'raw proof', 'actor': 'proof', 'due': '2026-12-05', 'source_pr': 9001, **fields}
+               'key': 'ACME-9101', 'text': 'raw proof', 'actor': 'proof', 'due': '2026-12-05', 'source_pr': 9001, **fields}
         with open(path, 'a') as f:
             f.write(json.dumps(row) + '\n')
         return row['id']
 
     def close_pass(self, rid):
-        self.owe('close', '--id', rid, '--key', 'HIMMEL-9101', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
+        self.owe('close', '--id', rid, '--key', 'ACME-9101', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
     def rewake(self, rid, wake, reason='waits on the nightly run', env=None, since=True):
         args = ['rewake', '--id', rid, '--wake', wake, '--reason', reason] + (['--since-sha', SHA, '--since-ts', TS] if since else [])
@@ -247,13 +247,13 @@ class Check(Fixture):
 
     def test_a_forged_rewake_of_row_does_not_hide_an_open_proof(self):
         self.row()
-        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'HIMMEL-9101', '--text', 'forged', '--metadata',
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9101', '--text', 'forged', '--metadata',
                  json.dumps({'actor': 'chief', 'rewake_of': 'o1'}))
         self.assertEqual(self.check().returncode, 12)
 
     def test_a_body_line_that_only_ends_like_a_row_text_is_not_in_the_ledger(self):
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
-        rid = self.row(text='HIMMEL-9101 PR #9001: rerun the live proof: owed \u2192 proof by 2026-12-05')
+        rid = self.row(text='ACME-9101 PR #9001: rerun the live proof: owed \u2192 proof by 2026-12-05')
         self.close_pass(rid)
         r = self.check()
         self.assertEqual(r.returncode, 12)
@@ -261,7 +261,7 @@ class Check(Fixture):
 
     def test_a_body_line_with_a_negating_prefix_is_not_the_row(self):
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
-        rid = self.row(text='HIMMEL-9101 PR #9001: do not run the live proof: owed \u2192 proof by 2026-12-05')
+        rid = self.row(text='ACME-9101 PR #9001: do not run the live proof: owed \u2192 proof by 2026-12-05')
         self.close_pass(rid)
         self.assertEqual(self.check().returncode, 12)
 
@@ -282,7 +282,7 @@ class Check(Fixture):
 
     def test_pass_closed_pass_with_body_line(self):
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
-        rid = self.row(text='HIMMEL-9101 PR #9001: run the live proof: owed \u2192 proof by 2026-12-05')
+        rid = self.row(text='ACME-9101 PR #9001: run the live proof: owed \u2192 proof by 2026-12-05')
         self.close_pass(rid)
         r = self.check()
         self.assertEqual((r.returncode, r.stderr), (0, ''))
@@ -297,7 +297,7 @@ class Check(Fixture):
         self.raw(proof_wake=wake)
         r = self.check()
         self.assertEqual(r.returncode, 12)
-        self.assertIn('BLOCKING o1 HIMMEL-9101', r.stderr)
+        self.assertIn('BLOCKING o1 ACME-9101', r.stderr)
 
     def test_now_blocks(self):
         rid = self.row()
@@ -333,7 +333,7 @@ class Check(Fixture):
         self.row(pr=9002, text='another merge owes this')
         r = self.check()
         self.assertEqual(r.returncode, 0)
-        self.assertIn('ALSO-OPEN o1 HIMMEL-9101', r.stderr)
+        self.assertIn('ALSO-OPEN o1 ACME-9101', r.stderr)
 
     def test_prose_unowned_id_blocks(self):
         rid = self.row()
@@ -365,7 +365,7 @@ class Check(Fixture):
         r = self.check(pull=True)
         self.assertEqual(r.returncode, 12)
         self.assertNotIn('not in the ledger', r.stderr)
-        self.assertIn('BLOCKING o1 HIMMEL-9101', r.stderr)
+        self.assertIn('BLOCKING o1 ACME-9101', r.stderr)
         self.close_pass('o1')
         self.assertEqual(self.check(pull=True).returncode, 0)
 
@@ -400,7 +400,7 @@ class Check(Fixture):
 
     def test_worker_identity_resume_and_leg(self):
         self.row()
-        for name in ('HIMMEL-9101-N19101-fixture-2026-12-01-RESUME.md', 'HIMMEL-9101-leg7-2026-12-01.md'):
+        for name in ('ACME-9101-N19101-fixture-2026-12-01-RESUME.md', 'ACME-9101-leg7-2026-12-01.md'):
             with self.subTest(name=name):
                 doc = self.bucket / name
                 doc.write_text('## Results\n')
@@ -422,7 +422,7 @@ class Check(Fixture):
         self.assertEqual(self.wake('check', '--bucket', str(self.bucket), '--doc', str(self.doc)).returncode, 2, 'a missing --spool is a usage error')
 
     def test_check_no_pull_writes_nothing(self):
-        self.spool_put('HIMMEL-9101', 9001, [OWED])
+        self.spool_put('ACME-9101', 9001, [OWED])
         r = self.check()
         self.assertEqual(r.returncode, 12)
         self.assertIn('BLOCKING spool:', r.stderr)
@@ -432,7 +432,7 @@ class Check(Fixture):
         self.assertEqual(self.spool.read_bytes(), spool_before)
         pulled = self.check(pull=True)
         self.assertEqual(pulled.returncode, 12)
-        self.assertIn('BLOCKING o1 HIMMEL-9101', pulled.stderr)
+        self.assertIn('BLOCKING o1 ACME-9101', pulled.stderr)
 
 
 class OneRule(unittest.TestCase):

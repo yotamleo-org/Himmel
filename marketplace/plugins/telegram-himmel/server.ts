@@ -26,10 +26,7 @@ const ACCESS_FILE = join(STATE_DIR, 'access.json')
 const APPROVED_DIR = join(STATE_DIR, 'approved')
 const ENV_FILE = join(STATE_DIR, '.env')
 
-// Load ~/.claude/channels/telegram/.env into process.env. Real env wins.
-// Plugin-spawned servers don't get an env block — this is where the token lives.
 try {
-  // Token is a credential — lock to owner. No-op on Windows (would need ACLs).
   chmodSync(ENV_FILE, 0o600)
   for (const line of readFileSync(ENV_FILE, 'utf8').split('\n')) {
     const m = line.match(/^(\w+)=(.*)$/)
@@ -50,36 +47,14 @@ if (!TOKEN) {
 }
 const INBOX_DIR = join(STATE_DIR, 'inbox')
 const PID_FILE = join(STATE_DIR, 'bot.pid')
-// [telegram-himmel fork] Only the designated owner session polls getUpdates.
-// Telegram allows one poller per token; ungated polling lets any claude
-// session steal the slot. Set TELEGRAM_OWN_POLLER=1 in the owner launch.
 const OWN_POLLER = process.env.TELEGRAM_OWN_POLLER === '1'
 
-// Telegram allows exactly one getUpdates consumer per token. If a previous
-// session crashed (SIGKILL, terminal closed) its server.ts grandchild can
-// survive as an orphan and hold the slot forever, so every new session sees
-// 409 Conflict. Kill any stale holder before we start polling.
 mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 })
-// [telegram-himmel fork] Non-owners must neither reap the owner's poller nor
-// clobber bot.pid — both are owner-only acts.
 if (OWN_POLLER) {
   try {
     const stale = parseInt(readFileSync(PID_FILE, 'utf8'), 10)
     if (stale > 1 && stale !== process.pid) {
       process.kill(stale, 0)
-      // PID files race with OS PID recycling — verify the holder is actually a
-      // server.ts process before SIGTERM. Otherwise a recycled PID can point at
-      // our own bun-run wrapper (kills our stdin → immediate self-shutdown) or
-      // an unrelated user process.
-      // [telegram-himmel fork] `ps` does not exist on Windows, and Git Bash's
-      // MSYS ps cannot see native PIDs — execFileSync THROWS there (verified:
-      // it throws even for the caller's own live pid). Upstream's single
-      // try/catch swallows that and skips the kill entirely while bot.pid is
-      // still overwritten below, leaving the stale poller alive: two getUpdates
-      // consumers and the 409 storm this fork exists to prevent. So separate
-      // "ps disagreed" from "ps could not run" — only a ps that actually RAN
-      // may suppress the kill; an unusable ps falls back to the pre-0.0.7
-      // unconditional SIGTERM.
       let looksLikeServer = true
       try {
         const cmd = execFileSync('ps', ['-p', String(stale), '-o', 'args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
@@ -94,8 +69,6 @@ if (OWN_POLLER) {
   writeFileSync(PID_FILE, String(process.pid))
 }
 
-// Last-resort safety net — without these the process dies silently on any
-// unhandled promise rejection. With them it logs and keeps serving tools.
 process.on('unhandledRejection', err => {
   process.stderr.write(`telegram channel: unhandled rejection: ${err}\n`)
 })
@@ -103,10 +76,6 @@ process.on('uncaughtException', err => {
   process.stderr.write(`telegram channel: uncaught exception: ${err}\n`)
 })
 
-// Permission-reply spec from anthropics/claude-cli-internal
-// src/services/mcp/channelPermissions.ts — inlined (no CC repo dep).
-// 5 lowercase letters a-z minus 'l'. Case-insensitive for phone autocorrect.
-// Strict: no bare yes/no (conversational), no prefix/suffix chatter.
 const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
 const bot = new Bot(TOKEN)
@@ -131,7 +100,6 @@ type Access = {
   groups: Record<string, GroupPolicy>
   pending: Record<string, PendingEntry>
   mentionPatterns?: string[]
-  // delivery/UX config — optional, defaults live in the reply handler
   /** Emoji to react with on receipt. Empty string disables. Telegram only accepts its fixed whitelist. */
   ackReaction?: string
   /** Which chunks get Telegram's reply reference when reply_to is passed. Default: 'first'. 'off' = never thread. */
@@ -154,16 +122,12 @@ function defaultAccess(): Access {
 const MAX_CHUNK_LIMIT = 4096
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
-// reply's files param takes any path. .env is ~60 bytes and ships as a
-// document. Claude can already Read+paste file contents, so this isn't a new
-// exfil channel for arbitrary paths — but the server's own state is the one
-// thing Claude has no reason to ever send.
 function assertSendable(f: string): void {
   let real, stateReal: string
   try {
     real = realpathSync(f)
     stateReal = realpathSync(STATE_DIR)
-  } catch { return } // statSync will fail properly; or STATE_DIR absent → nothing to leak
+  } catch { return }
   const inbox = join(stateReal, 'inbox')
   if (real.startsWith(stateReal + sep) && !real.startsWith(inbox + sep)) {
     throw new Error(`refusing to send channel state: ${f}`)
@@ -195,9 +159,6 @@ function readAccessFile(): Access {
   }
 }
 
-// In static mode, access is snapshotted at boot and never re-read or written.
-// Pairing requires runtime mutation, so it's downgraded to allowlist with a
-// startup warning — handing out codes that never get approved would be worse.
 const BOOT_ACCESS: Access | null = STATIC
   ? (() => {
       const a = readAccessFile()
@@ -216,8 +177,6 @@ function loadAccess(): Access {
   return BOOT_ACCESS ?? readAccessFile()
 }
 
-// Outbound gate — reply/react/edit can only target chats the inbound gate
-// would deliver from. Telegram DM chat_id == user_id, so allowFrom covers DMs.
 function assertAllowedChat(chat_id: string): void {
   const access = loadAccess()
   if (access.allowFrom.includes(chat_id)) return
@@ -266,26 +225,23 @@ function gate(ctx: Context): GateResult {
     if (access.allowFrom.includes(senderId)) return { action: 'deliver', access }
     if (access.dmPolicy === 'allowlist') return { action: 'drop' }
 
-    // pairing mode — check for existing non-expired code for this sender
     for (const [code, p] of Object.entries(access.pending)) {
       if (p.senderId === senderId) {
-        // Reply twice max (initial + one reminder), then go silent.
         if ((p.replies ?? 1) >= 2) return { action: 'drop' }
         p.replies = (p.replies ?? 1) + 1
         saveAccess(access)
         return { action: 'pair', code, isResend: true }
       }
     }
-    // Cap pending at 3. Extra attempts are silently dropped.
     if (Object.keys(access.pending).length >= 3) return { action: 'drop' }
 
-    const code = randomBytes(3).toString('hex') // 6 hex chars
+    const code = randomBytes(3).toString('hex')
     const now = Date.now()
     access.pending[code] = {
       senderId,
       chatId: String(ctx.chat!.id),
       createdAt: now,
-      expiresAt: now + 60 * 60 * 1000, // 1h
+      expiresAt: now + 60 * 60 * 1000,
       replies: 1,
     }
     saveAccess(access)
@@ -310,7 +266,6 @@ function gate(ctx: Context): GateResult {
   return { action: 'drop' }
 }
 
-// Like gate() but for bot commands: no pairing side effects, just allow/drop.
 function dmCommandGate(ctx: Context): { access: Access; senderId: string } | null {
   if (ctx.chat?.type !== 'private') return null
   if (!ctx.from) return null
@@ -336,22 +291,16 @@ function isMentioned(ctx: Context, extraPatterns?: string[]): boolean {
     }
   }
 
-  // Reply to one of our messages counts as an implicit mention.
   if (ctx.message?.reply_to_message?.from?.username === botUsername) return true
 
   for (const pat of extraPatterns ?? []) {
     try {
       if (new RegExp(pat, 'i').test(text)) return true
     } catch {
-      // Invalid user-supplied regex — skip it.
     }
   }
   return false
 }
-
-// The /telegram:access skill drops a file at approved/<senderId> when it pairs
-// someone. Poll for it, send confirmation, clean up. For Telegram DMs,
-// chatId == senderId, so we can send directly without stashing chatId.
 
 function checkApprovals(): void {
   let files: string[]
@@ -368,7 +317,6 @@ function checkApprovals(): void {
       () => rmSync(file, { force: true }),
       err => {
         process.stderr.write(`telegram channel: failed to send approval confirm: ${err}\n`)
-        // Remove anyway — don't loop on a broken send.
         rmSync(file, { force: true })
       },
     )
@@ -377,9 +325,6 @@ function checkApprovals(): void {
 
 if (!STATIC) setInterval(checkApprovals, 5000).unref()
 
-// Telegram caps messages at 4096 chars. Split long replies, preferring
-// paragraph boundaries when chunkMode is 'newline'.
-
 function chunk(text: string, limit: number, mode: 'length' | 'newline'): string[] {
   if (text.length <= limit) return [text]
   const out: string[] = []
@@ -387,8 +332,6 @@ function chunk(text: string, limit: number, mode: 'length' | 'newline'): string[
   while (rest.length > limit) {
     let cut = limit
     if (mode === 'newline') {
-      // Prefer the last double-newline (paragraph), then single newline,
-      // then space. Fall back to hard cut.
       const para = rest.lastIndexOf('\n\n', limit)
       const line = rest.lastIndexOf('\n', limit)
       const space = rest.lastIndexOf(' ', limit)
@@ -401,8 +344,6 @@ function chunk(text: string, limit: number, mode: 'length' | 'newline'): string[
   return out
 }
 
-// .jpg/.jpeg/.png/.gif/.webp go as photos (Telegram compresses + shows inline);
-// everything else goes as documents (raw file, no compression).
 const PHOTO_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp'])
 
 const mcp = new Server(
@@ -412,11 +353,6 @@ const mcp = new Server(
       tools: {},
       experimental: {
         'claude/channel': {},
-        // Permission-relay opt-in (anthropics/claude-cli-internal#23061).
-        // Declaring this asserts we authenticate the replier — which we do:
-        // gate()/access.allowFrom already drops non-allowlisted senders before
-        // handleInbound runs. A server that can't authenticate the replier
-        // should NOT declare this.
         'claude/channel/permission': {},
       },
     },
@@ -434,13 +370,8 @@ const mcp = new Server(
   },
 )
 
-// Stores full permission details for "See more" expansion keyed by request_id.
 const pendingPermissions = new Map<string, { tool_name: string; description: string; input_preview: string }>()
 
-// Receive permission_request from CC → format → send to all allowlisted DMs.
-// Groups are intentionally excluded — the security thread resolution was
-// "single-user mode for official plugins." Anyone in access.allowFrom
-// already passed explicit pairing; group members haven't.
 mcp.setNotificationHandler(
   'notifications/claude/channel/permission_request',
   {
@@ -590,8 +521,6 @@ mcp.setRequestHandler('tools/call', async req => {
           )
         }
 
-        // Files go as separate messages (Telegram doesn't mix text+file in one
-        // sendMessage call). Thread under reply_to if present.
         for (const f of files) {
           const ext = extname(f).toLowerCase()
           const input = new InputFile(f)
@@ -628,8 +557,6 @@ mcp.setRequestHandler('tools/call', async req => {
         const res = await fetch(url)
         if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`)
         const buf = Buffer.from(await res.arrayBuffer())
-        // file_path is from Telegram (trusted), but strip to safe chars anyway
-        // so nothing downstream can be tricked by an unexpected extension.
         const rawExt = file.file_path.includes('.') ? file.file_path.split('.').pop()! : 'bin'
         const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '') || 'bin'
         const uniqueId = (file.file_unique_id ?? '').replace(/[^a-zA-Z0-9_-]/g, '') || 'dl'
@@ -668,9 +595,6 @@ mcp.setRequestHandler('tools/call', async req => {
 
 await mcp.connect(new StdioServerTransport())
 
-// When Claude Code closes the MCP connection, stdin gets EOF. Without this
-// the bot keeps polling forever as a zombie, holding the token and blocking
-// the next session with 409 Conflict.
 let shuttingDown = false
 function shutdown(): void {
   if (shuttingDown) return
@@ -679,8 +603,6 @@ function shutdown(): void {
   try {
     if (parseInt(readFileSync(PID_FILE, 'utf8'), 10) === process.pid) rmSync(PID_FILE)
   } catch {}
-  // bot.stop() signals the poll loop to end; the current getUpdates request
-  // may take up to its long-poll timeout to return. Force-exit after 2s.
   setTimeout(() => process.exit(0), 2000)
   void Promise.resolve(bot.stop()).finally(() => process.exit(0))
 }
@@ -690,20 +612,9 @@ process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 process.on('SIGHUP', shutdown)
 
-// Orphan watchdog: belt-and-suspenders for the stdin 'end'/'close' handlers
-// above. Stdin is the MCP transport pipe inherited straight from the CLI; the
-// kernel closes it on any CLI death (clean, crash, SIGKILL, OOM) regardless of
-// intermediate wrappers. A ppid-change check used to live here but it
-// false-fires when the bun-run/shell wrapper exits or execs during normal
-// startup and we get reparented to init.
 setInterval(() => {
   if (process.stdin.destroyed || process.stdin.readableEnded) shutdown()
 }, 5000).unref()
-
-// Commands are DM-only. Responding in groups would: (1) leak pairing codes via
-// /status to other group members, (2) confirm bot presence in non-allowlisted
-// groups, (3) spam channels the operator never approved. Silent drop matches
-// the gate's behavior for unrecognized groups.
 
 bot.command('start', async ctx => {
   if (!dmCommandGate(ctx)) return
@@ -749,9 +660,6 @@ bot.command('status', async ctx => {
   await ctx.reply(`Not paired. Send me a message to get a pairing code.`)
 })
 
-// Inline-button handler for permission requests. Callback data is
-// `perm:allow:<id>`, `perm:deny:<id>`, or `perm:more:<id>`.
-// Security mirrors the text-reply path: allowFrom must contain the sender.
 bot.on('callback_query:data', async ctx => {
   const data = ctx.callbackQuery.data
   const m = /^perm:(allow|deny|more):([a-km-z]{5})$/.exec(data)
@@ -800,8 +708,6 @@ bot.on('callback_query:data', async ctx => {
   pendingPermissions.delete(request_id)
   const label = behavior === 'allow' ? '✅ Allowed' : '❌ Denied'
   await ctx.answerCallbackQuery({ text: label }).catch(() => {})
-  // Replace buttons with the outcome so the same request can't be answered
-  // twice and the chat history shows what was chosen.
   const msg = ctx.callbackQuery.message
   if (msg && 'text' in msg && msg.text) {
     await ctx.editMessageText(`${msg.text}\n\n${label}`).catch(() => {})
@@ -814,10 +720,7 @@ bot.on('message:text', async ctx => {
 
 bot.on('message:photo', async ctx => {
   const caption = ctx.message.caption ?? '(photo)'
-  // Defer download until after the gate approves — any user can send photos,
-  // and we don't want to burn API quota or fill the inbox for dropped messages.
   await handleInbound(ctx, caption, async () => {
-    // Largest size is last in the array.
     const photos = ctx.message.photo
     const best = photos[photos.length - 1]
     try {
@@ -914,9 +817,6 @@ type AttachmentMeta = {
   name?: string
 }
 
-// Filenames and titles are uploader-controlled. They land inside the <channel>
-// notification — delimiter chars would let the uploader break out of the tag
-// or forge a second meta entry.
 function safeName(s: string | undefined): string | undefined {
   return s?.replace(/[<>\[\]\r\n;]/g, '_')
 }
@@ -944,10 +844,6 @@ async function handleInbound(
   const chat_id = String(ctx.chat!.id)
   const msgId = ctx.message?.message_id
 
-  // Permission-reply intercept: if this looks like "yes xxxxx" for a
-  // pending permission request, emit the structured event instead of
-  // relaying as chat. The sender is already gate()-approved at this point
-  // (non-allowlisted senders were dropped above), so we trust the reply.
   const permMatch = PERMISSION_REPLY_RE.exec(text)
   if (permMatch) {
     void mcp.notification({
@@ -966,12 +862,8 @@ async function handleInbound(
     return
   }
 
-  // Typing indicator — signals "processing" until we reply (or ~5s elapses).
   void bot.api.sendChatAction(chat_id, 'typing').catch(() => {})
 
-  // Ack reaction — lets the user know we're processing. Fire-and-forget.
-  // Telegram only accepts a fixed emoji whitelist — if the user configures
-  // something outside that set the API rejects it and we swallow.
   if (access.ackReaction && msgId != null) {
     void bot.api
       .setMessageReaction(chat_id, msgId, [
@@ -982,8 +874,6 @@ async function handleInbound(
 
   const imagePath = downloadImage ? await downloadImage() : undefined
 
-  // image_path goes in meta only — an in-content "[image attached — read: PATH]"
-  // annotation is forgeable by any allowlisted sender typing that string.
   mcp.notification({
     method: 'notifications/claude/channel',
     params: {
@@ -1009,20 +899,10 @@ async function handleInbound(
   })
 }
 
-// Without this, any throw in a message handler stops polling permanently
-// (grammy's default error handler calls bot.stop() and rethrows).
 bot.catch(err => {
   process.stderr.write(`telegram channel: handler error (polling continues): ${err.error}\n`)
 })
 
-// Retry polling with backoff on any error. Previously only 409 was retried —
-// a single ETIMEDOUT/ECONNRESET/DNS failure rejected bot.start(), the catch
-// returned, and polling stopped permanently while the process stayed alive
-// (MCP stdin keeps it running). Outbound tools kept working but the bot was
-// deaf to inbound messages until a full restart.
-// [telegram-himmel fork] Poll only as the owner. Non-owner sessions keep
-// every outbound tool (reply/react via bot.api) but never start getUpdates,
-// so they cannot take the single poll slot.
 if (!OWN_POLLER) {
   process.stderr.write('telegram channel: poller disabled (not owner; set TELEGRAM_OWN_POLLER=1)\n')
 } else void (async () => {
@@ -1043,10 +923,9 @@ if (!OWN_POLLER) {
           ).catch(() => {})
         },
       })
-      return // bot.stop() was called — clean exit from the loop
+      return
     } catch (err) {
       if (shuttingDown) return
-      // bot.stop() mid-setup rejects with grammy's "Aborted delay" — expected, not an error.
       if (err instanceof Error && err.message === 'Aborted delay') return
       const is409 = err instanceof GrammyError && err.error_code === 409
       if (is409 && attempt >= 8) {

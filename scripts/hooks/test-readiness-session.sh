@@ -41,7 +41,6 @@ tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 XDG="$tmp/xdg"; HD="$tmp/hd"; FAKEHOME="$tmp/home"
 mkdir -p "$HD/u/r" "$FAKEHOME/.claude"; mkdir -m 700 "$XDG"
-# pin every queue-lock input to this scratch root; nothing ambient may reach the real queue
 unset QUEUE_LOCK_SESSION_SCOPE QUEUE_LOCK_ON_BEHALF QUEUE_LOCK_FORCE_RELEASE QUEUE_LOCK_TAKEOVER CLAUDE_CODE_SESSION_ID HANDOVER_DIR XDG_RUNTIME_DIR CLAUDE_CONFIG_DIR 2>/dev/null || true
 
 fails=0
@@ -49,9 +48,6 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 modeof() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 uuid() { cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr 'A-F' 'a-f'; }
 qenv() { env -i PATH="$PATH" HOME="$FAKEHOME" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" "$@"; }
-# The environment a session hook runs under: CLAUDE_PROJECT_DIR is the project root (Claude Code exports it to a hook; the
-# adapter exports its own checkout's root to the child it runs). PROJ_ENV overrides it for ONE call: __unset__ (not
-# exported at all), __empty__ (exported empty), or any other value verbatim.
 penv() {
   case "${PROJ_ENV-}" in
     '') env -i CLAUDE_PROJECT_DIR="$PROJ" "$@" ;;
@@ -63,10 +59,8 @@ penv() {
 henv() { penv PATH="$PATH" HOME="$FAKEHOME" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" "$@"; }
 ql_status() { qenv bash "$QL" status "$1" 2>/dev/null | tail -n 1; }
 ql_owner() { jq -r .session "$(find "$HD/.locks/queue" -maxdepth 1 -name "*$(basename "$1" .md | tr -c 'A-Za-z0-9_\n-' '-')*.lock" | head -n 1)/owner.json" 2>/dev/null; }
-# The cleanup verb returns at once and a detached copy does the release, so a row waits for the effect it asserts with a bounded
-# poll (every 0.1 s, never a fixed sleep); CLEAN_WAIT is the upper bound for the success and the failure case alike.
 CLEAN_WAIT=20
-poll() { # <seconds> <command...>: succeeds as soon as the command does, fails when the time is up
+poll() {
   local max=$(($1 * 10)) i=0; shift
   while ! "$@"; do i=$((i + 1)); [ "$i" -lt "$max" ] || return 1; sleep 0.1; done
 }
@@ -76,7 +70,6 @@ path_gone() { [ ! -e "$1" ]; }
 path_there() { [ -e "$1" ]; }
 
 n=0
-# mk_attempt: a launcher-shaped attempt (what headed-arm-worker.sh leaves) -> A_DOC A_SID A_DIR A_TOK
 mk_attempt() {
   n=$((n + 1))
   A_DOC="$HD/u/r/readiness-v1.$n.0.md"; printf -- '---\ndescription: fixture\n---\n' > "$A_DOC"
@@ -89,9 +82,6 @@ mk_attempt() {
   A_TOK="$(qenv env QUEUE_LOCK_ON_BEHALF=1 bash "$QL" acquire "$A_DOC" 2>/dev/null | sed -n 's/^release-token: `\(.*\)`$/\1/p' | tail -n 1)"
   printf '%s\n' "$A_TOK" > "$A_DIR/lease-token"; chmod 600 "$A_DIR/lease-token"
 }
-# startup <sid> [ENV=val ...] / cleanup <sid>: the hook, fed the hook JSON on stdin; H_OUT H_ERR H_RC
-# The payload carries the session's own transcript_path (what Claude Code sends): by default <home>/.claude/projects/p/<sid>.jsonl,
-# created here. H_TR=<path> sends exactly that path (not created); H_TR= (empty) sends no transcript_path at all.
 hook() {
   local verb="$1" sid="$2" tr payload; shift 2
   tr="$FAKEHOME/.claude/projects/p/$sid.jsonl"
@@ -100,12 +90,10 @@ hook() {
   printf '%s' "$payload" | henv "$@" bash "$HOOK" "$verb" > "$tmp/out" 2> "$tmp/err"; H_RC=$?
   H_OUT="$(cat "$tmp/out")"; H_ERR="$(cat "$tmp/err")"
 }
-# adapter <verb> <dir>: what the adapter runs (no hook JSON, an environment of PATH, HOME and the checkout's CLAUDE_PROJECT_DIR)
 adapter() {
   penv PATH="$PATH" HOME="$FAKEHOME" bash "$HOOK" "$@" > "$tmp/out" 2> "$tmp/err"; H_RC=$?
   H_OUT="$(cat "$tmp/out")"; H_ERR="$(cat "$tmp/err")"
 }
-# drop_registration <doc> <both|sidecar>: lose this doc's registration (and only its) from the scope token directory
 drop_registration() {
   local sc
   while IFS= read -r sc; do
@@ -117,7 +105,7 @@ drop_registration() {
 }
 confirmed() { [ -f "$A_DIR/confirmation.json" ] && echo yes || echo no; }
 scope_files() { find "$XDG/himmel-queue-lock" -type f 2>/dev/null | wc -l | tr -d ' '; }
-no_leak() { # no_leak <label> : the token is in no captured output
+no_leak() {
   local hit=no
   grep -qF -- "$A_TOK" "$tmp/out" "$tmp/err" 2>/dev/null && hit=yes
   check "$1: the token reaches neither stdout nor stderr" "$hit" "no"
@@ -151,8 +139,7 @@ check "a. a repeated startup (resume, compaction) is a silent no-op that leaves 
 check "a. ... and registers nothing twice" "$(scope_files)" "2"
 GOOD_DIR="$A_DIR"; GOOD_DOC="$A_DOC"
 
-# --- b. every wrong shape publishes nothing and leaves the lease and transport exactly as the launcher left them
-refused() { # refused <label> : no confirmation, the lease still held by the transported token, transport untouched
+refused() {
   check "b. $1: exits 0 (a hook never blocks)" "$H_RC" "0"
   check "b. $1: stdout stays empty" "$H_OUT" ""
   check "b. $1: no confirmation is published" "$(confirmed)" "no"
@@ -198,7 +185,6 @@ for mut in '.lane = "claudex"' '.schema = "other"' '.doc = "relative.md"' '.doc 
 done
 mk_attempt; printf '%s\n' "somebody-elses-token" > "$A_DIR/lease-token"; hook startup "$A_SID"
 check "b. a transport token that is not the holder's: reason" "$H_ERR" "readiness-session: adopt-refused"; refused "a transport token that is not the holder's"
-# the lease changed hands between the launch and the session start (a successor holds it now)
 mk_attempt; qenv bash "$QL" release "$A_DOC" "$A_TOK" >/dev/null 2>&1; qenv bash "$QL" acquire "$A_DOC" succ-token-b1 >/dev/null 2>&1
 hook startup "$A_SID"
 check "b. a lease that changed hands: reason" "$H_ERR" "readiness-session: adopt-refused"
@@ -263,8 +249,7 @@ hook bogus "$(uuid)"; check "d. an unknown verb is a usage error" "$H_RC" "2"
 lv_field() { sed -n "s/^$2=//p" "$(lockdir_of "$1")/liveness" 2>/dev/null | head -n 1; }
 # shellcheck disable=SC2016  # the literal $1 belongs to the inner bash, which sources the real queue-lock.sh and asks it for its own host name
 lv_hostname() { qenv bash -c '. "$1" >/dev/null 2>&1; _ql_hostname' x "$QL"; }
-# an unadopted attempt must stay exactly as the launcher left it: no confirmation, the same holder, nothing registered, no marker
-not_adopted() { # not_adopted <label> <registered-files-before>
+not_adopted() {
   check "f. $1: no confirmation is published" "$(confirmed)" "no"
   check "f. $1: the lease still belongs to the transported token, and its transport is kept" "$(ql_owner "$A_DOC"):$([ -e "$A_DIR/lease-token" ] && echo kept)" "$A_TOK:kept"
   check "f. $1: nothing was registered for the attempt's scope" "$(scope_files)" "$2"
@@ -273,7 +258,6 @@ not_adopted() { # not_adopted <label> <registered-files-before>
   adapter verify "$A_DIR"; check "f. $1: verify refuses" "$H_RC" "1"
 }
 mkdir -p "$FAKEHOME/.claude/projects/p"
-# the positive control: NO CLAUDE_CODE_SESSION_ID, NO CLAUDE_CONFIG_DIR - the payload alone drives the session identity and the liveness marker
 mk_attempt; before="$(scope_files)"
 hook startup "$A_SID"
 check "f. env unset: startup exits 0, silent" "$H_RC:$H_OUT:$H_ERR" "0::"
@@ -281,11 +265,9 @@ check "f. env unset: the confirmation is published" "$(confirmed)" "yes"
 check "f. env unset: the adopted lease's liveness marker names this host and the PAYLOAD's transcript" \
   "$(lv_field "$A_DOC" host):$(lv_field "$A_DOC" transcript)" "$(lv_hostname):$FAKEHOME/.claude/projects/p/$A_SID.jsonl"
 adapter verify "$A_DIR"; check "f. env unset: verify succeeds" "$H_RC:$H_OUT:$H_ERR" "0::"
-# an ambient CLAUDE_CODE_SESSION_ID / CLAUDE_CONFIG_DIR that would find ANOTHER transcript never decides the marker
 mk_attempt; mkdir -p "$tmp/decoy/projects/q"; : > "$tmp/decoy/projects/q/$A_SID.jsonl"
 hook startup "$A_SID" CLAUDE_CODE_SESSION_ID="$A_SID" CLAUDE_CONFIG_DIR="$tmp/decoy"
 check "f. an ambient config dir holding a decoy transcript: the marker still names the payload's transcript" "$(lv_field "$A_DOC" transcript)" "$FAKEHOME/.claude/projects/p/$A_SID.jsonl"
-# no valid transcript in the payload: nothing is adopted, registered or published (the unadopted transport stays for SessionEnd)
 mk_attempt; before="$(scope_files)"; H_TR='' hook startup "$A_SID"
 check "f. a payload with no transcript_path: reason" "$H_ERR" "readiness-session: no-transcript"; not_adopted "a payload with no transcript_path" "$before"
 mk_attempt; before="$(scope_files)"; H_TR="$tmp/never-written/$A_SID.jsonl" hook startup "$A_SID"
@@ -345,12 +327,9 @@ hook startup "$A_SID"
 check "f. ... and a healthy repeat startup adopts" "$H_RC:$H_ERR:$(confirmed):$([ -e "$A_DIR/lease-token" ] && echo present || echo gone)" "0::yes:gone"
 adapter verify "$A_DIR"; check "f. ... and verify then succeeds" "$H_RC" "0"
 
-# --- g. the queue library is a STATIC source bound to the startup config by equality, and the registered hook commands
-#        adopt and release through the REAL recorder and runner (cycle 5 review F1)
 PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops"
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
-# the walk the runner makes: the files the script sources (transitively) and every source statement it could not resolve
-closure_of() { # <root> <rel script> -> {"files":[...],"unresolved":[...]}
+closure_of() {
   node -e '
 const m = require(process.argv[1]); const path = require("path");
 const root = process.argv[2]; const seen = new Set(); const queue = [process.argv[3]]; const bad = [];
@@ -366,22 +345,17 @@ console.log(JSON.stringify({ files: [...seen].sort(), unresolved: bad }));
 CLO="$(closure_of "$REPO_ROOT" scripts/hooks/readiness-session.sh)"
 check "g. the session script's whole sourced closure resolves statically (no source statement the integrity walk cannot turn into a file)" "$(printf '%s' "$CLO" | jq -c '.unresolved' 2>/dev/null || echo "$CLO")" "[]"
 check "g. the one handover library it sources is the real queue-lock.sh" "$(printf '%s' "$CLO" | jq -c '[.files[] | select(startswith("scripts/handover/"))]' 2>/dev/null || echo "$CLO")" '["scripts/handover/queue-lock.sh"]'
-# the control: the old dynamic spelling is exactly what the walk refuses, so the two rows above discriminate
 mkdir -p "$tmp/wroot/scripts/hooks" "$tmp/wroot/scripts/lib"
-# the two libraries the cleanup verb sources resolve in this root, so only the queue library statements are in question
 cp -p "$REPO_ROOT/scripts/lib/detach.sh" "$REPO_ROOT/scripts/lib/timeout-bin.sh" "$tmp/wroot/scripts/lib/"
 # shellcheck disable=SC2016  # the sed program is literal text: the variable names are the file's own spelling
 sed 's/\. "\$RS_QL_LIB"/. "$RS_QL"/' "$HOOK" > "$tmp/wroot/scripts/hooks/readiness-session.sh"
 check "g. control: sourcing the startup-bound variable instead is unresolved in all three statements" "$(closure_of "$tmp/wroot" scripts/hooks/readiness-session.sh | jq -c '.unresolved | length' 2>/dev/null || echo broken)" "3"
-# the plugin copy is walked at its OWN location: its library resolves through CLAUDE_PROJECT_DIR to the same project file
 PCLO="$(closure_of "$REPO_ROOT" marketplace/plugins/himmel-ops/scripts/readiness-session.sh)"
 check "g. the plugin copy's whole sourced closure resolves statically too, to the same one handover library" "$(printf '%s' "$PCLO" | jq -c '[.unresolved, [.files[] | select(startswith("scripts/handover/"))]]' 2>/dev/null || echo "$PCLO")" '[[],["scripts/handover/queue-lock.sh"]]'
-# the control: a prefix the walk does not model (any variable other than the project root) leaves the library unresolved
 # shellcheck disable=SC2016  # the sed program is literal text: the variable names are the file's own spelling
 sed 's#^RS_QL_LIB="\${CLAUDE_PROJECT_DIR:-}/scripts#RS_QL_LIB="${RS_PROJECT_ROOT:-}/scripts#' "$HOOK" > "$tmp/wroot/scripts/hooks/readiness-session.sh"
 check "g. control: a library prefix that is not the project root is unresolved in all three statements" "$(closure_of "$tmp/wroot" scripts/hooks/readiness-session.sh | jq -c '.unresolved | length' 2>/dev/null || echo broken)" "3"
 
-# a startup queue_lock that is not the sourced library never runs: the equality check refuses it before any source
 mkdir -p "$tmp/decoy"; printf 'touch "%s"\n' "$tmp/decoy-sourced" > "$tmp/decoy/queue-lock.sh"
 decoy_untouched() { [ -e "$tmp/decoy-sourced" ] && echo sourced || echo untouched; }
 mk_attempt; jq --arg q "$tmp/decoy/queue-lock.sh" '.queue_lock = $q' "$A_DIR/startup.json" > "$tmp/t.json" && cat "$tmp/t.json" > "$A_DIR/startup.json"
@@ -397,13 +371,11 @@ check "g. an adopted attempt whose startup queue_lock was swapped for another fi
 adapter finish "$A_DIR"
 check "g. ... finish refuses too, the lease is kept and the decoy is never sourced" "$H_RC:$(ql_owner "$A_DOC"):$(decoy_untouched)" "1:$A_TOK:untouched"
 
-# the registered commands, through the real recorder and runner, on a real project repository holding the real script
 START_CMD="$(jq -r '[.hooks.SessionStart[].hooks[].command | select(contains("scripts/hooks/readiness-session.sh") and endswith(" startup"))] | if length == 1 then .[0] else "" end' "$HOOKS_JSON")"
 END_CMD="$(jq -r '[.hooks.SessionEnd[].hooks[].command | select(contains("scripts/hooks/readiness-session.sh") and endswith(" cleanup"))] | if length == 1 then .[0] else "" end' "$HOOKS_JSON")"
 check "g. the normal plugin inventory registers exactly one startup (SessionStart) and one cleanup (SessionEnd) command, each with its verb" "$([ -n "$START_CMD" ] && [ -n "$END_CMD" ] && echo both || echo missing)" "both"
 GP="$tmp/gproj"; GREC="$tmp/grec"
 gg() { git -C "$GP" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false "$@"; }
-# g_project [sed-expression]: a fresh project repo (own origin, published anchor) holding the real script's sourced closure
 g_project() {
   rm -rf "$GP" "$tmp/gorigin.git" "$GREC"; mkdir -p "$GP" "$GREC"
   git init -q -b main "$GP" && git init -q --bare -b main "$tmp/gorigin.git" && gg remote add origin "$tmp/gorigin.git" || return 1
@@ -415,14 +387,13 @@ g_project() {
   gg add -A && gg commit -q -m fixture && gg push -q origin main:refs/heads/main && gg fetch -q origin
 }
 g_record() { printf '{"session_id":"%s","hook_event_name":"SessionStart"}' "$1" | env -i PATH="$PATH" HOME="$FAKEHOME" CLAUDE_PROJECT_DIR="$GP" HIMMEL_HOOK_INTEGRITY_DIR="$GREC" bash "$HERE/record-hook-integrity.sh" > /dev/null 2>&1; }
-g_run() { # <command> <session id> <event>: the registered command exactly as Claude Code runs it (sh -c), payload on stdin
+g_run() {
   local tr="$FAKEHOME/.claude/projects/p/$2.jsonl" payload
   mkdir -p "$FAKEHOME/.claude/projects/p"; : > "$tr"
   payload="$(jq -cn --arg sid "$2" --arg tr "$tr" --arg ev "$3" '{session_id:$sid,hook_event_name:$ev,source:"startup",transcript_path:$tr}')"
   env -i PATH="$PATH" HOME="$FAKEHOME" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$GP" HIMMEL_HOOK_INTEGRITY_DIR="$GREC" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" HIMMEL_READINESS=1 sh -c "$1" <<< "$payload" > "$tmp/out" 2> "$tmp/err"; H_RC=$?
   H_OUT="$(cat "$tmp/out")"; H_ERR="$(cat "$tmp/err")"
 }
-# g_attempt: a launcher-shaped attempt whose startup queue_lock is THIS project's queue-lock.sh, recorded for its session id
 g_attempt() { QL_REAL="$QL"; QL="$GP/scripts/handover/queue-lock.sh"; mk_attempt; QL="$QL_REAL"; g_record "$A_SID"; }
 if g_project; then
   g_attempt
@@ -446,7 +417,6 @@ if g_project; then
 else
   check "g. setup: the project fixture could not be built" "unavailable" "available"
 fi
-# unresolvable: the old dynamic spelling is denied by the real runner before the script runs
 # shellcheck disable=SC2016  # the sed program is literal text: the variable names are the file's own spelling
 if g_project 's/\. "\$RS_QL_LIB"/. "$RS_QL"/'; then
   g_attempt; g_run "$START_CMD" "$A_SID" SessionStart
@@ -463,16 +433,12 @@ else
   check "g. setup: the refusal fixture could not be built" "unavailable" "available"
 fi
 
-# --- h. the queue library is bound to CLAUDE_PROJECT_DIR (cycle 5 recheck R2-1): the registered project layout AND the plugin
-#        copy's own layout adopt, verify, finish and clean up; a missing, empty, relative, wrong or decoy project directory
-#        refuses and the decoy library is never sourced
 with_hook() { local saved="$HOOK" rc; HOOK="$1"; shift; "$@"; rc=$?; HOOK="$saved"; return "$rc"; }
 mkdir -p "$tmp/dproj/scripts/handover" "$tmp/emptyproj"; printf 'touch "%s"\n' "$tmp/decoy-sourced" > "$tmp/dproj/scripts/handover/queue-lock.sh"
 ln -s "$REPO_ROOT" "$tmp/projlink"
 h_good() { mk_attempt; hook startup "$A_SID" CLAUDE_CODE_SESSION_ID="$A_SID"; check "h. setup: a good adoption" "$(confirmed)" "yes"; }
 for tool_label in project plugin; do
   tool="$HOOK"; [ "$tool_label" = plugin ] && tool="$PLUGIN_COPY"
-  # the layout adopts, verifies, finishes and cleans up (the plugin copy has no ../handover sibling; the project root supplies the library)
   mk_attempt; with_hook "$tool" hook startup "$A_SID" CLAUDE_CODE_SESSION_ID="$A_SID"
   check "h. $tool_label layout: startup adopts: exit 0, silent, the confirmation published, the transport gone" "$H_RC:$H_OUT:$H_ERR:$(confirmed):$([ -e "$A_DIR/lease-token" ] && echo present || echo gone)" "0:::yes:gone"
   no_leak "h. $tool_label layout startup"
@@ -512,8 +478,6 @@ for tool_label in project plugin; do
   done
 done
 
-# --- i. cleanup is a SessionEnd hook: it returns inside the declared budget, a detached copy releases afterwards under a bound,
-#        and a cleanup that is stopped leaves the lease and the attempt directory where a chief can see them
 DECLARED="$(jq -r '[.hooks.SessionEnd[].hooks[] | select(.command | endswith(" cleanup")) | .timeout] | .[0]' "$HOOKS_JSON")"
 check "i. the registered cleanup declares the 3 s budget of the other SessionEnd hooks" "$DECLARED" "3"
 good_attempt
@@ -522,12 +486,10 @@ check "i. cleanup returns inside the declared budget while its release still wai
 check "i. ... the lease is still held and the attempt directory still there when it returns" "$(ql_owner "$A_DOC"):$(ql_status "$A_DOC"):$([ -e "$A_DIR" ] && echo present || echo gone)" "$A_TOK:status: FRESH:present"
 poll "$CLEAN_WAIT" path_gone "$A_DIR"
 check "i. ... and the detached copy releases the lease shortly after and removes the directory" "$(ql_status "$A_DOC"):$([ -e "$A_DIR" ] && echo present || echo gone)" "free:gone"
-# a cleanup that its bound stops: the lease stays held, the directory stays, one line says why, and the chief's sweep lists the lease
 good_attempt; hook cleanup "$A_SID" READINESS_SESSION_TEST_DELAY=60 READINESS_SESSION_CLEANUP_BOUND_SECS=1; poll "$CLEAN_WAIT" path_there "$A_DIR/cleanup-failed"
 check "i. a cleanup stopped by its bound leaves the lease held, the confirmation in place and one line saying so" "$(ql_owner "$A_DOC"):$(ql_status "$A_DOC"):$([ -e "$A_DIR/confirmation.json" ] && echo kept || echo lost):$(wc -l < "$A_DIR/cleanup-failed" 2>/dev/null | tr -d ' '):$(grep -c 'did not finish within 1s and was stopped' "$A_DIR/cleanup-failed" 2>/dev/null)" "$A_TOK:status: FRESH:kept:1:1"
 check "i. ... and queue-lock.sh status --sweep (the chief's LOCKS check) lists that lease" "$(qenv bash "$QL" status --sweep "$HD" 2>/dev/null | grep -cF -- "session=$A_TOK ")" "1"
 qenv bash "$QL" release "$A_DOC" "$A_TOK" >/dev/null 2>&1
-# Codex: a plugin hook has CLAUDE_PLUGIN_ROOT and no CLAUDE_PROJECT_DIR, so the registered entry exits without touching the script
 good_attempt
 cx_payload="$(jq -cn --arg sid "$A_SID" '{session_id:$sid,hook_event_name:"SessionEnd",reason:"other"}')"
 cx_t0="$(date +%s)"

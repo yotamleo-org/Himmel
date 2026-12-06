@@ -22,24 +22,19 @@ WORKFLOW="$ROOT/.github/workflows/release.yml"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "PASS  $1"; }
 bad() { fail=$((fail+1)); echo "FAIL  $1"; [ -n "${2:-}" ] && printf '      %s\n' "$2"; }
-check() { # check <label> <command...> -- passes when the command exits 0
+check() {
   local label="$1"; shift
   if "$@" >/dev/null 2>&1; then ok "$label"; else bad "$label"; fi
 }
-check_not() { # check_not <label> <command...> -- passes when the command exits NON-zero
+check_not() {
   local label="$1"; shift
   if "$@" >/dev/null 2>&1; then bad "$label (expected failure, got success)"; else ok "$label"; fi
 }
 
-# Fixture must not inherit an outer git context (a worker runs inside a worktree).
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-buildtb-test.XXXXXX")" || { echo "cannot create a scratch dir" >&2; exit 1; }
 trap 'rm -rf "$tmp"; [ -z "${srv:-}" ] || kill "$srv" 2>/dev/null' EXIT
 
-# A registry that accepts the connection and never answers -- what an npm outage looks
-# like to npm 10 (CI's npm), whose install/ci/prune wait on an audit request to the
-# registry for minutes even when every dependency is a local file: one. Every npm call
-# below goes through it; the fetch bounds keep a regression to seconds, not the 600 s cap.
 python3 - "$tmp/port" <<'PY' &
 import socket, sys
 s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(16)
@@ -54,7 +49,6 @@ for _ in $(seq 1 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
 port="$(cat "$tmp/port")"
 export npm_config_registry="http://127.0.0.1:$port/" npm_config_fetch_retries=0 npm_config_fetch_timeout=5000
 
-# --- fixture: a tiny git repo shaped like himmel's build surface -------------
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/jira" "$fx/scripts/fxdep" "$fx/scripts/lib" "$fx/archive/old"
 echo "1.2.3" > "$fx/VERSION"
@@ -68,9 +62,6 @@ cat > "$fx/scripts/jira/package.json" <<'EOF'
   "scripts": { "build": "mkdir -p dist && echo 'console.log(1)' > dist/index.js" }
 }
 EOF
-# A real (offline, file:) runtime dependency, so `npm prune --omit=dev` leaves a
-# node_modules/ behind -- a zero-dependency fixture would prune it away and make
-# the "node_modules is in the tarball" assertion depend on a shim.
 echo '{ "name": "fx-dep", "version": "0.0.0" }' > "$fx/scripts/fxdep/package.json"
 printf 'dist/\nnode_modules/\n' > "$fx/.gitignore"
 ( cd "$fx/scripts/jira" && npm install --package-lock-only --silent --offline --no-audit --no-fund ) >/dev/null 2>&1
@@ -81,7 +72,6 @@ git -C "$fx" rev-parse HEAD >/dev/null 2>&1 || { echo "FAIL  fixture repo could 
 
 export RELEASE_NODE_PKGS="scripts/jira"
 
-# --- T1: a full build emits both assets, and the published-style check passes --
 out="$tmp/out"
 bash "$BUILD" --version 1.2.3 --src "$fx" --out "$out" >"$tmp/build.log" 2>&1
 rc=$?
@@ -93,13 +83,10 @@ check "emits himmel-<v>-linux.tar.gz.sha256" test -s "$sum"
 check "asset paths are printed on stdout (both)" \
   bash -c "grep -Fq 'himmel-1.2.3-linux.tar.gz' '$tmp/build.log' && grep -Fq 'himmel-1.2.3-linux.tar.gz.sha256' '$tmp/build.log'"
 
-# The .sha256 names the BARE filename, so the adopter's one-liner works in the download dir.
 expect="$(cd "$out" && sha256sum himmel-1.2.3-linux.tar.gz)"
 [ "$(cat "$sum")" = "$expect" ] && ok ".sha256 is exactly 'sha256sum <bare filename>'" || bad ".sha256 format" "got: $(cat "$sum")"
 check "GREEN: matching pair verifies with the adopter one-liner" bash -c "cd '$out' && sha256sum -c himmel-1.2.3-linux.tar.gz.sha256"
 
-# RED: with the fetch bounds removed, a build must not wait on the registry.
-# On npm 10 an unflagged install/ci/prune sat on the silent registry past the CI cap.
 if [ -n "$_TIMEOUT_BIN" ]; then
   check "RED: the build does not wait on the registry (no fetch bounds, 20 s cap)" \
     env -u npm_config_fetch_retries -u npm_config_fetch_timeout npm_config_audit=true \
@@ -108,23 +95,18 @@ else
   echo "skip - build does not wait on the registry: no timeout binary"
 fi
 
-# --- T2: RED controls -- the same one-liner must FAIL when the cause varies ---
 bad_dir="$tmp/tampered"; mkdir -p "$bad_dir"
 cp "$sum" "$bad_dir/"
-# (a) flip one byte in the middle of the tarball, keep the published hash.
 python3 - "$tgz" "$bad_dir/himmel-1.2.3-linux.tar.gz" <<'PY'
 import sys
 b = bytearray(open(sys.argv[1], 'rb').read())
 b[len(b) // 2] ^= 0xFF
 open(sys.argv[2], 'wb').write(b)
 PY
-# A missing/failing python3 leaves no copy, and "sha256sum -c fails" would then be a
-# MISSING FILE, not a hash mismatch -- require a real, different, same-size copy first.
 check "the flipped-byte copy exists, differs and keeps its size" \
   bash -c "[ -s '$bad_dir/himmel-1.2.3-linux.tar.gz' ] && ! cmp -s '$tgz' '$bad_dir/himmel-1.2.3-linux.tar.gz' && [ \"\$(stat -c %s '$tgz' 2>/dev/null || stat -f %z '$tgz')\" = \"\$(stat -c %s '$bad_dir/himmel-1.2.3-linux.tar.gz' 2>/dev/null || stat -f %z '$bad_dir/himmel-1.2.3-linux.tar.gz')\" ]"
 check_not "RED: a tarball with one flipped byte FAILS sha256sum -c" \
   bash -c "cd '$bad_dir' && sha256sum -c himmel-1.2.3-linux.tar.gz.sha256"
-# (b) intact tarball, but a hash for different bytes.
 wrong_dir="$tmp/wronghash"; mkdir -p "$wrong_dir"
 cp "$tgz" "$wrong_dir/"
 printf '%s  himmel-1.2.3-linux.tar.gz\n' "$(printf 'not this file' | sha256sum | cut -d' ' -f1)" \
@@ -132,7 +114,6 @@ printf '%s  himmel-1.2.3-linux.tar.gz\n' "$(printf 'not this file' | sha256sum |
 check "the wrong-hash case holds the intact tarball" cmp -s "$tgz" "$wrong_dir/himmel-1.2.3-linux.tar.gz"
 check_not "RED: an intact tarball vs a wrong published hash FAILS sha256sum -c" \
   bash -c "cd '$wrong_dir' && sha256sum -c himmel-1.2.3-linux.tar.gz.sha256"
-# (c) truncated download.
 trunc_dir="$tmp/trunc"; mkdir -p "$trunc_dir"
 cp "$sum" "$trunc_dir/"
 head -c 100 "$tgz" > "$trunc_dir/himmel-1.2.3-linux.tar.gz"
@@ -140,12 +121,10 @@ check "the truncated copy exists and differs from the original" \
   bash -c "[ -s '$trunc_dir/himmel-1.2.3-linux.tar.gz' ] && ! cmp -s '$tgz' '$trunc_dir/himmel-1.2.3-linux.tar.gz'"
 check_not "RED: a truncated tarball FAILS sha256sum -c" \
   bash -c "cd '$trunc_dir' && sha256sum -c himmel-1.2.3-linux.tar.gz.sha256"
-# (d) the README chain must STOP at a failed verify: a `&&` chain never reaches tar.
 check_not "RED: verify-then-extract chain stops before tar on a bad hash" \
   bash -c "cd '$bad_dir' && sha256sum -c himmel-1.2.3-linux.tar.gz.sha256 && tar -xzf himmel-1.2.3-linux.tar.gz -C '$bad_dir'"
 [ ! -e "$bad_dir/himmel-1.2.3" ] && ok "RED: nothing was extracted after the failed verify" || bad "extraction happened after a failed verify"
 
-# --- T3: content -- pre-built, tracked-only, single top-level dir ------------
 list="$tmp/list.txt"
 tar -tzf "$tgz" > "$list"
 check "tree sits under one top-level himmel-<v>/ dir" bash -c "! grep -v '^himmel-1.2.3/' '$list' | grep -q ."  # pipefail-ok: the child bash -c does not set pipefail, and the listing is a few KiB
@@ -157,17 +136,14 @@ check_not "no .git directory in the tarball" grep -Eq '(^|/)\.git(/|$)' "$list"
 check "the archive/ control is tracked in the fixture" bash -c "git -C '$fx' ls-files --error-unmatch archive/old/feature.sh"
 check_not "the tracked archive/ tree is NOT in the tarball" grep -Fq 'himmel-1.2.3/archive/' "$list"
 
-# RED control for "build-complete": the same tree built with --no-build must LACK dist/.
 bash "$BUILD" --version 1.2.3 --src "$fx" --out "$tmp/out-nobuild" --no-build >/dev/null 2>&1 \
   && tar -tzf "$tmp/out-nobuild/himmel-1.2.3-linux.tar.gz" > "$tmp/list-nobuild.txt" 2>/dev/null
-# The absence assertion below is only meaningful against a control that really built.
 check "the --no-build control built and lists the tracked tree" grep -Fxq 'himmel-1.2.3/VERSION' "$tmp/list-nobuild.txt"
 check_not "RED: a --no-build tarball does NOT contain scripts/jira/dist/index.js" \
   grep -Fxq 'himmel-1.2.3/scripts/jira/dist/index.js' "$tmp/list-nobuild.txt"
 
-# --- T4: tracked-only -- a dirty working tree cannot leak into the artifact ---
-echo "SECRET=1" > "$fx/leak.env"                      # untracked
-echo "tampered" > "$fx/VERSION"                        # modified, uncommitted
+echo "SECRET=1" > "$fx/leak.env"
+echo "tampered" > "$fx/VERSION"
 bash "$BUILD" --version 1.2.4 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
   && tar -tzf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
 check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4/VERSION' "$tmp/list-dirty.txt"
@@ -176,7 +152,6 @@ check_not "untracked file is NOT packaged" grep -Fq 'leak.env' "$tmp/list-dirty.
   && ok "packages the COMMITTED VERSION, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
 git -C "$fx" checkout -q -- VERSION; rm -f "$fx/leak.env"
 
-# --- T5: argument / failure handling -----------------------------------------
 check_not "path-traversal version is rejected"  bash "$BUILD" --version ../evil --src "$fx" --out "$tmp/o1"
 check_not "empty invocation (no --version) is rejected" bash "$BUILD" --src "$fx" --out "$tmp/o2"
 [ ! -e "$tmp/o1/himmel-../evil-linux.tar.gz" ] && ok "rejected version wrote no asset" || bad "rejected version still wrote an asset"
@@ -184,9 +159,6 @@ check_not "non-git --src is rejected" bash "$BUILD" --version 1.2.3 --src "$tmp"
 check_not "a missing RELEASE_NODE_PKGS package fails the build (no silent skip)" \
   env RELEASE_NODE_PKGS="scripts/jira scripts/nope" bash "$BUILD" --version 1.2.3 --src "$fx" --out "$tmp/o4"
 
-# --- T6: the workflow publishes BOTH assets, on a tag, and verifies them -----
-# workflow_ok <file> -- 0 iff the release workflow is tag-triggered, runs the
-# builder, uploads BOTH assets and verifies the published pair.
 workflow_ok() {
   local f="$1" step
   grep -Eq "^[[:space:]]+tags:[[:space:]]*\[[[:space:]]*'v\*'[[:space:]]*\]" "$f" || return 1
@@ -205,7 +177,6 @@ check_not "workflow: does not run on pull_request" grep -Eq '^[[:space:]]*pull_r
 # shellcheck disable=SC2016  # the single quotes are deliberate: a literal ${{ to grep for
 check_not "workflow: no \${{ secrets.* }} interpolation (check-no-secrets rail)" grep -Fq '${{ secrets.' "$WORKFLOW"
 
-# RED controls -- mutate the workflow so the cause varies.
 mut="$tmp/mut"; mkdir -p "$mut"
 grep -v -- '-linux.tar.gz.sha256"' "$WORKFLOW" > "$mut/no-sha-upload.yml"
 check_not "RED: a workflow that uploads only the tarball (no .sha256) is rejected" workflow_ok "$mut/no-sha-upload.yml"
@@ -216,9 +187,6 @@ check_not "RED: a workflow triggered on a branch instead of a tag is rejected" w
 grep -v 'sha256sum -c' "$WORKFLOW" > "$mut/no-verify.yml"
 check_not "RED: a workflow that never verifies the published pair is rejected" workflow_ok "$mut/no-verify.yml"
 
-# --- T7: the release attests build provenance --------------
-# attest_ok <file> -- 0 iff the job attests the built tarball, holds the two
-# extra OIDC/attestation permissions, and verifies its own attestation.
 attest_ok() {
   local f="$1" jobperms
   grep -Eq 'uses: actions/attest-build-provenance@[0-9a-f]{40} # v4([. ]|$)' "$f" || return 1
@@ -230,7 +198,6 @@ attest_ok() {
 }
 check "workflow: attests build provenance, scoped permissions, verifies itself" attest_ok "$WORKFLOW"
 
-# RED controls -- mutate the workflow so the cause varies.
 grep -v 'actions/attest-build-provenance' "$WORKFLOW" > "$mut/no-attest.yml"
 check_not "RED: a workflow with no attest step is rejected" attest_ok "$mut/no-attest.yml"
 sed -E 's/(attest-build-provenance@[0-9a-f]{40}) # v4[0-9.]*/\1 # v3.0.0/' "$WORKFLOW" > "$mut/non-v4-pin.yml"
@@ -243,18 +210,11 @@ grep -v 'attestations: write' "$WORKFLOW" > "$mut/no-attestations-perm.yml"
 check_not "RED: a workflow missing attestations: write is rejected" attest_ok "$mut/no-attestations-perm.yml"
 grep -v 'gh attestation verify' "$WORKFLOW" > "$mut/no-attest-verify.yml"
 check_not "RED: a workflow that never verifies its attestation is rejected" attest_ok "$mut/no-attest-verify.yml"
-# the two extra permissions must land on the JOB, not just anywhere in the file.
 sed '/^      id-token: write/d; /^      attestations: write/d; /^permissions:/a\
 id-token: write\
 attestations: write' "$WORKFLOW" > "$mut/toplevel-perms.yml"
 check_not "RED: id-token/attestations at the top level (not the job) is rejected" attest_ok "$mut/toplevel-perms.yml"
 
-# --- T8: release notes are the curated file, or bounded generated ---
-# notes_ok <file> -- 0 iff "Ensure the release exists" (a) skips when the release
-# exists, (b) validates the tag shape BEFORE building the notes path, (c) uses the
-# curated docs/release/<TAG>-notes.md via --notes-file, (d) bounds generated notes
-# with --notes-start-tag, and (e) never runs a bare --generate-notes as the only path
-# when a predecessor exists.
 # shellcheck disable=SC2016  # the single quotes are deliberate: literal $VAR text to grep for in the workflow
 notes_ok() {
   local f="$1" step
@@ -265,18 +225,15 @@ notes_ok() {
   grep -Fq -- '--notes-file "$notes"' <<< "$step" || return 1
   grep -Fq 'notes="docs/release/${TAG}-notes.md"' <<< "$step" || return 1
   grep -Fq -- '--notes-start-tag "$prev"' <<< "$step" || return 1
-  # the tag-shape gate must come BEFORE the path is built from the tag
   local gate_line path_line
   gate_line="$(grep -n "grep -Eq '\^v\[0-9\]" <<< "$step" | head -1 | cut -d: -f1)"
   path_line="$(grep -n 'notes="docs/release/' <<< "$step" | head -1 | cut -d: -f1)"
   [ -n "$gate_line" ] && [ -n "$path_line" ] && [ "$gate_line" -lt "$path_line" ] || return 1
-  # no ${{ }} expansion inside the run: block (env: only)
   ! grep -Fq '${{' <<< "$step" || return 1
   return 0
 }
 check "workflow: curated notes file, bounded generated notes, tag-shape gate" notes_ok "$WORKFLOW"
 
-# RED: the old step (bare --generate-notes) must be rejected.
 cat > "$mut/old-step.yml" <<'EOF'
       - name: Ensure the release exists
         run: |
@@ -297,10 +254,6 @@ check_not "RED: a step that lost the release-exists skip is rejected" notes_ok "
 grep -v "grep -Eq '^v\[0-9\]" "$WORKFLOW" > "$mut/no-tag-gate.yml"
 check_not "RED: a step with no tag-shape gate before the notes path is rejected" notes_ok "$mut/no-tag-gate.yml"
 
-# Behavioural half: EXECUTE the step's shell with stubbed
-# gh/git, so control flow -- not just token presence -- is asserted.
-# run_notes_step <workflow> <tag> <have-notes:0|1> <exists:0|1> <tags-newline-list> -- prints the
-# `gh release create` argv the step issued (empty when it issued none); rc = the step's rc.
 run_notes_step() {
   local wf="$1" tag="$2" have_notes="$3" exists="$4" tags="$5" d
   d="$(mktemp -d "$tmp/step.XXXXXX")" || { echo "rc=mktemp-failed"; return 0; }
@@ -338,7 +291,6 @@ out="$(run_notes_step "$WORKFLOW" v1.0.0 1 1 "$tags_list")"
 [ "$out" = "rc=0" ] && ok "step: release already exists -> clean exit, no create" || bad "step: exists skip" "got: $out"
 out="$(run_notes_step "$WORKFLOW" 'v1/../x' 1 0 "$tags_list")"
 [[ "$out" != *"rc=0"* && "$out" != *"--verify-tag"* ]] && ok "step: a malformed tag is refused (non-zero, no create)" || bad "step: malformed tag accepted" "got: $out"
-# RED controls: mutants that keep every token but break the flow must fail these rows.
 sed '/skipping create/{n;s/exit 0/true/;}' "$WORKFLOW" > "$mut/no-exit.yml"
 check_not "the no-exit mutant really differs from the workflow" cmp -s "$WORKFLOW" "$mut/no-exit.yml"
 out="$(run_notes_step "$mut/no-exit.yml" v1.0.0 1 1 "$tags_list")"

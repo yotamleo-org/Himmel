@@ -1,6 +1,6 @@
 ---
 name: minerva
-description: Idea to reviewed spec and plan.
+description: 'Idea to reviewed spec and plan: grill, brainstorm, critic, spec, plan. Use when asked to design, build or stress-test an idea before code.'
 ---
 
 # minerva — grill → brainstorm → critic → spec → critic → plan
@@ -160,8 +160,8 @@ Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
 or decision (does it exist, and does it say what the spec claims), and the grep
 behind each `## Fact ownership` row, goes to one read-only helper instead of
 growing your own context: Agent tool, `subagent_type: general-purpose`,
-`model: sonnet` at medium effort, with a prompt line `EFFORT: medium, a lookup
-returns a table`. Batch every pending lookup into one call. Its prompt lists
+`model: sonnet` at medium effort, its prompt opening `ROUTE: research`, with a
+prompt line `EFFORT: medium, a lookup returns a table`. Batch every pending lookup into one call. Its prompt lists
 the items, one per line, each with the question and where to look. It returns
 only a cite table, one row per item: `item | found, differs or missing |
 source | one quoted line`. The source is `path:line`, or for a ticket or a
@@ -285,7 +285,7 @@ it refuses in the same writer round. The seal runs the same trace lint: a seal i
 refuses writes no row, so fix the bytes and run the critic again for the same
 round.
 
-Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-spec`, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
 the written spec file; never as `judge` or `judge-ro` (a critic is not a judge: `guard-agent-model.sh` denies one, on any model, under operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
 subagent policy). Loop
 fix → re-critic until it returns clean, **cap 5 rounds per spec**, then at most
@@ -599,7 +599,7 @@ Terminal section.
 
 Optional readiness check: the marked paragraph before Stage 2 applies here with kind `plan`.
 
-Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, the same `EFFORT:` line; never `judge` or `judge-ro`) against
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-plan`, with the same `EFFORT:` line; never `judge` or `judge-ro`) against
 the written plan file. Loop
 fix → re-critic until clean, **cap 5 rounds**, counted per ticket in the same
 round ledger and capped by the same table as Stage 2. A plan round 6 is a closure

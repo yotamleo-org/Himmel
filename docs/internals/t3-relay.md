@@ -14,7 +14,8 @@ the last one has gone silent) on a very slim profile, and it is never kept alive
 | Plugins | the floor only (`handover`, `himmel-ops`, `qmd`); `lean-skills` dropped, nothing enabled |
 | MCP servers | `himmel-bus` (its `send` and `read` tools) |
 | T3 tools | served by T3 itself to every thread, not by this profile |
-| Model | `claude-sonnet-5-5` (the launch block names it) |
+| Spawn tools | `Agent` and `Task` are denied, so the relay cannot start a subagent |
+| Model | the one router rule W9 gives (Haiku); `T3_RELAY_MODEL` overrides it; the launch block names it, and `node` is needed unless the override is set |
 | Background work | none: no keepalive, no Monitor, no polling loop, no scheduled wakeup |
 
 `scripts/t3/provider-instances.sh` turns the entry into the T3 provider instance `claudeAgent_t3-relay`
@@ -45,3 +46,7 @@ T3 closes a thread's claude process 120 s after its last turn unless it has back
 of at most 4 hours). The relay runs none, so an idle relay costs nothing and the chief launches a fresh one.
 `scripts/t3/keepalive.sh` is retired from the relay contract and from `docs/handover/running-a-chief.md`; it stays in the tree only for a
 session an operator pins by hand.
+
+## Run-mix baseline
+
+`scripts/t3/chief-run-mix.sh --thread <id> [--since <ISO>] [--until <ISO>] [--merged-prs N] [--json] [--db <path>]` reads the T3 state database read-only and prints runs by wake source, Noted-only replies, tokens per merged PR, queue wait p50/p90/max, busy percent and max context.

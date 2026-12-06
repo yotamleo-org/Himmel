@@ -26,9 +26,6 @@ script="$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 work="$(mktemp -d)"
-# Every fake-daemon.sh stub PID this run starts is tracked here
-# and reaped on EXIT/INT/TERM (not only on the happy path), so a forced early
-# exit (an assertion failure, a kill partway through) never leaks a stub.
 declare -a STUB_PIDS=()
 reap_stubs() {
   local pid
@@ -42,17 +39,8 @@ reap_stubs() {
   done
 }
 trap 'reap_stubs; rm -rf "$work"' EXIT
-# A trap without an explicit exit does not terminate the script on INT/TERM -
-# it runs the handler, then execution continues from where the signal landed
-# (now inside a removed $work). Exit explicitly so an interrupt actually stops
-# the suite instead of running on against a deleted work directory.
 trap 'reap_stubs; rm -rf "$work"; exit 130' INT
 trap 'reap_stubs; rm -rf "$work"; exit 143' TERM
-# Test-only hooks for the leak regression test (test-ensure-qmd-daemon-leak.sh):
-# QMD_TEST_WORK_MARKER, if set, receives this run's unique $work path so the
-# leak test can pgrep -f its fake-daemon.sh by a marker no other run shares.
-# QMD_TEST_FORCE_FAIL_AFTER=start_fake_daemon forces an early exit right after
-# a stub starts, modeling a kill/assertion-failure partway through.
 : "${QMD_TEST_WORK_MARKER:=}"
 [ -z "$QMD_TEST_WORK_MARKER" ] || printf '%s\n' "$work" > "$QMD_TEST_WORK_MARKER"
 : "${QMD_TEST_FORCE_FAIL_AFTER:=}"
@@ -64,10 +52,6 @@ mkdir -p "$state"
 bin="$work/bin"
 mkdir -p "$bin"
 
-# ---- timeout stub for hosts without GNU timeout (stock macOS) -----------------
-# The script under test degrades to an UNBOUNDED daemon start when timeout(1)
-# is absent, so (e) could never pass there. Provide a minimal
-# GNU-shaped stub in $bin: `timeout [-k N] SECS cmd...`, rc 124 on a kill.
 if ! command -v timeout >/dev/null 2>&1; then
   cat > "$bin/timeout" <<'TOEOF'
 #!/usr/bin/env bash
@@ -88,7 +72,6 @@ TOEOF
   chmod +x "$bin/timeout"
 fi
 
-# ---- SAFE_PATH: coreutil dirs only, captured before we scrub PATH ----------
 safe=""
 for t in sleep grep sed cat mkdir touch rm dirname env bash timeout date; do
   p="$(command -v "$t")" || continue
@@ -97,17 +80,6 @@ for t in sleep grep sed cat mkdir touch rm dirname env bash timeout date; do
 done
 safe="${safe#:}"
 
-# ---- Mock curl: mode-driven via QMD_MOCK_CURL_MODE -------------------------
-#   alive    -> qmd-shaped initialize reply (faithful to real qmd 2.5.2 shape)
-#   foreign  -> non-qmd JSON
-#   sneaky   -> foreign serverInfo but a name:qmd pair OUTSIDE serverInfo
-#   dead     -> nothing, connection-refused rc
-#   sentinel -> qmd-shaped reply iff $QMD_MOCK_STATE/alive exists, else dead
-#   auth401  -> an authenticated daemon the probe holds no token for: the MCP
-#               route answers 401 with an empty body, /health answers
-#               $QMD_MOCK_HEALTH (default 200; 000 = connection refused)
-# Dead exits rc 7 (connect refused); the rc 7 vs rc 28 (timeout) distinction
-# is intentionally collapsed - production branches on empty body only.
 mock_curl="$bin/curl"
 cat > "$mock_curl" <<'EOF'
 #!/usr/bin/env bash
@@ -136,10 +108,6 @@ esac
 EOF
 chmod +x "$mock_curl"
 
-# ---- Mock qmd: records argv; simulates daemon start via a sentinel file -----
-# QMD_MOCK_HANG=1 -> the daemon start hangs. `exec sleep`, NOT a child sleep:
-# a grandchild sleep would keep holding the $() pipe open after timeout(1)
-# kills the mock - the known Git-Bash timeout reaping trap.
 mock_qmd="$bin/qmd"
 cat > "$mock_qmd" <<'EOF'
 #!/usr/bin/env bash
@@ -161,11 +129,6 @@ exit 0
 EOF
 chmod +x "$mock_qmd"
 
-# A fixed, verified-free test port for QMD_MCP_URL: the fix under test adds a
-# raw TCP connect probe (distinct from the mocked curl probe below), which
-# makes REAL localhost connections - it must never point at the real qmd
-# daemon's port (8181, commonly live on this machine) or every existing case
-# here would race a live process instead of the dead port they assume.
 test_port="$(python3 - <<'PY'
 import socket
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -178,9 +141,6 @@ bash -c "(exec 3<>/dev/tcp/127.0.0.1/$test_port) 2>/dev/null" && \
   fail "precondition: chosen test port $test_port is unexpectedly held"
 test_url="http://127.0.0.1:$test_port/mcp"
 
-# run_ensure <curl-mode> <path> -> sets global rc/out.
-# QMD_MOCK_HANG / QMD_START_TIMEOUT / QMD_MCP_URL pass through from the
-# caller's scope (QMD_MCP_URL defaults to the hermetic test_port above).
 run_ensure() {
   rm -f "$state/qmd-argv.log"
   set +e
@@ -195,13 +155,11 @@ run_ensure() {
 }
 set -e
 
-# ---- (a) alive short-circuit: qmd never invoked ----------------------------
 run_ensure alive "$bin:$safe"
 [ "$rc" -eq 0 ] || fail "(a) alive: expected rc 0, got $rc ($out)"
 [ ! -f "$state/qmd-argv.log" ] || fail "(a) alive: qmd was invoked but should have been skipped"
 echo "ok (a): alive endpoint short-circuits, qmd not invoked"
 
-# ---- (b) dead -> start daemon -> comes alive -------------------------------
 rm -f "$state/alive"
 run_ensure sentinel "$bin:$safe"
 [ "$rc" -eq 0 ] || fail "(b) dead->alive: expected rc 0, got $rc ($out)"
@@ -219,9 +177,6 @@ case "$marker_at" in ''|none|*[!0-9]*) fail "(b3) start marker: no epoch marker 
 [ ! -e "$home/.cache/qmd/starting" ] || fail "(b3) start marker: marker still present after the daemon came alive"
 echo "ok (b3): start marker written before the launch, removed once alive"
 
-# ---- (b2) daemon cwd is $HOME, never the caller's cwd ----------
-# The daemon outlives the session that started it; inheriting a worktree cwd
-# pinned that worktree ("in use") long after its PR merged.
 rm -f "$state/alive" "$state/qmd-cwd.log"
 mkdir -p "$work/caller-wt"
 pushd "$work/caller-wt" >/dev/null
@@ -233,9 +188,6 @@ want_cwd="$(cd "$home" && pwd -P)"
   fail "(b2) daemon cwd: expected $want_cwd, got '$(cat "$state/qmd-cwd.log" 2>/dev/null)'"
 echo "ok (b2): daemon starts with cwd \$HOME, not the caller's cwd"
 
-# ---- (c) qmd missing entirely ----------------------------------------------
-# PATH without the mock bin dir -> PATH lookup and the bun-bin fallback
-# (empty temp HOME) both fail -> not-installed error.
 rm -f "$state/alive"
 run_ensure dead "$safe"
 [ "$rc" -ne 0 ] || fail "(c) qmd-missing: expected nonzero rc"
@@ -243,16 +195,12 @@ printf '%s' "$out" | grep -q "not installed" || \
   fail "(c) qmd-missing: missing 'not installed' remediation (got: $out)"
 echo "ok (c): qmd missing -> nonzero with install hint"
 
-# ---- (d) foreign listener on the port --------------------------------------
 run_ensure foreign "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(d) foreign: expected nonzero rc"
 printf '%s' "$out" | grep -qi "not qmd" || \
   fail "(d) foreign: missing 'not qmd' port-taken message (got: $out)"
 echo "ok (d): foreign listener -> nonzero with port-taken message"
 
-# ---- (d2) sneaky foreign listener: name:qmd OUTSIDE serverInfo ---------------
-# Reply contains a "name":"qmd" pair inside a tools array but a DIFFERENT
-# serverInfo name -> must still classify as foreign (serverInfo-scoped match).
 run_ensure sneaky "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(d2) sneaky: expected nonzero rc"
 printf '%s' "$out" | grep -qi "not qmd" || \
@@ -260,7 +208,6 @@ printf '%s' "$out" | grep -qi "not qmd" || \
 [ ! -f "$state/qmd-argv.log" ] || fail "(d2) sneaky: qmd was invoked but should not have been"
 echo "ok (d2): name:qmd outside serverInfo still classified foreign"
 
-# ---- (e) hung daemon start is bounded ---------------------------------------
 rm -f "$state/alive"
 t0="$(date +%s)"
 QMD_MOCK_HANG=1 QMD_START_TIMEOUT=2 run_ensure dead "$bin:$safe"
@@ -275,10 +222,6 @@ printf '%s' "$out" | grep -q "mcp.log" || \
 [ ! -e "$home/.cache/qmd/starting" ] || fail "(e) hang: the killed start left its start marker behind"
 echo "ok (e): hung daemon start bounded (${dur}s) with clear timeout message, start marker removed"
 
-# ---- (f) start "succeeds" but the probe never comes alive --------------------
-# curl stays dead the whole time; the fast mock qmd exits 0 as if it started.
-# The wait loop exhausts its 5 probes (~4s of sleeps) and fails loudly,
-# echoing the captured qmd start output back (the start_out passthrough).
 rm -f "$state/alive"
 run_ensure dead "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(f) never-alive: expected nonzero rc"
@@ -292,12 +235,6 @@ printf '%s' "$out" | grep -q "Started qmd HTTP daemon (PID 4242)." || \
   fail "(f) never-alive: qmd start output not passed through (got: $out)"
 echo "ok (f): start-ok-but-never-alive exhausts the wait loop with start output passed through"
 
-# ---- (g) timeout(1) absent: degrade branch still starts the daemon ----------
-# In Git Bash, timeout(1) shares /usr/bin with every other coreutil, so a PATH
-# that "omits timeout's dir" would also lose grep/sed/bash. Instead build a
-# restricted bin of absolute-shebang wrapper scripts for ONLY the tools the
-# ensure script and the mocks need (timeout deliberately absent), and assert
-# the precondition that `command -v timeout` really fails on that PATH.
 rbin="$work/rbin"
 mkdir -p "$rbin"
 real_bash="$(command -v bash)"
@@ -318,9 +255,6 @@ grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || \
   fail "(g) no-timeout: degrade branch did not invoke qmd with 'mcp --http --daemon'"
 echo "ok (g): timeout(1) absent -> unbounded degrade branch still starts the daemon"
 
-# ---- (h) bun-global bin preferred over a PATH qmd ----------------------------
-# Populate $HOME/.bun/bin/qmd (records that the bun copy ran, brings the
-# daemon alive) and put a DECOY qmd on PATH that would fail loudly if invoked.
 mkdir -p "$home/.bun/bin"
 cat > "$home/.bun/bin/qmd" <<'EOF'
 #!/usr/bin/env bash
@@ -349,12 +283,6 @@ grep -qx 'mcp --http --daemon' "$state/qmd-bun.log" || \
 [ ! -f "$state/qmd-decoy.log" ] || fail "(h) bun-first: PATH decoy qmd was invoked"
 echo "ok (h): bun-global qmd preferred over the PATH decoy"
 
-# ---- (i) bun + global qmd.js preferred over the bun bin shim -----------------
-# Create the bun-global dist/cli/qmd.js and a mock `bun`; the (h)
-# bun-bin shim and the PATH decoy stay in place - the `bun <qmd.js>` invocation
-# must win them both, so the daemon child inherits bun's execPath (the bin
-# shim honors the CLI's node shebang and would hand the daemon to node, where
-# the bun-ABI better-sqlite3 prebuild refuses to load).
 mkdir -p "$home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli"
 touch "$home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 cat > "$bin/bun" <<'EOF'
@@ -376,10 +304,6 @@ grep -q 'dist/cli/qmd.js mcp --http --daemon' "$state/qmd-bunjs.log" || \
 [ ! -f "$state/qmd-decoy.log" ] || fail "(i) bun-js-first: PATH decoy qmd was invoked"
 echo "ok (i): bun + global qmd.js preferred over the bun bin shim and PATH"
 
-# ---- (i2) BUN_INSTALL override is honored for the bun-js resolution ----------
-# Parity with qmd-bin.sh's own BUN_INSTALL test: the two resolvers are
-# documented mirrors, so both must honor a relocated bun root. The DEFAULT
-# $HOME/.bun global qmd.js stays in place - the override must win over it.
 mkdir -p "$work/custom-bun/install/global/node_modules/@tobilu/qmd/dist/cli"
 touch "$work/custom-bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 rm -f "$state/alive" "$state/qmd-bunjs.log" "$state/qmd-bun.log" "$state/qmd-decoy.log"
@@ -389,9 +313,6 @@ grep -q 'custom-bun' "$state/qmd-bunjs.log" || \
   fail "(i2) BUN_INSTALL: override path not used (got: $(cat "$state/qmd-bunjs.log" 2>/dev/null))"
 echo "ok (i2): BUN_INSTALL override honored for the bun-js resolution"
 
-# ---- (i3) bun present but global qmd.js ABSENT -> falls back to bun bin shim -
-# Pins the [ -f qmd.js ] && command -v bun conjunction: bun alone must NOT
-# select the js invocation; the (h) bun-bin shim mock takes over instead.
 rm -f "$home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 rm -f "$state/alive" "$state/qmd-bunjs.log" "$state/qmd-bun.log" "$state/qmd-decoy.log"
 run_ensure sentinel "$bin:$decoy_bin:$safe"
@@ -402,11 +323,6 @@ grep -qx 'mcp --http --daemon' "$state/qmd-bun.log" || \
   fail "(i3) js-absent fallback: shim not called with 'mcp --http --daemon'"
 echo "ok (i3): bun present without global qmd.js falls back to the bun bin shim"
 
-# ---- (i4) BUN_INSTALL override + missing qmd.js -> shim under the SAME root -
-# (i2) covered override+js-present and (i3) covered
-# default-root+js-missing, but never the combination - which is exactly where
-# a $HOME-hardcoded shim fallback breaks under a relocated bun root. The shim
-# must resolve from $BUN_INSTALL/bin, not $HOME/.bun/bin.
 rm -f "$work/custom-bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 mkdir -p "$work/custom-bun/bin"
 cat > "$work/custom-bun/bin/qmd" <<'EOF'
@@ -428,16 +344,6 @@ grep -qx 'mcp --http --daemon' "$state/qmd-custom-shim.log" || \
 [ ! -f "$state/qmd-bun.log" ] || fail "(i4) override+js-absent: default \$HOME shim used instead of the BUN_INSTALL root"
 echo "ok (i4): BUN_INSTALL override + missing qmd.js falls back to the override root's shim"
 
-# ---- (j) port held by a dying process delays the start --------
-# A fixture binds+listens on a REAL localhost port (no MCP handshake - a raw
-# TCP connect should still see it as held) for hold_secs seconds, then
-# releases it - simulating the ~15s bun-thread unwind window after SIGTERM on
-# a killed daemon. The mocked MCP probe ("sentinel" mode) reports dead the
-# whole time, until the mock qmd sets the alive sentinel after it is invoked.
-# Assert: qmd start is NOT attempted while the fixture still holds the port,
-# and it IS attempted (and succeeds) once the fixture releases it.
-# Reset the bun-shim artifacts left by cases (h)-(i4) so resolve_qmd falls
-# through to the plain PATH mock at $bin/qmd (the one this case asserts on).
 rm -rf "$home/.bun"
 rm -f "$state/alive" "$state/qmd-argv.log"
 hold_port="$(python3 - <<'PY'
@@ -470,7 +376,6 @@ while time.time() < end:
 s.close()
 PY
 fixture_pid=$!
-# Give the fixture a moment to actually bind before the script starts probing.
 sleep 0.5
 bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || \
   fail "(j) precondition: fixture on port $hold_port is not actually held"
@@ -495,11 +400,6 @@ grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || \
   fail "(j) port-held: qmd was never invoked after the port freed"
 echo "ok (j): dying process holding the port delays the daemon start until it releases"
 
-# ---- (k)-(n) memory ceiling + detached self-recycle -----------
-# A fake "daemon" (a real process, so kill/kill -0 are real) is named by a
-# pidfile under a scratch XDG_CACHE_HOME; a mock ps reports its RSS. The fake
-# models the ~15s bun unwind: on SIGTERM it takes UNWIND seconds to exit, then
-# drops the alive sentinel (the MCP probe goes dead) the way a real exit would.
 xdg="$work/xdg"
 mkdir -p "$xdg/qmd"
 mock_ps="$bin/ps"
@@ -522,7 +422,7 @@ while :; do sleep 1; done
 EOF
 chmod +x "$fake_daemon"
 
-start_fake_daemon() { # <unwind secs> -> sets fake_pid, writes the pidfile
+start_fake_daemon() {
   UNWIND="$1" QMD_MOCK_STATE="$state" bash "$fake_daemon" &
   fake_pid=$!
   STUB_PIDS+=("$fake_pid")
@@ -534,7 +434,6 @@ start_fake_daemon() { # <unwind secs> -> sets fake_pid, writes the pidfile
     fail "forced failure after start_fake_daemon (leak-test hook)"
 }
 
-# run_ceiling <rss_kb> [<ceiling_mb>] -> sets rc/out/dur; the hook's own wall time
 run_ceiling() {
   rm -f "$state/qmd-argv.log"
   local t0 t1
@@ -551,8 +450,6 @@ run_ceiling() {
   dur=$((t1 - t0))
 }
 
-# Wait (bounded) for the detached recycler to finish: it restarted qmd and
-# logged its restart rc (the lock is released right after that line).
 wait_restarted() {
   local i=0
   while [ "$i" -lt 40 ]; do
@@ -565,10 +462,9 @@ wait_restarted() {
   return 1
 }
 
-# ---- (k) under the ceiling: no recycle, daemon untouched --------------------
 rm -f "$state/alive" "$state/ps-argv.log" "$xdg/qmd/recycle.stamp"
 start_fake_daemon 0
-run_ceiling 1048576   # 1 GB
+run_ceiling 1048576
 [ "$rc" -eq 0 ] || fail "(k) under-ceiling: expected rc 0, got $rc ($out)"
 [ -f "$state/ps-argv.log" ] || fail "(k) under-ceiling: RSS was never read (ps not called) ($out)"
 sleep 1
@@ -577,12 +473,9 @@ kill -0 "$fake_pid" 2>/dev/null || fail "(k) under-ceiling: daemon was killed be
 kill "$fake_pid" 2>/dev/null; wait "$fake_pid" 2>/dev/null
 echo "ok (k): RSS under the ceiling leaves the daemon alone"
 
-# ---- (l) over the ceiling: hook returns promptly, recycle runs DETACHED -----
-# The fake takes 4s to unwind; the hook must not wait for it (SessionStart
-# budget) - it returns at once and the recycler finishes later.
 rm -f "$state/alive" "$state/ps-argv.log" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
 start_fake_daemon 4
-run_ceiling 7340032   # 7 GB
+run_ceiling 7340032
 [ "$rc" -eq 0 ] || fail "(l) over-ceiling: expected rc 0, got $rc ($out)"
 [ "$dur" -lt 3 ] || fail "(l) over-ceiling: hook blocked ${dur}s on the recycle (must run detached)"
 grep -q "recycling" <<< "$out" || \
@@ -595,7 +488,6 @@ grep -q 'recycle: restart rc=0' "$xdg/qmd/recycle.log" || \
   fail "(l) over-ceiling: restart did not succeed ($(cat "$xdg/qmd/recycle.log"))"
 echo "ok (l): over the ceiling -> hook returned in ${dur}s, detached recycler stopped + restarted qmd"
 
-# ---- (m) cooldown: a fresh stamp blocks a second recycle --------------------
 rm -f "$state/alive" "$state/ps-argv.log"
 start_fake_daemon 0
 run_ceiling 7340032
@@ -606,7 +498,6 @@ grep -q "cooldown" <<< "$out" || fail "(m) cooldown: skip not reported (got: $ou
 kill "$fake_pid" 2>/dev/null; wait "$fake_pid" 2>/dev/null
 echo "ok (m): a recycle inside the cooldown window is skipped"
 
-# ---- (n) stampede: concurrent sessions start ONE recycle ---------------------
 rm -f "$state/alive" "$state/ps-argv.log" "$state/qmd-argv.log" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
 start_fake_daemon 3
 for s in 1 2 3 4 5; do
@@ -624,9 +515,6 @@ kill "$fake_pid" 2>/dev/null || true
 wait 2>/dev/null || true
 echo "ok (n): five concurrent sessions over the ceiling ran exactly one recycle"
 
-# ---- (o) leading-zero knobs are decimal, never octal -------------------------
-# `08` is not a valid octal literal: Bash arithmetic on it aborts the hook.
-# `00` is zero, so it disables the ceiling exactly like `0`.
 rm -f "$state/alive" "$state/ps-argv.log" "$xdg/qmd/recycle.log"
 date +%s > "$xdg/qmd/recycle.stamp"
 start_fake_daemon 0
@@ -640,9 +528,6 @@ kill "$fake_pid" 2>/dev/null || true
 wait "$fake_pid" 2>/dev/null || true
 echo "ok (o): ceiling 08 reads as 8 MB, 00 disables it"
 
-# ---- (p) a lock whose owner has not yet written its 'at' is not stale --------
-# A winner is between its mkdir and its 'at' write: a second session must judge
-# the lock by the directory's own age, not reclaim it as ancient.
 rm -f "$state/alive" "$state/ps-argv.log" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
 mkdir "$xdg/qmd/recycle.lock"
 start_fake_daemon 0
@@ -656,10 +541,6 @@ kill "$fake_pid" 2>/dev/null || true
 wait "$fake_pid" 2>/dev/null || true
 echo "ok (p): a fresh lock with no 'at' file is left to its owner"
 
-# ---- (q) a stale lock is cleared, never taken over in the same run -----------
-# Two sessions that both judged one lock stale could each remove the other's
-# fresh lock and both recycle; so the reclaimer only clears it, and the next
-# session start takes the lock through a plain mkdir.
 rm -f "$state/alive" "$state/ps-argv.log" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
 mkdir "$xdg/qmd/recycle.lock"
 echo $(( $(date +%s) - 300 )) > "$xdg/qmd/recycle.lock/at"
@@ -675,11 +556,6 @@ kill "$fake_pid" 2>/dev/null || true
 wait "$fake_pid" 2>/dev/null || true
 echo "ok (q): a stale lock is cleared, and the next session recycles"
 
-# ---- (r) an embed-model swap in progress: the daemon is NOT started --
-# qmd-embed-model.sh swap holds <cache>/qmd/embed-swap.lock (holder pid inside)
-# from its liveness check to its commit/rollback. A daemon relaunched in that
-# window served gemma query embeddings against qwen vectors. Every start path
-# refuses while the holder is alive; a dead holder's lock is stale and cleared.
 swap_lock="$home/.cache/qmd/embed-swap.lock"
 rm -f "$state/alive"
 mkdir -p "$swap_lock"
@@ -694,12 +570,9 @@ grep -q "swap" <<< "$out" || fail "(r) swap held: refusal does not name the swap
 [ -d "$swap_lock" ] || fail "(r) swap held: a LIVE holder's lock was removed"
 echo "ok (r): a live swap lock refuses the daemon start, qmd not invoked, lock kept"
 
-# ---- (s) the swap's holder died: stale lock cleared, daemon starts -----------
 kill "$holder_pid" 2>/dev/null || true
 wait "$holder_pid" 2>/dev/null || true
 rm -f "$state/alive"
-# another contender is mid-reclaim (its guard is fresh): do not clear under it,
-# or both could win the lock
 mkdir "$swap_lock.reclaim"
 run_ensure sentinel "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(s) reclaim in flight: expected a refusal, got rc 0 ($out)"
@@ -712,10 +585,6 @@ run_ensure sentinel "$bin:$safe"
 grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || fail "(s) stale swap lock: the daemon was not started"
 echo "ok (s): a swap lock whose holder is dead is cleared and the daemon starts"
 
-# ---- (t) the start itself holds the lock, so a swap cannot slip in --
-# Checking the lock and then starting leaves a window: a swap could take the lock
-# between the two and pass its own liveness checks. The start path takes the same
-# lock around the start, so a swap started meanwhile is refused, and releases it.
 rm -f "$state/alive" "$state/lock-at-start"
 export QMD_MOCK_LOCK_DIR="$swap_lock"
 run_ensure sentinel "$bin:$safe"
@@ -725,10 +594,6 @@ grep -qx held "$state/lock-at-start" 2>/dev/null || fail "(t) start: the swap lo
 [ ! -d "$swap_lock" ] || fail "(t) start: the lock was not released after the start"
 echo "ok (t): the daemon start holds the swap lock and releases it"
 
-# ---- (u) two sessions start together: neither is told a swap is running -------
-# The chief launches several workers within a second, so two SessionStart hooks
-# race for the lock. The loser sees an ENSURE holder, not a swap: it exits 0
-# quietly (the other start is already on it), never "swap in progress".
 rm -f "$state/alive" "$state/qmd-argv.log"
 export QMD_MOCK_SLOW=2
 u_pids=""
@@ -754,7 +619,6 @@ done
 [ ! -d "$swap_lock" ] || fail "(u) concurrent starts: the lock was not released"
 echo "ok (u): two concurrent starts both exit 0, no swap message, one daemon start"
 
-# ---- (v) a live holder with no role yet is treated as a swap (conservative) ---
 rm -f "$state/alive"
 mkdir -p "$swap_lock"
 sleep 30 &
@@ -768,7 +632,6 @@ wait "$holder_pid" 2>/dev/null || true
 rm -rf "$swap_lock"
 echo "ok (v): a live holder with no role is refused like a swap"
 
-# ---- (w) operator opt-out: flag file / env => never launch ------
 off_flag="$home/.himmel/state/qmd-daemon.off"
 mkdir -p "$(dirname "$off_flag")"
 : > "$off_flag"
@@ -791,13 +654,11 @@ QMD_DAEMON_DISABLED=1 run_ensure sentinel "$bin:$safe"
 case "$out" in *"qmd is OFF"*) : ;; *) fail "(w2) env: no INFO line ($out)" ;; esac
 echo "ok (w2): QMD_DAEMON_DISABLED=1 => never launches"
 
-# ---- (x) qmd-daemon-switch.sh off / on ----------------------------------------
 switch="$(dirname "$script")/qmd-daemon-switch.sh"
 [ -f "$switch" ] || fail "(x) $switch not found"
 export XDG_CACHE_HOME="$work/cache"
 mkdir -p "$XDG_CACHE_HOME/qmd"
 real_ps="$(command -v ps)"
-# Stale pid: a live process that is NOT a qmd mcp one must be left alone, and pid 0 refused.
 sleep 60 &
 stale_pid=$!
 STUB_PIDS+=("$stale_pid")
@@ -818,7 +679,6 @@ set -e
 [ "$rc" -eq 0 ] || fail "(x) pid 0: rc $rc ($out)"
 case "$out" in *"no running daemon found"*) : ;; *) fail "(x) pid 0: not refused ($out)" ;; esac
 rm -f "$off_flag"
-# A real qmd mcp-looking daemon (args contain "qmd" then "mcp") is stopped.
 fake_script="$work/qmd-mcp-fake.sh"
 printf '%s\n' "trap 'exit 0' TERM" 'while :; do sleep 1; done' > "$fake_script"
 bash "$fake_script" &
@@ -846,9 +706,6 @@ set -e
 unset XDG_CACHE_HOME
 echo "ok (x): switch off creates flag + stops daemon; on removes flag + runs ensure"
 
-# ---- (x2) `off` landing after ensure's opt-out check must still win -----------
-# The first probe stalls (pause curl) AFTER the early flag check; `off` runs in
-# that window; the daemon must not launch. Control: no `off`, ensure launches.
 pause_curl="$bin/pause-curl"
 cat > "$pause_curl" <<'EOF'
 #!/usr/bin/env bash
@@ -860,7 +717,7 @@ fi
 exec "$QMD_MOCK_REAL_CURL" "$@"
 EOF
 chmod +x "$pause_curl"
-race_ensure() {  # race_ensure <do-off:0|1> -> launched iff $state/alive exists
+race_ensure() {
   rm -f "$off_flag" "$state/alive" "$state/qmd-argv.log" "$state/probed" "$state/in-probe" "$state/release"
   HOME="$home" PATH="$bin:$safe" QMD_CURL="$pause_curl" QMD_MOCK_REAL_CURL="$mock_curl" \
     QMD_MOCK_CURL_MODE=sentinel QMD_MOCK_STATE="$state" QMD_MCP_URL="$test_url" \
@@ -888,7 +745,6 @@ race_ensure 1
 rm -f "$off_flag"
 echo "ok (x2): off between ensure's early check and the launch stops the launch; control launches"
 
-# ---- (x3) off waits for a launch holding the lock, then stops the daemon it made
 swap_lock="$home/.cache/qmd/embed-swap.lock"
 rm -rf "$swap_lock"; rm -f "$off_flag"
 mkdir -p "$swap_lock"
@@ -909,16 +765,12 @@ if kill -0 "$late_daemon" 2>/dev/null; then fail "(x3) off did not wait for the 
 rm -f "$off_flag"
 echo "ok (x3): off waits for a launch holding the lock, then stops the daemon it started"
 
-# ---- (y) authenticated daemon: MCP route 401, /health 200 -> alive ----------
-# The probe holds no (or a stale) bearer token, so the MCP route answers 401
-# while the daemon is healthy. That is "alive, auth required", never dead.
 rm -f "$state/alive"
 run_ensure auth401 "$bin:$safe"
 [ "$rc" -eq 0 ] || fail "(y) auth401: expected rc 0, got $rc ($out)"
 [ ! -f "$state/qmd-argv.log" ] || fail "(y) auth401: qmd was invoked but the daemon was already alive"
 echo "ok (y): MCP route 401 + /health 200 -> reported alive, qmd not invoked"
 
-# ---- (y2) control: MCP route 401 but /health dead -> not alive ---------------
 rm -f "$state/alive"
 QMD_MOCK_HEALTH=000 run_ensure auth401 "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(y2) auth401+dead health: expected nonzero rc"
@@ -926,8 +778,6 @@ printf '%s' "$out" | grep -q "nothing came alive" || \
   fail "(y2) auth401+dead health: missing 'nothing came alive' message (got: $out)"
 echo "ok (y2): MCP route 401 with /health dead -> still reported not alive"
 
-# ---- (y3) control: 401 + a 200 /health that is not qmd's -> not alive --------
-# A foreign auth-gated service on the port must still hit the not-qmd path.
 rm -f "$state/alive"
 QMD_MOCK_HEALTH_BODY='OK' run_ensure auth401 "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(y3) auth401+foreign health: expected nonzero rc"

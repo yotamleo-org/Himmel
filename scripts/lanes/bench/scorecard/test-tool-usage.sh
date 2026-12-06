@@ -30,8 +30,6 @@ check_not_contains() {
     esac
 }
 
-# --- basic: skill invocations, slash commands, script calls (ok + error),
-# a hook denial, a classifier denial, per-role split, never-used skills.
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/basic"
 
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
@@ -82,8 +80,6 @@ check_contains "basic: an installed-but-uninvoked skill is listed never-used" \
 check_contains "basic: an installed-but-untyped command is listed never-used" \
     "$OUT" "never-used: scope=user-commands name=never-used-cmd"
 
-# --- since-edge: a session entirely before --since must be excluded, and
-# counted as skipped rather than silently dropped (coverage rule).
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/since-edge"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -100,12 +96,6 @@ check_not_contains "since-edge: the pre-window session's skill call is excluded"
 check_contains "since-edge: the excluded session is counted as skipped, not lost" \
     "$OUT" "coverage: roots=1 discovered=1 parsed=0 skipped=1"
 
-# --- non-chronological: a transcript whose physically first/last lines are
-# BOTH before --since must not have its whole file skipped when a
-# chronologically in-window line sits between them out of physical order
-# (ts_of() picked head -1/tail -1 by PHYSICAL line, not by
-# timestamp value - the same defect class as dead-parts.sh's fixed
-# non-chronological-transcripts fixture).
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/non-chronological"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -124,9 +114,6 @@ check_not_contains "non-chronological: the out-of-window skill call on the physi
 check_contains "non-chronological: the file is parsed, not skipped as out-of-window" \
     "$OUT" "coverage: roots=1 discovered=1 parsed=1 skipped=0"
 
-# --- memory-join: a hook-denial matching a fixture trap's pattern is
-# RECURRING, an unseen trap is DORMANT, an empty-pattern trap is UNMATCHABLE;
-# a Read of a file under SCORECARD_MEMORY_DIR is counted by basename.
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/memory-join"
 export SCORECARD_MEMORY_DIR="$HERE/fixtures/tool-usage/memory-join/memory"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
@@ -153,9 +140,6 @@ check_contains "memory-join: eval-candidates table carries the recurring trap" \
 check_contains "memory-join: eval-candidates table names a proposed eval" \
     "$OUT" "eval-candidates"
 
-# --- memory-join-malformed: a malformed traps file must not silently report
-# zero traps as if the join had succeeded (codex-5: the memory-trap jq call
-# now carries the same WARNING guard sections 3/4 already have) -------------
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --memory-traps "$HERE/fixtures/tool-usage/memory-join/traps-malformed.json.notjson" \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -170,8 +154,6 @@ fi
 check_contains "memory-join-malformed: the jq failure is surfaced, not silent" \
     "$OUT" "tool-usage: WARNING: memory-trap join (jq) failed"
 
-# --- chained: a single Bash command naming TWO himmel scripts (a.sh && b.sh)
-# must count a call for BOTH, not only the first (codex-1 chained-command fix)
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/chained"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -188,10 +170,6 @@ check_contains "chained: the first script in a chained Bash command is counted" 
 check_contains "chained: the second script in the SAME chained Bash command is also counted" \
     "$OUT" "script=scripts/lanes/bench/scorecard/agg-burn.sh count=1"
 
-# --- chained-jira: a single Bash command naming a jira op AND another himmel
-# script (jira-cli && b.sh) must count BOTH, not only the jira branch (round-8
-# codex-1: the old if/elif was exclusive, so a jira match short-circuited the
-# generic script scan and the chained script call was silently dropped)
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/chained-jira"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -208,10 +186,6 @@ check_contains "chained-jira: the jira op in a chained Bash command is counted" 
 check_contains "chained-jira: the OTHER script in the SAME chained command is also counted, not swallowed by the jira branch" \
     "$OUT" "script=scripts/lanes/bench/scorecard/agg-burn.sh count=1"
 
-# --- command-window: a <command-name> entry outside --since/--until must not
-# count even when the transcript FILE as a whole falls inside the window
-# (codex-2: the CMDS extraction pass filters each command's own timestamp,
-# not just the file's first/last) ------------------------------------------
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/command-window"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \
@@ -230,11 +204,6 @@ check_not_contains "command-window: a command timestamped before --since is excl
 check_contains "command-window: the file still counts as parsed, not skipped" \
     "$OUT" "coverage: roots=1 discovered=1 parsed=1 skipped=0"
 
-# --- partial-write: a file whose tool_use/tool_result enrichment pass fails
-# (a malformed tool_use timestamp) must not leak its slash commands into the
-# report, even though the earlier CMDS extraction pass for that same file
-# succeeded on its own (codex-7: cmds_f is merged into CMDS only after every
-# extraction pass for the file has succeeded) -------------------------------
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/tool-usage/partial-write"
 OUT=$("$SCRIPT" --since 2026-01-10T00:00:00Z --until 2026-01-20T00:00:00Z \
     --skill-cwd "$HERE/fixtures/tool-usage/skills" \

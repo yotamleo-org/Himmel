@@ -47,10 +47,8 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# abs_path <file>: absolute form of an existing file's path.
 abs_path() { (cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s\n' "$(pwd)" "$(basename "$1")"); }
 
-# Run dir names sort chronologically; keep the newest N, failed runs included.
 prune_runs() {
     local keep="${QMD_QUALITY_KEEP_RUNS:-8}" d
     # shellcheck disable=SC2012  # run dir names are our own timestamps
@@ -71,7 +69,6 @@ cmd_run() {
             *) echo "ERR qmd-quality-cadence: unknown arg: $1" >&2; return 64 ;;
         esac
     done
-    # A golden set or index gone since `arm` is a failed worker, not a quiet log line.
     if [ ! -f "$golden" ] || [ ! -f "$index" ]; then
         echo "ERR qmd-quality-cadence: --golden (or QMD_QUALITY_GOLDEN) and --index must name files" >&2
         bash "$ALERT" fail qmd-quality missing-input "golden=$golden index=$index"
@@ -80,7 +77,6 @@ cmd_run() {
     ts="${QMD_QUALITY_TS:-$(date -u +%Y%m%dT%H%M%SZ)}"
     out="$STATE_DIR/runs/$ts"
     mkdir -p "$out" || return 2
-    # an interrupted run (cron kill, shutdown) must not strand the snapshot either.
     SNAPSHOT="$out/index.sqlite"
     trap 'rm -f "$SNAPSHOT"' EXIT
     trap 'exit 130' INT
@@ -91,7 +87,6 @@ cmd_run() {
         bash "$SCRIPT_DIR/qmd-quality.sh" --index "$index" --out "$out" --golden "$golden" --scope golden > "$out/eval.log" 2>&1
     fi
     rc=$?
-    # the snapshot is ~1.8 GB: it must not accumulate, whatever the outcome.
     rm -f "$out/index.sqlite"
     prune_runs
     if [ "$rc" -ne 0 ]; then
@@ -110,7 +105,6 @@ cmd_run() {
     fi
     thr="${QMD_QUALITY_DRIFT_MRR:-0.05}"
     while IFS=$'\t' read -r mode _ n h1 h5 mrr _; do
-        # the previous row is read BEFORE this run's row is appended.
         prev="$(awk -F'\t' -v m="$mode" '$2 == m { p = $6 } END { print p }' "$log")"
         if ! printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "$mode" "$n" "$h1" "$h5" "$mrr" >> "$log"; then
             bash "$ALERT" fail qmd-quality metrics-write "$out/eval.log"
@@ -121,15 +115,11 @@ cmd_run() {
             regressed="${regressed:+$regressed, }$mode $prev->$mrr"
         fi
     done <<< "$rows"
-    # clear first: the sender's per-reason dedupe must not mute a drop that
-    # recovered and came back; this script's prev-diff is the dedupe.
     bash "$ALERT" clear qmd-quality
     [ -z "$regressed" ] || bash "$ALERT" fail qmd-quality "mrr-drop: $regressed" "$out/scores.tsv"
     return 0
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -175,13 +165,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/qmd-quality-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY qmd-quality-cadence: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" qmd-quality-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -219,7 +207,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "qmd-quality-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY qmd-quality-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" qmd-quality-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

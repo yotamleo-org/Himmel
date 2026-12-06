@@ -4,9 +4,6 @@ import { canonical, type Chain } from './ledger.js';
 import { linesOf, type VersionLines } from './lines.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, OpKind, OperatorRow, RulingRow } from './types.js';
 
-// The one reducer (design §5.3): every caller reads effective state from here,
-// never from the ledger's history.
-
 export type InputState = 'FRESH' | 'STALE' | 'UNKNOWN';
 type Placement = 'in' | 'out' | 'pending' | 'unknown';
 
@@ -56,13 +53,11 @@ export interface ReduceInput {
   events: Chain<EventRow>;
   issues: Map<string, IssueSnap> | null;
   mirrorSync: string | null;
-  // The admissions ledger: null means it could not be read (UNKNOWN). Absent reads as no rows.
   admissions?: Admission[] | null;
 }
 
 export const baselineId = (b: Pick<Baseline, 'version' | 'gen'>): string => `baseline-${b.version}-g${b.gen}`;
 
-// The placement a ruling gives (key, v), or null when it does not touch v.
 export function effectOn(op: RulingRow['op'], v: string): 'in' | 'out' | null {
   switch (op.kind) {
     case 'add': return op.to_v === v ? 'in' : null;
@@ -74,8 +69,6 @@ export function effectOn(op: RulingRow['op'], v: string): 'in' | 'out' | null {
   }
 }
 
-// Resolutions of a Done-category ticket that count as delivered work; any other
-// (Cannot Reproduce, Obsolete, one not seen yet) is terminal but never folds.
 const DELIVERED = new Set(['', 'done', 'fixed']);
 
 export function terminalOf(i: IssueSnap | undefined): KeyRecord['terminal'] {
@@ -102,13 +95,11 @@ interface Partition {
   unknownKeys: Set<string>;
 }
 
-// Authority scope (§4): an operator ruling must match its record exactly.
 export function scopeOk(r: Pick<RulingRow, 'authority' | 'key' | 'op'>, ops: Map<string, OperatorRow>, current: string): boolean {
   if (r.authority.kind !== 'operator') return true;
   const o = r.authority.ref ? ops.get(r.authority.ref) : undefined;
   if (!o) return false;
   if (o.kind === 'emergency') return r.op.kind === 'add' && r.op.to_v === current;
-  // The standing blocker pull only adds a blocker to the current version, and names whom it unblocks.
   if (o.kind === 'blocker-pull') return (r.op.kind === 'add' || r.op.kind === 'move') && r.op.to_v === current && !!r.authority.blocks?.length;
   if (o.kind === 'delivered-follows-merge') return (r.op.kind === 'add' || r.op.kind === 'move') && r.op.to_v === current && !!r.authority.delivered;
   return o.kind === 'decision' && (o.keys ?? []).includes(r.key) && o.op === r.op.kind
@@ -137,9 +128,6 @@ function partition(inp: ReduceInput, integrity: string[]): Partition {
     else if (r.phase === 'void') voided.add(r.id);
     else if (!effective.has(r.id)) effective.set(r.id, r);
   }
-  // A ruling supersedes only for its own key: moving one baseline key out
-  // leaves the rest of that baseline in. A ruling that changes nothing
-  // supersedes nothing.
   const superseded = new Map<string, Set<string>>();
   for (const r of effective.values()) {
     if (r.op.kind === 'none') continue;
@@ -157,7 +145,6 @@ function partition(inp: ReduceInput, integrity: string[]): Partition {
 
 const changesMembership = (e: EventRow): boolean => e.kind !== 'ack' && e.kind !== 'reviewed';
 
-// The mirror is UNKNOWN without a sync, STALE when an event postdates it (those keys read unknown).
 function mirrorOf(inp: ReduceInput): { mirror: InputState; staleKeys: Set<string> } {
   const staleKeys = new Set<string>();
   if (inp.issues === null || inp.mirrorSync === null) return { mirror: 'UNKNOWN', staleKeys };
@@ -200,8 +187,6 @@ function placementOf(c: VersionCtx, key: string, live: Live[]): Placement {
 
 const COUNTED = new Set(['override', 'rm-admit', 'filed']);
 
-// The latest row for the (key, version) decides, as leaks.ts does: apply() writes rm-admit on to_v and then
-// rm-remove on from_v, so a key-wide latest row would cancel every RM move's admission.
 function admissionOf(rows: Admission[], key: string, v: string): string | null {
   const last = rows.filter((r) => r.version === v && r.key === key).pop();
   return admits(last, COUNTED) ? `admission:${last?.kind}` : null;
@@ -216,8 +201,6 @@ function recordFor(c: VersionCtx, key: string): { rec: KeyRecord; isIn: boolean;
   const { inp, p, v } = c;
   const issue = inp.issues?.get(key);
   const gone = p.superseded.get(key) ?? new Set<string>();
-  // The newest baseline is the operator's latest word on the keys it lists: a
-  // ruling on such a key that predates it no longer counts.
   const mine = [...p.effective.values()].filter((r) => r.key === key && effectOn(r.op, v)
     && !(c.baseKeys.has(key) && Date.parse(r.ts) < c.bTs));
   const live: Live[] = mine
@@ -239,7 +222,6 @@ function recordFor(c: VersionCtx, key: string): { rec: KeyRecord; isIn: boolean;
     op: known ? settled?.r?.op ?? null : null,
     expected_member: placement === 'in' ? true : placement === 'out' ? false : null,
     actual_member: !issue || c.staleKeys.has(key) ? 'unknown' : issue.fixVersions.includes(v),
-    // An override or rm-admit row never answers the operator's own out ruling: it would hide the leak line that ruling makes.
     bookkeeping: bookkeepingOf(inp.events.verified, key, v, terminal) ?? (operatorOut ? null : admissionOf(inp.admissions ?? [], key, v)),
     emergency: settled?.r?.authority.ref === `O-${inp.decl.release}-emergency`,
     discharged: settled?.r?.op.kind === 'discharge',
@@ -277,7 +259,6 @@ function trendOf(decl: Declaration, events: EventRow[]): ReleaseState['trend'] {
 }
 
 export function reduce(raw: ReduceInput): ReleaseState {
-  // A ledger line that is not an object (a literal `null` parses) makes the whole admissions input UNKNOWN, as a bad line does.
   const inp: ReduceInput = raw.admissions?.some((a) => typeof a !== 'object' || a === null) ? { ...raw, admissions: null } : raw;
   const { decl } = inp;
   if (inp.rulings.unparseable || inp.operator.unparseable || inp.events.unparseable) {
@@ -315,8 +296,6 @@ export function reduce(raw: ReduceInput): ReleaseState {
 export const recordOf = (s: ReleaseState, key: string, v: string): KeyRecord | undefined =>
   s.records.find((r) => r.key === key && r.version === v);
 
-// Rule 7: yes only when the effective ruling for the target (or the source,
-// on a removal) names exactly this kind and these versions.
 export function authorizes(s: ReleaseState, key: string, from_v: string | null, to_v: string | null, kind: OpKind): boolean {
   if (s.status !== 'OK') return false;
   const v = to_v ?? from_v;

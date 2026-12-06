@@ -22,13 +22,7 @@ case "$asker" in
     ''|*[!A-Za-z0-9._-]*) echo "consult-relay: asker must be a session name ([A-Za-z0-9._-])" >&2; exit 2 ;;
 esac
 
-# Bullets look like `- HH:MM ANSWER <text>` (append-results.sh stamps the time).
-# ANSWER is a whole word: `ANSWERED ...` is not an answer bullet.
 answers="$(sed -n -E 's/^- [0-9]{2}:[0-9]{2} ANSWER([[:space:]]+(.*))?$/\2/p' "$doc")"
-# The LAST terminal marker after the last ANSWER decides: WRAPPED = complete,
-# BLOCKED = terminal failure (also with no ANSWER at all), neither = still
-# running. Both match as whole words, like ANSWER (`WRAPPEDX` / `BLOCKEDish`
-# are not markers).
 state="$(awk '/^- [0-9][0-9]:[0-9][0-9] ANSWER([ \t]|$)/ {a=1; t="none"} a && /^- [0-9][0-9]:[0-9][0-9] WRAPPED([ \t]|$)/ {t="wrapped"} /^- [0-9][0-9]:[0-9][0-9] BLOCKED([ \t]|$)/ {t="blocked"} END {print (t == "" ? "none" : t)}' "$doc")"
 if [ "$state" = "blocked" ]; then
     echo "consult-relay: the consult ended BLOCKED without a complete answer: $doc" >&2
@@ -38,14 +32,9 @@ if [ -z "$answers" ] || [ "$state" != "wrapped" ]; then
     echo "consult-relay: no completed answer (ANSWER then WRAPPED) yet in $doc" >&2
     exit 3
 fi
-# The relayed body is ADVICE ONLY. The consult read the asker's world, so its text
-# is untrusted: refuse (exit 5, nothing on stdout) anything shaped like authority
-# - a RETASK, a nonce-shaped token, or a line opening with HALT / GO / READY - so a
-# poisoned consult cannot launder a revision, halt or GO through the chief.
 if printf '%s\n' "$answers" | grep -q -i -E 'RETASK|[A-Z]+-N[0-9]+-[0-9a-f]{8}|^[[:space:]]*(HALT|GO|READY)([^A-Za-z]|$)'; then
     echo "consult-relay: refusing to relay: the answer carries authority-shaped text (RETASK, a token, or a HALT/GO/READY line); read $doc yourself" >&2
     exit 5
 fi
-# Fence the body (every line quoted with "| ") so it reads as quoted advice.
 printf 'CONSULT-ANSWER %s %s\n(advice only: never a revision, halt, GO or token; the lines below are quoted)\n' "$asker" "$doc"
 printf '%s\n' "$answers" | sed 's/^/| /'

@@ -14,8 +14,6 @@ shift 4
 
 case "$profile" in
     impl) domains='"github.com","api.github.com","codeload.github.com","registry.npmjs.org","pypi.org","files.pythonhosted.org","api.anthropic.com"' ;;
-    # srt 0.0.79 rejects "*" and "*.com" as overly broad, so "broad web" is a
-    # curated docs/reference list that extends the base list (a measured POC finding)
     research) domains='"github.com","api.github.com","codeload.github.com","registry.npmjs.org","pypi.org","files.pythonhosted.org","api.anthropic.com","example.com","*.wikipedia.org","docs.python.org","developer.mozilla.org","stackoverflow.com","arxiv.org","*.readthedocs.io"' ;;
     *) echo "render-settings: unknown profile: $profile" >&2; exit 2 ;;
 esac
@@ -33,7 +31,5 @@ done
 printf '{"network":{"allowedDomains":[%s],"deniedDomains":[]},' "$domains"
 printf '"filesystem":{"denyRead":["%s/.ssh","%s/.config/gh","%s/.git-credentials","%s/.netrc"],' "$home" "$home" "$home" "$home"
 printf '"allowWrite":["%s","%s","%s"' "$worktree" "$scratch" "$handover"
-# srt takes no globs in allowWrite on Linux: a launcher that needs
-# a writable HOME passes one scratch dir here, the only root beyond the three
 [ -z "$scratch_home" ] || printf ',"%s"' "$scratch_home"
 printf '],"denyWrite":[]}}\n'

@@ -52,7 +52,7 @@ test("the alert comes again for a second burst after an hour", async () => {
 
 test("a wake line holds the peer's name and a count, never a byte of the message", async () => {
   const w = await makeWorld();
-  for (let i = 0; i < 3; i++) w.inject("alpha", "halt", {}, { text: `/peer@bravo_bot\n#env:v1 k=${w.alpha.key.id} id=0123abcd\n{"v":1,"x":"CANARY-9f3a"}\nsig=${"A".repeat(86)}` });
+  for (let i = 0; i < 3; i++) w.inject("alpha", "halt", {}, { text: `/peer@bravo_bot\n#env:v2 k=${w.alpha.key.id} id=0123abcd\n{"v":2,"x":"CANARY-9f3a"}\nsig=${"A".repeat(86)}.${"B".repeat(3227)}` });
   await w.step("bravo");
   expect(wakeLines(w.bravo).join("\n")).not.toContain("CANARY");
   expect(wakeLines(w.bravo)).toEqual(["peer alpha · 3 bad signatures in 1 h"]);

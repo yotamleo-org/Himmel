@@ -26,14 +26,11 @@ pass() { echo "PASS $1"; }
 fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
 BIN="$WORK/bin"; mkdir -p "$BIN"
-# Counting fake VBoxManage: every call is recorded, so a guard that must never
-# reach it can prove it did not.
 cat > "$BIN/VBoxManage" <<'EOS'
 #!/usr/bin/env bash
 echo "$*" >> "${FAKE_VBOX_CALLS:?}"
 exit 0
 EOS
-# ssh / scp record their argv one arg per line, then a separator.
 for tool in ssh scp; do
     cat > "$BIN/$tool" <<'EOS'
 #!/usr/bin/env bash
@@ -43,10 +40,6 @@ EOS
 done
 chmod +x "$BIN"/*
 
-# --- T1: slot cap. Two holders take slots 1 and 2 of MAX=2; a third claim
-# fails with rc 1 and the message after-report.sh has always printed. A held
-# slot is an open fd, so each holder is its own process (re-claiming from the
-# SAME shell would reopen, and so release, its own fd).
 if [ ! -f "$LIB" ]; then
     fail_case "T1 slot cap — $LIB does not exist"
     fail_case "T2 VBoxManage guard — $LIB does not exist"
@@ -55,12 +48,12 @@ if [ ! -f "$LIB" ]; then
     echo "RESULT: $FAILED failure(s)"; exit 1
 fi
 LD="$WORK/locks"; mkdir -p "$LD"
-hold() { # $1 = file the holder writes its slot index to
+hold() {
     ( exec env HIMMEL_VM_AR_LOCK_DIR="$LD" HIMMEL_VM_AR_MAX=2 bash -c '
         . "$1"; vm_slot_acquire && echo "$CLONE_IDX $CLONE_NAME" > "$2"; exec sleep 120' _ "$LIB" "$1" ) &
     HOLD_PIDS+=($!)
 }
-await() { # $1 = file; foreground, bounded
+await() {
     local n=0
     until [ -s "$1" ] || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
     [ -s "$1" ]
@@ -86,8 +79,6 @@ if [ "$rc" -eq 1 ] && grep -q 'must be a positive integer' <<< "$out"; then
     pass "T1d a non-positive HIMMEL_VM_AR_MAX is refused"
 else fail_case "T1d MAX=0 rc=$rc: $out"; fi
 
-# --- T2: the guard. Unset VBOXMANAGE_PATH without the LIVE opt-in
-# must refuse and never reach the (counting) default binary.
 calls="$WORK/vbox-calls"; : > "$calls"
 out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE PATH="$BIN:$PATH" FAKE_VBOX_CALLS="$calls" HIMMEL_VM_AR_VBOXMANAGE_DEFAULT="$BIN/VBoxManage" \
     bash -c '. "$1"; vm_env_init; echo passed' _ "$LIB" 2>&1); rc=$?
@@ -102,13 +93,11 @@ out=$(env -u HIMMEL_VM_AR_LIVE VBOXMANAGE_PATH="$BIN/VBoxManage" HIMMEL_VM_PYTHO
     bash -c '. "$1"; vm_env_init; echo passed' _ "$LIB" 2>&1); rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'venv python not found' <<< "$out"; then pass "T2c a missing venv python is refused"
 else fail_case "T2c rc=$rc: $out"; fi
-# fail() defined by the caller is the refusal path (after-report keeps its message frame).
 out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE bash -c '. "$1"; fail() { echo "CALLER-FRAME: $1"; exit 7; }; vm_env_init' _ "$LIB" 2>&1); rc=$?
 if [ "$rc" -eq 7 ] && grep -q '^CALLER-FRAME: VBOXMANAGE_PATH is unset' <<< "$out"; then
     pass "T2d a caller-defined fail() carries the refusal (its own exit code and frame)"
 else fail_case "T2d rc=$rc: $out"; fi
 
-# --- T3: vm_ssh / vm_scp argv (the option set after-report.sh has always used)
 log="$WORK/net.log"; : > "$log"
 PATH="$BIN:$PATH" FAKE_NET_LOG="$log" PORT=2231 GUEST_USER=tester HIMMEL_VM_AR_SSH_KEY=/k \
     bash -c '. "$1"; vm_ssh "echo hi"; vm_scp /r/log /l/log' _ "$LIB"
@@ -118,13 +107,11 @@ if [ "$(cat "$log")" = "$want_ssh"$'\n'"$want_scp" ]; then pass "T3 vm_ssh and v
 else fail_case "T3 argv drifted:
 $(cat "$log")"; fi
 
-# --- T4: vm_stage_tree, against a fixture repo and a local "guest".
 FIX="$WORK/repo"; mkdir -p "$FIX/scripts/lib" "$FIX/docs/setup"
 echo ok > "$FIX/scripts/a.sh"; echo ok > "$FIX/docs/setup/t.json"
 echo "KEY=placeholder" > "$FIX/.env.example"
 echo "SECRET=1" > "$FIX/scripts/.env"; echo "{}" > "$FIX/scripts/x.local.json"
 mkdir -p "$FIX/scripts/lib"; cp "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh" "$FIX/scripts/lib/"
-# The local runner IS the guest: stdin passes through; `command -v rsync` is steered by GUEST_HAS_RSYNC.
 guest() { case "$1" in "command -v rsync"*) [ "${GUEST_HAS_RSYNC:-0}" = 1 ]; return ;; esac; bash -c "$1"; }
 export -f guest
 cat > "$BIN/rsync" <<'EOS'
@@ -158,18 +145,12 @@ if [ "$rc" -eq 1 ] && grep -q 'secret-exclusion list is empty' <<< "$out" && [ !
     pass "T4d an empty exclude list refuses BEFORE any copy (guest dir never created)"
 else fail_case "T4d rc=$rc: $out"; fi
 
-# A requested path missing on the host makes tar exit non-zero while the guest-side
-# extractor still exits 0: the stage must fail even though the caller never enabled
-# pipefail (the bash -c below sets no options), else a partial tree reads as staged.
 G4="$WORK/guest-partial"
 out=$(PATH="$BIN:$PATH" GUEST_HAS_RSYNC=0 bash -c '. "$1"; vm_stage_tree "$2" "$3" guest x host scripts no/such/path' _ "$LIB" "$FIX" "$G4" 2>&1); rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'STAGE FAILED (tar)' <<< "$out"; then
     pass "T4e a tar producer failure fails the stage without the caller's pipefail"
 else fail_case "T4e rc=$rc: $out"; fi
 
-# The tar branch and the rsync branch agree on .env.example: rsync passes it as a source and
-# fails the stage when it cannot be read; the tar branch's copy used to end in `|| true`, so a
-# missing template or a failed guest-side write staged silently without it.
 FIX2="$WORK/repo-noenv"; mkdir -p "$FIX2/scripts/lib"; echo ok > "$FIX2/scripts/a.sh"
 cp "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh" "$FIX2/scripts/lib/"
 G5="$WORK/guest-noenv"
@@ -186,10 +167,6 @@ if [ "$rc" -eq 1 ] && grep -q 'STAGE FAILED (tar)' <<< "$out"; then
     pass "T4g tar path: a failed guest-side .env.example write fails the stage"
 else fail_case "T4g rc=$rc: $out"; fi
 
-# --- T5: vm_clone_ensure <snapshot> [port]. vbox_py, the claimed-port
-# enumeration and the allocator are stubbed; the registry lock is real, in a throwaway dir.
-# $1 = body run after sourcing; stubs read the T5_* env: CLAIMED (claimed ports), EXISTS (1 = clone exists),
-# FWD (the existing clone's ssh forward).
 t5() {
     local body="$1"
     : > "$WORK/vbox-py.log"
@@ -241,8 +218,6 @@ if [ "$rc" -eq 0 ] && grep -q 'port=2299' <<< "$out" && grep -qE 'ensure_persist
     pass "T5e (R6c) no port argument takes vm_ar_next_ports as before"
 else fail_case "T5e rc=$rc: $out; py: $(cat "$WORK/vbox-py.log")"; fi
 
-# T5f: a non-numeric argument, and a 6-digit one whose VALUE (2229) is in range, so only
-# the digit cap can refuse it (the range check alone would let it through).
 for badarg in 22x9 002229; do
     : > "$calls"
     out=$(t5 "vm_clone_ensure suite-ready-v4 $badarg; echo \"reached\""); rc=$?
@@ -251,7 +226,6 @@ for badarg in 22x9 002229; do
     else fail_case "T5f port argument $badarg rc=$rc: $out"; fi
 done
 
-# T5g: ports 0 and 65536 are outside 1..65535 and refused before any VBox call
 for badport in 0 65536; do
     : > "$calls"
     out=$(t5 "vm_clone_ensure suite-ready-v4 $badport; echo \"reached\""); rc=$?
@@ -260,7 +234,6 @@ for badport in 0 65536; do
     else fail_case "T5g port $badport rc=$rc: $out"; fi
 done
 
-# T5h: a leading-zero port is the same port as the registered forward (02229 = 2229)
 : > "$calls"
 out=$(EXISTS=1 FWD=2229 t5 'vm_clone_ensure suite-ready-v4 02229; echo "reached"'); rc=$?
 if [ "$rc" -eq 0 ] && grep -q reached <<< "$out"; then
@@ -272,10 +245,6 @@ if [ "$rc" -ne 0 ] && ! grep -q reached <<< "$out" && [ ! -s "$calls" ]; then
     pass "T5h 02229 is refused when 2229 is already claimed"
 else fail_case "T5h claimed rc=$rc: $out"; fi
 
-# T5i-T5m: an EXISTING clone given a fixed port takes the registry lock and
-# checks the port against the other registered VMs, ignoring its own forward. The claimed
-# set lists the clone's own forward too (it is registered), so another VM shows up as a
-# second 2229. The lock is a directory: absent after the call = released.
 REGLOCK="$WORK/t5-locks/himmel-vm-lock-himmel-vm-registry"
 : > "$calls"
 out=$(EXISTS=1 FWD=2229 CLAIMED="2222 2229 2229" t5 'vm_clone_ensure suite-ready-v4 2229; echo "reached"'); rc=$?
@@ -302,7 +271,6 @@ if [ "$rc" -ne 0 ] && grep -q 'could not enumerate' <<< "$out" && ! grep -q reac
     pass "T5l an existing clone refuses when the registry cannot be enumerated, lock released"
 else fail_case "T5l rc=$rc: $out; lock: $(ls -d "$REGLOCK" 2>&1)"; fi
 
-# T5m: the allocator path (no fixed port) on an existing clone takes no lock and asks nothing.
 : > "$calls"
 out=$(EXISTS=1 CLAIMED="2229 2229" t5 'vm_ar_claimed_ports() { echo ENUMERATED >&2; return 1; }; vm_clone_ensure suite-ready-v4; echo "reached"'); rc=$?
 if [ "$rc" -eq 0 ] && grep -q reached <<< "$out" && ! grep -q ENUMERATED <<< "$out" && [ ! -e "$REGLOCK" ]; then

@@ -20,7 +20,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-KEY_RE='(^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)-[0-9]+([^0-9]|$)'
+KEY_RE='((^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)|(^|[^A-Za-z0-9_-])([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa]|[Ss][Aa][Ll][Uu][Ss]))-[0-9]+([^A-Za-z0-9.]|[.][^0-9]|[.]$|$)'
 
 usage() { echo "usage: check-new-ticket-ids.sh --staged | --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-new-ticket-ids: $1, cannot evaluate" >&2; exit 2; }
@@ -85,8 +85,8 @@ awk -F'\t' -v keyre="$KEY_RE" '
         r = s
         while (match(r, keyre)) {
             m = substr(r, RSTART, RLENGTH)
-            sub(/^[^A-Za-z0-9]/, "", m); sub(/[^0-9]$/, "", m)
-            set[m] = 1
+            sub(/^[^A-Za-z0-9]/, "", m); sub(/[^0-9]+$/, "", m)
+            set[tolower(m)] = 1
             r = substr(r, RSTART + RLENGTH - 1)
         }
     }

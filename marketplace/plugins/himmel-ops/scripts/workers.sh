@@ -34,7 +34,7 @@ _find_repo() {
   return 1
 }
 
-repo="$(_find_repo)" || { printf ''; exit 0; }   # fail-open: no reachable resolver
+repo="$(_find_repo)" || { printf ''; exit 0; }
 # shellcheck source=/dev/null
 . "$repo/scripts/lib/initiative-workers.sh"
 resolve_workers_env

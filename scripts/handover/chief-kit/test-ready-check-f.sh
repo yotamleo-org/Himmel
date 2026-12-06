@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
@@ -7,9 +8,6 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 jira_db_bug_rows
-# --- 19. suite evidence. A repo whose PR head changes scripts/lib/s17-lib.sh, which
-# two shell suites run, and (H_JS) scripts/lib/s17-dep.mjs, which one JS suite names.
-# The anchor stub hands the range to the real impacted-suites.sh.
 S17_REAL="$HERE/../../cr/impacted-suites.sh"
 S17R="$tmp/s17-repo"
 S17_A=scripts/test-s17-a.sh
@@ -21,9 +19,10 @@ git -C "$S17R" config user.email t@example.com
 git -C "$S17R" config user.name tester
 mkdir -p "$S17R/scripts/lib"
 printf 'v1\n' > "$S17R/scripts/lib/s17-lib.sh"
+printf 'v1\n' > "$S17R/scripts/lib/s17-b-dep.sh"
 printf 'v1\n' > "$S17R/scripts/lib/s17-dep.mjs"
 printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_A"
-printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_B"
+printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n. scripts/lib/s17-b-dep.sh\n' > "$S17R/$S17_B"
 printf "import './s17-dep.mjs';\n" > "$S17R/$S17_JS"
 git -C "$S17R" add -A
 git -C "$S17R" commit -q -m "chore: base"
@@ -31,7 +30,7 @@ git -C "$S17R" remote add origin "$tmp/s17-origin.git"
 git -C "$S17R" push -q origin HEAD:refs/heads/main
 S17_BASE=$(git -C "$S17R" rev-parse HEAD)
 printf 'v2\n' > "$S17R/scripts/lib/s17-lib.sh"
-git -C "$S17R" commit -q -am "feat(x): [HIMMEL-1] change the lib"
+git -C "$S17R" commit -q -am "feat(x): [$KP-1] change the lib"
 S17_H1=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_BASE"
 printf 'v2\n' > "$S17R/scripts/lib/s17-dep.mjs"
@@ -43,17 +42,17 @@ S17_ORPHAN=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_BASE"
 printf 'v2\n' > "$S17R/scripts/lib/s17-lib.sh"
 printf 'v3\n' > "$S17R/scripts/lib/s17-dep.mjs"
-git -C "$S17R" commit -q -am "feat(x): [HIMMEL-1] change the lib and the dep"
+git -C "$S17R" commit -q -am "feat(x): [$KP-1] change the lib and the dep"
 S17_HMIX=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_H1"
-s17_agg() {  # <status> <conclusion|null> <startedAt> <run id> [name]: one check-run of the aggregator
+s17_agg() {
     local c="$2"
     [ "$c" = null ] || c="\"$c\""
     printf '{"name":"%s","workflowName":"CI","status":"%s","conclusion":%s,"startedAt":"%s","completedAt":"%s","detailsUrl":"https://github.com/acme/repo/actions/runs/%s/job/9%s"}' \
         "${5:-shell-unit (ubuntu-latest)}" "$1" "$c" "$3" "$3" "$4" "$4"
 }
 S17_GREEN="[{\"name\":\"build\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"},$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 555)]"
-s17_man() {  # <dir> <line>...: one shard's manifest, as the CI artifact lays it out
+s17_man() {
     local d="$1/shell-unit-manifest-ubuntu-latest-shard1"
     shift
     mkdir -p "$d"
@@ -67,7 +66,7 @@ s17_row_json() {
     local lf=""
     [ -z "${S17_SUITES_BLOB:-}" ] || lf=$(printf ',"suites_blob":"%s","mb":"%s","lister":"%s"' "$S17_SUITES_BLOB" "${S17_MB:-}" "${S17_LISTER:-}")
     printf '{"kind":"impacted","ts":"2026-11-05T00:00:00Z","source":"pr-check","branch":"%s","head":"%s","pr":%s,"status":"ok","impacted_n":%s,"unverdicted_n":0,"skip_n":0,"rc":0,"local_pass":%s,"ruled_skip":%s%s}\n' \
-        "${S17_ROW_BRANCH:-${STUB_PR_BRANCH:-feat/himmel-100-thing}}" "${S17_ROW_HEAD:-$SHA}" "${S17_ROW_PR:-77}" "${S17_IMPACTED_N:-2}" "${S17_LP:-[]}" "${S17_RS:-[]}" "$lf"
+        "${S17_ROW_BRANCH:-${STUB_PR_BRANCH:-feat/${kpl}-100-thing}}" "${S17_ROW_HEAD:-$SHA}" "${S17_ROW_PR:-77}" "${S17_IMPACTED_N:-2}" "${S17_LP:-[]}" "${S17_RS:-[]}" "$lf"
 }
 s17_list() {
     S17_SUITES_BLOB=$(git hash-object --no-filters -- "$1")
@@ -83,7 +82,6 @@ s17_at() {
     if [ -n "${S17_LP:-}${S17_RS:-}${S17_SUITES_BLOB:-}${S17_ROW_FORCE:-}" ]; then
         s17_row_json >> "$LEDGER"
     fi
-    # S17_RUNBOOK_CMD: the row is written by running the runbook's command in the repo, not by hand
     if [ -n "${S17_RUNBOOK_CMD:-}" ]; then
         s17_rb=$( cd "$S17R" && bash -c "$S17_RUNBOOK_CMD" 2>&1 ) || echo "s17_at: the runbook command failed: $s17_rb"
     fi
@@ -103,7 +101,6 @@ s17_clear() {
     reset_stubs
 }
 
-# T6 / T21: every suite has a ran-0 row in the head's run; the PR touches no plugin file
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_H1"
 check "19 T6 every suite ran 0 in CI: exit 0" "$rc" "0"
@@ -111,6 +108,17 @@ contains "19 T6: PASS with the CI count and run" "$out" "[PASS] 19. suite eviden
 contains "19 T21: check 9 has no plugin files" "$out" "[PASS] 9. no plugin files touched"
 contains "19 T6: the manifests of the head's run are downloaded" "$(gh_log)" "run download 555"
 notcontains "19 T6: never lists runs" "$(gh_log)" "run list"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_EXPIRED_SHARD=shell-unit-manifest-ubuntu-latest-shard0
+mkdir -p "$S17_MAN_AB/$S17_EXPIRED_SHARD"
+STUB_EXPIRED_ARTIFACT="$S17_EXPIRED_SHARD" s17_at "$S17_H1"
+contains "19 expired shard adds no requirement while a current shard proves both suites" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+notcontains "19 expired shard is never downloaded" "$(gh_log)" "-n $S17_EXPIRED_SHARD"
+rmdir "$S17_MAN_AB/$S17_EXPIRED_SHARD"
+
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; READY_CHECK_ITEM19_BOUND=08
+s17_at "$S17_H1"
+contains "19 a zero-padded bound is decimal: PASS" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
 
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_ASKIPB"
 s17_at "$S17_H1"
@@ -145,26 +153,102 @@ s17_at "$S17_H1"
 check "19 T8 that suite passed locally: exit 0" "$rc" "0"
 contains "19 T8: one from CI, one local" "$out" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 1 local"
 
-# T8b: the row comes from the runbook's own default fence (spec 2.2), not a hand-written
-# one: pr-check step 3.6 as written, for a PR that is not an outside PR, then item 19 reads it.
 S17_MD="$HERE/../../cr/pr-check-ref/33-step3-impacted.md"
 S17_FENCE=$(awk '/^   ```bash$/ { f = 1; next } /^   ```/ { f = 0 } f && /--record/ { print; exit }' "$S17_MD")
 contains "19 T8b: the runbook's default fence records (not only on outside-pr: yes)" "$S17_FENCE" "--record --branch '<headRefName>' --head <head>"
 notcontains "19 T8b: the runbook does not gate --record on outside-pr: yes" "$(cat "$S17_MD")" "On \`outside-pr: yes\` (step 0), record the verdicts"
 S17_VERDICTS="$tmp/s17-verdicts.txt"
 printf 'SUITE %s = PASS\nSUITE %s = PASS\n' "$S17_A" "$S17_B" > "$S17_VERDICTS"
-S17_RUN_CMD=$(printf '%s' "$S17_FENCE" | sed -e "s#<himmel_dir>#$HERE/../../..#" -e "s#<base>#$S17_BASE#" -e "s#<head>#$S17_H1#g" -e "s#<scratch-path>#$S17_VERDICTS#" -e "s#<headRefName>#feat/himmel-100-thing#")
+S17_RUN_CMD=$(printf '%s' "$S17_FENCE" | sed -e "s#<himmel_dir>#$HERE/../../..#" -e "s#<base>#$S17_BASE#" -e "s#<head>#$S17_H1#g" -e "s#<scratch-path>#$S17_VERDICTS#" -e "s#<headRefName>#feat/${kpl}-100-thing#")
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_RUNBOOK_CMD="$S17_RUN_CMD"
 s17_at "$S17_H1"
 check "19 T8b the row the runbook fence wrote: exit 0" "$rc" "0"
 contains "19 T8b: item 19 reads that row (both suites local, nothing left to CI)" "$out" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+
+git -C "$S17R" checkout -q "$S17_H1"
+printf 'v2\n' > "$S17R/scripts/lib/s17-b-dep.sh"
+git -C "$S17R" commit -q -am "feat: change suite B's dependency"
+S17_H2=$(git -C "$S17R" rev-parse HEAD)
+printf 'docs\n' > "$S17R/README.md"
+git -C "$S17R" add README.md
+git -C "$S17R" commit -q -m "docs: add a readme"
+S17_H3=$(git -C "$S17R" rev-parse HEAD)
+printf '\n# updated suite\n' >> "$S17R/$S17_B"
+git -C "$S17R" commit -q -am "test: update suite B"
+S17_H4=$(git -C "$S17R" rev-parse HEAD)
+git -C "$S17R" checkout -q "$S17_H2"
+git -C "$S17R" commit -q --allow-empty -m "docs: another head"
+S17_SIBLING=$(git -C "$S17R" rev-parse HEAD)
+
+s17_clear; S17_ROLLUP='[]'
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6e: the third head carries both ancestor PASS results" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+contains "19 B6e: suite A names its proof head" "$out" "$S17_A carried from ${S17_H1:0:8}"
+contains "19 B6e: suite B names its proof head" "$out" "$S17_B carried from ${S17_H2:0:8}"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B5: one ancestor PASS and one current PASS are enough" "$(line17 "$out")" "2 impacted, 0 from CI run -, 2 local"
+notcontains "19 B5: the current PASS does not need a carry" "$out" "$S17_B carried from"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6: a changed dependency invalidates proof" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_SIBLING" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6b: a sibling head cannot prove the suite" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H2" S17_LP='[]' S17_RS="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6c: a ruled SKIP cannot carry" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_OMIT="$tmp/s17-omit.sh"
+S17_OMITTED="$tmp/s17-omitted"
+printf "#!/usr/bin/env bash\nif [ \"\$1\" = %q ]; then : > %q; exit 0; fi\nexec bash %q \"\$@\"\n" \
+    "$S17_H3..$S17_H4" "$S17_OMITTED" "$S17_REAL" > "$S17_OMIT"
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H3" S17_LP="[\"$S17_B\"]" s17_row_json)
+S17_REAL="$S17_OMIT" s17_at "$S17_H4"
+check "19 B6d: the delta selector returned an empty list for the expected range" "$([ -f "$S17_OMITTED" ] && printf yes)" yes
+contains "19 B6d: a changed suite cannot carry even if the delta selector omits it" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_CARRY_BIN="$tmp/s17-carry-bin"
+S17_CARRY_STARTED="$tmp/s17-carry-started"
+S17_CARRY_ESCAPED="$tmp/s17-carry-escaped"
+S17_CARRY_FIFO="$tmp/s17-carry-wait"
+if ! mkdir "$S17_CARRY_BIN" || ! mkfifo "$S17_CARRY_FIFO"; then
+    echo "FAIL - 19 B6f: cannot set up the carry-scan stall"
+    exit 1
+fi
+printf "#!/usr/bin/env bash\nif [ \"\$#\" -eq 2 ] && [ \"\$1\" = -r ] && [ \"\$2\" = '.[]' ]; then\n  : > %q\n  exec 3<> %q\n  read -r -t 25 unused <&3\n  : > %q\nfi\nexec %q \"\$@\"\n" \
+    "$S17_CARRY_STARTED" "$S17_CARRY_FIFO" "$S17_CARRY_ESCAPED" "$(command -v jq)" > "$S17_CARRY_BIN/jq"
+chmod +x "$S17_CARRY_BIN/jq"
+s17_clear; READY_CHECK_ITEM19_BOUND=15; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+PATH="$S17_CARRY_BIN:$PATH" s17_at "$S17_H3"
+check "19 B6f: the ancestor list subprocess started" "$([ -f "$S17_CARRY_STARTED" ] && printf yes)" yes
+check "19 B6f: the scan timed out before the subprocess could recover" "$([ -f "$S17_CARRY_ESCAPED" ] && printf yes)" ""
+contains "19 B6f: after carry times out CI proof still counts" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+
+s17_clear; READY_CHECK_ITEM19_BOUND=08; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6g: an item 19 bound with a leading zero permits carry" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+git -C "$S17R" checkout -q "$S17_H1"
 
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
 if [ -z "$_TIMEOUT_BIN" ]; then
 echo "ok - 19 T8c and T8d killed-mid-read rows skipped: no GNU timeout on this host"
 else
-# T8c: a ready-check killed while item 19 reads (the chief's `timeout` TERMs it) leaves no temp dir
 S17_TO_PID="$tmp/s17-term-timeout.pid"
 printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_PID" "$_TIMEOUT_BIN" "$SCRIPT" > "$tmp/s17-term-wrap.sh"
 S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
@@ -222,7 +306,6 @@ check "T8d: unarmed, the stalled read's own sleep is gone too" "$(kw_sleep_alive
 check "T8d: unarmed, the killed wrapper leaves none of its scratch files" "$(find "$S_KW" -maxdepth 1 -name 'ready-check-*' | wc -l | tr -d ' ')" "0"
 fi
 
-# T9: a suite CI cannot run (no manifest row) needs a local PASS
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
 s17_at "$S17_H1"
 contains "19 T9 a suite CI never ran, no row: FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -230,7 +313,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T9 with the row listing it: exit 0" "$rc" "0"
 
-# T10 / T10b: a Local suites line needs a local PASS even when CI proved the suite
 for s17_body in "Local suites: $S17_A\n" "Local suites: $S17_A \r\n"; do
     s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_BODY="${GREEN_BODY}${s17_body}"
     s17_at "$S17_H1"
@@ -240,20 +322,17 @@ for s17_body in "Local suites: $S17_A\n" "Local suites: $S17_A \r\n"; do
     check "19 T10 Local suites line [$s17_body] with the local PASS: exit 0" "$rc" "0"
 done
 
-# T15: local proof for every suite: CI is never read
 s17_clear; STUB_DL_FAIL=1; S17_LP="[\"$S17_A\",\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T15 every suite local: exit 0" "$rc" "0"
 contains "19 T15: all local" "$out" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
 notcontains "19 T15: the manifests are never downloaded" "$(gh_log)" "run download"
 
-# T19: a Dependabot PR with a JS/TS suite and no row: FAIL, with the chief's remediation
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_AUTHOR=app/dependabot; STUB_PR_BRANCH=dependabot/npm_and_yarn/dep-2
 s17_at "$S17_HJS"
 contains "19 T19 Dependabot JS/TS suite, no row: FAIL" "$(line17 "$out")" "$S17_JS (no ran-0 row in run 555)"
 contains "19 T19: names the chief's remediation" "$out" "no impacted row at ${S17_HJS:0:7} on dependabot/npm_and_yarn/dep-2: the chief runs pr-check step 3.6"
 
-# T20: a ruled SKIP is counted and named apart from the local count; the same suite as a bare SKIP fails
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_RS="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T20 ruled SKIP: exit 0" "$rc" "0"
@@ -262,7 +341,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_A\"]"; S17_RS="[]"
 s17_at "$S17_H1"
 contains "19 T20 a bare SKIP (in neither list): FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
 
-# T5c: a row at this head on another branch, or one whose .pr names another PR, is no local proof
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"; S17_ROW_BRANCH=other/branch
 s17_at "$S17_H1"
 contains "19 T5c a row of another branch gives no local proof" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -273,12 +351,10 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T5c control: the same row on this branch and PR proves it: exit 0" "$rc" "0"
 
-# T22: only an exact `ran 0 <path>` proves a suite
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_NEAR"
 s17_at "$S17_H1"
 contains "19 T22 ran 00, ran 10, a .bak path: not proof (ran 10 is a red CI run)" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
 
-# T11-T14b, T16: CI evidence only from the latest SUCCESS aggregator whose run is at the head
 S17_OLDOK=$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 554)
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 S17_ROLLUP="[$S17_OLDOK,$(s17_agg IN_PROGRESS null 2026-11-05T02:00:00Z 555)]"
@@ -395,12 +471,11 @@ s17_at "$S17_H1"
 check "19 T16 a later label run with no aggregator: exit 0" "$rc" "0"
 contains "19 T16: the go run stands" "$out" "2 from CI run 555"
 
-# T17 / T17b / T18: every read is bounded; no timeout binary FAILs
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_base=$((SECONDS - s17_t0))
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_dt=$((SECONDS - s17_t0))
-contains "19 T17 a stalled download: names the read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 2s"
+contains "19 T17 a stalled download: names the read and shared budget" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 2s manifest download budget exhausted"
 check "19 T17: bounded (${s17_dt}s, an unstalled run took ${s17_base}s)" "$((s17_dt < s17_base + 6))" "1"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
@@ -408,15 +483,13 @@ contains "19 T17b a stalled run read: names the read" "$(line17 "$out")" "[FAIL]
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; READY_CHECK_ITEM19_BOUND=99
 s17_at "$S17_H1"
 check "19 a higher bound override is ignored: exit 0" "$rc" "0"
-# a zero bound would reach timeout as "no limit": it is ignored, so the 30 s default still ends a stalled read
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=40; READY_CHECK_ITEM19_BOUND=0
 s17_at "$S17_H1"
-contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 30s"
+contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 30s manifest download budget exhausted"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
 contains "19 T18 no timeout binary: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: no timeout binary"
 
-# an impacted list the filter cannot read is a FAIL, never "0 impacted" (grep rc 2 is not grep rc 1)
 mkdir -p "$tmp/bad-grep"
 cat > "$tmp/bad-grep/grep" <<SH
 #!/usr/bin/env bash
@@ -428,7 +501,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/bad-grep:$PATH" s17_at "$S17_H1"
 contains "19 an unreadable impacted list: FAIL, not 0 impacted" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot read the impacted list"
 
-# T23: an unresolvable range FAILs, never an empty list
 s17_clear
 s17_at fedcba9876543210fedcba9876543210fedcba98
 contains "19 T23 an unfetchable head: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot resolve the range: cannot fetch PR head"
@@ -592,8 +664,6 @@ rm -f "$S17R/scripts/cr/impacted-suites.sh"
 git -C "$S17R" worktree remove --force "$S17_WT"
 s17_clear
 
-# T24-T25: the CI failure ledger (spec 7a). A suite left to CI that fails there at the
-# head is one row; a later head of the same PR records the extra round, once.
 S17_FL="$tmp/s17-ci-failures.jsonl"; rm -f "$S17_FL"
 s17_fl() { jq -c "select($1)" "$S17_FL" 2>/dev/null | wc -l | tr -d ' '; }
 S17_MAN_BRED="$tmp/s17-man-bred"; s17_man "$S17_MAN_BRED" "ran 0 $S17_A" "ran 1 $S17_B"
@@ -633,6 +703,16 @@ S17_MAN_CS_ONLYA="$tmp/s17-man-cs-onlya"; s17_man "$S17_MAN_CS_ONLYA" "skip $S17
 S17_MAN_CS_77="$tmp/s17-man-cs-77"; s17_man "$S17_MAN_CS_77" "ran 0 $S17_A" "skip $S17_B"; s17_man_cs "$S17_MAN_CS_77" "ran 77 $S17_B"
 S17_MAN_CS_BOTH="$tmp/s17-man-cs-both"; s17_man "$S17_MAN_CS_BOTH" "ran 0 $S17_A" "ran 0 $S17_B"; s17_man_cs "$S17_MAN_CS_BOTH" "ran 77 $S17_B"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
+S17_RETRY_SHARD=shell-unit-manifest-ubuntu-latest-shard1
+STUB_DL_SHARD="$S17_RETRY_SHARD" STUB_DL_ONCE="$tmp/s17-dl-once" s17_at "$S17_H1"
+contains "19 retry: a transient shard 503 recovers" "$(line17 "$out")" "[PASS] 19."
+check "19 retry: one pattern attempt" "$(grep -cF -- '-p shell-unit-manifest-ubuntu-latest-shard* ' "$GH_LOG")" "1"
+check "19 retry: only the failed shard is fetched again" "$(grep -cF -- "-n $S17_RETRY_SHARD " "$GH_LOG")" "1"
+notcontains "19 retry: the completed startup shard is never fetched by name" "$(gh_log)" "-n shell-unit-manifest-ubuntu-latest-shard-claude-startup "
+STUB_DL_SHARD="$S17_RETRY_SHARD" s17_at "$S17_H1"
+contains "19 retry: a persistent 503 fails closed" "$(line17 "$out")" "[FAIL] 19."
+contains "19 retry: a persistent 503 names the shard" "$(line17 "$out")" "$S17_RETRY_SHARD"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
 s17_at "$S17_H1"
 check "19 T26 the shard skipped B, the published file ran it: exit 0" "$rc" "0"
 contains "19 T26: both suites proven from CI" "$out" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
@@ -662,6 +742,13 @@ S17_JSM_556="$tmp/s17-jsm-556"; s17_js_man "$S17_JSM_556" 556 bun-suites "ran 0 
 S17_JSM_NONE="$tmp/s17-jsm-none"; s17_js_man "$S17_JSM_NONE" 555 bun-suites "ran 0 scripts/lib/other.test.mjs"
 S17_JSM_RED="$tmp/s17-jsm-red"; s17_js_man "$S17_JSM_RED" 555 bun-suites "ran 0 $S17_JS"; s17_js_man "$S17_JSM_RED" 555 lanes-and-trust-suites "ran 1 $S17_JS"
 S17_JSM_SKIP="$tmp/s17-jsm-skip"; s17_js_man "$S17_JSM_SKIP" 555 bun-suites "skip $S17_JS"
+S17_JSM_MIXEMPTY="$tmp/s17-jsm-mixempty"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 bun-suites "ran 0 $S17_JS"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 lanes-and-trust-suites
+: > "$S17_JSM_MIXEMPTY/555/js-suite-manifest-lanes-and-trust-suites/manifest-js-lanes-and-trust-suites.txt"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_MIXEMPTY"
+s17_at "$S17_HJS"
+contains "19 an empty JS manifest supplies no proof and the other JS proof stands" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"
 s17_at "$S17_HJS"
 check "19 T-JS1 an unchanged JS suite with ran 0 in the run's JS manifest: exit 0" "$rc" "0"
@@ -700,7 +787,7 @@ contains "19 T-JS8 control: the run is at another head: FAIL" "$(line17 "$out")"
 notcontains "19 T-JS8 control: no JS download" "$(gh_log)" "js-suite-manifest"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"; STUB_JS_DL_FAIL=1
 s17_at "$S17_HJS"
-contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (JS manifests) failed (rc 1: HTTP 502)"
+contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (js-suite-manifest-bun-suites) failed (rc 1: HTTP 502)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_HJS"
 contains "19 T-JS9 control: no JS artifact at all reads as no proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (no ran-0 row in run 555)"
@@ -800,9 +887,6 @@ contains "9479 I4: a missing jq names jq" "$out" "jq not found"
 check    "9479 I4: a missing jq leaves no marker" "$(find "$tmp/quota/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 reset_stubs
 
-# --- the self-armed deadline, so no caller needs a `timeout` prefix ---
-# READY_CHECK_DEADLINE (whole seconds, default 150, 0 = none): argv unchanged; a stalled gh
-# read ends in a named FAIL, never a hang, and the override reaches the wrapper.
 reset_stubs
 r1_shared="$tmp/lock-cache-r1"; mkdir -p "$r1_shared"
 r1_fails0=$fails
@@ -832,7 +916,7 @@ check "R1: the holder finished its read" "$r1_hrc" "0"
 [ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|4|5|6|16)\.' <<< "$out"
 reset_stubs
 # shellcheck source=scripts/lib/timeout-bin.sh
-. "$HERE/../../lib/timeout-bin.sh"  # the same GNU timeout (timeout or gtimeout) ready-check resolves
+. "$HERE/../../lib/timeout-bin.sh"
 REAL_TIMEOUT="$_TIMEOUT_BIN"
 if [ -z "$REAL_TIMEOUT" ]; then
   echo "ok - deadline rows skipped: no GNU timeout on this host (ready-check runs without the deadline there)"
@@ -918,10 +1002,10 @@ git -C "$C20" add f.sh; git -C "$C20" commit -q -m "chore: init"
 git -C "$C20" remote add origin "$tmp/c20-origin.git"
 git -C "$C20" push -q origin main
 git -C "$C20" checkout -q -b feat/b
-printf 'branch\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "feat(x): [HIMMEL-1] branch edit"
+printf 'branch\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "feat(x): [$KP-1] branch edit"
 C20_BRANCH_TIP=$(git -C "$C20" rev-parse HEAD)
 git -C "$C20" checkout -q main
-printf 'main\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "fix(y): [HIMMEL-2] other edit (#12)"
+printf 'main\nkeep\n' > "$C20/f.sh"; git -C "$C20" commit -q -am "fix(y): [$KP-2] other edit (#12)"
 git -C "$C20" push -q origin main
 git -C "$C20" checkout -q feat/b
 git -C "$C20" merge -q main >/dev/null 2>&1
@@ -1016,7 +1100,7 @@ echo "$1" >> "$NODE_LOG"
 exit 1
 STUB
 chmod +x "$tmp/nodebin/node"
-rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): [HIMMEL-900] thing' run)" || rc=$?
+rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): ['"$KP"'-900] thing' run)" || rc=$?
 check "anchor: no jira CLI call is made through a bare /scripts path" "$(grep -c '^/scripts/jira' "$NODE_LOG")" "0"
 check "anchor: the jira CLI is called through the script's own primary checkout" "$([ "$(grep -c "^$test_primary/scripts/jira/dist/index.js\$" "$NODE_LOG")" -ge 1 ] && echo yes)" "yes"
 

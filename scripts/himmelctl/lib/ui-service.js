@@ -1,15 +1,11 @@
 'use strict';
-// scripts/himmelctl/lib/ui-service.js (`himmelctl ui --service install|uninstall|status|url`): the AG-UI fleet page
-// as a systemd USER unit (himmel-ui.service), modelled on telegram-bridge.service (bridge-persistence.js).
-// The unit runs scripts/config-ui/server.ts --service on a fixed 127.0.0.1 port: no idle exit, a stable token in
-// ~/.himmel/state/ui-token (mode 600, created once), HANDOVER_DIR set so the chief board works, Restart=on-failure.
-// Every verb returns { ok, lines } instead of throwing on an expected failure; zero npm deps, systemctl via spawnSync.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { which } = require('./helpers.js');
+const behaviourConfig = require('./behaviour-config.js');
 
 const UNIT_NAME = 'himmel-ui.service';
 const DEFAULT_PORT = 47391;
@@ -17,7 +13,6 @@ const UNIT_DIR = process.env.HIMMELCTL_SYSTEMD_USER_UNIT_DIR || path.join(os.hom
 const unitPath = () => path.join(UNIT_DIR, UNIT_NAME);
 const tokenPath = () => path.join(process.env.HOME || os.homedir(), '.himmel', 'state', 'ui-token');
 
-// A unit value: `%` is a specifier prefix, and a quoted value needs `\` and `"` escaped; CR/LF cannot be rendered at all.
 const q = (s) => {
   if (/[\r\n]/.test(s)) throw new Error(`refusing a value with a newline in the unit: ${JSON.stringify(s)}`);
   return `"${s.replace(/%/g, '%%').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -57,11 +52,10 @@ function installedPort() {
   } catch (_e) { return null; }
 }
 
-// The token is minted by the installer so `url` works before the first start; the server reads the same file.
 function ensureToken() {
   const p = tokenPath();
   let st = null;
-  try { st = fs.lstatSync(p); } catch (_e) { /* absent: minted below */ }
+  try { st = fs.lstatSync(p); } catch (_e) { }
   if (st) {
     if (!st.isFile() || (st.mode & 0o777) !== 0o600 || !/^[0-9a-f]{64}$/.test(fs.readFileSync(p, 'utf8').trim())) {
       throw new Error(`${p} must be a regular mode-600 file holding a 64-hex token (the server refuses anything else); fix or remove it`);
@@ -73,7 +67,6 @@ function ensureToken() {
   return p;
 }
 
-// page: a chief page id (config, setup, ...) to land on; omitted, the fleet page.
 function url(page) {
   const port = installedPort();
   if (port === null) return { ok: false, lines: [`${UNIT_NAME} is not installed (run: himmelctl ui --service install)`] };
@@ -82,8 +75,6 @@ function url(page) {
   return { ok: true, lines: [page ? `http://127.0.0.1:${port}/#t=${t}&page=${page}` : `http://127.0.0.1:${port}/agui/#t=${t}`] };
 }
 
-// The ad-hoc UI that `himmelctl install` starts is token-bound and idles out like `himmelctl ui`; unlike the service it
-// may save a secret. Its port and token live in a mode-600 file so a second install reuses it instead of starting another.
 const adhocPath = () => path.join(process.env.HOME || os.homedir(), '.himmel', 'state', 'ui-adhoc.json');
 const LAUNCH_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/(?:agui\/)?#t=([0-9a-f]{16,})\s*$/m;
 const setupLink = (port, token) => `http://127.0.0.1:${port}/#t=${token}&page=setup`;
@@ -105,7 +96,6 @@ async function adhocLink() {
   return setupLink(s.port, s.token);
 }
 
-// Start `bun scripts/config-ui/server.ts` detached and read the URL it prints; the server exits on its own after 30 minutes idle.
 async function startAdhoc({ repoRoot, timeoutMs = 20000 }) {
   const bun = which('bun');
   if (!bun) return { ok: false, lines: ['bun is required (https://bun.sh)'] };
@@ -131,15 +121,15 @@ async function startAdhoc({ repoRoot, timeoutMs = 20000 }) {
       await new Promise((r) => setTimeout(r, 100));
     }
   } finally { fs.rmSync(outFile, { force: true }); }
-  if (gone === null) { try { process.kill(-child.pid); } catch (_e) { /* already gone */ } }
+  if (gone === null) { try { process.kill(-child.pid); } catch (_e) { } }
   return { ok: false, lines: [`the UI server ${gone === null ? 'did not print its link in time' : gone}`] };
 }
 
 function install({ repoRoot, port, dryRun }) {
   const bun = which('bun');
   if (!bun) return { ok: false, lines: ['bun is required (https://bun.sh)'] };
-  const handoverDir = process.env.HANDOVER_DIR;
-  if (!handoverDir) return { ok: false, lines: ['HANDOVER_DIR is not set; the console board needs it (see docs/handover/running-a-chief.md)'] };
+  const handoverDir = process.env.HANDOVER_DIR || behaviourConfig.readConfigVar('HANDOVER_DIR').value;
+  if (!handoverDir) return { ok: false, lines: ['HANDOVER_DIR is not set in the env or ~/.himmel/himmel.conf; the console board needs it (see docs/handover/running-a-chief.md)'] };
   if (!which('systemctl')) return noSystemctl;
   const unit = renderUnit({ repoRoot, bun, handoverDir, envPath: process.env.PATH || '/usr/bin:/bin', port: port === null ? DEFAULT_PORT : port });
   if (dryRun) return { ok: true, lines: [`dry-run: would write ${unitPath()}`, `dry-run: would write ${tokenPath()} (mode 600) if absent`, 'dry-run: would run systemctl --user daemon-reload, enable --now ' + UNIT_NAME] }; // t13b-ok: dry-run message text only, starts no process
@@ -152,7 +142,6 @@ function install({ repoRoot, port, dryRun }) {
     const r = sctl(...a);
     if (r.status !== 0) return { ok: false, lines: [`unit file written at ${unitPath()}, but systemctl --user ${a.join(' ')} failed (rc=${r.status}): ${(r.stderr || '').trim()}`] };
   }
-  // restart so an already-running older copy of the unit picks up the rewritten file
   const re = sctl('restart', UNIT_NAME);
   if (re.status !== 0) return { ok: false, lines: [`systemctl --user restart ${UNIT_NAME} failed (rc=${re.status}): ${(re.stderr || '').trim()}`] };
   return { ok: true, lines: [`${UNIT_NAME} installed and started`, url().lines[0]] };
@@ -161,7 +150,7 @@ function install({ repoRoot, port, dryRun }) {
 function uninstall({ dryRun }) {
   if (!which('systemctl')) return noSystemctl;
   if (dryRun) return { ok: true, lines: [`dry-run: would disable --now ${UNIT_NAME}, remove ${unitPath()} and ${tokenPath()}, daemon-reload`] }; // t13b-ok: dry-run message text only, starts no process
-  const dis = sctl('disable', '--now', UNIT_NAME); // absent unit: nothing to disable, still remove the files
+  const dis = sctl('disable', '--now', UNIT_NAME);
   if (dis.status !== 0 && !['inactive', 'failed'].includes((sctl('is-active', UNIT_NAME).stdout || '').trim())) {
     return { ok: false, lines: [`systemctl --user disable --now ${UNIT_NAME} failed (rc=${dis.status}) and the service is not confirmed stopped; nothing removed: ${(dis.stderr || '').trim()}`] };
   }

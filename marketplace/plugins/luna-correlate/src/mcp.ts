@@ -15,9 +15,6 @@ import { analyze, type SeriesSpec, type FactorSpec } from "./analyze";
 import { formatDashboard, dashboardJson } from "./dashboardNote";
 import { join } from "path";
 
-// Kp is global + date-only (no location); pressure/pollen/aq are location factors
-// resolved offline through the proximity index (M2). Kp keeps its geomagnetic-storm
-// split at 5; continuous location factors use a median split (see correlate.ts).
 const KP_LABEL = "Kp-index";
 const KP_HIGH = 5;
 const SUPPORTED_FACTORS: readonly string[] = ["kp", ...LOCATION_FACTORS];
@@ -34,8 +31,6 @@ function assertFactor(factor: string): void {
  * GRID over `region` (LUNA_REGION_BBOX) for `dateRange` — NO operator coords ever
  * leave the box. Everything is cached locally for offline joins.
  */
-// `cached` = number of records cached: Kp points (kp) or grid cells (location);
-// `cells` is also set on the location branch for an unambiguous cell count.
 export async function factorsCacheLogic(
   args: { factor: string; region?: string; dateRange?: DateRange; fetchImpl?: typeof fetch },
 ): Promise<{ factor: string; cached: number; cells?: number }> {
@@ -76,10 +71,6 @@ export async function loadFactorCache(factor: string): Promise<FactorCache> {
     throw new Error(`factor cache not found at ${path} — run factors.cache({factor:"${factor}", region, dateRange}) first`);
   }
   const cache = (await f.json()) as FactorCache;
-  // Validate shape on read: a truncated, hand-edited, or stale-schema cache would
-  // otherwise fail far from the cause (a missing `metric` silently drops every day
-  // via the undefined-value guard in resolveFactorSeries). Same fail-loud posture
-  // as the fetch/parse boundary.
   if (!Array.isArray(cache.cells) || typeof cache.metric !== "string") {
     throw new Error(`factor cache at ${path} is malformed — re-run factors.cache({factor:"${factor}", region, dateRange})`);
   }
@@ -107,18 +98,12 @@ export async function correlateLogic(
   const cache = await loadFactorCache(factor);
   const location = await loadLocation(args.location);
   const points = resolveFactorSeries(location, cache);
-  // Total proximity-join failure (location-days exist but NONE resolved to a cached
-  // cell-date) is a pipeline misconfiguration — region/dateRange don't cover the
-  // location file's dates — not a weak signal. Fail loud rather than degrade to a
-  // meaningless n=0 (the location-path analogue of the M1 fetch 0-points guard).
   if (location.length > 0 && points.length === 0) {
     throw new Error(
       `[luna-correlate] ${factor}: none of ${location.length} location-days joined to a cached cell-date ` +
       `(cache covers ${cache.dateRange.start}..${cache.dateRange.end}) — check region/dateRange match the location dates`,
     );
   }
-  // Partial drops are expected (a day at a place/date the cache doesn't cover), but
-  // a large silent drop hides a shrinking cache — make the count observable.
   const dropped = location.length - points.length;
   if (dropped > 0) {
     console.error(`[luna-correlate] ${factor}: ${dropped}/${location.length} location-days had no cached cell-value (dropped from join)`);
@@ -172,16 +157,9 @@ async function buildFactorSpecs(
     } else if (f === "lunar_phase") {
       out.push({ name: f, label: "lunar illumination (0=new,1=full)", points: lunarPhaseSeries(allDates) });
     } else if (f === "daylight") {
-      // Prefer per-day latitude from the operator's local location file (correct
-      // across moves — e.g. the Berlin relocation); fall back to the fixed
-      // region-centroid latitude when no location file is configured.
       const locFile = location ?? process.env.LUNA_LOCATION_FILE;
       if (locFile) {
         const loc = await loadLocation(locFile);
-        // Fail loud on an empty/header-only location file — same Posture-A posture
-        // as the location-factor branch below. Without this, an empty file yields a
-        // 0-point factor caught only by the generic trailing guard, whose "re-run
-        // factors.cache" remedy is wrong here (daylight has no cache; the file is).
         if (loc.length === 0) {
           throw new Error(`[luna-correlate] daylight: location file ${locFile} has no data rows — cannot derive per-day daylight`);
         }
@@ -201,7 +179,6 @@ async function buildFactorSpecs(
       if (!LOCATION_FACTORS.includes(f)) {
         throw new Error(`[luna-correlate] unsupported factor "${f}" — supported: kp, lunar_phase, daylight, ${LOCATION_FACTORS.join(", ")}`);
       }
-      // location factor (pressure/aq/pollen) — cached grid + proximity join
       const cache = await loadFactorCache(f);
       const loc = await loadLocation(location);
       const points = resolveFactorSeries(loc, cache);
@@ -216,9 +193,6 @@ async function buildFactorSpecs(
       out.push({ name: f, label: cache.label, points });
     }
   }
-  // Fail loud if any factor resolved to 0 points (e.g. an empty/unpopulated cache
-  // — the kp-side analogue of the empty-CSV series guard above). A zero-point
-  // factor would otherwise silently produce only below-min-n rows.
   for (const spec of out) {
     if (spec.points.length === 0) {
       throw new Error(`[luna-correlate] factor "${spec.name}" resolved to 0 points — cannot contribute to the dashboard (re-run factors.cache for this factor)`);

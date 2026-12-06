@@ -5,9 +5,8 @@
 `e8d856f0`), path
 `pstack/skills/unslop/SKILL.md`, fetched 2026-10-15. License: MIT, (c) 2026
 Lauren Tan (`pstack/LICENSE` at that commit; full text in
-[`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-unslop-mit-lauren-tan)).
+[`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-unslop-mit-lauren-tan)).
 Decision record: `specs/adr/adr-unslop-skill.md` in the handover state repo.
-Registry row: [`docs/tool-adoption/registry.md`](../../../docs/tool-adoption/registry.md).
 
 **Deviations from upstream** (re-check each still holds before re-syncing a
 future upstream revision against this file):
@@ -27,6 +26,9 @@ future upstream revision against this file):
 3. Rule 13 (em-dash ban) is dropped — see the gap at that number. himmel's
    own docs use em-dashes as an established house-style device; the ban is
    a house-style call this repo is not adopting, not a correctness fix.
+4. The frontmatter `description` ends with "Runs only on request.":
+   `disable-model-invocation` works only in Claude Code, so a harness that
+   loads a shared copy learns from the description that the skill is manual-only.
 
 No other rule text, numbering, or wording differs from the pinned commit.
 The pin dropped upstream's "Must always apply" description suffix and its

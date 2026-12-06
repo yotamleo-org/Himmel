@@ -2,25 +2,34 @@
 // call, no real credential. Breaks caught: native-bank coupling, A/B fallback,
 // credential/selector mismatch, provider-flag precedence, key leakage to
 // non-API children, lost source metadata, settling unverified cost.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
+
+const [PART, PARTS] = /^([1-9]\d*)\/([1-9]\d*)$/.test(process.env.CLAUDE_API_TEST_PART ?? '')
+  ? process.env.CLAUDE_API_TEST_PART.split('/').map(Number) : [1, 1];
+let registered = 0;
+const test = (...args) => { if (registered++ % PARTS === PART - 1) nodeTest(...args); };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
 const STRIP = join(HERE, 'strip-env.sh');
 const MEASURE = join(HERE, 'measure-credit.sh');
 const STATE = join(HERE, '..', 'lib', 'api-credit-state.mjs');
-const T = mkdtempSync(join(tmpdir(), 'claude-api-'));
+const guardAcceptedScratchDir = (prefix) => {
+  try { const root = join(userInfo().homedir, 'himmel_tmp'); mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }
+  catch { return mkdtempSync(join(tmpdir(), prefix)); }
+};
+const T = guardAcceptedScratchDir('claude-api-');
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 
-// A run with no API key is the subscription fallback: it logs to the .fb files and answers STUB_FB_OUT / STUB_FB_RC.
 const STUB = `#!/bin/bash
 FB=""; [ -n "\${ANTHROPIC_API_KEY:-}" ] || FB=.fb
 echo called >> "$STUB_LOG$FB"
@@ -52,16 +61,14 @@ printf '%s' "$STUB_OUT"
 exit "\${STUB_RC:-0}"
 `;
 
-// A call carrying Claude Code session markers runs under a parent whose argv[0] is `claude`, as it does
-// inside a real session. Without one, bank-preflight's seam guard refuses the fixture's seams
-// on a tree that is its own primary checkout, as CI's is.
 const SESSION_ARGV0 = 'claude';
 
-// the auto gate compares the caller's git common dir with the launcher's own: this checkout, and an unrelated repo
 const HIMMEL_REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const OTHER_REPO = join(T, 'luna');
 mkdirSync(OTHER_REPO, { recursive: true });
 spawnSync('git', ['init', '-q', OTHER_REPO]);
+
+const STATION_KINDS = ['judge', 'critic', 'eval'];
 
 function fixture() {
   const dir = mkdtempSync(join(T, 'case-'));
@@ -86,7 +93,6 @@ function fixture() {
   };
   save();
   writeFileSync(paths.stub, STUB, { mode: 0o700 });
-  // the alert sender is always this stub: no fixture can reach the real Telegram sender
   writeFileSync(paths.alert, `#!/bin/bash\n{ echo "type=$TG_NOTIFICATION_TYPE"; echo "msg=$TG_MESSAGE"; echo "repo=$TG_REPO_NAME"; echo "args=$*"; } >> '${paths.alertLog}'\nenv >> '${paths.alertLog}.env'\n[ -z "\${ALERT_TERM_PARENT:-}" ] || kill -TERM "$PPID"\nexit "\${ALERT_RC:-0}"\n`, { mode: 0o700 });
   writeFileSync(paths.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
   const ok = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.012345, result: 'hi' });
@@ -101,8 +107,12 @@ function fixture() {
     HIMMEL_API_FALLBACK: 'off', HIMMEL_API_ALERT_CMD: paths.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts') };
   writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
   const good = ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
-  const run = (args = good, extra = {}, opts = {}) => spawnSync('bash', [LAUNCH, ...args], {
-    env: Object.fromEntries(Object.entries({ ...env, ...extra }).filter(([, v]) => v !== undefined)), encoding: 'utf8', cwd: HIMMEL_REPO, ...opts });
+  const run = (args = good, extra = {}, opts = {}) => {
+    const merged = { ...env, ...extra };
+    const entrypoint = STATION_KINDS.includes(merged.HIMMEL_API_KIND) ? fixtureEntrypoint(dir, 'claude-api.sh') : LAUNCH;
+    return spawnSync('bash', [entrypoint, ...args], {
+      env: Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined)), encoding: 'utf8', cwd: HIMMEL_REPO, ...opts });
+  };
   const status = (account = 'A') => {
     const r = spawnSync(process.execPath, [STATE, 'status'], { env: { ...env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });
     return JSON.parse(r.stdout);
@@ -167,6 +177,14 @@ test('managed funded API commits exact ownership and releases it on a terminal c
   managedEvidence(f, 'api-complete');
 });
 
+async function closeWithin(child, done, ms = 20000) {
+  let timer;
+  const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
+  clearTimeout(timer);
+  if (code === 'hung') { child.kill('SIGKILL'); await done; }
+  return code;
+}
+
 test('managed API reservation racing pause in another chief refuses before the call', async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
@@ -186,7 +204,7 @@ test('managed API reservation racing pause in another chief refuses before the c
     const pause = spawnSync('bash', [join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh'), 'control', 'set', managed.FLEET_LAUNCH_MANIFEST, '--mode', 'paused', '--expect-gen', '2'], { env: f.env, encoding: 'utf8' });
     assert.equal(pause.status, 0, pause.stderr);
     rmSync(hold);
-    assert.equal(await done, 10);
+    assert.equal(await closeWithin(child, done), 10);
     assert.equal(f.called(), false);
     assert.equal(readdirSync(f.env.HIMMEL_FLEET_SLOTS).filter(n => !n.startsWith('.')).length, 0);
     const owners = spawnSync('bash', [join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh'), 'runtime', 'owners', '--manifest', managed.FLEET_LAUNCH_MANIFEST], { env: f.env, encoding: 'utf8' });
@@ -196,7 +214,7 @@ test('managed API reservation racing pause in another chief refuses before the c
   } finally {
     rmSync(hold, { force: true });
     child.kill('SIGTERM');
-    await done;
+    await closeWithin(child, done);
   }
 });
 
@@ -220,11 +238,11 @@ test('managed API commitment is visible to pause until its terminal call is reap
     assert.equal(JSON.parse(ack.stdout).in_flight.length, 1);
     managedEvidence(f, 'api-in-flight-ack', { acknowledgement: JSON.parse(ack.stdout) });
     rmSync(hold);
-    assert.equal(await done, 0);
+    assert.equal(await closeWithin(child, done), 0);
   } finally {
     rmSync(hold, { force: true });
     child.kill('SIGTERM');
-    await done;
+    await closeWithin(child, done);
   }
 });
 
@@ -250,8 +268,6 @@ test('an API call from inside a live managed worker joins its attempt and leaves
   assert.equal(before.worker.phase, 'committed');
 });
 
-// A managed call held open by the stub, then a TERM to its launcher. The hold file stays: only the launcher can end the call.
-// Resolves once the launcher is gone, with its exit code and the pids of the stub and (STUB_CHILD) its subprocess.
 async function termMidCall(f, managed, extra = {}) {
   const hold = join(f.dir, 'call-hold');
   writeFileSync(hold, '');
@@ -318,12 +334,14 @@ test('a managed API call that ignores TERM and has a subprocess is ended by the 
 test('a managed API call stopped by TERM with a process of its tree that stays in the table leaves the attempt unknown', async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
-  // The stop KILLs what TERM leaves, so no live process outlasts it. A dead child whose parent never reaps it stays in the
-  // process table; a pgrep ahead of the real one lists that pid as a child of the call, so the stop cannot see its tree end.
   const holder = spawn('python3', ['-c', 'import os, time\npid = os.fork()\nif pid == 0:\n    os._exit(0)\nprint(pid, flush=True)\ntime.sleep(600)'], { stdio: ['ignore', 'pipe', 'ignore'] });
   let stub = 0;
   try {
-    const zombie = await new Promise((resolve, reject) => { holder.once('error', reject); holder.stdout.once('data', d => resolve(Number(String(d).trim()))); });
+    const zombie = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('the zombie holder printed no pid within 15 s')), 15000);
+      holder.once('error', (e) => { clearTimeout(timer); reject(e); });
+      holder.stdout.once('data', d => { clearTimeout(timer); resolve(Number(String(d).trim())); });
+    });
     const bin = join(f.dir, 'bin');
     mkdirSync(bin);
     const real = spawnSync('bash', ['-c', 'command -v pgrep'], { env: f.env, encoding: 'utf8' }).stdout.trim();
@@ -392,7 +410,6 @@ test('judge j2229c: the harness hand-off names (LQ_API_*) never reach claude', (
   assert.match(readFileSync(f.paths.env, 'utf8'), /^lq_api=0$/m);
 });
 
-// --- a failed API-lane call alerts once and falls back to the subscription ---
 const FB_ON = { HIMMEL_API_FALLBACK: 'on' };
 const FB_OK = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.5, result: 'from-sub' });
 const CREDIT_LOW = JSON.stringify({ type: 'result', is_error: true, result: 'Credit balance is too low to access the API' });
@@ -403,24 +420,23 @@ const alertText = (f) => (existsSync(f.paths.alertLog) ? readFileSync(f.paths.al
 const fbCalls = (f) => (existsSync(`${f.paths.log}.fb`) ? readFileSync(`${f.paths.log}.fb`, 'utf8').trim().split('\n').length : 0);
 const fbArgs = (f) => readFileSync(`${f.paths.env}.fb.args`, 'utf8').trim().split('\n');
 const rows = (f) => (existsSync(join(f.dir, 'launches.jsonl')) ? f.record().trim().split('\n').map((l) => JSON.parse(l)) : []);
-// a native bank reading the subscription preflight trusts: the cache carries this home's account hash
 function native(f, util) {
   writeFileSync(join(f.dir, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'u-test' } }));
   writeFileSync(f.env.CADENCE_USAGE_CACHE, JSON.stringify({ account: createHash('sha256').update('u-test').digest('hex').slice(0, 16),
     primaries_refreshed_at: Math.floor(Date.now() / 1000), five_hour: { utilization: util }, seven_day: { utilization: util } }));
 }
-// the key appears in no output, no file the run left (alert, fallback env and argv, records, ledgers)
 function keyNowhere(f, r) {
   assert.ok(!r.stdout.includes(DUMMY) && !r.stderr.includes(DUMMY), 'key in launcher output');
-  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.isSymbolicLink() ? [] : [join(d, e.name)]));
   for (const p of walk(f.dir)) assert.ok(!readFileSync(p, 'utf8').includes(DUMMY), `key in ${p}`);
 }
 
 test('a refused call (an invalid account) sends one alert and re-runs the prompt once on the subscription, native auth, no key', () => {
   const f = fixture();
+  stationGrant(f.dir);
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK, CLAUDE_CODE_OAUTH_TOKEN: 'oauth-dummy',
     ANTHROPIC_BASE_URL: 'https://evil.example', ANTHROPIC_ORG_A_KEY: DUMMY, LQ_API_KEY: DUMMY, CLAUDECODE: '1' },
-  { argv0: SESSION_ARGV0 }); // a marker needs a `claude` ancestor, or the subscription preflight's seam guard refuses on CI's primary checkout
+  { argv0: SESSION_ARGV0 });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /HIMMEL_API_ACCOUNT must be/);
   assert.equal(r.stdout, FB_OK);
@@ -431,7 +447,6 @@ test('a refused call (an invalid account) sends one alert and re-runs the prompt
     assert.match(seen, want);
   const full = readFileSync(`${f.paths.env}.fb.full`, 'utf8');
   assert.ok(!/^(ANTHROPIC_|HIMMEL_API_|LQ_API_|CLAUDECODE=)/m.test(full), 'an API, lane or session var reached the fallback');
-  // native auth keeps only its own token; every other session marker is dropped
   assert.deepEqual(full.match(/^CLAUDE_CODE_[A-Z0-9_]+(?==)/gm).sort(), ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB']);
   const args = fbArgs(f);
   assert.deepEqual(args.slice(0, 6), ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan']);
@@ -490,7 +505,7 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
 });
 
 const BUDGET_CAP = JSON.stringify({ type: 'result', is_error: true, subtype: 'error_max_budget_usd', result: 'budget' });
-const BRIDGES_TOP = mkdtempSync(join(tmpdir(), 'claude-api-bridges-'));
+const BRIDGES_TOP = guardAcceptedScratchDir('claude-api-bridges-');
 const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
 mkdirSync(BRIDGES, { recursive: true });
 process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
@@ -507,6 +522,7 @@ const inboxText = (root, name) => readFileSync(join(root, 'consoles', `${name}.m
 
 test('a budget-capped judge call alerts the chief inbox and does not page the operator', () => {
   const f = fixture();
+  stationGrant(f.dir);
   const root = chiefBridge(f, ['test-chief']);
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'judge', BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1', STUB_FB_OUT: FB_OK });
   assert.equal(r.status, 0, r.stderr);
@@ -632,6 +648,14 @@ test('every account out of credit still pages the operator, chief inbox present'
   assert.equal(inboxText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief inbox');
 });
 
+test('the alert-routing tests give the same answer when the caller TMPDIR is outside the guard scratch', () => {
+  const home = userInfo().homedir;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home }, encoding: 'utf8' });
+  assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
+  assert.match(r.stdout, /ℹ pass 2\b/);
+});
+
 test('a call granted Edit, Write or Bash re-runs only after a refusal before any request; a run that started is never replayed', () => {
   for (const tools of ['Read,Edit', 'Write', 'Read,Grep,Bash']) {
     const f = fixture();
@@ -653,8 +677,6 @@ test('a call granted Edit, Write or Bash re-runs only after a refusal before any
   assert.equal(fbCalls(k), 1, 'a read-only grant keeps the fallback on a failed run');
 });
 
-// bulk-call --cancel TERMs the call and the launcher together; here the call ends first and the launcher's TERM
-// lands after it, while the launcher is settling.
 test('a TERM to the launcher after its call ended is a caller stop: no alert, no subscription replay, even read-only', () => {
   const f = fixture();
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_TOOLS: 'Read,Glob,Grep', STUB_TERM: '1', STUB_FB_OUT: FB_OK });
@@ -664,7 +686,6 @@ test('a TERM to the launcher after its call ended is a caller stop: no alert, no
   assert.equal(f.status().reserved_usd, '0.000000', 'the reservation is still held');
 });
 
-// the alert stub TERMs the launcher mid failure path: the alert was already sent, the fallback must not start
 test('a stop that lands while the alert is sent ends the failure path before the fallback runs', () => {
   const f = fixture();
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_TOOLS: 'Read,Glob,Grep', STUB_OUT: CALL_FAIL, STUB_RC: '1', STUB_FB_OUT: FB_OK, ALERT_TERM_PARENT: '1' });
@@ -691,6 +712,7 @@ test('the call watchdog ending a hung read-only call is a failed call: one alert
 
 test('a subscription preflight refusal runs no fallback, the alert names it and the original code stands', () => {
   const f = fixture();
+  stationGrant(f.dir);
   native(f, 100);
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E' });
   assert.equal(r.status, 2);
@@ -710,6 +732,7 @@ test('a subscription preflight refusal runs no fallback, the alert names it and 
 
 test('one alert per kind and class per hour; a new class or an hour later alerts again', () => {
   const f = fixture();
+  stationGrant(f.dir);
   for (let i = 0; i < 2; i++) assert.equal(f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E' }).status, 0);
   assert.equal(alerts(f).length, 1, 'the second refusal within the hour alerted again');
   assert.equal(fbCalls(f), 2, 'the rate limit holds the alert, never the fallback');
@@ -723,6 +746,7 @@ test('one alert per kind and class per hour; a new class or an hour later alerts
 
 test('a failed alert send writes no stamp, so the next failure inside the hour alerts again', () => {
   const f = fixture();
+  stationGrant(f.dir);
   assert.equal(f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E', ALERT_RC: '1' }).status, 0);
   assert.equal(f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E' }).status, 0);
   assert.equal(alerts(f).length, 2, 'a failed send muted the next alert');
@@ -739,7 +763,6 @@ test('HIMMEL_API_FALLBACK=off still alerts but runs no fallback; a malformed req
   assert.equal(g.run([...g.good, '--bogus'], { ...FB_ON, HIMMEL_API_KIND: 'eval' }).status, 2);
   assert.equal(fbCalls(g), 0);
   assert.equal(alerts(g).length, 1);
-  // the lane-off refusal comes first, yet a malformed request still never reaches the subscription
   const noPrint = ['--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10', 'hi'];
   for (const [args, env] of [[noPrint, {}], [null, { HIMMEL_API_KIND: 'bad kind' }], [null, { HIMMEL_API_CACHE_TTL: '9h' }],
     [null, { HIMMEL_API_JOB_ID: 'bad id' }], [null, { HIMMEL_API_TOOLS: 'Bash(*)' }]]) {
@@ -827,17 +850,15 @@ test('an alert with no operator chat is never dropped silently: stderr, one unde
   assert.equal(failed.undelivered()[0].why, 'the sender exited 124');
 });
 
-// a prompt on stdin is kept in a mode-600 scratch file, so the fallback can replay it
 const STDIN_ONLY = ['-p', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
 const PROMPT = 'the-secret-prompt-bytes\nsecond line\n';
 const promptFiles = (f) => readdirSync(f.dir).filter((n) => n.startsWith('claude-api-prompt.'));
 const seenStdin = (f, fb = '') => readFileSync(join(f.dir, `stdin.seen${fb}`), 'utf8');
 const seenModes = (f, fb = '') => readFileSync(join(f.dir, `stdin.seen${fb}.mode`), 'utf8').trim().split('\n');
 const withStdin = (f) => ({ ...FB_ON, STUB_STDIN: join(f.dir, 'stdin.seen') });
-// the prompt appears in no output and no file the run left, argv of the fallback included
 function promptNowhere(f, r) {
   assert.ok(!r.stdout.includes('the-secret-prompt') && !r.stderr.includes('the-secret-prompt'), 'prompt in launcher output');
-  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.isSymbolicLink() ? [] : [join(d, e.name)]));
   for (const p of walk(f.dir)) if (!p.includes('stdin.seen')) assert.ok(!readFileSync(p, 'utf8').includes('the-secret-prompt'), `prompt in ${p}`);
 }
 
@@ -867,7 +888,6 @@ test('the scratch prompt file is gone after success, a refusal before and after 
   assert.deepEqual(promptFiles(ok), [], 'left behind after success');
   assert.equal(fbCalls(ok), 0);
 
-  // an invalid account: refused before stdin is read, the fallback still gets the unread prompt
   const early = fixture();
   const b = early.run(STDIN_ONLY, { ...withStdin(early), HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK }, { input: PROMPT });
   assert.equal(b.status, 0, b.stderr);
@@ -875,7 +895,6 @@ test('the scratch prompt file is gone after success, a refusal before and after 
   assert.equal(seenStdin(early, '.fb'), PROMPT);
   assert.deepEqual(promptFiles(early), []);
 
-  // a budget the account cannot cover, with enforce_budget on: refused at the reservation, after the prompt was buffered
   const late = fixture();
   late.config.enforce_budget = true;
   late.save();
@@ -888,7 +907,6 @@ test('the scratch prompt file is gone after success, a refusal before and after 
   assert.deepEqual(seenModes(late, '.fb'), ['600']);
   assert.deepEqual(promptFiles(late), []);
 
-  // a failure that no fallback follows (switched off)
   const off = fixture();
   const d = off.run(STDIN_ONLY, { STUB_STDIN: join(off.dir, 'stdin.seen'), STUB_OUT: CALL_FAIL, STUB_RC: '1' }, { input: PROMPT });
   assert.equal(d.status, 1);
@@ -961,6 +979,28 @@ test('a stdin prompt whose scratch file vanishes after the size check still reac
   assert.equal(r.status, 0, r.stderr);
   assert.equal(seenStdin(f), PROMPT, 'the call did not get the prompt');
   assert.deepEqual(promptFiles(f), []);
+});
+
+test('a stdin prompt whose scratch file vanishes after the size check is still replayed by the fallback', () => {
+  const shimmed = (f) => {
+    const shim = join(f.dir, 'shim');
+    mkdirSync(shim);
+    writeFileSync(join(shim, 'wc'), '#!/bin/bash\nreal="$(PATH="$REAL_PATH" command -v wc)"\n"$real" "$@"; rc=$?\n[ "$1" != -c ] || rm -f "$TMPDIR"/claude-api-prompt.*\nexit $rc\n', { mode: 0o700 });
+    return { ...withStdin(f), PATH: `${shim}:${f.env.PATH}`, REAL_PATH: f.env.PATH, STUB_FB_OUT: FB_OK };
+  };
+  const late = fixture();
+  late.config.enforce_budget = true;
+  late.save();
+  const c = late.run([...STDIN_ONLY.slice(0, -1), '50'], shimmed(late), { input: PROMPT });
+  assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stderr, /reservation refused/);
+  assert.equal(seenStdin(late, '.fb'), PROMPT, 'a refusal after the buffer lost the prompt');
+  const failed = fixture();
+  const r = failed.run(STDIN_ONLY, { ...shimmed(failed), STUB_OUT: CREDIT_LOW, STUB_RC: '1' }, { input: PROMPT });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(seenStdin(failed), PROMPT);
+  assert.equal(seenStdin(failed, '.fb'), PROMPT, 'a failed call lost the prompt for the fallback');
+  promptNowhere(failed, r);
 });
 
 test('a launcher stopped while it buffers a stdin prompt removes the scratch file', async () => {
@@ -1115,7 +1155,6 @@ test('a reading of zero left is our estimate, not a block: the named account run
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /refused/);
   assert.equal(f.called(), true);
-  // with enforce_budget on, the gate's SKIPPED-BANK is still only a note for the named account; the reservation decides
   f.config.enforce_budget = true;
   f.save();
   const e = f.run(f.good, { HIMMEL_API_JOB_ID: 'job-enforce' });
@@ -1282,18 +1321,16 @@ test('--append-system-prompt-file refuses anything but a readable regular file, 
   symlinkSync(join(f.dir, 'gone'), dangling);
   const unreadable = join(f.dir, 'unreadable.txt');
   writeFileSync(unreadable, 'x', { mode: 0o000 });
-  // a real file named as a flag: its value would read as an option, so a dash-led value is refused like --model and --effort
   writeFileSync(join(f.dir, '--dangerously-skip-permissions'), 'x');
   const bad = [[FLAG, join(f.dir, 'missing.txt')], [`${FLAG}=${join(f.dir, 'missing.txt')}`], [FLAG, dir], [`${FLAG}=${dir}`], [FLAG, fifo],
     [FLAG, '/dev/null'], [FLAG, dirLink], [FLAG, dangling], [FLAG, ''], [`${FLAG}=`], [FLAG],
     [FLAG, '--dangerously-skip-permissions'], [`${FLAG}=--dangerously-skip-permissions`]];
-  if (process.getuid() !== 0) bad.push([FLAG, unreadable]); // root reads a mode-000 file
+  if (process.getuid() !== 0) bad.push([FLAG, unreadable]);
   for (const spelled of bad) {
     const r = f.run([...f.good, ...spelled], {}, { cwd: f.dir });
     assert.equal(r.status, 2, spelled.join(' '));
     assert.match(r.stderr, /--append-system-prompt-file/, spelled.join(' '));
   }
-  // negative control: the neighbours stay closed even with a readable regular file behind them
   const file = join(f.dir, 'system.txt');
   writeFileSync(file, 'fixed instructions\n');
   for (const flag of ['--append-system-prompt', '--system-prompt-file', `${FLAG}-x`, '--APPEND-SYSTEM-PROMPT-FILE']) {
@@ -1385,7 +1422,6 @@ test('by default a budget above the available credit and past our own cap still 
 
 test('a non-API child is stripped of the key and every lane selector', () => {
   const f = fixture();
-  // the fallback switch and the alert seams are neither credentials nor lane selectors
   const { HIMMEL_API_FALLBACK, HIMMEL_API_ALERT_CMD, HIMMEL_API_ALERT_DIR, ...lane } = f.env;
   const r = spawnSync('bash', [STRIP, '--', 'env'], { env: { ...lane, HIMMEL_API_CREDIT_FORMAT: 'bank' }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -1426,8 +1462,11 @@ function keyFiles(f, mode = 0o600) {
   delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_KEY_ID;
   return env;
 }
-const launch = (env, extra = {}) => spawnSync('bash', [LAUNCH, '-p', 'say hi', '--model', 'claude-haiku-5-5',
-  '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+const launch = (env, extra = {}) => {
+  const entrypoint = STATION_KINDS.includes(extra.HIMMEL_API_KIND) ? fixtureEntrypoint(env.HOME, 'claude-api.sh') : LAUNCH;
+  return spawnSync('bash', [entrypoint, '-p', 'say hi', '--model', 'claude-haiku-5-5',
+    '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+};
 
 test('with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only', () => {
   const f = fixture();
@@ -1454,13 +1493,12 @@ test('a key file readable by others, or none at all, refuses before any reservat
 
 test('HIMMEL_API_ACCOUNT=auto spends the earliest-expiring grant first, never past its cap', () => {
   const f = fixture();
-  f.snapshot.accounts.A.expires_at += 7200;  // A expires after B
+  f.snapshot.accounts.A.expires_at += 7200;
   f.save();
   const env = keyFiles(f);
   const first = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-auto-1' });
   assert.equal(first.status, 0, first.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=BBBB$/m);
-  // B has 0.05 left: a 0.10 budget does not fit, so A takes the next call.
   f.snapshot.accounts.B.remaining_usd = '0.05';
   f.snapshot.accounts.B.reconciled_spent_usd = '0.012345';
   f.save();
@@ -1468,7 +1506,6 @@ test('HIMMEL_API_ACCOUNT=auto spends the earliest-expiring grant first, never pa
   assert.equal(second.status, 0, second.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=AAAA$/m);
   assert.deepEqual(f.record().trim().split('\n').map((l) => JSON.parse(l).account), ['B', 'A']);
-  // Neither fits, with enforce_budget on: refuse, no spawn.
   f.snapshot.accounts.A.remaining_usd = '0.05';
   f.snapshot.accounts.A.reconciled_spent_usd = '0.012345';
   f.config.enforce_budget = true;
@@ -1571,7 +1608,14 @@ test('a critic call never takes the subscription fallback, for a refusal or a fa
   const c = dry.run(dry.good, { ...FB_ON, HIMMEL_API_KIND: 'critic', STUB_OUT: DEAD, STUB_RC: '1', STUB_FB_OUT: FB_OK });
   assert.equal(c.status, 6, c.stderr);
   assert.equal(fbCalls(dry), 0);
+  const grantedCritic = fixture();
+  stationGrant(grantedCritic.dir);
+  const e = grantedCritic.run(grantedCritic.good, { ...FB_ON, HIMMEL_API_KIND: 'critic', HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK });
+  assert.equal(e.status, 2, e.stderr);
+  assert.match(e.stderr, /fallback: not run: a critic call never runs on the subscription/);
+  assert.equal(fbCalls(grantedCritic), 0);
   const other = fixture();
+  stationGrant(other.dir);
   const d = other.run(other.good, { ...FB_ON, HIMMEL_API_KIND: 'judge', HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK });
   assert.equal(d.status, 0, d.stderr);
   assert.equal(fbCalls(other), 1);
@@ -1593,7 +1637,6 @@ test('a credit-refused auto call marks the account and the same call runs again 
   assert.deepEqual(f.record().trim().split('\n').map((l) => [JSON.parse(l).account, JSON.parse(l).outcome]), [['A', 'exhausted'], ['B', 'settled']]);
   assert.equal(f.status('A').reserved_usd, '0.000000');
   assert.equal(f.status('B').reserved_usd, '0.000000');
-  // the next auto call starts on the unmarked B
   rmSync(`${f.paths.log}.keys`);
   const next = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-2' });
   assert.equal(next.status, 0, next.stderr);
@@ -1769,15 +1812,13 @@ test('auto routing refuses a caller-supplied key, which cannot follow the pick',
 
 test('a Console refresh does not count already-billed ledger spend twice', () => {
   const f = fixture();
-  assert.equal(f.run().status, 0);  // settles 0.012345 on A
+  assert.equal(f.run().status, 0);
   const keyFile = join(f.dir, 'key.env');
   writeFileSync(keyFile, `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
   const env = { ...f.env };
   delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_LANE; delete env.HIMMEL_API_KEY_ID; delete env.HIMMEL_API_JOB_ID;
-  // The Console now shows the first job billed: 2.00 - 0.012345.
   const r = spawnSync('bash', [MEASURE, 'A', 'key-a', keyFile, '1.987655'], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  // The billed job once plus the measure call once, never the billed job twice.
   assert.equal(f.status().spent_est_usd, '0.024690');
 });
 
@@ -1798,9 +1839,8 @@ test('the key reaches claude through the environment only, never through any arg
 
 test('a refresh while the Console lags a fresh settlement still counts that settlement', () => {
   const f = fixture();
-  // 0.09 spent outside the ledger is already billed and reconciled.
   f.snapshot.accounts.A.remaining_usd = '1.91'; f.save();
-  assert.equal(f.run().status, 0);  // settles 0.012345 on A, not yet on the Console
+  assert.equal(f.run().status, 0);
   const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.91'], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(f.status().spent_est_usd, '0.102345');
@@ -1836,20 +1876,16 @@ test('the reservation lives exactly as long as the call, so the api cap bounds r
   const env = { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', STUB_HOLD: hold };
   const first = spawn('bash', [LAUNCH, ...f.good], { env, stdio: 'ignore' });
   const done = new Promise((resolve) => first.on('close', resolve));
-  // Whatever fails below, the held stub is released and the child reaped, never left looping.
   const release = () => { rmSync(hold, { force: true }); first.kill(); };
   let second;
   try {
     const until = Date.now() + 15000;
-    // The stub creates the env file before it writes ppid/resv_pid, so wait for both fields.
     const complete = () => existsSync(f.paths.env) && /^resv_pid=\d+$/m.test(readFileSync(f.paths.env, 'utf8'));
     while (!complete() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     assert.equal(complete(), true, 'first call never reached the stub');
-    // The reservation names the launcher shell that waits on claude, not a dead subshell.
     const seen = readFileSync(f.paths.env, 'utf8');
     const ppid = /^ppid=(\d+)$/m.exec(seen)[1];
     assert.equal(/^resv_pid=(\d+)$/m.exec(seen)[1], ppid);
-    // A second launch, even one carrying an inherited non-api worker name, hits the api cap.
     second = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...env, HIMMEL_API_JOB_ID: 'job-2', CADENCE_USAGE_WORKER: 'inherited-worker' }, encoding: 'utf8', timeout: 30000 });
   } finally { rmSync(hold, { force: true }); }
   assert.equal(second.status, 2);
@@ -1858,7 +1894,6 @@ test('the reservation lives exactly as long as the call, so the api cap bounds r
   const timer = setTimeout(release, 20000);
   assert.equal(await done, 0);
   clearTimeout(timer);
-  // Released at call end: the slot dir holds no reservation and the next call is admitted.
   assert.deepEqual(readdirSync(env.HIMMEL_FLEET_SLOTS).filter((n) => n.startsWith('claude-api:')), []);
   const third = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_MAX_CONCURRENT: '1', HIMMEL_API_JOB_ID: 'job-3' }, encoding: 'utf8' });
   assert.equal(third.status, 0, third.stderr);
@@ -1883,7 +1918,6 @@ test('the launcher moves per-machine prompt sections out of the cached system pr
 
 test('the main-conversation cache TTL is 5m by default, 1h on request, and a caller CLAUDE_CODE_PROMPT_CACHE_TTL never wins', () => {
   const f = fixture();
-  // A CLAUDE_CODE_* variable is a session marker, so the call runs under a `claude` argv0 as a real session does.
   const first = spawnSync('bash', [LAUNCH, ...f.good], { env: { ...f.env, CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' }, encoding: 'utf8', argv0: SESSION_ARGV0 });
   assert.equal(first.status, 0, first.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^cache_ttl=5m$/m);
@@ -1961,7 +1995,6 @@ test('cache-report gives no group to a native release judge row', () => {
   assert.equal(mixed.stdout, alone.stdout);
 });
 
-// a dead call must not hold its reservation (killed calls on account B kept 20.10 USD reserved).
 test('a call that exits non-zero settles its reservation instead of leaving it open', () => {
   const f = fixture();
   const r = f.run(f.good, { STUB_RC: '3', STUB_OUT: 'boom' });
@@ -1994,7 +2027,6 @@ test('a launcher terminated mid-call stops the call and settles its reservation'
     assert.equal(f.status().reserved_usd, '0.100000');
     stub = Number(/^stub_pid=(\d+)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1]);
     first.kill('SIGTERM');
-    // The hold file stays: only the launcher forwarding the signal can end the call.
     await Promise.race([done, new Promise((r) => setTimeout(r, 10000))]);
     assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
     assert.equal(f.status().reserved_usd, '0.000000');
@@ -2018,7 +2050,6 @@ test('a call that outruns the call timeout is stopped, even one ignoring TERM, a
   } finally { rmSync(hold, { force: true }); }
 });
 
-// account C behaves like A and B, billed to its own 200.00 cap
 const KEY_C = 'sk-ant-dummy-account-c-key-CCCC';
 function withC(f, mode = 0o600) {
   f.config.accounts.C = { organization_id: 'org-c', cycle_id: 'cycle-c', cap_usd: '200.00', key_id: 'key-c', reset_at: '2099-01-01T00:00:00Z' };
@@ -2215,7 +2246,6 @@ test('a rejected key names the account and the key by its last 4 characters only
   noKeyLeak([r.stdout, r.stderr, f.record()]);
 });
 
-// --- the role map (roles.json beside config.json) widens or narrows auto routing ---
 const putRoles = (f, roles) => writeFileSync(join(f.dir, 'roles.json'), typeof roles === 'string' ? roles : JSON.stringify({ version: 1, roles }));
 const autoKind = (f, kind, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: kind, ...extra });
 const usedKey = (f) => readFileSync(f.paths.env, 'utf8').match(/^key_tail=(.*)$/m)[1];
@@ -2312,7 +2342,7 @@ test('with enforce_budget on, a role mapped to B whose fresh reading has no room
 
 test('a partial map narrows graphify by its live entry and ignores the broken judge entry; money commands still answer', () => {
   const f = fixture();
-  f.snapshot.accounts.B.expires_at += 7200;  // without the map A expires first
+  f.snapshot.accounts.B.expires_at += 7200;
   f.save();
   putRoles(f, { graphify: ['B'], judge: [] });
   const g = autoKind(f, 'graphify');
@@ -2381,7 +2411,7 @@ test('a kind that is not a role (constructor, probe, other) uses the default ord
 
 test('with no roles.json an auto graphify call still picks over all accounts and eval uses the default order', () => {
   const f = fixture();
-  f.snapshot.accounts.A.expires_at += 7200;  // B expires first
+  f.snapshot.accounts.A.expires_at += 7200;
   f.save();
   const g = autoKind(f, 'graphify');
   assert.equal(g.status, 0, g.stderr);
@@ -2517,6 +2547,7 @@ test('10425: a stale balance (BANK-STALE) is not a block: the call runs on the n
 
 test('10425: a locked ledger refuses under its own name, and the alert says ledger-locked, never a bare BANK-UNKNOWN', () => {
   const f = fixture();
+  stationGrant(f.dir);
   mkdirSync(`${f.paths.state}.lock`);
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_LOCK_WAIT_MS: '100' });
   assert.equal(f.called(), false, r.stderr);
@@ -2560,7 +2591,6 @@ function shadowPreflight(f, body) {
   for (const e of readdirSync(join(HIMMEL_REPO, 'scripts'))) if (e !== 'lib') symlinkSync(join(HIMMEL_REPO, 'scripts', e), join(root, 'scripts', e));
   for (const e of readdirSync(join(HIMMEL_REPO, 'scripts', 'lib'))) if (e !== 'usage-preflight.sh') symlinkSync(join(HIMMEL_REPO, 'scripts', 'lib', e), join(root, 'scripts', 'lib', e));
   writeFileSync(join(root, 'scripts', 'lib', 'usage-preflight.sh'), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
-  // a linked .mjs runs as main only when node keeps the link path it was started with
   const env = { ...f.env, NODE_OPTIONS: '--preserve-symlinks-main' };
   return () => spawnSync('bash', [join(root, 'scripts', 'api-lane', 'claude-api.sh'), ...f.good], { env, encoding: 'utf8', cwd: HIMMEL_REPO });
 }
@@ -2698,11 +2728,219 @@ test('a chain naming sub is refused for a judge, critic or eval call, whatever e
     for (const value of ['A,sub', 'sub']) {
       const f = fixture();
       native(f, 10);
-      const r = chain(f, value, { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+      const r = chain(f, value, { HIMMEL_API_KIND: kind, ...FB_ON, STUB_FB_OUT: FB_OK });
       assert.equal(r.status, 2, `${kind} ${value}: ${r.stderr}`);
       assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/, `${kind} ${value}`);
       assert.deepEqual(keysUsed(f), [], `${kind} ${value}`);
       assert.equal(fbCalls(f), 0, `${kind} ${value}`);
     }
   }
+});
+
+test('operator opt-in allows judge, critic and eval to use sub only after both API providers refuse', () => {
+  for (const kind of ['judge', 'critic', 'eval']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const body = {
+      critic: 'API Error: 401 - {"error":{"message":"invalid x-api-key"}}',
+      eval: 'API Error: 400 - {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}',
+    }[kind];
+    const error = body ? JSON.stringify({ type: 'result', is_error: true, result: body }) : DEAD;
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: error, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+    assert.equal(fbCalls(f), 1);
+    assert.match(r.stdout, /from-sub/);
+    assert.equal(rows(f).at(-1).outcome, 'sub-fallback');
+  }
+});
+
+test('operator opt-in does not let a mixed chain reach sub on a local refusal', () => {
+  for (const missing of ['A', 'B']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const env = keyFiles(f);
+    rmSync(join(f.dir, `key-${missing}.env`));
+    const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: 'judge',
+      HIMMEL_API_FALLBACK: undefined, STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /no key file for account/);
+    assert.deepEqual(keysUsed(f), missing === 'A' ? [] : ['AAAA']);
+    assert.equal(fbCalls(f), 0);
+  }
+});
+
+test('a caller-controlled node on PATH cannot grant subscription fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const bin = join(f.dir, 'path-override');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "${'${@: -1}'}" in */station-fallback.mjs) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = chain(f, 'sub', { PATH: `${bin}:${f.env.PATH}`, HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('an exported command function cannot grant station fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'sub', { HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK,
+    'BASH_FUNC_command%%': '() { if [[ "$1 $2" == "-p env" ]]; then return 0; fi; builtin command "$@"; }' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a granted A,B,sub chain retries both marked accounts on the next call', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  for (const job of ['job-chain-first', 'job-chain-second']) {
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, HIMMEL_API_JOB_ID: job,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /from-sub/);
+  }
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB', 'AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 2);
+});
+
+test('explicit fallback off wins over a granted chain ending in sub', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off',
+    STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('operator opt-in keeps later API accounts available when an earlier account has no budget room', () => {
+  for (const rejected of [false, true]) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    f.config.enforce_budget = true;
+    f.config.accounts.A.cap_usd = '0.05';
+    f.save();
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: rejected ? 'BBBB' : '', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, rejected ? 6 : 0, r.stderr);
+    assert.deepEqual(keysUsed(f), ['BBBB']);
+    assert.equal(fbCalls(f), 0);
+  }
+});
+
+test('operator opt-in does not treat an unrelated failure quoting a provider refusal as a rejection', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "Invalid API key".' }),
+    STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a budget skip between provider refusals keeps the remaining API account available and sub ineligible', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  f.config.enforce_budget = true;
+  f.config.accounts.C = { ...f.config.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c', key_id: 'key-c' };
+  f.snapshot.accounts.C = { ...f.snapshot.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c' };
+  f.config.accounts.B.cap_usd = '0.05';
+  f.save();
+  writeFileSync(join(f.dir, 'key-C.env'), 'ANTHROPIC_API_KEY=sk-ant-dummy-account-c-key-CCCC\n', { mode: 0o600 });
+  const r = chain(f, 'A,B,C,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+    STUB_DEAD_TAILS: 'AAAA,CCCC', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'CCCC']);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a later attempted account does not record exhaustion for an unrelated error quoting a provider refusal', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK,
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "credit balance is too low".' }) });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(f.status('B').exhausted_at, null);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('with no chain, a judge or eval call takes the subscription only with the station grant; another kind keeps HIMMEL_API_FALLBACK=on', () => {
+  const failures = {
+    'invalid account': [2, { HIMMEL_API_ACCOUNT: 'E' }],
+    'failed call': [1, { STUB_OUT: CALL_FAIL, STUB_RC: '1' }],
+    'credit refusal': [6, { STUB_OUT: DEAD, STUB_RC: '1' }],
+  };
+  for (const kind of ['judge', 'eval']) {
+    for (const [what, [rc, extra]] of Object.entries(failures)) {
+      const denied = fixture();
+      const d = denied.run(denied.good, { ...FB_ON, HIMMEL_API_KIND: kind, STUB_FB_OUT: FB_OK, ...extra });
+      assert.equal(d.status, rc, `${kind} ${what}: ${d.stderr}`);
+      assert.match(d.stderr, new RegExp(`fallback: not run: kind ${kind} takes the subscription only with the station grant`), `${kind} ${what}`);
+      assert.equal(fbCalls(denied), 0, `${kind} ${what}`);
+      const granted = fixture();
+      stationGrant(granted.dir);
+      const g = granted.run(granted.good, { ...FB_ON, HIMMEL_API_KIND: kind, STUB_FB_OUT: FB_OK, ...extra });
+      assert.equal(g.status, 0, `${kind} ${what} granted: ${g.stderr}`);
+      assert.equal(fbCalls(granted), 1, `${kind} ${what} granted`);
+      assert.match(g.stdout, /from-sub/);
+    }
+  }
+  const plain = fixture();
+  const p = plain.run(plain.good, { ...FB_ON, HIMMEL_API_KIND: 'bulk', HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK });
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(fbCalls(plain), 1);
+});
+
+test('a judge A,B,sub chain with A marked and B unmarked reaches sub after both providers refuse only with the station grant', () => {
+  for (const granted of [false, true]) {
+    const f = fixture();
+    if (granted) stationGrant(f.dir);
+    native(f, 10);
+    markAt(f, f.now);
+    assert.equal(exhaustedAt(f, 'A'), f.now);
+    assert.equal(exhaustedAt(f, 'B'), undefined);
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    if (granted) {
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+      assert.equal(fbCalls(f), 1);
+      assert.match(r.stdout, /from-sub/);
+    } else {
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+      assert.deepEqual(keysUsed(f), []);
+      assert.equal(fbCalls(f), 0);
+    }
+  }
+});
+
+test('a caller-supplied NODE_OPTIONS preload cannot grant subscription fallback, with or without a chain', () => {
+  const f = fixture();
+  native(f, 10);
+  const preload = join(f.dir, 'grant-preload.cjs');
+  writeFileSync(preload, 'process.on("exit", () => { process.exitCode = 0; });\n');
+  const NODE_OPTIONS = `--require "${preload}"`;
+  const potent = spawnSync(process.execPath, ['-e', 'process.exitCode = 1'], { env: { ...f.env, NODE_OPTIONS }, encoding: 'utf8' });
+  assert.equal(potent.status, 0, `the preload must turn a refusing node check into a pass: ${potent.stderr}`);
+  const chained = chain(f, 'sub', { HIMMEL_API_KIND: 'judge', ...FB_ON, NODE_OPTIONS, STUB_FB_OUT: FB_OK });
+  assert.equal(chained.status, 2, chained.stderr);
+  assert.match(chained.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  const bare = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'judge', HIMMEL_API_ACCOUNT: 'E', NODE_OPTIONS, STUB_FB_OUT: FB_OK });
+  assert.equal(bare.status, 2, bare.stderr);
+  assert.match(bare.stderr, /fallback: not run: kind judge takes the subscription only with the station grant/);
+  assert.equal(fbCalls(f), 0);
 });

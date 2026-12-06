@@ -13,20 +13,12 @@ ROOT="${AUTO_CALLERS_ROOT:-$REPO}"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-auto-callers.XXXXXX")" || { echo "test-auto-callers: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-# The allowlist: one row is a file line, then the whole line it exempts, compared exactly.
-# Each row exempts one occurrence; a second identical line in that file fails.
-# The two headed-arm-worker.sh rows (the header comment and the seam) stay until the
-# API-only worker follow-up.
 ALLOWLIST="$TMP_ROOT/allowlist"
 cat >"$ALLOWLIST" <<'ALLOW'
 scripts/luna/graphmap-cadence.sh
     printf 'if [ -e %s ]; then echo "[semantic paused: marker present]"; %s; else echo "[semantic active]"; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api %s --semantic; fi' "$q_pause" "$base" "$base"
 scripts/luna/graphmap-cadence.sh
         backend="claude-api" lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "
-scripts/lib/api-credit-state.mjs
-// routing for HIMMEL_API_ACCOUNT=auto. Of the configured accounts whose row has room for the whole
-scripts/jira/src/commands/release.ts
-    HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off', HIMMEL_API_TOOLS: '',
 scripts/lib/llm-backend.sh
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }
 docs/internals/api-lane.md
@@ -90,7 +82,7 @@ run_checks() {
         | sed 's/^/check4 /' >>"$out"
 
     local f line
-    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md scripts/eval/docs-review/README.md; do
+    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md; do
         [ -r "$root/$f" ] || echo "check5 $f: not readable" >>"$out"
     done
     f="$root/docs/internals/api-lane.md"
@@ -113,8 +105,6 @@ run_checks() {
         || echo "check5 docs/internals/enforcement.md: the Worker API-lane switch paragraph has no 'settled by a later change' pointer" >>"$out"
     ! grep -q -F 'makes it the standing default' "$f" 2>/dev/null \
         || echo "check5 docs/internals/enforcement.md: still says 'makes it the standing default'" >>"$out"
-    ! grep -q -F 'account `auto`' "$root/scripts/eval/docs-review/README.md" 2>/dev/null \
-        || echo "check5 scripts/eval/docs-review/README.md: still says account \`auto\`" >>"$out"
     [ ! -s "$GREP_FAILED" ] || sed 's/^/checkERR /' "$GREP_FAILED" >>"$out"
 
     cat "$out"
@@ -139,7 +129,7 @@ if [ "$rc" -eq 0 ]; then pass "no hit in scripts/ or docs/"; else fail "hits in 
 COPIED="scripts/luna/graphmap-cadence.sh scripts/lib/api-credit-state.mjs scripts/jira/src/commands/release.ts
 scripts/lib/llm-backend.sh scripts/handover/chief-kit/headed-arm-worker.sh scripts/api-lane/claude-api.sh
 scripts/graphify/semantic-update.sh scripts/graphify/graph-cadence.sh scripts/graphify/refresh-graph-map.sh
-scripts/eval/docs-review/README.md docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
+docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
 BASE="$TMP_ROOT/base"
 mkdir -p "$BASE"
 git -C "$BASE" init -q
@@ -181,8 +171,8 @@ else
 fi
 
 echo "TEST: check 1 and 2 rows"
-fresh; allowed_line scripts/lib/api-credit-state.mjs 'routing for HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/lib/api-credit-state.mjs"
-expect_hit "a second copy of an allowed line fails" "check1-2 scripts/lib/api-credit-state.mjs:"
+fresh; allowed_line scripts/luna/graphmap-cadence.sh 'lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "' >>"$T/scripts/luna/graphmap-cadence.sh"
+expect_hit "a second copy of an allowed line fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/luna/graphmap-cadence.sh"
 expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"
@@ -213,8 +203,6 @@ fresh; lit_replace "$T/docs/internals/enforcement.md" 'settled by a later change
 expect_hit "the seam paragraph without its follow-up pointer fails" "check5 docs/internals/enforcement.md: the Worker API-lane switch"
 fresh; echo 'The chief makes it the standing default.' >>"$T/docs/internals/enforcement.md"
 expect_hit "the standing-default sentence back fails" "check5 docs/internals/enforcement.md: still says"
-fresh; echo 'It runs on account `auto`.' >>"$T/scripts/eval/docs-review/README.md"
-expect_hit "account auto in the docs-review README fails" "check5 scripts/eval/docs-review/README.md:"
 
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"

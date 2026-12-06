@@ -4,7 +4,7 @@
 # passes), and ab.py run / sweep / judge / score driven by a stub claude and a stub bank
 # preflight. No model call, no live transcript.
 set -u
-export HIMMEL_BILLED_OK=1   # stub claude only; ab.py refuses a bare billed run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 AB="$HERE/ab.py"
@@ -41,14 +41,12 @@ for d, _, fs in sorted(os.walk(sys.argv[1])):
         h.update(open(q, "rb").read())
 print(h.hexdigest())' "$1"; }
 sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
-# tmo SECS CMD...: a portable hang guard (stock macOS has no timeout); exit 124 on expiry
 tmo() { python3 -I -c 'import subprocess, sys
 try:
     sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
 except subprocess.TimeoutExpired:
     sys.exit(124)' "$@"; }
 
-# --- the tasks: generated, deterministic, checked by a hidden rule ---
 for t in docs impl audit; do
     export AB_STUB_TASK=$t
     python3 "$TASKS" gen "$t" "$TMP/g1-$t" --scale 0.05 >/dev/null 2>&1; python3 "$TASKS" gen "$t" "$TMP/g2-$t" --scale 0.05 >/dev/null 2>&1
@@ -67,11 +65,9 @@ eq "impl: a worker module that exits or never returns fails its check, not the d
 python3 "$TASKS" gen docs "$TMP/full-docs" >/dev/null 2>&1
 if [ "$(du -sk "$TMP/full-docs" | cut -f1)" -ge 1200 ]; then pass "docs: a full-scale workspace is at least 1.2 MB, enough to pass a 200k window"; else fail "docs: full-scale workspace under 1.2 MB"; fi
 
-# --- ab.py run: one cell, each arm ---
 run() { python3 "$AB" run --task "$1" --arm "$2" --rep 1 --out "$3" --scale 0.05 2>&1; }
 export AB_STUB_TASK=docs
 
-# a: one message of 100000 context = 1000 x 1.25 + 99000 x 0.1 + 100 x 5 = 11650 cost-eq
 O="$TMP/oa"; AB_STUB_MSGS=1 AB_STUB_STEP=100000 run docs a "$O" >/dev/null
 S="$O/docs/a/1/summary.json"
 eq "run a: cost-eq is the usage priced with the leg-burn weights" "$(jget "$S" cost_eq)" "11650"
@@ -84,11 +80,9 @@ has "run a: the Agent tool is denied so no child holds context" "$log" 'Agent'
 has "run a: the workspace is not a git repo, or the edit-on-main hook refuses every Edit" "$log" '"in_git": false'
 : >"$AB_STUB_LOG"
 
-# a with compactions: 60k steps, a compaction past 170k, twice in 8 messages
 O="$TMP/oa2"; AB_STUB_MSGS=8 AB_STUB_STEP=60000 run docs a "$O" >/dev/null
 eq "run a: counts the compact_boundary events" "$(jget "$O/docs/a/1/summary.json" compactions)" "2"
 
-# c: 450k, compaction only (the compaction past 382.5k)
 O="$TMP/oc"; AB_STUB_MSGS=8 AB_STUB_STEP=60000 run docs c "$O" >/dev/null
 S="$O/docs/c/1/summary.json"
 eq "run c: one compaction in 8 messages" "$(jget "$S" compactions)" "1"
@@ -97,7 +91,6 @@ eq "run c: no hand-off" "$(jget "$S" handoffs)" "0"
 has "run c: pinned at the 450k ceiling" "$(cat "$AB_STUB_LOG")" '"--autocompact", "450000"'
 : >"$AB_STUB_LOG"
 
-# b: 450k plus a hand-off at 75 % (337500); the stub hangs past it so the driver must stop it
 O="$TMP/ob"; AB_STUB_HANG=1 AB_STUB_MSGS=8 AB_STUB_STEP=60000 tmo 60 python3 "$AB" run --task docs --arm b --rep 1 --out "$O" --scale 0.05 >"$TMP/b.out" 2>&1
 S="$O/docs/b/1/summary.json"
 eq "run b: one hand-off" "$(jget "$S" handoffs)" "1"
@@ -114,26 +107,21 @@ for l in open(sys.argv[1]):
 hasnt "run b: the successor prompt does not repeat the rulings" "$succ" "R1"
 : >"$AB_STUB_LOG"
 
-# an unsolved workspace is a quality result, not an error
 O="$TMP/ou"; AB_STUB_SKIP_SOLVE=1 AB_STUB_MSGS=8 AB_STUB_STEP=60000 run docs a "$O" >/dev/null
 S="$O/docs/a/1/summary.json"
 eq "run: an unsolved task scores below full" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["check"]; print(d["passed"] < d["total"])' "$S")" "True"
 eq "run: and is not an error" "$(jget "$S" error)" "false"
 
-# a compaction that starts well below the setting is not the real trigger
 O="$TMP/ot"; AB_STUB_PRE=100000 AB_STUB_MSGS=8 AB_STUB_STEP=60000 run docs a "$O" >/dev/null
 eq "run a: a compaction at 100k of 200k is off-trigger" "$(jget "$O/docs/a/1/summary.json" valid)/$(jget "$O/docs/a/1/summary.json" invalid_reason)" "false/off-trigger"
 
-# run refuses a cell that already holds a priced run: replacing it would drop its spend from the ceiling total
 sum_before="$(sha "$TMP/ot/docs/a/1/summary.json")"
 eq "run: an existing priced cell is refused" "$(python3 "$AB" run --task docs --arm a --rep 1 --out "$TMP/ot" --scale 0.05 >/dev/null 2>&1; echo $?)" "2"
 eq "run: and its summary is left as it was" "$(sha "$TMP/ot/docs/a/1/summary.json")" "$sum_before"
 
-# a context drop with no compact_boundary is not a compaction
 O="$TMP/od"; AB_STUB_NOBOUNDARY=1 AB_STUB_MSGS=8 AB_STUB_STEP=60000 run docs a "$O" >/dev/null
 eq "run a: a context drop without a compact_boundary is invalid" "$(jget "$O/docs/a/1/summary.json" valid)/$(jget "$O/docs/a/1/summary.json" invalid_reason)" "false/no-compaction"
 
-# arm b: every segment draws on one shared cap, and each segment must itself finish
 hb() { AB_STUB_HANG=1 AB_STUB_MSGS=8 AB_STUB_STEP=60000 tmo 60 python3 "$AB" run --task docs --arm b --rep 1 --scale 0.05 "$@" >/dev/null 2>&1; }
 : >"$AB_STUB_LOG"
 hb --out "$TMP/obc"
@@ -157,13 +145,11 @@ AB_STUB_STALE=1 AB_STUB_NOWRITE=1 hb --out "$TMP/obf"
 eq "run b: a stale HANDOFF.md does not stand in for a written one" "$(jget "$TMP/obf/docs/b/1/summary.json" valid)/$(jget "$TMP/obf/docs/b/1/summary.json" invalid_reason)" "false/handoff-missing"
 : >"$AB_STUB_LOG"
 
-# the recommendation is defined when the best check and the best judge score belong to different arms
 eq "score: recommend survives a best check and a best judge on different arms" "$(python3 -I -c '
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("ab", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
 rows = [{"arm": "a", "check": 1.0, "judge": 5, "cost_eq": 3}, {"arm": "b", "check": 0.5, "judge": 9, "cost_eq": 1}]
 print(m.recommend(rows)["arm"])' "$AB" 2>&1)" "a"
-# an arm no judge scored cannot win; with no judged arm there is no recommendation
 eq "score: recommend never lets an unjudged arm win" "$(python3 -I -c '
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("ab", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
@@ -175,17 +161,14 @@ sp = importlib.util.spec_from_file_location("ab", sys.argv[1]); m = importlib.ut
 rows = [{"arm": "a", "check": 1.0, "judge": None, "cost_eq": 3}, {"arm": "b", "check": 1.0, "judge": None, "cost_eq": 1}]
 print(m.recommend(rows))' "$AB" 2>&1)" "None"
 
-# --- the billed opt-in ---
 eq "run: refuses without HIMMEL_BILLED_OK" "$(env -u HIMMEL_BILLED_OK python3 "$AB" run --task docs --arm a --rep 1 --out "$TMP/ox" --scale 0.05 >/dev/null 2>&1; echo $?)" "2"
 
-# --- validity: a run that never reached its trigger is INVALID, not scored ---
 eq "run a: a clean run that compacted is valid" "$(jget "$TMP/oa2/docs/a/1/summary.json" valid)" "true"
 eq "run c: valid" "$(jget "$TMP/oc/docs/c/1/summary.json" valid)" "true"
 eq "run b: valid (hand-off fired, HANDOFF.md written, successor finished)" "$(jget "$TMP/ob/docs/b/1/summary.json" valid)" "true"
 eq "run a: one message never reaches the 200k trigger" "$(jget "$TMP/oa/docs/a/1/summary.json" valid)/$(jget "$TMP/oa/docs/a/1/summary.json" invalid_reason)" "false/no-compaction"
 eq "run: an unsolved task that compacted is still a valid run" "$(jget "$TMP/ou/docs/a/1/summary.json" valid)" "true"
 
-# --- sweep: ceiling, preflight, resume ---
 O="$TMP/os"
 export AB_STUB_MSGS=8 AB_STUB_STEP=60000
 python3 "$AB" sweep --out "$O" --tasks docs --arms a,c --reps 1 --ceiling 1 --scales docs=0.05 >"$TMP/sw.out" 2>&1; rc=$?
@@ -196,7 +179,6 @@ eq "sweep: a rerun resumes and finishes" "$rc" "0"
 eq "sweep: two cells in all, none redone" "$(find "$O" -name summary.json | wc -l | tr -d ' ')" "2"
 eq "sweep: a bad --scales is a usage error" "$(python3 "$AB" sweep --out "$TMP/ob2" --tasks docs --ceiling 1000000000 --scales nope=1 >/dev/null 2>&1; echo $?)" "2"
 
-# an invalid cell is priced, kept, reported and re-run on request
 O3="$TMP/oi"
 AB_STUB_MSGS=1 AB_STUB_STEP=100000 python3 "$AB" sweep --out "$O3" --tasks docs --arms a --reps 1 --ceiling 1000000000 --scale 0.05 >/dev/null 2>&1
 eq "sweep: a cell that never compacted is recorded invalid" "$(jget "$O3/docs/a/1/summary.json" invalid_reason)" "no-compaction"
@@ -212,7 +194,6 @@ AB_PREFLIGHT="$TMP/pf-hold.sh" python3 "$AB" sweep --out "$O2" --tasks docs --ar
 eq "sweep: a bank preflight that does not PROCEED stops it" "$rc" "3"
 eq "sweep: and runs nothing" "$(find "$O2" -name summary.json 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-# --- judge: blind, one score per run ---
 : >"$AB_STUB_LOG"
 python3 "$AB" judge --out "$O" --ceiling 1 >/dev/null 2>&1; rc=$?
 eq "judge: stops at the ceiling before any call" "$rc/$(find "$O" -name judge.json | wc -l | tr -d ' ')/$(wc -l <"$AB_STUB_LOG" | tr -d ' ')" "3/0/0"
@@ -239,7 +220,6 @@ python3 "$AB" judge --out "$O3" --ceiling 1000000000 >/dev/null 2>&1
 eq "judge: the next judge pass retries it" "$(jget "$O3/docs/a/1/judge.json" score)" "8"
 eq "judge: and adds to the cost already spent" "$([ "$(jget "$O3/docs/a/1/judge.json" cost_eq)" -gt "$c1" ] && echo yes)" "yes"
 
-# a SCORE counts only as a whole number from 1 to 10 on a clean result; anything else leaves the run unscored for a retry
 OJ="$TMP/ojs"; run docs a "$OJ" >/dev/null
 for sv in 42 0 8.5 8e-1 error "8
 SCORE: 8.5" "x
@@ -251,7 +231,6 @@ done
 python3 "$AB" judge --out "$OJ" --ceiling 1000000000 >/dev/null 2>&1
 eq "judge: a clean in-range SCORE then scores it" "$(jget "$OJ/docs/a/1/judge.json" score)" "8"
 
-# --- the whole diff reaches the judge; a failing diff is an invalid run ---
 OB="$TMP/obig"; : >"$AB_STUB_LOG"
 AB_STUB_BIGDIFF=250000 run docs a "$OB" >/dev/null
 eq "run: final.diff is not cut at 200000 chars" "$([ "$(jget "$OB/docs/a/1/summary.json" diff_chars)" -gt 200000 ] && echo whole)" "whole"
@@ -267,17 +246,14 @@ mkdir "$TMP/badbin"; printf '#!/usr/bin/env bash\nexit 2\n' >"$TMP/badbin/diff";
 PATH="$TMP/badbin:$PATH" run docs a "$TMP/odiff" >/dev/null
 eq "run: a diff that fails is an invalid run, not an empty change" "$(jget "$TMP/odiff/docs/a/1/summary.json" valid)/$(jget "$TMP/odiff/docs/a/1/summary.json" invalid_reason)" "false/diff-error"
 
-# --- the run timer stops a stuck session ---
 AB_STUB_HANG=1 AB_STUB_MSGS=8 AB_STUB_STEP=60000 tmo 60 python3 "$AB" run --task docs --arm c --rep 1 --scale 0.05 --timeout 3 --out "$TMP/otm" >/dev/null 2>&1
 eq "run: a session still going at --timeout is stopped and invalid" "$(jget "$TMP/otm/docs/c/1/summary.json" valid)/$(jget "$TMP/otm/docs/c/1/summary.json" invalid_reason)" "false/timeout"
 
-# a child that stops reading stdin must not hang the driver on a big prompt: the timer starts before the write
 eq "run_segment: a stalled stdin write is cut by the timer" "$(AB_STUB_NOREAD=1 tmo 60 python3 -I -c 'import importlib.util, sys
 sp = importlib.util.spec_from_file_location("ab", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
 r = m.run_segment([sys.argv[2], "-p", "--model", "x"], sys.argv[3], sys.argv[3] + "/s.stream.jsonl", 3, stdin_text="y" * 2000000)
 print(r[1])' "$AB" "$HERE/fixtures/stub-claude.py" "$TMP" 2>&1 | tail -1)" "True"
 
-# --- sweep and judge need the billed opt-in and a positive ceiling ---
 eq "sweep: refuses without HIMMEL_BILLED_OK" "$(env -u HIMMEL_BILLED_OK python3 "$AB" sweep --out "$TMP/ox2" --ceiling 1000000000 >/dev/null 2>&1; echo $?)" "2"
 eq "judge: refuses without HIMMEL_BILLED_OK" "$(env -u HIMMEL_BILLED_OK python3 "$AB" judge --out "$O" --ceiling 1000000000 >/dev/null 2>&1; echo $?)" "2"
 eq "sweep: refuses without --ceiling" "$(python3 "$AB" sweep --out "$TMP/ox3" >/dev/null 2>&1; echo $?)" "2"
@@ -286,7 +262,6 @@ eq "judge: refuses without --ceiling" "$(python3 "$AB" judge --out "$O" >/dev/nu
 eq "judge: refuses --ceiling 0" "$(python3 "$AB" judge --out "$O" --ceiling 0 >/dev/null 2>&1; echo $?)" "2"
 eq "sweep: and runs nothing" "$(find "$TMP/ox3" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-# --- --out must be outside the checkout, also through a symlink to it ---
 ROOT="$(cd "$HERE/../../.." && pwd -P)"
 ln -s "$ROOT" "$TMP/rootlink"
 for c in run sweep judge; do
@@ -301,7 +276,6 @@ for c in run sweep judge; do
 done
 eq "the guard created nothing in the checkout" "$([ -e "$ROOT/ab-guard-test" ] && echo created || echo clean)" "clean"
 
-# --- score: the table and a recommendation per profile ---
 python3 "$AB" score --out "$O" >"$TMP/score.out" 2>&1
 sc="$(cat "$TMP/score.out")"
 has "score: a row per arm" "$sc" "docs"

@@ -27,5 +27,3 @@ himmel-run gh -- gh pr merge "${CLEAN_ARGS[@]+"${CLEAN_ARGS[@]}"}"
 ```
 
 If the guard refused (rc=2), surface its stderr verbatim and stop. Otherwise run the merge and output only the runner's one-line summary. Do not add commentary.
-
-The `--admin` flag is forwarded to `gh` unchanged when allowed - the guard only inspects it for the refusal decision and does not strip it from the argv. (Contrast `--allow-*` flags on `/gh-pr-create`, which are consumed-and-stripped.)

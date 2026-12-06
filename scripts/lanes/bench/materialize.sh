@@ -35,9 +35,6 @@ dest="$scratch_root/$run_id.$stamp.$$"
 
 mkdir -p "$dest" || { echo "materialize.sh: could not create $dest" >&2; exit 3; }
 
-# Copy the CONTENTS of input/ into dest (trailing slash on the source), never
-# the input/ dir itself — verify-common.sh's diff compares dest against
-# input_dir element-for-element, so the two trees must have the same shape.
 if command -v rsync >/dev/null 2>&1; then
     rsync -a "$input_dir"/ "$dest"/ || { echo "materialize.sh: rsync copy failed" >&2; exit 4; }
 else

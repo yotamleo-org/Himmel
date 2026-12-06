@@ -120,9 +120,6 @@ export const TOOLS: Tool[] = [
 
 type Args = Record<string, unknown>;
 
-// MCP arguments are caller-controlled JSON and the SDK does NOT validate them
-// against inputSchema before dispatch, so validate the primitives here rather
-// than blind-casting (a `lag:"2"` cast to number would silently NaN the join).
 function str(v: unknown, field: string): string {
   if (typeof v !== "string") throw new Error(`"${field}" must be a string`);
   return v;
@@ -222,8 +219,6 @@ mcp.setRequestHandler('tools/call', async req => {
 if (import.meta.main) {
   await mcp.connect(new StdioServerTransport());
 
-  // Exit cleanly when Claude Code closes the MCP connection (stdin EOF), so the
-  // bun process doesn't linger as a zombie.
   let shuttingDown = false;
   const shutdown = (): void => {
     if (shuttingDown) return;

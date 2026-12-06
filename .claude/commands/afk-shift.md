@@ -143,10 +143,13 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
      check or inventory surface is routed through `/minerva` instead. It needs
      a lint-clean Fact ownership matrix before dispatch (the
      worker-brief-template's item (g)).
-   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id.
+   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id
+     (in a himmel session, `sonnet`: the model of the route below).
    - `isolation`: `worktree` (each subagent gets its own copy of the
      repo on the target branch).
-   - `prompt`: The subagent prompt from the plan + the standard
+   - `prompt`: Opens with the line `ROUTE: implement` (that route is `sonnet` at
+     medium effort: pass `effort: medium` where the Agent tool offers it), then
+     the subagent prompt from the plan + the standard
      loop-step contract from the resume file (worktree → impl + tests
      → commit + push → PR → audit → merge → prune).
 
@@ -314,16 +317,6 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    ```bash
    bash scripts/handover/breadcrumb.sh resolve --ticket "$EPIC_OR_RUN_KEY"
    ```
-
-## Flags forwarded to `build-plan.sh`
-
-| Flag | Default | Notes |
-|---|---|---|
-| `--limit N` | 5 | Positive integer; rejected otherwise. |
-| `--project KEY` | HIMMEL in the himmel clone, else `JIRA_PROJECT_KEY` | Any Jira project key. |
-| `--status STATUS` | `To Do,In Progress` | Comma-separated list passed to `jira list`. |
-| `--priority ORDER` | `key-desc` | v1 supports `key-desc` (newest-first). Other values pass through for forward-compat with a future priority-aware jira CLI. |
-| `--out PATH` | _(none)_ | Write plan to a file in addition to stdout. |
 
 ## Out of scope
 

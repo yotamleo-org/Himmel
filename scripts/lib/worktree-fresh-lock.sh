@@ -34,14 +34,6 @@ WORKTREE_FRESH_LOCK_DETAIL=""
 _WFL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _WFL_QUEUE_LOCK="$_WFL_SCRIPT_DIR/../handover/queue-lock.sh"
 
-# _wfl_resume_cwd <doc> — the doc's `resume_cwd:` frontmatter value, or
-# empty. Frontmatter is the block between the first two `---` lines; a
-# `resume_cwd:` found outside it (prose, a code block) must never match.
-# Unquoted the same way arm-resume.sh's own reader does (rtrim, incl \r,
-# THEN strip surrounding quotes — order matters on CRLF input, see its
-# comment) so a quoted `resume_cwd: "/path"` matches here exactly as it
-# does there, instead of silently comparing the raw quoted string and
-# never matching a real worktree path.
 _wfl_resume_cwd() {
     local v
     v=$(awk '
@@ -58,12 +50,6 @@ _wfl_resume_cwd() {
     printf '%s\n' "$v"
 }
 
-# _wfl_find_fresh_doc <normalized-worktree-path> — prints the handover doc
-# path on a match (its lock is FRESH), else prints nothing and returns 1.
-# Runs inside the command-substitution subshell worktree_fresh_locked forks,
-# so sourcing queue-lock.sh here (for _ql_lock_roots / _ql_json_field /
-# queue_lock_status — its own documented in-process sourcing contract) never
-# changes the calling script's shell options.
 _wfl_find_fresh_doc() {
     local wt_norm="$1" root lockdir doc rcwd rcwd_norm out
     # shellcheck source=../handover/queue-lock.sh
@@ -95,10 +81,6 @@ EOF
     return 1
 }
 
-# worktree_fresh_locked <path> — 0 = a FRESH lock's worker doc names this
-# worktree as its resume_cwd, do not prune; 1 = no such lock (free, STALE,
-# or no match at all). Sets WORKTREE_FRESH_LOCK_DETAIL naming the worker doc on
-# a true return.
 worktree_fresh_locked() {
     local wt="$1" wt_norm doc
     WORKTREE_FRESH_LOCK_DETAIL=""

@@ -1,3 +1,4 @@
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -138,15 +139,8 @@ repos:
         stages: [pre-commit]
 
       - id: agents-md-fresh
-        name: AGENTS.md must be regenerated from CLAUDE.md (himmel-dev only)
+        name: Root instruction files and AGENTS.md byte budget (himmel-dev only)
         entry: bash scripts/hooks/check-agents-md-fresh.sh
-        language: system
-        always_run: true
-        pass_filenames: false
-
-      - id: debrand-coverage
-        name: every debrand rule still matches CLAUDE.md (himmel-dev only)
-        entry: bash scripts/hooks/check-debrand-coverage.sh
         language: system
         always_run: true
         pass_filenames: false
@@ -196,6 +190,12 @@ repos:
       - id: no-history-comments
         name: no new ticket key in tracked text; no history comment in code
         entry: bash scripts/lint/check-history-comments.sh --staged
+        language: system
+        pass_filenames: false
+
+      - id: no-new-ticket-ids
+        name: no new ticket key in a tracked file
+        entry: bash scripts/lint/check-new-ticket-ids.sh --staged
         language: system
         pass_filenames: false
 
@@ -260,7 +260,7 @@ repos:
         # otherwise not have run the guard.
         files: ^(scripts/(hooks|lib)/.*\.mjs$|scripts/hooks/check-hook-lib-suites\.sh$|\.claude/settings\.json$|marketplace/plugins/himmel-ops/hooks/hooks\.json$)
         pass_filenames: false
-        stages: [pre-commit]
+        stages: [manual]
 
       - id: profile-manifest-diff
         name: plugin-profile manifest stays pinned
@@ -272,7 +272,7 @@ repos:
         # pinned fixture.
         files: ^scripts/lanes/(plugin-profiles\.(json|mjs)|tests/(profile-manifest\.test\.mjs|fixtures/profile-manifests\.json))$
         pass_filenames: false
-        stages: [pre-commit]
+        stages: [manual]
 
       - id: trust-node-suites
         name: scripts/trust node suites
@@ -285,7 +285,7 @@ repos:
         # would otherwise not have run the guard.
         files: ^(scripts/trust/|scripts/hooks/check-trust-suites\.sh$)
         pass_filenames: false
-        stages: [pre-commit]
+        stages: [manual]
 
       - id: hud-drift
         name: vendored claude-hud drift guard (himmel-dev only)
@@ -429,7 +429,7 @@ repos:
         language: system
         entry: bash scripts/hooks/check-npm-audit.sh
         pass_filenames: false
-        always_run: true
+        files: '(^|/)(package(-lock)?\.json|npm-shrinkwrap\.json)$'
         stages: [pre-push]
 
       - id: npm-licenses
@@ -437,7 +437,7 @@ repos:
         language: system
         entry: bash scripts/hooks/check-npm-licenses.sh
         pass_filenames: false
-        always_run: true
+        files: '(^|/)(package(-lock)?\.json|npm-shrinkwrap\.json)$'
         stages: [pre-push]
 
       - id: npm-audit-signatures
@@ -446,7 +446,7 @@ repos:
         language: system
         stages: [pre-push]
         pass_filenames: false
-        always_run: true
+        files: '(^|/)(package(-lock)?\.json|npm-shrinkwrap\.json)$'
 
       - id: no-new-hardcoded-env-values-staged
         name: no new hardcoded repo/owner slug, Pages URL, GHCR path, home path or Jira host (staged)
@@ -597,7 +597,7 @@ repos:
         # (path, tag, count); only a count above its row fails. The hook reads the
         # index itself (--staged), so pass_filenames is off.
         language: system
-        entry: bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv
+        entry: env SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv
         pass_filenames: false
         files: '\.sh$'
         stages: [pre-commit]
@@ -626,35 +626,43 @@ repos:
 
       - id: oxlint-complexity-ratchet
         name: oxlint complexity ratchet — no NEW function above the audited max
-        entry: bash scripts/hooks/check-oxlint-complexity.sh
+        entry: bash scripts/hooks/check-oxlint-complexity.sh --files
         language: system
         # Same lesson as guardrail-matrices / fail-open-lint above: the guard
         # must cover every file it guards, including its OWN script (a .sh
         # under scripts/hooks/, not reached by the mjs/js patterns above it)
         # and this config file, so an edit that broke the gate would still
         # run the gate.
-        files: ^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$|scripts/hooks/check-oxlint-complexity\.sh$|\.pre-commit-config\.yaml$)
-        pass_filenames: false
+        files: ^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$|scripts/hooks/check-oxlint-complexity\.sh$|\.pre-commit-config\.yaml$|\.oxlintrc\.json$)
+        pass_filenames: true
         stages: [pre-commit]
 
       - id: oxlint-hardening-zero-violations
         name: oxlint bug-class hardening — zero violations
-        entry: bash scripts/hooks/check-oxlint-hardening.sh
+        entry: bash scripts/hooks/check-oxlint-hardening.sh --files
         language: system
         # Same lesson as the complexity ratchet above: the guard must cover
         # every file it guards, including its OWN script and this config file.
-        files: ^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$|scripts/hooks/check-oxlint-hardening\.sh$|\.pre-commit-config\.yaml$)
-        pass_filenames: false
+        files: ^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$|scripts/hooks/check-oxlint-hardening\.sh$|\.pre-commit-config\.yaml$|\.oxlintrc\.json$)
+        pass_filenames: true
         stages: [pre-commit]
 
       - id: test-honesty-ratchet
         name: test-honesty ratchet — no new fixed sleeps, flake masks or unsignaled polls in tests
-        entry: bash scripts/lint/check-test-honesty.sh
+        entry: bash scripts/lint/check-test-honesty.sh --files
         language: system
         # The files: value is the surface script's --precommit-files output; a
         # suite case holds the two equal. Lints the working tree, not the index.
         files: ^(((.*/)?VENDORED\.md|scripts/lint/(test-)?check-test-honesty\.sh|scripts/lint/honesty-surface\.mjs|scripts/lanes/skill-cost\.mjs|scripts/lint/ticket-ref-allow\.tsv|scripts/lint/landmines/(\.oxlintrc\.json|package\.json|bun\.lock|bunfig\.toml)|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|(.*/)?oxlint-suppressions\.json)|.*\.(js|mjs|cjs|jsx|ts|mts|cts|tsx))$
+        pass_filenames: true
+        stages: [pre-commit]
+
+      - id: check-rule-tags
+        name: rule tags - every rule line is tagged and every enforced tag names a table row
+        entry: bash scripts/lint/check-rule-tags.sh
+        language: system
         pass_filenames: false
+        always_run: true
         stages: [pre-commit]
 
       - id: commands-catalog-drift

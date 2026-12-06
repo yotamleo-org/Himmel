@@ -52,6 +52,12 @@ scripts/security/test-security-audit-cadence.sh	8
 #   the three-run mean, so that case still balances (a pure mean left it 373s over its bound). No row is above the
 #   LD7 ceiling. Replay on the three runs the red check read (45579054431, 45567393122, 45538624255):
 #   slowest/floor 1.399 before, 1.193 after; on the three runs behind this refresh: 1.085.
+#   Refresh of 2026-12-05: the rows that moved by more than 25% and 15 s now carry the
+#   mean of the scheduled green main runs 47463316699, 47440914399 and 47368358853 (1540
+#   unique suites), capped at the LD7 ceiling. The 318 suites of the Case 22w fixture keep
+#   their rows so that case still balances, and every other row is unchanged. Replay on
+#   those runs at 12 shards: max/min 1.426 before, 1.289 after; slowest/floor 1.198
+#   before, 1.112 after.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
@@ -82,7 +88,7 @@ scripts/security/test-security-audit-cadence.sh	8
 marketplace/plugins/pstack/test-vendor.sh	2
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
-marketplace/plugins/himmel-bus/tests/test-cli.sh	22
+marketplace/plugins/himmel-bus/tests/test-cli.sh	40
 marketplace/plugins/himmel-bus/tests/test-lint.sh	0
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	0
 marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh	18
@@ -165,7 +171,6 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	5
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
-scripts/agents-md/test-generate.sh	2
 scripts/agents-md/test-pointers.sh	0
 scripts/api-lane/test-claude-api.sh	79
 scripts/ci/test-apt-install.sh	7
@@ -320,7 +325,7 @@ scripts/cr/test-pr-check-rounds.sh	403
 scripts/cr/test-pr-check-run.sh	9
 scripts/cr/test-pr-check-step0.sh	1
 scripts/cr/test-residue-scan.sh	0
-scripts/cr/test-review-round.sh	16
+scripts/cr/test-review-round.sh	316
 scripts/cr/test-ship-tail-model-free.sh	0
 scripts/cr/test-suite-fail-ledger.sh	0
 # Local Linux measurement: fast default fixtures; explicit full diagnostics are not scheduled here.
@@ -463,15 +468,15 @@ scripts/handover/chief-kit/test-fleet-manifest.sh	17
 scripts/handover/chief-kit/test-fleet.sh	18
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	32
 scripts/handover/chief-kit/test-gen-briefs.sh	62
-scripts/handover/chief-kit/test-gen-judge-brief.sh	6
+scripts/handover/chief-kit/test-gen-judge-brief.sh	34
 scripts/handover/chief-kit/test-gh-read.sh	17
 scripts/handover/chief-kit/test-go.sh	98
 scripts/handover/chief-kit/test-grant-round.sh	14
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	289
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	190
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	155
+scripts/handover/chief-kit/test-headed-arm-worker-b.sh	335
+scripts/handover/chief-kit/test-headed-arm-worker-c.sh	209
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	205
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
@@ -496,7 +501,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	1
 scripts/handover/chief-kit/test-pr-stall.sh	7
 scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
-scripts/handover/chief-kit/test-ready-check-b.sh	310
+scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
 scripts/handover/chief-kit/test-ready-check-e.sh	481
@@ -516,7 +521,7 @@ scripts/handover/chief-kit/test-tick-deadwin.sh	10
 scripts/handover/chief-kit/test-tick-fields.sh	285
 scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	17
-scripts/handover/chief-kit/test-tick-pool-stale.sh	77
+scripts/handover/chief-kit/test-tick-pool-stale.sh	136
 scripts/handover/chief-kit/test-tick-rmqueue.sh	38
 scripts/handover/chief-kit/test-tick-vmspend.sh	10
 scripts/handover/chief-kit/test-tick.sh	236
@@ -574,7 +579,7 @@ scripts/handover/test-worker-timeline.sh	8
 scripts/handover/test-launch-record.sh	0
 scripts/handover/test-lessons-sweep.sh	1
 scripts/handover/test-librarian-cadence.sh	1
-scripts/handover/test-librarian.sh	4
+scripts/handover/test-librarian.sh	96
 scripts/handover/test-merge-fork-pr.sh	15
 scripts/handover/test-merge-forward-check.sh	12
 scripts/handover/test-merge-on-green-b.sh	286
@@ -678,7 +683,7 @@ scripts/himmelctl/test/test-wizard-vm-mode.sh	13
 scripts/hooks/test-afk-prompt-to-request.sh	1
 scripts/hooks/test-allow-thread-resolve.sh	4
 scripts/hooks/test-approval-grant-check.sh	0
-scripts/hooks/test-approval-grant-request.sh	35
+scripts/hooks/test-approval-grant-request.sh	70
 scripts/hooks/test-auto-approve-safe-bash.sh	66
 scripts/hooks/test-auto-arm-on-cap.sh	13
 scripts/hooks/test-auto-arm-on-subagent-cap.sh	4
@@ -738,7 +743,6 @@ scripts/hooks/test-check-cr-before-push-precommit.sh	3
 scripts/hooks/test-check-cr-before-push.sh	16
 scripts/hooks/test-check-cr-best-effort.sh	0
 scripts/hooks/test-check-cr-marker-on-pr-create.sh	3
-scripts/hooks/test-check-debrand-coverage.sh	1
 scripts/hooks/test-check-doctor-check-ids.sh	1
 scripts/hooks/test-check-gh-json-fields.sh	1
 scripts/hooks/test-check-graph-artifact-branch.sh	0
@@ -789,7 +793,7 @@ scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-agent-model.sh	4
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-chief-dispatch.sh	2
-scripts/hooks/test-guard-chief-foreground.sh	4
+scripts/hooks/test-guard-chief-foreground.sh	34
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-identical-denied-retry.sh	3
 scripts/hooks/test-guard-implementor-dispatch.sh	237
@@ -800,7 +804,7 @@ scripts/hooks/test-guard-memory-capture.sh	5
 scripts/hooks/test-guard-pr-check-literal.sh	97
 scripts/hooks/test-guard-relay-writes.sh	10
 scripts/hooks/test-guard-rm-writes.sh	4
-scripts/hooks/test-guard-subagent-model.sh	1
+scripts/hooks/test-guard-subagent-model.sh	33
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	3
 scripts/hooks/test-hook-chain-latency.sh	132
 scripts/hooks/test-hook-construct-scaling.sh	88
@@ -913,7 +917,6 @@ scripts/lib/test-detect-hook-dup.sh	1
 scripts/lib/test-doc-freshness.sh	1
 scripts/lib/test-doc-guard-map.sh	0
 scripts/lib/test-ensure-workspace-trust.sh	4
-scripts/lib/test-env-alias.sh	7
 scripts/lib/test-env-append.sh	0
 scripts/lib/test-fix-qmd-stub.sh	2
 scripts/lib/test-fixture-trap-clean.sh	71
@@ -938,7 +941,6 @@ scripts/lib/test-host-caps.sh	0
 scripts/lib/test-impacted-suites-runner.sh	1
 scripts/lib/test-initiative-workers.sh	0
 scripts/lib/test-worker-identity.sh	2
-scripts/lib/test-legacy-names.sh	1
 scripts/lib/test-llm-backend.sh	0
 scripts/lib/test-load-config.sh	3
 scripts/lib/test-load-dotenv.sh	6
@@ -1015,7 +1017,7 @@ scripts/lint/test-shell-lint.sh	23
 scripts/lint/test-skill-lint.sh	3
 scripts/lint/test-vendored-domain-modeling.sh	0
 scripts/luna-vitals/connectors/test-pull-cadence-arm.sh	1
-scripts/luna/test-backfill-sessions.sh	7
+scripts/luna/test-backfill-sessions.sh	33
 scripts/luna/test-cadence-alert.sh	1
 scripts/luna/test-crystallize-note.sh	4
 scripts/luna/test-fetch-health.sh	2
@@ -1155,7 +1157,7 @@ scripts/test-e2e-symmetry-isolation.sh	17
 scripts/test-e2e-symmetry.sh	10
 scripts/test-handover-link.sh	0
 scripts/test-himmel-doctor-b.sh	686
-scripts/test-himmel-doctor-c.sh	419
+scripts/test-himmel-doctor-c.sh	830
 scripts/test-himmel-doctor.sh	297
 scripts/test-himmel-update-axis-b.sh	14
 scripts/test-himmel-update-chain.sh	7
@@ -1258,7 +1260,7 @@ marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	1
 scripts/eval/steering-cull/test-steering-cull.sh	16
 scripts/handover/chief-kit/test-chain-render.sh	7
 scripts/test-new-worktree-no-atlassian.sh	0
-scripts/setup/test-dedupe-plugin-installs.sh	0
+scripts/setup/test-dedupe-plugin-installs.sh	28
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	1
 scripts/handover/chief-kit/test-drift-summary.sh	2
 scripts/test-doctor-status-drift.sh	1
@@ -1302,7 +1304,6 @@ scripts/handover/test-merge-on-green-jira-end-state.sh	14
 scripts/himmelctl/test/test-wizard-secrets-step.sh	2
 scripts/hooks/test-guard-worker-cache-ttl.sh	2
 scripts/lib/test-bash-ast.sh	10
-scripts/lib/test-deprecated-forwarder.sh	0
 scripts/lib/test-env-value.sh	1
 scripts/lib/test-status-marker.sh	6
 scripts/luna/test-luna-index-hygiene.sh	3
@@ -1364,13 +1365,13 @@ scripts/handover/chief-kit/test-critic-policy.sh	11
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
-scripts/handover/chief-kit/test-silent-go-merge.sh	14
+scripts/handover/chief-kit/test-silent-go-merge.sh	29
 scripts/handover/chief-kit/test-tick-fields-late.sh	400
 scripts/handover/chief-kit/test-version-approval-alert.sh	0
 scripts/handover/test-one-rule-per-gate-docs.sh	0
 scripts/hooks/test-afk-denied-to-request.sh	1
 scripts/hooks/test-block-t3code-unwatch-open-pr.sh	0
-scripts/hooks/test-guard-t3-thread-tools.sh	2
+scripts/hooks/test-guard-t3-thread-tools.sh	22
 scripts/hooks/test-peer-taint.sh	5
 scripts/lanes/test-launch-site-guard.sh	0
 scripts/ledger/test-ceilings-ledger.sh	5
@@ -1402,13 +1403,13 @@ scripts/handover/chief-kit/test-chief-wait-quota.sh	115
 scripts/handover/chief-kit/test-chief-wait-resume-stale.sh	123
 scripts/handover/chief-kit/test-graph-pass-detached.sh	13
 scripts/handover/chief-kit/test-next-dispatchable-owed.sh	27
-scripts/handover/chief-kit/test-rulings-in-force.sh	7
+scripts/handover/chief-kit/test-rulings-in-force.sh	30
 scripts/himmelctl/test/test-graph-choices.sh	18
 scripts/hooks/test-block-subagent-release-operator.sh	1
 scripts/hooks/test-read-clamp-failure.sh	1
 scripts/hooks/test-record-read-clamp.sh	6
 scripts/lanes/bench/scorecard/test-spend-evaluation.sh	8
-scripts/station-ops/test-bypass-launchd.sh	105
+scripts/station-ops/test-bypass-launchd.sh	149
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
 marketplace/plugins/obsidian-triage/tests/test-feed-clip.sh	14
@@ -1418,10 +1419,10 @@ marketplace/plugins/obsidian-triage/tests/test-synthesis-candidates.sh	5
 scripts/antigravity/test-antigravity-hook-parity.sh	0
 scripts/antigravity/test-install-antigravity-backstop.sh	1
 scripts/ci/test-js-suite-manifest.sh	3
-scripts/ci/test-run-shell-tests-cap-alert.sh	45
+scripts/ci/test-run-shell-tests-cap-alert.sh	109
 scripts/ci/test-timing-daily.sh	11
 scripts/cr/test-base-history-gate.sh	0
-scripts/cr/test-clear-review-marker-tip-rows.sh	15
+scripts/cr/test-clear-review-marker-tip-rows.sh	32
 scripts/cr/test-note-polish.sh	2
 scripts/docs/test-check-old-terms.sh	5
 scripts/docs/test-check-version-timing-words.sh	1
@@ -1431,11 +1432,11 @@ scripts/handover/chief-kit/test-budget-nudge.sh	1
 scripts/handover/chief-kit/test-chief-wait-budget.sh	40
 scripts/handover/chief-kit/test-chief-wait-intake.sh	31
 scripts/handover/chief-kit/test-chief-wait-owed-stale.sh	73
-scripts/handover/chief-kit/test-chief-wait-rules.sh	7
+scripts/handover/chief-kit/test-chief-wait-rules.sh	42
 scripts/handover/chief-kit/test-chief-wait-stream.sh	260
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	63
 scripts/handover/chief-kit/test-drift-brief.sh	14
-scripts/handover/chief-kit/test-go-batch.sh	10
+scripts/handover/chief-kit/test-go-batch.sh	36
 scripts/handover/chief-kit/test-launch-confirm.sh	7
 scripts/handover/chief-kit/test-orphan-scan.sh	4
 scripts/handover/chief-kit/test-owe.sh	4
@@ -1456,7 +1457,7 @@ scripts/handover/test-hop-brief.sh	8
 scripts/himmelctl/test/test-himmelctl-bypass.sh	1
 scripts/himmelctl/test/test-himmelctl-projects.sh	63
 scripts/himmelctl/test/test-jira-token-probe.sh	14
-scripts/hooks/test-antigravity-adapter-e2e.sh	21
+scripts/hooks/test-antigravity-adapter-e2e.sh	215
 scripts/hooks/test-block-antigravity-read-fence.sh	2
 scripts/hooks/test-guard-judge-write-scope.sh	8
 scripts/hooks/test-guard-merge-compound.sh	1
@@ -1465,12 +1466,12 @@ scripts/hooks/test-guard-unwrap-deny-text.sh	4
 scripts/hooks/test-readiness-session.sh	78
 scripts/lib/test-attest-trailers.sh	2
 scripts/lib/test-fleet-control.sh	4
-scripts/lib/test-fleet-runtime.sh	168
+scripts/lib/test-fleet-runtime.sh	271
 scripts/lib/test-gate-repo-resolver.sh	0
 scripts/lib/test-hook-set-list.sh	1
 scripts/lib/test-hop-rule.sh	1
 scripts/lib/test-jira-project.sh	0
-scripts/lib/test-launch-guard-p-adopted.sh	73
+scripts/lib/test-launch-guard-p-adopted.sh	109
 scripts/lib/test-self-heartbeat-settings.sh	1
 scripts/lib/test-vm-ssh-opts.sh	2
 scripts/lint/test-check-new-comments.sh	9
@@ -1487,9 +1488,9 @@ scripts/remote-setup/test-remote-setup-guide.sh	2
 scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0
 scripts/t3/test-keepalive.sh	10
-scripts/t3/test-provider-instances.sh	3
+scripts/t3/test-provider-instances.sh	21
 scripts/t3/test-relay-bind.sh	108
-scripts/t3/test-t3-guard-conformance.sh	14
+scripts/t3/test-t3-guard-conformance.sh	48
 scripts/t3/test-t3-send.sh	0
 scripts/t3/test-thread-list.sh	1
 scripts/telegram/test-bridge-words-seams.sh	1
@@ -1497,6 +1498,6 @@ scripts/telegram/test-message-classes-doc.sh	1
 scripts/test-adopt-claude-only-gate.sh	124
 scripts/test-himmel-update-t3-providers.sh	2
 scripts/test-new-worktree-jira-reuse.sh	1
-scripts/test-worktree-resume.sh	46
+scripts/test-worktree-resume.sh	64
 scripts/vm/test-graph-choices-e2e-stage.sh	53
 scripts/handover/chief-kit/test-file-slices.sh	12

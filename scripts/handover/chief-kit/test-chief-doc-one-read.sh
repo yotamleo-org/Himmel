@@ -26,10 +26,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 BOUND_BYTES=48000
+BOUND_ROOT_BYTES=26
 
-tmp="$(mktemp -d /tmp/chief-one-read.XXXXXX)" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:?}/chief-one-read.XXXXXX")" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
+export ONE_READ_ROOT="$tmp" ONE_READ_BOUND_ROOT_BYTES="$BOUND_ROOT_BYTES"
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"
@@ -76,11 +78,6 @@ printf '#!/bin/sh\nif [ "$*" = "+%%F" ]; then echo %s; else exec %s "$@"; fi\n' 
 PATH="$datepin:$PATH"; export PATH
 chief() { ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work" bash "$C" "$@" ); }
 
-# --- the synthetic fixture generator --------------------------------------------------------
-# gen.py <doc> <bucket dir> <queue segments> <ruling groups>: rewrites the queue, tracker and
-# last GO lines and the Current direction of a doc `chief new` wrote, makes the verbatim files
-# the numbered rulings name, and writes <doc>.numbers (every decision number of the direction,
-# one per line) and <doc>.pinned (the tracker's pinned sentence, no trailing newline).
 cat > "$tmp/gen.py" <<'PY'
 import os, sys
 doc, bucket, nseg, ngroups = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
@@ -167,17 +164,14 @@ open(doc + ".numbers", "w").write("\n".join(str(x) for x in numbers) + "\n")
 open(doc + ".pinned", "w", encoding="utf-8").write(pinned)
 PY
 
-# --- the dropped-ruling checker ---------------------------------------------------------------
-# check.py <successor doc> <bucket dir> <expected lines file> <numbers file>: exit 0 when the
-# successor's Current direction names its companion files and the first-turn read, each companion
-# is under the Read bound, the companions hold every expected ruling line byte for byte, every
-# decision number the expected lines name (taken here by a parse of its own, and also the
-# generator's list) is listed in an index line, every shortened index line has a real reading
-# taken from its source line, and a STANDING ruling is not labelled "not marked binding".
 cat > "$tmp/check.py" <<'PY'
 import os, re, sys
 doc, bucket, exp, numfile = sys.argv[1:5]
 BOUND = 48000
+ROOT, REF = os.environ["ONE_READ_ROOT"].encode(), int(os.environ["ONE_READ_BOUND_ROOT_BYTES"])
+def bytes_at_bound_root(p):
+    d = open(p, "rb").read()
+    return len(d) - d.count(ROOT) * (len(ROOT) - REF)
 def block(p):
     on, out = False, []
     for ln in open(p, encoding="utf-8").read().split("\n"):
@@ -206,7 +200,7 @@ held, alltext = set(), ""
 for rel in files:
     p = os.path.join(bucket, rel)
     if not os.path.isfile(p): print("companion missing: " + rel); sys.exit(1)
-    if os.path.getsize(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
+    if bytes_at_bound_root(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
     txt = open(p, encoding="utf-8").read()
     held.update(txt.split("\n")); alltext += txt + "\n\n"
 for ln in expected:
@@ -268,7 +262,6 @@ for l in new:
 sys.exit(0)
 PY
 
-# mutate.py <kind> <in doc> <out doc>: a successor doc with one defect the checker must catch.
 cat > "$tmp/mutate.py" <<'PY'
 import re, sys
 kind, src, dst = sys.argv[1:4]
@@ -295,7 +288,7 @@ if not done: print("mutation %s found nothing to change" % kind); sys.exit(2)
 open(dst, "w", encoding="utf-8").write("\n".join(lines))
 PY
 
-make_pair() { # <bucket> <queue segments> <ruling groups> -> docA (source) path in $made_doc
+make_pair() {
     chief new --bucket "$1" >/dev/null 2>&1
     made_doc="$root/tester/$1/DEMO-nextleg-${today}A-chief.md"
     python3 -I "$tmp/gen.py" "$made_doc" "$root/tester/$1" "$2" "$3" || check "$1: the fixture generator ran" failed ok
@@ -310,7 +303,15 @@ live_line() { awk -v k="$2:" '$0 == "## Live state" { f = 1; next } f && /^## / 
 dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && NF && substr($0, 1, 1) != ">"' "$1"; }
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
 
-run_fixture() { # <name> <queue segments> <ruling groups>
+bytes_at_bound_root() {
+    local n c LC_ALL=C
+    case "$1" in "$tmp"/*) ;; *) return 1 ;; esac
+    n="$(wc -c < "$1" | tr -d ' ')" || return 1
+    c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
+    echo "$((n - c * (${#2} - BOUND_ROOT_BYTES)))"
+}
+
+run_fixture() {
     local b="$1" src out docB hist
     make_pair "$b" "$2" "$3"
     src="$made_doc"
@@ -321,16 +322,19 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     docB="$(printf '%s\n' "$out" | sed -n 's/^doc: //p')"
     [ -f "$docB" ] || { check "$b: next wrote the successor doc" no yes; return; }
     last_docB="$docB"
-    local bytes; bytes="$(wc -c < "$docB" | tr -d ' ')"
+    local bytes; bytes="$(bytes_at_bound_root "$docB" "$tmp")"
     printf 'fixture %s: successor doc %s bytes (bound %s)\n' "$b" "$bytes" "$BOUND_BYTES"
     check "$b: (a) the successor doc is under the Read bound ($bound_note)" "$([ "$bytes" -le "$BOUND_BYTES" ] && echo under || echo "over:$bytes")" under
+    local long_root="$tmp-a-longer-scratch-root-for-the-path-length-row"
+    rm -f "$tmp/long-root.md"
+    python3 -I -c 'import sys; d = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[3], "w", encoding="utf-8").write(d.replace(sys.argv[2], sys.argv[4]))' "$docB" "$tmp" "$tmp/long-root.md" "$long_root" \
+        || check "$b: the longer-root copy of the successor doc was written" failed ok
+    check "$b: (a) the Read-bound measure does not move with the scratch root's length" "$(bytes_at_bound_root "$tmp/long-root.md" "$long_root")" "$(bytes_at_bound_root "$docB" "$tmp")"
 
-    # (b) no ruling dropped: the companions hold every source line, the index every number
     dir_block "$src.src" > "$src.expected"
     python3 -I "$tmp/check.py" "$docB" "$root/tester/$b" "$src.expected" "$src.numbers" >"$tmp/check.out" 2>&1; rc=$?
     check "$b: (b) the companions hold every ruling byte for byte and the index lists every decision number with a reading" "$rc" "0"
     [ "$rc" -eq 0 ] || sed 's/^/    check said: /' "$tmp/check.out"
-    # the mutations: each defect must make the checker fail
     local kind
     for kind in dropnum dropbody shortread relabel noread; do
         python3 -I "$tmp/mutate.py" "$kind" "$docB" "$tmp/mut.md" >/dev/null 2>&1; rc=$?
@@ -342,41 +346,34 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     grep -v "decision $victim\b" "$docB" > "$tmp/mut.md"
     python3 -I "$tmp/check.py" "$tmp/mut.md" "$root/tester/$b" "$src.expected" "$src.numbers" >"$tmp/mut.out" 2>&1; rc=$?
     check "$b: (b) the checker fails when one ruling line is removed (mutation, decision $victim)" "$([ "$rc" -ne 0 ] && echo failed)" "failed"
-    # a line gone from a companion file is caught too
     rm -rf "$tmp/bk"; mkdir -p "$tmp/bk/specs"; cp -R "$root/tester/$b/specs/decisions" "$tmp/bk/specs/decisions"
     first_part="$(sed -n 's/.*under the bucket (\([^ )]*\).*/\1/p' "$docB")"
     grep -v "decision $victim\b" "$root/tester/$b/$first_part" > "$tmp/bk/$first_part"
     python3 -I "$tmp/check.py" "$docB" "$tmp/bk" "$src.expected" "$src.numbers" >"$tmp/mut.out" 2>&1; rc=$?
     check "$b: (b) the checker fails when a ruling line is missing from the companions" "$([ "$rc" -ne 0 ] && echo failed)" "failed"
 
-    # the judge's shapes: every number of a multi-clause header, a range, a STANDING label
     check "$b: a header with two decision clauses lists both numbers (478-shape)" "$(dir_lines "$docB" | grep -cE '^OPERATOR 11-03 [A-Z]+, decisions [0-9]+, [0-9]+( \(carry\))?: ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 11-03 [A-Z]+ \(BINDING, carry to every successor; decision [0-9]+, O-v')"
     check "$b: a dash range in a header is listed as its numbers (274-276 shape)" "$(dir_lines "$docB" | grep -cE '^OPERATOR 10-25 [A-Z]+, decisions [0-9]+, [0-9]+, [0-9]+')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 10-25 [A-Z]+ \(decisions [0-9]+-[0-9]+\)')"
     check "$b: a (STANDING) ruling is labelled standing, never not marked binding" "$(dir_lines "$docB" | grep -cE '^OPERATOR 10-27 [A-Z]+ \(standing\): ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 10-27 [A-Z]+ \(STANDING\): ')"
 
-    # the live TU doc's shapes: bare "NNN:" items and "decision N" in the body are listed (726-735 and 360-361 shapes)
     check "$b: a header with two numbers and four bare NNN items lists all six (726-735 shape)" "$(dir_lines "$docB" | grep -cE '^OPERATOR 11-06 [A-Z]+, decisions ([0-9]+, ){5}[0-9]+( \(carry\))?: ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 11-06 [A-Z]+ \(BINDING, carry to every successor; decisions [0-9]+, [0-9]+, verbatim')"
     check "$b: a header with no number lists the 'decision N' forms of its body (360-361 shape)" "$(dir_lines "$docB" | grep -cE '^OPERATOR 10-30 [A-Z]+, decisions [0-9]+, [0-9]+( \(carry\))?: ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 10-30 [A-Z]+ \(BINDING, carry to every successor\): .*\(decision [0-9]+, A\+B')"
     check "$b: a ticket number and a time are not listed as decisions" "$(dir_lines "$docB" | grep -cE '^OPERATOR 1[01]-[0-9]+ [A-Z]+, decisions .*\b(8935|9423|935|18|17)\b')" "0"
     check "$b: the note scopes BINDING to lines headed OPERATOR or CHIEF" "$(dir_lines "$docB" | grep -c '^Full original text.*Every line headed OPERATOR or CHIEF, with the lines directly under it, is BINDING')" "1"
     check "$b: lines of another shape (a dash row, an unheaded row) stay in the direction as the start of their source" "$(dir_lines "$docB" | grep -cE '^(- Owed by hand|Filed) ')" "$(dir_lines "$src.src" | grep -cE '^(- Owed by hand|Filed) ')"
 
-    # lines directly under a ruling belong to it (the live MM shape): joined into its index line, its numbers listed,
-    # and kept directly under it in the companions; the capital "Decision N" forms are numbers too
     check "$b: no line directly under a ruling is an index line of its own" "$(dir_lines "$docB" | grep -cE '^(\(1\) Safety:|Rules that come with it|\(d\) Reply to the operator)')" "0"
     check "$b: a ruling with lines directly under it lists all three Decision numbers of those lines" "$(dir_lines "$docB" | grep -cE '^OPERATOR 11-01 [A-Z]+, decisions [0-9]+, [0-9]+, [0-9]+: ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 11-01 [A-Z]+ \(BINDING, carry VERBATIM')"
     check "$b: the companions keep the first line under the ruling directly under it" "$(companion_files "$docB" | while read -r f; do cat "$root/tester/$b/$f"; done | grep -A1 '^OPERATOR 11-01 [A-Z]* (BINDING, carry VERBATIM' | grep -c '^(1) Safety:')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 11-01 [A-Z]+ \(BINDING, carry VERBATIM')"
     check "$b: a time head keeps its colon and its number" "$(dir_lines "$docB" | grep -cE '^OPERATOR 11-06 [A-Z]+ 12:46, decision [0-9]+: ')" "$(dir_lines "$src.src" | grep -cE '^OPERATOR 11-06 [A-Z]+ 12:46 \(BINDING')"
-    # the HANDOFF names the companions by their line, never by position (the rc-2 carry leaves rulings above the pointer)
     handoff="${src%.md}-HANDOFF.md"
     # shellcheck disable=SC2016
     check "$b: the HANDOFF names the companions by the line beginning 'Full original text'" "$([ -f "$handoff" ] && grep -cF 'beginning `Full original text`' "$handoff" || echo missing)" "1"
     check "$b: the HANDOFF no longer says the block's first line names them" "$([ -f "$handoff" ] && { grep -c "first line names" "$handoff" || true; } || echo missing)" "0"
 
-    # the companions: each under the Read bound; the ACTION ZERO batch reads them
     local over=0 f
     while read -r f; do
-        [ "$(wc -c < "$root/tester/$b/$f" | tr -d ' ')" -le "$BOUND_BYTES" ] || over=$((over + 1))
+        [ "$(bytes_at_bound_root "$root/tester/$b/$f" "$tmp")" -le "$BOUND_BYTES" ] || over=$((over + 1))
     done < <(companion_files "$docB")
     check "$b: every direction companion file is under the Read bound" "$over" "0"
     check "$b: the ACTION ZERO batch reads the direction companion files, required, in the same batch" "$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$docB" | tr '\n' ' ' | grep -cF "$READ_LINE")" 1
@@ -384,12 +381,10 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     # shellcheck disable=SC2016
     check "$b: no instruction anchors the companions on the first line of Current direction" "$(tr '\n' ' ' < "$docB" | grep -cF 'the first line of `## Current direction`')" 0
 
-    # (c) the tracker's pinned operator sentence is byte-identical (decision 286)
     live_line "$docB" tracker > "$tmp/tracker.line"
     pinned="$(cat "$src.pinned")"
     check "$b: (c) the tracker line starts with the pinned sentence byte for byte" "$(head -c "$((${#pinned} + 9))" "$tmp/tracker.line" | cmp -s - <(printf 'tracker: %s' "$pinned") && echo same || echo differs)" same
 
-    # queue: the newest segment only, the older ones kept byte for byte in the dated file
     q="$(live_line "$docB" queue)"
     check "$b: the queue line holds the newest segment only (no earlier chief's marker left)" "$(printf '%s' "$q" | grep -c ' || ([A-Z][A-Z]) ')" "0"
     hist="specs/decisions/$(basename "$(find "$root/tester/$b/specs/decisions" -name 'chief-history-*.md' | head -n 1)")"
@@ -401,12 +396,9 @@ run_fixture() { # <name> <queue segments> <ruling groups>
 
 bound_note="$BOUND_BYTES bytes"
 
-# RED/GREEN rows on the two fixtures
 run_fixture sjlike 14 110
 run_fixture tqlike 40 140
 
-# (d) a second succession: 20 long rulings added on top of the already shortened direction are
-# shortened too, so the direction does not grow by their full text each time
 cat > "$tmp/gen2.py" <<'PY'
 import os, sys
 doc, bucket, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -445,7 +437,6 @@ tq_src="$root/tester/tqlike/DEMO-nextleg-${today}A-chief.md"
 python3 -I "$tmp/check.py" "$doc2" "$root/tester/tqlike" "$tmp/gen2.expected" "$tmp/gen2.numbers" >"$tmp/check.out" 2>&1; rc=$?
 check "tqlike second succession: the companions hold the first generation and the 20 new rulings byte for byte, the index lists every number" "$rc" "0"
 [ "$rc" -eq 0 ] || sed 's/^/    check said: /' "$tmp/check.out"
-# a time head ("12:46") is still recognised as shortened on the second succession: not re-parsed, not relabelled
 check "tqlike second succession: the time-head index lines are unchanged and still labelled as the source (none not marked binding)" "$(dir_lines "$doc2" | grep -E '^OPERATOR 11-06 [A-Z]+ 12:46' | cmp -s - <(dir_lines "$gen2_doc" | grep -E '^OPERATOR 11-06 [A-Z]+ 12:46') && dir_lines "$doc2" | grep -cE '^OPERATOR 11-06 [A-Z]+ 12:46, decision [0-9]+: ')" "$(dir_lines "$tq_src.src" | grep -cE '^OPERATOR 11-06 [A-Z]+ 12:46 \(BINDING')"
 # shellcheck disable=SC2016
 check "tqlike second succession: the HANDOFF names the companions by their line" "$(grep -cF 'beginning `Full original text`' "${gen2_doc%.md}-HANDOFF.md")" "1"
@@ -466,9 +457,6 @@ check "tqlike third succession (the companion file restored): next succeeds" "$r
 doc3="$(printf '%s\n' "$out3" | sed -n 's/^doc: //p')"
 check "tqlike third succession (the companion file restored): the 3 new rulings are in a companion file" "$([ -f "$doc3" ] && companion_files "$doc3" | while read -r f; do cat "$root/tester/tqlike/$f"; done | grep -c '^OPERATOR 11-07 YY ')" "3"
 
-# (f) a fourth succession when the chief added its rulings ABOVE the pointer (newest first): the
-# pointer is no longer the first line, and next still finds it, carries the earlier text forward
-# and lists the new numbers
 rc=0; python3 -I "$tmp/gen2.py" "$doc3" "$root/tester/tqlike" 3 970 XX top || rc=$?
 check "tqlike fourth succession: the 3 new rulings were put above the pointer line" "$([ "$rc" -eq 0 ] && dir_lines "$doc3" | awk 'NR == 1 { print substr($0, 1, 14) } NR == 2 { print substr($0, 1, 14) } NR == 3 { print substr($0, 1, 14) } NR == 4 { print substr($0, 1, 18) }' | tr '\n' '|')" "OPERATOR 11-07|OPERATOR 11-07|OPERATOR 11-07|Full original text|"
 out4="$(chief next --bucket tqlike --doc "$doc3" 2>&1)"; rc4=$?
@@ -494,7 +482,6 @@ out5="$(chief next --bucket tqlike --doc "$doc4" 2>&1)"; rc5=$?
 check "tqlike fifth succession (a direction past 100 KB): next succeeds, the pointer line is found (no SIGPIPE refusal)" "$rc5" "0"
 [ "$rc5" -eq 0 ] || printf '%s\n' "$out5" | tail -n 5 | sed 's/^/    next said: /'
 
-# the refusals on an absent or empty Current direction stay
 chief new --bucket empty >/dev/null 2>&1
 emptydoc="$root/tester/empty/DEMO-nextleg-${today}A-chief.md"
 awk '$0 == "## Current direction" { print; print ""; print "none"; skip = 1; next } skip && /^## / { skip = 0 } skip { next } { print }' "$emptydoc" > "$emptydoc.new" && mv "$emptydoc.new" "$emptydoc"

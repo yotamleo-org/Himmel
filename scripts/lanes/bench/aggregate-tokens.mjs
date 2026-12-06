@@ -26,29 +26,17 @@ import { homedir } from 'node:os';
 import { isMain } from '../../lib/is-main.mjs';
 import { listRunManifests } from './run-manifest.mjs';
 
-// spec §0.1, retrieved 2026-08-11 — $/M tokens (first-party list price).
 export const RATES = {
   'claude-haiku-4-5': { inputPerM: 1.00, outputPerM: 5.00 },
-  // List price for a prompt up to 100K; above 100K it is $0.50 / $2.50.
   'claude-haiku-5-5': { inputPerM: 0.10, outputPerM: 0.50 },
-  // gpt-5.6-luna: legacy pin, kept so a manifest recorded before the
-  // repin (a9edf228) still resolves a real cost instead of null.
   'gpt-5.6-luna': { inputPerM: 0.20, outputPerM: 1.20 },
   'gpt-6-luna': { inputPerM: 0.20, outputPerM: 1.20 },
 };
 
-// cwdToProjectSlug mirrors Claude Code's own path->slug
-// encoding, PROVEN against a real ~/.claude/projects listing on this machine
-// (same algorithm as scripts/luna/backfill-sessions.sh:_path_to_slug): every
-// character outside [a-zA-Z0-9] becomes '-', a leading '-' is stripped.
 export function cwdToProjectSlug(cwdPath) {
   return String(cwdPath).replace(/[^a-zA-Z0-9]/g, '-').replace(/^-+/, '');
 }
 
-// resolveLunaTranscript — the newest .jsonl under
-// ~/.claude-codex/projects/<slug-of-fixturePath>/. Fixture dirs are unique
-// per run-id (materialize.sh mints a fresh scratch dir every call), so at
-// most one dispatch's transcripts live under that slug.
 export function resolveLunaTranscript(fixturePath, home = homedir()) {
   const slug = cwdToProjectSlug(fixturePath);
   const projDir = join(home, '.claude-codex', 'projects', slug);
@@ -61,12 +49,6 @@ export function resolveLunaTranscript(fixturePath, home = homedir()) {
 
 const EMPTY_USAGE = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
 
-// sumTranscriptUsage — pure: takes JSONL TEXT (not a path), sums every
-// assistant message's usage object (record.message.usage, the real Claude
-// Code transcript shape — verified against a live transcript on this
-// machine). Non-JSON / non-assistant / usage-less lines are skipped, not
-// fatal, so a leading synthetic-marker line (see the committed sample
-// fixtures' header comment) does not break parsing.
 export function sumTranscriptUsage(jsonlText) {
   const totals = { ...EMPTY_USAGE };
   let usageLines = 0;
@@ -74,10 +56,6 @@ export function sumTranscriptUsage(jsonlText) {
     if (!line.trim()) continue;
     let record;
     try { record = JSON.parse(line); } catch { continue; }
-    // Only assistant records carry billable usage (codex CR): the contract in
-    // this function's header said so, but nothing enforced it, so any other
-    // record type that happens to carry message.usage would have been summed
-    // into the cost axis.
     if (!record || record.type !== 'assistant') continue;
     const usage = record.message && record.message.usage;
     if (!usage || typeof usage !== 'object') continue;
@@ -97,12 +75,6 @@ export function costUsd(model, usage) {
   return (inputTokens / 1_000_000) * rate.inputPerM + (usage.output_tokens / 1_000_000) * rate.outputPerM;
 }
 
-// aggregate — the testable core: given run records (each optionally already
-// carrying a transcript_path) and an injected readTranscript(path) -> text
-// function, resolves every run's transcript (trusting transcript_path when
-// present; falling back to resolveLunaTranscript for the luna cell only) and
-// returns per-run usage/cost rows plus the run-ids whose transcript or usage
-// could not be resolved. The CLI treats a non-empty `missing` as a hard failure.
 export function aggregate(records, { readTranscript, home = homedir() } = {}) {
   const rows = [];
   const missing = [];
@@ -161,10 +133,6 @@ function main() {
   else process.stdout.write(out);
 }
 
-// Entrypoint guard: compare RESOLVED paths, not a filename suffix (codex CR).
-// `endsWith('aggregate-tokens.mjs')` would also fire when this module is
-// imported by any script whose own filename happens to end with that string,
-// silently running main() as an import side effect.
 if (isMain(import.meta.url)) {
   main();
 }

@@ -10,6 +10,7 @@ import { renderBoard, renderKanban, renderRoadmap } from "../public/roadmap.js";
 import { navLinks } from "../public/nav.js";
 import { startServer } from "../server";
 import { ISSUE_LIMIT, trackerSources } from "../tracker-sources";
+const KP = "HIMMEL";
 
 const TOKEN = "a".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -22,13 +23,12 @@ const ISSUES = [
   { number: 14, title: "Dropped", state: "CLOSED", stateReason: "NOT_PLANNED", labels: [], milestone: null, updatedAt: "2026-10-04T00:00:00Z" },
 ];
 
-// A scratch home with an optional Jira mirror, a gh stub that logs its argv, and a Jira CLI stub that must stay unused.
 function scratch(o: { mirror?: boolean; ghAuth?: boolean; issues?: unknown } = {}) {
   const d = mkdtempSync(join(tmpdir(), "tracker-sources-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
   const mirror = join(d, "mirror");
   mkdirSync(mirror);
-  if (o.mirror) writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: x\n');
+  if (o.mirror) writeFileSync(join(mirror, `${KP}-1.md`), `---\nkey: "${KP}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${KP}-1: x\n`);
   const ghLog = join(d, "gh.log"), jiraLog = join(d, "jira.log");
   const gh = join(d, "gh");
   writeFileSync(gh, `#!/bin/sh
@@ -167,7 +167,7 @@ test("POST /api/roadmap/write: a valid request is refused with 403 when GitHub i
   const { srv } = serve({ ...s.env, TRACKER: "github" }, s.d);
   const r = await fetch(`http://127.0.0.1:${srv.port}/api/roadmap/write`, {
     method: "POST", headers: { "X-Himmel-Token": TOKEN, "Content-Type": "application/json", Origin: `http://127.0.0.1:${srv.port}` },
-    body: JSON.stringify({ key: "HIMMEL-1", status: "prog" }),
+    body: JSON.stringify({ key: `${KP}-1`, status: "prog" }),
   });
   expect(r.status).toBe(403);
   expect((await r.json()).error).toBe("GitHub roadmap is read-only");
@@ -216,7 +216,7 @@ test("GitHub cards render read-only, with their #number, and the page says so", 
   expect(html).toContain("#12");
   expect(html).toContain("read-only");
   expect(html).not.toContain("draggable");
-  expect(html).not.toContain("HIMMEL-12");
+  expect(html).not.toContain(`${KP}-12`);
 });
 
 test("GET /api/sources and /api/roadmap: a GitHub-issues project gets cards from gh, and no Jira CLI call is made", async () => {
@@ -247,7 +247,7 @@ test("a project launched from another checkout keeps its own tracker: the checko
   const s = scratch({ mirror: true });
   const checkout = join(s.d, "checkout"), project = join(s.d, "project"), store = join(s.d, "store");
   for (const p of [checkout, project, store]) mkdirSync(p);
-  writeFileSync(join(checkout, ".env"), "TRACKER=jira\nJIRA_PROJECT_KEY=OTHER\n"); // the himmel checkout's, not this project's
+  writeFileSync(join(checkout, ".env"), "TRACKER=jira\nJIRA_PROJECT_KEY=OTHER\n");
   execFileSync("git", ["-C", project, "init", "-q"]);
   execFileSync("git", ["-C", project, "config", "himmel.tracker", "local"]);
   writeFileSync(join(store, "LOCAL-1.md"), '---\nid: LOCAL-1\ntitle: "x"\ntype: Task\nstatus: To Do\nfix_version:\nepic:\ncreated: 2026-10-01T00:00:00Z\nlinks:\n---\n\n## Log\n');
@@ -258,8 +258,8 @@ test("a project launched from another checkout keeps its own tracker: the checko
   const get = async (p: string) => (await fetch(base + p, { headers: { "X-Himmel-Token": TOKEN } })).json();
   expect((await get("/api/sources")).sources[0]).toBe("local");
   expect((await get("/api/roadmap")).source).toBe("local");
-  const drop = await fetch(`${base}/api/roadmap/write`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ key: "HIMMEL-1", status: "rev" }) });
-  expect(drop.status).toBe(403); // a local project never writes Jira
+  const drop = await fetch(`${base}/api/roadmap/write`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ key: `${KP}-1`, status: "rev" }) });
+  expect(drop.status).toBe(403);
   expect(s.jiraCalls()).toBe(false);
 });
 
@@ -270,10 +270,10 @@ test("GET /api/board: on a GitHub board or a populated local store the Jira-back
     mkdirSync(store);
     writeFileSync(join(store, "LOCAL-1.md"), '---\nid: LOCAL-1\ntitle: "x"\ntype: Task\nstatus: To Do\nfix_version:\nepic:\ncreated: 2026-10-01T00:00:00Z\nlinks:\n---\n\n## Log\n');
     const drift = join(s.d, "focus-drift.txt"), registry = join(s.d, "registry.json");
-    writeFileSync(drift, "VERSION-DRIFT HIMMEL-1 says x | writer=release-manager | fix=jira release request v1\nsdrift=1:abc\n");
-    writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "c", goal: "g", members: ["HIMMEL-1"] }] }));
+    writeFileSync(drift, `VERSION-DRIFT ${KP}-1 says x | writer=release-manager | fix=jira release request v1\nsdrift=1:abc\n`);
+    writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "c", goal: "g", members: [`${KP}-1`] }] }));
     const { get } = serve({ ...s.env, TRACKER: tracker, TRACKER_STORE: store, HIMMEL_FOCUS_DRIFT: drift, HIMMEL_CHAIN_REGISTRY: registry }, s.d);
-    expect((await get("/api/sources")).sources[0]).toBe(tracker); // the active tracker really is this one
+    expect((await get("/api/sources")).sources[0]).toBe(tracker);
     const r = await get("/api/board");
     expect(r.drift.state).toBe("absent");
     expect(r.drift.reason).toContain("not Jira");

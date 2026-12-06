@@ -31,7 +31,6 @@ _rc_dir="${BASH_SOURCE[0]%/*}"
 # shellcheck disable=SC1091
 { [ -r "$_rc_dir/lib/read-clamp-state.sh" ] && . "$_rc_dir/lib/read-clamp-state.sh"; } 2>/dev/null || exit 0
 
-# One tab-separated line; every field is a plain token or "-", never empty.
 row=$(jq -r '
     def tok: if type == "string" and test("^[A-Za-z0-9._:-]{1,128}$") then . else "-" end;
     def int: if type == "number" and . >= 0 and . == floor then tostring else "-" end;

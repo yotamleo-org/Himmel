@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, bucketCheck, operatorWords, poolCurrent, claim, declare, fold, freeze, leaseAcquire, reopen, operatorDecision, request, rule, state, withdraw,
+  apply, bucketCheck, coreBypass, operatorWords, poolCurrent, claim, declare, fold, freeze, leaseAcquire, reopen, operatorDecision, request, rule, state, withdraw,
   type Ctx, type JiraPort,
 } from './engine.js';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -322,6 +322,38 @@ describe('release withdraw', () => {
   });
 });
 
+describe('release core-bypass --waive-spec', () => {
+  const rows = () => readFileSync(join(ctx().dir, 'operator.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((r) => r.kind === 'core-bypass');
+  const bypass = (keys: string[], waiveSpec?: boolean) => coreBypass(ctx(), { keys, decision: '1936', verbatim: 'no spec for these', waiveSpec });
+
+  it('records waiveSpec true only when asked; a plain bypass carries no waiveSpec field', async () => {
+    await setup();
+    bypass(['K-5'], true);
+    bypass(['K-6']);
+    bypass(['K-7'], false);
+    const [waived, plain, off] = rows();
+    expect(waived).toMatchObject({ keys: ['K-5'], waiveSpec: true, decision: '1936' });
+    expect(plain).not.toHaveProperty('waiveSpec');
+    expect(off).not.toHaveProperty('waiveSpec');
+  });
+
+  it('is refused for the release manager and a console worker, and writes nothing', async () => {
+    await setup();
+    expect(() => coreBypass(ctx(rmEnv), { keys: ['K-5'], decision: '1', verbatim: 'x', waiveSpec: true })).toThrow(/refused/);
+    expect(() => coreBypass(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { keys: ['K-5'], decision: '1', verbatim: 'x', waiveSpec: true })).toThrow(/refused/);
+    expect(rows()).toEqual([]);
+  });
+
+  it('a waiveSpec flag forged into a written record breaks the chain, so the next write refuses', async () => {
+    await setup();
+    bypass(['K-5']);
+    const ops = join(ctx().dir, 'operator.jsonl');
+    writeFileSync(ops, readFileSync(ops, 'utf8').replace('"kind":"core-bypass"', '"kind":"core-bypass","waiveSpec":true'));
+    expect(() => bypass(['K-6'], true)).toThrow(/does not verify/);
+  });
+});
+
 describe('release bucket-check verdict', () => {
   const env = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
   const NOW = new Date('2026-11-08T12:00:00.000Z');
@@ -565,8 +597,8 @@ describe('release bucket-check verdict', () => {
     const m = join(root, 'jira-mirror', 'HIMMEL');
     mkdirSync(m, { recursive: true });
     writeFileSync(`${m}.versions.tsv`, tsv);
-    writeFileSync(join(m, 'HIMMEL-1.md'), '---\nkey: "HIMMEL-1"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nlabels: []\n'
-      + 'fixVersions: ["v1.1.9"]\nparent: null\n---\n\n# HIMMEL-1: x\n');
+    writeFileSync(join(m, 'ACME-1.md'), '---\nkey: "ACME-1"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nlabels: []\n'
+      + 'fixVersions: ["v1.1.9"]\nparent: null\n---\n\n# ACME-1: x\n');
     const git = join(root, 'git');
     mkdirSync(git);
     execFileSync('git', ['-C', git, 'init', '-q', '-b', 'main']);
@@ -591,7 +623,7 @@ describe('release bucket-check verdict', () => {
 
 describe('operatorWords', () => {
   it('a Verbatim: line with the words below it, under a chief header (699): the block, quotes dropped', () => {
-    const f = 'Decision 699, operator, 2026-11-06, relayed by the bridge chat to chief TA.\n\nVerbatim:\n"9001 signed"\n\nReading is the bridge\'s, unconfirmed: signs HIMMEL-9001 v2.\n';
+    const f = 'Decision 699, operator, 2026-11-06, relayed by the bridge chat to chief TA.\n\nVerbatim:\n"9001 signed"\n\nReading is the bridge\'s, unconfirmed: signs ACME-9001 v2.\n';
     expect(operatorWords(f)).toBe('9001 signed');
   });
 
@@ -605,7 +637,7 @@ describe('operatorWords', () => {
   });
 
   it('two Verbatim: lines (545): the first block only', () => {
-    const f = 'Decision 545 — operator, 2026-11-04, QX console\n\nVerbatim: "HIMMEL-8967 A"\n\nChief then listed 25 keys.\n\nVerbatim: "ok but 2 and 3 needs to be in 1.1.3"\n';
-    expect(operatorWords(f)).toBe('HIMMEL-8967 A');
+    const f = 'Decision 545 — operator, 2026-11-04, QX console\n\nVerbatim: "ACME-8967 A"\n\nChief then listed 25 keys.\n\nVerbatim: "ok but 2 and 3 needs to be in 1.1.3"\n';
+    expect(operatorWords(f)).toBe('ACME-8967 A');
   });
 });

@@ -25,7 +25,6 @@ check 'class: empty login is unknown (2)' "$(class '' "$W/list")" 2
 check 'class: unreadable list is unknown (2)' "$(class Goomal "$W/missing")" 2
 check 'class: empty list is unknown (2)' "$(class Goomal "$W/empty")" 2
 check 'class: a comments-only list is unknown (2)' "$(class Goomal "$W/comments")" 2
-# the wrapper keeps its rc for every case: external only on class 0
 check 'is_external: unlisted login 0' "$(ext Goomal "$W/list")" 0
 check 'is_external: listed login 1' "$(ext yotamleo "$W/list")" 1
 check 'is_external: dependabot 1' "$(ext dependabot "$W/list")" 1
@@ -35,7 +34,6 @@ check 'is_external: empty list 1' "$(ext Goomal "$W/empty")" 1
 note=$( (. "$LIB"; TICKET_ID_INTERNAL_AUTHORS_FILE="$W/list" ticket_id_author_is_external Goomal 2>&1 >/dev/null) )
 case "$note" in *"NOTE ticket-id: 'Goomal' is not an internal committer"*) r=yes ;; *) r=no ;; esac
 check 'is_external: still prints its NOTE on stderr' "$r" yes
-# the default list is the tracked file beside the lib
 check 'class: default list (tracked) holds yotamleo' "$( (. "$LIB"; unset TICKET_ID_INTERNAL_AUTHORS_FILE; ticket_id_author_class yotamleo); echo $?)" 1
 [ "$fails" -eq 0 ] || { printf '%s FAILED\n' "$fails"; exit 1; }
 printf 'ALL PASS\n'

@@ -100,6 +100,11 @@ a message naming the failing hook and file. An episode ends at the next
 successful commit or clean tree. A sink that exits non-zero is retried on the
 next run; with no sink set the stall is only logged to stderr.
 
+**Push stall alert.** A push that fails on two runs in a row (for example a
+non-fast-forward after another machine pushed) calls the same sink once per
+episode, with a message saying to pull the remote branch and then push. Until a
+push works, a run with nothing new to commit still retries it.
+
 ```bash
 LUNA_VAULT_AUTOSYNC=1 LUNA_VAULT_ALERT_CMD=/path/to/notify.sh bash scripts/vault-autosync.sh
 ```

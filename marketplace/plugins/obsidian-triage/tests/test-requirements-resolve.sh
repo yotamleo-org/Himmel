@@ -26,10 +26,6 @@ index_up || { sleep 5; index_up; } || skip "package index unreachable"
 printf 'scrapling[fetchers]\n' > "$tmp/fetchers.in"
 resolve() { local py=$1; shift; uv pip compile --universal --python-version "$py" --no-header --no-annotate -o /dev/null "$@" 2>&1; }
 
-# The scrapling venv is built with any python 3.11.5+, so its lock must resolve below 3.12
-# (pyee 14 needs 3.12+). 3.11.5 is the lowest the lock reaches: soupsieve 4.0 requires
-# Python 3.11.5 (cssselect 1.6.0 needs 3.11+).
-# The whisper lock only runs under `uv run --python 3.12`.
 rc=0; out=$(resolve 3.11.5 "$tools/requirements-scrapling.txt" "$tmp/fetchers.in") || rc=$?
 if [ "$rc" = 0 ]; then ok "requirements-scrapling.txt resolves with the fetchers extra on python 3.11.5"; else no "requirements-scrapling.txt resolves with the fetchers extra on python 3.11.5 (rc=$rc: $out)"; fi
 repo="$(cd "$here/../../../.." && pwd)"
@@ -38,9 +34,6 @@ if grep -qE '^#.*3\.11\.5' "$tools/requirements-scrapling.txt" && ! grep -qE '^#
 rc=0; out=$(resolve 3.12 "$tools/requirements-whisper.txt") || rc=$?
 if [ "$rc" = 0 ]; then ok "requirements-whisper.txt resolves"; else no "requirements-whisper.txt resolves (rc=$rc: $out)"; fi
 
-# A bump that edits only the `==` line leaves the previous version's --hash lines, which
-# `--require-hashes` refuses. Re-pin every `==` line of a lock, regenerate its hashes from the
-# index, and diff against the committed file: a stale hash on ANY package fails here.
 fresh() { local lock=$1 py=$2 name=$3 rc=0 out
     grep -E '^[A-Za-z0-9_.-]+(\[[^]]*\])?==' "$lock" | sed 's/ *\\$//' > "$tmp/$name.in"
     out=$(uv pip compile --universal --python-version "$py" --generate-hashes --no-header --no-annotate -o "$tmp/$name.out" "$tmp/$name.in" 2>&1) || rc=$?
@@ -51,7 +44,6 @@ fresh() { local lock=$1 py=$2 name=$3 rc=0 out
 fresh "$tools/requirements-whisper.txt" 3.12 whisper
 fresh "$tools/requirements-scrapling.txt" 3.11.5 scrapling
 
-# Control: a curl-cffi below the extra's floor resolves without the extra and is refused with it.
 sed 's/^curl-cffi==.*/curl-cffi==0.15.0 \\/' "$tools/requirements-scrapling.txt" > "$tmp/stale.txt"
 rc=0; out=$(resolve 3.11.5 "$tmp/stale.txt") || rc=$?
 if [ "$rc" = 0 ]; then ok "control: a stale curl-cffi resolves without the extra"; else no "control: a stale curl-cffi resolves without the extra (rc=$rc: $out)"; fi

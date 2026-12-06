@@ -23,7 +23,9 @@
 # four skill roots above) get only the [ref-no-contents] check.
 # Deliberately out of scope: .agents/skills/** (generated Codex-compat
 # mirror), the bench-scorecard test fixture, and any externally-sourced
-# marketplace skill not vendored in this repo.
+# marketplace skill not vendored in this repo. The [mo-no-codex-policy] row
+# alone reads the mirror: its folder names, each folder's SKILL.md
+# frontmatter switch, and its agents/openai.yaml policy line.
 #
 # Usage:
 #   bash scripts/lint/skill-lint.sh              # scan the full in-scope tree
@@ -53,6 +55,15 @@
 #                     name (`Skill { skill: "<plugin>:<name>"` or ``Invoke the
 #                     `<plugin>:<name>` skill``). Delete it: the skill answers
 #                     to its own name. Exit 1.
+#   [mo-no-codex-policy]
+#                     a folder under .agents/skills is a manual-only skill's
+#                     shared copy (a scanned SKILL.md of its name carries
+#                     `disable-model-invocation: true`, or the copy's own
+#                     SKILL.md does) and has no agents/openai.yaml setting
+#                     `allow_implicit_invocation: false` under `policy:`.
+#                     Every mode reads every mirror folder. The Claude
+#                     switch works only in Claude Code; without the policy
+#                     file Codex may start the skill itself. Exit 1.
 #
 #   [desc-truncated]  a plain `description:` reads shorter as YAML than it is
 #                     written (a ` #` starts a YAML comment, so the model sees
@@ -120,9 +131,6 @@ usage() {
     awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
 }
 
-# Print the frontmatter's non-empty `name:` value for $1, or nothing.
-# Trim whitespace BEFORE stripping quotes, so `name: "foo"  ` (trailing
-# spaces after the closing quote) unquotes to `foo`, not `foo"`.
 _fm_name() {
     awk '
         NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
@@ -138,14 +146,6 @@ _fm_name() {
     ' "$1"
 }
 
-# Print the frontmatter's non-empty `description:` value for $1, or nothing.
-# A value that is only a `# comment` (no real content before it) counts as
-# empty; a trailing ` # comment` after real content is stripped, not kept.
-# The comment is only stripped OUTSIDE quotes: a ` #` inside a quoted scalar is
-# content (`description: " # TODO"` is non-empty), and anything after the
-# closing quote is discarded. Double quotes skip a backslash-
-# escaped char; single quotes treat a doubled quote as escaped. An unterminated
-# quote keeps the rest of the line.
 _fm_description() {
     awk -v sq="'" '
         NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
@@ -205,13 +205,34 @@ _redirect_target() {
     ' "$1"
 }
 
+_is_manual_only() {
+    awk '
+        NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
+        in_fm && /^---[[:space:]]*$/ { exit }
+        in_fm && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { found=1; exit }
+        END { exit !found }
+    ' "$1"
+}
+
+_policy_off() {
+    awk '
+        /^policy:[[:space:]]*$/ { in_p=1; child=0; next }
+        /^[^[:space:]#]/ { in_p=0 }
+        in_p && /^[[:space:]]+[^[:space:]#]/ {
+            match($0, /^[[:space:]]+/)
+            if (!child) child = RLENGTH
+            if (RLENGTH == child && $0 ~ /^[[:space:]]+allow_implicit_invocation:[[:space:]]*false[[:space:]]*$/) found=1
+        }
+        END { exit !found }
+    ' "$1"
+}
+
 _has_contents() {
     awk 'NR > 30 { exit }
          tolower($0) ~ /^#+[[:space:]]+(table of )?contents[[:space:]]*$/ { found = 1; exit }
          END { exit !found }' "$1"
 }
 
-# True if $1 opens with a `---` / `---` frontmatter block.
 _has_frontmatter() {
     _first_line="$(head -n1 "$1" 2>/dev/null)"
     [[ "$_first_line" =~ ^---[[:space:]]*$ ]] || return 1
@@ -221,11 +242,6 @@ _has_frontmatter() {
 STAGED=0
 EXPLICIT=0
 CHANGED=""
-# ALTERNATING newline-separated lines (bash 3.2-safe; no arrays): a display
-# path on one line, its content path on the next. display-path is what gets
-# printed; content-path is what gets linted. They differ only under --staged,
-# where content-path is a temp copy of the file's INDEX content, not the
-# working-tree file. Not TAB-delimited pairs: a path can hold a TAB.
 FILES=""
 STAGE_TMP=""
 YAML_ERR=""
@@ -250,7 +266,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# In-scope path patterns (ERE, matched against a repo-root-relative path).
 IN_SCOPE_RE='^(marketplace/plugins/[^/]+/skills/[^/]+/SKILL\.md|\.claude/skills/[^/]+/SKILL\.md|plugins/(himmel-gh|himmel-jira)/skills/[^/]+/SKILL\.md|marketplace/plugins/[^/]+/commands/[^/]+\.md|\.claude/commands/[^/]+\.md)$'
 REF_RE='(^|/)(marketplace/plugins/[^/]+/skills|\.claude/skills|plugins/(himmel-gh|himmel-jira)/skills)/[^/]+/(.+/)?[^/]+\.md$'
 _is_ref() {
@@ -262,7 +277,6 @@ FAIL_BYTES="${SKILL_LINT_FAIL_BYTES:-20000}"
 case "$WARN_BYTES$FAIL_BYTES" in
     *[!0-9]*|'') printf 'skill-lint: SKILL_LINT_WARN_BYTES/SKILL_LINT_FAIL_BYTES must be integers\n' >&2; exit 2 ;;
 esac
-# More than 15 digits overflows bash's integer range and would silently skip the comparison.
 if [ "${#WARN_BYTES}" -gt 15 ] || [ "${#FAIL_BYTES}" -gt 15 ]; then
     printf 'skill-lint: SKILL_LINT_WARN_BYTES/SKILL_LINT_FAIL_BYTES must be at most 15 digits\n' >&2; exit 2
 fi
@@ -318,7 +332,6 @@ elif [ "$STAGED" -eq 1 ]; then
 $_staged
 EOF
 elif [ "$EXPLICIT" -eq 0 ]; then
-    # Default: scan the full in-scope tree.
     for _pat in \
         "$_root"/marketplace/plugins/*/skills/*/SKILL.md \
         "$_root"/.claude/skills/*/SKILL.md \
@@ -348,7 +361,7 @@ EOF
 fi
 
 ALLOWLIST="${SKILL_LINT_SIZE_ALLOWLIST:-$_root/scripts/lint/skill-size-allowlist.txt}"
-ALLOWED=$'\n'   # newline-delimited repo-relative paths exempt from the size check
+ALLOWED=$'\n'
 if [ -f "$ALLOWLIST" ]; then
     while IFS= read -r _al || [ -n "$_al" ]; do
         case "$_al" in ''|'#'*) continue ;; esac
@@ -360,7 +373,8 @@ CHECKED=0
 REF_CHECKED=0
 MISSING=0
 ISSUE_FILES=0
-NAMES=""   # newline-separated "name<TAB>file" for the dup-name pass
+NAMES=""
+MO_NAMES=$'\n'
 DESC_DISPLAY=""
 COUNTED=$'\n'
 HELPER_FAIL=0
@@ -428,6 +442,7 @@ while IFS= read -r f && IFS= read -r content_src; do
                 file_issues=$((file_issues + 1))
             fi
             NAMES="$NAMES$name_val	$f"$'\n'
+            _is_manual_only "$content_src" && MO_NAMES="$MO_NAMES$name_val"$'\n'
         fi
 
         if [ -z "$desc_val" ]; then
@@ -484,7 +499,6 @@ EOF
     esac
 fi
 
-# [dup-name] pass — over the same scanned set collected above.
 _dup_names="$(printf '%s' "$NAMES" | awk -F'\t' '{print $1}' | sort | uniq -d)"
 if [ -n "$_dup_names" ]; then
     while IFS= read -r _dn; do
@@ -497,6 +511,20 @@ if [ -n "$_dup_names" ]; then
 $_dup_names
 EOF
 fi
+
+for _md in "$_root"/.agents/skills/*/; do
+    [ -d "$_md" ] || continue
+    _mn="$(basename "$_md")"
+    _mo=0
+    case "$MO_NAMES" in *$'\n'"$_mn"$'\n'*) _mo=1 ;; esac
+    if [ "$_mo" -eq 0 ] && [ -f "$_md/SKILL.md" ] && _is_manual_only "$_md/SKILL.md"; then
+        _mo=1
+    fi
+    [ "$_mo" -eq 1 ] || continue
+    [ -f "$_md/agents/openai.yaml" ] && _policy_off "$_md/agents/openai.yaml" && continue
+    printf 'skill-lint: [mo-no-codex-policy] .agents/skills/%s has no agents/openai.yaml setting policy: allow_implicit_invocation: false — add it, so Codex runs it only on request\n' "$_mn"
+    ISSUE_FILES=$((ISSUE_FILES + 1))
+done
 
 if [ "$EXPLICIT" -eq 1 ] && [ $((CHECKED + REF_CHECKED)) -eq 0 ] && [ "$MISSING" -gt 0 ]; then
     printf 'skill-lint: none of the named files exist (%d missing) — checked nothing\n' "$MISSING" >&2

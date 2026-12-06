@@ -4,26 +4,18 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Mirrors scripts/lib/handover-path.sh handover_root: an explicit HANDOVER_DIR
-// wins (and must be a directory), else the config layers in load_dotenv order
-// (~/.himmel/himmel.conf.local, ~/.himmel/himmel.conf, the primary checkout's
-// legacy .env), else <primary checkout>/handovers. Reads only that one key;
-// never logs it.
 export function handoverRoot(
   env: Record<string, string | undefined> = process.env,
   dotenvPath?: string,
 ): string {
   const resolved = behaviourKey('HANDOVER_DIR', env, dotenvPath);
   if (resolved) {
-    if (!isDirectory(resolved)) throw new Error(`handover-path: HANDOVER_DIR='${resolved}' is not a directory`);
+    if (!isDirectory(resolved)) throw new Error('handover-path: HANDOVER_DIR is set but is not a directory');
     return resolved;
   }
   return join(primaryCheckout(), 'handovers');
 }
 
-// One behaviour key (docs/internals/config-layers.md) in load_dotenv order: the
-// process env, himmel.conf.local, himmel.conf, then the legacy .env. An empty
-// value reads as unset at every layer.
 export function behaviourKey(
   key: string,
   env: Record<string, string | undefined> = process.env,

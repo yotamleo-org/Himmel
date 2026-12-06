@@ -25,9 +25,6 @@ claude_version_bare() {
     printf '%s\n' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1 || true
 }
 
-# _claude_version_key <v> -- prints "major minor patch stable" (stable=1 for a
-# release, 0 for a prerelease, which sorts below the same release); rc 1 when
-# the core is not three numeric components.
 _claude_version_key() {
     local v="${1#v}" core pre="" major minor patch rest
     v="${v%%+*}"
@@ -75,10 +72,6 @@ claude_floor_check() {
     esac
 }
 
-# claude_floor_gate <who> <dry_run 0|1> [bin] -- the launch preflight every armed
-# launch site calls. rc 0 = go ahead; rc 1 = refuse (message on stderr). Below
-# the floor a dry run only warns. An absent or unreadable CLI is never a refusal:
-# the floor is only enforced against a version we actually read.
 claude_floor_gate() {
     local who="$1" dry="$2" rc=0
     claude_floor_check "${3:-claude}" || rc=$?

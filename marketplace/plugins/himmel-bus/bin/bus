@@ -25,6 +25,11 @@ const MAX_BODY = 64 * 1024, INLINE_CAP = 1500, MAX_SUMMARY = 300;
 const GC_AGE_MS = 30 * 24 * 3600e3;
 const EXPIRY_MS = 4 * 3600e3;
 const WAIT_POLL_MS = 500, WAIT_DEFAULT_S = 300, WAIT_MAX_S = 86400, EXIT_TIMEOUT = 3;
+const MILESTONE_RE = /^\s*(READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])/;
+const MILESTONE_REFUSAL = 'worker milestone-deny: READY, MERGED, WRAPPED, LIVE, RESOLVED and CHECKPOINT are Results bullets, never messages: the chief\'s waiter already wakes the chief on the bullet. Write it with scripts/handover/chief-kit/append-results.sh, by the absolute himmel path your brief gives: append-results.sh <your handover doc> "<MARKER> …". FINDING, BLOCKED, MAIN-RED, ORPHAN, CONSULT and JUDGE-REQUEST still go by message.';
+const milestoneExempt = (env, marker) => env.HIMMEL_CONSOLE_LEG !== '1' || env.HIMMEL_RELEASE_MANAGER === '1'
+  || env.MILESTONE_MESSAGE_OK === '1'
+  || (env.HIMMEL_CONSOLE_JUDGE === '1' && (marker === 'LIVE' || marker === 'WRAPPED'));
 const INBOX_SEND = fileURLToPath(new URL('../../../../scripts/handover/chief-kit/inbox-send.sh', import.meta.url));
 
 const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -49,10 +54,6 @@ async function writeAck(root, acker, row) {
   });
 }
 
-// Mirrors the ruling under the worker doc's "## Console Rulings" section by running
-// inbox-send.sh itself (its writer and doc hash-lock), with its own inbox
-// pointed at a scratch dir (delivery is the bus's job) and its author set to
-// the bus identity instead of the CLAUDE_PID/-n recovery.
 async function mirror(from, to, body, doc) {
   const scratch = await mkdtemp(join(tmpdir(), 'bus-doc-'));
   try {
@@ -77,6 +78,8 @@ async function send(root, to, file, { re, summary, doc }) {
   const b = await readFile(file, 'utf8');
   if (Buffer.byteLength(b) > MAX_BODY) throw new Error('body over 64 KiB');
   if (Buffer.byteLength(b) > INLINE_CAP && !summary) throw new Error('body over 1500 bytes needs --summary');
+  const milestone = MILESTONE_RE.exec(b);
+  if (milestone && !milestoneExempt(process.env, milestone[1])) throw new Error(MILESTONE_REFUSAL);
   if (summary !== undefined && Buffer.byteLength(summary) > MAX_SUMMARY) throw new Error('summary over 300 bytes');
   if (re !== undefined && !/^[1-9]\d*$/.test(re)) throw new Error('--re must be a positive message number');
   // Checked before anything is sent so a retry cannot duplicate the message.

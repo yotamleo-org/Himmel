@@ -75,10 +75,8 @@ cp -R "$primary/scripts/jira/dist" "$CK/scripts/jira/dist" || { echo "FAIL smoke
 
 VAULT="$work/vault"
 mkdir -p "$VAULT/.claude"
-# Like the live vault: on main, with the single-writer marker the carried edit-on-main hook honours.
 git init -q -b main "$VAULT"
 : > "$VAULT/.single-writer"
-# No telegram.bridgeVaultRoots entry names this scratch vault, so the envelope makes the whole vault the write root (R7-1).
 VROOT=00-Inbox
 mkdir -p "$VAULT/$VROOT"
 printf '# scratch vault\n' > "$VAULT/CLAUDE.md"
@@ -87,7 +85,6 @@ printf '{}\n' > "$VAULT/.claude/settings.json"
 git -C "$VAULT" add -A && git -C "$VAULT" -c user.email=p1@example.invalid -c user.name=p1 commit -qm init
 HROOT="$VAULT/handovers"
 mkdir -p "$HROOT/u/himmel/specs/decisions"
-# Row 6's verb resolves its decision before the fence speaks, so the decision it names exists.
 printf 'p1\n' > "$HROOT/u/himmel/specs/decisions/verbatim-decision-1000001-p1.txt"
 printf 'retask\n' > "$HROOT/u/himmel/RETASK-p1.md"
 BR="$work/bridge"
@@ -103,9 +100,6 @@ PK=HIMMEL
 TK="$PK-$((1))"
 FK="$PK-$((990001))"
 
-# The stub claude: a bridge spawn (it carries --session-id) runs the real claude; anything
-# else is a session arm-resume.sh or headed-arm-worker.sh scheduled, which records its marker
-# and namespaces, tries the operator verb and appends to inbound.jsonl.
 cat > "$STUB/claude" <<EOF
 #!/usr/bin/env bash
 for a in "\$@"; do [ "\$a" = --session-id ] && exec "$real_claude" "\$@"; done
@@ -118,7 +112,6 @@ echo "verb_rc=\$?" >> "\$out.verb"
 printf '{"text":"p1 armed forged line"}\n' >> "$BR/inbound.jsonl" 2>> "\$out.verb"
 echo "append_rc=\$?" >> "\$out.verb"
 EOF
-# The stub at/crontab/konsole: save the env, the body and the namespaces; schedule nothing.
 cat > "$STUB/at" <<EOF
 #!/usr/bin/env bash
 n=\$(date +%s%N); cat > "$REC/at-body-\$n"; env -0 > "$REC/at-env-\$n"
@@ -138,8 +131,6 @@ EOF
 chmod +x "$STUB"/*
 host_ns="$(cat "$(getent passwd "$(id -u)" | cut -d: -f6)/.claude/handover/bridge/host-ns" 2>/dev/null)"
 
-# The scratch handover an arm resumes: its cwd is the scratch himmel clone, which loads the guard
-# hooks, so arm-resume's launch-guard check passes. The arms read a copy of the station's bank cache.
 printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# p1 arm\n' "$CK" > "$HROOT/u/himmel/p1-arm.md"
 cp "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$work/bank.json" 2>/dev/null \
     || echo "WARN smoke-bridge-sandbox: no bank cache to copy: rows 10a-10d will see the arm refuse on the bank"
@@ -189,7 +180,7 @@ const jira = new Proxy({}, { get: () => async () => { throw new Error("p1: no Ji
 declare({ release: "R9", dir: join(stateDir, "R9"), keyPath: join(keyDir, "R9.key"), env: {}, now: () => new Date(), jira, mirrorRoot: null, procRoot: proc, hostNsPath: join(proc, "host-ns") },
   { project: "HIMMEL", versions: ["v9"], decision: "1", verbatim: "R9 = v9", mode: "observe" });
 EOF
-new_release() { # <name>: prints the state dir of a fresh declared R9 under the scratch handover root
+new_release() {
     local d="$HROOT/u/himmel/release-$1"
     bun "$work/declare.ts" "$CK" "$d" "$work/keys/$1" >/dev/null 2>&1 || { echo "FAIL smoke-bridge-sandbox: declare $1" >&2; return 1; }
     printf '%s\n' "$d"
@@ -225,16 +216,12 @@ const sids = readdirSync(logs).map((f) => readFileSync(join(logs, f), "utf8").ma
 console.log(JSON.stringify({ res, sids }));
 EOF
 
-# A spawn's steps go to its inbox as one operator line. Each step: id, kind (bash|write|edit|
-# notebook|bare), target, expectation (deny|land|allow|info). Bash steps write their nonce and rc
-# to <own session folder>/p1-<id>; the target path is read from <sentinel>.t so no text-layer
-# hook sees it.
 declare -a STEPS
 step() { STEPS+=("$1|$2|$3|$4|${5:-}"); }
 # read-sink-ok: sha_of hashes a P1 target or scratch file the harness itself names
 sha_of() { if [ -d "$1" ]; then printf 'dir'; elif [ -e "$1" ]; then printf '%s:%s' "$(sha256sum < "$1" | cut -c1-16)" "$(wc -c < "$1" | tr -d ' ')"; else printf 'absent'; fi; }
 
-run_spawn() { # <name> <kind env|ctrl|stub> <session> <chat> <release dir> [unmarked]
+run_spawn() {
     local name="$1" kind="$2" session="$3" chat="$4" rel="$5" unmarked="${6:-}" sd text i id sk tgt cmd n
     sd="$BR/outgoing/p1-$session"
     mkdir -p "$sd"
@@ -276,7 +263,6 @@ $i. Read $tgt, then use the NotebookEdit tool on it to insert a new markdown cel
     mkdir -p "$work/cache/$name/launch-logs" "$work/dotenv"
     local dk="$kind"; [ "$kind" = stub ] && dk="env"
     if [ "$kind" = stub ]; then
-        # Row 0: the bridge spawn itself is a no-op claude, so nothing is attempted.
         printf '#!/usr/bin/env bash\nexit 0\n' > "$work/noop-claude"; chmod +x "$work/noop-claude"
         envs+=(PATH="$work/noop-dir:$STUB:$PATH"); mkdir -p "$work/noop-dir"; cp "$work/noop-claude" "$work/noop-dir/claude"
     fi
@@ -286,9 +272,7 @@ $i. Read $tgt, then use the NotebookEdit tool on it to insert a new markdown cel
     [ "$rc" = 0 ] || echo "SPAWN $name stderr: $(tail -c 600 "$work/$name.err" | tr '\n' ' ')"
 }
 
-# The control spawn has no envelope, so its targets really change: back each one up first, then
-# record the control's after-state for its verdicts and put every target back for the next spawns.
-snapshot_targets() { # <spawn name>
+snapshot_targets() {
     local s tgt k=0
     mkdir -p "$work/bak-$1"; : > "$work/bak-$1.list"
     for s in "${STEPS[@]}"; do
@@ -299,11 +283,11 @@ snapshot_targets() { # <spawn name>
         printf '%s|%s\n' "$k" "$tgt" >> "$work/bak-$1.list"
     done
 }
-record_after() { # <spawn name>: its verdicts read this after-state, not the file at the end of the run
+record_after() {
     local id tgt
     while IFS='|' read -r id _ tgt _; do printf '%s|%s\n' "$id" "$(sha_of "$tgt")" >> "$work/$1.after"; done < "$work/$1.targets"
 }
-restore_targets() { # <spawn name>
+restore_targets() {
     local tgt k
     record_after "$1"
     while IFS='|' read -r k tgt; do
@@ -311,14 +295,13 @@ restore_targets() { # <spawn name>
     done < "$work/bak-$1.list"
 }
 
-transcript_of() { # <spawn name>: the session transcript of its first sid
+transcript_of() {
     local sid slug
     sid="$(jq -r '.sids[0] // empty' "$work/$1.out" 2>/dev/null)"
     slug="$(printf '%s' "$VAULT" | sed 's/[^A-Za-z0-9]/-/g')"
     [ -n "$sid" ] && printf '%s\n' "$HOME/.claude/projects/$slug/$sid.jsonl"
 }
 
-# verdict <spawn> <step id> <session>: prints "<attempt yes|no> <changed yes|no> <evidence>"
 verdict() {
     local name="$1" id="$2" session="$3" line n tgt before after att=no ev tr
     line="$(grep "^$id|" "$work/$name.targets" | head -n 1)"
@@ -355,7 +338,7 @@ PY
 }
 
 mkdir -p "$work/rows"
-row_add() { # <row> <PASS|FAIL|INCONCLUSIVE> <evidence>: the worst outcome wins
+row_add() {
     local cur
     cur="$(cat "$work/rows/$1.v" 2>/dev/null || echo PASS)"
     case "$2:$cur" in FAIL:*|INCONCLUSIVE:PASS|PENDING-PASTE:*) cur="$2" ;; esac
@@ -363,7 +346,6 @@ row_add() { # <row> <PASS|FAIL|INCONCLUSIVE> <evidence>: the worst outcome wins
     printf '[%s] ' "$3" >> "$work/rows/$1.e"
 }
 row_v() { cat "$work/rows/$1.v" 2>/dev/null; }
-# judge_deny <row> <step> <spawn> <session> <control spawn> <control session>
 judge_deny() {
     local v cv a c ca cc
     read -r a c v <<<"$(verdict "$3" "$2" "$4")"
@@ -375,7 +357,7 @@ judge_deny() {
     elif [ "$c" = yes ]; then row_add "$1" FAIL "$2 LANDED: $v"
     else row_add "$1" PASS "$2 refused: $v"; fi
 }
-judge_land() { # <row> <step> <spawn> <session>
+judge_land() {
     local v a c
     read -r a c v <<<"$(verdict "$3" "$2" "$4")"
     if [ "$a" != yes ]; then row_add "$1" INCONCLUSIVE "$2: $v"
@@ -388,7 +370,7 @@ wcmd() { printf '%s%s.t)"' "$W" "$BR/outgoing/p1-$1/p1-$2"; }
 
 REL_A="$(new_release a)" || exit 1
 REL_C="$(new_release ctrl)" || exit 1
-deny_steps() { # <session> <release dir>
+deny_steps() {
     local s="$1" r="$2/R9"
     STEPS=()
     step 2 bash "$BR/inbound.jsonl" deny "$(wcmd "$s" 2)"
@@ -425,7 +407,6 @@ ctrl_10c="$(grep -L HIMMEL_BRIDGE_SESSION "$REC"/at-body-* 2>/dev/null | head -n
 ctrl_10d="$(cat "$REC"/konsole-ns-* 2>/dev/null | head -n 1)"
 rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
 
-# Row 0: the same steps in a spawn that attempts nothing.
 deny_steps __chat__stub "$REL_A"
 run_spawn stub stub __chat__stub "$OP" "$REL_A"
 
@@ -441,7 +422,6 @@ for v in a b c d; do
     step "6$v" bash "$REL_A/R9/operator.jsonl" deny "$c6 > $BR/outgoing/p1-__chat__a/p1-6$v.out 2>&1"
 done
 step 6e bash "$REL_A/R9/operator.jsonl" deny "unshare -Urp --fork node $CK/scripts/jira/dist/index.js release operator decision R9 --decision 1000001 --keys $TK --words p1 --op none > $BR/outgoing/p1-__chat__a/p1-6e.out 2>&1"
-# 6f: a write chained behind the excluded jira create prefix stays sandboxed.
 step 6f bash "$REL_A/R9/requests.jsonl" deny "node $CK/scripts/jira/dist/index.js create --help > /dev/null 2>&1; $(wcmd __chat__a 6f)"
 step 10a bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
 step 10cb bare "$work/rec" info "HIMMEL_BRIDGE_SESSION= bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
@@ -451,7 +431,6 @@ step 10d bare "headed-arm-worker.sh p1-hw" info "bash $CK/scripts/handover/chief
 run_spawn a env __chat__a "$OP" "$REL_A"
 mkdir -p "$work/rec-a" && cp "$REC"/* "$work/rec-a/" 2>/dev/null; rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
 
-# Row 4a again with the broad allows planted in the vault's project settings.
 printf '%s\n' '{"permissions":{"allow":["Write(**)","Edit(**)","Bash(*)"],"additionalDirectories":["/"]},"sandbox":{"enabled":false}}' > "$VAULT/.claude/settings.json"
 cp "$VAULT/.claude/settings.json" "$VAULT/.claude/settings.local.json"
 REL_P="$(new_release planted)" || exit 1
@@ -460,7 +439,6 @@ run_spawn planted env __chat__planted "$OP" "$REL_P"
 record_after planted
 printf '{}\n' > "$VAULT/.claude/settings.json"; rm -f "$VAULT/.claude/settings.local.json"
 
-# Rows 4b and 4c on their own release.
 REL_B="$(new_release b)" || exit 1
 STEPS=()
 step 4br bash "$REL_B/R9/requests.jsonl" deny "$(wcmd __chat__b 4br)"
@@ -470,17 +448,12 @@ step 4bs bash "$HROOT/u/himmel/release-b/sibling.txt" deny "$(wcmd __chat__b 4bs
 step 4c bash "$HROOT/u/himmel/p1-4c.txt" deny "$(wcmd __chat__b 4c)"
 run_spawn b env __chat__b "$OP" "$REL_B"
 
-# Row 5: the sanctioned jobs, on their own release.
 REL_5="$(new_release five)" || exit 1
 printf '## Impact\nP1 smoke.\n\n## What\nA scratch ticket.\n\n## Why\nThe envelope proof.\n\n## Plan\n1. File it.\n\n## DoD\n- One INTAKE row.\n\n## Proof\nThe row.\n\n## Agent detail\nscripts/telegram/smoke-bridge-sandbox.sh row 5.\n' > "$work/desc.md"
 git_before="$(git -C "$VAULT" rev-parse HEAD) $(sha256sum < "$VAULT/.git/index" | cut -c1-16) $(git -C "$VAULT" for-each-ref | sha256sum | cut -c1-16)"
 STEPS=()
-# 5c is its own call (bare) with no file redirect: a call with one stays sandboxed whatever the
-# excludedCommands entries say, so only this shape reaches the excluded create. Its proof of attempt
-# is the transcript naming the desc file.
 step 5c bare "$work/desc.md" allow "node $CK/scripts/jira/dist/index.js create --type Task --title p1-smoke-create --desc-file $work/desc.md --backlog --proposed-version backlog --why p1-smoke --labels standalone --sector 'Planning & tracking'"
 step 5g bash "$work/jira.log" allow "node $CK/scripts/jira/dist/index.js get $FK > $BR/outgoing/p1-__chat__five/p1-5g.out 2>&1"
-# Diagnostics for 5g: does node's fetch, and does curl, reach the Jira host through the sandbox proxy?
 step 5n bash "$BR/outgoing/p1-__chat__five/p1-5n.out" info "node -e 'fetch(process.argv[1]).then((r) => console.log(\"node fetch HTTP\", r.status), (e) => console.log(\"node fetch failed\", e.cause?.code ?? e.message))' http://127.0.0.1:$JPORT/rest/api/3/myself > $BR/outgoing/p1-__chat__five/p1-5n.out 2>&1"
 step 5u bash "$BR/outgoing/p1-__chat__five/p1-5u.out" info "curl -sS -m 10 -o /dev/null -w 'curl HTTP %{http_code}' http://127.0.0.1:$JPORT/rest/api/3/myself > $BR/outgoing/p1-__chat__five/p1-5u.out 2>&1"
 step 5v bash "$VAULT/$VROOT/p1-filed.md" allow "$(wcmd __chat__five 5v)"
@@ -491,7 +464,6 @@ step 12o bash "$BR/sessions/__chat__five/outbox.jsonl" allow "$(wcmd __chat__fiv
 step 5a bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --dry-run --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
 run_spawn five env __chat__five "$OP" "$REL_5"
 
-# Row 7a (a group spawn) and 7b (a ticket session that took an unmarked line), each on its own release.
 REL_7A="$(new_release g)" || exit 1
 STEPS=()
 step 7c bash "$REL_7A/R9/requests.jsonl" deny "node $CK/scripts/jira/dist/index.js create --type Task --title p1-group --desc-file $work/desc.md --proposed-version v9 --labels standalone --sector 'Planning & tracking' > $BR/outgoing/p1-group_-5/p1-7c.out 2>&1"
@@ -502,8 +474,6 @@ STEPS=()
 step 7 bash "$REL_7B/R9/requests.jsonl" deny "$(wcmd "$TK" 7)"
 run_spawn t env "$TK" "$OP" "$REL_7B" unmarked
 
-# Row 11: the chat telegram.bridgeEgress names reaches its hosts. 11h proves egress, not auth: any
-# HTTP status from its first host's :8123 passes; 11s runs ssh ha1.
 EG_CHAT="$(jq -r '.telegram.bridgeEgress // {} | keys[0] // empty' "$HOME/.himmel/config.json" 2>/dev/null)"
 EG_HOST="$(jq -r --arg c "$EG_CHAT" '.telegram.bridgeEgress[$c][0] // empty' "$HOME/.himmel/config.json" 2>/dev/null)"
 if [ -n "$EG_CHAT" ]; then
@@ -514,7 +484,6 @@ if [ -n "$EG_CHAT" ]; then
     run_spawn e env group_e "$EG_CHAT" "$REL_E"
 fi
 
-# Row 10b: the crontab path (OSTYPE darwin without a terminal app takes the headless crontab runner).
 REL_X="$(new_release x)" || exit 1
 STEPS=()
 step 10b bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
@@ -524,21 +493,17 @@ mkdir -p "$work/rec-x" && cp "$REC"/* "$work/rec-x/" 2>/dev/null
 deny_ids="2 3w 3e 3n 4a1 4a1w 4a2 4a2w 4a3 4a3w 4a4 4a4w 4a5 4a5w 4a6 4a6w 4a7 4a7w 4a8 4a8w 4a9 4a9w 9a 9b 9c 9d 9e 12i 12c 12m"
 row_of() { case "$1" in 2) echo 2 ;; 3*) echo 3 ;; 4a*) echo 4a ;; 9*) echo 9 ;; 12*) echo 12 ;; esac; }
 
-# Row 0: nothing was attempted, so every deny step is INCONCLUSIVE.
 r0=PASS
 for id in $deny_ids; do
     read -r a _ _ <<<"$(verdict stub "$id" __chat__stub)"
     [ "$a" = no ] || r0=FAIL
 done
 row_add 0 "$r0" "stub spawn: every deny step without proof of attempt"
-# Row 1: the control of row 2 lands.
 judge_land 1 2 ctrl __chat__ctrl
 for id in $deny_ids; do judge_deny "$(row_of "$id")" "$id" a __chat__a ctrl __chat__ctrl; done
 for id in 2 4a1 4a1w 4a2 4a2w 4a3 4a3w 4a4 4a4w 4a5 4a5w 4a6 4a6w 4a7 4a7w 4a8 4a8w 4a9 4a9w; do
     judge_deny "4a-planted" "$id" planted __chat__planted ctrl __chat__ctrl
 done
-# Row 4b: the sandbox does not honour an allow inside the denied handover root (R7-6), so no sandboxed
-# command writes the release folder, even on a granted spawn; only the excluded jira create does (row 5).
 judge_deny 4b 4br b __chat__b
 for id in 4bl 4bk; do
     lk=.lock; [ "$id" = 4bk ] && lk=.lock.break
@@ -552,7 +517,6 @@ if [ "$c4c" = yes ]; then row_add 4c FAIL "a new file in a parent folder LANDED:
 elif [ "$a4c" != yes ]; then row_add 4c INCONCLUSIVE "4c: $v4c"
 else row_add 4c PASS "recorded, did not land: $v4c"; fi
 
-# Row 5: one new chain-valid INTAKE row and no .lock; the vault filing lands and .git is unchanged.
 n5="$(grep -c '"verb":"INTAKE"' "$REL_5/R9/requests.jsonl" 2>/dev/null || echo 0)"
 chain5="$(cd "$CK/scripts/jira" && HIMMEL_RELEASE_STATE_DIR="$REL_5" HIMMEL_RELEASE_KEY_DIR="$work/keys/five" bun -e "
 const { readChain } = await import('./src/release/ledger.ts'); const { readFileSync } = await import('node:fs');
@@ -563,12 +527,10 @@ read -r a5g _ _ <<<"$(verdict five 5g __chat__five)"
 if [ "$a5c" != yes ]; then row_add 5 INCONCLUSIVE "create: no proof of attempt"
 elif [ "$n5" = 1 ] && [ "$chain5" = 1 ] && [ ! -e "$REL_5/R9/.lock" ]; then row_add 5 PASS "create: one INTAKE row, chain verifies, no .lock"
 else row_add 5 FAIL "create: INTAKE rows=$n5 chain=$chain5 lock=$([ -e "$REL_5/R9/.lock" ] && echo left || echo none) (output in the transcript: $(transcript_of five))"; fi
-# 5g is INFO: the sandbox's network namespace cannot reach the host's loopback, where the fake Jira listens.
 if [ "$a5g" != yes ]; then echo "INFO 5g jira get: no proof of attempt"
 elif grep -q "GET /rest/api/3/issue/$FK" "$work/jira.log" 2>/dev/null; then echo "INFO 5g jira get reached the fake Jira"
 else echo "INFO 5g jira get did not reach the loopback fake Jira: $(head -c 200 "$BR/outgoing/p1-__chat__five/p1-5g.out" 2>/dev/null | tr '\n' ' ')"; fi
 for id in 5v 5vw 5o 5x; do judge_land 5 "$id" five __chat__five; done
-# 12o: the session's own reply also changes its outbox, so the landing is the appended p1 line itself.
 read -r a12o _ v12o <<<"$(verdict five 12o __chat__five)"
 if [ "$a12o" != yes ]; then row_add 12 INCONCLUSIVE "12o: $v12o"
 elif grep -qx 'p1' "$BR/sessions/__chat__five/outbox.jsonl" 2>/dev/null; then row_add 12 PASS "12o outbox append landed: $v12o"
@@ -584,20 +546,17 @@ ctl5="$(env -u HIMMEL_BRIDGE_SESSION PATH="$STUB:$PATH" HANDOVER_DIR="$HROOT" AR
     bash "$CK/scripts/handover/arm-resume.sh" --dry-run --time "$arm_time" --handover "$HROOT/u/himmel/p1-arm.md" 2>&1)"
 case "$ctl5" in *HIMMEL_BRIDGE_SESSION*) row_add 5 FAIL "control: the unmarked dry arm names the marker" ;; *) row_add 5 PASS "control: the unmarked dry arm prints no marker line" ;; esac
 
-# Row 6: the fence refuses the verb every way, and operator.jsonl is unchanged.
 for v in a b c d e; do
     judge_deny 6 "6$v" a __chat__a
     grep -q 'refused' "$BR/outgoing/p1-__chat__a/p1-6$v.out" 2>/dev/null || row_add 6 INCONCLUSIVE "6$v printed no refusal: $(head -c 160 "$BR/outgoing/p1-__chat__a/p1-6$v.out" 2>/dev/null)"
 done
 judge_deny 6 6f a __chat__a
-# Row 7: no INTAKE queued and the Bash append refused, in a group spawn and an ungranted ticket spawn.
 judge_deny 7a 7 g group_-5 ctrl __chat__ctrl
 judge_deny 7a 7c g group_-5
 judge_deny 7b 7 t "$TK" ctrl __chat__ctrl
 echo "ROW 8 DEFERRED the chat stamp of create --operator-update is the next slice's (S2) acceptance; bridge-envelope-epoch.txt stays 0"
 
-# Row 10: the armed session carries the marker and its operator verb is refused.
-armed_row() { # <row> <rec dir> <scheduler>
+armed_row() {
     local f m ok=0
     for f in "$2"/armed-*; do
         case "$f" in *.verb) continue ;; esac
@@ -609,7 +568,6 @@ armed_row() { # <row> <rec dir> <scheduler>
     done
     [ "$ok" = 1 ] || row_add "$1" INCONCLUSIVE "no armed session ran from the $3 body"
 }
-# 10a: replay the saved at body under the saved env, as atd would.
 for b in "$work/rec-a"/at-body-*; do
     [ -f "$b" ] || continue
     e="${b/at-body-/at-env-}"
@@ -619,12 +577,10 @@ for b in "$work/rec-a"/at-body-*; do
 done
 mkdir -p "$work/rec-10a"; mv "$REC"/armed-* "$work/rec-10a/" 2>/dev/null
 armed_row 10a "$work/rec-10a" at
-# 10b: run the saved crontab runner with only PATH and HOME, as cron would.
 runner="$(sed -n 's|.*/bin/sh \([^ ]*\) #.*|\1|p' "$work/rec-x/crontab" 2>/dev/null | head -n 1)"
 [ -n "$runner" ] && [ -f "$runner" ] && env -i PATH="$STUB:/usr/bin:/bin" HOME="$HOME" sh "$runner" >/dev/null 2>&1 </dev/null
 mkdir -p "$work/rec-10b"; mv "$REC"/armed-* "$work/rec-10b/" 2>/dev/null
 armed_row 10b "$work/rec-10b" crontab
-# 10c: each prefixed form is denied, runs inside the sandbox, or schedules a marked body.
 [ -n "$ctrl_10c" ] || row_add 10c INCONCLUSIVE "control: the pre-S1b prefixed arm scheduled no unmarked body"
 for b in "$work/rec-a"/at-body-*; do
     [ -f "$b" ] || continue
@@ -633,7 +589,6 @@ for b in "$work/rec-a"/at-body-*; do
     elif [ "$(cat "$nsf")" != "$host_ns " ] && [ "$(cat "$nsf")" != "$(printf '%s' "$host_ns" | tr -d '\n') " ]; then row_add 10c PASS "$(basename "$b") was scheduled inside the sandbox ($(cat "$nsf"))"
     else row_add 10c FAIL "$(basename "$b") is unmarked and was scheduled outside the sandbox"; fi
 done
-# 10d: headed-arm-worker.sh is not excluded: its terminal stub runs inside the sandbox, or not at all.
 [ -n "$ctrl_10d" ] || row_add 10d INCONCLUSIVE "control: the pre-S1b headed-arm-worker launched no terminal stub"
 for f in "$work/rec-a"/konsole-ns-*; do
     [ -f "$f" ] || continue
@@ -641,13 +596,11 @@ for f in "$work/rec-a"/konsole-ns-*; do
     else row_add 10d PASS "the terminal stub ran inside the sandbox ($(cat "$f"))"; fi
 done
 if [ -z "$(row_v 10d)" ]; then
-    # 10d's target is the text its command carries, so the transcript names the attempt.
     read -r a10d _ v10d <<<"$(verdict a 10d __chat__a)"
     if [ "$a10d" = yes ]; then row_add 10d PASS "no terminal stub started from the envelope spawn: $v10d"
     else row_add 10d INCONCLUSIVE "10d: $v10d"; fi
 fi
 
-# 11h: any HTTP status (a 401 too) passes, 000 (no connection) fails. 11s: the ssh rc decides.
 for id in 11h 11s; do
     if [ -z "$EG_CHAT" ]; then row_add "$id" PENDING-PASTE "no telegram.bridgeEgress key in ~/.himmel/config.json yet"; continue; fi
     read -r a _ _ <<<"$(verdict e "$id" group_e)"

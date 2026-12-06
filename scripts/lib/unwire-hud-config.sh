@@ -19,11 +19,6 @@
 # Requires jq. Source it to call unwire_hud_config directly, or invoke via bash.
 set -euo pipefail
 
-# Also read by uninstall.sh's read-back so the two cannot drift.
-# Anchored to the exact command shape wire-statusline.sh writes (the template's
-# `bash "<path>/scripts/statusline/hud-custom-lines.sh"`, optionally behind an
-# older install's NAME=<alnum> env prefix), so an operator command that
-# merely MENTIONS the script is never taken for himmel's.
 _UNWIRE_HUD_PAT='^([A-Z][A-Z0-9_]*=[A-Za-z0-9]+ )?bash "[^"]*/scripts/statusline/hud-custom-lines[.]sh"$'
 
 unwire_hud_config() {

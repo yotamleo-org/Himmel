@@ -1,0 +1,48 @@
+marketplace/plugins/CLAUDE.md	Loads only when working in this subtree. Conventions for aut	marketplace (`obsidian@obsidian-skills`).	15	899	79883cdb769d	marketplace/.claude-plugin/marketplace.json
+marketplace/plugins/himmel-bus/skills/bus/SKILL.md	**himmel-bus.** `send(to, b)` messages your chief, your work	**himmel-bus.** `send(to, b)` messages your chief, your work	1	1039	6a6231e7ba1b	marketplace/plugins/himmel-bus tools and notices
+plugins/himmel-gh/commands/gh-init.md	Run exactly:	tell the user to set `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKE	17	729	ddad81571c6b	plugins/himmel-gh/lib/init-cli.mjs
+plugins/himmel-gh/commands/gh-pr-checks.md	Run exactly:	Output only the runner's one-line summary. Do not add commen	7	411	d760600a7bee	himmel-run gh runner; plugins/himmel-gh/lib
+plugins/himmel-gh/commands/gh-pr-comment.md	Run exactly:	Output only the runner's one-line summary. Do not add commen	9	284	ef21fa9fb31b	himmel-run gh --summary-regex
+plugins/himmel-gh/commands/gh-pr-comments.md	First resolve repo context (cached after first call this ses	Output only the runner's one-line summary. Do not add commen	13	683	24980a1c4d82	plugins/himmel-gh/lib/threads-list-cli.mjs
+plugins/himmel-gh/commands/gh-pr-create.md	Run the guard, capture its cleaned argv, then forward to `gh	```	22	810	6cc83b4db891	scripts/guardrails/guard-gh.sh pr-create
+plugins/himmel-gh/commands/gh-pr-create.md	- If rc=2 (refuse): surface the guard's stderr message to th	The `--allow-dirty` and `--allow-merged-base` flags are cons	9	739	1a34b15f1b58	guard-gh.sh pr-create refuses main HEAD, warns dirty
+plugins/himmel-gh/commands/gh-pr-list.md	Run exactly:	Output only the runner's one-line summary. Do not add commen	7	358	cf8a02de2ec9	himmel-run gh
+plugins/himmel-gh/commands/gh-pr-merge.md	Run the guard first, then forward to `gh`. The temp file use	The `--admin` flag is forwarded to `gh` unchanged when allow	23	1116	aa5c30ee8d66	guard-gh.sh pr-merge refuses --admin unless GH_ADMIN_MERGE_OK
+plugins/himmel-gh/commands/gh-pr-reply.md	Resolve repo context:	Output only the runner's one-line summary. If the CLI exits	17	986	23668b15ec57	plugins/himmel-gh/lib/thread-reply-cli.mjs
+plugins/himmel-gh/commands/gh-pr-resolve.md	Resolve repo context:	Output only the runner's one-line summary. If the prefix res	22	1105	4dfa493a1f7d	plugins/himmel-gh/lib/thread-resolve-action-cli.mjs
+plugins/himmel-gh/commands/gh-pr-review.md	Run exactly (the PR number is `$1`; remaining flags are forw	Output only the runner's one-line summary. If `gh pr review`	16	919	30cf15ceb054	himmel-run gh; gh pr review
+plugins/himmel-gh/commands/gh-pr-view.md	Run exactly:	Output only the runner's one-line summary. Do not add commen	7	369	16a376d9e8e3	himmel-run gh
+plugins/himmel-gh/skills/gh-init/SKILL.md	The user wants to verify forge auth (or wants instructions t	```	7	405	e21ecf943cca	plugins/himmel-gh/lib/init-cli.mjs
+plugins/himmel-gh/skills/gh-init/SKILL.md	Positionals: the block takes none. Replace the whole token,	`<himmel>` is the absolute path of the himmel primary checko	3	671	990869564d08	plugins/himmel-gh/lib/ (shared boilerplate: positional quoting, HIMMEL_REPO resolution)
+plugins/himmel-gh/skills/gh-pr-checks/SKILL.md	The user wants CI check status for a specific PR.	```	7	291	f6e0cf10d437	himmel-run gh --summary-jq block (gh pr checks --json bucket)
+plugins/himmel-gh/skills/gh-pr-checks/SKILL.md	Positionals: `"$1"` is the PR number. Replace the whole toke	The rules around the block (what to ask for, what the output	5	527	42c404a64e00	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-comment/SKILL.md	Positionals: `"$1"` is the PR number and `"$2"` is the comme	The rules around the block (what to ask for, what the output	5	559	972744401bc3	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-comment/SKILL.md	Output only the runner's one-line summary (the new comment's	Output only the runner's one-line summary (the new comment's	1	67	f9a757a0d68c	himmel-run gh --summary-regex
+plugins/himmel-gh/skills/gh-pr-comments/SKILL.md	The user wants to see review threads on a specific PR (open	```	10	504	94b754d30277	plugins/himmel-gh/lib/threads-list-cli.mjs
+plugins/himmel-gh/skills/gh-pr-comments/SKILL.md	Positionals: `"$1"` is the PR number. Replace the whole toke	The rules around the block (what to ask for, what the output	7	927	ae4ce320184f	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-create/SKILL.md	```bash	```	18	586	f72cca603add	scripts/guardrails/guard-gh.sh
+plugins/himmel-gh/skills/gh-pr-create/SKILL.md	Positionals: `"$@"` is the whole argument list: each flag an	Output only the runner's one-line summary (typically the PR	9	745	d035feff98ee	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-list/SKILL.md	Positionals: `$@` is the optional extra `gh pr list` flags.	Output only the runner's one-line summary (e.g. `3 open PR(s	7	737	fbaa9eccf527	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-reply/SKILL.md	```bash	```	4	256	74ed351733c8	plugins/himmel-gh/lib/thread-reply-cli.mjs
+plugins/himmel-gh/skills/gh-pr-reply/SKILL.md	Positionals: `"$1"` is the thread prefix and `"$2"` is the r	Output only the runner's one-line summary. If the block exit	9	1157	5465e9f750db	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-resolve/SKILL.md	```bash	```	4	272	075fc517026b	plugins/himmel-gh/lib/thread-resolve-action-cli.mjs
+plugins/himmel-gh/skills/gh-pr-resolve/SKILL.md	Positionals: `"$1"` is the thread prefix and `"$2"` is the r	Output only the runner's one-line summary. If the prefix res	9	1117	12be6a6e4f7d	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-review/SKILL.md	```bash	Output only the runner's one-line summary.	11	778	b4b5c3c7b169	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-gh/skills/gh-pr-view/SKILL.md	The user wants a one-line summary for a specific GitHub PR.	```	7	342	38763fb2c860	himmel-run gh --summary-jq block
+plugins/himmel-gh/skills/gh-pr-view/SKILL.md	Positionals: `"$1"` is the PR number. Replace the whole toke	The rules around the block (what to ask for, what the output	5	525	2caca9b82da9	plugins/himmel-gh/lib/ (shared boilerplate)
+plugins/himmel-jira/commands/jira-attach.md	```	Paths in `${@:2}` should be absolute or relative-to-cwd. Fil	6	339	ff8920cafd47	scripts/jira/dist/index.js attach
+plugins/himmel-jira/commands/jira-comment.md	```	Pass `--attach <path>` (repeatable) through after `$2`. Atta	5	243	ff8a475f35bd	scripts/jira/dist/index.js comment
+plugins/himmel-jira/commands/jira-create.md	Resolve required fields for the type from the metadata cache	If any required field is missing from the user's command, as	8	427	20a2fcfd2970	plugins/himmel-jira/lib/check-required.mjs
+plugins/himmel-jira/commands/jira-init.md	## Context	3. Output the single one-line summary the command prints. Do	14	1190	bb48ba077bf5	plugins/himmel-jira/lib/init-cli.mjs --check/--write-env/--discover; check-env.mjs
+plugins/himmel-jira/commands/jira-list.md	Run exactly:	Output only the runner's one-line summary. Do not add commen	7	415	12b371d5f7a8	scripts/jira/dist/index.js list
+plugins/himmel-jira/commands/jira-transition.md	## Your task	```	6	254	5870f6e84c0d	plugins/himmel-jira/lib/transition-resolver.mjs
+plugins/himmel-jira/skills/jira-comment/SKILL.md	```bash	The rules around the block (what to ask for, what the output	11	1157	d7a6cf76652d	scripts/jira/dist/index.js comment; shared boilerplate
+plugins/himmel-jira/skills/jira-list/SKILL.md	Run this block with the project and (optional) status the us	Run this block with the project and (optional) status the us	1	412	c890b7c4a047	scripts/jira/dist/index.js list (JIRA_PROJECT_KEY fallback)
+plugins/himmel-jira/skills/jira-list/SKILL.md	```bash	The rules around the block (what to ask for, what the output	11	1130	427258cf70ba	shared boilerplate
+plugins/himmel-jira/skills/jira-refresh/SKILL.md	---	The rules around the block (what to ask for, what the output	13	1062	bbcff40d3dba	plugins/himmel-jira/lib/init-cli.mjs
+scripts/bitbucket/CLAUDE.md	Loads only when working in this subtree. The forge-seam desi	`src/commands/`. Wraps `@coderabbitai/bitbucket` (openapi-fe	9	544	5d0dc347c0fd	scripts/bitbucket/package.json, src/commands
+scripts/bitbucket/CLAUDE.md	- Tests are colocated `*.test.ts`; run `npm run test` (vites	  `fetch` (openapi-fetch uses it) — no live network in CI.	2	142	198b1c781b28	scripts/bitbucket/package.json
+scripts/bitbucket/CLAUDE.md	- Conflict signal (spec §5.1): `pr merge` exits **2** on a 4	- Identity (spec §5.4): user-slug = nickname → account_id →	3	232	6badd6cf14fa	scripts/bitbucket/src/commands
+scripts/hooks/CLAUDE.md	- Hooks fail-closed; preserve that. A guard blocks with exit		15	1293	80339f302b00	scripts/hooks/test-chain-exit-contract.sh
+scripts/hooks/CLAUDE.md	There are **TWO wirers**, with two separate, disjoint invent	adding it to either list.	13	817	cbe8b4e0de86	scripts/hooks/wire-hook-bash.mjs, wire-plugin-hook-bash.mjs
+scripts/hooks/CLAUDE.md	**A committed hook script is not the artifact; a registered,	is.** Confirm with `node scripts/hooks/wire-hook-bash.mjs --	2	146	a4a5b7f9754e	scripts/hooks/wire-hook-bash.mjs --check

@@ -19,9 +19,6 @@ const PROBE = join(TEST_DIR, '..', 'codex-usage-probe.ts');
 const BANK_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
 const STUB = join(TEST_DIR, 'fixtures', 'codex-appserver-stub.mjs');
 
-// Same guard as bank-status.test.mjs: public CI runs plain
-// `node --test` with no bun on PATH. The CLI/probe tests below spawn bun, so
-// probe once and skip just those, named; the pure-function tests keep running.
 const BUN_SKIP = (() => {
   try {
     execFileSync('bun', ['--version'], { stdio: 'ignore' });
@@ -31,8 +28,6 @@ const BUN_SKIP = (() => {
   }
 })();
 
-// The two-limit cache the probe would have written: a weekly primary and a
-// 5h secondary with DIFFERENT reset instants.
 function twoLimitPayload(nowMs) {
   return {
     limits: [
@@ -52,8 +47,6 @@ function fixtureRegistry(dir) {
   return path;
 }
 
-// Poll until the pid is gone (taskkill/kill are asynchronous-ish); the stub
-// NEVER exits on its own, so "gone" can only mean the probe's kill worked.
 async function waitForExit(pidFile, budgetMs = 10_000) {
   const pid = Number(readFileSync(pidFile, 'utf8'));
   const deadline = Date.now() + budgetMs;
@@ -61,7 +54,7 @@ async function waitForExit(pidFile, budgetMs = 10_000) {
     try {
       process.kill(pid, 0);
     } catch {
-      return true; // ESRCH (or EPERM-only on some platforms for dead pids) — gone
+      return true;
     }
     if (Date.now() > deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -72,9 +65,7 @@ test('takeJsonRpcMessage reads NDJSON messages and skips banner lines', () => {
   const buf = Buffer.from('codex app-server v1.2\n{"jsonrpc":"2.0","id":1,"result":{"ok":true}}\r\nnot-json\n');
   const first = takeJsonRpcMessage(buf);
   assert.equal(first?.text, '{"jsonrpc":"2.0","id":1,"result":{"ok":true}}');
-  // The trailing banner line is skipped and nothing remains.
   assert.equal(takeJsonRpcMessage(first.rest), null);
-  // An unterminated line is not a message yet.
   assert.equal(takeJsonRpcMessage(Buffer.from('{"jsonrpc"')), null);
 });
 
@@ -82,10 +73,8 @@ test('takeJsonRpcMessage reads Content-Length frames by BYTE length', () => {
   const body = JSON.stringify({ jsonrpc: '2.0', id: 2, result: { note: 'ü' } });
   const frame = `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
   const taken = takeJsonRpcMessage(Buffer.from(`\r\n${frame}`));
-  assert.equal(taken?.text, body); // byte-exact: 'ü' is 2 bytes in utf-8
-  // A frame whose body has not fully arrived stays pending.
+  assert.equal(taken?.text, body);
   assert.equal(takeJsonRpcMessage(Buffer.from('Content-Length: 100\r\n\r\n{}')), null);
-  // A header block without a terminator stays pending (bounded by the probe timeout).
   assert.equal(takeJsonRpcMessage(Buffer.from('Content-Length: 5\r\n')), null);
 });
 
@@ -96,8 +85,6 @@ test('encodeJsonRpcLine emits one NDJSON object', () => {
   );
 });
 
-// The LIVE `account/rateLimits/read` result, captured 2026-08-17 (balance and
-// the null-valued fields kept verbatim — the normalizer must skip them).
 const LIVE_RESULT = {
   rateLimits: {
     limitId: 'codex',
@@ -129,8 +116,6 @@ const LIVE_RESULT = {
 };
 
 test('normalizeRateLimits reads planType out of the BUCKET (the plan=unknown defect)', () => {
-  // planType sits inside each rateLimits bucket, never at the top level;
-  // reading result.planType is what produced `plan=unknown` against live codex.
   assert.equal(normalizeRateLimits(LIVE_RESULT).planType, 'prolite');
   assert.equal(normalizeRateLimits({ ...LIVE_RESULT, planType: 'ignored-top-level' }).planType, 'prolite');
 });
@@ -141,7 +126,6 @@ test('normalizeRateLimits keeps EVERY limitId with its own reset', () => {
     { limitId: 'codex/primary', usedPercent: 23, windowDurationMins: 10080, resetsAt: 1787198028 },
     { limitId: 'codex_bengalfox/primary', usedPercent: 0, windowDurationMins: 10080, resetsAt: 1787525932 },
   ]);
-  // The two weekly resets are ~3.8 days apart — never collapsible into one.
   assert.notEqual(limits[0].resetsAt, limits[1].resetsAt);
 });
 
@@ -150,10 +134,8 @@ test('normalizeRateLimits falls back to the single bucket, clamps, and drops jun
     rateLimits: { limitId: 'codex', secondary: { usedPercent: 101, windowDurationMins: 300, resetsAt: 123 }, planType: 'prolite' },
   });
   assert.deepEqual(single.limits, [{ limitId: 'codex/secondary', usedPercent: 100, windowDurationMins: 300, resetsAt: 123 }]);
-  // A bare bucket (no container) keeps the slot name as the id.
   assert.deepEqual(normalizeRateLimits({ primary: { usedPercent: 5, windowDurationMins: 10080 } }).limits,
     [{ limitId: 'primary', usedPercent: 5, windowDurationMins: 10080, resetsAt: null }]);
-  // A zero-length window, a non-numeric used%, and a non-object are all dropped.
   assert.deepEqual(normalizeRateLimits({ primary: { usedPercent: 1, windowDurationMins: 0 } }).limits, []);
   assert.deepEqual(normalizeRateLimits({ primary: { usedPercent: 'x', windowDurationMins: 300 } }).limits, []);
   assert.deepEqual(normalizeRateLimits(null).limits, []);
@@ -200,16 +182,14 @@ test('readCodexBankCache drops a limit whose window already reset (hole 1)', () 
   };
   const mixed = readCodexBankCache(JSON.stringify(payload), now, 21600);
   assert.equal(mixed.kind, 'measured');
-  assert.deepEqual(mixed.readings.map((r) => r.window), ['5h']); // expired weekly dropped
+  assert.deepEqual(mixed.readings.map((r) => r.window), ['5h']);
   const allExpired = readCodexBankCache(JSON.stringify({ ...payload, limits: [payload.limits[0]] }), now, 21600);
-  assert.equal(allExpired.kind, 'unmeasurable'); // nothing live -> fail closed
+  assert.equal(allExpired.kind, 'unmeasurable');
 });
 
 test('readCodexBankCache: the WORST limit on a shared window governs (no fail-open)', () => {
   const now = Date.now();
   const sec = Math.floor(now / 1000);
-  // Both limitIds are weekly; the fresh 0% sibling arrives FIRST. First-wins
-  // would report 0% used and read as funded while the real limit is exhausted.
   const payload = {
     limits: [
       { limitId: 'codex_bengalfox/primary', usedPercent: 0, windowDurationMins: 10080, resetsAt: sec + 5 * 86400 },
@@ -220,7 +200,6 @@ test('readCodexBankCache: the WORST limit on a shared window governs (no fail-op
   const result = readCodexBankCache(JSON.stringify(payload), now, 21600);
   assert.equal(result.kind, 'measured');
   assert.deepEqual(result.readings, [
-    // The governing limit's OWN reset instant rides along, not the sibling's.
     { window: 'weekly', usedPct: 95, resetsAt: (sec + 86400) * 1000 },
   ]);
 });
@@ -229,9 +208,6 @@ test('per-limit resetsAt stay DISTINCT through the detail line', () => {
   const now = Date.now();
   const result = readCodexBankCache(JSON.stringify(twoLimitPayload(now)), now, 21600);
   const detail = formatMeasured(result.readings);
-  // The capture must exclude ';' — formatMeasured joins readings with '; ', so
-  // a bare (\S+) swallows the separator onto the first reset (same class of
-  // bug already fixed in formatBankAnnotation).
   const resets = [...detail.matchAll(/resets=([^\s;]+)/g)].map((m) => m[1]);
   assert.equal(resets.length, 2, detail);
   assert.notEqual(resets[0], resets[1], 'reset times must never collapse into one global value');
@@ -261,7 +237,6 @@ test('bank-status CLI: fresh cache measured, missing/stale cache unmeasurable �
   assert.match(missing, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
   assert.doesNotMatch(missing, /^claudex funded /m);
 
-  // The TTL env var is honored end-to-end (its parsing lives in usage-status.ts).
   writeFileSync(cache, JSON.stringify({
     limits: [{ limitId: 'primary', usedPercent: 20, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 86400 }],
     capturedAt: new Date(Date.now() - 3600_000).toISOString(),
@@ -283,7 +258,7 @@ test('bank-status CLI and probe read the CODEX_USAGE_* names and ignore the reti
     env: {
       ...process.env,
       CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: `node ${STUB}`,
-      CODEX_BANK_CACHE: join(dir, 'old.json'), CODEX_BANK_PROBE_CMD: join(dir, 'no-such-codex'), // old-term-ok
+      CODEX_BANK_CACHE: join(dir, 'old.json'), CODEX_BANK_PROBE_CMD: join(dir, 'no-such-codex'),
       STUB_PID_FILE: join(dir, 'stub.pid'),
     },
   });
@@ -295,8 +270,8 @@ test('bank-status CLI and probe read the CODEX_USAGE_* names and ignore the reti
   }));
   const stale = execFileSync('bun', [BANK_STATUS], {
     encoding: 'utf8',
-    env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_BANK_CACHE: join(dir, 'absent.json'), // old-term-ok
-      CODEX_USAGE_CACHE_TTL_SECONDS: '1', CODEX_BANK_CACHE_TTL_SECONDS: '999999' }, // old-term-ok
+    env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_BANK_CACHE: join(dir, 'absent.json'),
+      CODEX_USAGE_CACHE_TTL_SECONDS: '1', CODEX_BANK_CACHE_TTL_SECONDS: '999999' },
   });
   assert.match(stale, /^claudex unknown unmeasurable reason="codex bank cache stale \(age 60min > TTL 0min\)/m);
 });
@@ -317,10 +292,6 @@ test('probe: bounded handshake against a STUB app-server writes the cache AND ki
   });
   assert.equal(run.status, 0, `probe failed: ${run.stderr}`);
   assert.match(run.stdout, /plan=prolite/);
-  // Reaping fires from the finally, the signal
-  // handlers AND the process-'exit' backstop, so it used to run twice on
-  // every clean run -- the second pass landing on an already-empty group.
-  // A successful probe must say nothing about failing to reap anything.
   assert.doesNotMatch(run.stderr, /could not reap the app-server tree/,
     'a clean probe run must not warn about a reap that did not fail');
   const payload = JSON.parse(readFileSync(cache, 'utf8'));
@@ -329,11 +300,8 @@ test('probe: bounded handshake against a STUB app-server writes the cache AND ki
     { limitId: 'codex/primary', usedPercent: 20, windowDurationMins: 10080 },
     { limitId: 'codex_bengalfox/primary', usedPercent: 0, windowDurationMins: 10080 },
   ]);
-  // Both limits are persisted with their OWN reset instant.
   assert.notEqual(payload.limits[0].resetsAt, payload.limits[1].resetsAt);
   assert.ok(Number.isFinite(Date.parse(payload.capturedAt)), 'capturedAt must be a parseable instant');
-  // GUARANTEED KILL, success path: the stub never exits on its own, so it can
-  // only be gone because the probe reaped it.
   assert.ok(await waitForExit(pidFile), 'stub survived a SUCCESSFUL probe — kill guarantee violated');
 });
 
@@ -356,6 +324,5 @@ test('probe: a silent app-server times out, writes no cache, and is still killed
   assert.equal(run.status, 1);
   assert.match(run.stderr, /timed out after 800ms/);
   assert.ok(!existsSync(cache), 'a timed-out probe must not write a cache');
-  // GUARANTEED KILL, timeout path.
   assert.ok(await waitForExit(pidFile), 'stub survived a TIMED-OUT probe — kill guarantee violated');
 });

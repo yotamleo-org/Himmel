@@ -615,7 +615,7 @@
         "last": "2026-11-09",
         "panel": null
       },
-      "himmel-8326-spec": {
+      "spec-critic-a": {
         "findings": 11,
         "prs": 1,
         "agreed": 9,
@@ -658,7 +658,7 @@
         "last": "2026-10-25",
         "panel": null
       },
-      "himmel-4862-spec": {
+      "spec-critic-b": {
         "findings": 10,
         "prs": 1,
         "agreed": 10,

@@ -49,7 +49,6 @@ def deferrals(rows):
             amends.setdefault(k, {}).update(r["set"])
     raw = [r for r in rows if r.get("kind") == "finding"]
     out = []
-    # fold() keeps ledger order, one entry per finding row, so it pairs with raw.
     for f, r in zip(cr_ledger_eval.fold(rows), raw):
         if f["bucket"] != "deferred":
             continue

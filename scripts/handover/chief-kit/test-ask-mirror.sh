@@ -285,7 +285,7 @@ check "R26 two posts" "$(ncalls)" "2"
 check "R26 the block keeps its backticked line" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\n`literal`\nEOF\n```'
 run chief-sid $'Needs you: R26 continued.\n\n! bash /home/u/r26.sh \\\n    --apply'
 check "R26 the continuation stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26.sh \\n--apply\n```'
-run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nHIMMEL-11941'
+run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nACME-11941'
 check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26b.sh\n```'
 
 run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'

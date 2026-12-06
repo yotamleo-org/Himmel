@@ -18,11 +18,8 @@ mkdir -p "$tmp/cuda" "$tmp/nocuda" "$tmp/broken"
 printf 'def get_cuda_device_count():\n    return 1\n' > "$tmp/cuda/ctranslate2.py"
 printf 'def get_cuda_device_count():\n    return 0\n' > "$tmp/nocuda/ctranslate2.py"
 printf 'raise ImportError("no ctranslate2")\n' > "$tmp/broken/ctranslate2.py"
-# A regular nvidia package without cublas/cudnn shadows any installed nvidia wheels.
 for d in cuda nocuda broken; do mkdir -p "$tmp/$d/nvidia"; : > "$tmp/$d/nvidia/__init__.py"; done
 
-# Runs a python expression against transcribe.py with a stub ctranslate2.
-# py <stubdir> <expr> [ENV=val ...]
 py() {
   local stub="$1" expr="$2"; shift 2
   env -u HIMMEL_WHISPER_MODEL -u HIMMEL_WHISPER_DEVICE -u HIMMEL_WHISPER_ROUTE -u HIMMEL_WHISPER_CUDA_LOCK "$@" \

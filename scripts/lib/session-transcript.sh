@@ -22,6 +22,7 @@
 # TRANSCRIPT_READABLE is set to 1 on success, 0 if file unreadable.
 parse_session_transcript() {
     local transcript_path="$1"
+    local format timestamp_key=timestamp lib_dir
 
     FIRST_TS=""
     LAST_TS=""
@@ -31,12 +32,70 @@ parse_session_transcript() {
     HAS_CONTENT=0
 
     if [ -n "$transcript_path" ] && [ -r "$transcript_path" ]; then
-        # First timestamp (earliest line with .timestamp)
-        FIRST_TS="$(jq -r 'select(.timestamp) | .timestamp' "$transcript_path" 2>/dev/null | head -n1)"
-        # Last timestamp (latest line with .timestamp) — used by backfill for duration
-        LAST_TS="$(jq -r 'select(.timestamp) | .timestamp' "$transcript_path" 2>/dev/null | tail -n1)"
-        # Last assistant turn text (concat text blocks). Supports both top-level
-        # role/content and nested message.role/message.content shapes.
+        format="$(jq -Rnrc '
+            first(inputs | fromjson? | objects)
+            | if .type == "session_meta" and (.payload | type) == "object" then "codex"
+            elif (.step_index | type) == "number" and (.created_at | type) == "string" then "antigravity"
+            else "claude" end
+        ' "$transcript_path" 2>/dev/null)"
+        [ "$format" != antigravity ] || timestamp_key=created_at
+        FIRST_TS="$(jq -Rr --arg key "$timestamp_key" 'fromjson? | objects | .[$key] // empty' "$transcript_path" 2>/dev/null | head -n1)"
+        LAST_TS="$(jq -Rr --arg key "$timestamp_key" 'fromjson? | objects | .[$key] // empty' "$transcript_path" 2>/dev/null | tail -n1)"
+
+        case "$format" in
+            codex)
+                lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+                if ! LAST_ASSISTANT="$(set -o pipefail
+                    python3 -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from transcript_adapters import codex_rows
+for _, record in codex_rows(sys.argv[2]):
+    if record["type"] == "assistant":
+        print(record["message"]["content"][0]["text"])
+                    ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"; then
+                    printf '%s\n' 'session-transcript: Codex assistant extraction failed' >&2
+                fi
+                COMMANDS="$(jq -Rr '
+                    def exec_input_commands:
+                        "\"(?:[^\"\\\\]|\\\\.)*\"" as $double
+                        | "\\x27(?:[^\\x27\\\\]|\\\\.)*\\x27" as $single
+                        | "(?:" + $double + "|" + $single + ")" as $quoted
+                        | "(?:(?:[A-Za-z_$][\\w$]*|" + $quoted + ")\\s*:\\s*(?:" + $quoted + "|[\\w.+-]+)\\s*,\\s*)*" as $properties
+                        | .input | strings
+                        | scan(
+                            "\\btools\\s*\\.\\s*exec_command\\s*\\(\\s*\\{\\s*" + $properties
+                            + "(?:cmd|\"cmd\"|\\x27cmd\\x27)\\s*:\\s*(" + $quoted + ")\\s*[,}]"
+                            + "|" + $quoted
+                            + "|\\x60(?:[^\\x60\\\\]|\\\\.)*\\x60|//[^\\n]*|/\\*(?s:.*?)\\*/"
+                        )
+                        | .[0] | strings | select(length > 0)
+                        | if startswith("\"") then fromjson?
+                          elif contains("\\") then empty else .[1:-1] end;
+                    fromjson? | objects | select(.type == "response_item") | .payload
+                    | if .type == "custom_tool_call" and .name == "exec" then
+                        exec_input_commands
+                      elif .type == "function_call" and (.name == "exec_command" or .name == "shell_command") then
+                        (.arguments | fromjson?) | (.cmd // .command) | strings
+                      else empty end
+                ' "$transcript_path" 2>/dev/null)"
+                [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
+                return 0
+                ;;
+            antigravity)
+                LAST_ASSISTANT="$(jq -Rr '
+                    fromjson? | objects | select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                    | .content | strings | select(length > 0)
+                ' "$transcript_path" 2>/dev/null | tail -n 200)"
+                COMMANDS="$(jq -Rr '
+                    fromjson? | objects | select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                    | .tool_calls[]? | select(.name == "run_command") | .args.CommandLine | strings
+                ' "$transcript_path" 2>/dev/null)"
+                [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
+                return 0
+                ;;
+        esac
+
         LAST_ASSISTANT="$(
             jq -r '
                 . as $line
@@ -52,7 +111,6 @@ parse_session_transcript() {
                 | select(length > 0)
             ' "$transcript_path" 2>/dev/null | tail -n 200
         )"
-        # Bash/PowerShell tool commands (in chronological order)
         COMMANDS="$(
             jq -r '
                 . as $line
@@ -66,12 +124,6 @@ parse_session_transcript() {
                 | .input.command // empty
             ' "$transcript_path" 2>/dev/null
         )"
-        # HAS_CONTENT: 1 if the transcript carries ANY salvageable signal — a
-        # non-empty string-content assistant turn, an assistant text/thinking
-        # block, or ANY tool_use block (any tool, not just Bash). Used by the
-        # husk-skip gate so content-free sessions never write a
-        # "Transcript unavailable" husk note. A thinking/tool-only session (no
-        # final text turn → empty LAST_ASSISTANT) is therefore NOT a husk.
         if [ -n "$COMMANDS" ]; then
             HAS_CONTENT=1
         else
@@ -97,10 +149,6 @@ parse_session_transcript() {
     fi
 }
 
-# compute_duration <first_ts> <now_epoch>
-# Computes the session duration from a transcript timestamp and a Unix epoch.
-# Sets: DURATION_SECONDS (int), DURATION_MINUTES (int, rounded to nearest minute).
-# Falls back to 0/0 if the timestamp can't be parsed.
 compute_duration() {
     local first_ts="$1" now_epoch="$2"
 
@@ -108,10 +156,6 @@ compute_duration() {
     DURATION_MINUTES=0
 
     if [ -n "$first_ts" ] && [ -n "$now_epoch" ]; then
-        # GNU date parses ISO 8601 via `-d`; macOS/BSD date has no `-d` and needs
-        # `-j -f <fmt>` over a fixed-format input. Normalise to seconds precision
-        # (strip fractional secs AND a trailing Z) so the BSD format matches both
-        # `...:SS.sssZ` and `...:SSZ` shapes. Try GNU first, then BSD; 0 on failure. (GH#192)
         local start_epoch bsd_ts
         bsd_ts="${first_ts%%.*}"; bsd_ts="${bsd_ts%Z}"
         start_epoch="$(date -u -d "$first_ts" +%s 2>/dev/null \
@@ -129,9 +173,6 @@ compute_duration() {
     fi
 }
 
-# filter_commands <commands_text>
-# Filters trivial commands (ls, cd, pwd, echo) and caps at the last 20.
-# Sets: KEPT_COMMANDS
 filter_commands() {
     local commands_text="$1"
 

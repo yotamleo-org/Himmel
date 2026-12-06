@@ -23,9 +23,6 @@
 # call unwire_statusline directly, or invoke via bash.
 set -euo pipefail
 
-# Matches the himmel statusLine in any of its shapes; a user's own custom
-# statusLine matches none and is left alone. Also read by uninstall.sh's
-# post-unwire read-back, so the two cannot drift.
 _UNWIRE_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
 
 unwire_statusline() {

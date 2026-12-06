@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel PR-transition poller, every 60 s
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=1s
+Unit=himmel-pr-poll.service
+
+[Install]
+WantedBy=timers.target

@@ -1,4 +1,4 @@
-# ready-lines.tsv — HIMMEL-4762. One READY/MERGED line per row and the answer
+# ready-lines.tsv — one READY/MERGED line per row and the answer
 # both parsers must give: go-gate.sh's parse_ready_line (shell) and fleet.mjs's
 # parseReadyLine (node, `fleet.mjs --ready-lines <this file>`).
 # Columns (TAB-separated): line, kind, id, sha. kind `-` = no match. Empty

@@ -29,7 +29,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 id=- check=0 user='' action='' session=''
-say() { # result [name] detail
+say() {
     if [ $# -eq 3 ]; then printf 'op=autologin id=%s result=%s name=%s detail=%s\n' "$id" "$1" "$2" "$3"
     else printf 'op=autologin id=%s result=%s detail=%s\n' "$id" "$1" "$2"; fi
 }
@@ -83,7 +83,7 @@ autologin-session=$session" ;;
     *) die "unsupported display manager '$dm': only SDDM, GDM and LightDM (keyring=$keyring)" ;;
 esac
 
-write_file() { # path content: replace atomically, mode 0644, root-owned
+write_file() {
     local dir tmp
     dir=$(dirname "$1")
     mkdir -p "$dir" || return 1
@@ -115,8 +115,7 @@ else
     new=$want
 fi
 
-# Other files may configure auto-login too (our drop-in is not the only place); report them, never edit them.
-auto_in() { # file section key: succeeds when the file sets key to a non-empty value (in [section] when one is given)
+auto_in() {
     awk -v sec="$2" -v key="$3" '
         BEGIN { in_s = (sec == "") }
         /^[ \t]*\[/ { in_s = (sec == "" || index($0, "[" sec "]") > 0); next }

@@ -22,22 +22,21 @@
 # Platform guard: POSIX bash 3.2+, no mapfile.
 set -uo pipefail
 
-num_env() { # <name> <default> - a bad value warns and falls back, never disables the budget
+num_env() {
   local v="${!1:-$2}"
   case "$v" in
     ''|*[!0-9]*|???????*) v="" ;;
-    *) v="$((10#$v))" ;;  # 10#: a leading zero (08) is not octal
+    *) v="$((10#$v))" ;;
   esac
   if [ -z "$v" ] || [ "$v" -eq 0 ]; then
     printf 'chief-budget: ignoring %s=%s - using %s\n' "$1" "${!1:-$2}" "$2" >&2; v="$2"
   fi
   printf '%s\n' "$v"
 }
-# Turns and cache-read only stop a runaway chief; context fill ends a normal one.
 TURN_BUDGET="$(num_env CHIEF_TURN_BUDGET 400)"
 CR_BUDGET_M="$(num_env CHIEF_CACHE_READ_BUDGET_M 120)"
 FILL_PCT="$(num_env CHIEF_FILL_HANDOVER_PCT 45)"
-if [ "$FILL_PCT" -gt 100 ]; then  # a fill above 100 % can never be reached, so the fill wake would never fire
+if [ "$FILL_PCT" -gt 100 ]; then
   printf 'chief-budget: ignoring CHIEF_FILL_HANDOVER_PCT=%s - using 45\n' "$FILL_PCT" >&2; FILL_PCT=45
 fi
 
@@ -60,8 +59,6 @@ resolve_transcript() {
     printf '%s\n' "$CONTEXT_FILL_TRANSCRIPT"; return 0
   fi
   if [ -n "$title" ]; then
-    # a renamed session keeps its old title rows: only the LAST customTitle counts;
-    # a reused name keeps the newest transcript
     local best=""
     while IFS= read -r f; do
       [ "$(grep -o '"customTitle":"[^"]*"' "$f" | tail -n 1)" = "\"customTitle\":\"$title\"" ] || continue
@@ -79,10 +76,9 @@ resolve_transcript() {
 
 transcript="$(resolve_transcript)" || { echo "chief-budget: cannot resolve the chief session (set CONTEXT_FILL_TRANSCRIPT, --title, or CLAUDE_CODE_SESSION_ID)" >&2; exit 2; }
 if [ ! -r "$transcript" ] || [ ! -f "$transcript" ]; then echo "chief-budget: cannot read transcript $transcript" >&2; exit 2; fi
-if [ -n "$resolve_only" ]; then printf '%s\n' "$transcript"; exit 0; fi  # the waiter scans once, then reads this one file per sample via CONTEXT_FILL_TRANSCRIPT
+if [ -n "$resolve_only" ]; then printf '%s\n' "$transcript"; exit 0; fi
 command -v node >/dev/null 2>&1 || { echo "chief-budget: node not found" >&2; exit 2; }
 
-# <turns> <cache_read tokens>, last row per request wins (streamed rows repeat the id)
 counts="$(node - "$transcript" <<'NODE'
 const fs = require('fs');
 const seen = new Map();
@@ -110,8 +106,6 @@ cr="${counts##* }"
 
 m="$(awk -v c="$cr" 'BEGIN{printf "%.1f", c / 1000000}')"
 
-# the context fill, measured by context-fill.sh --percent (the HUD snapshot): only a fresh integer
-# counts; a stale, unknown or estimated fill (exit 3, 4, 5) is left out of the line and the verdict
 fill=""
 if fp="$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$(dirname "${BASH_SOURCE[0]}")/../../context-fill.sh" --percent 2>/dev/null)"; then  # swallow-ok: a non-zero exit is an unmeasured fill, left out of the line and the verdict
   case "$fp" in ''|*[!0-9]*) ;; *) fill="$((10#$fp))" ;; esac

@@ -171,7 +171,7 @@ async function deskSession(r: string, text: string) {
 
 test("front-desk: a forward line sends the operator's own words to default_chief, tagged, and never a paraphrase", async () => {
   const r = bridge();
-  const s = await deskSession(r, "can the chief move HIMMEL-11176 into v1.1.3?");
+  const s = await deskSession(r, "can the chief move ACME-11176 into v1.1.3?");
   const prompts: string[] = [];
   const run = makeRunFn(r, r, async (prompt, _cwd, _m, _l, _o, _s, _ob, _e, _mcp, spawn) => {
     prompts.push(prompt);
@@ -184,9 +184,9 @@ test("front-desk: a forward line sends the operator's own words to default_chief
   expect(prompts[0]).toContain("runs the front-desk profile");
   expect(prompts[0]).toContain(join(sessionDir(r, s), "forward.jsonl"));
   expect(prompts[0]).not.toContain("First, read your cross-run memory");
-  expect(inbox(r)).toContain(`chat=${DESK}] [front-desk, not operator] can the chief move HIMMEL-11176 into v1.1.3? ⏎ (front desk: a version move needs the chief)\n`);
+  expect(inbox(r)).toContain(`chat=${DESK}] [front-desk, not operator] can the chief move ACME-11176 into v1.1.3? ⏎ (front desk: a version move needs the chief)\n`);
   const turns = readFileSync(join(sessionDir(r, s), "turns.jsonl"), "utf8");
-  expect(turns).toContain("can the chief move HIMMEL-11176");
+  expect(turns).toContain("can the chief move ACME-11176");
   expect(turns).toContain("Passed to the chief.");
 });
 

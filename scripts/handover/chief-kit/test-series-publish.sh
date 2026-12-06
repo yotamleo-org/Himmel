@@ -47,8 +47,8 @@ unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR G
     GIT_ALTERNATE_OBJECT_DIRECTORIES SERIES_LEDGER_LOCK_TIMEOUT HIMMEL_FLAG_STACKED_SERIES
 export HANDOVER_DIR="$tmp/handovers"; mkdir -p "$HANDOVER_DIR/.locks/go"
 
-git init -q --bare --template= "$tmp/origin.git"   # no template files, as on a minimal CI git: no hooks directory
-git --git-dir="$tmp/origin.git" symbolic-ref HEAD refs/heads/main   # origin's default branch is what the verb reads, so it must exist
+git init -q --bare --template= "$tmp/origin.git"
+git --git-dir="$tmp/origin.git" symbolic-ref HEAD refs/heads/main
 REPO="$tmp/repo"
 git clone -q "$tmp/origin.git" "$REPO" 2>/dev/null
 git -C "$REPO" config user.email t@test.local
@@ -61,23 +61,20 @@ git -C "$REPO" commit -q -m base
 git -C "$REPO" push -q origin HEAD:main
 git -C "$REPO" remote set-head origin main >/dev/null 2>&1 || git -C "$REPO" fetch -q origin
 
-# a second clone of origin: main moves from here, so REPO's own origin/main is stale until the verb fetches
 CL2="$tmp/clone2"
 git clone -q "$tmp/origin.git" "$CL2" 2>/dev/null
 git -C "$CL2" config user.email t@test.local
 git -C "$CL2" config user.name t
-main_move() { # <file> <content> <subject>: one commit on origin's main, made from the second clone
+main_move() {
     git -C "$CL2" fetch -q origin && git -C "$CL2" checkout -q -B main origin/main && printf '%b' "$2" > "$CL2/$1" \
         && git -C "$CL2" add "$1" && git -C "$CL2" commit -q -m "$3" && git -C "$CL2" push -q origin HEAD:main \
         || { echo "FAIL: fixture main_move ($3)"; exit 1; }
 }
 
-# gh shim: records every call; nothing in the publish verb may reach `pr create`. `pr list --head B` answers from the
-# tab-separated file $GH_PRS (branch, number, state); GH_PR_FAIL makes it exit 1, as a gh that cannot reach GitHub does.
 mkdir -p "$tmp/bin"
 export GH_LOG="$tmp/gh.log"; : > "$GH_LOG"
 export GH_PRS="$tmp/prs.tsv"; : > "$GH_PRS"
-export GH_CWD_LOG="$tmp/gh-cwd.log"; : > "$GH_CWD_LOG"   # the directory every `pr list` ran in
+export GH_CWD_LOG="$tmp/gh-cwd.log"; : > "$GH_CWD_LOG"
 cat > "$tmp/bin/gh" <<'SHIM'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
@@ -96,18 +93,18 @@ exit 0
 SHIM
 chmod +x "$tmp/bin/gh"
 export GH_CMD="$tmp/bin/gh"
-export PATH="$tmp/bin:$PATH"   # a bare `gh` anywhere under the script resolves to the shim
+export PATH="$tmp/bin:$PATH"
 gh --shim-control >/dev/null
 
 sn()  { rc=0; out="$( cd "$REPO" && bash "$NEXT" "$@" 2>&1 )" || rc=$?; }
 sp()  { rc=0; out="$( cd "$REPO" && bash "$SCRIPT" "$@" 2>&1 )" || rc=$?; }
 wtp() { printf '%s/.claude/worktrees/series+%s+%s' "$REPO" "$1" "$2"; }
 islocked() { git -C "$REPO" worktree list --porcelain | awk -v p="$1" '$1 == "worktree" { cur = ($2 == p) } cur && $1 == "locked" { f = 1 } END { exit !f }'; }
-wcommit() { # <worktree> <file> <content> <subject>: one real commit carrying the trailer
+wcommit() {
     printf '%b' "$3" > "$1/$2"
     git -C "$1" add "$2" && git -C "$1" commit -q -m "$4" -m "Platforms tested: linux" || { echo "FAIL: fixture commit failed ($4 in $1)"; exit 1; }
 }
-mk() { # <ledger> <writer> <key>...
+mk() {
     local l="$1" w="$2"; shift 2
     sl create --ledger "$l" --sid "$(basename "$l" .json)" --completes-ticket no --writer "$w" || return 1
     local k; for k in "$@"; do sl add-item --ledger "$l" --key "$k" --writes "f-$k.txt" || return 1; done
@@ -116,9 +113,6 @@ mk() { # <ledger> <writer> <key>...
 A="$tmp/handovers/doc-A.md"; B="$tmp/handovers/doc-B.md"
 mkdir -p "$tmp/ledgers"
 
-# stack <sid> [ledger-dir]: K1 committed (shared-<sid>.txt + k1-<sid>.txt), writer passed A to B, K2 committed on top of K1
-# and editing shared-<sid>.txt line 2. Every file name carries the sid, so a fixture commit never repeats bytes already on
-# main (wcommit aborts on a failed commit). K1 is then left to the caller (fix commit, merge or abandon).
 stack() {
     local sid="$1" L="${2:-$tmp/ledgers}/$1.json"
     mk "$L" "$A" K1 K2 || { echo "FAIL: fixture ledger $sid"; exit 1; }
@@ -132,7 +126,7 @@ stack() {
     wcommit "$(wtp "$sid" K2)" "k2-$sid.txt" 'k2\n' "K2 adds k2"
     sn commit --ledger "$L" --doc "$B" K2
 }
-land_k1() { # <sid> [ledger-dir]: K1 published and its PR merged, main now holds K1 up to its recorded wip
+land_k1() {
     local w; w="$(git -C "$(wtp "$1" K1)" rev-parse HEAD)"
     git -C "$REPO" push -q origin "$w:refs/heads/main"
     sl set --ledger "${2:-$tmp/ledgers}/$1.json" --key K1 state=published publish_branch="series-pub/$1/K1" published_head="$w" \
@@ -140,7 +134,6 @@ land_k1() { # <sid> [ledger-dir]: K1 published and its PR merged, main now holds
     printf 'series-pub/%s/K1\t1\tMERGED\tmain\n' "$1" >> "$GH_PRS"
 }
 
-# --- 1. refusals ----------------------------------------------------------------------------------------------------
 L1="$tmp/ledgers/s1.json"
 stack s1
 W2="$(wtp s1 K2)"
@@ -168,12 +161,12 @@ contains "1: the branch refusal names the item branch" "$out" "not on the item b
 lacks "1: the branch refusal is not a conflict" "$out" "PUBLISH-CONFLICT"
 git -C "$W2" checkout -q series/s1/K2
 git -C "$W2" branch -q -D side-s1
-git -C "$W2" checkout -q -b series-pub/s1/K2   # a local publish branch that origin does not hold
+git -C "$W2" checkout -q -b series-pub/s1/K2
 sp --ledger "$L1" --doc "$B" K2
 check "1: the publish branch with no origin copy refuses rc 2" "$rc" 2
 contains "1: it says the head is not on origin" "$out" "is not on origin"
 lacks "1: it prints no recovery line for an unpushed head" "$out" "published_head="
-git -C "$W2" push -q origin "HEAD~1:refs/heads/series-pub/s1/K2"   # origin holds the branch, but at a different head
+git -C "$W2" push -q origin "HEAD~1:refs/heads/series-pub/s1/K2"
 sp --ledger "$L1" --doc "$B" K2
 check "1: the publish branch with origin at another head refuses rc 2" "$rc" 2
 contains "1: it says the head is not on origin when origin holds another head" "$out" "is not on origin"
@@ -190,11 +183,10 @@ check "1: every refusal leaves the ledger byte-equal" "$(cat "$L1")" "$before"
 check "1: every refusal leaves the item branch checked out at wip" "$(git -C "$W2" rev-parse --abbrev-ref HEAD) $(git -C "$W2" rev-parse HEAD)" "series/s1/K2 $(jget "$L1" 'd["items"][1]["wip"]')"
 check "1: no refusal pushed a branch" "$(git -C "$REPO" ls-remote --heads origin 'series-pub/*' | wc -l | tr -d ' ')" 0
 
-# --- 2. F6 clean: K1's fix touches another file ----------------------------------------------------------------------
 W1="$(wtp s1 K1)"
 wcommit "$W1" other-s1.txt 'fix\n' "K1 review fix on another file"
 sn commit --ledger "$L1" --doc "$B" K1
-land_k1 s1   # k merged: main now holds K1 incl. its fix
+land_k1 s1
 K2WIP="$(jget "$L1" 'd["items"][1]["wip"]')"
 sp --ledger "$L1" --doc "$B" K2
 check "2: clean publish rc 0" "$rc" 0
@@ -205,7 +197,6 @@ check "2: the pushed commits are exactly K2's own" "$(git -C "$REPO" log --rever
 check "2: the first commit keeps its trailer" "$(git -C "$REPO" log --reverse --format=%b origin/main..origin/series-pub/s1/K2 | sed -n 1p)" "Platforms tested: linux"
 check "2: the branch is based on origin/main" "$(git -C "$REPO" merge-base origin/main origin/series-pub/s1/K2)" "$(git -C "$REPO" rev-parse origin/main)"
 
-# --- 3. record ------------------------------------------------------------------------------------------------------
 check "3: ledger state published" "$(jget "$L1" 'd["items"][1]["state"]')" published
 check "3: ledger publish_branch" "$(jget "$L1" 'd["items"][1]["publish_branch"]')" series-pub/s1/K2
 check "3: ledger published_head is the worktree HEAD" "$(jget "$L1" 'd["items"][1]["published_head"]')" "$(git -C "$W2" rev-parse HEAD)"
@@ -219,7 +210,6 @@ check "3: the item branch stays at wip" "$(git -C "$REPO" rev-parse series/s1/K2
 sp --ledger "$L1" --doc "$B" K2
 check "3: a published item cannot publish again (rc 2)" "$rc" 2
 
-# --- 4. F6 conflict: K1's fix rewrites a line K2 also edits ----------------------------------------------------------
 L2="$tmp/ledgers/s2.json"
 stack s2
 W1="$(wtp s2 K1)"; W2="$(wtp s2 K2)"
@@ -242,7 +232,6 @@ sn status --ledger "$L2"
 contains "4: status after the conflict still lists K2 committed" "$out" "ITEM K2 state=committed"
 lacks "4: status after the conflict shows no drift" "$out" "SERIES-DRIFT K2"
 
-# --- 5. F10: K1 abandoned, K2 committed ------------------------------------------------------------------------------
 L3="$tmp/ledgers/s3.json"
 mk "$L3" "$A" K1 K2 || exit 1
 sn start --ledger "$L3" --doc "$A" K1
@@ -261,14 +250,13 @@ check "5: F10 the pushed commits are K2's own and none of K1's" "$(git -C "$REPO
 check "5: F10 K1's file is not on the pushed branch" "$(git -C "$REPO" cat-file -e origin/series-pub/s3/K2:k1-s3.txt 2>/dev/null && echo present || echo absent)" absent
 check "5: F10 K2's own file is on the pushed branch (control)" "$(git -C "$REPO" cat-file -e origin/series-pub/s3/K2:k2-s3.txt 2>/dev/null && echo present || echo absent)" present
 
-# --- 5b. a failed push moves nothing, and the retry works ------------------------------------------------------------
 L4="$tmp/ledgers/s4.json"
 stack s4
 land_k1 s4
 W2="$(wtp s4 K2)"
 K2WIP="$(jget "$L4" 'd["items"][1]["wip"]')"
 before="$(cat "$L4")"
-mkdir -p "$tmp/origin.git/hooks"   # a git without template files creates no hooks directory
+mkdir -p "$tmp/origin.git/hooks"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"
 check "5b: control: the pre-receive hook is installed and executable" "$([ -x "$tmp/origin.git/hooks/pre-receive" ] && echo yes || echo no)" yes
 sp --ledger "$L4" --doc "$B" K2
@@ -283,16 +271,13 @@ sp --ledger "$L4" --doc "$B" K2
 check "5b: the retry after the push is accepted publishes rc 0" "$rc" 0
 contains "5b: the retry prints PUBLISHED-BRANCH" "$out" "PUBLISHED-BRANCH K2 series-pub/s4/K2"
 
-# --- 5c. a failed ledger write prints the exact recovery, and following it works -------------------------------------
-RO="$tmp/ledgers ro"   # a space in the path: the printed lines must be shell-quoted
+RO="$tmp/ledgers ro"
 mkdir -p "$RO"
 L5="$RO/s5.json"
 stack s5 "$RO"
 land_k1 s5 "$RO"
 W2="$(wtp s5 K2)"
 K2WIP="$(jget "$L5" 'd["items"][1]["wip"]')"
-# the ledger lock is held by another process and the wait is 0 s: series-ledger.py set fails after the push, for any user
-# (a read-only directory would not fail for root)
 cat > "$tmp/hold-lock.py" <<'PY'
 import fcntl, sys, time
 f = open(sys.argv[1], "a")
@@ -314,7 +299,7 @@ check "5c: the ledger still says committed at wip" "$(jget "$L5" 'd["items"][1][
 contains "5c: the exact ledger line is printed" "$out" "$SETLINE"
 contains "5c: the exact unlock line is printed" "$out" "git -C $W2 worktree unlock $W2"
 contains "5c: it warns against series-next.sh commit" "$out" "do NOT run series-next.sh commit"
-printf 'x\n' > "$W2/untracked-5c.txt"   # a dirty tree on the publish branch must still get the recovery lines, never "commit first"
+printf 'x\n' > "$W2/untracked-5c.txt"
 sp --ledger "$L5" --doc "$B" K2
 rm -f "$W2/untracked-5c.txt"
 check "5c: a second publish from the publish branch refuses rc 2" "$rc" 2
@@ -325,27 +310,21 @@ eval "$SETLINE" && git -C "$W2" worktree unlock "$W2"
 check "5c: following the printed lines publishes the item" "$(jget "$L5" 'd["items"][1]["state"]') $(jget "$L5" 'd["items"][1]["published_head"]')" "published $PUBHEAD"
 check "5c: following the printed lines unlocks the worktree" "$(islocked "$W2" && echo locked || echo free)" free
 
-# --- 5d. an origin branch that already exists is never overwritten: each layer has its own row ------------------------
-# stack s6 with the item worktree HEAD pushed to origin's publish ref, so origin holds a branch the script must not touch.
 L6="$tmp/ledgers/s6.json"
 stack s6
 land_k1 s6
 W2="$(wtp s6 K2)"
 K2WIP="$(jget "$L6" 'd["items"][1]["wip"]')"
-# an unrelated commit is used because a copy of the item's own commits equals the cherry-picks when both fall in one second, and that push would succeed
 OTHER="$(git -C "$W2" commit-tree -m 'an unrelated commit already on origin' 'HEAD^{tree}')"
 git -C "$W2" push -q origin "$OTHER:refs/heads/series-pub/s6/K2"
 OSHA="$(git -C "$REPO" ls-remote origin refs/heads/series-pub/s6/K2 | cut -f1)"
 before="$(cat "$L6")"
-# a: the pre-check sees the branch and refuses
 sp --ledger "$L6" --doc "$B" K2
 check "5d.a: an existing origin publish branch refuses rc 2" "$rc" 2
 contains "5d.a: it says the branch already exists on origin" "$out" "already exists on origin"
 check "5d.a: origin's branch is untouched" "$(git -C "$REPO" ls-remote origin refs/heads/series-pub/s6/K2 | cut -f1)" "$OSHA"
 check "5d.a: the worktree is on the item branch at wip" "$(git -C "$W2" rev-parse --abbrev-ref HEAD) $(git -C "$W2" rev-parse HEAD)" "series/s6/K2 $K2WIP"
 check "5d.a: the ledger is byte-equal" "$(cat "$L6")" "$before"
-# b, c: a git that answers the pre-check wrongly. b: rc 2 (absent) while the branch exists, so the push is the last layer;
-# c: rc 128 (origin unreadable), which must fail closed rather than read as absent.
 REALGIT="$(command -v git)"
 mkdir -p "$tmp/gitshim"
 # shellcheck disable=SC2016  # the shim's own $* and $@ must stay literal
@@ -353,9 +332,6 @@ printf '#!/bin/sh\ncase "$*" in *ls-remote*--exit-code*) exit "$(cat "$GITSHIM_R
 chmod +x "$tmp/gitshim/git"
 export GITSHIM_RC="$tmp/gitshim.rc"
 ORIGPATH="$PATH"
-# a pre-receive hook that logs every ref update it is handed (ref, old, new, whether old is an ancestor of new) and rejects a
-# non-fast-forward: the evidence that tells a forced push from a plain one, since the rc is the same either way. A plain push of
-# a non-fast-forward is refused by the client and never reaches this hook; a forced one does.
 HOOKLOG="$tmp/prereceive.log"
 # shellcheck disable=SC2016  # the hook's own $old, $new and $anc must stay literal
 printf '#!/bin/sh\nwhile read old new ref; do\n  if [ "$old" = 0000000000000000000000000000000000000000 ]; then anc=new\n  elif git merge-base --is-ancestor "$old" "$new" 2>/dev/null; then anc=yes; else anc=no; fi\n  echo "$ref anc=$anc" >> "%s"\n  [ "$anc" = no ] && exit 1\ndone\nexit 0\n' "$HOOKLOG" > "$tmp/origin.git/hooks/pre-receive"
@@ -388,13 +364,12 @@ contains "5d.c: it names the ls-remote failure" "$out" "git ls-remote origin fai
 check "5d.c: nothing was cherry-picked: no local publish branch" "$(git -C "$REPO" branch --list 'series-pub/s6/*' | wc -l | tr -d ' ')" 0
 check "5d.c: the ledger is byte-equal" "$(cat "$L6")" "$before"
 
-# --- 7. the previous item must have merged (or been abandoned) -------------------------------------------------------
 L7="$tmp/ledgers/s7.json"
 stack s7
 W2="$(wtp s7 K2)"
 K1WIP="$(jget "$L7" 'd["items"][0]["wip"]')"
 PRS7="$tmp/prs7.tsv"
-nothing_moved() { # <label> <sid> <ledger-before>
+nothing_moved() {
     check "$1: nothing was pushed" "$(git -C "$REPO" ls-remote --heads origin "series-pub/$2/*" | wc -l | tr -d ' ')" 0
     check "$1: the ledger is byte-equal" "$(cat "$tmp/ledgers/$2.json")" "$3"
     check "$1: the worktree is still on the item branch" "$(git -C "$W2" rev-parse --abbrev-ref HEAD)" "series/$2/K2"
@@ -440,13 +415,11 @@ check "7: K1's PR merged into another branch than the default: K2 refuses rc 2" 
 contains "7: the refusal names K1 and the branch it merged into" "$out" "previous item K1 has not merged into main (#11 MERGED into release)"
 nothing_moved "7 PR merged elsewhere" s7 "$before"
 printf 'series-pub/s7/K1\t11\tMERGED\tmain\n' > "$PRS7"
-git -C "$REPO" push -q origin "$K1WIP:refs/heads/main"   # the merge itself: main now holds K1
+git -C "$REPO" push -q origin "$K1WIP:refs/heads/main"
 GH_PRS="$PRS7" sp --ledger "$L7" --doc "$B" K2
 check "7: K1's PR merged: K2 publishes rc 0" "$rc" 0
 contains "7: it prints PUBLISHED-BRANCH" "$out" "PUBLISHED-BRANCH K2 series-pub/s7/K2"
 
-# --- 8. a cherry-pick that fails with no conflicted file is a failure, not a conflict ---------------------------------
-# main already holds K2's second commit (the same file with the same bytes), so that pick is empty: git stops, exit 1, no unmerged file
 L8="$tmp/ledgers/s8.json"
 stack s8
 land_k1 s8
@@ -464,7 +437,6 @@ check "8: the worktree is clean" "$(git -C "$W2" status --porcelain)" ""
 check "8: no cherry-pick is left in progress" "$([ -e "$(git -C "$W2" rev-parse --git-path CHERRY_PICK_HEAD)" ] && echo yes || echo no)" no
 check "8: the worktree is still locked" "$(islocked "$W2" && echo locked || echo free)" locked
 
-# --- 9. a cut that is not an ancestor of wip is refused ---------------------------------------------------------------
 L9b="$tmp/ledgers/s9b.json"
 stack s9b
 W2="$(wtp s9b K2)"
@@ -477,11 +449,10 @@ contains "9: the refusal says so" "$out" "not an ancestor"
 lacks "9: the refusal is not a conflict" "$out" "PUBLISH-CONFLICT"
 nothing_moved "9" s9b "$before"
 
-# --- 10. the empty-range guard: an item with no commits of its own does not publish -----------------------------------
 L10="$tmp/ledgers/s10.json"
 mk "$L10" "$A" K1 || exit 1
 sn start --ledger "$L10" --doc "$A" K1
-sl set --ledger "$L10" --key K1 state=committed   # committed with wip == cut: no commits in cut..wip
+sl set --ledger "$L10" --key K1 state=committed
 before="$(cat "$L10")"
 sp --ledger "$L10" --doc "$A" K1
 check "10: an item with no commits in cut..wip refuses rc 2" "$rc" 2
@@ -489,12 +460,11 @@ contains "10: the refusal says there are no commits" "$out" "has no commits in"
 check "10: nothing was pushed" "$(git -C "$REPO" ls-remote --heads origin 'series-pub/s10/*' | wc -l | tr -d ' ')" 0
 check "10: the ledger is byte-equal" "$(cat "$L10")" "$before"
 
-# --- 11. the local publish-branch guard -------------------------------------------------------------------------------
 L11="$tmp/ledgers/s11.json"
 stack s11
 land_k1 s11
 W2="$(wtp s11 K2)"
-git -C "$W2" branch -q series-pub/s11/K2 HEAD   # a local publish branch the script did not make; the worktree stays on the item branch
+git -C "$W2" branch -q series-pub/s11/K2 HEAD
 before="$(cat "$L11")"
 sp --ledger "$L11" --doc "$B" K2
 check "11: an existing local publish branch refuses rc 2" "$rc" 2
@@ -504,15 +474,14 @@ check "11: the ledger is byte-equal" "$(cat "$L11")" "$before"
 check "11: the worktree is still on the item branch" "$(git -C "$W2" rev-parse --abbrev-ref HEAD)" series/s11/K2
 git -C "$W2" branch -q -D series-pub/s11/K2
 
-# --- 12. a failed fetch is never ignored: main moved from a second clone, so a stale origin/main must not be used -------
 L12="$tmp/ledgers/s12.json"
 stack s12
 land_k1 s12
-git -C "$REPO" fetch -q origin   # REPO's origin/main is current here ...
-main_move moved-s12.txt 'moved\n' "main moves from the second clone"   # ... and now it is stale, yet K2 would still apply onto it
+git -C "$REPO" fetch -q origin
+main_move moved-s12.txt 'moved\n' "main moves from the second clone"
 W2="$(wtp s12 K2)"
 before="$(cat "$L12")"
-printf '2\n' > "$GITSHIM_RC"   # the shim's ls-remote answers as the real one does (no such branch), so only the fetch can fail
+printf '2\n' > "$GITSHIM_RC"
 PATH="$tmp/gitshim:$ORIGPATH"
 GITSHIM_FETCHFAIL=1 sp --ledger "$L12" --doc "$B" K2
 check "12: control: the shim is the git the script ran and its fetch fails" "$(GITSHIM_FETCHFAIL=1 git -C "$REPO" fetch --quiet origin main >/dev/null 2>&1; echo $?)" 128
@@ -526,7 +495,6 @@ git -C "$REPO" fetch -q origin
 check "12: the branch carries the commit main gained from the second clone" "$(git -C "$REPO" cat-file -e origin/series-pub/s12/K2:moved-s12.txt 2>/dev/null && echo present || echo absent)" present
 check "12: the branch is based on the moved origin/main" "$(git -C "$REPO" merge-base origin/main origin/series-pub/s12/K2)" "$(git -C "$REPO" rev-parse origin/main)"
 
-# --- 12b. origin unreachable: rc 1, nothing moved ---------------------------------------------------------------------
 L13="$tmp/ledgers/s13.json"
 stack s13
 land_k1 s13
@@ -539,7 +507,6 @@ git -C "$REPO" remote set-url origin "$ORIGURL"
 check "12b: an unreachable origin exits 1" "$rc" 1
 nothing_moved "12b" s13 "$before"
 
-# --- 13. the verb runs from any cwd: every git call names the item worktree --------------------------------------------
 mkdir -p "$tmp/foreign"
 L14="$tmp/ledgers/s14.json"
 stack s14
@@ -552,8 +519,6 @@ contains "13: it prints PUBLISHED-BRANCH" "$out" "PUBLISHED-BRANCH K2 series-pub
 check "13: the branch is on origin" "$(git -C "$REPO" ls-remote --heads origin series-pub/s14/K2 | wc -l | tr -d ' ')" 1
 check "13: gh asked about the previous item from inside the item worktree, not the caller's cwd" "$(tail -n 1 "$GH_CWD_LOG")" "$W2"
 
-# --- 14. the default branch comes from the remote, not from a cached origin/HEAD ---------------------------------------
-# origin's HEAD moves to trunk (main plus one commit); REPO's cached refs/remotes/origin/HEAD still says origin/main
 L15="$tmp/ledgers/s15.json"
 stack s15
 git -C "$CL2" fetch -q origin
@@ -568,8 +533,6 @@ check "14: publishing K1 rc 0" "$rc" 0
 git -C "$REPO" fetch -q origin
 check "14: the branch is based on origin's default branch (trunk)" "$(git -C "$REPO" merge-base origin/trunk origin/series-pub/s15/K1)" "$(git -C "$REPO" rev-parse origin/trunk)"
 
-# --- 15. smaller fixes ------------------------------------------------------------------------------------------------
-# 15a: a worktree path outside <repo>/.claude/worktrees is refused
 L16="$tmp/ledgers/s16.json"
 stack s16
 land_k1 s16
@@ -582,17 +545,15 @@ check "15a: a worktree outside the worktrees directory refuses rc 2" "$rc" 2
 contains "15a: the refusal says it is outside" "$out" "outside"
 check "15a: nothing was pushed" "$(git -C "$REPO" ls-remote --heads origin 'series-pub/s16/*' | wc -l | tr -d ' ')" 0
 check "15a: the ledger is byte-equal" "$(cat "$L16")" "$before"
-# 15b: a worktree unlock failure shows git's own message
 L17="$tmp/ledgers/s17.json"
 stack s17
 land_k1 s17
 W2="$(wtp s17 K2)"
-git -C "$REPO" worktree unlock "$W2"   # already unlocked, so the verb's own unlock fails
+git -C "$REPO" worktree unlock "$W2"
 sp --ledger "$L17" --doc "$B" K2
 check "15b: the publish itself still succeeds rc 0" "$rc" 0
 contains "15b: it warns that the unlock failed" "$out" "WARN worktree unlock failed"
 contains "15b: git's own unlock message is shown" "$out" "not locked"
-# 15c: a ledger directory that cannot be written gives a refusal, not a traceback (root ignores directory permissions)
 RO2="$tmp/ledgers-ro2"; mkdir -p "$RO2"
 mk "$RO2/s18.json" "$A" K1 || exit 1
 chmod a-w "$RO2"
@@ -607,7 +568,6 @@ else
     contains "15c: a one-line refusal names the ledger" "$(cat "$tmp/ro2.err")" "series-ledger: cannot write"
 fi
 
-# --- 6. no PR -------------------------------------------------------------------------------------------------------
 contains "6: control: the shim is the gh on PATH and logs what it is given" "$(cat "$GH_LOG")" "--shim-control"
 lacks "6: the gh shim saw no pr create" "$(cat "$GH_LOG")" "pr create"
 lacks "6: the script never names a PR-opening verb" "$(cat "$SCRIPT" 2>/dev/null)" "gh pr create"

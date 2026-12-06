@@ -8,6 +8,7 @@
 #
 # Usage: bash marketplace/plugins/himmel-bus/tests/test-cli.sh
 set -uo pipefail
+unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_CONSOLE_JUDGE MILESTONE_MESSAGE_OK
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -17,13 +18,12 @@ INBOX_SEND="$REPO/scripts/handover/chief-kit/inbox-send.sh"
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
-check() { # check <label> <command...>
+check() {
   local label="$1"; shift
   if "$@" >/dev/null 2>&1; then pass "$label"; else fail "$label"; fi
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bus-cli.XXXXXX") || exit 1
-# The store refuses a symlinked path component, and macOS /tmp is a symlink.
 tmp=$(cd -P "$tmp" && pwd -P) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export XDG_STATE_HOME="$tmp/state"
@@ -32,7 +32,6 @@ export HANDOVER_DIR="$tmp/handovers"
 mkdir "$HANDOVER_DIR"
 ln -s "$(command -v bash)" "$tmp/claude"
 
-# Node helper: lib() runs a snippet against the store with ROOT/NAME bound.
 lib() {
   node --input-type=module -e "
     import * as store from '$HERE/lib/store.mjs';
@@ -42,8 +41,6 @@ lib() {
   "
 }
 
-# Driver: bash running as `claude` (node renames its own comm, bash does not).
-# It points <name> at itself, then runs the CLI as its child.
 cat > "$tmp/repoint.mjs" <<EOF
 import { readFile, writeFile } from 'node:fs/promises';
 import * as store from '$HERE/lib/store.mjs';
@@ -60,17 +57,11 @@ node "$REPOINT" "$name" "$$" "$start" || exit 1
 EOF
 as() { REPOINT="$tmp/repoint.mjs" BUS_CLI="$BUS" "$tmp/claude" "$tmp/as.sh" "$@"; }
 
-# A bound identity is read from /proc (identity.mjs procStat), so a host with no
-# procfs (macOS) cannot bind one: the sections that act as a bound peer are
-# skipped there and the store-level ones still run. An append takes the chain
-# lock through the flock binary (bus.ts withChainLock), which macOS lacks, so the
-# sections that append through the store skip there too.
 HAVE_PROC=1; [ -r /proc/self/stat ] || HAVE_PROC=0
 HAVE_FLOCK=1; command -v flock >/dev/null 2>&1 || HAVE_FLOCK=0
 NOPROC_WHY='no /proc on this host, identity binding is Linux-only'
 NOFLOCK_WHY='no flock binary on this host, the chain lock is Linux-only'
 skip_section() { printf '  SKIP  %s: %s\n' "$1" "$2"; }
-# ago <days>: a touch -t stamp <days> back (GNU or BSD date).
 ago() { local s=$(( $(date +%s) - $1 * 86400 )); date -d "@$s" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$s" +%Y%m%d%H%M.%S; }
 
 "$BUS" register con --role chief
@@ -109,7 +100,7 @@ if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'no message #9'; then pass "-
 echo "== send --doc: byte-identical to inbox-send.sh --doc =="
 mkdir "$tmp/inbox-ref"
 for _ in 1 2 3; do
-  printf '# worker doc\n\n## Console Rulings (newest at the bottom)\n- 00:00 old\n\n## Results\n' > "$tmp/doc-bus.md"
+  printf '# worker doc\n\n## Chief Rulings (newest at the bottom)\n- 00:00 old\n\n## Results\n' > "$tmp/doc-bus.md"
   cp "$tmp/doc-bus.md" "$tmp/doc-ref.md"
   printf '%s\0%s\0%s\0' claude -n con > "$tmp/cmdline"
   before=$(date +%H:%M)
@@ -119,6 +110,13 @@ for _ in 1 2 3; do
   [ "$before" = "$after" ] && break
 done
 if [ "$bus_rc" -eq 0 ] && cmp -s "$tmp/doc-bus.md" "$tmp/doc-ref.md" && grep -q 'from=con rule one' "$tmp/doc-bus.md"; then pass "--doc mirror is byte-identical to inbox-send.sh --doc"; else fail "--doc mirror differs (rc=$bus_rc)"; diff "$tmp/doc-bus.md" "$tmp/doc-ref.md"; fi
+check "--doc adds the ruling once under the existing Chief Rulings section" awk '
+  /^## / { in_rulings = 0 }
+  /^## Chief Rulings \(newest at the bottom\)$/ { in_rulings = 1; headings++ }
+  /^- 00:00 old$/ && in_rulings { old_rows++ }
+  / from=con rule one$/ { rows++; if (in_rulings && old_rows == 1) placed++ }
+  END { exit !(headings == 1 && old_rows == 1 && rows == 1 && placed == 1) }
+' "$tmp/doc-bus.md"
 check "--doc leaves no inbox file in the real handover root" test -z "$(ls -A "$HANDOVER_DIR")"
 n0=$(lib "console.log((await store.scan(root, 'legA')).length)")
 out=$(as con send legA "$tmp/body" --doc "$tmp/no-such-doc.md" 2>&1); rc=$?
@@ -128,7 +126,6 @@ else skip_section "send as a bound peer, --re acks, --doc mirror" "$NOPROC_WHY";
 
 if [ "$HAVE_FLOCK" = 1 ]; then
 echo "== gc =="
-# Rotate legB's log into segments 0 and 1 (each record ~1.4 KB).
 lib "
   const b = 'y'.repeat(1400);
   for (let i = 0; i < 400; i++) await store.append(root, 'legB', { i: 'r' + i, t: Date.now(), f: 'con', r: 'legB', b, c: 1 });
@@ -138,7 +135,6 @@ if [ -n "$seg0" ]; then pass "setup: legB log rotated into a closed segment"; el
 touch -t "$(ago 31)" "$XDG_STATE_HOME"/himmel/bus/log/legB.*.jsonl.*
 out=$("$BUS" gc 2>&1)
 if [ -e "$seg0" ] && printf '%s' "$out" | grep -q 'kept legB.0 (undelivered)'; then pass "gc keeps an aged segment the cursor has not passed"; else fail "gc undelivered: $out"; fi
-# Deliver past segment 0.
 lib "const r = await store.read(root, 'legB'); await store.commit(root, 'legB', r.next);"
 touch -t "$(ago 29)" "$seg0"
 out=$("$BUS" gc 2>&1)
@@ -146,7 +142,6 @@ if [ -e "$seg0" ] && ! printf '%s' "$out" | grep -q 'would remove legB.0'; then 
 touch -t "$(ago 31)" "$seg0"
 out=$("$BUS" gc 2>&1)
 if [ -e "$seg0" ] && printf '%s' "$out" | grep -q 'would remove legB.0' && printf '%s' "$out" | grep -q 'scan must survive a removed segment' && ! printf '%s' "$out" | grep -qE 'HIMMEL-[0-9]+'; then pass "gc is report-only: names a delivered 31-day segment and the reason without internal ticket ids, deletes nothing"; else fail "gc delivered: $out"; fi
-# Halted logs are kept and reported.
 lib "
   for (let i = 0; i < 400; i++) await store.append(root, 'otherLeg', { i: 'h' + i, t: Date.now(), f: 'other', r: 'otherLeg', b: 'z'.repeat(1400) });
 "
@@ -155,8 +150,6 @@ printf '{"k":1,"off":0,"n":99,"h":"%064d","halted":5}\n' 0 > "$XDG_STATE_HOME/hi
 out=$("$BUS" gc 2>&1)
 if printf '%s' "$out" | grep -q 'kept otherLeg.0 (halted)' && ls "$XDG_STATE_HOME"/himmel/bus/log/otherLeg.0.jsonl.* >/dev/null 2>&1; then pass "gc keeps and reports a halted log"; else fail "gc halted: $out"; fi
 
-# KNOWN BREAK, why gc must not delete yet: store.scan chain-verifies
-# from n=0, so a log with a segment removed scans as empty and --re / read #n die.
 before=$(lib "console.log((await store.scan(root, 'legB')).length)")
 rm -f "$seg0"
 after=$(lib "console.log((await store.scan(root, 'legB')).length)")
@@ -175,7 +168,6 @@ lib "
 "
 printf '{"i":"old-acked","re":"x","t":1}\n' >> "$XDG_STATE_HOME/himmel/bus/ack/legA.jsonl"
 out=$(as con status --unacked 2>&1)
-# state_of <id>: the last word of the listing line naming <id> (empty if absent).
 state_of() { printf '%s\n' "$out" | grep -F "$1" | awk '{print $NF}'; }
 [ "$(state_of old-unacked)" = expired ] && ok=1 || ok=0
 if [ "$ok" = 1 ]; then pass "an aged unacked ruling prints expired"; else fail "expired: $out"; fi
@@ -191,7 +183,7 @@ if [ "$rc" -ne 0 ]; then pass "status --unacked from an unbound process is refus
 out=$("$BUS" status legA 2>&1)
 case "$out" in live|gone) pass "bus status <name> keeps its live/gone meaning" ;; *) fail "status name: $out" ;; esac
 
-echo "== wait (HIMMEL-4831) =="
+echo "== wait =="
 "$BUS" register waiter --role worker --chief con >/dev/null 2>&1
 t0=$(date +%s)
 out=$(as waiter wait --timeout 1 2>&1); rc=$?
@@ -200,12 +192,12 @@ if [ "$rc" -eq 3 ] && [ $((t1 - t0)) -le 5 ]; then pass "wait on an empty inbox 
 printf 'wake up rule\n' > "$tmp/wbody"
 as con send waiter "$tmp/wbody" >/dev/null 2>&1
 out=$(as waiter wait --timeout 5 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/waiter" ]; then pass "HIMMEL-11590 wait prints only the wake line and leaves the cursor"; else fail "wait wake line (rc=$rc): $out"; fi
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/waiter" ]; then pass "wait prints only the wake line and leaves the cursor"; else fail "wait wake line (rc=$rc): $out"; fi
 out=$(as waiter wait --timeout 5 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ]; then pass "HIMMEL-11590 a second wake while unmarked"; else fail "second wake (rc=$rc): $out"; fi
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ]; then pass "a second wake while unmarked"; else fail "second wake (rc=$rc): $out"; fi
 lib "await store.markRead(root, 'waiter', 1);" >/dev/null 2>&1 && marked=1 || marked=0
 out=$(as waiter wait --timeout 1 2>&1); rc=$?
-if [ "$marked" = 1 ] && [ "$rc" -eq 3 ]; then pass "HIMMEL-11590 wait times out after a mark"; else fail "wait after a mark (rc=$rc): $out"; fi
+if [ "$marked" = 1 ] && [ "$rc" -eq 3 ]; then pass "wait times out after a mark"; else fail "wait after a mark (rc=$rc): $out"; fi
 ( sleep 1; as con send waiter "$tmp/wbody" >/dev/null 2>&1 ) &
 t0=$(date +%s)
 out=$(as waiter wait --timeout 20 2>&1); rc=$?
@@ -219,7 +211,7 @@ if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'positive number of seconds' <<
 out=$(as waiter wait --timeout 99999999999999999999999999 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'at most 86400 seconds' <<< "$out"; then pass "wait refuses a --timeout beyond the cap"; else fail "huge timeout (rc=$rc): $out"; fi
 
-echo "== succession adopt + unread (HIMMEL-6127) =="
+echo "== succession adopt + unread =="
 "$BUS" register con2 --role chief --predecessor con >/dev/null 2>&1
 printf 'your console is now con2\n' > "$tmp/relay"
 as con send legA "$tmp/relay" >/dev/null 2>&1
@@ -254,7 +246,6 @@ if [ "$HAVE_PROC" = 1 ]; then
 as con send idler "$tmp/wbody" >/dev/null 2>&1; as con send idler "$tmp/wbody" >/dev/null 2>&1
 if [ "$("$BUS" unread idler 2>&1)" = 1 ]; then pass "unread flags undelivered records without consuming them"; else fail "unread: $("$BUS" unread idler 2>&1)"; fi
 if [ "$("$BUS" unread idler 2>&1)" = 1 ]; then pass "unread is read-only"; else fail "unread consumed"; fi
-# tip: the newest record number, so the idle waker can tell a second message from the first while unread stays 1.
 if [ "$("$BUS" tip idler 2>&1)" = 2 ]; then pass "tip prints the newest record number"; else fail "tip: $("$BUS" tip idler 2>&1)"; fi
 as con send idler "$tmp/wbody" >/dev/null 2>&1
 if [ "$("$BUS" tip idler 2>&1)" = 3 ] && [ "$("$BUS" unread idler 2>&1)" = 1 ]; then pass "a third message moves tip while unread stays the flag 1"; else fail "tip after a third message: $("$BUS" tip idler 2>&1) / unread $("$BUS" unread idler 2>&1)"; fi
@@ -262,9 +253,8 @@ if [ "$("$BUS" tip nobody-here 2>&1)" = 0 ]; then pass "tip of a log with no rec
 before=$("$BUS" unread idler 2>&1)
 lib "for (const n of [1, 2, 3]) await store.markRead(root, 'idler', n);"
 after=$("$BUS" unread idler 2>&1)
-if [ "$before" = 1 ] && [ "$after" = 0 ]; then pass "HIMMEL-11590 unread 1 then 0 across a mark"; else fail "unread across a mark: $before then $after"; fi
+if [ "$before" = 1 ] && [ "$after" = 0 ]; then pass "unread 1 then 0 across a mark"; else fail "unread across a mark: $before then $after"; fi
 else skip_section "unread of undelivered records" "$NOPROC_WHY"; fi
-# A corrupt cursor must still reach the delivery hook's read(), which persists the halt and its notice.
 if [ "$HAVE_FLOCK" = 1 ]; then
 curdir=$(find "$XDG_STATE_HOME" -type d -name cur | head -1)
 printf 'not json' > "$curdir/idler"; chmod 600 "$curdir/idler"
@@ -280,9 +270,9 @@ for brk in brkU brkW; do
   lib "const fs = await import('node:fs/promises'); const file = root + '/log/$brk.jsonl'; await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace('hello', 'jello'));"
 done
 out=$("$BUS" unread brkU 2>&1)
-if [ "$out" = 1 ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkU" ]; then pass "HIMMEL-11590 unread on a log broken at #1"; else fail "unread on a log broken at #1: $out"; fi
+if [ "$out" = 1 ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkU" ]; then pass "unread on a log broken at #1"; else fail "unread on a log broken at #1: $out"; fi
 out=$(as brkW wait --timeout 3 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkW" ]; then pass "HIMMEL-11590 wait on a log broken at #1"; else fail "wait on a log broken at #1 (rc=$rc): $out"; fi
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkW" ]; then pass "wait on a log broken at #1"; else fail "wait on a log broken at #1 (rc=$rc): $out"; fi
 else skip_section "a log broken at #1" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
 echo "== send to a chief that stamped its successor =="
@@ -306,6 +296,55 @@ kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 if [ "$rc" -eq 0 ] && [ "$out" = "sent #2 to cR" ]; then pass "a chief's record to its predecessor is never redirected"; else fail "chief to predecessor (rc=$rc): $out"; fi
 elif [ "$HAVE_PROC" = 1 ]; then skip_section "send redirect along a successor stamp" "$NOFLOCK_WHY"
 else skip_section "send redirect along a successor stamp" "$NOPROC_WHY"; fi
+
+echo "== a worker's milestone is a bullet, never a message =="
+if [ "$HAVE_PROC" = 1 ] && [ "$HAVE_FLOCK" = 1 ]; then
+"$BUS" register mC --role chief >/dev/null 2>&1
+"$BUS" register mW --role worker --chief mC >/dev/null 2>&1
+"$BUS" register mW2 --role worker --chief mC >/dev/null 2>&1
+APPEND_SH='scripts/handover/chief-kit/append-results.sh'
+msend() { local from="$1" to="$2" file="$3" kv; shift 3; ( for kv in "$@"; do export "${kv?}"; done; as "$from" send "$to" "$file" 2>&1 ); }
+refused() {
+  local label="$1" file="$2" t0 t1 out rc; shift 2
+  t0=$("$BUS" tip mC 2>&1); out=$(msend mW mC "$file" "$@"); rc=$?; t1=$("$BUS" tip mC 2>&1)
+  if [ "$rc" -eq 1 ] && grep -qF "$APPEND_SH" <<< "$out" && ! grep -q MILESTONE_MESSAGE_OK <<< "$out" &&[ "$t0" = "$t1" ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
+}
+sent() {
+  local label="$1" file="$2" t0 t1 out rc; shift 2
+  t0=$("$BUS" tip mC 2>&1); out=$(msend mW mC "$file" "$@"); rc=$?; t1=$("$BUS" tip mC 2>&1)
+  if [ "$rc" -eq 0 ] && [ "$t1" = $((t0 + 1)) ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
+}
+printf 'READY 5929 abc GREEN\n' > "$tmp/m-quoted"
+m=READY; printf '%s 5929 abc GREEN\n' "$m" > "$tmp/m-expanded"
+printf 'FINDING a question\n' > "$tmp/m-finding"
+printf 'READY-TO-SIGN spec=x\n' > "$tmp/m-sign"
+printf 'READY v1.1.3 abc TAG-READY /p/doc.md\n' > "$tmp/m-rm"
+printf 'LIVE — started\n' > "$tmp/m-live"
+refused "C1 a worker's quoted READY body is refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+refused "C2 a worker's expanded READY body is refused" "$tmp/m-expanded" HIMMEL_CONSOLE_LEG=1
+refused "C3 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+out=$(msend mC mW "$tmp/m-quoted"); rc=$?
+if [ "$rc" -eq 0 ]; then pass "C3 a chief (marker unset) sends the same body"; else fail "C3 (rc=$rc): $out"; fi
+refused "C4 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C4 a worker's FINDING is sent" "$tmp/m-finding" HIMMEL_CONSOLE_LEG=1
+refused "C5 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C5 the off switch lets a worker's READY through" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1 MILESTONE_MESSAGE_OK=1
+refused "C6 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C6 READY-TO-SIGN is sent" "$tmp/m-sign" HIMMEL_CONSOLE_LEG=1
+refused "C7 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C7 a release manager's READY is sent" "$tmp/m-rm" HIMMEL_CONSOLE_LEG=1 HIMMEL_RELEASE_MANAGER=1
+sent "C7 a judge's LIVE is sent" "$tmp/m-live" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
+refused "C7 a judge's READY is refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
+printf 'rule\n' > "$tmp/m-rule"
+out=$(as mC send mW2 "$tmp/m-rule" 2>&1); seed_rc=$?
+[ "$seed_rc" -eq 0 ] || fail "C8 setup: the seed send failed (rc=$seed_rc): $out"
+ackfile="$XDG_STATE_HOME/himmel/bus/ack/mW2.jsonl"
+ackhash() { cat "$ackfile" 2>/dev/null | cksum; }
+a0=$(ackhash); t0=$("$BUS" tip mC 2>&1)
+out=$( export HIMMEL_CONSOLE_LEG=1; as mW2 send mC "$tmp/m-quoted" --re 1 2>&1 ); rc=$?
+a1=$(ackhash); t1=$("$BUS" tip mC 2>&1)
+if [ "$rc" -eq 1 ] && grep -qF "$APPEND_SH" <<< "$out" && [ "$t0" = "$t1" ] && [ "$a0" = "$a1" ] && ! grep -q '"re"' "$ackfile" 2>/dev/null; then pass "C8 a refused --re reply writes neither a record nor an ack"; else fail "C8 (rc=$rc, tip $t0 -> $t1, ack $a0 -> $a1): $out"; fi
+else skip_section "the milestone refusal" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"

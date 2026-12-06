@@ -1,13 +1,13 @@
 ---
 name: gh-init
-description: Bootstrap/verify GitHub CLI auth ("set up gh", "check gh auth", "is gh logged in"). Not PR ops or Jira setup.
+description: Bootstrap or verify GitHub CLI auth. Use when asked to set up gh, check gh auth or whether gh is logged in. Not PR ops or Jira setup.
 ---
 
 # gh-init
 
 The user wants to verify forge auth (or wants instructions to log in).
 
-Run this block. It detects the forge from the `origin` remote (defaulting to GitHub): on a GitHub repo it verifies `gh` auth + scopes; on a Bitbucket repo it checks the himmel `bitbucket` CLI auth (`BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN`) instead of `gh` OAuth scopes.
+Run this block.
 
 ```bash
 node <himmel>/plugins/himmel-gh/lib/init-cli.mjs

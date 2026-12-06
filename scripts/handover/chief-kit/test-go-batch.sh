@@ -149,11 +149,11 @@ export GO_BATCH_GH="$tmp/gh" GO_BATCH_GO="$tmp/go" GO_BATCH_BUS="$tmp/bus" GO_BA
 prs() {
     jq -n \
         --arg h101 "$H101" --arg h102 "$H102" --arg h103 "$H103" --arg h104 "$H104" --arg h105 "$H105" '[
-        {number:101, title:"fix(x): [HIMMEL-9101] t", headRefOid:$h101, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]},
-        {number:102, title:"fix(x): [HIMMEL-9102] t", headRefOid:$h102, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/ci/x.sh"}]},
-        {number:103, title:"fix(x): [HIMMEL-9103] t", headRefOid:$h103, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/b.sh"}]},
-        {number:104, title:"fix(x): [HIMMEL-9104] t", headRefOid:$h104, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/c.sh"}]},
-        {number:105, title:"fix(x): [HIMMEL-9105] t", headRefOid:$h105, baseRefName:"main", isDraft:false, body:"## Ticket coverage\n\ncompletes-ticket: yes\n", files:[{path:"scripts/d.sh"}]}]' > "$FIX/prs.json"
+        {number:101, title:"fix(x): [ACME-9101] t", headRefOid:$h101, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]},
+        {number:102, title:"fix(x): [ACME-9102] t", headRefOid:$h102, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/ci/x.sh"}]},
+        {number:103, title:"fix(x): [ACME-9103] t", headRefOid:$h103, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/b.sh"}]},
+        {number:104, title:"fix(x): [ACME-9104] t", headRefOid:$h104, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/c.sh"}]},
+        {number:105, title:"fix(x): [ACME-9105] t", headRefOid:$h105, baseRefName:"main", isDraft:false, body:"## Ticket coverage\n\ncompletes-ticket: yes\n", files:[{path:"scripts/d.sh"}]}]' > "$FIX/prs.json"
 }
 reset() { rm -f "$FIX/go.log" "$FIX/concurrency.log" "$HANDOVER_DIR"/.locks/go/* "$FIX/bus"/*; : > "$FIX/go.log"; : > "$FIX/concurrency.log"; }
 prs
@@ -266,7 +266,7 @@ for n in 6 7 8 9; do
     d="$tmp/docs/wk-90$n-N$n-par-2026-11-25.md"
     printf '# p\n\n> **Completes ticket:** yes\n\n## Results\n- 10:00 READY 10%s %s GREEN\n' "$n" "$(printf "%040d" "$n")" > "$d"
 done
-PJSON=$(jq -n '[range(6;10) as $n | {number:(100+$n), title:"fix(x): [HIMMEL-9101] t", headRefOid:("0" * 39 + ($n|tostring)), baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/p.sh"}]}]')
+PJSON=$(jq -n '[range(6;10) as $n | {number:(100+$n), title:"fix(x): [ACME-9101] t", headRefOid:("0" * 39 + ($n|tostring)), baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/p.sh"}]}]')
 printf '%s\n' "$PJSON" > "$FIX/prs.json"
 { printf '{"workers":['; sep=""; for n in 6 7 8 9; do printf '%s{"label":"N%s","doc":"%s","lane":"native"}' "$sep" "$n" "$(ls "$tmp/docs/wk-90$n-N$n-"*.md)"; sep=","; done; printf ']}\n'; } > "$tmp/fleet-par.json"
 mkchief "$tmp/chief-par.md" "N6 N7 N8 N9"
@@ -334,7 +334,7 @@ worker N18 wk-9118-N18-ordinary-2026-11-25 yes "" 118 "$(printf '%040d' 118)"
     for l in N11 N12 N13 N14 N15 N16 N17 N18; do printf ' `%s:CN-%s-tok:lock-%s:1`' "$l" "$l" "$l"; done
     printf '\nqueue: none\nmerge-hold: 114\nlast GO: none\n\n## Results\n'
 } > "$tmp/chief-holds.md"
-jq -n '[range(111;119) as $n | {number:$n, title:"fix(x): [HIMMEL-9101] t", headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:($n == 111), body:(if $n == 115 then "completes-ticket: yes" else "" end), files:[{path:"scripts/h.sh"}]}]' > "$FIX/prs.json"
+jq -n '[range(111;119) as $n | {number:$n, title:"fix(x): [ACME-9101] t", headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:($n == 111), body:(if $n == 115 then "completes-ticket: yes" else "" end), files:[{path:"scripts/h.sh"}]}]' > "$FIX/prs.json"
 reset
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-holds.md" --fleet "$tmp/fleet-holds.json" 2>&1); RC=$?
 check "10 holds: exit 0" "$RC" "0"
@@ -379,17 +379,17 @@ OWED_BODY=$'## Ticket coverage\n- ask: done\n\n11061 live proof: owed → proof 
 CLEAN_BODY=$'## Ticket coverage\n- ask: done\n'
 jq -n --arg owed "$OWED_BODY" --arg clean "$CLEAN_BODY" '
     def pr($n; $title; $body): {number:$n, title:$title, headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:false, body:$body, files:[{path:"scripts/r.sh"}]};
-    [pr(201; "fix(x): [HIMMEL-9201] t"; $owed),
-     pr(202; "fix(x): [HIMMEL-9202] t"; "Remaining: docs follow\n"),
-     pr(203; "fix(x): [HIMMEL-9203] t"; $clean),
-     pr(204; "fix(x): [HIMMEL-9204] t"; "## Ticket coverage\n- ask: deferred → HIMMEL-9999\n"),
-     pr(205; "fix(x): [HIMMEL-9205] t"; "Remaining: docs follow\n"),
-     pr(206; "fix(x): [HIMMEL-9206] t"; "completes-ticket: yes\nRemaining: docs follow\n"),
+    [pr(201; "fix(x): [ACME-9201] t"; $owed),
+     pr(202; "fix(x): [ACME-9202] t"; "Remaining: docs follow\n"),
+     pr(203; "fix(x): [ACME-9203] t"; $clean),
+     pr(204; "fix(x): [ACME-9204] t"; "## Ticket coverage\n- ask: deferred → ACME-9999\n"),
+     pr(205; "fix(x): [ACME-9205] t"; "Remaining: docs follow\n"),
+     pr(206; "fix(x): [ACME-9206] t"; "completes-ticket: yes\nRemaining: docs follow\n"),
      pr(207; "fix(x): no ticket key"; $clean),
-     pr(209; "fix(x): [HIMMEL-9209] t"; $clean),
-     pr(210; "fix(x): [HIMMEL-9210] t"; $clean),
-     pr(211; "fix(x): [HIMMEL-9211] t"; $clean),
-     pr(212; "fix(x): [HIMMEL-9212] t"; $clean)]' > "$FIX/prs.json"
+     pr(209; "fix(x): [ACME-9209] t"; $clean),
+     pr(210; "fix(x): [ACME-9210] t"; $clean),
+     pr(211; "fix(x): [ACME-9211] t"; $clean),
+     pr(212; "fix(x): [ACME-9212] t"; $clean)]' > "$FIX/prs.json"
 reset
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-rem.md" --fleet "$tmp/fleet-rem.json" 2>&1); RC=$?
 H8Z="00000000"
@@ -439,9 +439,8 @@ check "GB2 the record goes to the lettered session" "$(test -f "$FIX/bus/wk-9001
     printf '\nqueue: none\n\n## Results\n'
 } > "$tmp/chief-legs.md"
 prs; reset
-OUT=$(env -u HIMMEL_LEGACY_NAMES bash "$SCRIPT" --doc "$tmp/chief-legs.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
-contains "GB3 legacy names on: the legs: span's token is used" "$OUT" "GO-SENT 101 ${H101:0:8} to N1"
-contains "GB3 the message quotes the legs: token" "$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)" 'Your token `CL-N1-legs`.'
+OUT=$(bash "$SCRIPT" --doc "$tmp/chief-legs.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+check "GB3 the legs: span's token is never used" "$(printf '%s\n%s' "$OUT" "$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)" | grep -c 'CL-N1-legs')" "0"
 
 worker NX wk-9099-NX-second-2026-11-25 yes "" 101 "$H101"
 jq --arg d "$tmp/docs/wk-9099-NX-second-2026-11-25.md" '.workers += [{label:"NX", doc:$d, lane:"native"}]' "$tmp/fleet.json" > "$tmp/fleet-two.json"
@@ -469,7 +468,7 @@ RSCOPE=$(go_verdict_scope "$HERE/../../..") || { echo "FAIL: cannot resolve the 
 mkdir -p "$HANDOVER_DIR/$RSCOPE"
 cp "$tmp/chief-real.md" "$HANDOVER_DIR/$RSCOPE/chief-real.md"
 cp "$tmp/fleet-real.json" "$HANDOVER_DIR/$RSCOPE/chief-real.fleet.json"
-jq -n --arg h "$RSHA" '[{number:140, title:"fix(x): [HIMMEL-9140] t", headRefOid:$h, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]}]' > "$FIX/prs.json"
+jq -n --arg h "$RSHA" '[{number:140, title:"fix(x): [ACME-9140] t", headRefOid:$h, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]}]' > "$FIX/prs.json"
 reset; rm -f "$FIX/sends.log"
 OUT=$(PATH="$tmp/rbin:$tmp/ghbin:$PATH" READY_STUB_HEAD="$RSHA" HIMMEL_REPO="$RREPO" HIMMEL_BUS_NAME=chief-real \
     GO_BATCH_GO="$HERE/go.sh" GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" \
@@ -495,7 +494,7 @@ printf '{"workers":[{"label":"N41","doc":"%s","lane":"native"},{"label":"N42","d
     "$D41" "$D42" "$D43" "$D44" > "$tmp/fleet-rec.json"
 printf '# chief\n\n## Live state\n\nworkers: `N41:NONCE-UNKNOWN:lock-N41:1` `N42:NONCE-UNKNOWN:lock-N42:1` `N43:NONCE-UNKNOWN:lock-N43:1` `N44:NONCE-UNKNOWN:lock-N44:1`\nqueue: none\n\n## Results\n' > "$tmp/chief-rec.md"
 jq -n --arg clean "$CLEAN_BODY" '
-    def pr($n): {number:$n, title:("fix(x): [HIMMEL-9" + ($n|tostring) + "] t"), headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:false, body:$clean, files:[{path:"scripts/r.sh"}]};
+    def pr($n): {number:$n, title:("fix(x): [ACME-9" + ($n|tostring) + "] t"), headRefOid:("0" * 37 + ($n|tostring)), baseRefName:"main", isDraft:false, body:$clean, files:[{path:"scripts/r.sh"}]};
     [pr(241), pr(242), pr(243), pr(244)]' > "$FIX/prs.json"
 reset
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-rec.md" --fleet "$tmp/fleet-rec.json" 2>&1); RC=$?
@@ -511,8 +510,24 @@ printf '# t\n\n> %s\n\n## Results\n' "$(RETASK CJ-N45-stale)" > "$D45"
 ROOT45="$HANDOVER_DIR"
 GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
 GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
-check "11407 GB4 the caller's root, not an inherited HANDOVER_DIR, keys the record token" "$GB4|$([ -n "$REC45" ] && echo minted)" "$REC45|minted"
-check "11407 GB4c control: under another inherited root the same record derives another token" "$([ -n "$GB4c" ] && [ "$GB4c" != "$REC45" ] && echo differs)" "differs"
+check "GB4: the record token equals the dispatch token" "$GB4|$([ -n "$REC45" ] && echo minted)" "$REC45|minted"
+check "GB4d: a new dispatch has one token with and without the caller root" "$GB4|$GB4c" "$REC45|$REC45"
+v1row4() {
+    local k; k="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1
+    jq -cn --arg s "${D45##*/}" --arg k "${k:0:8}" \
+        '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"mint",kind:"dispatch",prefix:"CJ-N45",to:"-",keyid:$k}'
+}
+record_paths45=("${D45%/*}"/*.jsonl)
+if [ "${#record_paths45[@]}" -ne 1 ] || [ ! -f "${record_paths45[0]}" ]; then
+    printf '%s\n' 'FAIL: GB4 expected one minted fixture record' >&2
+    exit 1
+fi
+v1row4 > "${record_paths45[0]}"
+legacy45="$(go_msg_mac himmel-retask-v1 'b4/wk-9245-N45-root-2026-11-25|1')"; legacy45="CJ-N45-${legacy45:0:8}"
+GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
+GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
+check "GB4c: v1 still uses the caller's root" "$GB4" "$legacy45"
+check "GB4c: v1 under another inherited root still differs" "$([ -n "$GB4c" ] && [ "$GB4c" != "$legacy45" ] && echo differs)" differs
 SPY5="$tmp/m5/scripts/handover/chief-kit"
 mkdir -p "$SPY5"; ln -s "$HERE/../../lib" "$tmp/m5/scripts/lib"; ln -s "$HERE/../../cr" "$tmp/m5/scripts/cr"
 for f in "$HERE"/*.sh; do [ "$(basename "$f")" = go-deliver.sh ] || ln -s "$f" "$SPY5/$(basename "$f")"; done

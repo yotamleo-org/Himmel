@@ -84,7 +84,7 @@ describe("route — the decision table", () => {
   });
 
   test("local-exec only when shared/drain AND load below threshold", () => {
-    const j = job({ job: "shell-unit-shard", os: "windows", heavy: true }); // not act-eligible, not public-safe
+    const j = job({ job: "shell-unit-shard", os: "windows", heavy: true });
     expect(route({ ...base, job: j, workProfile: "drain", loadBelowThreshold: true }).lane).toBe("local-exec");
     expect(route({ ...base, job: j, workProfile: "drain", loadBelowThreshold: false }).lane).toBe("defer");
     expect(route({ ...base, job: j, workProfile: "focus", loadBelowThreshold: true }).lane).toBe("defer");

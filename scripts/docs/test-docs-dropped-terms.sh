@@ -9,12 +9,6 @@
 # platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
 # GLM or kimi lane, or a model that is no longer current.
 #
-# The model check has a wider scope: also every docs/internals/ page, every
-# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
-# not listed here: scripts/lib/current-models.sh reads it from the lane,
-# critic and price registries, so a re-pin makes the old id fail with no edit
-# to this file.
-#
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
 #            PR that cleans it.
@@ -32,17 +26,13 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-# $LOCALAPPDATA in the pattern is literal page text.
 # shellcheck disable=SC2016
 PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|ox-alpha'
 
 PENDING='
 '
 
-# The backticks and dollars below are literal page text.
 # shellcheck disable=SC2016
-# read -d '' not $(cat <<EOF): bash 3.2 (macOS) scans a heredoc inside $( ) for
-# balanced backticks and parens and dies on this page text.
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
@@ -76,7 +66,6 @@ docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` lin
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
-docs/handover/running-a-chief.md	  `/Windows/1 newSession`), titled with the worker's session name.
 docs/operator-conventions.md	- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow); Windows is not supported.**
 docs/operator-conventions.md	  prompting guide flags that Fable 5.1 can write denser than Fable 5
 docs/operator-conventions.md	qmd bun-install Windows hotfix (already a structural fix in
@@ -212,8 +201,6 @@ docs/internals/harness-compat.md	`cmd.exe` hits the **WSL `System32\bash.exe` st
 docs/internals/harness-compat.md	**Setup options / live-verification caveats (codex-cli 0.141.0, Windows):**
 docs/internals/harness-compat.md	former WSL twin wrote them, `outcome` ∈ `complete|timeout|error`; and the
 docs/internals/harness-compat.md	**1.6 s** end to end on this Windows box through `run-hook.sh` + the adapter
-docs/internals/harness-compat.md	`msys*/cygwin*/Windows_NT`, so
-docs/internals/harness-compat.md	under Codex on **Windows it captures nothing** —
 docs/internals/harness-compat.md	#### Windows hook runner = `pwsh -Command` — the two traps
 docs/internals/harness-compat.md	**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
 docs/internals/harness-compat.md	`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
@@ -229,7 +216,6 @@ docs/internals/harness-compat.md	command text is **PowerShell** (`Get-Content`, 
 docs/internals/harness-compat.md	is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
 docs/internals/harness-compat.md	runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
 docs/internals/harness-compat.md	himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
-docs/internals/harness-compat.md	| `end-session-wiki.sh` | NA by choice | self-guards off on Windows and its config path is Claude-scoped (see the Codex caveats above) |
 docs/internals/harness-compat.md	  stderr is forwarded, the chain always exits 0. It also resolves Git Bash
 docs/internals/harness-compat.md	  itself, which a bare `bash` spawned by hermes on Windows would not (the
 docs/internals/harness-compat.md	  `System32\bash.exe` WSL-stub trap).
@@ -242,7 +228,7 @@ docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | dele
 docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
-docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; an explicit `CLAUDE_CODE_EFFORT_LEVEL` in the launching shell overrides it — e.g. `CLAUDE_CODE_EFFORT_LEVEL=high` for a multi-step or guard-grade worker); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
+docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; a `WORKER_SESSION_EFFORT` from the brief's `effort` field, which the launch script exports, overrides it (the Effort exception line is written only for Opus and Fable) — e.g. `WORKER_SESSION_EFFORT=high` for a multi-step or guard-grade worker; a `CLAUDE_CODE_EFFORT_LEVEL` inherited from the launching shell is ignored); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
 docs/internals/lane-calibration.md	| Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and
 docs/internals/lane-calibration.md	| Haiku 4.5 low | 1/4 | $0.706 | 432 | 3.00 / 4.50 / 2.00 / 3.00 |
@@ -423,16 +409,12 @@ docs/operator-conventions.md	- **Name "mannered prose" as an anti-pattern.** Ant
 docs/setup/new-machine.md	first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
 docs/setup/new-machine.md	| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
 docs/setup/new-machine.md	stripped `[1m]` when this was measured on Fable 5.1 (Fable 5.2 is unmeasured),
-docs/tool-adoption/registry.md	| hermes-agent (Nous) — CR-critic + alpha main tier | agent runtime (D-adjacent — separate agent under himmel orchestration) | rubric pass + ADR comment, 2026-06-11; free routes WIRED 2026-06-12 (live route SUPERSEDED 2026-06-24 → Codex, today `gpt-6.1-sol`); additive `himmel_agent` main-tier profile (**alpha**, 2026-06-24); CR-critic lane wired into `/pr-check`; route table + new-user how-to `docs/hermes-runbook.md`; `luna 30-Resources/Tech/nousresearch-hermes-agent.md`; install `~/.hermes`; unused read-only junior tier removed 2026-10-27 | pilot-pending | A cross-family reviewer in `/pr-check`, and an alpha main tier that does real work on Codex without burning Max quota or operator babysitting; zero `parity_guard` fence violations | `source-read-mandatory` (prompts leave the machine to the configured provider; mitigation: the in-house fail-closed `parity_guard.py` pre-tool guard — secret-read fence, self-protection, catastrophic-shell blocks — authored + read locally) | rubric-pass ADR comment |
 docs/tool-adoption/rubric.md	Claude tier, a GPT release such as GPT-6.1 Sol) can flip it: a terse-output
 docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
 docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
 README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-luna | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-sol | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-terra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |
@@ -471,13 +453,10 @@ in_list() { grep -q -x -F "$1" <<< "$2"; }
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir "$tmp/repin"
-printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
-printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
-repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"}]}' > "$tmp/sm.json" || exit 1
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.json" current_models_stale; }
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
@@ -500,11 +479,9 @@ done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
 (cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
-  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+  || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
-# A hit no ALLOW entry of its page covers goes to found; an entry that covers
-# no hit goes to stale.
 awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
   NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
   {
@@ -523,7 +500,7 @@ while IFS= read -r page; do
     [ -n "$found" ] || bad "$page is clean now: remove it from PENDING"
   elif [ -n "$found" ]; then
     printf '%s\n' "$found"
-    bad "$page names a dropped platform or lane, or an old model (listed above)"
+    bad "$page names a dropped platform or lane, or an old model (listed above); model list: scripts/models/supported-models.json; updates: scripts/models/README.md#updating-the-supported-model-list"
   else
     ok "$page"
   fi
@@ -537,15 +514,7 @@ for page in $PENDING; do
   in_list "$page" "$(cat "$tmp/model-scope")" || bad "PENDING names $page, which is out of scope"
 done
 
-# No tracked shell or JS launcher calls pwsh or powershell. A
-# non-comment line counts when it runs the binary with a PowerShell flag or
-# passes its name to a spawn/exec call. PWSH_ALLOW lists the files that keep
-# such a line on purpose: negative fixtures that feed the string to a guard
-# and this file's own samples. An entry whose
-# file no longer carries a call fails, so the list only shrinks.
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-# The last two entries are Windows-only test branches kept until the win32
-# branch sweep removes them.
 PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
 scripts/docs/test-docs-dropped-terms.sh
 scripts/hermes/test-parity-guard.sh
@@ -555,8 +524,6 @@ scripts/hooks/test-block-edit-live-settings.sh
 scripts/handover/test-merge-on-green.sh
 scripts/test-clean-garden-accounting.sh'
 
-# pwsh_calls ROOT: reads relative paths on stdin, prints path:line:text per call;
-# a file grep cannot read is printed as path:0 so it fails the check, not passes it.
 pwsh_calls() {
   while IFS= read -r f; do
     hits=$(grep -n -i -E "$PWSH_CALL" "$1/$f" 2> /dev/null)
@@ -591,14 +558,10 @@ while IFS= read -r f; do
   [ -n "$(printf '%s\n' "$f" | pwsh_calls "$ROOT")" ] || bad "PWSH_ALLOW names $f, which carries no pwsh call: remove it"
 done <<< "$PWSH_ALLOW"
 
-# The docs agents copy name current markers and files. The scan above exempts
-# the rename table as history, but its kept-names section is a live list:
-# every command (`/name`) or himmel-ops skill id it names must exist.
 RENAMED="$ROOT/docs/migration/renamed-identifiers.md"
 kept=$(awk '/^## Kept names/ { on = 1; next } /^## / { on = 0 } on' "$RENAMED")
 [ -n "$kept" ] || bad "renamed-identifiers.md has no Kept names section"
 kept_missing=""
-# The backticks in the pattern are literal page text.
 # shellcheck disable=SC2016
 for tok in $(grep -o -E '`(/|himmel-ops:)[a-z][a-z0-9-]*`' <<< "$kept" | tr -d '`' | sort -u); do
   name=${tok#/}; name=${name#himmel-ops:}

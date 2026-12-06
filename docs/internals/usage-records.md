@@ -21,10 +21,7 @@ bash scripts/usage/usage-read.sh [--ticket KEY] [--all]                # latest 
 bash scripts/usage/reread-report.sh --day YYYY-MM-DD [--json]          # cache re-read tokens per session, hour and role
 ```
 
-`reread-report.sh` only reads the transcripts and stores nothing: one row per
-session and local hour with cache-read tokens, turns, average context per turn
-and role, then the shares by role and the top three sources. Its other flags are
-`--projects` and `--top`.
+See the header of `scripts/usage/reread-report.sh` for its flags; the flags below are `usage-compute.sh`'s.
 
 Flags: `--projects` (default `~/.claude/projects`), `--ledger` (default the
 repo's `cr-critic-scores.jsonl`), `--store` (default `~/.himmel/state/usage`,
@@ -385,6 +382,31 @@ Two exports with different manifest hashes pass together only when their price h
 no call id or source overlaps. A mixed price revision is `price-mismatch`, never a partial sum. A declared source that
 was read and holds zero calls is in `complete_sessions`. An EXPORT_SET with `exports: []` has no footer to check, so it is
 `inconclusive` with `footer-missing`, never `complete`.
+
+## Route-call rows (`kind: "route-call"`)
+
+The same run appends one row per launched session or helper call to `records.jsonl`, keyed by `session` and `tool_use_id`
+(a later row for the same key replaces the earlier one). It sets what was **asked** against what **ran**:
+
+| Field | Meaning |
+|---|---|
+| `day`, `session`, `tool_use_id` | the day, the session and the helper call's id (empty for the session itself) |
+| `call` | `session` or `helper`; `agent_type` names a helper's agent |
+| `ask_source` | where the ask came from: `ledger` (the route ledger's ask row), `launch` (the launch line), `call` (the call's own model and effort), `pin` (the agent definition's pin), or `none` |
+| `route_id` | the 12-hex route id, or `none` |
+| `rule`, `asked_model`, `asked_effort` | the ledger row's rule and the asked model and effort, when known |
+| `effective_model`, `effective_effort` | what the transcript shows ran |
+| `drift` | `none`, `model`, `effort`, `both`, `unasked` or `unknown`; a call that cannot be joined to its transcript is `unknown`, never no drift |
+| `calls`, `calls_over_100k` | read by the cost page when present; the collector does not write them yet |
+
+**The route ledger** is `route-ledger.jsonl` beside `records.jsonl` (override with `HIMMEL_ROUTE_LEDGER`). It is append-only,
+one JSON object per line, keyed by `event`: `ask`, `step`, `t3-launch`. Each carries the `route_id` and, where it applies, the
+`rule`, `authority`, the asked model, effort and kind, and the `time`. A launch whose `route_id` has no ledger row counts as
+no route; launches before the ledger's first row are baseline.
+
+**The launch line** (`launch-record.sh`) carries two route fields, both optional: `route_id=<12 hex>` and
+`asked_effort=<effort word>`. The collector joins the launch line to the ledger by `route_id`; the Cost page draws the result
+as a table per rule (asked, effective, drift and unknown counts), a steps-by-authority table and the count of launches with no route.
 
 ## Consumers
 

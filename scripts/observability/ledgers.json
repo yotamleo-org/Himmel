@@ -82,6 +82,19 @@
       "grandfathered": true
     },
     {
+      "id": "google-private-egress",
+      "default_path": "~/.himmel/google-private-egress.jsonl",
+      "override_env": "",
+      "writer": "scripts/lib/google-private-egress.mjs",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (audit trail)",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
+    },
+    {
       "id": "classifier-denials",
       "default_path": "~/.himmel/state/classifier-denials.jsonl",
       "override_env": "HIMMEL_CLASSIFIER_DENIALS_LOG",
@@ -119,6 +132,19 @@
       "schema_version": 1,
       "envelope": ["ts"],
       "grandfathered": true
+    },
+    {
+      "id": "retask-guard",
+      "default_path": "~/.himmel/state/retask-guard.log",
+      "override_env": "HIMMEL_RETASK_GUARD_LOG",
+      "writer": "scripts/hooks/guard-retask-channel.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
     },
     {
       "id": "cadence-alerts",
@@ -291,6 +317,21 @@
       "grandfathered": false
     },
     {
+      "id": "fast-local-gate",
+      "default_path": "~/.himmel/state/fast-local-gate.jsonl",
+      "override_env": "HIMMEL_FAST_LOCAL_TELEMETRY",
+      "writer": "scripts/cr/impacted-suites.sh",
+      "additional_writers": ["scripts/hooks/check-cr-before-push.sh"],
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "Fast-local check and pre-push gate verdicts, including unknown-phase observations from the push hook. gate_source records anchor or archive provenance."
+    },
+    {
       "id": "weekly-rollup",
       "default_path": "~/.himmel/state/rollup/weekly.jsonl",
       "override_env": "WEEKLY_ROLLUP_FILE",
@@ -424,6 +465,48 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "One final row per merge that touches a file the himmel collection indexes: merge, merged_at, first_in_at (null when the merge was still unconfirmed 24 hours after merged_at). Written by the post-merge tick's sampler; keyword-lag.py --report is the one reader and owns the share and its Wilson interval."
+    },
+    {
+      "id": "route",
+      "default_path": "~/.himmel/state/usage/route-ledger.jsonl",
+      "override_env": "HIMMEL_ROUTE_LEDGER",
+      "writer": "scripts/lanes/route.mjs",
+      "readers": ["scripts/lanes/route.mjs", "scripts/hooks/guard-subagent-model.sh"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One row per router answer that is recorded (ask, step, refusal, bypass), and one unchecked row the helper hook appends when the router cannot answer. kind repeats event. HIMMEL_USAGE_STORE moves the default folder."
+    },
+    {
+      "id": "route-grants",
+      "default_path": "~/.himmel/state/bypass-service/route-grants.log",
+      "override_env": "HIMMEL_ROUTE_GRANTS",
+      "writer": "scripts/station-ops/bypass-launchd.sh",
+      "readers": ["scripts/station-ops/bypass-launchd.sh", "scripts/lanes/route.mjs"],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
+    },
+    {
+      "id": "tmp-reap",
+      "default_path": "~/.himmel/tmp-reap.log",
+      "override_env": "TMP_REAP_CADENCE_LOG",
+      "writer": "scripts/luna/tmp-reap-cadence.sh",
+      "readers": ["scripts/luna/tmp-reap-cadence.sh"],
+      "format": "text",
+      "rotation": "overwritten by each run",
+      "retention": "last run only",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the status subcommand reads its last line. It is the cron redirect target, not an append stream."
     }
   ]
 }

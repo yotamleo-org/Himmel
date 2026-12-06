@@ -17,20 +17,11 @@ FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
 
-# The suite exercises the native ambient path by default even when invoked from
-# a live lane worker; the dedicated lane-config case below sets the variable back.
 unset CLAUDE_CONFIG_DIR
 
-# The default backend is the subscription (claude-cli); the API lane is an explicit
-# opt-in that fails closed without the lane env. The older cases below exercise the
-# shared flow through the API path (the stub stands in for the lane launcher), so
-# they run with CRYSTALLIZE_BACKEND=claude-api and the lane switched on; the
-# subscription cases further down unset both explicitly.
 export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_BACKEND=claude-api
 unset ANTHROPIC_API_KEY CRYSTALLIZE_MODEL
 
-# A launcher wrapper that records the lane env the crystallizer hands over, then
-# runs the claude stub; the stub itself is shared with other suites.
 LANE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-lane.XXXXXX")" || exit 1
 trap 'rm -rf "$LANE_DIR"' EXIT
 LANE_STUB="$LANE_DIR/lane-stub.sh"
@@ -42,7 +33,6 @@ EOF
 chmod +x "$LANE_STUB"
 
 write_note() {
-    # $1 = path
     cat > "$1" <<'EOF'
 ---
 date: 2026-06-20T08:00:00Z
@@ -94,10 +84,7 @@ EOF
 
 identity_lines() { grep -E '^(date|session_id|repo|branch|worktree|source):' "$1"; }
 
-# Flip a crystallized:false note to crystallized:true with an OLD timestamp, in
-# place (portable — no sed -i), so --refresh cases have an already-synthesized
-# note to re-consolidate. Mirrors the backfill suite's helper of the same shape.
-mark_crystallized() { # <note>
+mark_crystallized() {
     awk '
         /^crystallized: false$/ { print "crystallized: true"; next }
         /^crystallized_at:$/ { print "crystallized_at: 2026-01-01T00:00:00Z"; next }
@@ -105,7 +92,6 @@ mark_crystallized() { # <note>
     ' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
-# --- Case 0: a non-default CLAUDE_CONFIG_DIR no longer defers — the lane owns auth ---
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-note.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; MARK="$SB/marker.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -121,9 +107,6 @@ if grep -q '^crystallized: true$' "$NOTE"; then pass "lane-config: note crystall
 if ! grep -q 'crystallize-note: DEFERRED' "$STDERR_OUT" 2>/dev/null; then pass "lane-config: no deferral line"; else fail "lane-config: emitted a deferral line"; fi
 rm -rf "$SB"
 
-# --- Case L1: no model env — the crystallizer passes the chosen model ------------
-# The chosen model is the config's crystallize_model; the script's built-in default
-# must agree with it, so the hook (config -> env) and a bare backfill run price alike.
 CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
@@ -137,8 +120,7 @@ env CRYSTALLIZE_MODEL="env-switch-model" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MOD
 if grep -qxF 'arg=env-switch-model' "$ARGVD" 2>/dev/null; then pass "model: CRYSTALLIZE_MODEL still overrides the default"; else fail "model: CRYSTALLIZE_MODEL no longer reaches the launcher"; fi
 rm -rf "$SB"
 
-# --- Case L2: lane unset — refuse, never launch, note untouched, no fallback -----
-lane_refusal() { # <label> <env-assignments...>
+lane_refusal() {
     local label="$1"; shift
     local sb note tr mark err rc=0 before after
     sb="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-refusal.XXXXXX")" || exit 1
@@ -159,14 +141,9 @@ lane_refusal "lane-no-account" -u HIMMEL_API_ACCOUNT CRYSTALLIZE_BACKEND=claude-
 lane_refusal "lane-not-on" CRYSTALLIZE_BACKEND=claude-api HIMMEL_API_LANE=off
 lane_refusal "lane-bad-account" CRYSTALLIZE_BACKEND=claude-api HIMMEL_API_ACCOUNT=invalid
 lane_refusal "api-alias" -u HIMMEL_API_LANE CRYSTALLIZE_BACKEND=api
-# decision 525: only the himmel graph pass asks the API lane for auto; the crystallizer names an account
 lane_refusal "lane-auto-account" CRYSTALLIZE_BACKEND=claude-api HIMMEL_API_ACCOUNT=auto
 lane_refusal "lane-auto-implicit-backend" -u CRYSTALLIZE_BACKEND HIMMEL_API_ACCOUNT=auto
 
-# --- Case S: the subscription lane is the default backend -----------------------
-# No backend set, lane off, every API-key variable exported: the crystallizer runs
-# ONE `claude -p` through the stub, behind a PROCEED preflight, with no API-key
-# variable in its environment, and stamps the note.
 PF_PROCEED="$LANE_DIR/pf-proceed.sh"; PF_SKIP="$LANE_DIR/pf-skip.sh"
 printf '#!/usr/bin/env bash\necho "bank-preflight: noise on stderr" >&2\necho PROCEED\n' > "$PF_PROCEED"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown"\necho "SKIP: five_hour at 97"\n' > "$PF_SKIP"
@@ -181,7 +158,7 @@ exec "$STUB" "\$@"
 EOF
 chmod +x "$CLI_STUB"
 
-cli_run() { # <sb> <stub-mode> <preflight-cmd> <extra env-assignments...>; sets RC
+cli_run() {
     local sb="$1" mode="$2" pf="$3"; shift 3
     RC=0
     env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT \
@@ -193,15 +170,14 @@ cli_run() { # <sb> <stub-mode> <preflight-cmd> <extra env-assignments...>; sets 
         CRYSTALLIZE_NOW="2026-06-28T12:00:00Z" "$@" \
         bash "$CRYS" "$sb/vault/note.md" "$sb/t.jsonl" 2>"$sb/stderr.txt" || RC=$?
 }
-cli_setup() { # <sb>
+cli_setup() {
     mkdir -p "$1/vault"; write_note "$1/vault/note.md"; printf '{}\n' > "$1/t.jsonl"
 }
-cli_sandbox() { # sets SB to a fresh sandbox holding vault/note.md and t.jsonl
+cli_sandbox() {
     SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-cli.XXXXXX")" || exit 1
     cli_setup "$SB"
 }
 
-# (i) default backend, lane off: one claude call, no key variable, note stamped.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED"
 if [ "$RC" = "0" ]; then pass "cli-default: exits 0 with the API lane off"; else fail "cli-default: exit was $RC (the API-only refusal)"; fi
@@ -216,15 +192,11 @@ if grep -qxF 'arg=--output-format' "$SB/argv.txt" && grep -qxF 'arg=--max-budget
 if grep -qF "cwd=$(cd "$SB/vault" && pwd)" "$SB/argv.txt" 2>/dev/null; then pass "cli-default: cwd is the note's directory"; else fail "cli-default: cwd is not the note's directory"; fi
 rm -rf "$SB"
 
-# (i-b) the explicit alias and the lane env being ON still choose the subscription.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_BACKEND=cli HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 if [ "$RC" = "0" ] && grep -q '^crystallized: true$' "$SB/vault/note.md" && ! grep -Eq '^(ANTHROPIC_|LQ_API_KEY|CLAUDE_CODE_USE_|HIMMEL_API_KIND=)' "$SB/fullenv.txt"; then pass "cli-alias: CRYSTALLIZE_BACKEND=cli with the lane on stays on the subscription"; else fail "cli-alias: alias or lane-on path wrong"; fi
 rm -rf "$SB"
 
-# (i-c) isolation: the session markers, the plugin/config toggles and the API-lane variables of the
-# calling session never reach the claude child (it reads untrusted transcripts and runs from inside
-# a session), the OAuth token does, and no MCP server is loaded.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CLAUDECODE=1 AI_AGENT=x CLAUDE_PID=4242 CLAUDE_EFFORT=high CLAUDE_JOB_DIR=/tmp/j \
     CLAUDE_CODE_ENTRYPOINT=cli HIMMEL_API_KIND=bulk HIMMEL_API_TOOLS=Read CLAUDE_CODE_OAUTH_TOKEN=oauth-keep
@@ -233,17 +205,11 @@ if grep -qxF 'CLAUDE_CODE_OAUTH_TOKEN=oauth-keep' "$SB/fullenv.txt" 2>/dev/null;
 if grep -qxF 'arg=--strict-mcp-config' "$SB/argv.txt" 2>/dev/null; then pass "cli-isolation: argv carries --strict-mcp-config"; else fail "cli-isolation: argv missing --strict-mcp-config"; fi
 rm -rf "$SB"
 
-# (i-c2) a non-default CLAUDE_CONFIG_DIR does not defer the subscription path and does not reach
-# the child: the call must spend the same native bank the preflight just read, not another
-# directory's login.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CLAUDE_CONFIG_DIR="$SB/other-config"
 if [ "$RC" = "0" ] && [ -s "$SB/marker.txt" ] && [ -s "$SB/fullenv.txt" ] && ! grep -q '^CLAUDE_CONFIG_DIR=' "$SB/fullenv.txt"; then pass "cli-config-dir: a non-default CLAUDE_CONFIG_DIR runs but never reaches claude"; else fail "cli-config-dir: rc=$RC or the variable reached claude"; fi
 rm -rf "$SB"
 
-# (i-d) the refusal branch: a pin that leaves an API-key variable behind refuses the launch, runs
-# claude never, leaves the note untouched, says why on stderr and leaks no scratch file. The pin
-# library is replaced by a no-op in a copied tree so the survival is real.
 cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
@@ -258,7 +224,6 @@ if [ "$RC" = "0" ] && [ ! -s "$SB/marker.txt" ] && grep -q '^crystallized: false
 if ! ls "$SB/tmp"/crystallize-cli.* >/dev/null 2>&1; then pass "cli-pin-refusal: no scratch file left behind"; else fail "cli-pin-refusal: a crystallize-cli scratch file leaked"; fi
 rm -rf "$SB"
 
-# (ii) preflight not PROCEED: no claude call, note untouched, exit 0, quiet.
 cli_sandbox
 SHA_BEFORE="$( { sha256sum "$SB/vault/note.md" 2>/dev/null || shasum -a 256 "$SB/vault/note.md"; } | awk '{print $1}')"
 cli_run "$SB" success "$PF_SKIP"
@@ -268,13 +233,11 @@ if [ ! -s "$SB/marker.txt" ]; then pass "cli-skip: claude never called"; else fa
 if [ "$SHA_BEFORE" = "$SHA_AFTER" ] && grep -q '^crystallized: false$' "$SB/vault/note.md"; then pass "cli-skip: note untouched"; else fail "cli-skip: note changed"; fi
 rm -rf "$SB"
 
-# (iii) CRYSTALLIZE_BACKEND=claude-api with the lane off still refuses, exit 2, runs nothing.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_BACKEND=claude-api
 if [ "$RC" = "2" ] && [ ! -s "$SB/marker.txt" ] && grep -q '^crystallized: false$' "$SB/vault/note.md"; then pass "cli-api-optin: claude-api with the lane off exits 2 and runs nothing"; else fail "cli-api-optin: rc=$RC marker/note wrong"; fi
 rm -rf "$SB"
 
-# (iv) an unknown backend value fails closed, exit 2, runs nothing (ollama is not a crystallizer backend).
 for BAD in bogus ollama; do
     cli_sandbox
     cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_BACKEND="$BAD"
@@ -282,21 +245,16 @@ for BAD in bogus ollama; do
     rm -rf "$SB"
 done
 
-# (v) the stub exits non-zero leaving the note unchanged: the flag stays false.
 cli_sandbox
 cli_run "$SB" fail "$PF_PROCEED"
 if [ "$RC" = "0" ] && [ -s "$SB/marker.txt" ] && grep -q '^crystallized: false$' "$SB/vault/note.md"; then pass "cli-fail: non-zero claude leaves crystallized: false, exit 0"; else fail "cli-fail: rc=$RC or flag wrong"; fi
 rm -rf "$SB"
 
-# (vi) no claude binary on the cli path: quiet exit 0, note untouched.
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_CLAUDE_BIN="$SB/does-not-exist" PATH="/usr/bin:/bin"
 if [ "$RC" = "0" ] && grep -q '^crystallized: false$' "$SB/vault/note.md"; then pass "cli-no-claude: missing binary exits 0, note untouched"; else fail "cli-no-claude: rc=$RC"; fi
 rm -rf "$SB"
 
-# (vii) backend rule: an explicit CRYSTALLIZE_BACKEND wins, else lane on means the API path,
-# else the subscription. A lane-on session with no explicit backend keeps the API path (the
-# preflight stub says SKIP, so the cli path would leave the note untouched).
 cli_sandbox
 RC=0
 env -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_CLAUDE_BIN="$LANE_STUB" STUB_MODE=success \
@@ -305,7 +263,6 @@ env -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_C
 if [ "$RC" = "0" ] && grep -qxF 'HIMMEL_API_KIND=bulk' "$SB/lane.txt" 2>/dev/null && grep -q '^crystallized: true$' "$SB/vault/note.md"; then pass "backend-rule: lane on and no explicit backend keeps the API path"; else fail "backend-rule: lane-on session left the API path (rc=$RC)"; fi
 rm -rf "$SB"
 
-# (vii-c) a named account C (the third API account) runs the lane launcher.
 cli_sandbox
 RC=0
 env -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=C CRYSTALLIZE_CLAUDE_BIN="$LANE_STUB" STUB_MODE=success \
@@ -314,7 +271,6 @@ env -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=C CRYSTALLIZE_C
 if [ "$RC" = "0" ] && grep -qxF 'HIMMEL_API_KIND=bulk' "$SB/lane.txt" 2>/dev/null && grep -q '^crystallized: true$' "$SB/vault/note.md"; then pass "backend-rule: account C runs the lane launcher"; else fail "backend-rule: account C did not run the launcher (rc=$RC)"; fi
 rm -rf "$SB"
 
-# (viii) the preflight is pinned to the native bank, whatever lane the session runs in.
 PF_DUMP="$LANE_DIR/pf-dump.sh"
 cat > "$PF_DUMP" <<'EOF'
 #!/usr/bin/env bash
@@ -333,7 +289,6 @@ if grep -qxF 'WORKER_SESSION_LANE=<unset>' "$SB/pf.txt" 2>/dev/null; then pass "
 if grep -Eq '^CADENCE_USAGE_WORKER=.+' "$SB/pf.txt" 2>/dev/null && ! grep -qxF 'CADENCE_USAGE_WORKER=<unset>' "$SB/pf.txt"; then pass "cli-preflight: CADENCE_USAGE_WORKER set"; else fail "cli-preflight: CADENCE_USAGE_WORKER not set"; fi
 rm -rf "$SB"
 
-# (ix) an empty preflight and a non-PROCEED token (BANK-STALE) are quiet skips: no call, note untouched.
 PF_EMPTY="$LANE_DIR/pf-empty.sh"; PF_STALE="$LANE_DIR/pf-stale.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PF_EMPTY"
 printf '#!/usr/bin/env bash\necho BANK-STALE\n' > "$PF_STALE"
@@ -345,7 +300,6 @@ for PFX in "$PF_EMPTY" "$PF_STALE"; do
     rm -rf "$SB"
 done
 
-# (x) a crash is not silent: the exit code and an is_error result reach stderr; a clean run adds no line.
 cli_sandbox
 cli_run "$SB" fail "$PF_PROCEED"
 if grep -q 'crystallize-note: claude exited rc=7' "$SB/stderr.txt"; then pass "cli-crash: a non-zero claude exit is reported with its code"; else fail "cli-crash: non-zero exit not reported"; fi
@@ -359,7 +313,6 @@ cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_STUB_STDOUT='{"type":"result","i
 if ! grep -q 'crystallize-note: claude' "$SB/stderr.txt"; then pass "cli-crash: a clean run reports nothing"; else fail "cli-crash: a clean run printed an error line"; fi
 rm -rf "$SB"
 
-# (xi) a hung claude is killed at the deadline, the note stays untouched.
 if command -v timeout >/dev/null 2>&1; then
     cli_sandbox
     T0=$SECONDS
@@ -370,7 +323,6 @@ else
     echo "SKIP: cli-deadline (no timeout binary)"
 fi
 
-# (xii) the grant, model and budget the subscription call carries.
 argv_val() { awk -v f="arg=$2" '/^arg=/{if (prev==f) print substr($0,5); prev=$0}' "$1"; }
 cli_sandbox
 cli_run "$SB" success "$PF_PROCEED" CRYSTALLIZE_MODEL=row-model CRYSTALLIZE_MAX_BUDGET_USD=0.37
@@ -379,14 +331,11 @@ if [ "$(argv_val "$SB/argv.txt" --model)" = "row-model" ]; then pass "cli-argv: 
 if [ "$(argv_val "$SB/argv.txt" --max-budget-usd)" = "0.37" ]; then pass "cli-argv: --max-budget-usd is CRYSTALLIZE_MAX_BUDGET_USD"; else fail "cli-argv: budget is '$(argv_val "$SB/argv.txt" --max-budget-usd)'"; fi
 rm -rf "$SB"
 
-# --- Case 1: success — sections filled, crystallized true, identity preserved --
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
 ID_BEFORE="$(identity_lines "$NOTE")"
 ENVD="$SB/env.txt"
-# CRYSTALLIZE_NOW pins the stamp time so the assertion below is deterministic
-# (the script — not the stub — now owns the flag + timestamp).
 env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ENV_DUMP="$ENVD" \
     CRYSTALLIZE_NOW="2026-06-28T12:00:00Z" \
@@ -399,7 +348,6 @@ if grep -q '^CLAUDE_END_SESSION_WIKI=0$' "$ENVD" 2>/dev/null; then pass "recursi
 if grep -q '^HIMMEL_WHERE_ARE_WE=0$' "$ENVD" 2>/dev/null; then pass "recursion-guard: HIMMEL_WHERE_ARE_WE=0 exported (fold-in)"; else fail "recursion-guard: where-are-we env not set"; fi
 rm -rf "$SB"
 
-# --- Case 2: fail — note unchanged, crystallized stays false -----------------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -410,7 +358,6 @@ if [ "$SHA_BEFORE" = "$SHA_AFTER" ]; then pass "fail: note byte-unchanged"; else
 if grep -q '^crystallized: false$' "$NOTE"; then pass "fail: crystallized stays false"; else fail "fail: crystallized wrongly changed"; fi
 rm -rf "$SB"
 
-# --- Case 3: noop — note unchanged -------------------------------------------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -420,11 +367,9 @@ SHA_AFTER="$( { sha256sum "$NOTE" 2>/dev/null || shasum -a 256 "$NOTE"; } | awk 
 if [ "$SHA_BEFORE" = "$SHA_AFTER" ]; then pass "noop: note byte-unchanged"; else fail "noop: note modified on no-op"; fi
 rm -rf "$SB"
 
-# --- Case 5: concurrency cap — over cap, no spawn (T2.7) ----------------------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; PIDS="$SB/pids"; MARK="$SB/marker.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"; mkdir -p "$PIDS"
-# Seed >= MAX (2) live pidfiles using THIS test's own pid (kill -0 succeeds).
 printf '%s' "$$" > "$PIDS/a.pid"; printf '%s' "$$" > "$PIDS/b.pid"
 env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$PIDS" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_MAX_CONCURRENCY=2 \
@@ -433,11 +378,6 @@ if [ ! -s "$MARK" ]; then pass "cap: no claude spawned when at/over cap"; else f
 if grep -q '^crystallized: false$' "$NOTE"; then pass "cap: note stays crystallized: false"; else fail "cap: note wrongly crystallized"; fi
 rm -rf "$SB"
 
-# --- Case 6: detach survival — child outlives a process-group kill (T2.5) -----
-# The `slow` stub sleeps 1s BEFORE touching its marker. We launch the crystallizer
-# detached (setsid / double-fork) inside a subshell, kill that subshell's process
-# group well within the 1s window, then wait past it: a surviving (truly detached)
-# child still writes the marker; a child that died with the group does not.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; MARK="$SB/marker.txt"; PIDS="$SB/pids"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -452,21 +392,12 @@ write_note "$NOTE"; printf '{}\n' > "$TR"
 ) &
 subpid=$!
 sleep 0.3
-# Kill the launching subshell's process group (negative pid) — within the slow
-# stub's 1s pre-marker window.
 kill -- "-${subpid}" 2>/dev/null || kill "$subpid" 2>/dev/null || true
 if [ -s "$MARK" ]; then fail "detach: marker already present before window (test invalid)"; fi
 i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "detach: crystallizer survived the process-group kill"; else fail "detach: child died with the hook's process group"; fi
 rm -rf "$SB"
 
-# --- Case 7: workspace guard — the spawn puts the note-dir in the workspace -----
-# The real-claude no-op was an OUT-OF-WORKSPACE edit (cwd=himmel,
-# note in vault) that acceptEdits could not auto-approve. This hermetic guard
-# asserts the fix shape directly from the spawned argv/cwd dump: the run's cwd is
-# the note's directory, and the launch is the API lane's: the lane allows no
-# --add-dir or --settings, so the transcript is read through the granted Read tool
-# and the only tools are Read and Edit, a bounded budget, an explicit permission mode.
 SB="$(mktemp -d)"
 mkdir -p "$SB/vault/sessions" "$SB/proj"
 NOTE="$SB/vault/sessions/note.md"; TR="$SB/proj/t.jsonl"
@@ -483,13 +414,9 @@ if grep -qxF 'HIMMEL_API_TOOLS=Read,Edit' "$LANED" 2>/dev/null; then pass "lane:
 if grep -qxF 'HIMMEL_API_KIND=bulk' "$LANED" 2>/dev/null; then pass "lane: run kind is bulk"; else fail "lane: run kind is not bulk"; fi
 BUDGET="$(awk '/^arg=/{if (prev=="arg=--max-budget-usd") print substr($0,5); prev=$0}' "$ARGVD")"
 if grep -Eq '^[0-9]+(\.[0-9]+)?$' <<< "$BUDGET"; then pass "lane: bounded --max-budget-usd ($BUDGET)"; else fail "lane: no numeric --max-budget-usd"; fi
-# acceptEdits must survive — it's what auto-approves the in-workspace note edit.
 if grep -qxF 'arg=acceptEdits' "$ARGVD" 2>/dev/null; then pass "workspace: --permission-mode acceptEdits passed"; else fail "workspace: acceptEdits not passed (out-of-workspace edit would prompt)"; fi
 rm -rf "$SB"
 
-# --- Case 8: edit-confirmed flag — no body change => crystallized stays false ---
-# T1d: the script owns the flag from the body diff. A noop run (claude wrote
-# nothing) must leave crystallized:false; a real body change must flip it (Case 1).
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -499,9 +426,6 @@ if grep -q '^crystallized: false$' "$NOTE"; then pass "edit-confirmed: noop leav
 if grep -q '^crystallized_at:$' "$NOTE"; then pass "edit-confirmed: noop leaves crystallized_at empty"; else fail "edit-confirmed: noop wrongly stamped crystallized_at"; fi
 rm -rf "$SB"
 
-# --- Case R1: rules injection — rules file content reaches the claude prompt ---
-# The stub records the spawn's argv (incl. the prompt) to CRYSTALLIZE_ARGV_DUMP;
-# the prompt is one argv entry, so the rules content appears verbatim there.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; RULES="$SB/rules.txt"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -511,13 +435,10 @@ env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_RULES_FILE="$RULES" bash "$CRYS" "$NOTE" "$TR"
 if grep -qF 'PREFER_ACTIVE_VOICE_MARKER' "$ARGVD" 2>/dev/null; then pass "rules: rules content reaches the claude prompt"; else fail "rules: rules content not in prompt"; fi
 if grep -qF 'begin operator rules' "$ARGVD" 2>/dev/null; then pass "rules: delimited operator-rules block present"; else fail "rules: no operator-rules delimiter"; fi
-# Lesson-provenance prompt pin: a heredoc-escaping break must not
-# silently drop the ## Lessons instruction block from the spawned prompt.
 if grep -qF '## Lessons' "$ARGVD" 2>/dev/null; then pass "lessons: ## Lessons instruction present in prompt"; else fail "lessons: ## Lessons instruction missing from prompt"; fi
 if grep -qF 'validate-lesson.mjs --capture' "$ARGVD" 2>/dev/null; then pass "lessons: validate-lesson.mjs --capture pointer present in prompt"; else fail "lessons: validator pointer missing from prompt"; fi
 rm -rf "$SB"
 
-# --- Case R2: missing/unreadable rules file — run proceeds, no rules block ------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -528,7 +449,6 @@ if grep -q '^crystallized: true$' "$NOTE"; then pass "rules(missing): run still 
 if ! grep -qF 'begin operator rules' "$ARGVD" 2>/dev/null; then pass "rules(missing): no rules block in prompt"; else fail "rules(missing): rules block wrongly present"; fi
 rm -rf "$SB"
 
-# --- Case R3: env CRYSTALLIZE_RULES_FILE beats the 3rd positional arg -----------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 RULES_ENV="$SB/env-rules.txt"; RULES_POS="$SB/pos-rules.txt"
@@ -542,10 +462,6 @@ if grep -qF 'ENV_RULES_MARKER' "$ARGVD" 2>/dev/null; then pass "rules(precedence
 if ! grep -qF 'POSITIONAL_RULES_MARKER' "$ARGVD" 2>/dev/null; then pass "rules(precedence): positional arg ignored when env set"; else fail "rules(precedence): positional wrongly used over env"; fi
 rm -rf "$SB"
 
-# --- Case R4: refresh bypasses crystallized:true and re-stamps on a real change -
-# An already-crystallized note (crystallized:true + an OLD crystallized_at) would
-# early-exit without refresh; with CRYSTALLIZE_REFRESH=1 + a real body change
-# (stub rewrites Summary) it must stay true and re-stamp crystallized_at.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -558,7 +474,6 @@ if grep -q '_Crystallized by stub' "$NOTE"; then pass "refresh: Summary re-conso
 if grep -q '^crystallized_at: 2026-06-30T09:00:00Z$' "$NOTE"; then pass "refresh: crystallized_at re-stamped on a real change"; else fail "refresh: crystallized_at not re-stamped"; fi
 rm -rf "$SB"
 
-# --- Case R5: no-op refresh leaves the note byte-identical, no re-stamp ---------
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -572,11 +487,6 @@ if [ "$SHA_BEFORE" = "$SHA_AFTER" ]; then pass "refresh(noop): note byte-identic
 if grep -q '^crystallized_at: 2026-01-01T00:00:00Z$' "$NOTE"; then pass "refresh(noop): crystallized_at NOT re-stamped"; else fail "refresh(noop): crystallized_at wrongly changed"; fi
 rm -rf "$SB"
 
-# --- Case R6: corrupting refresh — result rolled back, nothing re-stamped -------
-# A half-applied edit (quota kill / permission-EOF: the `corrupt` stub truncates
-# the note, losing frontmatter + sections) changes the hash, but the refresh
-# validator must REJECT it: restore the pre-run snapshot (byte-identical note),
-# keep the OLD crystallized_at, and leave no snapshot temp file behind.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -592,9 +502,6 @@ if grep -q '^crystallized: true$' "$NOTE"; then pass "refresh(corrupt): crystall
 if [ -z "$(find "$SB" -name '*.snap.*' 2>/dev/null)" ]; then pass "refresh(corrupt): no snapshot temp left behind"; else fail "refresh(corrupt): snapshot temp leaked"; fi
 rm -rf "$SB"
 
-# --- Case R7: 3rd positional rules arg ALONE (env unset) reaches the prompt -----
-# R3 proves env beats positional; this proves the positional fallback works on its
-# own when CRYSTALLIZE_RULES_FILE is unset.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; RULES="$SB/pos-only-rules.txt"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -606,9 +513,6 @@ if grep -qF 'POSITIONAL_ONLY_RULES_MARKER' "$ARGVD" 2>/dev/null; then pass "rule
 if grep -qF 'begin operator rules' "$ARGVD" 2>/dev/null; then pass "rules(positional): delimited operator-rules block present"; else fail "rules(positional): no operator-rules delimiter"; fi
 rm -rf "$SB"
 
-# --- Case R8: existing but EMPTY rules file — no rules block, run still proceeds -
-# The empty-content guard ([ -n "$_rules_content" ]) must skip the block for a
-# zero-byte rules file while the crystallize run itself proceeds normally.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; RULES="$SB/empty-rules.txt"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -620,10 +524,6 @@ if ! grep -qF 'begin operator rules' "$ARGVD" 2>/dev/null; then pass "rules(empt
 if grep -q '^crystallized: true$' "$NOTE"; then pass "rules(empty): run still proceeds normally"; else fail "rules(empty): run did not proceed"; fi
 rm -rf "$SB"
 
-# --- Case R9: whitespace-only rules file — parity test (bash vs ps1 divergence) --
-# bash `$(cat file)` strips trailing newline; PS `Get-Content -Raw`
-# keeps it. A file with ONLY a newline must NOT append a rules block in BOTH.
-# This tests the trimmed check for parity.
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; RULES="$SB/ws-only-rules.txt"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -635,17 +535,11 @@ if ! grep -qF 'begin operator rules' "$ARGVD" 2>/dev/null; then pass "rules(ws-o
 if grep -q '^crystallized: true$' "$NOTE"; then pass "rules(ws-only): run still proceeds normally"; else fail "rules(ws-only): run did not proceed"; fi
 rm -rf "$SB"
 
-# --- Case 9: real-claude smoke (OPT-IN: CRYSTALLIZE_REAL_CLAUDE=1) --------------
-# The whole point is that the STUB hides the real-claude no-op.
-# This case runs the genuine `claude` across the himmel-cwd -> vault-note boundary
-# and proves a real edit lands + the flag flips. Skipped by default (billing /
-# no claude in CI); run manually with CRYSTALLIZE_REAL_CLAUDE=1.
 if [ "${CRYSTALLIZE_REAL_CLAUDE:-0}" = "1" ] && command -v claude >/dev/null 2>&1; then
     SB="$(mktemp -d)"
     mkdir -p "$SB/vault/sessions" "$SB/proj"
     NOTE="$SB/vault/sessions/note.md"; TR="$SB/proj/t.jsonl"
     write_note "$NOTE"
-    # A minimal but content-bearing transcript so the model has something to distil.
     printf '%s\n' '{"type":"user","message":{"role":"user","content":"Fix the parser bug in foo.c"},"timestamp":"2026-06-20T08:00:00Z"}' > "$TR"
     printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fixed the off-by-one in the parser and added a regression test."}]},"timestamp":"2026-06-20T08:05:00Z"}' >> "$TR"
     SHA_BEFORE="$( { sha256sum "$NOTE" 2>/dev/null || shasum -a 256 "$NOTE"; } | awk '{print $1}')"

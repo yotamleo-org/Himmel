@@ -19,19 +19,17 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/test-check-flags.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 TODAY=2026-10-26
 
-# tree <name>: a fixture repo with one registered, read, unexpired flag
 tree() {
     local t="$WORK/$1"
     rm -rf "$t"; mkdir -p "$t/scripts/lib" "$t/scripts/ci" "$t/scripts/handover/chief-kit" "$t/scripts/hooks" "$t/scripts/cr"
-    printf '# registry\nalpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
+    printf '# registry\nalpha\toff\tfeature\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
     printf '#!/usr/bin/env bash\nif himmel_flag alpha; then echo on; fi\n' > "$t/scripts/handover/chief-kit/user.sh"
     printf '^scripts/lib/\n^scripts/ci/\n^scripts/trusted/\n' > "$t/scripts/ci/ci-trust-paths.txt"
     printf '^scripts/hooks/lib/\n' > "$t/scripts/ci/ci-trust-paths-core.txt"
     printf '%s' "$t"
 }
-# run <tree> -> rc on stdout line 1, output after
 run() { bash "$SUT" --root "$1" --today "$TODAY" > "$WORK/out" 2>&1; echo $?; }
-expect_rc() { # <label> <tree> <rc> [needle]
+expect_rc() {
     local rc; rc="$(run "$2")"
     if [ "$rc" != "$3" ]; then fail "$1 (want rc $3, got $rc: $(head -3 "$WORK/out" | tr '\n' '|'))"; return; fi
     if [ -n "${4:-}" ] && ! grep -qF "$4" "$WORK/out"; then fail "$1 (output lacks '$4': $(head -3 "$WORK/out" | tr '\n' '|'))"; return; fi
@@ -80,21 +78,20 @@ else
 fi
 
 t="$(tree expired)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-25\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-25\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "an expired row fails" "$t" 1 "expired: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-26\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-26\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a row expiring today still passes" "$t" 0
 
-# the expiry warning: three days or fewer left prints a WARN and still exits 0
 t="$(tree expiring)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-28\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-28\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 2 days warns and passes" "$t" 0 "WARN flag alpha expires 2026-10-28 (in 2 days)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-02\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-02\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring across a month end in 7 days does not warn" "$t" 0
 grep -q WARN "$WORK/out"; case $? in 1) pass "a flag 7 days out prints no WARN" ;; *) fail "a flag 7 days out must not warn" ;; esac
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 3 days warns" "$t" 0 "WARN flag alpha expires 2026-10-29 (in 3 days)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-10-30\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-10-30\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a flag expiring in 4 days passes" "$t" 0
 grep -q WARN "$WORK/out"; case $? in 1) pass "a flag 4 days out prints no WARN" ;; *) fail "a flag 4 days out must not warn" ;; esac
 
@@ -138,7 +135,6 @@ t="$(tree gate-mfc)"
 printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/merge-forward-check.sh"
 expect_rc "a read in merge-forward-check.sh fails" "$t" 1 "forbidden: alpha read in scripts/handover/merge-forward-check.sh"
 
-# one level down: a gate that execs or sources a helper by a literal path inherits the helper's reads
 t="$(tree gate-exec)"
 printf '#!/usr/bin/env bash\nSCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\nexec bash "$SCRIPT_DIR/chief-kit/user.sh" "$@"\n' > "$t/scripts/handover/merge-forward-check.sh"
 expect_rc "a gate that execs a helper reading a flag fails" "$t" 1 "forbidden: alpha read in scripts/handover/chief-kit/user.sh (reached from scripts/handover/merge-forward-check.sh)"
@@ -152,21 +148,17 @@ expect_rc "a variable-rooted path is followed against the root too" "$t" 1 "forb
 printf '#!/usr/bin/env bash\necho "see scripts/handover/chief-kit/user.sh"\n' > "$t/scripts/cr/gate.sh"
 expect_rc "a gate that only names the helper is clean" "$t" 0
 
-# a settings.json `Bash(...:*)` allow row is a permission, not a source or exec reach
 t="$(tree allowrow)"
 printf '^\\.claude/settings\\.json$\n' >> "$t/scripts/ci/ci-trust-paths.txt"
 mkdir -p "$t/.claude"
 printf '{\n  "permissions": {\n    "allow": [\n      "Bash(bash scripts/handover/chief-kit/user.sh:*)",\n      "Bash(bash scripts/handover/chief-kit/other.sh:*)"\n    ]\n  }\n}\n' > "$t/.claude/settings.json"
 expect_rc "a helper that only a settings.json allow row names may read a flag" "$t" 0
-# the same file's hook command is a real exec: its helper still fails, the allow-row-only one does not
 printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/chief-kit/other.sh"
 printf '{\n  "hooks": {\n    "command": "cd . && bash scripts/handover/chief-kit/other.sh"\n  },\n  "permissions": {\n    "allow": [\n      "Bash(bash scripts/handover/chief-kit/user.sh:*)"\n    ]\n  }\n}\n' > "$t/.claude/settings.json"
 expect_rc "a settings.json hook command that execs a flag-reading helper still fails" "$t" 1 "forbidden: alpha read in scripts/handover/chief-kit/other.sh (reached from .claude/settings.json)"
 grep -q 'user.sh (reached' "$WORK/out"; case $? in 1) pass "the allow-row-only helper is not reported" ;; *) fail "the allow-row-only helper must not be reported" ;; esac
-# a gate script that execs a helper still fails with an allow row for that helper present
 printf '#!/usr/bin/env bash\nexec bash scripts/handover/chief-kit/user.sh\n' > "$t/scripts/cr/gate.sh"
 expect_rc "a gate script that execs the helper still fails when an allow row names it too" "$t" 1 "forbidden: alpha read in scripts/handover/chief-kit/user.sh (reached from scripts/cr/gate.sh)"
-# a flag read inside settings.json itself (a trust path) still fails
 t="$(tree allowrow-read)"
 printf '^\\.claude/settings\\.json$\n' >> "$t/scripts/ci/ci-trust-paths.txt"
 mkdir -p "$t/.claude"
@@ -212,28 +204,24 @@ fi
 chmod 600 "$t/scripts/hooks/hidden.sh"
 
 t="$(tree malformed)"
-printf 'alpha\toff\tfeature\tT-1\tT-2\tsoon\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\tsoon\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a malformed expiry date fails" "$t" 1 "malformed: alpha"
-printf 'alpha\tmaybe\tfeature\tT-1\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\tmaybe\tfeature\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a default other than on or off fails" "$t" 1 "malformed: alpha"
 printf 'alpha\toff\tfeature\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a short row fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta\nalpha\toff\tfeature\tT-1\tT-2\t2026-11-09\tb\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-09\ta\nalpha\toff\tfeature\t2026-11-09\tb\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a duplicate name fails" "$t" 1 "duplicate: alpha"
 
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-11-09\ta\textra\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-11-09\ta\textra\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "a row with more than seven columns fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\t\tT-2\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
-expect_rc "an empty owner fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\t\t2026-11-09\ta flag\n' > "$t/scripts/lib/flags.tsv"
-expect_rc "an empty removal ticket fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-99-99\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-99-99\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "an impossible expiry date fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2026-04-31\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2026-04-31\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "April 31 fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2027-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2027-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "February 29 of a common year fails" "$t" 1 "malformed: alpha"
-printf 'alpha\toff\tfeature\tT-1\tT-2\t2028-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
+printf 'alpha\toff\tfeature\t2028-02-29\ta flag\n' > "$t/scripts/lib/flags.tsv"
 expect_rc "February 29 of a leap year passes" "$t" 0
 
 t="$(tree noregistry)"
@@ -243,7 +231,6 @@ expect_rc "a missing registry is a usage error (rc 2)" "$t" 2 "registry"
 bash "$SUT" --bogus > "$WORK/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "an unknown option is rc 2" || fail "an unknown option gave rc $rc"
 
-# the shipped tree passes its own check (today's date, the real registry and code)
 ROOT="$(cd "$HERE/../.." && pwd)"
 bash "$SUT" --root "$ROOT" > "$WORK/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && pass "the shipped tree passes check-flags.sh" || fail "the shipped tree fails: $(head -5 "$WORK/out" | tr '\n' '|')"

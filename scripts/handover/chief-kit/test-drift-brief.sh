@@ -13,6 +13,9 @@ GEN="$HERE/drift-brief.py"
 LINT="$HERE/brief-lint.sh"
 
 mkdir -p "$W/repo/scripts/upstreams"
+gold_primary="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"
+gold_primary="${gold_primary%/.git}"
+WT="$gold_primary/.claude/worktrees/drift-brief-test-wt"
 export DRIFT_NOW=2026-11-24T12:00Z
 
 cat > "$W/drift-gh" <<'STUB'
@@ -112,7 +115,7 @@ mkdir -p "$W/bucket" "$W/wt"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 mkdir -p "$HANDOVER_DIR"
 brief_out="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-    --out "$W/bucket" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24)"
+    --out "$W/bucket" --worktree "$WT" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24)"
 brief="$(printf '%s\n' "$brief_out" | tail -n 1)"
 [ -f "$brief" ] && pass 'the generator writes a brief into the bucket and prints its path' || fail "no brief at '$brief'"
 drift_tok="$(tr '`' '\n' < "$brief" | grep '^D-D1-' | head -n 1)"
@@ -126,16 +129,14 @@ contains 'the brief lets an oxlint row edit its hook pin files' "$(grep '^> \*\*
 brief_before="$(cat "$brief" 2>/dev/null)"
 again_rc=0
 python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-    --out "$W/bucket" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 >/dev/null 2>&1 || again_rc=$?
+    --out "$W/bucket" --worktree "$WT" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 >/dev/null 2>&1 || again_rc=$?
 [ "$again_rc" -eq 1 ] && pass 'a repeated brief for the same worker and day exits 1' || fail "a repeated brief exited $again_rc"
 same 'a repeated brief leaves the existing brief unchanged' "$(cat "$brief" 2>/dev/null)" "$brief_before"
 lint_err="$(bash "$LINT" "$brief" 2>&1)" && pass 'the generated brief passes brief-lint.sh' || fail "brief-lint refused the generated brief: $lint_err"
 
-gold_primary="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"
-gold_primary="${gold_primary%/.git}"
 plain="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-    --out "$W/bucket-b4" --worktree /wt --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 | tail -n 1)"
-plain_diff="$(sed -E -e 's/D-D1-[0-9a-f]{8}/D-D1-TOKEN/g' -e "s#$gold_primary#__PRIMARY__#g" \
+    --out "$W/bucket-b4" --worktree "$WT" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 | tail -n 1)"
+plain_diff="$(sed -E -e 's/D-D1-[0-9a-f]{8}/D-D1-TOKEN/g' -e "s#$WT#/wt#g" -e "s#$gold_primary#__PRIMARY__#g" \
     -e 's# -R [A-Za-z0-9._-]+/[A-Za-z0-9._-]+##g' "$plain" | diff "$HERE/fixtures/drift-brief-plain.golden" - 2>&1)"
 same 'B4: a plain drift brief equals the golden' "$plain_diff" ''
 
@@ -154,7 +155,7 @@ comb() {
     comb_dir="$W/comb-$comb_n"
     comb_rc=0
     comb_brief="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-        --out "$comb_dir" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 \
+        --out "$comb_dir" --worktree "$WT" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 \
         --dependabot-prs "$list" --prs-file "$W/prs.json" "$@" 2> "$W/comb.err" | tail -n 1)" || comb_rc=$?
     comb_err="$(cat "$W/comb.err")"
     comb_text="$(cat "$comb_brief" 2>/dev/null)"
@@ -165,7 +166,7 @@ writes_of() { line_of '> **Writes:**'; }
 
 mkdir -p "$W/lint-mirror" "$W/lint-stub"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$W/lint-mirror/.cursor.json"
-printf -- '---\nkey: "HIMMEL-1"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# HIMMEL-1: t\n' > "$W/lint-mirror/HIMMEL-1.md"
+printf -- '---\nkey: "ACME-1"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# ACME-1: t\n' > "$W/lint-mirror/ACME-1.md"
 cat > "$W/lint-stub/index.js" <<'STUBEOF'
 const fs = require('fs');
 const a = process.argv.slice(2);
@@ -184,25 +185,25 @@ keyed_lint() { LINT_STUB_LOG="$W/lint.log" BRIEF_LINT_MIRROR="$W/lint-mirror" BR
 
 TRIAGE=marketplace/plugins/obsidian-triage/tools/requirements.txt
 {
-    mk_pr 11 'chore(deps): [HIMMEL-7588]: Bump pyyaml from 6.0.3 to 6.0.4' '' "$TRIAGE"
+    mk_pr 11 'chore(deps): [ACME-7588]: Bump pyyaml from 6.0.3 to 6.0.4' '' "$TRIAGE"
     mk_pr 12 'Bump certifi from 1.0 to 1.1' '' marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt
     mk_pr 13 'Bump av from 1.0 to 1.1' '' marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt
 } | prs_file
 mk_holds 2026-11-25T08:00Z
 mk_body "$ROW_TASTE
 $ROW_STATION" ''
-comb '#11,#12' --key HIMMEL-1
+comb '#11,#12' --key ACME-1
 same 'B1: a combined brief is written' "$comb_rc" '0'
-case "$comb_brief" in */HIMMEL-1-D1-dependabot-drift-4470-2026-11-24.md) pass 'B1: the doc stem names the combined drift leg' ;; *) fail "B1: stem '$comb_brief' ($comb_err)" ;; esac
+case "$comb_brief" in */ACME-1-D1-dependabot-drift-4470-2026-11-24.md) pass 'B1: the doc stem names the combined drift leg' ;; *) fail "B1: stem '$comb_brief' ($comb_err)" ;; esac
 same 'B1: the Dependabot block lists the given PRs only' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#11,#12'
 contains 'B1: a PR line carries its title and head' "$comb_text" '> - #12 Bump certifi from 1.0 to 1.1 (dependabot/x/p12)'
 contains 'B1: the station row is in its own block' "$(block_of '> **Station tools (VM-first, listed apart):**')" 'cli-proxy-api'
 same 'B1: the station row appears once' "$(printf '%s\n' "$comb_text" | grep -c '^> - cli-proxy-api')" '1'
 same 'B1: the description counts PRs and rows' "$(line_of 'description:')" 'description: "Land the 2 open Dependabot bumps and the 2 actionable fork-drift rows of the open drift issue (2026-11-24) in one bump PR; completes-ticket: no"'
-KP=HIMMEL
+KP=ACME
 contains 'B1: the title names both' "$(line_of "# $KP-1 ")" "# $KP-1 - the open Dependabot bumps and the actionable 4470 drift rows land together - "
 # shellcheck disable=SC2016  # literal backticks from the brief
-contains 'B1: the commit subject names both' "$comb_text" 'commit `chore(deps): [HIMMEL-1] the open Dependabot bumps and the actionable 4470 drift rows land together`'
+contains 'B1: the commit subject names both' "$comb_text" 'commit `chore(deps): [ACME-1] the open Dependabot bumps and the actionable 4470 drift rows land together`'
 rm -f "$W/lint.log"
 lint_err="$(keyed_lint "$comb_brief")" && pass 'B1: the keyed combined brief passes brief-lint.sh' || fail "B1: brief-lint refused: $lint_err"
 contains 'B1: the lint reached its core gate' "$(cat "$W/lint.log" 2>/dev/null)" 'release core-check'
@@ -219,7 +220,7 @@ contains 'B2: and names the PR' "$comb_err" 'drift-brief: PR #99 is not open'
 one_flag_alone() {
     local alone_rc=0 alone_err
     alone_err="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-        --out "$W/comb-alone" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 "$1" "$2" 2>&1 >/dev/null)" || alone_rc=$?
+        --out "$W/comb-alone" --worktree "$WT" --chief HIMMEL-test-chief --worker D1 --date 2026-11-24 "$1" "$2" 2>&1 >/dev/null)" || alone_rc=$?
     same "B2: $1 alone exits 2" "$alone_rc" '2'
     contains "B2: $1 alone prints the usage line" "$alone_err" 'usage:'
 }
@@ -256,7 +257,7 @@ contains 'B3: the Writes note still forbids other workflow files' "$(line_of '> 
 
 BUS=marketplace/plugins/himmel-bus/package.json
 { mk_pr 31 'Bump zod from 4 to 5' '' "$BUS"; mk_pr 32 'Bump a from 1 to 2' '' "$X_REQ"; } | prs_file
-comb '#31,#32' --key HIMMEL-1
+comb '#31,#32' --key ACME-1
 same 'B5: the core-path PR is left out of the Dependabot block' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#32'
 case "$(writes_of)" in *himmel-bus*) fail 'B5: a core path is in Writes' ;; *"$X_REQ"*) pass 'B5: no core path in Writes' ;; *) fail "B5: no Writes line ($comb_err)" ;; esac
 not_contains 'B5: no close line for it' "$comb_text" 'gh pr close 31'
@@ -303,10 +304,23 @@ mk_body '' "$HELD_LINE"
 mk_holds 2026-11-25T08:00Z
 none_rc=0
 none_err="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
-    --out "$W/bucket-none" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D2 --date 2026-11-24 2>&1 >/dev/null)" || none_rc=$?
+    --out "$W/bucket-none" --worktree "$WT" --chief HIMMEL-test-chief --worker D2 --date 2026-11-24 2>&1 >/dev/null)" || none_rc=$?
 [ "$none_rc" -eq 1 ] && pass 'no actionable row exits 1' || fail "no actionable row exited $none_rc"
 contains 'no actionable row says so on stderr' "$none_err" 'no actionable row'
 [ ! -e "$W/bucket-none" ] && pass 'no actionable row writes no brief' || fail 'a brief file was written for no actionable row'
+
+mk_body "$ROW_TASTE" ''
+out_rc=0
+out_err="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
+    --out "$W/bucket-wr-out" --worktree "$W/wt" --chief HIMMEL-test-chief --worker D3 --date 2026-11-24 2>&1 >/dev/null)" || out_rc=$?
+[ "$out_rc" -eq 2 ] && pass 'WR1: a --worktree outside .claude/worktrees/ exits 2' || fail "WR1: an outside --worktree exited $out_rc"
+contains 'WR1b: the refusal names the expected worktree root' "$out_err" "$gold_primary/.claude/worktrees/"
+[ ! -e "$W/bucket-wr-out" ] && pass 'WR1c: a refused --worktree writes no brief' || fail 'WR1c: a brief was written for an outside --worktree'
+in_rc=0
+in_path="$(python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \
+    --out "$W/bucket-wr-in" --worktree "$WT" --chief HIMMEL-test-chief --worker D3 --date 2026-11-24 | tail -n 1)" || in_rc=$?
+[ "$in_rc" -eq 0 ] && grep -qF "resume_cwd: $WT" "$in_path" 2>/dev/null \
+    && pass 'WR2: a standard worktree path is accepted and written unchanged' || fail "WR2: a standard --worktree exited $in_rc"
 
 printf '%s\n' '{not json' > "$W/repo/scripts/upstreams/pin-holds.json"
 mk_body "$ROW_TASTE" ''

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# HIMMEL-3154 fixture: frozen snapshot of this script at commit
-# 6ac483e4ad49d66e5760a2ea632871bcab029576 (HIMMEL-3143; still a reachable
+# Fixture: frozen snapshot of this script at commit
+# 6ac483e4ad49d66e5760a2ea632871bcab029576 (ACME-3143; still a reachable
 # main ancestor, unlike the other fixtures in this directory). Committed
 # statically, not `git show <sha>`'d at test time, for consistency with the
 # other frozen mutants here. Used by test-block-unresolved-cr-merge.sh's
-# RED control (label HIMMEL-3142-RC).
+# RED control (label ACME-3142-RC).
 # ---
 # PreToolUse hook: block-unresolved-cr-merge.sh
 #
 # Blocks `gh pr merge` on TWO independent gates, run in order:
-#   1. CR gate (HIMMEL-936): unresolved CodeRabbit review threads or a
+#   1. CR gate: unresolved CodeRabbit review threads or a
 #      CodeRabbit check-run still running on the head SHA (except a proven old
-#      zombie backed by success status + zero unresolved threads, HIMMEL-980;
+#      zombie backed by success status + zero unresolved threads, ACME-980;
 #      operator rule 2026-07-11: never merge over unresolved CodeRabbit remarks).
-#   2. CI-green gate (HIMMEL-1043): the PR's head SHA must have green overall
+#   2. CI-green gate: the PR's head SHA must have green overall
 #      CI — no failing/pending check-run, no failing/pending combined status.
 #      This repo has NO branch protection, so GitHub will not otherwise block a
 #      merge over red/pending CI (operator rule: "ready to merge" requires green).
@@ -159,7 +159,7 @@ if [ "$rc" = "2" ]; then
     exit 2
 fi
 
-# ── CI-green merge gate (HIMMEL-1043) — runs SECOND, after the CR gate ──
+# ── CI-green merge gate — runs SECOND, after the CR gate ──
 # Same extracted selector ($sel)/$repo + rc=3 re-anchor pattern as the CR gate
 # above; the CI gate is independent (its own bypass CI_MERGE_GATE_OK=1) and
 # never coupled to CR_PROFILE. A guard bug must NEVER block a legit merge, so

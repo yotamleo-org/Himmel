@@ -38,10 +38,6 @@ describe('buildPrefixMap', () => {
   });
 
   it('throws clearly on duplicate thread ids (GitHub API invariant violation)', () => {
-    // Two threads with identical SHA-256 hashes can only happen via duplicate
-    // input ids — GraphQL guarantees thread ids are unique. Surface this as a
-    // loud error rather than fabricating a disambiguation suffix that would
-    // break lookupPrefix.startsWith semantics.
     const threads = [
       { id: 'PRRT_dup', path: 'a.ts', line: 1, isResolved: false },
       { id: 'PRRT_dup', path: 'b.ts', line: 2, isResolved: false },
@@ -75,7 +71,6 @@ describe('writeThreadCache / readThreadCache', () => {
   });
 
   it('rejects cache missing schema_version (legacy file) → returns null + warn', () => {
-    // Write a legacy-shaped cache (no schema_version).
     const file = cachePath(dir, 'o', 'r', 1);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({
@@ -88,7 +83,6 @@ describe('writeThreadCache / readThreadCache', () => {
   it('rejects cache with mismatched owner/repo/number (defense-in-depth)', () => {
     const threads = [{ id: 'PRRT_x', path: 'a.ts', line: 1, isResolved: false }];
     writeThreadCache(dir, 'o', 'r', 1, threads);
-    // Corrupt the on-disk owner field; reader should refuse it.
     const file = cachePath(dir, 'o', 'r', 1);
     const data = JSON.parse(readFileSync(file, 'utf8'));
     data.owner = 'someone-else';

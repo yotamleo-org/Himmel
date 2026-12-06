@@ -56,18 +56,30 @@ file name for a tree-wide name scan to count:
 What the classifier keeps, because a line-based check can recognise it: the leading
 comment block of a file before its first code line (purpose, usage, exit codes); a
 license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
-`prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, and the `<name>-ok:`
-markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
+`oxlint`, `prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, the leak-gate
+markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
+`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
-Detection is line-based: a heredoc body and a Python triple-quoted string are skipped;
-a `#` inside any other multi-line string is not tracked. A changed path git has to
+Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc
+body, a Python triple-quoted string and a shell string that spans lines (single or double
+quoted, `$'...'`, a command substitution nested inside a double-quoted string) are skipped,
+so a `#` heading in a quoted markdown block, a `#` in an embedded awk, jq or sed program and
+a `#` in a data row never count. A shell file whose quotes do not balance at its end is
+counted line by line instead, so a misread string cannot hide a comment. A `#` inside a JS
+template literal that spans lines is not tracked. A changed path git has to
 quote (a double quote, backslash or control character in its name), a classifier
 that prints no count, or a baseline row whose count is not a plain number of at most
 nine digits makes the gate exit 2 (cannot evaluate), as does any lookup or compare
 that itself fails. The paths left out are the
-whole-file rows of `scripts/lint/ticket-ref-allow.tsv` (fixtures, archives, generated
-and vendored trees).
+whole-file rows of `scripts/lint/ticket-ref-allow.tsv` and its `vendor` rows: verbatim
+upstream trees whose comments are upstream's, not ours (the claude-hud fork,
+lean-skills, the pstack skills, the i-have-adhd hooks), and fixtures, test data,
+archives and generated trees, whose comments are input a test reads or output a tool
+wrote. A `vendor` row leaves the new-comment gate only; the ticket-key refusal still
+reads the tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged
+apart from the listed deviations; a tree we modified freely (telegram-himmel,
+`scripts/statusline`) does not.
 
 `bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
 the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a
@@ -97,17 +109,16 @@ and in CI (`--range <base>`, run from the BASE copies). It reads one classifier,
 `scripts/lint/ticket-ref-allow.tsv`, which owns the ticket-key pattern in its `key`
 row. An added line carrying a key in any tracked text file (code, comments, output,
 Markdown, YAML, JSON, TSV) is refused unless a row of the list covers it. The
-other rows are kinds of kept text: K1 dated history records (changelog, release and
-migration docs), K2 fixture inputs a test reads verbatim, K3 ticket mirror copies,
-K4 provenance records and generated trees, K6 data a program reads (one row per
-file and line shape, found by tracing which program parses the key), K7 the list
-itself. A key a program reads needs a K6 row, landed in its own change before the
+only other rows are K6, data a program reads (one row per file and line shape, found by
+tracing which program parses the key), and `vendor` rows, which leave the comment gate
+only. Fixtures, mirror copies, changelogs, release and migration docs, archives and
+the list itself carry no key row: a key there is refused like any other. A key a program reads needs a K6 row, landed in its own change before the
 change that needs it, because CI judges a PR with the base list. In a test file a
 key is data (K5), refused only on a whole-line comment and in four citation shapes:
 keys in parentheses right before a closing quote, `SKIP` or `FAIL` followed by a
 key, a quoted message that opens with a key and a colon, and a trailing comment
 outside every quote. The escape for a test that asserts product text carrying a key
-is a fixture file or a key built at runtime. Review-round, "CR fix" and judge-qid
+is a key built at runtime. Review-round, "CR fix" and judge-qid
 wording is refused on whole-line comments in code files only. Binary files are
 skipped by content; there is no `history-ok` or `ticket-ok` exemption. Detection is
 line-based, not a language parser: split calls and strings on continuation lines
@@ -124,9 +135,10 @@ a change that adds a ticket key to any tracked file, or adds a file name that ca
 one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
-it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It is not yet a pre-commit
-entry or a CI step: that waits until the test files stop carrying keys, because about three
-in ten merged changes today add a key to a test file. Its suite is
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It runs as the
+`no-new-ticket-ids` pre-commit hook (`--staged`) and as the `lint` job step "new-ticket-key
+gate (PR range)" (`--range <base>`, run from the BASE copy; a missing base sha or base copy
+is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.
 
 ## Ceilings

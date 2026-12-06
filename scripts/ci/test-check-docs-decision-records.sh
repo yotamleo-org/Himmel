@@ -12,7 +12,7 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-expect() { # <want-rc> <label> <file>...
+expect() {
   local want="$1" label="$2"; shift 2
   bash "$GUARD" "$@" >/dev/null 2>&1; local rc=$?
   if [ "$rc" -eq "$want" ]; then pass "$label -> exit $want"; else fail "$label -> expected $want got $rc"; fi

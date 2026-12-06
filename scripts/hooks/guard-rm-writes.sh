@@ -130,7 +130,6 @@ PFX="release write-deny: "
 [ "$SG" -eq 1 ] && PFX="signer write-deny: "
 
 deny() {
-    # deny <rule> <fragment>
     local reason hint
     hint="authority files are written only by node <repo>/scripts/jira/dist/index.js release <sub>"
     [ "$RM" -eq 1 ] && hint="a release manager rules through the release CLI and writes only its doc, reports and scratch"
@@ -171,11 +170,8 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ -n "$tool" ] || fail "unparseable-payload" "no tool_name"
 
-# normalise <path> — lexical: ~/ and $HOME/ expanded, empty and "." segments
-# dropped, ".." pops. Relative stays relative.
 normalise() {
     local p="$1" out="" seg lead="" IFS=/
-    # The literal text $HOME / ${HOME} is matched here, not expanded.
     # shellcheck disable=SC2016
     case "$p" in
         "~"/*) p="$HOME/${p#\~/}" ;;
@@ -195,7 +191,6 @@ normalise() {
     printf '%s\n' "$lead$out"
 }
 
-# is_authority <path> — true for an authority file or the key directory.
 is_authority() {
     local p parent
     p=$(normalise "$1")
@@ -214,8 +209,6 @@ is_authority() {
     return 1
 }
 
-# resolve <abs-path> — physical path; a missing final component resolves
-# through its existing parent. Returns 1 when neither resolves.
 resolve() {
     local p="$1" parent leaf r
     # prim-ok: gnu-ok: swallow-ok: the same resolver as guard-judge-writes.sh; a failure falls through to the parent.
@@ -232,8 +225,6 @@ resolve() {
     printf '%s\n' "$r/$leaf"
 }
 
-# has_word <word>... — true if any listed word is a whole word of $words,
-# bare or as the last component of a path (/usr/bin/git counts as git).
 has_word() {
     local w t
     for w in "$@"; do
@@ -252,7 +243,6 @@ is_jira_word() {
     return 1
 }
 
-# label_ok <comma-list> — every label is one the release manager may set.
 label_ok() {
     local l IFS=,
     [ -n "$1" ] || return 1
@@ -266,7 +256,6 @@ label_ok() {
     return 0
 }
 
-# jira_ok <op> <args...> — the release manager's Jira allowlist.
 jira_ok() {
     local op="${1:-}" a key="" file=0 labels=0 desc=0
     shift || true
@@ -374,14 +363,10 @@ case "$tool" in
         cmd=$(printf '%s' "$input" | jq -r '.tool_input.command' 2>/dev/null) \
             || fail "unparseable-payload" "cannot read command"
         command -v awk >/dev/null 2>&1 || fail "unparseable-payload" "awk not on PATH"
-        # Line continuations joined (an odd run of trailing backslashes), then
-        # quotes and backslashes dropped once; every check below reads the
-        # unquoted text, so gh uplo\ad and gh up\<newline>load read as gh upload.
         bare=$(printf '%s' "$cmd" \
             | awk '{ if (match($0, /\\+$/) && RLENGTH % 2 == 1) { sub(/\\$/, ""); printf "%s", $0 } else print }' \
             | tr -d "\"'\\\\")
 
-        # Mode 1: redirect targets.
         # swallow-ok: no match means no redirect targets.
         targets=$(printf '%s\n' "$bare" | grep -oE '>[>|]?[[:space:]]*[^[:space:];|&<>()`]+' || true)
         while IFS= read -r t; do
@@ -393,14 +378,9 @@ case "$tool" in
 $targets
 EOF
 
-        # Mode 1: writer verbs, per command segment; a segment running the
-        # Jira CLI's release op is the sanctioned writer.
-        # Each separator character becomes a newline.
         # shellcheck disable=SC2020
         segments=$(printf '%s\n' "$bare" | tr ';|&()`' '\n\n\n\n\n\n')
         while IFS= read -r seg; do
-            # The segment's command, after VAR=value prefixes and an optional
-            # node, must be the Jira CLI with `release` as its op.
             set -f
             # shellcheck disable=SC2046
             set -- $(printf '%s' "$seg" | tr '\t\r' '  ')
@@ -411,12 +391,6 @@ EOF
             case "${1:-}" in node | */node) shift ;; esac
             is_jira_word "${1:-}" && [ "${2:-}" = "release" ] && continue
             words=$(printf '%s' "$seg" | tr '<>=\t\r' '     ')
-            # cp and mv write their destination: the last operand, or -t DIR.
-            # A directory destination writes <dir>/<source name>; mv also
-            # removes its sources, cp only reads them.
-            # Redirections and their targets are not operands, nor are option
-            # arguments: -S/--suffix takes one, -t/--target-directory names
-            # the destination, and a short-option cluster ends at either.
             opwords=$(printf '%s' "$seg" \
                 | sed -E 's/[0-9]*[<>]+&?[[:space:]]*[^[:space:]]*//g' \
                 | tr '\t\r' '  ')
@@ -505,13 +479,10 @@ EOF
             fi
         fi
 
-        # Jira: every invocation in every segment is checked against the
-        # allowlist, with redirections (2>&1, > out) taken out of the arguments.
         # shellcheck disable=SC2020
         jsegs=$(printf '%s\n' "$bare" | sed -E -e 's/[0-9]*[<>]&[0-9-]+//g' \
             -e 's/[0-9]*&?[<>]+[[:space:]]*[^[:space:];|&<>()`]*//g' | tr ';|&()`' '\n\n\n\n\n\n')
         while IFS= read -r seg; do
-            # Word splitting is the point.
             set -f
             # shellcheck disable=SC2086
             set -- $seg
@@ -633,8 +604,6 @@ EOF
         case "$rel" in
             "" | *[!A-Za-z0-9._-]* | . | ..) deny "write-outside" "$resolved" ;;
         esac
-        # The state directory: release/<R>/ beside the doc, or
-        # $HANDOVER_DIR/<user>/<repo>/release/<R>/ (design §5).
         sub=""
         case "$resolved" in
             "${own_doc%/*}/release/$rel"/*) sub="${resolved#"${own_doc%/*}/release/$rel"/}" ;;

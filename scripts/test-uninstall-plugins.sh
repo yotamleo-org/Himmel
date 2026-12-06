@@ -117,7 +117,6 @@ run_case() {
     calls=$(cat "$CLAUDE_CALL_LOG")
 }
 
-# P1 — RED: template-at-user ignored the installed scope.
 reset_case
 jq -n --arg p "$PWD" '["handover@himmel", "notes@obsidian-skills", "review@claude-plugins-official"]
     | map({id:., scope:"project", projectPath:$p})' > "$STUB_PLUGINS_JSON"
@@ -129,7 +128,6 @@ for spec in handover@himmel notes@obsidian-skills review@claude-plugins-official
 done
 assert_has "P1 marketplace also tries install-profile scope" 'plugin marketplace remove himmel --scope user' "$calls"
 
-# WHY: local installs belong to their physical project too.
 reset_case
 mkdir -p "$TMP/local-other"
 jq -n --arg here "$PWD" --arg other "$TMP/local-other" '[
@@ -144,7 +142,6 @@ else
     echo 'FAIL - P1b: local selection crossed projects or missed current project'; FAILED=$((FAILED + 1))
 fi
 
-# P2 — RED: never-installed template entries are notes, not calls.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"},{"id":"ops@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case
@@ -153,7 +150,6 @@ assert_rc "P2 exactly two uninstalls" 2 "$(grep -c '^plugin uninstall ' "$CLAUDE
 assert_rc "P2 four absent-template notes" 4 "$(printf '%s\n' "$out" | grep -c 'note: .* — not installed, nothing to remove')"
 assert_has "P2 roll-up" '2 installed plugin(s) targeted; 4 template entry(ies) not installed' "$out"
 
-# P3 — RED: a failed plugin must retain its marketplace.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"},{"id":"ops@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 STUB_FAIL_IDS='ops@himmel'
@@ -163,7 +159,6 @@ assert_has "P3 dependent marketplace blocked" 'SKIP: marketplace himmel' "$out"
 assert_not_has "P3 marketplace not stranded" 'plugin marketplace remove himmel' "$calls"
 assert_has "P3 independent marketplace removed" 'plugin marketplace remove obsidian-skills' "$calls"
 
-# P4 — RED: re-add before uninstall; remove the transient on EXIT.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[]\n' > "$STUB_MARKETPLACES_JSON"
@@ -179,7 +174,6 @@ fi
 assert_has "P4 transient removed" 'plugin marketplace remove himmel --scope user' "$calls"
 assert_has "P4 cleanup reported" 'repair: removed transient marketplace himmel' "$out"
 
-# WHY: cleanup residue must propagate to the caller.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[]\n' > "$STUB_MARKETPLACES_JSON"
@@ -191,7 +185,6 @@ else
     echo 'FAIL - P4b: transient cleanup failure did not exit nonzero and warn'; FAILED=$((FAILED + 1))
 fi
 
-# P5 — RED: degraded enumeration blocks even when all uninstalls succeed.
 reset_case
 printf 'DEGRADED\n' > "$STUB_PLUGINS_JSON"
 run_case
@@ -205,7 +198,6 @@ assert_not_has "P5 no marketplace removals" 'plugin marketplace remove' "$calls"
 assert_not_has "P5 output carries no internal id" "HIMMEL-" "$out"
 assert_has "P5 skip names enumeration failure" 'SKIP: marketplace himmel — cannot verify remaining plugins (enumeration unavailable); removing it could strand plugins' "$out"
 
-# P5b — RED: degraded enumeration plus a failed plugin never strands.
 reset_case
 printf 'DEGRADED\n' > "$STUB_PLUGINS_JSON"
 STUB_FAIL_IDS='handover@himmel'
@@ -215,7 +207,6 @@ assert_not_has "P5b no marketplace removals" 'plugin marketplace remove' "$calls
 assert_not_has "P5b output carries no internal id" "HIMMEL-" "$out"
 assert_has "P5b skip names the cause" 'SKIP: marketplace himmel — cannot verify remaining plugins (enumeration unavailable); removing it could strand plugins' "$out"
 
-# WHY: a separate process has no successful plugin phase evidence.
 reset_case
 printf 'DEGRADED\n' > "$STUB_PLUGINS_JSON"
 run_case --marketplaces-only
@@ -227,7 +218,6 @@ else
     echo 'FAIL - P5c: degraded marketplaces-only removed without plugin-phase evidence'; FAILED=$((FAILED + 1))
 fi
 
-# P6 — RED: phases can be split around settings/hooks teardown.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case --plugins-only
@@ -242,7 +232,6 @@ assert_not_has "P6 marketplaces-only never uninstalls" 'plugin uninstall' "$call
 run_case --plugins-only --marketplaces-only
 assert_rc "P6 conflicting phases rejected" 2 "$rc"
 
-# P7 — dry-run remains mutation-free (already true before these fixes).
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case --dry-run
@@ -250,7 +239,6 @@ assert_has "P7 dry-run prints commands" 'DRY:' "$out"
 assert_not_has "P7 no uninstall mutation" 'plugin uninstall' "$calls"
 assert_not_has "P7 no marketplace mutation" 'plugin marketplace remove' "$calls"
 
-# WHY: previews discount selected plugins, including split phases.
 for preview_case in P7b P7c; do
     reset_case
     printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
@@ -288,7 +276,6 @@ else
     echo 'FAIL - P7d: dry-run did not distinguish current and other projects'; FAILED=$((FAILED + 1))
 fi
 
-# P7e — standalone marketplace previews cannot assume a plugin phase ran.
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"himmel"}]\n' > "$STUB_MARKETPLACES_JSON"
@@ -298,8 +285,6 @@ assert_has "P7e installed dependency blocks preview" 'SKIP: marketplace himmel �
 assert_not_has "P7e dependent marketplace removal not previewed" 'DRY: claude plugin marketplace remove' "$out"
 assert_not_has "P7e preview makes no marketplace removals" 'plugin marketplace remove' "$calls"
 
-# WHY: canonical project filtering and de-duplication must not
-# remove another project's copy or an unrelated marketplace's plugin.
 reset_case
 mkdir -p "$TMP/other-project"
 ln -s "$PWD" "$TMP/project-link"
@@ -319,8 +304,6 @@ assert_not_has "other project untouched" 'plugin uninstall ops@himmel' "$calls"
 assert_not_has "missing project untouched" 'plugin uninstall extra@himmel' "$calls"
 assert_not_has "unowned plugin untouched" 'plugin uninstall foreign@unowned' "$calls"
 
-# WHY: failed plugins still require transient cleanup even in
-# --plugins-only; EXIT must retain the original failure code.
 reset_case
 jq -n --arg p "$(pwd -P)" '[{id:"handover@himmel",scope:"project",projectPath:$p}]' > "$STUB_PLUGINS_JSON"
 printf '[]\n' > "$STUB_MARKETPLACES_JSON"
@@ -329,7 +312,6 @@ run_case --plugins-only
 assert_rc "failed repair run preserves rc" 1 "$rc"
 assert_has "failed repair run cleans transient" 'plugin marketplace remove himmel --scope project' "$calls"
 
-# P8 — a retry must merge its scopes into the handoff without duplicate rows.
 P8_TEMPLATE="$TMP/p8-template.json"
 cat > "$P8_TEMPLATE" <<'JSON'
 {
@@ -358,7 +340,6 @@ printf 'm1\tproject\nm2\tuser\nb@m2\tuser\n' > "$TMP/p8-expected-scope-map"
 cmp -s "$TMP/p8-expected-scope-map" "$P8_SCOPE_MAP"; p8_map_rc=$?
 assert_rc "P8 keeps prior records before current records" 0 "$p8_map_rc"
 
-# P9 — shared-marketplace plugins not named by the template belong to the user.
 TEMPLATE="$TMP/template.json"
 reset_case
 printf '[{"id":"personal@claude-plugins-official","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
@@ -367,11 +348,8 @@ assert_rc "P9 foreign plugin exits 0" 0 "$rc"
 assert_not_has "P9 foreign plugin never uninstalled" 'plugin uninstall personal@claude-plugins-official' "$calls"
 assert_has "P9 foreign plugin noted" "  note: personal@claude-plugins-official — installed from claude-plugins-official but not named by himmel's template; left installed" "$out"
 
-# P10 — retaining the user's marketplace is successful teardown, not a block.
 reset_case
 printf '[{"id":"personal@claude-plugins-official","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
-# WHY: even an erroneous uninstall must leave the foreign row
-# present so this independently exposes the old marketplace-blocking branch.
 STUB_FAIL_IDS='personal@claude-plugins-official'
 run_case
 assert_rc "P10 foreign dependency exits 0" 0 "$rc"
@@ -379,7 +357,6 @@ assert_has "P10 foreign marketplace kept" '  keep: marketplace claude-plugins-of
 assert_not_has "P10 foreign marketplace never removed" 'plugin marketplace remove claude-plugins-official' "$calls"
 assert_has "P10 no blocked marketplaces" '0 blocked marketplace removal(s)' "$out"
 
-# P11 — an owned plugin that fails removal must still block its marketplace.
 reset_case
 printf '[{"id":"review@claude-plugins-official","scope":"user"},{"id":"personal@claude-plugins-official","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 STUB_FAIL_IDS='review@claude-plugins-official'
@@ -390,7 +367,6 @@ assert_has "P11 owned dependency blocks marketplace" 'SKIP: marketplace claude-p
 assert_not_has "P11 blocked marketplace never removed" 'plugin marketplace remove claude-plugins-official' "$calls"
 assert_has "P11 one blocked marketplace" '1 blocked marketplace removal(s)' "$out"
 
-# P12 — one marketplace must be removed at every recorded plugin scope.
 TEMPLATE="$TMP/p12-template.json"
 cat > "$TEMPLATE" <<'JSON'
 {
@@ -408,8 +384,6 @@ assert_rc "P12 both scopes exit 0" 0 "$rc"
 assert_rc "P12 marketplace removed once at project scope" 1 "$(grep -xcF 'plugin marketplace remove m1 --scope project' "$CLAUDE_CALL_LOG")"
 assert_rc "P12 marketplace removed once at user scope" 1 "$(grep -xcF 'plugin marketplace remove m1 --scope user' "$CLAUDE_CALL_LOG")"
 
-# L: --ledger-owned FILE replaces template-derived ownership
-# with the provenance ledger's own rows.
 TEMPLATE="$TMP/template.json"
 run_case_ledger() {
     local ledger="$1"; shift
@@ -417,7 +391,6 @@ run_case_ledger() {
     calls=$(cat "$CLAUDE_CALL_LOG")
 }
 
-# L1 — RED: ownership is the ledger's plugin rows, not the template's keys.
 LEDGER1="$TMP/ledger1.tsv"
 printf 'plugin\thimmel-ops@himmel\tuser\n' > "$LEDGER1"
 reset_case
@@ -427,7 +400,6 @@ assert_rc "L1 ledger-owned run exits 0" 0 "$rc"
 assert_has "L1 listed plugin uninstalled" 'plugin uninstall himmel-ops@himmel --scope user' "$calls"
 assert_not_has "L1 unlisted template plugin kept" 'plugin uninstall context7@claude-plugins-official' "$calls"
 
-# L2 — the foreign-plugin note names the ledger, not the template.
 LEDGER2="$TMP/ledger2.tsv"
 printf 'plugin\thimmel-ops@himmel\tuser\nmarketplace\tclaude-plugins-official\tuser\n' > "$LEDGER2"
 reset_case
@@ -437,8 +409,6 @@ run_case_ledger "$LEDGER2" --plugins-only
 assert_rc "L2 ledger-owned run exits 0" 0 "$rc"
 assert_has "L2 foreign note reads 'no ledger row claims it'" "note: context7@claude-plugins-official — installed from claude-plugins-official but no ledger row claims it; left installed" "$out"
 
-# L3 — the marketplace phase iterates only listed marketplaces and removes at
-# the recorded cli_scope; a template marketplace absent from the ledger is kept.
 LEDGER3="$TMP/ledger3.tsv"
 printf 'plugin\thimmel-ops@himmel\tuser\nmarketplace\thimmel\tproject\n' > "$LEDGER3"
 reset_case
@@ -449,7 +419,6 @@ assert_rc "L3 ledger-owned run exits 0" 0 "$rc"
 assert_has "L3 listed marketplace removed at recorded cli_scope" 'plugin marketplace remove himmel --scope project' "$calls"
 assert_not_has "L3 unlisted template marketplace kept" 'plugin marketplace remove obsidian-skills' "$calls"
 
-# L4 — an empty ledger file is valid and owns nothing.
 LEDGER_EMPTY="$TMP/ledger-empty.tsv"
 : > "$LEDGER_EMPTY"
 reset_case
@@ -460,21 +429,17 @@ assert_rc "L4 empty ledger exits 0" 0 "$rc"
 assert_not_has "L4 empty ledger uninstalls nothing" 'plugin uninstall' "$calls"
 assert_not_has "L4 empty ledger removes no marketplace" 'plugin marketplace remove' "$calls"
 
-# L5 — a row kind other than plugin/marketplace is a hard usage error.
 LEDGER_BAD="$TMP/ledger-bad.tsv"
 printf 'widget\tfoo\tuser\n' > "$LEDGER_BAD"
 run_case_ledger "$LEDGER_BAD"
 assert_rc "L5 bad ledger row kind exits 2" 2 "$rc"
 
-# L6 — no --ledger-owned: template-derived ownership is unchanged (pin).
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"},{"id":"ops@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case
 assert_rc "L6 no-flag behaviour unchanged (rc)" 0 "$rc"
 assert_has "L6 no-flag behaviour unchanged (uninstalls)" 'plugin uninstall handover@himmel --scope user' "$calls"
 
-# L7 — RED: a project-scope ledger row must not authorise removing
-# the operator's pre-existing user-scope copy of the same plugin id.
 LEDGER7="$TMP/ledger7.tsv"
 printf 'plugin\thimmel-ops@himmel\tproject\nmarketplace\thimmel\tproject\n' > "$LEDGER7"
 reset_case
@@ -485,8 +450,6 @@ assert_has "L7 recorded project-scope plugin uninstalled" 'plugin uninstall himm
 assert_not_has "L7 pre-existing user-scope plugin kept" 'plugin uninstall himmel-ops@himmel --scope user' "$calls"
 assert_has "L7 user-scope copy noted as unclaimed" "note: himmel-ops@himmel — installed from himmel but no ledger row claims it; left installed" "$out"
 
-# L8 — a ledger row with no recorded cli_scope names no (id, scope) pair, so it
-# owns nothing rather than falling back to every scope.
 LEDGER8="$TMP/ledger8.tsv"
 printf 'plugin\thimmel-ops@himmel\t\n' > "$LEDGER8"
 reset_case
@@ -495,16 +458,12 @@ run_case_ledger "$LEDGER8" --plugins-only
 assert_rc "L8 exits 0" 0 "$rc"
 assert_not_has "L8 scope-less ledger row uninstalls nothing" 'plugin uninstall' "$calls"
 
-# L9 — when `plugin list --json` is unavailable the fallback removes the
-# ledger's own (id, cli_scope) pair, not the id at the fallback --scope.
 reset_case
 printf 'DEGRADED\n' > "$STUB_PLUGINS_JSON"
 run_case_ledger "$LEDGER7" --plugins-only
 assert_has "L9 degraded list falls back to the recorded scope" 'plugin uninstall himmel-ops@himmel --scope project' "$calls"
 assert_not_has "L9 degraded list never uses the fallback scope" 'plugin uninstall himmel-ops@himmel --scope user' "$calls"
 
-# L10 — RED: a marketplace recorded at project scope is removed
-# there only; the operator's pre-existing user-scope registration survives.
 LEDGER10="$TMP/ledger10.tsv"
 printf 'marketplace\thimmel\tproject\n' > "$LEDGER10"
 reset_case
@@ -517,7 +476,6 @@ assert_not_has "L10 no sweep of scopes the ledger did not record" 'trying' "$out
 assert_has "L10 user-scope registration survives" '"scope": "user"' "$(jq '.' "$STUB_MARKETPLACES_JSON")"
 assert_not_has "L10 project-scope registration gone" '"scope": "project"' "$(jq '.' "$STUB_MARKETPLACES_JSON")"
 
-# L11 — a failed removal at a recorded scope is still a failure in ledger mode.
 reset_case
 printf '[{"name":"himmel","scope":"project"}]\n' > "$STUB_MARKETPLACES_JSON"
 STUB_FAIL_IDS='himmel'

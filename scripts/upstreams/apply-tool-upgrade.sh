@@ -93,10 +93,6 @@ if [ -n "$TARGET" ]; then
   case "$TARGET" in
     v[0-9]*|[0-9]*) TARGET="${TARGET#v}" ;;
   esac
-  # Same version shape as upgrade-rtk.sh's VERSION_RE: major.minor.patch, plus
-  # an optional pre-release/build suffix. A bare leading digit ("1foo") does
-  # NOT qualify -- it would otherwise reach the comparator as a malformed
-  # target.
   if ! [[ "$TARGET" =~ ^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$ ]]; then
     echo "apply-tool-upgrade: target version '$TARGET' is not a version string" >&2; exit 2
   fi
@@ -106,19 +102,6 @@ command -v python3 >/dev/null 2>&1 || {
 [ -f "$REGISTRY" ] || {
   echo "apply-tool-upgrade: registry not found: $REGISTRY" >&2; exit 2; }
 
-# Read the entry into shell variables. python emits prefixed lines — one ARGV:
-# line PER argv element, so an argument containing spaces survives intact. NOT
-# NUL-joined: command substitution strips NUL bytes, so that transport silently
-# collapses the array. Prefixes are stripped with bash parameter expansion
-# rather than sed, because BSD/macOS sed does not understand `\t` in a pattern.
-#
-# `| tr -d '\r'` is load-bearing, not cosmetic (same guard check-plugin-drift.sh
-# uses): python's stdout is in text mode on Windows, so every line comes back
-# CRLF-terminated and each value would carry a trailing CR — enough to turn
-# `rtk --version` into an argv whose second word is `--version\r`, which the
-# tool rejects, which then reads as "not installed". `set -o pipefail` (top of
-# file) keeps python's exit code as the pipeline's, so the SKIP/error codes below
-# still arrive intact rather than being masked by tr's 0.
 entry_out=$(python3 - "$REGISTRY" "$NAME" "$UNATTENDED" <<'PY' | tr -d '\r'
 import json, sys
 reg_path, name, unattended = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
@@ -178,7 +161,6 @@ PY
 )
 entry_rc=$?
 if [ "$entry_rc" -ne 0 ]; then
-  # SKIP messages are the python side's stdout; errors already went to stderr.
   [ -n "$entry_out" ] && printf '%s\n' "$entry_out"
   exit "$entry_rc"
 fi
@@ -199,15 +181,10 @@ if [ -z "$VERSION_COMMAND" ] || [ -z "$VERSION_REGEX" ] || [ "${#UPGRADE_ARGV[@]
   exit 2
 fi
 
-# Probe the installed version. Mirrors check-plugin-drift.sh's probe: a
-# --version that exits non-zero AFTER printing is fine,
-# so parse combined output rather than trusting the exit code.
 probe_version() {
   local cmd_arr out
   read -r -a cmd_arr <<< "$VERSION_COMMAND"
   command -v "${cmd_arr[0]}" >/dev/null 2>&1 || return 1
-  # Only use GNU/coreutils timeout; otherwise run the probe unbounded,
-  # the same graceful-degrade the drift guard uses.
   if command -v timeout >/dev/null 2>&1 && timeout --help 2>&1 | grep -qi 'coreutils\|GNU'; then
     out=$(timeout 20 "${cmd_arr[@]}" 2>&1)
   else
@@ -216,9 +193,6 @@ probe_version() {
   printf '%s' "$out" | grep -oE "$VERSION_REGEX" | head -1
 }
 
-# Strictly-greater comparison on the leading dotted-numeric run. python, not
-# `sort -V`: sort -V is GNU-only and macOS support is already an open thorn
-# — no reason to add a third call site to it.
 version_gt() {
   python3 -c '
 import re, sys
@@ -239,8 +213,6 @@ if [ -z "$before" ]; then
   exit 2
 fi
 
-# Already at (or past) the target: say so and run nothing. This is the case that
-# makes the target argument worth having — see the verdict block below.
 if [ -n "$TARGET" ] && ! version_gt "$TARGET" "$before"; then
   echo "nothing to do: $NAME is already $before (target $TARGET)"
   exit 1
@@ -260,8 +232,6 @@ if ! command -v "${UPGRADE_ARGV[0]}" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Run from the repo root so a repo-relative helper path in the argv resolves.
-# Its exit code is recorded but is NOT the verdict — the re-probe below is.
 ( cd "$REPO_ROOT" && "${UPGRADE_ARGV[@]}" )
 cmd_rc=$?
 
@@ -278,17 +248,6 @@ if version_gt "$before" "$after"; then
 fi
 
 if [ "$after" = "$before" ]; then
-  # The version did not move. Whether that is FINE or a FAILURE depends on
-  # something this script cannot observe on its own: what upstream's latest
-  # actually is. "already the newest release" and "the upgrade silently did
-  # nothing" look identical from here — both are an rc-0 command and an
-  # unchanged version. Guessing either way is wrong: calling it a failure cries
-  # wolf every night on a current tool (which is exactly what the first run of
-  # this script did to rtk), and calling it success hides a broken upgrader.
-  #
-  # So: if the caller told us the target, we KNOW — not reaching it is a real
-  # failure. If it did not, trust the command's own exit code and say plainly
-  # that the claim is unverified.
   if [ -n "$TARGET" ]; then
     echo "apply-tool-upgrade: FAILED — $NAME is still $after, target was $TARGET (command exited rc=$cmd_rc)." >&2
     echo "    An upgrade that exits 0 without reaching the target is not a success:" >&2

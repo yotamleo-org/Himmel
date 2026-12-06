@@ -14,10 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import * as pinned from './pinned.js';
 import * as ledger from './ledger.js';
 
-// A hook that runs after a minerva script returns, to edit the spec mid-sign.
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
-// Relocate only the module's anchor lookup into a disposable primary. Every Git identity/registration
-// query still executes Git, and both validator files are copied byte-for-byte from the real primary.
 const sourceFixture = vi.hoisted(() => ({ primary: null as string | null }));
 const signingLock = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 vi.mock('node:fs', async (orig) => {
@@ -33,7 +30,6 @@ vi.mock('node:fs', async (orig) => {
   }) as typeof m.openSync };
 });
 const cappedCalls = vi.hoisted(() => [] as string[][]);
-// The capped carry v2 hook: every capped-fold spawn attempt is recorded before the real call; armed, a `--keys` spawn is answered by `fn` instead of a child.
 const cappedSpawn = vi.hoisted(() => ({ fn: null as null | ((args: string[], options: unknown) => string), options: [] as unknown[], attempts: [] as string[][] }));
 const judgeChild = vi.hoisted(() => ({ on: false, reply: '[]', spawns: [] as string[] }));
 vi.mock('node:child_process', async (orig) => {
@@ -148,7 +144,7 @@ function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: str
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -158,7 +154,6 @@ const admit = (req: string, extra: Partial<Parameters<typeof rule>[1]> = {}) => 
   ground: 'regression', reason: 'breaks the console', supersedes: [], authority: { kind: 'rm', ref: null }, ...extra,
 });
 
-// Applies a ruling with Jira failing before the receipt, then replays it from the applied phase.
 async function applyThenReplay(id: string) {
   const post = jira.addComment.bind(jira);
   jira.addComment = async () => { throw new Error('jira down before the receipt'); };
@@ -278,8 +273,6 @@ describe('release engine', () => {
     expect(rows.map((x) => [x.kind, x.key, x.version, x.ruling])).toEqual([['rm-admit', 'K-2', 'v1', r.id]]);
   });
 
-  // 8731: the Jira write lands, then the admissions ledger refuses the row. The ruling stays `applied`, state names the
-  // unfinished action and its owner, and the next normal run writes the missing row and receipt exactly once.
   describe('8731 interruption between the Jira write and the admissions row', () => {
     const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
     const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -371,7 +364,6 @@ describe('release engine', () => {
     });
   });
 
-  // B (8731): the cross-version move writes the source removal and then the destination add; a crash between them leaves the key in neither.
   describe('8731 B: a move interrupted after the source removal', () => {
     const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
     const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -460,7 +452,6 @@ describe('release engine', () => {
       expect(jira.writes).toBe(writes);
       expect(jira.fv.get('K-2')).toEqual([]);
       expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
-      // The same state reads the same on the next run: a recorded failure, never a rollback and never an endless rm-run.
       expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ status: 'blocked', owner: 'chief' });
     });
 
@@ -477,7 +468,6 @@ describe('release engine', () => {
       expect(events()).toHaveLength(total);
       expect(state(ctx()).lease?.epoch).toBeGreaterThan(epoch);
       expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
-      // the chief's hand repair is a change: the replay then writes its own ok event once, whatever the earlier mismatch
       await jira.setFixVersion('K-2', 'add', 'v2');
       mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v2'] }]);
       await rmRun(withJournal(ctx()), noJudge);
@@ -505,7 +495,6 @@ describe('release engine', () => {
       expect(jira.posted).toBe(1);
     });
 
-    // The replay's destination add is a write against the operator's latest placing record when that record is newer than the ruling and puts the key elsewhere.
     const finishes = async (id: string) => {
       expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: id, status: 'replay', owner: 'release-manager' }]);
       expect((await rmRun(withJournal(ctx()), noJudge)).join('\n')).toContain(`RULING ${id}`);
@@ -619,7 +608,6 @@ describe('release engine', () => {
       const writes = jira.writes;
       const lines = await rmRun(withJournal(ctx()), noJudge);
       expect(lines.join('\n')).toMatch(/PENDING .*partly applied/);
-      // The refusal is recorded (a mismatch event), so the next read is blocked and names the chief, never rm-run alone.
       expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
       expect(jira.writes).toBe(writes);
       expect(jira.fv.get('K-2')).toEqual([]);
@@ -823,7 +811,7 @@ describe('release engine', () => {
   });
 
   it('refuses a ruling with no lease owner', () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'v', mode: 'observe' });
     expect(() => claim(ctx(rmEnv))).toThrow(/no lease owner/);
   });
 
@@ -878,7 +866,6 @@ describe('release engine', () => {
       operatorDecision(at(iso), { decision: '383', keys: ['K-2'], op, from_v, to_v, verbatim: 'pull it in' });
     const pull = { outcome: 'ADMIT', op: { kind: 'move' as const, from_v: 'v2', to_v: 'v1' } };
 
-    // K-2 sits in v2 under an operator ruling made at 10:00; the pull request into v1 is claimed.
     async function placedInV2(decisions: () => void = () => {}) {
       await setup();
       const o = decide('2026-10-21T09:00:00.000Z', 'add', null, 'v2');
@@ -953,7 +940,6 @@ describe('release engine', () => {
       const restore = restoreTo('v2');
       const T = (hh: number) => `2026-10-21T${String(hh).padStart(2, '0')}:00:00.000Z`;
 
-      // K-2 is placed in `v` under an operator ruling, then Jira drifts; a REVERSION to restore it is claimed.
       async function drifted(decisions: () => void, v = 'v2', verb: 'REVERSION' | 'INTAKE' = 'REVERSION', from_v: string | null = null) {
         await setup();
         const o = decide(T(9), 'add', null, v);
@@ -1070,9 +1056,9 @@ describe('release engine', () => {
   });
 
   it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
-    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
       .toThrow(/chief-spawned worker/);
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
     expect(() => request(ctx(rmEnv), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'rm' }))
       .toThrow(/the chief writes requests/);
   });
@@ -1181,7 +1167,7 @@ describe('release engine', () => {
   });
 
   it('declares observe only: live waits for the activation barrier', () => {
-    expect(() => declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'live' }))
+    expect(() => declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'live' }))
       .toThrow(/activation barrier/);
   });
 
@@ -1205,7 +1191,6 @@ describe('release engine', () => {
     utimesSync(lock, old, old);
     let successorIno = 0;
     breakStaleLock(lock, 60_000, () => {
-      // another breaker wins the race: it breaks the stale lock and takes a fresh one
       unlinkSync(lock);
       closeFd(openSync(lock, 'wx'));
       successorIno = statSync(lock).ino;
@@ -1263,7 +1248,6 @@ describe('release engine', () => {
 });
 
 describe('admission rows enter the reducer through reduceLoaded', () => {
-  // HIMMEL_ADMISSIONS_LEDGER is a temp path (beforeEach), so none of these reads the operator's ledger.
   const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
   const row = (key: string, kind: string) => JSON.stringify({ ts: '2026-10-21T09:30:00.000Z', version: 'v1', key, kind, actor: 'someone' });
   const admitAllRows: Judge = async (input) => input.requests.map((q) => ({
@@ -1291,21 +1275,16 @@ describe('admission rows enter the reducer through reduceLoaded', () => {
   });
 
   it('bad admissions line: rule() and rmRun still run', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     writeFileSync(ledger(), 'not json at all\n');
     request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
-    // rmRun's own reduceLoaded and rule()'s did not throw on the bad line: the run completes and the intent row is on disk.
-    // (apply()'s separate ledger read is unchanged by S1 and still reports the ruling PENDING.)
     const lines = await rmRun(ctx(), admitAllRows);
     expect(lines.join('\n')).toContain('R-R1-0001');
     expect(readFileSync(join(ctx().dir, 'rulings.jsonl'), 'utf8')).toContain('"phase":"intent"');
   });
 });
 
-// 8731 (trace T8-de73eed2 clause 5): the whole request -> ruling -> apply -> readback path, with the process failing at each seam. After the
-// failure the state reports the partial work and its owner, and one normal replay (a new lease epoch) finishes it exactly once: one Jira
-// write at most, one admissions row, one ok event, one receipt comment, one receipted ruling, nothing left owed, and a further run does nothing.
 describe('T8 U7: request, ruling, apply and readback converge once from every failure window', () => {
   const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
   const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { kind: string; key: string; version: string }) : []);
@@ -1318,14 +1297,13 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
   }));
   const noJudge: Judge = async () => { throw new Error('the judge is never asked with nothing claimed'); };
   const declared = (member: boolean) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     if (member) jira.fv.set('K-2', ['v1']);
     return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
 
   type Window = 'write refused' | 'readback fails after the write' | 'event append refused' | 'ledger refused after the write' | 'receipt refused' | 'receipt posted, response lost';
-  // Installs one fault; returns whether it fired and how to lift it.
   function inject(w: Window, member: boolean) {
     let fired = false;
     let armed = true;
@@ -1340,7 +1318,6 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
       wrote = true;
     };
     jira.fixVersions = async (k) => {
-      // the readback is the read after the write; an already-member key is not written, so its readback is the second read
       const readback = member ? ++reads === 2 : wrote;
       if (armed && !fired && readback && w === 'readback fails after the write') { fired = true; throw new Error('jira readback down'); }
       const got = await read(k);
@@ -1425,7 +1402,6 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
     ['receipt refused', true, 'applied'],
     ['receipt posted, response lost', true, 'applied'],
   ];
-  // Two windows are made by a read-only file (chmod), which a superuser ignores: those rows skip as the older chmod row of this file does.
   const DIAGNOSTIC: Record<Window, RegExp> = {
     'write refused': /jira refused the write/,
     'readback fails after the write': /jira readback down/,
@@ -1459,9 +1435,6 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
   it.skipIf(RUNS_AS_ROOT).each(windows.filter(usesChmod))(rowName, windowRow);
 });
 
-// 8674 / 9818 / 8731 (trace T8-de73eed2 clause 6): the 2026-11-16 correction audit as an offline seed. The fixture holds its ticket keys and
-// record numbers; the operator words are synthetic text in a scratch decision file. 20 actual members had no matching signed placement
-// while the mirror was fresh and the queue empty; one request per key with the operator's words, one normal RM run, then Jira = signed.
 describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
   type Seed = {
     decision: string; mismatch_before_correction: string[]; later_version_move: string; recovery_keys: string[]; required_by: Record<string, string>;
@@ -1485,28 +1458,24 @@ describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
     expect(new Set(seed.mismatch_before_correction).size).toBe(20);
     expect(seed.mismatch_before_correction).toContain(seed.later_version_move);
     expect(seed.recovery_keys).toHaveLength(9);
-    expect(seed.required_by).toEqual(Object.fromEntries([['HIMMEL-9953', 'HIMMEL-9914'], ['HIMMEL-9932', 'HIMMEL-9915']]));
+    expect(seed.required_by).toEqual(Object.fromEntries([['ACME-9953', 'ACME-9914'], ['ACME-9932', 'ACME-9915']]));
   });
 
   it('the divergence is visible with a fresh mirror and an empty queue, and one normal path per key makes Jira equal the signed placement', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
     writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${seed.decision}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
     for (const k of originals) jira.fv.set(k, ['v1']);
-    // the later-version placement the audit names for 8474: signed in v2, while Jira shows it in v1
     appendAdmission({ version: 'v2', key: seed.later_version_move, kind: 'rm-admit', reason: 'an earlier ruling', by: 'rm-0', ruling: 'R-R1-9000' });
-    // the current parents are already admitted members, as in the audit's 68 admitted open tickets
     for (const parent of parents) appendAdmission({ version: 'v1', key: parent, kind: 'rm-admit', reason: 'an earlier ruling', by: 'rm-0', ruling: 'R-R1-9001' });
     refreshMirror();
 
-    // 1. Before correction: 20 actual members with no matching effective placement; nothing queued, nothing stale.
     const before = state(ctx());
     expect(byKey(before.leaks.unauthorized)).toEqual(byKey(originals.map((k) => `${k}@v1`)));
     expect(before.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
     expect(before.inputs.mirror).not.toBe('UNKNOWN');
     expect(before.unfinished_rulings).toEqual([]);
 
-    // 2. One request per key, each with its own words record; 9953 and 9932 carry their parents (never promoted to a placement).
     const ask = (key: string, verb: 'INTAKE' | 'REVERSION', from_v: string | null) => requestWithWords(ctx(), {
       verb, key, from_v, to_v: 'v1', why: 'the operator asked for this correction', from: 'console',
       evidence: seed.required_by[key] === undefined ? {} : { follow_up_of: seed.required_by[key], remainder: true },
@@ -1528,7 +1497,6 @@ describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
     });
     await rmRun(ctx(), judge);
 
-    // 4. Verify both destinations: Jira, the admissions ledger and the signed state agree, and nothing is owed.
     refreshMirror();
     const after = state(ctx());
     expect(after.leaks).toEqual({ unauthorized: [], ruled_in_non_member: [] });
@@ -1758,7 +1726,7 @@ describe('nothing leaves a version (S2)', () => {
 
     it('names the verified declaration of the project, with its versions', () => {
       expect(releaseForProject(env(), 'K')).toEqual([{ release: 'R1', project: 'K', current: 'v1', versions: ['v1', 'v2', 'v3'] }]);
-      expect(releaseForProject(env(), 'SALUS')).toEqual([]);
+      expect(releaseForProject(env(), 'BETA')).toEqual([]);
     });
 
     it('a release.json whose mac does not verify reads unreadable', () => {
@@ -1770,7 +1738,7 @@ describe('nothing leaves a version (S2)', () => {
     it('a release.json that is not JSON reads unreadable for every project', () => {
       writeFileSync(releaseJson(), 'not json');
       expect(releaseForProject(env(), 'K')).toBe('unreadable');
-      expect(releaseForProject(env(), 'SALUS')).toBe('unreadable');
+      expect(releaseForProject(env(), 'BETA')).toBe('unreadable');
     });
 
     it('two declarations naming the project are both returned', () => {

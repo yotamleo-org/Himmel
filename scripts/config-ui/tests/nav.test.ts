@@ -6,13 +6,10 @@ import { DOCS_URL, PAGES, fleetDot, healthDot, navLinks, pageHref, parseLanding 
 import * as nav from "../public/nav.js";
 import { LANDING, launchUrl, startServer } from "../server";
 
-// the config chief and the AG-UI pages are one app with one rail. These pin the page list, the
-// token-in-fragment rule, the landing switch and the status dot.
 const TOKEN = "a".repeat(64);
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
 const BASE = "http://127.0.0.1:4242";
 
-// Only a fragment carries the token: never the path or the query, so it never reaches a request line.
 const tokenOnlyInFragment = (href: string) => {
   const u = new URL(href, BASE);
   return !u.pathname.includes(TOKEN) && !u.search.includes(TOKEN);
@@ -34,7 +31,6 @@ test("the rail has one Board entry and no separate Roadmap or Kanban entry", () 
   }
   expect(PAGES.map((p) => p.id)).not.toContain("roadmap");
   expect(PAGES.map((p) => p.id)).not.toContain("kanban");
-  // with no tracker the UI can read, the Board is not offered either
   expect(navLinks({ here: "console", token: TOKEN, current: "config", sources: [] }).map((l) => l.id)).not.toContain("board");
 });
 
@@ -58,9 +54,6 @@ test("the old Setup landing and page=configure resolve to Configure, Setup with 
   expect(parseLanding(`#t=${TOKEN}&page=config`)).toEqual({ token: TOKEN, page: "config" });
 });
 
-// One no-op for every name app.js imports (its local binding: `renderConfigure as render` is `render`). The import lines are
-// stripped before app.js runs, so a name missing here is a free global. app-import-stubs.test.ts reads this block and fails,
-// naming the import, when one is missing.
 const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
@@ -73,7 +66,6 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
 };
 
-// app.js is a browser module; run it against stubs (as slow.test.ts does) and read where each hash lands.
 async function landedOn(hash: string) {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/^import .*$/gm, "");
   const urls: string[] = [];
@@ -98,7 +90,7 @@ test("the old #/setup and #/configure routes land on Configure, #/setup with the
   expect(await landedOn("#/configure")).toEqual({ urls: ["/#/config"], tile: null });
   expect(await landedOn("#/config?tile=tracker")).toEqual({ urls: [], tile: "tracker" });
   expect(await landedOn("#/health")).toEqual({ urls: [], tile: null });
-  expect((await landedOn("#/config?tile=__proto__")).tile).toBeNull(); // an unknown tile id opens none, and Configure still paints
+  expect((await landedOn("#/config?tile=__proto__")).tile).toBeNull();
   expect((await landedOn("#/config?tile=nope")).tile).toBeNull();
 });
 
@@ -106,7 +98,7 @@ test("the old #/roadmap, #/roadmap/<version> and #/kanban routes land on the Boa
   expect(await landedOn("#/roadmap")).toMatchObject({ urls: ["/#/board"] });
   expect(await landedOn("#/roadmap/v1.1.3")).toMatchObject({ urls: ["/#/board?v=v1.1.3"] });
   expect(await landedOn("#/kanban")).toMatchObject({ urls: ["/#/board?v=all"] });
-  expect(await landedOn("#/board?v=all&tab=tidy")).toMatchObject({ urls: [] }); // the Board route itself is not rewritten
+  expect(await landedOn("#/board?v=all&tab=tidy")).toMatchObject({ urls: [] });
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {
@@ -147,7 +139,7 @@ test("from the AG-UI page, every link carries the token in the fragment and nowh
 test("the console reads its landing fragment: the token and the page, never an unknown page", () => {
   expect(parseLanding(`#t=${TOKEN}`)).toEqual({ token: TOKEN, page: "config" });
   expect(parseLanding(`#t=${TOKEN}&page=health`)).toEqual({ token: TOKEN, page: "health" });
-  expect(parseLanding(`#t=${TOKEN}&page=fleet`)).toEqual({ token: TOKEN, page: "config" }); // fleet is not a console route
+  expect(parseLanding(`#t=${TOKEN}&page=fleet`)).toEqual({ token: TOKEN, page: "config" });
   expect(parseLanding(`#t=${TOKEN}&page=nope`)).toEqual({ token: TOKEN, page: "config" });
   expect(parseLanding("#/health")).toBeNull();
   expect(parseLanding("#t=not-hex")).toBeNull();
@@ -158,7 +150,7 @@ test("the Fleet status dot: ok, warn when degraded, fail when the fleet cannot b
   expect(fleetDot({ census: "degraded" }, null).cls).toBe("warn");
   expect(fleetDot({ census: "unavailable" }, null).cls).toBe("fail");
   expect(fleetDot(null, "the token was refused").cls).toBe("fail");
-  expect(fleetDot(null, null).cls).toBe("off"); // not read yet
+  expect(fleetDot(null, null).cls).toBe("off");
   for (const d of [fleetDot({ census: "ok" }, null), fleetDot(null, "x")]) expect(d.title.length).toBeGreaterThan(0);
 });
 
@@ -174,14 +166,11 @@ test("himmelctl ui prints ONE URL: the landing switch picks the fleet or the con
   expect(["fleet", "config"]).toContain(LANDING);
   expect(launchUrl(BASE, TOKEN, { landing: "fleet", built: true })).toBe(`${BASE}/agui/#t=${TOKEN}`);
   expect(launchUrl(BASE, TOKEN, { landing: "config", built: true })).toBe(`${BASE}/#t=${TOKEN}`);
-  // An unbuilt page cannot be the landing: the chief, which links to the fleet's build steps.
   expect(launchUrl(BASE, TOKEN, { landing: "fleet", built: false })).toBe(`${BASE}/#t=${TOKEN}`);
-  // --agui asks for the AG-UI page outright: the fleet, or one run.
   expect(launchUrl(BASE, TOKEN, { landing: "config", built: true, agui: "fleet" })).toBe(`${BASE}/agui/#t=${TOKEN}`);
   expect(launchUrl(BASE, TOKEN, { landing: "config", built: false, agui: RUN })).toBe(`${BASE}/agui/#t=${TOKEN}&run=${RUN}`);
 });
 
-// The console rail is the same on every page; page controls sit in the page bar, never the rail.
 const railIds = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
 const railOf = (current: string) => (nav as any).railMarkup({ token: TOKEN, current, dots: {}, waiting: 0 }) as string;
 

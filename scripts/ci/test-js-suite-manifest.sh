@@ -253,12 +253,13 @@ na=$(w2_glob "$rc_f" manifest-js-); nc=$(w2_glob "$fr_f" manifest-js-)
 if [ "$(grep -c . <<< "$pa")" = 1 ] && [ "$pa" = "$pc" ] && [ "$(grep -c . <<< "$na")" = 1 ] && [ "$na" = "$nc" ]; then
   ok "W2: ready-check.sh and ci-fail-record.sh read one artifact glob ($pa) and one file glob ($na)"
 else bad "W2: the readers' JS globs differ or are not one each: ready-check [$pa] [$na], ci-fail-record [$pc] [$nc]"; fi
-for jf in "$rc_f" "$fr_f"; do
-  for kv in "-p:$pa" "-name:$na"; do
-    v=$(grep -F -- "='${kv#*:}'" "$jf" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
-    if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$jf"; then ok "W2 ${jf##*/}: ${kv%%:*} reads \$$v"
-    else bad "W2 ${jf##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
-  done
+if grep -E 's17_download_settled_manifests .* ' "$rc_f" | grep -qF -- "'$pa' '$na'"; then
+  ok 'W2 ready-check.sh passes the JS artifact and filename patterns to the settled-run reader'
+else bad 'W2 ready-check.sh does not pass the JS artifact and filename patterns to the settled-run reader'; fi
+for kv in "-p:$pc" "-name:$nc"; do
+  v=$(grep -F -- "='${kv#*:}'" "$fr_f" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
+  if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$fr_f"; then ok "W2 ${fr_f##*/}: ${kv%%:*} reads \$$v"
+  else bad "W2 ${fr_f##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
 done
 w2_n=0
 for job in lanes-and-trust-suites bun-suites node-suites; do
@@ -277,6 +278,167 @@ for job in lanes-and-trust-suites bun-suites node-suites; do
   else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
 done
 [ "$w2_n" = 3 ] || bad "W2: $w2_n of 3 JS jobs checked"
+
+if python3 -I - "$CI_YML" "$T" "$ROOT/scripts/ci/fixtures/js-suite-manifest/expected-suites.json" <<'PY'
+import collections, json, os, re, subprocess, sys
+from pathlib import Path
+from types import SimpleNamespace
+import yaml
+
+text = Path(sys.argv[1]).read_text()
+steps = yaml.safe_load(text)["jobs"]["bun-suites"]["steps"]
+expected = {part: set(suites) for part, suites in json.loads(Path(sys.argv[3]).read_text()).items()}
+witness = "scripts/ci/test-root-vitest-sandbox.sh"
+PARTITION_IFS = (
+    "${{ matrix.pkg == 'telegram' }}",
+    "${{ matrix.pkg == 'config-ui' }}",
+    "${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}",
+)
+errors = []
+def check(condition, message):
+    if not condition: errors.append(message)
+
+def enabled(step, part, prior_success=True):
+    cond = step.get("if")
+    if cond is None: return prior_success
+    if isinstance(cond, bool): return prior_success and cond
+    expr = cond.removeprefix("${{").removesuffix("}}").strip()
+    if not prior_success and not re.search(r"\b(always|cancelled|failure|success)\s*\(", expr):
+        return False
+    expr = re.sub(r"!(?!=)", " not ", expr.replace("&&", " and ").replace("||", " or "))
+    return bool(eval(expr, {"__builtins__": {}}, {
+        "matrix": SimpleNamespace(pkg=part, os="ubuntu-latest"), "cancelled": lambda: False,
+        "always": lambda: True, "success": lambda: prior_success, "failure": lambda: not prior_success,
+        "job": SimpleNamespace(container=SimpleNamespace(id="")),
+    }))
+
+def command(step):
+    return str(step.get("run", "")).strip()
+
+def runner_suites(step):
+    return re.findall(r"run-bun-tests\.sh (\S+)", command(step))
+
+def functional_condition_safe(step):
+    return "if" not in step or step["if"] in PARTITION_IFS
+
+def functional_step_errors(step, witnesses):
+    issues = []
+    if not functional_condition_safe(step):
+        issues.append("functional condition is not an approved success-gated partition")
+    if witnesses != 1:
+        issues.append("functional step needs exactly one preceding sandbox witness")
+    if len(runner_suites(step)) != 1:
+        issues.append("functional step must have exactly one recognized runner command")
+    return issues
+
+functional_fixture = next(step for step in steps if runner_suites(step))
+check(not functional_step_errors(functional_fixture, 1), "the real functional step is rejected")
+for cond in ("${{ always() }}", "${{ failure() }}", "${{ !cancelled() }}",
+             "${{ always() && matrix.pkg == 'config-ui' }}", "${{ true }}"):
+    check(bool(functional_step_errors({**functional_fixture, "if": cond}, 1)),
+          f"functional condition {cond} is not rejected")
+duplicate = {**functional_fixture, "run": command(functional_fixture) + " && " + command(functional_fixture)}
+check(bool(functional_step_errors(duplicate, 1)), "two recognized runners in one step are not rejected")
+check(bool(functional_step_errors({**functional_fixture, "run": "true"}, 1)),
+      "zero recognized runners in a functional step are not rejected")
+check(bool(functional_step_errors(functional_fixture, 0)), "a functional step before the witness is not rejected")
+check(enabled({"if": "${{ always() }}"}, "telegram", prior_success=False),
+      "failure-model control: always() must stay true so the condition guard detects its bypass")
+
+def is_witness(step):
+    expected_command = ('bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run '
+                        '--label bun-suites/root-vitest-sandbox -- bash ' + witness)
+    env = step.get("env") or {}
+    return (command(step) == expected_command and str(env.get("HIMMEL_REQUIRE_BUN_TEST")) == "1"
+            and step.get("continue-on-error", False) is False)
+
+def find_witness(step_list):
+    return next((step for step in step_list if witness in command(step)), None)
+
+try:
+    check(find_witness([]) is None, "missing witness must return a value for an explicit failure diagnostic")
+except StopIteration:
+    check(False, "missing witness raises StopIteration instead of reporting the missing guard")
+
+witness_step = find_witness(steps)
+check(witness_step is not None, "missing sandbox safety witness")
+if witness_step is not None:
+    check(is_witness(witness_step), "the real sandbox witness is not recognized")
+    check(not is_witness({**witness_step, "run": "echo " + command(witness_step)}),
+          "an echo of the witness command counts as a safety witness")
+    for key in ("continue-on-error", '"continue-on-error"', "'continue-on-error'"):
+        check(not is_witness({**witness_step, **yaml.safe_load(key + ": true")}),
+              f"a {key} field that ignores failure counts as a safety witness")
+    commented_env = yaml.safe_load('env:\n  # HIMMEL_REQUIRE_BUN_TEST: "1"\n')
+    check(not is_witness({**witness_step, **commented_env}),
+          "a commented require-Bun flag counts as a real environment field")
+
+def manifest_reports(args):
+    return [(args[i + 1], args[i + 2], args[i + 3]) for i, a in enumerate(args) if a == "--report"]
+
+check(manifest_reports(["--report", "bun", "report.xml", "."]) !=
+      manifest_reports(["--report", "vitest", "report.xml", "."]),
+      "manifest report comparison ignores the reporter type")
+startup = Path(sys.argv[2]) / "probe-bash-env.sh"
+startup.write_text("exit 79\n")
+os.environ["BASH_ENV"] = str(startup)
+
+seen = collections.Counter()
+for part, suites in expected.items():
+    active, after_failure = [], []
+    for step in steps:
+        functional = "run-bun-tests.sh" in command(step)
+        if functional and not functional_condition_safe(step):
+            check(False, f"{part}: functional condition is not an approved success-gated partition")
+            continue
+        if enabled(step, part): active.append(step)
+        if functional and enabled(step, part, prior_success=False): after_failure.append(step)
+    check(not after_failure, f"{part}: functional steps can run after a failed sandbox witness")
+    ran, destinations, writers = [], [], []
+    witnesses = 0
+    for step in active:
+        cmd = command(step)
+        matches = runner_suites(step)
+        if "run-bun-tests.sh" in cmd:
+            for issue in functional_step_errors(step, witnesses):
+                check(False, f"{part}: {issue}")
+            ran.extend(matches)
+            if len(matches) != 1: continue
+            report = re.search(r'--reporter-outfile="([^"]+)"', cmd)
+            check(report is not None, f"{part}: suite has no report destination")
+            if report:
+                cwd = re.match(r"cd (\S+) &&", cmd)
+                destinations.append((report.group(1), cwd.group(1) if cwd else "."))
+        if is_witness(step):
+            witnesses += 1
+        if "scripts/ci/js-suite-manifest.mjs" in cmd: writers.append(cmd)
+    check(witnesses == 1, f"{part}: expected one sandbox safety witness before the functional suites")
+    check(collections.Counter(ran) == collections.Counter(suites), f"{part}: suite partition differs: {ran}")
+    seen.update(ran)
+    check(len(writers) == 1, f"{part}: expected one manifest writer")
+    if len(writers) != 1: continue
+    args_file = Path(sys.argv[2]) / f"{part}.args"
+    env = {"PATH": os.defpath, "RUNNER_TEMP": sys.argv[2], "MANIFEST_ARGS": str(args_file)}
+    rendered = writers[0].replace("${{ matrix.pkg }}", part)
+    stub = 'bun() { printf "%s\\0" "$@" > "$MANIFEST_ARGS"; };\n'
+    result = subprocess.run(["bash", "-e", "-c", stub + rendered], env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and args_file.exists(), f"{part}: manifest shell failed: {result.stderr}")
+    if not args_file.exists(): continue
+    args = args_file.read_bytes().decode().rstrip("\0").split("\0")
+    reports = manifest_reports(args)
+    want = [("bun", p.replace("$RUNNER_TEMP", sys.argv[2]), cwd) for p, cwd in destinations]
+    check(collections.Counter(reports) == collections.Counter(want), f"{part}: manifest reports differ from executed suites")
+    out = args[args.index("--out") + 1] if "--out" in args else ""
+    check(out == f"js-suite-manifest/manifest-js-bun-suites-{part}.txt", f"{part}: manifest does not name its producing matrix part")
+
+check(seen == collections.Counter(set.union(*expected.values())),
+      f"functional suite coverage is not exactly once across both parts: {dict(seen)}")
+for error in errors: print("FAIL - W4 " + error, file=sys.stderr)
+if errors: sys.exit(1)
+print(f"ok - W4 eight functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
+PY
+then ok "W4 Bun split coverage and manifest execution"
+else bad "W4 Bun split coverage or manifest execution failed"; fi
 
 trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/ci-trust-paths.txt")
 if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-suites.sh"; then

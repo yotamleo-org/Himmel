@@ -86,7 +86,6 @@ test("POST /api/setup/verify runs the doctor read-only and answers a summary and
   expect([j.state, j.ok, j.info, j.warn, j.fail]).toEqual(["done", 2, 1, 1, 1]);
   expect(j.findings.map((f: any) => [f.sev, f.id])).toEqual([["FAIL", "C5"], ["WARN", "C4"]]);
   expect(j.findings[0]).toEqual({ sev: "FAIL", id: "C5", msg: "qmd index is missing", remedy: "run qmd update" });
-  // exactly the read-only flags, never --fix or --file-issue
   expect(readFileSync(argvFile, "utf8").trim().split("\n")).toEqual(["--json --no-color"]);
 });
 
@@ -108,7 +107,7 @@ test("a planted secret reaches neither the answer, the audit file, the server's 
   spies.forEach((s) => s.mockRestore());
   expect(r.status).toBe(200);
   expect(r.text).not.toContain(SECRET);
-  expect(r.text).toContain("expires soon"); // the row itself survives, only the value is redacted
+  expect(r.text).toContain("expires soon");
   expect(seen).not.toContain(SECRET);
   const state = join(home, ".himmel", "state", "config-ui");
   for (const f of existsSync(state) ? readdirSync(state) : []) expect(readFileSync(join(state, f), "utf8")).not.toContain(SECRET);
@@ -132,7 +131,6 @@ test("a doctor that dies after some rows is an error, never a green summary", as
 });
 
 test("an exit code that contradicts the rows is an error", async () => {
-  // a FAIL row with exit 0, and exit 3 (the doctor only ever exits 0 or 1)
   for (const rc of ["0", "3"]) {
     const j = JSON.parse((await boot({ STUB_RC: rc }).verify()).text);
     expect([rc, j.state]).toEqual([rc, "error"]);

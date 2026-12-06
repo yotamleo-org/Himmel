@@ -50,9 +50,10 @@ git config --global init.defaultBranch main
 printf '{}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
 
 core_bin="$work/core-bin"; node_dir="$work/node-bin"; stub_bin="$work/graphify-bin"
+extra_tools=(); command -v getent >/dev/null 2>&1 && extra_tools=(getent)
 build_hermetic_bin "$core_bin" bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
   basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find env touch ls readlink realpath tee \
-  "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)" || die "build_hermetic_bin"
+  "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)" ${extra_tools[@]+"${extra_tools[@]}"} || die "build_hermetic_bin"
 mkdir -p "$node_dir" "$stub_bin" && ln -s "$node_bin" "$node_dir/node" || die "link node"
 cat > "$core_bin/claude" <<'STUB' || die "claude stub"
 #!/usr/bin/env bash
@@ -107,6 +108,14 @@ shared_clean() {
   got=$(jq -c --argjson want "$chain_scripts" '[.hooks.PreToolUse[]?.hooks[].command] as $c | [$want[] | select(. as $n | any($c[]; contains($n + ".sh")))] | length' "$f")
   [ "$got" = "4" ] && pass "$label: the guard chain and merge gate stay" || fail "$label: the guard chain and merge gate stay" "found $got of 4"
   jq -e --argjson ids "$floor_ids" '. as $r | all($ids[]; $r.enabledPlugins[.] == true)' "$f" >/dev/null 2>&1 && pass "$label: the floor ids stay" || fail "$label: the floor ids stay" "$(jq -c '.enabledPlugins | keys' "$f" 2>&1 | head -c 300)"
+  station_clean "$label" "$f"
+}
+station_clean() {
+  local label="$1" f="$2" got
+  got=$(jq -c '[(.env // {}) | keys[] | select(. == "HIMMEL_REPO" or . == "LUNA_VAULT_PATH" or . == "HANDOVER_DIR")]' "$f" 2>&1)
+  [ "$got" = "[]" ] && pass "$label: no station key in the shared file" || fail "$label: no station key in the shared file" "$got"
+  got=$(jq -c '[.. | strings | select(test("^/|^[A-Za-z]:[\\\\/]|[\\s\"]/(home|Users|tmp|private|opt|srv|var)/"))]' "$f" 2>&1)
+  [ "$got" = "[]" ] && pass "$label: no absolute path in the shared file" || fail "$label: no absolute path in the shared file" "$(printf '%s' "$got" | head -c 400)"
 }
 adopted_passes() {
   local err rc
@@ -202,6 +211,24 @@ for id in wiring-statusline graphify-mcp; do
   st=$(jq -r --arg id "$id" '[.items[]? | select(.id == $id) | .actual] | first // "missing"' "$work/status4.json" 2>/dev/null)
   [ "$st" = present ] && pass "four: $id reports green ($st)" || fail "four: $id reports green" "got $st; $(head -c 300 "$work/status4.err") $(head -c 300 "$work/ensure4.log") $(jq -c '[.items[] | {id, desired, actual}]' "$work/status4.json" 2>&1 | head -c 400)"
 done
+
+S5="$work/install"; new_repo "$S5"
+V5="$work/vault5"; mkdir -p "$V5" && printf '{"template":"luna-second-brain"}' > "$V5/.vault-template.json" || die "stamp $V5"
+cache5="$work/install-profile.json"
+printf '{"role":"adopter","tier":"standard","scope":"project","vault":{"mode":"existing","path":"%s"},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' "$V5" > "$cache5"
+rm -f "$HIMMELCTL_CACHE_DIR/install-profile.json"
+( cd "$S5" && "${noclaude[@]}" node "$wizard" install --from-profile "$cache5" </dev/null ) > "$work/install5.log" 2>&1; rc5=$?
+[ "$rc5" = 0 ] && pass "five: himmelctl install with an existing stamped vault exits 0" || fail "five: himmelctl install with an existing stamped vault exits 0" "rc=$rc5 $(tail -c 600 "$work/install5.log")"
+SH5="$S5/.claude/settings.json"; LO5="$S5/.claude/settings.local.json"
+station_clean "five" "$SH5"
+got=$(jq -c '[(.hooks.SessionEnd // [])[] | .hooks[].command | select(test("end-session-wiki"))]' "$SH5" 2>&1)
+[ "$got" = "[]" ] && pass "five: no SessionEnd hook in the shared file" || fail "five: no SessionEnd hook in the shared file" "$got"
+jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length == 1' "$LO5" >/dev/null 2>&1 \
+  && pass "five: the local file carries the SessionEnd hook" || fail "five: the local file carries the SessionEnd hook" "$(jq -c .hooks.SessionEnd "$LO5" 2>&1)"
+jq -e --arg v "$V5" '.env.LUNA_VAULT_PATH == $v' "$LO5" >/dev/null 2>&1 \
+  && pass "five: the local file carries LUNA_VAULT_PATH equal to the chosen vault" || fail "five: the local file carries LUNA_VAULT_PATH equal to the chosen vault" "$(jq -c .env "$LO5" 2>&1)"
+grep -qxF "LUNA_VAULT_PATH=$V5" "$HOME/.himmel/himmel.conf" 2>/dev/null \
+  && pass "five: himmel.conf records the chosen vault" || fail "five: himmel.conf records the chosen vault" "$(cat "$HOME/.himmel/himmel.conf" 2>&1)"
 
 echo
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails check(s) failed"; exit 1; }

@@ -9,8 +9,9 @@ This guide is the operational checklist; that doc is the reference.
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
 > AGENTS.md rule file, plugins, `.agents/skills` driver wrappers, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
-> 0.142.0**. Cursor/Copilot/Gemini are audited but lower-priority; see
-> harness-compat.md.
+> 0.142.0**. Grok Build/Copilot/Gemini are lower-priority; see harness-compat.md.
+> Grok Build's compatibility claims carry the 2026-06-21 audit under its former
+> name; the installed Grok Build version was not re-audited.
 
 ## 1. Prerequisites
 
@@ -23,11 +24,7 @@ This guide is the operational checklist; that doc is the reference.
 
 ## 2. Instruction file — `AGENTS.md` (not `CLAUDE.md`)
 
-Codex does not read `CLAUDE.md`; it reads **`AGENTS.md`**. himmel generates a real
-repo `AGENTS.md` from `CLAUDE.md`, adapted to GPT anatomy. It's
-tracked and kept fresh by the `agents-md-fresh` pre-commit gate. Nothing to do at
-setup: it's already in the repo. (If you edit `CLAUDE.md`, regenerate with
-`node scripts/agents-md/generate.mjs`.)
+Codex loads the repository’s `AGENTS.md`. Edit that file directly when changing portable instructions. Claude Code has its own `CLAUDE.md`.
 
 ## 3. Plugins / marketplace — `~/.codex/config.toml`
 
@@ -121,5 +118,5 @@ aren't trusted/loaded. Re-check §3/§4.
 
 ## See also
 
-- [`docs/internals/harness-compat.md`](../internals/harness-compat.md) — full compat matrix, the Codex deep-dive, and Cursor/Copilot/Gemini.
+- [`docs/internals/harness-compat.md`](../internals/harness-compat.md) — full compat matrix, the Codex deep-dive, and Grok Build/Copilot/Gemini.
 - [`docs/setup/new-machine.md`](new-machine.md) — the Claude-Code fresh-machine setup (required environment, shared with Codex).

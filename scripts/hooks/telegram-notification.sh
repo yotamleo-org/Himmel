@@ -41,8 +41,6 @@ if [ "${1:-}" != "__himmel_detached" ]; then
     exit 0
 fi
 
-# === Detached child: the real work (parent already returned 0) ==============
-
 PAYLOAD="$(cat "${2:-}" 2>/dev/null || true)"
 rm -f "${2:-}" 2>/dev/null || true
 
@@ -67,7 +65,6 @@ MESSAGE="$(printf '%s' "$PAYLOAD" | jq -r '.message // empty')"
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
 if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
-# --- repo name (read-only; never `git fetch`) --------------------------------
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"
 if [ -n "$REMOTE_URL" ]; then
     REPO_NAME="$(basename "$REMOTE_URL" .git)"
@@ -76,7 +73,6 @@ else
 fi
 [ -n "$REPO_NAME" ] || REPO_NAME="unknown-repo"
 
-# --- Salus/PHI guard: never forward the notification message for salus ------
 case "$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')" in
     *salus*) MESSAGE="" ;;
 esac

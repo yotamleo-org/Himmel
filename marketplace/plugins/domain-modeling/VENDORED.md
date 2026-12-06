@@ -1,6 +1,6 @@
 # Vendored files in domain-modeling@himmel
 
-Inventory for domain-modeling@himmel (HIMMEL-5498). Source: `mattpocock/skills`,
+Inventory for domain-modeling@himmel. Source: `mattpocock/skills`,
 pinned at `49dd158d1076134a641b33efb035946536778336`, path
 `skills/engineering/domain-modeling/`, MIT, (c) 2026 Matt Pocock. Fetched
 2026-10-16; first vendored under `.claude/skills/domain-modeling/`, moved into
@@ -18,5 +18,5 @@ himmel's own.
 
 Re-sync: diff the two skill files against the pinned upstream path, re-apply
 the deviations, update the sha here, in both headers, in
-`docs/third-party-licenses.md`, in `scripts/lint/test-vendored-domain-modeling.sh`
+`scripts/docs/licence-records.md`, in `scripts/lint/test-vendored-domain-modeling.sh`
 and in `scripts/lanes/tests/domain-modeling-plugin.test.mjs`.

@@ -9,7 +9,6 @@ trap 'rm -rf "$TMP"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=$((fail + 1)); }
-# check <description> <test-cmd...>: ok when the command succeeds
 check() { d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
 
 python3 -I - "$TMP/s.jsonl" <<'PY'

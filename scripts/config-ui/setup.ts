@@ -22,7 +22,6 @@ export type SecretResult = { status: number; body: Record<string, unknown>; audi
 type Entry = { name: string; collect: string; feature?: string; required?: string };
 const entries = manifest.secrets as Entry[];
 
-// shown under each secret form: shaped like the real value, never a working one.
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
   BITBUCKET_EMAIL: "you@example.com",
@@ -41,16 +40,12 @@ const gitCheckIgnore = (file: string): boolean => {
 };
 const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
 
-// ~/.himmel/himmel.conf (himmel.conf.local over it), where the wizard writes the commit rules; null for a key it does not carry.
 function commitRules(home: string) {
   const kv = readConfLayers({ HOME: home });
-  // Team mode: on, 1 or true is on, as drift-summary.mjs reads it; unset and anything else read off.
   const teamMode = ["on", "1", "true"].includes((kv.HIMMEL_TRACKER_TEAM_MODE ?? "").trim().toLowerCase()) ? "on" : "off";
   return { tracker: kv.TRACKER ?? null, ticketIdRequired: kv.TICKET_ID_REQUIRED === "1" ? true : kv.TICKET_ID_REQUIRED === "0" ? false : null, teamMode };
 }
 
-// The setup choices the page can write: each path's current value from himmel.conf (null when unset, with the default
-// that then applies), and the forge as the resolver detects it, shown only.
 function choices(o: SetupOpts) {
   const kv = readConfLayers({ HOME: o.home });
   const path = (target: string, key: string, fallback: string) => ({ target, key, value: kv[key] || null, fallback });
@@ -69,18 +64,15 @@ function choices(o: SetupOpts) {
 const CR_APP_URL = "https://github.com/apps/coderabbitai";
 const CR_JQ = '[.[].statusCheckRollup[]? | select(.context == "CodeRabbit" or .name == "CodeRabbit")] | length';
 
-// CodeRabbit is an add-on: the App reviews a PR after it opens. "installed" means a CodeRabbit check shows on one of the
-// last 10 PRs of this repo; no gh, no sign-in or no remote is "unknown" and the page asks for a manual confirm.
-// The probe is async so a slow GitHub never stalls the server's other requests.
 async function coderabbit(o: SetupOpts) {
   const run = async (cmd: string, args: string[]) => (await execFileAsync(cmd, args, { cwd: o.projectRoot, env: o.env as NodeJS.ProcessEnv, timeout: 5_000 })).stdout.trim();
   let installed: "installed" | "not-installed" | "unknown" = "unknown";
   try {
     const n = await run("gh", ["pr", "list", "--state", "all", "--limit", "10", "--json", "statusCheckRollup", "--jq", CR_JQ]);
     if (/^\d+$/.test(n)) installed = Number(n) > 0 ? "installed" : "not-installed";
-  } catch { /* unknown */ }
+  } catch { }
   let armed = false;
-  try { armed = (await run("git", ["config", "--local", "--bool", "--get", "himmel.coderabbit"])) === "true"; } catch { /* unset */ }
+  try { armed = (await run("git", ["config", "--local", "--bool", "--get", "himmel.coderabbit"])) === "true"; } catch { }
   return {
     requirement: "optional",
     what: "CodeRabbit is a GitHub App that reviews each pull request after it opens. himmel works without it; with it, its review is one more reviewer in the review gate.",
@@ -99,7 +91,6 @@ async function coderabbit(o: SetupOpts) {
 type AccountOpts = { loginPath: string; serviceMode: boolean; env?: Env };
 const SET_LOGIN = `bun ${join(import.meta.dir, "server.ts")} --set-login <user>`;
 
-// The first-run Account step: create: "ui" only when no login exists and this is not a service-mode server.
 function account(o: AccountOpts) {
   try {
     const l = readLogin(o.loginPath, o.env);
@@ -107,7 +98,6 @@ function account(o: AccountOpts) {
   } catch { return { status: "unreadable", user: null, create: "terminal", setLogin: SET_LOGIN }; }
 }
 
-// GET /api/setup: presence only, never a value.
 export async function setupState(o: SetupOpts & AccountOpts) {
   const ctx = ctxOf(o);
   return {
@@ -123,9 +113,6 @@ export async function setupState(o: SetupOpts & AccountOpts) {
 export type VerifyOpts = { env: Env; doctor: string; cwd: string; timeoutMs: number; redact: <T>(v: T) => T };
 type Sev = "OK" | "INFO" | "WARN" | "FAIL";
 
-// POST /api/setup/verify: the doctor's read-only checks as one summary and the WARN/FAIL rows. The argv is constant (no
-// --fix, no --file-issue) and the state dir is a throwaway, so a run publishes nothing to the statusline counts. Row text
-// passes the caller's redactor; the child's stderr is dropped, never returned or logged.
 export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknown>> {
   const stateDir = mkdtempSync(join(tmpdir(), "himmel-verify-"));
   try {
@@ -142,8 +129,6 @@ export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknow
       count[row.sev as Sev]++;
       if (row.sev === "WARN" || row.sev === "FAIL") findings.push({ sev: row.sev, id: row.id, msg: String(row.msg ?? ""), remedy: String(row.remedy ?? "") });
     }
-    // A finished run reads every row it printed (the runner caps captured output, which can cut a row), prints a Summary line
-    // (stderr, read here and dropped) whose counts match those rows, and exits 1 exactly when a FAIL row was printed, else 0.
     const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
     const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
     if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
@@ -154,8 +139,6 @@ export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknow
 
 const fail = (status: number, error: string): SecretResult => ({ status, body: { error }, audit: null });
 
-// POST /api/setup/account {user, password}: creates the UI login once. The caller holds the write lock across the
-// check and the write. A service-mode token outlives the process, so it cannot create the login that unlocks a secret save.
 export function accountCreate(b: Record<string, unknown>, o: AccountOpts): SecretResult {
   if (o.serviceMode) return fail(403, `service mode: set the login with \`${SET_LOGIN}\` from your own terminal`);
   if (typeof b.user !== "string" || typeof b.password !== "string") return fail(400, "user and password required");
@@ -173,7 +156,6 @@ export function accountCreate(b: Record<string, unknown>, o: AccountOpts): Secre
   return { status: 200, body: { status: "set", user: b.user }, audit: { action: "login.create", target: "ui-login", ok: true } };
 }
 
-// POST /api/setup/secret {name, op: "set"|"remove", value?}.
 export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }): SecretResult {
   const e = entries.find((x) => x.name === b.name);
   if (!e || e.collect !== "file") return fail(400, "not a secret this page can set");

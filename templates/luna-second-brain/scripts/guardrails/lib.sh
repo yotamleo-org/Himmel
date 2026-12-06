@@ -20,10 +20,6 @@
 
 set -uo pipefail
 
-# guard_call PREDICATE [ARGS...]
-# Wraps a predicate call so rc=2 (internal error) becomes an immediate
-# fail-closed exit instead of being silently demoted to "false" by bash `if`.
-# Use as:   if guard_call is_on_main "$dir"; then ...
 guard_call() {
     local name="$1"; shift
     "$name" "$@"
@@ -35,13 +31,6 @@ guard_call() {
     return "$rc"
 }
 
-# Internal: current branch name from the worktree-specific HEAD file.
-# `git branch --show-current` resolves main-repo HEAD from linked worktrees,
-# which is the wrong answer when we want THIS worktree's branch. Read HEAD
-# directly.
-#
-# Detached-HEAD handling: prints empty string and returns rc=1 (no current
-# branch). Callers MUST distinguish empty branch from a valid branch name.
 _branch() {
     local dir="${1:-.}"
     local git_dir
@@ -63,9 +52,6 @@ _branch() {
     esac
 }
 
-# is_on_main [DIR]
-# True iff current branch is exactly "main".
-# Returns 1 on detached HEAD (no current branch is "main").
 is_on_main() {
     local b rc
     b=$(_branch "${1:-.}"); rc=$?
@@ -73,17 +59,10 @@ is_on_main() {
     [ "$b" = "main" ]
 }
 
-# is_main_ref REF
-# True iff REF is refs/heads/main. Used by check-push-target.sh which reads
-# remote refs from git's pre-push stdin contract.
 is_main_ref() {
     [ "${1:-}" = "refs/heads/main" ]
 }
 
-# is_dirty [DIR]
-# True iff `git status --porcelain` has any output (staged, unstaged, or
-# untracked). Fail-safe on a `git status` failure itself too -
-# treat an uninspectable repo as dirty rather than clean.
 is_dirty() {
     local dir="${1:-.}"
     local out
@@ -94,15 +73,6 @@ is_dirty() {
     [ -n "$out" ]
 }
 
-# is_single_writer_repo [DIR]
-# True iff the repo containing DIR (default PWD) has a local `.single-writer`
-# marker file at its top level. The marker is a gitignored, per-clone opt-in
-# that designates a repo as committing/pushing straight to main by design
-# (personal vaults / state repos). Mirrors himmel's block-edit-on-main.sh: a
-# clone without the marker stays protected by worktree-isolation.
-# `[ -f ]` is true for a regular file or a symlink resolving to one, false for
-# a directory / missing / broken symlink — so an ambiguous marker does NOT
-# grant the opt-out (fail-closed). Returns 2 if the repo root cannot be found.
 is_single_writer_repo() {
     local dir="${1:-.}"
     local top

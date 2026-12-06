@@ -37,7 +37,6 @@ assert() {
     fi
 }
 
-# -- Test 1: script parses via node --check ------------------------------
 echo "Test 1: fxtwitter-enrich.mjs parses"
 if [ ! -r "$SCRIPT" ]; then
     assert "script exists" "yes" "no"
@@ -47,18 +46,14 @@ else
     assert "script parses (node --check)" "ok" "$parsed"
 fi
 
-# -- Test 2: package.json declares js-yaml -------------------------------
 echo "Test 2: js-yaml dep present"
 pkg="$TOOLS_DIR/package.json"
 if grep -q '"js-yaml"' "$pkg"; then has_yaml=yes; else has_yaml=no; fi
 assert "package.json declares js-yaml" "yes" "$has_yaml"
 
-# -- Test 3: canonicalisation rules ------------------------------------
-# The script must use the /[^/]+/status/\d+ regex + map twitter.com -> x.com.
 echo "Test 3: canonicalisation rules"
 if grep -q 'canonicalXUrl' "$SCRIPT"; then has_fn=yes; else has_fn=no; fi
 assert "canonicalXUrl symbol present" "yes" "$has_fn"
-# Spot-check: strips mobile./www. and maps twitter->x (literal substring match).
 if grep -q 'mobile\\\.' "$SCRIPT" && grep -qE '\(\??:?x\|twitter\)' "$SCRIPT"; then
     has_rx=yes
 else
@@ -66,11 +61,9 @@ else
 fi
 assert "$(basename "$SCRIPT") strips mobile. + maps twitter→x" "yes" "$has_rx"
 
-# -- Test 4: DraftJS→md fixture --------------------------------------
 echo "Test 4: DraftJS → markdown converter"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
-# Resolve the absolute file:// URL once so node ESM works on Win + POSIX.
 script_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$SCRIPT")"
 cat >"$tmpdir/draft-test.mjs" <<EOF
 import { draftJsToMarkdown } from "$script_url";
@@ -139,8 +132,6 @@ const md5 = draftJsToMarkdown(fixture5);
 console.log("FIXTURE5_CODE=" + (md5.startsWith("\`\`\`") && md5.endsWith("\`\`\`") ? "yes" : "no"));
 EOF
 
-# Use node (NOT bun) because bun may not be on PATH in CI;
-# import.meta.main is bun-only but we don't need it for an import-only test.
 out="$(node "$tmpdir/draft-test.mjs" 2>&1)"
 grep -q 'FIXTURE1_MATCH=yes' <<<"$out" && r1=yes || r1=no
 grep -q 'FIXTURE2_BOLD=yes' <<<"$out" && r2=yes || r2=no
@@ -159,7 +150,6 @@ if [ "$r1" != "yes" ] || [ "$r2" != "yes" ]; then
     printf '    %s\n' "$out"
 fi
 
-# -- Test 5: idempotency — already-enriched clips skip --------------
 echo "Test 5: idempotency on enriched_at: marker"
 if grep -q 'alreadyEnriched' "$SCRIPT" && grep -q 'enriched_at:' "$SCRIPT"; then
     has_idem=yes
@@ -168,7 +158,6 @@ else
 fi
 assert "alreadyEnriched / enriched_at: present in script" "yes" "$has_idem"
 
-# -- Test 6: G-3 byte-identity check + revert-on-failure ----------------
 echo "Test 6: G-3 byte-identity check present"
 if grep -q 'G-3' "$SCRIPT" && grep -q 'reverted' "$SCRIPT"; then
     has_g3=yes
@@ -177,7 +166,6 @@ else
 fi
 assert "G-3 invariant + revert paths present" "yes" "$has_g3"
 
-# -- Test 7: --dry-run guard blocks writes ------------------------------
 echo "Test 7: --dry-run flag is honored"
 if grep -q 'dryRun' "$SCRIPT" && grep -q 'would enrich' "$SCRIPT"; then
     has_dry=yes
@@ -186,8 +174,6 @@ else
 fi
 assert "--dry-run short-circuits write path" "yes" "$has_dry"
 
-# Functional dry-run: build a fake vault, invoke --dry-run --limit 1, confirm
-# zero file mutations.
 fake_vault="$tmpdir/vault"
 mkdir -p "$fake_vault/Clippings"
 cat >"$fake_vault/Clippings/sample.md" <<'EOF'
@@ -208,9 +194,6 @@ dr_out="$(node "$SCRIPT" --vault "$fake_vault" --limit 1 --dry-run 2>/dev/null)"
 grep -q 'dry-run' <<<"$dr_out" && has_dr_txt=yes || has_dr_txt=no
 assert "--dry-run valid clip reports dry-run text" "yes" "$has_dr_txt"
 
-# --dry-run must run the write path's YAML validation, so a clip
-# whose frontmatter fails the parse-validate in a real run fails in a dry-run
-# too (and still writes nothing).
 bad_vault="$tmpdir/badvault"
 mkdir -p "$bad_vault/Clippings"
 cat >"$bad_vault/Clippings/bad.md" <<'EOF'
@@ -231,8 +214,6 @@ grep -q 'failed (yaml parse' "$tmpdir/bad.err" && bad_msg=yes || bad_msg=no
 assert "--dry-run bad-YAML clip reports yaml parse failure" "yes" "$bad_msg"
 assert "--dry-run bad-YAML clip left byte-identical" "$bad_before" "$bad_after"
 
-# js-yaml missing: a copy of the script with no node_modules in reach must
-# fail --dry-run the way a real run would.
 mkdir -p "$tmpdir/noyaml"
 cp "$SCRIPT" "$tmpdir/noyaml/fxtwitter-enrich.mjs"
 node "$tmpdir/noyaml/fxtwitter-enrich.mjs" --vault "$fake_vault" --limit 1 --dry-run >/dev/null 2>"$tmpdir/ny.err"
@@ -241,22 +222,15 @@ assert "--dry-run without js-yaml exits 3 (failed)" "3" "$ny_rc"
 grep -q 'failed (yaml' "$tmpdir/ny.err" && ny_msg=yes || ny_msg=no
 assert "--dry-run without js-yaml reports the import failure" "yes" "$ny_msg"
 
-# -- Test 8: YAML parse-validate via js-yaml present -------------------
 echo "Test 8: js-yaml import + parse-validate present"
 if grep -q 'js-yaml' "$SCRIPT"; then has_yi=yes; else has_yi=no; fi
 assert "js-yaml referenced in script" "yes" "$has_yi"
 
-# -- Test 9: rate-limit politeness — 1s sleep before fetch -------------
 echo "Test 9: rate-limit 1000ms sleep present"
 if grep -qE 'RATE_LIMIT_MS\s*=\s*1000' "$SCRIPT"; then has_rl=yes; else has_rl=no; fi
 assert "1000ms rate-limit constant present" "yes" "$has_rl"
 
-# -- Test 10: smoke against cached fxt JSON -------------------------------
 echo "Test 10: cached fxt JSON smoke"
-# smoke_fxt_dir <dir> -> prints the PARSED=/WITH_*= counters for every *.json in
-# <dir>. Resolves <dir> to a node-friendly absolute path first: /tmp/ on Git Bash
-# is a shell alias to %TEMP%; node sees /tmp/ as C:\tmp\ literally. Use cygpath
-# when available; fall back to the bash-visible path otherwise.
 smoke_fxt_dir() {
     local dir_raw="$1" dir dir_js
     if command -v cygpath >/dev/null 2>&1; then
@@ -264,7 +238,6 @@ smoke_fxt_dir() {
     else
         dir="$dir_raw"
     fi
-    # Normalise backslashes for the JS string literal.
     dir_js="${dir//\\//}"
     cat >"$tmpdir/smoke.mjs" <<EOF
 import { readFileSync, readdirSync } from "node:fs";
@@ -291,8 +264,6 @@ EOF
     node "$tmpdir/smoke.mjs" 2>&1
 }
 
-# the hermetic case runs everywhere — a fixture cache built here,
-# never the operator's scratch dir (absent on CI, where this used to SKIP).
 fxt_fixture="$tmpdir/fxt-fixture"
 mkdir -p "$fxt_fixture"
 printf '%s\n' '{"tweet":{"text":"plain"}}' > "$fxt_fixture/plain.json"
@@ -304,7 +275,6 @@ assert "fxt fixture JSON cache: counters match the fixture" \
     "PARSED=4 WITH_TWEET=3 WITH_NOTE=1 WITH_QUOTE=1 WITH_ARTICLE=1" \
     "$(echo "$out" | tr '\n' ' ' | sed 's/ $//')"
 
-# Optional extra: the operator's scratch dir of real payloads, when present.
 fxt_cache_raw="/tmp/fxt-compare"
 if [ ! -d "$fxt_cache_raw" ]; then
     echo "  SKIP  $fxt_cache_raw not present — real cached fxt payloads NOT smoked on this host"
@@ -319,7 +289,6 @@ else
     fi
 fi
 
-# -- Test 11: Stage-4 gate — only processed: true clips enrich -------
 echo "Test 11: Stage-4 gate (processed: true) present"
 if grep -q 'isProcessed' "$SCRIPT" && grep -q 'processed' "$SCRIPT"; then
     has_p4=yes
@@ -328,14 +297,8 @@ else
 fi
 assert "isProcessed gate present" "yes" "$has_p4"
 
-# -- Test 12: needs_thread written to .md frontmatter (end-to-end write path) --
 echo "Test 12: needs_thread written to clip frontmatter (end-to-end)"
 
-# Strategy: use the FXT_FIXTURE env var (supported by fetchFxt in fxtwitter-enrich.mjs)
-# to serve a local JSON file as the fxtwitter API response, bypassing the network.
-# We drive the full processClip → writeEnrichment path and grep the written .md.
-
-# --- Case A: thread-signal tweet (text contains "1/5") → needs_thread: true ---
 thread_vault="$tmpdir/vault-thread"
 mkdir -p "$thread_vault/Clippings"
 cat >"$thread_vault/Clippings/thread-clip.md" <<'EOF'
@@ -351,7 +314,6 @@ processed: true
 https://x.com/jack/status/20
 EOF
 
-# Minimal fxtwitter JSON fixture with a thread-signal in tweet.text (1/5).
 cat >"$tmpdir/fixture-thread.json" <<'EOF'
 {
   "code": 200,
@@ -385,7 +347,6 @@ if [ "$t12a_has_flag" != "yes" ]; then
     echo "  (written file: $(head -20 "$t12a_written" 2>/dev/null))"
 fi
 
-# --- Case B: plain tweet (no thread signal) → needs_thread absent ---
 plain_vault="$tmpdir/vault-plain"
 mkdir -p "$plain_vault/Clippings"
 cat >"$plain_vault/Clippings/plain-clip.md" <<'EOF'
@@ -433,12 +394,8 @@ if [ "$t12b_has_flag" != "no" ]; then
     echo "  (written file: $(head -20 "$t12b_written" 2>/dev/null))"
 fi
 
-# -- Test 13: --reflag backfills needs_thread onto already-enriched clips ------
 echo "Test 13: --reflag mode (body-safe needs_thread backfill)"
 
-# Case A: an ALREADY-enriched clip (enriched_at set) with NO needs_thread, whose
-# tweet has a thread signal → --reflag adds needs_thread:true, body byte-identical,
-# enriched_at untouched.
 reflag_vault="$tmpdir/vault-reflag"
 mkdir -p "$reflag_vault/Clippings"
 cat >"$reflag_vault/Clippings/enriched-clip.md" <<'EOF'
@@ -474,7 +431,6 @@ body_after_a=$(awk 'f{print} /^---$/{c++} c==2{f=1}' "$reflag_vault/Clippings/en
 t13a_body=changed; [ "$body_before_a" = "$body_after_a" ] && t13a_body=identical
 assert "Test13A: --reflag leaves body byte-identical (no section added)" "identical" "$t13a_body"
 
-# Case B: already-enriched clip, tweet has NO thread signal → needs_thread NOT added.
 cat >"$reflag_vault/Clippings/enriched-plain.md" <<'EOF'
 ---
 source: https://x.com/jack/status/31
@@ -491,7 +447,6 @@ FXT_FIXTURE="$tmpdir/fixture-reflag-plain.json" node "$SCRIPT" --vault "$reflag_
 t13b_flag=no; grep -q "needs_thread:" "$reflag_vault/Clippings/enriched-plain.md" 2>/dev/null && t13b_flag=yes
 assert "Test13B: --reflag does NOT flag a no-signal enriched clip" "no" "$t13b_flag"
 
-# Case C: a NON-enriched clip in --reflag mode is skipped (reflag only backfills enriched).
 cat >"$reflag_vault/Clippings/not-enriched.md" <<'EOF'
 ---
 source: https://x.com/jack/status/32
@@ -504,12 +459,8 @@ FXT_FIXTURE="$tmpdir/fixture-reflag-thread.json" node "$SCRIPT" --vault "$reflag
 t13c_flag=no; grep -q "needs_thread:" "$reflag_vault/Clippings/not-enriched.md" 2>/dev/null && t13c_flag=yes
 assert "Test13C: --reflag skips a non-enriched clip (no needs_thread written)" "no" "$t13c_flag"
 
-# -- Test 14: unmarked self-thread escalation via /2/thread/<id> --
 echo "Test 14: unmarked self-thread caught via the fxtwitter thread API"
 
-# Post-1 text carries NO text signal (no n/N counter, no thread, no pointer) —
-# this is the Opus 5.5 launch-tweet shape from the ticket. replies > 0 is the
-# only hint, so the fix must fall back to /2/thread/<id>.
 cat >"$tmpdir/fixture-unmarked-status.json" <<'EOF'
 {
   "code": 200,
@@ -525,7 +476,6 @@ cat >"$tmpdir/fixture-unmarked-status.json" <<'EOF'
 }
 EOF
 
-# Case A: thread API returns >1 post by the same author -> needs_thread:true.
 unmarked_vault="$tmpdir/vault-unmarked"
 mkdir -p "$unmarked_vault/Clippings"
 cat >"$unmarked_vault/Clippings/unmarked-clip.md" <<'EOF'
@@ -551,15 +501,12 @@ cat >"$tmpdir/fixture-thread-multi.json" <<'EOF'
 EOF
 FXT_FIXTURE="$tmpdir/fixture-unmarked-status.json" FXT_THREAD_FIXTURE="$tmpdir/fixture-thread-multi.json" \
     node "$SCRIPT" --vault "$unmarked_vault" --limit 1 >"$tmpdir/t14a.out" 2>&1
-# A multi-post self-thread is CAPTURED under ## Thread, so nothing is missing
-# and the clip carries no needs_thread.
 t14a_flag=no; grep -q "post 2" "$unmarked_vault/Clippings/unmarked-clip.md" 2>/dev/null && ! grep -q "needs_thread:" "$unmarked_vault/Clippings/unmarked-clip.md" 2>/dev/null && t14a_flag=yes
 assert "Test14A: no-text-signal + thread API multi-post -> captured under ## Thread, no needs_thread" "yes" "$t14a_flag"
 if [ "$t14a_flag" != "yes" ]; then
     echo "  (debug out=$(cat "$tmpdir/t14a.out" 2>/dev/null))"
 fi
 
-# Case B: thread API returns only 1 post (itself) -> no escalation.
 unmarked_vault_b="$tmpdir/vault-unmarked-b"
 mkdir -p "$unmarked_vault_b/Clippings"
 cat >"$unmarked_vault_b/Clippings/unmarked-clip-b.md" <<'EOF'
@@ -582,7 +529,6 @@ assert "Test14B: thread API single-post -> needs_thread NOT set" "no" "$t14b_fla
 t14b_ok=no; grep -q "enrichment_status: ok" "$unmarked_vault_b/Clippings/unmarked-clip-b.md" 2>/dev/null && t14b_ok=yes
 assert "Test14B: clip still enriches normally on single-post thread" "yes" "$t14b_ok"
 
-# Case C: thread API errors on a tweet with replies -> partial, never ok.
 unmarked_vault_c="$tmpdir/vault-unmarked-c"
 mkdir -p "$unmarked_vault_c/Clippings"
 cat >"$unmarked_vault_c/Clippings/unmarked-clip-c.md" <<'EOF'
@@ -600,14 +546,11 @@ cat >"$tmpdir/fixture-thread-error.json" <<'EOF'
 EOF
 FXT_FIXTURE="$tmpdir/fixture-unmarked-status.json" FXT_THREAD_FIXTURE="$tmpdir/fixture-thread-error.json" \
     node "$SCRIPT" --vault "$unmarked_vault_c" --limit 1 >"$tmpdir/t14c.out" 2>&1
-# A failed thread check on a tweet with replies does not fail open: it is
-# stamped needs_thread + partial, never ok.
 t14c_flag=no; grep -q "needs_thread: true" "$unmarked_vault_c/Clippings/unmarked-clip-c.md" 2>/dev/null && t14c_flag=yes
 assert "Test14C: thread API error on a tweet with replies -> needs_thread true" "yes" "$t14c_flag"
 t14c_ok=no; grep -q "enrichment_status: ok" "$unmarked_vault_c/Clippings/unmarked-clip-c.md" 2>/dev/null && t14c_ok=yes
 assert "Test14C: thread API error on a tweet with replies is never ok" "no" "$t14c_ok"
 
-# -- Test 15: --reflag surfaces the same unmarked-self-thread miss --
 echo "Test 15: --reflag backfill catches an unmarked self-thread via the thread API"
 reflag_unmarked_vault="$tmpdir/vault-reflag-unmarked"
 mkdir -p "$reflag_unmarked_vault/Clippings"
@@ -643,7 +586,6 @@ if [ "$t15_flag" != "yes" ]; then
     echo "  (debug out=$(cat "$tmpdir/t15.out" 2>/dev/null))"
 fi
 
-# -- Test 16: exit code reflects failures ----------------
 echo "Test 16: exit code is non-zero when any clip failed"
 if [ "$(id -u)" -ne 0 ]; then
     fail_vault="$tmpdir/vault-fail"
@@ -672,7 +614,6 @@ else
     echo "  SKIP Test16 (running as root; permission bits do not deny read)"
 fi
 
-# Control: an all-skipped / zero-failure run still exits 0.
 skip_vault="$tmpdir/vault-skip"
 mkdir -p "$skip_vault/Clippings"
 cat >"$skip_vault/Clippings/not-processed.md" <<'EOF'
@@ -695,11 +636,10 @@ if [ "$t16b_rc" != "0" ]; then
     echo "  (debug out=$(cat "$tmpdir/t16b.out" 2>/dev/null))"
 fi
 
-# -- Tests 17-21: the author's self-thread is kept ----------------------
 BACKFILL="$TOOLS_DIR/x-thread-backfill.mjs"
 THEO_FX="$SCRIPT_DIR/fixtures/x-thread/theo-thread.json"
 
-mk_x_clip() {  # <dir> <file> <user> <id>
+mk_x_clip() {
     mkdir -p "$1/Clippings"
     cat >"$1/Clippings/$2" <<EOF
 ---
@@ -716,7 +656,6 @@ EOF
 }
 line_of() { grep -n -F -- "$1" "$2" 2>/dev/null | head -1 | cut -d: -f1; }
 
-# -- Test 17: the Theo fixture (the real endpoint answer, trimmed) -------
 echo "Test 17: author self-reply is kept under ## Thread (Theo fixture)"
 t17_vault="$tmpdir/vault-t17"
 mk_x_clip "$t17_vault" theo.md theo 2114653423937507555
@@ -733,7 +672,6 @@ assert "Test17: clip has a ## Thread section" "yes" "$t17_head"
 t17_ok=no; grep -q "enrichment_status: ok" "$t17_clip" 2>/dev/null && ! grep -q "needs_thread:" "$t17_clip" 2>/dev/null && t17_ok=yes
 assert "Test17: captured thread reads ok with no needs_thread" "yes" "$t17_ok"
 
-# -- Test 18: author posts kept in order, other authors only when link-bearing
 echo "Test 18: author posts in order; other authors only when link-bearing"
 cat >"$tmpdir/t18-status.json" <<'EOF'
 { "code": 200, "tweet": { "text": "alpha one", "replies": 3, "author": { "screen_name": "alice" } } }
@@ -770,7 +708,6 @@ assert "Test18B: a link-bearing reply by another author is captured" "yes" "$t18
 t18b_label=no; grep -q "@bob" "$t18b" 2>/dev/null && grep -q "@alice" "$t18b" 2>/dev/null && t18b_label=yes
 assert "Test18B: every captured post is labelled with its author handle" "yes" "$t18b_label"
 
-# -- Test 19: a failed thread check never reads ok (fail-open regression) --
 echo "Test 19: failed thread check on a tweet with replies reads partial, not ok"
 cat >"$tmpdir/t19-err.json" <<'EOF'
 { "code": 500, "message": "boom" }
@@ -793,7 +730,6 @@ t19a_e=no; grep -q "last_error: thread_not_captured" "$t19a" 2>/dev/null && t19a
 assert "Test19A: replies>0 + thread error -> last_error thread_not_captured" "yes" "$t19a_e"
 t19a_ok=no; grep -q "enrichment_status: ok" "$t19a" 2>/dev/null && t19a_ok=yes
 assert "Test19A: replies>0 + thread error is never ok" "no" "$t19a_ok"
-# Negative control: replies == 0 with the same erroring endpoint stays ok.
 t19b_vault="$tmpdir/vault-t19b"; mk_x_clip "$t19b_vault" b.md jack 91
 FXT_FIXTURE="$tmpdir/t19-noreplies.json" FXT_THREAD_FIXTURE="$tmpdir/t19-err.json" \
     node "$SCRIPT" --vault "$t19b_vault" --limit 1 >"$tmpdir/t19b.out" 2>&1
@@ -801,7 +737,6 @@ t19b="$t19b_vault/Clippings/b.md"
 t19b_ok=no; grep -q "enrichment_status: ok" "$t19b" 2>/dev/null && ! grep -q "needs_thread:" "$t19b" 2>/dev/null && t19b_ok=yes
 assert "Test19B (control): replies==0 + thread error stays ok, no needs_thread" "yes" "$t19b_ok"
 
-# -- Test 20: Scrapling fallback is reached when the endpoint fails -------
 echo "Test 20: Scrapling fallback (stubbed) is reached when the thread endpoint fails"
 cat >"$tmpdir/t20-scrapling.json" <<'EOF'
 { "status": "ok", "posts": [
@@ -818,7 +753,6 @@ assert "Test20: continuation from the Scrapling fallback is in ## Thread" "yes" 
 t20_ok=no; grep -q "enrichment_status: ok" "$t20" 2>/dev/null && t20_ok=yes
 assert "Test20: a captured fallback thread reads ok" "yes" "$t20_ok"
 
-# -- Test 21: x-thread-backfill.mjs -------------------------------------
 echo "Test 21: x-thread-backfill (dry-run default, --apply, idempotent)"
 bf_vault="$tmpdir/vault-bf"
 bf_fx="$tmpdir/bf-fixtures"
@@ -826,7 +760,6 @@ mkdir -p "$bf_fx"
 mk_x_clip "$bf_vault" theo.md theo 2114653423937507555
 cp "$THEO_FX" "$bf_fx/2114653423937507555.json"
 mk_x_clip "$bf_vault" single.md solo 81
-# Archived clips live below Clippings/_done/<month>/: the walk must reach them.
 mkdir -p "$bf_vault/Clippings/_done/2026-05"
 cp "$bf_vault/Clippings/single.md" "$bf_vault/Clippings/_done/2026-05/deep-single.md"
 mk_x_clip "$tmpdir/bf-deep" deep-theo.md theo 2114653423937507555
@@ -895,7 +828,6 @@ t21_help="$(node "$BACKFILL" --help 2>&1)"
 t21_help_ok=no; case "$t21_help" in *"25 minutes"*) t21_help_ok=yes ;; esac
 assert "Test21: --help names the rate and the 25 minute estimate" "yes" "$t21_help_ok"
 
-# -- Test 22: what clears a needs_thread flag, and what a rewrite may drop --
 echo "Test 22: only the author's own continuation clears needs_thread; a thread is never shrunk"
 cat >"$tmpdir/t22-status.json" <<'EOF'
 { "code": 200, "tweet": { "text": "deep dive\n\n1/3 the first point", "replies": 3, "author": { "screen_name": "alice" } } }
@@ -923,7 +855,6 @@ FXT_FIXTURE="$tmpdir/t19-replies.json" FXT_THREAD_FIXTURE="$tmpdir/t19-err.json"
 t22b="$t22b_vault/Clippings/b.md"
 t22b_flag=no; grep -q "needs_thread: true" "$t22b" 2>/dev/null && grep -q "enrichment_status: partial" "$t22b" 2>/dev/null && t22b_flag=yes
 assert "Test22B: a Scrapling page showing only post 1 on a tweet with replies reads partial, not ok" "yes" "$t22b_flag"
-# A shorter answer never shrinks a thread the clip already holds.
 t22c_vault="$tmpdir/vault-t22c"; t22c_fx="$tmpdir/t22c-fixtures"; mkdir -p "$t22c_fx"
 mk_x_clip "$t22c_vault" theo.md theo 2114653423937507555
 cp "$THEO_FX" "$t22c_fx/2114653423937507555.json"
@@ -943,7 +874,6 @@ mkdir -p "$tmpdir/vault-with-no-clippings"
 node "$BACKFILL" --vault "$tmpdir/vault-with-no-clippings" >"$tmpdir/t22e.out" 2>&1
 assert "Test22E: a vault with no Clippings/ is an error (exit 1)" "1" "$?"
 
-# -- Test 23: reflag leaves a captured thread alone; a rewrite never loses text --
 echo "Test 23: --reflag skips a clip that holds ## Thread; a thread rewrite keeps the fuller text"
 t23a_vault="$tmpdir/vault-t23a"; mkdir -p "$t23a_vault/Clippings"
 cat >"$t23a_vault/Clippings/captured.md" <<'EOF'
@@ -1038,10 +968,8 @@ assert "Test23G: --resume-after followed by another option is a usage error (exi
 t23a_msg=no; grep -q "thread already captured" "$tmpdir/t23a.out" && t23a_msg=yes
 assert "Test23A: the skip is the reflag thread-already-captured one" "yes" "$t23a_msg"
 
-# -- Test 24: a failed check never reads as success; the write guards bite --
 echo "Test 24: failed thread checks read failed/partial; screener, walk and write guards are pinned"
 t24_fx="$tmpdir/t24-fixtures"; mkdir -p "$t24_fx"
-# 24-1: endpoint down + a Scrapling page showing only post 1 is a failed fetch, not no-new-text.
 t24a_vault="$tmpdir/vault-t24a"; mk_x_clip "$t24a_vault" a.md jack 97
 printf '%s\n' '{ "code": 500, "message": "boom" }' >"$t24_fx/97.json"
 t24a_sum="$(sha256sum "$t24a_vault/Clippings/a.md" | cut -d' ' -f1)"
@@ -1050,7 +978,6 @@ FXT_THREAD_FIXTURE_DIR="$t24_fx" FXT_SCRAPLING_FIXTURE="$tmpdir/t22-scrapling-on
 assert "Test24A: endpoint down + a Scrapling page with no continuation counts fetch-failed" \
     "summary: seen=1 adds-text=0 no-new-text=0 fetch-failed=1" "$(grep '^summary:' "$tmpdir/t24a.out")"
 assert "Test24A: that clip is left byte-identical" "$t24a_sum" "$(sha256sum "$t24a_vault/Clippings/a.md" | cut -d' ' -f1)"
-# 24-2: --reflag with the thread API erroring on a tweet with replies reads partial + needs_thread.
 t24b_vault="$tmpdir/vault-t24b"; mkdir -p "$t24b_vault/Clippings"
 cat >"$t24b_vault/Clippings/enriched.md" <<'EOF'
 ---
@@ -1072,7 +999,6 @@ t24b=no; f="$t24b_vault/Clippings/enriched.md"
 grep -q "needs_thread: true" "$f" && grep -q "enrichment_status: partial" "$f" && t24b=yes
 assert "Test24B: --reflag with the thread API erroring on a tweet with replies reads partial + needs_thread" "yes" "$t24b"
 
-# 24-a/b: the injection re-screen after a thread write (stub screeners via FXT_SCREENER).
 cat >"$tmpdir/screener-flag.py" <<'EOF'
 import sys
 print("prompt-injection")
@@ -1085,7 +1011,7 @@ t = open(p).read()
 open(p, "w").write(t[t.index("\n---\n", 4) + 5:])
 sys.exit(1)
 EOF
-mk_theo_vault() {  # <dir>
+mk_theo_vault() {
     mk_x_clip "$1" theo.md theo 2114653423937507555
     cp "$THEO_FX" "$t24_fx/2114653423937507555.json"
 }
@@ -1103,7 +1029,6 @@ assert "Test24b: and puts the clip back byte for byte" "$t24d_sum" "$(sha256sum 
 t24d_msg=no; grep -q "write-failed" "$tmpdir/t24d.out" && t24d_msg=yes
 assert "Test24b: the failure is reported as write-failed" "yes" "$t24d_msg"
 
-# 24-c/d: an unreadable directory and an unwritable clip exit 3 and are not counted as seen-and-done.
 if [ "$(id -u)" -ne 0 ]; then
     t24e_vault="$tmpdir/vault-t24e"; mk_x_clip "$t24e_vault" ok.md solo 81
     cp "$tmpdir/bf-fixtures/81.json" "$t24_fx/81.json"
@@ -1124,7 +1049,6 @@ else
     echo "  (Test24c/d skipped: running as root, permission bits do not bind)"
 fi
 
-# 24-e: a flagged clip whose thread adds only a stranger's link reply keeps its flag.
 t24g_vault="$tmpdir/vault-t24g"; mkdir -p "$t24g_vault/Clippings"
 cat >"$t24g_vault/Clippings/flagged.md" <<'EOF'
 ---
@@ -1152,7 +1076,6 @@ t24g=no; f="$t24g_vault/Clippings/flagged.md"
 grep -q "example.com/code" "$f" && grep -q "needs_thread: true" "$f" && grep -q "enrichment_status: partial" "$f" && t24g=yes
 assert "Test24e: a stranger's link reply is kept but does not clear needs_thread / partial" "yes" "$t24g"
 
-# 24-f: tweet text cannot forge a heading or an author label.
 t24h_vault="$tmpdir/vault-t24h"; mk_x_clip "$t24h_vault" a.md alice 150
 cat >"$t24_fx/150.json" <<'EOF'
 { "code": 200, "thread": [
@@ -1169,7 +1092,6 @@ t24h_sum="$(vault_sum "$t24h_vault")"
 FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24h_vault" --apply >"$tmpdir/t24h2.out" 2>&1
 assert "Test24f: a second apply of that thread is a no-op" "$t24h_sum" "$(vault_sum "$t24h_vault")"
 
-# 24-g: _media and _synthesis hold no clips.
 t24i_vault="$tmpdir/vault-t24i"; mk_x_clip "$t24i_vault" k.md alice 160
 mkdir -p "$t24i_vault/Clippings/_media" "$t24i_vault/Clippings/_synthesis"
 cp "$t24i_vault/Clippings/k.md" "$t24i_vault/Clippings/_media/m.md"
@@ -1187,7 +1109,6 @@ assert "Test24g: an X-looking note under _media is untouched" "$t24i_m" "$(sha25
 assert "Test24g: an X-looking note under _synthesis is untouched" "$t24i_s" "$(sha256sum "$t24i_vault/Clippings/_synthesis/s.md" | cut -d' ' -f1)"
 assert "Test24g: and neither is counted" "summary: seen=1 adds-text=1 no-new-text=0 fetch-failed=0" "$(grep '^summary:' "$tmpdir/t24i.out")"
 
-# 24-h: a note written under the last post, inside the thread section (above ## Source), survives every answer.
 t24j_vault="$tmpdir/vault-t24j"; mk_x_clip "$t24j_vault" a.md alice 160
 FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24j_vault" --apply >"$tmpdir/t24j1.out" 2>&1
 t24j="$t24j_vault/Clippings/a.md"
@@ -1226,7 +1147,6 @@ l_note="$(line_of "my own note under the thread" "$t24j")"; l_last="$(line_of "a
 t24j_ord=no; [ -n "$l_last" ] && [ -n "$l_note" ] && [ -n "$l_src" ] && [ "$l_last" -lt "$l_note" ] && [ "$l_note" -lt "$l_src" ] && t24j_ord=yes
 assert "Test24h: the note sits below the new last post and above ## Source" "yes" "$t24j_ord"
 
-# 24-1/2 controls: a real Scrapling continuation still adds text; zero replies + API error stays ok on --reflag.
 t24k_vault="$tmpdir/vault-t24k"; mk_x_clip "$t24k_vault" a.md jack 95
 printf '%s\n' '{ "code": 500, "message": "boom" }' >"$t24_fx/95.json"
 FXT_THREAD_FIXTURE_DIR="$t24_fx" FXT_SCRAPLING_FIXTURE="$tmpdir/t20-scrapling.json" \
@@ -1254,7 +1174,6 @@ FXT_FIXTURE="$tmpdir/t19-noreplies.json" FXT_THREAD_FIXTURE="$tmpdir/t19-err.jso
     node "$SCRIPT" --vault "$t24l_vault" --reflag --limit 1 >"$tmpdir/t24l.out" 2>&1
 assert "Test24B (control): --reflag with a tweet that has no replies and an API error leaves the clip untouched" "$t24l_sum" "$(sha256sum "$t24l_vault/Clippings/enriched.md" | cut -d' ' -f1)"
 
-# -- Test 25: the inline (Telegram) call never launches the synchronous Scrapling fallback --
 echo "Test 25: an inline processClip call (skipRateLimit) with the endpoint down reads partial and never launches Scrapling"
 t25_vault="$tmpdir/vault-t25"; mk_x_clip "$t25_vault" a.md jack 95
 MOD="$SCRIPT" FXT_FIXTURE="$tmpdir/t19-replies.json" FXT_THREAD_FIXTURE="$tmpdir/t19-err.json" FXT_SCRAPLING_FIXTURE="$tmpdir/t20-scrapling.json" \
@@ -1265,12 +1184,11 @@ assert "Test25: the inline call did not use the Scrapling fallback" "no" "$t25a"
 t25b=no; grep -q "needs_thread: true" "$t25_vault/Clippings/a.md" 2>/dev/null && grep -q "enrichment_status: partial" "$t25_vault/Clippings/a.md" 2>/dev/null && t25b=yes
 assert "Test25: and the clip reads partial + needs_thread, left for the backfill" "yes" "$t25b"
 
-# -- Test 26: clip-reread-plan.mjs pre-filters a reread and triage-skips triaged clips --
 echo "Test 26: clip-reread-plan pre-filters already-triaged clips with appended thread text"
 PLAN="$TOOLS_DIR/clip-reread-plan.mjs"
 t26_vault="$tmpdir/vault-t26"
 mkdir -p "$t26_vault/Clippings/_evidence"
-mk_t26() {  # <file> <processed line or empty> <thread body or empty>
+mk_t26() {
     {
         echo "---"
         echo "source: https://x.com/jack/status/26"
@@ -1359,13 +1277,7 @@ assert "Test26: a look-alike host is not an X clip" "summary: seen=0 kept=0 skip
     "$(node "$PLAN" --vault "$tmpdir/vault-t26b" | grep '^summary:')"
 t26d="$tmpdir/vault-t26d/Clippings"
 mkdir -p "$t26d/_done/2026-05"
-t26_thread='
-## Thread
-<!-- fxtwitter thread -->
-
-**@jack** (author) https://x.com/jack/status/41
-
-> see https://example.com/new for details'
+t26_thread=$'\n## Thread\n<!-- fxtwitter thread -->\n\n**@jack** (author) https://x.com/jack/status/41\n\n> see https://example.com/new for details'
 printf -- '---\nsource: https://x.com/jack/status/40\nprocessed: true\n---\n# t\n%s\n' "$t26_thread" >"$t26d/_done/2026-05/archived.md"
 printf -- '---\nsource: https://x.com/jack/status/42\nprocessed: true\n---\n# t\n%s\n' "$t26_thread" >"$t26d/_deferred.md"
 printf -- '---\nsource: https://x.com/jack/status/43 # clipped\nprocessed: true # reviewed\n---\n# t\n%s\n' "$t26_thread" >"$t26d/commented.md"
@@ -1384,7 +1296,6 @@ assert "Test26: apply edits only the frontmatter of a CRLF clip and keeps its CR
     "$(tail -c 60 "$t26d/crlf2.md" | sha256sum | cut -d' ' -f1) $(grep -c $'\r' "$t26d/crlf2.md" | awk '{print ($1 > 5) ? "yes" : "no"}')"
 assert "Test26: apply leaves no temp file behind" "0" "$(find "$t26d" -name '*.reread-plan.tmp' | wc -l | tr -d ' ')"
 
-# -- Summary -----------------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

@@ -20,7 +20,6 @@ eq() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (got '$1', want '$2')";
 has() { case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (missing '$2'; got: $1)" ;; esac; }
 lacks() { case "$1" in *"$2"*) fail "$3 (unexpected '$2'; got: $1)" ;; *) pass "$3" ;; esac; }
 
-# --- the anchor tree: copies of the scripts the route runs ---------------------------------------
 A="$tmp/anchor"
 mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/guardrails" "$A/scripts/handover/chief-kit"
 for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh ledger-append.sh ledger-amend-auth.js \
@@ -33,7 +32,6 @@ done
 cp "$HERE/../guardrails/lib.sh" "$A/scripts/guardrails/lib.sh"
 printf '# fixture outside-security perspective\n' > "$A/scripts/cr/perspectives/outside-security.md"
 psha="$(sha256sum < "$A/scripts/cr/perspectives/outside-security.md" | cut -d' ' -f1)"
-# ready-check.sh --outside is the predicate's one owner; here a stub answers yes or no.
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/ran"
@@ -41,7 +39,6 @@ touch "$(dirname "$0")/ran"
 [ "${RC_FAIL:-0}" = 0 ] || exit 2
 printf 'outside-pr: %s\n' "${RC_ANSWER:-yes}"
 STUB
-# A panel stub that reads the diff from stdin and accepts --pin-ref) like the real one will.
 cat > "$A/scripts/cr/critic-panel.sh" <<'STUB'
 #!/usr/bin/env bash
 # accepts: --pin-ref) pins the review to a ref instead of the live checkout
@@ -55,7 +52,6 @@ chmod +x "$A/scripts/handover/chief-kit/ready-check.sh" "$A/scripts/cr/critic-pa
     && git -C "$A" -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q -m anchor; } \
     || { echo "FAIL: fixture anchor checkout" >&2; exit 1; }
 
-# --- the gh stub: one PR, served as real JSON ------------------------------------------------------
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -69,7 +65,6 @@ exit 1
 STUB
 chmod +x "$tmp/bin/gh"
 
-# --- origin with the PR, and the "primary" checkout the route runs in ---------------------------------
 CANARY="$tmp/canary"
 O="$tmp/origin.git"; W="$tmp/work"; P="$tmp/primary"
 git init -q --bare -b main "$O"
@@ -113,35 +108,32 @@ APPR="$HOMEDIR/.himmel/outside-pr-approvals.jsonl"
 GCD="$P/.git"
 ROUTE="$A/scripts/cr/pr-check-outside.sh"
 listed() { printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$LIST"; }
-approve() { # pr head stage
+approve() {
     jq -nc --argjson pr "$1" --arg h "$2" --arg s "$3" \
         '{pr:$pr,head:$h,stage:$s,from:1,chat:1,message_id:77,ts:"2026-11-06T10:00:00Z"} | if $s == "" then del(.stage) else . end' >> "$APPR"
 }
-audit_row() { # head
+audit_row() {
     local rpt="$tmp/audit-report.md"
     printf 'report\n' > "$rpt"
     jq -nc --arg h "$1" --arg ps "$psha" --arg r "$rpt" --arg rs "$(sha256sum < "$rpt" | cut -d' ' -f1)" \
         '{kind:"security-audit",ts:"2026-11-06T10:00:00Z",pr:7,branch:"feat/outside-thing",head:$h,verdict:"pass",perspective_sha256:$ps,report:$r,report_sha256:$rs,status:"ok"}' >> "$GCD/cr-critic-scores.jsonl"
 }
-reset() { # clear everything a row may have set
+reset() {
     rm -f "$APPR" "$LIST" "$GCD/cr-critic-scores.jsonl" "$CANARY"
     rm -rf "$GCD/cr-review-rounds"
     git -C "$P" update-ref -d refs/himmel/outside/7 2>/dev/null
     git -C "$P" branch -q -D feat/outside-thing 2>/dev/null
     git -C "$O" update-ref refs/pull/7/head "$H1" 2>/dev/null || git -C "$O" fetch -q "$W" "+$H1:refs/pull/7/head" 2>/dev/null
 }
-# route <head> [login id]: sets out, err, rc. The head the forge serves is the argument, unless STUB_OID is set.
 route() {
     local h="$1"
     out="$(cd "$P" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="${STUB_OID:-$h}" STUB_LOGIN="${2:-Goomal}" STUB_ID="${3:-U_goomal}" \
         bash "$ROUTE" --pr 7 --head "$h" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
 }
-# Make the origin's PR ref reachable: the work repo holds both heads.
 git -C "$O" fetch -q "$W" "+$H1:refs/pull/7/head" "+$H2:refs/himmel-test/h2"
 canary_absent() { if [ -e "$CANARY" ]; then fail "$1: a file from the PR ran"; else pass "$1: no file from the PR ran"; fi; }
 
-# --- the classifier's boundary: one numeric argument stays the classifier --------------------------------
 bad_rc=0; (cd "$P" && bash "$ROUTE" abc >/dev/null 2>&1) || bad_rc=$?
 eq "$bad_rc" "2" "a non-numeric argument other than --pr still refuses"
 bad_rc=0; (cd "$P" && bash "$ROUTE" --bogus 7 >/dev/null 2>&1) || bad_rc=$?
@@ -153,7 +145,6 @@ eq "$bad_rc" "2" "--pr with a short head refuses"
 bad_rc=0; (cd "$P" && bash "$ROUTE" --pr 7 --head "$H1" extra >/dev/null 2>&1) || bad_rc=$?
 eq "$bad_rc" "2" "--pr with a trailing argument refuses"
 
-# --- authorization (I7) --------------------------------------------------------------------------------
 reset; listed
 route "$H1"
 eq "$rc" "0" "T2.5 a listed login and id proceeds"
@@ -167,7 +158,6 @@ route "$H1"
 eq "$rc" "0" "a successful route exits 0"
 if [ -e "$GCD/FETCH_HEAD" ]; then fail "a successful route fetch left a FETCH_HEAD"; else pass "a successful route fetch leaves no FETCH_HEAD"; fi
 
-# the route runs only as the anchor's own copy: a branch copy, or no HIMMEL_REPO at all, runs nothing
 reset; listed
 cp -R "$A" "$tmp/branchcopy"
 rm -f "$tmp/branchcopy/scripts/handover/chief-kit/ran"
@@ -198,8 +188,6 @@ has "$err" "outside-approve-request 7 $H1" "T2.6 the refusal names the request l
 has "$err" "Nothing was fetched or reviewed" "T2.6 the refusal says nothing was fetched"
 if git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "T2.6 the ref was fetched anyway"; else pass "T2.6 nothing was fetched"; fi
 
-# --fetch-only: the stage-2 audit reads the diff before any approval exists, so it fetches without asking
-# review-round.sh and starts no review round
 reset
 out="$(cd "$P" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" STUB_LOGIN=Stranger STUB_ID=U_stranger \
     bash "$ROUTE" --pr 7 --head "$H1" --fetch-only 2>"$tmp/err")"; rc=$?
@@ -281,7 +269,6 @@ rm -f "$APPR"; approve 7 "$H1" ""
 route "$H1" Stranger U_stranger
 eq "$rc" "5" "T2.53 an approval with no stage exits 5"
 
-# --- state ---------------------------------------------------------------------------------------------
 reset; listed
 STUB_OID="$H2" route "$H1"
 eq "$rc" "2" "T2.14 a forge head that differs from --head exits 2"
@@ -317,7 +304,6 @@ reset; listed
 STUB_STATE=MERGED route "$H1"
 eq "$rc" "2" "T2.18 a merged PR exits 2"
 
-# a branch or base name outside the safe alphabet is refused before anything is fetched
 # shellcheck disable=SC2016
 for bad_name in 'feat/x;touch-evil' 'feat/$(id)' 'feat/a..b'; do
     reset; listed
@@ -331,7 +317,6 @@ reset; listed
 STUB_BASE='ma$in' route "$H1"
 eq "$rc" "2" "a hostile base name exits 2"
 
-# a fetch that fails, or lands a ref that is not at the head, is refused and never prints outside-pr: yes
 reset; listed
 git -C "$O" update-ref -d refs/pull/7/head
 route "$H1"
@@ -349,14 +334,11 @@ GIT_DIR="$tmp/not-a-repo" route "$H1"
 eq "$rc" "0" "a caller's poisoned GIT_DIR does not steer the route"
 eq "$(git -C "$P" rev-parse refs/himmel/outside/7)" "$H1" "and the ref still lands in the primary repository"
 
-# --- no file from the PR runs, the primary is untouched (I5) -----------------------------------------------
 reset; listed
 before="$(git -C "$P" status --porcelain; git -C "$P" rev-parse HEAD; git -C "$P" config --list | cksum; find "$P/.git/hooks" | sort | cksum)"
 wt_before="$(git -C "$P" worktree list | wc -l | tr -d ' ')"
 route "$H1"
 eq "$rc" "0" "T2.3 the route over the fixture exits 0"
-# the whole route: the panel step on the fetched ref, with a pinned stub panel. The planted canary
-# commands trip the known-findings preflight, so its pass is recorded first, as step 2.8 would.
 (cd "$P" && CR_LEDGER="$GCD/cr-critic-scores.jsonl" bash "$A/scripts/cr/ledger-append.sh" preflight --branch feat/outside-thing --head "$H1" --duration-secs 1 >/dev/null) \
     || fail "fixture: could not record the preflight row"
 (cd "$P" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" STDIN_LOG="$tmp/stdin-log" \

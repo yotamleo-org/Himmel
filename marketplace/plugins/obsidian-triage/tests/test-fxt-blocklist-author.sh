@@ -13,8 +13,6 @@ ck() { if eval "$2"; then echo "  PASS  $1"; pass=$((pass+1)); else echo "  FAIL
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/Clippings"
 
-# A real @ tweet: block-list author, populated ## The Idea (NOT thin), processed,
-# no enriched_at. fxtwitter enrich should be frontmatter-only here.
 cat > "$tmp/Clippings/@PawelHuryn – 2026-06-12T014700+0200.md" <<'EOF'
 ---
 title: "Claude Fable 5: The Ultimate Guide"
@@ -50,7 +48,6 @@ ck "enriched_at marker added" "grep -q '^enriched_at:' \"$clip\""
 ck "author: key still present" "grep -q '^author:' \"$clip\""
 ck "author block-list item preserved" "grep -q '^  - \"@PawelHuryn\"' \"$clip\""
 ck "## The Idea body untouched" "grep -q 'Real body content here' \"$clip\""
-# Frontmatter parses as YAML with author still a list
 if node -e '
   // js-yaml is installed under tools/ (ensure-deps.sh), not the plugin root
   // this script cd`s to — resolve it from tools/.

@@ -128,7 +128,7 @@ function isXSource(src) {
 
 function classify(text) {
   const parts = split(text);
-  if (!parts || !isXSource(parts.fm.source || "")) return null; // not an X clip
+  if (!parts || !isXSource(parts.fm.source || "")) return null;
   const triaged = /^true$/.test((parts.fm.processed || ""));
   const m = parts.body.match(THREAD_RE);
   if (!triaged) return { verdict: "fresh", reason: "first-triage", triageSkip: false, parts };

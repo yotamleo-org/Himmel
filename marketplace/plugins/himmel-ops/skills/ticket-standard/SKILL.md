@@ -1,6 +1,6 @@
 ---
 name: ticket-standard
-description: Check a ticket draft before filing.
+description: Check a ticket draft has its seven sections, plan, done condition and proof. Use when about to file a Jira ticket.
 ---
 
 # ticket-standard — no plan, no done-condition, no proof: no ticket
@@ -8,6 +8,21 @@ description: Check a ticket draft before filing.
 Lean-invoke: run it when you are about to file a ticket, or to complete a
 draft that was parked. Not always-on. The checker is a script, so the verdict
 does not depend on you remembering the rules.
+
+## Refine only when needed
+
+Before writing or refining the draft, if the operator knows the outcome but
+uses vague or overloaded terms that could change what gets built, read
+`marketplace/plugins/pstack/skills/reframe/SKILL.md` in the Himmel checkout
+and apply it to the original ask. Use the rewritten goal for the draft only
+after material ambiguities are resolved by the operator. Skip this pass when
+the intended outcome and terms are already clear.
+
+Once the outcome is clear, if the task lacks a concrete method, primary evidence or independent
+acceptance proof, read `marketplace/plugins/pstack/skills/sharpen/SKILL.md`
+in the Himmel checkout. Use its rewritten prompt for the draft without
+expanding the scope. Skip when those elements are already concrete.
+Do not enable pstack in worker profiles or run this at lane dispatch.
 
 ## The draft shape (seven sections)
 

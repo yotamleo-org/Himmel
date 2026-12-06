@@ -109,13 +109,13 @@ cmd_on() {
     fi
     path=$(installed_path)
     if [ -n "${HANDOVER_DIR:-}" ]; then
-        pin_hd=$(. "$repo/scripts/lib/handover-path.sh" && handover_root 2>/dev/null) || die "HANDOVER_DIR '$HANDOVER_DIR' is not an existing directory, so it cannot be pinned for the unit; fix or unset it"
+        pin_hd=$(. "$repo/scripts/lib/handover-path.sh" && handover_root 2>/dev/null) || die "HANDOVER_DIR is set but is not a directory, so it cannot be pinned for the unit; fix or unset it"
         [[ "$pin_hd" =~ $PATH_RE ]] || die "the handover root '$pin_hd' holds a character the unit cannot carry (use letters, digits and . _ / @ + -)"
     fi
     mkdir -p "$STATE" "$(dirname "$path")" || die "cannot create the unit directory"
     render "$bucket" "$repo" >"$path.new" || { rm -f "$path.new"; exit 2; }
     if [ -f "$path" ] && cmp -s "$path" "$path.new"; then changed=""; fi
-    { printf 'bucket=%s\nrepo=%s\n' "$bucket" "$repo"; [ -z "$pin_hd" ] || printf 'handover_dir=%s\n' "$pin_hd"; [ "${HIMMEL_WORKER_SESSION_TABS:-}" != 1 ] || printf 'worker_tabs=1\n'; } >"$CONFIG.new" || { rm -f "$path.new"; die "cannot save the configuration in $STATE"; }
+    { printf 'bucket=%s\nrepo=%s\n' "$bucket" "$repo"; [ -z "$pin_hd" ] || printf 'handover_dir=%s\n' "$pin_hd"; [ "${HIMMEL_WORKER_SESSION_TABS:-}" = 0 ] || printf 'worker_tabs=1\n'; } >"$CONFIG.new" || { rm -f "$path.new"; die "cannot save the configuration in $STATE"; }
     if [ ! -f "$CONFIG" ] || ! cmp -s "$CONFIG" "$CONFIG.new"; then changed=1; fi
     [ ! -e "$PENDING" ] || changed=1
     if [ -n "$changed" ] && [ -n "$was_active" ]; then : >"$PENDING" || { rm -f "$path.new" "$CONFIG.new"; die "cannot record the pending restart in $STATE"; }; fi

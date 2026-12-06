@@ -18,6 +18,12 @@
 # (`ssh -p2222` reads as a -pX password): a false redaction costs nothing here,
 # a leak does.
 #
+# redact_high <text>: the precision=high shapes plus REDACT_HIGH_EXTRA_RE, none of the
+# low-precision assignment or flag rules, which corrupt paths and JSON. Every high shape
+# matches only characters outside a JSON string's quote and backslash and is replaced by
+# plain text, so running it over a whole JSON document keeps it parseable. It skips the
+# multi-line PEM block, which stays with redact().
+#
 # The sed shapes live in four index-aligned arrays (match regex, replacement, name,
 # precision): redact() builds its sed argv from them and redact_check greps the same
 # regexes, so the two cannot drift. The PEM block is the awk pass, the last name.
@@ -84,6 +90,37 @@ redact() {
                 print line
             }
         '
+}
+
+REDACT_HIGH_EXTRA_RE=(
+    'AIzaSy[A-Za-z0-9_-]{30,}'
+    'ya29\.[A-Za-z0-9_-]{20,}'
+    'whsec_[A-Za-z0-9]{16,}'
+    'eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+    '(:[/][/])[^/?#[:space:]"\\@:]+:[^/?#[:space:]"\\]+@'
+)
+REDACT_HIGH_EXTRA_REPL=(
+    '[REDACTED]'
+    '[REDACTED]'
+    '[REDACTED]'
+    '[REDACTED]'
+    '\1[REDACTED]@'
+)
+
+redact_high() {
+    local _i=0 _args=()
+    while [ "$_i" -lt "${#REDACT_SHAPE_RE[@]}" ]; do
+        if [ "${REDACT_SHAPE_PRECISION[$_i]}" = high ]; then
+            _args+=(-e "s/${REDACT_SHAPE_RE[$_i]}/${REDACT_SHAPE_REPL[$_i]}/g")
+        fi
+        _i=$((_i+1))
+    done
+    _i=0
+    while [ "$_i" -lt "${#REDACT_HIGH_EXTRA_RE[@]}" ]; do
+        _args+=(-e "s/${REDACT_HIGH_EXTRA_RE[$_i]}/${REDACT_HIGH_EXTRA_REPL[$_i]}/g")
+        _i=$((_i+1))
+    done
+    printf '%s' "$1" | sed -E "${_args[@]}"
 }
 
 redact_check() {

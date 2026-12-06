@@ -39,8 +39,10 @@ q() { jq -e "$1" <<<"$REG" >/dev/null 2>&1; }
 check "the shipped registry loads" '[ "$REG" != "[]" ]'
 check "the schema lists the five harnesses" \
     '[ "$(jq -r ".\"x-listed-harnesses\" | sort | join(\" \")" "$HERE/harness.schema.json")" = "antigravity claude codex cursor grok" ]'
-check "claude, codex and antigravity are launchable with a pending quota source" \
-    'q "[.[] | select(.launchable and .quota_source == \"pending\") | .id] | sort == [\"antigravity\",\"claude\",\"codex\"]"'
+check "claude and codex are launchable with a pending quota source" \
+    'q "[.[] | select(.launchable and .quota_source == \"pending\") | .id] | sort == [\"claude\",\"codex\"]"'
+check "antigravity is launchable with agy-usage as its quota source" \
+    'q "[.[] | select(.id == \"antigravity\") | select(.launchable and .quota_source == \"agy-usage\")] | length == 1"'
 check "grok and cursor ship incomplete" \
     'q "[.[] | select(.launchable | not) | .id] | sort == [\"cursor\",\"grok\"]"'
 check "every complete descriptor names an egress matrix row" 'out="$(egress_check "$HERE")" && [ -z "$out" ]'

@@ -24,7 +24,7 @@ let clientCaps = {};
 let pending = 0;
 let stdinClosed = false;
 const tasks = new Map();
-const waiters = new Map(); // elicitation request id -> resolver
+const waiters = new Map();
 let elicitSeq = 0;
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
@@ -110,7 +110,7 @@ const rl = createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
-  if (m.method === undefined) { // a response to one of our requests
+  if (m.method === undefined) {
     const w = waiters.get(m.id);
     if (w) { waiters.delete(m.id); w(m); }
     return;

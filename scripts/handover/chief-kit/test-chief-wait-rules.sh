@@ -112,6 +112,136 @@ touch -d '4 minutes ago' "$dep_marker"
 check 'W8: past the reminder the smaller set wakes' '0 WAKE dependabot #3102 oldest=12m' "$(wr d8 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
 check 'W8: and only once' '1 ' "$(wr d8 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
 
+WT="$W/wt"
+mkdir -p "$WT/stub" "$WT/state" "$WT/home" "$WT/in/consoles"
+WTI="$WT/in/consoles/c.md"
+cat > "$WT/stub/tick.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$(( $(cat "$WT_DIR/ticks" 2>/dev/null || echo 0) + 1 ))" > "$WT_DIR/ticks"
+cat "$WT_DIR/tick.line"
+EOF
+printf '#!/usr/bin/env bash\necho PROCEED\n' > "$WT/stub/bank.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$WT/stub/off.sh"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$WT/stub/budget-off.sh"
+WT_BASE='TICK 03:00 hb=1m workers=N1:FREE livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip'
+wt_reset() {
+    rm -rf "$WT/state" "$WT/ticks" "$WT/out"
+    mkdir -p "$WT/state"
+    rm -f "$WTI" "$WTI".*
+    : > "$WTI"; : > "$WTI.announced"
+    printf '# chief\n' > "$WT/chief.md"
+    printf '{"schema":1,"workers":[]}\n' > "$WT/fleet.json"
+}
+wt_start() {
+    env -u HOUSEKEEPING_DIGEST_SECS -u CHIEF_WAIT_STREAM_SERVICE \
+        WT_DIR="$WT" HOME="$WT/home" TICK_STATE_DIR="$WT/state" CHIEF_WAIT_TICK="$WT/stub/tick.sh" CHIEF_WAIT_USAGE="$WT/stub/bank.sh" \
+        CHIEF_WAIT_BUDGET="$WT/stub/budget-off.sh" WAIT_SWEEP_CMD="$WT/stub/off.sh" WAIT_FOCUS_CMD="$WT/stub/off.sh" \
+        CHIEF_WAIT_DISPATCH="$WT/stub/off.sh" CHIEF_WAIT_DUTY_CMD="$WT/stub/off.sh" CHIEF_WAIT_STATION="$WT/stub/off.sh" \
+        CHIEF_WAIT_PAGE_CMD="$WT/stub/off.sh" CHIEF_WAIT_ORPHAN="$WT/stub/off.sh" CHIEF_WAIT_WORKER_EVENT="$WT/stub/off.sh" \
+        HIMMEL_CORE_CHECK_BATCH=off HIMMEL_RELEASE_STATE_DIR="$WT/no-release" HIMMEL_DENIAL_ACK_DIR="$WT/acks" \
+        CHIEF_WAIT_INTERVAL=2 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
+        bash "$HERE/chief-wait.sh" "$WTI" --doc "$WT/chief.md" --workers-from "$WT/fleet.json" > "$WT/out" 2> "$WT/err" &
+    wp=$!
+}
+wt_settle() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge 1 ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
+        kill -0 "$wp" 2>/dev/null || return 0
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
+}
+wt_finish() {
+    local i=0
+    while [ "$i" -lt 150 ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; WT_OUT="$(cat "$WT/out")"; return 1; fi
+    wait "$wp" 2>/dev/null
+    local rc=$?
+    WT_OUT="$(cat "$WT/out")"
+    return "$rc"
+}
+wt_alive() { if kill -0 "$wp" 2>/dev/null; then echo yes; else echo no; fi; }
+wt_has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$2' in '$3')" ;; esac; }
+wt_lacks() { case "$3" in *"$2"*) fail "$1 ('$2' in '$3')" ;; *) pass "$1" ;; esac; }
+wt_after() {
+    if printf '%s\n' "$4" | awk -v h="$2" -v l="$3" '$0 == h { seen = 1; next } seen && index($0, l) == 1 { ok = 1 } END { exit !ok }'; then pass "$1"; else fail "$1 ('$3' not after the line '$2' in '$4')"; fi
+}
+DIGEST_ROW=$'ACME-1\tR1-1\tno operator needed\t0\t\t'
+ASK_ROW=$'ACME-2\tR1-2\toperator must decide\t1\tground\tremedy'
+DIGEST_LINE='rm-refused-digest 1 new: ACME-1@R1-1'
+
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'RR1: the first pass did not end'
+check 'RR1 a digest-only refusal does not wake the waiter' yes "$(wt_alive)"
+wt_has 'RR1 the digest line is in the ride buffer' "$DIGEST_LINE" "$(cat "$WTI.wait.housekeeping" 2>/dev/null)"
+printf 'telegram line\n' >> "$WTI"
+if wt_finish; then
+    wt_after 'RR2 the next real wake carries the digest under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
+    wt_lacks 'RR2 no WAKE rm-refused-digest line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
+else fail 'RR2: no wake after the telegram line'; fi
+
+wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=2:ACME-2,ACME-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_start
+if wt_finish; then
+    wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused ACME-2@R1-2' "$WT_OUT"
+    wt_after 'RR3 control: the digest rides that wake under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
+    wt_lacks 'RR3 control: the digest has no wake line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
+else fail 'RR3 control: no wake for an operator-asked refusal'; fi
+
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
+mkdir "$WTI.wait.housekeeping"
+wt_start
+if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: ACME-1@R1-1' "$WT_OUT"
+else fail 'RR5: an unwritable ride buffer did not wake'; fi
+rmdir "$WTI.wait.housekeeping"
+
+JL=ACME-9999-PIN-2026-12-02
+printf '# worker\n\n## Results\n- 19:00 LIVE — started\n' > "$WT/$JL.md"
+wt_reset; printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$WT/$JL.md" "$JL" > "$WT/fleet.json"
+printf '%s\n' "$WT_BASE" | sed "s/ tails=N1:?/ tails=$JL:LIVE/" > "$WT/tick.line"
+wt_start; wt_settle || fail 'RR4: the baseline pass did not end'
+printf -- '- 19:10 LIVE JUDGE-REQUEST PR 1 :: judge this head\n' >> "$WT/$JL.md"
+if wt_finish; then wt_has 'RR4 a JUDGE-REQUEST worker-request wakes the chief at once' "WAKE worker-request $JL" "$WT_OUT"
+else fail 'RR4: a JUDGE-REQUEST did not wake the chief'; fi
+
+check 'VO0: the table names vmorphan as a names enter key row' \
+    "vmorphan	names	enter	0	key	absent" "$(awk -F'\t' '$1 == "vmorphan"' "$TABLE")"
+wt_ticks() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge "$1" ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
+        kill -0 "$wp" 2>/dev/null || return 0
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
+}
+wt_reset; printf '%s vms=ubuntu_new:N1:3m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO1: the baseline pass did not end'
+printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO1 an orphan entering vmorphan= wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO1: an orphan entering vmorphan= did not wake'; fi
+
+wt_reset; printf '%s\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO2: the baseline pass did not end'
+printf '%s vmorphan=?\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO2 vmorphan=? (the VMs could not be read) wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO2: vmorphan=? did not wake'; fi
+
+wt_reset; printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO3: the baseline pass did not end'
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N1:9m vmorphan=himmel-gui-1:nolease:96m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO3: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO3: the second pass did not end'
+check 'VO3 the same orphan, older, does not wake again' yes "$(wt_alive)"
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N2:1m,himmel-gui-2:N3:4m vmorphan=himmel-gui-1:nolease:97m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO4: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO4: the second pass did not end'
+check 'VO4 a vms= change alone does not wake' yes "$(wt_alive)"
+kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-chief-wait-rules.sh'
     exit 0

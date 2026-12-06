@@ -29,7 +29,6 @@ export function registerAttachments(program: Command): void {
   program.command('attach <pageId> <paths...>')
     .description('Upload file(s) as page attachments')
     .action(async (pageId: string, paths: string[]) => {
-      // v1 multipart upload. Caller composes the full URL (no v2 upload endpoint).
       const url = `${baseUrl()}/wiki/rest/api/content/${pageId}/child/attachment`;
       let n = 0;
       for (const p of paths) { await uploadMultipart(url, p, 'file', confluenceAuthHeader()); n++; }
@@ -43,9 +42,8 @@ export function registerAttachments(program: Command): void {
       const r = await confluenceV2<{ results: PageAttachment[] }>('GET', `/pages/${pageId}/attachments`);
       const picked = pickPageAttachments(r.results ?? [], attachmentId, Boolean(opts.all));
       for (const a of picked) {
-        // basename() guards against a server-supplied title escaping --out.
         const out = join(opts.out, basename(a.title));
-        const n = await downloadTo(`${baseUrl()}${a.downloadLink}`, out, confluenceAuthHeader()); // downloadLink is /wiki/...-rooted
+        const n = await downloadTo(`${baseUrl()}${a.downloadLink}`, out, confluenceAuthHeader());
         console.log(`${out} (${n}b)`);
       }
     });

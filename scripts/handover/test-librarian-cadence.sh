@@ -4,7 +4,7 @@
 # root. Arms nothing on the station and never touches the live bucket.
 # shellcheck disable=SC2016  # the generated fake scripts keep their $1 literal
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/handover/librarian-cadence.sh"
 PASS=0; FAIL=0
@@ -30,13 +30,11 @@ chmod +x "$W/crontab"; export LIBRARIAN_CRONTAB="$W/crontab"
 
 run() { bash "$SUT" "$@" 2>&1; }
 
-# --- not armed, dry-run arm installs nothing ----------------------------------
 check "status before arming" "not armed  HIMMEL-Librarian" "$(run status | head -1)"
 out="$(run arm --dry-run)"
 check "arm --dry-run names the 15-minute entry" 0 "$(grep -q '8,23,38,53 \* \* \* \* ' <<< "$out" && echo 0 || echo 1)"
 check "arm --dry-run writes no crontab" no "$([ -e "$TAB" ] && echo yes || echo no)"
 
-# --- arm: daily, dry-run runner, other cron lines kept ------------------------
 printf '0 1 * * * /usr/bin/true # other-job\n' > "$TAB"
 run arm >/dev/null; check "arm exits 0" 0 "$?"
 check "the other cron line survives" 1 "$(grep -c '# other-job' "$TAB")"
@@ -50,7 +48,6 @@ check "and registers 900 seconds" 900 "$(jq -r '.flows[] | select(.name == "libr
 check "status reads ARMED" "ARMED      HIMMEL-Librarian (8,23,38,53 * * * *)" "$(run status | head -1)"
 run arm >/dev/null; check "a second arm without --force exits 3" 3 "$?"
 
-# --- configurable cadence, explicit --apply -----------------------------------
 run arm --force --every-days 3 --apply >/dev/null; check "arm --force --every-days 3 --apply exits 0" 0 "$?"
 check "every 3 days is */3 on day-of-month" 1 "$(grep -c '^23 4 \*/3 \* \* ' "$TAB")"
 check "still exactly one librarian entry" 1 "$(grep -c '# HIMMEL-Librarian$' "$TAB")"
@@ -68,12 +65,11 @@ for bad in 0 29 abc ""; do
   check "--every-days '$bad' is refused (exit 1)" 1 "$?"
 done
 
-# --- the runner: a flow-run row, an alert on failure, a clear on success ------
 export USER_SLUG=u
-mk_bucket() {  # mk_bucket <root> : a committed, 60-day-old doc that ends WRAPPED, so an --apply fire would move it
+mk_bucket() {
   mkdir -p "$1/u/himmel" "$W/sessions"; git -C "$1" init -q 2>/dev/null
-  printf '# d\n\n- 10:05 WRAPPED — done\n' > "$1/u/himmel/HIMMEL-9-x-2026-01-01.md"
-  python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; os.utime(sys.argv[1], (t, t))' "$1/u/himmel/HIMMEL-9-x-2026-01-01.md"
+  printf '# d\n\n- 10:05 WRAPPED — done\n' > "$1/u/himmel/ACME-9-x-2026-01-01.md"
+  python3 -I -c 'import os, sys, time; t = time.time() - 60 * 86400; os.utime(sys.argv[1], (t, t))' "$1/u/himmel/ACME-9-x-2026-01-01.md"
   git -C "$1" add -A && git -C "$1" -c user.email=t@t -c user.name=t commit -q -m seed
 }
 H="$W/handovers"; mk_bucket "$H"
@@ -95,13 +91,11 @@ check "and an error flow-run row" 1 "$(grep -c '"outcome":"error"' "$HIMMEL_FLOW
 HANDOVER_DIR="$H" bash "$R" >/dev/null 2>&1
 check "a later good fire clears the alert dedupe" 0 "$(find "$W/alert-sent" -type f 2>/dev/null | wc -l | tr -d ' ')"
 
-# --- cron has no HANDOVER_DIR: the runner carries the arm-time root ------------
 HANDOVER_DIR="$H" run arm --force >/dev/null
 check "the runner pins the arm-time handover root" 1 "$(grep -c 'HANDOVER_DIR=' "$R")"
 env -u HANDOVER_DIR bash "$R" >/dev/null 2>&1
 check "and a fire with no HANDOVER_DIR still resolves it" 0 "$(tail -n 3 "$LIBRARIAN_RUNNER_DIR/librarian.log" | grep -c '^\[exit rc=[1-9]')"
 
-# --- positive control: an --apply fire does move the doc the dry run left ------
 H2="$W/handovers2"; mk_bucket "$H2"
 run arm --force --apply >/dev/null
 HANDOVER_DIR="$H2" bash "$R" >/dev/null 2>&1
@@ -133,7 +127,6 @@ env -u HANDOVER_DIR -u USER_SLUG bash "$R" >/dev/null 2>&1
 check "test variables set in .env do not switch the seams on: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
 check "and the .env bucket's group moved" no "$([ -e "$H5/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
 
-# --- disarm -------------------------------------------------------------------
 run disarm >/dev/null; check "disarm exits 0" 0 "$?"
 check "the librarian entry is gone, the other job stays" "1 0" "$(grep -c '# other-job' "$TAB") $(grep -c '# HIMMEL-Librarian' "$TAB")"
 check "the runner is removed" no "$([ -e "$R" ] && echo yes || echo no)"

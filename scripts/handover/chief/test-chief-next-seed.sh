@@ -62,7 +62,7 @@ fixture_doc() {
     docA="$root/tester/$bucket/DEMO-nextleg-${today}A-chief.md"
     notes="$(awk 'BEGIN { for (i = 1; i <= 2000; i++) printf "note-%d: %0100d\n", i, i }')"
     live='workers: `N1:AP-N1-aaaa1111:lock-one:111`
-queue: HIMMEL-1 HELD wake=pr:1 resume=/fixture/one.md
+queue: ACME-1 HELD wake=pr:1 resume=/fixture/one.md
 last GO: 3101:0123456789abcdef0123456789abcdef01234567
 acked: esc-17
 '"$notes"
@@ -87,6 +87,34 @@ want_workers='workers: `N1:AP-N1-aaaa1111:lock-one:111`'
 check "1 the successor seeds workers: verbatim" "$(live_state "$docB" 2>/dev/null | grep -Fxc "$want_workers")" "1"
 check "1 the successor seeds last GO: verbatim" "$(live_state "$docB" 2>/dev/null | grep -Fxc 'last GO: 3101:0123456789abcdef0123456789abcdef01234567')" "1"
 check "1 a clean run prints no failed-step line" "$(grep -c 'chief.sh: failed at' "$tmp/big.err")" "0"
+
+check "1 control: no predecessor pool line, none in the successor" "$(live_state "$docB" 2>/dev/null | grep -c 'pool-disposition:')" "0"
+check "1 control: queue: still follows workers: directly" "$(live_state "$docB" 2>/dev/null | grep -A1 '^workers:' | sed -n '2s/:.*//p')" "queue"
+
+docA="$(fixture_doc pool)"
+live_line='pool-disposition: DEMO-10 hold waits on review wake=pr:50'
+done_line='pool-disposition: DEMO-11 hold  waits on a ruling'
+fired_line='pool-disposition: DEMO-12 hold waits on the merge wake=pr:51'
+donewake_line='pool-disposition: DEMO-13 hold waits on its blocker wake=done:DEMO-11'
+PL="$(printf '%s\n' "$live_line" "$done_line" "$fired_line" "$donewake_line")" awk '
+    { print } /^acked: esc-17$/ { print ENVIRON["PL"] }' "$docA" > "$docA.new" && mv "$docA.new" "$docA"
+mkdir -p "$tmp/pool-mirror"
+printf -- '---\nstatusCategory: "Done"\n---\n' > "$tmp/pool-mirror/DEMO-11.md"
+printf '[{"number":50,"state":"OPEN"},{"number":51,"state":"MERGED"}]\n' > "$tmp/pool-prs.json"
+rc=0
+NEXT_DISPATCH_MIRROR="$tmp/pool-mirror" ORPHAN_PR_CHECK_PRS_ALL="$tmp/pool-prs.json" CHIEF_DOC_BUDGET_BYTES=1000 \
+    chief next --bucket pool --doc "$docA" >"$tmp/pool.out" 2>"$tmp/pool.err" || rc=$?
+docB="$root/tester/pool/DEMO-nextleg-${today}B-chief.md"
+check "3 next completes" "$rc" "0"
+check "3 the live pool line is in the successor Live state, once" "$(live_state "$docB" 2>/dev/null | grep -Fxc "$live_line")" "1"
+check "3 the successor holds no other pool line" "$(live_state "$docB" 2>/dev/null | grep -c '^pool-disposition:')" "1"
+check "3 the Done key's line is named as dropped" "$(grep -Fxc "next: dropped pool-disposition line of DEMO-11 (DEMO-11 is Done): $done_line" "$tmp/pool.err")" "1"
+check "3 the merged-PR wake's line is named as dropped" "$(grep -Fxc "next: dropped pool-disposition line of DEMO-12 (wake=pr:51 fired): $fired_line" "$tmp/pool.err")" "1"
+check "3 the done: wake's line is named as dropped" "$(grep -Fxc "next: dropped pool-disposition line of DEMO-13 (wake=done:DEMO-11 fired): $donewake_line" "$tmp/pool.err")" "1"
+hist="$root/tester/pool/specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md"
+dropped_block="$(awk '/^pool-disposition lines dropped:$/ { f = 1; next } /^#/ { f = 0 } f' "$hist" 2>/dev/null)"
+check "3 the dropped lines are kept byte for byte in the history file" "$dropped_block" "$(printf '%s\n' "$done_line" "$fired_line" "$donewake_line")"
+check "3 the over-budget row counts the carried pool lines" "$(grep -c "^- doc over budget: .*; carried pool-disposition lines: 1, $((${#live_line} + 1)) bytes\\." "$docB" 2>/dev/null)" "1"
 
 docA="$(fixture_doc forced)"
 mkdir -p "$tmp/bin"

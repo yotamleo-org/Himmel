@@ -119,13 +119,15 @@ if [ -n "$case_repo" ]; then
         -c core.hooksPath=/dev/null -c commit.gpgsign=false)
     git -C "$src" archive "$base" -- . ':(exclude)scripts/eval/review-panel' | tar -x -C "$out" \
         || { echo "run.sh: cannot export $base from $src" >&2; exit 2; }
+    sed -nE 's#^diff --git a/([^ ]+) b/.*#\1#p' "$patch" | while IFS= read -r touched; do
+        [ -f "$out/$touched" ] && perl -pi -e 's/(?<![A-Z0-9])(?:HIMMEL|LUNA|SALUS)-(\d+)/ACME-$1/g; s/(?<![A-Za-z0-9])himmel-(\d+)/acme-$1/g; s/(?<![A-Za-z0-9])Himmel-(\d+)/Acme-$1/g' "$out/$touched"
+    done
     "${gc[@]}" add -A && "${gc[@]}" commit -q -m "base $base" || exit 2
     "${gc[@]}" apply --index "$patch" || { echo "run.sh: $case_repo does not apply to $base" >&2; exit 2; }
     "${gc[@]}" commit -q -m "$case_repo" || exit 2
     exit 0
 fi
 
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
 freeze_tree() {
@@ -276,9 +278,6 @@ if ! python3 "$HERE/score.py" lint --fixtures "$fixtures" --key "$key" ${src:+--
     exit 2
 fi
 
-# The registry: the swept tree's critics.json (A27; CRITICS_BASE_JSON is the test seam) with the
-# operator's critics.local.json merged over it by scripts/lib/critics-config.sh, the resolver
-# critic-panel.sh and review-merge-gate.sh read, so an overlay drop reaches the eval too (decision 1085).
 registry="$(mktemp -t review-panel-registry.XXXXXX)" || exit 2
 if [ "$jobs_given" = 1 ]; then
     trap 'stop_cases $case_pids; rm -f "$registry"' EXIT
@@ -302,7 +301,6 @@ print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"] if r.get
         "$registry" "$tiers")" || critics=""
 fi
 
-# The key marks delta cases; a sweep feeds each as its fix delta, whether or not --delta is given.
 deltas="$(python3 -c 'import json,sys
 print(",".join(sorted(c for c, v in json.load(open(sys.argv[1]))["cases"].items() if v.get("delta") is True)))' "$key")" || exit 2
 if [ "$delta_only" = 1 ]; then
@@ -332,15 +330,11 @@ if [ -z "$scratch" ]; then
     scratch="$(tmpdir)" || exit 2
 fi
 mkdir -p "$scratch" || exit 2
-# The critic must see the diff and nothing else: a scratch inside a checkout
-# would hand it the repo (and its CR ledger).
 if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
     echo "run.sh: scratch $scratch is inside a git checkout - refusing" >&2
     exit 2
 fi
 
-# The roster the panel runs: the merged registry above cut to the --critics slugs, so a slug the
-# overlay drops never runs. A claude-api critic left in it needs --allow-claude-api (decision 525).
 roster="$out/critics.run.json"
 python3 -c 'import json,sys
 src,dst,critics,tiers,allow,base=sys.argv[1:7]
@@ -371,6 +365,7 @@ for pin in sys.argv[3:]:
     slug,sep,name=pin.partition("=")
     if not (sep and slug and name): stop("--path needs <slug>=<name>, got %s" % pin)
     if slug not in [r["slug"] for r in rows]: stop("--path names critic %s, which the run roster does not hold" % slug)
+    if slug in pins: stop("--path names critic %s twice" % slug)
     pins[slug]=name
 if not os.path.isfile(launcher): stop("no launcher beside the panel: %s" % launcher)
 text=lambda v: isinstance(v, str) and v != ""
@@ -388,6 +383,8 @@ for r in rows:
     if not r.get("effort"): stop("critic %s has no effort on its roster row" % slug)
     if a["effort"] != r["effort"]:
         stop("critic %s: the roster asks effort %s and the launcher would run %s" % (slug, r["effort"], a["effort"]))
+    if "profile_passed" in a and a["profile_passed"] != a["profile"]:
+        stop("critic %s: the launcher asks hermes profile %s and the launch would pass %s (is the profile under the hermes home?)" % (slug, a["profile"], a["profile_passed"]))
     if slug in pins and pins[slug] != a["path"]:
         stop("critic %s: --path asks %s and the launcher would take %s" % (slug, pins[slug], a["path"]))
     asked[slug]={"handed_provider": handed, "provider": a["provider"], "path": pins.get(slug)}
@@ -407,11 +404,6 @@ else
 fi
 
 panel_call() {
-    # The panel reads its tier set from CRITIC_PANEL_TIERS only when CR_PROFILE
-    # is unset; the triviality gate would skip the paid tier on a small diff,
-    # and known-findings would inject himmel's own dispositions into the prompt.
-    # CRITICS_JSON pins the roster to the swept tree's critics.json cut to --critics (A27): the panel
-    # run from a scratch dir would otherwise read a local overlay, and the whole tier.
     mkdir -p "$out/$1.launches/$3" || exit 2
     (cd "$2" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE -u CRITIC_LAUNCH_RECEIPTS CRITIC_PANEL_TIERS="$tiers" \
         CR_TRIVIALITY_OVERRIDE=full CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" CRITIC_LAUNCH_RECEIPTS="$out/$1.launches/$3" \
@@ -498,7 +490,6 @@ for patch in "$fixtures"/case-*.patch "$fixtures"/real-*.patch "$fixtures"/delta
     ctx_args=()
     case ",$deltas," in
         *",$cid,"*)
-            # A delta case: the critic reviews the fix delta, with the round-1 diff then the delta as context.
             cp "$fixtures/$cid.delta.patch" "$dir/diff.patch" || exit 2
             cat "$patch" "$fixtures/$cid.delta.patch" > "$dir/context.patch" || exit 2
             ctx_args=(--context-file context.patch) ;;

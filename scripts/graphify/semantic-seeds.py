@@ -97,7 +97,7 @@ def vocab(question):
             versions.append(vx.swap(question, direction, prs))
         alias = {t for pair in prs for w in pair for t in terms(w)}
         other = vx.other_sense()
-    except Exception as exc:  # fail open: the question as asked still seeds
+    except Exception as exc:
         print(f"semantic-seeds: {exc}; question not expanded", file=sys.stderr)
     qs = []
     for v in versions:
@@ -152,7 +152,7 @@ def main():
         try:
             with open(sys.argv[2], encoding="utf-8") as fh:
                 graph = json.load(fh)
-        except Exception as exc:  # fail open: graphify's own seeding still answers
+        except Exception as exc:
             print(f"semantic-seeds: {exc}; no semantic seeds", file=sys.stderr)
             return 0
         top, weak_under = ranked(graph, sys.argv[3])

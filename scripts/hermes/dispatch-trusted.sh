@@ -37,7 +37,6 @@ if [ ! -f "$INVOKE" ]; then
     exit 2
 fi
 
-# Default to the trusted senior profile unless the caller chose one.
 have_profile=0
 for a in "$@"; do
     case "$a" in --profile|--profile=*) have_profile=1 ;; esac

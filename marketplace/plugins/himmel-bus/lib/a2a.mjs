@@ -7,7 +7,6 @@ import { redact } from '../../../../scripts/handover/chief-kit/redact.mjs';
 
 export const A2A_VERSION = '1.0.0';
 
-// Both directions between two peers share one context: the bus has no thread id.
 const contextOf = (a, b) => [a, b].sort().join('~');
 
 export function toA2AMessage(rec) {
@@ -25,8 +24,6 @@ export function toA2AMessage(rec) {
   };
 }
 
-// No supportedInterfaces: an AgentInterface requires a url and no listener exists.
-// pid and start time are local proof of identity and never leave the peer file.
 export function agentCard(peer) {
   const owner = peer.console ? ` of chief ${peer.console}` : '';
   return {
@@ -46,7 +43,6 @@ export function agentCard(peer) {
   };
 }
 
-// Bound peers only: a registered but unbound name has no live session behind it.
 export async function agentCards(root) {
   const peers = await loadPeers(root);
   return Object.values(peers).filter(p => p.pid !== undefined).map(agentCard);

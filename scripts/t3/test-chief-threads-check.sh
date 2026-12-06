@@ -23,7 +23,6 @@ esac
 STUB
 chmod +x "$T/t3"
 
-# Timestamps relative to now, in the millisecond form T3 prints (GNU or BSD date).
 ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%S.123Z 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%S.123Z; }
 H1="$(ago 1)"; H2="$(ago 2)"; H3="$(ago 3)"; H4="$(ago 4)"; H5="$(ago 5)"; H30="$(ago 30)"
 
@@ -42,6 +41,7 @@ cat > "$T/some.json" <<JSON
  {"threadId":"t6","title":"stale-chief","status":"idle","settled":true,"settledAt":"$H30"}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log" STUB_STDIN="$T/stdin"
+export T3_SEND_LEDGER="$T/send-ledger.jsonl" T3_SEND_LOCKDIR="$T/send-locks"
 export STUB_LIST="$T/none.json"
 
 expect_rc "none settled exits 0" 0 bash "$CHK"

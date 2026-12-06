@@ -141,13 +141,13 @@ mk handover-dir
 mkdir -p "$D/handovers" "$D/state/handovers"
 out=$(HANDOVER_DIR="$D/handovers" svc_run on --bucket "$B")
 assert_contains "on records the operator's HANDOVER_DIR in the config record" "handover_dir=$D/handovers" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
-assert_absent "11164: on records no worker_tabs line when the operator's shell has no switch" "worker_tabs=" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
+assert_contains "RED 12284: on records worker_tabs=1 when the operator's shell has no switch" "worker_tabs=1" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
 mk worker-tabs
 out=$(HIMMEL_WORKER_SESSION_TABS=1 svc_run on --bucket "$B")
 assert_contains "RED 11164: on records worker_tabs=1 when the operator's shell has HIMMEL_WORKER_SESSION_TABS=1" "worker_tabs=1" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
 mk worker-tabs-other
 out=$(HIMMEL_WORKER_SESSION_TABS=0 svc_run on --bucket "$B")
-assert_absent "11164: a switch value other than 1 records no worker_tabs line" "worker_tabs=" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
+assert_absent "12284: on with the switch off (0) records no worker_tabs line" "worker_tabs=" "$(cat "$H/.himmel/state/bypass-service/config" 2>/dev/null)"
 mk handover-rel
 mkdir -p "$D/state/handovers"
 out=$(cd "$R" && HANDOVER_DIR=../state/handovers svc_run on --bucket "$B"); rc=$?
@@ -157,6 +157,11 @@ mk handover-gone
 out=$(HANDOVER_DIR="$D/no-such-handovers" svc_run on --bucket "$B"); rc=$?
 assert_eq "RED 11031 CR: a HANDOVER_DIR that is not a directory refuses the on (exit 2)" 2 "$rc"
 assert_eq "RED 11031 CR: and installs no unit" no "$([ -e "$U/$UNIT" ] && echo yes || echo no)"
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" svc_run on --bucket "$B"); rc=$?
+assert_eq "broken HANDOVER_DIR refuses on (exit 2)" 2 "$rc"
+assert_contains "broken HANDOVER_DIR keeps is not a directory wording" "HANDOVER_DIR is set but is not a directory" "$out"
+assert_contains "broken HANDOVER_DIR keeps cannot be pinned wording" "cannot be pinned" "$out"
+assert_absent "broken HANDOVER_DIR prints no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$out"
 mk lingerfail
 out=$(STUB_LINGER_FAIL=1 svc_run on --bucket "$B"); rc=$?
 assert_eq "on with a refused enable-linger still exits 0" 0 "$rc"

@@ -15,7 +15,6 @@
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 
-// --- Controlled vocabularies (kept in lockstep with docs/internals/lesson-provenance.md) ---
 export const SOURCE_TYPES = ['session', 'cr', 'incident', 'operator', 'compound'];
 export const CONFIDENCES = ['high', 'medium', 'low'];
 export const STATUSES = ['active', 'superseded', 'invalidated', 'unverified'];
@@ -27,17 +26,11 @@ export const SCOPE_TAGS = [
 
 export const AUDIT_VERDICTS = ['confirmed', 'refuted', 'stale'];
 
-// Shape-only by design: the date prefix is a LABEL, not a validated timestamp
-// (2026-13-99-foo passes). The real timestamp check lives on captured_at.
 const ID_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 const nonEmpty = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
-// --- Validate a single record object, return array of failed-rule strings (empty = valid).
-// opts.capture: strict capture-time mode — ANY audit block fails (rule 4: the
-// capture path never writes audit). Default (at-rest): an audit block passes
-// iff well-formed (audited_at ISO-8601, verdict in enum, auditor non-empty). ---
 export function validateRecord(rec, opts = {}) {
   const capture = opts.capture === true;
   const fails = [];
@@ -77,11 +70,6 @@ export function validateRecord(rec, opts = {}) {
   if (!nonEmpty(rec.status)) fails.push('missing required field: status');
   else if (!STATUSES.includes(rec.status)) fails.push(`invalid status (expected one of ${STATUSES.join('|')}): "${rec.status}"`);
 
-  // Rule 4: audit is single-writer (the deliverable-2 auditor only).
-  // --capture (capture-time): the audit KEY present at all — even null / {} /
-  // "" — fails; the capture path never writes audit in any form. Default
-  // (at-rest): key present → the value must be a well-formed audit OBJECT
-  // (null / "" / [] / scalar are malformed, not invisible).
   if (capture) {
     if (Object.prototype.hasOwnProperty.call(rec, 'audit')) {
       fails.push('audit key present in capture-time validation (--capture) — rule 4 violation (the capture path never writes audit; only the deliverable-2 auditor does)');
@@ -104,8 +92,6 @@ export function validateRecord(rec, opts = {}) {
   return fails;
 }
 
-// --- Minimal YAML-subset parser: scalars, nested maps, block/inline lists of
-// scalars, quoted strings. Scoped to the schema's fixed shape, not general YAML. ---
 function stripQuotes(s) {
   if (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'"))) {
     return s.slice(1, -1);
@@ -131,9 +117,6 @@ export function parseYamlSubset(text) {
       const rawValue = m[2];
       pos++;
       if (rawValue === '') {
-        // Block lists accept items at indent >= the key's indent: both the
-        // indented style and the flush style (`- tag` at the SAME indent as
-        // its key) are valid YAML.
         if (pos < lines.length && lines[pos].indent >= baseIndent && lines[pos].content.startsWith('- ')) {
           const listIndent = lines[pos].indent;
           const arr = [];
@@ -158,8 +141,6 @@ export function parseYamlSubset(text) {
   return parseBlock(0);
 }
 
-// extractFrontmatter — returns the raw text between the first two `---` lines,
-// or null if the file has no frontmatter block.
 export function extractFrontmatter(text) {
   const lines = text.split(/\r?\n/);
   if (lines[0] !== '---') return null;
@@ -168,13 +149,6 @@ export function extractFrontmatter(text) {
   return lines.slice(1, 1 + end).join('\n');
 }
 
-// extractLessonsJsonl — locates the `## Lessons` section in the note BODY
-// (the end-session-wiki form; section ends at the next h2). Returns:
-//   null               — no `## Lessons` heading at all (genuinely absent)
-//   { jsonl }          — the raw text inside its fenced ```jsonl block
-//   { error }          — heading present but the fenced jsonl block is
-//                        missing, mislabeled, or unclosed (a malformed
-//                        section must FAIL, not pass as "not a lesson")
 export function extractLessonsJsonl(text) {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => /^## Lessons\s*$/.test(l));
@@ -198,12 +172,6 @@ export function extractLessonsJsonl(text) {
   return { jsonl: section.slice(fenceOpen + 1, fenceOpen + 1 + fenceClose).join('\n') };
 }
 
-// validateMarkdown — validates BOTH lesson carriers a .md note can have:
-// a `lesson:` YAML frontmatter block AND a body `## Lessons` fenced jsonl
-// block (the end-session-wiki form). Returns { isLesson, fmLesson, id,
-// fails, bodyRecords }. isLesson=false means neither carrier was found
-// (passes, per design); fmLesson + fails/id cover the frontmatter record,
-// bodyRecords is the per-line result array for the body block.
 export function validateMarkdown(text, opts = {}) {
   const out = { isLesson: false, fmLesson: false, id: null, fails: [], bodyRecords: [] };
   const fm = extractFrontmatter(text);
@@ -213,13 +181,8 @@ export function validateMarkdown(text, opts = {}) {
       out.isLesson = true;
       out.fmLesson = true;
       if (typeof parsed.lesson !== 'object' || parsed.lesson === null || Array.isArray(parsed.lesson)) {
-        // A present-but-non-mapping lesson key is a malformed record, NOT
-        // "not a lesson" — a realistic LLM-writer failure mode.
         out.fails = ['lesson: frontmatter key present but not a mapping — expected a nested block of schema fields'];
       } else if (/^[ ]*\t/m.test(fm)) {
-        // parseYamlSubset counts a tab as one indent char, which silently
-        // truncates the block into misleading missing-field failures —
-        // surface the real cause instead.
         out.fails = ['tab indentation not supported in lesson block — use spaces'];
       } else {
         out.id = parsed.lesson.id || null;
@@ -237,14 +200,9 @@ export function validateMarkdown(text, opts = {}) {
   return out;
 }
 
-// validateJsonlText — returns array of { lineNo, id, fails } for every
-// non-blank line (a JSON-parse error surfaces as a single failed rule and
-// never stops the remaining lines from being validated). Duplicate ids
-// within one input fail: the ledger is append-only and ids are the
-// deliverable-2 auditor's addressing keys, so a dup is silent corruption.
 export function validateJsonlText(text, opts = {}) {
   const results = [];
-  const seenIds = new Map(); // id -> first lineNo
+  const seenIds = new Map();
   const lines = text.split(/\r?\n/);
   lines.forEach((raw, idx) => {
     if (raw.trim() === '') return;
@@ -267,16 +225,11 @@ export function validateJsonlText(text, opts = {}) {
   return results;
 }
 
-// --- CLI ---
-// Strip a UTF-8 BOM (Windows editors/PowerShell 5.1 prepend one; it would
-// otherwise make the first record "invalid JSON" / break frontmatter detection).
 const stripBom = (s) => (s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s);
 
 function printJsonlResults(results, prefix = '') {
   let anyInvalid = false;
   for (const r of results) {
-    // lineNo null = a section-level failure (e.g. malformed ## Lessons fence),
-    // not tied to any one record line.
     const label = prefix + (r.id || (r.lineNo != null ? `line ${r.lineNo}` : '## Lessons section'));
     if (r.fails.length === 0) {
       process.stdout.write(`PASS ${label}\n`);
@@ -324,7 +277,6 @@ function runCli(filePath, opts) {
     return anyInvalid ? 1 : 0;
   }
 
-  // Default: JSONL file.
   return printJsonlResults(validateJsonlText(text, opts)) ? 1 : 0;
 }
 

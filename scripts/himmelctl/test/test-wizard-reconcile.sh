@@ -32,7 +32,7 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
 manifest_path="$repo_root/scripts/install/manifest.json"
 [ -f "$state_lib" ] || { echo "FAIL: $state_lib not found" >&2; exit 1; }
@@ -48,10 +48,6 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# paths passed via the ENVIRONMENT (STATE_LIB_PATH/MANIFEST_PATH),
-# never interpolated into the node -e source string. A checkout path
-# containing an apostrophe or backslash would otherwise break the inline JS
-# on Windows Git Bash, macOS, or Linux alike.
 STATE_LIB_PATH="$(winpath "$state_lib")"
 MANIFEST_PATH="$(winpath "$manifest_path")"
 export STATE_LIB_PATH MANIFEST_PATH
@@ -97,7 +93,6 @@ state.save(s);
 console.log(JSON.stringify({ before, after: s, reconciled }));
 ")
 
-# ── case a: luna-only items flip false -> true ──────────────────────────────
 echo "$out" | jq -e '.before.targets | to_entries[0].value.items["qmd-binary"].enabled == false' >/dev/null \
   || fail "case a: fixture-drift — qmd-binary should start disabled under profile core (got: $out)"
 echo "$out" | jq -e '.reconciled.items["qmd-binary"].enabled == true' >/dev/null \
@@ -108,20 +103,14 @@ echo "$out" | jq -e '.reconciled.profile == "luna" and .reconciled.scope == "pro
   || fail "case a: reconciled entry should carry profile:luna, scope:project (got: $out)"
 echo "ok: case a — reconcile to profile 'luna' flips luna-only items enabled:false->true"
 
-# ── case b: a pre-set override survives the reconcile unchanged ────────────
 echo "$out" | jq -e '.reconciled.items["pre-commit-hooks"].overrides == {"note":"pre-set-override"}' >/dev/null \
   || fail "case b: pre-commit-hooks override should survive reconcile unchanged (got: $out)"
 echo "ok: case b — a pre-set override on one item survives reconcile unchanged"
 
-# ── case c: handover-wiring keeps tracking cachedAnswers.handover.mode ─────
 echo "$out" | jq -e '.reconciled.items["handover-wiring"].enabled == true' >/dev/null \
   || fail "case c: handover-wiring should stay enabled:true (handover.mode=external), independent of the profile change (got: $out)"
 echo "ok: case c — handover-wiring keeps tracking cachedAnswers.handover.mode across the reconcile"
 
-# ── case d: mutate-in-place + round-trip through save()/load() ─────────────
-# reads back the SAME reconcile already persisted above (inside the
-# first node invocation, right after reconcileTarget()), no second,
-# redundant reconcile+save.
 echo "$out" | jq -e '.after.targets | to_entries[0].value.profile == "luna"' >/dev/null \
   || fail "case d: reconcileTarget should mutate the passed state object in place (got: $out)"
 
@@ -137,18 +126,6 @@ echo "$loaded" | jq -e '.targets | to_entries[0].value.items["pre-commit-hooks"]
   || fail "case d: the preserved override should round-trip through save()/load() (got: $loaded)"
 echo "ok: case d — reconcile mutates state in place and round-trips through save()/load()"
 
-# ── case e: lastEnsured normalizes to
-# null when missing, but is preserved when a real value is stored. The bug:
-# `existing ? existing.lastEnsured : null` only guards the "no existing
-# entry at all" case: an existing entry that itself lacks the field (a
-# state file written before lastEnsured existed, or a malformed one) reads
-# back `undefined`, which the ternary carries straight through. An
-# `undefined` value is DROPPED by JSON.stringify, so the key vanishes from
-# the serialized state entirely, violating the schema's `lastEnsured`
-# contract. This test FAILS against the unfixed ternary, verified
-# empirically during development (stash/pop the fix, rerun), because that
-# ternary never inspects `existing.lastEnsured` itself, only whether
-# `existing` is truthy.
 outE=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));
@@ -206,16 +183,6 @@ echo "$outE" | jq -e '.r3lastEnsured == null' >/dev/null \
   || fail "case e: a non-string stored lastEnsured (e.g. a number) must normalize to null, not pass through (got: $outE)"
 echo "ok: case e — lastEnsured normalizes missing/undefined/non-string to null (present in serialized JSON) while preserving any real stored string value"
 
-# ── case f: a malformed `overrides` on an
-# existing item, a truthy NON-object (a string, an array), must normalize
-# to a genuine plain object {} on rebuild, not persist through. This is the
-# SAME bug class as case e's lastEnsured normalization: state.js,
-# item 1 narrowed `|| {}` (which only caught FALSY overrides) to a real
-# typeof-object && !Array.isArray check, because a malformed truthy
-# non-object used to pass straight through reconcileTarget into the rebuilt
-# entry, violating the schema's `overrides` object contract. The valid
-# override on pre-commit-hooks survives unchanged (case b). This case
-# covers ONLY the malformed shapes. ──────────────────────────────────────
 outF=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));

@@ -17,9 +17,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 HUD_REL="marketplace/plugins/claude-hud"
-# himmel-owned paths under $HUD_REL, excluded from the drift hash (keep in
-# sync with VENDORED.md "himmel-owned files"). File alternatives are
-# right-anchored so e.g. an upstream VENDORED.mdx stays IN the hash scope.
 OWNED_RE='^(VENDORED\.md$|VENDORED\.manifest$|\.gitignore$|config/)'
 
 # shellcheck disable=SC1091
@@ -28,7 +25,7 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
 fi
 rc=0; is_himmel_dev_repo || rc=$?
 [ "$rc" -eq 2 ] && { echo "→ hud-drift: cannot resolve repo root — fail-closed" >&2; exit 2; }
-[ "$rc" -eq 1 ] && exit 0   # not a contributor checkout → no-op
+[ "$rc" -eq 1 ] && exit 0
 if [ "${HUD_DRIFT_OK:-0}" = "1" ]; then
     echo "→ hud-drift: HUD_DRIFT_OK=1 — skipping (verify the vendored tree manually)" >&2; exit 0
 fi
@@ -46,9 +43,6 @@ sha256_stdin() {
     fi
 }
 
-# Enumerate upstream-derived files: tracked (incl. staged-new) under $HUD_REL,
-# minus himmel-owned. Paths relative to $HUD_REL so the manifest is stable if
-# the vendored dir ever moves.
 files=$(git -C "$top" ls-files -- "$HUD_REL" \
     | sed "s|^$HUD_REL/||" \
     | grep -vE "$OWNED_RE" \
@@ -78,8 +72,6 @@ if [ "${1:-}" = "--write" ]; then
         printf '%s' "$missing" >&2
         exit 1
     fi
-    # sed substitution on a missing line is a silent no-op — require the line
-    # up front so --write cannot claim success without recording the pin.
     if ! grep -q '^vendored_tree_hash:' "$VENDORED_MD"; then
         echo "→ hud-drift: VENDORED.md has no vendored_tree_hash: line to record into — fail-closed" >&2
         exit 2
@@ -98,8 +90,6 @@ if [ "${1:-}" = "--write" ]; then
     exit 0
 fi
 
-# grep -m1 + awk (awk drains grep's output — no head-closes-early SIGPIPE
-# under pipefail).
 recorded=$(grep -m1 '^vendored_tree_hash:' "$VENDORED_MD" | awk '{print $2}') || true
 [ -n "$recorded" ] || { echo "→ hud-drift: vendored_tree_hash line missing or empty in VENDORED.md — fail-closed" >&2; exit 2; }
 
@@ -116,15 +106,9 @@ fi
 echo "⛔ hud-drift: vendored claude-hud tree diverges from the recorded pin." >&2
 [ -n "$missing" ] && printf '%s' "$missing" >&2
 if [ -f "$MANIFEST" ]; then
-    # Offending paths: manifest lines that changed in either direction. The
-    # stored manifest is already in canonical path order (written by --write) —
-    # do NOT re-sort it here: `sort` on "hash  path" lines keys on the HASH and
-    # would reorder the whole file, making diff report every line as changed.
     tmp_new="$(mktemp)"
     printf '%s' "$computed" > "$tmp_new"
     echo "   offending paths (vs VENDORED.manifest):" >&2
-    # sed (not awk field-print) so paths containing spaces survive intact.
-    # Hash width 40 (SHA-1) or 64 (SHA-256 object repos): list paths either way.
     diff "$MANIFEST" "$tmp_new" | sed -n -E 's/^< [0-9a-f]{40,64}  /     pinned   /p; s/^> [0-9a-f]{40,64}  /     on-disk  /p' | LC_ALL=C sort -u -k2 >&2 || true
     rm -f "$tmp_new"
 else

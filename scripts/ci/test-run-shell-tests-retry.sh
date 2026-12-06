@@ -14,11 +14,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Case 26 — SUITE_STOP_ON_FAIL=1 ends the shard at its first
-# failing suite; unset, every suite still runs. ci.yml passes it on
-# pull_request only.
-# --------------------------------------------------------------------------
 echo "== Case 26: SUITE_STOP_ON_FAIL stops a shard at its first failing suite =="
 sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
@@ -66,7 +61,6 @@ fi
 
 sb26c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26c.XXXXXX") || { fail "26c: mktemp failed"; sb26c=""; }
 if [ -n "$sb26c" ]; then
-# Fixtures are the real ci.yml with one mutation each.
 awk -v l="$stop_line26" '$0 == l {next} {print} /- name: Upload shard manifest/ {print "        env:"; print l}' "$ci_yml26" > "$sb26c/moved.yml"
 awk '{print} /^          FAIL_LOG_DIR: failed-suite-logs$/ {print "          UNRELATED_26C: x"}' "$ci_yml26" > "$sb26c/unrelated.yml"
 if ! grep -qxF "$stop_line26" "$sb26c/moved.yml"; then
@@ -111,9 +105,6 @@ fi
 rm -rf "$sb26e"
 fi
 
-# --- 27. SUITE_TIER_MODE=pr: tier in {pr, flow} + impacted + unlisted -------
-# A copy of the runner in a throwaway repo reads that repo's suite-tiers.tsv.
-# thing.sh changes; test-local-hit.sh references it, test-local-miss.sh does not.
 # shellcheck source=../lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$RST_FIXTURE_DIR/../lib/fixture-tempdir.sh"
@@ -251,8 +242,6 @@ else
   fail "27g: rc=$rc27 ran='$ran27' (want pr quar unlisted) output: $out27"
 fi
 
-# The sandbox has no impacted-selection.sh, so a base-sourced run takes the
-# selector's fail-open `mode full` header.
 : > "$T27_LOG"
 out27=$(cd "$sb27" && SUITE_TIER_MODE="pr" SUITE_IMPACTED_FROM_BASE="$base27" bash "$run27" --scan-repo-of-script 2>&1); rc27=$?
 ran27=$(sort -u "$T27_LOG" | tr '\n' ' ')
@@ -359,7 +348,6 @@ exit 0
 SHEOF
 chmod +x "$sb28/scripts/test-envleak.sh"
 
-# Control: the leak does reach the suite when the runner is not in the way.
 WORKER_SESSION_ID=leaked-28 HIMMEL_WORKER_SESSION_PROFILE=leaked-28 ENVLEAK_LOG="$sb28/direct.log" \
   env -u HIMMEL_TEST_FIXTURE bash "$sb28/scripts/test-envleak.sh"
 WORKER_SESSION_ID=leaked-28 HIMMEL_WORKER_SESSION_PROFILE=leaked-28 ENVLEAK_LOG="$sb28/runner.log" \
@@ -380,21 +368,18 @@ echo "== Case 29: a suite that overran its cap is rerun exactly once before it c
 sb29=$(mktemp -d -t himmel-suite-caprerun.XXXXXX) || { fail "29: mktemp failed"; sb29=""; }
 if [ -n "$sb29" ]; then
 mkdir -p "$sb29/scripts"
-# test-capslow.sh overruns the 2 s cap on its first attempt and finishes on the second.
 cat > "$sb29/scripts/test-capslow.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/slow.runs"
 [ "$(wc -l < "$CAP29_DIR/slow.runs")" -ge 2 ] && exit 0
 sleep 30
 SHEOF
-# test-capstuck.sh overruns the cap on every attempt.
 cat > "$sb29/scripts/test-capstuck.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/stuck.runs"
 echo "FAIL: a row of its own (want 'a' got 'b')"
 sleep 30
 SHEOF
-# test-capskip.sh overruns the cap on its first attempt and exits 0 through a SKIP line on the second.
 cat > "$sb29/scripts/test-capskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/skip.runs"
@@ -402,8 +387,6 @@ echo run >> "$CAP29_DIR/skip.runs"
 sleep 30
 SHEOF
 chmod +x "$sb29/scripts/test-capslow.sh" "$sb29/scripts/test-capstuck.sh" "$sb29/scripts/test-capskip.sh"
-# Real run 40035630814 (shell-unit-shard 3, main, 2026-10-24) printed:
-#   [CAP EXCEEDED] scripts/test-adopt.sh (ran 1203s, cap 1200s) — killed by the runner's watchdog at the cap, no exit status observed
 real29='\[CAP EXCEEDED\] [^ ]*test-capstuck\.sh \(ran [0-9]+s, cap 2s\) — killed by the runner.s watchdog at the cap, no exit status observed'
 
 mkdir -p "$sb29/slowdir" "$sb29/stuckdir" "$sb29/skipdir"
@@ -445,7 +428,7 @@ fi
 rm -rf "$sb29"
 fi
 
-echo "== Case 30: a suite never sees the operator's OS keyring (HIMMEL-7576) =="
+echo "== Case 30: a suite never sees the operator's OS keyring =="
 sb30=$(mktemp -d -t himmel-suite-keyring.XXXXXX) || { fail "30: mktemp failed"; sb30=""; }
 if [ -n "$sb30" ]; then
 mkdir -p "$sb30/scripts"
@@ -456,7 +439,6 @@ exit 0
 SHEOF
 chmod +x "$sb30/scripts/test-keyring.sh"
 
-# Negative control: plain bash, no runner, leaves the variable unset.
 KEYRING_LOG="$sb30/direct.log" env -u HIMMEL_SECRETS_KEYRING bash "$sb30/scripts/test-keyring.sh"
 directrc30=$?
 KEYRING_LOG="$sb30/runner.log" env -u HIMMEL_SECRETS_KEYRING -u SUITE_TIER_MODE bash "$RUNNER" "$sb30/scripts" >/dev/null 2>&1
@@ -471,14 +453,7 @@ fi
 rm -rf "$sb30"
 fi
 
-# --------------------------------------------------------------------------
-# Case 31 — listing forks no `tr` per skip-list line per suite.
-# Over the runner's real SKIP_LIST that fork is tens of thousands of processes
-# per `--list`, and Case 22-fresh makes 32 of them: the CI runner needs well
-# over 1300s for this file when it is paid, against a 1500s cap. The fixture is
-# the runner's own SKIP_LIST; a PATH shim counts every `tr` the runner starts.
-# --------------------------------------------------------------------------
-echo "== Case 31 (HIMMEL-8312): listing forks no tr per skip-list line per suite (129 before, a fixed few after) =="
+echo "== Case 31: listing forks no tr per skip-list line per suite (129 before, a fixed few after) =="
 sb31=$(mktemp -d "${TMPDIR:-/tmp}/rst-case31.XXXXXX") || { fail "31: mktemp failed"; sb31=""; }
 if [ -n "$sb31" ]; then
 mkdir -p "$sb31/scripts" "$sb31/fakebin"
@@ -490,7 +465,6 @@ real_tr31=$(command -v tr)
 printf '#!/usr/bin/env bash\necho x >> "%s/tr.calls"\nexec "%s" "$@"\n' "$sb31" "$real_tr31" > "$sb31/fakebin/tr"
 chmod +x "$sb31/fakebin/tr"
 
-# Negative control: the shim counts a direct call, so the bound below is real.
 # shellcheck disable=SC2031
 PATH="$sb31/fakebin:$PATH" tr -d x <<< "x" > /dev/null
 ctl31=$(grep -c . "$sb31/tr.calls" 2>/dev/null || true)
@@ -509,15 +483,7 @@ fi
 rm -rf "$sb31"
 fi
 
-# --------------------------------------------------------------------------
-# Case 32 — a cap overrun is not rerun when the rerun cannot fit the run's
-# outer budget. Real run 41154955844 (shell-unit-shard 1, 2026-10-31) printed:
-#   [TIME] scripts/ci/test-run-shell-tests.sh — exceeded 1500s; suite and its descendants terminated
-#   [RETRY] scripts/ci/test-run-shell-tests.sh exceeded its 1500s cap; re-running it once
-#   home-canary: FAIL runner timed out after 3300s (rc=124)
-# so the rerun of one overrun spent the shard's 3300s and no summary printed.
-# --------------------------------------------------------------------------
-echo "== Case 32 (HIMMEL-8341): a cap overrun is not rerun past the outer budget =="
+echo "== Case 32: a cap overrun is not rerun past the outer budget =="
 sb32=$(mktemp -d "${TMPDIR:-/tmp}/rst-case32.XXXXXX") || { fail "32: mktemp failed"; sb32=""; }
 if [ -n "$sb32" ]; then
 mkdir -p "$sb32/scripts"
@@ -566,14 +532,12 @@ else
   fail "32d: ci.yml's shard run step no longer sets HOME_CANARY_TIMEOUT"
 fi
 
-echo "== Case 33 (HIMMEL-8378): a retried suite's seconds are the sum of every attempt =="
+echo "== Case 33: a retried suite's seconds are the sum of every attempt =="
 sb33=$(mktemp -d -t himmel-suite-retrysum.XXXXXX) || { fail "33: mktemp failed"; sb33=""; }
-# the runner keys the tier row by the physical path (/private/var on macOS); a failed resolve stops the case
 [ -z "$sb33" ] || sb33_phys=$(cd "$sb33" && pwd -P) || { fail "33: cannot resolve the sandbox path $sb33"; sb33_phys=""; }
 [ -z "$sb33" ] || sb33="$sb33_phys"
 if [ -n "$sb33" ]; then
 mkdir -p "$sb33/scripts" "$sb33/flakedir" "$sb33/home"
-# Both suites spend 3 s per attempt, so a runner that times only the last attempt reports 3-4 s and the sum is 6-7 s.
 cat > "$sb33/scripts/test-fail33.sh" <<'SHEOF'
 #!/usr/bin/env bash
 sleep 3
@@ -604,16 +568,10 @@ fi
 rm -rf "$sb33"
 fi
 
-# --------------------------------------------------------------------------
-# Case 34: a retry that exits 0 through a SKIP line the FIRST attempt also
-# printed is evidence of a flake; one whose SKIP is new on the retry is not.
-# The stop-guard suite prints a constant RED-control SKIP on every run.
-# --------------------------------------------------------------------------
 echo "== Case 34: a SKIP that also fired on the first attempt does not defeat the retry =="
 sb34=$(mktemp -d "${TMPDIR:-/tmp}/rst-case34.XXXXXX") || { fail "34: mktemp failed"; sb34=""; }
 if [ -n "$sb34" ]; then
 mkdir -p "$sb34/constdir" "$sb34/newdir"
-# Fails on its first attempt after printing the same SKIP the retry prints, then exits 0.
 cat > "$sb34/constdir/test-constskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/const.runs"
@@ -621,7 +579,6 @@ echo "  SKIP could not extract the pre-fix hook - RED control skipped"
 [ "$(wc -l < "$C34_DIR/const.runs")" -ge 2 ] && exit 0
 exit 1
 SHEOF
-# Fails quietly on its first attempt and exits 0 through a SKIP on the second.
 cat > "$sb34/newdir/test-newskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/new.runs"
@@ -642,7 +599,6 @@ else
   fail "34b: rc=$rc34b (want rc 1 and a [RETRY-SKIP] line) output: $out34b"
 fi
 mkdir -p "$sb34/moredir"
-# Prints the same SKIP once on its first attempt and twice on the retry: the retry skipped more than the first.
 cat > "$sb34/moredir/test-moreskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/more.runs"

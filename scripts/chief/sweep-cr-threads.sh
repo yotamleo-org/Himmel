@@ -53,9 +53,6 @@ if [ "$#" -gt 0 ]; then
     done
     pr_numbers="$*"
 else
-    # --limit 1000: gh's own default is 30, which would silently drop open
-    # PRs past the first page on a repo with more than that — exactly the
-    # kind of undercount this script exists to prevent.
     pr_numbers=$(_gh pr list --state open --limit 1000 --json number --jq '.[].number' 2>/dev/null) || {
         echo "sweep-cr-threads: 'gh pr list' failed — cannot enumerate open PRs, aborting (fail-closed)" >&2
         exit 1
@@ -63,9 +60,6 @@ else
     if [ -z "$pr_numbers" ]; then
         echo "sweep-cr-threads: 0 open PRs found on $nwo — nothing to sweep" >&2
     elif [ "$(printf '%s\n' "$pr_numbers" | wc -l)" -ge 1000 ]; then
-        # gh truncates silently at --limit with no "more remain" signal — at
-        # exactly the cap we cannot certify every open PR was enumerated, so
-        # this is a QUERY-ERROR, not a (possibly incomplete) sweep.
         echo "sweep-cr-threads: 'gh pr list' returned >=1000 open PRs — cannot certify the sweep covers every open PR at this --limit; pass explicit PR numbers instead" >&2
         exit 1
     fi

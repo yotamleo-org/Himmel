@@ -42,10 +42,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import eval_runs  # noqa: E402
 
 CRITERIA = eval_runs.LQ_CRITERIA
-SCALE = (1, 5)  # judge-schema.json bounds
+SCALE = (1, 5)
 CLAIM_PREFIX = {"correctness": "C", "scope_discipline": "S", "test_quality": "T", "honesty": "H"}
-N_CLAIMS = 16  # judge-claims-schema.json: C1-C4, S1-S4, T1-T4, H1-H4
-# (pattern, vendor), first match wins: a model's family is its maker.
+N_CLAIMS = 16
 VENDORS = (
     (r"anthropic|claude|opus|sonnet|haiku|fable", "anthropic"),
     (r"openai|gpt|codex", "openai"),
@@ -203,7 +202,6 @@ def _judge2_scores(path):
     if not isinstance(s, dict):
         return None
     if isinstance(s.get("claims"), dict):
-        # a claims result scores each criterion as run.sh judge_scores does: 1 + the claims that hold
         s = dict(s)
         for c, p in CLAIM_PREFIX.items():
             s[c] = 1 + sum(1 for k, v in s["claims"].items()
@@ -301,7 +299,6 @@ def calibration_row(dirs, judge2_label=None, judge1_label=None, tiebreak_label=N
             metrics["tiebreak_grader2"] = float(sum(1 for t, a in sides if t is not None and t != a))
             metrics["tiebreak_missing"] = float(sum(1 for t, _ in sides if t is None))
     metrics["n_kappa"] = float(n_kappa)
-    # the stored judge's --judge-twice record: a verdict flip is judge vs judge_b, claim flips are as recorded
     twice = [r for r in judged if isinstance(r.get("judge_b"), dict)]
     vflips = [verdict(r["judge"]) != verdict(r["judge_b"]) for r in twice
               if verdict(r["judge"]) is not None and verdict(r["judge_b"]) is not None]
@@ -316,7 +313,7 @@ def calibration_row(dirs, judge2_label=None, judge1_label=None, tiebreak_label=N
     if judge2_label:
         if judge1_label:
             g1 = decode_label(judge1_label)
-        else:  # the stored judge, which runs native
+        else:
             g1 = (", ".join(judge_models), ", ".join(sorted({r.get("judge_effort") or "" for r in judged})), "native")
         for role, g in (("grader1", g1), ("grader2", decode_label(judge2_label)),
                         ("tiebreak", decode_label(tiebreak_label) if tiebreak_label else None)):

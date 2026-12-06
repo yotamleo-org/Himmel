@@ -10,7 +10,6 @@ const SERVER = join(import.meta.dir, "..", "server.ts");
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cleanups: (() => void)[] = [];
-// A cold runner has no built page: the first service start would install and build inside a 5 s test budget.
 beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
@@ -25,7 +24,6 @@ const spawnService = (home: string, extra: Record<string, string> = {}) =>
     env: { ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: STUB, ...extra }, stdout: "pipe", stderr: "pipe",
   });
 
-// The first stdout line of a child, however many chunks it arrives in.
 async function readUrlLine(stream: ReadableStream<Uint8Array>, deadlineMs = 10_000) {
   const reader = stream.getReader();
   const dec = new TextDecoder();
@@ -67,8 +65,6 @@ test("readUrlLine: a URL line split across stdout chunks is read whole", async (
   expect(await readUrlLine(stream)).toBe(line.trim());
 });
 
-// A launch killed mid-`bun install` leaves a half-populated node_modules; the next start must install again, not
-// build on it (the build then dies on "Could not resolve", the server exits with no URL line).
 test("rebuildAguiIfStale: a node_modules left half-installed is installed again before the build", () => {
   const dir = tmp();
   const web = join(dir, "web");
@@ -84,8 +80,6 @@ test("rebuildAguiIfStale: a node_modules left half-installed is installed again 
   expect(readFileSync(calls, "utf8").split("\n").filter(Boolean)).toEqual(["install --frozen-lockfile", "run build"]);
 });
 
-// First use (`himmelctl ui` in the foreground): a stub bun on PATH, a real dist and web under tmp. `body` is the
-// shell the stub runs for `bun run build`, in the web dir; `install` always succeeds.
 function firstUse(opts: { body: string; before?: (dist: string) => void }) {
   const dir = tmp();
   const web = join(dir, "web");
@@ -191,7 +185,7 @@ test("board: the JSON beside the console doc is served, and a rewrite reaches th
   expect(first.status).toBe(200);
   const one = await first.json();
   expect(one.console.name).toBe("one");
-  expect(JSON.stringify(one)).not.toContain("BF-N2392-ff831841"); // the redaction still runs on the file's content
+  expect(JSON.stringify(one)).not.toContain("BF-N2392-ff831841");
   writeFileSync(file, JSON.stringify({ schema: "himmel.board/1", console: { name: "two" } }));
   expect((await (await get()).json()).console.name).toBe("two");
 });

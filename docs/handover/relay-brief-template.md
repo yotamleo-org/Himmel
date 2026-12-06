@@ -71,3 +71,15 @@ full shape.
 > `action-zero.sh --acquire`; never run those scripts directly. You report what
 > the script said; you never turn it into a ruling. Design:
 > [`../internals/chief-ops-lane.md`](../internals/chief-ops-lane.md).
+
+## Relay duties: delivery or judgment
+
+A pure-delivery duty carries the chief's text unchanged to a known session, so it starts no relay model call:
+
+| duty | delivered by |
+|---|---|
+| succession relay to each worker | `chief-kit/relay-batch.sh`, a himmel-bus record per worker |
+| GO | the chief's own `bus send`, verbatim |
+| ruling | the chief's own `bus send`, verbatim; over 1500 bytes it takes `--summary` |
+
+A duty that needs judgment stays with the relay session: classifying an event against the escalation-mandatory classes, forwarding an operator message, polling a leg doc, and a mechanical relaunch. Proof that the three delivery kinds arrive byte for byte through the real bus send, with a wrong delivery failing the check: `scripts/eval/relay-cost/test-real-bus-delivery.sh`.

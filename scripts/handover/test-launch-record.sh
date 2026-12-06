@@ -15,7 +15,6 @@ check() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 SID=9163c0de-0000-4000-8000-000000000001
 SID2=9163c0de-0000-4000-8000-000000000002
 C="$TMP/cache"; mkdir -p "$TMP/home"
-# the reader's view of a session: (profile, lane) from the launch record under cache $1 for who $2 (json)
 reader() { HIMMELCTL_CACHE_DIR="$1" python3 -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; who = json.loads(sys.argv[2]); print(w.launch_profile(who), w.record_lane(who))' "$WL" "$2" 2>&1; }
 
 echo "1. a headless run: found by its session id"
@@ -59,6 +58,30 @@ check "the warning names the lost record" 'printf "%s" "$out" | grep -q "launch 
 echo "5. no HIMMELCTL_CACHE_DIR: the record goes under HOME"
 env -u HIMMELCTL_CACHE_DIR HOME="$TMP/home" bash "$LR" home-name bare native x
 check "written under HOME/.claude/himmel/launch-logs" '[ -s "$TMP/home/.claude/himmel/launch-logs/home-name.log" ]'
+
+echo "6. T3 judge launch binding with provider, head, branch, pr"
+T3SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-judge-1 bare antigravity-t3 judge "t3:mcp:launch:abc123" gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head "$T3SHA" --branch feat/demo --pr 42; rc=$?
+check "T3 judge binding exits 0" '[ "$rc" = 0 ]'
+check "T3 judge line carries lane, session_id, route_id, asked_effort, provider, head, branch, pr" \
+    'grep -Eq "^headed-arm-worker: profile=bare lane=antigravity-t3 model=gemini-4-carbon role=judge session=t3-judge-1 session_id=t3:mcp:launch:abc123 launched=[0-9TZ:-]+ route_id=0a1b2c3d4e5f asked_effort=high provider=antigravity head=$T3SHA branch=feat/demo pr=42\$" "$C/launch-logs/t3-judge-1.log"'
+for badargs in \
+    "t3-bad bare antigravity-t3 judge t3:bad..id gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head $T3SHA --branch feat/demo" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head notasha --branch feat/demo" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head $T3SHA --branch feat/demo --pr 01" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --unknown x" \
+    "t3-missing-prov bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --head $T3SHA --branch feat/demo" \
+    "t3-missing-head bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --branch feat/demo" \
+    "t3-missing-branch bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head $T3SHA" \
+    "t3-missing-route bare antigravity-t3 judge t3:ok gemini-4-carbon none high --provider antigravity --head $T3SHA --branch feat/demo" \
+    "t3-default-model bare antigravity-t3 judge t3:ok default 0a1b2c3d4e5f high --provider antigravity --head $T3SHA --branch feat/demo" \
+    "t3-missing-effort bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f --provider antigravity --head $T3SHA --branch feat/demo"; do
+    # shellcheck disable=SC2086
+    HIMMELCTL_CACHE_DIR="$C" bash "$LR" $badargs >/dev/null 2>&1; rc=$?
+    check "T3 bad/incomplete judge arg refused (rc 2): $badargs" '[ "$rc" = 2 ]'
+done
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-worker-1 bare codex-t3 worker "t3:mcp:launch:w1" gpt-6.2-sol "" high --branch feat/demo; rc=$?
+check "T3 worker launch stays compatible without judge-only mandatory fields" '[ "$rc" = 0 ]'
 
 echo "test-launch-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]

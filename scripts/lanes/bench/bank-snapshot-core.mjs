@@ -15,23 +15,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { isMain } from '../../lib/is-main.mjs';
 import { parseBankStatusOutput } from '../bank-status-core.mjs';
 
-// CLAUDE_SEVEN_DAY_WINDOW_LABEL: readClaudeBank (scripts/observability/
-// quota-sources.ts) reads the statusline cache's `seven_day` FIELD but
-// labels the resulting reading "weekly" (`[["five_hour","5h"],
-// ["seven_day","weekly"]]`) — the SAME string readCodexWeeklyBank uses for
-// codex's own weekly reading. That is harmless here because every lookup is
-// scoped to one lane's own detail string (extractLaneWindowPct below), but
-// searching for a window literally named "seven_day" would silently match
-// nothing and read as `null` (unmeasured) forever. Named as a constant so
-// this is not a magic string two call sites could drift out of sync on.
 export const CLAUDE_SEVEN_DAY_WINDOW_LABEL = 'weekly';
 
-// extractLaneWindowPct — the usedPct for one lane's named reading window
-// (e.g. laneId="claudex", windowName="weekly"; laneId="sonnet",
-// windowName=CLAUDE_SEVEN_DAY_WINDOW_LABEL — any claude-tier lane reads the
-// SAME account-wide number per spec §1.1, so which lane id is picked doesn't
-// matter). Returns null when the lane is absent from the output, not in
-// "measured" state (flat-rate / unmeasurable), or lacks that specific window.
 export function extractLaneWindowPct(bankStatusOutput, laneId, windowName) {
   const byLane = parseBankStatusOutput(bankStatusOutput);
   const status = byLane.get(laneId);
@@ -44,7 +29,6 @@ export function extractLaneWindowPct(bankStatusOutput, laneId, windowName) {
   return null;
 }
 
-// spec §7.2 — refuse to start / abort a running batch.
 export const CODEX_WEEKLY_REFUSE_PCT = 80;
 export const CLAUDE_SEVEN_DAY_REFUSE_PCT = 70;
 
@@ -63,10 +47,6 @@ export function evaluatePreflight({ codexWeeklyPct, claudeSevenDayPct }) {
   return { proceed: reasons.length === 0, reasons };
 }
 
-// evaluateDelta — spec §6.2's stale-source rule: a post-reading <= its
-// pre-reading is reported UNMEASURED (stale source), NEVER as a zero or
-// negative draw — codex's log source has a known unfixed stale-LOW defect
-// that can mask real exhaustion across a weekly reset.
 export function evaluateDelta(pre, post) {
   if (pre === null || pre === undefined || post === null || post === undefined) {
     return { status: 'UNMEASURED', reason: 'missing reading' };
@@ -143,9 +123,6 @@ async function main() {
   process.exitCode = 2;
 }
 
-// Resolved-path comparison, not a filename suffix (codex CR) — a suffix match
-// also fires when this module is imported by a script whose own filename ends
-// with the same string, running main() as an import side effect.
 if (isMain(import.meta.url)) {
   main();
 }

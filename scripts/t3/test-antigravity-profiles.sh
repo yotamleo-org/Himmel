@@ -283,7 +283,7 @@ expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read th
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
-expect_eq "L1 --list on the shipped registry prints design and creative" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative "
+expect_eq "L1 --list on the shipped registry prints design, creative and worker" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker "
 env T3_AP_REGISTRY="$T/badreg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a malformed registry exits 2" "$rc" 2
 env T3_AP_REGISTRY="$T/none.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -294,6 +294,18 @@ expect_eq "L1 --list on a profile named relay exits 2" "$rc" 2
 printf '{"profiles":{"design":{},"x_relay":{}}}\n' > "$T/reg-relay2.json"
 env T3_AP_REGISTRY="$T/reg-relay2.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a profile ending _relay exits 2" "$rc" 2
+for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay release-manager operator user console-judge; do
+    jq -n --arg role "$role" '{profiles:{($role):{fromProfiles:["design"]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity registry role $role" "$rc" 2
+    jq -n --arg role "$role" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity source role $role" "$rc" 2
+    jq -n --arg role "${role}_relay" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity relay source role $role" "$rc" 2
+done
+expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker | .fromProfiles == ["worker-impl"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
 
@@ -416,7 +428,7 @@ smoke_ready() {
     smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
     jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
     mkdir -p "$HOME/.himmel"
-    jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
+    jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 }
 smoke() { SOUT="$(env T3_AP_ADAPTER="${SMOKE_ADAPTER:-}" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?; }
 
@@ -432,13 +444,18 @@ smoke_ready
 rm -f "$HOME/.himmel/config.json"
 smoke
 expect_eq "26 smoke without an allowlist exits 1" "$SRC" 1
-expect_ok "26 the FAIL names the allowlist" grep -q '^FAIL allowlist: antigravity_design is not in .t3.instance_allowlist' <<<"$SOUT"
+expect_ok "26 the FAIL names the allowlist" grep -q '^FAIL allowlist: antigravity_design is not in .t3.instance_narrow' <<<"$SOUT"
 expect_eq "26 the other five links still PASS" "$(grep -c '^PASS ' <<<"$SOUT")" 5
 
 smoke_ready
-jq -n '{t3:{instance_allowlist:"antigravity_design"}}' > "$HOME/.himmel/config.json"
+jq -n '{t3:{instance_narrow:"antigravity_design"}}' > "$HOME/.himmel/config.json"
 smoke
 expect_ok "27 an allowlist that is a string, not an array, FAILs allowlist" grep -q '^FAIL allowlist: ' <<<"$SOUT"
+
+smoke_ready
+jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
+smoke
+expect_ok "27 control: the dead .t3.instance_allowlist key alone FAILs allowlist" grep -q '^FAIL allowlist: ' <<<"$SOUT"
 
 smoke_ready
 rm -f "$T3CODE_HOME/userdata/settings.json"
@@ -588,7 +605,7 @@ mcp_env bash "$GEN" --apply --profile design >/dev/null 2>&1
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
 mkdir -p "$HOME/.himmel"
-jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
+jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(mcp_env T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 smoke with registry MCP servers exits 0" "$SRC" 0
 expect_ok "38 smoke counts the two MCP servers" grep -q '^PASS mcp: 2 MCP servers reachable' <<<"$SOUT"
@@ -609,7 +626,7 @@ env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profi
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
 mkdir -p "$HOME/.himmel"
-jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
+jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt.json" T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 an optional MCP server missing from PATH does not fail smoke" "$SRC" 0
 expect_ok "38 the required server still counts as reachable" grep -q '^PASS mcp: 1 MCP servers reachable' <<<"$SOUT"
@@ -621,7 +638,7 @@ mk_bare_tok
 env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt2.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
-jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
+jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt2.json" T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 an optional MCP server with no command or URL still fails smoke" "$SRC" 1
 expect_ok "38 the FAIL names the malformed optional server" grep -q '^FAIL mcp: not reachable: playwright(no command or url)' <<<"$SOUT"
@@ -790,6 +807,25 @@ seam_list ap "$AP_KEY" "$AP_SEAMS" "$AP_SCAN"
 seam_list backstop "$BS_KEY" "$BS_SEAMS" "$BS_SCAN"
 seam_gate ap "$AP_KEY" "$AP_SEAMS"
 seam_gate backstop "$BS_KEY" "$BS_SEAMS"
+
+fresh
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/worker-plugin-profiles.json"
+jq -n '{profiles:{worker:{fromProfiles:["worker-impl"],skillAllow:["a1","b1"],mcpServers:{}}}}' > "$T/worker-registry.json"
+worker_env() { env T3_AP_REGISTRY="$T/worker-registry.json" T3_AP_PLUGIN_PROFILES="$T/worker-plugin-profiles.json" "$@"; }
+worker_hex="455aa9657cbf7f0ca824078f3fab17bb18da1b015be20e690508f262c0a5a6e1"
+worker_home="$T3CODE_HOME/userdata/providers/antigravity/$worker_hex"
+expect_ok "worker apply uses inherited operational plugins" worker_env bash "$GEN" --apply --profile worker
+expect_eq "worker resolves only allowed operational skills" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
+expect_eq "worker materializes an explicit empty external MCP config" "$(jq -c . "$worker_home/config/mcp_config.json")" '{"mcpServers":{}}'
+expect_ok "worker home passes check" worker_env bash "$GEN" --check --profile worker
+if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
+    mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
+    out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?
+    expect_eq "worker with missing operational skill does not qualify" "$rc" 1
+    expect_ok "missing worker skill gets the expected NOT OK diagnosis" grep -q '^NOT OK antigravity_worker;.*worker operational skills are missing' <<<"$out"
+else
+    bad "cannot prepare missing worker skill fixture"
+fi
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

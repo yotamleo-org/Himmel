@@ -52,7 +52,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$version" ] || usage
-# The version becomes a filename and a directory name: no slashes, no dot-dot.
 case "$version" in
   [0-9A-Za-z]*) ;;
   *) die "invalid version '$version' (must start with an alphanumeric)" ;;
@@ -81,10 +80,6 @@ tree="$stage/$top"
 if [ "$build" -eq 1 ]; then
   for pkg in ${RELEASE_NODE_PKGS:-scripts/jira scripts/bitbucket}; do
     [ -f "$tree/$pkg/package.json" ] || die "package '$pkg' has no package.json in the tree"
-    # ci = lockfile-exact install; build needs the devDependencies (tsc), then
-    # prune to runtime deps so the tarball ships what the CLI actually loads.
-    # --no-audit --no-fund: npm 10 otherwise waits on an audit request to the registry
-    # (minutes when it is down); a release build gains nothing from either call.
     ( cd "$tree/$pkg" && npm ci --silent --no-audit --no-fund && npm run build --silent && npm prune --omit=dev --silent --no-audit --no-fund ) \
       || die "node build failed in $pkg"
     [ -f "$tree/$pkg/dist/index.js" ] || die "build of $pkg produced no dist/index.js"
@@ -94,7 +89,6 @@ fi
 
 tar --owner=0 --group=0 --numeric-owner -C "$stage" -cf - "$top" | gzip -n -9 > "$out/$name"
 ( cd "$out" && sha256sum "$name" > "$name.sha256" )
-# Self-verify with the exact command the README hands the adopter.
 ( cd "$out" && sha256sum -c "$name.sha256" >/dev/null ) || die "self-verification of $name failed"
 
 echo "asset: $out/$name"

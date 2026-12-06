@@ -38,7 +38,6 @@ WT="$(tmpdir)" || die "mktemp failed"
 trap 'git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1; rm -rf "$WT"' EXIT
 git -C "$REPO" worktree add -q --detach "$WT" "$BASE" || die "worktree add failed"
 
-# One awk program picks the lines to drop; it is the gate's why() and in_scope().
 AWK_DROP='
 function in_scope(p) {
   if (p !~ /\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts)$/) return 0
@@ -55,7 +54,6 @@ function history(s,   l) {
   return 0
 }'
 
-# The marker token is assembled here so this file carries none of its own.
 PT="pony""tail:"
 LIST="$WT.list"
 : >"$LIST"

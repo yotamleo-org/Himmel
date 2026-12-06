@@ -11,7 +11,7 @@ import { drainSpool } from "./chain";
 import { loadAllowlist, readPeersFile } from "./config";
 import { configDir, peerDir, peersFile, stateDir } from "./ids";
 import { SetupError, add, allowSuite, confirm, denySuite, dm, keygenCmd, kill, pair, remove, runner, stationName, trust, unkill, uninstall, untrust, type Deps } from "./setup";
-import { NEXT_KEY, STATION_KEY, currentSigningKey, fingerprint, keyId, publicKeyOf } from "./sign";
+import { NEXT_KEY, NEXT_PQ_KEY, STATION_KEY, STATION_PQ_KEY, currentSigningKey, fingerprint, keyId, pqPublicKeyOf, publicKeyOf } from "./sign";
 import { TelegramError } from "./telegram";
 
 const VM = process.env.PEER_BRIDGE_VM_TEST === "1";
@@ -71,7 +71,6 @@ const listing = (root: string): string[] => {
   const out: string[] = [];
   const walk = (d: string) => { for (const n of fs.readdirSync(d)) { const p = join(d, n); out.push(relative(root, p)); if (fs.lstatSync(p).isDirectory()) walk(p); } };
   walk(root);
-  // A bun child writes its own package cache under HOME; that is not the bridge's.
   return out.filter(p => p !== ".bun" && !p.startsWith(".bun/")).sort();
 };
 const addExample = (over: Over = {}) => { const m = mk(over); return add("example", { peerBotId: PEER_ID, peerUsername: "example_bot" }, m.deps).then(() => m); };
@@ -98,10 +97,11 @@ const peersBytes = () => fs.readFileSync(peersFile());
 const spoolFiles = () => fs.readdirSync(join(peerDir("example"), "spool")).filter(n => n.endsWith(".json"));
 
 const PUB_X = Buffer.alloc(32, 7).toString("base64");
+const PQ_X = Buffer.alloc(1312, 7).toString("base64");
 const CLI: [string, string[]][] = [
   ["add", ["example", "--peer-bot-id", PEER_ID]], ["confirm", ["example", String(CHAT)]], ["remove", ["example"]], ["uninstall", []], ["runner", []],
   ["station-name", ["yotam"]], ["keygen", []], ["keygen", ["--rotate"]], ["keygen", ["--activate"]], ["keygen", ["--show"]], ["dm", []], ["pair", ["example", "yotam"]],
-  ["trust", ["example", "example", PUB_X]], ["untrust", ["example"]], ["untrust", ["example", "--key", "0123abcd"]],
+  ["trust", ["example", "example", PUB_X, PQ_X]], ["untrust", ["example"]], ["untrust", ["example", "--key", "0123abcd"]],
   ["allow-suite", ["example", "ledger", "scripts/ci/test-suite-ledger.sh"]], ["deny-suite", ["example", "ledger"]], ["kill", ["example"]], ["unkill", ["example"]],
 ];
 for (const [cmd, args] of CLI) {
@@ -291,7 +291,7 @@ t("confirm refuses an unknown peer and a token equal to the operator's", async (
 });
 
 const trustedKeys = () => readPeersFile(peersFile()).peers.example.theirs.keys;
-const peerKeyFor = (cfgDir: string) => { const k = publicKeyOf(join(cfgDir, STATION_KEY)); return { pub: k, id: keyId(k), fp: fingerprint(k) }; };
+const peerKeyFor = (cfgDir: string) => { const k = publicKeyOf(join(cfgDir, STATION_KEY)), pq = pqPublicKeyOf(join(cfgDir, STATION_PQ_KEY)); return { pub: k, pqPub: pq, id: keyId(k, pq), fp: fingerprint(k, pq) }; };
 
 t("keygen writes a 0600 key, prints pub, id and fingerprint, never the private key, and a second keygen refuses", async () => {
   const { deps, lines } = mk();
@@ -348,18 +348,18 @@ t("pair sets a missing station name, makes the key once, prints a card without t
   expect(readPeersFile(peersFile()).self.stationName).toBe("yotam");
   const k = peerKeyFor(configDir());
   const card = first.lines.find(l => l.startsWith("pairing card"))!.split("\n")[1];
-  expect(card).toBe(`#pair station=yotam key=${k.pub}`);
+  expect(card).toBe(`#pair station=yotam key=${k.pub} pq=${k.pqPub}`);
   expect(card).not.toContain(k.fp);
   expect(first.lines.join("\n")).toContain(`fingerprint: ${k.fp}`);
   const again = mk();
   await pair("example", undefined, undefined, again.deps);
   expect(peerKeyFor(configDir()).pub).toBe(k.pub);
   expect(await refused(pair("example", "other", undefined, mk().deps))).toContain("already yotam");
-  const theirs = `#pair station=example key=${PUB_X}`;
+  const theirs = `#pair station=example key=${PUB_X} pq=${PQ_X}`;
   expect(await refused(pair("example", undefined, theirs, mk({ answers: ["0000"] }).deps))).toContain("does not match");
   expect(trustedKeys()).toEqual([]);
   expect(await refused(pair("example", undefined, "#pair station=Bad key=x", mk().deps))).toContain("one line");
-  await pair("example", undefined, theirs, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  await pair("example", undefined, theirs, mk({ answers: [fingerprint(PUB_X, PQ_X)] }).deps);
   expect(trustedKeys().map(x => x.pub)).toEqual([PUB_X]);
   expect(readPeersFile(peersFile()).peers.example.theirs.stationName).toBe("example");
 });
@@ -373,6 +373,7 @@ t("keygen --rotate keeps the old key signing and --activate switches and deletes
   await keygenCmd("activate", mk().deps);
   expect(currentSigningKey().id).not.toBe(first.id);
   expect(fs.existsSync(join(configDir(), NEXT_KEY))).toBe(false);
+  expect(fs.existsSync(join(configDir(), NEXT_PQ_KEY))).toBe(false);
 });
 
 t("station-name refuses a name egress would refuse, and writes ours into self", async () => {
@@ -395,11 +396,11 @@ t("trust: a mistyped fingerprint writes nothing, the right one writes the name a
   const k = peerKeyFor(configDir());
   const before = peersBytes();
   const wrong = k.fp.slice(0, -1) + (k.fp.endsWith("0") ? "1" : "0");
-  const msg = await refused(trust("example", "example", k.pub, mk({ answers: [wrong] }).deps));
+  const msg = await refused(trust("example", "example", k.pub, k.pqPub, mk({ answers: [wrong] }).deps));
   expect(msg).toContain("does not match");
   expect(peersBytes().equals(before)).toBe(true);
 
-  await trust("example", "example", k.pub, mk({ answers: [k.fp.toUpperCase().replace(/ /g, "")] }).deps);
+  await trust("example", "example", k.pub, k.pqPub, mk({ answers: [k.fp.toUpperCase().replace(/ /g, "")] }).deps);
   const theirs = readPeersFile(peersFile()).peers.example.theirs;
   expect(theirs.stationName).toBe("example");
   expect(theirs.keys.map(x => x.id)).toEqual([k.id]);
@@ -408,29 +409,30 @@ t("trust: a mistyped fingerprint writes nothing, the right one writes the name a
 
 t("trust refuses a bad key, a bad name, an unknown peer, a repeat, a third key and a changed name", async () => {
   await addExample();
-  const pubs = [1, 2, 3].map(n => Buffer.alloc(32, n).toString("base64"));
-  const ok = (pub: string, name = "example") => trust("example", name, pub, mk({ hostname: "box.lan", answers: [fingerprint(pub)] }).deps);
+  const pubs = [1, 2, 3].map(n => ({ pub: Buffer.alloc(32, n).toString("base64"), pqPub: Buffer.alloc(1312, n).toString("base64") }));
+  const ok = (pub: string, pqPub: string, name = "example") => trust("example", name, pub, pqPub, mk({ hostname: "box.lan", answers: [fingerprint(pub, pqPub)] }).deps);
   const before = peersBytes();
-  expect(await refused(ok("c2hvcnQ="))).toContain("32 bytes");
-  expect(await refused(ok(pubs[0], "box"))).toContain("refused by egress");
-  expect(await refused(trust("nobody", "example", pubs[0], mk({ answers: [fingerprint(pubs[0])] }).deps))).toContain("unknown peer");
+  expect(await refused(ok("c2hvcnQ=", pubs[0].pqPub))).toContain("key-shape");
+  expect(await refused(ok(pubs[0].pub, "bad-pq"))).toContain("key-shape");
+  expect(await refused(ok(pubs[0].pub, pubs[0].pqPub, "box"))).toContain("refused by egress");
+  expect(await refused(trust("nobody", "example", pubs[0].pub, pubs[0].pqPub, mk({ answers: [fingerprint(pubs[0].pub, pubs[0].pqPub)] }).deps))).toContain("unknown peer");
   expect(peersBytes().equals(before)).toBe(true);
-  await ok(pubs[0]);
-  expect(await refused(ok(pubs[0]))).toContain("already trusted");
-  expect(await refused(ok(pubs[1], "someone-else"))).toContain("already trusted as example");
-  await ok(pubs[1]);
+  await ok(pubs[0].pub, pubs[0].pqPub);
+  expect(await refused(ok(pubs[0].pub, pubs[0].pqPub))).toContain("already trusted");
+  expect(await refused(ok(pubs[1].pub, pubs[1].pqPub, "someone-else"))).toContain("already trusted as example");
+  await ok(pubs[1].pub, pubs[1].pqPub);
   expect(trustedKeys().length).toBe(2);
-  expect(await refused(ok(pubs[2]))).toContain("two keys");
+  expect(await refused(ok(pubs[2].pub, pubs[2].pqPub))).toContain("two keys");
 });
 
 t("untrust --key removes one key; untrust alone removes all", async () => {
   await addExample();
-  const pubs = [1, 2].map(n => Buffer.alloc(32, n).toString("base64"));
-  for (const p of pubs) await trust("example", "example", p, mk({ answers: [fingerprint(p)] }).deps);
+  const pubs = [1, 2].map(n => ({ pub: Buffer.alloc(32, n).toString("base64"), pqPub: Buffer.alloc(1312, n).toString("base64") }));
+  for (const p of pubs) await trust("example", "example", p.pub, p.pqPub, mk({ answers: [fingerprint(p.pub, p.pqPub)] }).deps);
   expect(await refused(untrust("example", "deadbeef", mk().deps))).toContain("no trusted key");
   expect(await refused(untrust("example", "XYZ", mk().deps))).toContain("8-hex");
-  await untrust("example", keyId(pubs[0]), mk().deps);
-  expect(trustedKeys().map(k => k.id)).toEqual([keyId(pubs[1])]);
+  await untrust("example", keyId(pubs[0].pub, pubs[0].pqPub), mk().deps);
+  expect(trustedKeys().map(k => k.id)).toEqual([keyId(pubs[1].pub, pubs[1].pqPub)]);
   await untrust("example", undefined, mk().deps);
   expect(trustedKeys()).toEqual([]);
   expect(readPeersFile(peersFile()).peers.example.theirs.stationName).toBe("example");
@@ -441,7 +443,7 @@ t("the new functions refuse a Claude env and a missing TTY", async () => {
     const deps = mk(over).deps;
     await refused(keygenCmd("new", deps));
     await refused(stationName("yotam", deps));
-    await refused(trust("example", "example", PUB_X, deps));
+    await refused(trust("example", "example", PUB_X, PQ_X, deps));
     await refused(untrust("example", undefined, deps));
     await refused(allowSuite("example", "ledger", "scripts/ci/test-suite-ledger.sh", deps));
     await refused(denySuite("example", "ledger", deps));
@@ -544,7 +546,7 @@ t("the pairing record: every pairing write moves one step, and the file is 0600 
   await dm(mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) }).deps);
   expect(pairingSteps()).toEqual([true, true, true, true, false]);
   const k = peerKeyFor(configDir());
-  await trust("example", "example", k.pub, mk({ answers: [k.fp] }).deps);
+  await trust("example", "example", k.pub, k.pqPub, mk({ answers: [k.fp] }).deps);
   expect(pairingSteps()).toEqual([true, true, true, true, true]);
   await untrust("example", undefined, mk().deps);
   expect(pairingSteps()).toEqual([true, true, true, true, false]);
@@ -559,7 +561,7 @@ t("the pairing record: pair writes our name and key, and --card their key; a sec
   await pair("example", "yotam", undefined, mk().deps);
   expect(pairingSteps("example")).toEqual([true, true, false, false, false]);
   expect(pairingSteps("second")).toEqual([true, true, false, false, false]);
-  await pair("example", undefined, `#pair station=example key=${PUB_X}`, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  await pair("example", undefined, `#pair station=example key=${PUB_X} pq=${PQ_X}`, mk({ answers: [fingerprint(PUB_X, PQ_X)] }).deps);
   expect(pairingSteps("example")).toEqual([true, true, false, false, true]);
   expect(pairingSteps("second")).toEqual([true, true, false, false, false]);
 });
@@ -594,7 +596,7 @@ t("the pairing record holds booleans and peer names only: no key, fingerprint, i
   await confirm("example", String(CHAT), mk(stub()).deps);
   await dm(mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) }).deps);
   const k = peerKeyFor(configDir());
-  await trust("example", "example", PUB_X, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  await trust("example", "example", PUB_X, PQ_X, mk({ answers: [fingerprint(PUB_X, PQ_X)] }).deps);
   const text = fs.readFileSync(PAIRING(), "utf8");
   const doc = JSON.parse(text);
   expect(Object.keys(doc)).toEqual(["peers"]);
@@ -602,7 +604,7 @@ t("the pairing record holds booleans and peer names only: no key, fingerprint, i
     expect(Object.keys(row).sort()).toEqual(["name", ...PAIRING_STEPS].sort());
     for (const [key, v] of Object.entries(row)) { if (key !== "name") expect(typeof v).toBe("boolean"); }
   }
-  for (const secret of [TOKEN, OUR_ID, PEER_ID, String(CHAT), "4242", PUB_X, fingerprint(PUB_X), keyId(PUB_X), k.pub, k.id, k.fp, "yotam", fs.readFileSync(join(configDir(), "hmac.key"), "utf8")]) {
+  for (const secret of [TOKEN, OUR_ID, PEER_ID, String(CHAT), "4242", PUB_X, PQ_X, fingerprint(PUB_X, PQ_X), keyId(PUB_X, PQ_X), k.pub, k.pqPub, k.id, k.fp, "yotam", fs.readFileSync(join(configDir(), "hmac.key"), "utf8")]) {
     expect(text).not.toContain(secret);
   }
 });

@@ -14,7 +14,6 @@ const SUT = join(HERE, 'api-credit-state.mjs');
 const BANK = join(HERE, 'usage-preflight.sh');
 const T = mkdtempSync(join(tmpdir(), 'api-credit-'));
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
-// a reset far in the future, so the fixtures' relative grant dates never meet the real reset date
 const FAR_RESET = '2099-01-01T00:00:00Z';
 
 function fixture() {
@@ -50,7 +49,6 @@ function fixture() {
   return { dir, now, config, snapshot, paths, save, env, args, call };
 }
 
-// First RED: current bank gate ignores api and falls through to native evidence.
 test('API dispatch is OFF even when no native evidence exists', () => {
   const f = fixture();
   writeFileSync(join(f.dir, 'ps'), '#!/bin/bash\nexit 0\n', { mode: 0o700 });
@@ -77,7 +75,6 @@ function bankApi(f, extra = {}) {
   } });
 }
 
-// the launcher opts in with HIMMEL_API_LANE=on; the native bank is irrelevant.
 test('opted-in API launch with a funded account proceeds while the native bank is exhausted', () => {
   const f = fixture();
   writeFileSync(join(f.dir, 'native-cache.json'), JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
@@ -341,8 +338,6 @@ test('bank read prints API row and does not use native producer', () => {
   assert.match(r.stderr, /api:A.*grant-cycle=cycle-a.*available-est=1\.000000/);
 });
 
-// the operator's reading carries no freshness window; the cap and the
-// reserve accounting are the overspend guard, so a two-hour-old reading still admits.
 test('an operator snapshot two hours old still admits within the cap', () => {
   const f = fixture();
   f.snapshot.accounts.A.starts_at = f.now - 100000;
@@ -381,10 +376,8 @@ test('twenty parallel reserves all succeed under the cap and the next one over i
   assert.equal(f.call().reserved_usd, '0.200000');
 });
 
-// an API call is not a subscription session; it takes its own slots.
 test('an API launch does not move the subscription FLEET count and has its own cap', () => {
   const f = fixture();
-  // the fleet cap is gate policy: read from this HOME's config.json, never the env
   mkdirSync(join(f.dir, '.himmel'));
   writeFileSync(join(f.dir, '.himmel', 'config.json'), JSON.stringify({ policy: { HIMMEL_FLEET_CAP: 1 } }));
   const launch = (job) => bankApi(f, {
@@ -402,9 +395,6 @@ test('an API launch does not move the subscription FLEET count and has its own c
   assert.match(three.stderr, /api lane at\/over its own cap \(2\/2\)/);
 });
 
-// automatic snapshot from the Admin API cost report. HTTP is stubbed;
-// the key is a fixture string. Endpoint and fields per the Admin API cost_report docs:
-// GET /v1/organizations/cost_report, x-api-key, amounts in cents as decimal strings.
 const FIXTURE_KEY = 'fixture-admin-key-not-real';
 function costStub(pages, seen = []) {
   let i = 0;
@@ -430,7 +420,6 @@ test('pull derives remaining from cost-report spend since the grant start, acros
   assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
   assert.equal(r.remaining_usd, '1.200000');
   const row = JSON.parse(readFileSync(f.paths.snapshot)).accounts.A;
-  // A pull keeps the row's source, so the operator reading stays the fallback past 600 s.
   assert.equal(row.source, 'operator-console-snapshot');
   assert.equal(row.pulled_at, row.observed_at);
   assert.equal(row.remaining_usd, '1.200000');
@@ -501,7 +490,6 @@ test('a pull that reports more credit than the row holds keeps the smaller figur
   f.snapshot.accounts.A.remaining_usd = '1.00'; f.save();
   const { pullSnapshot } = await import('./api-credit-state.mjs');
   const env = { ...f.env, ANTHROPIC_ORG_A_KEY: FIXTURE_KEY };
-  // 2.00 grant less 0.50 reported spend would read 1.50, above the row's 1.00.
   const r = await pullSnapshot(env, 'A', { fetchImpl: costStub([{ data: [bucket('50')], has_more: false, next_page: null }]) });
   assert.equal(r.remaining_usd, '1.000000', JSON.stringify(r));
   assert.equal(JSON.parse(readFileSync(f.paths.snapshot)).accounts.A.remaining_usd, '1.000000');
@@ -524,14 +512,12 @@ test('a reading or watermark that lands while the pull is in flight refuses the 
 test('an empty HIMMEL_API_LOCK_WAIT_MS falls back to the default wait', () => {
   const f = fixture(); f.env.HIMMEL_API_LOCK_WAIT_MS = '';
   const lock = `${f.paths.state}.lock`; mkdirSync(lock);
-  // Free the lock after 300 ms: a zero wait would refuse at once, the default retries past it.
   const releaser = spawn('sh', ['-c', `sleep 0.3; rmdir '${lock}'`]);
   const r = f.call('reserve', ['--id', 'job', '--usd', '1']);
   releaser.kill();
   assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
 });
 
-// operator decision 185 resets both grants on one date, whatever expiry a snapshot row carries.
 const iso = (t) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
 
 test('the default reset date of both grants is 2026-11-01T00:00:00Z', async () => {
@@ -653,10 +639,10 @@ test('a stale reading never blocks the auto route; the caps and a fresh empty re
   assert.equal(stale.verdict, 'PROCEED');
   assert.equal(stale.snapshot_unknown, true);
   assert.equal(stale.account, 'A');
-  assert.equal(pickUsd(f, '1.50').account, 'B');  // A's cap is 1.00 whatever the old reading says
+  assert.equal(pickUsd(f, '1.50').account, 'B');
   for (const a of ['A', 'B']) f.snapshot.accounts[a].observed_at = f.now;
   f.save();
-  assert.equal(pickUsd(f, '0.01').verdict, 'SKIPPED-BANK');  // a fresh reading with nothing left is a known fact
+  assert.equal(pickUsd(f, '0.01').verdict, 'SKIPPED-BANK');
 });
 
 test('with an old reading no estimate refuses a start; the pick and the reserve carry over_estimate', () => {
@@ -665,18 +651,16 @@ test('with an old reading no estimate refuses a start; the pick and the reserve 
   f.save();
   const roomy = pickUsd(f, '0.01');
   assert.notEqual(roomy.over_estimate, true);
-  const big = pickUsd(f, '2.50');  // beyond both account caps
+  const big = pickUsd(f, '2.50');
   assert.equal(big.verdict, 'PROCEED');
   assert.equal(big.over_estimate, true);
   assert.equal(big.snapshot_stale, true);
-  // the ledger holds more reserved than either cap allows, and the next start still goes
   const reserveEnv = { ...f.env, HIMMEL_API_ACCOUNT: big.account, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
   const reserve = (id) => JSON.parse(spawnSync(process.execPath, [SUT, 'reserve', '--id', id, '--usd', '2.50'], { env: reserveEnv, encoding: 'utf8' }).stdout);
   assert.equal(reserve('r1').verdict, 'PROCEED');
   const second = reserve('r2');
   assert.equal(second.verdict, 'PROCEED');
   assert.equal(second.over_estimate, true);
-  // without the optional flag (an explicit account) the headroom check still refuses
   const explicit = JSON.parse(spawnSync(process.execPath, [SUT, 'reserve', '--id', 'r3', '--usd', '2.50'], { env: { ...f.env, HIMMEL_API_ACCOUNT: big.account }, encoding: 'utf8' }).stdout);
   assert.notEqual(explicit.verdict, 'PROCEED');
 });
@@ -685,7 +669,6 @@ test('an over-estimate pick prefers the unmarked account over one marked credit-
   const f = fixture();
   for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { starts_at: f.now - 400000, observed_at: f.now - 90000 });
   f.save();
-  // B has more estimated room than A, so only the exhaustion marker can make the pick choose A
   const marked = spawnSync(process.execPath, [SUT, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: 'B' }, encoding: 'utf8' });
   assert.equal(marked.status, 0, marked.stderr);
   const r = pickUsd(f, '2.50');
@@ -698,7 +681,6 @@ test('a fresh reading with too little left still refuses a start', () => {
   const f = fixture();
   for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { observed_at: f.now, remaining_usd: '0.20' });
   f.save();
-  // 0.50 fits both account caps, so only the fresh reading can refuse it
   assert.equal(pickUsd(f, '0.50').verdict, 'SKIPPED-BANK');
   assert.equal(pickUsd(f, '0.10').verdict, 'PROCEED');
 });
@@ -790,15 +772,15 @@ test('an account marked exhausted is skipped, returns after an hour or a newer r
   };
   assert.equal(pickUsd(f, '0.01').account, 'A');
   assert.equal(mark('A').verdict, 'PROCEED');
-  assert.equal(pickUsd(f, '0.01').account, 'B');  // A is skipped
+  assert.equal(pickUsd(f, '0.01').account, 'B');
   assert.equal(mark('B').verdict, 'PROCEED');
   setAt('A', f.now - 100); setAt('B', f.now - 50);
-  assert.equal(pickUsd(f, '0.01').account, 'A');  // both exhausted: the one exhausted longest ago serves, never a refusal
+  assert.equal(pickUsd(f, '0.01').account, 'A');
   setAt('A', f.now - 50); setAt('B', f.now - 100);
   assert.equal(pickUsd(f, '0.01').account, 'B');
   setAt('A', f.now - 4000); setAt('B', f.now - 50);
-  assert.equal(pickUsd(f, '0.01').account, 'A');  // A's hour has passed
-  f.snapshot.accounts.B.observed_at = f.now - 10;  // a reading newer than the exhaustion clears it
+  assert.equal(pickUsd(f, '0.01').account, 'A');
+  f.snapshot.accounts.B.observed_at = f.now - 10;
   f.save();
   setAt('A', f.now - 50);
   assert.equal(pickUsd(f, '0.01').account, 'B');
@@ -821,8 +803,6 @@ function withC(f) {
   f.save();
 }
 
-// The operator's "BANK-UNKNOWN invalid-account-config" alert: the station config carried a C row before PR 4669 put C
-// in the account set, and one unknown row refuses the whole config (fail-closed, kept). With C known it is gone.
 test('one account row outside the account set (E) refuses every pick with invalid-account-config; C and D rows do not', () => {
   const f = fixture();
   withC(f);
@@ -881,7 +861,6 @@ test('auto ranks C like A and B: the earliest-expiring funded account wins, an e
   assert.ok(['A', 'B'].includes(JSON.parse(r.stdout).account), r.stdout);
 });
 
-// A role narrows the auto pick to its own accounts; ranking inside the list is unchanged.
 const pickOnly = (f, usd, only) => JSON.parse(spawnSync(process.execPath, [SUT, 'pick', '--usd', usd, ...(only ? ['--only', only] : [])], { env: f.env, encoding: 'utf8' }).stdout);
 
 test('pick --only B returns B although A expires first; with no --only A still wins', () => {
@@ -1245,6 +1224,161 @@ test('under optional routing a fresh reading with too little left is only our es
   const over = reserve('two', '0.60');
   assert.equal(over.verdict, 'SKIPPED-BANK');
   assert.equal(over.reason, 'over-cap');
-  // an explicit call without the optional flag keeps refusing on the reading
   assert.equal(f.call('reserve', ['--id', 'three', '--usd', '0.10']).verdict, 'SKIPPED-BANK');
+});
+
+test('batch job kind holds maximum_usd past call timeout, never zero-sweeps, and settles late without already-settled', () => {
+  const f = fixture();
+  f.snapshot.accounts.A.starts_at = f.now - 200000;
+  f.save();
+  f.env.HIMMEL_API_CALL_TIMEOUT_S = '60';
+  const badKind = f.call('reserve', ['--id', 'bad-k', '--usd', '0.10', '--kind', 'bogus']);
+  assert.equal(badKind.verdict, 'BANK-UNKNOWN');
+  assert.equal(badKind.reason, 'invalid-job-kind');
+
+  const res = f.call('reserve', ['--id', 'batch-1', '--usd', '0.40', '--kind', 'batch', '--intent', 'intent-batch-1']);
+  assert.equal(res.verdict, 'PROCEED', JSON.stringify(res));
+  assert.equal(res.reserved_usd, '0.400000');
+  const afterReserve = ledger(f).accounts.A.jobs['batch-1'];
+  assert.equal(afterReserve.kind, 'batch');
+  assert.equal(afterReserve.intent, 'intent-batch-1');
+
+  ageJob(f, 'batch-1', 86400);
+  const st1 = f.call();
+  assert.equal(st1.reserved_usd, '0.400000');
+  assert.equal(st1.available_est_usd, '0.600000');
+  assert.equal(ledger(f).accounts.A.jobs['batch-1'].status, 'reserved');
+
+  assert.equal(f.call('unknown', ['--id', 'batch-1']).verdict, 'PROCEED');
+  const st2 = f.call();
+  assert.equal(st2.reserved_usd, '0.400000');
+  assert.equal(ledger(f).accounts.A.jobs['batch-1'].status, 'unknown');
+
+  const settled = f.call('settle', ['--id', 'batch-1', '--usd', '0.12', '--completion', 'verified']);
+  assert.equal(settled.verdict, 'PROCEED', JSON.stringify(settled));
+  assert.equal(settled.reason, 'settled');
+  assert.equal(f.call().spent_est_usd, '0.120000');
+  assert.equal(f.call().reserved_usd, '0.000000');
+});
+
+test('batch submission intent blocks duplicate unsettled reserve and operation persists the provider batch name', () => {
+  const f = fixture();
+  const r1 = f.call('reserve', ['--id', 'b1', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(r1.verdict, 'PROCEED', JSON.stringify(r1));
+
+  const op = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-42']);
+  assert.equal(op.verdict, 'PROCEED', JSON.stringify(op));
+  assert.equal(op.operation_id, 'batches/op-42');
+  assert.equal(ledger(f).accounts.A.jobs.b1.operation_id, 'batches/op-42');
+
+  const sameOp = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-42']);
+  assert.equal(sameOp.verdict, 'PROCEED');
+  const diffOp = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-99']);
+  assert.equal(diffOp.verdict, 'BANK-UNKNOWN');
+  assert.equal(diffOp.reason, 'operation-already-set');
+
+  const dup = f.call('reserve', ['--id', 'b2', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(dup.verdict, 'BANK-UNKNOWN');
+  assert.equal(dup.reason, 'duplicate-intent');
+  assert.ok(dup.detail.includes('b1') && dup.detail.includes('batches/op-42'), JSON.stringify(dup));
+
+  assert.equal(f.call('settle', ['--id', 'b1', '--usd', '0.10', '--completion', 'verified']).verdict, 'PROCEED');
+  const again = f.call('reserve', ['--id', 'b2', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(again.verdict, 'PROCEED', JSON.stringify(again));
+});
+
+test('lock crash-reclaim age is decoupled from a 24 hour job timeout', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); age(lock, 120);
+  const env24h = { HIMMEL_API_CALL_TIMEOUT_S: '86400', HIMMEL_API_LOCK_WAIT_MS: '100' };
+  const r = statusOf(f, env24h);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(existsSync(lock), false);
+
+  const g = fixture();
+  const young = `${g.paths.state}.lock`;
+  mkdirSync(young); age(young, 10);
+  const y = statusOf(g, env24h);
+  assert.equal(y.reason, 'ledger-locked-or-unwritable');
+  assert.equal(existsSync(young), true);
+});
+
+test('explicit monthly rollover refuses unsettled or discrepant accounts and advances a settled cycle', () => {
+  const f = fixture();
+  assert.equal(f.call('reserve', ['--id', 'j1', '--usd', '0.50']).verdict, 'PROCEED');
+  assert.equal(f.call('reserve', ['--id', 'b1', '--usd', '0.25', '--kind', 'batch']).verdict, 'PROCEED');
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+
+  assert.equal(f.call().verdict, 'BANK-UNKNOWN');
+  const blocked = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(blocked.verdict, 'BANK-UNKNOWN');
+  assert.equal(blocked.reason, 'unsettled-jobs');
+
+  f.config.accounts.A.cycle_id = 'cycle-a';
+  f.snapshot.accounts.A.cycle_id = 'cycle-a';
+  f.save();
+  assert.equal(f.call('settle', ['--id', 'j1', '--usd', '0.40', '--completion', 'verified']).verdict, 'PROCEED');
+  assert.equal(f.call('settle', ['--id', 'b1', '--usd', '0.20', '--completion', 'verified']).verdict, 'PROCEED');
+
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+  assert.equal(f.call('rollover', ['--cycle', 'wrong']).reason, 'cycle-mismatch');
+
+  const rolled = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(rolled.verdict, 'PROCEED', JSON.stringify(rolled));
+  assert.equal(rolled.rollover, 'completed');
+  assert.equal(rolled.previous_cycle_id, 'cycle-a');
+  assert.equal(rolled.cycle_id, '2026-12');
+  assert.equal(rolled.prior_settled_usd, '0.600000');
+
+  const row = ledger(f).accounts.A;
+  assert.equal(row.cycle_id, '2026-12');
+  assert.deepEqual(row.jobs, {});
+  assert.equal(row.prior_cycles.length, 1);
+  assert.equal(row.prior_cycles[0].cycle_id, 'cycle-a');
+  assert.equal(row.prior_cycles[0].settled_usd, '0.600000');
+  assert.equal(row.prior_cycles[0].job_count, 2);
+
+  const st = f.call();
+  assert.equal(st.verdict, 'PROCEED', JSON.stringify(st));
+  assert.equal(st.available_est_usd, '1.000000');
+  assert.equal(f.call('reserve', ['--id', 'dec-1', '--usd', '0.90']).verdict, 'PROCEED');
+
+  const d = fixture();
+  assert.equal(d.call('reserve', ['--id', 'over', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.equal(d.call('settle', ['--id', 'over', '--usd', '0.20', '--completion', 'verified']).reason, 'reservation-overrun');
+  d.config.accounts.A.cycle_id = '2026-12';
+  d.snapshot.accounts.A.cycle_id = '2026-12';
+  d.save();
+  const disc = d.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(disc.verdict, 'BANK-UNKNOWN');
+  assert.equal(disc.reason, 'unverified-or-discrepant');
+
+  f.config.accounts.A.cycle_id = 'cycle-a';
+  f.snapshot.accounts.A.cycle_id = 'cycle-a';
+  f.save();
+  const reopen = f.call('rollover', ['--cycle', 'cycle-a']);
+  assert.equal(reopen.verdict, 'BANK-UNKNOWN');
+  assert.equal(reopen.reason, 'cycle-already-closed');
+
+  const m = fixture();
+  assert.equal(m.call('reserve', ['--id', 'ma', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.equal(m.call('settle', ['--id', 'ma', '--usd', '0.05', '--completion', 'verified']).verdict, 'PROCEED');
+  const bEnv = { ...m.env, HIMMEL_API_ACCOUNT: 'B' };
+  const callB = (cmd, extra = []) => JSON.parse(spawnSync(process.execPath, m.args(cmd, extra), { env: bEnv, encoding: 'utf8' }).stdout);
+  assert.equal(callB('reserve', ['--id', 'mb', '--usd', '0.20']).verdict, 'PROCEED');
+  assert.equal(callB('settle', ['--id', 'mb', '--usd', '0.10', '--completion', 'verified']).verdict, 'PROCEED');
+  m.config.accounts.A.cycle_id = '2026-12';
+  m.config.accounts.B.cycle_id = '2026-12';
+  m.snapshot.accounts.A.cycle_id = '2026-12';
+  m.snapshot.accounts.B.cycle_id = '2026-12';
+  m.save();
+  assert.equal(m.call('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(callB('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(m.call().verdict, 'PROCEED');
+  assert.equal(callB('status').verdict, 'PROCEED');
 });

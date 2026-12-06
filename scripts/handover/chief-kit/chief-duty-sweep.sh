@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of twelve kinds:
+# for each of thirteen kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -15,8 +15,13 @@
 #   ci-masked      an open non-draft same-repo PR to main whose newest CI run at its head is cancelled
 #                  or failed while an older CI run at that head succeeded
 #   judge-owed     a standing READY at a head with no verdict, where the PR has a verdict at another
-#                  head and delta-class.sh says the push needs a judge (judge-running once its spec
-#                  was dispatched within 60 min)
+#                  head and delta-class.sh says the push needs a judge
+#   judge-stale    a standing READY at the PR's head, with no GO file, while a judge-pending marker
+#                  for that PR and head (gen-judge-brief.py --dispatch-json writes it, go-gate.sh's
+#                  go_judge_pending reads it in the GO scope dir) has had no verdict for
+#                  GO_JUDGE_PENDING_STALE_SECS (60 min) or more; auto-go refuses that head until the
+#                  verdict lands. A younger open marker prints judge-running instead, which never
+#                  wakes; either replaces judge-owed and go-owed for that PR
 #   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
 #   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
 #   stalled-pr     an open, non-draft PR whose head sha and whose owner's last Results bullet have both been
@@ -48,7 +53,9 @@
 #                  prints only these rows from that notes output (chief.sh next refuses on one)
 # A clean fleet prints nothing and exits 0. An input that cannot be read prints one
 #   DUTY? <source> unread
-# line and the kinds that depend on it are left out: an unread input never adds an item.
+# line and the kinds that depend on it are left out: an unread input never adds an item. The one
+# exception: judge-pending markers that cannot be read print `DUTY? judge-pending unread` once, and
+# the PR still lists the judge-owed or go-owed it would list without them.
 #
 # Two acts are done here, both reserved in a file before they happen so a kill never repeats one:
 #   DUTY-RAN ci-masked <pr>@<head7> rerun <run id> rc=<rc>
@@ -142,10 +149,10 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-legs=$(jq -r '(.workers // .legs // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
-if ! jq -e '(.workers // .legs) | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
+fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""  # swallow-ok: an unreadable manifest reads as no workers, named below
+if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
-    legs=""
+    fleet_rows=""
     fleet_ok=0
 fi
 
@@ -169,7 +176,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         lb=""; om=""
     fi
     owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 live_owner() {
     printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
 }
@@ -264,7 +271,7 @@ resume_wake_why() {
 resume_unowned_rows() {
     local pools labels owned tag key path at st t secs age why br
     pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
-    labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
+    labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
         [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
@@ -341,6 +348,7 @@ verdict_heads() {
 
 judge_prs=""
 legitems=""
+jp_scope_read=0 jp_scope="" jp_unread=0
 while IFS=$'\t' read -r label ldoc lane; do
     [ -n "$label" ] || continue
     { [ -f "$ldoc" ] && [ -r "$ldoc" ]; } || { add "DUTY? worker $label unread"; continue; }
@@ -365,6 +373,27 @@ while IFS=$'\t' read -r label ldoc lane; do
         continue
     fi
     [ -n "$go_root" ] || continue
+    if [ "$jp_scope_read" = 0 ]; then
+        jp_scope_read=1
+        jp_scope=$(go_verdict_scope "$REPO" "") || jp_scope=""
+    fi
+    jp_rc=0; jp=""
+    if [ -n "$jp_scope" ]; then
+        jp=$(go_judge_pending "$go_root/$jp_scope" "$pr" "$head" "$now") || jp_rc=$?
+    else
+        jp_rc=2
+    fi
+    if [ "$jp_rc" -ne 0 ]; then
+        [ "$jp_unread" = 1 ] || { jp_unread=1; unread "judge-pending"; }
+    elif [ -n "$jp" ]; then
+        read -r jpq _ jpage jpspec <<< "$(printf '%s\n' "$jp" | sort -k3,3nr | head -n 1)"
+        if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
+            legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
+        else
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return, then re-dispatch it with python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call, or give the GO by hand with verdict-go.sh or go.sh' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$(q "$kit")" "$(q "$jpspec")")"$'\n'
+        fi
+        continue
+    fi
     vh=$(verdict_heads "$pr")
     if [ -n "$vh" ] && ! printf '%s\n' "$vh" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then
         newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
@@ -399,13 +428,6 @@ while IFS=$'\t' read -r label ldoc lane; do
                 branch=$(pr_field "$pr" 2)
                 tkt=$(printf '%s' "$branch" | sed -nE 's/.*[a-z]+-([0-9]+).*/\1/p' | head -n 1)
                 tkt_key=""; [ -z "$tkt" ] || tkt_key="HIMMEL-$tkt"
-                if [ -s "$spec.dispatched" ] || [ -e "$spec.dispatched" ]; then
-                    dm=$(stat -c %Y "$spec.dispatched" 2>/dev/null || echo 0)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable receipt reads as old, so the judge is owed again
-                    if [ $(( $(date +%s) - dm )) -lt 3600 ]; then
-                        legitems="$legitems$(printf 'DUTY judge-running %s :: a judge for this head was dispatched within 60 min :: next: wait for its verdict at this head' "$id")"$'\n'
-                        continue
-                    fi
-                fi
                 if [ ! -e "$spec" ] && [ -n "$tkt_key" ]; then
                     mkdir -p "$spec_dir" 2>/dev/null || true
                     ( flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
@@ -439,7 +461,7 @@ while IFS=$'\t' read -r label ldoc lane; do
                     ) 9> "$state/chief-duty-qids.lock" 2>/dev/null || true
                 fi
                 if [ -s "$spec" ]; then
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: touch %s.dispatched, then python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$spec")" "$(q "$kit")" "$(q "$spec")")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$kit")" "$(q "$spec")")"$'\n'
                 else
                     legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$pr")"$'\n'
                 fi
@@ -453,7 +475,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         nx="bash $qkit/ready-check.sh $pr $head, then the judge or trust review, then bash $qkit/go.sh $pr $head (merges.md)"
     fi
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 items="$items$legitems"
 silent_rows="$(silent_owed_rows)"
 [ -z "$silent_rows" ] || items="$items$silent_rows"$'\n'
@@ -575,7 +597,21 @@ if [ -n "$dispo" ]; then
     if [ ! -d "$mirror" ]; then
         unread "mirror"
     else
+        t3_live=" "
+        t3_rows=""
+        [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)  # swallow-ok: unreadable rows name no T3 owner, so the tickets stay listed
+        if [ -n "$t3_rows" ]; then
+            t3_json=$(timeout -k 2 20 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" --no-procs 2>/dev/null) || t3_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list proves no owner live
+            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
+            while IFS=$'\t' read -r t3_id t3_doc; do
+                [ -n "$t3_id" ] || continue
+                printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
+                case "$(basename "$t3_doc")" in [A-Za-z]*-[0-9]*-N[0-9]*-t3-*) ;; *) continue ;; esac
+                t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
+            done <<< "$t3_rows"
+        fi
         dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
+            case "$t3_live" in *" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue

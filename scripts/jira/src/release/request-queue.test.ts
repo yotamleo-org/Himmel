@@ -390,7 +390,7 @@ describe('a blocker of a current-version ticket is pulled into the current versi
 });
 
 describe('a request names the operator\'s words', () => {
-  const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n';
+  const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n';
   const WORDS = 'Approved one more round';
   const decisionFile = () => {
     const dir = join(root, 'specs', 'decisions');
@@ -408,14 +408,14 @@ describe('a request names the operator\'s words', () => {
     }
     return [...m.values()];
   };
-  const ask = { verb: 'INTAKE' as const, key: 'HIMMEL-1', from_v: null, to_v: 'v1', why: 'the operator asked for one more round', evidence: {}, from: 'console' };
+  const ask = { verb: 'INTAKE' as const, key: 'ACME-1', from_v: null, to_v: 'v1', why: 'the operator asked for one more round', evidence: {}, from: 'console' };
 
   it('recordRequestDecision writes a words-only O- row', async () => {
     await setup();
     const path = decisionFile();
-    const o = recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
+    const o = recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
     expect(o).toMatchObject({
-      kind: 'decision', decision: '9', keys: ['HIMMEL-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, words: 1,
+      kind: 'decision', decision: '9', keys: ['ACME-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, words: 1,
       decision_file: 'specs/decisions/verbatim-decision-9-op.txt', decision_sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
     });
     expect(decisionRows()).toHaveLength(1);
@@ -424,7 +424,7 @@ describe('a request names the operator\'s words', () => {
   it('words from a gloss are refused and write no row', async () => {
     await setup();
     decisionFile();
-    expect(() => recordRequestDecision(ctx(), { decision: '9', words: 'stop and park', key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
+    expect(() => recordRequestDecision(ctx(), { decision: '9', words: 'stop and park', key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
       .toThrow(/not the operator's/);
     expect(decisionRows()).toHaveLength(0);
   });
@@ -454,7 +454,7 @@ describe('a request names the operator\'s words', () => {
     const dir = join(root, 'specs', 'decisions');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), 'Operator:\n\nApproved one more round of the spike\n');
-    const rec = (words: string) => recordRequestDecision(ctx(), { decision: '9', words, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
+    const rec = (words: string) => recordRequestDecision(ctx(), { decision: '9', words, key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
     const first = rec('Approved one more round');
     const other = rec('Approved one more round of the spike');
     expect(other.id).not.toBe(first.id);
@@ -478,7 +478,7 @@ describe('a request names the operator\'s words', () => {
     await setup();
     decisionFile();
     const rec = (verb: 'INTAKE' | 'REVERSION', from_v: string | null, to_v: string) =>
-      recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb, from_v, to_v });
+      recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'ACME-1', verb, from_v, to_v });
     expect(rec('REVERSION', 'v1', 'v2')).toMatchObject({ op: 'move', from_v: 'v1', to_v: 'v2' });
     expect(rec('REVERSION', null, 'v1')).toMatchObject({ op: 'move', from_v: null, to_v: 'v1' });
     expect(rec('INTAKE', 'v2', 'v1')).toMatchObject({ op: 'move', from_v: 'v2', to_v: 'v1' });
@@ -488,7 +488,7 @@ describe('a request names the operator\'s words', () => {
   it('the writer refuses inside a chief-spawned worker', async () => {
     await setup();
     decisionFile();
-    expect(() => recordRequestDecision(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
+    expect(() => recordRequestDecision(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { decision: '9', words: WORDS, key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
       .toThrow(/chief-spawned worker/);
   });
 
@@ -502,7 +502,7 @@ describe('a request names the operator\'s words', () => {
     decisionFile();
     const opRows = () => readFileSync(join(root, 'release', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n').length;
     const before = opRows();
-    const decide = (c: Ctx) => operatorDecision(c, { decision: '9', keys: ['HIMMEL-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, ...decisionWords(c, '9', WORDS) });
+    const decide = (c: Ctx) => operatorDecision(c, { decision: '9', keys: ['ACME-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, ...decisionWords(c, '9', WORDS) });
     expect(() => decide({ ...ctx(), ...fakeProc({ HIMMEL_BRIDGE_SESSION: '1' }) }))
       .toThrow(/refused inside a Telegram bridge session or a process it started.*ancestor 200/);
     expect(opRows()).toBe(before);
@@ -513,7 +513,7 @@ describe('a request names the operator\'s words', () => {
   it('load() does not verify decision_file', async () => {
     await setup();
     const path = decisionFile();
-    recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
+    recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
     rmSync(path);
     expect(state(ctx()).status).toBe('OK');
   });
@@ -1269,7 +1269,7 @@ describe('decisionWords on a Question block file', () => {
     await setup();
     const dir = join(root, 'specs', 'decisions');
     mkdirSync(dir, { recursive: true });
-    const text = `${renderQuestion({ subject: 'HIMMEL-1 INTAKE', asked: null, ask: ['place it?'], options: [{ answer: 'a1', meaning: 'place it' }, { answer: 'a2', meaning: 'leave it' }] })}\na1\n`;
+    const text = `${renderQuestion({ subject: 'ACME-1 INTAKE', asked: null, ask: ['place it?'], options: [{ answer: 'a1', meaning: 'place it' }, { answer: 'a2', meaning: 'leave it' }] })}\na1\n`;
     writeFileSync(join(dir, 'verbatim-decision-9-operator-11-27-EA.txt'), text);
     expect(decisionWords(ctx(), '9', 'a1')).toMatchObject({ decision_file: 'specs/decisions/verbatim-decision-9-operator-11-27-EA.txt', words: 1 });
     expect(() => decisionWords(ctx(), '9', 'a2')).toThrow(/release: --words for decision/);

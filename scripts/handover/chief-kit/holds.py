@@ -31,23 +31,22 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GRACE = 15 * 60          # a row this young is alive: the worker is still arming
+GRACE = 15 * 60
 RESUME_AGE = 24 * 3600
-SEED_BUDGET = 60         # seconds a launch gives repoint and seed together, under the 120 s claim window of headed-arm.sh
+SEED_BUDGET = 60
 GH_TIMEOUT = 5
 QL_TIMEOUT = 15
 SOURCES = ('brief', 'claim', 'pr')
 KEY_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]*-\d+$')
 GRANT_RE = re.compile(r'\.grant\.[A-Za-z][A-Za-z0-9]*-\d+$')
-TMP_PREFIX = '%00'       # escaping only ever makes %25 and %2F, so a name starting %00 is never a row
+TMP_PREFIX = '%00'
 MAX_NAME = 255
 FREE_HOLDER = 'nobody'
-LOCK_WAIT = 5.0          # seconds a row write waits for the directory lock before it faults
-SIDECARS = ('.worker-preface.md', '.worker-contract.md')  # a launch's sidecars carry the doc's name; they are not a doc of the key
+LOCK_WAIT = 5.0
+SIDECARS = ('.worker-preface.md', '.worker-contract.md')
 
-# ---- copied from next-dispatchable.sh (inline python): Task 3 removes the originals ------------------------
 FILE_RE = re.compile(r"(?<![\w./-])((?:scripts|docs|marketplace|plugins|templates|tools|\.claude|\.github|\.codex)/[\w.+@-]+(?:/[\w.+@-]+)*/?|CLAUDE\.md|AGENTS\.md|README\.md|package\.json|package-lock\.json|bun\.lock|uv\.lock|pyproject\.toml|\.gitignore|\.pre-commit-config\.yaml)")
-ABS_RE = re.compile(r"(?<![\w./~-])(/(?:[\w.+@-]+/)+[\w.+@-]+/?)")  # a bucket file named by absolute path
+ABS_RE = re.compile(r"(?<![\w./~-])(/(?:[\w.+@-]+/)+[\w.+@-]+/?)")
 MARKER_RE = re.compile(r'^- \d{1,2}:\d{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED)\b')
 WRITES_LEAD = '> **Writes:**'
 SENT_BREAK_RE = re.compile(r'(?<!\d)(?<!e\.g)(?<!i\.e)\.(?=\s|$)')
@@ -56,7 +55,6 @@ _RENAMES = {}
 
 
 def renames(repo):
-    # the directory rows of scripts/lib/rename-aliases.tsv, so a pre-rename spelling and its new one are one path
     if repo in _RENAMES:
         return _RENAMES[repo]
     out = []
@@ -89,7 +87,7 @@ def files_in(text, repo):
     for m in FILE_RE.finditer(text):
         f = re.sub(r'[.,;:)\]-]+$', '', m.group(1))
         if f and not f.endswith('/') and os.path.isdir(os.path.join(repo, f)):
-            f += '/'  # a directory keeps its slash, whatever punctuation followed it in the text
+            f += '/'
         if f and f not in out:
             out.append(f)
     for m in ABS_RE.finditer(text):
@@ -102,7 +100,6 @@ def files_in(text, repo):
 
 
 def concrete(f, repo):
-    # a file, not a tree: a directory a ticket names is context and holds nothing
     if f.endswith('/'):
         return False
     p = f if os.path.isabs(f) else os.path.join(repo, canon(f, repo))
@@ -125,7 +122,6 @@ def scope_paths(line, repo):
 
 
 def block(lines, i):
-    # a wrapped line continues on the "> " lines under it, up to the next "> **" field or a blank
     text = lines[i]
     for nxt in lines[i + 1:]:
         if not nxt.startswith('> ') or nxt.startswith('> **'):
@@ -147,7 +143,6 @@ def parse_text(text, repo=None):
             if pair not in out:
                 out.append(pair)
     return out
-# ---- end of the copied block --------------------------------------------------------------------------------
 
 
 def holds_root():
@@ -188,9 +183,8 @@ def fault(reason, path='', key=''):
     log_event('fault', path, key, reason)
 
 
-ALT_ROOTS = set()  # linked-worktree roots named by --repo, longest matched first by normalize()
+ALT_ROOTS = set()
 
-# the variables that redirect git to another repository; a hook or a wrapper may have exported any of them
 GIT_SCRUB = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
              'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE',
              'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')
@@ -212,14 +206,10 @@ def primary_of(repo):
         if r.returncode == 0 and d:
             primary = d[:-len('/.git')] if d.endswith('/.git') else d
             top = out[1].strip() if len(out) > 1 else ''
-            # the top of the checkout the caller named, when it is a linked worktree (never a plain subdirectory of
-            # a checkout): an absolute path under it is a path of the primary
             ALT_ROOTS.update(x for x in (top, os.path.realpath(top) if top else '') if x and x != primary)
             return primary
     except (OSError, subprocess.SubprocessError):
         pass  # swallow-ok: git gave no answer; the walk below decides whether the path as given can be the identity
-    # git gave no answer. The path as given is the identity only when it is a primary checkout's root (a .git
-    # directory there) or sits in no checkout at all; a linked worktree or a subdirectory would get a second slug.
     top = repo
     while top:
         dot = os.path.join(top, '.git')
@@ -280,8 +270,8 @@ def normalize(repo, p):
     if not p or p.endswith('/'):
         return None
     if os.path.isabs(p):
-        p = os.path.normpath(p)  # before the prefix match: a ".." must not carry a path out of (or into) the repo unseen
-        for root in sorted(ALT_ROOTS, key=len, reverse=True) + [repo]:  # a worktree sits inside the primary: match it first
+        p = os.path.normpath(p)
+        for root in sorted(ALT_ROOTS, key=len, reverse=True) + [repo]:
             prefix = root.rstrip('/') + '/'
             if p.startswith(prefix):
                 return escape(repo), canon(p[len(prefix):], repo)
@@ -387,14 +377,14 @@ class Judge:
 
     def __init__(self, repo, deadline=None, keep_aged=False):
         self.repo = repo
-        self.deadline = deadline  # epoch seconds: past it no call is spawned (answer fault), and each call is bounded by what is left
+        self.deadline = deadline
         self.keep_aged = keep_aged
-        self.waiting = 0  # rows gc read 'waiting' in this run
+        self.waiting = 0
         self.ql_cache, self.pr_cache, self.scan_cache, self.resume_cache = {}, {}, {}, {}
-        self.sweep_rows = None  # the one queue-lock status --sweep of this run: a list of (slug, status), or 'fault'
+        self.sweep_rows = None
         self.scan_faulted = set()
         self.root = None
-        self.cut = False  # set when the deadline stopped or shortened a call that then failed: the answer it left is not a judgment
+        self.cut = False
 
     def left(self, timeout):
         """The timeout for one call: its own, or what is left of the deadline; 0 once the deadline has passed."""
@@ -430,9 +420,9 @@ class Judge:
                     if m:
                         self.sweep_rows.append((m.group(1), m.group(2)))
                     elif l.strip() == 'sweep: no held locks':
-                        pass  # queue-lock.sh's stated empty sweep (rc 0), not a record
+                        pass
                     elif l.strip():
-                        self.sweep_rows = 'fault'  # a record this reader cannot parse must not read as no lock
+                        self.sweep_rows = 'fault'
                         break
         return self.sweep_rows
 
@@ -467,7 +457,7 @@ class Judge:
         if res[0] == 11:
             return 'alive'
         if res[0] == 12:
-            return 'free' if 'STALE-DEAD' in res[1] else 'alive'  # plain STALE: death not proven, kept
+            return 'free' if 'STALE-DEAD' in res[1] else 'alive'
         return 'fault'
 
     def pr_state(self, pr):
@@ -503,7 +493,7 @@ class Judge:
 
         def walk_error(e):
             if not isinstance(e, FileNotFoundError):
-                self.scan_faulted.add(ck)  # an unreadable subtree may hold a live successor doc: unknown, not dead
+                self.scan_faulted.add(ck)
 
         for dirpath, dirs, files in os.walk(bucket, onerror=walk_error):
             if dirpath.count('/') - base_depth >= 2:
@@ -521,7 +511,7 @@ class Judge:
         only unwrapped RESUME docs of the key (none consumed by a WRAPPED doc) are older."""
         res = 'none'
         aged = False
-        info = []  # (doc, mtime, last mark, the line of that mark, the doc's other lines)
+        info = []
         for d in docs:
             try:
                 mt = os.path.getmtime(d)
@@ -532,7 +522,7 @@ class Judge:
                     if m:
                         last = (m.group(1), l)
             except FileNotFoundError:
-                continue  # a doc that is gone holds nothing; its lock is still asked by row_state
+                continue
             except OSError:
                 res = 'fault'
                 continue
@@ -541,14 +531,12 @@ class Judge:
         for d, mt, mark, _line, _rest in info:
             if 'RESUME' not in os.path.basename(d) or mark == 'WRAPPED':
                 continue
-            # a WRAPPED doc that names the RESUME doc outside its last bullet consumes it; a last bullet that names it hands
-            # off to it. The file mtime, the leg number and the stem are no link: a RESUME doc made after its stem doc wrapped is live work.
             b = os.path.basename(d)
             if any(m2 == 'WRAPPED' and b not in l2 and successor_of(b, r2)
                    for d2, _mt2, m2, l2, r2 in info if d2 != d):
                 continue
             if time.time() - mt >= RESUME_AGE:
-                aged = True  # nobody wrapped or consumed it: only its age says the holder is gone
+                aged = True
                 continue
             return 'alive'
         return 'aged' if aged and res == 'none' else res
@@ -558,21 +546,21 @@ class Judge:
         for a row it would call dead only because an unwrapped RESUME doc of the key is past 24 hours."""
         key, _label, doc, _source, pr = fields
         if mtime >= time.time() - GRACE:
-            return 'alive'  # a future mtime counts as inside the grace
+            return 'alive'
         faulted = False
         docs = []
         if doc:
             bucket = self.bucket_of(doc)
             docs = list(self.scan(bucket, key))
-            faulted = (bucket, key) in self.scan_faulted or not self.root  # no handover root: the bucket is a guess
+            faulted = (bucket, key) in self.scan_faulted or not self.root
             if doc not in docs:
-                docs.append(doc)  # a doc that is gone still has a lock to ask
+                docs.append(doc)
         p = self.pr_state(pr) if pr else None
         if p == 'done':
-            return 'dead'  # the row's own PR merged or closed: its work is over, whatever RESUME doc of the key is fresh
+            return 'dead'
         ck = tuple(docs)
         if ck not in self.resume_cache:
-            self.resume_cache[ck] = self.resume_alive(docs)  # once per doc set in a read, not once per row
+            self.resume_cache[ck] = self.resume_alive(docs)
         r = self.resume_cache[ck]
         if r == 'alive':
             return 'alive'
@@ -611,7 +599,7 @@ def dir_lock(d):
 
 
 def dir_unlock(fd):
-    os.close(fd)  # closing the only descriptor releases the flock
+    os.close(fd)
 
 
 def successor_of(resume, rest):
@@ -628,7 +616,7 @@ def refusal(path, fields, key):
     try:
         trust = load_trust() or []
     except (re.error, UnicodeError):
-        trust = []  # callers read rc 1 as a deny and pass on a crash, so a bad list costs the wording, never the deny
+        trust = []
     route = grant_route(path, path, trust)
     if route == 'chief':
         return ('%s: this is a trust path, your chief sees it on its tick (hreg=) and can stamp a grant with --chief-doc, and '
@@ -678,7 +666,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
     """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
     norm = normalize(repo, path)
     if norm is None:
-        return 'skipped'  # a tree is noted, not held
+        return 'skipped'
     slug, rel = norm
     if slug != '_abs' and os.path.exists(os.path.join(holds_root(), 'OFF')):
         return 'skipped'
@@ -689,7 +677,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
         fault('path name over %d bytes' % MAX_NAME, rel, key)
         return 'fault'
     if GRANT_RE.search(name):
-        fault('path name looks like a grant sibling', rel, key)  # a row by that name would read as a grant
+        fault('path name looks like a grant sibling', rel, key)
         return 'fault'
     d = slug_dir(repo, slug)
     try:
@@ -750,8 +738,6 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
         if state == 'unknown':
             fault('holder liveness unproven', rel, key)
             return 'fault'
-        # dead: take over by renaming the row aside, so a losing contender's rename fails. The judge above ran unlocked:
-        # the compare below is what proves this is the row it judged, and no row is published while the lock is held.
         lock = dir_lock(d)
         if lock is None:
             fault('register lock not free', rel, key)
@@ -767,7 +753,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
                 fault('takeover rename: %s' % (e.strerror or e), rel, key)
                 return 'fault'
             st2, f2 = read_row(moved)
-            if st2 == 'ok' and f2 == fields and os.path.getmtime(moved) == mtime:  # a row freshened since it was judged dead is live again
+            if st2 == 'ok' and f2 == fields and os.path.getmtime(moved) == mtime:
                 try:
                     os.unlink(moved)
                 except OSError:
@@ -775,7 +761,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
                 log_event('takeover', rel, key, fields[0])
                 continue
             try:
-                os.link(moved, target)  # the row moved was not the one judged: put it back and judge again
+                os.link(moved, target)
             except OSError:
                 pass  # swallow-ok: the next round reads what is there
             try:
@@ -837,10 +823,11 @@ def seed_budget(a):
 
 
 def seed_rows(repo, judge, key, label, doc, text, deadline):
-    """-> (0 | 1 refused | 3 fault, refusal message). Refused: no row of this seed stays. A claim fault or a
-    deadline passed: the rows made stay and the answer is 3."""
+    """-> (0 | 1 refused | 3 fault | 4 refused with rollback fault, refusal message).
+    Refused: roll back only rows of this seed, reporting incomplete cleanup.
+    A claim fault or a deadline passed: the rows made stay and the answer is 3."""
     if not has_writes(text) and 'RESUME' in os.path.basename(doc):
-        text = fallback_text(judge, doc, key) or text  # a RESUME doc with no Writes line: the predecessor's
+        text = fallback_text(judge, doc, key) or text
     created = []
     faulted = False
     claimed = False
@@ -852,18 +839,27 @@ def seed_rows(repo, judge, key, label, doc, text, deadline):
             return 3, 'holds: the seed deadline passed before %s' % p
         r = claim_one(repo, judge, p, key, label, doc, 'brief', '', created)
         if r.startswith('refused:'):
+            incomplete = False
             for target, mine in created:  # all or nothing: remove only the rows this seed made
                 st, f = read_row(target)
+                cleanup_failed = st in ('err', 'bad')
                 if st == 'ok' and '\t'.join(f) + '\n' == mine:
                     try:
-                        os.unlink(target)
-                    except OSError:
+                        cleanup_failed = not remove_dead(os.path.dirname(target), os.path.basename(target), f, os.path.getmtime(target))
+                    except FileNotFoundError:
                         pass  # swallow-ok: a row that vanished needs no removal
-            return 1, r[len('refused:'):]
+                    except OSError:
+                        cleanup_failed = True
+                if cleanup_failed:
+                    st, f = read_row(target)
+                    if st in ('err', 'bad') or (st == 'ok' and '\t'.join(f) + '\n' == mine):
+                        incomplete = True
+                        fault('seed rollback incomplete', unescape(os.path.basename(target)), key)
+            return (4 if incomplete else 1), r[len('refused:'):] + ('\nholds: seed rollback incomplete; see events.log' if incomplete else '')
         faulted = faulted or r == 'fault'
         claimed = True
     if claimed and deadline is not None and time.time() >= deadline:
-        fault('seed deadline passed', '', key)  # the last claim ran past it
+        fault('seed deadline passed', '', key)
         return 3, 'holds: the seed deadline passed during the last claim'
     return (3, 'holds: a claim faulted; see events.log') if faulted else (0, '')
 
@@ -881,7 +877,7 @@ def op_seed(a):
     rc, msg = seed_rows(repo, Judge(repo, deadline), a.key, a.label, a.doc, text, deadline)
     if msg:
         sys.stderr.write(msg + '\n')
-    return rc
+    return 1 if rc == 4 else rc
 
 
 def repoint_row(d, n, key, label, doc):
@@ -900,7 +896,7 @@ def repoint_locked(d, n, key, label, doc):
     target = os.path.join(d, n)
     st, f = read_row(target)
     if st == 'gone' or st == 'bad' or (st == 'ok' and f[0] != key):
-        return 'skip'  # a junk row names no holder, so it is no row of this key
+        return 'skip'
     if st != 'ok':
         fault('row unreadable', unescape(n), key)
         return 'fault'
@@ -919,18 +915,18 @@ def repoint_locked(d, n, key, label, doc):
     res = 'skip'
     if st2 == 'ok' and f2 == f:
         try:
-            publish(d, n, '\t'.join(clean(x) for x in (key, label, doc, f[3], f[4])) + '\n')  # 'exists': a fresher holder published in the gap and keeps its row
+            publish(d, n, '\t'.join(clean(x) for x in (key, label, doc, f[3], f[4])) + '\n')
             res = 'repointed'
         except OSError as e:
             fault('repoint write: %s' % (e.strerror or e), unescape(n), key)
             res = 'fault'
             try:
-                os.link(moved, target)  # keep the old row: a failed write must not erase the hold
+                os.link(moved, target)
             except OSError:
                 pass  # swallow-ok: a fresher holder published meanwhile and keeps its row
     else:
         try:
-            os.link(moved, target)  # the row moved was not the one judged (another key's): put it back
+            os.link(moved, target)
         except OSError:
             pass  # swallow-ok: someone published a newer row meanwhile; the next reader sees it
     try:
@@ -966,7 +962,7 @@ def op_repoint(a):
                 rc = 3
             repointed = True
     if repointed and time.time() >= deadline:
-        fault('repoint deadline passed', '', a.key)  # the last row ran past it
+        fault('repoint deadline passed', '', a.key)
         sys.stderr.write('holds: the repoint deadline passed during the last row\n')
         return 3
     return rc
@@ -978,7 +974,7 @@ def op_backfill(a):
     try:
         with open(a.manifest, encoding='utf-8') as fh:
             m = json.load(fh)
-        workers = m.get('workers') or m.get('legs') or []
+        workers = m.get('workers') or []
     except (OSError, ValueError, AttributeError) as e:
         sys.stderr.write('holds: cannot read the manifest %s: %s\n' % (a.manifest, getattr(e, 'strerror', None) or e))
         return 3
@@ -1003,7 +999,7 @@ def op_backfill(a):
         print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'fault'))
         if msg:
             sys.stderr.write(msg + '\n')
-        if r == 3:
+        if r in (3, 4):
             rc = 3
     return rc
 
@@ -1016,7 +1012,7 @@ def load_trust():
         return None
 
 
-GRANT_PATH_REFUSED_RE = re.compile(r'(^|/)[^/]*settings[^/]*\.json$|^\.github/')  # gen-briefs.py validate_grants reads this one
+GRANT_PATH_REFUSED_RE = re.compile(r'(^|/)[^/]*settings[^/]*\.json$|^\.github/')
 BAD_CHAR_RE = re.compile(r'[\x00-\x1f\x7f`]')
 
 
@@ -1040,7 +1036,7 @@ def grant_route(p, rel, trust):
     return 'any'
 
 
-CHIEF_DOC_RE = re.compile(r'-(chief|console)\.md$', re.I)  # the role test of arm-resume.sh and append-results.sh: *-chief.md / *-console.md
+CHIEF_DOC_RE = re.compile(r'-chief\.md$', re.I)
 
 
 def lock_dir_for(doc, session):
@@ -1095,7 +1091,7 @@ def chief_session(doc):
     if not os.path.isfile(doc):
         return None, 'the chief doc %s does not exist' % doc
     if not CHIEF_DOC_RE.search(os.path.basename(doc)):
-        return None, '%s is not a chief doc (a chief doc is named *-chief.md or *-console.md)' % doc
+        return None, '%s is not a chief doc (a chief doc is named *-chief.md)' % doc
     res = run_bounded(['bash', os.path.join(HERE, '..', 'queue-lock.sh'), 'status', doc], QL_TIMEOUT)
     if res is None or res[0] != 11:
         return None, 'the queue lock on %s is not held (status rc %s)' % (doc, res[0] if res else 'timeout')
@@ -1114,7 +1110,6 @@ def chief_session(doc):
     try:
         time.strptime(str(owner.get('heartbeat')), '%Y-%m-%dT%H:%M:%SZ')
     except ValueError:
-        # queue-lock.sh reads an unparsable heartbeat as FRESH so it never steals a lock; a grant cannot lean on that
         return None, 'the queue lock on %s has an unparsable heartbeat' % doc
     lk = lock_dir_for(doc, owner['session'])
     holder = ''
@@ -1135,7 +1130,7 @@ def chief_session(doc):
 
 def operator_confirm(p):
     """The operator route: a human at a terminal types the path back. ('ok' | 'no-tty' | 'mismatch', session)."""
-    marked = any(k == 'CLAUDECODE' or k.startswith('CLAUDE_CODE_') for k in os.environ)  # the marker set of chokepoint-seam-guard.sh
+    marked = any(k == 'CLAUDECODE' or k.startswith('CLAUDE_CODE_') for k in os.environ)
     if marked or not (sys.stdin.isatty() and sys.stderr.isatty()):
         return 'no-tty', ''
     sys.stderr.write('holds: grant a hold on %s. To confirm you are the operator, type the path back: ' % p)
@@ -1163,13 +1158,12 @@ def op_grant(a):
     if trust is None:
         sys.stderr.write('holds: cannot read the trust paths; a grant cannot be checked against them\n')
         return 2
-    slug, rel = escape(repo), canon(p, repo)  # the grant is written on rel, so rel is what the trust test must see too
+    slug, rel = escape(repo), canon(p, repo)
     route = grant_route(p, rel, trust)
     own_doc = os.environ.get('HIMMEL_CONSOLE_DOC') or ''
     chief_doc = a.chief_doc or own_doc
-    grantor, session = 'unchecked', ''  # a path off every list: any non-worker caller grants it, as before
+    grantor, session = 'unchecked', ''
     if route == 'chief' and chief_doc:
-        # a chief session launched by headed-arm.sh names its own doc in HIMMEL_CONSOLE_DOC; chief_session binds the rest
         if own_doc and os.path.abspath(own_doc) != os.path.abspath(chief_doc):
             sys.stderr.write('holds: --chief-doc %s is not this chief session\'s own doc (HIMMEL_CONSOLE_DOC=%s); no grant\n' % (chief_doc, own_doc))
             return 1
@@ -1246,7 +1240,6 @@ def op_on(a):
     except OSError as e:
         sys.stderr.write('holds: cannot remove the sentinel: %s\n' % (e.strerror or e))
         return 2
-    # workers launched while the barrier was off hold no rows: seed them from the chief's fleet manifest
     manifest = a.workers_from
     doc = os.environ.get('HIMMEL_CONSOLE_DOC') or ''
     if not manifest and doc.endswith('.md') and os.path.isfile(doc[:-3] + '.fleet.json'):
@@ -1259,7 +1252,7 @@ def op_on(a):
 
 def op_release(a):
     repo = primary_of(a.repo)
-    for d in (slug_dir(repo), slug_dir(repo, '_abs')):  # _abs holds the rows a seed made for bucket files
+    for d in (slug_dir(repo), slug_dir(repo, '_abs')):
         try:
             names = os.listdir(d)
         except FileNotFoundError:
@@ -1300,7 +1293,7 @@ def row_key(path):
     """The key of a row that does not parse, when its first field is still a ticket key; else '?'."""
     try:
         with open(path, 'rb') as f:
-            first = f.read().split(b'\t')[0].decode('utf-8')  # only the first field is decoded: junk after it keeps the key
+            first = f.read().split(b'\t')[0].decode('utf-8')
     except (OSError, UnicodeDecodeError):
         return '?'
     return first if KEY_RE.fullmatch(first) else '?'
@@ -1337,7 +1330,7 @@ def op_read(a):
         try:
             names = sorted(os.listdir(d))
         except FileNotFoundError:
-            continue  # no directory is no rows
+            continue
         except OSError as e:
             sys.stderr.write('holds: cannot read %s: %s\n' % (d, e.strerror or e))
             return 3
@@ -1355,7 +1348,7 @@ def op_read(a):
                 if not a.keys:
                     print('\t'.join([path, '?', '?', '?', '', 'unparseable']))
                 else:
-                    unreadable.append(path)  # never dropped and never free: its key (or ?) reads unknown
+                    unreadable.append(path)
                     cur = keys.setdefault(row_key(full), ['unknown', 0])
                     cur[1] += 1
                     cur[0] = 'unknown' if cur[0] == 'dead' else cur[0]
@@ -1379,7 +1372,7 @@ def op_read(a):
     return 0
 
 
-BOX = 10  # seconds a sync-prs or gc run may take; past it the run stops with exit 0, and the next gc pass resumes after the last row this one judged
+BOX = 10
 
 
 def op_sync_prs(a):
@@ -1405,7 +1398,7 @@ def op_sync_prs(a):
         if time.time() >= deadline:
             cut = True
             break
-        m = re.search(r'[A-Za-z][A-Za-z0-9]*-\d+', tkey)  # the field is the title or its key: the first ticket key in it
+        m = re.search(r'[A-Za-z][A-Za-z0-9]*-\d+', tkey)
         key = m.group(0) if m else 'PR-%s' % pr
         claim_one(repo, judge, path, key, 'branch:%s' % head, '', 'pr', pr, seen=seen)
     if not cut and seen[1] != seen[0]:
@@ -1441,7 +1434,7 @@ def remove_dead(d, n, fields, mtime):
         except OSError:
             return False
         st, f2 = read_row(moved)
-        if st == 'ok' and f2 == fields and os.path.getmtime(moved) == mtime:  # a row freshened since it was judged dead is live again
+        if st == 'ok' and f2 == fields and os.path.getmtime(moved) == mtime:
             try:
                 os.unlink(moved)
             except OSError:
@@ -1531,7 +1524,6 @@ def gc_judge_row(judge, key_state, d, n, absolute=False):
     except OSError:
         return 0
     if f[3] in ('brief', 'pr') and mt < time.time() - GRACE and mirror_done(f[0]):
-        # a Done key holds nothing, whatever its worker's lock or RESUME doc still says
         key_state[f[0]] = 'dead'
         if remove_dead(d, n, f, mt):
             log_event('gc', unescape(n), f[0], 'key Done')
@@ -1579,7 +1571,6 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
     items = [(di, n) for di, _d, names in listing for n in names if not n.startswith(TMP_PREFIX) and not GRANT_RE.search(n)]
     pos, origin = gc_cursor_read(repo)
     after, upto = bisect.bisect_right(items, pos), bisect.bisect_right(items, origin)
-    # the rest of this cycle: the rows after the position, round the circle to the origin (the whole register when they are the same place)
     todo = items[after:upto] if origin > pos else items[after:] + items[:upto]
     key_state = {}
     removed = visited = cut = 0
@@ -1589,13 +1580,13 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
         if time.time() >= deadline:
             complete = False
             break
-        persist_cursor(item, origin)  # the place is kept before the row is judged: a death in it costs that row's turn, never the rows behind it
+        persist_cursor(item, origin)
         judge.cut = False
         removed += gc_judge_row(judge, key_state, dirs[item[0]], item[1], item[0] == 1)
         if judge.cut:
             cut += 1
             if prev is not None:
-                persist_cursor(prev, origin)  # the deadline cut a row that was not the first of this pass: it goes first next time
+                persist_cursor(prev, origin)
                 complete = False
                 break
         visited += 1
@@ -1603,7 +1594,7 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
     if complete:
         end = prev if prev is not None else (pos if pos != GC_NOPOS else None)
         if end is not None:
-            persist_cursor(end, end)  # the cycle closed here: the next one starts behind it
+            persist_cursor(end, end)
     full = complete and len(todo) == len(items)
     for _di, d, names in listing:
         for n in names:
@@ -1611,7 +1602,6 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
             if not m:
                 continue
             gkey = m.group(0).rsplit('.', 1)[1]
-            # a grant whose row is gone goes on every pass; a dead key's grant only when this pass judged every row, so key_state is the whole register's
             orphan = lambda verified: not os.path.exists(os.path.join(d, n[:m.start()])) or (
                 full and key_state.get(gkey) == 'dead' and not (verified and may_hold_row(listing, gkey)))
             if not orphan(False):
@@ -1696,8 +1686,8 @@ def op_repo_gone(a):
     return 1
 
 
-ASK_AGE = 24 * 3600      # a deny older than this is not an ask the chief still owes
-ASK_TAIL = 256 * 1024    # bytes of events.log read for the asks: the log grows without bound, a day of denies is far under this
+ASK_AGE = 24 * 3600
+ASK_TAIL = 256 * 1024
 
 
 def pending_asks(repo):
@@ -1713,10 +1703,10 @@ def pending_asks(repo):
             fh.seek(max(0, size - ASK_TAIL))
             data = fh.read().decode('utf-8', 'replace')
     except FileNotFoundError:
-        return []  # no log, no denies; any other read error propagates as a fault (the tick shows hreg=?)
+        return []
     lines = data.split('\n')
     if size > ASK_TAIL:
-        lines = lines[1:]  # the first line of the tail is cut
+        lines = lines[1:]
     for l in lines:
         c = l.split('\t')
         if len(c) < 5 or c[1] not in ('deny', 'grant'):
@@ -1791,7 +1781,7 @@ def op_asks(a):
     hold-ask-chief for the route chief and hold-ask-operator for every other route. With --open-prs, an ask whose asker
     has no live worker and no open PR (asker_gone) is not printed: nobody is waiting on it."""
     repo = primary_of(a.repo)
-    kit = os.path.abspath(os.path.join(HERE, '..', '..', '..'))  # the checkout this holds.py runs from, whatever --repo names
+    kit = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
     try:
         kit = primary_of(kit)
     except RepoFault:
@@ -1829,7 +1819,7 @@ def op_summary(a):
             continue
         except OSError as e:
             sys.stderr.write('holds: cannot read %s: %s\n' % (d, e.strerror or e))
-            return 3  # an unreadable register is hreg=?, never a clean 0
+            return 3
         for n in names:
             if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
                 continue
@@ -1876,8 +1866,8 @@ def op_parse(a):
     return 0
 
 
-PR_STALE = 30 * 60       # a pr row not freshened by sync-prs for this long no longer holds a push
-CHECK_BUDGET = 15        # seconds a git-check run may spend judging holders; past it a holder reads unknown and passes
+PR_STALE = 30 * 60
+CHECK_BUDGET = 15
 BASE_RE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9._/-]*$')
 
 
@@ -1931,7 +1921,7 @@ def op_git_check(a):
         return 0
     branch = (git_text(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) or '').strip()
     if a.staged:
-        for n in ('rebase-merge', 'rebase-apply', 'MERGE_HEAD'):  # a replayed or merged-forward commit carries other workers' files
+        for n in ('rebase-merge', 'rebase-apply', 'MERGE_HEAD'):
             p = (git_text(['rev-parse', '--git-path', n], cwd) or '').strip()
             if p and os.path.exists(os.path.join(cwd, p)):
                 return 0
@@ -1981,12 +1971,19 @@ def narrow_context(a):
         raise Unavailable('bad base %r' % a.base)
     try:
         repo = primary_of(a.repo)
+        given = os.path.abspath(a.repo)
+        cwd = given if os.path.realpath(given) != os.path.realpath(repo) else os.getcwd()
+        if os.path.realpath(primary_of(cwd)) != os.path.realpath(repo):
+            raise Unavailable('worktree %s does not belong to %s' % (cwd, repo))
     except RepoFault as e:
         raise Unavailable(str(e))
-    cwd = os.getcwd()
-    if git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) is None:
+    base = (git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) or '').strip()
+    if not base:
         raise Unavailable('origin/%s is not fetched' % a.base)
-    files = git_names(['diff', 'origin/%s...HEAD' % a.base, '--name-only', '--no-renames', '-z'], cwd)
+    head = (git_text(['rev-parse', '--verify', '-q', 'HEAD'], cwd) or '').strip()
+    if not head or (a.expected_base and a.expected_base != base) or (a.expected_head and a.expected_head != head):
+        raise Unavailable('the branch base or head moved before narrowing')
+    files = git_names(['diff', '%s...%s' % (base, head), '--name-only', '--no-renames', '-z'], cwd)
     if files is None:
         raise Unavailable('the diff against origin/%s failed' % a.base)
     if not files:
@@ -1996,8 +1993,8 @@ def narrow_context(a):
     except OSError as e:
         raise Unavailable('cannot read the hold doc: %s' % (e.strerror or e))
     if not has_writes(text) and 'RESUME' in os.path.basename(a.doc):
-        text = fallback_text(Judge(repo), a.doc, a.key) or text  # a RESUME doc with no Writes line: the predecessor's
-    pairs = parse_text(text, repo)  # may be empty: the rival check and --apply still run, only the outside-writes line is lost
+        text = fallback_text(Judge(repo), a.doc, a.key) or text
+    pairs = parse_text(text, repo)
     branch = (git_text(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) or '').strip()
     return repo, files, pairs, text, branch
 
@@ -2030,7 +2027,7 @@ def rival_message(repo, judge, path, key, branch):
     if slug != '_abs' and rel in exempt_set():
         return None
     if len(escape(rel).encode('utf-8')) > MAX_NAME:
-        fault('path name over %d bytes' % MAX_NAME, rel, key)  # no row can exist for it: it passes, as claim_one lets it
+        fault('path name over %d bytes' % MAX_NAME, rel, key)
         return None
     row = os.path.join(slug_dir(repo, slug), escape(rel))
     st, fields = read_row(row)
@@ -2072,7 +2069,8 @@ def retag_row(repo, rel, key, label, doc, pr):
         if st == 'err':
             fault('row unreadable: %s' % (getattr(f, 'strerror', None) or f), rel, key)
             return False
-        if st != 'ok' or f[0] != key or f[4] not in ('', pr):
+        same_sync_pr = (st == 'ok' and f[3] == 'pr' and f[2] == '' and f[4] == pr and f[0] in (key, 'PR-' + pr))
+        if st != 'ok' or (not same_sync_pr and (f[0] != key or f[4] not in ('', pr) or (doc and f[2] not in ('', os.path.abspath(doc))))):
             return True
         new = [key, label, doc, 'claim' if f[3] == 'claim' else 'pr', pr]
         if f == new:
@@ -2095,9 +2093,30 @@ def retag_row(repo, rel, key, label, doc, pr):
         dir_unlock(lock)
 
 
-def free_unchanged(repo, key, keep):
-    """Remove the key's rows with no PR number whose file the PR does not change (rename-compare, under the directory lock)."""
+def registered_rows(repo, names, key, doc, pr):
+    """Verify the complete non-exempt changed-row set in one register lock, without network calls."""
+    if not names:
+        return True
     d = slug_dir(repo)
+    lock = dir_lock(d)
+    if lock is None:
+        fault('register lock not free', '', key)
+        return False
+    try:
+        for n in sorted(names):
+            st, row = read_row(os.path.join(d, n))
+            if st != 'ok' or row[0] != key or row[2] != doc or row[3] not in ('pr', 'claim') or row[4] != pr:
+                fault('incomplete PR registration', unescape(n), key)
+                return False
+        return True
+    finally:
+        dir_unlock(lock)
+
+
+def free_unchanged(repo, key, keep, doc):
+    """Remove unchanged unnumbered rows for this doc, never another worker's or PR's rows."""
+    d = slug_dir(repo)
+    want = os.path.abspath(doc) if doc else ''
     try:
         names = sorted(os.listdir(d))
     except FileNotFoundError:
@@ -2110,7 +2129,7 @@ def free_unchanged(repo, key, keep):
             continue
         full = os.path.join(d, n)
         st, f = read_row(full)
-        if st != 'ok' or f[0] != key or f[4] != '':
+        if st != 'ok' or f[0] != key or f[4] != '' or (want and f[2] not in ('', want)):
             continue
         try:
             mtime = os.path.getmtime(full)
@@ -2122,10 +2141,14 @@ def free_unchanged(repo, key, keep):
 
 def op_narrow(a):
     """--check: print `outside-writes: <files>`, `none` or `unavailable (<reason>)`; exit 1 (the holder on stderr) when a PR file
-    is held by a live rival with no grant. It makes no row. --apply: the PR's files become the key's rows (source pr, a claim
-    stays claim, each with the doc, label and PR number); the key's other rows with no PR number are freed, except for a doc
-    with a Series line or after a fault. Every fault exits 0 and never fails the PR; a fault on one file stops the freeing but
-    can leave the rows already made for the other files."""
+    is held by a live rival with no grant. It makes no row. --apply/--pr-park: the PR's files become the key's rows (source pr,
+    a claim stays claim, each with the doc, label and PR number). --apply frees other unnumbered rows for this doc only after
+    complete registration, except for a Series doc. --pr-park retains broader holds and emits PR-PARK-REGISTERED only once
+    all non-exempt diff paths have this doc's PR rows. A registration fault may leave the rows already made but frees nothing."""
+    park_mode = a.pr_park
+    if park_mode and (not re.fullmatch(r'[1-9][0-9]*', a.pr) or not a.expected_base or not a.expected_head):
+        sys.stderr.write('holds: narrow --pr-park needs --pr N, --expected-base and --expected-head\n')
+        return 2
     try:
         repo, files, pairs, text, branch = narrow_context(a)
     except Unavailable as e:
@@ -2161,25 +2184,37 @@ def op_narrow(a):
         return 0
     if bypass:
         return 0
-    if not a.pr.isdigit():
+    pr = a.pr
+    if not pr.isdigit():
         sys.stderr.write('holds: narrow --apply needs --pr N\n')
         return 2
     judge = Judge(repo, time.time() + CHECK_BUDGET)
     keep = set()
+    required = set()
     faulted = False  # a file the PR changes that could not be registered: nothing is freed, so no hold is lost to a fault
+    exempt = exempt_set()
     for f in files:
         norm = normalize(repo, f)
         if norm is None or norm[0] == '_abs':
+            faulted = True
             continue
         rel = norm[1]
         keep.add(escape(rel))
+        if rel in exempt:
+            continue
+        required.add(escape(rel))
         st, row = read_row(os.path.join(slug_dir(repo), escape(rel)))
-        if st == 'ok' and row[0] == a.key:
-            faulted = not retag_row(repo, rel, a.key, a.label, a.doc, a.pr) or faulted
+        if st == 'ok' and (row[0] == a.key or (row[3] == 'pr' and row[2] == '' and row[4] == pr and row[0] == 'PR-' + pr)):
+            faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         else:
-            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', a.pr) == 'fault' or faulted
-    if not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
-        free_unchanged(repo, a.key, keep)
+            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) not in ('claimed', 'own') or faulted
+    if faulted or any(l.startswith(SERIES_LEAD) for l in text.splitlines()) or not registered_rows(repo, required, a.key, a.doc, pr):
+        return 0
+    if park_mode:
+        if required:
+            print('PR-PARK-REGISTERED %s' % pr)
+    else:
+        free_unchanged(repo, a.key, keep, a.doc)
     return 0
 
 
@@ -2256,12 +2291,15 @@ def build_parser():
     g = sp.add_mutually_exclusive_group(required=True)
     g.add_argument('--staged', action='store_true', help='the staged files (the commit hook)')
     g.add_argument('--push', action='store_true', help='the files the branch adds over its base (the push hook)')
-    sp = add('narrow', op_narrow, help='a PR open: --check names the files outside Writes and refuses a rival\'s file; --apply makes the PR\'s files the key\'s rows')
+    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park makes the PR\'s files the key\'s rows')
     g = sp.add_mutually_exclusive_group(required=True)
     g.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
-    g.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered rows are freed')
+    g.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of this doc\'s unnumbered rows are freed')
+    g.add_argument('--pr-park', action='store_true', help='register holds for origin/<base>...HEAD without freeing broader holds; acknowledge complete registration for parking')
     for o in ('--key', '--repo', '--doc', '--base'):
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)
+    sp.add_argument('--expected-base', default='', help='refuse narrowing if the resolved base differs from this commit')
+    sp.add_argument('--expected-head', default='', help='refuse narrowing if the resolved head differs from this commit')
     sp.add_argument('--label', default='')
     sp.add_argument('--pr', default='', help='the PR number (--apply)')
     sp = add('asks', op_asks, help='TSV key path holder command: pending trust-path asks with the paste-ready grant')
@@ -2272,11 +2310,11 @@ def build_parser():
 
 def main(argv=None):
     try:
-        a = build_parser().parse_args(argv)  # inside the fault path: a type function (abs_doc) can raise too
+        a = build_parser().parse_args(argv)
         return a.fn(a)
     except BrokenPipeError:
         return 0
-    except Exception as e:  # a crash is a fault (2), never a refusal (1): callers pass on 2 and refuse on 1
+    except Exception as e:
         reason = str(e) if isinstance(e, RepoFault) else 'crash %s: %s' % (type(e).__name__, e)
         fault(reason)
         sys.stderr.write('holds: fault: %s\n' % reason)

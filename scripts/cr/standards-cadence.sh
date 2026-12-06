@@ -55,7 +55,6 @@ trap 'rm -f "$LADDER"' EXIT
 KNOWN_FINDINGS_FILE="$KF" CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/known-findings.sh" --ladder > "$LADDER" || { echo "standards-cadence.sh: known-findings.sh --ladder failed" >&2; exit 2; }
 
 OUT="$OUT_DIR/proposals-$TODAY.md"
-# /cr-tune step 4 writes the same name: never clobber a file this script did not write
 if [ -f "$OUT" ] && ! grep -q '^# CR standards proposals ' "$OUT"; then OUT="$OUT_DIR/proposals-$TODAY-standards.md"; fi
 if [ -f "$OUT" ] && ! grep -q '^# CR standards proposals ' "$OUT"; then echo "standards-cadence.sh: $OUT exists and is not a cadence file; move it aside" >&2; exit 2; fi
 KF="$KF" LEDGER="$LEDGER" LADDER="$LADDER" OUT="$OUT" OUT_DIR="$OUT_DIR" TODAY="$TODAY" SINCE="$SINCE" node -e '
@@ -105,7 +104,8 @@ for (const id of Object.keys(proposed)) {
   if (!inWin) continue;                       // not recurring in the window
   const p = proposed[id], t = targetOf(c, p);
   lines.push(`- [${id}] target: ${t} · move: ${p.retire ? "retire" : p.from + " -> " + p.to} · window_recurrences=${inWin}` +
-    (p.rec ? ` · recurrences=${p.rec} · branches=${p.br}` : "") + (p.host ? ` · host=${p.host}` : "") + ` · approval: ${approvalOf(t)}`);
+    (p.rec ? ` · recurrences=${p.rec} · branches=${p.br}` : "") + (p.host ? ` · host=${p.host}` : "") + ` · approval: ${approvalOf(t)}` +
+    (t === "lint or check" && c.kind !== "rebuttal" ? " · skill: correct" : ""));
   p.listed = true;
 }
 

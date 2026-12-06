@@ -1,10 +1,4 @@
 'use strict';
-// scripts/himmelctl/lib/contributor-profile.js: contributor-dev reporting for
-// `himmelctl install`. setup.sh remains the one
-// idempotent mutation primitive; this module only reads actual state after (or
-// before, for --dry-run) that primitive. It composes the existing manifest
-// probe engine, version-aware deps engine, and adopter profile's canonical
-// lane resolver rather than introducing parallel detection logic.
 
 const fs = require('fs');
 const path = require('path');
@@ -89,10 +83,6 @@ async function buildReport(opts) {
     laneProbe,
   }).filter((row) => row.selected);
 
-  // The lane resolver answers whether Hermes can be dispatched. A contributor
-  // also needs the upstream checkout that setup wires, so deepen that verdict
-  // with the manifest's existing provenance and runtime probes. Codex already
-  // gets the same richer readiness treatment through adopter-profile.js.
   const hermes = lanes.find((row) => row.id === 'hermes');
   const hermesCheckout = probesLib.runProbe(manifestItem(manifest, 'hermes-checkout'), ctx);
   const hermesRuntime = probesLib.runProbe(manifestItem(manifest, 'hermes-lanes'), ctx);
@@ -168,11 +158,6 @@ function reportLines(report, opts) {
     const guidance = laneGuidance(row);
     if (guidance) lines.push(guidance);
   }
-  // alwaysOn is asked universally now (the dev overlay is an
-  // orthogonal layer on top of a profile install, not its own flow). The
-  // universal epilogue (bin.js's printAdopterEpilogue, printed alongside this
-  // report on every run) already reports the honest hardening state, so this
-  // report no longer duplicates/shadows it with a hardcoded "not asked" line.
   lines.push(dryRun
     ? `  - would run the idempotent contributor setup primitive via ${derived}; NOTHING above was mutated`
     : '  - setup primitive completed; post-install probes above are authoritative');

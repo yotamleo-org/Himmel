@@ -5,7 +5,7 @@
 # the request, the first listed on a tie, none on no overlap) and a stub bank-preflight over a
 # fixture listing. No model call.
 set -uo pipefail
-export HIMMEL_BILLED_OK=1   # stub claude only; run.sh refuses a bare run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -27,7 +27,6 @@ for t in python3 node; do
     command -v "$t" >/dev/null 2>&1 || { echo "SKIP test-score: $t not on PATH"; exit 0; }
 done
 
-# --- the live listing and cases ---
 node "$LISTING" --json >"$TMP/live.json" 2>"$TMP/live.err"
 eq "listing: the live inventory renders" "$?" "0"
 eq "listing: owned skill, plugin skill, agent and MCP tool are listed" "$(python3 -c 'import json,sys
@@ -45,7 +44,6 @@ dry="$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --dry-run 2>&1)"
 eq "dry run: exits 0 with no billed opt-in" "$?" "0"
 has "dry run: lists an open case's request" "$dry" "o01 open   btw as we used more of code rabbit"
 first_sealed="$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["id"])' "$HERE/cases/sealed.jsonl")"
-# ids of the sealed cases whose request appears on stdin; --plant appends the first one first
 leaks() { python3 -c 'import json,sys
 cases = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
 text = sys.stdin.read() + (cases[0]["request"] if sys.argv[2:] == ["--plant"] else "")
@@ -57,7 +55,6 @@ eq "dry run: one line per case, each case once" "$(grep -oE '^[os][0-9]+ ' <<<"$
     "$(python3 -c 'import json,sys; [print(json.loads(l)["id"]) for f in sys.argv[1:] for l in open(f, encoding="utf-8") if l.strip()]' "$HERE/cases/open.jsonl" "$HERE/cases/sealed.jsonl" | sort)"
 eq "billed run: refused without HIMMEL_BILLED_OK" "$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --out "$TMP/x" >/dev/null 2>&1; echo $?)" "2"
 
-# --- fixture listing, cases, stub claude and stub preflight ---
 FIX="$TMP/fix"
 mkdir -p "$FIX/repo/.claude/agents" "$FIX/cases"
 skill() { mkdir -p "$FIX/repo/.claude/skills/$1"; printf -- '---\nname: %s\ndescription: %s\n---\nbody\n' "$1" "$2" >"$FIX/repo/.claude/skills/$1/SKILL.md"; }
@@ -68,7 +65,6 @@ skill tune-guitar "Tune guitar strings to pitch"
 printf -- '---\nname: fix-bike\ndescription: Repair a bicycle chain or a punctured tyre\n---\n' >"$FIX/repo/.claude/agents/fix-bike.md"
 printf '{"plugins": [], "mcp": {}, "external": "external.json"}\n' >"$FIX/inventory.json"
 printf '{"skills": [], "agents": [], "mcp": [{"name": "mcp__wx__forecast", "description": "Weather forecast for rain"}]}\n' >"$FIX/external.json"
-# Known scores. open: 16 exact, 2 near, 2 miss. sealed: 18 exact, 2 false.
 python3 -c 'import json,sys
 d = sys.argv[1]
 want = {
@@ -116,7 +112,6 @@ fix_sha() { cat "$FIX"/repo/.claude/skills/*/SKILL.md "$FIX"/repo/.claude/agents
 fix_before="$(fix_sha)"
 metric() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["metrics"][sys.argv[2]])' "$1" "$2"; }
 
-# --- the fake model's known scores ---
 bash "$RUN" --model haiku --out "$TMP/base" >"$TMP/base.log" 2>&1
 eq "run: the fixture sweep exits 0" "$?" "0"
 eq "run: one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "40"
@@ -144,7 +139,6 @@ r=[json.loads(l) for l in open(sys.argv[1])]
 print(len(r), r[0]["eval"], r[0]["model"], r[0]["cases"]["s19"], r[0]["ci_method"])' "$HIMMEL_EVAL_RUNS_LEDGER")" \
     "1 routing haiku {'exact': 0, 'false_pick': 1} wilson"
 
-# --- resume, config pinning, ceiling, bank refusal, errored calls ---
 : >"$TMP/calls.log"
 bash "$RUN" --model haiku --out "$TMP/base" --no-ledger >/dev/null 2>&1
 eq "resume: a finished run exits 0" "$?" "0"
@@ -181,7 +175,6 @@ eq "lock: an out another run holds is refused" "$(bash "$RUN" --model haiku --ou
 eq "lock: no call on a held out" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
 eq "lock: a finished run releases its out" "$(find "$TMP/base" -maxdepth 1 -name .lock | wc -l | tr -d ' ')" "0"
 
-# --- the seeded-broken control: water-plants given brew-coffee's trigger text ---
 bash "$RUN" --model haiku --out "$TMP/seeded" --seed-broken brew-coffee,water-plants --no-ledger >/dev/null 2>&1
 eq "control: the seeded sweep exits 0" "$?" "0"
 drop="$(python3 -c 'import json,sys
@@ -190,6 +183,63 @@ print(round((b - s) * 100))' "$TMP/base/results.json" "$TMP/seeded/results.json"
 eq "control: sealed accuracy drops 25 points" "$drop" "25"
 eq "control: the drop is at least 15 points" "$([ "$drop" -ge 15 ] && echo yes)" "yes"
 eq "control: the fixture description files are unchanged" "$(fix_sha)" "$fix_before"
+
+LR="$TMP/lr"
+mkdir -p "$LR/repo/.claude/skills/alpha" "$LR/repo/.claude/skills/beta" "$LR/repo/plugins/ghx/.claude-plugin" "$LR/repo/plugins/ghx/skills/gamma"
+printf -- '---\nname: alpha\ndescription: Alpha skill\n---\n' >"$LR/repo/.claude/skills/alpha/SKILL.md"
+printf -- '---\nname: beta\ndescription: Beta manual skill\ndisable-model-invocation: true\n---\n' >"$LR/repo/.claude/skills/beta/SKILL.md"
+printf '{"name": "ghx"}\n' >"$LR/repo/plugins/ghx/.claude-plugin/plugin.json"
+printf -- '---\nname: gamma\ndescription: Gamma root skill\n---\n' >"$LR/repo/plugins/ghx/skills/gamma/SKILL.md"
+printf '{"skills": [], "agents": [], "mcp": []}\n' >"$LR/external.json"
+printf '{"plugins": [], "mcp": {}, "external": "external.json"}\n' >"$LR/plain.json"
+printf '{"plugins": [], "mcp": {}, "external": "external.json", "roots": ["plugins/ghx"], "listed_only": true}\n' >"$LR/keys.json"
+keyed="$(node "$LISTING" --repo "$LR/repo" --inventory "$LR/keys.json" 2>&1)"
+hasnt "L1 listing: listed_only drops a disable-model-invocation entry" "$keyed" "- beta:"
+has "L1 listing: listed_only keeps a model-invocable entry" "$keyed" "- alpha: Alpha skill"
+has "L2 listing: a roots entry is scanned with its plugin prefix" "$keyed" "- ghx:gamma: Gamma root skill"
+eq "L3 control: an inventory with neither key renders the base bytes" "$(node "$LISTING" --repo "$LR/repo" --inventory "$LR/plain.json")" \
+    "$(printf '## Skills and commands (the Skill tool)\n- alpha: Alpha skill\n- beta: Beta manual skill\n\n## Agents (the Agent tool, subagent_type)\n\n\n## MCP tools\n')"
+
+TR="$TMP/tr"
+mkdir -p "$TR/cases" "$TR/out"
+printf '{"sha": "fixsha0123456789", "entries": [{"name": "alpha"}, {"name": "gamma"}, {"name": "delta"}]}\n' >"$TR/listing.json"
+python3 -c 'import json,os,sys
+d, out = sys.argv[1], sys.argv[2]
+plan = {"alpha": [("alpha", "alpha")] * 7 + [("alpha", "none")] * 2 + [("alpha", None)]
+                 + [("gamma", "alpha")] * 2 + [("gamma", "gamma")] * 3
+                 + [("none", "alpha")] + [("none", "none")] * 3 + [("none", "delta")],
+        "delta": [("delta", "delta")] * 10 + [("gamma", "gamma")] * 5 + [("none", "none")] * 5}
+fh = {h: open(os.path.join(d, h + ".jsonl"), "w") for h in ("open", "sealed")}
+for target, rows in plan.items():
+    for i, (expect, pick) in enumerate(rows, 1):
+        half = "open" if i % 2 else "sealed"
+        cid = "t-%s-%02d" % (target, i)
+        fh[half].write(json.dumps({"id": cid, "split": half, "request": "r", "context": "", "expect": expect,
+                                   "near": [], "source": "written", "target": target}) + "\n")
+        if pick is not None:
+            json.dump({"subtype": "success", "result": json.dumps({"pick": pick}), "total_cost_usd": 0.001},
+                      open(os.path.join(out, cid + ".json"), "w"))' "$TR/cases" "$TR/out"
+printf '0.005\n' >"$TR/out/errored-spend.log"
+trig="$(python3 "$SCORE" trigger --cases "$TR/cases" --listing "$TR/listing.json" --outputs "$TR/out" 2>&1)"
+eq "T: score.py trigger exits 0 on a linting case set" "$?" "0"
+has "T1 trigger: a target pick on a should case counts, over the scored should cases" "$trig" "alpha: trigger 7/9"
+has "T2 trigger: a target pick on a neighbour case is a false trigger" "$trig" "alpha: trigger 7/9 (0.78), false-trigger 3/10 (0.30), unscored 1"
+has "T3 trigger: another entry picked on a should-not case is not a false trigger" "$trig" "delta: trigger 10/10 (1.00), false-trigger 0/10 (0.00), unscored 0"
+has "T trigger: prints the run cost and the listing sha" "$trig" "cost_usd 0.0440, listing fixsha0123456789"
+hasnt "T trigger: prints no per-case row" "$trig" "t-alpha-"
+eq "T trigger: writes no ledger row" "$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER" | tr -d ' ')" "1"
+sed -i.bak 's/"expect": "gamma"/"expect": "unlisted"/' "$TR/cases/open.jsonl"
+bad="$(python3 "$SCORE" trigger --cases "$TR/cases" --listing "$TR/listing.json" --outputs "$TR/out" 2>&1)"
+eq "T trigger: a non-linting case set exits 2" "$?" "2"
+eq "T trigger: a non-linting case set prints only that the cases do not lint" "$bad" "score.py trigger: the cases do not lint"
+mv "$TR/cases/open.jsonl.bak" "$TR/cases/open.jsonl"
+node "$LISTING" --inventory "$HERE/trigger/inventory.json" --json >"$TMP/trigger-live.json"
+mkdir -p "$TMP/no-outputs"
+eq "T trigger: with no --cases it scores trigger/cases, which lint against the trigger listing" \
+    "$(python3 "$SCORE" trigger --listing "$TMP/trigger-live.json" --outputs "$TMP/no-outputs" >/dev/null 2>&1; echo $?)" "0"
+eq "T lint: the restored case set lints" "$(python3 "$SCORE" lint --cases "$TR/cases" --listing "$TR/listing.json" >/dev/null 2>&1; echo $?)" "0"
+sed -i.bak 's/"target": "delta"/"target": "unlisted"/' "$TR/cases/sealed.jsonl"
+eq "T lint: a target that is not a listed name does not lint" "$(python3 "$SCORE" lint --cases "$TR/cases" --listing "$TR/listing.json" >/dev/null 2>&1; echo $?)" "1"
 
 echo "test-score: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

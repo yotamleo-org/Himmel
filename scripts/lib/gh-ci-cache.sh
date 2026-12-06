@@ -43,17 +43,10 @@
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/gh-graphql-budget.sh"
 
-# every read below rides the second, read-only token (gh-read.sh) so a
-# spent main token does not stop a CI watch; a refused or missing read token falls
-# back to the main one inside the router. Sourced only when the caller has not
-# (check-ci.sh already did: a second source would reset its loaded token).
 # shellcheck source=scripts/lib/gh-read.sh
 # shellcheck disable=SC1091
 declare -F gh_read >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/gh-read.sh"
-# the executed form, for calls behind `timeout` (_cic_run_command), which cannot run a function
 _CIC_GHR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh-read.sh"
-# stderr is this file's error channel (any text there fails the read), so the router's
-# one-line warning stays off it.
 _cic_gh_read() { GH_READ_QUIET=1 gh_read "$@"; }
 
 CIC_ROWS=""
@@ -67,11 +60,8 @@ CIC_HIT_RC=0
 CIC_RUN_ID=""
 CIC_PR_REPO=""
 CIC_REST_DATA=""
-# Caller distinguishes a bounded read timeout after pending from unreadable IO.
 export CIC_DEADLINE_HIT=0
 
-# Run snapshots share the same TTL, lock and atomic-write machinery as PRs,
-# but are REST/core reads keyed by repository + run id (not by selected job).
 cic_init_run() {
     local dir repo key
     CIC_RUN_ID="$1"
@@ -95,8 +85,6 @@ cic_init_run() {
     return 0
 }
 
-# Bound even a stalled gh call; run mode refuses a missing timeout rather than
-# silently making --max-wait unbounded. The watcher resolves timeout-bin once.
 _cic_run_command() {
     local left
     if [ "${CIC_DEADLINE:-0}" -gt 0 ]; then
@@ -118,8 +106,6 @@ _cic_fetch_run_raw() {
         CIC_ERR="${CIC_ERR:-gh run view exited $rc}"
         return 1
     fi
-    # Validate the whole read before deriving buckets. Unknown states and
-    # incomplete completed rows must never become vacuous success.
     CIC_ROWS=$(printf '%s\n' "$raw" | jq -er --argjson id "$CIC_RUN_ID" '
         def status_ok: . == "completed" or . == "queued" or . == "in_progress"
             or . == "waiting" or . == "pending" or . == "requested";
@@ -149,7 +135,7 @@ cic_now() {
     if [ -n "${CIC_CLOCK_FILE:-}" ] && [ -f "$CIC_CLOCK_FILE" ]; then cat "$CIC_CLOCK_FILE"; else date +%s; fi
 }
 
-_cic_gh() {   # _cic_gh <gh pr subcommand> args… — appends the selector when set
+_cic_gh() {
     local sub="$1"; shift
     if [ -n "$CIC_SELECTOR" ]; then _cic_gh_read pr "$sub" "$CIC_SELECTOR" "$@"; else _cic_gh_read pr "$sub" "$@"; fi
 }
@@ -178,7 +164,6 @@ cic_init() {
         */*) ;;
         *) CIC_PR_REPO="" ;;
     esac
-    # A URL selector may point at a repository other than origin.
     case "$CIC_SELECTOR" in
         https://github.com/*/pull/*) CIC_PR_REPO="${CIC_SELECTOR#https://github.com/}"; CIC_PR_REPO="${CIC_PR_REPO%/pull/*}" ;;
     esac
@@ -188,10 +173,6 @@ cic_init() {
     return 0
 }
 
-# _cic_read <ttl> — a valid entry sets CIC_ROWS (CIC_HIT_RC is always 0: only
-# successful fetches are ever cached) and returns 0; rc 1 = miss.
-# Valid: same head as the bound one, and younger than <ttl>. A future-dated entry
-# (clock skew) is a miss.
 _cic_read() {
     local ttl="$1" line ts head rc now age
     [ -f "$CIC_FILE" ] || return 1
@@ -211,8 +192,6 @@ EOF
     return 0
 }
 
-# _cic_write — tmp-then-mv, so a reader never sees half an entry. A failed write
-# (ENOSPC) is never promoted: a truncated row set could read as green.
 _cic_write() {
     local tmp="$CIC_FILE.$$.tmp"
     if [ -z "$CIC_RUN_ID" ] && [ -n "$CIC_REST_DATA" ]; then
@@ -228,17 +207,14 @@ _cic_write() {
     else
         rm -f "$tmp" 2>/dev/null
     fi
-    # Opportunistic prune: another PR's entry untouched for a day is dead.
     find "$(dirname "$CIC_FILE")" -maxdepth 1 -name 'pr-*' -mtime +1 -exec rm -rf {} + 2>/dev/null || true
 }
 
-# cic_unlock — idempotent; also the helper's TERM/EXIT path.
 cic_unlock() {
     if [ "$CIC_HELD" = 1 ]; then rm -rf "$CIC_LOCK" 2>/dev/null; CIC_HELD=0; fi
     return 0
 }
 
-# _cic_lock — 0 = held, 1 = gave up waiting (caller fetches directly, uncached).
 _cic_lock() {
     local waited=0 notime=0 max t now
     max="${CHECK_CI_LOCK_WAIT:-30}"
@@ -247,9 +223,6 @@ _cic_lock() {
     # prim-ok: held across later calls until cic_unlock (TERM/EXIT path), bounded by CHECK_CI_LOCK_WAIT and CIC_DEADLINE with a 60 s age-based break.
     while ! mkdir "$CIC_LOCK" 2>/dev/null; do
         t=$(cat "$CIC_LOCK/t" 2>/dev/null); now=$(cic_now)
-        # A lock older than 60 s belongs to a fetch that died: break it.
-        # One that never got its timestamp (the holder died between the mkdir and
-        # the write, microseconds apart) is dead after 5 s.
         case "$t" in
             ''|*[!0-9]*) notime=$((notime + 1)); [ "$notime" -lt 25 ] || rm -rf "$CIC_LOCK" 2>/dev/null ;;
             *) notime=0; [ $((now - t)) -le 60 ] || rm -rf "$CIC_LOCK" 2>/dev/null ;;
@@ -264,10 +237,6 @@ _cic_lock() {
     return 0
 }
 
-# _cic_fetch_raw — ONE `gh pr checks --json` call. rc 0 = rows (possibly none),
-# 1 = error text in CIC_ERR. gh's own exit status 1 / 8 is ignored (it encodes the
-# rollup); the presence of rows / stderr decides, and a status above 8 with neither
-# is a death, not "no checks".
 _cic_fetch_raw() {
     local ef grc
     ef=$(mktemp "${TMPDIR:-/tmp}/cic-err.XXXXXX") || { CIC_ERR="mktemp failed"; CIC_ROWS=""; return 1; }
@@ -275,15 +244,11 @@ _cic_fetch_raw() {
     CIC_ERR=$(tr '\n' ' ' < "$ef" | sed 's/ *$//')
     rm -f "$ef"
     if [ -n "$CIC_ERR" ]; then CIC_ROWS=""; return 1; fi
-    # gh's own 1 / 8 encode red/pending, not unreadable. A killed/crashed
-    # process is unreadable even if it printed some rows before dying.
     if [ "$grc" -gt 8 ]; then CIC_ERR="gh pr checks exited $grc"; CIC_ROWS=""; return 1; fi
     if [ -n "$CIC_ROWS" ]; then return 0; fi
     return 0
 }
 
-# Conditional responses are stored beside the rows, tagged by the immutable
-# commit and repository. Promote both endpoints only after a complete read.
 _cic_rest_endpoint() {
     local kind="$1" endpoint="$2" old etag response headers code body ef rc
     old=$(printf '%s\n' "$CIC_REST_DATA" | jq -c --arg k "$kind" '.[$k] // {}' 2>/dev/null)
@@ -293,8 +258,6 @@ _cic_rest_endpoint() {
     [ -z "$etag" ] || set -- "$@" -H "If-None-Match: $etag"
     response=$("$@" 2>"$ef"); rc=$?
     CIC_ERR=$(tr '\n' ' ' < "$ef"); rm -f "$ef"
-    # gh versions may return non-zero on 304. Accept only an explicit 304
-    # paired with a previously validated endpoint payload at this head.
     response=$(printf '%s\n' "$response" | tr -d '\r')
     headers=$(printf '%s\n' "$response" | sed '/^$/q')
     code=$(printf '%s\n' "$headers" | awk 'NR == 1 {print $2}')
@@ -310,10 +273,6 @@ _cic_rest_endpoint() {
             etag=$(printf '%s\n' "$headers" | awk 'tolower($1) == "etag:" {sub(/^[^:]*: */, ""); print; exit}') ;;
         *) CIC_ERR="${CIC_ERR:-unreadable REST $kind response}"; return 1 ;;
     esac
-    # Combined status and latest check-runs each have a 100-row ceiling.
-    # Larger sets use gh's paginated GraphQL rollup, never a partial green.
-    # The body rides on stdin, not argv: a check-runs page over 128 KB exceeds
-    # MAX_ARG_STRLEN and `--argjson` fails the exec before jq runs.
     CIC_REST_DATA=$(printf '%s\n%s\n' "$CIC_REST_DATA" "$body" | jq -sc --arg k "$kind" --arg etag "$etag" 'if length != 2 then error("body") else .[0][$k] = {etag:$etag,body:.[1]} | .[0] end' 2>/dev/null) || { CIC_ERR="malformed REST $kind JSON"; return 1; }
 }
 
@@ -325,11 +284,6 @@ _cic_fetch_rest() {
     fi
     _cic_rest_endpoint checks "repos/$CIC_PR_REPO/commits/$CIC_HEAD/check-runs?per_page=100&filter=latest" || return 1
     _cic_rest_endpoint status "repos/$CIC_PR_REPO/commits/$CIC_HEAD/status?per_page=100" || return 1
-    # filter=latest is per check suite, so the newest run of a name is only a
-    # rerun when it shares the event and workflow of the older one: a
-    # workflow_dispatch run at the same sha skips the PR-only gates, and another
-    # workflow may define the same check name; neither supersedes a failure.
-    # The suite-to-event-and-workflow map is read only when one name+app spans several suites.
     need=$(printf '%s\n' "$CIC_REST_DATA" | jq -r '
         [.checks.body.check_runs | group_by([.name, (.app.id // "" | tostring)])[] |
             select(([.[].check_suite.id // "" | tostring] | unique | length) > 1)] | if length > 0 then "1" else "0" end' 2>/dev/null) || need=0
@@ -370,9 +324,6 @@ _cic_fetch_rest() {
     return 0
 }
 
-# At most one rotation per snapshot. Low budgets rotate before any paid read;
-# endpoint failure rotates once too. If both budgets are low, use the existing
-# bounded reset/backoff path instead of introducing another sleeper.
 _cic_fetch_pr() {
     local budget floor="${CHECK_CI_API_FLOOR:-300}" core=5000 gql=5000 core_reset gql_reset first second rc error
     CIC_REST_DATA=''
@@ -410,9 +361,6 @@ EOF
 
 _cic_is_rl() { ghb_is_rate_limited "${1:-}"; }
 
-# _cic_budget_wait <force> — read the free rate_limit endpoint; when the
-# graphql bucket is under the floor (or <force>=1 after a rate-limit error), sleep until the reset.
-# rc 0 = fine / waited, 2 = the reset is beyond CIC_MAX_WAIT (nothing slept).
 _cic_budget_wait() {
     local force="${1:-0}" floor="${CHECK_CI_API_FLOOR:-300}" jmax="${GH_BUDGET_JITTER_MAX:-15}"
     local out core_rem core_reset gql_rem gql_reset reset now wait_s jitter human max="${CIC_MAX_WAIT:-0}"
@@ -431,8 +379,6 @@ _cic_budget_wait() {
             rc=$?; if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "${CIC_DEADLINE:-0}" -gt 0 ] && [ "$SECONDS" -ge "$CIC_DEADLINE" ]; }; then CIC_DEADLINE_HIT=1; fi
             CIC_ERR="cannot read REST core budget: $out"; return 2
         }
-        # The request itself consumes the deadline. Recompute BEFORE deciding
-        # whether the reset and jitter fit, not just before issuing the read.
         if [ "${CIC_DEADLINE:-0}" -gt 0 ]; then
             max=$((CIC_DEADLINE - SECONDS))
             if [ "$max" -le 0 ]; then CIC_ERR="run budget deadline exhausted"; CIC_DEADLINE_HIT=1; return 2; fi
@@ -454,19 +400,16 @@ _cic_budget_wait() {
         gql_rem="$GHB_REMAINING"; gql_reset="${GHB_RESET:-$gql_reset}"
     fi
     reset=0
-    # PR checks spend GraphQL; gh run view spends REST/core. Never wait on
-    # the unused bucket (run mode does not rotate PR reads to REST).
     rem="$gql_rem"; bucket_reset="$gql_reset"
     if [ -n "$CIC_RUN_ID" ]; then bucket=core; rem="$core_rem"; bucket_reset="$core_reset"; fi
     if [ "$rem" -lt "$floor" ] && [ "$bucket_reset" -gt "$reset" ]; then reset=$bucket_reset; fi
     if [ "$reset" -eq 0 ]; then
         [ "$force" = 1 ] || return 0
-        reset=$((now + 60))          # a 403 while the counters look healthy: back off a minute
+        reset=$((now + 60))
     fi
     wait_s=$((reset - now + 2))
     [ "$wait_s" -lt 2 ] && wait_s=2
     human=$(date -u -d "@$reset" +%H:%M:%SZ 2>/dev/null || date -u -r "$reset" +%H:%M:%SZ 2>/dev/null || echo "epoch $reset")
-    # No exhausted bucket is spent when its reset exceeds the remaining bound.
     if [ "$max" -gt 0 ] && [ "$wait_s" -gt "$max" ]; then
         CIC_ERR="GitHub API budget low ($bucket=$rem, floor=$floor), resets at $human (in ${wait_s}s) — longer than the ${max}s bound; not waiting"
         echo "check-ci: $CIC_ERR" >&"${CIC_NOTICE_FD:-2}"
@@ -481,7 +424,6 @@ _cic_budget_wait() {
     return 0
 }
 
-# cic_get <ttl_s> — see the header.
 cic_get() {
     local ttl="${1:-60}" rl_tries=0 brc rc head_after locked left
     CIC_ROWS=""; CIC_ERR=""; CIC_DEADLINE_HIT=0
@@ -499,7 +441,6 @@ cic_get() {
         locked=0
         if _cic_lock; then
             locked=1
-            # The waiter that lost the race finds the winner's entry now.
             if _cic_read "$ttl"; then cic_unlock; return "$CIC_HIT_RC"; fi
         fi
         if [ -n "$CIC_RUN_ID" ]; then _cic_fetch_run_raw; else _cic_fetch_pr; fi
@@ -513,10 +454,6 @@ cic_get() {
         fi
         if [ "$locked" -eq 1 ]; then
             if [ -n "$CIC_RUN_ID" ] || [ -n "$CIC_REST_DATA" ]; then head_after="$CIC_HEAD"; else head_after=$(_cic_head_now) || head_after=""; fi
-            # Cache only what is provably the bound head's: a push mid-fetch
-            # leaves the rows ambiguous, so they are returned but never stored.
-            # An error is never cached: one waiter's failure (a network blip, a bad token)
-            # must not become another waiter's exit 2.
             if [ "$head_after" = "$CIC_HEAD" ] && [ "$rc" -eq 0 ]; then _cic_write; fi
             cic_unlock
         fi

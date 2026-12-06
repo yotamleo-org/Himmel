@@ -4,10 +4,9 @@
 > The model names below (Haiku, Sonnet, Opus, Fable) name LANES this operator can
 > dispatch work to — they do not describe you, and a Claude-family fact stated
 > here (effort equivalences, quota posture) is not a fact about your own model.
-> Route only to what `/lanes` lists on this machine. `AGENTS.md` is debranded for
-> non-Claude harnesses (`scripts/agents-md/debrand.json`); this file is reference
-> detail linked from it and is deliberately NOT rewritten, so the orientation is
-> stated here instead.
+> Route only to what `/lanes` lists on this machine.
+
+When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own bank reads open; builds stay on Claude (decision 1618).
 
 Reference detail for the delegation policy. The **directives** (name an explicit
 model, raise effort before tier, the env-capped spawn depth + concurrency,
@@ -180,7 +179,7 @@ can inherit into the child.
 | Lane | Best for | Effort / notes |
 |---|---|---|
 | Haiku 5.5 | bulk mechanical; scoped read-only verification/extraction; mechanical edits that end in a real check (never delegates further) | low for bulk; `medium` (the model default; override the lane's `low`) once a brief has more than a couple of steps — see [Haiku 5.5](#haiku-55) |
-| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; an explicit `CLAUDE_CODE_EFFORT_LEVEL` in the launching shell overrides it — e.g. `CLAUDE_CODE_EFFORT_LEVEL=high` for a multi-step or guard-grade worker); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
+| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; a `WORKER_SESSION_EFFORT` from the brief's `effort` field, which the launch script exports, overrides it (the Effort exception line is written only for Opus and Fable) — e.g. `WORKER_SESSION_EFFORT=high` for a multi-step or guard-grade worker; a `CLAUDE_CODE_EFFORT_LEVEL` inherited from the launching shell is ignored); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
 | Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 | Fable 5.2 | judgment, taste — hardest calls; escalation target; major refactors, migrations, architecture, long unattended runs | scale to the item (operator 2026-07-08, un-capped): medium default; high for substantial judgment work — not just the hardest; xhigh for the hardest. Anthropic starts Fable 5.2 at `high`; the lane stays `medium` until our own re-sweep — see [Fable 5.2](#fable-52) |
 
@@ -188,9 +187,13 @@ can inherit into the child.
 
 The lane list (`scripts/lanes/lanes.json`) decides which model of each provider fills each class on each chain: a model carries `model_class`, `chains`, `efforts` and `evidence`, and a lane carries its `provider` and, where its effort knob has another name, an `effort_map`. The router chain table (`scripts/lanes/routing-table.json`) decides which lanes serve a chain and in what order. `node scripts/lanes/route.mjs table --lint` fails when the two disagree, and when a ranked model has no evidence or no chain.
 
-`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. A lane with no ranked model for a class is skipped by an automatic route, and a caller that names such a lane is refused with the ticket that measures it. A neighbouring class is never used. An unranked model runs only when its lane is named, and the route and the cost page record it as unranked. An effort a model does not accept is clamped down, never up, and the route says so. The relay (rule W9) resolves on the `impl` chain, where Haiku is the leaf model.
+`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. Unflagged `route.mjs ask` keeps `native` (or `parent` on `helper`) first and falls back on `think` when the native bank reads spent. When a caller pins `--lane` or `--provider`, the router resolves strictly within that lane or provider using each model's effort-qualified `class_efforts` and task-kind bounds, refusing (`no-model-for-class` or `bank-spent`) rather than silently downgrading class, effort or provider. An unranked model runs only when its `named_only` lane and model are named, and the route and the cost page record it as unranked. An effort above a model's ceiling for a class is clamped down, never below the class floor. The relay (rule W9) resolves on the `impl` chain, where Haiku, Luna and Hydrogen (`low`) fill `leaf`.
 
-The Gemini models are ranked on the `think` chain only. The limit comes from the router chain table, which lists `antigravity-t3` on `think` alone, and from the operator ruling of 2026-08-19 that keeps implementation on native Claude subagents. Decision 1328 supplies the class each Gemini model fills, nothing more.
+**Capability floor vs. Himmel role qualification.** Presence in a provider catalog is distinct from router eligibility, and a router capability floor is distinct from live Himmel role-eval qualification. The `class_efforts` floors below combine external benchmark comparisons (Decision 1328), vendor effort/price structure, and task-kind bounds (`gpt-6.1-terra` restricted to `ui-implement`/`browser-check`; `gemini-4-hydrogen` excluded from open-ended `build`, critics, `judge` and `chief*`).
+Live Himmel task-set qualification (`scripts/eval/lane-quality/run.sh`, CBS critic scoring, and native judge transcript verification in `scripts/lib/verify-judge-route.mjs`) remains tracked separately per lane.
+Native Claude is the default unflagged route. An explicit `--exclude-family` can select an independent judge. A signed native `GO` still binds the route, head and writer session to a native launch and a qualifying Claude transcript.
+
+Decision 1802 permits a `top` chief. While the chief split is pending, coordination defaults to `deep` and accepts an explicitly selected `standard` model at qualifying effort. Judgement and operator work require at least `deep`.
 
 This table is generated by `node scripts/lanes/resolve.mjs --class-table`; edit the lane list, not the table.
 
@@ -198,36 +201,38 @@ This table is generated by `node scripts/lanes/resolve.mjs --class-table`; edit 
 | Class | Provider | Lane | Model | Chains | Efforts | Evidence |
 |---|---|---|---|---|---|---|
 | leaf | anthropic | haiku | claude-haiku-5-5 | helper, impl | low, medium | docs/internals/lane-calibration.md#haiku-55 |
+| leaf | openai-codex | claudex | gpt-6-luna | impl, helper | low, medium | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| leaf | google-antigravity | antigravity-t3 | gemini-4-hydrogen (scoped) | impl, think, helper | low, medium | decision 1328 |
+| leaf | openai-codex | codex-t3 | gpt-6-luna | impl, helper | low, medium | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 | standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
-| standard | google-antigravity | antigravity-t3 | gemini-4-hydrogen | think | low, medium, high, xhigh | decision 1328 |
+| standard | openai-codex | claudex | gpt-6.2-sol | impl, think, chief, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| standard | openai-codex | claudex | gpt-6.1-terra (only: ui-implement, browser-check) | impl, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| standard | google-antigravity | antigravity-t3 | gemini-4-neon | impl, think, chief, helper | medium, high | decision 1328 |
+| standard | google-antigravity | antigravity-t3 | gemini-4-hydrogen (scoped) | impl, think, helper | medium, high, xhigh | decision 1328 |
+| standard | openai-codex | codex-t3 | gpt-6.2-sol | impl, think, chief, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| standard | openai-codex | codex-t3 | gpt-6.1-terra (only: ui-implement, browser-check) | impl, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 | deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
-| deep | google-antigravity | antigravity-t3 | gemini-4-neon | think | low, medium, high, xhigh | decision 1328 |
-| deep | google-antigravity | antigravity-t3 | gemini-4-carbon | think | low, medium, high | decision 1328 |
+| deep | openai-codex | claudex | gpt-6.2-sol | impl, think, chief, helper | high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| deep | google-antigravity | antigravity-t3 | gemini-4-neon | impl, think, chief, helper | high, xhigh | decision 1328 |
+| deep | google-antigravity | antigravity-t3 | gemini-4-carbon | impl, think, chief, helper | medium, high | decision 1328 |
+| deep | openai-codex | codex-t3 | gpt-6.2-sol | impl, think, chief, helper | high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 | top | anthropic | fable | claude-fable-5-2 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+| top | openai-codex | claudex | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| top | google-antigravity | antigravity-t3 | gemini-4-carbon | impl, think, chief, helper | high | decision 1328 |
+| top | openai-codex | codex-t3 | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 
-Unranked models run only when a caller names their lane, and the route records them as unranked:
+Models awaiting qualification are listed below. An unranked model is eligible only when the chain lists its lane in `named_only` and the caller names both lane and model.
 
 | Lane | Model | Measured by |
 |---|---|---|
-| claudex | gpt-6.2-sol | ticket 4940 |
-| claudex | gpt-6.2-astra | ticket 4940 |
 | claudex | gpt-6.1-sol | ticket 4940 |
-| claudex | gpt-6.1-terra | ticket 4940 |
 | claudex | gpt-6-sol | ticket 4940 |
 | claudex | gpt-6-astra | ticket 4940 |
-| claudex | gpt-6-luna | ticket 4940 |
-| claudex | gpt-5.6-sol | ticket 4940 |
-| claudex | gpt-5.6-terra | ticket 4940 |
-| claudex | gpt-5.6-luna | ticket 4940 |
-| antigravity-t3 | gemini-4-argon | ticket 11231 |
-| antigravity-t3 | gemini-3.8-flash | ticket 11231 |
-| codex-t3 | gpt-6.2-sol | ticket 4940 |
-| codex-t3 | gpt-6.2-astra | ticket 4940 |
+| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
+| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 | codex-t3 | gpt-6.1-sol | ticket 4940 |
-| codex-t3 | gpt-6.1-terra | ticket 4940 |
 | codex-t3 | gpt-6-sol | ticket 4940 |
 | codex-t3 | gpt-6-astra | ticket 4940 |
-| codex-t3 | gpt-6-luna | ticket 4940 |
 <!-- class-table:end -->
 
 #### No Opus high by default (operator decision 1777)
@@ -492,9 +497,10 @@ rows below use. `claudex` is the exception: a live implementation lane with no
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
 | `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
 | `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000 as the dispatcher’s effective window unless overridden | codex | calibrated |
-| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | `gemini-4-neon` and `gemini-4-argon` have separate quota pools; reset windows unmeasured | `gemini-4-carbon` and `gemini-4-neon` = `tier: opus`, `gemini-4-hydrogen` = `tier: sonnet`; tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); Argon/3.8-flash unranked until measured; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
-| `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | not calibrated apart from antigravity-t3 |
-| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` or `gpt-6.2-astra`, explicit per-thread effort | unverified/varies | codex, weekly subscription | guarded T3 thread; no headless dispatch recipe; model selection is an operator ruling |
+| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-4-hydrogen` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+| `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
+| `antigravity-t3-creative` — Antigravity T3 creative thread (T3 instance `antigravity_creative`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
+| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
 | `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-bank chores on non-vault corpora |
@@ -535,26 +541,30 @@ Google also links a
 on prompting and multi-agent patterns. It renders only in a browser, so it is
 not folded in yet.
 
-**Claude tiers (Decision 1328): Carbon = Opus, Neon = Opus, Hydrogen = Sonnet.**
-Argon and 3.8 Flash stay unranked. The mapping says which Claude tier's work a
-Gemini model fits. It does not make Gemini an implementation lane: ruling 34
-keeps implementation on Claude tiers until the operator rules otherwise.
+**Role-capability classes (Decision 1328): Carbon = `deep` (`medium`/`high`) & `top` (`high`); Neon = `standard` (`medium`/`high`) & `deep` (`high`/`xhigh`); Hydrogen = `leaf` (`low`/`medium`) & scoped `standard` (`medium`/`high`/`xhigh`).**
+Standalone `gemini-4-argon` and `gemini-3.8-flash` were removed from consumer Antigravity and live T3 `antigravity*` instances on 2026-12-01 (`gemini-4-argon` was also deprecated on the Gemini API on 2026-12-01 at Carbon's `$4/$20` rate and auto-routes to `gemini-4-carbon` from 2026-12-15, while remaining in `model-prices.tsv` for historical transcript pricing; `gemini-3.8-flash` remains in `supported-models.json` for raw Gemini API/CLI only). On `antigravity-t3`, `gemini-4-hydrogen` at `low`/`medium` is the sole `leaf` model.
 
-**Quota.** Every Gemini 4 model, Orchestrators and 3.8 Flash included, draws one
-shared weekly bucket and one 5-hour bucket, so Neon and Argon do not have separate
-pools. `bash scripts/lib/gemini-quota-probe.sh` reads them from `agy -p "/usage"
---output-format json` (no turn, no quota spent) and exits 0 to admit, 1 when a
-bucket is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"`
-it parses the "Individual quota reached ... Resets in" output line and marks the group
-empty until the reset.
+**Quota.** The plan has two quota pools, and each has one weekly bucket and one
+5-hour bucket. Every Gemini 4 model on Antigravity (Carbon, Neon, Hydrogen and legacy Orchestrators) draws
+the "Gemini Models" pool (bank `antigravity-gemini`). Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+models" pool (bank `antigravity-third-party`). `bash scripts/lib/gemini-quota-probe.sh`
+reads a pool from `agy -p "/usage" --output-format json` (no turn, no quota spent):
+the Gemini pool by default, the Claude pool with
+`GEMINI_QUOTA_GROUP="Claude and GPT models"`. It exits 0 to admit, 1 when a bucket
+is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"` it parses the pool's output
+line ("Individual quota reached ... Resets in" for Gemini, "Third-party quota
+reached ... Resets in" for Claude) and marks the pool empty until the reset.
+`scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` (or
+`antigravity-t3-design` / `antigravity-t3-creative`, which draw the same pools) and
+`CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
+PROCEED for a funded pool and SKIPPED-BANK otherwise: an empty pool, a pool it
+cannot read, or a model the lane does not list all refuse the dispatch.
 
-| Model | Claude tier | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
+| Model | Router classes (`class_efforts`) | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|
-| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | Opus | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
-| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | Opus | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
-| [`gemini-4-hydrogen`](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) | Sonnet | Holds overall (AA index 54 vs 55). Ten points behind Sonnet 5.5 on Terminal-Bench, so keep agentic coding on Sonnet-or-better | low, medium, **high**, xhigh |
-| [`gemini-4-argon`](https://aistudio.google.com/docs/whats-new-gemini-4-argon) | unranked | Lands at Sonnet overall (Vals index within 1.5 points), and below Sonnet on coding. If it is ever ranked, rank it Sonnet, not Opus | low, **medium**, high |
-| [`gemini-3.8-flash`](https://aistudio.google.com/docs/whats-new-gemini-3.8) | unranked | Not enough data. The only same-generation figure is Arena Text, nothing against Sonnet 5.5 | low, **medium**, high |
+| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | `deep` (`medium`, `high`), `top` (`high`) | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
+| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
+| [`gemini-4-hydrogen`](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) | `leaf` (`low`, `medium`), scoped `standard` (`medium`, `high`, `xhigh`) | Holds overall (AA index 54 vs 55). Ten points behind Sonnet 5.5 on Terminal-Bench, so keep open-ended autonomous `build` work on Neon, Carbon, Sol or Sonnet (`implement`, docs and research stay eligible) | low, medium, **high**, xhigh |
 
 **Benchmarks behind the tiers.** These come from independent runs only:
 - [Artificial Analysis](https://artificialanalysis.ai/models) (AA): Intelligence Index v5.0.1, each model at its top effort.
@@ -579,20 +589,18 @@ list none of these models yet. A ⚑ marks a figure that goes against the tier.
 | Arena Text | 1527 / 1507 | 1512 / 1507 | | 1520 / — / 1507 |
 
 The Orchestrator entries (`gemini-pro-orchestrator*`) are Antigravity pairs of a
-planner (Neon by default, or Carbon or Argon) and an executor (Hydrogen). Their
-effort is fixed and cannot be set. Treat one as a team, never as a single tier.
-With Carbon or Neon planning it is an Opus planner over a Sonnet executor. The
-Argon-planner variant is unranked, like Argon.
+planner (Neon by default, or Carbon or legacy Argon) and an executor (Hydrogen). Their
+effort is fixed and cannot be set. Treat one as a team, never as a single tier. `guard-t3-route` explicitly refuses all `gemini-pro-orchestrator*` ids on routed launches.
 
-**Picking a model.** Pick the Gemini model the way you would pick the Claude
-tier it maps to. Use Carbon for the one hard call. Google's escalation is to
+**Picking a model.** Pick the Gemini model the way you would pick the capability
+class it maps to. Use Carbon for the one hard call. Google's escalation is to
 move to Carbon when Neon at `high` or `xhigh` gets stuck. Google's pairing is
 Carbon or Neon to diagnose or plan, then Hydrogen to make the edits, in one
 session that carries `previous_interaction_id`. In Antigravity:
 - Neon's window is up to 512K, not the API's 1M.
 - Carbon is offered on the Ultra and Enterprise plans only.
-- Models in one group share a 5-hour limit and a weekly limit. Argon has its
-  own quota pool.
+- Models in one group share a 5-hour limit and a weekly limit. All Gemini models
+  are one group; Claude Opus and Sonnet 5.5 are the other.
 
 **Rules for every Gemini 4 brief:**
 - Start at the default `thought_level` and step down while quality holds. Google
@@ -600,12 +608,12 @@ session that carries `previous_interaction_id`. In Antigravity:
   `minimal` is rejected. `xhigh` (Neon and Hydrogen only) is for hard multi-step
   work. On simple prompts it overthinks and can use up the output budget.
 - Thinking and the answer share one output budget. Never set a small output cap;
-  to cut cost, lower `thought_level`. Carbon thinks more per turn than Argon.
+  to cut cost, lower `thought_level`. Carbon thinks deeply per turn.
   Google says to raise any cap under 32K to at least 32,768. The per-hop limit
-  for Carbon and Argon is 32,768 on the thinking page but 65,536 on their
-  what's-new pages. For long output use background mode with a cap of 131,072
+  for Carbon is 32,768 on the thinking page and 65,536 on its
+  what's-new page. For long output use background mode with a cap of 131,072
   or 262,144.
-- Never set `temperature`, `top_p` or `top_k`. Carbon and Argon ignore them.
+- Never set `temperature`, `top_p` or `top_k`. Carbon ignores them, and
   Neon and Hydrogen return 400 on a value out of range.
 - Declare tools natively, or constrain JSON with structured outputs. A system
   prompt that asks for raw-text JSON tool calls can return
@@ -735,14 +743,16 @@ dispatch surfaces, both keyed off the same `lanes.json` `effort` field
 - **Chief-launched native worker** (`79b205218`):
   the native-lane effort block of `scripts/handover/chief-kit/headed-arm-worker.sh` mirrors the same
   match rule (exact model id, or `claude-<tier-id>-` prefix) for `LANE=native`
-  — an explicit ambient `CLAUDE_CODE_EFFORT_LEVEL` always wins (checked before
-  the lookup); otherwise it resolves the row via
-  `jq` against `lanes.json` and exports it. `scripts/handover/chief-kit/
-  test-headed-arm-worker.sh` and its part `test-headed-arm-worker-b.sh` carry 18 assertions on `CLAUDE_CODE_EFFORT_LEVEL`
-  (including cases 34a-34c, in the `-b` part: tier-row export, no-row leaves it unset, ambient
-  value survives the lookup), all passing on current main
-  (`bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/
-  test-headed-arm-worker.sh`, and the same for `test-headed-arm-worker-b.sh`).
+  — a `HEADED_ARM_LAUNCHER_ENV` token wins, then a role default (consult,
+  judge, release manager), then `WORKER_SESSION_EFFORT`, then the row read with
+  `jq` from `lanes.json`. A `CLAUDE_CODE_EFFORT_LEVEL` inherited from the
+  launching shell is never a source: the launcher reports it on stderr and
+  unsets it (on a role launch the role default overwrites it, unreported). The launcher does not export the variable: it passes the value
+  as `claude --effort`, clears the variable, and propagates
+  `WORKER_SESSION_EFFORT_FLAG` and `HIMMEL_ROUTE_EFFORT_FIELD=1` (a judge or
+  release manager also gets `HIMMEL_VERDICT_EFFORT`). The rows are in
+  `scripts/handover/chief-kit/test-headed-arm-worker.sh` and its part
+  `test-headed-arm-worker-b.sh` (cases 34a-34n).
 
 A third, related mechanism — the tier-reason gate that requires a sanctioned
 `> **Tier:** opus|fable — <category>: <reason>` line before an Opus/Fable worker
@@ -784,6 +794,12 @@ GPT-6 selections. [OpenAI model selection](https://developers.openai.com/api/doc
 
 [GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
 · [GPT-6 and GPT-6.1 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra#prompting-best-practices)
+
+#### Scope-Creep Refusal Rule
+
+A critic candidate that asks the author for a new abstraction, configurability, generality or a contrived edge case outside the PR's scope is never implemented on that branch. It is `disproved` as `scope-creep: no concrete fault` unless it names a real fault, in which case it is `deferred`; a finding that the PR itself adds unneeded generality is adjudicated on its merits.
+
+Never run a Codex critic over a Gemini 4 Neon author (or any author) outside /pr-check's round cap (`review-round.sh`: three full rounds, then one delta, then the size breaker). Gemini Neon implements every finding it is handed, so an uncapped Sol critic loop is unbounded diff growth.
 
 ### claudex effort — the launcher defaults to `xhigh` (decision 223), `low` first for mechanical chunks
 
@@ -1225,8 +1241,8 @@ above, is what scarcity looks like). Prefer `--lane claudex` for routine worker
 implementation work; fall back to native only when the work needs something
 claudex structurally cannot provide (next section).
 
-**Effort ladder.** `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
-into the launched process via `HEADED_ARM_LAUNCHER_ENV` — the same
+**Effort ladder.** On the claudex lane `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
+into the launched process via `HEADED_ARM_LAUNCHER_ENV` (a native launch passes it as `claude --effort`) — the same
 low/medium/high/xhigh scale as [Effort calibration](#effort-calibration)
 above, not a separate claudex-only scale:
 

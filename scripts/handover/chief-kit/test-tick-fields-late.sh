@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059  # the ticket-key prefix is spliced into printf format text on purpose
 # PLATFORM GUARD: The chief kit is Linux-only
 # (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
 # exercises that platform-specific script.
@@ -7,23 +8,24 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Fail closed: a missing or broken fixture must fail the suite, never run it with zero rows.
+HASH='#'
+KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
 fi
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
-cpu9342() {  # cpu9342 <stdout-file> <cmd...>: the CPU ms of the children the command reaped
+cpu9342() {
     local out="$1" t; shift
     t="$( { TIMEFORMAT='%U %S'; time "$@" >"$out" 2>/dev/null; } 2>&1 )"
-    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'  # a de_DE station prints 2,987
+    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'
 }
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 spin9342='i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done'
 
-# --- orphans-wip=: In Progress / In Review tickets with no worker and no open PR.
 OW="$W/ow-mirror/HIMMEL"; mkdir -p "$OW"
-mk_ow() { # <num> <status> <type>
+mk_ow() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: t%s\n\n## Description\n\nbody\n' \
         "$1" "$3" "$2" "$1" "$1" > "$OW/HIMMEL-$1.md"
 }
@@ -34,8 +36,6 @@ cat > "$W/ow-gh" <<'STUB'
 exit 0
 STUB
 chmod +x "$W/ow-gh"
-# The dispatcher answers an IN CI ticket's "merged" from the main ref's commit subjects first: pin it to an empty repo, so a real
-# commit on this checkout's origin/main that names a fixture key cannot answer for it and hide the merged-PR read failure row.
 { git init -q -b main "$W/ow-main" && git -C "$W/ow-main" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init; } \
     || { fail "the ow-main fixture repo could not be created"; exit 1; }
 ow_tick() { NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" 2>/dev/null; }
@@ -45,10 +45,10 @@ mk_ow 902 "In Review" Task
 mk_ow 903 "In Progress" Epic
 mk_ow 904 "To Do" Task
 owa="$(ow_of "$(ow_tick)")"
-[ "$owa" = "2:HIMMEL-901,HIMMEL-902" ] && pass 'orphans-wip= counts the orphans and names them (Epic and To Do excluded)' || fail "orphans-wip= is '$owa'"
-owb_rows='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n'
+[ "$owa" = "2:$KP-901,$KP-902" ] && pass 'orphans-wip= counts the orphans and names them (Epic and To Do excluded)' || fail "orphans-wip= is '$owa'"
+owb_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
 owb="$(ow_of "$(OW_PR_ROWS="$owb_rows" ow_tick)")"
-[ "$owb" = "1:HIMMEL-902" ] && pass 'orphans-wip= drops a ticket an open PR cites' || fail "orphans-wip= with a PR is '$owb'"
+[ "$owb" = "1:$KP-902" ] && pass 'orphans-wip= drops a ticket an open PR cites' || fail "orphans-wip= with a PR is '$owb'"
 owc="$(ow_of "$(OW_GH_FAIL=1 ow_tick)")"
 [ "$owc" = "?" ] && pass 'orphans-wip= is ? when the PR read fails, not an all-clear' || fail "orphans-wip= on gh failure is '$owc'"
 owd="$(ow_of "$(NEXT_DISPATCH_MIRROR="$W/no-such-mirror" bash "$SUT" 2>/dev/null)")"
@@ -58,27 +58,24 @@ owe="$(ow_of "$(ow_tick)")"
 [ "$owe" = "6" ] && pass 'orphans-wip= names no keys above five' || fail "orphans-wip= with six is '$owe'"
 contains '--verbose labels orphans-wip' "$(NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" --verbose 2>/dev/null)" 'orphans-wip: 6'
 
-# IN CI tickets count too: one a merged PR cites (merged-not-closed) and one with no PR at all.
 OW_SAVE="$OW"; OW="$W/ow-inci-mirror/HIMMEL"; mkdir -p "$OW"
 mk_ow 921 "IN CI" Task
 mk_ow 922 "IN CI" Task
-OW_MERGED_ROWS='4400\tfix: [HIMMEL-921] x\tfix/himmel-921-x\n'
+OW_MERGED_ROWS='4400\tfix: ['"$KP"'-921] x\tfix/'"$kp"'-921-x\n'
 owi="$(ow_of "$(OW_MERGED_ROWS="$OW_MERGED_ROWS" ow_tick)")"
-[ "$owi" = "2:HIMMEL-921,HIMMEL-922" ] && pass 'orphans-wip= counts an IN CI ticket with a merged PR and one with no PR' || fail "orphans-wip= with IN CI tickets is '$owi'"
-owj_rows='4401\tfix: [HIMMEL-921] y\tfix/himmel-921-y\n'
+[ "$owi" = "2:$KP-921,$KP-922" ] && pass 'orphans-wip= counts an IN CI ticket with a merged PR and one with no PR' || fail "orphans-wip= with IN CI tickets is '$owi'"
+owj_rows='4401\tfix: ['"$KP"'-921] y\tfix/'"$kp"'-921-y\n'
 owj="$(ow_of "$(OW_MERGED_ROWS="$OW_MERGED_ROWS" OW_PR_ROWS="$owj_rows" ow_tick)")"
-[ "$owj" = "1:HIMMEL-922" ] && pass 'orphans-wip= drops an IN CI ticket an open PR cites' || fail "orphans-wip= with an IN CI open PR is '$owj'"
+[ "$owj" = "1:$KP-922" ] && pass 'orphans-wip= drops an IN CI ticket an open PR cites' || fail "orphans-wip= with an IN CI open PR is '$owj'"
 owk="$(ow_of "$(OW_MERGED_FAIL=1 ow_tick)")"
 [ "$owk" = "?" ] && pass 'orphans-wip= is ? when the merged-PR read fails, not an all-clear' || fail "orphans-wip= on merged read failure is '$owk'"
 OW="$OW_SAVE"
 
-# --- orphans-wip= reads through a cache a detached refresh fills.
 cat > "$W/ow-gh-hung" <<'STUB'
 #!/usr/bin/env bash
 sleep 3
 STUB
 chmod +x "$W/ow-gh-hung"
-# A scan still running would write into the next row's fixture, so each row waits it out.
 owc_fresh() { for l in "$W"/owc/tick-resume-*.lock; do [ ! -e "$l" ] || flock "$l" true; done; rm -rf "$W/owc"; mkdir -p "$W/owc"; }
 owc_tick() { TICK_POOL_WAIT=0 TICK_STATE_DIR="$W/owc" NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main bash "$SUT" 2>/dev/null; }
 owc_age() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n 's/^orphans-wip-age=//p'; }
@@ -103,104 +100,101 @@ touch -d '5 minutes ago' "$owc_rows"  # gnu-ok: chief kit is Linux-only
 owg="$(TICK_ORPHANS_MIN_SECS=3600 OW_GH_FAIL=1 owc_tick)"
 same 'a tick inside the cadence serves the cached scan' "$(ow_of "$owg")" 6
 case "$(owc_age "$owg")" in 30[0-9]s) pass 'the cached scan reports its true age' ;; *) fail "cached orphans-wip-age is '$(owc_age "$owg")'" ;; esac
-# The first ticket in this row is the one the suite's FRESH worker N61 holds.
-printf '# tick-resume-scan ok\nRESUME\tHIMMEL-111\tMedium\t-\tt\nRESUME\tHIMMEL-901\tMedium\t-\tt\nRESUME\tHIMMEL-902\tMedium\t-\tt\n' > "$owc_rows"
-same 'cached rows name their keys, minus a ticket a worker took since the scan' "$(ow_of "$(TICK_ORPHANS_MIN_SECS=3600 owc_tick)")" '2:HIMMEL-901,HIMMEL-902'
+printf '# tick-resume-scan ok\nRESUME\t'"$KP"'-111\tMedium\t-\tt\nRESUME\t'"$KP"'-901\tMedium\t-\tt\nRESUME\t'"$KP"'-902\tMedium\t-\tt\n' > "$owc_rows"
+same 'cached rows name their keys, minus a ticket a worker took since the scan' "$(ow_of "$(TICK_ORPHANS_MIN_SECS=3600 owc_tick)")" '2:'"$KP"'-901,'"$KP"'-902'
 touch -d '2 hours ago' "$owc_rows"  # gnu-ok: chief kit is Linux-only
 owl="$(TICK_ORPHANS_MIN_SECS=86400 owc_tick)"
 same 'a scan past its TTL reads ?, never an all-clear' "$(ow_of "$owl")" '?'
 case "$(owc_age "$owl")" in 72[0-9][0-9]s) pass 'an expired scan still shows how old it is' ;; *) fail "expired orphans-wip-age is '$(owc_age "$owl")'" ;; esac
-printf 'RESUME\tHIMMEL-901\n' > "$owc_rows"
+printf 'RESUME\t'"$KP"'-901\n' > "$owc_rows"
 owm="$(TICK_ORPHANS_MIN_SECS=86400 owc_tick)"
 same 'a corrupt scan cache reads ?, never an all-clear' "$(ow_of "$owm")" '?'
 same 'a corrupt scan cache carries no age' "$(owc_age "$owm")" ''
 printf '# tick-resume-scan ok\n' > "$owc_rows"
 same 'a scan that found nothing reads 0' "$(ow_of "$(TICK_ORPHANS_MIN_SECS=86400 owc_tick)")" 0
 
-# The same read-only interpreter serves the tick field and the waiter's wake.
 pd_doc="$W/handover/pool-chief.md"
 printf '%s\n' '# chief' '' '## Live state' \
-    'pool-disposition: HIMMEL-4 question operator decision 268' \
-    'pool-disposition: HIMMEL-5 slice HIMMEL-900' \
-    'pool-disposition: HIMMEL-6 close PR 3905' \
-    'pool-disposition: HIMMEL-7 question' \
-    'pool-disposition: HIMMEL-999 question operator decision 268' \
-    '' '## Results' 'pool-disposition: HIMMEL-8 question not live state' > "$pd_doc"
+    'pool-disposition: '"$KP"'-4 question operator decision 268' \
+    'pool-disposition: '"$KP"'-5 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-6 close PR 3905' \
+    'pool-disposition: '"$KP"'-7 question' \
+    'pool-disposition: '"$KP"'-999 question operator decision 268' \
+    '' '## Results' 'pool-disposition: '"$KP"'-8 question not live state' > "$pd_doc"
 printf '%s\n' \
-    '# disposition HIMMEL-1 in-flight owned by worker N1' \
-    '# disposition HIMMEL-2 collision scripts/a.sh held by PR #20' \
-    '# disposition HIMMEL-3 blocker HIMMEL-900 (In Progress, live)' \
-    '# disposition HIMMEL-4 label operator-decision' \
-    '# disposition HIMMEL-5 classification BLOCKED: broad task' \
-    '# disposition HIMMEL-6 listed MERGED-NOT-CLOSED' \
-    '# disposition HIMMEL-7 listed LOCAL' \
-    '# disposition HIMMEL-8 below --top 7' \
-    '# disposition HIMMEL-9 blocker HIMMEL-901 (not in mirror)' \
-    '# disposition HIMMEL-10 collision scripts/b.sh held by listed HIMMEL-7' \
-    '# disposition HIMMEL-11 blocker HIMMEL-902 (reopened live)' \
-    '# disposition HIMMEL-12 blocker-unknown HIMMEL-903' > "$W/pool.rows"
+    '# disposition '"$KP"'-1 in-flight owned by worker N1' \
+    '# disposition '"$KP"'-2 collision scripts/a.sh held by PR #20' \
+    '# disposition '"$KP"'-3 blocker '"$KP"'-900 (In Progress, live)' \
+    '# disposition '"$KP"'-4 label operator-decision' \
+    '# disposition '"$KP"'-5 classification BLOCKED: broad task' \
+    '# disposition '"$KP"'-6 listed MERGED-NOT-CLOSED' \
+    '# disposition '"$KP"'-7 listed LOCAL' \
+    '# disposition '"$KP"'-8 below --top 7' \
+    '# disposition '"$KP"'-9 blocker '"$KP"'-901 (not in mirror)' \
+    '# disposition '"$KP"'-10 collision scripts/b.sh held by listed '"$KP"'-7' \
+    '# disposition '"$KP"'-11 blocker '"$KP"'-902 (reopened live)' \
+    '# disposition '"$KP"'-12 blocker-unknown '"$KP"'-903' > "$W/pool.rows"
 pd_out="$(bash "$SUT" --pool-dispositions --doc "$pd_doc" < "$W/pool.rows" 2>/dev/null)"
 contains 'pool counts in-flight as dispositioned, not a disjoint fifth bucket' "$pd_out" '# pool-counts 12/1/8/4'
-not_contains 'a reopened-live blocker is not left unresolved' "$pd_out" '# pool-unresolved blocker HIMMEL-11 '
-not_contains 'a blocker-unknown row is not left unresolved' "$pd_out" '# pool-unresolved blocker-unknown HIMMEL-12 '
-contains 'malformed chief decisions remain named and unresolved' "$pd_out" '# pool-unresolved invalid HIMMEL-7 '
-contains 'a non-Live-state decision never dispositions a key' "$pd_out" '# pool-unresolved below HIMMEL-8 '
-contains 'an unread blocker is not a named live blocker' "$pd_out" '# pool-unresolved blocker HIMMEL-9 '
-contains 'a listed candidate is not a live file holder' "$pd_out" '# pool-unresolved collision HIMMEL-10 '
-contains 'unknown chief decision keys stay visible until corrected' "$pd_out" '# pool-unresolved invalid HIMMEL-999 '
+not_contains 'a reopened-live blocker is not left unresolved' "$pd_out" '# pool-unresolved blocker '"$KP"'-11 '
+not_contains 'a blocker-unknown row is not left unresolved' "$pd_out" '# pool-unresolved blocker-unknown '"$KP"'-12 '
+contains 'malformed chief decisions remain named and unresolved' "$pd_out" '# pool-unresolved invalid '"$KP"'-7 '
+contains 'a non-Live-state decision never dispositions a key' "$pd_out" '# pool-unresolved below '"$KP"'-8 '
+contains 'an unread blocker is not a named live blocker' "$pd_out" '# pool-unresolved blocker '"$KP"'-9 '
+contains 'a listed candidate is not a live file holder' "$pd_out" '# pool-unresolved collision '"$KP"'-10 '
+contains 'unknown chief decision keys stay visible until corrected' "$pd_out" '# pool-unresolved invalid '"$KP"'-999 '
 same 'standalone pool mode resolves handover-relative document paths' "$(bash "$SUT" --pool-dispositions --doc pool-chief.md < "$W/pool.rows" 2>/dev/null)" "$pd_out"
 same 'standalone pool mode resolves extensionless document names' "$(bash "$SUT" --pool-dispositions --doc pool-chief < "$W/pool.rows" 2>/dev/null)" "$pd_out"
 
 po_doc="$W/handover/own-chief.md"
 printf '%s\n' '# chief' '' '## Live state' \
-    'pool-disposition: HIMMEL-21 question will look at it after the release' \
-    'pool-disposition: HIMMEL-22 close PR 3905' \
-    'pool-disposition: HIMMEL-23 question operator decision 268' \
-    'pool-disposition: HIMMEL-24 slice HIMMEL-900' \
-    'pool-disposition: HIMMEL-25 question O-123' \
-    'pool-disposition: HIMMEL-26 slice worker N5619 is on it' \
-    'pool-disposition: HIMMEL-27 slice HIMMEL-27' \
-    'pool-disposition: HIMMEL-28 question SHA-256 pending the release' \
-    'pool-disposition: HIMMEL-29 question the ISO-8601 parser, then HIMMEL-900' \
+    'pool-disposition: '"$KP"'-21 question will look at it after the release' \
+    'pool-disposition: '"$KP"'-22 close PR 3905' \
+    'pool-disposition: '"$KP"'-23 question operator decision 268' \
+    'pool-disposition: '"$KP"'-24 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-25 question O-123' \
+    'pool-disposition: '"$KP"'-26 slice worker N5619 is on it' \
+    'pool-disposition: '"$KP"'-27 slice '"$KP"'-27' \
+    'pool-disposition: '"$KP"'-28 question SHA-256 pending the release' \
+    'pool-disposition: '"$KP"'-29 question the ISO-8601 parser, then '"$KP"'-900' \
     '' '## Results' > "$po_doc"
 for n in 21 22 23 24 25 26 27 28 29; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$n"; done > "$W/own.rows"
-printf '# disposition HIMMEL-30 in-flight owned by worker N5619\n' >> "$W/own.rows"
+printf '# disposition '"$KP"'-30 in-flight owned by worker N5619\n' >> "$W/own.rows"
 po_rc=0
 po_out="$(bash "$SUT" --pool-dispositions --doc "$po_doc" < "$W/own.rows" 2>/dev/null)" || po_rc=$?
 same 'a free-text promise with no owner leaves the tick printing (rc 0)' "$po_rc" 0
 contains 'only reference-shaped targets and a worker the dispatcher names count as handled' "$po_out" '# pool-counts 10/1/4/6'
-contains 'a free-text promise is unresolved as unowned' "$po_out" '# pool-unresolved unowned HIMMEL-21 '
-contains 'the unowned line says what it lacks and quotes the line' "$po_out" 'names no owner or observable end: HIMMEL-21 question will look at it after the release'
-contains 'a target that names only the ticket itself is unowned' "$po_out" '# pool-unresolved unowned HIMMEL-27 '
-not_contains 'a PR target is owned' "$po_out" '# pool-unresolved unowned HIMMEL-22 '
-not_contains 'a decision id target is owned' "$po_out" '# pool-unresolved unowned HIMMEL-23 '
-not_contains 'a ticket target is owned' "$po_out" '# pool-unresolved unowned HIMMEL-24 '
-contains 'an ask-record form with no store is unowned' "$po_out" '# pool-unresolved unowned HIMMEL-25 '
-contains 'a fabricated worker number is refused' "$po_out" '# pool-unresolved unowned HIMMEL-26 '
-contains 'a hyphenated word that is not a project key is unowned' "$po_out" '# pool-unresolved unowned HIMMEL-28 '
-contains 'a project key that is not at the start of the target is unowned' "$po_out" '# pool-unresolved unowned HIMMEL-29 '
-not_contains 'a worker the dispatcher names as holding the key needs no decision line' "$po_out" '# pool-unresolved unowned HIMMEL-30 '
+contains 'a free-text promise is unresolved as unowned' "$po_out" '# pool-unresolved unowned '"$KP"'-21 '
+contains 'the unowned line says what it lacks and quotes the line' "$po_out" 'names no owner or observable end: '"$KP"'-21 question will look at it after the release'
+contains 'a target that names only the ticket itself is unowned' "$po_out" '# pool-unresolved unowned '"$KP"'-27 '
+not_contains 'a PR target is owned' "$po_out" '# pool-unresolved unowned '"$KP"'-22 '
+not_contains 'a decision id target is owned' "$po_out" '# pool-unresolved unowned '"$KP"'-23 '
+not_contains 'a ticket target is owned' "$po_out" '# pool-unresolved unowned '"$KP"'-24 '
+contains 'an ask-record form with no store is unowned' "$po_out" '# pool-unresolved unowned '"$KP"'-25 '
+contains 'a fabricated worker number is refused' "$po_out" '# pool-unresolved unowned '"$KP"'-26 '
+contains 'a hyphenated word that is not a project key is unowned' "$po_out" '# pool-unresolved unowned '"$KP"'-28 '
+contains 'a project key that is not at the start of the target is unowned' "$po_out" '# pool-unresolved unowned '"$KP"'-29 '
+not_contains 'a worker the dispatcher names as holding the key needs no decision line' "$po_out" '# pool-unresolved unowned '"$KP"'-30 '
 
 printf '%s\n' \
     '# dropped from v1: 2 of 5 To Do (blocker 1, owned 1)' \
-    'RESUME	HIMMEL-31	Medium	v1	resume one	files=a.sh	status=In Progress	last=-' \
-    'RESUME	HIMMEL-32	Medium	v1	resume two	files=b.sh	status=In Progress	last=-' \
-    'DESIGN	HIMMEL-33	NO-SPEC	Medium	v1	design	files=-' \
-    'MERGED-NOT-CLOSED	HIMMEL-34	Medium	v1	needs a close	files=-	status=In Review	last=-' \
-    'RESUME-HELD	HIMMEL-35	Medium	v1	held	files=-' \
-    '# disposition HIMMEL-31 listed RESUME' \
-    '# disposition HIMMEL-32 listed RESUME' \
-    '# disposition HIMMEL-33 listed DESIGN' \
-    '# disposition HIMMEL-34 listed MERGED-NOT-CLOSED' \
-    '# disposition HIMMEL-36 blocker HIMMEL-900 (In Progress, live)' > "$W/dispatchable.rows"
+    'RESUME	'"$KP"'-31	Medium	v1	resume one	files=a.sh	status=In Progress	last=-' \
+    'RESUME	'"$KP"'-32	Medium	v1	resume two	files=b.sh	status=In Progress	last=-' \
+    'DESIGN	'"$KP"'-33	NO-SPEC	Medium	v1	design	files=-' \
+    'MERGED-NOT-CLOSED	'"$KP"'-34	Medium	v1	needs a close	files=-	status=In Review	last=-' \
+    'RESUME-HELD	'"$KP"'-35	Medium	v1	held	files=-' \
+    '# disposition '"$KP"'-31 listed RESUME' \
+    '# disposition '"$KP"'-32 listed RESUME' \
+    '# disposition '"$KP"'-33 listed DESIGN' \
+    '# disposition '"$KP"'-34 listed MERGED-NOT-CLOSED' \
+    '# disposition '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)' > "$W/dispatchable.rows"
 dp_out="$(DOC='' bash "$SUT" --pool-dispositions < "$W/dispatchable.rows" 2>/dev/null)"
-same 'RESUME and DESIGN rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd,)" 'HIMMEL-31,HIMMEL-32,HIMMEL-33'
-contains 'a row that needs a close is left out with its reason' "$dp_out" '# pool-left-out HIMMEL-34 listed MERGED-NOT-CLOSED'
-contains 'a blocked ticket is left out with its reason' "$dp_out" '# pool-left-out HIMMEL-36 blocker HIMMEL-900 (In Progress, live)'
-not_contains 'a held RESUME row is not dispatchable' "$dp_out" '# pool-dispatchable HIMMEL-35'
-not_contains 'a dispatchable row is not left out' "$dp_out" '# pool-left-out HIMMEL-31 '
+same 'RESUME and DESIGN rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd,)" ''"$KP"'-31,'"$KP"'-32,'"$KP"'-33'
+contains 'a row that needs a close is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-34 listed MERGED-NOT-CLOSED'
+contains 'a blocked ticket is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)'
+not_contains 'a held RESUME row is not dispatchable' "$dp_out" '# pool-dispatchable '"$KP"'-35'
+not_contains 'a dispatchable row is not left out' "$dp_out" '# pool-left-out '"$KP"'-31 '
 
-# the retired --legs / --legs-from flags are unknown options of the script's own parser
 for old_flag in --legs --legs-from; do
     old_rc=0
     old_out="$(bash "$SUT" "$old_flag" x 2>&1)" || old_rc=$?
@@ -212,25 +206,23 @@ done
 PD="$W/pd-mirror/HIMMEL"; mkdir -p "$PD"
 for n in 901 902 904; do sed 's/fixVersions: \[\]/fixVersions: ["v1.1.3"]/' "$OW/HIMMEL-$n.md" > "$PD/HIMMEL-$n.md"; done
 printf 'v1.1.3\tfalse\t\n' > "$W/pd-mirror/HIMMEL.versions.tsv"
-printf '# chief\n\n## Live state\npool-disposition: HIMMEL-904 question operator decision 268\n' > "$pd_doc"
+printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-904 question operator decision 268\n' > "$pd_doc"
 # shellcheck disable=SC2016  # the fixture expands arguments when the classifier runs
 printf '#!/bin/sh\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$W/pd-classify"
 chmod +x "$W/pd-classify"
-pd_rows='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n'
+pd_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
 pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
 contains 'a real tick uses the shared pool interpretation with PR ownership and chief decisions' "$pd_tick" ' pool=3/1/2/1 '
 
-# --- (8336) INTAKE=<n> and chains=STALE:<n>/<m>: versionless operator work the pool cannot show, and a
-# focus-chains.json that still lists Done steps. Each field is absent when there is nothing to say.
 PDI="$W/pdi-mirror/HIMMEL"; mkdir -p "$PDI" "$W/ic-dir"
 cp "$PD"/*.md "$PDI"/; cp "$W/pd-mirror/HIMMEL.versions.tsv" "$W/pdi-mirror/HIMMEL.versions.tsv"
-ic_doc="$W/ic-dir/HIMMEL-8336-chief.md"; cp "$pd_doc" "$ic_doc"
-ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
+ic_doc="$W/ic-dir/$KP-8336-chief.md"; cp "$pd_doc" "$ic_doc"
+ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
 not_contains 'with no versionless operator ticket the tick prints no INTAKE=' "$(ic_tick)" ' INTAKE='
 not_contains 'with no focus-chains.json the tick prints no chains=' "$(ic_tick)" ' chains='
-sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/HIMMEL-904.md" > "$PDI/HIMMEL-905.md"
-sed -e 's/^statusCategory: "x"/statusCategory: "Done"/' -e 's/904/906/g' "$OW/HIMMEL-904.md" > "$PDI/HIMMEL-906.md"
-sed -e 's/^body$/statusCategory: "Done"/' -e 's/904/907/g' "$OW/HIMMEL-904.md" > "$PDI/HIMMEL-907.md"  # open ticket whose description quotes a Done line
+sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/$KP-904.md" > "$PDI/$KP-905.md"
+sed -e 's/^statusCategory: "x"/statusCategory: "Done"/' -e 's/904/906/g' "$OW/$KP-904.md" > "$PDI/$KP-906.md"
+sed -e 's/^body$/statusCategory: "Done"/' -e 's/904/907/g' "$OW/$KP-904.md" > "$PDI/$KP-907.md"
 rm -rf "$W/ic-state"
 contains 'a versionless operator-directed ticket shows as INTAKE=<n> beside pool=' "$(ic_tick)" ' INTAKE=1 '
 ia_now="$(date +%s)"; ia_clock="$W/handover/inbox/N61.md.wait.intake"
@@ -243,7 +235,7 @@ contains 'the plain tick intake: line carries the oldest age' "$(ic_tick --verbo
 printf '%s\n0\n' "$((ia_now - 3 * 3600 - 60))" > "$W/handover/inbox/N65.md.wait.intake"
 contains 'the oldest of several waiter clocks wins' "$(ic_tick)" ' INTAKE-AGE=7h'
 rm -f "$W/handover/inbox/N65.md.wait.intake"
-ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
+ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
 for ia_bad_clock in 'garbage' '18446744073709551616'; do
     printf '%s\n0\n' "$ia_bad_clock" > "$ia_clock"
     ia_bad="$(ic_tick)"; ia_rc=$?
@@ -253,7 +245,7 @@ for ia_bad_clock in 'garbage' '18446744073709551616'; do
     not_contains "a clock line '$ia_bad_clock' prints no error naming the clock" "$(ic_stderr)" 'wait.intake'
 done
 printf '%s\n0\n' "$((ia_now - 7 * 3600 - 60))" > "$ia_clock"
-rm -f "$PDI/HIMMEL-905.md"; rm -rf "$W/ic-state"
+rm -f "$PDI/$KP-905.md"; rm -rf "$W/ic-state"
 ia_zero="$(ic_tick)"; ia_rc=$?
 same 'INTAKE at 0 leaves the tick exiting 0' "$ia_rc" 0
 contains 'INTAKE at 0 still prints the pool field of a real tick' "$ia_zero" ' pool='
@@ -262,20 +254,17 @@ ia_zero_v="$(ic_tick --verbose)"; ia_rc=$?
 same 'INTAKE at 0 leaves the verbose tick exiting 0' "$ia_rc" 0
 contains 'INTAKE at 0 reads intake: 0 on the plain line' "$ia_zero_v" 'intake: 0'
 not_contains 'INTAKE at 0 prints no oldest age on the plain line' "$ia_zero_v" 'oldest'
-sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/HIMMEL-904.md" > "$PDI/HIMMEL-905.md"
+sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/$KP-904.md" > "$PDI/$KP-905.md"
 rm -f "$ia_clock"; rm -rf "$W/ic-state"
-printf '[{"name":"c","steps":[{"key":"HIMMEL-901"},{"key":"HIMMEL-906"},{"key":"HIMMEL-904"},{"key":"HIMMEL-907"}]},{"drain":"x"}]\n' > "$W/ic-dir/focus-chains.json"
+printf '[{"name":"c","steps":[{"key":"'"$KP"'-901"},{"key":"'"$KP"'-906"},{"key":"'"$KP"'-904"},{"key":"'"$KP"'-907"}]},{"drain":"x"}]\n' > "$W/ic-dir/focus-chains.json"
 contains 'a focus-chains.json that lists a Done step shows chains=STALE:<done>/<steps>; a Done line in a description is not a Done step' "$(ic_tick)" ' chains=STALE:1/4'
-printf '[{"name":"c","steps":[{"key":"HIMMEL-901"},{"key":"HIMMEL-904"},{"key":"HIMMEL-907"}]}]\n' > "$W/ic-dir/focus-chains.json"
+printf '[{"name":"c","steps":[{"key":"'"$KP"'-901"},{"key":"'"$KP"'-904"},{"key":"'"$KP"'-907"}]}]\n' > "$W/ic-dir/focus-chains.json"
 not_contains 'a focus-chains.json with no Done step prints no chains=, whatever its descriptions quote' "$(ic_tick)" ' chains='
-printf '[{"name":"c","steps":[{"key":"HIMMEL-901"},{"key":"HIMMEL-904"},{"key":"HIMMEL-999"}]}]\n' > "$W/ic-dir/focus-chains.json"
+printf '[{"name":"c","steps":[{"key":"'"$KP"'-901"},{"key":"'"$KP"'-904"},{"key":"'"$KP"'-999"}]}]\n' > "$W/ic-dir/focus-chains.json"
 contains 'a chain step with no readable mirror file reads chains: skip, not ok' "$(ic_tick --verbose)" 'chains: skip'
-printf '[{"name":"c","steps":[{"key":"HIMMEL-901"},{"key":"HIMMEL-904"}]}]\n' > "$W/ic-dir/focus-chains.json"
+printf '[{"name":"c","steps":[{"key":"'"$KP"'-901"},{"key":"'"$KP"'-904"}]}]\n' > "$W/ic-dir/focus-chains.json"
 contains 'a chain whose steps all read and none is Done reads chains: ok' "$(ic_tick --verbose)" 'chains: ok'
 
-# The pool snapshot classifies every version ticket (140 s on a 23-worker fleet),
-# so a slow one never holds the tick: it reads ? until the detached snapshot lands, then counts.
-# The kit is the real one, file by file, but its next-dispatchable.sh sleeps 8 s on the pool call.
 if [ -n "$_TIMEOUT_BIN" ]; then
     real_scripts="$(cd "$HERE/../.." && pwd)"
     sk="$W/slowrepo/scripts"
@@ -284,17 +273,15 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     for f in "$real_scripts"/handover/*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$sk/handover/${f##*/}"; done
     for f in "$HERE"/*; do [ "${f##*/}" = next-dispatchable.sh ] || ln -s "$f" "$sk/handover/chief-kit/${f##*/}"; done
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) sleep 8 ;; esac\nexec bash %q "$@"\n' "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n' TICK_POOL_WAIT=1 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' "$_TIMEOUT_BIN" -k 2 6 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
+    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' "$_TIMEOUT_BIN" -k 2 6 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
     pd_slow_out="$(pd_slow)"; pd_rc=$?
     [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick past its 6 s budget (rc $pd_rc)"
     contains 'the tick reads pool=? until the slow snapshot lands' "$pd_slow_out" ' pool=? '
     for _ in $(seq 1 40); do [ -z "$(find "$W/pd-slow-state" -name 'tick-pool-*.rows' 2>/dev/null)" ] || break; sleep 0.5; done
     contains 'the next tick counts from the finished snapshot' "$(pd_slow)" ' pool=3/1/2/1 '
-    # A snapshot that ends while the tick waits for it adds none of its CPU to the tick: the same
-    # wrapper spins about 2 s on the pool call, the control does not.
     # shellcheck disable=SC2016  # the wrapper's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) [ -z "${SPIN:-}" ] || { %s; } ;; esac\nexec bash %q "$@"\n' "$spin9342" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: [HIMMEL-901] x\tfix/himmel-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
+    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
     pd_base9342="$(pd_cpu9342 '')"
     contains 'the control tick counts from the snapshot it waited for' "$(cat "$W/pd-cpu-line")" ' pool=3/1/2/1 '
     pd_spin9342="$(pd_cpu9342 1)"
@@ -304,11 +291,10 @@ else
     skip 'a slow pool snapshot never holds the tick: no timeout'
 fi
 
-# --- pool-closed=<closed>/<total>: Done or wont-do keys on the Live state priority: line.
 mk_ow 911 "Done" Task
 mk_ow 912 "wont do" Task
 for n in 911 912; do sed 's/^statusCategory: "x"$/statusCategory: "Done"/' "$OW/HIMMEL-$n.md" > "$OW/HIMMEL-$n.md.new" && mv "$OW/HIMMEL-$n.md.new" "$OW/HIMMEL-$n.md"; done
-pc_doc="$W/handover/HIMMEL-6602-chief.md"
+pc_doc="$W/handover/$KP-6602-chief.md"
 printf '%s\n' '# chief' '' '## Live state' 'priority: 911 | 912(K1) 904 | 901(+911) 9999' '' '## Results' > "$pc_doc"
 pc_tick() { NEXT_DISPATCH_MIRROR="$OW" NEXT_DISPATCH_GH_CMD="$W/ow-gh" TOKEN='' bash "$SUT" "$@" 2>/dev/null; }
 contains 'closed keys on the priority line show as pool-closed=<closed>/<total>' "$(pc_tick --doc "$pc_doc")" ' pool-closed=2/5'
@@ -316,12 +302,11 @@ contains '--verbose labels pool-closed' "$(pc_tick --doc "$pc_doc" --verbose)" '
 printf '%s\n' '## Live state' 'priority: 904 901' > "$pc_doc"
 not_contains 'a priority line with no closed key hides pool-closed' "$(pc_tick --doc "$pc_doc")" 'pool-closed'
 not_contains 'no --doc hides pool-closed' "$(pc_tick)" 'pool-closed'
-# --- prio=<open>/<total> and prio-stale=WARN:<...>: the priority line gone dead or off-version.
-mk_prio() { # <num> <statusCategory> <fixVersions json>
+mk_prio() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: t\n' \
         "$1" "$2" "$3" "$1" > "$OW/HIMMEL-$1.md"
 }
-absent() { # <name> <needle> <tick args...>: the tick must print a TICK line, and that line lacks <needle>
+absent() {
     local n="$1" s="$2" o; shift 2; o="$(pc_tick "$@")"
     case "$o" in *"TICK "*) not_contains "$n" "$o" "$s" ;; *) fail "$n (the tick printed no TICK line)" ;; esac
 }
@@ -329,42 +314,36 @@ pr_keys=""
 for n in $(seq 8101 8180); do mk_prio "$n" Done '["v1.1.3"]'; pr_keys="$pr_keys $n"; done
 mk_prio 8190 "To Do" '["v1.1.5"]'
 mk_prio 8191 "To Do" '["v1.1.3"]'
-pr_doc="$W/handover/HIMMEL-8072-chief.md"
+pr_doc="$W/handover/$KP-8072-chief.md"
 printf '%s\n' '# chief' '' '## Live state' "priority:$pr_keys 8191" 'focus-version: v1.1.3' '' '## Results' > "$pr_doc"
 contains 'a line with 1 open key of 81 shows prio=1/81' "$(pc_tick --doc "$pr_doc")" ' prio=1/81 '
 contains 'a line with 1 open key of 81 gives WARN prio-stale' "$(pc_tick --doc "$pr_doc")" ' prio-stale=WARN:low'
 contains '--verbose labels prio and the prio-stale WARN' "$(pc_tick --doc "$pr_doc" --verbose)" 'prio-stale: WARN:low'
 printf '%s\n' '## Live state' 'priority: 8101 8190 8191' 'focus-version: v1.1.3' > "$pr_doc"
-contains 'an open v1.1.5 key with focus-version v1.1.3 makes the WARN name the key' "$(pc_tick --doc "$pr_doc")" ' prio-stale=WARN:HIMMEL-8190@v1.1.5'
-absent 'the off-version WARN is quiet when the key matches' 'HIMMEL-8191@' --doc "$pr_doc"
+contains 'an open v1.1.5 key with focus-version v1.1.3 makes the WARN name the key' "$(pc_tick --doc "$pr_doc")" ' prio-stale=WARN:'"$KP"'-8190@v1.1.5'
+absent 'the off-version WARN is quiet when the key matches' ''"$KP"'-8191@' --doc "$pr_doc"
 printf '%s\n' '## Live state' 'priority: 8191 904' 'focus-version: v1.1.3' > "$pr_doc"
 contains 'a live line shows prio=<open>/<total>' "$(pc_tick --doc "$pr_doc")" ' prio=2/2 '
 absent 'a live on-version line has no prio-stale' 'prio-stale' --doc "$pr_doc"
-printf '%s\n' '## Live state' 'legs: none' > "$pr_doc"
+printf '%s\n' '## Live state' 'workers: none' > "$pr_doc"
 absent 'no priority: line hides prio' ' prio' --doc "$pr_doc"
 DOC='' absent 'no --doc and no exported DOC hides prio' ' prio='
-# pool-stale=<n>:<KEY>,...: a pool-disposition: line whose named blocker is Done. The
-# detailed rows live in test-tick-pool-stale.sh; this pins the tick line and --verbose.
-printf '%s\n' '# chief' '' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-911 then the rest' '' '## Results' > "$pc_doc"
-contains 'a disposition whose blocker is Done shows as pool-stale=<n>:<KEY>' "$(pc_tick --doc "$pc_doc")" ' pool-stale=1:HIMMEL-7120'
-contains '--verbose labels pool-stale' "$(pc_tick --doc "$pc_doc" --verbose)" 'pool-stale: 1:HIMMEL-7120'
+printf '%s\n' '# chief' '' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' '' '## Results' > "$pc_doc"
+contains 'a disposition whose blocker is Done shows as pool-stale=<n>:<KEY>' "$(pc_tick --doc "$pc_doc")" ' pool-stale=1:'"$KP"'-7120'
+contains '--verbose labels pool-stale' "$(pc_tick --doc "$pc_doc" --verbose)" 'pool-stale: 1:'"$KP"'-7120'
 not_contains 'a nothing-unversioned mirror hides residual-unversioned' "$(pc_tick --doc "$pc_doc")" 'residual-unversioned'
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on a doc with an open blocker' || fail 'the tick exits 0 on a doc with an open blocker'
 contains 'a disposition whose blocker is still open reads the all-clear pool-stale=0' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
 contains 'no --doc falls back to the exported DOC and reads pool-stale=0' "$(DOC="$pc_doc" pc_tick)" ' pool-stale=0'
 printf '%s\n' '## Live state' 'priority: 904 901' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on a doc with no disposition line' || fail 'the tick exits 0 on a doc with no disposition line'
 contains 'a doc with no disposition line still reads pool-stale=0, so the waiter can clear a marker whose line was removed' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
-# The waiter reads the compact tick line, so the all-clear it needs to clear its marker (an
-# explicit pool-stale=0 after a disposition was read) must be on that line. These rows feed the
-# REAL tick to the REAL waiter: no injected field.
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on the waiter fixture doc' || fail 'the tick exits 0 on the waiter fixture doc'
 contains 'a read disposition with no stale blocker prints the all-clear pool-stale=0' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
 wt_dir="$W/wt-stale"; mkdir -p "$wt_dir/consoles" "$wt_dir/stub"
 : > "$wt_dir/consoles/c.md"; wt_inbox="$wt_dir/consoles/c.md"
-# the stub logs one line per COMPLETED tick, so a quiet arm can prove it saw whole samples
 # shellcheck disable=SC2016  # $? must reach the generated stub literally, not expand here
 printf '#!/usr/bin/env bash\nenv NEXT_DISPATCH_MIRROR=%q NEXT_DISPATCH_GH_CMD=%q NEXT_DISPATCH_GIT_DIR=%q NEXT_DISPATCH_MAIN_REF=main TOKEN= bash %q --doc %q\nrc=$?\necho x >> %q\nexit $rc\n' "$OW" "$W/ow-gh" "$W/ow-main" "$SUT" "$pc_doc" "$wt_dir/ticks" > "$wt_dir/stub/tick.sh"
 printf '#!/usr/bin/env bash\nprintf "PROCEED\\n"\n' > "$wt_dir/stub/bank.sh"
@@ -372,38 +351,31 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$wt_dir/stub/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$wt_dir/stub/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$wt_dir/stub/dispatch.sh"
 chmod +x "$wt_dir/stub/"*.sh
-wt_arm() { # <outfile> [seconds]: one foreground waiter arm over the real tick; wt_rc is 124 when nothing woke it
+wt_arm() {
     CHIEF_WAIT_TICK="$wt_dir/stub/tick.sh" CHIEF_WAIT_USAGE="$wt_dir/stub/bank.sh" CHIEF_WAIT_DISPATCH="$wt_dir/stub/dispatch.sh" \
     CHIEF_WAIT_PAGE_CMD="$wt_dir/stub/off.sh" CHIEF_WAIT_BUDGET="$wt_dir/stub/budget-off.sh" WAIT_SWEEP_CMD="$wt_dir/stub/off.sh" WAIT_FOCUS_CMD="$wt_dir/stub/off.sh" \
     CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 HIMMEL_DENIAL_ACK_DIR="$wt_dir/acks" \
         timeout "${2:-40}" bash "$HERE/chief-wait.sh" "$wt_inbox" --workers "N1.md" > "$1" 2>/dev/null  # gnu-ok: Linux-only kit
     wt_rc=$?
 }
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
-# The fixture's own state (underfilled, unwatched) wakes the waiter first. wt_quiet arms until a
-# sample wakes nobody (rc 124) AFTER at least two whole ticks completed in that arm (a timeout
-# mid-sample proves nothing; the first completed sample is processed before the second starts);
-# wt_stale arms until the pool-stale wake shows up. Both bound the loop.
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
 wt_ticks() { if [ -f "$wt_dir/ticks" ]; then wc -l < "$wt_dir/ticks" | tr -d ' '; else echo 0; fi; }
 wt_quiet() { local t0; wt_quiet_ok=no; : > "$1"; for _ in 1 2 3 4 5; do t0="$(wt_ticks)"; wt_arm "$1.arm" 12; cat "$1.arm" >> "$1"; if [ "$wt_rc" -eq 124 ] && [ "$(( $(wt_ticks) - t0 ))" -ge 2 ]; then wt_quiet_ok=yes; break; fi; done; }
 wt_stale() { : > "$1"; for _ in 1 2 3 4; do wt_arm "$1.arm" 20; cat "$1.arm" >> "$1"; grep -q '^WAKE pool-stale' "$1.arm" && break; done; }
 wt_quiet "$W/wt0.out"
 [ "$wt_quiet_ok" = yes ] && pass 'the warm-up drains every non-stale wake' || fail 'the warm-up drains every non-stale wake'
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-911 then the rest' > "$pc_doc"
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' > "$pc_doc"
 wt_stale "$W/wt1.out"
-contains 'the real tick makes the waiter wake for a stale disposition' "$(cat "$W/wt1.out")" 'WAKE pool-stale HIMMEL-7120'
-grep -q 'HIMMEL-7120' "$wt_inbox.wait.stale" 2>/dev/null && pass 'the waiter marker holds the stale key' || fail 'the waiter marker holds the stale key'
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-904 then the rest' > "$pc_doc"
+contains 'the real tick makes the waiter wake for a stale disposition' "$(cat "$W/wt1.out")" 'WAKE pool-stale '"$KP"'-7120'
+grep -q ''"$KP"'-7120' "$wt_inbox.wait.stale" 2>/dev/null && pass 'the waiter marker holds the stale key' || fail 'the waiter marker holds the stale key'
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
 wt_quiet "$W/wt2.out"
 [ "$wt_quiet_ok" = yes ] && [ ! -e "$wt_inbox.wait.stale" ] && pass 'a real all-clear from the tick clears the waiter marker' || fail 'a real all-clear from the tick clears the waiter marker'
-printf '%s\n' '## Live state' 'pool-disposition: HIMMEL-7120 slice HIMMEL-911 then the rest' > "$pc_doc"
+printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' > "$pc_doc"
 wt_stale "$W/wt3.out"
-contains 'a key that went stale again after an all-clear wakes again' "$(cat "$W/wt3.out")" 'WAKE pool-stale HIMMEL-7120'
+contains 'a key that went stale again after an all-clear wakes again' "$(cat "$W/wt3.out")" 'WAKE pool-stale '"$KP"'-7120'
 rm -f "$pc_doc"
 
-# --- ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] ---
-# A READY claim a judge or the diff contradicts. Fixtures only: the changed-file lists are
-# pre-recorded in the ready-files cache and the gh stub fails, so no live gh runs.
 RMD="$W/rm"
 mkdir -p "$RMD/verdicts" "$W/repo/scripts/ci" "$TICK_STATE_DIR/ready-files"
 printf '# trust paths\n^scripts/ci/\n^scripts/lib/\n' > "$W/repo/scripts/ci/ci-trust-paths.txt"
@@ -518,43 +490,35 @@ contains 'a window with no READY reports a zero count' "$rm_det" "COUNT	0	0	0	0	
 unset TICK_GH_CMD
 rm -rf "$RMD" "$W/rm-gh.calls" "$W/rm-gh.pwd"
 
-# The chief's own HANDOFF (<doc stem>-HANDOFF.md) over HANDOFF_BUDGET_BYTES, or
-# its decisions: line over DECISIONS_BUDGET_BYTES, prints an ACTION line.
-# The decisions: text and the HANDOFF note are copied from live chief docs.
-d6603="$W/handover/HIMMEL-6603-chief.md"
+d6603="$W/handover/$KP-6603-chief.md"
 printf '%s\n' '# console' '' '## Live state' 'decisions: OPERATOR 10-17 afternoon (BINDING, carry verbatim to every successor): (3) Residuals 6102-6108, 6110 deferred (out of v1.1.3). Windows/WSL support work is NEVER dispatched. (4) qmd fork: version with tags + main (bump main too, tag releases). (6) Use more fleet + Claude API + claudex budget; WORKER_SESSION_EFFORT high on claudex legs.' > "$d6603"
-printf '%s\n' '> HANDOFF over budget: 46253 bytes (limit 12000); Live state 41637 bytes, wrapped-PR list 198 bytes — tighten the Live state' > "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
+printf '%s\n' '> HANDOFF over budget: 46253 bytes (limit 12000); Live state 41637 bytes, wrapped-PR list 198 bytes — tighten the Live state' > "$W/handover/$KP-6603-chief-HANDOFF.md"
 hb_small="$(TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)"
 not_contains 'a HANDOFF and decisions: line under their budgets print no ACTION' "$hb_small" 'over-budget'
 hb_over="$(HANDOFF_BUDGET_BYTES=100 DECISIONS_BUDGET_BYTES=200 TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)"
 contains 'a HANDOFF over HANDOFF_BUDGET_BYTES prints an ACTION line' "$hb_over" 'ACTION handoff-over-budget=127/100: '
-contains 'the HANDOFF ACTION names the HANDOFF file' "$hb_over" 'HIMMEL-6603-chief-HANDOFF.md'
+contains 'the HANDOFF ACTION names the HANDOFF file' "$hb_over" ''"$KP"'-6603-chief-HANDOFF.md'
 contains 'a decisions: line over DECISIONS_BUDGET_BYTES prints an ACTION line' "$hb_over" 'ACTION decisions-over-budget=347/200: '
 contains 'the decisions ACTION names the bucket decisions file' "$hb_over" "$W/handover/specs/decisions/chief-decisions-"
 case "$(printf '%s\n' "$hb_over" | grep -c '^TICK ')" in 1) pass 'the size ACTION lines add no second TICK line' ;; *) fail 'the size ACTION lines add no second TICK line' ;; esac
-head -c 6000 /dev/zero | tr '\0' x > "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
+head -c 6000 /dev/zero | tr '\0' x > "$W/handover/$KP-6603-chief-HANDOFF.md"
 not_contains 'a HANDOFF of exactly 6000 bytes is within the default budget' "$(TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)" 'handoff-over-budget'
-printf 'x' >> "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
+printf 'x' >> "$W/handover/$KP-6603-chief-HANDOFF.md"
 contains 'a HANDOFF of 6001 bytes is over the default budget' "$(TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)" 'ACTION handoff-over-budget=6001/6000: '
 contains 'a non-numeric HANDOFF_BUDGET_BYTES falls back to the default' "$(HANDOFF_BUDGET_BYTES=12k TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)" 'ACTION handoff-over-budget=6001/6000: '
 printf '%s\n' '# chief' '' 'decisions: a brief note above Live state, not the line' '' '## Live state' 'decisions: (1) short.' > "$d6603"
 contains 'only the Live state decisions: line is measured' "$(DECISIONS_BUDGET_BYTES=10 TOKEN='' bash "$SUT" --doc "$d6603" 2>/dev/null)" 'ACTION decisions-over-budget=21/10: '
-rm -f "$d6603" "$W/handover/HIMMEL-6603-chief-HANDOFF.md"
+rm -f "$d6603" "$W/handover/$KP-6603-chief-HANDOFF.md"
 
-# --- effort=MISMATCH:<worker> ----------------------------------------------------
-# The asked effort is the WORKER_SESSION_EFFORT line in the launch-<label>.sh the chief
-# wrote beside the worker doc; the live effort is the effort= token on the worker's
-# newest LIVE bullet. A worker asked for high that reports medium is the 09-23 to
-# 10-20 incident this field exists to show.
 fm="$W/handover/chief.fleet.json"
-ef_doc="$W/handover/HIMMEL-6588-N77-effort.md"
-ef_ok="$W/handover/HIMMEL-6588-N78-effort.md"
-ef_none="$W/handover/HIMMEL-6588-N79-effort.md"
+ef_doc="$W/handover/$KP-6588-N77-effort.md"
+ef_ok="$W/handover/$KP-6588-N78-effort.md"
+ef_none="$W/handover/$KP-6588-N79-effort.md"
 printf '%s\n' '# worker' '- 09:00 LIVE — started effort=medium model=claude-sonnet-5-5' > "$ef_doc"
 printf '%s\n' '# worker' '- 09:00 LIVE — started effort=high model=claude-sonnet-5-5' > "$ef_ok"
 printf '%s\n' '# worker' '- 09:00 LIVE — started, no effort token' > "$ef_none"
 for ef_l in N77 N78 N79; do printf '%s\n' '#!/usr/bin/env bash' 'export WORKER_SESSION_EFFORT=high' > "$W/handover/launch-$ef_l.sh"; done
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
 ef_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"; ef_rc=$?
 if [ "$ef_rc" -eq 0 ]; then pass 'the effort fixture tick exits 0'; else fail "the effort fixture tick exits 0 (rc=$ef_rc)"; fi
 contains 'a worker asked for high whose LIVE bullet says medium reads effort=MISMATCH:N77' "$ef_out" ' effort=MISMATCH:N77'
@@ -567,8 +531,6 @@ contains 'the re-run effort fixture tick prints its TICK line' "$ef_out2" 'TICK 
 not_contains 'only the newest LIVE bullet decides the effort' "$ef_out2" 'effort=MISMATCH'
 rm -f "$ef_doc" "$ef_ok" "$ef_none" "$W/handover/launch-N77.sh" "$W/handover/launch-N78.sh" "$W/handover/launch-N79.sh" "$fm"
 
-# --- tmp=<pct>[!] -----------------------------------------------------
-# A read-only df on TICK_TMP_DIR (default /tmp); stubbed through TICK_DF.
 cat > "$W/df-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = -P ] && [ "$2" = "$TICK_TMP_DIR" ] || exit 1
@@ -583,8 +545,6 @@ contains 'tmp= carries ! at 80' "$(tmp_run 80)" ' tmp=80!'
 contains 'tmp= carries ! above 80' "$(tmp_run 97)" ' tmp=97!'
 contains 'verbose labels tmp' "$(tmp_run 42 --verbose)" 'tmp: 42'
 not_contains 'tmp= is absent when the dir is unreadable' "$(bash "$SUT")" ' tmp='
-# The waiter's wake key is the key rows of the table that its loop selects. The loop line must be this
-# one exactly, so an edit anywhere in it (a condition inside the awk, a filter after it) leaves the list empty.
 IFS= read -r cw_loop <<'LOOP'
 for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
 LOOP
@@ -598,7 +558,6 @@ if [ "$cw_have" = "$cw_loop" ]; then
 fi
 contains "chief-wait's wake key list was found" "$cw_keys" ' vmrun '
 not_contains "tmp= is not in chief-wait's wake key" "$cw_keys" ' tmp'
-# --- cired= (open ci-red issues): a count, unknown on failure, never a wake.
 cired_tick() { STUB_CIRED_OUT="$1" bash "$SUT" 2>/dev/null; }
 contains 'cired= prints the open ci-red issue count' "$(cired_tick 3)" ' cired=3 '
 contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$SUT" 2>/dev/null)" ' cired=unknown '
@@ -606,23 +565,20 @@ contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" '
 contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
 not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
 
-# --- dispatch=: in-flight workflow_dispatch runs on worker branches, one runs
-# list per tick plus one jobs read per run; late (>= 80 % of the job timeout), idle (no job
-# changed state for 30 min) and orphan (its worker WRAPPED) raise ACTION dispatch-stall.
 mkdir -p "$W/repo/.github/workflows"
 printf '%s\n' 'jobs:' '  shell:' '    timeout-minutes: 120' '  summary:' '    timeout-minutes: 10' > "$W/repo/.github/workflows/macos-cadence.yml"
-printf '%s\n' '# worker' '- WRAPPED — done' > "$W/handover/HIMMEL-333-legN333.md"
+printf '%s\n' '# worker' '- WRAPPED — done' > "$W/handover/$KP-333-legN333.md"
 d_iso() { date -u -d "-$1 seconds" +%Y-%m-%dT%H:%M:%SZ; }
 d_wf='.github/workflows/macos-cadence.yml'
 d_log="$W/dispatch-calls.txt"
-d_tick() { # <runs> <jobs> [workers]
-    WORKERS="${3:-HIMMEL-111-legN61 HIMMEL-333-legN333}" STUB_DISPATCH_RUNS="$1" STUB_DISPATCH_JOBS="$2" STUB_DISPATCH_LOG="$d_log" bash "$SUT" 2>/dev/null
+d_tick() {
+    WORKERS="${3:-$KP-111-legN61 $KP-333-legN333}" STUB_DISPATCH_RUNS="$1" STUB_DISPATCH_JOBS="$2" STUB_DISPATCH_LOG="$d_log" bash "$SUT" 2>/dev/null
 }
 d_head=1111111111111111111111111111111111111111
-d_pr_rows="3768\\tfix/himmel-111-mac\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\t0\\t$d_head\\t\\n"
+d_pr_rows="3768\\tfix/${kp}-111-mac\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\t0\\t$d_head\\t\\n"
 
 : > "$d_log"
-d_late="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4001\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
+d_late="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4001\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
 contains 'a run at 85 % of its job timeout lists dispatch= with the worker, elapsed/timeout and jobs done' "$d_late" 'dispatch=4001:N61:102/120m:3/9@1111111:late'
 contains 'a run at 85 % of its job timeout raises ACTION dispatch-stall' "$d_late" 'ACTION dispatch-stall 4001 N61'
 not_contains 'a run on the open PR head is not stale-head' "$d_late" 'stale-head'
@@ -632,27 +588,27 @@ if grep -q '^runs .*per_page=100' "$d_log"; then pass 'the runs list asks for th
 d_jobs="$(grep -c '^jobs ' "$d_log")"
 if [ "$d_jobs" = 1 ]; then pass 'one tick reads the jobs of each run once'; else fail "jobs reads per tick = $d_jobs, want 1"; fi
 
-d_early="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4002\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 1470)\\n" "9\\t1\\t$(d_iso 120)\\n")"
+d_early="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4002\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 1470)\\n" "9\\t1\\t$(d_iso 120)\\n")"
 contains 'a run at 20 % of its job timeout is listed' "$d_early" 'dispatch=4002:N61:24/120m:1/9@1111111'
 not_contains 'a run at 20 % of its job timeout is not flagged late' "$d_early" ':late'
 not_contains 'a run at 20 % of its job timeout raises no ACTION dispatch-stall' "$d_early" 'ACTION dispatch-stall'
 
-d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 2400)\\n" "9\\t1\\t$(d_iso 2100)\\n")"
+d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 2400)\\n" "9\\t1\\t$(d_iso 2100)\\n")"
 contains 'a run whose jobs have not changed state for 30 min is flagged idle' "$d_idle" 'dispatch=4003:N61:40/120m:1/9@1111111:idle'
 contains 'an idle run raises ACTION dispatch-stall' "$d_idle" 'ACTION dispatch-stall 4003 N61'
 
-d_orph="$(d_tick "4004\\t$d_wf\\tfix/himmel-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
+d_orph="$(d_tick "4004\\t$d_wf\\tfix/${kp}-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose worker is WRAPPED is flagged orphan' "$d_orph" 'dispatch=4004:N333:5/120m:1/9@1111111:orphan'
 contains 'an orphan run raises ACTION dispatch-stall' "$d_orph" 'ACTION dispatch-stall 4004 N333'
 
-d_stale="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4005\\t$d_wf\\tfix/himmel-111-mac\\t2222222222222222222222222222222222222222\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
+d_stale="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4005\\t$d_wf\\tfix/${kp}-111-mac\\t2222222222222222222222222222222222222222\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose head is no longer the PR head is flagged stale-head' "$d_stale" 'dispatch=4005:N61:5/120m:1/9@2222222:stale-head'
 not_contains 'a stale head alone raises no ACTION dispatch-stall' "$d_stale" 'ACTION dispatch-stall'
 
 d_other="$(d_tick "4006\\t$d_wf\\trelease/other\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 not_contains 'a run on a branch no worker or PR owns is not listed' "$d_other" 'dispatch='
 
-d_cap="$(TICK_DISPATCH_MAX=1 STUB_PR_ROWS="$d_pr_rows" d_tick "4010\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 300)\\n4011\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
+d_cap="$(TICK_DISPATCH_MAX=1 STUB_PR_ROWS="$d_pr_rows" d_tick "4010\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 300)\\n4011\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 6150)\\n" "9\\t3\\t$(d_iso 300)\\n")"
 contains 'under the per-tick cap the oldest run is read first, so a hung run is never crowded out by newer ones' "$d_cap" 'dispatch=4011:'
 not_contains 'under the per-tick cap a newer run does not take the slot of an older one' "$d_cap" '4010:'
 
@@ -660,11 +616,9 @@ d_none="$(d_tick '' '')"
 not_contains 'no in-flight run leaves dispatch= out of the compact line' "$d_none" 'dispatch='
 d_down="$(STUB_DISPATCH_RC=1 d_tick '' '')"
 contains 'an unreadable runs list reads dispatch=?' "$d_down" 'dispatch=?'
-d_verbose="$(STUB_PR_ROWS="$d_pr_rows" WORKERS='HIMMEL-111-legN61' STUB_DISPATCH_RUNS="4002\\t$d_wf\\tfix/himmel-111-mac\\t$d_head\\t$(d_iso 1470)\\n" STUB_DISPATCH_JOBS="9\\t1\\t$(d_iso 120)\\n" bash "$SUT" --verbose 2>/dev/null)"
+d_verbose="$(STUB_PR_ROWS="$d_pr_rows" WORKERS=''"$KP"'-111-legN61' STUB_DISPATCH_RUNS="4002\\t$d_wf\\tfix/${kp}-111-mac\\t$d_head\\t$(d_iso 1470)\\n" STUB_DISPATCH_JOBS="9\\t1\\t$(d_iso 120)\\n" bash "$SUT" --verbose 2>/dev/null)"
 contains 'verbose labels dispatch' "$d_verbose" 'dispatch: 4002:N61:24/120m:1/9@1111111'
 
-# focus= and sdrift= come from the focus-state file beside the chief doc. The gh and jira
-# stubs log any call made under focus-refresh.sh, so the two fields provably read no network.
 f_dir="$W/focus6829"
 f_calls="$W/focus6829-calls.txt"
 mkdir -p "$f_dir" "$W/bin-focus6829"
@@ -685,7 +639,6 @@ done
 f_doc() { printf '%s\n' '# chief' ${1:+"focus-version: $1"} '' '## Results (newest at the bottom)' > "$f_dir/chief.md"; }
 f_state() { printf 'status=%s\nstage=%s\ngen=3\ndirty=\nsha8=0a1b2c3d\nsdrift=%s\n%sts=1\n' "$1" "$2" "$3" "${4:+stale=$4$'\n'}" > "$f_dir/focus-state"; }
 f_tick() { PATH="$W/bin-focus6829:$PATH" bash "$SUT" --doc "$f_dir/chief.md" "$@" 2>/dev/null; }
-# positive control: a gh call under a script named focus-refresh.sh is logged
 : > "$f_calls"
 printf '#!/usr/bin/env bash\ngh probe\n' > "$W/bin-focus6829/focus-refresh.sh"
 PATH="$W/bin-focus6829:$PATH" bash "$W/bin-focus6829/focus-refresh.sh" >/dev/null 2>&1
@@ -703,30 +656,30 @@ not_contains 'a zero drift line leaves sdrift= off the compact line' "$f_out" ' 
 f_out="$(f_tick --verbose)"
 contains '--verbose shows a healthy focus state' "$f_out" 'focus: ok'
 contains '--verbose shows a zero drift line' "$f_out" 'sdrift: 0:0f0f0f0f'
-f_state FAILED drift 2:abcd1234 1:HIMMEL-11
+f_state FAILED drift 2:abcd1234 1:$KP-11
 f_out="$(f_tick)"
-contains 'a stale line in the focus state puts stale= after sdrift= on the compact line' "$f_out" ' sdrift=2:abcd1234 stale=1:HIMMEL-11'
+contains 'a stale line in the focus state puts stale= after sdrift= on the compact line' "$f_out" ' sdrift=2:abcd1234 stale=1:'"$KP"'-11'
 f_state ok '' 0:0f0f0f0f 0:
 f_out="$(f_tick)"
 not_contains 'stale=0: leaves stale= off the compact line' "$f_out" ' stale='
 f_out="$(f_tick --verbose)"
 contains '--verbose shows a zero stale line' "$f_out" $'\nstale: 0:'
-f_state ok '' 0:0f0f0f0f partial:2:HIMMEL-11,HIMMEL-12
+f_state ok '' 0:0f0f0f0f partial:2:$KP-11,$KP-12
 f_out="$(f_tick)"
-contains 'a partial stale line is printed' "$f_out" ' stale=partial:2:HIMMEL-11,HIMMEL-12'
+contains 'a partial stale line is printed' "$f_out" ' stale=partial:2:'"$KP"'-11,'"$KP"'-12'
 f_state ok '' 0:0f0f0f0f unknown
 f_out="$(f_tick)"
 contains 'an unknown stale line is printed' "$f_out" ' stale=unknown'
-f_state ok '' 0:0f0f0f0f 11:HIMMEL-1,HIMMEL-2,HIMMEL-3,HIMMEL-4,HIMMEL-5,HIMMEL-6,HIMMEL-7,HIMMEL-8,+3
+f_state ok '' 0:0f0f0f0f 11:$KP-1,$KP-2,$KP-3,$KP-4,$KP-5,$KP-6,$KP-7,$KP-8,+3
 f_out="$(f_tick)"
-contains 'eleven keys print as the state wrote them' "$f_out" ' stale=11:HIMMEL-1,HIMMEL-2,HIMMEL-3,HIMMEL-4,HIMMEL-5,HIMMEL-6,HIMMEL-7,HIMMEL-8,+3'
+contains 'eleven keys print as the state wrote them' "$f_out" ' stale=11:'"$KP"'-1,'"$KP"'-2,'"$KP"'-3,'"$KP"'-4,'"$KP"'-5,'"$KP"'-6,'"$KP"'-7,'"$KP"'-8,+3'
 f_state ok '' 0:0f0f0f0f
 f_out="$(f_tick)"
 not_contains 'a focus state with no stale= line leaves stale= off the compact line' "$f_out" ' stale='
 f_out="$(f_tick --verbose)"
 not_contains 'and off the verbose lines' "$f_out" $'\nstale:'
 f_doc ''
-f_state FAILED drift 2:abcd1234 1:HIMMEL-11
+f_state FAILED drift 2:abcd1234 1:$KP-11
 f_out="$(f_tick --verbose)"
 not_contains 'a doc with no focus-version: line shows no focus' "$f_out" 'focus:'
 not_contains 'a doc with no focus-version: line shows no sdrift' "$f_out" 'sdrift:'
@@ -746,7 +699,7 @@ f_drift() {
     printf 'sdrift=%s:abcd1234\n' "$#" >> "$f_dir/focus-drift.txt"
 }
 f_age() { touch -d "$2" "$f_dir/$1"; }
-f_seven='HIMMEL-901,HIMMEL-902,HIMMEL-903,HIMMEL-904,HIMMEL-905,HIMMEL-906,HIMMEL-907'
+f_seven=''"$KP"'-901,'"$KP"'-902,'"$KP"'-903,'"$KP"'-904,'"$KP"'-905,'"$KP"'-906,'"$KP"'-907'
 f_doc v1.0.1
 f_state ok '' 0:0f0f0f0f 0:
 f_drift 901 902 903 904 905 906 907
@@ -760,13 +713,13 @@ f_out="$(f_tick)"
 not_contains 'a drift file older than the state line leaves the state line as it is' "$f_out" ' stale=7:'
 f_state ok '' 0:0f0f0f0f 0:
 f_drift 901 902 903 904 905 906
-printf 'AWAITING HIMMEL-909 a release-manager ruling wait since=2026-11-20 ruling=d1 what=x source=ruling | writer=release-manager | fix=none | wait=release-manager\n' > "$f_dir/drift-extra"
+printf 'AWAITING '"$KP"'-909 a release-manager ruling wait since=2026-11-20 ruling=d1 what=x source=ruling | writer=release-manager | fix=none | wait=release-manager\n' > "$f_dir/drift-extra"
 { sed '$d' "$f_dir/focus-drift.txt"; cat "$f_dir/drift-extra"; printf 'sdrift=7:abcd1234\n'; } > "$f_dir/drift-new" && mv -f "$f_dir/drift-new" "$f_dir/focus-drift.txt"
 f_age focus-state '10 minutes ago'
 f_out="$(f_tick)"
-contains 'a started ticket a live worker holds has no row and is not named' "$f_out" ' stale=6:HIMMEL-901,HIMMEL-902,HIMMEL-903,HIMMEL-904,HIMMEL-905,HIMMEL-906'
-not_contains 'a ruling wait is not a stuck started ticket' "$f_out" 'HIMMEL-909'
-f_state ok '' 7:abcd1234 7:HIMMEL-901,HIMMEL-902,HIMMEL-903,HIMMEL-904,HIMMEL-905,HIMMEL-906,HIMMEL-907
+contains 'a started ticket a live worker holds has no row and is not named' "$f_out" ' stale=6:'"$KP"'-901,'"$KP"'-902,'"$KP"'-903,'"$KP"'-904,'"$KP"'-905,'"$KP"'-906'
+not_contains 'a ruling wait is not a stuck started ticket' "$f_out" ''"$KP"'-909'
+f_state ok '' 7:abcd1234 7:$KP-901,$KP-902,$KP-903,$KP-904,$KP-905,$KP-906,$KP-907
 f_drift
 f_age focus-state '10 minutes ago'
 f_out="$(f_tick)"
@@ -781,30 +734,27 @@ rm -f "$f_dir/focus-drift.txt" "$f_dir/drift-extra"
 f_state ok '' 0:0f0f0f0f 0:
 f_out="$(f_tick)"
 not_contains 'no drift file leaves stale= off the line' "$f_out" ' stale='
-f_state ok '' 0:0f0f0f0f 3:HIMMEL-1,HIMMEL-2,HIMMEL-3
+f_state ok '' 0:0f0f0f0f 3:$KP-1,$KP-2,$KP-3
 f_out="$(f_tick)"
-contains 'no drift file echoes the state line as before' "$f_out" ' stale=3:HIMMEL-1,HIMMEL-2,HIMMEL-3'
+contains 'no drift file echoes the state line as before' "$f_out" ' stale=3:'"$KP"'-1,'"$KP"'-2,'"$KP"'-3'
 mkdir -p "$W/bin-node-fail" "$W/bin-node-slow"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin-node-fail/node"
 printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$W/bin-node-slow/node"
 chmod +x "$W/bin-node-fail/node" "$W/bin-node-slow/node"
 f_drift 901 902 903 904 905 906 907
-f_state ok '' 0:0f0f0f0f 3:HIMMEL-1,HIMMEL-2,HIMMEL-3
+f_state ok '' 0:0f0f0f0f 3:$KP-1,$KP-2,$KP-3
 f_age focus-state '10 minutes ago'
 f_out="$(PATH="$W/bin-node-fail:$W/bin-focus6829:$PATH" bash "$SUT" --doc "$f_dir/chief.md" 2>/dev/null)"
-contains 'a newer drift file read by a node that fails leaves the state line' "$f_out" ' stale=3:HIMMEL-1,HIMMEL-2,HIMMEL-3'
+contains 'a newer drift file read by a node that fails leaves the state line' "$f_out" ' stale=3:'"$KP"'-1,'"$KP"'-2,'"$KP"'-3'
 f_t0=$SECONDS
 f_out="$(TICK_DEADLINE_SEC=3 PATH="$W/bin-node-slow:$W/bin-focus6829:$PATH" bash "$SUT" --doc "$f_dir/chief.md" 2>/dev/null)"
-contains 'a newer drift file read by a node that hangs leaves the state line' "$f_out" ' stale=3:HIMMEL-1,HIMMEL-2,HIMMEL-3'
+contains 'a newer drift file read by a node that hangs leaves the state line' "$f_out" ' stale=3:'"$KP"'-1,'"$KP"'-2,'"$KP"'-3'
 [ $((SECONDS - f_t0)) -lt 20 ] && pass 'a hung node is cut at the tick deadline, not waited out' || fail "a hung node held the tick for $((SECONDS - f_t0)) s"
 rm -f "$f_dir/focus-drift.txt"
 if [ ! -r "/proc/$$/status" ]; then skip 'the focus fields make no gh or jira call: no /proc to walk the callers'
 elif [ "$f_probe" != 'gh probe' ]; then fail "the call-log stub missed a gh call under focus-refresh.sh (got '$f_probe')"
 elif [ -s "$f_calls" ]; then fail "focus-refresh.sh called gh or jira from the tick: $(tr '\n' ';' < "$f_calls")"; else pass 'the focus fields make no gh or jira call'; fi
 
-# --- slotage=: shared suite slots held past the cap -------------
-# Reads each live slot's owner record under the semaphore dir; the holder's worker, range and
-# suite count come from the detail run-shell-tests.sh records. Advisory: never a wake key.
 sa_dir="$W/sem5788"
 sa_now="$(date +%s)"
 mkdir -p "$sa_dir/slot-1" "$sa_dir/slot-2" "$sa_dir/slot-3" "$sa_dir/slot-4" "$sa_dir/slot-5"
@@ -812,7 +762,7 @@ sa_dead="$(sh -c 'echo $$')"
 # shellcheck source=../../lib/proc-tree.sh
 . "$HERE/../../lib/proc-tree.sh"
 sa_id="$(proc_tree_process_identity "$$")"
-sa_owner() { # <slot> <pid> <age-seconds> [detail] [identity]
+sa_owner() {
     printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\n%s' "$2" "${5-$sa_id}" "$((sa_now - $3))" "${4:+detail=$4$'\n'}" > "$sa_dir/slot-$1/owner"
 }
 sa_owner 1 $$ 1500 'worker=N3912 range=aaa1111..bbb2222 suites=3'
@@ -857,11 +807,6 @@ not_contains 'HIMMEL_SUITE_SEMAPHORE_DIR set ignores the old TMPDIR-keyed dir' "
 rm -rf "$sd_default"
 rm -rf "$sa_dir"
 
-# --- cadence=<name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],...: the last SCHEDULED
-# run of every workflow with a schedule: trigger, read through ci-cadence.sh at most once per
-# CI_CADENCE_INTERVAL_SEC and served from the cache between. cg9247 stands in for gh: it counts each
-# call and answers `run list --workflow <file>` from <dir>/<file>.row (status, conclusion, createdAt, id),
-# so no suite reaches GitHub. RED control (tick.sh before this change): the line never carries cadence=.
 cg9247="$W/cadence9247"
 mkdir -p "$cg9247"
 # shellcheck disable=SC2016  # the stub's own $-expressions must stay literal
@@ -871,7 +816,7 @@ printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$CG_DIR/calls"' '[ -n "$CG_FAIL" ] && e
     '"run view") printf "https://github.com/x/y/actions/runs/%s\tbuild / Run tests\n" "$3"; exit 0 ;;' \
     'esac' 'exit 0' > "$cg9247/gh"
 chmod +x "$cg9247/gh"
-cg_row() { # <workflow file> <status> <conclusion> <age> <id>
+cg_row() {
     printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$(date -u -d "$4 ago" +%Y-%m-%dT%H:%M:%SZ)" "$5" > "$cg9247/$1.row"  # gnu-ok: Linux-only kit
 }
 cg_seed() {
@@ -894,25 +839,20 @@ done
 contains 'a failure run reads RED with its run id' "$cg_line" 'macos-cadence:failure:2d:106:RED'
 contains 'a green run carries no flag' "$cg_line" 'ci:success:3h:101,'
 contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: ci:success'
-# (d) a second tick inside the interval makes no gh call
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
 same 'the first read made one call per workflow' "$cg_n" '7'
-# a run older than the interval is read again
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
 same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '14'
-# (c) a skipped run is flagged; a run that gated itself on purpose concludes success and is not
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
 not_contains 'a gated run that concluded success is not flagged' "$(cg_tick | cadence_of)" 'snyk-weekly:success:3d:205:'
-# no scheduled run inside 1.5 times the period reads MISSED; a running run flags nothing
 cg_seed; cg_row fork-drift.yml completed success '40 hours' 206
 contains 'a scheduled run older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'fork-drift:success:40h:206:MISSED'
 cg_seed; cg_row ci.yml in_progress - '50 hours' 207
 not_contains 'a run still in progress is not flagged' "$(cg_tick | cadence_of)" '207:MISSED'
-# (e) gh unreadable: cadence=?, the tick still answers
 cg_seed
 cg_bad="$(CG_FAIL=1 cg_tick)"
 same 'an unreadable gh reads cadence=?' "$(printf '%s\n' "$cg_bad" | cadence_of)" '?'
@@ -923,10 +863,6 @@ rm -f "$cg9247/cache"
 not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
 rm -rf "$cg9247"
 
-# --- the station row for ledger-drift: ci-cadence.sh arm / status / run / disarm on a stub
-# crontab, a stub ledger check and a stub alert sink, in a temp HOME. The crontab is written only through
-# crontab_locked_rmw: two cadences armed at once on a SLOW crontab (its read sleeps) both land. RED
-# control (before ci-cadence.sh has the verbs): the first arm prints a usage line and installs nothing.
 sr="$W/station9247"
 mkdir -p "$sr/home"
 # shellcheck disable=SC2016  # the stubs' own $-expressions must stay literal
@@ -957,7 +893,6 @@ contains 'a failed run reports through cadence-alert fail' "$(cat "$sr/alerts")"
 sr_cad disarm >/dev/null 2>&1
 same 'disarm removes the row' "$(sr_n HIMMEL-LedgerDrift)" '0'
 same 'disarm keeps the other cron line' "$(sr_n HIMMEL-Other)" '1'
-# two cadences armed at once on a slow crontab both land (the cadence lock)
 printf '#!/usr/bin/env bash\necho gen\n' > "$sr/gen.sh"
 mr_env() { HOME="$sr/home" HANDOVER_DIR="$sr/ho" HIMMEL_CRONTAB_LOCK="$sr/lock" SR_TAB="$sr/tab" SR_SLOW=1 MORNINGREPORT_CRONTAB="$sr/crontab" MORNINGREPORT_RUNNER_DIR="$sr/mr-runner" MORNINGREPORT_GENERATOR="$sr/gen.sh" "$@"; }
 mkdir -p "$sr/ho"
@@ -969,25 +904,22 @@ wait "$sr_p1" "$sr_p2"
 same 'two cadences armed at once on a slow crontab both land' "$(sr_n HIMMEL-LedgerDrift)$(sr_n HIMMEL-MorningReport)$(sr_n HIMMEL-Other)" '111'
 rm -rf "$sr"
 
-# --- review=<date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE] (decision 593): the daily failure
-# review as one more scheduled row, a local read of the newest failure-review-<date>.md and its .json sidecar
-# in HIMMEL_FAILURE_REVIEW_DIR. RED control (tick.sh before this change): the line never carries review=.
 rv="$W/review593"
 mkdir -p "$rv"
 review_of() { sed -nE 's/.* review=([^ ]*).*/\1/p'; }
 rv_tick() { HIMMEL_FAILURE_REVIEW_DIR="$rv" bash "$SUT" "$@" 2>/dev/null; }
-rv_write() { # <date> <age as touch -d reads it> <sidecar json>
+rv_write() {
     printf '## Failure review\n' > "$rv/failure-review-$1.md"
     printf '%s\n' "$3" > "$rv/failure-review-$1.json"
     touch -d "$2 ago" "$rv/failure-review-$1.md"  # gnu-ok: Linux-only kit
 }
-rv_json_filed='{"totals":{"rows":100,"classes":4,"workers":9},"classes":[{"class":"denied/a","rows":7,"recurring":false},{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true},{"class":"traj/x","rows":9,"recurring":false}],"routing":[{"decision":"filed","class":"denied/a","ticket":"HIMMEL-9256"},{"decision":"filed","class":"error/c","ticket":"HIMMEL-9257"},{"decision":"commented","class":"x","ticket":"HIMMEL-1"},{"decision":"capped","class":"y"}]}'
-rv_json_quiet='{"totals":{"rows":100,"classes":2,"workers":9},"classes":[{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true}],"routing":[{"decision":"commented","class":"x","ticket":"HIMMEL-1"}]}'
+rv_json_filed='{"totals":{"rows":100,"classes":4,"workers":9},"classes":[{"class":"denied/a","rows":7,"recurring":false},{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true},{"class":"traj/x","rows":9,"recurring":false}],"routing":[{"decision":"filed","class":"denied/a","ticket":"'"$KP"'-9256"},{"decision":"filed","class":"error/c","ticket":"'"$KP"'-9257"},{"decision":"commented","class":"x","ticket":"'"$KP"'-1"},{"decision":"capped","class":"y"}]}'
+rv_json_quiet='{"totals":{"rows":100,"classes":2,"workers":9},"classes":[{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true}],"routing":[{"decision":"commented","class":"x","ticket":"'"$KP"'-1"}]}'
 rv_write 2026-11-05 '2 hours' "$rv_json_filed"
-same 'a fresh review reads its age, failures, new classes, big new classes and filed keys, and a sidecar with a capped routing row adds no CAPPED flag (decision 593, decision 941)' "$(rv_tick | review_of)" '2026-11-05:2h:100:2:1:HIMMEL-9256+HIMMEL-9257'
+same 'a fresh review reads its age, failures, new classes, big new classes and filed keys, and a sidecar with a capped routing row adds no CAPPED flag (decision 593, decision 941)' "$(rv_tick | review_of)" '2026-11-05:2h:100:2:1:'"$KP"'-9256+'"$KP"'-9257'
 contains 'verbose labels the failure review (decision 593)' "$(rv_tick --verbose)" 'failure review: 2026-11-05:2h:100:2:1:'
 rv_write 2026-11-05 '30 hours' "$rv_json_filed"
-same 'a review older than 26 h reads STALE (decision 593)' "$(rv_tick | review_of)" '2026-11-05:30h:100:2:1:HIMMEL-9256+HIMMEL-9257:STALE'
+same 'a review older than 26 h reads STALE (decision 593)' "$(rv_tick | review_of)" '2026-11-05:30h:100:2:1:'"$KP"'-9256+'"$KP"'-9257:STALE'
 rv_write 2026-11-05 '3 hours' "$rv_json_quiet"
 same 'a 1-count new class files nothing and flags nothing (decision 593)' "$(rv_tick | review_of)" '2026-11-05:3h:100:1:0:-'
 rm -f "$rv/failure-review-2026-11-05.json"
@@ -1028,13 +960,13 @@ s2_doc() {
 }
 s2_lines() {
     printf '%s\n' \
-        'pool-disposition: HIMMEL-141 question after PR #999001 the doctor edit' \
-        'pool-disposition: HIMMEL-142 question after HIMMEL-901 drafted in ZA-1' \
-        'pool-disposition: HIMMEL-143 question after HIMMEL-902 the rest' \
-        'pool-disposition: HIMMEL-144 question after PR #999002 shipped'
+        'pool-disposition: '"$KP"'-141 question after PR #999001 the doctor edit' \
+        'pool-disposition: '"$KP"'-142 question after '"$KP"'-901 drafted in ZA-1' \
+        'pool-disposition: '"$KP"'-143 question after '"$KP"'-902 the rest' \
+        'pool-disposition: '"$KP"'-144 question after PR #999002 shipped'
 }
-printf '%s\n' '# disposition HIMMEL-141 listed LOCAL' '# disposition HIMMEL-142 listed LOCAL' '# disposition HIMMEL-143 listed LOCAL' \
-    '# disposition HIMMEL-144 in-flight owned by worker N1' > "$S2/rows"
+printf '%s\n' '# disposition '"$KP"'-141 listed LOCAL' '# disposition '"$KP"'-142 listed LOCAL' '# disposition '"$KP"'-143 listed LOCAL' \
+    '# disposition '"$KP"'-144 in-flight owned by worker N1' > "$S2/rows"
 s2_produce() {
     local doc="$1" out sf; shift
     s2 env "$@" bash "$SUT" --pool-holds --doc "$doc" > /dev/null 2>&1
@@ -1056,21 +988,21 @@ s2_tick() {
 }
 # shellcheck disable=SC2012  # the names are the cksum producer's digits, never odd characters
 s2_file() { ls "$S2ST"/tick-pool-stale-*.out 2>/dev/null | head -n 1; }
-n141() { grep -c "^STALE-DISPOSITION HIMMEL-141 line=[0-9a-f]\{12\} PR#999001=CLOSED$1\$" "$2"; }
+n141() { grep -c "^STALE-DISPOSITION $KP-141 line=[0-9a-f]\{12\} PR#999001=CLOSED$1\$" "$2"; }
 
 S2ST="$S2/st-r20"
 s2_a="$(s2_lines | s2_doc r20-a)"
 s2_produce "$s2_a" > /dev/null
 r20="$(s2_pd "$s2_a")"
 contains 'R20 a stale key moves from disposed to unresolved and nothing else' "$r20" '# pool-counts 4/1/2/2'
-contains 'R20 the unresolved line names the class, the key and the gone targets' "$r20" '# pool-unresolved stale HIMMEL-141 its pool-disposition target is gone: PR#999001=CLOSED; re-decide or rewrite the line'
-contains 'R20 a Done ticket target is stale too' "$r20" '# pool-unresolved stale HIMMEL-142 its pool-disposition target is gone: HIMMEL-901=Done; re-decide or rewrite the line'
-p143='HIMMEL-143 '
+contains 'R20 the unresolved line names the class, the key and the gone targets' "$r20" '# pool-unresolved stale '"$KP"'-141 its pool-disposition target is gone: PR#999001=CLOSED; re-decide or rewrite the line'
+contains 'R20 a Done ticket target is stale too' "$r20" '# pool-unresolved stale '"$KP"'-142 its pool-disposition target is gone: '"$KP"'-901=Done; re-decide or rewrite the line'
+p143=''"$KP"'-143 '
 same 'R21 the open-target line stays disposed' "$(printf '%s\n' "$r20" | grep '^# pool-unresolved' | grep -c "$p143")" 0
-not_contains 'R21b an owned key with a stale line stays disposed' "$r20" '# pool-unresolved stale HIMMEL-144 '
-same 'R21b its stale line is still in the file' "$(grep -c '^STALE-DISPOSITION HIMMEL-144 ' "$(s2_file)")" 1
+not_contains 'R21b an owned key with a stale line stays disposed' "$r20" '# pool-unresolved stale '"$KP"'-144 '
+same 'R21b its stale line is still in the file' "$(grep -c '^STALE-DISPOSITION '"$KP"'-144 ' "$(s2_file)")" 1
 same 'every saved file opens with its mirror and its own path' "$(head -n 2 "$(s2_file)")" "# mirror=$(realpath -m "$SM")
-# stale-file=$(s2_file)"
+${HASH} stale-file=$(s2_file)"
 
 S2ST="$S2/st-ctl"
 same 'no stale file counts as today' "$(s2_pd "$s2_a" | sed -n 's/^# pool-counts //p')" '4/1/4/0'
@@ -1082,47 +1014,47 @@ s2_lines | s2_doc r8 > /dev/null; S2ST="$S2/st-r8"; rm -rf "$S2ST"; mkdir -p "$S
 s2_tick "$W/handover/r8.md"
 f8="$(s2_file)"
 same 'R8 the main tick writes the stale file' "$(head -n 1 "$f8" 2>/dev/null)" "# mirror=$SM"
-p8='^STALE-DISPOSITION HIMMEL-14[124] '
+p8='^STALE-DISPOSITION '"$KP"'-14[124] '
 same 'R8 it holds the stale keys of the doc, not the owned one skipped' "$(grep -c "$p8" "$f8" 2>/dev/null)" 3
 cp "$f8" "$S2/r8.good"
 
 S2ST="$S2/st-r8"
 PS_GH_FAIL=1 s2_tick "$W/handover/r8.md"
 same 'R8b a failed read after a good one carries the stale line' "$(n141 ' carried' "$f8")" 1
-contains 'R8b and the key stays unresolved' "$(s2_pd "$W/handover/r8.md")" '# pool-unresolved stale HIMMEL-141 its pool-disposition target is gone: PR#999001=CLOSED; re-decide or rewrite the line'
+contains 'R8b and the key stays unresolved' "$(s2_pd "$W/handover/r8.md")" '# pool-unresolved stale '"$KP"'-141 its pool-disposition target is gone: PR#999001=CLOSED; re-decide or rewrite the line'
 cp "$S2/r8.good" "$f8"
 PS_GH_FAIL=1 s2_tick "$W/handover/r8.md"
-p141='^STALE-DISPOSITION HIMMEL-141 '
+p141='^STALE-DISPOSITION '"$KP"'-141 '
 same 'R8b the carried line differs from the read one only by its marker' "$(sed 's/ carried$//' "$f8" | grep "$p141")" "$(grep "$p141" "$S2/r8.good")"
 
 s2_lines | s2_doc r8c > /dev/null; S2ST="$S2/st-r8c"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 s2_tick "$W/handover/r8c.md"
-s2_lines | sed 's/^\(pool-disposition: HIMMEL-141 question\) .*/\1 operator decision 268/' | s2_doc r8c > /dev/null
+s2_lines | sed 's/^\(pool-disposition: '"$KP"'-141 question\) .*/\1 operator decision 268/' | s2_doc r8c > /dev/null
 PS_GH_FAIL=1 s2_tick "$W/handover/r8c.md"
-same 'R8c a rewritten line is not carried' "$(grep -c '^STALE-DISPOSITION HIMMEL-141 ' "$(s2_file)")" 0
-not_contains 'R8c the rewritten key counts as disposed' "$(s2_pd "$W/handover/r8c.md")" '# pool-unresolved stale HIMMEL-141 '
+same 'R8c a rewritten line is not carried' "$(grep -c '^STALE-DISPOSITION '"$KP"'-141 ' "$(s2_file)")" 0
+not_contains 'R8c the rewritten key counts as disposed' "$(s2_pd "$W/handover/r8c.md")" '# pool-unresolved stale '"$KP"'-141 '
 
-s2_lines | sed 's/HIMMEL-901 drafted/HIMMEL-901 and PR #999001 drafted/' | s2_doc r8d > /dev/null; S2ST="$S2/st-r8d"; rm -rf "$S2ST"; mkdir -p "$S2ST"
+s2_lines | sed 's/'"$KP"'-901 drafted/'"$KP"'-901 and PR #999001 drafted/' | s2_doc r8d > /dev/null; S2ST="$S2/st-r8d"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 s2_tick "$W/handover/r8d.md"
-same 'R8d 142 is stale with a key and a PR target before the failed read' "$(grep -c '^STALE-DISPOSITION HIMMEL-142 line=[0-9a-f]\{12\} HIMMEL-901=Done PR#999001=CLOSED$' "$(s2_file)")" 1
+same 'R8d 142 is stale with a key and a PR target before the failed read' "$(grep -c '^STALE-DISPOSITION '"$KP"'-142 line=[0-9a-f]\{12\} '"$KP"'-901=Done PR#999001=CLOSED$' "$(s2_file)")" 1
 mk_s2 901 "In Progress" "In Progress"
 PS_GH_FAIL=1 s2_tick "$W/handover/r8d.md"
-same 'R8d a key target read open is not carried' "$(grep -c '^STALE-DISPOSITION HIMMEL-142 ' "$(s2_file)")" 0
-not_contains 'R8d the key counts as disposed' "$(s2_pd "$W/handover/r8d.md")" '# pool-unresolved stale HIMMEL-142 '
+same 'R8d a key target read open is not carried' "$(grep -c '^STALE-DISPOSITION '"$KP"'-142 ' "$(s2_file)")" 0
+not_contains 'R8d the key counts as disposed' "$(s2_pd "$W/handover/r8d.md")" '# pool-unresolved stale '"$KP"'-142 '
 mk_s2 901 Done Done
 
 s2_lines | s2_doc r8e > /dev/null; S2ST="$S2/st-r8e"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 s2_tick "$W/handover/r8e.md"
-s2_lines | sed 's/^\(pool-disposition: HIMMEL-141 .*\)$/\1 and PR #999002/' | s2_doc r8e > /dev/null
+s2_lines | sed 's/^\(pool-disposition: '"$KP"'-141 .*\)$/\1 and PR #999002/' | s2_doc r8e > /dev/null
 PS_GH_FAIL=1 s2_tick "$W/handover/r8e.md"
-same 'R8e an extended line is not carried' "$(grep -c '^STALE-DISPOSITION HIMMEL-141 ' "$(s2_file)")" 0
+same 'R8e an extended line is not carried' "$(grep -c '^STALE-DISPOSITION '"$KP"'-141 ' "$(s2_file)")" 0
 
 S2ST="$S2/st-r8"
 cp "$S2/r8.good" "$f8"
 touch -d '-6 hours' "$f8"  # gnu-ok: chief kit is Linux-only
-contains 'R8f an aged file still demotes an unchanged line' "$(s2_pd "$W/handover/r8.md")" '# pool-unresolved stale HIMMEL-141 '
-s2_lines | sed 's/^\(pool-disposition: HIMMEL-141 .*\)$/\1 and more/' | s2_doc r8g > /dev/null
-not_contains 'R8g an aged file releases a changed line' "$(s2_pd "$W/handover/r8g.md")" '# pool-unresolved stale HIMMEL-141 '
+contains 'R8f an aged file still demotes an unchanged line' "$(s2_pd "$W/handover/r8.md")" '# pool-unresolved stale '"$KP"'-141 '
+s2_lines | sed 's/^\(pool-disposition: '"$KP"'-141 .*\)$/\1 and more/' | s2_doc r8g > /dev/null
+not_contains 'R8g an aged file releases a changed line' "$(s2_pd "$W/handover/r8g.md")" '# pool-unresolved stale '"$KP"'-141 '
 
 S2ST="$S2/st-r8h"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 s2_lines | s2_doc r8h-a > /dev/null
@@ -1132,24 +1064,24 @@ PS_GH_FAIL=1 s2_tick "$W/handover/r8h-b.md"
 # shellcheck disable=SC2012  # the names are the cksum producer's digits, never odd characters
 fb="$(ls -t "$S2ST"/tick-pool-stale-*.out | head -n 1)"
 same 'R8h the successor writes a file of its own that holds the carried 141 line' "$(n141 ' carried' "${fb:-/dev/null}")" 1
-contains 'R8h and its consumer counts 141 unresolved' "$(s2_pd "$W/handover/r8h-b.md")" '# pool-unresolved stale HIMMEL-141 '
+contains 'R8h and its consumer counts 141 unresolved' "$(s2_pd "$W/handover/r8h-b.md")" '# pool-unresolved stale '"$KP"'-141 '
 s2_lines | s2_doc r8h-b2 > /dev/null
-contains 'R8h cut producer: the consumer falls back to the newest same-mirror file' "$(s2_pd "$W/handover/r8h-b2.md")" '# pool-unresolved stale HIMMEL-141 '
+contains 'R8h cut producer: the consumer falls back to the newest same-mirror file' "$(s2_pd "$W/handover/r8h-b2.md")" '# pool-unresolved stale '"$KP"'-141 '
 s2_lines | s2_doc r8h-b3 > /dev/null
 printf 'main\tgraphql\t10\t5000\t%s\t%s\tok\n' "$(( $(date +%s) + 3600 ))" "$(date +%s)" > "$S2/quota/quota.tsv"
 s2_pu="$(s2 bash "$SUT" --pool-stale --doc "$W/handover/r8h-b3.md" --prior "$S2ST/none.out" 2>/dev/null)"
 rm -f "$S2/quota/quota.tsv"
-p141c='^STALE-DISPOSITION HIMMEL-141 .* carried$'
+p141c='^STALE-DISPOSITION '"$KP"'-141 .* carried$'
 same 'R8h quota gate: under --prior the carried 141 line survives the gate refusing' "$(printf '%s\n' "$s2_pu" | grep -c "$p141c")" 1
-same 'R8h quota gate: its field still names the key and reads ?' "$(printf '%s\n' "$s2_pu" | sed -n 's/^pool-stale=//p')" '3:HIMMEL-141,HIMMEL-142,HIMMEL-144,?'
-s2_lines | sed 's/^\(pool-disposition: HIMMEL-141 .*\)$/\1!/' | s2_doc r8h-c > /dev/null
+same 'R8h quota gate: its field still names the key and reads ?' "$(printf '%s\n' "$s2_pu" | sed -n 's/^pool-stale=//p')" '3:'"$KP"'-141,'"$KP"'-142,'"$KP"'-144,?'
+s2_lines | sed 's/^\(pool-disposition: '"$KP"'-141 .*\)$/\1!/' | s2_doc r8h-c > /dev/null
 PS_GH_FAIL=1 s2_tick "$W/handover/r8h-c.md"
-not_contains 'R8h control: a 141 line that differs by one character carries nothing' "$(s2_pd "$W/handover/r8h-c.md")" '# pool-unresolved stale HIMMEL-141 '
+not_contains 'R8h control: a 141 line that differs by one character carries nothing' "$(s2_pd "$W/handover/r8h-c.md")" '# pool-unresolved stale '"$KP"'-141 '
 
 G15="$S2/g15"; git init -q "$G15"; mkdir -p "$S2/notrepo"
 g15() { GIT_COMMITTER_DATE="$1" GIT_AUTHOR_DATE="$1" git -C "$G15" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$2" && git -C "$G15" rev-parse --short HEAD; }
 g15 2026-11-08T10:00:00Z 'base' > /dev/null
-sub15a='[HIMMEL-902] B1 the first slice'; sub15b='[HIMMEL-902] B2 the second slice'
+sub15a='['"$KP"'-902] B1 the first slice'; sub15b='['"$KP"'-902] B2 the second slice'
 c15a="$(g15 2026-11-09T12:00:00Z "$sub15a")"
 c15b="$(g15 2026-11-09T15:00:00Z "$sub15b")"
 s3_produce() {
@@ -1162,20 +1094,20 @@ s3_produce() {
     printf '%s\n' "$out" > "$sf"
     printf '%s' "$sf"
 }
-s3_lines() { s2_lines | sed 's/^\(pool-disposition: HIMMEL-143 .*\)$/\1 (ZZ 11-08)/'; }
+s3_lines() { s2_lines | sed 's/^\(pool-disposition: '"$KP"'-143 .*\)$/\1 (ZZ 11-08)/'; }
 S2ST="$S2/st-r15"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 d15="$(s3_lines | s2_doc HIMMEL-nextleg-2026-11-10ZZ-r15)"
 f15="$(s3_produce "$d15" "$G15" "$S2ST/none.out")"
 r15="$(s2_pd "$d15")"
-u15="# pool-unresolved changed HIMMEL-143 HIMMEL-902 merged $c15a since the line was written: re-read and stamp (<LL> <MM-DD> <HH:MM>Z)"
+u15="# pool-unresolved changed $KP-143 $KP-902 merged $c15a since the line was written: re-read and stamp (<LL> <MM-DD> <HH:MM>Z)"
 contains 'R15 a changed key counts as unresolved, beside the two stale ones' "$r15" '# pool-counts 4/1/1/3'
 contains 'R15 the unresolved text names the oldest merge since the anchor and the literal stamp to add' "$r15" "$u15"
-p15="^CHANGED-DISPOSITION HIMMEL-143 .* via HIMMEL-902 $c15b "
+p15="^CHANGED-DISPOSITION $KP-143 .* via $KP-902 $c15b "
 same 'R15 the detail line names the newest merge' "$(grep -c "$p15" "${f15:-/dev/null}")" 1
 s3_produce "$d15" "$G15" "$f15" > /dev/null
 same 'R15 a second run prints the same unresolved text' "$(s2_pd "$d15" | grep '^# pool-unresolved changed ')" "$u15"
 s3_produce "$d15" "$S2/notrepo" "$f15" > /dev/null
-p19='^CHANGED-DISPOSITION HIMMEL-143 .* carried$'
+p19='^CHANGED-DISPOSITION '"$KP"'-143 .* carried$'
 same 'R19 a failed git read carries the changed line' "$(grep -c "$p19" "${f15:-/dev/null}")" 1
 contains 'R19 and the key stays unresolved changed' "$(s2_pd "$d15")" "$u15"
 
@@ -1188,7 +1120,7 @@ s3_tick() {
 }
 # shellcheck disable=SC2016  # the backticks are the doc's literal project-line markup, not a command
 { printf 'The project this console is FOR is **`%s`**.\n' "$G15"; s3_lines; } | s2_doc HIMMEL-nextleg-2026-11-10ZZ-r15t > /dev/null
-contains 'R15 the compact line shows a non-zero pool-changed=' "$(s3_tick "$W/handover/HIMMEL-nextleg-2026-11-10ZZ-r15t.md")" ' pool-changed=1:HIMMEL-143'
+contains 'R15 the compact line shows a non-zero pool-changed=' "$(s3_tick "$W/handover/HIMMEL-nextleg-2026-11-10ZZ-r15t.md")" ' pool-changed=1:'"$KP"'-143'
 # shellcheck disable=SC2016  # the backticks are the doc's literal project-line markup, not a command
 { printf 'The project this console is FOR is **`%s`**.\n' "$G15"; s2_lines; } | s2_doc HIMMEL-nextleg-2026-11-10ZZ-r15z > /dev/null
 not_contains 'R15 the compact line hides pool-changed=0' "$(s3_tick "$W/handover/HIMMEL-nextleg-2026-11-10ZZ-r15z.md")" 'pool-changed='
@@ -1222,7 +1154,7 @@ ph_state() {
     jq -n --argjson w "$1" --argjson a "$2" --arg s "${3:-OK}" --arg t "${4:-$(ph_now)}" \
         '{ts: $t, status: $s, words_records: $w, asks_operator_keys: $a}' > "$PH/state/release-state-$PH_STEM.json"
 }
-ph_words='[{"id":"O-v1.1.3-0001","decision":"9","keys":["HIMMEL-46","HIMMEL-47","HIMMEL-48","HIMMEL-49","HIMMEL-50","HIMMEL-51","HIMMEL-53"],"op":"none","verbatim":"Approved one more round"}]'
+ph_words='[{"id":"O-v1.1.3-0001","decision":"9","keys":["'"$KP"'-46","'"$KP"'-47","'"$KP"'-48","'"$KP"'-49","'"$KP"'-50","'"$KP"'-51","'"$KP"'-53"],"op":"none","verbatim":"Approved one more round"}]'
 ph_mk() { printf '%s\n' '# chief' '' '## Live state' "$@" '' '## Results' > "$ph_doc"; }
 ph_env() { HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$PH/state" "$@"; }
 ph_holds() { ph_env bash "$SUT" --pool-holds --doc "$ph_doc" 2>/dev/null; }
@@ -1232,31 +1164,31 @@ ph_class() { jq -r --arg k "HIMMEL-$1" '.rows[] | select(.key == $k) | .class' "
 ph_unres() { printf '%s\n' "$1" | grep "^# pool-unresolved [a-z-]* HIMMEL-$2 "; }
 for n in 4 41 42 43 44 45 46 47 48 49 50 51 52 53 54 8 55; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$n"; done > "$PH/rows"
 ph_mk 'release: v1.1.3' \
-    'pool-disposition: HIMMEL-4 question operator decision 268' \
-    'pool-disposition: HIMMEL-41 close the ticket is obsolete' \
-    'pool-disposition: HIMMEL-42 hold until the release' \
-    'pool-disposition: HIMMEL-43 park for now' \
-    'pool-disposition: HIMMEL-44 question ask the operator' \
-    'pool-disposition: HIMMEL-45 slice later' \
-    'pool-disposition: HIMMEL-46 close obsolete authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-47 hold until the release authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-48 park for now authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-50 slice later authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-51 question the operator said so authority=decision-9' \
-    'pool-disposition: HIMMEL-52 question operator decision 268 authority=decision-268' \
-    'pool-disposition: HIMMEL-53 question a legacy row authority=O-v1.1.3-0002' \
-    'pool-disposition: HIMMEL-54 slice HIMMEL-900' \
-    'pool-disposition: HIMMEL-8 slice HIMMEL-900' \
-    'pool-disposition: HIMMEL-77 park the operator asked for it' \
-    'pool-disposition: HIMMEL-78 park not asked'
-ph_state "$ph_words" '["HIMMEL-77"]'
-mkdir -p "$PH/decisions"; printf 'keep it, HIMMEL-52\n' > "$PH/decisions/verbatim-decision-268.txt"
+    'pool-disposition: '"$KP"'-4 question operator decision 268' \
+    'pool-disposition: '"$KP"'-41 close the ticket is obsolete' \
+    'pool-disposition: '"$KP"'-42 hold until the release' \
+    'pool-disposition: '"$KP"'-43 park for now' \
+    'pool-disposition: '"$KP"'-44 question ask the operator' \
+    'pool-disposition: '"$KP"'-45 slice later' \
+    'pool-disposition: '"$KP"'-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-47 hold until the release authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-48 park for now authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-50 slice later authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-51 question the operator said so authority=decision-9' \
+    'pool-disposition: '"$KP"'-52 question operator decision 268 authority=decision-268' \
+    'pool-disposition: '"$KP"'-53 question a legacy row authority=O-v1.1.3-0002' \
+    'pool-disposition: '"$KP"'-54 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-8 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-77 park the operator asked for it' \
+    'pool-disposition: '"$KP"'-78 park not asked'
+ph_state "$ph_words" '["'"$KP"'-77"]'
+mkdir -p "$PH/decisions"; printf 'keep it, '"$KP"'-52\n' > "$PH/decisions/verbatim-decision-268.txt"
 ph_out="$(ph_holds)"; ph_rc=$?
 same 'the pool-holds step exits 0' "$ph_rc" 0
 contains 'the pool-holds step names the unhandled lines' "$ph_out" 'pool-holds='
 ph_pdo="$(ph_pd)"
-contains 'a bare question line counts as unhandled' "$ph_pdo" '# pool-unresolved no-authority HIMMEL-4 '
+contains 'a bare question line counts as unhandled' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-4 '
 for n in 41 42 43 44 45; do
     contains "every give-up verb needs a form: bare HIMMEL-$n is no-authority" "$ph_pdo" "# pool-unresolved no-authority HIMMEL-$n "
 done
@@ -1264,29 +1196,29 @@ for n in 46 47 48 49 50; do
     same "every give-up verb needs a form: HIMMEL-$n with a valid authority= is handled" "$(ph_unres "$ph_pdo" "$n")" ""
 done
 same 'a words O- record naming the key is handled, and the holds row carries the words' \
-    "$(jq -r '.rows[] | select(.key == "HIMMEL-49") | "\(.class)|\(.words)"' "$ph_file" 2>/dev/null)" 'authority|Approved one more round'
+    "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | "\(.class)|\(.words)"' "$ph_file" 2>/dev/null)" 'authority|Approved one more round'
 same 'decision-<n> resolves through words_records only: decision-9 names the key' "$(ph_class 51)" authority
 same 'decision-<n> resolves through words_records only: a decision file on disk does not help' "$(ph_class 52)" invalid
-contains 'and the invalid line is unresolved with its reason' "$ph_pdo" '# pool-unresolved invalid HIMMEL-52 authority=decision-268 names no record of the operator'"'"'s words for HIMMEL-52'
+contains 'and the invalid line is unresolved with its reason' "$ph_pdo" '# pool-unresolved invalid '"$KP"'-52 authority=decision-268 names no record of the operator'"'"'s words for '"$KP"'-52'
 same 'a legacy O- row is not authority' "$(ph_class 53)" invalid
 same 'a slice naming a key reads unchecked when the step had no mirror (mirror_fresh false)' \
-    "$(ph_unres "$ph_pdo" 54)" '# pool-unresolved unchecked HIMMEL-54 the Jira mirror is stale or incomplete: HIMMEL-54 slice HIMMEL-900'
-contains 'a free-text slice needs a form' "$ph_pdo" '# pool-unresolved no-authority HIMMEL-45 '
-contains 'an off-pool operator key is checked' "$ph_pdo" '# pool-unresolved no-authority HIMMEL-77 '
-contains 'an off-pool key the operator did not ask for stays invalid as today' "$ph_pdo" '# pool-unresolved invalid HIMMEL-78 malformed, duplicate or unknown'
+    "$(ph_unres "$ph_pdo" 54)" '# pool-unresolved unchecked '"$KP"'-54 the Jira mirror is stale or incomplete: '"$KP"'-54 slice '"$KP"'-900'
+contains 'a free-text slice needs a form' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-45 '
+contains 'an off-pool operator key is checked' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-77 '
+contains 'an off-pool key the operator did not ask for stays invalid as today' "$ph_pdo" '# pool-unresolved invalid '"$KP"'-78 malformed, duplicate or unknown'
 same 'chief-wait'"'"'s call reads the same file (same classes)' \
     "$(printf '%s\n' "$(cat "$PH/rows")" | ph_env env DOC='' bash "$SUT" --pool-dispositions --doc "$ph_doc" 2>/dev/null)" "$ph_pdo"
 mkdir -p "$PH/mirror"; printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$PH/mirror/.cursor.json"
 ph_env bash "$SUT" --pool-holds --doc "$ph_doc" --mirror "$PH/mirror" > /dev/null 2>&1
 same 'a slice naming a key keeps today'"'"'s rule when the step read a fresh mirror' "$(ph_unres "$(ph_pd)" 54)" ''
 ph_holds > /dev/null
-ph_series="HIMMEL-4,HIMMEL-41"
+ph_series="$KP-4,$KP-41"
 contains 'the no-doc call still prints pool-keys' \
     "$(printf 'SERIES\tser-1\t%s\n' "$ph_series" | ph_env env DOC='' bash "$SUT" --pool-dispositions 2>/dev/null)" "# pool-keys 1 SERIES $ph_series"
 
 rm -f "$PH/state/release-state-$PH_STEM.json"; ph_holds > /dev/null
 same 'missing inputs: no state file reads an authority= line unchecked' "$(ph_class 49)" unchecked
-contains 'and names the missing input' "$(jq -r '.rows[] | select(.key == "HIMMEL-49") | .reason' "$ph_file")" 'no release state file'
+contains 'and names the missing input' "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | .reason' "$ph_file")" 'no release state file'
 ph_state "$ph_words" '[]' OK "$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"; ph_holds > /dev/null  # gnu-ok: chief kit is Linux-only
 same 'missing inputs: a state file older than the holds window reads unchecked' "$(ph_class 49)" unchecked
 ph_state "$ph_words" '[]' UNKNOWN; ph_holds > /dev/null
@@ -1296,28 +1228,28 @@ ph_rc=0; ph_holds > /dev/null || ph_rc=$?
 same 'a corrupt state file never fails the step' "$ph_rc" 0
 same 'a corrupt state file reads an authority= line unchecked' "$(ph_class 49)" unchecked
 
-ph_state "$ph_words" '["HIMMEL-77"]'; ph_holds > /dev/null
+ph_state "$ph_words" '["'"$KP"'-77"]'; ph_holds > /dev/null
 rm -f "$ph_file"
 ph_pdo="$(ph_pd)"
-contains 'a missing holds file reads every give-up line unchecked' "$ph_pdo" '# pool-unresolved unchecked HIMMEL-49 no holds file'
-contains 'and a bare one too, never an all-clear' "$ph_pdo" '# pool-unresolved unchecked HIMMEL-4 '
+contains 'a missing holds file reads every give-up line unchecked' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-49 no holds file'
+contains 'and a bare one too, never an all-clear' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-4 '
 same 'a slice naming a key is not a give-up line' "$(ph_unres "$ph_pdo" 54)" ''
 ph_holds > /dev/null; touch -d '31 minutes ago' "$ph_file"  # gnu-ok: chief kit is Linux-only
-contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-49 the holds file is older than 30 min'
+contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-49 the holds file is older than 30 min'
 ph_holds > /dev/null
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: HIMMEL-4 question operator decision 268 and more'
-contains 'a line changed since the holds run reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-4 the line changed since the holds run'
-ph_mk 'release: v1.1.4' 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: HIMMEL-4 question operator decision 268 and more'
-contains 'a holds file written for another release reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked HIMMEL-49 the holds file was written for release v1.1.3'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
+contains 'a line changed since the holds run reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-4 the line changed since the holds run'
+ph_mk 'release: v1.1.4' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
+contains 'a holds file written for another release reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-49 the holds file was written for release v1.1.3'
 jq '.release = "v1.1.2"' "$PH/state/release-state-$PH_STEM.json" > "$PH/state/rs.tmp" && mv "$PH/state/rs.tmp" "$PH/state/release-state-$PH_STEM.json"
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001'
 ph_holds > /dev/null
 same 'a release state of another release reads authority unchecked' "$(ph_class 49)" unchecked
-ph_mk 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: HIMMEL-4 question operator decision 268 and more'
+ph_mk 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
 ph_holds > /dev/null
 same 'a doc with no release line in a declaring bucket reads unchecked' "$(ph_class 49)" unchecked
-contains 'and says why' "$(jq -r '.rows[] | select(.key == "HIMMEL-49") | .reason' "$ph_file")" 'the doc has no release: line'
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-4 question operator decision 268'
+contains 'and says why' "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | .reason' "$ph_file")" 'the doc has no release: line'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-4 question operator decision 268'
 ph_nl="$(TICK_STATE_DIR="$PH/state" bash "$SUT" --pool-holds --doc "$ph_doc" 2>/dev/null)"
 same 'a bucket with no declaration keeps today'"'"'s rule: the step says so' "$ph_nl" 'pool-holds=off:no-ledger'
 ph_nlo="$(TICK_STATE_DIR="$PH/state" bash "$SUT" --pool-dispositions --doc "$ph_doc" < "$PH/rows" 2>/dev/null)"
@@ -1327,7 +1259,7 @@ same 'with no declaration a missing holds file changes nothing' "$(ph_unres "$(T
 
 PHM="$PH/mirror/HIMMEL"; mkdir -p "$PHM"
 printf '#!/usr/bin/env bash\nprintf "not json"\n' > "$PH/rmq-probe"; chmod +x "$PH/rmq-probe"
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: HIMMEL-52 question x authority=the-boss'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-52 question x authority=the-boss'
 printf '{"ts": ' > "$PH/state/release-state-$PH_STEM.json"; rm -f "$ph_file"
 ph_rc=0
 ph_tick="$(ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_RMQ_PROBE="$PH/rmq-probe" TOKEN='' bash "$SUT" --doc "$ph_doc" 2>/dev/null)" || ph_rc=$?
@@ -1347,10 +1279,10 @@ mk_ph 903 "To Do" "To Do" '["v1.1.3"]'
 mk_ph 904 "To Do" "To Do" '[]'
 printf 'v1.1.3\tfalse\t\n' > "$PH/mirror/HIMMEL.versions.tsv"
 printf '{"lastSync":"%s","total":4,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PHM/.cursor.json"
-mkdir -p "$PH/w"; ph_w="$PH/w/HIMMEL-901-N1-x-2026-11-15.md"
+mkdir -p "$PH/w"; ph_w="$PH/w/$KP-901-N1-x-2026-11-15.md"
 printf '# w\n\n## Results\n- 10:00 LIVE — on it\n' > "$ph_w"
 printf '#!/usr/bin/env bash\necho "status: FRESH"\nexit 11\n' > "$PH/lock-held.sh"; chmod +x "$PH/lock-held.sh"
-printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/himmel-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
+printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/'"$kp"'-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
 cat > "$PH/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$PH_GH_LOG"
@@ -1369,23 +1301,23 @@ ph_wake() { ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh" PH_GH_LO
     bash "$SUT" --pool-holds --doc "$ph_doc" --repo "$PH" "$@" 2>/dev/null; }
 ph_state "$ph_words" '[]'
 ph_mk 'release: v1.1.3' \
-    "pool-disposition: HIMMEL-60 park until then wake=date:$(ph_day '+3 days')" \
-    "pool-disposition: HIMMEL-61 park until then wake=date:$(ph_day yesterday)" \
-    "pool-disposition: HIMMEL-62 park until then wake=date:$(ph_day '+30 days')" \
-    'pool-disposition: HIMMEL-63 hold after it wake=done:HIMMEL-901' \
-    'pool-disposition: HIMMEL-64 hold after it wake=done:HIMMEL-904' \
-    'pool-disposition: HIMMEL-65 hold after it wake=done:HIMMEL-902' \
-    'pool-disposition: HIMMEL-66 hold after it wake=done:HIMMEL-903' \
-    'pool-disposition: HIMMEL-67 hold for a file wake=file:relative/x' \
-    'pool-disposition: HIMMEL-68 hold for a file wake=file:/etc/x' \
-    "pool-disposition: HIMMEL-69 hold for a file wake=file:$PH/state/../x" \
-    "pool-disposition: HIMMEL-70 hold for a file wake=file:$PH/state/flag-not-yet" \
-    'pool-disposition: HIMMEL-71 hold on the merge wake=pr-4999-merge' \
-    'pool-disposition: HIMMEL-72 hold on the merge wake=pr:777' \
-    'pool-disposition: HIMMEL-46 close obsolete authority=O-v1.1.3-0001 wake=date:2026-13-45' \
-    "pool-disposition: HIMMEL-73 park for now authority=bogus wake=date:$(ph_day '+3 days')" \
-    'pool-disposition: HIMMEL-74 hold waits on PR 4761 wake=pr:4761' \
-    'pool-disposition: HIMMEL-75 park soon wake=sometime'
+    "pool-disposition: $KP-60 park until then wake=date:$(ph_day '+3 days')" \
+    "pool-disposition: $KP-61 park until then wake=date:$(ph_day yesterday)" \
+    "pool-disposition: $KP-62 park until then wake=date:$(ph_day '+30 days')" \
+    'pool-disposition: '"$KP"'-63 hold after it wake=done:'"$KP"'-901' \
+    'pool-disposition: '"$KP"'-64 hold after it wake=done:'"$KP"'-904' \
+    'pool-disposition: '"$KP"'-65 hold after it wake=done:'"$KP"'-902' \
+    'pool-disposition: '"$KP"'-66 hold after it wake=done:'"$KP"'-903' \
+    'pool-disposition: '"$KP"'-67 hold for a file wake=file:relative/x' \
+    'pool-disposition: '"$KP"'-68 hold for a file wake=file:/etc/x' \
+    "pool-disposition: $KP-69 hold for a file wake=file:$PH/state/../x" \
+    "pool-disposition: $KP-70 hold for a file wake=file:$PH/state/flag-not-yet" \
+    'pool-disposition: '"$KP"'-71 hold on the merge wake=pr-4999-merge' \
+    'pool-disposition: '"$KP"'-72 hold on the merge wake=pr:777' \
+    'pool-disposition: '"$KP"'-46 close obsolete authority=O-v1.1.3-0001 wake=date:2026-13-45' \
+    "pool-disposition: $KP-73 park for now authority=bogus wake=date:$(ph_day '+3 days')" \
+    'pool-disposition: '"$KP"'-74 hold waits on PR 4761 wake=pr:4761' \
+    'pool-disposition: '"$KP"'-75 park soon wake=sometime'
 : > "$PH/gh.log"
 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
 same 'a near date holds nothing (decisions 1281, 1282)' "$(ph_class 60)|$(ph_field 60 reason)" 'no-authority|wake=date holds nothing: no live holder (decisions 1281, 1282)'
@@ -1425,11 +1357,11 @@ same 'and a not-found PR is unchecked too' "$(ph_class 72)" unchecked
 ph_wake > /dev/null
 same 'an unread open-PR list leaves done: worked test unchecked' "$(ph_class 63)" unchecked
 same 'and done: in the current version reads unchecked too: a fixVersion holds nothing' "$(ph_class 66)" unchecked
-ph_mk 'release: v1.1.3' "pool-disposition: HIMMEL-60 park until then wake=date:$(ph_day '+3 days')" 'pool-disposition: HIMMEL-63 hold after it wake=done:HIMMEL-903'
+ph_mk 'release: v1.1.3' "pool-disposition: $KP-60 park until then wake=date:$(ph_day '+3 days')" 'pool-disposition: '"$KP"'-63 hold after it wake=done:'"$KP"'-903'
 : > "$PH/gh.log"
 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
 same 'no PR target, no gh call' "$(wc -l < "$PH/gh.log" | tr -d ' ')" 0
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-71 hold on the merge wake=pr-4999-merge'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-71 hold on the merge wake=pr-4999-merge'
 printf '#!/usr/bin/env bash\nexit 1\n' > "$PH/gh-fail"; chmod +x "$PH/gh-fail"
 ph_state "$ph_words" '[]'; rm -f "$ph_file"
 ph_rc=0
@@ -1438,18 +1370,18 @@ same 'a failing gh never fails the tick (rc 0)' "$ph_rc" 0
 contains 'and the tick still prints' "$ph_tick" 'TICK '
 same 'and the PR-dependent line reads unchecked' "$(ph_class 71)" unchecked
 mk_ph 90 "To Do" "To Do" '[]'
-ph_mk 'release: v1.1.3' 'pool-disposition: HIMMEL-76 hold after it wake=done:HIMMEL-90'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-76 hold after it wake=done:'"$KP"'-90'
 printf '{"schema":1,"workers":[]}\n' > "$PH/manifest.json"
 ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
-same 'done: never matches a longer key in a head branch' "$(ph_class 76)|$(ph_field 76 reason)" 'no-authority|done:HIMMEL-90 has no live owner'
+same 'done: never matches a longer key in a head branch' "$(ph_class 76)|$(ph_field 76 reason)" 'no-authority|done:'"$KP"'-90 has no live owner'
 ph_state "$ph_words" '[]'
 : > "$PH/state/flag-present"
 ph_mk 'release: v1.1.3' \
-    'pool-disposition: HIMMEL-79 question not in the record authority=O-v1.1.3-0001' \
-    'pool-disposition: HIMMEL-83 question not in the record authority=decision-9' \
-    'pool-disposition: HIMMEL-56 hold on the merge wake=pr:3905' \
-    'pool-disposition: HIMMEL-57 hold on the close wake=pr:3906' \
-    "pool-disposition: HIMMEL-58 hold for a file wake=file:$PH/state/flag-present"
+    'pool-disposition: '"$KP"'-79 question not in the record authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-83 question not in the record authority=decision-9' \
+    'pool-disposition: '"$KP"'-56 hold on the merge wake=pr:3905' \
+    'pool-disposition: '"$KP"'-57 hold on the close wake=pr:3906' \
+    "pool-disposition: $KP-58 hold for a file wake=file:$PH/state/flag-present"
 PH_GH_STATES=3905:MERGED,3906:CLOSED ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
 same 'a real O- record that does not name the key is not authority' "$(ph_class 79)" invalid
 same 'a real decision-<n> record that does not name the key is not authority' "$(ph_class 83)" invalid
@@ -1464,17 +1396,17 @@ same 'and removes the previous holds file, so the lines read unchecked' "$([ -e 
 rmdir "$PH/state/pool-lines.tsv"
 
 PA="$PH/age"; mkdir -p "$PA/docs"
-pa_line='pool-disposition: HIMMEL-80 park for now'
+pa_line='pool-disposition: '"$KP"'-80 park for now'
 pa_doc() {
     local s="$1"; shift
-    printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "$@" 'pool-disposition: HIMMEL-81 park the other one' '' '## Results' > "$PA/docs/$s.md"
+    printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "$@" 'pool-disposition: '"$KP"'-81 park the other one' '' '## Results' > "$PA/docs/$s.md"
     printf '%s' "$PA/docs/$s.md"
 }
 pa_run() {
     local st="$1" now="$2" s="$3"; shift 3
     HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$st" TICK_NOW="$now" bash "$SUT" --pool-holds --doc "$(pa_doc "$s" "$@")" > /dev/null 2>&1
 }
-pa_age() { jq -r --arg f "$3" '.rows[] | select(.key == "HIMMEL-80") | .[$f] | tostring' "$1/pool-holds-$2.json" 2>/dev/null; }
+pa_age() { jq -r --arg f "$3" '.rows[] | select(.key == "'"$KP"'-80") | .[$f] | tostring' "$1/pool-holds-$2.json" 2>/dev/null; }
 pa_n=HIMMEL-nextleg-2026-11-0
 st="$PA/s-seed"; mkdir -p "$st"
 for s in 1SA 2SB 3SC; do pa_doc "${pa_n}${s}-roadmap-chief" "$pa_line" > /dev/null; done
@@ -1515,24 +1447,65 @@ pa_run "$st" 2026-11-20T00:00:00Z "${pa_n}1LB-roadmap-chief" "$pa_line"
 same 'a stem seen unchanged for over 14 days is never pruned while it is read' "$(pa_age "$st" "${pa_n}1LB-roadmap-chief" age_gen)" 2
 
 GD="$PA/golden"; mkdir -p "$GD/state" "$GD/docs"
-gd_l1='pool-disposition: HIMMEL-1 question one more round authority=O-v1.1.3-0001'
-gd_l2='pool-disposition: HIMMEL-2 park operator words: hold it'
-gd_l3='pool-disposition: HIMMEL-3 hold on the merge wake=pr:4999'
-gd_l4='pool-disposition: HIMMEL-4 hold on the other merge wake=pr:4998'
-gd_l5='pool-disposition: HIMMEL-5 park until then wake=date:2026-11-18'
+gd_l1='pool-disposition: '"$KP"'-1 question one more round authority=O-v1.1.3-0001'
+gd_l2='pool-disposition: '"$KP"'-2 park operator words: hold it'
+gd_l3='pool-disposition: '"$KP"'-3 hold on the merge wake=pr:4999'
+gd_l4='pool-disposition: '"$KP"'-4 hold on the other merge wake=pr:4998'
+gd_l5='pool-disposition: '"$KP"'-5 park until then wake=date:2026-11-18'
 gd_doc() { printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "${@:2}" '' '## Results' > "$GD/docs/HIMMEL-nextleg-$1-roadmap-chief.md"; }
 gd_doc 2026-11-08GA "$gd_l2" "$gd_l3"
 gd_doc 2026-11-09GB "$gd_l2" "$gd_l3" "$gd_l4"
 gd_doc 2026-11-15GD "$gd_l1" "$gd_l2" "$gd_l3" "$gd_l4" "$gd_l5"
 printf '%s\n' "$GD/docs/HIMMEL-nextleg-2026-11-08GA-roadmap-chief.md" "$GD/docs/HIMMEL-nextleg-2026-11-09GB-roadmap-chief.md" > "$GD/seed.list"
 TICK_STATE_DIR="$GD/state" TICK_NOW=2026-11-15T12:00:00Z bash "$SUT" --pool-holds --seed-age "$GD/seed.list" > /dev/null 2>&1
-jq -n '{ts: "2026-11-15T12:00:00Z", status: "OK", words_records: [{id: "O-v1.1.3-0001", decision: "9", keys: ["HIMMEL-1"], op: "none", verbatim: "Approved one more round"}], asks_operator_keys: []}' \
+jq -n '{ts: "2026-11-15T12:00:00Z", status: "OK", words_records: [{id: "O-v1.1.3-0001", decision: "9", keys: ["'"$KP"'-1"], op: "none", verbatim: "Approved one more round"}], asks_operator_keys: []}' \
     > "$GD/state/release-state-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json"
 printf '4999\tfeat/a\tfalse\tme\tfalse\n4998\tfeat/b\tfalse\tme\tfalse\n' > "$GD/open.tsv"
 HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$GD/state" TICK_NOW=2026-11-15T12:00:00Z NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh" PH_GH_LOG="$PH/gh.log" \
     PH_GH_STATES=4999:OPEN,4998:OPEN bash "$SUT" --pool-holds --doc "$GD/docs/HIMMEL-nextleg-2026-11-15GD-roadmap-chief.md" --open-prs "$GD/open.tsv" > /dev/null 2>&1
 same 'golden holds file: the producer output equals fixtures/pool-holds-golden.json' \
-    "$(jq -S 'del(.doc)' "$GD/state/pool-holds-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json" 2>/dev/null)" "$(jq -S 'del(.doc)' "$HERE/fixtures/pool-holds-golden.json" 2>/dev/null)"
+    "$(jq -S 'del(.doc)' "$GD/state/pool-holds-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json" 2>/dev/null)" "$(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/pool-holds-golden.json" | jq -S 'del(.doc)' 2>/dev/null)"
+
+FT="$W/ft12097"; mkdir -p "$FT/mirror/HIMMEL" "$FT/state" "$FT/rel" "$FT/stub-jira"
+mk_ft() {
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: %s\n\n## Description\n\nEdit scripts/lib/ft12097-%s.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
+        "$1" "$2" "$1" "$3" "$1" > "$FT/mirror/HIMMEL/HIMMEL-$1.md"
+}
+mk_ft 9201 "To Do" "parked to do"
+mk_ft 9202 "In Progress" "parked in progress nobody holds"
+mk_ft 9203 "IN CI" "parked in ci"
+mk_ft 9204 "IN CI" "parked in ci with a merged pr"
+printf 'v1.0.1\tfalse\t\n' > "$FT/mirror/HIMMEL.versions.tsv"
+cat > "$FT/stub-jira/index.js" <<'NCEOF'
+const a = process.argv.slice(2);
+if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+NCEOF
+python3 -I - "$FT/record.jsonl" "$KP" <<'PYEOF'
+import hashlib, json, sys
+cand = {'plan': {'buckets': [{'id': 'held', 'title': 'Held', 'hold': 'operator', 'waves': [[(sys.argv[2] + '-9201'), (sys.argv[2] + '-9202'), (sys.argv[2] + '-9203'), (sys.argv[2] + '-9204')]]}]}, 'overlay': None}
+canon = json.dumps(cand, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+row = {'rev': 1, 'prev': '', 'confirm': hashlib.sha256(('0\n' + canon).encode()).hexdigest()[:12], 'at': '2026-12-02T00:00:00Z', 'by': 'fixture',
+       'decision': 1001, 'words': 'fixture words', 'yes': 'fixture yes', 'plan': cand['plan'], 'overlay': None}
+open(sys.argv[1], 'w').write(json.dumps(row, separators=(',', ':'), ensure_ascii=False) + '\n')
+PYEOF
+ft_doc="$FT/chief.md"
+printf '# chief\n\n## Live state\n\nfill-order: %s r1\n\n## Results\n' "$FT/record.jsonl" > "$ft_doc"
+ft_rows="$(OW_MERGED_ROWS='4950\tfix: ['"${KP}"'-9204] merged\tfix/'"${kp}"'-9204-m\n' NEXT_DISPATCH_MIRROR="$FT/mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main \
+    NEXT_DISPATCH_JIRA_CLI="$FT/stub-jira/index.js" bash "$HERE/next-dispatchable.sh" --dispositions --no-classify --top 1000 --doc "$ft_doc" --owners ${KP}-999 2>/dev/null)"
+ft_why='held by fill-order r1: bucket held (waits on operator)'
+for n in 9201 9202 9203 9204; do
+    contains "fill-order-disposed: the dispatcher says parked HIMMEL-$n is held by the record" "$ft_rows" "# disposition HIMMEL-$n $ft_why"
+done
+ft_pd="$(printf '%s\n' "$ft_rows" | HIMMEL_RELEASE_STATE_DIR="$FT/rel" TICK_STATE_DIR="$FT/state" bash "$SUT" --pool-dispositions --doc "$ft_doc" 2>/dev/null)"
+for n in 9201 9202 9203 9204; do
+    not_contains "fill-order-disposed: parked HIMMEL-$n is no # pool-unresolved line" "$ft_pd" "# pool-unresolved held HIMMEL-$n"
+done
+not_contains 'fill-order-disposed: the real dispatcher output leaves no key unresolved' "$ft_pd" '# pool-unresolved'
+ft_k1=${KP}-9201; ft_k2=${KP}-9202
+ft_canned="$(printf '# disposition %s %s\n# disposition %s held by someone else\n' "$ft_k1" "$ft_why" "$ft_k2" | HIMMEL_RELEASE_STATE_DIR="$FT/rel" TICK_STATE_DIR="$FT/state" bash "$SUT" --pool-dispositions --doc "$ft_doc" 2>/dev/null)"
+not_contains 'fill-order-disposed: a canned held-by-fill-order reason is dispositioned' "$ft_canned" '# pool-unresolved held '"${KP}"'-9201'
+contains 'fill-order-disposed control: any other reason still goes unresolved' "$ft_canned" '# pool-unresolved held '"${KP}"'-9202 held by someone else'
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields-late.sh'

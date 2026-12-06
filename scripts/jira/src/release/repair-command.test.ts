@@ -22,7 +22,6 @@ const CHILD_ENV = ['PATH', 'VITEST', 'NODE_ENV', 'TMPDIR', 'HOME', 'HIMMEL_ADMIS
 let root: string;
 const DOC = '/abs/rm-doc.md';
 const rmEnv = { HIMMEL_RELEASE_MANAGER: '1', HIMMEL_CONSOLE_LEG: '1', HIMMEL_RM_DOC: DOC, HIMMEL_RM_RELEASE: 'R1' };
-// The dry run reads Jira through the getter only; any touch of the engine's write port fails the test.
 const noJira = new Proxy({}, { get: () => { throw new Error('the dry run touched the Jira port'); } }) as JiraPort;
 
 const ctx = (env: Record<string, string> = {}, mirrorRoot: string | null = join(root, 'mirror')): Ctx => ({
@@ -60,7 +59,6 @@ const journalFile = () => join(root, 'version-writes.jsonl');
 const writeJournal = (rows: Array<{ key: string; mechanism: string; from: string[]; to: string[]; entry: string }>) =>
   writeFileSync(journalFile(), rows.map((r) => JSON.stringify({ ts: '2026-11-02T08:00:00.000Z', ...r })).join('\n') + '\n');
 
-// A Jira that answers the changelog read of each key in `entries`, and 404s the rest.
 function jiraGetter(entries: Record<string, string>, log: string[] = []): Getter {
   return async <T>(path: string): Promise<T> => {
     const m = /^\/issue\/([^/]+)\/changelog/.exec(path);
@@ -137,8 +135,8 @@ describe('test-version-repair dry run', () => {
   it('key-level integrity line stops only that key', async () => {
     setup();
     mirror([{ key: 'K-1', fixVersions: ['v1.1.4'] }, { key: 'K-2', fixVersions: ['v1.1.3'] }]);
-    addRuling(ruling('R-R1-0001', 'K-3', 'v1.1.3')); // ruled in, absent from the mirror
-    addRuling(ruling('R-R1-0002', 'K-4', 'v1.1.3')); // two live rulings
+    addRuling(ruling('R-R1-0001', 'K-3', 'v1.1.3'));
+    addRuling(ruling('R-R1-0002', 'K-4', 'v1.1.3'));
     addRuling(ruling('R-R1-0003', 'K-4', 'v1.1.3'));
     const r = await run();
     expect(r.status).toBe('ok');
@@ -277,7 +275,7 @@ describe('test-version-repair dry run', () => {
   it('new-record offer emits no paste row', async () => {
     setup();
     mirror([{ key: 'K-1', fixVersions: ['v1.1.3'] }]);
-    addRuling(ruling('R-R1-0001', 'K-1', 'v1.1.4')); // ruled into v1.1.4, also an unauthorized member of v1.1.3
+    addRuling(ruling('R-R1-0001', 'K-1', 'v1.1.4'));
     const unbound = (await run()).classes!.find((c) => c.class === 'unbound')!;
     expect(unbound.keys).toEqual(['K-1']);
     expect(unbound.question.length).toBeGreaterThan(0);
@@ -393,8 +391,6 @@ describe('test-version-repair dry run', () => {
   });
 });
 
-// --- --apply -------------------------------------------------------------------------------------
-
 const releaseDir = () => join(root, 'release', 'R1');
 const at = (iso: string, c: Ctx = ctx()): Ctx => ({ ...c, now: () => new Date(iso) });
 
@@ -452,7 +448,6 @@ const heldJson = (): { held: number; unfiled: number; held_signature: string; cl
   JSON.parse(readFileSync(join(releaseDir(), 'repair-held.json'), 'utf8'));
 const GOOD_PR = { 'K-3': [pr(11, '[K-3] fix', '2026-10-20T10:00:00Z')] };
 
-// K-2: a machine write put it in v1.1.4 and no ruling places it there (one INTAKE request to file).
 const filing = (): Mi[] => {
   setup();
   const issues = [{ key: 'K-2', fixVersions: ['v1.1.4'] }];
@@ -460,7 +455,6 @@ const filing = (): Mi[] => {
   writeJournal([{ key: 'K-2', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '200' }]);
   return issues;
 };
-// K-3: Done in v1.1.3 with a merged PR (one fold to write).
 const folding = (): Mi[] => {
   setup();
   const issues = [done('K-3', ['v1.1.3'])];
@@ -485,7 +479,7 @@ describe('test-version-repair apply', () => {
         return new Response('{}', { status: 404 });
       }
     }));
-    const r = await applyRun({ get: repairGetter(), gh: ghWith(GOOD_PR) }); // the context's port throws on any touch
+    const r = await applyRun({ get: repairGetter(), gh: ghWith(GOOD_PR) });
     expect(r.status).toBe('ok');
     expect(methods.length).toBeGreaterThan(0);
     expect(methods.every((m) => m === 'GET')).toBe(true);
@@ -572,7 +566,7 @@ describe('test-version-repair apply', () => {
 
   it('move offer files through refuseRequest as INTAKE', () => {
     setup();
-    mirror([done('K-1', ['v1.1.3'])]); // the 7804 shape: Done in v1.1.3, ruled into v1.1.4
+    mirror([done('K-1', ['v1.1.3'])]);
     const row = { key: 'K-1', why: 'merge-stamp stripped K-1 from v1.1.4 and no ruling places it' };
     expect(() => refuseRequest(ctx(), { ...row, verb: 'INTAKE', from_v: 'v1.1.4' })).not.toThrow();
     expect(() => refuseRequest(ctx(), { ...row, verb: 'REVERSION', from_v: 'v1.1.4' })).toThrow('not v1.1.4');
@@ -586,7 +580,7 @@ describe('test-version-repair apply', () => {
     const r2 = await applyRun({ repo: null });
     expect(r2).toMatchObject({ status: 'stopped', why: 'bad-input' });
     expect(readFileSync(join(releaseDir(), 'repair-status'), 'utf8').split('\n')[0]).toBe('bad-input');
-    expect(existsSync(join(releaseDir(), 'repair-reviewed'))).toBe(false); // a stopped first apply does not switch the tick on
+    expect(existsSync(join(releaseDir(), 'repair-reviewed'))).toBe(false);
     expect(existsSync(join(releaseDir(), 'repair.lock'))).toBe(false);
   });
 
@@ -608,7 +602,7 @@ describe('test-version-repair apply', () => {
     expect((await applyRun({ get: liveGetter(issues, { 'K-2': '200' }) })).status).toBe('ok');
     expect(existsSync(join(releaseDir(), 'repair-status'))).toBe(false);
     expect(existsSync(join(releaseDir(), 'repair-reviewed'))).toBe(true);
-    expect(existsSync(join(releaseDir(), 'repair-signature'))).toBe(true); // an uncapped clean run keeps it
+    expect(existsSync(join(releaseDir(), 'repair-signature'))).toBe(true);
   });
 
   it('no refile in a run whose Jira reads fail', async () => {
@@ -618,10 +612,8 @@ describe('test-version-repair apply', () => {
       if (over(path)) throw new Error(`HTTP ${status}`);
       return liveGetter(issues, { 'K-2': '200' })(path);
     }) as Getter;
-    // the changelog read fails: nothing is classified, nothing filed
     expect((await applyRun({ get: down(503, (p) => p.includes('/changelog')) })).status).toBe('error');
     expect(readRows('requests.jsonl')).toHaveLength(0);
-    // the live read fails: nothing is filed either
     const r = await applyRun({ get: down(429, (p) => p.includes('?fields=')) });
     expect(r.status).toBe('error');
     expect(r.error).toContain('HTTP 429');
@@ -631,12 +623,10 @@ describe('test-version-repair apply', () => {
 
   it('apply folds with PR from gh, and a second run reuses the PR cache', async () => {
     const issues = folding();
-    // the live read disagrees (the key is no longer Done there): the PR is cached, nothing is folded
     const notDone = [{ ...issues[0]!, category: 'To Do' }];
     expect((await applyRun({ get: liveGetter(notDone, {}), gh: ghWith(GOOD_PR) })).status).toBe('ok');
     expect(readRows('events.jsonl')).toHaveLength(0);
     expect(JSON.parse(readFileSync(join(releaseDir(), 'repair-pr-cache.json'), 'utf8'))['K-3']).toMatchObject({ pr: 11 });
-    // the second run looks nothing up and folds
     const calls: string[][] = [];
     expect((await applyRun({ get: liveGetter(issues, {}), gh: ghWith({}, calls) })).status).toBe('ok');
     expect(calls).toEqual([]);
@@ -683,7 +673,7 @@ describe('test-version-repair apply', () => {
     const get = liveGetter(issues, {});
     const r1 = await applyRun({ get, gh: ghWith({}, calls) });
     expect(calls).toHaveLength(20);
-    expect(r1.capped).toBe(true); // five were not looked up again
+    expect(r1.capped).toBe(true);
     const first = heldJson();
     expect(first.classes).toMatchObject([{ class: 'done-no-pr' }]);
     expect(first.classes[0]!.keys).toHaveLength(25);
@@ -730,7 +720,6 @@ describe('test-version-repair apply', () => {
     expect(r.status).toBe('ok');
     expect(readRows('requests.jsonl')).toHaveLength(0);
     expect(readRows('events.jsonl')).toHaveLength(0);
-    // a newer Fix Version entry that lands between the plan and the action skips the request too
     const inner = liveGetter(issues, { 'K-2': '200' });
     let changelogReads = 0;
     const racing = (async (path: string) => (path.includes('/changelog') && ++changelogReads > 1
@@ -748,7 +737,7 @@ describe('test-version-repair apply', () => {
     mirror(issues);
     writeJournal(keys.map((key, i) => ({ key, mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: String(100 + i) })));
     const entries = Object.fromEntries(keys.map((key, i) => [key, String(100 + i)]));
-    const live = issues.map((i) => (i.key === 'K-30' ? i : { ...i, fixVersions: ['v1.1.3'] })); // the first 20 moved since the mirror
+    const live = issues.map((i) => (i.key === 'K-30' ? i : { ...i, fixVersions: ['v1.1.3'] }));
     const r = await applyRun({ get: liveGetter(live, entries) });
     expect(r.status).toBe('ok');
     expect(readRows('requests.jsonl').map((x) => x.key)).toEqual(['K-30']);
@@ -759,7 +748,6 @@ describe('test-version-repair apply', () => {
     const r = await applyRun({ get: liveGetter([done('K-3', ['v1.1.3'], "Won't Do")], {}), gh: ghWith(GOOD_PR) });
     expect(r.status).toBe('ok');
     expect(readRows('events.jsonl')).toHaveLength(0);
-    // the same key folds when live Jira still reads Done
     await applyRun({ get: liveGetter(issues, {}), gh: ghWith(GOOD_PR) });
     expect(readRows('events.jsonl')).toHaveLength(1);
   });
@@ -887,7 +875,6 @@ describe('test-version-repair apply', () => {
     const key = loadKey(join(root, 'keys', 'R1.key'));
     const { prev: _p, mac: _m, ...rest } = readChain<RequestRow>(join(releaseDir(), 'requests.jsonl'), key).verified[0]!;
     appendChain<RequestRow>(join(releaseDir(), 'requests.jsonl'), key, { ...rest, ts: asked.now().toISOString(), state: 'refused:1', reason: 'the judge refused' });
-    // before the answer the key is rm-unresolved: the operator is asked
     await applyRun({ get: liveGetter(issues, { 'K-2': '200' }) }, at('2026-11-02T10:30:00.000Z'));
     expect(heldJson().classes).toMatchObject([{ class: 'rm-unresolved', keys: ['K-2'] }]);
     operatorDecision(at('2026-11-02T11:00:00.000Z'), { decision: '300', keys: ['K-2'], op: 'add', from_v: null, to_v: 'v1.1.4', verbatim: 'yes, v1.1.4' });
@@ -897,8 +884,6 @@ describe('test-version-repair apply', () => {
     expect(readRows('requests.jsonl').filter((q) => q.req === filed.req).at(-1)!.state).toBe('refused:1');
   });
 });
-
-// --- the repair through the real release manager ------------------------------------------------
 
 class Port implements JiraPort {
   fv = new Map<string, string[]>();
@@ -922,7 +907,6 @@ class Port implements JiraPort {
   async removeLabels() { }
 }
 
-// The release manager's stand-in: rules every request as the repair filed it, superseding the key's earlier rulings.
 const rmJudge: Judge = async (input) => input.requests.map((q) => ({
   req: q.req, outcome: q.verb === 'REVERSION' ? 'MOVE' : 'ADMIT', op: q.verb === 'REVERSION' ? 'move' as const : 'add' as const, from: q.from_v, to: q.to_v,
   sector: 'Planning & tracking', ground: 'machine drift', reason: 'a machine write the ruling did not cover',
@@ -946,13 +930,13 @@ describe('test-version-repair apply through the release manager', () => {
     expect((await applyRun({ get }, rmCtx(port))).lanes!.bound).toEqual(['K-2']);
     const lines = await rmRun(rmCtx(port), rmJudge);
     expect(lines.join('\n')).toMatch(/R-R1-0001/);
-    expect(port.writes).toEqual(['add K-2 v1.1.4']); // apply() writes through the port, the repair never does
-    expect(port.bodies).toHaveLength(1); // the engine's receipt; the repair posted no comment
+    expect(port.writes).toEqual(['add K-2 v1.1.4']);
+    expect(port.bodies).toHaveLength(1);
     expect(port.bodies[0]).toContain('[release-ruling R-R1-0001]');
     const after = await applyRun({ get }, rmCtx(port));
     expect(after.lanes!.bound).toEqual([]);
     expect(Object.values(after.lanes!).flat()).toEqual([]);
-    expect(log).not.toHaveBeenCalled(); // no alert line
+    expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });
 
@@ -979,23 +963,23 @@ describe('test-version-repair apply through the release manager', () => {
     mirror(issues);
     writeJournal([{ key: 'K-2', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '200' }]);
     const port = new Port();
-    port.entries.set('K-2', '200'); // Jira never got v1.1.4: every ruling is untouched until it lands
+    port.entries.set('K-2', '200');
     const get = liveGetter(issues, { 'K-2': '200' });
     const withdrawals = (): number => requestStates().filter((s) => s.endsWith(':withdrawn:repair:never-landed')).length;
     const cycle = async () => {
-      await applyRun({ get }, rmCtx(port)); // files, unless a refile is already open
+      await applyRun({ get }, rmCtx(port));
       port.down = true;
-      await rmRun(rmCtx(port), rmJudge); // the ruling reaches intent, the apply read fails
+      await rmRun(rmCtx(port), rmJudge);
       port.down = false;
-      await rmRun(rmCtx(port), rmJudge); // the next epoch finds the version untouched: never-landed
+      await rmRun(rmCtx(port), rmJudge);
     };
     for (let n = 1; n <= 3; n++) {
       await cycle();
       expect(withdrawals()).toBe(n);
-      await applyRun({ get }, rmCtx(port)); // a refile, not a question for the operator
+      await applyRun({ get }, rmCtx(port));
       expect(heldJson().classes).toEqual([]);
     }
-    await cycle(); // the fourth never-landed withdrawal
+    await cycle();
     expect(withdrawals()).toBe(4);
     await applyRun({ get }, rmCtx(port));
     expect(heldJson().classes).toMatchObject([{ class: 'rm-unresolved', keys: ['K-2'] }]);
@@ -1013,9 +997,9 @@ describe('test-version-repair apply through the release manager', () => {
     port.down = true;
     await rmRun(rmCtx(port), rmJudge);
     port.down = false;
-    await rmRun(rmCtx(port), rmJudge); // never-landed
-    await applyRun({ get }, rmCtx(port)); // refiled
-    await rmRun(rmCtx(port), rmJudge); // reads are back: it lands
+    await rmRun(rmCtx(port), rmJudge);
+    await applyRun({ get }, rmCtx(port));
+    await rmRun(rmCtx(port), rmJudge);
     expect(port.writes).toEqual(['add K-2 v1.1.4']);
     await applyRun({ get }, rmCtx(port));
     expect(heldJson().classes).toEqual([]);
@@ -1153,8 +1137,6 @@ describe('10231 repair-state.json is the one record the CLI writes', () => {
   });
 });
 
-// --- T8 fix wave C: one serialized writer, a real retry clock, bound owners, the persisted operator command ------------------------
-
 describe('T8 C: one serialized repair-state writer and the retry clock', () => {
   const recPath = () => join(releaseDir(), 'repair-state.json');
   const rec = (): Record<string, unknown> => JSON.parse(readFileSync(recPath(), 'utf8'));
@@ -1219,7 +1201,6 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     }
   };
 
-  // 6: the CLI records the attempt before the detached start, so a start that never reaches the CLI still has a clock
   it('6: --attempt records a bounded launch attempt and leaves the state; a live owner refuses it', async () => {
     setup();
     put({});
@@ -1306,7 +1287,6 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     });
   });
 
-  // 8 + 10: a crash before the first review is a failure with the one permitted act, persisted in the record itself
   it('8, 10: a first run that died before any review reads lost, keeps the review-needed command and stores it in the record', async () => {
     setup();
     put({ state: 'running', reviewed_at: null, launched: now() - 900, pid: deadPid(), pid_identity: 'posix:x' });
@@ -1339,7 +1319,6 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     await new Promise((r) => setTimeout(r, 700));
     expect(out).toBe('');
     expect(existsSync(recPath())).toBe(false);
-    // the holder is a writer publishing the newer state
     writeFileSync(recPath(), record({ state: 'running', launched: now(), pid: process.pid, pid_identity: processIdentity(process.pid) }));
     closeSync(fd);
     unlinkSync(join(lockDir, '.lock'));

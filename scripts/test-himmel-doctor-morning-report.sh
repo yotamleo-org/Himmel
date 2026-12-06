@@ -11,7 +11,7 @@ DOC="$ROOT/scripts/himmel-doctor.sh"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-ago() { date -d "$1 days ago" +%Y%m%d%H%M 2>/dev/null || date -v-"$1"d +%Y%m%d%H%M; } # GNU, then BSD
+ago() { date -d "$1 days ago" +%Y%m%d%H%M 2>/dev/null || date -v-"$1"d +%Y%m%d%H%M; }
 has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/doctor-morning-report-test.XXXXXX")" || exit 1
@@ -23,7 +23,7 @@ ln -s "$ROOT/scripts" "$PROJ/scripts"
 printf '#!/usr/bin/env bash\ncat "$TAB"\n' > "$WORK/crontab"; chmod +x "$WORK/crontab"
 TAB="$WORK/tab"; : > "$TAB"; export TAB
 
-doctor() { # [HANDOVER_DIR value]
+doctor() {
     HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" HANDOVER_DIR="${1-$WORK/ho}" \
         MORNINGREPORT_CRONTAB="$WORK/crontab" MORNINGREPORT_RUNNER_DIR="$WORK/runner" \
         bash "$DOC" --root "$PROJ" --only C86 --no-color 2>&1

@@ -33,9 +33,6 @@ if ! mkdir -p "$S/desk" "$desk" || ! chmod 700 "$S/desk" "$desk"; then
     echo "desk.sh: cannot prepare $desk" >&2
     exit 3
 fi
-# Project config in the desk dir would reach the session: a "don't ask again"
-# answer writes an allow rule into .claude/ and would silently approve every later
-# send, and CLAUDE.md or .mcp.json would load into a context that must start empty.
 for entry in .claude CLAUDE.md CLAUDE.local.md .mcp.json; do
     if [ -e "$desk/$entry" ]; then
         echo "desk.sh: $desk/$entry exists; remove it before starting the desk" >&2

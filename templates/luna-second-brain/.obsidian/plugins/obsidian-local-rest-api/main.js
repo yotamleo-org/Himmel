@@ -840,20 +840,20 @@ var require_util = __commonJS({
     util2.xorBytes = function(s1, s2, n) {
       var s3 = "";
       var b2 = "";
-      var t = "";
+      var t2 = "";
       var i = 0;
       var c = 0;
       for (; n > 0; --n, ++i) {
         b2 = s1.charCodeAt(i) ^ s2.charCodeAt(i);
         if (c >= 10) {
-          s3 += t;
-          t = "";
+          s3 += t2;
+          t2 = "";
           c = 0;
         }
-        t += String.fromCharCode(b2);
+        t2 += String.fromCharCode(b2);
         ++c;
       }
-      s3 += t;
+      s3 += t2;
       return s3;
     };
     util2.hexToBytes = function(hex) {
@@ -976,15 +976,15 @@ var require_util = __commonJS({
       var chr1, chr2, chr3;
       var i = 0;
       while (i < input.length) {
-        chr1 = input.charCodeAt(i++);
+        chr1 = input.charCodeAt(i++) & 255;
         chr2 = input.charCodeAt(i++);
         chr3 = input.charCodeAt(i++);
         line += _base643.charAt(chr1 >> 2);
-        line += _base643.charAt((chr1 & 3) << 4 | chr2 >> 4);
+        line += _base643.charAt((chr1 & 3) << 4 | (chr2 & 255) >> 4);
         if (isNaN(chr2)) {
           line += "==";
         } else {
-          line += _base643.charAt((chr2 & 15) << 2 | chr3 >> 6);
+          line += _base643.charAt((chr2 & 15) << 2 | (chr3 & 255) >> 6);
           line += isNaN(chr3) ? "=" : _base643.charAt(chr3 & 63);
         }
         if (maxline && line.length > maxline) {
@@ -1340,10 +1340,10 @@ var require_util = __commonJS({
     util2.formatNumber = function(number6, decimals, dec_point, thousands_sep) {
       var n = number6, c = isNaN(decimals = Math.abs(decimals)) ? 2 : decimals;
       var d = dec_point === void 0 ? "," : dec_point;
-      var t = thousands_sep === void 0 ? "." : thousands_sep, s = n < 0 ? "-" : "";
+      var t2 = thousands_sep === void 0 ? "." : thousands_sep, s = n < 0 ? "-" : "";
       var i = parseInt(n = Math.abs(+n || 0).toFixed(c), 10) + "";
       var j2 = i.length > 3 ? i.length % 3 : 0;
-      return s + (j2 ? i.substr(0, j2) + t : "") + i.substr(j2).replace(/(\d{3})(?=\d)/g, "$1" + t) + (c ? d + Math.abs(n - i).toFixed(c).slice(2) : "");
+      return s + (j2 ? i.substr(0, j2) + t2 : "") + i.substr(j2).replace(/(\d{3})(?=\d)/g, "$1" + t2) + (c ? d + Math.abs(n - i).toFixed(c).slice(2) : "");
     };
     util2.formatSize = function(size) {
       if (size >= 1073741824) {
@@ -1722,9 +1722,17 @@ var require_cipherModes = __commonJS({
         return false;
       }
       var len = output.length();
+      if (len === 0) {
+        return true;
+      }
       var count = output.at(len - 1);
-      if (count > this.blockSize << 2) {
+      if (count === 0 || count > this.blockSize || count > len) {
         return false;
+      }
+      for (var i = 2; i <= count; ++i) {
+        if (output.at(len - i) !== count) {
+          return false;
+        }
       }
       output.truncate(count);
       return true;
@@ -1787,9 +1795,17 @@ var require_cipherModes = __commonJS({
         return false;
       }
       var len = output.length();
+      if (len === 0) {
+        return true;
+      }
       var count = output.at(len - 1);
-      if (count > this.blockSize << 2) {
+      if (count === 0 || count > this.blockSize || count > len) {
         return false;
+      }
+      for (var i = 2; i <= count; ++i) {
+        if (output.at(len - i) !== count) {
+          return false;
+        }
       }
       output.truncate(count);
       return true;
@@ -2048,10 +2064,13 @@ var require_cipherModes = __commonJS({
       } else {
         additionalData = forge4.util.createBuffer();
       }
-      if ("tagLength" in options) {
-        this._tagLength = options.tagLength;
+      if (options.tagLength !== void 0 && options.tagLength !== null) {
+        this._tagLength = Number(options.tagLength);
       } else {
         this._tagLength = 128;
+      }
+      if ([128, 120, 112, 104, 96, 64, 32].indexOf(this._tagLength) === -1) {
+        throw new Error("Invalid tag length.");
       }
       this._tag = null;
       if (options.decrypt) {
@@ -3003,7 +3022,10 @@ var require_asn1 = __commonJS({
             var subOptions = {
               // enforce strict mode to avoid parsing ASN.1 from plain data
               strict: true,
-              decodeBitStrings: true
+              // only decode one level of BIT STRINGs, nested decoding has
+              // quadratic cost due to copies for change detection
+              decodeBitStrings: false,
+              maxDepth: options.maxDepth
             };
             var composed = _fromDer(bytes, remaining, depth + 1, subOptions);
             var used = start - bytes.length();
@@ -3107,12 +3129,16 @@ var require_asn1 = __commonJS({
     asn12.oidToDer = function(oid) {
       var values = oid.split(".");
       var bytes = forge4.util.createBuffer();
-      bytes.putByte(40 * parseInt(values[0], 10) + parseInt(values[1], 10));
+      var first = parseInt(values[0], 10);
+      var second = parseInt(values[1], 10);
+      if (!(first >= 0 && first <= 2 && second >= 0) || first < 2 && second > 39) {
+        throw new Error("Invalid OID; the first two arcs are out of range.");
+      }
       var last, valueBytes, value, b2;
-      for (var i = 2; i < values.length; ++i) {
+      for (var i = 1; i < values.length; ++i) {
         last = true;
         valueBytes = [];
-        value = parseInt(values[i], 10);
+        value = i === 1 ? 40 * first + second : parseInt(values[i], 10);
         if (value > 4294967295) {
           throw new Error("OID value too large; max is 32-bits.");
         }
@@ -3136,9 +3162,9 @@ var require_asn1 = __commonJS({
       if (typeof bytes === "string") {
         bytes = forge4.util.createBuffer(bytes);
       }
-      var b2 = bytes.getByte();
-      oid = Math.floor(b2 / 40) + "." + b2 % 40;
+      var b2;
       var value = 0;
+      var first = true;
       while (bytes.length() > 0) {
         if (value > 70368744177663) {
           throw new Error("OID value too large; max is 53-bits.");
@@ -3148,7 +3174,13 @@ var require_asn1 = __commonJS({
         if (b2 & 128) {
           value += b2 & 127;
         } else {
-          oid += "." + (value + b2);
+          value += b2;
+          if (first) {
+            oid = value < 80 ? Math.floor(value / 40) + "." + value % 40 : "2." + (value - 80);
+            first = false;
+          } else {
+            oid += "." + value;
+          }
           value = 0;
         }
       }
@@ -3888,7 +3920,7 @@ var require_md5 = __commonJS({
       _initialized = true;
     }
     function _update(s, w2, bytes) {
-      var t, a, b2, c, d, f, r, i;
+      var t2, a, b2, c, d, f, r, i;
       var len = bytes.length();
       while (len >= 64) {
         a = s.h0;
@@ -3898,39 +3930,39 @@ var require_md5 = __commonJS({
         for (i = 0; i < 16; ++i) {
           w2[i] = bytes.getInt32Le();
           f = d ^ b2 & (c ^ d);
-          t = a + f + _k[i] + w2[i];
+          t2 = a + f + _k[i] + w2[i];
           r = _r[i];
           a = d;
           d = c;
           c = b2;
-          b2 += t << r | t >>> 32 - r;
+          b2 += t2 << r | t2 >>> 32 - r;
         }
         for (; i < 32; ++i) {
           f = c ^ d & (b2 ^ c);
-          t = a + f + _k[i] + w2[_g[i]];
+          t2 = a + f + _k[i] + w2[_g[i]];
           r = _r[i];
           a = d;
           d = c;
           c = b2;
-          b2 += t << r | t >>> 32 - r;
+          b2 += t2 << r | t2 >>> 32 - r;
         }
         for (; i < 48; ++i) {
           f = b2 ^ c ^ d;
-          t = a + f + _k[i] + w2[_g[i]];
+          t2 = a + f + _k[i] + w2[_g[i]];
           r = _r[i];
           a = d;
           d = c;
           c = b2;
-          b2 += t << r | t >>> 32 - r;
+          b2 += t2 << r | t2 >>> 32 - r;
         }
         for (; i < 64; ++i) {
           f = c ^ (b2 | ~d);
-          t = a + f + _k[i] + w2[_g[i]];
+          t2 = a + f + _k[i] + w2[_g[i]];
           r = _r[i];
           a = d;
           d = c;
           c = b2;
-          b2 += t << r | t >>> 32 - r;
+          b2 += t2 << r | t2 >>> 32 - r;
         }
         s.h0 = s.h0 + a | 0;
         s.h1 = s.h1 + b2 | 0;
@@ -3984,12 +4016,13 @@ var require_pem = __commonJS({
     };
     pem.decode = function(str) {
       var rval = [];
-      var rMessage = /\s*-----BEGIN ([A-Z0-9- ]+)-----\r?\n?([\x21-\x7e\s]+?(?:\r?\n\r?\n))?([:A-Za-z0-9+\/=\s]+?)-----END \1-----/g;
-      var rHeader = /([\x21-\x7e]+):\s*([\x21-\x7e\s^:]+)/;
+      str = String(str);
+      var messages = _pemMessageScanner(str);
+      var rHeader = /(?:^|[^\x21-\x7e])([\x21-\x7e]+):\s*([\x21-\x7e\s^:]+)/;
       var rCRLF = /\r?\n/;
       var match;
       while (true) {
-        match = rMessage.exec(str);
+        match = messages.next();
         if (!match) {
           break;
         }
@@ -4012,7 +4045,7 @@ var require_pem = __commonJS({
         var lines = match[2].split(rCRLF);
         var li = 0;
         while (match && li < lines.length) {
-          var line = lines[li].replace(/\s+$/, "");
+          var line = rtrim(lines[li]);
           for (var nl = li + 1; nl < lines.length; ++nl) {
             var next = lines[nl];
             if (!/\s/.test(next[0])) {
@@ -4089,6 +4122,140 @@ var require_pem = __commonJS({
     }
     function ltrim(str) {
       return str.replace(/^\s+/, "");
+    }
+    function rtrim(str) {
+      var end = str.length;
+      while (end > 0 && /\s/.test(str.charAt(end - 1))) {
+        --end;
+      }
+      return str.substring(0, end);
+    }
+    function _pemMessageScanner(str) {
+      var rBody = /[:A-Za-z0-9+\/=\s]/;
+      var rNotBody = /[^:A-Za-z0-9+\/=\s]/g;
+      var rNotHeader = /[^\x21-\x7e\s]/g;
+      var rLabel = /[A-Z0-9- ]/;
+      function indexOfRegex(regex, i) {
+        regex.lastIndex = i;
+        var match = regex.exec(str);
+        return match ? match.index : str.length;
+      }
+      function labelAt(i) {
+        for (var j2 = i; j2 < str.length && rLabel.test(str.charAt(j2)); ++j2) {
+          if (j2 > i && str.substr(j2, 5) === "-----") {
+            return str.substring(i, j2);
+          }
+        }
+        return null;
+      }
+      function blankLineEnd(i) {
+        if (str.charAt(i) === "\r") {
+          ++i;
+        }
+        if (str.charAt(i) !== "\n") {
+          return -1;
+        }
+        if (str.charAt(++i) === "\r") {
+          ++i;
+        }
+        return str.charAt(i) === "\n" ? i + 1 : -1;
+      }
+      function firstBlankLine(start2, end2) {
+        for (var i = start2; i < end2; ++i) {
+          var v2 = blankLineEnd(i);
+          if (v2 !== -1 && v2 < end2) {
+            return i;
+          }
+        }
+        return -1;
+      }
+      var ends = {};
+      for (var end = str.indexOf("-----END "); end !== -1; end = str.indexOf("-----END ", end + 1)) {
+        var endLabel = labelAt(end + 9);
+        var start = end;
+        while (start > 0 && rBody.test(str.charAt(start - 1))) {
+          --start;
+        }
+        var blank = firstBlankLine(start, end);
+        if (endLabel !== null && blank !== -1) {
+          var key = "$" + endLabel;
+          (ends[key] = ends[key] || []).push({ end, blank });
+        }
+      }
+      var pos = 0;
+      var headerEnd = -1;
+      return {
+        next: function() {
+          var begin;
+          while ((begin = str.indexOf("-----BEGIN ", pos)) !== -1) {
+            pos = begin + 1;
+            var label = labelAt(begin + 11);
+            if (label === null) {
+              continue;
+            }
+            var q2 = begin + 16 + label.length;
+            var bodyEnd = indexOfRegex(rNotBody, q2);
+            var bodyEndOk = str.substr(bodyEnd, 9) === "-----END " && labelAt(bodyEnd + 9) === label;
+            if (q2 > headerEnd) {
+              headerEnd = indexOfRegex(rNotHeader, q2);
+            }
+            var later = null;
+            var list = ends["$" + label];
+            if (list) {
+              var lo = 0;
+              var hi = list.length;
+              while (lo < hi) {
+                var mid = lo + hi >> 1;
+                if (list[mid].end > bodyEnd) {
+                  hi = mid;
+                } else {
+                  lo = mid + 1;
+                }
+              }
+              later = list[lo] || null;
+            }
+            var starts = [];
+            if (str.charAt(q2) === "\r") {
+              if (str.charAt(q2 + 1) === "\n") {
+                starts.push(q2 + 2);
+              }
+              starts.push(q2 + 1);
+            } else if (str.charAt(q2) === "\n") {
+              starts.push(q2 + 1);
+            }
+            starts.push(q2);
+            for (var i = 0; i < starts.length; ++i) {
+              var t2 = starts[i];
+              var blank2 = bodyEndOk ? firstBlankLine(t2 + 1, bodyEnd) : -1;
+              var end2 = bodyEnd;
+              if (blank2 === -1 && later) {
+                blank2 = later.blank;
+                end2 = later.end;
+              }
+              if (blank2 !== -1 && blank2 <= headerEnd) {
+                var v2 = blankLineEnd(blank2);
+                pos = end2 + 14 + label.length;
+                return [
+                  str.substring(begin, pos),
+                  label,
+                  str.substring(t2, v2),
+                  str.substring(v2, end2)
+                ];
+              }
+              if (bodyEndOk && t2 < bodyEnd) {
+                pos = bodyEnd + 14 + label.length;
+                return [
+                  str.substring(begin, pos),
+                  label,
+                  void 0,
+                  str.substring(t2, bodyEnd)
+                ];
+              }
+            }
+          }
+          return null;
+        }
+      };
     }
   }
 });
@@ -4859,11 +5026,11 @@ var require_prng = __commonJS({
             if (err) {
               return callback(err);
             }
-            callback(null, bytes.toString());
+            callback(null, bytes.toString("binary"));
           });
         };
         ctx.seedFileSync = function(needed) {
-          return _crypto.randomBytes(needed).toString();
+          return _crypto.randomBytes(needed).toString("binary");
         };
       } else {
         ctx.seedFile = function(needed, callback) {
@@ -5307,7 +5474,7 @@ var require_rc2 = __commonJS({
       var T2 = key.length();
       var T1 = effKeyBits;
       var T8 = Math.ceil(T1 / 8);
-      var TM = 255 >> (T1 & 7);
+      var TM = 255 >> (-T1 & 7);
       var i;
       for (i = T2; i < 128; i++) {
         L2.putByte(piTable[L2.at(i - 1) + L2.at(i - T2) & 255]);
@@ -5492,6 +5659,7 @@ var require_rc2 = __commonJS({
 var require_jsbn = __commonJS({
   "node_modules/node-forge/lib/jsbn.js"(exports2, module2) {
     var forge4 = require_forge();
+    require_util();
     module2.exports = forge4.jsbn = forge4.jsbn || {};
     var dbits;
     var canary = 244837814094590;
@@ -5539,7 +5707,7 @@ var require_jsbn = __commonJS({
       }
       return c;
     }
-    if (typeof navigator === "undefined") {
+    if (forge4.util.isNodejs) {
       BigInteger.prototype.am = am3;
       dbits = 28;
     } else if (j_lm && navigator.appName == "Microsoft Internet Explorer") {
@@ -5687,25 +5855,25 @@ var require_jsbn = __commonJS({
       return 0;
     }
     function nbits(x2) {
-      var r = 1, t;
-      if ((t = x2 >>> 16) != 0) {
-        x2 = t;
+      var r = 1, t2;
+      if ((t2 = x2 >>> 16) != 0) {
+        x2 = t2;
         r += 16;
       }
-      if ((t = x2 >> 8) != 0) {
-        x2 = t;
+      if ((t2 = x2 >> 8) != 0) {
+        x2 = t2;
         r += 8;
       }
-      if ((t = x2 >> 4) != 0) {
-        x2 = t;
+      if ((t2 = x2 >> 4) != 0) {
+        x2 = t2;
         r += 4;
       }
-      if ((t = x2 >> 2) != 0) {
-        x2 = t;
+      if ((t2 = x2 >> 2) != 0) {
+        x2 = t2;
         r += 2;
       }
-      if ((t = x2 >> 1) != 0) {
-        x2 = t;
+      if ((t2 = x2 >> 1) != 0) {
+        x2 = t2;
         r += 1;
       }
       return r;
@@ -5839,21 +6007,21 @@ var require_jsbn = __commonJS({
       if (y0 == 0) return;
       var yt = y0 * (1 << this.F1) + (ys > 1 ? y2.data[ys - 2] >> this.F2 : 0);
       var d1 = this.FV / yt, d2 = (1 << this.F1) / yt, e = 1 << this.F2;
-      var i = r.t, j2 = i - ys, t = q2 == null ? nbi() : q2;
-      y2.dlShiftTo(j2, t);
-      if (r.compareTo(t) >= 0) {
+      var i = r.t, j2 = i - ys, t2 = q2 == null ? nbi() : q2;
+      y2.dlShiftTo(j2, t2);
+      if (r.compareTo(t2) >= 0) {
         r.data[r.t++] = 1;
-        r.subTo(t, r);
+        r.subTo(t2, r);
       }
-      BigInteger.ONE.dlShiftTo(ys, t);
-      t.subTo(y2, y2);
+      BigInteger.ONE.dlShiftTo(ys, t2);
+      t2.subTo(y2, y2);
       while (y2.t < ys) y2.data[y2.t++] = 0;
       while (--j2 >= 0) {
         var qd = r.data[--i] == y0 ? this.DM : Math.floor(r.data[i] * d1 + (r.data[i - 1] + e) * d2);
         if ((r.data[i] += y2.am(0, qd, r, j2, 0, ys)) < qd) {
-          y2.dlShiftTo(j2, t);
-          r.subTo(t, r);
-          while (r.data[i] < --qd) r.subTo(t, r);
+          y2.dlShiftTo(j2, t2);
+          r.subTo(t2, r);
+          while (r.data[i] < --qd) r.subTo(t2, r);
         }
       }
       if (q2 != null) {
@@ -5970,9 +6138,9 @@ var require_jsbn = __commonJS({
         z2.sqrTo(r, r2);
         if ((e & 1 << i) > 0) z2.mulTo(r2, g2, r);
         else {
-          var t = r;
+          var t2 = r;
           r = r2;
-          r2 = t;
+          r2 = t2;
         }
       }
       return z2.revert(r);
@@ -6086,10 +6254,10 @@ var require_jsbn = __commonJS({
           }
         }
       } else {
-        var x2 = new Array(), t = a & 7;
+        var x2 = new Array(), t2 = a & 7;
         x2.length = (a >> 3) + 1;
         b2.nextBytes(x2);
-        if (t > 0) x2[0] &= (1 << t) - 1;
+        if (t2 > 0) x2[0] &= (1 << t2) - 1;
         else x2[0] = 0;
         this.fromString(x2, 256);
       }
@@ -6442,7 +6610,7 @@ var require_jsbn = __commonJS({
           n += 2;
         }
       }
-      var j2 = e.t - 1, w2, is1 = true, r2 = nbi(), t;
+      var j2 = e.t - 1, w2, is1 = true, r2 = nbi(), t2;
       i = nbits(e.data[j2]) - 1;
       while (j2 >= 0) {
         if (i >= k1) w2 = e.data[j2] >> i - k1 & km;
@@ -6470,17 +6638,17 @@ var require_jsbn = __commonJS({
           }
           if (n > 0) z2.sqrTo(r, r2);
           else {
-            t = r;
+            t2 = r;
             r = r2;
-            r2 = t;
+            r2 = t2;
           }
           z2.mulTo(r2, g2[w2], r);
         }
         while (j2 >= 0 && (e.data[j2] & 1 << i) == 0) {
           z2.sqrTo(r, r2);
-          t = r;
+          t2 = r;
           r = r2;
-          r2 = t;
+          r2 = t2;
           if (--i < 0) {
             i = this.DB - 1;
             --j2;
@@ -6493,9 +6661,9 @@ var require_jsbn = __commonJS({
       var x2 = this.s < 0 ? this.negate() : this.clone();
       var y2 = a.s < 0 ? a.negate() : a.clone();
       if (x2.compareTo(y2) < 0) {
-        var t = x2;
+        var t2 = x2;
         x2 = y2;
-        y2 = t;
+        y2 = t2;
       }
       var i = x2.getLowestSetBit(), g2 = y2.getLowestSetBit();
       if (g2 < 0) return x2;
@@ -6527,7 +6695,7 @@ var require_jsbn = __commonJS({
       return r;
     }
     function bnModInverse(m2) {
-      if (this.signum() == 0) {
+      if (this.signum() <= 0 || m2.signum() <= 0) {
         return BigInteger.ZERO;
       }
       var ac = m2.isEven();
@@ -6576,7 +6744,7 @@ var require_jsbn = __commonJS({
     }
     var lowprimes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307, 311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389, 397, 401, 409, 419, 421, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487, 491, 499, 503, 509, 521, 523, 541, 547, 557, 563, 569, 571, 577, 587, 593, 599, 601, 607, 613, 617, 619, 631, 641, 643, 647, 653, 659, 661, 673, 677, 683, 691, 701, 709, 719, 727, 733, 739, 743, 751, 757, 761, 769, 773, 787, 797, 809, 811, 821, 823, 827, 829, 839, 853, 857, 859, 863, 877, 881, 883, 887, 907, 911, 919, 929, 937, 941, 947, 953, 967, 971, 977, 983, 991, 997];
     var lplim = (1 << 26) / lowprimes[lowprimes.length - 1];
-    function bnIsProbablePrime(t) {
+    function bnIsProbablePrime(t2) {
       var i, x2 = this.abs();
       if (x2.t == 1 && x2.data[0] <= lowprimes[lowprimes.length - 1]) {
         for (i = 0; i < lowprimes.length; ++i)
@@ -6591,16 +6759,16 @@ var require_jsbn = __commonJS({
         m2 = x2.modInt(m2);
         while (i < j2) if (m2 % lowprimes[i++] == 0) return false;
       }
-      return x2.millerRabin(t);
+      return x2.millerRabin(t2);
     }
-    function bnpMillerRabin(t) {
+    function bnpMillerRabin(t2) {
       var n1 = this.subtract(BigInteger.ONE);
       var k2 = n1.getLowestSetBit();
       if (k2 <= 0) return false;
       var r = n1.shiftRight(k2);
       var prng = bnGetPrng();
       var a;
-      for (var i = 0; i < t; ++i) {
+      for (var i = 0; i < t2; ++i) {
         do {
           a = new BigInteger(this.bitLength(), prng);
         } while (a.compareTo(BigInteger.ONE) <= 0 || a.compareTo(n1) >= 0);
@@ -6782,7 +6950,7 @@ var require_sha1 = __commonJS({
       _initialized = true;
     }
     function _update(s, w2, bytes) {
-      var t, a, b2, c, d, e, f, i;
+      var t2, a, b2, c, d, e, f, i;
       var len = bytes.length();
       while (len >= 64) {
         a = s.h0;
@@ -6791,75 +6959,75 @@ var require_sha1 = __commonJS({
         d = s.h3;
         e = s.h4;
         for (i = 0; i < 16; ++i) {
-          t = bytes.getInt32();
-          w2[i] = t;
+          t2 = bytes.getInt32();
+          w2[i] = t2;
           f = d ^ b2 & (c ^ d);
-          t = (a << 5 | a >>> 27) + f + e + 1518500249 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 1518500249 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         for (; i < 20; ++i) {
-          t = w2[i - 3] ^ w2[i - 8] ^ w2[i - 14] ^ w2[i - 16];
-          t = t << 1 | t >>> 31;
-          w2[i] = t;
+          t2 = w2[i - 3] ^ w2[i - 8] ^ w2[i - 14] ^ w2[i - 16];
+          t2 = t2 << 1 | t2 >>> 31;
+          w2[i] = t2;
           f = d ^ b2 & (c ^ d);
-          t = (a << 5 | a >>> 27) + f + e + 1518500249 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 1518500249 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         for (; i < 32; ++i) {
-          t = w2[i - 3] ^ w2[i - 8] ^ w2[i - 14] ^ w2[i - 16];
-          t = t << 1 | t >>> 31;
-          w2[i] = t;
+          t2 = w2[i - 3] ^ w2[i - 8] ^ w2[i - 14] ^ w2[i - 16];
+          t2 = t2 << 1 | t2 >>> 31;
+          w2[i] = t2;
           f = b2 ^ c ^ d;
-          t = (a << 5 | a >>> 27) + f + e + 1859775393 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 1859775393 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         for (; i < 40; ++i) {
-          t = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
-          t = t << 2 | t >>> 30;
-          w2[i] = t;
+          t2 = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
+          t2 = t2 << 2 | t2 >>> 30;
+          w2[i] = t2;
           f = b2 ^ c ^ d;
-          t = (a << 5 | a >>> 27) + f + e + 1859775393 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 1859775393 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         for (; i < 60; ++i) {
-          t = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
-          t = t << 2 | t >>> 30;
-          w2[i] = t;
+          t2 = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
+          t2 = t2 << 2 | t2 >>> 30;
+          w2[i] = t2;
           f = b2 & c | d & (b2 ^ c);
-          t = (a << 5 | a >>> 27) + f + e + 2400959708 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 2400959708 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         for (; i < 80; ++i) {
-          t = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
-          t = t << 2 | t >>> 30;
-          w2[i] = t;
+          t2 = w2[i - 6] ^ w2[i - 16] ^ w2[i - 28] ^ w2[i - 32];
+          t2 = t2 << 2 | t2 >>> 30;
+          w2[i] = t2;
           f = b2 ^ c ^ d;
-          t = (a << 5 | a >>> 27) + f + e + 3395469782 + t;
+          t2 = (a << 5 | a >>> 27) + f + e + 3395469782 + t2;
           e = d;
           d = c;
           c = (b2 << 30 | b2 >>> 2) >>> 0;
           b2 = a;
-          a = t;
+          a = t2;
         }
         s.h0 = s.h0 + a | 0;
         s.h1 = s.h1 + b2 | 0;
@@ -7006,7 +7174,7 @@ var require_pkcs1 = __commonJS({
       if (!hash) {
         hash = forge4.md.sha1.create();
       }
-      var t = "";
+      var t2 = "";
       var count = Math.ceil(maskLength / hash.digestLength);
       for (var i = 0; i < count; ++i) {
         var c = String.fromCharCode(
@@ -7017,9 +7185,9 @@ var require_pkcs1 = __commonJS({
         );
         hash.start();
         hash.update(seed + c);
-        t += hash.digest().getBytes();
+        t2 += hash.digest().getBytes();
       }
-      return t.substring(0, maskLength);
+      return t2.substring(0, maskLength);
     }
   }
 });
@@ -7405,6 +7573,41 @@ var require_rsa = __commonJS({
         constructed: false,
         capture: "digest"
       }]
+    };
+    var _encodeDigestInfo = function(oid, digest, withParameters) {
+      var digestAlgorithm = [asn12.create(
+        asn12.Class.UNIVERSAL,
+        asn12.Type.OID,
+        false,
+        asn12.oidToDer(oid).getBytes()
+      )];
+      if (withParameters) {
+        digestAlgorithm.push(asn12.create(
+          asn12.Class.UNIVERSAL,
+          asn12.Type.NULL,
+          false,
+          ""
+        ));
+      }
+      return asn12.toDer(asn12.create(
+        asn12.Class.UNIVERSAL,
+        asn12.Type.SEQUENCE,
+        true,
+        [
+          asn12.create(
+            asn12.Class.UNIVERSAL,
+            asn12.Type.SEQUENCE,
+            true,
+            digestAlgorithm
+          ),
+          asn12.create(
+            asn12.Class.UNIVERSAL,
+            asn12.Type.OCTETSTRING,
+            false,
+            digest
+          )
+        ]
+      )).getBytes();
     };
     var emsaPkcs1v15encode = function(md) {
       var oid;
@@ -7909,6 +8112,13 @@ var require_rsa = __commonJS({
                   );
                 }
               }
+              var withParameters = _encodeDigestInfo(oid, capture.digest, true);
+              var withoutParameters = _encodeDigestInfo(oid, capture.digest, false);
+              if (d2.substring(0, withParameters.length) !== withParameters && d2.substring(0, withoutParameters.length) !== withoutParameters) {
+                throw new Error(
+                  "ASN.1 object does not contain a valid RSASSA-PKCS1-v1_5 DigestInfo value."
+                );
+              }
               return digest2 === capture.digest;
             }
           };
@@ -8019,6 +8229,9 @@ var require_rsa = __commonJS({
         var error3 = new Error("Cannot read private key. ASN.1 object does not contain an RSAPrivateKey.");
         error3.errors = errors;
         throw error3;
+      }
+      if (capture.privateKeyVersion !== "\0" || obj.value.length !== 9) {
+        throw new Error("Cannot read private key. Only two-prime RSAPrivateKey version 0 is supported.");
       }
       var n, e, d, p, q2, dP, dQ, qInv;
       n = forge4.util.createBuffer(capture.privateKeyModulus).toHex();
@@ -8869,6 +9082,9 @@ var require_pbe = __commonJS({
     };
     pki2.pbe.generatePkcs12Key = function(password, salt, id, iter, n, md) {
       var j2, l;
+      if (!(iter >= 1)) {
+        throw new Error("PKCS#12 key derivation iteration count must be >= 1.");
+      }
       if (typeof md === "undefined" || md === null) {
         if (!("sha1" in forge4.md)) {
           throw new Error('"sha1" hash algorithm unavailable.');
@@ -9482,17 +9698,17 @@ var require_mgf1 = __commonJS({
          * @return {String} The generated mask.
          */
         generate: function(seed, maskLen) {
-          var t = new forge4.util.ByteBuffer();
+          var t2 = new forge4.util.ByteBuffer();
           var len = Math.ceil(maskLen / md.digestLength);
           for (var i = 0; i < len; i++) {
             var c = new forge4.util.ByteBuffer();
             c.putInt32(i);
             md.start();
             md.update(seed + c.getBytes());
-            t.putBuffer(md.digest());
+            t2.putBuffer(md.digest());
           }
-          t.truncate(t.length() - maskLen);
-          return t.getBytes();
+          t2.truncate(t2.length() - maskLen);
+          return t2.getBytes();
         }
       };
       return mgf;
@@ -10154,6 +10370,7 @@ var require_x509 = __commonJS({
     };
     var _verifySignature = function(options) {
       var cert = options.certificate;
+      var publicKey = options.publicKey || cert.publicKey;
       var scheme;
       switch (cert.signatureOid) {
         case oids.sha1WithRSAEncryption:
@@ -10191,7 +10408,7 @@ var require_x509 = __commonJS({
           );
           break;
       }
-      return cert.publicKey.verify(
+      return publicKey.verify(
         options.md.digest().getBytes(),
         options.signature,
         scheme
@@ -10411,7 +10628,8 @@ var require_x509 = __commonJS({
         }
         if (md !== null) {
           rval = _verifySignature({
-            certificate: cert,
+            certificate: child,
+            publicKey: cert.publicKey,
             md,
             signature: child.signature
           });
@@ -10666,6 +10884,14 @@ var require_x509 = __commonJS({
               default:
             }
           }
+        } else if (e.name === "nameConstraints" && e.id === "2.5.29.30") {
+          try {
+            var nc = _readNameConstraints(asn12.fromDer(e.value));
+            e.permittedSubtrees = nc.permittedSubtrees;
+            e.excludedSubtrees = nc.excludedSubtrees;
+            e.unsupportedSubtreeRange = nc.unsupportedSubtreeRange;
+          } catch (ex) {
+          }
         } else if (e.name === "subjectKeyIdentifier") {
           var ev = asn12.fromDer(e.value);
           e.subjectKeyIdentifier = forge4.util.bytesToHex(ev.value);
@@ -10673,6 +10899,60 @@ var require_x509 = __commonJS({
       }
       return e;
     };
+    function _readNameConstraints(ev) {
+      var rval = {
+        permittedSubtrees: [],
+        excludedSubtrees: [],
+        unsupportedSubtreeRange: false
+      };
+      if (ev.tagClass !== asn12.Class.UNIVERSAL || ev.type !== asn12.Type.SEQUENCE || !forge4.util.isArray(ev.value)) {
+        throw new Error("Invalid nameConstraints extension.");
+      }
+      for (var i = 0; i < ev.value.length; ++i) {
+        var trees = ev.value[i];
+        var list;
+        if (trees.tagClass === asn12.Class.CONTEXT_SPECIFIC && trees.type === 0) {
+          list = rval.permittedSubtrees;
+        } else if (trees.tagClass === asn12.Class.CONTEXT_SPECIFIC && trees.type === 1) {
+          list = rval.excludedSubtrees;
+        } else {
+          throw new Error("Invalid nameConstraints extension.");
+        }
+        if (!forge4.util.isArray(trees.value)) {
+          throw new Error("Invalid nameConstraints extension.");
+        }
+        for (var n = 0; n < trees.value.length; ++n) {
+          var subtree = trees.value[n];
+          if (subtree.type !== asn12.Type.SEQUENCE || !forge4.util.isArray(subtree.value) || subtree.value.length === 0 || subtree.value[0].tagClass !== asn12.Class.CONTEXT_SPECIFIC) {
+            throw new Error("Invalid nameConstraints extension.");
+          }
+          var gn = subtree.value[0];
+          var base = {
+            type: gn.type,
+            value: gn.value
+          };
+          if (gn.type === 4 && forge4.util.isArray(gn.value) && gn.value.length === 1 && gn.value[0].type === asn12.Type.SEQUENCE && forge4.util.isArray(gn.value[0].value)) {
+            base.attributes = pki2.RDNAttributesAsArray(gn.value[0]);
+          }
+          for (var m2 = 1; m2 < subtree.value.length; ++m2) {
+            var bd = subtree.value[m2];
+            if (bd.tagClass === asn12.Class.CONTEXT_SPECIFIC && bd.type === 0) {
+              base.minimum = asn12.derToInteger(bd.value);
+              if (base.minimum !== 0) {
+                rval.unsupportedSubtreeRange = true;
+              }
+            } else if (bd.tagClass === asn12.Class.CONTEXT_SPECIFIC && bd.type === 1) {
+              base.maximum = asn12.derToInteger(bd.value);
+              rval.unsupportedSubtreeRange = true;
+            } else {
+              throw new Error("Invalid nameConstraints extension.");
+            }
+          }
+          list.push(base);
+        }
+      }
+      return rval;
+    }
     pki2.certificationRequestFromAsn1 = function(obj, computeHash) {
       var capture = {};
       var errors = [];
@@ -11606,6 +11886,382 @@ var require_x509 = __commonJS({
       certificate_unknown: "forge.pki.CertificateUnknown",
       unknown_ca: "forge.pki.UnknownCertificateAuthority"
     };
+    var _generalNameTypes = {
+      0: "otherName",
+      1: "rfc822Name",
+      2: "dNSName",
+      3: "x400Address",
+      4: "directoryName",
+      5: "ediPartyName",
+      6: "uniformResourceIdentifier",
+      7: "iPAddress",
+      8: "registeredID"
+    };
+    var _maxNameConstraintChecks = 1 << 20;
+    function _getNameConstraints(cert) {
+      var rval = [];
+      for (var i = 0; i < cert.extensions.length; ++i) {
+        var ext = cert.extensions[i];
+        if (ext.id !== "2.5.29.30") {
+          continue;
+        }
+        var nc;
+        try {
+          var value = ext.value;
+          if (typeof value === "string") {
+            value = asn12.fromDer(value);
+          }
+          nc = _readNameConstraints(value);
+        } catch (ex) {
+          rval.push({ invalid: true });
+          continue;
+        }
+        rval.push({
+          permitted: _prepareSubtrees(nc.permittedSubtrees),
+          excluded: _prepareSubtrees(nc.excludedSubtrees)
+        });
+      }
+      return rval;
+    }
+    function _prepareSubtrees(subtrees) {
+      var rval = [];
+      for (var i = 0; i < subtrees.length; ++i) {
+        var subtree = subtrees[i];
+        var st = { type: subtree.type, supported: _isSupportedSubtree(subtree) };
+        if (st.supported) {
+          switch (st.type) {
+            case 1:
+              var at = subtree.value.lastIndexOf("@");
+              st.local = at === -1 ? null : subtree.value.substr(0, at);
+              st.host = subtree.value.substr(at + 1).toLowerCase();
+              break;
+            case 2:
+            case 6:
+              st.host = subtree.value.toLowerCase();
+              break;
+            case 4:
+              st.attributes = _canonicalAttributes(subtree.attributes);
+              break;
+            case 7:
+              st.value = subtree.value;
+              break;
+          }
+        }
+        rval.push(st);
+      }
+      return rval;
+    }
+    function _isSupportedSubtree(subtree) {
+      if (subtree.minimum && subtree.minimum !== 0 || "maximum" in subtree) {
+        return false;
+      }
+      switch (subtree.type) {
+        case 1:
+        case 2:
+        case 6:
+          return typeof subtree.value === "string";
+        case 4:
+          return forge4.util.isArray(subtree.attributes);
+        case 7:
+          return typeof subtree.value === "string" && (subtree.value.length === 8 || subtree.value.length === 32);
+      }
+      return false;
+    }
+    function _canonicalAttributes(attrs) {
+      var rval = [];
+      for (var i = 0; i < attrs.length; ++i) {
+        var value = attrs[i].value;
+        if (typeof value === "string") {
+          value = value.replace(/[ \t\n\v\f\r]+/g, " ");
+          if (value.charAt(0) === " ") {
+            value = value.substr(1);
+          }
+          if (value.charAt(value.length - 1) === " ") {
+            value = value.substr(0, value.length - 1);
+          }
+          value = value.replace(/[A-Z]+/g, function(s) {
+            return s.toLowerCase();
+          });
+        }
+        rval.push({ type: attrs[i].type, value });
+      }
+      return rval;
+    }
+    function _isHostName(value) {
+      if (typeof value !== "string") {
+        return false;
+      }
+      var labels = false;
+      for (var i = 0; i < value.length; ++i) {
+        var c = value.charAt(i);
+        if (/[a-zA-Z0-9_]/.test(c)) {
+          continue;
+        }
+        if (i > 0 && i < value.length - 1) {
+          if (c === "-") {
+            continue;
+          }
+          var next = value.charAt(i + 1);
+          if (c === "." && next !== "." && next !== "-" && value.charAt(i - 1) !== "-") {
+            labels = true;
+            continue;
+          }
+        }
+        return false;
+      }
+      return labels;
+    }
+    function _getConstrainedNames(cert, leaf) {
+      var rval = { names: [], unsupported: {}, types: {} };
+      var attrs = cert.subject.attributes;
+      var i;
+      if (attrs.length > 0) {
+        _addConstrainedName(rval, 4, attrs);
+      }
+      for (i = 0; i < attrs.length; ++i) {
+        if (attrs[i].type === oids.emailAddress) {
+          _addConstrainedName(rval, 1, attrs[i].value);
+        }
+      }
+      var hasDnsName = false;
+      for (i = 0; i < cert.extensions.length; ++i) {
+        var san = cert.extensions[i];
+        if (san.id !== "2.5.29.17") {
+          continue;
+        }
+        var altNames = san.altNames || [];
+        for (var n = 0; n < altNames.length; ++n) {
+          var altName = altNames[n];
+          var value = altName.value;
+          if (altName.type === 2) {
+            hasDnsName = true;
+          }
+          switch (altName.type) {
+            case 4:
+              value = null;
+              if (forge4.util.isArray(altName.value) && altName.value.length === 1 && altName.value[0].type === asn12.Type.SEQUENCE && forge4.util.isArray(altName.value[0].value)) {
+                value = pki2.RDNAttributesAsArray(altName.value[0]);
+              }
+              break;
+            case 7:
+              if (altName.ip) {
+                value = forge4.util.bytesFromIP(altName.ip);
+              }
+              break;
+          }
+          _addConstrainedName(rval, altName.type, value);
+        }
+      }
+      if (leaf && !hasDnsName) {
+        for (i = 0; i < attrs.length; ++i) {
+          if (attrs[i].type === oids.commonName && _isHostName(attrs[i].value)) {
+            _addConstrainedName(rval, 2, attrs[i].value);
+          }
+        }
+      }
+      return rval;
+    }
+    function _addConstrainedName(names, type, value) {
+      var name = { type, value };
+      var ok = false;
+      names.types[type] = true;
+      switch (type) {
+        case 1:
+          ok = typeof value === "string" && value.lastIndexOf("@") !== -1;
+          if (ok) {
+            var at = value.lastIndexOf("@");
+            name.local = value.substr(0, at);
+            name.host = value.substr(at + 1).toLowerCase();
+          }
+          break;
+        case 2:
+          ok = typeof value === "string";
+          if (ok) {
+            name.host = value.toLowerCase();
+          }
+          break;
+        case 4:
+          ok = forge4.util.isArray(value);
+          if (ok) {
+            name.attributes = _canonicalAttributes(value);
+          }
+          break;
+        case 6:
+          var m2 = typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\/([^\/?#]*)/.exec(value);
+          if (m2) {
+            var host = m2[1].substr(m2[1].lastIndexOf("@") + 1);
+            if (host.charAt(0) === "[") {
+              name.host = null;
+            } else {
+              var colon = host.indexOf(":");
+              if (colon !== -1) {
+                host = host.substr(0, colon);
+              }
+              name.host = host.toLowerCase();
+            }
+            ok = host.length > 0;
+          }
+          break;
+        case 7:
+          ok = typeof value === "string" && (value.length === 4 || value.length === 16);
+          break;
+      }
+      if (ok) {
+        names.names.push(name);
+      } else {
+        names.unsupported[type] = true;
+      }
+    }
+    function _hostMatchesConstraint(host, base) {
+      if (base.length === 0) {
+        return true;
+      }
+      if (base.charAt(0) === ".") {
+        return host.length > base.length && host.substr(host.length - base.length) === base;
+      }
+      return host === base;
+    }
+    function _nameMatchesConstraint(name, subtree) {
+      var value = name.host;
+      var base = subtree.host;
+      var i;
+      switch (name.type) {
+        case 1:
+          if (subtree.local !== null) {
+            return (subtree.local === "" || name.local === subtree.local) && value === base;
+          }
+          return _hostMatchesConstraint(value, base);
+        case 2:
+          if (base.length === 0) {
+            return true;
+          }
+          if (base.charAt(0) === ".") {
+            return value.length > base.length && value.substr(value.length - base.length) === base;
+          }
+          return value === base || value.length > base.length && value.substr(value.length - base.length - 1) === "." + base;
+        case 6:
+          return value !== null && _hostMatchesConstraint(value, base);
+        case 4:
+          var battrs = subtree.attributes;
+          var attrs = name.attributes;
+          if (battrs.length > attrs.length) {
+            return false;
+          }
+          for (i = 0; i < battrs.length; ++i) {
+            if (battrs[i].type !== attrs[i].type || battrs[i].value !== attrs[i].value) {
+              return false;
+            }
+          }
+          return true;
+        case 7:
+          value = name.value;
+          base = subtree.value;
+          if (base.length !== value.length * 2) {
+            return false;
+          }
+          for (i = 0; i < value.length; ++i) {
+            var mask = base.charCodeAt(value.length + i);
+            if ((value.charCodeAt(i) & mask) !== (base.charCodeAt(i) & mask)) {
+              return false;
+            }
+          }
+          return true;
+      }
+      return false;
+    }
+    function _nameToString(name) {
+      if (name.type === 4) {
+        var parts = [];
+        for (var i = 0; i < name.value.length; ++i) {
+          var attr = name.value[i];
+          parts.push((attr.shortName || attr.name || attr.type) + "=" + attr.value);
+        }
+        return parts.join(", ");
+      }
+      if (name.type === 7) {
+        return forge4.util.bytesToIP(name.value);
+      }
+      return name.value;
+    }
+    function _checkNameConstraints(cert, constraints, count, leaf, work) {
+      if (count === 0) {
+        return null;
+      }
+      var subject = _getConstrainedNames(cert, leaf);
+      var names = subject.names;
+      var i;
+      var n;
+      var k2;
+      var nc;
+      var subtree;
+      var typeName;
+      for (i = 0; i < count && work.checks <= _maxNameConstraintChecks; ++i) {
+        nc = constraints[i];
+        work.checks += (names.length + 1) * (nc.invalid ? 1 : nc.permitted.length + nc.excluded.length + 1);
+      }
+      if (work.checks > _maxNameConstraintChecks) {
+        return {
+          message: "Certificate name constraints require too many checks.",
+          error: pki2.certificateError.unsupported_certificate
+        };
+      }
+      for (i = 0; i < count; ++i) {
+        nc = constraints[i];
+        if (nc.invalid) {
+          return {
+            message: "Certificate name constraint could not be parsed.",
+            error: pki2.certificateError.unsupported_certificate
+          };
+        }
+        var all = nc.permitted.concat(nc.excluded);
+        for (n = 0; n < all.length; ++n) {
+          subtree = all[n];
+          if (subtree.type in subject.unsupported || !subtree.supported && subtree.type in subject.types) {
+            typeName = _generalNameTypes[subtree.type] || String(subtree.type);
+            return {
+              message: "Certificate name constraint of type " + typeName + " is not supported.",
+              error: pki2.certificateError.unsupported_certificate,
+              nameType: typeName
+            };
+          }
+        }
+      }
+      for (k2 = 0; k2 < names.length; ++k2) {
+        var name = names[k2];
+        for (i = 0; i < count; ++i) {
+          nc = constraints[i];
+          var found = false;
+          var matched = false;
+          for (n = 0; !matched && n < nc.permitted.length; ++n) {
+            subtree = nc.permitted[n];
+            if (subtree.type === name.type) {
+              found = true;
+              matched = _nameMatchesConstraint(name, subtree);
+            }
+          }
+          if (found && !matched) {
+            return {
+              message: "Certificate subject name is not permitted by a name constraint.",
+              error: pki2.certificateError.bad_certificate,
+              nameValue: _nameToString(name),
+              nameType: _generalNameTypes[name.type]
+            };
+          }
+          for (n = 0; n < nc.excluded.length; ++n) {
+            subtree = nc.excluded[n];
+            if (subtree.type === name.type && _nameMatchesConstraint(name, subtree)) {
+              return {
+                message: "Certificate subject name is excluded by a name constraint.",
+                error: pki2.certificateError.bad_certificate,
+                nameValue: _nameToString(name),
+                nameType: _generalNameTypes[name.type]
+              };
+            }
+          }
+        }
+      }
+      return null;
+    }
     pki2.verifyCertificateChain = function(caStore, chain, options) {
       if (typeof options === "function") {
         options = { verify: options };
@@ -11616,6 +12272,34 @@ var require_x509 = __commonJS({
       var validityCheckDate = options.validityCheckDate;
       if (typeof validityCheckDate === "undefined") {
         validityCheckDate = /* @__PURE__ */ new Date();
+      }
+      var ncList = [];
+      var ncCount = [];
+      var ncWork = { checks: 0 };
+      var last = certs[certs.length - 1];
+      if (last && !last.isIssuer(last)) {
+        var anchors = caStore.getIssuer(last);
+        anchors = anchors ? forge4.util.isArray(anchors) ? anchors.slice() : [anchors] : [];
+        for (var ai = 0; ai < anchors.length; ++ai) {
+          var anchorNc = _getNameConstraints(anchors[ai]);
+          if (anchorNc.length > 0) {
+            var anchorVerified = false;
+            try {
+              anchorVerified = anchors[ai].verify(last);
+            } catch (ex) {
+            }
+            for (var an = 0; anchorVerified && an < anchorNc.length; ++an) {
+              ncList.push(anchorNc[an]);
+            }
+          }
+        }
+      }
+      for (var ci = certs.length - 1; ci >= 0; --ci) {
+        ncCount[ci] = ncList.length;
+        var certNc = ci > 0 ? _getNameConstraints(certs[ci]) : [];
+        for (var cn = 0; cn < certNc.length; ++cn) {
+          ncList.push(certNc[cn]);
+        }
       }
       var first = true;
       var error3 = null;
@@ -11646,10 +12330,7 @@ var require_x509 = __commonJS({
             }
           }
           if (parent) {
-            var parents = parent;
-            if (!forge4.util.isArray(parents)) {
-              parents = [parents];
-            }
+            var parents = forge4.util.isArray(parent) ? parent.slice() : [parent];
             var verified = false;
             while (!verified && parents.length > 0) {
               parent = parents.shift();
@@ -11678,14 +12359,24 @@ var require_x509 = __commonJS({
             error: pki2.certificateError.bad_certificate
           };
         }
+        if (error3 === null && (first || !cert.isIssuer(cert))) {
+          error3 = _checkNameConstraints(
+            cert,
+            ncList,
+            ncCount[depth],
+            first,
+            ncWork
+          );
+        }
         if (error3 === null) {
           var se2 = {
             keyUsage: true,
-            basicConstraints: true
+            basicConstraints: true,
+            nameConstraints: true
           };
           for (var i = 0; error3 === null && i < cert.extensions.length; ++i) {
             var ext = cert.extensions[i];
-            if (ext.critical && !(ext.name in se2)) {
+            if (ext.critical && (!(ext.name in se2) || ext.name === "nameConstraints" && ext.id !== "2.5.29.30")) {
               error3 = {
                 message: "Certificate has an unsupported critical extension.",
                 error: pki2.certificateError.unsupported_certificate
@@ -11694,7 +12385,7 @@ var require_x509 = __commonJS({
           }
         }
         if (error3 === null && (!first || chain.length === 0 && (!parent || selfSigned))) {
-          var bcExt = cert.getExtension("basicConstraints");
+          var bcExt = cert.getExtension({ id: "2.5.29.19" });
           var keyUsageExt = cert.getExtension("keyUsage");
           if (keyUsageExt !== null) {
             if (!keyUsageExt.keyCertSign || bcExt === null) {
@@ -11716,7 +12407,7 @@ var require_x509 = __commonJS({
               error: pki2.certificateError.bad_certificate
             };
           }
-          if (error3 === null && keyUsageExt !== null && "pathLenConstraint" in bcExt) {
+          if (error3 === null && bcExt !== null && "pathLenConstraint" in bcExt) {
             var pathLen = depth - 1;
             if (pathLen > bcExt.pathLenConstraint) {
               error3 = {
@@ -12100,6 +12791,9 @@ var require_pkcs12 = __commonJS({
         }
         var macSalt = new forge4.util.ByteBuffer(capture.macSalt);
         var macIterations = "macIterations" in capture ? parseInt(forge4.util.bytesToHex(capture.macIterations), 16) : 1;
+        if (!(macIterations >= 1)) {
+          throw new Error("PKCS#12 MAC iteration count must be >= 1.");
+        }
         var macKey = p12.generateKey(
           password,
           macSalt,
@@ -13009,6 +13703,16 @@ var require_tls = __commonJS({
           });
         }
         if (client) {
+          if (msg.compression_method !== tls.CompressionMethod.none) {
+            return c.error(c, {
+              message: "Unsupported compression method.",
+              send: true,
+              alert: {
+                level: tls.Alert.Level.fatal,
+                description: tls.Alert.Description.illegal_parameter
+              }
+            });
+          }
           c.session.compressionMethod = msg.compression_method;
         } else {
           c.session.compressionMethod = tls.CompressionMethod.none;
@@ -13361,7 +14065,7 @@ var require_tls = __commonJS({
           }
         });
       }
-      if (c.serverCertificate === null) {
+      if (c.session.serverCertificate === null) {
         var error3 = {
           message: "No server certificate provided. Not enough security.",
           send: true,
@@ -13385,8 +14089,8 @@ var require_tls = __commonJS({
               error3.alert.description = ret;
             }
           }
-          return c.error(c, error3);
         }
+        return c.error(c, error3);
       }
       if (c.session.certificateRequest !== null) {
         record3 = tls.createRecord(c, {
@@ -13604,7 +14308,7 @@ var require_tls = __commonJS({
       b2.read -= 4;
       var bytes = b2.bytes(length + 4);
       b2.read += 4;
-      if (type in hsTable[c.entity][c.expect]) {
+      if (type in hsTable[c.entity][c.expect] && (c.session || c.entity === tls.ConnectionEnd.server)) {
         if (c.entity === tls.ConnectionEnd.server && !c.open && !c.fail) {
           c.handshaking = true;
           c.session = {
@@ -13642,7 +14346,7 @@ var require_tls = __commonJS({
       var length = b2.getInt16();
       var payload = b2.getBytes(length);
       if (type === tls.HeartbeatMessageType.heartbeat_request) {
-        if (c.handshaking || length > payload.length) {
+        if (c.handshakes === 0 || c.handshaking || length > payload.length) {
           return c.process();
         }
         tls.queue(c, tls.createRecord(c, {
@@ -14557,6 +15261,7 @@ var require_tls = __commonJS({
                     description: tls.Alert.Description.unexpected_message
                   }
                 });
+                return rval;
               }
             }
             c2.record.ready = true;
@@ -14621,24 +15326,48 @@ var require_tls = __commonJS({
           tls.flush(c);
         }
       };
+      var _processing = false;
+      var _processNext = false;
+      var _processRecord = function(c2) {
+        var rval = 0;
+        if (!c2.fail) {
+          if (c2.record !== null && c2.record.ready && c2.record.fragment.isEmpty()) {
+            c2.record = null;
+          }
+          if (c2.record === null) {
+            rval = _readRecordHeader(c2);
+          }
+          if (!c2.fail && c2.record !== null && !c2.record.ready) {
+            rval = _readRecord(c2);
+          }
+          if (!c2.fail && c2.record !== null && c2.record.ready) {
+            _update(c2, c2.record);
+          }
+        }
+        return rval;
+      };
       c.process = function(data) {
         var rval = 0;
         if (data) {
           c.input.putBytes(data);
         }
-        if (!c.fail) {
-          if (c.record !== null && c.record.ready && c.record.fragment.isEmpty()) {
-            c.record = null;
+        if (_processing && typeof data === "undefined") {
+          _processNext = true;
+          return rval;
+        }
+        var processing = _processing;
+        var processNext = _processNext;
+        _processing = true;
+        _processNext = false;
+        try {
+          rval = _processRecord(c);
+          while (_processNext) {
+            _processNext = false;
+            _processRecord(c);
           }
-          if (c.record === null) {
-            rval = _readRecordHeader(c);
-          }
-          if (!c.fail && c.record !== null && !c.record.ready) {
-            rval = _readRecord(c);
-          }
-          if (!c.fail && c.record !== null && c.record.ready) {
-            _update(c, c.record);
-          }
+        } finally {
+          _processing = processing;
+          _processNext = processNext;
         }
         return rval;
       };
@@ -15752,13 +16481,16 @@ var require_ed25519 = __commonJS({
     }
     function crypto_sign_open(m2, sm, n, pk) {
       var i, mlen;
-      var t = new NativeBuffer(32);
+      var t2 = new NativeBuffer(32);
       var p = [gf(), gf(), gf(), gf()], q2 = [gf(), gf(), gf(), gf()];
       mlen = -1;
       if (n < 64) {
         return -1;
       }
       if (unpackneg(q2, pk)) {
+        return -1;
+      }
+      if (_isSmallOrder(q2)) {
         return -1;
       }
       if (!_isCanonicalSignatureScalar(sm, 32)) {
@@ -15775,9 +16507,9 @@ var require_ed25519 = __commonJS({
       scalarmult(p, q2, h);
       scalarbase(q2, sm.subarray(32));
       add(p, q2);
-      pack(t, p);
+      pack(t2, p);
       n -= 64;
-      if (crypto_verify_32(sm, 0, t, 0)) {
+      if (crypto_verify_32(sm, 0, t2, 0)) {
         for (i = 0; i < n; ++i) {
           m2[i] = 0;
         }
@@ -15800,6 +16532,24 @@ var require_ed25519 = __commonJS({
         }
       }
       return false;
+    }
+    function _isSmallOrder(p) {
+      var i;
+      var t2 = new NativeBuffer(32);
+      var r = [gf(p[0]), gf(p[1]), gf(p[2]), gf(p[3])];
+      for (i = 0; i < 3; ++i) {
+        add(r, r);
+      }
+      pack(t2, r);
+      if (t2[0] !== 1) {
+        return false;
+      }
+      for (i = 1; i < 32; ++i) {
+        if (t2[i] !== 0) {
+          return false;
+        }
+      }
+      return true;
     }
     function modL(r, x2) {
       var carry, i, j2, k2;
@@ -15836,13 +16586,13 @@ var require_ed25519 = __commonJS({
       modL(r, x2);
     }
     function add(p, q2) {
-      var a = gf(), b2 = gf(), c = gf(), d = gf(), e = gf(), f = gf(), g2 = gf(), h = gf(), t = gf();
+      var a = gf(), b2 = gf(), c = gf(), d = gf(), e = gf(), f = gf(), g2 = gf(), h = gf(), t2 = gf();
       Z(a, p[1], p[0]);
-      Z(t, q2[1], q2[0]);
-      M2(a, a, t);
+      Z(t2, q2[1], q2[0]);
+      M2(a, a, t2);
       A(b2, p[0], p[1]);
-      A(t, q2[0], q2[1]);
-      M2(b2, b2, t);
+      A(t2, q2[0], q2[1]);
+      M2(b2, b2, t2);
       M2(c, p[3], q2[3]);
       M2(c, c, D22);
       M2(d, p[2], q2[2]);
@@ -15871,31 +16621,31 @@ var require_ed25519 = __commonJS({
     }
     function pack25519(o, n) {
       var i, j2, b2;
-      var m2 = gf(), t = gf();
+      var m2 = gf(), t2 = gf();
       for (i = 0; i < 16; ++i) {
-        t[i] = n[i];
+        t2[i] = n[i];
       }
-      car25519(t);
-      car25519(t);
-      car25519(t);
+      car25519(t2);
+      car25519(t2);
+      car25519(t2);
       for (j2 = 0; j2 < 2; ++j2) {
-        m2[0] = t[0] - 65517;
+        m2[0] = t2[0] - 65517;
         for (i = 1; i < 15; ++i) {
-          m2[i] = t[i] - 65535 - (m2[i - 1] >> 16 & 1);
+          m2[i] = t2[i] - 65535 - (m2[i - 1] >> 16 & 1);
           m2[i - 1] &= 65535;
         }
-        m2[15] = t[15] - 32767 - (m2[14] >> 16 & 1);
+        m2[15] = t2[15] - 32767 - (m2[14] >> 16 & 1);
         b2 = m2[15] >> 16 & 1;
         m2[14] &= 65535;
-        sel25519(t, m2, 1 - b2);
+        sel25519(t2, m2, 1 - b2);
       }
       for (i = 0; i < 16; i++) {
-        o[2 * i] = t[i] & 255;
-        o[2 * i + 1] = t[i] >> 8;
+        o[2 * i] = t2[i] & 255;
+        o[2 * i + 1] = t2[i] >> 8;
       }
     }
     function unpackneg(r, p) {
-      var t = gf(), chk = gf(), num = gf(), den = gf(), den2 = gf(), den4 = gf(), den6 = gf();
+      var t2 = gf(), chk = gf(), num = gf(), den = gf(), den2 = gf(), den4 = gf(), den6 = gf();
       set25519(r[2], gf1);
       unpack25519(r[1], p);
       S(num, r[1]);
@@ -15905,13 +16655,13 @@ var require_ed25519 = __commonJS({
       S(den2, den);
       S(den4, den2);
       M2(den6, den4, den2);
-      M2(t, den6, num);
-      M2(t, t, den);
-      pow2523(t, t);
-      M2(t, t, num);
-      M2(t, t, den);
-      M2(t, t, den);
-      M2(r[0], t, den);
+      M2(t2, den6, num);
+      M2(t2, t2, den);
+      pow2523(t2, t2);
+      M2(t2, t2, num);
+      M2(t2, t2, den);
+      M2(t2, t2, den);
+      M2(r[0], t2, den);
       S(chk, r[0]);
       M2(chk, chk, den);
       if (neq25519(chk, num)) {
@@ -16027,11 +16777,11 @@ var require_ed25519 = __commonJS({
       o[0] += c - 1 + 37 * (c - 1);
     }
     function sel25519(p, q2, b2) {
-      var t, c = ~(b2 - 1);
+      var t2, c = ~(b2 - 1);
       for (var i = 0; i < 16; ++i) {
-        t = c & (p[i] ^ q2[i]);
-        p[i] ^= t;
-        q2[i] ^= t;
+        t2 = c & (p[i] ^ q2[i]);
+        p[i] ^= t2;
+        q2[i] ^= t2;
       }
     }
     function gf(init) {
@@ -16682,7 +17432,7 @@ var require_log = __commonJS({
     var logger;
     var levelHandlers;
     var f;
-    if (sConsoleLogger !== null && typeof window !== "undefined" && window.location) {
+    if (sConsoleLogger !== null && typeof window !== "undefined" && window.location && window.location.href && typeof URL === "function") {
       query = new URL(window.location.href).searchParams;
       if (query.has("console.level")) {
         forge4.log.setLevel(
@@ -17817,7 +18567,7 @@ var require_ssh = __commonJS({
     };
     function _addBigIntegerToBuffer(buffer, val) {
       var hexVal = val.toString(16);
-      if (hexVal[0] >= "8") {
+      if (hexVal[0] >= "8" && hexVal.length % 2 === 0) {
         hexVal = "00" + hexVal;
       }
       var bytes = forge4.util.hexToBytes(hexVal);
@@ -22998,8 +23748,9 @@ var require_on_finished = __commonJS({
     }
     function isFinished(msg) {
       var socket = msg.socket;
-      if (typeof msg.finished === "boolean") {
-        return Boolean(msg.finished || socket && !socket.writable);
+      var finished = writableEnded(msg);
+      if (typeof finished === "boolean") {
+        return Boolean(finished || socket && !socket.writable);
       }
       if (typeof msg.complete === "boolean") {
         return Boolean(msg.upgrade || !socket || !socket.readable || msg.complete && !msg.readable);
@@ -23078,6 +23829,9 @@ var require_on_finished = __commonJS({
       }
       return res.runInAsyncScope.bind(res, fn, null);
     }
+    function writableEnded(res) {
+      return typeof res.writableEnded === "boolean" ? res.writableEnded : res.finished;
+    }
   }
 });
 
@@ -23100,6 +23854,12 @@ var require_read = __commonJS({
       req._body = true;
       var encoding = opts.encoding !== null ? opts.encoding : null;
       var verify = opts.verify;
+      if (verify && encoding !== null && !iconv.encodingExists(encoding)) {
+        return next(createError(415, 'unsupported charset "' + encoding.toUpperCase() + '"', {
+          charset: encoding.toLowerCase(),
+          type: "charset.unsupported"
+        }));
+      }
       try {
         stream = contentstream(req, debug, opts.inflate);
         length = stream.length;
@@ -23109,12 +23869,6 @@ var require_read = __commonJS({
       }
       opts.length = length;
       opts.encoding = verify ? null : encoding;
-      if (opts.encoding === null && encoding !== null && !iconv.encodingExists(encoding)) {
-        return next(createError(415, 'unsupported charset "' + encoding.toUpperCase() + '"', {
-          charset: encoding.toLowerCase(),
-          type: "charset.unsupported"
-        }));
-      }
       debug("read body");
       getBody(stream, opts, function(error3, body) {
         if (error3) {
@@ -23135,6 +23889,17 @@ var require_read = __commonJS({
             next(createError(400, _error));
           });
           return;
+        }
+        if (stream !== req) {
+          if (typeof req.unpipe === "function") {
+            req.unpipe(stream);
+          } else {
+            unpipe(req);
+          }
+          stream.on("error", function() {
+          });
+          destroy(stream, true);
+          req.resume();
         }
         if (verify) {
           try {
@@ -32336,6 +33101,113 @@ var require_util_inspect = __commonJS({
   }
 });
 
+// node_modules/object-inspect/stringWidthRanges.js
+var require_stringWidthRanges = __commonJS({
+  "node_modules/object-inspect/stringWidthRanges.js"(exports2, module2) {
+    var $join = Array.prototype.join;
+    module2.exports = $join.call([
+      "00.v,02n.w,0gw.33,07n.6,07b.18,01.0,01.1,01.1,01.0,01k.5,0a.a,01.0,01a.k,0g.0,02t.7,01.5,02.1,01.3,",
+      "0x.0,01.0,0u.q,02j.a,01m.8,09.0,0o.3,01.8,01.2,01.4,017.2,01g.1,05.8,016.1k,01j.0,01.0,04.7,04.0,",
+      "03.6,0a.1,0t.0,01m.0,04.3,08.0,0k.1,0q.0,02.1,01l.0,04.1,04.1,02.2,03.0,0u.1,03.0,0b.1,01l.0,04.4,",
+      "01.1,04.0,0k.1,0m.5,01.0,01m.0,02.0,01.3,08.0,07.1,0b.1,0u.0,01p.0,0c.0,01e.0,03.0,01j.0,01.2,05.2,",
+      "01.3,07.1,0b.1,0t.0,01m.0,02.0,06.0,05.1,0k.1,0s.1,01l.1,04.3,08.0,0k.1,0t.0,020.0,07.2,01.0,02i.0,",
+      "02.6,0c.7,02q.0,02.8,0b.6,021.1,0r.0,01.0,01.0,01j.d,01.4,01.1,05.a,01.z,09.0,02u.3,01.5,01.1,02.1,",
+      "0p.1,04.2,0g.3,0d.0,02.1,06.0,0f.0,22q.2n,0e5.2,0qa.2,0t.1,0u.1,0u.1,01s.1,01.6,08.0,02.a,09.0,",
+      "019.4,039.1,0y.0,03a.2,04.1,09.0,06.2,063.1,02.0,01m.0,01.6,01.0,01.0,02.7,06.9,02.0,01c.19,02.b,",
+      "0k.3,01c.0,01.4,01.0,05.0,014.8,0c.1,0w.3,02.1,01.2,01k.0,01.1,03.0,01.2,01m.7,02.1,048.2,01.c,01.6,",
+      "04.0,06.0,03.1,05i.1r,0ej.4,0q.4,01d.4,01.9,02o.w,2fd.1,2d.1,25a.3,23.0,22.0,2eh.1,2l.1,2q.7,2g.b,",
+      "217.0,2a.5,23.0,2d.0,28.1,2h.1,25.1,28.0,25.0,2l.0,27.1,21.0,24.0,22.0,27.0,24.1,2s.0,2z.0,21.0,",
+      "24.2,21.0,21p.2,2o.0,2e.0,2nv.1,21f.0,24.0,0bd.2,03x.0,02o.v,23k.p,21.2g,2c.5x,2q.26,22.2d,22.2u,",
+      "25.16,21.2l,21.2d,29.1b,21.13,28.mkc,23.1i,0bs.3,01.9,0w.1,028.1,07k.0,03.0,04.0,0p.1,05.0,047.1,",
+      "0q.h,0d.0,012.7,0p.a,2e.s,03.2,01c.0,02.3,02.1,013.0,01v.5,02.1,02.1,0c.0,08.0,01b.0,01f.0,01.2,",
+      "02.1,05.1,01.0,016.1,08.0,06m.0,02.0,04.0,2i.8mb,26l8.e7,0u.0,0kh.f,20.9,06.f,20.y,21.i,21.3,043.0,",
+      "21.2n,23j.6,0i.2,0e9.0,06a.0,045.4,01ae.2,01.1,05.3,014.2,04.0,04l.1,0fx.3,01t.4,08t.1,025.5,01y.a,",
+      "01d.3,03f.0,01i.e,015.0,02.1,0a.2,01d.3,02.1,02.0,04.0,0a.0,01e.2,010.4,01.7,01q.0,0c.1,01g.8,0a.3,",
+      "02.0,02n.2,02.0,01.1,06.0,02.0,04d.0,03.7,0l.1,01l.1,03.0,011.6,03.4,01y.5,0d.0,01.0,01.0,0e.1,",
+      "02d.7,02.2,01.0,0n.0,02c.5,01.0,04.1,01.1,06m.3,06.1,01.1,0r.1,02d.7,02.0,01.1,02y.0,01.0,02.5,01.0,",
+      "02t.0,01.0,02.3,01.4,077.8,01.1,074.1,01.0,04.0,040.3,02.1,04.0,0w.9,014.5,02.3,08.0,09.5,02.2,",
+      "01a.c,01.1,05i.0,01.2,01.0,05l.6,01.5,01.0,02a.l,02.6,01.1,01.1,03e.5,03.0,01.1,01.6,01.0,020.1,",
+      "03.0,01.0,09n.1,0b.1,01g.4,05.0,01.0,0n.0,0445.g,06.e,08ug.b,03.2,01xc.4,01n.6,0t4.0,01r.3,225.4,",
+      "2b.6,29.5p1,215.v,22p.36,26pp.3,21.6,21.1,21.82,2f.0,2t.2,22.0,2e.3,28.az,01wh.1,01.3,03mk.19,02.m,",
+      "2ev.1,30.4,02.2,09.f,02.6,0u.3,2d.1,30.3,03l.2,257.2e,29.m,01ah.1i,04.1d,08.0,0e.0,0m.4,01.e,011s.6,",
+      "01.g,02.6,01.1,01.4,02s.0,04g.6,0af.0,01p.3,0e4.3,072.1,06r.0,02.0,07.1,05.0,0d6.6,031.6,21bt.0,",
+      "25m.0,25a.0,22.9,223.s,2d.17,24.8,27.1,2e.5,24a.w,2c.8,21.1x,21.l,2c.16,24.4,2c.g,23.0,23.1y,21.0,",
+      "21.56,22.1q,2d.3,21.n,2i.0,2q.1,2d.0,22e.2c,21c.1x,26.0,23.2,22.3,23.3,2b.1,27.8,26b.b,24.0,27v.1a,",
+      "21.9,21.54,234.c,23.a,23.1k,21.0,24.f,22.b,24.9,2zr.1ekd,22.1ekd,0e1oj.0,0u.2n,03k.6n"
+    ], "");
+  }
+});
+
+// node_modules/object-inspect/stringWidth.js
+var require_stringWidth = __commonJS({
+  "node_modules/object-inspect/stringWidth.js"(exports2, module2) {
+    var $charCodeAt = String.prototype.charCodeAt;
+    var $indexOf = String.prototype.indexOf;
+    var $normalize = String.prototype.normalize;
+    var $slice = String.prototype.slice;
+    var $split = String.prototype.split;
+    var $floor = Math.floor;
+    var $parseInt = parseInt;
+    var ranges = require_stringWidthRanges();
+    var starts = [];
+    var ends = [];
+    var widths = [];
+    var tokens = $split.call(ranges, ",");
+    var previousEnd = -1;
+    for (t2 = 0; t2 < tokens.length; t2++) {
+      dot = $indexOf.call(tokens[t2], ".");
+      starts[t2] = previousEnd + 1 + $parseInt($slice.call(tokens[t2], 1, dot), 36);
+      previousEnd = starts[t2] + $parseInt($slice.call(tokens[t2], dot + 1), 36);
+      ends[t2] = previousEnd;
+      widths[t2] = Number($slice.call(tokens[t2], 0, 1));
+    }
+    var dot;
+    var t2;
+    function codePointWidth(code) {
+      var low = 0;
+      var high = starts.length - 1;
+      while (low <= high) {
+        var mid = $floor((low + high) / 2);
+        if (code < starts[mid]) {
+          high = mid - 1;
+        } else if (code > ends[mid]) {
+          low = mid + 1;
+        } else {
+          return widths[mid];
+        }
+      }
+      return 1;
+    }
+    function unicodeWidth(str) {
+      var width = 0;
+      for (var i = 0; i < str.length; i++) {
+        var code = $charCodeAt.call(str, i);
+        if (code >= 55296 && code <= 56319 && i + 1 < str.length) {
+          var next = $charCodeAt.call(str, i + 1);
+          if (next >= 56320 && next <= 57343) {
+            code = (code - 55296) * 1024 + (next - 56320) + 65536;
+            i += 1;
+          }
+        }
+        width += codePointWidth(code);
+      }
+      return width;
+    }
+    module2.exports = function getStringWidth(str) {
+      var width = 0;
+      for (var i = 0; i < str.length; i++) {
+        var code = $charCodeAt.call(str, i);
+        if (code >= 127) {
+          var rest = $slice.call(str, i);
+          return width + unicodeWidth($normalize ? $normalize.call(rest, "NFC") : rest);
+        }
+        width += code >= 32 ? 1 : 0;
+      }
+      return width;
+    };
+  }
+});
+
 // node_modules/object-inspect/index.js
 var require_object_inspect = __commonJS({
   "node_modules/object-inspect/index.js"(exports2, module2) {
@@ -32343,10 +33215,12 @@ var require_object_inspect = __commonJS({
     var mapSizeDescriptor = Object.getOwnPropertyDescriptor && hasMap ? Object.getOwnPropertyDescriptor(Map.prototype, "size") : null;
     var mapSize = hasMap && mapSizeDescriptor && typeof mapSizeDescriptor.get === "function" ? mapSizeDescriptor.get : null;
     var mapForEach = hasMap && Map.prototype.forEach;
+    var mapEntries = hasMap && Map.prototype.entries;
     var hasSet = typeof Set === "function" && Set.prototype;
     var setSizeDescriptor = Object.getOwnPropertyDescriptor && hasSet ? Object.getOwnPropertyDescriptor(Set.prototype, "size") : null;
     var setSize = hasSet && setSizeDescriptor && typeof setSizeDescriptor.get === "function" ? setSizeDescriptor.get : null;
     var setForEach = hasSet && Set.prototype.forEach;
+    var setValues = hasSet && Set.prototype.values;
     var hasWeakMap = typeof WeakMap === "function" && WeakMap.prototype;
     var weakMapHas = hasWeakMap ? WeakMap.prototype.has : null;
     var hasWeakSet = typeof WeakSet === "function" && WeakSet.prototype;
@@ -32366,15 +33240,50 @@ var require_object_inspect = __commonJS({
     var $join = Array.prototype.join;
     var $arrSlice = Array.prototype.slice;
     var $floor = Math.floor;
+    var $max = Math.max;
+    var $min = Math.min;
+    var $round = Math.round;
+    var $sqrt = Math.sqrt;
     var bigIntValueOf = typeof BigInt === "function" ? BigInt.prototype.valueOf : null;
     var gOPS = Object.getOwnPropertySymbols;
     var symToString = typeof Symbol === "function" && typeof Symbol.iterator === "symbol" ? Symbol.prototype.toString : null;
     var hasShammedSymbols = typeof Symbol === "function" && typeof Symbol.iterator === "object";
-    var toStringTag = typeof Symbol === "function" && Symbol.toStringTag && (typeof Symbol.toStringTag === hasShammedSymbols ? "object" : "symbol") ? Symbol.toStringTag : null;
+    var toStringTag = typeof Symbol === "function" && Symbol.toStringTag && (hasShammedSymbols ? typeof Symbol.toStringTag === "object" : typeof Symbol.toStringTag === "symbol") ? Symbol.toStringTag : null;
     var isEnumerable = Object.prototype.propertyIsEnumerable;
     var gPO = (typeof Reflect === "function" ? Reflect.getPrototypeOf : Object.getPrototypeOf) || ([].__proto__ === Array.prototype ? function(O2) {
       return O2.__proto__;
     } : null);
+    var mapIteratorNext = mapEntries && gPO ? gPO(mapEntries.call(/* @__PURE__ */ new Map())).next : null;
+    var setIteratorNext = setValues && gPO ? gPO(setValues.call(/* @__PURE__ */ new Set())).next : null;
+    var typedArrayProto = typeof Uint8Array === "function" && gPO ? gPO(Uint8Array.prototype) : null;
+    var typedArrayTag = typedArrayProto && toStringTag ? getterOf(typedArrayProto, toStringTag) : null;
+    var typedArrayLength = typedArrayProto ? getterOf(typedArrayProto, "length") : null;
+    var typedArrayToString = /^\[object (?:Int8|Uint8|Uint8Clamped|Int16|Uint16|Int32|Uint32|Float16|Float32|Float64|BigInt64|BigUint64)Array\]$/;
+    var typedArrayLengths = { __proto__: null };
+    if (!typedArrayLength) {
+      TypedArrays = [
+        typeof Int8Array === "function" && Int8Array,
+        typeof Uint8Array === "function" && Uint8Array,
+        typeof Uint8ClampedArray === "function" && Uint8ClampedArray,
+        typeof Int16Array === "function" && Int16Array,
+        typeof Uint16Array === "function" && Uint16Array,
+        typeof Int32Array === "function" && Int32Array,
+        typeof Uint32Array === "function" && Uint32Array,
+        typeof Float32Array === "function" && Float32Array,
+        typeof Float64Array === "function" && Float64Array
+      ];
+      for (ta = 0; ta < TypedArrays.length; ta++) {
+        TypedArray = TypedArrays[ta];
+        lengthGetter = TypedArray && getterOf(TypedArray.prototype, "length");
+        if (lengthGetter) {
+          typedArrayLengths[toStr(new TypedArray(0))] = lengthGetter;
+        }
+      }
+    }
+    var TypedArrays;
+    var TypedArray;
+    var lengthGetter;
+    var ta;
     function addNumericSeparator(num, str) {
       if (num === Infinity || num === -Infinity || num !== num || num && num > -1e3 && num < 1e3 || $test.call(/e/, str)) {
         return str;
@@ -32391,6 +33300,7 @@ var require_object_inspect = __commonJS({
       return $replace.call(str, sepRegex, "$&_");
     }
     var utilInspect = require_util_inspect();
+    var getStringWidth = require_stringWidth();
     var inspectCustom = utilInspect.custom;
     var inspectSymbol = isSymbol(inspectCustom) ? inspectCustom : null;
     var quotes = {
@@ -32403,14 +33313,18 @@ var require_object_inspect = __commonJS({
       "double": /(["\\])/g,
       single: /(['\\])/g
     };
-    module2.exports = function inspect_(obj, options, depth, seen) {
+    module2.exports = function inspect_(obj, options, depth, seen, breakState) {
       var opts = options || {};
       if (has(opts, "quoteStyle") && !has(quotes, opts.quoteStyle)) {
         throw new TypeError('option "quoteStyle" must be "single" or "double"');
       }
       if (has(opts, "maxStringLength") && (typeof opts.maxStringLength === "number" ? opts.maxStringLength < 0 && opts.maxStringLength !== Infinity : opts.maxStringLength !== null)) {
-        throw new TypeError('option "maxStringLength", if provided, must be a positive integer, Infinity, or `null`');
+        throw new TypeError('option "maxStringLength", if provided, must be a non-negative integer, Infinity, or `null`');
       }
+      if (has(opts, "maxCollectionLength") && opts.maxCollectionLength !== null && opts.maxCollectionLength !== Infinity && !(typeof opts.maxCollectionLength === "number" && opts.maxCollectionLength >= 0 && $floor(opts.maxCollectionLength) === opts.maxCollectionLength)) {
+        throw new TypeError('option "maxCollectionLength", if provided, must be a non-negative integer, Infinity, or `null`');
+      }
+      var maxCollectionLength = typeof opts.maxCollectionLength === "number" ? opts.maxCollectionLength : Infinity;
       var customInspect = has(opts, "customInspect") ? opts.customInspect : true;
       if (typeof customInspect !== "boolean" && customInspect !== "symbol") {
         throw new TypeError("option \"customInspect\", if provided, must be `true`, `false`, or `'symbol'`");
@@ -32422,6 +33336,13 @@ var require_object_inspect = __commonJS({
         throw new TypeError('option "numericSeparator", if provided, must be `true` or `false`');
       }
       var numericSeparator = opts.numericSeparator;
+      if (has(opts, "multilineStrings") && typeof opts.multilineStrings !== "boolean") {
+        throw new TypeError('option "multilineStrings", if provided, must be `true` or `false`');
+      }
+      var hasBreakLength = has(opts, "breakLength");
+      if (hasBreakLength && opts.breakLength !== Infinity && (typeof opts.breakLength !== "number" || opts.breakLength < 0 || parseInt(opts.breakLength, 10) !== opts.breakLength)) {
+        throw new TypeError('option "breakLength", if provided, must be a non-negative integer or `Infinity`');
+      }
       if (typeof obj === "undefined") {
         return "undefined";
       }
@@ -32452,31 +33373,60 @@ var require_object_inspect = __commonJS({
       if (depth >= maxDepth && maxDepth > 0 && typeof obj === "object") {
         return isArray(obj) ? "[Array]" : "[Object]";
       }
-      var indent = getIndent(opts, depth);
+      var indent = getIndent(hasBreakLength && (typeof opts.indent === "undefined" || opts.indent === null) ? { indent: 2 } : opts, depth);
+      var layout = hasBreakLength ? {
+        breakLength: opts.breakLength,
+        depth,
+        indent,
+        maxCollectionLength,
+        state: breakState || { currentDepth: depth }
+      } : null;
       if (typeof seen === "undefined") {
         seen = [];
       } else if (indexOf(seen, obj) >= 0) {
         return "[Circular]";
       }
       function inspect(value, from, noIndent) {
+        var nextSeen = seen;
         if (from) {
-          seen = $arrSlice.call(seen);
-          seen.push(from);
+          nextSeen = $arrSlice.call(seen);
+          nextSeen.push(from);
         }
-        if (noIndent) {
+        if (noIndent && !layout) {
           var newOpts = {
             depth: opts.depth
           };
           if (has(opts, "quoteStyle")) {
             newOpts.quoteStyle = opts.quoteStyle;
           }
-          return inspect_(value, newOpts, depth + 1, seen);
+          if (has(opts, "maxCollectionLength")) {
+            newOpts.maxCollectionLength = opts.maxCollectionLength;
+          }
+          return inspect_(value, newOpts, depth + 1, nextSeen);
         }
-        return inspect_(value, opts, depth + 1, seen);
+        return inspect_(value, opts, depth + 1, nextSeen, layout ? layout.state : breakState);
+      }
+      function enter() {
+        if (layout) {
+          var previousDepth = layout.state.currentDepth;
+          layout.state.currentDepth = depth;
+          return previousDepth;
+        }
+        return null;
+      }
+      function leaveIfEmpty(entries, previousDepth) {
+        if (layout && entries.length === 0) {
+          layout.state.currentDepth = previousDepth;
+        }
       }
       if (typeof obj === "function" && !isRegExp(obj)) {
         var name = nameOf(obj);
+        var fnDepth = enter();
         var keys = arrObjKeys(obj, inspect);
+        leaveIfEmpty(keys, fnDepth);
+        if (layout && keys.length > 0) {
+          return breakLines(keys, bracesOf("{", "}", "[Function" + (name ? ": " + name : " (anonymous)") + "]", " "), layout);
+        }
         return "[Function" + (name ? ": " + name : " (anonymous)") + "]" + (keys.length > 0 ? " { " + $join.call(keys, ", ") + " }" : "");
       }
       if (isSymbol(obj)) {
@@ -32500,19 +33450,28 @@ var require_object_inspect = __commonJS({
         if (obj.length === 0) {
           return "[]";
         }
-        var xs = arrObjKeys(obj, inspect);
+        enter();
+        var xs = arrObjKeys(obj, inspect, maxCollectionLength);
+        if (layout) {
+          return breakLines(xs, bracesOf("[", "]", "", " "), layout, obj);
+        }
         if (indent && !singleLineValues(xs)) {
           return "[" + indentedJoin(xs, indent) + "]";
         }
         return "[ " + $join.call(xs, ", ") + " ]";
       }
       if (isError(obj)) {
+        var errorDepth = enter();
         var parts = arrObjKeys(obj, inspect);
         if (!("cause" in Error.prototype) && "cause" in obj && !isEnumerable.call(obj, "cause")) {
-          return "{ [" + String(obj) + "] " + $join.call($concat.call("[cause]: " + inspect(obj.cause), parts), ", ") + " }";
+          parts = $concat.call(["[cause]: " + inspect(obj.cause)], parts);
         }
+        leaveIfEmpty(parts, errorDepth);
         if (parts.length === 0) {
           return "[" + String(obj) + "]";
+        }
+        if (layout) {
+          return breakLines(parts, bracesOf("{ [" + String(obj) + "]", "}", "", " "), layout);
         }
         return "{ [" + String(obj) + "] " + $join.call(parts, ", ") + " }";
       }
@@ -32525,21 +33484,55 @@ var require_object_inspect = __commonJS({
       }
       if (isMap(obj)) {
         var mapParts = [];
-        if (mapForEach) {
+        var mapDepth = enter();
+        if (mapIteratorNext && maxCollectionLength < mapSize.call(obj)) {
+          var mapIterator = mapEntries.call(obj);
+          var mapStep;
+          while (mapParts.length < maxCollectionLength && !(mapStep = mapIteratorNext.call(mapIterator)).done) {
+            mapParts.push(inspect(mapStep.value[0], obj, true) + " => " + inspect(mapStep.value[1], obj));
+          }
+        } else if (mapForEach) {
           mapForEach.call(obj, function(value, key) {
-            mapParts.push(inspect(key, obj, true) + " => " + inspect(value, obj));
+            if (mapParts.length < maxCollectionLength) {
+              mapParts.push(inspect(key, obj, true) + " => " + inspect(value, obj));
+            }
           });
         }
-        return collectionOf("Map", mapSize.call(obj), mapParts, indent);
+        var mapLength = mapSize.call(obj);
+        if (maxCollectionLength !== Infinity && mapLength > mapParts.length) {
+          mapParts.push(moreItems(mapLength - mapParts.length));
+        }
+        leaveIfEmpty(mapParts, mapDepth);
+        if (layout) {
+          return breakLines(mapParts, bracesOf("Map (" + mapLength + ") {", "}", "", ""), layout);
+        }
+        return collectionOf("Map", mapLength, mapParts, indent);
       }
       if (isSet(obj)) {
         var setParts = [];
-        if (setForEach) {
+        var setDepth = enter();
+        if (setIteratorNext && maxCollectionLength < setSize.call(obj)) {
+          var setIterator = setValues.call(obj);
+          var setStep;
+          while (setParts.length < maxCollectionLength && !(setStep = setIteratorNext.call(setIterator)).done) {
+            setParts.push(inspect(setStep.value, obj));
+          }
+        } else if (setForEach) {
           setForEach.call(obj, function(value) {
-            setParts.push(inspect(value, obj));
+            if (setParts.length < maxCollectionLength) {
+              setParts.push(inspect(value, obj));
+            }
           });
         }
-        return collectionOf("Set", setSize.call(obj), setParts, indent);
+        var setLength = setSize.call(obj);
+        if (maxCollectionLength !== Infinity && setLength > setParts.length) {
+          setParts.push(moreItems(setLength - setParts.length));
+        }
+        leaveIfEmpty(setParts, setDepth);
+        if (layout) {
+          return breakLines(setParts, bracesOf("Set (" + setLength + ") {", "}", "", ""), layout);
+        }
+        return collectionOf("Set", setLength, setParts, indent);
       }
       if (isWeakMap(obj)) {
         return weakCollectionOf("WeakMap");
@@ -32569,14 +33562,19 @@ var require_object_inspect = __commonJS({
         return "{ [object globalThis] }";
       }
       if (!isDate(obj) && !isRegExp(obj)) {
-        var ys = arrObjKeys(obj, inspect);
+        var objectDepth = enter();
+        var ys = arrObjKeys(obj, inspect, maxCollectionLength);
+        leaveIfEmpty(ys, objectDepth);
         var isPlainObject6 = gPO ? gPO(obj) === Object.prototype : obj instanceof Object || obj.constructor === Object;
-        var protoTag = obj instanceof Object ? "" : "null prototype";
+        var protoTag = (gPO ? gPO(obj) === null : !(obj instanceof Object)) ? "null prototype" : "";
         var stringTag = !isPlainObject6 && toStringTag && Object(obj) === obj && toStringTag in obj ? $slice.call(toStr(obj), 8, -1) : protoTag ? "Object" : "";
         var constructorTag = isPlainObject6 || typeof obj.constructor !== "function" ? "" : obj.constructor.name ? obj.constructor.name + " " : "";
         var tag = constructorTag + (stringTag || protoTag ? "[" + $join.call($concat.call([], stringTag || [], protoTag || []), ": ") + "] " : "");
         if (ys.length === 0) {
           return tag + "{}";
+        }
+        if (layout) {
+          return breakLines(ys, bracesOf(tag + "{", "}", "", " "), layout);
         }
         if (indent) {
           return tag + "{" + indentedJoin(ys, indent) + "}";
@@ -32653,6 +33651,26 @@ var require_object_inspect = __commonJS({
     }
     function toStr(obj) {
       return objectToString.call(obj);
+    }
+    function isTypedArray(obj) {
+      if (typedArrayTag) {
+        return !!typedArrayTag.call(obj);
+      }
+      return !toStringTag && $test.call(typedArrayToString, toStr(obj));
+    }
+    function getTypedArrayLength(obj) {
+      if (typedArrayLength) {
+        return typedArrayLength.call(obj);
+      }
+      var getter = typedArrayLengths[toStr(obj)];
+      return getter ? getter.call(obj) : obj.length;
+    }
+    function getterOf(obj, key) {
+      var descriptor = Object.getOwnPropertyDescriptor ? Object.getOwnPropertyDescriptor(obj, key) : null;
+      return descriptor && typeof descriptor.get === "function" ? descriptor.get : null;
+    }
+    function moreItems(count) {
+      return "... " + count + " more item" + (count > 1 ? "s" : "");
     }
     function nameOf(f) {
       if (f.name) {
@@ -32767,7 +33785,7 @@ var require_object_inspect = __commonJS({
       }
       var quoteRE = quoteREs[opts.quoteStyle || "single"];
       quoteRE.lastIndex = 0;
-      var s = $replace.call($replace.call(str, quoteRE, "\\$1"), /[\x00-\x1f]/g, lowbyte);
+      var s = $replace.call($replace.call(str, quoteRE, "\\$1"), opts.multilineStrings ? /[\x00-\x09\x0b-\x1f]/g : /[\x00-\x1f]/g, lowbyte);
       return wrapQuotes(s, "single", opts);
     }
     function lowbyte(c) {
@@ -32793,6 +33811,112 @@ var require_object_inspect = __commonJS({
     function collectionOf(type, size, entries, indent) {
       var joinedEntries = indent ? indentedJoin(entries, indent) : $join.call(entries, ", ");
       return type + " (" + size + ") {" + joinedEntries + "}";
+    }
+    function isBelowBreakLength(entries, start, breakLength) {
+      if (breakLength === Infinity) {
+        return singleLineValues(entries);
+      }
+      var totalLength = entries.length + start;
+      if (totalLength + entries.length > breakLength) {
+        return false;
+      }
+      for (var i = 0; i < entries.length; i++) {
+        totalLength += entries[i].length;
+        if (totalLength > breakLength) {
+          return false;
+        }
+      }
+      return true;
+    }
+    function padTo(str, width, atStart) {
+      var fill = width > str.length ? $join.call(Array(width - str.length + 1), " ") : "";
+      return atStart ? fill + str : str + fill;
+    }
+    function groupArrayElements(entries, layout, value) {
+      var separatorSpace = 2;
+      var totalLength = 0;
+      var maxLength = 0;
+      var outputLength = entries.length;
+      if (layout.maxCollectionLength < entries.length) {
+        outputLength -= 1;
+      }
+      var dataLen = [];
+      for (var i = 0; i < outputLength; i++) {
+        dataLen[i] = getStringWidth(entries[i]);
+        totalLength += dataLen[i] + separatorSpace;
+        if (maxLength < dataLen[i]) {
+          maxLength = dataLen[i];
+        }
+      }
+      var actualMax = maxLength + separatorSpace;
+      var indentationLvl = layout.indent.prev.length;
+      if (actualMax * 3 + indentationLvl >= layout.breakLength || totalLength / actualMax <= 5 && maxLength > 6) {
+        return entries;
+      }
+      var averageBias = $sqrt(actualMax - totalLength / entries.length);
+      var biasedMax = $max(actualMax - 3 - averageBias, 1);
+      var columns = $min(
+        $round($sqrt(2.5 * biasedMax * outputLength) / biasedMax),
+        $floor((layout.breakLength - indentationLvl) / actualMax),
+        12,
+        // `compact` * 4
+        15
+      );
+      if (columns <= 1) {
+        return entries;
+      }
+      var maxLineLength = [];
+      for (var c = 0; c < columns; c++) {
+        var lineMaxLength = 0;
+        for (var j2 = c; j2 < entries.length; j2 += columns) {
+          if (dataLen[j2] > lineMaxLength) {
+            lineMaxLength = dataLen[j2];
+          }
+        }
+        maxLineLength[c] = lineMaxLength + separatorSpace;
+      }
+      var numeric = true;
+      for (var k2 = 0; k2 < entries.length && numeric; k2++) {
+        numeric = typeof value[k2] === "number" || typeof value[k2] === "bigint";
+      }
+      var grouped = [];
+      for (var row = 0; row < outputLength; row += columns) {
+        var max = $min(row + columns, outputLength);
+        var str = "";
+        var col = row;
+        for (; col < max - 1; col++) {
+          str += padTo(entries[col] + ", ", maxLineLength[col - row] + (entries[col].length - dataLen[col]), numeric);
+        }
+        var lastPadding = maxLineLength[col - row] + (entries[col].length - dataLen[col]) - separatorSpace;
+        str += numeric ? padTo(entries[col], lastPadding, true) : entries[col];
+        grouped.push(str);
+      }
+      if (outputLength < entries.length) {
+        grouped.push(entries[outputLength]);
+      }
+      return grouped;
+    }
+    function bracesOf(opening, closing, base, padding) {
+      return [
+        opening,
+        closing,
+        base,
+        padding
+      ];
+    }
+    function breakLines(entries, braces, layout, arrayValue) {
+      var output = arrayValue && entries.length > 6 ? groupArrayElements(entries, layout, arrayValue) : entries;
+      var base = braces[2] ? braces[2] + " " : "";
+      if (layout.state.currentDepth - layout.depth < 3 && output.length === entries.length) {
+        var start = output.length + layout.indent.prev.length + braces[0].length + braces[2].length + 10;
+        if (isBelowBreakLength(output, start, layout.breakLength)) {
+          var joined = $join.call(output, ", ");
+          if (indexOf(joined, "\n") < 0) {
+            return base + braces[0] + braces[3] + joined + braces[3] + braces[1];
+          }
+        }
+      }
+      return base + braces[0] + indentedJoin(output, layout.indent) + braces[1];
     }
     function singleLineValues(xs) {
       for (var i = 0; i < xs.length; i++) {
@@ -32823,14 +33947,27 @@ var require_object_inspect = __commonJS({
       var lineJoiner = "\n" + indent.prev + indent.base;
       return lineJoiner + $join.call(xs, "," + lineJoiner) + "\n" + indent.prev;
     }
-    function arrObjKeys(obj, inspect) {
+    function arrObjKeys(obj, inspect, maxLength) {
       var isArr = isArray(obj);
+      var limit = typeof maxLength === "number" ? maxLength : Infinity;
+      var typedLength = !isArr && limit !== Infinity && isTypedArray(obj) ? getTypedArrayLength(obj) : null;
+      if (typeof typedLength !== "number" || typedLength <= limit) {
+        typedLength = null;
+      }
       var xs = [];
       if (isArr) {
-        xs.length = obj.length;
-        for (var i = 0; i < obj.length; i++) {
+        xs.length = obj.length < limit ? obj.length : limit;
+        for (var i = 0; i < obj.length && i < limit; i++) {
           xs[i] = has(obj, i) ? inspect(obj[i], obj) : "";
         }
+        if (obj.length > limit) {
+          xs.push(moreItems(obj.length - limit));
+        }
+      } else if (typedLength !== null) {
+        for (var t2 = 0; t2 < limit; t2++) {
+          xs.push(t2 + ": " + inspect(obj[t2], obj));
+        }
+        xs.push(moreItems(typedLength - limit));
       }
       var syms = typeof gOPS === "function" ? gOPS(obj) : [];
       var symMap;
@@ -32845,6 +33982,9 @@ var require_object_inspect = __commonJS({
           continue;
         }
         if (isArr && String(Number(key)) === key && key < obj.length) {
+          continue;
+        }
+        if (typedLength !== null && String(Number(key)) === key && key < typedLength) {
           continue;
         }
         if (hasShammedSymbols && symMap["$" + key] instanceof Symbol) {
@@ -33996,6 +35136,17 @@ var require_utils = __commonJS({
     var setMaxIndex = function setMaxIndex2(obj, maxIndex) {
       overflowChannel.set(obj, maxIndex);
     };
+    var conflictChannel = getSideChannel();
+    var markConflict = function markConflict2(obj, maxIndex) {
+      conflictChannel.set(obj, maxIndex);
+      return obj;
+    };
+    var isConflict = function isConflict2(obj) {
+      return conflictChannel.has(obj);
+    };
+    var getConflictIndex = function getConflictIndex2(obj) {
+      return conflictChannel.get(obj);
+    };
     var hexTable = (function() {
       var array3 = [];
       for (var i = 0; i < 256; ++i) {
@@ -34039,6 +35190,27 @@ var require_utils = __commonJS({
         obj[key] = value;
       }
     };
+    var maxNumericIndex = function maxNumericIndex2(obj, min) {
+      var max = min;
+      var keys = Object.keys(obj);
+      for (var i = 0; i < keys.length; ++i) {
+        var num = parseInt(keys[i], 10);
+        if (String(num) === keys[i] && num > max) {
+          max = num;
+        }
+      }
+      return max;
+    };
+    var limitedPair = function limitedPair2(first, second, options) {
+      var pair = [first, second];
+      if (options && typeof options.arrayLimit === "number" && pair.length > options.arrayLimit) {
+        if (options.throwOnLimitExceeded) {
+          throw new RangeError("Array limit exceeded. Only " + options.arrayLimit + " element" + (options.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
+        }
+        return markOverflow(arrayToObject(pair, options), 1);
+      }
+      return pair;
+    };
     var merge3 = function merge4(target, source, options) {
       if (!source) {
         return target;
@@ -34058,13 +35230,21 @@ var require_utils = __commonJS({
             var newIndex = getMaxIndex(target) + 1;
             target[newIndex] = source;
             setMaxIndex(target, newIndex);
+          } else if (options && options.strictMerge && isConflict(target)) {
+            var nextConflict = getConflictIndex(target) + 1;
+            if (options.throwOnLimitExceeded && typeof options.arrayLimit === "number" && nextConflict >= options.arrayLimit) {
+              throw new RangeError("Array limit exceeded. Only " + options.arrayLimit + " element" + (options.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
+            }
+            target[nextConflict] = source;
+            markConflict(target, nextConflict);
           } else if (options && options.strictMerge) {
-            return [target, source];
+            var conflict = limitedPair(target, source, options);
+            return isArray(conflict) ? markConflict(conflict, 1) : conflict;
           } else if (options && (options.plainObjects || options.allowPrototypes) || !has.call(Object.prototype, source)) {
             target[source] = true;
           }
         } else {
-          return [target, source];
+          return limitedPair(target, source, options);
         }
         return target;
       }
@@ -34090,6 +35270,9 @@ var require_utils = __commonJS({
       var mergeTarget = target;
       if (isArray(target) && !isArray(source)) {
         mergeTarget = arrayToObject(target, options);
+        if (isConflict(target)) {
+          markConflict(mergeTarget, target.length - 1);
+        }
       }
       if (isArray(target) && isArray(source)) {
         source.forEach(function(item, i) {
@@ -34120,12 +35303,18 @@ var require_utils = __commonJS({
           setProperty(acc, key, value);
         }
         if (isOverflow(source) && !isOverflow(acc)) {
-          markOverflow(acc, getMaxIndex(source));
+          markOverflow(acc, maxNumericIndex(acc, getMaxIndex(source)));
         }
         if (isOverflow(acc)) {
           var keyNum = parseInt(key, 10);
           if (String(keyNum) === key && keyNum >= 0 && keyNum > getMaxIndex(acc)) {
             setMaxIndex(acc, keyNum);
+          }
+        }
+        if (isConflict(acc)) {
+          var conflictKey = parseInt(key, 10);
+          if (String(conflictKey) === key && conflictKey > getConflictIndex(acc)) {
+            markConflict(acc, conflictKey);
           }
         }
         return acc;
@@ -34138,6 +35327,9 @@ var require_utils = __commonJS({
       }, target);
     };
     var decode3 = function(str, defaultDecoder, charset) {
+      if (typeof str === "string" && str.indexOf("%") === -1) {
+        return str.indexOf("+") === -1 ? str : str.replace(/\+/g, " ");
+      }
       var strWithoutPlus = str.replace(/\+/g, " ");
       if (charset === "iso-8859-1") {
         return strWithoutPlus.replace(/%[0-9a-f]{2}/gi, unescape);
@@ -34148,6 +35340,52 @@ var require_utils = __commonJS({
         return strWithoutPlus;
       }
     };
+    var hasToPrimitive = typeof Symbol === "function" && typeof Symbol.toPrimitive === "symbol";
+    var arrayJoin = Array.prototype.join;
+    var arrayToString = Array.prototype.toString;
+    var objectToString = Object.prototype.toString;
+    var toCoercible = function toCoercible2(value, joining) {
+      if (!value || typeof value !== "object" && typeof value !== "function") {
+        return value;
+      }
+      if (hasToPrimitive && value[Symbol.toPrimitive] != null) {
+        return value;
+      }
+      if (isArray(value) && value.toString === arrayToString && value.join === arrayJoin) {
+        var ancestors = joining || getSideChannel();
+        if (ancestors.has(value)) {
+          return "";
+        }
+        ancestors.set(value, true);
+        var copy;
+        for (var i = 0; i < value.length; i += 1) {
+          var item = value[i];
+          var coerced = toCoercible2(item, ancestors);
+          if (!copy && coerced !== item) {
+            copy = [];
+            for (var j2 = 0; j2 < i; j2 += 1) {
+              copy[j2] = value[j2];
+            }
+          }
+          if (copy) {
+            copy[i] = coerced;
+          }
+        }
+        ancestors["delete"](value);
+        return copy || value;
+      }
+      if (typeof value.toString === "function") {
+        return value;
+      }
+      var valueOf = value.valueOf;
+      if (typeof valueOf === "function") {
+        var primitive = valueOf.call(value);
+        if (!primitive || typeof primitive !== "object" && typeof primitive !== "function") {
+          return String(primitive);
+        }
+      }
+      return objectToString.call(value);
+    };
     var limit = 1024;
     var encode3 = function encode4(str, defaultEncoder, charset, kind, format) {
       if (str.length === 0) {
@@ -34157,12 +35395,12 @@ var require_utils = __commonJS({
       if (typeof str === "symbol") {
         string6 = Symbol.prototype.toString.call(str);
       } else if (typeof str !== "string") {
-        string6 = String(str);
+        string6 = String(toCoercible(str));
       }
       if (charset === "iso-8859-1") {
         return escape(string6).replace(/%u[0-9a-f]{4}/gi, function($0) {
           return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
-        });
+        }).replace(/\+/g, "%2B");
       }
       var out = "";
       for (var j2 = 0; j2 < string6.length; j2 += limit) {
@@ -34274,7 +35512,8 @@ var require_utils = __commonJS({
       isRegExp,
       markOverflow,
       maybeMap,
-      merge: merge3
+      merge: merge3,
+      toCoercible
     };
   }
 });
@@ -34389,20 +35628,20 @@ var require_stringify = __commonJS({
       if (generateArrayPrefix === "comma" && isArray(obj)) {
         if (encodeValuesOnly && encoder) {
           obj = utils.maybeMap(obj, function(v2) {
-            return v2 == null ? v2 : encoder(v2);
+            return v2 == null ? v2 : encoder(v2, defaults.encoder, charset, "value", format);
           });
         }
-        objKeys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
+        objKeys = [{ value: obj.length > 0 ? utils.toCoercible(obj).join(",") || null : void 0 }];
       } else if (isArray(filter)) {
         objKeys = filter;
       } else {
         var keys = Object.keys(obj);
         objKeys = sort ? keys.sort(sort) : keys;
       }
-      var encodedPrefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
+      var encodedPrefix = String(prefix);
       var adjustedPrefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encodedPrefix + "[]" : encodedPrefix;
       if (allowEmptyArrays && isArray(obj) && obj.length === 0 && Object.keys(obj).length === 0) {
-        return adjustedPrefix + "[]";
+        return formatter(encoder && !encodeValuesOnly ? encoder(adjustedPrefix, defaults.encoder, charset, "key", format) : adjustedPrefix) + "[]";
       }
       for (var j2 = 0; j2 < objKeys.length; ++j2) {
         var key = objKeys[j2];
@@ -34470,7 +35709,7 @@ var require_stringify = __commonJS({
         filter = opts.filter;
       }
       var arrayFormat;
-      if (opts.arrayFormat in arrayPrefixGenerators) {
+      if (has.call(arrayPrefixGenerators, opts.arrayFormat)) {
         arrayFormat = opts.arrayFormat;
       } else if ("indices" in opts) {
         arrayFormat = opts.indices ? "indices" : "repeat";
@@ -34580,9 +35819,53 @@ var require_stringify = __commonJS({
 var require_parse = __commonJS({
   "node_modules/qs/lib/parse.js"(exports2, module2) {
     "use strict";
+    var getSideChannel = require_side_channel();
     var utils = require_utils();
     var has = Object.prototype.hasOwnProperty;
     var isArray = Array.isArray;
+    var getPrototypeOf = Object.getPrototypeOf;
+    var isPlainContainer = function isPlainContainer2(value) {
+      if (!value || typeof value !== "object") {
+        return false;
+      }
+      if (isArray(value)) {
+        return true;
+      }
+      var proto = getPrototypeOf(value);
+      return proto === Object.prototype || proto === null;
+    };
+    var emptyCopyOf = function emptyCopyOf2(value) {
+      if (isArray(value)) {
+        var arr = [];
+        arr.length = value.length;
+        return arr;
+      }
+      return getPrototypeOf(value) === null ? { __proto__: null } : {};
+    };
+    var copyInput = function copyInput2(input) {
+      var copies = getSideChannel();
+      var result = {};
+      var queue = [{ source: input, target: result }];
+      for (var i = 0; i < queue.length; ++i) {
+        var source = queue[i].source;
+        var target = queue[i].target;
+        var keys = Object.keys(source);
+        for (var j2 = 0; j2 < keys.length; ++j2) {
+          var value = source[keys[j2]];
+          if (isPlainContainer(value)) {
+            if (!copies.has(value)) {
+              var copy = emptyCopyOf(value);
+              copies.set(value, copy);
+              queue[queue.length] = { source: value, target: copy };
+            }
+            target[keys[j2]] = copies.get(value);
+          } else {
+            target[keys[j2]] = value;
+          }
+        }
+      }
+      return result;
+    };
     var defaults = {
       allowDots: false,
       allowEmptyArrays: false,
@@ -34669,6 +35952,7 @@ var require_parse = __commonJS({
         var part = parts[i];
         var bracketEqualsPos = part.indexOf("]=");
         var pos = bracketEqualsPos === -1 ? part.indexOf("=") : bracketEqualsPos + 1;
+        var isEmptyBracketKey = pos > 1 && part.slice(pos - 2, pos) === "[]";
         var key;
         var val;
         if (pos === -1) {
@@ -34692,7 +35976,7 @@ var require_parse = __commonJS({
         if (val && options.interpretNumericEntities && charset === "iso-8859-1") {
           val = interpretNumericEntities(String(val));
         }
-        if (part.indexOf("[]=") > -1) {
+        if (isEmptyBracketKey) {
           val = isArray(val) ? [val] : val;
         }
         if (options.comma && isArray(val) && val.length > options.arrayLimit) {
@@ -34700,7 +35984,7 @@ var require_parse = __commonJS({
         }
         if (key !== null) {
           var existing = has.call(obj, key);
-          if (existing && (options.duplicates === "combine" || part.indexOf("[]=") > -1)) {
+          if (existing && (options.duplicates === "combine" || isEmptyBracketKey)) {
             obj[key] = utils.combine(
               obj[key],
               val,
@@ -34761,8 +36045,35 @@ var require_parse = __commonJS({
       }
       return leaf;
     };
+    var topLevelDotsToBrackets = function topLevelDotsToBrackets2(key) {
+      var result = "";
+      var depth = 0;
+      for (var i = 0; i < key.length; i += 1) {
+        var cu = key.charCodeAt(i);
+        if (cu === 91) {
+          depth += 1;
+          result += "[";
+        } else if (cu === 93) {
+          if (depth > 0) {
+            depth -= 1;
+          }
+          result += "]";
+        } else if (cu === 46 && depth === 0 && i + 1 < key.length && key.charCodeAt(i + 1) !== 46 && key.charCodeAt(i + 1) !== 91) {
+          var start = i + 1;
+          var j2 = start;
+          while (j2 < key.length && key.charCodeAt(j2) !== 46 && key.charCodeAt(j2) !== 91) {
+            j2 += 1;
+          }
+          result += "[" + key.slice(start, j2) + "]";
+          i = j2 - 1;
+        } else {
+          result += key.charAt(i);
+        }
+      }
+      return result;
+    };
     var splitKeyIntoSegments = function splitKeyIntoSegments2(originalKey, options) {
-      var key = options.allowDots ? originalKey.replace(/\.([^.[]+)/g, "[$1]") : originalKey;
+      var key = options.allowDots ? topLevelDotsToBrackets(originalKey) : originalKey;
       if (options.depth <= 0) {
         if (!options.plainObjects && has.call(Object.prototype, key)) {
           if (!options.allowPrototypes) {
@@ -34888,7 +36199,7 @@ var require_parse = __commonJS({
       if (str === "" || str === null || typeof str === "undefined") {
         return options.plainObjects ? { __proto__: null } : {};
       }
-      var tempObj = typeof str === "string" ? parseValues(str, options) : str;
+      var tempObj = typeof str === "string" ? parseValues(str, options) : copyInput(str);
       var obj = options.plainObjects ? { __proto__: null } : {};
       var keys = Object.keys(tempObj);
       for (var i = 0; i < keys.length; ++i) {
@@ -35629,11 +36940,12 @@ var require_encodeurl = __commonJS({
   "node_modules/encodeurl/index.js"(exports2, module2) {
     "use strict";
     module2.exports = encodeUrl;
-    var ENCODE_CHARS_REGEXP = /(?:[^\x21\x23-\x3B\x3D\x3F-\x5F\x61-\x7A\x7C\x7E]|%(?:[^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|$))+/g;
-    var UNMATCHED_SURROGATE_PAIR_REGEXP = /(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF]([^\uDC00-\uDFFF]|$)/g;
-    var UNMATCHED_SURROGATE_PAIR_REPLACE = "$1\uFFFD$2";
+    var ENCODE_CHARS_REGEXP = /(?:[^\x21\x23-\x3B\x3D\x3F-\x5F\x61-\x7A\x7C\x7E]+|%+(?![0-9A-Fa-f]{2})){1,1024}/g;
+    var SURROGATE_REGEXP = /([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g;
     function encodeUrl(url3) {
-      return String(url3).replace(UNMATCHED_SURROGATE_PAIR_REGEXP, UNMATCHED_SURROGATE_PAIR_REPLACE).replace(ENCODE_CHARS_REGEXP, encodeURI);
+      return String(url3).replace(SURROGATE_REGEXP, function(_2, pair) {
+        return pair || "\uFFFD";
+      }).replace(ENCODE_CHARS_REGEXP, encodeURI);
     }
   }
 });
@@ -40349,7 +41661,7 @@ var require_language = __commonJS({
       var priorities = provided.map(function getPriority(type, index) {
         return getLanguagePriority(type, accepts, index);
       });
-      return priorities.filter(isQuality).sort(compareSpecs).map(function getLanguage(priority) {
+      return priorities.filter(isQuality).sort(compareSpecs).map(function getLanguage2(priority) {
         return provided[priorities.indexOf(priority)];
       });
     }
@@ -42200,10 +43512,10 @@ var require_common = __commonJS({
     }
     function testBit(binaryValue, position) {
       const { length } = binaryValue;
-      if (position > length) {
+      if (position >= length) {
         return false;
       }
-      const positionInString = length - position;
+      const positionInString = length - position - 1;
       return binaryValue.substring(positionInString, positionInString + 1) === "1";
     }
   }
@@ -42461,6 +43773,10 @@ var require_ipv4 = __commonJS({
        * address.correctForm(); // '192.0.2.42'
        */
       static fromArpa(arpaFormAddress) {
+        const longest = constants.GROUPS * 4 - 1 + "/32".length + ".in-addr.arpa.".length;
+        if (arpaFormAddress.length > longest) {
+          throw new address_error_1.AddressError(`in-addr.arpa names are at most ${longest} characters.`);
+        }
         const leader = arpaFormAddress.replace(/(\.in-addr\.arpa)?\.?$/i, "");
         const address = leader.split(".").reverse().join(".");
         return new _Address4(address);
@@ -43144,10 +44460,10 @@ var require_ipv6 = __commonJS({
         if (/\//.test(address)) {
           throw new address_error_1.AddressError("Invalid subnet mask.");
         }
-        const zone = constants6.RE_ZONE_STRING.exec(address);
-        if (zone) {
-          this.zone = zone[0];
-          address = address.replace(constants6.RE_ZONE_STRING, "");
+        const zoneStart = address.indexOf("%");
+        if (zoneStart !== -1 && /^.*$/.test(address.slice(zoneStart))) {
+          this.zone = address.slice(zoneStart);
+          address = address.slice(0, zoneStart);
         }
         const longest = this.groups * 5 + 5;
         if (address.length > longest) {
@@ -43692,7 +45008,7 @@ var require_ipv6 = __commonJS({
         address = this.parse4in6(address);
         const badCharacters = address.match(constants6.RE_BAD_CHARACTERS);
         if (badCharacters) {
-          throw new address_error_1.AddressError(`Bad character${badCharacters.length > 1 ? "s" : ""} detected in address: ${badCharacters.join("")}`, address.replace(constants6.RE_BAD_CHARACTERS, '<span class="parse-error">$1</span>'));
+          throw new address_error_1.AddressError(`Bad character${badCharacters.length > 1 ? "s" : ""} detected in address: ${badCharacters.join("")}`, address.replace(constants6.RE_BAD_CHARACTERS, (character) => `<span class="parse-error">${helpers.escapeHtml(character)}</span>`));
         }
         const badAddress = address.match(constants6.RE_BAD_ADDRESS);
         if (badAddress) {
@@ -45709,10 +47025,10 @@ function G(u3) {
   O = u3;
 }
 function k(u3, e = "") {
-  let t = typeof u3 == "string" ? u3 : u3.source, n = { replace: (r, i) => {
+  let t2 = typeof u3 == "string" ? u3 : u3.source, n = { replace: (r, i) => {
     let s = typeof i == "string" ? i : i.source;
-    return s = s.replace(m.caret, "$1"), t = t.replace(r, s), n;
-  }, getRegex: () => new RegExp(t, e) };
+    return s = s.replace(m.caret, "$1"), t2 = t2.replace(r, s), n;
+  }, getRegex: () => new RegExp(t2, e) };
   return n;
 }
 function T(u3, e) {
@@ -45730,57 +47046,57 @@ function J(u3) {
   return u3;
 }
 function V(u3, e) {
-  let t = u3.replace(m.findPipe, (i, s, a) => {
+  let t2 = u3.replace(m.findPipe, (i, s, a) => {
     let o = false, l = s;
     for (; --l >= 0 && a[l] === "\\"; ) o = !o;
     return o ? "|" : " |";
-  }), n = t.split(m.splitPipe), r = 0;
+  }), n = t2.split(m.splitPipe), r = 0;
   if (n[0].trim() || n.shift(), n.length > 0 && !n.at(-1)?.trim() && n.pop(), e) if (n.length > e) n.splice(e);
   else for (; n.length < e; ) n.push("");
   for (; r < n.length; r++) n[r] = n[r].trim().replace(m.slashPipe, "|");
   return n;
 }
-function I(u3, e, t) {
+function I(u3, e, t2) {
   let n = u3.length;
   if (n === 0) return "";
   let r = 0;
   for (; r < n; ) {
     let i = u3.charAt(n - r - 1);
-    if (i === e && !t) r++;
-    else if (i !== e && t) r++;
+    if (i === e && !t2) r++;
+    else if (i !== e && t2) r++;
     else break;
   }
   return u3.slice(0, n - r);
 }
 function de(u3, e) {
   if (u3.indexOf(e[1]) === -1) return -1;
-  let t = 0;
+  let t2 = 0;
   for (let n = 0; n < u3.length; n++) if (u3[n] === "\\") n++;
-  else if (u3[n] === e[0]) t++;
-  else if (u3[n] === e[1] && (t--, t < 0)) return n;
-  return t > 0 ? -2 : -1;
+  else if (u3[n] === e[0]) t2++;
+  else if (u3[n] === e[1] && (t2--, t2 < 0)) return n;
+  return t2 > 0 ? -2 : -1;
 }
 function ge(u3, e = 0) {
-  let t = e, n = "";
+  let t2 = e, n = "";
   for (let r of u3) if (r === "	") {
-    let i = 4 - t % 4;
-    n += " ".repeat(i), t += i;
-  } else n += r, t++;
+    let i = 4 - t2 % 4;
+    n += " ".repeat(i), t2 += i;
+  } else n += r, t2++;
   return n;
 }
-function fe(u3, e, t, n, r) {
+function fe(u3, e, t2, n, r) {
   let i = e.href, s = e.title || null, a = u3[1].replace(r.other.outputLinkReplace, "$1");
   n.state.inLink = true;
-  let o = { type: u3[0].charAt(0) === "!" ? "image" : "link", raw: t, href: i, title: s, text: a, tokens: n.inlineTokens(a) };
+  let o = { type: u3[0].charAt(0) === "!" ? "image" : "link", raw: t2, href: i, title: s, text: a, tokens: n.inlineTokens(a) };
   return n.state.inLink = false, o;
 }
-function nt(u3, e, t) {
-  let n = u3.match(t.other.indentCodeCompensation);
+function nt(u3, e, t2) {
+  let n = u3.match(t2.other.indentCodeCompensation);
   if (n === null) return e;
   let r = n[1];
   return e.split(`
 `).map((i) => {
-    let s = i.match(t.other.beginningSpace);
+    let s = i.match(t2.other.beginningSpace);
     if (s === null) return i;
     let [a] = s;
     return a.length >= r.length ? i.slice(r.length) : i;
@@ -45875,44 +47191,44 @@ var init_marked_esm = __esm({
         this.options = e || O;
       }
       space(e) {
-        let t = this.rules.block.newline.exec(e);
-        if (t && t[0].length > 0) return { type: "space", raw: t[0] };
+        let t2 = this.rules.block.newline.exec(e);
+        if (t2 && t2[0].length > 0) return { type: "space", raw: t2[0] };
       }
       code(e) {
-        let t = this.rules.block.code.exec(e);
-        if (t) {
-          let n = t[0].replace(this.rules.other.codeRemoveIndent, "");
-          return { type: "code", raw: t[0], codeBlockStyle: "indented", text: this.options.pedantic ? n : I(n, `
+        let t2 = this.rules.block.code.exec(e);
+        if (t2) {
+          let n = t2[0].replace(this.rules.other.codeRemoveIndent, "");
+          return { type: "code", raw: t2[0], codeBlockStyle: "indented", text: this.options.pedantic ? n : I(n, `
 `) };
         }
       }
       fences(e) {
-        let t = this.rules.block.fences.exec(e);
-        if (t) {
-          let n = t[0], r = nt(n, t[3] || "", this.rules);
-          return { type: "code", raw: n, lang: t[2] ? t[2].trim().replace(this.rules.inline.anyPunctuation, "$1") : t[2], text: r };
+        let t2 = this.rules.block.fences.exec(e);
+        if (t2) {
+          let n = t2[0], r = nt(n, t2[3] || "", this.rules);
+          return { type: "code", raw: n, lang: t2[2] ? t2[2].trim().replace(this.rules.inline.anyPunctuation, "$1") : t2[2], text: r };
         }
       }
       heading(e) {
-        let t = this.rules.block.heading.exec(e);
-        if (t) {
-          let n = t[2].trim();
+        let t2 = this.rules.block.heading.exec(e);
+        if (t2) {
+          let n = t2[2].trim();
           if (this.rules.other.endingHash.test(n)) {
             let r = I(n, "#");
             (this.options.pedantic || !r || this.rules.other.endingSpaceChar.test(r)) && (n = r.trim());
           }
-          return { type: "heading", raw: t[0], depth: t[1].length, text: n, tokens: this.lexer.inline(n) };
+          return { type: "heading", raw: t2[0], depth: t2[1].length, text: n, tokens: this.lexer.inline(n) };
         }
       }
       hr(e) {
-        let t = this.rules.block.hr.exec(e);
-        if (t) return { type: "hr", raw: I(t[0], `
+        let t2 = this.rules.block.hr.exec(e);
+        if (t2) return { type: "hr", raw: I(t2[0], `
 `) };
       }
       blockquote(e) {
-        let t = this.rules.block.blockquote.exec(e);
-        if (t) {
-          let n = I(t[0], `
+        let t2 = this.rules.block.blockquote.exec(e);
+        if (t2) {
+          let n = I(t2[0], `
 `).split(`
 `), r = "", i = "", s = [];
           for (; n.length > 0; ) {
@@ -45950,19 +47266,19 @@ ${c}` : c;
         }
       }
       list(e) {
-        let t = this.rules.block.list.exec(e);
-        if (t) {
-          let n = t[1].trim(), r = n.length > 1, i = { type: "list", raw: "", ordered: r, start: r ? +n.slice(0, -1) : "", loose: false, items: [] };
+        let t2 = this.rules.block.list.exec(e);
+        if (t2) {
+          let n = t2[1].trim(), r = n.length > 1, i = { type: "list", raw: "", ordered: r, start: r ? +n.slice(0, -1) : "", loose: false, items: [] };
           n = r ? `\\d{1,9}\\${n.slice(-1)}` : `\\${n}`, this.options.pedantic && (n = r ? n : "[*+-]");
           let s = this.rules.other.listItemRegex(n), a = false;
           for (; e; ) {
             let l = false, p = "", c = "";
-            if (!(t = s.exec(e)) || this.rules.block.hr.test(e)) break;
-            p = t[0], e = e.substring(p.length);
-            let d = ge(t[2].split(`
-`, 1)[0], t[1].length), h = e.split(`
+            if (!(t2 = s.exec(e)) || this.rules.block.hr.test(e)) break;
+            p = t2[0], e = e.substring(p.length);
+            let d = ge(t2[2].split(`
+`, 1)[0], t2[1].length), h = e.split(`
 `, 1)[0], R = !d.trim(), f = 0;
-            if (this.options.pedantic ? (f = 2, c = d.trimStart()) : R ? f = t[1].length + 1 : (f = d.search(this.rules.other.nonSpaceChar), f = f > 4 ? 1 : f, c = d.slice(f), f += t[1].length), R && this.rules.other.blankLine.test(h) && (p += h + `
+            if (this.options.pedantic ? (f = 2, c = d.trimStart()) : R ? f = t2[1].length + 1 : (f = d.search(this.rules.other.nonSpaceChar), f = f > 4 ? 1 : f, c = d.slice(f), f += t2[1].length), R && this.rules.other.blankLine.test(h) && (p += h + `
 `, e = e.substring(h.length + 1), l = true), !l) {
               let S = this.rules.other.nextBulletRegex(f), Y = this.rules.other.hrRegex(f), ee = this.rules.other.fencesBeginRegex(f), te = this.rules.other.headingBeginRegex(f), me = this.rules.other.htmlBeginRegex(f), xe = this.rules.other.blockquoteBeginRegex(f);
               for (; e; ) {
@@ -46014,21 +47330,21 @@ ${c}` : c;
         }
       }
       html(e) {
-        let t = this.rules.block.html.exec(e);
-        if (t) return { type: "html", block: true, raw: t[0], pre: t[1] === "pre" || t[1] === "script" || t[1] === "style", text: t[0] };
+        let t2 = this.rules.block.html.exec(e);
+        if (t2) return { type: "html", block: true, raw: t2[0], pre: t2[1] === "pre" || t2[1] === "script" || t2[1] === "style", text: t2[0] };
       }
       def(e) {
-        let t = this.rules.block.def.exec(e);
-        if (t) {
-          let n = t[1].toLowerCase().replace(this.rules.other.multipleSpaceGlobal, " "), r = t[2] ? t[2].replace(this.rules.other.hrefBrackets, "$1").replace(this.rules.inline.anyPunctuation, "$1") : "", i = t[3] ? t[3].substring(1, t[3].length - 1).replace(this.rules.inline.anyPunctuation, "$1") : t[3];
-          return { type: "def", tag: n, raw: t[0], href: r, title: i };
+        let t2 = this.rules.block.def.exec(e);
+        if (t2) {
+          let n = t2[1].toLowerCase().replace(this.rules.other.multipleSpaceGlobal, " "), r = t2[2] ? t2[2].replace(this.rules.other.hrefBrackets, "$1").replace(this.rules.inline.anyPunctuation, "$1") : "", i = t2[3] ? t2[3].substring(1, t2[3].length - 1).replace(this.rules.inline.anyPunctuation, "$1") : t2[3];
+          return { type: "def", tag: n, raw: t2[0], href: r, title: i };
         }
       }
       table(e) {
-        let t = this.rules.block.table.exec(e);
-        if (!t || !this.rules.other.tableDelimiter.test(t[2])) return;
-        let n = V(t[1]), r = t[2].replace(this.rules.other.tableAlignChars, "").split("|"), i = t[3]?.trim() ? t[3].replace(this.rules.other.tableRowBlankLine, "").split(`
-`) : [], s = { type: "table", raw: t[0], header: [], align: [], rows: [] };
+        let t2 = this.rules.block.table.exec(e);
+        if (!t2 || !this.rules.other.tableDelimiter.test(t2[2])) return;
+        let n = V(t2[1]), r = t2[2].replace(this.rules.other.tableAlignChars, "").split("|"), i = t2[3]?.trim() ? t2[3].replace(this.rules.other.tableRowBlankLine, "").split(`
+`) : [], s = { type: "table", raw: t2[0], header: [], align: [], rows: [] };
         if (n.length === r.length) {
           for (let a of r) this.rules.other.tableAlignRight.test(a) ? s.align.push("right") : this.rules.other.tableAlignCenter.test(a) ? s.align.push("center") : this.rules.other.tableAlignLeft.test(a) ? s.align.push("left") : s.align.push(null);
           for (let a = 0; a < n.length; a++) s.header.push({ text: n[a], tokens: this.lexer.inline(n[a]), header: true, align: s.align[a] });
@@ -46037,60 +47353,60 @@ ${c}` : c;
         }
       }
       lheading(e) {
-        let t = this.rules.block.lheading.exec(e);
-        if (t) {
-          let n = t[1].trim();
-          return { type: "heading", raw: t[0], depth: t[2].charAt(0) === "=" ? 1 : 2, text: n, tokens: this.lexer.inline(n) };
+        let t2 = this.rules.block.lheading.exec(e);
+        if (t2) {
+          let n = t2[1].trim();
+          return { type: "heading", raw: t2[0], depth: t2[2].charAt(0) === "=" ? 1 : 2, text: n, tokens: this.lexer.inline(n) };
         }
       }
       paragraph(e) {
-        let t = this.rules.block.paragraph.exec(e);
-        if (t) {
-          let n = t[1].charAt(t[1].length - 1) === `
-` ? t[1].slice(0, -1) : t[1];
-          return { type: "paragraph", raw: t[0], text: n, tokens: this.lexer.inline(n) };
+        let t2 = this.rules.block.paragraph.exec(e);
+        if (t2) {
+          let n = t2[1].charAt(t2[1].length - 1) === `
+` ? t2[1].slice(0, -1) : t2[1];
+          return { type: "paragraph", raw: t2[0], text: n, tokens: this.lexer.inline(n) };
         }
       }
       text(e) {
-        let t = this.rules.block.text.exec(e);
-        if (t) return { type: "text", raw: t[0], text: t[0], tokens: this.lexer.inline(t[0]) };
+        let t2 = this.rules.block.text.exec(e);
+        if (t2) return { type: "text", raw: t2[0], text: t2[0], tokens: this.lexer.inline(t2[0]) };
       }
       escape(e) {
-        let t = this.rules.inline.escape.exec(e);
-        if (t) return { type: "escape", raw: t[0], text: t[1] };
+        let t2 = this.rules.inline.escape.exec(e);
+        if (t2) return { type: "escape", raw: t2[0], text: t2[1] };
       }
       tag(e) {
-        let t = this.rules.inline.tag.exec(e);
-        if (t) return !this.lexer.state.inLink && this.rules.other.startATag.test(t[0]) ? this.lexer.state.inLink = true : this.lexer.state.inLink && this.rules.other.endATag.test(t[0]) && (this.lexer.state.inLink = false), !this.lexer.state.inRawBlock && this.rules.other.startPreScriptTag.test(t[0]) ? this.lexer.state.inRawBlock = true : this.lexer.state.inRawBlock && this.rules.other.endPreScriptTag.test(t[0]) && (this.lexer.state.inRawBlock = false), { type: "html", raw: t[0], inLink: this.lexer.state.inLink, inRawBlock: this.lexer.state.inRawBlock, block: false, text: t[0] };
+        let t2 = this.rules.inline.tag.exec(e);
+        if (t2) return !this.lexer.state.inLink && this.rules.other.startATag.test(t2[0]) ? this.lexer.state.inLink = true : this.lexer.state.inLink && this.rules.other.endATag.test(t2[0]) && (this.lexer.state.inLink = false), !this.lexer.state.inRawBlock && this.rules.other.startPreScriptTag.test(t2[0]) ? this.lexer.state.inRawBlock = true : this.lexer.state.inRawBlock && this.rules.other.endPreScriptTag.test(t2[0]) && (this.lexer.state.inRawBlock = false), { type: "html", raw: t2[0], inLink: this.lexer.state.inLink, inRawBlock: this.lexer.state.inRawBlock, block: false, text: t2[0] };
       }
       link(e) {
-        let t = this.rules.inline.link.exec(e);
-        if (t) {
-          let n = t[2].trim();
+        let t2 = this.rules.inline.link.exec(e);
+        if (t2) {
+          let n = t2[2].trim();
           if (!this.options.pedantic && this.rules.other.startAngleBracket.test(n)) {
             if (!this.rules.other.endAngleBracket.test(n)) return;
             let s = I(n.slice(0, -1), "\\");
             if ((n.length - s.length) % 2 === 0) return;
           } else {
-            let s = de(t[2], "()");
+            let s = de(t2[2], "()");
             if (s === -2) return;
             if (s > -1) {
-              let o = (t[0].indexOf("!") === 0 ? 5 : 4) + t[1].length + s;
-              t[2] = t[2].substring(0, s), t[0] = t[0].substring(0, o).trim(), t[3] = "";
+              let o = (t2[0].indexOf("!") === 0 ? 5 : 4) + t2[1].length + s;
+              t2[2] = t2[2].substring(0, s), t2[0] = t2[0].substring(0, o).trim(), t2[3] = "";
             }
           }
-          let r = t[2], i = "";
+          let r = t2[2], i = "";
           if (this.options.pedantic) {
             let s = this.rules.other.pedanticHrefTitle.exec(r);
             s && (r = s[1], i = s[3]);
-          } else i = t[3] ? t[3].slice(1, -1) : "";
-          return r = r.trim(), this.rules.other.startAngleBracket.test(r) && (this.options.pedantic && !this.rules.other.endAngleBracket.test(n) ? r = r.slice(1) : r = r.slice(1, -1)), fe(t, { href: r && r.replace(this.rules.inline.anyPunctuation, "$1"), title: i && i.replace(this.rules.inline.anyPunctuation, "$1") }, t[0], this.lexer, this.rules);
+          } else i = t2[3] ? t2[3].slice(1, -1) : "";
+          return r = r.trim(), this.rules.other.startAngleBracket.test(r) && (this.options.pedantic && !this.rules.other.endAngleBracket.test(n) ? r = r.slice(1) : r = r.slice(1, -1)), fe(t2, { href: r && r.replace(this.rules.inline.anyPunctuation, "$1"), title: i && i.replace(this.rules.inline.anyPunctuation, "$1") }, t2[0], this.lexer, this.rules);
         }
       }
-      reflink(e, t) {
+      reflink(e, t2) {
         let n;
         if ((n = this.rules.inline.reflink.exec(e)) || (n = this.rules.inline.nolink.exec(e))) {
-          let r = (n[2] || n[1]).replace(this.rules.other.multipleSpaceGlobal, " "), i = t[r.toLowerCase()];
+          let r = (n[2] || n[1]).replace(this.rules.other.multipleSpaceGlobal, " "), i = t2[r.toLowerCase()];
           if (!i) {
             let s = n[0].charAt(0);
             return { type: "text", raw: s, text: s };
@@ -46098,12 +47414,12 @@ ${c}` : c;
           return fe(n, i, n[0], this.lexer, this.rules);
         }
       }
-      emStrong(e, t, n = "") {
+      emStrong(e, t2, n = "") {
         let r = this.rules.inline.emStrongLDelim.exec(e);
         if (!r || !r[1] && !r[2] && !r[3] && !r[4] || r[4] && n.match(this.rules.other.unicodeAlphaNumeric)) return;
         if (!(r[1] || r[3] || "") || !n || this.rules.inline.punctuation.exec(n)) {
           let s = [...r[0]].length - 1, a, o, l = s, p = 0, c = r[0][0] === "*" ? this.rules.inline.emStrongRDelimAst : this.rules.inline.emStrongRDelimUnd;
-          for (c.lastIndex = 0, t = t.slice(-1 * e.length + s); (r = c.exec(t)) !== null; ) {
+          for (c.lastIndex = 0, t2 = t2.slice(-1 * e.length + s); (r = c.exec(t2)) !== null; ) {
             if (a = r[1] || r[2] || r[3] || r[4] || r[5] || r[6], !a) continue;
             if (o = [...a].length, r[3] || r[4]) {
               l += o;
@@ -46125,22 +47441,22 @@ ${c}` : c;
         }
       }
       codespan(e) {
-        let t = this.rules.inline.code.exec(e);
-        if (t) {
-          let n = t[2].replace(this.rules.other.newLineCharGlobal, " "), r = this.rules.other.nonSpaceChar.test(n), i = this.rules.other.startingSpaceChar.test(n) && this.rules.other.endingSpaceChar.test(n);
-          return r && i && (n = n.substring(1, n.length - 1)), { type: "codespan", raw: t[0], text: n };
+        let t2 = this.rules.inline.code.exec(e);
+        if (t2) {
+          let n = t2[2].replace(this.rules.other.newLineCharGlobal, " "), r = this.rules.other.nonSpaceChar.test(n), i = this.rules.other.startingSpaceChar.test(n) && this.rules.other.endingSpaceChar.test(n);
+          return r && i && (n = n.substring(1, n.length - 1)), { type: "codespan", raw: t2[0], text: n };
         }
       }
       br(e) {
-        let t = this.rules.inline.br.exec(e);
-        if (t) return { type: "br", raw: t[0] };
+        let t2 = this.rules.inline.br.exec(e);
+        if (t2) return { type: "br", raw: t2[0] };
       }
-      del(e, t, n = "") {
+      del(e, t2, n = "") {
         let r = this.rules.inline.delLDelim.exec(e);
         if (!r) return;
         if (!(r[1] || "") || !n || this.rules.inline.punctuation.exec(n)) {
           let s = [...r[0]].length - 1, a, o, l = s, p = this.rules.inline.delRDelim;
-          for (p.lastIndex = 0, t = t.slice(-1 * e.length + s); (r = p.exec(t)) !== null; ) {
+          for (p.lastIndex = 0, t2 = t2.slice(-1 * e.length + s); (r = p.exec(t2)) !== null; ) {
             if (a = r[1] || r[2] || r[3] || r[4] || r[5] || r[6], !a || (o = [...a].length, o !== s)) continue;
             if (r[3] || r[4]) {
               l += o;
@@ -46154,32 +47470,32 @@ ${c}` : c;
         }
       }
       autolink(e) {
-        let t = this.rules.inline.autolink.exec(e);
-        if (t) {
+        let t2 = this.rules.inline.autolink.exec(e);
+        if (t2) {
           let n, r;
-          return t[2] === "@" ? (n = t[1], r = "mailto:" + n) : (n = t[1], r = n), { type: "link", raw: t[0], text: n, href: r, tokens: [{ type: "text", raw: n, text: n }] };
+          return t2[2] === "@" ? (n = t2[1], r = "mailto:" + n) : (n = t2[1], r = n), { type: "link", raw: t2[0], text: n, href: r, tokens: [{ type: "text", raw: n, text: n }] };
         }
       }
       url(e) {
-        let t;
-        if (t = this.rules.inline.url.exec(e)) {
+        let t2;
+        if (t2 = this.rules.inline.url.exec(e)) {
           let n, r;
-          if (t[2] === "@") n = t[0], r = "mailto:" + n;
+          if (t2[2] === "@") n = t2[0], r = "mailto:" + n;
           else {
             let i;
             do
-              i = t[0], t[0] = this.rules.inline._backpedal.exec(t[0])?.[0] ?? "";
-            while (i !== t[0]);
-            n = t[0], t[1] === "www." ? r = "http://" + t[0] : r = t[0];
+              i = t2[0], t2[0] = this.rules.inline._backpedal.exec(t2[0])?.[0] ?? "";
+            while (i !== t2[0]);
+            n = t2[0], t2[1] === "www." ? r = "http://" + t2[0] : r = t2[0];
           }
-          return { type: "link", raw: t[0], text: n, href: r, tokens: [{ type: "text", raw: n, text: n }] };
+          return { type: "link", raw: t2[0], text: n, href: r, tokens: [{ type: "text", raw: n, text: n }] };
         }
       }
       inlineText(e) {
-        let t = this.rules.inline.text.exec(e);
-        if (t) {
+        let t2 = this.rules.inline.text.exec(e);
+        if (t2) {
           let n = this.lexer.state.inRawBlock;
-          return { type: "text", raw: t[0], text: t[0], escaped: n };
+          return { type: "text", raw: t2[0], text: t2[0], escaped: n };
         }
       }
     };
@@ -46191,86 +47507,86 @@ ${c}` : c;
       tokenizer;
       constructor(e) {
         this.tokens = [], this.tokens.links = /* @__PURE__ */ Object.create(null), this.options = e || O, this.options.tokenizer = this.options.tokenizer || new w(), this.tokenizer = this.options.tokenizer, this.tokenizer.options = this.options, this.tokenizer.lexer = this, this.inlineQueue = [], this.state = { inLink: false, inRawBlock: false, top: true };
-        let t = { other: m, block: B.normal, inline: E.normal };
-        this.options.pedantic ? (t.block = B.pedantic, t.inline = E.pedantic) : this.options.gfm && (t.block = B.gfm, this.options.breaks ? t.inline = E.breaks : t.inline = E.gfm), this.tokenizer.rules = t;
+        let t2 = { other: m, block: B.normal, inline: E.normal };
+        this.options.pedantic ? (t2.block = B.pedantic, t2.inline = E.pedantic) : this.options.gfm && (t2.block = B.gfm, this.options.breaks ? t2.inline = E.breaks : t2.inline = E.gfm), this.tokenizer.rules = t2;
       }
       static get rules() {
         return { block: B, inline: E };
       }
-      static lex(e, t) {
-        return new u(t).lex(e);
+      static lex(e, t2) {
+        return new u(t2).lex(e);
       }
-      static lexInline(e, t) {
-        return new u(t).inlineTokens(e);
+      static lexInline(e, t2) {
+        return new u(t2).inlineTokens(e);
       }
       lex(e) {
         e = e.replace(m.carriageReturn, `
 `), this.blockTokens(e, this.tokens);
-        for (let t = 0; t < this.inlineQueue.length; t++) {
-          let n = this.inlineQueue[t];
+        for (let t2 = 0; t2 < this.inlineQueue.length; t2++) {
+          let n = this.inlineQueue[t2];
           this.inlineTokens(n.src, n.tokens);
         }
         return this.inlineQueue = [], this.tokens;
       }
-      blockTokens(e, t = [], n = false) {
+      blockTokens(e, t2 = [], n = false) {
         for (this.tokenizer.lexer = this, this.options.pedantic && (e = e.replace(m.tabCharGlobal, "    ").replace(m.spaceLine, "")); e; ) {
           let r;
-          if (this.options.extensions?.block?.some((s) => (r = s.call({ lexer: this }, e, t)) ? (e = e.substring(r.raw.length), t.push(r), true) : false)) continue;
+          if (this.options.extensions?.block?.some((s) => (r = s.call({ lexer: this }, e, t2)) ? (e = e.substring(r.raw.length), t2.push(r), true) : false)) continue;
           if (r = this.tokenizer.space(e)) {
             e = e.substring(r.raw.length);
-            let s = t.at(-1);
+            let s = t2.at(-1);
             r.raw.length === 1 && s !== void 0 ? s.raw += `
-` : t.push(r);
+` : t2.push(r);
             continue;
           }
           if (r = this.tokenizer.code(e)) {
             e = e.substring(r.raw.length);
-            let s = t.at(-1);
+            let s = t2.at(-1);
             s?.type === "paragraph" || s?.type === "text" ? (s.raw += (s.raw.endsWith(`
 `) ? "" : `
 `) + r.raw, s.text += `
-` + r.text, this.inlineQueue.at(-1).src = s.text) : t.push(r);
+` + r.text, this.inlineQueue.at(-1).src = s.text) : t2.push(r);
             continue;
           }
           if (r = this.tokenizer.fences(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.heading(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.hr(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.blockquote(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.list(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.html(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.def(e)) {
             e = e.substring(r.raw.length);
-            let s = t.at(-1);
+            let s = t2.at(-1);
             s?.type === "paragraph" || s?.type === "text" ? (s.raw += (s.raw.endsWith(`
 `) ? "" : `
 `) + r.raw, s.text += `
-` + r.raw, this.inlineQueue.at(-1).src = s.text) : this.tokens.links[r.tag] || (this.tokens.links[r.tag] = { href: r.href, title: r.title }, t.push(r));
+` + r.raw, this.inlineQueue.at(-1).src = s.text) : this.tokens.links[r.tag] || (this.tokens.links[r.tag] = { href: r.href, title: r.title }, t2.push(r));
             continue;
           }
           if (r = this.tokenizer.table(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           if (r = this.tokenizer.lheading(e)) {
-            e = e.substring(r.raw.length), t.push(r);
+            e = e.substring(r.raw.length), t2.push(r);
             continue;
           }
           let i = e;
@@ -46281,20 +47597,20 @@ ${c}` : c;
             }), s < 1 / 0 && s >= 0 && (i = e.substring(0, s + 1));
           }
           if (this.state.top && (r = this.tokenizer.paragraph(i))) {
-            let s = t.at(-1);
+            let s = t2.at(-1);
             n && s?.type === "paragraph" ? (s.raw += (s.raw.endsWith(`
 `) ? "" : `
 `) + r.raw, s.text += `
-` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r), n = i.length !== e.length, e = e.substring(r.raw.length);
+` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t2.push(r), n = i.length !== e.length, e = e.substring(r.raw.length);
             continue;
           }
           if (r = this.tokenizer.text(e)) {
             e = e.substring(r.raw.length);
-            let s = t.at(-1);
+            let s = t2.at(-1);
             s?.type === "text" ? (s.raw += (s.raw.endsWith(`
 `) ? "" : `
 `) + r.raw, s.text += `
-` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r);
+` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t2.push(r);
             continue;
           }
           if (e) {
@@ -46305,12 +47621,12 @@ ${c}` : c;
             } else throw new Error(s);
           }
         }
-        return this.state.top = true, t;
+        return this.state.top = true, t2;
       }
-      inline(e, t = []) {
-        return this.inlineQueue.push({ src: e, tokens: t }), t;
+      inline(e, t2 = []) {
+        return this.inlineQueue.push({ src: e, tokens: t2 }), t2;
       }
-      inlineTokens(e, t = []) {
+      inlineTokens(e, t2 = []) {
         this.tokenizer.lexer = this;
         let n = e, r = null;
         if (this.tokens.links) {
@@ -46325,47 +47641,47 @@ ${c}` : c;
         for (; e; ) {
           s || (a = ""), s = false;
           let o;
-          if (this.options.extensions?.inline?.some((p) => (o = p.call({ lexer: this }, e, t)) ? (e = e.substring(o.raw.length), t.push(o), true) : false)) continue;
+          if (this.options.extensions?.inline?.some((p) => (o = p.call({ lexer: this }, e, t2)) ? (e = e.substring(o.raw.length), t2.push(o), true) : false)) continue;
           if (o = this.tokenizer.escape(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.tag(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.link(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.reflink(e, this.tokens.links)) {
             e = e.substring(o.raw.length);
-            let p = t.at(-1);
-            o.type === "text" && p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : t.push(o);
+            let p = t2.at(-1);
+            o.type === "text" && p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : t2.push(o);
             continue;
           }
           if (o = this.tokenizer.emStrong(e, n, a)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.codespan(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.br(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.del(e, n, a)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (o = this.tokenizer.autolink(e)) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           if (!this.state.inLink && (o = this.tokenizer.url(e))) {
-            e = e.substring(o.raw.length), t.push(o);
+            e = e.substring(o.raw.length), t2.push(o);
             continue;
           }
           let l = e;
@@ -46377,8 +47693,8 @@ ${c}` : c;
           }
           if (o = this.tokenizer.inlineText(l)) {
             e = e.substring(o.raw.length), o.raw.slice(-1) !== "_" && (a = o.raw.slice(-1)), s = true;
-            let p = t.at(-1);
-            p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : t.push(o);
+            let p = t2.at(-1);
+            p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : t2.push(o);
             continue;
           }
           if (e) {
@@ -46389,7 +47705,7 @@ ${c}` : c;
             } else throw new Error(p);
           }
         }
-        return t;
+        return t2;
       }
     };
     y = class {
@@ -46401,8 +47717,8 @@ ${c}` : c;
       space(e) {
         return "";
       }
-      code({ text: e, lang: t, escaped: n }) {
-        let r = (t || "").match(m.notSpaceStart)?.[0], i = e.replace(m.endingNewline, "") + `
+      code({ text: e, lang: t2, escaped: n }) {
+        let r = (t2 || "").match(m.notSpaceStart)?.[0], i = e.replace(m.endingNewline, "") + `
 `;
         return r ? '<pre><code class="language-' + T(r) + '">' + (n ? i : T(i, true)) + `</code></pre>
 ` : "<pre><code>" + (n ? i : T(i, true)) + `</code></pre>
@@ -46419,8 +47735,8 @@ ${this.parser.parse(e)}</blockquote>
       def(e) {
         return "";
       }
-      heading({ tokens: e, depth: t }) {
-        return `<h${t}>${this.parser.parseInline(e)}</h${t}>
+      heading({ tokens: e, depth: t2 }) {
+        return `<h${t2}>${this.parser.parseInline(e)}</h${t2}>
 `;
       }
       hr(e) {
@@ -46428,12 +47744,12 @@ ${this.parser.parse(e)}</blockquote>
 `;
       }
       list(e) {
-        let t = e.ordered, n = e.start, r = "";
+        let t2 = e.ordered, n = e.start, r = "";
         for (let a = 0; a < e.items.length; a++) {
           let o = e.items[a];
           r += this.listitem(o);
         }
-        let i = t ? "ol" : "ul", s = t && n !== 1 ? ' start="' + n + '"' : "";
+        let i = t2 ? "ol" : "ul", s = t2 && n !== 1 ? ' start="' + n + '"' : "";
         return "<" + i + s + `>
 ` + r + "</" + i + `>
 `;
@@ -46450,9 +47766,9 @@ ${this.parser.parse(e)}</blockquote>
 `;
       }
       table(e) {
-        let t = "", n = "";
+        let t2 = "", n = "";
         for (let i = 0; i < e.header.length; i++) n += this.tablecell(e.header[i]);
-        t += this.tablerow({ text: n });
+        t2 += this.tablerow({ text: n });
         let r = "";
         for (let i = 0; i < e.rows.length; i++) {
           let s = e.rows[i];
@@ -46462,7 +47778,7 @@ ${this.parser.parse(e)}</blockquote>
         }
         return r && (r = `<tbody>${r}</tbody>`), `<table>
 <thead>
-` + t + `</thead>
+` + t2 + `</thead>
 ` + r + `</table>
 `;
       }
@@ -46472,8 +47788,8 @@ ${e}</tr>
 `;
       }
       tablecell(e) {
-        let t = this.parser.parseInline(e.tokens), n = e.header ? "th" : "td";
-        return (e.align ? `<${n} align="${e.align}">` : `<${n}>`) + t + `</${n}>
+        let t2 = this.parser.parseInline(e.tokens), n = e.header ? "th" : "td";
+        return (e.align ? `<${n} align="${e.align}">` : `<${n}>`) + t2 + `</${n}>
 `;
       }
       strong({ tokens: e }) {
@@ -46491,20 +47807,20 @@ ${e}</tr>
       del({ tokens: e }) {
         return `<del>${this.parser.parseInline(e)}</del>`;
       }
-      link({ href: e, title: t, tokens: n }) {
+      link({ href: e, title: t2, tokens: n }) {
         let r = this.parser.parseInline(n), i = J(e);
         if (i === null) return r;
         e = i;
         let s = '<a href="' + e + '"';
-        return t && (s += ' title="' + T(t) + '"'), s += ">" + r + "</a>", s;
+        return t2 && (s += ' title="' + T(t2) + '"'), s += ">" + r + "</a>", s;
       }
-      image({ href: e, title: t, text: n, tokens: r }) {
+      image({ href: e, title: t2, text: n, tokens: r }) {
         r && (n = this.parser.parseInline(r, this.parser.textRenderer));
         let i = J(e);
         if (i === null) return T(n);
         e = i;
         let s = `<img src="${e}" alt="${T(n)}"`;
-        return t && (s += ` title="${T(t)}"`), s += ">", s;
+        return t2 && (s += ` title="${T(t2)}"`), s += ">", s;
       }
       text(e) {
         return "tokens" in e && e.tokens ? this.parser.parseInline(e.tokens) : "escaped" in e && e.escaped ? e.text : T(e.text);
@@ -46549,72 +47865,72 @@ ${e}</tr>
       constructor(e) {
         this.options = e || O, this.options.renderer = this.options.renderer || new y(), this.renderer = this.options.renderer, this.renderer.options = this.options, this.renderer.parser = this, this.textRenderer = new $();
       }
-      static parse(e, t) {
-        return new u2(t).parse(e);
+      static parse(e, t2) {
+        return new u2(t2).parse(e);
       }
-      static parseInline(e, t) {
-        return new u2(t).parseInline(e);
+      static parseInline(e, t2) {
+        return new u2(t2).parseInline(e);
       }
       parse(e) {
         this.renderer.parser = this;
-        let t = "";
+        let t2 = "";
         for (let n = 0; n < e.length; n++) {
           let r = e[n];
           if (this.options.extensions?.renderers?.[r.type]) {
             let s = r, a = this.options.extensions.renderers[s.type].call({ parser: this }, s);
             if (a !== false || !["space", "hr", "heading", "code", "table", "blockquote", "list", "html", "def", "paragraph", "text"].includes(s.type)) {
-              t += a || "";
+              t2 += a || "";
               continue;
             }
           }
           let i = r;
           switch (i.type) {
             case "space": {
-              t += this.renderer.space(i);
+              t2 += this.renderer.space(i);
               break;
             }
             case "hr": {
-              t += this.renderer.hr(i);
+              t2 += this.renderer.hr(i);
               break;
             }
             case "heading": {
-              t += this.renderer.heading(i);
+              t2 += this.renderer.heading(i);
               break;
             }
             case "code": {
-              t += this.renderer.code(i);
+              t2 += this.renderer.code(i);
               break;
             }
             case "table": {
-              t += this.renderer.table(i);
+              t2 += this.renderer.table(i);
               break;
             }
             case "blockquote": {
-              t += this.renderer.blockquote(i);
+              t2 += this.renderer.blockquote(i);
               break;
             }
             case "list": {
-              t += this.renderer.list(i);
+              t2 += this.renderer.list(i);
               break;
             }
             case "checkbox": {
-              t += this.renderer.checkbox(i);
+              t2 += this.renderer.checkbox(i);
               break;
             }
             case "html": {
-              t += this.renderer.html(i);
+              t2 += this.renderer.html(i);
               break;
             }
             case "def": {
-              t += this.renderer.def(i);
+              t2 += this.renderer.def(i);
               break;
             }
             case "paragraph": {
-              t += this.renderer.paragraph(i);
+              t2 += this.renderer.paragraph(i);
               break;
             }
             case "text": {
-              t += this.renderer.text(i);
+              t2 += this.renderer.text(i);
               break;
             }
             default: {
@@ -46624,9 +47940,9 @@ ${e}</tr>
             }
           }
         }
-        return t;
+        return t2;
       }
-      parseInline(e, t = this.renderer) {
+      parseInline(e, t2 = this.renderer) {
         this.renderer.parser = this;
         let n = "";
         for (let r = 0; r < e.length; r++) {
@@ -46641,47 +47957,47 @@ ${e}</tr>
           let s = i;
           switch (s.type) {
             case "escape": {
-              n += t.text(s);
+              n += t2.text(s);
               break;
             }
             case "html": {
-              n += t.html(s);
+              n += t2.html(s);
               break;
             }
             case "link": {
-              n += t.link(s);
+              n += t2.link(s);
               break;
             }
             case "image": {
-              n += t.image(s);
+              n += t2.image(s);
               break;
             }
             case "checkbox": {
-              n += t.checkbox(s);
+              n += t2.checkbox(s);
               break;
             }
             case "strong": {
-              n += t.strong(s);
+              n += t2.strong(s);
               break;
             }
             case "em": {
-              n += t.em(s);
+              n += t2.em(s);
               break;
             }
             case "codespan": {
-              n += t.codespan(s);
+              n += t2.codespan(s);
               break;
             }
             case "br": {
-              n += t.br(s);
+              n += t2.br(s);
               break;
             }
             case "del": {
-              n += t.del(s);
+              n += t2.del(s);
               break;
             }
             case "text": {
-              n += t.text(s);
+              n += t2.text(s);
               break;
             }
             default: {
@@ -46735,50 +48051,50 @@ ${e}</tr>
       constructor(...e) {
         this.use(...e);
       }
-      walkTokens(e, t) {
+      walkTokens(e, t2) {
         let n = [];
-        for (let r of e) switch (n = n.concat(t.call(this, r)), r.type) {
+        for (let r of e) switch (n = n.concat(t2.call(this, r)), r.type) {
           case "table": {
             let i = r;
-            for (let s of i.header) n = n.concat(this.walkTokens(s.tokens, t));
-            for (let s of i.rows) for (let a of s) n = n.concat(this.walkTokens(a.tokens, t));
+            for (let s of i.header) n = n.concat(this.walkTokens(s.tokens, t2));
+            for (let s of i.rows) for (let a of s) n = n.concat(this.walkTokens(a.tokens, t2));
             break;
           }
           case "list": {
             let i = r;
-            n = n.concat(this.walkTokens(i.items, t));
+            n = n.concat(this.walkTokens(i.items, t2));
             break;
           }
           default: {
             let i = r;
             this.defaults.extensions?.childTokens?.[i.type] ? this.defaults.extensions.childTokens[i.type].forEach((s) => {
               let a = i[s].flat(1 / 0);
-              n = n.concat(this.walkTokens(a, t));
-            }) : i.tokens && (n = n.concat(this.walkTokens(i.tokens, t)));
+              n = n.concat(this.walkTokens(a, t2));
+            }) : i.tokens && (n = n.concat(this.walkTokens(i.tokens, t2)));
           }
         }
         return n;
       }
       use(...e) {
-        let t = this.defaults.extensions || { renderers: {}, childTokens: {} };
+        let t2 = this.defaults.extensions || { renderers: {}, childTokens: {} };
         return e.forEach((n) => {
           let r = { ...n };
           if (r.async = this.defaults.async || r.async || false, n.extensions && (n.extensions.forEach((i) => {
             if (!i.name) throw new Error("extension name required");
             if ("renderer" in i) {
-              let s = t.renderers[i.name];
-              s ? t.renderers[i.name] = function(...a) {
+              let s = t2.renderers[i.name];
+              s ? t2.renderers[i.name] = function(...a) {
                 let o = i.renderer.apply(this, a);
                 return o === false && (o = s.apply(this, a)), o;
-              } : t.renderers[i.name] = i.renderer;
+              } : t2.renderers[i.name] = i.renderer;
             }
             if ("tokenizer" in i) {
               if (!i.level || i.level !== "block" && i.level !== "inline") throw new Error("extension level must be 'block' or 'inline'");
-              let s = t[i.level];
-              s ? s.unshift(i.tokenizer) : t[i.level] = [i.tokenizer], i.start && (i.level === "block" ? t.startBlock ? t.startBlock.push(i.start) : t.startBlock = [i.start] : i.level === "inline" && (t.startInline ? t.startInline.push(i.start) : t.startInline = [i.start]));
+              let s = t2[i.level];
+              s ? s.unshift(i.tokenizer) : t2[i.level] = [i.tokenizer], i.start && (i.level === "block" ? t2.startBlock ? t2.startBlock.push(i.start) : t2.startBlock = [i.start] : i.level === "inline" && (t2.startInline ? t2.startInline.push(i.start) : t2.startInline = [i.start]));
             }
-            "childTokens" in i && i.childTokens && (t.childTokens[i.name] = i.childTokens);
-          }), r.extensions = t), n.renderer) {
+            "childTokens" in i && i.childTokens && (t2.childTokens[i.name] = i.childTokens);
+          }), r.extensions = t2), n.renderer) {
             let i = this.defaults.renderer || new y(this.defaults);
             for (let s in n.renderer) {
               if (!(s in i)) throw new Error(`renderer '${s}' does not exist`);
@@ -46841,11 +48157,11 @@ ${e}</tr>
       setOptions(e) {
         return this.defaults = { ...this.defaults, ...e }, this;
       }
-      lexer(e, t) {
-        return x.lex(e, t ?? this.defaults);
+      lexer(e, t2) {
+        return x.lex(e, t2 ?? this.defaults);
       }
-      parser(e, t) {
-        return b.parse(e, t ?? this.defaults);
+      parser(e, t2) {
+        return b.parse(e, t2 ?? this.defaults);
       }
       parseMarkdown(e) {
         return (n, r) => {
@@ -46870,14 +48186,14 @@ ${e}</tr>
           }
         };
       }
-      onError(e, t) {
+      onError(e, t2) {
         return (n) => {
           if (n.message += `
 Please report this to https://github.com/markedjs/marked.`, e) {
             let r = "<p>An error occurred:</p><pre>" + T(n.message + "", true) + "</pre>";
-            return t ? Promise.resolve(r) : r;
+            return t2 ? Promise.resolve(r) : r;
           }
-          if (t) return Promise.reject(n);
+          if (t2) return Promise.reject(n);
           throw n;
         };
       }
@@ -47650,13 +48966,13 @@ var require_createNode = __commonJS({
     var defaultTagPrefix = "tag:yaml.org,2002:";
     function findTagObject(value, tagName, tags) {
       if (tagName) {
-        const match = tags.filter((t) => t.tag === tagName);
-        const tagObj = match.find((t) => !t.format) ?? match[0];
+        const match = tags.filter((t2) => t2.tag === tagName);
+        const tagObj = match.find((t2) => !t2.format) ?? match[0];
         if (!tagObj)
           throw new Error(`Tag ${tagName} not found`);
         return tagObj;
       }
-      return tags.find((t) => t.identify?.(value) && !t.format);
+      return tags.find((t2) => t2.identify?.(value) && !t2.format);
     }
     function createNode(value, tagName, ctx) {
       if (identity.isDocument(value))
@@ -48283,10 +49599,10 @@ ${indent}`);
       let res = _stringify(type);
       if (res === null) {
         const { defaultKeyType, defaultStringType } = ctx.options;
-        const t = implicitKey && defaultKeyType || defaultStringType;
-        res = _stringify(t);
+        const t2 = implicitKey && defaultKeyType || defaultStringType;
+        res = _stringify(t2);
         if (res === null)
-          throw new Error(`Unsupported default string type ${t}`);
+          throw new Error(`Unsupported default string type ${t2}`);
       }
       return res;
     }
@@ -48346,24 +49662,24 @@ var require_stringify2 = __commonJS({
     }
     function getTagObject(tags, item) {
       if (item.tag) {
-        const match = tags.filter((t) => t.tag === item.tag);
+        const match = tags.filter((t2) => t2.tag === item.tag);
         if (match.length > 0)
-          return match.find((t) => t.format === item.format) ?? match[0];
+          return match.find((t2) => t2.format === item.format) ?? match[0];
       }
       let tagObj = void 0;
       let obj;
       if (identity.isScalar(item)) {
         obj = item.value;
-        let match = tags.filter((t) => t.identify?.(obj));
+        let match = tags.filter((t2) => t2.identify?.(obj));
         if (match.length > 1) {
-          const testMatch = match.filter((t) => t.test);
+          const testMatch = match.filter((t2) => t2.test);
           if (testMatch.length > 0)
             match = testMatch;
         }
-        tagObj = match.find((t) => t.format === item.format) ?? match.find((t) => !t.format);
+        tagObj = match.find((t2) => t2.format === item.format) ?? match.find((t2) => !t2.format);
       } else {
         obj = item;
-        tagObj = tags.find((t) => t.nodeClass && obj instanceof t.nodeClass);
+        tagObj = tags.find((t2) => t2.nodeClass && obj instanceof t2.nodeClass);
       }
       if (!tagObj) {
         const name = obj?.constructor?.name ?? (obj === null ? "null" : typeof obj);
@@ -51292,7 +52608,7 @@ var require_compose_collection = __commonJS({
       if (!tagToken || !tagName || tagName === "!" || tagName === YAMLMap.YAMLMap.tagName && expType === "map" || tagName === YAMLSeq.YAMLSeq.tagName && expType === "seq") {
         return resolveCollection(CN, ctx, token, onError, tagName);
       }
-      let tag = ctx.schema.tags.find((t) => t.tag === tagName && t.collection === expType);
+      let tag = ctx.schema.tags.find((t2) => t2.tag === tagName && t2.collection === expType);
       if (!tag) {
         const kt = ctx.schema.knownTags[tagName];
         if (kt?.collection === expType) {
@@ -56388,8 +57704,8 @@ var require_util2 = __commonJS({
       "set"
     ]);
     var getParsedType4 = (data) => {
-      const t = typeof data;
-      switch (t) {
+      const t2 = typeof data;
+      switch (t2) {
         case "undefined":
           return exports2.ZodParsedType.undefined;
         case "string":
@@ -61537,11 +62853,12 @@ var require_glob_to_regexp = __commonJS({
 var main_exports = {};
 __export(main_exports, {
   ApiVersionUnsupportedError: () => ApiVersionUnsupportedError,
+  LocalRestApiSettingTab: () => LocalRestApiSettingTab,
   default: () => LocalRestApi,
   getAPI: () => getAPI
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 var https = __toESM(require("https"));
 var http2 = __toESM(require("http"));
 var import_node_forge3 = __toESM(require_lib());
@@ -61608,7 +62925,9 @@ var MemoryStore = class {
    * @public
    */
   async get(key) {
-    return this.current.get(key) ?? this.previous.get(key);
+    const client = this.current.get(key) ?? this.previous.get(key);
+    if (client && client.resetTime.getTime() <= Date.now()) return void 0;
+    return client;
   }
   /**
    * Method to increment a client's hit counter.
@@ -61683,7 +63002,7 @@ var MemoryStore = class {
    */
   resetClient(client, now = Date.now()) {
     client.totalHits = 0;
-    client.resetTime.setTime(now + this.windowMs);
+    client.resetTime = new Date(now + this.windowMs);
     return client;
   }
   /**
@@ -61794,7 +63113,7 @@ var setRetryAfterHeader = (response, info, windowMs, retryAfter) => {
   response.setHeader("Retry-After", resetSeconds.toString());
 };
 var omitUndefinedProperties = (passedOptions) => {
-  const omittedOptions = {};
+  const omittedOptions = /* @__PURE__ */ Object.create(null);
   for (const k2 of Object.keys(passedOptions)) {
     const key = k2;
     if (passedOptions[key] !== void 0) {
@@ -62269,7 +63588,7 @@ var getOptionsFromConfig = (config3) => {
 };
 var parseOptions = (passedOptions) => {
   const notUndefinedOptions = omitUndefinedProperties(passedOptions);
-  const logger = passedOptions.logger ?? ConsoleLogger;
+  const logger = notUndefinedOptions.logger ?? ConsoleLogger;
   const validations2 = getValidations(
     notUndefinedOptions?.validate ?? true,
     logger
@@ -62290,11 +63609,11 @@ var parseOptions = (passedOptions) => {
   if (standardHeaders === true) standardHeaders = "draft-6";
   const config3 = {
     windowMs: 60 * 1e3,
-    limit: passedOptions.max ?? 5,
+    limit: notUndefinedOptions.max ?? 5,
     // `max` is deprecated, but support it anyways.
     message: "Too many requests, please try again later.",
     statusCode: 429,
-    legacyHeaders: passedOptions.headers ?? true,
+    legacyHeaders: notUndefinedOptions.headers ?? true,
     identifier(request, _response) {
       let duration5 = "";
       const property = config3.requestPropertyName;
@@ -62338,6 +63657,8 @@ var parseOptions = (passedOptions) => {
       if (!response.writableEnded) response.send(message);
     },
     passOnStoreError: false,
+    // Options without a default would otherwise fall through to Object.prototype.
+    retryAfter: void 0,
     // Allow the default options to be overridden by the passed options.
     ...notUndefinedOptions,
     // `standardHeaders` is resolved into a draft version above, use that.
@@ -62415,7 +63736,11 @@ var rateLimit = (passedOptions) => {
       try {
         const incrementResult = await config3.store.increment(key);
         totalHits = incrementResult.totalHits;
-        resetTime = incrementResult.resetTime;
+        if (incrementResult.resetTime && (config3.skipFailedRequests || config3.skipSuccessfulRequests)) {
+          resetTime = new Date(incrementResult.resetTime.getTime());
+        } else {
+          resetTime = incrementResult.resetTime;
+        }
       } catch (error3) {
         if (config3.passOnStoreError) {
           config3.logger.error(
@@ -62439,13 +63764,15 @@ var rateLimit = (passedOptions) => {
         resetTime,
         key
       };
-      for (const [key2, val] of Object.entries(info))
-        debug(
-          "set request.%s.%s to be %o",
-          config3.requestPropertyName,
-          key2,
-          val
-        );
+      if (debug.enabled) {
+        for (const [key2, val] of Object.entries(info))
+          debug(
+            "set request.%s.%s to be %o",
+            config3.requestPropertyName,
+            key2,
+            val
+          );
+      }
       Object.defineProperty(info, "current", {
         configurable: false,
         enumerable: false,
@@ -62488,12 +63815,19 @@ var rateLimit = (passedOptions) => {
         let decremented = false;
         const decrementKey = async () => {
           if (!decremented) {
+            decremented = true;
             if (resetTime && Date.now() >= resetTime.getTime()) {
               return;
             }
-            debug("decrementing count");
-            await config3.store.decrement(key);
-            decremented = true;
+            try {
+              debug("decrementing count");
+              await config3.store.decrement(key);
+            } catch (error3) {
+              config3.logger.error(
+                error3,
+                "express-rate-limit: error from store during decrement."
+              );
+            }
           }
         };
         if (config3.skipFailedRequests) {
@@ -62505,16 +63839,31 @@ var rateLimit = (passedOptions) => {
               );
               debug("computed requestWasSuccessful as %o", success);
               if (!success) await decrementKey();
+            }).catch((error3) => {
+              config3.logger.error(
+                error3,
+                "express-rate-limit: error in requestWasSuccessful callback."
+              );
             });
           }
           if (closePromise) {
             void closePromise.then(async () => {
               if (!response.writableEnded) await decrementKey();
+            }).catch((error3) => {
+              config3.logger.error(
+                error3,
+                "express-rate-limit: error handling close event during decrement."
+              );
             });
           }
           if (errorPromise) {
             void errorPromise.then(async () => {
               await decrementKey();
+            }).catch((error3) => {
+              config3.logger.error(
+                error3,
+                "express-rate-limit: error handling error event during decrement."
+              );
             });
           }
         }
@@ -62527,6 +63876,11 @@ var rateLimit = (passedOptions) => {
               );
               debug("computed requestWasSuccessful as %o", success);
               if (success) await decrementKey();
+            }).catch((error3) => {
+              config3.logger.error(
+                error3,
+                "express-rate-limit: error in requestWasSuccessful callback."
+              );
             });
           }
         }
@@ -62539,7 +63893,7 @@ var rateLimit = (passedOptions) => {
           const retryAfter = await retrieveRetryAfter;
           setRetryAfterHeader(response, info, config3.windowMs, retryAfter);
         }
-        config3.handler(request, response, next, options);
+        await config3.handler(request, response, next, options);
         return;
       }
       next();
@@ -62693,6 +64047,7 @@ __export(util_exports, {
   required: () => required,
   safeExtend: () => safeExtend,
   shallowClone: () => shallowClone,
+  sizeCaps: () => sizeCaps,
   slugify: () => slugify,
   stringifyPrimitive: () => stringifyPrimitive,
   toZod: () => toZod,
@@ -62945,8 +64300,8 @@ function numKeys(data) {
   return keyCount;
 }
 var getParsedType = (data) => {
-  const t = typeof data;
-  switch (t) {
+  const t2 = typeof data;
+  switch (t2) {
     case "undefined":
       return "undefined";
     case "string":
@@ -62985,7 +64340,7 @@ var getParsedType = (data) => {
       }
       return "object";
     default:
-      throw new Error(`Unknown data type: ${t}`);
+      throw new Error(`Unknown data type: ${t2}`);
   }
 };
 var propertyKeyTypes = /* @__PURE__ */ new Set(["string", "number", "symbol"]);
@@ -63212,6 +64567,18 @@ function prefixIssues(path3, issues) {
 function unwrapMessage(message) {
   return typeof message === "string" ? message : message?.message;
 }
+function sizeCaps(defChecks) {
+  const caps = [];
+  for (const ch of defChecks ?? []) {
+    const d = ch._zod.def;
+    if (!/_(length|size)$|_equals$/.test(d.check))
+      break;
+    const max = d.maximum ?? d.length ?? d.size;
+    if (max >= 0)
+      caps.push([max, ch]);
+  }
+  return caps;
+}
 function attachSchema(issues, start, inst) {
   var _a5;
   for (let i = start; i < issues.length; i++) {
@@ -63273,8 +64640,8 @@ function getLengthableOrigin(input) {
   return "unknown";
 }
 function parsedType(data) {
-  const t = typeof data;
-  switch (t) {
+  const t2 = typeof data;
+  switch (t2) {
     case "number": {
       return Number.isNaN(data) ? "nan" : "number";
     }
@@ -63291,7 +64658,7 @@ function parsedType(data) {
       }
     }
   }
-  return t;
+  return t2;
 }
 function issue(...args) {
   const [iss, input, inst] = args;
@@ -64274,7 +65641,7 @@ ${content.join("\n")}
 var version = {
   major: 4,
   minor: 6,
-  patch: 5
+  patch: 7
 };
 
 // node_modules/@modelcontextprotocol/core/node_modules/zod/v4/core/schemas.js
@@ -64896,6 +66263,29 @@ var $ZodDate = /* @__PURE__ */ $constructor("$ZodDate", (inst, def) => {
     return payload;
   };
 });
+function capSize(inst, size) {
+  const caps = sizeCaps(inst._zod.def.checks);
+  if (!caps.length)
+    return;
+  const cap = Math.min(...caps.map((c) => c[0]));
+  const parse4 = inst._zod.parse;
+  inst._zod.parse = (payload, ctx) => {
+    const n = size(payload.value);
+    if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
+      for (const [max, ch] of sizeCaps(inst._zod.def.checks)) {
+        if (n > max && ch._zod.def.when(payload)) {
+          const start = payload.issues.length;
+          ch._zod.check(payload);
+          payload.issues[start].continue = false;
+          attachSchema(payload.issues, start, inst);
+          return payload;
+        }
+      }
+    }
+    return parse4(payload, ctx);
+  };
+}
+var arraySize = (input) => Array.isArray(input) ? input.length : -1;
 function handleArrayResult(result, final, index) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues(index, result.issues));
@@ -64939,6 +66329,7 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
     }
     return payload;
   };
+  capSize(inst, arraySize);
 });
 function handlePropertyResult(result, final, key, input, optin, optout) {
   const isPresent = key in input;
@@ -64997,7 +66388,7 @@ function handleCatchall(proms, input, payload, ctx, def, inst, abortEarly) {
   const unrecognized = [];
   const keySet = def.keySet;
   const _catchall = def.catchall._zod;
-  const t = _catchall.def.type;
+  const t2 = _catchall.def.type;
   const optin = _catchall.optin;
   const optout = _catchall.optout;
   let seen = 0;
@@ -65010,11 +66401,11 @@ function handleCatchall(proms, input, payload, ctx, def, inst, abortEarly) {
     if (keySet.has(key))
       continue;
     if (key === "__proto__") {
-      if (t === "never")
+      if (t2 === "never")
         unrecognized.push(key);
       continue;
     }
-    if (t === "never") {
+    if (t2 === "never") {
       unrecognized.push(key);
       continue;
     }
@@ -67888,7 +69279,7 @@ function stringifyKeyNames(bySchema, json, visited) {
       json = { ...json, [keyword]: mapped };
   }
   const types = Array.isArray(json.type) ? json.type : [json.type];
-  const numericType = !types.includes("string") && types.some((t) => t === "number" || t === "integer");
+  const numericType = !types.includes("string") && types.some((t2) => t2 === "number" || t2 === "integer");
   const values = json.enum ?? (json.const !== void 0 ? [json.const] : void 0);
   if (!numericType && !values?.some((v2) => typeof v2 === "number"))
     return json;
@@ -70235,6 +71626,7 @@ __export(util_exports2, {
   required: () => required2,
   safeExtend: () => safeExtend2,
   shallowClone: () => shallowClone2,
+  sizeCaps: () => sizeCaps2,
   slugify: () => slugify2,
   stringifyPrimitive: () => stringifyPrimitive2,
   toZod: () => toZod2,
@@ -70487,8 +71879,8 @@ function numKeys2(data) {
   return keyCount;
 }
 var getParsedType2 = (data) => {
-  const t = typeof data;
-  switch (t) {
+  const t2 = typeof data;
+  switch (t2) {
     case "undefined":
       return "undefined";
     case "string":
@@ -70527,7 +71919,7 @@ var getParsedType2 = (data) => {
       }
       return "object";
     default:
-      throw new Error(`Unknown data type: ${t}`);
+      throw new Error(`Unknown data type: ${t2}`);
   }
 };
 var propertyKeyTypes2 = /* @__PURE__ */ new Set(["string", "number", "symbol"]);
@@ -70754,6 +72146,18 @@ function prefixIssues2(path3, issues) {
 function unwrapMessage2(message) {
   return typeof message === "string" ? message : message?.message;
 }
+function sizeCaps2(defChecks) {
+  const caps = [];
+  for (const ch of defChecks ?? []) {
+    const d = ch._zod.def;
+    if (!/_(length|size)$|_equals$/.test(d.check))
+      break;
+    const max = d.maximum ?? d.length ?? d.size;
+    if (max >= 0)
+      caps.push([max, ch]);
+  }
+  return caps;
+}
 function attachSchema2(issues, start, inst) {
   var _a5;
   for (let i = start; i < issues.length; i++) {
@@ -70815,8 +72219,8 @@ function getLengthableOrigin2(input) {
   return "unknown";
 }
 function parsedType2(data) {
-  const t = typeof data;
-  switch (t) {
+  const t2 = typeof data;
+  switch (t2) {
     case "number": {
       return Number.isNaN(data) ? "nan" : "number";
     }
@@ -70833,7 +72237,7 @@ function parsedType2(data) {
       }
     }
   }
-  return t;
+  return t2;
 }
 function issue2(...args) {
   const [iss, input, inst] = args;
@@ -71812,7 +73216,7 @@ ${content.join("\n")}
 var version2 = {
   major: 4,
   minor: 6,
-  patch: 5
+  patch: 7
 };
 
 // node_modules/@modelcontextprotocol/server/node_modules/zod/v4/core/schemas.js
@@ -72386,6 +73790,29 @@ var $ZodNever2 = /* @__PURE__ */ $constructor2("$ZodNever", (inst, def) => {
     return payload;
   };
 });
+function capSize2(inst, size) {
+  const caps = sizeCaps2(inst._zod.def.checks);
+  if (!caps.length)
+    return;
+  const cap = Math.min(...caps.map((c) => c[0]));
+  const parse4 = inst._zod.parse;
+  inst._zod.parse = (payload, ctx) => {
+    const n = size(payload.value);
+    if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
+      for (const [max, ch] of sizeCaps2(inst._zod.def.checks)) {
+        if (n > max && ch._zod.def.when(payload)) {
+          const start = payload.issues.length;
+          ch._zod.check(payload);
+          payload.issues[start].continue = false;
+          attachSchema2(payload.issues, start, inst);
+          return payload;
+        }
+      }
+    }
+    return parse4(payload, ctx);
+  };
+}
+var arraySize2 = (input) => Array.isArray(input) ? input.length : -1;
 function handleArrayResult2(result, final, index) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues2(index, result.issues));
@@ -72429,6 +73856,7 @@ var $ZodArray2 = /* @__PURE__ */ $constructor2("$ZodArray", (inst, def) => {
     }
     return payload;
   };
+  capSize2(inst, arraySize2);
 });
 function handlePropertyResult2(result, final, key, input, optin, optout) {
   const isPresent = key in input;
@@ -72487,7 +73915,7 @@ function handleCatchall2(proms, input, payload, ctx, def, inst, abortEarly) {
   const unrecognized = [];
   const keySet = def.keySet;
   const _catchall = def.catchall._zod;
-  const t = _catchall.def.type;
+  const t2 = _catchall.def.type;
   const optin = _catchall.optin;
   const optout = _catchall.optout;
   let seen = 0;
@@ -72500,11 +73928,11 @@ function handleCatchall2(proms, input, payload, ctx, def, inst, abortEarly) {
     if (keySet.has(key))
       continue;
     if (key === "__proto__") {
-      if (t === "never")
+      if (t2 === "never")
         unrecognized.push(key);
       continue;
     }
-    if (t === "never") {
+    if (t2 === "never") {
       unrecognized.push(key);
       continue;
     }
@@ -75455,7 +76883,7 @@ function stringifyKeyNames2(bySchema, json, visited) {
       json = { ...json, [keyword]: mapped };
   }
   const types = Array.isArray(json.type) ? json.type : [json.type];
-  const numericType = !types.includes("string") && types.some((t) => t === "number" || t === "integer");
+  const numericType = !types.includes("string") && types.some((t2) => t2 === "number" || t2 === "integer");
   const values = json.enum ?? (json.const !== void 0 ? [json.const] : void 0);
   if (!numericType && !values?.some((v2) => typeof v2 === "number"))
     return json;
@@ -78060,8 +79488,8 @@ var NOT_IN_ERA$1 = {
   ok: false,
   reason: "not-in-era"
 };
-function toolNeedsLegacyWrap(t) {
-  return isPlainObject$6(t) && isPlainObject$6(t["outputSchema"]) && isNonObjectJsonSchemaRoot(t["outputSchema"]);
+function toolNeedsLegacyWrap(t2) {
+  return isPlainObject$6(t2) && isPlainObject$6(t2["outputSchema"]) && isNonObjectJsonSchemaRoot(t2["outputSchema"]);
 }
 function toNeutralResult(value) {
   return value;
@@ -78111,13 +79539,13 @@ var rev2025Codec = {
   encodeResult(method, result) {
     if (method !== "tools/list") return result;
     const tools = result.tools;
-    if (!Array.isArray(tools) || !tools.some((t) => toolNeedsLegacyWrap(t))) return result;
+    if (!Array.isArray(tools) || !tools.some((t2) => toolNeedsLegacyWrap(t2))) return result;
     return {
       ...result,
-      tools: tools.map((t) => toolNeedsLegacyWrap(t) ? {
-        ...t,
-        outputSchema: wrapOutputSchemaForLegacy(t.outputSchema)
-      } : t)
+      tools: tools.map((t2) => toolNeedsLegacyWrap(t2) ? {
+        ...t2,
+        outputSchema: wrapOutputSchemaForLegacy(t2.outputSchema)
+      } : t2)
     };
   },
   encodeErrorCode: (code) => code === -32002 ? -32602 : code,
@@ -83170,7 +84598,7 @@ var require_dataType = /* @__PURE__ */ __commonJSMin(((exports2) => {
     "null"
   ]);
   function coerceToTypes(types, coerceTypes) {
-    return coerceTypes ? types.filter((t) => COERCIBLE.has(t) || coerceTypes === "array" && t === "array") : [];
+    return coerceTypes ? types.filter((t2) => COERCIBLE.has(t2) || coerceTypes === "array" && t2 === "array") : [];
   }
   function coerceData(it, types, coerceTo) {
     const { gen, data, opts } = it;
@@ -83178,7 +84606,7 @@ var require_dataType = /* @__PURE__ */ __commonJSMin(((exports2) => {
     const coerced = gen.let("coerced", (0, codegen_1._)`undefined`);
     if (opts.coerceTypes === "array") gen.if((0, codegen_1._)`${dataType} == 'object' && Array.isArray(${data}) && ${data}.length == 1`, () => gen.assign(data, (0, codegen_1._)`${data}[0]`).assign(dataType, (0, codegen_1._)`typeof ${data}`).if(checkDataTypes(types, data, opts.strictNumbers), () => gen.assign(coerced, data)));
     gen.if((0, codegen_1._)`${coerced} !== undefined`);
-    for (const t of coerceTo) if (COERCIBLE.has(t) || t === "array" && opts.coerceTypes === "array") coerceSpecificType(t);
+    for (const t2 of coerceTo) if (COERCIBLE.has(t2) || t2 === "array" && opts.coerceTypes === "array") coerceSpecificType(t2);
     gen.else();
     reportTypeError(it);
     gen.endIf();
@@ -83186,8 +84614,8 @@ var require_dataType = /* @__PURE__ */ __commonJSMin(((exports2) => {
       gen.assign(data, coerced);
       assignParentData(it, coerced);
     });
-    function coerceSpecificType(t) {
-      switch (t) {
+    function coerceSpecificType(t2) {
+      switch (t2) {
         case "string":
           gen.elseIf((0, codegen_1._)`${dataType} == "number" || ${dataType} == "boolean"`).assign(coerced, (0, codegen_1._)`"" + ${data}`).elseIf((0, codegen_1._)`${data} === null`).assign(coerced, (0, codegen_1._)`""`);
           return;
@@ -83254,7 +84682,7 @@ var require_dataType = /* @__PURE__ */ __commonJSMin(((exports2) => {
       delete types.object;
     } else cond = codegen_1.nil;
     if (types.number) delete types.integer;
-    for (const t in types) cond = (0, codegen_1.and)(cond, checkDataType(t, data, strictNums, correct));
+    for (const t2 in types) cond = (0, codegen_1.and)(cond, checkDataType(t2, data, strictNums, correct));
     return cond;
   }
   exports2.checkDataTypes = checkDataTypes;
@@ -84016,8 +85444,8 @@ var require_validate = /* @__PURE__ */ __commonJSMin(((exports2) => {
       it.dataTypes = types;
       return;
     }
-    types.forEach((t) => {
-      if (!includesType(it.dataTypes, t)) strictTypesError(it, `type "${t}" not allowed by context "${it.dataTypes.join(",")}"`);
+    types.forEach((t2) => {
+      if (!includesType(it.dataTypes, t2)) strictTypesError(it, `type "${t2}" not allowed by context "${it.dataTypes.join(",")}"`);
     });
     narrowSchemaTypes(it, types);
   }
@@ -84030,20 +85458,20 @@ var require_validate = /* @__PURE__ */ __commonJSMin(((exports2) => {
       const rule = rules[keyword];
       if (typeof rule == "object" && (0, applicability_1.shouldUseRule)(it.schema, rule)) {
         const { type } = rule.definition;
-        if (type.length && !type.some((t) => hasApplicableType(ts, t))) strictTypesError(it, `missing type "${type.join(",")}" for keyword "${keyword}"`);
+        if (type.length && !type.some((t2) => hasApplicableType(ts, t2))) strictTypesError(it, `missing type "${type.join(",")}" for keyword "${keyword}"`);
       }
     }
   }
   function hasApplicableType(schTs, kwdT) {
     return schTs.includes(kwdT) || kwdT === "number" && schTs.includes("integer");
   }
-  function includesType(ts, t) {
-    return ts.includes(t) || t === "integer" && ts.includes("number");
+  function includesType(ts, t2) {
+    return ts.includes(t2) || t2 === "integer" && ts.includes("number");
   }
   function narrowSchemaTypes(it, withTypes) {
     const ts = [];
-    for (const t of it.dataTypes) if (includesType(withTypes, t)) ts.push(t);
-    else if (withTypes.includes("integer") && t === "number") ts.push("integer");
+    for (const t2 of it.dataTypes) if (includesType(withTypes, t2)) ts.push(t2);
+    else if (withTypes.includes("integer") && t2 === "number") ts.push("integer");
     it.dataTypes = ts;
   }
   function strictTypesError(it, msg) {
@@ -85406,7 +86834,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports2) => {
         type: (0, dataType_1.getJSONTypes)(def.type),
         schemaType: (0, dataType_1.getJSONTypes)(def.schemaType)
       };
-      (0, util_1.eachItem)(keyword, definition.type.length === 0 ? (k2) => addRule.call(this, k2, definition) : (k2) => definition.type.forEach((t) => addRule.call(this, k2, definition, t)));
+      (0, util_1.eachItem)(keyword, definition.type.length === 0 ? (k2) => addRule.call(this, k2, definition) : (k2) => definition.type.forEach((t2) => addRule.call(this, k2, definition, t2)));
       return this;
     }
     getKeyword(keyword) {
@@ -85576,7 +87004,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports2) => {
     const post = definition === null || definition === void 0 ? void 0 : definition.post;
     if (dataType && post) throw new Error('keyword with "post" flag cannot have "type"');
     const { RULES } = this;
-    let ruleGroup = post ? RULES.post : RULES.rules.find(({ type: t }) => t === dataType);
+    let ruleGroup = post ? RULES.post : RULES.rules.find(({ type: t2 }) => t2 === dataType);
     if (!ruleGroup) {
       ruleGroup = {
         type: dataType,
@@ -86036,7 +87464,7 @@ var require_uniqueItems = /* @__PURE__ */ __commonJSMin(((exports2) => {
         gen.if((0, codegen_1._)`${i} > 1`, () => (canOptimize() ? loopN : loopN2)(i, j2));
       }
       function canOptimize() {
-        return itemTypes.length > 0 && !itemTypes.some((t) => t === "object" || t === "array");
+        return itemTypes.length > 0 && !itemTypes.some((t2) => t2 === "object" || t2 === "array");
       }
       function loopN(i, j2) {
         const item = gen.name("item");
@@ -89983,7 +91411,7 @@ var McpServer = class {
     return createCompletionResult(await completer(request.params.argument.value, request.params.context));
   }
   async handleResourceCompletion(request, ref) {
-    const template = Object.values(this._registeredResourceTemplates).find((t) => t.resourceTemplate.uriTemplate.toString() === ref.uri);
+    const template = Object.values(this._registeredResourceTemplates).find((t2) => t2.resourceTemplate.uriTemplate.toString() === ref.uri);
     if (!template) {
       if (this._registeredResources[ref.uri]) return EMPTY_COMPLETION_RESULT;
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Resource template ${request.params.ref.uri} not found`);
@@ -91584,6 +93012,32 @@ function createMcpHandler(factory, options = {}) {
   };
 }
 
+// src/utils.ts
+var import_crypto = require("crypto");
+function constantTimeEquals(a, b2) {
+  const digest = (value) => (0, import_crypto.createHash)("sha256").update(value, "utf8").digest();
+  return (0, import_crypto.timingSafeEqual)(digest(a), digest(b2));
+}
+function toArrayBuffer(arr) {
+  if (arr instanceof ArrayBuffer) {
+    return arr;
+  }
+  if (arr instanceof Uint8Array || arr instanceof DataView) {
+    const view = arr instanceof Uint8Array ? arr : new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+    if (view.buffer instanceof ArrayBuffer) {
+      return view.buffer.slice(
+        view.byteOffset,
+        view.byteOffset + view.byteLength
+      );
+    }
+    const copy = new Uint8Array(view.byteLength);
+    copy.set(view);
+    return copy.buffer;
+  }
+  const encoder = new TextEncoder();
+  return encoder.encode(JSON.stringify(arr)).buffer;
+}
+
 // src/conditionalRequests.ts
 var import_markdown_patch_2 = __toESM(require_dist3());
 function formatEntityTag(version3) {
@@ -91627,7 +93081,7 @@ function hasPreconditions(preconditions) {
   return preconditions !== void 0 && (preconditions.ifMatch !== void 0 || preconditions.ifNoneMatch !== void 0);
 }
 function describeTags(tags) {
-  return tags.map((t) => t.weak ? `W/"${t.opaque}"` : `"${t.opaque}"`).join(", ");
+  return tags.map((t2) => t2.weak ? `W/"${t2.opaque}"` : `"${t2.opaque}"`).join(", ");
 }
 function preconditionFailure(current, preconditions) {
   const { ifMatch, ifNoneMatch } = preconditions;
@@ -91722,7 +93176,7 @@ var ERROR_CODE_MESSAGES = {
   [40023 /* InvalidWithinHeader */]: "The 'Within' header must be a single integer, e.g. 0 or -1.",
   [40024 /* InvalidPreconditionHeader */]: `An 'If-Match' or 'If-None-Match' header must be '*' or a comma-separated list of entity tags, e.g. "a1b2c3" or "a1b2c3", "d4e5f6".`,
   [41200 /* PreconditionFailed */]: "A precondition on this write did not hold, so nothing was written: the file has changed since the version If-Match named, or If-None-Match ruled out what is there now. Read the file again for its current ETag, and retry against that.",
-  [40021 /* PathTraversalNotAllowed */]: "Path traversal is not allowed. Paths must be relative, within the vault, and free of ':' and control characters.",
+  [40021 /* PathTraversalNotAllowed */]: "Path traversal is not allowed. Paths must be relative, within the vault, and free of '..' segments, ':' and control characters.",
   [40321 /* ConfigDirAccessNotAllowed */]: "Access to the Obsidian configuration directory is not allowed. Enable 'Allow access to the configuration directory' under Settings \u2192 Local REST API \u2192 Advanced settings to permit it.",
   [40920 /* DestinationAlreadyExists */]: "Destination file already exists.",
   [50020 /* FileOperationFailed */]: "File operation failed. Check the error message for details.",
@@ -92499,27 +93953,6 @@ var import_markdown_patch_22 = __toESM(require_dist3());
 var import_json_logic_js = __toESM(require_logic());
 var import_glob_to_regexp = __toESM(require_glob_to_regexp());
 
-// src/utils.ts
-function toArrayBuffer(arr) {
-  if (arr instanceof ArrayBuffer) {
-    return arr;
-  }
-  if (arr instanceof Uint8Array || arr instanceof DataView) {
-    const view = arr instanceof Uint8Array ? arr : new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-    if (view.buffer instanceof ArrayBuffer) {
-      return view.buffer.slice(
-        view.byteOffset,
-        view.byteOffset + view.byteLength
-      );
-    }
-    const copy = new Uint8Array(view.byteLength);
-    copy.set(view);
-    return copy.buffer;
-  }
-  const encoder = new TextEncoder();
-  return encoder.encode(JSON.stringify(arr)).buffer;
-}
-
 // src/vaultPath.ts
 var import_fs = __toESM(require("fs"));
 var import_path = __toESM(require("path"));
@@ -92535,6 +93968,7 @@ function vaultPathIsContained(candidate) {
   if (candidate.includes("\0") || candidate.includes(":")) return false;
   const normalized = foldForResolution(candidate);
   if (normalized.startsWith("/")) return false;
+  if (normalized.split("/").includes("..")) return false;
   const resolved = import_path.posix.resolve(SYNTHETIC_ROOT, normalized);
   if (resolved !== SYNTHETIC_ROOT && !resolved.startsWith(SYNTHETIC_ROOT + "/")) {
     return false;
@@ -93070,7 +94504,7 @@ var VaultOperations = class {
     const frontmatter = { ...cache?.frontmatter ?? {} };
     delete frontmatter.position;
     const directTags = (cache?.tags ?? []).filter((tag) => tag).map((tag) => tag.tag);
-    const frontmatterTags = Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((t) => typeof t === "string") : [];
+    const frontmatterTags = Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((t2) => typeof t2 === "string") : [];
     const filteredTags = [...frontmatterTags, ...directTags].filter((tag) => tag).map((tag) => tag.replace(/^#/, "")).filter((value, index2, self2) => self2.indexOf(value) === index2);
     const links = Object.keys(
       this.app.metadataCache.resolvedLinks[file.path] ?? {}
@@ -93653,11 +95087,20 @@ var import_http = require("http");
 var import_http2 = require("http2");
 var import_http22 = require("http2");
 var import_stream = require("stream");
-var import_crypto = __toESM(require("crypto"), 1);
+var import_crypto2 = __toESM(require("crypto"), 1);
 var RequestError = class extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = "RequestError";
+  }
+};
+var validateRequestTarget = (target) => {
+  const backslash = target.indexOf("\\");
+  if (backslash !== -1) {
+    const query = target.indexOf("?");
+    if (query === -1 || backslash < query) {
+      throw new RequestError("Backslash in request path");
+    }
   }
 };
 var toRequestError = (e) => {
@@ -93820,6 +95263,7 @@ var newRequest = (incoming, defaultHostname) => {
       throw new RequestError("Absolute URL for :path is not allowed in HTTP/2");
     }
     try {
+      validateRequestTarget(incomingUrl);
       const url22 = new URL(incomingUrl);
       req[urlKey] = url22.href;
     } catch (e) {
@@ -93840,6 +95284,7 @@ var newRequest = (incoming, defaultHostname) => {
   } else {
     scheme = incoming.socket && incoming.socket.encrypted ? "https" : "http";
   }
+  validateRequestTarget(incomingUrl);
   const url3 = new URL(`${scheme}://${host}${incomingUrl}`);
   if (url3.hostname.length !== host.length && url3.hostname !== host.replace(/:\d+$/, "")) {
     throw new RequestError("Invalid host header");
@@ -93992,7 +95437,7 @@ var buildOutgoingHttpHeaders = (headers) => {
 };
 var X_ALREADY_SENT = "x-hono-already-sent";
 if (typeof global.crypto === "undefined") {
-  global.crypto = import_crypto.default;
+  global.crypto = import_crypto2.default;
 }
 var outgoingEnded = /* @__PURE__ */ Symbol("outgoingEnded");
 var incomingDraining = /* @__PURE__ */ Symbol("incomingDraining");
@@ -94489,7 +95934,7 @@ function internalServerErrorResponse2(id) {
 }
 
 // src/mcpHandler.ts
-var import_crypto4 = require("crypto");
+var import_crypto5 = require("crypto");
 var import_async_hooks = require("async_hooks");
 
 // node_modules/zod/v3/external.js
@@ -94697,8 +96142,8 @@ var ZodParsedType = util.arrayToEnum([
   "set"
 ]);
 var getParsedType3 = (data) => {
-  const t = typeof data;
-  switch (t) {
+  const t2 = typeof data;
+  switch (t2) {
     case "undefined":
       return ZodParsedType.undefined;
     case "string":
@@ -98581,7 +100026,7 @@ function dedent(templ) {
 var import_markdown_patch_23 = __toESM(require_dist3());
 
 // docs/openapi.yaml
-var openapi_default = 'components:\n  responses:\n    TooManyAuthenticationFailures:\n      content:\n        application/json:\n          schema:\n            "$ref": "#/components/schemas/Error"\n      description: "This source has presented too many wrong credentials -- incorrect API keys, or invalid, expired or spent signed URLs -- within the current window, and this request presented another. `Retry-After` says how many seconds remain. Any route the plugin authenticates can answer this way; a request carrying the correct API key or a valid signed URL never does."\n      headers:\n        Retry-After:\n          description: "Seconds until the window ends and wrong credentials are answered `401` again."\n          schema:\n            type: "integer"\n  schemas:\n    Error:\n      properties:\n        errorCode:\n          description: |\n            A 5-digit error code uniquely identifying this particular type of error.\n          example: 40149\n          type: "number"\n        message:\n          description: "Message describing the error."\n          example: "A brief description of the error."\n          type: "string"\n      type: "object"\n    HeadingAddress:\n      description: |\n        A heading address: the path of heading texts from the top level down\n        to the target. Use `null` or `[]` for the document root.\n      oneOf:\n        - items:\n            type: "string"\n          type: "array"\n        - type: "null"\n    HeadingTree:\n      additionalProperties:\n        "$ref": "#/components/schemas/HeadingTree"\n      description: |\n        The document\'s headings nested by containment: each heading\'s text\n        maps to a HeadingTree of its child headings, and a leaf heading maps\n        to `{}`. Nesting carries no heading level \u2014 a level skipped in the\n        source leaves no hole. To target a heading, use the path of keys from\n        the top level down to it as a HeadingAddress.\n        \n        A repeated sibling heading appears once, but its children are not\n        lost: they merge into that one key, because a heading is addressed by\n        its whole path rather than its name. Given `## Log / ### Monday`\n        followed by `## Log / ### Tuesday`, the tree is\n        `{"Log": {"Monday": {}, "Tuesday": {}}}` and both are separately\n        addressable. Only sections that share an entire path are one address,\n        and that address resolves to the first in document order. The tree\n        therefore lists exactly the headings you can target.\n      example:\n        Appendix: {}\n        Overview:\n          Details: {}\n      type: "object"\n    NoteJson:\n      description: "A note\'s content and metadata. `links`, `backlinks`, and `unresolvedLinks` reflect Obsidian\'s metadata cache as it stands when the note is read, and may be incomplete while Obsidian is still indexing the vault after startup. To tell indexing from idle, watch the `metadataCache` event stream (`resolve` fires per file, `resolved` on each drain of the resolver queue) or read `state.metadataCache` from `GET /`, which reports when the plugin last heard either."\n      properties:\n        backlinks:\n          description: "Vault-relative paths of files that link to this file, as Obsidian\'s cache currently has them; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        content:\n          type: "string"\n        frontmatter:\n          type: "object"\n        links:\n          description: "Vault-relative paths of files this file links to, as Obsidian\'s cache currently has them; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        path:\n          type: "string"\n        stat:\n          properties:\n            ctime:\n              type: "number"\n            mtime:\n              type: "number"\n            size:\n              type: "number"\n          required:\n            - "ctime"\n            - "mtime"\n            - "size"\n          type: "object"\n        tags:\n          items:\n            type: "string"\n          type: "array"\n        unresolvedLinks:\n          description: "Link text found in this file that does not resolve to an existing vault file, as Obsidian\'s cache currently has it; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        version:\n          description: "The file\'s version token, computed from the `content` returned beside it: the same value as its `ETag` and its document map\'s `version`. Send it as `If-Match` (quoted or bare) on a write to make the write fail, rather than overwrite a change made in between, if the file has changed."\n          example: "a1b2c3"\n          type: "string"\n      required:\n        - "tags"\n        - "frontmatter"\n        - "stat"\n        - "path"\n        - "content"\n        - "links"\n        - "backlinks"\n        - "unresolvedLinks"\n      type: "object"\n    PatchInstruction:\n      additionalProperties: false\n      description: "A single edit expressed as one operation applied to a scope of a target node. The payload rides in exactly one of `content`, `value`, or `destination`, chosen by what it is. Not every operation\xD7scope\xD7targetType combination is valid; invalid ones are rejected."\n      properties:\n        content:\n          description: "String payload: a heading/block body or label, a new block id for a block `marker` rename (letters, numbers, hyphens, and underscores only), or a new frontmatter key name for a frontmatter `marker` rename. Heading levels are relative to the edited span (a leading `#` becomes a direct child). For heading writes, whitespace is library-owned: leading/trailing blank lines here are ignored, and the engine supplies the blank line that keeps inserted content a separate block \u2014 never add newlines to control spacing. (Block-target `content` is the exception: it is spliced literally for inline edits.) A heading `marker` rename may not contain a line break. Provide exactly one of `content`, `value`, or `destination`."\n          type: "string"\n        createTargetIfMissing:\n          default: false\n          description: "Create the target (heading path, block id, or frontmatter key) if it does not already exist."\n          type: "boolean"\n        destination:\n          additionalProperties: false\n          description: "For a heading move (operation `replace`, scope `parent`): where the section is re-parented. Provide exactly one of `content`, `value`, or `destination`."\n          properties:\n            parent:\n              anyOf:\n                - items:\n                    type: "string"\n                  type: "array"\n              description: "The section\'s new parent heading address, or null/[] for the document root."\n              nullable: true\n            place:\n              anyOf:\n                - enum:\n                    - "first"\n                    - "last"\n                  type: "string"\n                - additionalProperties: false\n                  properties:\n                    before:\n                      anyOf:\n                        - items:\n                            type: "string"\n                          type: "array"\n                      description: "A heading\'s containment path: the ancestor heading texts from the top level down (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root."\n                      nullable: true\n                  required:\n                    - "before"\n                  type: "object"\n                - additionalProperties: false\n                  properties:\n                    after:\n                      anyOf:\n                        - items:\n                            type: "string"\n                          type: "array"\n                      description: "A heading\'s containment path: the ancestor heading texts from the top level down (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root."\n                      nullable: true\n                  required:\n                    - "after"\n                  type: "object"\n              description: "Position among the new parent\'s children: \\"first\\", \\"last\\", or { before } / { after } a sibling heading address."\n          required:\n            - "parent"\n            - "place"\n          type: "object"\n        ifMatch:\n          description: "Optimistic-concurrency token (the `version` from a prior document map). If set and the document has changed since, the patch fails with a precondition error without modifying the file."\n          type: "string"\n        operation:\n          description: "What happens to the scoped span: replace it, insert before (`prepend`) or after (`append`), or `delete` it."\n          enum:\n            - "replace"\n            - "prepend"\n            - "append"\n            - "delete"\n          type: "string"\n        rejectIfContentPreexists:\n          default: false\n          description: "Fail a `prepend`/`append` when the string content already appears in the target span (makes those operations idempotent on retry)."\n          type: "boolean"\n        scope:\n          default: "content"\n          description: "Which part of the target the operation acts on (default `content`). `content`: the node body \u2014 for a heading, its whole subtree below the heading line. `marker`: the label only \u2014 a heading line, a block `^id`, or a frontmatter key (`replace` renames it). `markerAndContent`: the whole node/subtree (`prepend`/`append` insert a sibling). `parent`: a heading\'s place in the tree \u2014 only with operation `replace`, carrying a `destination` (a move)."\n          enum:\n            - "content"\n            - "marker"\n            - "markerAndContent"\n            - "parent"\n          type: "string"\n        target:\n          anyOf:\n            - items:\n                type: "string"\n              type: "array"\n            - type: "string"\n          description: "The node to edit. For a heading: an array of heading texts from the top level down to the target (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root. If a heading is a duplicate of an earlier sibling under the same parent, its address carries an extra non-printable marker suffix appended by the server \u2014 copy that address verbatim from wherever the document\'s heading structure was discovered, never retype or reconstruct it. For a block: the bare block id, without the leading `^` (letters, numbers, hyphens, and underscores only) \u2014 a duplicate block id\'s later occurrence carries the same kind of marker suffix, copied verbatim the same way. For a frontmatter field: the key."\n          nullable: true\n        targetType:\n          description: "The kind of node to edit."\n          enum:\n            - "heading"\n            - "block"\n            - "frontmatter"\n          type: "string"\n        value:\n          description: "Structured JSON payload: a frontmatter value (any JSON \u2014 string, number, boolean, array, object, null; for `prepend`/`append` this merges: list concat, dict merge, string concat), or table rows on a `block` target\'s `content` cell (a 2-D array of strings, one row per entry \u2014 `replace` swaps the body rows, `prepend`/`append` insert before/after the existing ones; each row\'s length must match the table\'s column count). Table cells are content, not table source: a `|` is escaped for you, and a cell containing a line break is rejected, since a row is a single line. Provide exactly one of `content`, `value`, or `destination`."\n        within:\n          description: "Refines a heading target to one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, blockquote, \u2026): 0 is the first block in document order, and a negative index counts from the end (-1 = last). Isolated `^id` lines are not counted, so indices match the rendered blocks. With scope `content`, the edit is a literal splice into that block \u2014 you own the joint, so `append` *continues* the block (e.g. content `\\\\n- item` extends a list) \u2014 and `delete` removes the block. With scope `markerAndContent`, `prepend`/`append` insert a new block immediately before/after it, with library-owned blank-line separators. Heading targets only; cannot be combined with `createTargetIfMissing`."\n          type: "integer"\n      required:\n        - "targetType"\n        - "target"\n        - "operation"\n      type: "object"\n  securitySchemes:\n    apiKeyAuth:\n      description: |\n        Find your API Key in your Obsidian settings\n        in the "Local REST API" section under "Plugins".\n        \n        Failed authentication is throttled. A source that presents a wrong credential -- an incorrect API key, or an invalid, expired or spent signed URL -- ten times within a minute has its further wrong credentials refused with `429` (error code `42901`) and a `Retry-After` header until the minute is up. Requests that carry the correct key or a valid signed URL are never counted or delayed, and neither are requests that present no credential at all; they are answered `401` (or, on the routes that need no authentication, served) exactly as before. The count is kept in memory per source address and does not survive a plugin reload.\n      scheme: "bearer"\n      type: "http"\ninfo:\n  description: |\n    The Obsidian Local REST API with MCP plugin gives you two ways to interact with your Obsidian vault programmatically:\n    \n    - **REST API** \u2014 standard HTTP endpoints for reading and writing notes, searching vault contents, and more. Useful from scripts, applications, or any HTTP client.\n    - **MCP server** \u2014 exposes the same capabilities as structured tools for AI assistants (Claude, Cursor, and other MCP-compatible clients). See the `POST /mcp/` endpoint for connection details.\n    \n    ## Conditional writes\n    \n    Every write to a file accepts an `If-Match` header, so two clients editing the same note cannot silently overwrite each other. Read the file, keep the `ETag` it answers with, and send it back as `If-Match` on the write: if the file has changed in between, the write fails with `412` and nothing is written. `If-None-Match: *` makes a `PUT` create-only. The document map\'s `version` and note JSON\'s `version` are the same token as the `ETag`, and every write that changes a file answers with its new one.\n    \n    ## Testing with this interface\n    \n    Select any operation in the sidebar, then open the **Try It** tab to send a live request to your running Obsidian instance.\n    \n    **Authentication** \u2014 all requests require a Bearer token. In the **Try It** panel, expand the **Security** section and paste the API key shown in Obsidian under **Settings \u2192 Local REST API with MCP**. Failed authentication is throttled: ten wrong keys from one source within a minute and further wrong keys are refused with `429` until the minute is up, so if you paste the wrong key, correct it rather than retrying. Requests with the correct key are never delayed.\n    \n    **Certificate warning** \u2014 the plugin generates its own certificate authority on first run and serves a TLS certificate signed by it. Most browsers will block requests to an untrusted certificate, so you may need to download the certificate authority from `/obsidian-local-rest-api.crt` and add it as a trusted authority in your OS or browser settings before requests will go through. The steps vary by environment \u2014 search for "trust self-signed certificate" plus your OS or browser name if you\'re unsure. If that proves too cumbersome, you can enable the insecure HTTP server in your plugin settings instead and select "HTTP (insecure mode)" from the **Try It** section.\n  title: "Local REST API for Obsidian"\n  version: "1.0"\nopenapi: "3.2.0"\npaths:\n  /:\n    get:\n      description: |\n        Returns basic details about the server as well as your authentication status.\n        \n        This is the only API request that does *not* require authentication. An authenticated request additionally receives `certificateInfo`, `apiExtensions`, and `state`.\n        \n        A request that sends an API key still has that key checked: `authenticated` reports whether it was correct, and a wrong one counts towards the failed-authentication throttle like a wrong key anywhere else, so once a source is throttled this route answers `429` to wrong keys too. A request with no key at all is not counted and always answers `200` with `authenticated: false`.\n        \n        ## State\n        \n        `state` carries observations, by namespace, that a client reads to decide whether to proceed. The server attaches no verdict: it reports what it has heard and when, and the client applies its own tolerance.\n        \n        `state.metadataCache` is the plugin\'s own namespace. It answers the question issue #327 raised: a note\'s `links`, `backlinks`, and `unresolvedLinks` come from Obsidian\'s vault-wide link graph, and while Obsidian is still indexing after startup they can be incomplete with no sign in the note itself. Obsidian gives no documented signal for the end of that indexing, so instead of a `ready` flag the plugin reports when it started listening, when it last heard the cache\'s `resolved` event, and when it last heard any indexing activity. Indexing in progress looks like recent activity; done looks like silence. A client that would rather not poll can watch the `metadataCache` event stream, where `resolve` fires per file and `resolved` on each drain.\n        \n        Every other key of `state` is an extension plugin\'s id, holding whatever that extension publishes through the extension API\'s `addState`, or `null` when its state could not be read within the budget set in the plugin\'s advanced settings. An extension that documents its state has it listed under `state` in this specification, served from `/openapi.yaml`.\n        \n        The same document is available to MCP clients as the `obsidian://local-rest-api/status` resource.\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                properties:\n                  apiExtensions:\n                    description: "Authenticated requests only. Every plugin registered with the extension API: its manifest, plus the routes and MCP tools it has added."\n                    items:\n                      properties:\n                        id:\n                          type: "string"\n                        mcpTools:\n                          items:\n                            type: "string"\n                          type: "array"\n                        name:\n                          type: "string"\n                        routes:\n                          items:\n                            properties:\n                              authenticated:\n                                description: "Whether the route requires the API key."\n                                type: "boolean"\n                              path:\n                                type: "string"\n                            required:\n                              - "path"\n                              - "authenticated"\n                            type: "object"\n                          type: "array"\n                        version:\n                          type: "string"\n                      required:\n                        - "id"\n                        - "name"\n                        - "version"\n                        - "routes"\n                        - "mcpTools"\n                      type: "object"\n                    type: "array"\n                  authenticated:\n                    description: "Is your current request authenticated?"\n                    type: "boolean"\n                  certificateInfo:\n                    description: "Authenticated requests only. Facts about the certificate the HTTPS server presents."\n                    properties:\n                      regenerateReason:\n                        description: "Why regeneration is recommended, or null when it is not. `ca-used-as-leaf` means the installation still serves a single self-signed certificate generated before the plugin began issuing a separate certificate authority."\n                        type:\n                          - "string"\n                          - "null"\n                      regenerateRecommended:\n                        description: "Whether the certificate material predates a standard the plugin now follows and should be regenerated from the settings tab."\n                        type: "boolean"\n                      validityDays:\n                        description: "Days until the certificate expires."\n                        type: "number"\n                    required:\n                      - "validityDays"\n                      - "regenerateRecommended"\n                      - "regenerateReason"\n                    type: "object"\n                  service:\n                    description: "\'Obsidian Local REST API\'"\n                    type: "string"\n                  state:\n                    additionalProperties:\n                      description: "An extension plugin\'s state, under its plugin id, or null when it could not be read."\n                      type:\n                        - "object"\n                        - "null"\n                    description: "Authenticated requests only. Observations, by namespace, that a client reads to decide whether to proceed; the server attaches no verdict. `metadataCache` is the plugin\'s own. Every other key is an extension plugin\'s id and holds whatever that extension chose to publish, or null when its state could not be read in time (the budget is a plugin setting, 100 ms by default). An extension that documents its state appears here as a named property of this object."\n                    properties:\n                      metadataCache:\n                        description: "What the plugin has heard from Obsidian\'s metadata cache since it loaded. Obsidian gives no documented signal for the end of startup link resolution, so these are timestamps rather than a `ready` flag: indexing in progress looks like recent activity, and done looks like silence. A plugin enabled into an already-indexed vault hears nothing at all, which is why `listeningSince` is reported alongside. A client\'s rule might be: wait while `lastResolvedAt` is null and `listeningSince` is recent, or while `lastActivityAt` is recent."\n                        properties:\n                          lastActivityAt:\n                            description: "When the plugin last heard any indexing activity from the metadata cache (`changed`, `resolve`, or `resolved`), or null if none since `listeningSince`."\n                            format: "date-time"\n                            type:\n                              - "string"\n                              - "null"\n                          lastResolvedAt:\n                            description: "When the plugin last heard the metadata cache\'s `resolved` event, which Obsidian fires each time its link resolver queue drains, or null if it has not since `listeningSince`."\n                            format: "date-time"\n                            type:\n                              - "string"\n                              - "null"\n                          listeningSince:\n                            description: "When the plugin attached its listeners, which is when it loaded. The other two fields describe the window starting here."\n                            format: "date-time"\n                            type: "string"\n                        required:\n                          - "listeningSince"\n                          - "lastResolvedAt"\n                          - "lastActivityAt"\n                        type: "object"\n                    required:\n                      - "metadataCache"\n                    type: "object"\n                  status:\n                    description: "\'OK\'"\n                    type: "string"\n                  versions:\n                    properties:\n                      obsidian:\n                        description: "Obsidian plugin API version"\n                        type: "string"\n                      self:\n                        description: "Plugin version."\n                        type: "string"\n                    type: "object"\n                required:\n                  - "status"\n                  - "versions"\n                  - "service"\n                  - "authenticated"\n                type: "object"\n          description: "Success"\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Returns basic details about the server.\n      tags:\n        - "System"\n  /active/:\n    delete:\n      parameters:\n        - description: |\n            If "true", the file is permanently deleted instead of being moved to trash. Defaults to "false", which moves the file to trash following the user\'s Obsidian "Deleted files" preference (either the ".trash" folder or the system trash).\n          in: "query"\n          name: "permanent"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "File does not exist."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Deletes the currently-active file in Obsidian.\n      tags:\n        - "Active File"\n    get:\n      description: |\n        Returns the content of the currently active file in Obsidian.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        # Retrieving Document Metadata\n        \n        ## Metadata\n        \n        If you specify the header `Accept: application/vnd.olrapi.note+json`, will return a JSON representation of your note including parsed tag and frontmatter data as well as filesystem metadata.\n        \n        ## Document Map\n        \n        If you specify the header `Accept: application/vnd.olrapi.document-map+json`, will return a JSON object outlining what PATCH targets exist. See "responses" below for details.\n        \n        ## Rendered HTML\n        \n        If you specify the header `Accept: text/html`, will return the note rendered to HTML using Obsidian\'s own Markdown renderer \u2014 the same rendering used in Obsidian\'s preview mode, including embeds, callouts, and other Obsidian-flavored Markdown extensions. If `Target-Type`/`Target` are specified with `heading` or `block`, only that section is rendered. `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error, since frontmatter has no HTML rendering.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            For a URL-path-targeted read: which part of the target to return\n            (default `content`), mirroring PATCH\'s scopes with a round-trip\n            guarantee \u2014 what a scope returns is exactly what a `replace` at that\n            scope consumes.\n            \n            - `content` (default): the node\'s body \u2014 a heading\'s body with its\n              levels made relative to the target, a block\'s text, a frontmatter\n              value.\n            - `marker`: the label \u2014 a heading\'s raw text (no `#`s, and without the\n              duplicate-marker suffix its map key may carry), a block\'s bare id, a\n              frontmatter key.\n            - `markerAndContent`: the whole node \u2014 a heading\'s subtree with its own\n              line as `# Title` (levels relative to its parent), a block\'s full\n              span including its `^id`, or a frontmatter entry as a `{key: value}`\n              JSON object.\n            \n            `parent` places a section but carries no readable value, and returns\n            `400 InvalidTargetScopeHeader`. Only meaningful when the URL path\n            addresses a sub-part of the note.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              description: "Returned when the URL path targets a frontmatter field (`.../frontmatter/fieldName`); the JSON value of that field."\n              schema: {}\n            "application/vnd.olrapi.document-map+json":\n              schema:\n                description: |\n                  The document map. To receive the deprecated 1.x shape \u2014 heading paths as\n                  `::`-joined strings, block ids prefixed with `^`, and no `version` \u2014\n                  send `Markdown-Patch-Version: 1`.\n                properties:\n                  blocks:\n                    description: "Block reference ids, bare (no leading `^`), in document order."\n                    example:\n                      - "blockref1"\n                      - "anotherBlockRef"\n                    items:\n                      type: "string"\n                    type: "array"\n                  frontmatterFields:\n                    example:\n                      - "title"\n                      - "tags"\n                      - "dateCreated"\n                    items:\n                      type: "string"\n                    type: "array"\n                  headings:\n                    "$ref": "#/components/schemas/HeadingTree"\n                  version:\n                    description: "Content-hash token for the file, the same value as its `ETag`; pass it back as a PATCH `ifMatch`, or as `If-Match` on any write, to make the write conditional on the file being unchanged."\n                    example: "a1b2c3"\n                    type: "string"\n                type: "object"\n            "application/vnd.olrapi.note+json":\n              schema:\n                "$ref": "#/components/schemas/NoteJson"\n            text/html:\n              description: |\n                Returned when `Accept: text/html` is specified. The note (or, if `Target-Type`/`Target` are specified with `heading` or `block`, just that section) rendered to HTML via Obsidian\'s Markdown renderer (embeds, callouts, etc. included). `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error.\n              schema:\n                example: |\n                  <h1>This is my document</h1>\n                  <p>something else here</p>\n                type: "string"\n            text/markdown:\n              schema:\n                example: |\n                  # This is my document\n                  \n                  something else here\n                type: "string"\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version, as a strong entity tag -- the same token as the document map\'s `version` and note JSON\'s `version`. Send it as `If-Match` on a write to make that write fail, rather than overwrite a change made in between, if the file has changed. Sent with the file itself, a section of it, and the document map, all of which depend only on the file\'s bytes; a matching `If-None-Match` on those reads is answered `304 Not Modified`. Not sent as this token with `Accept: text/html` or note JSON, which also depend on other files (embeds, backlinks) -- read note JSON\'s `version` field instead."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            The `Markdown-Patch-Version` header was invalid (not `1` or `2`), the deprecated `Target-Type`/`Target` headers were invalid, the `Target-Scope` header was not a readable scope (`content`, `marker`, `markerAndContent`), or a frontmatter target was combined with `Accept: text/html` (frontmatter has no HTML rendering).\n        "404":\n          description: "File or target section does not exist"\n      summary: |\n        Return the content of the active file open in Obsidian.\n      tags:\n        - "Active File"\n    patch:\n      description: |\n        Modifies the currently-open note with a single structured instruction: an operation applied to a scope of a target \u2014 a heading, block reference, or frontmatter field within that document.\n        \n        Edit a document with a single structured instruction \u2014 an **operation** applied to a **scope** of a **target** node (a heading, block reference, or frontmatter field). By default the whole instruction travels as a JSON request body; [raw-content mode](#raw-content-mode-templating-friendly) instead carries the instruction\'s fields in URL path elements/headers with the raw payload as the body.\n        \n        > **Migrating from the header-driven format?** See [Deprecated: the 1.x header-driven format](#deprecated-the-1x-header-driven-format) at the end.\n        \n        # The algebra\n        \n        - **operation** \u2014 `replace`, `prepend`, `append`, or `delete`.\n        - **scope** (optional, default `content`):\n          - `content` \u2014 the node\'s body. For a heading, that\'s its whole subtree *below* the heading line.\n          - `marker` \u2014 the label only: a heading line, a block `^id`, or a frontmatter key. `replace` renames it.\n          - `markerAndContent` \u2014 the marker *and* the body together: for a heading, its heading line plus everything beneath it. Unlike `content`, the heading line is inside the edited span, so a `replace` here rewrites the heading itself. `prepend`/`append` insert a *sibling* before/after it.\n          - `parent` \u2014 a heading\'s place in the tree. Valid only with `replace`, and carries a `destination` (a **move**).\n        - **target** \u2014 for a heading, an array of heading texts from the top level down (`["Overview","Details"]`), or `null`/`[]` for the document root; for a block, the bare id without `^`; for a frontmatter field, the key.\n        - **within** (optional, heading targets only) \u2014 a positional refinement: an index picking one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, \u2026), 0-based in document order, negative counting from the end (`-1` = last; isolated `^id` lines are not counted). The instruction then edits *that block*: with `content` scope, `replace`/`prepend`/`append` splice literally into it \u2014 you own the joint, so `append` with `\\n- item` *continues* a list \u2014 and `delete` removes it; with `markerAndContent` scope, `prepend`/`append` insert a new block immediately before/after it. Not combinable with `createTargetIfMissing`.\n        - **payload** \u2014 carried in exactly one field, chosen by what it is:\n          - `content` \u2014 a markdown/text string (heading & block bodies/labels, or a frontmatter key rename).\n          - `value` \u2014 arbitrary JSON (frontmatter values).\n          - `destination` \u2014 where a moved heading lands.\n        \n        Not every combination is meaningful; invalid ones are rejected with a `400`.\n        \n        **Relative heading levels.** Heading `#`-counts inside a `content` string are *relative* to the edited span, so you never count `#`s: under `content` scope a leading `#` becomes a direct child of the target; under `markerAndContent` (or a sibling insert) it lands at the target\'s own level. Nesting inside your content is preserved as you wrote it \u2014 replacing a `##` section with `# New\\n\\n## Child` yields `## New` and `### Child`. A level rebased past `######` (h6) is still written, but the response carries a `heading-depth-overflow` entry in the `Markdown-Patch-Warnings` header \u2014 percent-encoded JSON, since a warning message embeds document text verbatim and header values must be ASCII; run it through `decodeURIComponent` before parsing.\n        \n        > **Note:** because the heading line is part of the `markerAndContent` span, a `replace` whose content has *no* heading removes it \u2014 the section is dissolved into a plain paragraph. Include a leading `#` (at any depth; it is rebased for you) to keep it a heading.\n        \n        # How to Use & Examples\n        \n        All of the below examples assume you have a document that looks like this:\n        \n        ```markdown\n        ---\n        alpha: 1\n        beta: test\n        delta:\n        zeta: 1\n        yotta: 1\n        gamma:\n        - one\n        - two\n        ---\n        \n        # Heading 1\n        \n        This is the content for heading one\n        \n        Also references some [[#^484ef2]]\n        \n        ## Subheading 1:1\n        Content for Subheading 1:1\n        \n        ### Subsubheading 1:1:1\n        \n        ### Subsubheading 1:1:2\n        \n        Testing how block references work for a table.[[#^2c7cfa]]\n        Some content for Subsubheading 1:1:2\n        \n        More random text.\n        \n        ^2d9b4a\n        \n        ## Subheading 1:2\n        \n        Content for Subheading 1:2.\n        \n        some content with a block reference ^484ef2\n        \n        ## Subheading 1:3\n        | City         | Population |\n        | ------------ | ---------- |\n        | Seattle, WA  | 8          |\n        | Portland, OR | 4          |\n        \n        ^2c7cfa\n        ```\n        \n        ## Append, prepend, or replace content below a heading\n        \n        To append the content "Hello" below "Subsubheading 1:1:1" under "Heading 1":\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1", "Subsubheading 1:1:1"],\n          "operation": "append",\n          "content": "Hello"\n        }\n        ```\n        \n        `prepend` and `replace` work the same way, with different results. Because `target` is an array, a heading whose text contains `::` needs no escaping.\n        \n        > **Note:** the heading line itself is not part of the `content` scope. When you `replace` a heading\'s content, supply only the body \u2014 do not include the heading line, or it will be duplicated. To rename the heading, see below.\n        \n        ## Renaming a heading\n        \n        Give the new text. That\'s all \u2014 no `#` characters, and nothing to look up:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1"],\n          "operation": "replace",\n          "scope": "marker",\n          "content": "New Name"\n        }\n        ```\n        \n        `marker` scope addresses the label rather than the line, so the heading keeps whatever level it had and the body underneath is untouched. You never need to know the heading\'s depth to rename it.\n        \n        > **Do not include `#` characters here.** They are not stripped \u2014 they become part of the heading text, so `"## New Name"` renames the heading to `## New Name` and renders as `## ## New Name`. (This is the reverse of the deprecated 1.x format, where the `#`s were required. If you are migrating, drop them.)\n        \n        The same instruction shape renames a block id (`targetType: "block"`, new id without `^`) or a frontmatter key (`targetType: "frontmatter"`, new key name in `content`).\n        \n        ## Whitespace is library-owned\n        \n        Your `content` crosses the API in trimmed, canonical form: leading and trailing blank lines are stripped, and a non-empty write always ends with exactly one newline. `"X"`, `"X\\n"`, `"\\nX\\n"`, and `"X\\n\\n"` all produce the same document \u2014 newlines at the edges of your content are not a channel for controlling layout, so there is nothing to get wrong.\n        \n        Blank-line separators are the API\'s job. At any joint where your content faces body text, the engine supplies the blank line that keeps it a separate block. Given a document containing:\n        \n        ```markdown\n        # One\n        \n        body of one\n        ```\n        \n        - `append` becomes a new block after the body \u2192 `# One\\n\\nbody of one\\n\\nX\\n`\n        - `prepend` becomes a new block before the body \u2192 `# One\\n\\nX\\n\\nbody of one\\n`\n        - `replace` swaps the body \u2192 `# One\\n\\nX\\n`\n        \n        Where no separator is owed, none is added \u2014 a heading line is self-delimiting, and existing blank lines, gaps between sections, and document edges are preserved rather than rewritten:\n        \n        - The blank line between a heading and its body is kept in place: `replace` swaps the body beneath it and `prepend` inserts below it. A document written flush (`# One\\nbody of one\\n`) keeps its flush style \u2014 `replace` gives `# One\\nX\\n` \u2014 and replacing a body with its own text is byte-identity in either style.\n        - Writing into an empty section lands flush under its heading (`# E\\nX\\n`), with the section\'s existing trailing gap serving as the separator below.\n        \n        One consequence worth knowing: a `content`-scope `append`/`prepend` always begins a new block \u2014 it can never continue an existing paragraph or list. To edit inline within an existing block, address the block itself, which puts you on the literal-splice path where content lands exactly as given and you own the joint. Two ways to do that: target the block via its reference (`^id`) if it has one, or add `within: <index>` to a heading instruction to pick one of the section\'s body blocks by position \u2014 no `^id` required. For example, to extend the last list of a section:\n        \n        ```json\n        { "targetType": "heading", "target": ["Log"], "within": -1, "operation": "append", "content": "\\n- new item" }\n        ```\n        \n        Because a `within` edit is literal, the leading `\\n` is yours to write \u2014 without it the text continues the block\'s last line. Indices are positional, so read the document map or section first, and pair the edit with `ifMatch` from that read so a concurrent change fails the patch rather than landing on the wrong block.\n        \n        ## Append, prepend, or replace content of a block reference\n        \n        To append "Hello" below the block referenced by `2d9b4a`:\n        \n        ```json\n        { "targetType": "block", "target": "2d9b4a", "operation": "append", "content": "Hello" }\n        ```\n        \n        ## Append, prepend, or replace table rows via a block reference\n        \n        To add a new city/population pair to the table referenced by `2c7cfa`, pass the row(s) as a 2-D JSON array in `value`:\n        \n        ```json\n        { "targetType": "block", "target": "2c7cfa", "operation": "append", "value": [["Chicago, IL", "16"]] }\n        ```\n        \n        `prepend` puts the new row first (right below the heading row); `replace` swaps all body rows for the ones you supply. Each row must have exactly as many cells as the table has columns; a mismatched row, or targeting a block that isn\'t a table, is rejected.\n        \n        Cells are content, not table source, so you don\'t format them: a `|` in a cell is escaped for you and stays in the cell it belongs to. A cell containing a line break is rejected, since a table row is a single line \u2014 if you need a visual break inside a cell, send `<br>` yourself.\n        \n        ## Setting a frontmatter field\n        \n        Frontmatter values are JSON, so they ride in `value` (not `content`). To set `alpha` to `2`:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "alpha", "operation": "replace", "value": 2 }\n        ```\n        \n        Add `"createTargetIfMissing": true` to create a field that might not exist yet. For `append`/`prepend`, `value` is merged into the existing value (list concat, dict merge, string concat).\n        \n        ## Adding and removing tags\n        \n        Obsidian stores frontmatter tags in the `tags` field. To add `project/active`, merging into the list and creating it if absent:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "append", "value": ["project/active"], "createTargetIfMissing": true }\n        ```\n        \n        There is no direct "remove item" operation. To remove a tag, read the current list (GET, or `vault_read` in the MCP API), filter it client-side, and replace the whole field:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "replace", "value": ["remaining-tag-1", "remaining-tag-2"] }\n        ```\n        \n        ## Moving a heading section\n        \n        `scope: "parent"` with `operation: "replace"` re-parents (and re-levels) a section. To move "Details" under "Appendix" as its last child:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Overview", "Details"],\n          "operation": "replace",\n          "scope": "parent",\n          "destination": { "parent": ["Appendix"], "place": "last" }\n        }\n        ```\n        \n        `place` may be `"first"`, `"last"`, `{ "before": <heading path> }`, or `{ "after": <heading path> }`. Use `"parent": null` to move to the document root.\n        \n        ## Deleting\n        \n        `operation: "delete"` empties the `content` scope, removes the whole subtree (`markerAndContent`), or dissolves just the heading line (`marker`):\n        \n        ```json\n        { "targetType": "heading", "target": ["Heading 1", "Subheading 1:2"], "operation": "delete", "scope": "markerAndContent" }\n        ```\n        \n        ## Optimistic concurrency\n        \n        Pass `ifMatch` with the `version` token from a document map (see below). If the file changed since, the patch fails with `412` and the file is untouched \u2014 refetch and retry.\n        \n        The `If-Match` and `If-None-Match` headers work here too, in every mode, exactly as on the other writes: `If-Match` takes the same token (the `ETag` from a `GET` of the file, quoted or bare), a list of them, or `*`. When a JSON instruction carries `ifMatch` and the request also sends `If-Match`, both must hold. A successful patch answers with the patched file\'s version in `ETag`, ready for the next conditional edit.\n        \n        ## Identifying patch targets in a file\n        \n        Issue a GET request to `/vault/{path}` with an `Accept` header of `application/vnd.olrapi.document-map+json` to get the headings, block references, and frontmatter fields present in the file (and its `version` token). If a heading has a duplicate sibling (same text, same parent) or a block reference ID repeats, only the first occurrence keeps its plain-text/id key \u2014 each later occurrence\'s key carries a non-printable marker suffix; copy it verbatim from the map into `target` rather than typing it by hand. See "Targeting a Sub-part of your Document" for details.\n        \n        # Raw-content mode (templating-friendly)\n        \n        Putting the whole instruction in a JSON body has one sharp edge: the `content` string must be JSON-escaped, which tools that *template* markdown into an HTTP body (Shortcuts, Tasker, curl with `--data` from a template) often cannot do reliably. Raw-content mode removes that requirement: the instruction\'s fields travel **outside** the body, and the body is the raw payload \u2014 no JSON escaping required.\n        \n        The target can ride in either of two places (never both \u2014 that\'s a `422`):\n        \n        - **URL path elements**, exactly as GET/PUT/POST use them: `PATCH /vault/note.md/heading/A/B`. No version header needed.\n        - **`Target-Type` / `Target` headers**, together with an explicit `Markdown-Patch-Version: 2`. The `Target` encoding is type-dependent, mirroring the instruction\'s `target` field: a heading Target is **JSON, percent-encoded** \u2014 `["A","B"]` sent as `%5B%22A%22%2C%22B%22%5D`, or `null` for the document root \u2014 while block and frontmatter Targets are the plain id/key (percent-encoded if non-ASCII). Because `Target` headers on a PATCH are ambiguous with the deprecated 1.x format, omitting the version header fails loudly with `400 PatchHeaderTargetingRequiresExplicitVersion` rather than guessing.\n        \n        The remaining fields map to headers: `Operation` (required), `Target-Scope` (all four scopes, including `parent`), `Within` (the instruction\'s `within` index as a plain integer, e.g. `-1` \u2014 splice into one of the section\'s body blocks instead of adding a new one), `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, `If-Match` (a precondition on the file, as on every write: the document-map `version` token, bare or ETag-quoted), and `Destination` (a move\'s destination object as percent-encoded JSON). The 1.x-only `Target-Delimiter` and `Trim-Target-Whitespace` headers are rejected.\n        \n        The body is the payload carrier, chosen by its content type:\n        \n        | Body | Instruction field |\n        | --- | --- |\n        | `text/markdown` (any `text/*`) | `content` |\n        | `application/json` | `value` |\n        | *(no body)* | none \u2014 a `delete`, or a move via `Destination` |\n        \n        An empty body deliberately maps to *no* carrier: a `replace` with an accidentally-empty template fails as a missing carrier instead of clearing the section. To clear content on purpose, use an instruction body with `"content": ""`.\n        \n        ```sh\n        # Append a templated line under a heading \u2014 no JSON escaping anywhere\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # Extend the section\'s last list *in place* (not a new block below it):\n        # Within picks the block, and the leading newline in the body makes the\n        # spliced text a new item of that list\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Within: -1" \\\n          -H "Content-Type: text/markdown" \\\n          --data $\'\\n- \'"$TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # The same edit with header targeting (note the explicit version and JSON Target)\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Markdown-Patch-Version: 2" \\\n          -H "Target-Type: heading" \\\n          -H "Target: %5B%22Log%22%5D" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md"\n        ```\n        \n        Everything downstream is identical to instruction mode: the same validation, the same warnings header, the same error mapping. A raw-mode request may also send `application/vnd.olrapi.patch-instruction+json` \u2014 but only as a *whole-instruction body* with no targeting elsewhere; combining it with URL or header targeting is a `422 ConflictingTargetSpecification`.\n        \n        > **Note:** on `/active/` endpoints, a URL suffix (e.g. `/active/heading/Log`) previously had no effect on PATCH \u2014 it was ignored and the whole file was patched. It now targets the addressed section, matching PUT/POST.\n        \n        # Deprecated: the 1.x header-driven format\n        \n        The earlier PATCH format spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, and `Trim-Target-Whitespace` headers, with the payload in a `text/markdown` (or JSON-string) body. **It is deprecated and will be removed in 6.0.** Requests that use it still work, but every response carries a `Deprecation: true; sunset-version="6.0"` header.\n        \n        The JSON-instruction format described above is the default. To use the deprecated format, send `Markdown-Patch-Version: 1`; the header also selects the 1.x document map (`::`-joined heading paths, no `version`) on GET. Without any version header, a non-object body with no targeting is rejected with `400 InvalidPatchInstruction`, and `Target-Type`/`Target` headers are rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 those same header names are also raw-content mode\'s (with different `Target` encoding), so the request must explicitly pick `1` or `2`. To upgrade, drop the version header and either move each 1.x header into the JSON body as below, or switch to [raw-content mode](#raw-content-mode-templating-friendly) and keep your body as-is:\n        \n        | 1.x header | Instruction field |\n        | --- | --- |\n        | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n        | `Target-Type: heading` | `"targetType": "heading"` |\n        | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` (a real array \u2014 no delimiter) |\n        | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n        | body (`text/markdown`) | `"content": "..."` |\n        | body (`application/json` value) | `"value": <json>` |\n        | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n        | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n        | `Trim-Target-Whitespace` | *(dropped; the engine owns boundary whitespace)* |\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            Raw-content mode: the type of node the instruction targets (`heading`,\n            `block`, or `frontmatter`). Must be used together with the `Target`\n            header and an explicit `Markdown-Patch-Version: 2`; alternatively, put\n            the target in the URL path (`.../heading/A/B`) and omit both headers.\n            Supplying both is rejected with `422 ConflictingTargetSpecification`.\n          in: "header"\n          name: "Target-Type"\n          required: false\n          schema:\n            enum:\n              - "heading"\n              - "block"\n              - "frontmatter"\n            type: "string"\n        - description: |\n            Raw-content mode: the node the instruction targets. The encoding is\n            type-dependent, mirroring the instruction\'s `target` field. For a\n            `heading`, the value is JSON \u2014 an array of heading texts from the top\n            level down, or `null` for the document root \u2014 then percent-encoded:\n            `["A","B"]` is sent as `%5B%22A%22%2C%22B%22%5D`. For a `block` or\n            `frontmatter` target, the value is the plain id/key, percent-encoded if\n            it contains non-ASCII characters. A heading value that does not decode\n            to JSON (e.g. a bare 1.x-style `A::B` path) is rejected with\n            `400 InvalidTargetHeader`.\n          in: "header"\n          name: "Target"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `within` \u2014 a single integer (e.g.\n            `-1`) refining a heading target to one of the section\'s direct-body\n            top-level blocks (0-based document order, negative counting from the\n            end; isolated `^id` lines are not counted). With the default `content`\n            scope the body is spliced literally into that block \u2014 an `append`\n            *continues* it \u2014 and a bodiless `delete` removes it; with\n            `Target-Scope: markerAndContent`, `prepend`/`append` insert the body as\n            a new block beside it. Heading targets only; cannot be combined with\n            `Create-Target-If-Missing`.\n          in: "header"\n          name: "Within"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s operation. Required whenever the\n            target rides in the URL path or the `Target-Type`/`Target` headers.\n          in: "header"\n          name: "Operation"\n          required: false\n          schema:\n            enum:\n              - "replace"\n              - "prepend"\n              - "append"\n              - "delete"\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `scope` \u2014 `content` (default),\n            `marker`, `markerAndContent`, or `parent` (a move; carries its\n            destination in the `Destination` header). See the instruction-body\n            documentation for what each scope addresses.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n              - "parent"\n            type: "string"\n        - description: |\n            Raw-content mode: where a moved heading lands (`Target-Scope: parent`).\n            The instruction\'s `destination` object as JSON, then percent-encoded:\n            `{"parent":["Appendix"],"place":"last"}` is sent as\n            `%7B%22parent%22%3A%5B%22Appendix%22%5D%2C%22place%22%3A%22last%22%7D`.\n            A move carries no body.\n          in: "header"\n          name: "Destination"\n          required: false\n          schema:\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              addTag:\n                summary: "Add a tag (merge into the tags list, creating it if absent)"\n                value:\n                  createTargetIfMissing: true\n                  operation: "append"\n                  target: "tags"\n                  targetType: "frontmatter"\n                  value:\n                    - "project/active"\n              appendToBlock:\n                summary: "Append text to a block addressed by its reference id"\n                value:\n                  content: "More detail for this block."\n                  operation: "append"\n                  target: "2c7cfa"\n                  targetType: "block"\n              appendUnderHeading:\n                summary: "Append text below a heading"\n                value:\n                  content: "Hello"\n                  operation: "append"\n                  target:\n                    - "Heading 1"\n                    - "Subheading 1:1:1"\n                  targetType: "heading"\n              continueList:\n                summary: "Continue an existing list in place (within: positional block edit)"\n                value:\n                  content: "\\n- new item"\n                  operation: "append"\n                  target:\n                    - "Log"\n                  targetType: "heading"\n                  within: -1\n              moveSection:\n                summary: "Move a heading section under a new parent"\n                value:\n                  destination:\n                    parent:\n                      - "Appendix"\n                    place: "last"\n                  operation: "replace"\n                  scope: "parent"\n                  target:\n                    - "Overview"\n                    - "Details"\n                  targetType: "heading"\n              setFrontmatter:\n                summary: "Set a frontmatter field to a JSON value"\n                value:\n                  operation: "replace"\n                  target: "alpha"\n                  targetType: "frontmatter"\n                  value: 2\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          "application/vnd.olrapi.patch-instruction+json":\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          text/markdown:\n            schema:\n              example: |\n                - A raw markdown line: no JSON escaping needed.\n              type: "string"\n        description: |\n          Instruction mode: a single patch instruction as JSON (`application/json`, or\n          `application/vnd.olrapi.patch-instruction+json` to declare it explicitly).\n          Raw-content mode: the raw payload \u2014 a `text/markdown` body is the instruction\'s\n          `content` carrier, an `application/json` body its `value` carrier, and no body at\n          all carries nothing (a delete, or a move via the `Destination` header). An empty\n          raw-mode body never clears content: a `replace` without a payload is rejected as a\n          missing carrier, so an accidentally-empty template cannot wipe a section (use an\n          instruction body with `"content": ""` to clear deliberately).\n        required: false\n      responses:\n        "200":\n          description: "Success. The body is the patched document. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the patch produced warnings: a percent-encoded JSON array of `{ code, message }` objects (percent-encoded because a warning message embeds document text verbatim, which may contain non-ASCII characters that are not valid in a raw header value). Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request; the instruction was malformed, the operation\xD7scope\xD7targetType combination is not part of the algebra, the `Markdown-Patch-Version` header was invalid, an instruction-mode request had a non-object body, or a raw-content-mode header could not be decoded (a heading `Target` that is not percent-encoded JSON, a malformed `Destination`, an unsupported body content type). Header-based targeting without an explicit `Markdown-Patch-Version` returns `PatchHeaderTargetingRequiresExplicitVersion` here. See response message for details."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The file, or the addressed target within it, does not exist (and `createTargetIfMissing` was not set)."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`rejectIfContentPreexists` was set and the content already appears in the target span."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header, or the JSON instruction\'s own `ifMatch` field, did not hold against the file as it is now. The file was not modified; the message names its current version."\n        "422":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Conflicting target specifications: more than one of URL path elements, `Target-Type`/`Target` headers, and an `application/vnd.olrapi.patch-instruction+json` instruction body was supplied."\n      summary: |\n        Partially update content in the currently open note.\n      tags:\n        - "Active File"\n    post:\n      description: |\n        Appends content to the end of the currently-open note.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the content is appended within that section and the full updated file content is returned with a `200` status. Without a target, the content is appended to the end of the file and a `204` status is returned.\n        \n        If you need `prepend` or `replace` operations, use `PATCH` instead.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content you would like to append."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; content appended to the targeted section (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; content appended to end of file."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request"\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Append content to the active file open in Obsidian.\n      tags:\n        - "Active File"\n    put:\n      description: |\n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the target section is replaced with the request body and the full updated file content is returned with a `200` status. If the target does not exist it will be created. Without a target, the entire file is replaced and a `204` status is returned.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          "*/*":\n            schema:\n              type: "string"\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content of the file you would like to upload."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; targeted section replaced (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; entire file replaced."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Incoming file could not be processed.  Make sure you have specified a reasonable file name, and make sure you have set a reasonable \'Content-Type\' header; if you are uploading a note, \'text/markdown\' is likely the right choice.\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Update the content of the active file open in Obsidian.\n      tags:\n        - "Active File"\n  /commands/:\n    get:\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                commands:\n                  - id: "global-search:open"\n                    name: "Search: Search in all files"\n                  - id: "graph:open"\n                    name: "Graph view: Open graph view"\n              schema:\n                properties:\n                  commands:\n                    items:\n                      properties:\n                        id:\n                          type: "string"\n                        name:\n                          type: "string"\n                      type: "object"\n                    type: "array"\n                type: "object"\n          description: "A list of available commands."\n      summary: |\n        Get a list of available commands.\n      tags:\n        - "Commands"\n  "/commands/{commandId}/":\n    post:\n      parameters:\n        - description: "The id of the command to execute"\n          in: "path"\n          name: "commandId"\n          required: true\n          schema:\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The command you specified does not exist."\n      summary: |\n        Execute a command.\n      tags:\n        - "Commands"\n  "/events/{emitter}/{event}/":\n    parameters:\n      - description: "The Obsidian object whose event to follow (`vault`, `metadataCache`, `workspace`), or the plugin id of an extension that registered events."\n        in: "path"\n        name: "emitter"\n        required: true\n        schema:\n          type: "string"\n      - description: "The event\'s name, one of those listed for the emitter: Obsidian\'s own name for a built-in emitter, or the name the extension registered it under."\n        in: "path"\n        name: "event"\n        required: true\n        schema:\n          type: "string"\n    post:\n      description: |\n        Registers a subscription to one Obsidian event and returns the URL of a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html) stream that delivers each matching occurrence as it happens.\n        \n        Streaming is two steps because a browser\'s `EventSource` can only make `GET` requests, and a `GET` has no body to carry a filter. So the filter is registered here, and the stream is opened with `GET /events/{emitter}/{event}/{subscriptionId}/`, using the returned `url`.\n        \n        #### Events\n        \n        `{emitter}` and `{event}` are Obsidian\'s own names. Only these can be streamed:\n        \n        | Emitter | Events |\n        |---|---|\n        | `vault` | `create`, `modify`, `delete`, `rename` |\n        | `metadataCache` | `changed`, `deleted`, `resolve`, `resolved` |\n        | `workspace` | `file-open`, `active-leaf-change`, `layout-change` |\n        \n        Plugins extending this server can add their own events, with their plugin id as `{emitter}`. The payload of an extension\'s event is whatever that extension\'s serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note\'s text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.\n        \n        To react to a note\'s frontmatter changing, use `metadataCache` `changed` rather than `vault` `modify`. `modify` fires before Obsidian has re-read the file\'s metadata, so its frontmatter can be stale.\n        \n        #### What each event carries\n        \n        Every message\'s `event:` field is the event name. Its `data:` is a JSON object:\n        \n        - `emitter`, `event`: what fired.\n        - `path`: the file or folder the event is about, or `null`.\n        - `file`: that file\'s NoteJson (the same shape `/search/` evaluates), or `null` for a folder, a deleted file, or an event with no file. `content` is included only when the filter reads `file.content`: a `var`, `missing`, or `missing_some` path naming it. A string that merely says "content", such as a path compared against it, doesn\'t count.\n        - `isFolder` (`vault` events): whether `path` names a folder.\n        - `oldPath` (`vault` `rename`): the path before the rename.\n        - `previous` (`metadataCache` `deleted`): the `frontmatter` and `tags` the file had.\n        - `viewType` (`workspace` `active-leaf-change`): the type of the newly active view.\n        \n        Obsidian passes some events more than this, such as `changed`\'s full note text or `active-leaf-change`\'s live view. None of it is sent.\n        \n        The `id:` of each message is `<epoch>-<counter>`. The epoch changes whenever the plugin reloads. A client that reconnects and sees a new epoch, or a gap in the counter, has missed events. Nothing is replayed, so search to catch up.\n        \n        #### The filter\n        \n        The request body is an optional JsonLogic expression, evaluated against the `data` object above. It supports the same extra `glob` and `regexp` operators as `/search/`. Only events for which it is truthy are sent. With no body, or `{}`, every occurrence is sent. A filter JsonLogic can\'t evaluate, or one whose `regexp` pattern won\'t compile, is refused with `400`.\n        \n        #### The stream URL\n        \n        When signed URLs are enabled, `url` is signed and opens the stream without an `Authorization` header, so it can be handed to an `EventSource`, `curl -N`, or another process. Otherwise it needs the API key like any other request. The URL expires after `ttl` seconds (default: the signed-URL lifetime in settings). A stream opened before then stays open. A reconnect after that is refused, and the client needs a new subscription. Subscriptions are held in memory, so a plugin reload ends them all.\n        \n        Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can\'t be used to widen it.\n        \n        At most 16 streams may be open at once, and at most 256 subscriptions may exist. Beyond that, requests get `503`.\n      parameters:\n        - description: "How long the stream URL stays valid, in seconds; clamped to 10-86400. Defaults to the plugin\'s signed-URL lifetime."\n          in: "query"\n          name: "ttl"\n          required: false\n          schema:\n            type: "integer"\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: "object"\n          "application/vnd.olrapi.jsonlogic+json":\n            examples:\n              frontmatter_value:\n                summary: "Only notes whose status is done (use with metadataCache/changed)."\n                value: |\n                  {"==": [{"var": "file.frontmatter.status"}, "done"]}\n              notes_in_folder:\n                summary: "Only files under journal/."\n                value: |\n                  {"glob": ["journal/*", {"var": "path"}]}\n            schema:\n              externalDocs:\n                url: "https://jsonlogic.com/operations.html"\n              type: "object"\n        required: false\n      responses:\n        "201":\n          content:\n            application/json:\n              schema:\n                properties:\n                  emitter:\n                    type: "string"\n                  event:\n                    type: "string"\n                  expiresAt:\n                    description: "After this, the stream can no longer be opened; one already open stays open."\n                    format: "date-time"\n                    type: "string"\n                  id:\n                    description: "The subscription id."\n                    type: "string"\n                  signed:\n                    description: "Whether `url` carries a signature, or needs the API key."\n                    type: "boolean"\n                  url:\n                    description: "The stream to open with GET. Signed when signed URLs are enabled."\n                    type: "string"\n                required:\n                  - "id"\n                  - "emitter"\n                  - "event"\n                  - "url"\n                  - "signed"\n                  - "expiresAt"\n                type: "object"\n          description: "Subscription registered."\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No event named (`/events/` or `/events/{emitter}/`), a filter JsonLogic cannot evaluate, or a body that is not JSON."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The emitter or event cannot be streamed. The body lists what can, as `supportedEvents`."\n        "503":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Too many subscriptions exist."\n      summary: |\n        Subscribe to an Obsidian event as a Server-Sent Events stream\n      tags:\n        - "Events"\n  "/events/{emitter}/{event}/{subscriptionId}/":\n    get:\n      description: |\n        Streams the subscription\'s events as `text/event-stream`, with a keep-alive comment every 15 seconds, until the client disconnects or the plugin reloads. See `POST /events/{emitter}/{event}/` for what each message carries.\n        \n        Authenticates with the API key, or with the `sig`, `exp` and `n` parameters of the URL that registering the subscription returned. A stream opened before the subscription expires stays open after it.\n      parameters:\n        - in: "path"\n          name: "emitter"\n          required: true\n          schema:\n            type: "string"\n        - in: "path"\n          name: "event"\n          required: true\n          schema:\n            type: "string"\n        - description: "The `id` returned when the subscription was registered."\n          in: "path"\n          name: "subscriptionId"\n          required: true\n          schema:\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n      responses:\n        "200":\n          content:\n            text/event-stream:\n              example: |\n                event: modify\n                id: 3f9a1c2e-7\n                data: {"emitter":"vault","event":"modify","path":"journal/today.md","isFolder":false,"file":{"path":"journal/today.md","tags":[],"frontmatter":{},"stat":{"ctime":1705276800000,"mtime":1705363200000,"size":1024},"links":[],"backlinks":[],"unresolvedLinks":[]}}\n                \n              schema:\n                type: "string"\n          description: "The event stream."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No API key, and no valid signature for this subscription."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No such subscription for this emitter and event, or it has expired."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n        "503":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Too many streams are open."\n      summary: |\n        Open the Server-Sent Events stream of a subscription\n      tags:\n        - "Events"\n  /mcp/:\n    get:\n      description: |\n        Opens a long-lived SSE stream so the server can push messages to the client for an existing session. Requires the session ID returned by the `initialize` response. This is a session operation of the sessionful protocol revisions (`2024-10-07` through `2025-11-25`); the `2026-07-28` revision removed it, and clients on that revision open a `subscriptions/listen` stream over POST instead.\n      parameters:\n        - description: "Session ID returned by the server on initialization."\n          in: "header"\n          name: "Mcp-Session-Id"\n          required: true\n          schema:\n            type: "string"\n        - description: "MCP protocol version negotiated during initialization (e.g. `2025-06-18`). Unrecognised values are rejected with 400."\n          in: "header"\n          name: "MCP-Protocol-Version"\n          required: false\n          schema:\n            type: "string"\n      responses:\n        "200":\n          content:\n            text/event-stream:\n              schema:\n                type: "string"\n          description: "SSE stream opened. The server pushes JSON-RPC messages as server-sent events."\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Unsupported MCP-Protocol-Version."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "API key required."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Session not found."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Open a server-sent events stream for an existing sessionful MCP session.\n      tags:\n        - "MCP"\n    post:\n      description: |\n        Interact with this plugin\'s MCP server using the [Streamable HTTP transport](https://modelcontextprotocol.io/docs/concepts/transports#streamable-http).\n        \n        Point any MCP-compatible client (Claude Code, Cursor, or any MCP SDK client that supports the Streamable HTTP transport) at this endpoint and pass your API key as a bearer token.\n        \n        ## Protocol revisions\n        \n        The endpoint serves the `2026-07-28` revision and, alongside it, the sessionful revisions from `2024-10-07` through `2025-11-25`. Which one a request gets is decided per request, from the request itself \u2014 there are no sessions and the `Mcp-Session-Id` header is neither issued nor read.\n        \n        **`2026-07-28` (recommended).** Every request stands alone: there is no `initialize` handshake, and each request carries its own protocol version and client identity in `params._meta`:\n        \n        ```json\n        {\n          "io.modelcontextprotocol/protocolVersion": "2026-07-28",\n          "io.modelcontextprotocol/clientInfo": { "name": "my-client", "version": "1.0.0" },\n          "io.modelcontextprotocol/clientCapabilities": {}\n        }\n        ```\n        \n        Requests must also carry the standard headers \u2014 `MCP-Protocol-Version`, `Mcp-Method`, and (where the body names one) `Mcp-Name` \u2014 and each must agree with the body; a disagreement is answered with `400 Bad Request` and JSON-RPC error `-32020`. A protocol version the server does not serve is answered with `-32022`, and a malformed `_meta` envelope with `-32602`.\n        \n        Call `server/discover` to learn the supported revisions, capabilities, and server identity in one request. Results carry `resultType`, and the cacheable ones (`server/discover`, `tools/list`, `resources/list`, `resources/templates/list`, `resources/read`) also carry the `ttlMs` and `cacheScope` freshness hints.\n        \n        **Sessionful revisions (`2024-10-07` through `2025-11-25`).** Clients that open with an `initialize` request are served the revision they negotiate, including sessions. The server returns a session ID in the `Mcp-Session-Id` response header; include it on every later request, use `GET /mcp/` with it to open the server-to-client notification stream, and `DELETE /mcp/` with it to end the session. A request naming a session that no longer exists is answered `404 Not Found`, which means the client should hand-shake again.\n        \n        Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool, every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.\n        \n        Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `400 Bad Request`.\n        \n        ## Available tools\n        \n        | Tool | Description |\n        |---|---|\n        | `vault_list` | List files and subdirectories inside a vault directory |\n        | `vault_read` | Read a text file\'s full content, frontmatter, tags, and stat; refuses anything that is not valid UTF-8 |\n        | `vault_read_binary` | Read an attachment: images as an image block, anything else as a signed download link or embedded bytes |\n        | `vault_get_download_url` | Mint a signed, expiring link to a file that works without the API key (only when signed URLs are enabled) |\n        | `vault_get_upload_url` | Mint a signed, single-use link for uploading a file over `PUT` (only when signed URLs are enabled) |\n        | `events_get_listener_url` | Subscribe to an Obsidian event and mint a signed link to its Server-Sent Events stream, as `POST /events/{emitter}/{event}/` does (only when signed URLs are enabled) |\n        | `vault_write` | Create or overwrite a text file; refuses paths whose extension names a binary type |\n        | `vault_append` | Append content to the end of a vault file |\n        | `vault_patch` | Patch a specific heading, block reference, or frontmatter field |\n        | `vault_delete` | Delete a vault file (moves to trash by default) |\n        | `vault_move` | Move (rename) a vault file to a new path |\n        | `vault_copy` | Copy a vault file to a new path |\n        | `vault_get_document_map` | List the headings, block references, and frontmatter fields in a file |\n        | `active_file_get_path` | Return the vault path of the file currently open in Obsidian |\n        | `search_query` | Search using a JsonLogic query evaluated against each note\'s metadata |\n        | `search_simple` | Full-text search using Obsidian\'s built-in search |\n        | `tag_list` | List all tags across the vault with usage counts |\n        | `command_list` | List all registered Obsidian commands |\n        | `command_execute` | Execute an Obsidian command by ID |\n        | `open_file` | Open a file in the Obsidian UI |\n        \n        `search_simple` returns at most the 20 highest-scoring files and the first 10 matches in each unless the call sets `maxResults` or `maxMatchesPerFile`. Obsidian\'s simple search matches each word of a query separately, so an unbounded search containing a common word can return megabytes, and an MCP result usually goes straight into the model\'s context. When anything was left out, a second text block beginning `[Search results limited:` says how much and how to see more. Its `contextLength` is at most 500 characters. `POST /search/simple/` takes the same two parameters but has no limit by default, and does not bound `contextLength`.\n        \n        ### Binary files\n        \n        `vault_read` and `vault_write` are text tools: they decode and encode UTF-8, which is lossy for anything that is not text. `vault_read` refuses a file whose bytes are not valid UTF-8, and `vault_write` and `vault_append` refuse a path whose extension names a binary type (image other than SVG, audio, video, font, PDF, archive), so the read-as-text-then-write-back mistake that destroys attachments is refused at both ends.\n        \n        `vault_read_binary` reads attachments. A raster image is returned as an MCP `image` content block, downscaled to fit 1568px on its long side, with a text block giving its path, MIME type, size, and dimensions. An SVG is returned unchanged, as its source text in a `resource` block. An image still larger than 512 KiB once downscaled is returned as a `resource_link` instead, the same as any other oversized file -- or refused, with a pointer at the REST endpoint, when signed URLs are off and there is no link to give. Any other file is returned as a `resource_link` to a signed download URL when signed URLs are enabled, or embedded as base64 in a `resource` block when they are not and the file is under 512 KiB. `as: "bytes"` forces embedding; `as: "link"` forces a link.\n        \n        The 512 KiB ceiling guards the renderer as well as the model\'s context: a tool result carrying roughly a megabyte or more of base64 crashes Obsidian\'s Electron renderer, taking this plugin\'s HTTP server down with it.\n        \n        Clients vary in how much of a tool result they show. Some do not surface a `resource_link` to the person at all, and some render a text block\'s markdown as raw characters, so the tool descriptions tell the agent not to leave the person with nothing when the file is for them rather than for the agent.\n        \n        The preferred route is for the agent to fetch the signed URL to scratch space and hand that local file to whatever its host uses to show a file. The picture then travels from the vault to the person\'s screen without its bytes passing through the agent\'s context -- no base64, no token cost for the pixels -- and it goes over `GET /vault/<path>`, which streams a large file happily, rather than through a tool result. Agents are told explicitly not to read the download back in, since that would pay exactly the cost the link exists to avoid. Where a host cannot do that, the fallback is to repeat the markdown link in the reply, which yields something clickable rather than a visible picture.\n        \n        There is no upload tool that carries bytes through the model. Upload a file with `PUT /vault/{filename}` \u2014 with the API key, or with a signed upload URL from `vault_get_upload_url`.\n        \n        ### Signed URLs\n        \n        On by default; can be turned off under Advanced settings, where the lifetime is also set (default 300 seconds). While enabled, `vault_get_download_url`, `vault_get_upload_url` and `events_get_listener_url` are registered, and `vault_read_binary` links to non-image files instead of embedding them.\n        \n        A signed URL authorizes a **whole-file** write to exactly the path it names. The signature covers the method, the normalized path, the expiry and a random per-link nonce (`n`), and nothing else \u2014 so a request that also carries `Target-Type`/`Target` headers, or whose path continues into `/heading`, `/block` or `/frontmatter`, is refused with `40102` rather than quietly becoming a targeted edit of a document the link never named. Targeted writes need the API key.\n        \n        A signed `PUT` stores exactly the bytes it is sent, whatever `Content-Type` it declares: it bypasses the JSON and text parsers, which would otherwise reparse and re-serialize the body and silently reformat a pretty-printed `.json`.\n        \n        A `PUT` link\'s single use is claimed when the request is authorized, not when it finishes, so concurrent redemptions cannot all pass the check; a request that does not end in a 2xx gives the claim back, so a rejected or aborted attempt never spends the link.\n        \n        A signed request whose path carries a backslash is refused. Verification treats `\\` as a separator and dispatch does not, so the two layers would disagree about which file `a%5Cb` names; no legitimate link needs one, since the separator is normalized away before signing. With verbose logging on, `sig` and `n` are redacted from the logged URL: they are a bearer capability, and console output gets pasted into bug reports.\n        \n        A signed URL is `GET` or `PUT /vault/{filename}?sig=\u2026&exp=\u2026&n=\u2026`. The signature is an HMAC-SHA256 over the method, the normalized vault path, the expiry, and the random per-link nonce `n`, under a secret generated at plugin load and held only in memory; it stands in for the `Authorization` header on that one request. Download links can be used repeatedly until they expire and are served with `Content-Disposition: inline` (`download=1` asks for an attachment). Upload links are consumed by the first request that succeeds. Links do not survive an Obsidian restart.\n        \n        ## Available resources\n        \n        | URI | Description |\n        |---|---|\n        | `obsidian://local-rest-api/openapi.yaml` | Full OpenAPI specification for this REST API, including routes that extensions describe |\n      parameters:\n        - description: "Session ID returned by the server on initialization. A session operation of the sessionful protocol revisions (`2024-10-07` through `2025-11-25`): omit it for the initial `initialize` request, send it on every later request of that session, and expect 404 if the session has ended. The `2026-07-28` revision has no sessions \u2014 the header is neither issued nor read there."\n          in: "header"\n          name: "Mcp-Session-Id"\n          required: false\n          schema:\n            type: "string"\n        - description: "Protocol revision this request speaks. Required on every request on the `2026-07-28` revision, where it must match `params._meta[\\"io.modelcontextprotocol/protocolVersion\\"]`; on the sessionful revisions it carries the version negotiated during `initialize` (e.g. `2025-06-18`). Unrecognised values are rejected with 400."\n          in: "header"\n          name: "MCP-Protocol-Version"\n          required: false\n          schema:\n            type: "string"\n        - description: "The JSON-RPC method named in the request body. Required on `2026-07-28` requests; a value that disagrees with the body is rejected with 400 and JSON-RPC error `-32020`."\n          in: "header"\n          name: "Mcp-Method"\n          required: false\n          schema:\n            type: "string"\n        - description: "The primary subject named in the request body \u2014 `params.name` for `tools/call` and `prompts/get`, `params.uri` for `resources/read`. Required on `2026-07-28` requests that carry one; a value that disagrees with the body is rejected with 400 and JSON-RPC error `-32020`."\n          in: "header"\n          name: "Mcp-Name"\n          required: false\n          schema:\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              call_vault_patch:\n                summary: "Patch a heading in a vault file (tools/call)"\n                value:\n                  id: 3\n                  jsonrpc: "2.0"\n                  method: "tools/call"\n                  params:\n                    arguments:\n                      content: |\n                        New line of content\n                      operation: "append"\n                      path: "path/to/note.md"\n                      target:\n                        - "My Section"\n                      targetType: "heading"\n                    name: "vault_patch"\n              call_vault_read:\n                summary: "Read a vault file (tools/call)"\n                value:\n                  id: 2\n                  jsonrpc: "2.0"\n                  method: "tools/call"\n                  params:\n                    arguments:\n                      path: "path/to/note.md"\n                    name: "vault_read"\n              discover:\n                summary: "Discover the supported protocol revisions and capabilities (2026-07-28)"\n                value:\n                  id: 1\n                  jsonrpc: "2.0"\n                  method: "server/discover"\n                  params:\n                    _meta:\n                      io.modelcontextprotocol/clientCapabilities: {}\n                      io.modelcontextprotocol/clientInfo:\n                        name: "my-client"\n                        version: "1.0.0"\n                      io.modelcontextprotocol/protocolVersion: "2026-07-28"\n              list_tools:\n                summary: "List all available MCP tools (2026-07-28)"\n                value:\n                  id: 2\n                  jsonrpc: "2.0"\n                  method: "tools/list"\n                  params:\n                    _meta:\n                      io.modelcontextprotocol/clientCapabilities: {}\n                      io.modelcontextprotocol/clientInfo:\n                        name: "my-client"\n                        version: "1.0.0"\n                      io.modelcontextprotocol/protocolVersion: "2026-07-28"\n              read_openapi_resource:\n                summary: "Read the OpenAPI spec resource (resources/read)"\n                value:\n                  id: 4\n                  jsonrpc: "2.0"\n                  method: "resources/read"\n                  params:\n                    uri: "obsidian://local-rest-api/openapi.yaml"\n            schema:\n              description: "A JSON-RPC 2.0 request message."\n              properties:\n                id:\n                  description: "Request identifier. Include for calls that expect a response; omit for notifications."\n                  oneOf:\n                    - type: "string"\n                    - type: "number"\n                jsonrpc:\n                  description: "JSON-RPC version. Must be \\"2.0\\"."\n                  enum:\n                    - "2.0"\n                  type: "string"\n                method:\n                  description: "MCP method to invoke."\n                  enum:\n                    - "server/discover"\n                    - "initialize"\n                    - "tools/list"\n                    - "tools/call"\n                    - "resources/list"\n                    - "resources/read"\n                    - "prompts/list"\n                    - "prompts/get"\n                    - "ping"\n                  type: "string"\n                params:\n                  description: "Method-specific parameters."\n                  type: "object"\n              required:\n                - "jsonrpc"\n                - "method"\n              type: "object"\n        required: true\n      responses:\n        "200":\n          description: "Message handled. The body is either a single JSON-RPC response (`application/json`) or a server-sent event stream carrying request-scoped notifications followed by the response (`text/event-stream`); notifications are answered with `202 Accepted` and no body. On a sessionful-revision `initialize` the `Mcp-Session-Id` response header carries the new session ID; `2026-07-28` requests are served without one."\n          headers:\n            Mcp-Session-Id:\n              description: "Session ID assigned by the server. Present only on a sessionful-revision `initialize` response."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Unsupported `MCP-Protocol-Version`, or \u2014 on the `2026-07-28` revision \u2014 a JSON-RPC error response carrying `-32020` (headers disagree with the body), `-32022` (unsupported protocol version), or `-32602` (malformed `_meta` envelope)."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "API key required."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Session not found. The `Mcp-Session-Id` header names a session that has ended; hand-shake again with `initialize`."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Send a JSON-RPC 2.0 message to the MCP server.\n      tags:\n        - "MCP"\n  /obsidian-local-rest-api.crt:\n    get:\n      description: |\n        Returns, in PEM format, the certificate authority that signed the certificate the HTTPS server presents; import this as a trusted authority in your OS, browser, or HTTP client to connect without certificate warnings.\n        \n        The authority carries a critical `nameConstraints` extension permitting only `127.0.0.1`, `localhost`, the configured binding host, and the configured subject alternative names, so trusting it grants it no authority over other hostnames.\n        \n        Installations still running certificate material generated before the plugin began issuing a separate certificate authority return their single self-signed certificate instead. The authenticated `GET /` response\'s `certificateInfo.regenerateReason` reports `ca-used-as-leaf` in that case.\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Returns the certificate to trust in order to connect to this API.\n      tags:\n        - "System"\n  "/open/{filename}":\n    post:\n      description: |\n        Note: Obsidian will create a new document at the path you have\n        specified if such a document did not already exist.\n      parameters:\n        - description: |\n            Path to the file to return (relative to your vault root).\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: "Open this as a new leaf?"\n          in: "query"\n          name: "newLeaf"\n          required: false\n          schema:\n            type: "boolean"\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Open the specified document in the Obsidian user interface.\n      tags:\n        - "Open"\n  /openapi.json:\n    get:\n      description: |\n        The same document as `/openapi.yaml`, including the routes that extension plugins describe.\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                type: "object"\n          description: "Success"\n      summary: |\n        Returns the OpenAPI document describing the capabilities of this API, as JSON.\n      tags:\n        - "System"\n  /openapi.yaml:\n    get:\n      description: |\n        Includes the routes of any installed extension plugin that describes them. Each path an extension contributes carries an `x-obsidian-extension` field naming that extension\'s plugin ID.\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Returns OpenAPI YAML document describing the capabilities of this API.\n      tags:\n        - "System"\n  /search/:\n    post:\n      description: |\n        Evaluates a provided query against each file in your vault.\n        \n        This endpoint supports multiple query formats.  Your query should be specified in your request\'s body, and will be interpreted according to the `Content-type` header you specify from the below options. Additional query formats may be added in the future.\n        \n        # JsonLogic (`application/vnd.olrapi.jsonlogic+json`)\n        \n        Accepts a JsonLogic query specified as JSON.  See [JsonLogic](https://jsonlogic.com/operations.html)\'s documentation for information about the base set of operators available, but in addition to those operators the following operators are available:\n        \n        - `glob: [PATTERN, VALUE]`: Returns `true` if a string matches a glob pattern.  E.g.: `{"glob": ["*.foo", "bar.foo"]}` is `true` and `{"glob": ["*.bar", "bar.foo"]}` is `false`.\n        - `regexp: [PATTERN, VALUE]`: Returns `true` if a string matches a regular expression.  E.g.: `{"regexp": [".*\\.foo", "bar.foo"]` is `true` and `{"regexp": [".*\\.bar", "bar.foo"]}` is `false`.\n        \n        Returns only non-falsy results.  "Non-falsy" here treats the following values as "falsy":\n        \n        - `false`\n        - `null` or `undefined`\n        - `0` (and `NaN`)\n        - `""`\n        - `[]`\n        - `{}`\n        \n        This matters most for a query that selects a value rather than testing a condition. `{"var": "frontmatter.aliases"}` returns the notes whose `aliases` field has something in it; a note with `aliases: []` is left out exactly as a note with no `aliases` field at all is, so a file\'s absence from the results does not mean it lacks the field. To test whether a field is present, use JsonLogic\'s `missing` operator: `{"!": {"missing": ["frontmatter.aliases"]}}` matches every note that has the field, including those where it is `[]`, `false`, or `0`. Note that `missing` treats a field whose value is `""` or `null` (as from a frontmatter key left blank, like `aliases:`) as missing too.\n        \n        Files are represented as an object having the schema described\n        in the Schema named \'NoteJson\' at the bottom of this page.\n        Understanding the shape of a JSON object from a schema can be\n        tricky; so you may find it helpful to examine the generated metadata\n        for individual files in your vault to understand exactly what values\n        are returned.  To see that, access the `GET` `/vault/{filePath}`\n        route setting the header:\n        `Accept: application/vnd.olrapi.note+json`.  See examples below\n        for working examples of queries performing common search operations.\n      requestBody:\n        content:\n          "application/vnd.olrapi.jsonlogic+json":\n            examples:\n              find_by_frontmatter_url_glob:\n                summary: "Find notes having URL or a matching URL glob frontmatter field."\n                value: |\n                  {\n                    "or": [\n                      {"===": [{"var": "frontmatter.url"}, "https://myurl.com/some/path/"]},\n                      {"glob": [{"var": "frontmatter.url-glob"}, "https://myurl.com/some/path/"]}\n                    ]\n                  }\n              find_by_frontmatter_value:\n                summary: "Find notes having a certain frontmatter field value."\n                value: |\n                  {\n                    "==": [\n                      {"var": "frontmatter.myField"},\n                      "myValue"\n                    ]\n                  }\n              find_by_tag:\n                summary: "Find notes having a certain tag"\n                value: |\n                  {\n                    "in": [\n                      "myTag",\n                      {"var": "tags"}\n                    ]\n                  }\n              find_missing_frontmatter_field:\n                summary: "Find notes that do not have a certain frontmatter field (a field that is blank or an empty string counts as not present)"\n                value: |\n                  {\n                    "missing": ["frontmatter.myField"]\n                  }\n            schema:\n              externalDocs:\n                url: "https://jsonlogic.com/operations.html"\n              type: "object"\n        required: true\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                items:\n                  properties:\n                    filename:\n                      description: "Path to the matching file"\n                      type: "string"\n                    result:\n                      oneOf:\n                        - type: "string"\n                        - type: "number"\n                        - items: {}\n                          type: "array"\n                        - type: "object"\n                        - type: "boolean"\n                  required:\n                    - "filename"\n                    - "result"\n                  type: "object"\n                type: "array"\n          description: "Success"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Bad request.  Make sure you have specified an acceptable\n            Content-Type for your search query.\n      summary: |\n        Search for documents matching a specified search query\n      tags:\n        - "Search"\n  /search/simple/:\n    post:\n      parameters:\n        - description: "Your search query"\n          in: "query"\n          name: "query"\n          required: true\n          schema:\n            type: "string"\n        - description: "How much context to return around the matching string"\n          in: "query"\n          name: "contextLength"\n          required: false\n          schema:\n            default: 100\n            type: "number"\n        - description: "The most files to return. The highest-scoring files are kept, and the `Total-Results` header gives how many matched in all. Unlimited when absent."\n          in: "query"\n          name: "maxResults"\n          required: false\n          schema:\n            minimum: 1\n            type: "integer"\n        - description: "The most matches to return for each file, in document order. Each file\'s `totalMatches` gives how many it had in all. Unlimited when absent. Obsidian\'s simple search matches each word of the query separately, so a query containing a common word can match thousands of times in a single file; this is what keeps such a result a manageable size."\n          in: "query"\n          name: "maxMatchesPerFile"\n          required: false\n          schema:\n            minimum: 1\n            type: "integer"\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                items:\n                  properties:\n                    filename:\n                      description: "Path to the matching file"\n                      type: "string"\n                    matches:\n                      items:\n                        properties:\n                          context:\n                            type: "string"\n                          match:\n                            properties:\n                              end:\n                                type: "number"\n                              start:\n                                type: "number"\n                            required:\n                              - "start"\n                              - "end"\n                            type: "object"\n                        required:\n                          - "match"\n                          - "context"\n                        type: "object"\n                      type: "array"\n                    score:\n                      type: "number"\n                    totalMatches:\n                      description: "How many matches the file had in all. Larger than the length of `matches` when `maxMatchesPerFile` left some out."\n                      type: "number"\n                  type: "object"\n                type: "array"\n          description: "Success"\n          headers:\n            Total-Results:\n              description: "How many files matched in all. Larger than the number of items returned when `maxResults` left some out."\n              schema:\n                type: "integer"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No `query` parameter, or a `maxResults` or `maxMatchesPerFile` that is not a single positive integer."\n      summary: |\n        Search for documents matching a specified text query\n      tags:\n        - "Search"\n  /tags/:\n    get:\n      description: |\n        Returns all tags found across all files in the vault, drawn from both inline (`#tag`) and frontmatter tag syntax. Each tag is returned without the `#` prefix. Hierarchical tags (e.g. `work/tasks`) also contribute a count to every parent prefix (e.g. `work`), mirroring how Obsidian displays tag counts in its sidebar.\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                tags:\n                  - count: 3\n                    name: "project"\n                  - count: 1\n                    name: "important"\n                  - count: 2\n                    name: "work"\n                  - count: 2\n                    name: "work/tasks"\n              schema:\n                properties:\n                  tags:\n                    items:\n                      properties:\n                        count:\n                          description: "Number of times this tag is used across the vault."\n                          type: "number"\n                        name:\n                          description: "Tag name without the leading `#`."\n                          type: "string"\n                      type: "object"\n                    type: "array"\n                type: "object"\n          description: "A list of tags with their usage counts."\n      summary: |\n        Get a list of all tags with metadata.\n      tags:\n        - "Tags"\n  /vault/:\n    get:\n      description: |\n        Lists files in the root directory of your vault.\n        \n        Note: that this is exactly the same API endpoint as the below "List files that exist in the specified directory." and exists here only due to a quirk of this particular interactive tool.\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                files:\n                  - "mydocument.md"\n                  - "somedirectory/"\n              schema:\n                properties:\n                  files:\n                    items:\n                      type: "string"\n                    type: "array"\n                type: "object"\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Directory does not exist"\n      summary: |\n        List files that exist in the root of your vault.\n      tags:\n        - "Vault Directories"\n  "/vault/{filename}":\n    additionalOperations:\n      copy:\n        description: |\n          Copies a file from its current location to a new location specified in the Destination header, leaving the source file in place.\n        parameters:\n          - description: |\n              The new path for the copy, relative to your vault root. The path must not escape the vault root (relative segments like `..` are permitted as long as the resolved path remains inside the vault). Absolute paths (starting with `/`) are rejected. If the path ends with a trailing slash, the source filename is preserved and the copy is placed in that directory (e.g. "archive/" copies "notes/todo.md" to "archive/todo.md"). If the path contains non-ASCII characters (e.g. accented letters), percent-encode the value (e.g. `r%C3%A9sum%C3%A9.md` for `r\xE9sum\xE9.md`).\n            in: "header"\n            name: "Destination"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              If "true", the copy proceeds even when a file already exists at the destination. Defaults to "false", which returns a 409 if the destination exists.\n            in: "header"\n            name: "Allow-Overwrite"\n            required: false\n            schema:\n              default: "false"\n              enum:\n                - "true"\n                - "false"\n              type: "string"\n          - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n            in: "path"\n            name: "filename"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              Write only if the file is still the version you read. Send the `ETag` from\n              a `GET` of the file (or from a previous write), or the `version` from its\n              document map or note JSON -- they are the same token. A comma-separated\n              list matches if any entry does, and `*` matches any file that exists.\n              \n              If the file has changed since, or does not exist, the request fails with\n              `412` (error code `41200`) and nothing is written; read the file again and\n              redo the edit against what is there now. Tags are compared strongly: a\n              weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n              writes it, or bare. A value that is neither `*` nor an entity-tag list is\n              refused with `400` (error code `40024`).\n              \n              Writes made through this API are queued per file, so two requests that\n              hold the same tag cannot both pass the check: the first to arrive writes,\n              and the second fails with `412`.\n            in: "header"\n            name: "If-Match"\n            required: false\n            schema:\n              example: "\\"a1b2c3\\""\n              type: "string"\n        responses:\n          "204":\n            description: "File successfully copied."\n            headers:\n              Content-Location:\n                description: "The vault-relative path of the newly-created copy (e.g. `archive/file.md`). Non-ASCII characters are percent-encoded."\n                schema:\n                  type: "string"\n          "400":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Bad request - Missing Destination header, malformed percent-encoding, or path escapes the vault root (e.g. starts with "/").\n          "403":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n          "404":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Source file does not exist."\n          "405":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Your path references a directory instead of a file; this request method is valid only for files.\n          "409":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Destination file already exists."\n          "412":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n        summary: |\n          Copy a file to a new location in your vault.\n        tags:\n          - "Vault Files"\n      move:\n        description: |\n          Moves a file from its current location to a new location specified in the Destination header. This operation preserves file history and updates internal links.\n        parameters:\n          - description: |\n              The new path for the file, relative to your vault root. The path must not escape the vault root (relative segments like `..` are permitted as long as the resolved path remains inside the vault). Absolute paths (starting with `/`) are rejected. If the path ends with a trailing slash, the source filename is preserved and the file is placed in that directory (e.g. "archive/" moves "notes/todo.md" to "archive/todo.md"). If the path contains non-ASCII characters (e.g. accented letters), percent-encode the value (e.g. `r%C3%A9sum%C3%A9.md` for `r\xE9sum\xE9.md`).\n            in: "header"\n            name: "Destination"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              If "true", the move proceeds even when a file already exists at the destination. Defaults to "false", which returns a 409 if the destination exists.\n            in: "header"\n            name: "Allow-Overwrite"\n            required: false\n            schema:\n              default: "false"\n              enum:\n                - "true"\n                - "false"\n              type: "string"\n          - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n            in: "path"\n            name: "filename"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              Write only if the file is still the version you read. Send the `ETag` from\n              a `GET` of the file (or from a previous write), or the `version` from its\n              document map or note JSON -- they are the same token. A comma-separated\n              list matches if any entry does, and `*` matches any file that exists.\n              \n              If the file has changed since, or does not exist, the request fails with\n              `412` (error code `41200`) and nothing is written; read the file again and\n              redo the edit against what is there now. Tags are compared strongly: a\n              weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n              writes it, or bare. A value that is neither `*` nor an entity-tag list is\n              refused with `400` (error code `40024`).\n              \n              Writes made through this API are queued per file, so two requests that\n              hold the same tag cannot both pass the check: the first to arrive writes,\n              and the second fails with `412`.\n            in: "header"\n            name: "If-Match"\n            required: false\n            schema:\n              example: "\\"a1b2c3\\""\n              type: "string"\n        responses:\n          "204":\n            description: "File successfully moved."\n            headers:\n              Content-Location:\n                description: "The vault-relative path of the file at its new location (e.g. `archive/file.md`). Non-ASCII characters are percent-encoded."\n                schema:\n                  type: "string"\n          "400":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Bad request - Missing Destination header, malformed percent-encoding, or path escapes the vault root (e.g. starts with "/").\n          "403":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n          "404":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Source file does not exist."\n          "405":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Your path references a directory instead of a file; this request method is valid only for files.\n          "409":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Destination file already exists."\n          "412":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n        summary: |\n          Move a file to a new location in your vault.\n        tags:\n          - "Vault Files"\n    delete:\n      parameters:\n        - description: |\n            If "true", the file is permanently deleted instead of being moved to trash. Defaults to "false", which moves the file to trash following the user\'s Obsidian "Deleted files" preference (either the ".trash" folder or the system trash).\n          in: "query"\n          name: "permanent"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "File does not exist."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Delete a particular file in your vault.\n      tags:\n        - "Vault Files"\n    get:\n      description: |\n        Returns the content of the file at the specified path in your vault should the file exist.\n        \n        Binary files are served as raw bytes, with a `Content-Type` derived from the file extension, so this endpoint reads attachments \u2014 images, PDFs, audio \u2014 as well as notes. There is no size limit on the response.\n        \n        A signed download URL (`?sig=\u2026&exp=\u2026&n=\u2026`, from the MCP `vault_get_download_url` tool) authenticates the request in place of the `Authorization` header while signed URLs are enabled in the plugin settings. Such a request is served `inline` rather than as an attachment unless `download=1` is also given.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        # Retrieving Document Metadata\n        \n        ## Metadata\n        \n        If you specify the header `Accept: application/vnd.olrapi.note+json`, will return a JSON representation of your note including parsed tag and frontmatter data as well as filesystem metadata.\n        \n        ## Document Map\n        \n        If you specify the header `Accept: application/vnd.olrapi.document-map+json`, will return a JSON object outlining what PATCH targets exist. See "responses" below for details.\n        \n        ## Rendered HTML\n        \n        If you specify the header `Accept: text/html`, will return the note rendered to HTML using Obsidian\'s own Markdown renderer \u2014 the same rendering used in Obsidian\'s preview mode, including embeds, callouts, and other Obsidian-flavored Markdown extensions. If `Target-Type`/`Target` are specified with `heading` or `block`, only that section is rendered. `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error, since frontmatter has no HTML rendering.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            For a URL-path-targeted read: which part of the target to return\n            (default `content`), mirroring PATCH\'s scopes with a round-trip\n            guarantee \u2014 what a scope returns is exactly what a `replace` at that\n            scope consumes.\n            \n            - `content` (default): the node\'s body \u2014 a heading\'s body with its\n              levels made relative to the target, a block\'s text, a frontmatter\n              value.\n            - `marker`: the label \u2014 a heading\'s raw text (no `#`s, and without the\n              duplicate-marker suffix its map key may carry), a block\'s bare id, a\n              frontmatter key.\n            - `markerAndContent`: the whole node \u2014 a heading\'s subtree with its own\n              line as `# Title` (levels relative to its parent), a block\'s full\n              span including its `^id`, or a frontmatter entry as a `{key: value}`\n              JSON object.\n            \n            `parent` places a section but carries no readable value, and returns\n            `400 InvalidTargetScopeHeader`. Only meaningful when the URL path\n            addresses a sub-part of the note.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n        - description: "On a signed-URL request, `1` asks for `Content-Disposition: attachment` (a download) instead of the `inline` disposition signed links are otherwise served with. Ignored on API-key requests, which are always served as attachments."\n          in: "query"\n          name: "download"\n          required: false\n          schema:\n            enum:\n              - "1"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              description: "Returned when the URL path targets a frontmatter field (`.../frontmatter/fieldName`); the JSON value of that field."\n              schema: {}\n            "application/vnd.olrapi.document-map+json":\n              schema:\n                description: |\n                  The document map. To receive the deprecated 1.x shape \u2014 heading paths as\n                  `::`-joined strings, block ids prefixed with `^`, and no `version` \u2014\n                  send `Markdown-Patch-Version: 1`.\n                properties:\n                  blocks:\n                    description: "Block reference ids, bare (no leading `^`), in document order."\n                    example:\n                      - "blockref1"\n                      - "anotherBlockRef"\n                    items:\n                      type: "string"\n                    type: "array"\n                  frontmatterFields:\n                    example:\n                      - "title"\n                      - "tags"\n                      - "dateCreated"\n                    items:\n                      type: "string"\n                    type: "array"\n                  headings:\n                    "$ref": "#/components/schemas/HeadingTree"\n                  version:\n                    description: "Content-hash token for the file, the same value as its `ETag`; pass it back as a PATCH `ifMatch`, or as `If-Match` on any write, to make the write conditional on the file being unchanged."\n                    example: "a1b2c3"\n                    type: "string"\n                type: "object"\n            "application/vnd.olrapi.note+json":\n              schema:\n                "$ref": "#/components/schemas/NoteJson"\n            text/html:\n              description: |\n                Returned when `Accept: text/html` is specified. The note (or, if `Target-Type`/`Target` are specified with `heading` or `block`, just that section) rendered to HTML via Obsidian\'s Markdown renderer (embeds, callouts, etc. included). `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error.\n              schema:\n                example: |\n                  <h1>This is my document</h1>\n                  <p>something else here</p>\n                type: "string"\n            text/markdown:\n              schema:\n                example: |\n                  # This is my document\n                  \n                  something else here\n                type: "string"\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version, as a strong entity tag -- the same token as the document map\'s `version` and note JSON\'s `version`. Send it as `If-Match` on a write to make that write fail, rather than overwrite a change made in between, if the file has changed. Sent with the file itself, a section of it, and the document map, all of which depend only on the file\'s bytes; a matching `If-None-Match` on those reads is answered `304 Not Modified`. Not sent as this token with `Accept: text/html` or note JSON, which also depend on other files (embeds, backlinks) -- read note JSON\'s `version` field instead."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            The `Markdown-Patch-Version` header was invalid (not `1` or `2`), the deprecated `Target-Type`/`Target` headers were invalid, the `Target-Scope` header was not a readable scope (`content`, `marker`, `markerAndContent`), or a frontmatter target was combined with `Accept: text/html` (frontmatter has no HTML rendering).\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          description: "File or target section does not exist"\n      summary: |\n        Return the content of a single file in your vault.\n      tags:\n        - "Vault Files"\n    patch:\n      description: |\n        Modifies an existing note with a single structured instruction: an operation applied to a scope of a target \u2014 a heading, block reference, or frontmatter field within that document.\n        \n        Edit a document with a single structured instruction \u2014 an **operation** applied to a **scope** of a **target** node (a heading, block reference, or frontmatter field). By default the whole instruction travels as a JSON request body; [raw-content mode](#raw-content-mode-templating-friendly) instead carries the instruction\'s fields in URL path elements/headers with the raw payload as the body.\n        \n        > **Migrating from the header-driven format?** See [Deprecated: the 1.x header-driven format](#deprecated-the-1x-header-driven-format) at the end.\n        \n        # The algebra\n        \n        - **operation** \u2014 `replace`, `prepend`, `append`, or `delete`.\n        - **scope** (optional, default `content`):\n          - `content` \u2014 the node\'s body. For a heading, that\'s its whole subtree *below* the heading line.\n          - `marker` \u2014 the label only: a heading line, a block `^id`, or a frontmatter key. `replace` renames it.\n          - `markerAndContent` \u2014 the marker *and* the body together: for a heading, its heading line plus everything beneath it. Unlike `content`, the heading line is inside the edited span, so a `replace` here rewrites the heading itself. `prepend`/`append` insert a *sibling* before/after it.\n          - `parent` \u2014 a heading\'s place in the tree. Valid only with `replace`, and carries a `destination` (a **move**).\n        - **target** \u2014 for a heading, an array of heading texts from the top level down (`["Overview","Details"]`), or `null`/`[]` for the document root; for a block, the bare id without `^`; for a frontmatter field, the key.\n        - **within** (optional, heading targets only) \u2014 a positional refinement: an index picking one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, \u2026), 0-based in document order, negative counting from the end (`-1` = last; isolated `^id` lines are not counted). The instruction then edits *that block*: with `content` scope, `replace`/`prepend`/`append` splice literally into it \u2014 you own the joint, so `append` with `\\n- item` *continues* a list \u2014 and `delete` removes it; with `markerAndContent` scope, `prepend`/`append` insert a new block immediately before/after it. Not combinable with `createTargetIfMissing`.\n        - **payload** \u2014 carried in exactly one field, chosen by what it is:\n          - `content` \u2014 a markdown/text string (heading & block bodies/labels, or a frontmatter key rename).\n          - `value` \u2014 arbitrary JSON (frontmatter values).\n          - `destination` \u2014 where a moved heading lands.\n        \n        Not every combination is meaningful; invalid ones are rejected with a `400`.\n        \n        **Relative heading levels.** Heading `#`-counts inside a `content` string are *relative* to the edited span, so you never count `#`s: under `content` scope a leading `#` becomes a direct child of the target; under `markerAndContent` (or a sibling insert) it lands at the target\'s own level. Nesting inside your content is preserved as you wrote it \u2014 replacing a `##` section with `# New\\n\\n## Child` yields `## New` and `### Child`. A level rebased past `######` (h6) is still written, but the response carries a `heading-depth-overflow` entry in the `Markdown-Patch-Warnings` header \u2014 percent-encoded JSON, since a warning message embeds document text verbatim and header values must be ASCII; run it through `decodeURIComponent` before parsing.\n        \n        > **Note:** because the heading line is part of the `markerAndContent` span, a `replace` whose content has *no* heading removes it \u2014 the section is dissolved into a plain paragraph. Include a leading `#` (at any depth; it is rebased for you) to keep it a heading.\n        \n        # How to Use & Examples\n        \n        All of the below examples assume you have a document that looks like this:\n        \n        ```markdown\n        ---\n        alpha: 1\n        beta: test\n        delta:\n        zeta: 1\n        yotta: 1\n        gamma:\n        - one\n        - two\n        ---\n        \n        # Heading 1\n        \n        This is the content for heading one\n        \n        Also references some [[#^484ef2]]\n        \n        ## Subheading 1:1\n        Content for Subheading 1:1\n        \n        ### Subsubheading 1:1:1\n        \n        ### Subsubheading 1:1:2\n        \n        Testing how block references work for a table.[[#^2c7cfa]]\n        Some content for Subsubheading 1:1:2\n        \n        More random text.\n        \n        ^2d9b4a\n        \n        ## Subheading 1:2\n        \n        Content for Subheading 1:2.\n        \n        some content with a block reference ^484ef2\n        \n        ## Subheading 1:3\n        | City         | Population |\n        | ------------ | ---------- |\n        | Seattle, WA  | 8          |\n        | Portland, OR | 4          |\n        \n        ^2c7cfa\n        ```\n        \n        ## Append, prepend, or replace content below a heading\n        \n        To append the content "Hello" below "Subsubheading 1:1:1" under "Heading 1":\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1", "Subsubheading 1:1:1"],\n          "operation": "append",\n          "content": "Hello"\n        }\n        ```\n        \n        `prepend` and `replace` work the same way, with different results. Because `target` is an array, a heading whose text contains `::` needs no escaping.\n        \n        > **Note:** the heading line itself is not part of the `content` scope. When you `replace` a heading\'s content, supply only the body \u2014 do not include the heading line, or it will be duplicated. To rename the heading, see below.\n        \n        ## Renaming a heading\n        \n        Give the new text. That\'s all \u2014 no `#` characters, and nothing to look up:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1"],\n          "operation": "replace",\n          "scope": "marker",\n          "content": "New Name"\n        }\n        ```\n        \n        `marker` scope addresses the label rather than the line, so the heading keeps whatever level it had and the body underneath is untouched. You never need to know the heading\'s depth to rename it.\n        \n        > **Do not include `#` characters here.** They are not stripped \u2014 they become part of the heading text, so `"## New Name"` renames the heading to `## New Name` and renders as `## ## New Name`. (This is the reverse of the deprecated 1.x format, where the `#`s were required. If you are migrating, drop them.)\n        \n        The same instruction shape renames a block id (`targetType: "block"`, new id without `^`) or a frontmatter key (`targetType: "frontmatter"`, new key name in `content`).\n        \n        ## Whitespace is library-owned\n        \n        Your `content` crosses the API in trimmed, canonical form: leading and trailing blank lines are stripped, and a non-empty write always ends with exactly one newline. `"X"`, `"X\\n"`, `"\\nX\\n"`, and `"X\\n\\n"` all produce the same document \u2014 newlines at the edges of your content are not a channel for controlling layout, so there is nothing to get wrong.\n        \n        Blank-line separators are the API\'s job. At any joint where your content faces body text, the engine supplies the blank line that keeps it a separate block. Given a document containing:\n        \n        ```markdown\n        # One\n        \n        body of one\n        ```\n        \n        - `append` becomes a new block after the body \u2192 `# One\\n\\nbody of one\\n\\nX\\n`\n        - `prepend` becomes a new block before the body \u2192 `# One\\n\\nX\\n\\nbody of one\\n`\n        - `replace` swaps the body \u2192 `# One\\n\\nX\\n`\n        \n        Where no separator is owed, none is added \u2014 a heading line is self-delimiting, and existing blank lines, gaps between sections, and document edges are preserved rather than rewritten:\n        \n        - The blank line between a heading and its body is kept in place: `replace` swaps the body beneath it and `prepend` inserts below it. A document written flush (`# One\\nbody of one\\n`) keeps its flush style \u2014 `replace` gives `# One\\nX\\n` \u2014 and replacing a body with its own text is byte-identity in either style.\n        - Writing into an empty section lands flush under its heading (`# E\\nX\\n`), with the section\'s existing trailing gap serving as the separator below.\n        \n        One consequence worth knowing: a `content`-scope `append`/`prepend` always begins a new block \u2014 it can never continue an existing paragraph or list. To edit inline within an existing block, address the block itself, which puts you on the literal-splice path where content lands exactly as given and you own the joint. Two ways to do that: target the block via its reference (`^id`) if it has one, or add `within: <index>` to a heading instruction to pick one of the section\'s body blocks by position \u2014 no `^id` required. For example, to extend the last list of a section:\n        \n        ```json\n        { "targetType": "heading", "target": ["Log"], "within": -1, "operation": "append", "content": "\\n- new item" }\n        ```\n        \n        Because a `within` edit is literal, the leading `\\n` is yours to write \u2014 without it the text continues the block\'s last line. Indices are positional, so read the document map or section first, and pair the edit with `ifMatch` from that read so a concurrent change fails the patch rather than landing on the wrong block.\n        \n        ## Append, prepend, or replace content of a block reference\n        \n        To append "Hello" below the block referenced by `2d9b4a`:\n        \n        ```json\n        { "targetType": "block", "target": "2d9b4a", "operation": "append", "content": "Hello" }\n        ```\n        \n        ## Append, prepend, or replace table rows via a block reference\n        \n        To add a new city/population pair to the table referenced by `2c7cfa`, pass the row(s) as a 2-D JSON array in `value`:\n        \n        ```json\n        { "targetType": "block", "target": "2c7cfa", "operation": "append", "value": [["Chicago, IL", "16"]] }\n        ```\n        \n        `prepend` puts the new row first (right below the heading row); `replace` swaps all body rows for the ones you supply. Each row must have exactly as many cells as the table has columns; a mismatched row, or targeting a block that isn\'t a table, is rejected.\n        \n        Cells are content, not table source, so you don\'t format them: a `|` in a cell is escaped for you and stays in the cell it belongs to. A cell containing a line break is rejected, since a table row is a single line \u2014 if you need a visual break inside a cell, send `<br>` yourself.\n        \n        ## Setting a frontmatter field\n        \n        Frontmatter values are JSON, so they ride in `value` (not `content`). To set `alpha` to `2`:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "alpha", "operation": "replace", "value": 2 }\n        ```\n        \n        Add `"createTargetIfMissing": true` to create a field that might not exist yet. For `append`/`prepend`, `value` is merged into the existing value (list concat, dict merge, string concat).\n        \n        ## Adding and removing tags\n        \n        Obsidian stores frontmatter tags in the `tags` field. To add `project/active`, merging into the list and creating it if absent:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "append", "value": ["project/active"], "createTargetIfMissing": true }\n        ```\n        \n        There is no direct "remove item" operation. To remove a tag, read the current list (GET, or `vault_read` in the MCP API), filter it client-side, and replace the whole field:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "replace", "value": ["remaining-tag-1", "remaining-tag-2"] }\n        ```\n        \n        ## Moving a heading section\n        \n        `scope: "parent"` with `operation: "replace"` re-parents (and re-levels) a section. To move "Details" under "Appendix" as its last child:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Overview", "Details"],\n          "operation": "replace",\n          "scope": "parent",\n          "destination": { "parent": ["Appendix"], "place": "last" }\n        }\n        ```\n        \n        `place` may be `"first"`, `"last"`, `{ "before": <heading path> }`, or `{ "after": <heading path> }`. Use `"parent": null` to move to the document root.\n        \n        ## Deleting\n        \n        `operation: "delete"` empties the `content` scope, removes the whole subtree (`markerAndContent`), or dissolves just the heading line (`marker`):\n        \n        ```json\n        { "targetType": "heading", "target": ["Heading 1", "Subheading 1:2"], "operation": "delete", "scope": "markerAndContent" }\n        ```\n        \n        ## Optimistic concurrency\n        \n        Pass `ifMatch` with the `version` token from a document map (see below). If the file changed since, the patch fails with `412` and the file is untouched \u2014 refetch and retry.\n        \n        The `If-Match` and `If-None-Match` headers work here too, in every mode, exactly as on the other writes: `If-Match` takes the same token (the `ETag` from a `GET` of the file, quoted or bare), a list of them, or `*`. When a JSON instruction carries `ifMatch` and the request also sends `If-Match`, both must hold. A successful patch answers with the patched file\'s version in `ETag`, ready for the next conditional edit.\n        \n        ## Identifying patch targets in a file\n        \n        Issue a GET request to `/vault/{path}` with an `Accept` header of `application/vnd.olrapi.document-map+json` to get the headings, block references, and frontmatter fields present in the file (and its `version` token). If a heading has a duplicate sibling (same text, same parent) or a block reference ID repeats, only the first occurrence keeps its plain-text/id key \u2014 each later occurrence\'s key carries a non-printable marker suffix; copy it verbatim from the map into `target` rather than typing it by hand. See "Targeting a Sub-part of your Document" for details.\n        \n        # Raw-content mode (templating-friendly)\n        \n        Putting the whole instruction in a JSON body has one sharp edge: the `content` string must be JSON-escaped, which tools that *template* markdown into an HTTP body (Shortcuts, Tasker, curl with `--data` from a template) often cannot do reliably. Raw-content mode removes that requirement: the instruction\'s fields travel **outside** the body, and the body is the raw payload \u2014 no JSON escaping required.\n        \n        The target can ride in either of two places (never both \u2014 that\'s a `422`):\n        \n        - **URL path elements**, exactly as GET/PUT/POST use them: `PATCH /vault/note.md/heading/A/B`. No version header needed.\n        - **`Target-Type` / `Target` headers**, together with an explicit `Markdown-Patch-Version: 2`. The `Target` encoding is type-dependent, mirroring the instruction\'s `target` field: a heading Target is **JSON, percent-encoded** \u2014 `["A","B"]` sent as `%5B%22A%22%2C%22B%22%5D`, or `null` for the document root \u2014 while block and frontmatter Targets are the plain id/key (percent-encoded if non-ASCII). Because `Target` headers on a PATCH are ambiguous with the deprecated 1.x format, omitting the version header fails loudly with `400 PatchHeaderTargetingRequiresExplicitVersion` rather than guessing.\n        \n        The remaining fields map to headers: `Operation` (required), `Target-Scope` (all four scopes, including `parent`), `Within` (the instruction\'s `within` index as a plain integer, e.g. `-1` \u2014 splice into one of the section\'s body blocks instead of adding a new one), `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, `If-Match` (a precondition on the file, as on every write: the document-map `version` token, bare or ETag-quoted), and `Destination` (a move\'s destination object as percent-encoded JSON). The 1.x-only `Target-Delimiter` and `Trim-Target-Whitespace` headers are rejected.\n        \n        The body is the payload carrier, chosen by its content type:\n        \n        | Body | Instruction field |\n        | --- | --- |\n        | `text/markdown` (any `text/*`) | `content` |\n        | `application/json` | `value` |\n        | *(no body)* | none \u2014 a `delete`, or a move via `Destination` |\n        \n        An empty body deliberately maps to *no* carrier: a `replace` with an accidentally-empty template fails as a missing carrier instead of clearing the section. To clear content on purpose, use an instruction body with `"content": ""`.\n        \n        ```sh\n        # Append a templated line under a heading \u2014 no JSON escaping anywhere\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # Extend the section\'s last list *in place* (not a new block below it):\n        # Within picks the block, and the leading newline in the body makes the\n        # spliced text a new item of that list\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Within: -1" \\\n          -H "Content-Type: text/markdown" \\\n          --data $\'\\n- \'"$TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # The same edit with header targeting (note the explicit version and JSON Target)\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Markdown-Patch-Version: 2" \\\n          -H "Target-Type: heading" \\\n          -H "Target: %5B%22Log%22%5D" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md"\n        ```\n        \n        Everything downstream is identical to instruction mode: the same validation, the same warnings header, the same error mapping. A raw-mode request may also send `application/vnd.olrapi.patch-instruction+json` \u2014 but only as a *whole-instruction body* with no targeting elsewhere; combining it with URL or header targeting is a `422 ConflictingTargetSpecification`.\n        \n        > **Note:** on `/active/` endpoints, a URL suffix (e.g. `/active/heading/Log`) previously had no effect on PATCH \u2014 it was ignored and the whole file was patched. It now targets the addressed section, matching PUT/POST.\n        \n        # Deprecated: the 1.x header-driven format\n        \n        The earlier PATCH format spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, and `Trim-Target-Whitespace` headers, with the payload in a `text/markdown` (or JSON-string) body. **It is deprecated and will be removed in 6.0.** Requests that use it still work, but every response carries a `Deprecation: true; sunset-version="6.0"` header.\n        \n        The JSON-instruction format described above is the default. To use the deprecated format, send `Markdown-Patch-Version: 1`; the header also selects the 1.x document map (`::`-joined heading paths, no `version`) on GET. Without any version header, a non-object body with no targeting is rejected with `400 InvalidPatchInstruction`, and `Target-Type`/`Target` headers are rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 those same header names are also raw-content mode\'s (with different `Target` encoding), so the request must explicitly pick `1` or `2`. To upgrade, drop the version header and either move each 1.x header into the JSON body as below, or switch to [raw-content mode](#raw-content-mode-templating-friendly) and keep your body as-is:\n        \n        | 1.x header | Instruction field |\n        | --- | --- |\n        | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n        | `Target-Type: heading` | `"targetType": "heading"` |\n        | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` (a real array \u2014 no delimiter) |\n        | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n        | body (`text/markdown`) | `"content": "..."` |\n        | body (`application/json` value) | `"value": <json>` |\n        | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n        | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n        | `Trim-Target-Whitespace` | *(dropped; the engine owns boundary whitespace)* |\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            Raw-content mode: the type of node the instruction targets (`heading`,\n            `block`, or `frontmatter`). Must be used together with the `Target`\n            header and an explicit `Markdown-Patch-Version: 2`; alternatively, put\n            the target in the URL path (`.../heading/A/B`) and omit both headers.\n            Supplying both is rejected with `422 ConflictingTargetSpecification`.\n          in: "header"\n          name: "Target-Type"\n          required: false\n          schema:\n            enum:\n              - "heading"\n              - "block"\n              - "frontmatter"\n            type: "string"\n        - description: |\n            Raw-content mode: the node the instruction targets. The encoding is\n            type-dependent, mirroring the instruction\'s `target` field. For a\n            `heading`, the value is JSON \u2014 an array of heading texts from the top\n            level down, or `null` for the document root \u2014 then percent-encoded:\n            `["A","B"]` is sent as `%5B%22A%22%2C%22B%22%5D`. For a `block` or\n            `frontmatter` target, the value is the plain id/key, percent-encoded if\n            it contains non-ASCII characters. A heading value that does not decode\n            to JSON (e.g. a bare 1.x-style `A::B` path) is rejected with\n            `400 InvalidTargetHeader`.\n          in: "header"\n          name: "Target"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `within` \u2014 a single integer (e.g.\n            `-1`) refining a heading target to one of the section\'s direct-body\n            top-level blocks (0-based document order, negative counting from the\n            end; isolated `^id` lines are not counted). With the default `content`\n            scope the body is spliced literally into that block \u2014 an `append`\n            *continues* it \u2014 and a bodiless `delete` removes it; with\n            `Target-Scope: markerAndContent`, `prepend`/`append` insert the body as\n            a new block beside it. Heading targets only; cannot be combined with\n            `Create-Target-If-Missing`.\n          in: "header"\n          name: "Within"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s operation. Required whenever the\n            target rides in the URL path or the `Target-Type`/`Target` headers.\n          in: "header"\n          name: "Operation"\n          required: false\n          schema:\n            enum:\n              - "replace"\n              - "prepend"\n              - "append"\n              - "delete"\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `scope` \u2014 `content` (default),\n            `marker`, `markerAndContent`, or `parent` (a move; carries its\n            destination in the `Destination` header). See the instruction-body\n            documentation for what each scope addresses.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n              - "parent"\n            type: "string"\n        - description: |\n            Raw-content mode: where a moved heading lands (`Target-Scope: parent`).\n            The instruction\'s `destination` object as JSON, then percent-encoded:\n            `{"parent":["Appendix"],"place":"last"}` is sent as\n            `%7B%22parent%22%3A%5B%22Appendix%22%5D%2C%22place%22%3A%22last%22%7D`.\n            A move carries no body.\n          in: "header"\n          name: "Destination"\n          required: false\n          schema:\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              addTag:\n                summary: "Add a tag (merge into the tags list, creating it if absent)"\n                value:\n                  createTargetIfMissing: true\n                  operation: "append"\n                  target: "tags"\n                  targetType: "frontmatter"\n                  value:\n                    - "project/active"\n              appendToBlock:\n                summary: "Append text to a block addressed by its reference id"\n                value:\n                  content: "More detail for this block."\n                  operation: "append"\n                  target: "2c7cfa"\n                  targetType: "block"\n              appendUnderHeading:\n                summary: "Append text below a heading"\n                value:\n                  content: "Hello"\n                  operation: "append"\n                  target:\n                    - "Heading 1"\n                    - "Subheading 1:1:1"\n                  targetType: "heading"\n              continueList:\n                summary: "Continue an existing list in place (within: positional block edit)"\n                value:\n                  content: "\\n- new item"\n                  operation: "append"\n                  target:\n                    - "Log"\n                  targetType: "heading"\n                  within: -1\n              moveSection:\n                summary: "Move a heading section under a new parent"\n                value:\n                  destination:\n                    parent:\n                      - "Appendix"\n                    place: "last"\n                  operation: "replace"\n                  scope: "parent"\n                  target:\n                    - "Overview"\n                    - "Details"\n                  targetType: "heading"\n              setFrontmatter:\n                summary: "Set a frontmatter field to a JSON value"\n                value:\n                  operation: "replace"\n                  target: "alpha"\n                  targetType: "frontmatter"\n                  value: 2\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          "application/vnd.olrapi.patch-instruction+json":\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          text/markdown:\n            schema:\n              example: |\n                - A raw markdown line: no JSON escaping needed.\n              type: "string"\n        description: |\n          Instruction mode: a single patch instruction as JSON (`application/json`, or\n          `application/vnd.olrapi.patch-instruction+json` to declare it explicitly).\n          Raw-content mode: the raw payload \u2014 a `text/markdown` body is the instruction\'s\n          `content` carrier, an `application/json` body its `value` carrier, and no body at\n          all carries nothing (a delete, or a move via the `Destination` header). An empty\n          raw-mode body never clears content: a `replace` without a payload is rejected as a\n          missing carrier, so an accidentally-empty template cannot wipe a section (use an\n          instruction body with `"content": ""` to clear deliberately).\n        required: false\n      responses:\n        "200":\n          description: "Success. The body is the patched document. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the patch produced warnings: a percent-encoded JSON array of `{ code, message }` objects (percent-encoded because a warning message embeds document text verbatim, which may contain non-ASCII characters that are not valid in a raw header value). Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request; the instruction was malformed, the operation\xD7scope\xD7targetType combination is not part of the algebra, the `Markdown-Patch-Version` header was invalid, an instruction-mode request had a non-object body, or a raw-content-mode header could not be decoded (a heading `Target` that is not percent-encoded JSON, a malformed `Destination`, an unsupported body content type). Header-based targeting without an explicit `Markdown-Patch-Version` returns `PatchHeaderTargetingRequiresExplicitVersion` here. See response message for details."\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The file, or the addressed target within it, does not exist (and `createTargetIfMissing` was not set)."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`rejectIfContentPreexists` was set and the content already appears in the target span."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header, or the JSON instruction\'s own `ifMatch` field, did not hold against the file as it is now. The file was not modified; the message names its current version."\n        "422":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Conflicting target specifications: more than one of URL path elements, `Target-Type`/`Target` headers, and an `application/vnd.olrapi.patch-instruction+json` instruction body was supplied."\n      summary: |\n        Partially update content in an existing note.\n      tags:\n        - "Vault Files"\n    post:\n      description: |\n        Appends content to the end of an existing note. If the specified file does not yet exist, it will be created as an empty file.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the content is appended within that section and the full updated file content is returned with a `200` status. Without a target, the content is appended to the end of the file and a `204` status is returned.\n        \n        If you need `prepend` or `replace` operations, use `PATCH` instead.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content you would like to append."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; content appended to the targeted section (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; content appended to end of file."\n          headers:\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request"\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Append content to a new or existing file.\n      tags:\n        - "Vault Files"\n    put:\n      description: |\n        Creates a new file in your vault or updates the content of an existing one if the specified file already exists.\n        \n        Any content type is accepted: a request body that is not text or JSON is stored as raw bytes, so attachments -- images, PDFs, audio -- can be uploaded here as well as notes. A body sent with no `Content-Type` at all is treated as `application/octet-stream` and stored as raw bytes, which is what RFC 9110 allows. There is no size limit beyond the request-size cap.\n        \n        A signed upload URL (`?sig=\u2026&exp=\u2026&n=\u2026`, from the MCP `vault_get_upload_url` tool) authenticates a single whole-file `PUT` in place of the `Authorization` header; the link is consumed by the request that succeeds. A signed `PUT` stores exactly the bytes sent, whatever `Content-Type` it declares -- it is not routed through the JSON or text parsers, which would otherwise reparse and re-serialize the body. It authorizes a whole-file write only: a request that also targets part of the document, through `Target-Type`/`Target` headers or through `/heading`, `/block` or `/frontmatter` path elements, is refused.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the target section is replaced with the request body and the full updated file content is returned with a `200` status. If the target does not exist it will be created. Without a target, the entire file is replaced and a `204` status is returned.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          "*/*":\n            schema:\n              type: "string"\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content of the file you would like to upload."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; targeted section replaced (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; entire file replaced."\n          headers:\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Incoming file could not be processed.  Make sure you have specified a reasonable file name, and make sure you have set a reasonable \'Content-Type\' header; if you are uploading a note, \'text/markdown\' is likely the right choice.\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Create a new file in your vault or update the content of an existing one.\n      tags:\n        - "Vault Files"\n  "/vault/{pathToDirectory}/":\n    get:\n      parameters:\n        - description: |\n            Path to list files from (relative to your vault root).  Note that empty directories will not be returned.\n            \n            Note: this particular interactive tool requires that you provide an argument for this field, but the API itself will allow you to list the root folder of your vault. If you would like to try listing content in the root of your vault using this interactive tool, use the above "List files that exist in the root of your vault" form above.\n          in: "path"\n          name: "pathToDirectory"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                files:\n                  - "mydocument.md"\n                  - "somedirectory/"\n              schema:\n                properties:\n                  files:\n                    items:\n                      type: "string"\n                    type: "array"\n                type: "object"\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Directory does not exist"\n      summary: |\n        List files that exist in the specified directory.\n      tags:\n        - "Vault Directories"\nsecurity:\n  - apiKeyAuth: []\nservers:\n  - description: "HTTPS (Secure Mode)"\n    url: "https://{host}:{port}"\n    variables:\n      host:\n        default: "127.0.0.1"\n        description: "Binding host"\n      port:\n        default: "27124"\n        description: "HTTPS port"\n  - description: "HTTP (Insecure Mode)"\n    url: "http://{host}:{port}"\n    variables:\n      host:\n        default: "127.0.0.1"\n        description: "Binding host"\n      port:\n        default: "27123"\n        description: "HTTP port"\ntags:\n  - name: "Vault Files"\n  - name: "Active File"\n  - name: "Vault Directories"\n  - name: "Tags"\n  - name: "Search"\n  - name: "Commands"\n  - name: "Events"\n  - name: "Open"\n  - name: "System"\n  - name: "MCP"\nx-topics:\n  - content: |\n      # Migrating from 1.x to 2.x\n      \n      Version 5.0 of this plugin upgraded its markdown-editing engine ([markdown-patch](https://github.com/coddingtonbear/markdown-patch)) from 1.x to 2.x, and the 2.x conventions are now the **default** for PATCH requests, sub-document targeting, and the document map.\n      \n      > **Version numbers, disambiguated:** "1.x" and "2.x" in this guide refer to the *markdown-patch format*, selected per-request with the `Markdown-Patch-Version` header. The *plugin* switched defaults in its 5.0 release and will remove the 1.x format entirely in 6.0.\n      \n      The 1.x format still works \u2014 send `Markdown-Patch-Version: 1` \u2014 but it is **deprecated and will be removed in plugin 6.0**. Every response served the 1.x way carries a `Deprecation: true; sunset-version="6.0"` header so you can spot lingering legacy traffic in your client logs.\n      \n      # Am I affected?\n      \n      You are affected if you:\n      \n      - send **PATCH** requests that spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, or `Trim-Target-Whitespace` headers;\n      - target a heading, block, or frontmatter field on **GET, PUT, or POST** using `Target-Type` / `Target` / `Target-Delimiter` headers;\n      - consume the **document map** (`Accept: application/vnd.olrapi.document-map+json`);\n      - parse the **`MD-Patch-Warnings`** response header;\n      - use the **MCP tools** `vault_patch`, `vault_read` (with a heading target), or `vault_get_document_map`.\n      \n      You are **not** affected if you only read and write whole files, search, or use the active-file endpoints without section targeting.\n      \n      # Old request shapes fail loudly\n      \n      Old-style requests sent without a version header are rejected loudly rather than reinterpreted:\n      \n      | Legacy request shape (no version header) | Result |\n      | --- | --- |\n      | GET/PUT/POST with `Target-Type`/`Target` headers | `400 HeaderTargetingRequiresVersion1` |\n      | PATCH with `Target-Type`/`Target` headers | `400 PatchHeaderTargetingRequiresExplicitVersion` |\n      | PATCH with a non-object body and no targeting | `400 InvalidPatchInstruction` |\n      | Any `Markdown-Patch-Version` other than `1` or `2` | `400 InvalidPatchVersionHeader` |\n      \n      (The PATCH header case is ambiguous by design: `Target-Type`/`Target` on a PATCH mean the deprecated 1.x format under version `1`, but [raw-content mode](#raw-content-mode-the-low-effort-migration) under an explicit version `2` \u2014 so the server refuses to guess.)\n      \n      That covers the *shape* of a request, not its payload. A 2.x request carrying heading `content` written the 1.x way is accepted, and its headings are re-leveled \u2014 see [heading levels](#heading-levels-in-content-are-now-relative) below before migrating any client that writes headings.\n      \n      **The stopgap:** add `Markdown-Patch-Version: 1` to every affected request and everything behaves exactly as before \u2014 including the `::`-joined document map on GET. That buys you until plugin 6.0, no other changes required.\n      \n      # Migrating PATCH requests\n      \n      The 2.x PATCH carries the whole instruction as one JSON body instead of scattering it across headers.\n      \n      **Before (1.x):**\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Operation: append" \\\n        -H "Target-Type: heading" \\\n        -H "Target: Heading 1::Subheading 1:1" \\\n        -H "Content-Type: text/markdown" \\\n        --data "Hello" \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      **After (2.x):**\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Content-Type: application/json" \\\n        --data \'{"targetType": "heading", "target": ["Heading 1", "Subheading 1:1"], "operation": "append", "content": "Hello"}\' \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      Field-by-field:\n      \n      | 1.x header | 2.x instruction field |\n      | --- | --- |\n      | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n      | `Target-Type: heading` | `"targetType": "heading"` |\n      | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` \u2014 a real array, no delimiter |\n      | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n      | body (`text/markdown`) | `"content": "..."` |\n      | body (`application/json` value) | `"value": <json>` |\n      | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n      | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n      | `Trim-Target-Whitespace` | *(dropped \u2014 see below)* |\n      \n      Things that changed meaning along the way:\n      \n      - **Heading targets are arrays.** `"target": ["A", "B"]` replaces `A::B`. A heading whose text contains `::` (or any other would-be delimiter) needs no escaping, and `Target-Delimiter` is gone. For a block, `target` is the bare id without `^`; for frontmatter, the key name.\n      - **Renaming a heading no longer takes `#` characters.** Under 1.x you supplied the full heading line (`## New Name`); under 2.x, `scope: "marker"` with `"content": "New Name"` renames the heading while preserving its level. The `#`s are *not* stripped anymore \u2014 if you keep sending them, they become literal text in the heading. If you are migrating, drop them.\n      - **Frontmatter values are typed JSON.** Send them in `"value"` (a list, dict, number, or string), not as a serialized string body.\n      - **Heading levels in `content` are relative to the target.** 1.x wrote your `#`s literally; 2.x rebases them. This one doesn\'t fail \u2014 see the next section.\n      \n      ## Heading levels in `content` are now relative\n      \n      Under 1.x, a heading in your `content` was written exactly as you sent it. Under 2.x, heading levels are relative to where the content lands, and the engine adds the target\'s depth for you:\n      \n      - with `scope: "content"` (the default), `#` means a direct child of the target, so under a `##` target a `#` is written as `###`;\n      - with `scope: "markerAndContent"`, levels are relative to the target\'s *parent* heading instead, so the heading line you send for a `##` under a `#` is `# Title`.\n      \n      A 1.x client that keeps sending the same body gets a `200` and a different document. Replacing the content of `## A` with its current text, `### B` and all, writes `##### B`: the `###` is taken as relative and pushed down by the target\'s two levels. Under a deep enough target, a heading is pushed past h6 and stops being a heading at all; the write still succeeds, and the only sign is a `heading-depth-overflow` warning in the `Markdown-Patch-Warnings` response header.\n      \n      If your client sends headings in `content`, do one of these when you migrate:\n      \n      - **Read the section through the API** and send back what you read. A GET returns the same relative levels a PATCH expects, so read-modify-write round-trips unchanged.\n      - **Subtract the baseline** from every heading in content you took from the raw file, or wrote with absolute levels in mind: the target\'s level under `content` scope (`###` under a `##` target becomes `#`), its parent\'s level under `markerAndContent`.\n      - **Stay on `Markdown-Patch-Version: 1`** for those requests until you can do either of the above.\n      \n      Content with no headings in it is unaffected.\n      \n      See the PATCH operation documentation for the full instruction algebra \u2014 scopes, moves (`scope: "parent"` with a `destination`), deletes, and table-row writes.\n      \n      ## Raw-content mode: the low-effort migration\n      \n      If your client *templates* markdown into the request body (Shortcuts, Tasker, curl from a shell variable), JSON-escaping that content is fragile. Raw-content mode keeps the 1.x posture \u2014 instruction outside the body, raw payload in it \u2014 but moves the target into URL path elements:\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Operation: append" \\\n        -H "Content-Type: text/markdown" \\\n        --data "- $TEMPLATED_CONTENT" \\\n        "https://127.0.0.1:27124/vault/note.md/heading/Heading%201/Subheading%201:1"\n      ```\n      \n      For many 1.x clients this migration is just "delete the `Target-Type`/`Target`/`Target-Delimiter` headers and append the target to the URL, one path segment per heading level." The exception is a body containing headings: raw-content mode is the 2.x format, so those are [re-leveled](#heading-levels-in-content-are-now-relative) too. `Operation`, `Target-Scope` (all four scopes), `Create-Target-If-Missing`, and `Reject-If-Content-Preexists` headers all still work here; `Target-Delimiter` and `Trim-Target-Whitespace` are rejected. A `text/*` body carries `content`, an `application/json` body carries `value`, and no body carries nothing (a `delete`, or a move via a `Destination` header).\n      \n      Header-based targeting (`Target-Type`/`Target` instead of URL elements) also exists in raw-content mode, but requires an explicit `Markdown-Patch-Version: 2` and encodes a heading `Target` as percent-encoded JSON \u2014 see the PATCH operation documentation.\n      \n      # Migrating targeted GET/PUT/POST requests\n      \n      Header-based targeting on reads and writes is deprecated wholesale; the URL is the target now.\n      \n      **Before (1.x):**\n      \n      ```sh\n      curl -k -H "Authorization: Bearer $API_KEY" \\\n        -H "Target-Type: heading" \\\n        -H "Target: Heading 1::Subheading 1:1" \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      **After (2.x):**\n      \n      ```sh\n      curl -k -H "Authorization: Bearer $API_KEY" \\\n        "https://127.0.0.1:27124/vault/note.md/heading/Heading%201/Subheading%201:1"\n      ```\n      \n      Each nested heading level is its own path segment. Percent-encode any segment containing non-ASCII characters or a literal `/` (`TODO%2FDONE` for a heading named `TODO/DONE` \u2014 each segment is decoded individually, so an encoded slash stays inside its segment). `block` and `frontmatter` targets work the same way: `.../block/abc123`, `.../frontmatter/fieldName`.\n      \n      Sending both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n      \n      # The document map changed shape\n      \n      `GET /vault/{path}` with `Accept: application/vnd.olrapi.document-map+json` now returns the 2.0 map.\n      \n      **Before (1.x):**\n      \n      ```json\n      {\n        "headings": ["Heading 1", "Heading 1::Subheading 1:1", "Heading 2"],\n        "blocks": ["484ef2"],\n        "frontmatterFields": ["alpha", "beta"]\n      }\n      ```\n      \n      **After (2.x):**\n      \n      ```json\n      {\n        "headings": {\n          "Heading 1": { "Subheading 1:1": {} },\n          "Heading 2": {}\n        },\n        "blocks": ["484ef2"],\n        "frontmatterFields": ["alpha", "beta"],\n        "version": "3f9a1c"\n      }\n      ```\n      \n      - **`headings` is a nested tree**, not a flat list of `::`-joined paths. Each key maps to its child headings; a path through the tree is exactly the array you send as a heading `target`.\n      - **`version` is new**: a content-hash token. Pass it back as `ifMatch` in a PATCH instruction (or an `If-Match` header in raw-content mode) for optimistic concurrency \u2014 if the file changed in between, the patch fails with `412` and the file is untouched.\n      - **Duplicates are now addressable.** If a heading has a duplicate sibling (same text, same parent) or a block id repeats, the first occurrence keeps its plain key and each later occurrence\'s key carries a non-printable marker suffix. Copy that key verbatim from the map into your `target` \u2014 don\'t try to type or reconstruct the marker.\n      \n      Sending `Markdown-Patch-Version: 1` still returns the old flat map (with the `Deprecation` header) until plugin 6.0.\n      \n      # Behavior changes to watch for\n      \n      - **Whitespace is library-owned.** The 2.x engine reduces your `content` to trimmed, canonical form (leading and trailing blank lines are meaningless) and itself supplies the blank line wherever inserted content faces body text, so a naive `append` or `prepend` always lands as its own block and can never merge into an existing paragraph; `Trim-Target-Whitespace` is gone because there is nothing left for it to fix. If your 1.x client added `\\n` padding to manage spacing, it is now ignored \u2014 and a `content`-scope `append` can no longer continue an existing list or paragraph (use a `^id` block target for inline edits).\n      - **Heading levels in `content` are relative.** A leading `#` becomes a direct child of the target regardless of the target\'s own depth \u2014 you never count `#`s. A 1.x body sent unchanged is re-leveled rather than rejected; see [heading levels](#heading-levels-in-content-are-now-relative).\n      - **The warnings header was renamed** from `MD-Patch-Warnings` to `Markdown-Patch-Warnings`, and its JSON value is now percent-encoded so warnings can embed non-ASCII document text. Run it through `decodeURIComponent` before parsing.\n      - **URL targets on `/active/` PATCH now work.** Previously a suffix like `/active/heading/Log` was silently ignored on PATCH and the whole file was patched; it now targets the addressed section, matching PUT/POST.\n      - **Cleaner error mapping.** Unparseable frontmatter YAML is a `400`, a frontmatter key collision is a `409`, a mismatched table row or a cell containing a line break is a `400`, and an `ifMatch`/`If-Match` mismatch is a `412` \u2014 cases that previously surfaced as generic errors or `500`s.\n      \n      # MCP tool changes\n      \n      The MCP tools moved to 2.x with no version escape hatch:\n      \n      - **`vault_patch`** accepts only the 2.0 JSON instruction shape described above.\n      - **`vault_read`** requires a heading target to be an array of heading texts; a bare `"A::B"` string is rejected rather than split on `::`.\n      - **`vault_get_document_map`** returns the nested-tree map with the `version` token.\n      \n      # What\'s new that you couldn\'t do before\n      \n      Migrating unlocks more than parity:\n      \n      - `operation: "delete"` \u2014 remove a section, its body, or just its heading line, without a read-modify-write.\n      - `scope: "parent"` \u2014 move a heading section elsewhere in the tree, with levels rebased for you.\n      - Optimistic concurrency via `version`/`ifMatch` (`412` on conflict).\n      - Table-row writes: pass a 2-D JSON array in `value` to a block target that addresses a table; cell content is escaped for you.\n      - Duplicate headings and repeated block ids are individually addressable via the document map.\n      - Headings containing `::` or `/` are targetable with no escaping gymnastics.\n      \n      # Timeline\n      \n      | Plugin version | markdown-patch 1.x format | markdown-patch 2.x format |\n      | --- | --- | --- |\n      | < 5.0 | default | \u2014 |\n      | 5.0 | deprecated; opt in with `Markdown-Patch-Version: 1` (responses carry `Deprecation: true; sunset-version="6.0"`) | **default** |\n      | 6.0 | **removed** | default |\n    title: "Migrating from 1.x to 2.x"\n';
+var openapi_default = 'components:\n  responses:\n    TooManyAuthenticationFailures:\n      content:\n        application/json:\n          schema:\n            "$ref": "#/components/schemas/Error"\n      description: "This source has presented too many wrong credentials -- incorrect API keys, or invalid, expired or spent signed URLs -- within the current window, and this request presented another. `Retry-After` says how many seconds remain. Any route the plugin authenticates can answer this way; a request carrying the correct API key or a valid signed URL never does."\n      headers:\n        Retry-After:\n          description: "Seconds until the window ends and wrong credentials are answered `401` again."\n          schema:\n            type: "integer"\n  schemas:\n    Error:\n      properties:\n        errorCode:\n          description: |\n            A 5-digit error code uniquely identifying this particular type of error.\n          example: 40149\n          type: "number"\n        message:\n          description: "Message describing the error."\n          example: "A brief description of the error."\n          type: "string"\n      type: "object"\n    HeadingAddress:\n      description: |\n        A heading address: the path of heading texts from the top level down\n        to the target. Use `null` or `[]` for the document root.\n      oneOf:\n        - items:\n            type: "string"\n          type: "array"\n        - type: "null"\n    HeadingTree:\n      additionalProperties:\n        "$ref": "#/components/schemas/HeadingTree"\n      description: |\n        The document\'s headings nested by containment: each heading\'s text\n        maps to a HeadingTree of its child headings, and a leaf heading maps\n        to `{}`. Nesting carries no heading level \u2014 a level skipped in the\n        source leaves no hole. To target a heading, use the path of keys from\n        the top level down to it as a HeadingAddress.\n        \n        A repeated sibling heading appears once, but its children are not\n        lost: they merge into that one key, because a heading is addressed by\n        its whole path rather than its name. Given `## Log / ### Monday`\n        followed by `## Log / ### Tuesday`, the tree is\n        `{"Log": {"Monday": {}, "Tuesday": {}}}` and both are separately\n        addressable. Only sections that share an entire path are one address,\n        and that address resolves to the first in document order. The tree\n        therefore lists exactly the headings you can target.\n      example:\n        Appendix: {}\n        Overview:\n          Details: {}\n      type: "object"\n    NoteJson:\n      description: "A note\'s content and metadata. `links`, `backlinks`, and `unresolvedLinks` reflect Obsidian\'s metadata cache as it stands when the note is read, and may be incomplete while Obsidian is still indexing the vault after startup. To tell indexing from idle, watch the `metadataCache` event stream (`resolve` fires per file, `resolved` on each drain of the resolver queue) or read `state.metadataCache` from `GET /`, which reports when the plugin last heard either."\n      properties:\n        backlinks:\n          description: "Vault-relative paths of files that link to this file, as Obsidian\'s cache currently has them; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        content:\n          type: "string"\n        frontmatter:\n          type: "object"\n        links:\n          description: "Vault-relative paths of files this file links to, as Obsidian\'s cache currently has them; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        path:\n          type: "string"\n        stat:\n          properties:\n            ctime:\n              type: "number"\n            mtime:\n              type: "number"\n            size:\n              type: "number"\n          required:\n            - "ctime"\n            - "mtime"\n            - "size"\n          type: "object"\n        tags:\n          items:\n            type: "string"\n          type: "array"\n        unresolvedLinks:\n          description: "Link text found in this file that does not resolve to an existing vault file, as Obsidian\'s cache currently has it; see the schema description."\n          items:\n            type: "string"\n          type: "array"\n        version:\n          description: "The file\'s version token, computed from the `content` returned beside it: the same value as its `ETag` and its document map\'s `version`. Send it as `If-Match` (quoted or bare) on a write to make the write fail, rather than overwrite a change made in between, if the file has changed."\n          example: "a1b2c3"\n          type: "string"\n      required:\n        - "tags"\n        - "frontmatter"\n        - "stat"\n        - "path"\n        - "content"\n        - "links"\n        - "backlinks"\n        - "unresolvedLinks"\n      type: "object"\n    PatchInstruction:\n      additionalProperties: false\n      description: "A single edit expressed as one operation applied to a scope of a target node. The payload rides in exactly one of `content`, `value`, or `destination`, chosen by what it is. Not every operation\xD7scope\xD7targetType combination is valid; invalid ones are rejected."\n      properties:\n        content:\n          description: "String payload: a heading/block body or label, a new block id for a block `marker` rename (letters, numbers, hyphens, and underscores only), or a new frontmatter key name for a frontmatter `marker` rename. Heading levels are relative to the edited span (a leading `#` becomes a direct child). For heading writes, whitespace is library-owned: leading/trailing blank lines here are ignored, and the engine supplies the blank line that keeps inserted content a separate block \u2014 never add newlines to control spacing. (Block-target `content` is the exception: it is spliced literally for inline edits.) A heading `marker` rename may not contain a line break. Provide exactly one of `content`, `value`, or `destination`."\n          type: "string"\n        createTargetIfMissing:\n          default: false\n          description: "Create the target (heading path, block id, or frontmatter key) if it does not already exist."\n          type: "boolean"\n        destination:\n          additionalProperties: false\n          description: "For a heading move (operation `replace`, scope `parent`): where the section is re-parented. Provide exactly one of `content`, `value`, or `destination`."\n          properties:\n            parent:\n              anyOf:\n                - items:\n                    type: "string"\n                  type: "array"\n              description: "The section\'s new parent heading address, or null/[] for the document root."\n              nullable: true\n            place:\n              anyOf:\n                - enum:\n                    - "first"\n                    - "last"\n                  type: "string"\n                - additionalProperties: false\n                  properties:\n                    before:\n                      anyOf:\n                        - items:\n                            type: "string"\n                          type: "array"\n                      description: "A heading\'s containment path: the ancestor heading texts from the top level down (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root."\n                      nullable: true\n                  required:\n                    - "before"\n                  type: "object"\n                - additionalProperties: false\n                  properties:\n                    after:\n                      anyOf:\n                        - items:\n                            type: "string"\n                          type: "array"\n                      description: "A heading\'s containment path: the ancestor heading texts from the top level down (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root."\n                      nullable: true\n                  required:\n                    - "after"\n                  type: "object"\n              description: "Position among the new parent\'s children: \\"first\\", \\"last\\", or { before } / { after } a sibling heading address."\n          required:\n            - "parent"\n            - "place"\n          type: "object"\n        ifMatch:\n          description: "Optimistic-concurrency token (the `version` from a prior document map). If set and the document has changed since, the patch fails with a precondition error without modifying the file."\n          type: "string"\n        operation:\n          description: "What happens to the scoped span: replace it, insert before (`prepend`) or after (`append`), or `delete` it."\n          enum:\n            - "replace"\n            - "prepend"\n            - "append"\n            - "delete"\n          type: "string"\n        rejectIfContentPreexists:\n          default: false\n          description: "Fail a `prepend`/`append` when the string content already appears in the target span (makes those operations idempotent on retry)."\n          type: "boolean"\n        scope:\n          default: "content"\n          description: "Which part of the target the operation acts on (default `content`). `content`: the node body \u2014 for a heading, its whole subtree below the heading line. `marker`: the label only \u2014 a heading line, a block `^id`, or a frontmatter key (`replace` renames it). `markerAndContent`: the whole node/subtree (`prepend`/`append` insert a sibling). `parent`: a heading\'s place in the tree \u2014 only with operation `replace`, carrying a `destination` (a move)."\n          enum:\n            - "content"\n            - "marker"\n            - "markerAndContent"\n            - "parent"\n          type: "string"\n        target:\n          anyOf:\n            - items:\n                type: "string"\n              type: "array"\n            - type: "string"\n          description: "The node to edit. For a heading: an array of heading texts from the top level down to the target (e.g. [\\"Overview\\",\\"Details\\"]), or null/[] for the document root. If a heading is a duplicate of an earlier sibling under the same parent, its address carries an extra non-printable marker suffix appended by the server \u2014 copy that address verbatim from wherever the document\'s heading structure was discovered, never retype or reconstruct it. For a block: the bare block id, without the leading `^` (letters, numbers, hyphens, and underscores only) \u2014 a duplicate block id\'s later occurrence carries the same kind of marker suffix, copied verbatim the same way. For a frontmatter field: the key."\n          nullable: true\n        targetType:\n          description: "The kind of node to edit."\n          enum:\n            - "heading"\n            - "block"\n            - "frontmatter"\n          type: "string"\n        value:\n          description: "Structured JSON payload: a frontmatter value (any JSON \u2014 string, number, boolean, array, object, null; for `prepend`/`append` this merges: list concat, dict merge, string concat), or table rows on a `block` target\'s `content` cell (a 2-D array of strings, one row per entry \u2014 `replace` swaps the body rows, `prepend`/`append` insert before/after the existing ones; each row\'s length must match the table\'s column count). Table cells are content, not table source: a `|` is escaped for you, and a cell containing a line break is rejected, since a row is a single line. Provide exactly one of `content`, `value`, or `destination`."\n        within:\n          description: "Refines a heading target to one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, blockquote, \u2026): 0 is the first block in document order, and a negative index counts from the end (-1 = last). Isolated `^id` lines are not counted, so indices match the rendered blocks. With scope `content`, the edit is a literal splice into that block \u2014 you own the joint, so `append` *continues* the block (e.g. content `\\\\n- item` extends a list) \u2014 and `delete` removes the block. With scope `markerAndContent`, `prepend`/`append` insert a new block immediately before/after it, with library-owned blank-line separators. Heading targets only; cannot be combined with `createTargetIfMissing`."\n          type: "integer"\n      required:\n        - "targetType"\n        - "target"\n        - "operation"\n      type: "object"\n  securitySchemes:\n    apiKeyAuth:\n      description: |\n        Find your API Key in your Obsidian settings\n        in the "Local REST API" section under "Plugins".\n        \n        Failed authentication is throttled. A source that presents a wrong credential -- an incorrect API key, or an invalid, expired or spent signed URL -- ten times within a minute has its further wrong credentials refused with `429` (error code `42901`) and a `Retry-After` header until the minute is up. Requests that carry the correct key or a valid signed URL are never counted or delayed, and neither are requests that present no credential at all; they are answered `401` (or, on the routes that need no authentication, served) exactly as before. The count is kept in memory per source address and does not survive a plugin reload.\n      scheme: "bearer"\n      type: "http"\ninfo:\n  description: |\n    The Obsidian Local REST API with MCP plugin gives you two ways to interact with your Obsidian vault programmatically:\n    \n    - **REST API** \u2014 standard HTTP endpoints for reading and writing notes, searching vault contents, and more. Useful from scripts, applications, or any HTTP client.\n    - **MCP server** \u2014 exposes the same capabilities as structured tools for AI assistants (Claude, Cursor, and other MCP-compatible clients). See the `POST /mcp/` endpoint for connection details.\n    \n    ## Conditional writes\n    \n    Every write to a file accepts an `If-Match` header, so two clients editing the same note cannot silently overwrite each other. Read the file, keep the `ETag` it answers with, and send it back as `If-Match` on the write: if the file has changed in between, the write fails with `412` and nothing is written. `If-None-Match: *` makes a `PUT` create-only. The document map\'s `version` and note JSON\'s `version` are the same token as the `ETag`, and every write that changes a file answers with its new one.\n    \n    ## Testing with this interface\n    \n    Select any operation in the sidebar, then open the **Try It** tab to send a live request to your running Obsidian instance.\n    \n    **Authentication** \u2014 all requests require a Bearer token. In the **Try It** panel, expand the **Security** section and paste the API key shown in Obsidian under **Settings \u2192 Local REST API with MCP**. Failed authentication is throttled: ten wrong keys from one source within a minute and further wrong keys are refused with `429` until the minute is up, so if you paste the wrong key, correct it rather than retrying. Requests with the correct key are never delayed.\n    \n    **Certificate warning** \u2014 the plugin generates its own certificate authority on first run and serves a TLS certificate signed by it. Most browsers will block requests to an untrusted certificate, so you may need to download the certificate authority from `/obsidian-local-rest-api.crt` and add it as a trusted authority in your OS or browser settings before requests will go through. The steps vary by environment \u2014 search for "trust self-signed certificate" plus your OS or browser name if you\'re unsure. If that proves too cumbersome, you can enable the insecure HTTP server in your plugin settings instead and select "HTTP (insecure mode)" from the **Try It** section.\n  title: "Local REST API for Obsidian"\n  version: "1.0"\nopenapi: "3.2.0"\npaths:\n  /:\n    get:\n      description: |\n        Returns basic details about the server as well as your authentication status.\n        \n        This is the only API request that does *not* require authentication. An authenticated request additionally receives `certificateInfo`, `apiExtensions`, and `state`.\n        \n        A request that sends an API key still has that key checked: `authenticated` reports whether it was correct, and a wrong one counts towards the failed-authentication throttle like a wrong key anywhere else, so once a source is throttled this route answers `429` to wrong keys too. A request with no key at all is not counted and always answers `200` with `authenticated: false`.\n        \n        ## State\n        \n        `state` carries observations, by namespace, that a client reads to decide whether to proceed. The server attaches no verdict: it reports what it has heard and when, and the client applies its own tolerance.\n        \n        `state.metadataCache` is the plugin\'s own namespace. It answers the question issue #327 raised: a note\'s `links`, `backlinks`, and `unresolvedLinks` come from Obsidian\'s vault-wide link graph, and while Obsidian is still indexing after startup they can be incomplete with no sign in the note itself. Obsidian gives no documented signal for the end of that indexing, so instead of a `ready` flag the plugin reports when it started listening, when it last heard the cache\'s `resolved` event, and when it last heard any indexing activity. Indexing in progress looks like recent activity; done looks like silence. A client that would rather not poll can watch the `metadataCache` event stream, where `resolve` fires per file and `resolved` on each drain.\n        \n        Every other key of `state` is an extension plugin\'s id, holding whatever that extension publishes through the extension API\'s `addState`, or `null` when its state could not be read within the budget set in the plugin\'s advanced settings. An extension that documents its state has it listed under `state` in this specification, served from `/openapi.yaml`.\n        \n        The same document is available to MCP clients as the `obsidian://local-rest-api/status` resource.\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                properties:\n                  apiExtensions:\n                    description: "Authenticated requests only. Every plugin registered with the extension API: its manifest, plus the routes and MCP tools it has added."\n                    items:\n                      properties:\n                        id:\n                          type: "string"\n                        mcpTools:\n                          items:\n                            type: "string"\n                          type: "array"\n                        name:\n                          type: "string"\n                        routes:\n                          items:\n                            properties:\n                              authenticated:\n                                description: "Whether the route requires the API key."\n                                type: "boolean"\n                              path:\n                                type: "string"\n                            required:\n                              - "path"\n                              - "authenticated"\n                            type: "object"\n                          type: "array"\n                        version:\n                          type: "string"\n                      required:\n                        - "id"\n                        - "name"\n                        - "version"\n                        - "routes"\n                        - "mcpTools"\n                      type: "object"\n                    type: "array"\n                  authenticated:\n                    description: "Is your current request authenticated?"\n                    type: "boolean"\n                  certificateInfo:\n                    description: "Authenticated requests only. Facts about the certificate the HTTPS server presents."\n                    properties:\n                      regenerateReason:\n                        description: "Why regeneration is recommended, or null when it is not. `ca-used-as-leaf` means the installation still serves a single self-signed certificate generated before the plugin began issuing a separate certificate authority."\n                        type:\n                          - "string"\n                          - "null"\n                      regenerateRecommended:\n                        description: "Whether the certificate material predates a standard the plugin now follows and should be regenerated from the settings tab."\n                        type: "boolean"\n                      validityDays:\n                        description: "Days until the certificate expires."\n                        type: "number"\n                    required:\n                      - "validityDays"\n                      - "regenerateRecommended"\n                      - "regenerateReason"\n                    type: "object"\n                  service:\n                    description: "\'Obsidian Local REST API\'"\n                    type: "string"\n                  state:\n                    additionalProperties:\n                      description: "An extension plugin\'s state, under its plugin id, or null when it could not be read."\n                      type:\n                        - "object"\n                        - "null"\n                    description: "Authenticated requests only. Observations, by namespace, that a client reads to decide whether to proceed; the server attaches no verdict. `metadataCache` is the plugin\'s own. Every other key is an extension plugin\'s id and holds whatever that extension chose to publish, or null when its state could not be read in time (the budget is a plugin setting, 100 ms by default). An extension that documents its state appears here as a named property of this object."\n                    properties:\n                      metadataCache:\n                        description: "What the plugin has heard from Obsidian\'s metadata cache since it loaded. Obsidian gives no documented signal for the end of startup link resolution, so these are timestamps rather than a `ready` flag: indexing in progress looks like recent activity, and done looks like silence. A plugin enabled into an already-indexed vault hears nothing at all, which is why `listeningSince` is reported alongside. A client\'s rule might be: wait while `lastResolvedAt` is null and `listeningSince` is recent, or while `lastActivityAt` is recent."\n                        properties:\n                          lastActivityAt:\n                            description: "When the plugin last heard any indexing activity from the metadata cache (`changed`, `resolve`, or `resolved`), or null if none since `listeningSince`."\n                            format: "date-time"\n                            type:\n                              - "string"\n                              - "null"\n                          lastResolvedAt:\n                            description: "When the plugin last heard the metadata cache\'s `resolved` event, which Obsidian fires each time its link resolver queue drains, or null if it has not since `listeningSince`."\n                            format: "date-time"\n                            type:\n                              - "string"\n                              - "null"\n                          listeningSince:\n                            description: "When the plugin attached its listeners, which is when it loaded. The other two fields describe the window starting here."\n                            format: "date-time"\n                            type: "string"\n                        required:\n                          - "listeningSince"\n                          - "lastResolvedAt"\n                          - "lastActivityAt"\n                        type: "object"\n                    required:\n                      - "metadataCache"\n                    type: "object"\n                  status:\n                    description: "\'OK\'"\n                    type: "string"\n                  versions:\n                    properties:\n                      obsidian:\n                        description: "Obsidian plugin API version"\n                        type: "string"\n                      self:\n                        description: "Plugin version."\n                        type: "string"\n                    type: "object"\n                required:\n                  - "status"\n                  - "versions"\n                  - "service"\n                  - "authenticated"\n                type: "object"\n          description: "Success"\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Returns basic details about the server.\n      tags:\n        - "System"\n  /active/:\n    delete:\n      parameters:\n        - description: |\n            If "true", the file is permanently deleted instead of being moved to trash. Defaults to "false", which moves the file to trash following the user\'s Obsidian "Deleted files" preference (either the ".trash" folder or the system trash).\n          in: "query"\n          name: "permanent"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "File does not exist."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Deletes the currently-active file in Obsidian.\n      tags:\n        - "Active File"\n    get:\n      description: |\n        Returns the content of the currently active file in Obsidian.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        # Retrieving Document Metadata\n        \n        ## Metadata\n        \n        If you specify the header `Accept: application/vnd.olrapi.note+json`, will return a JSON representation of your note including parsed tag and frontmatter data as well as filesystem metadata.\n        \n        ## Document Map\n        \n        If you specify the header `Accept: application/vnd.olrapi.document-map+json`, will return a JSON object outlining what PATCH targets exist. See "responses" below for details.\n        \n        ## Rendered HTML\n        \n        If you specify the header `Accept: text/html`, will return the note rendered to HTML using Obsidian\'s own Markdown renderer \u2014 the same rendering used in Obsidian\'s preview mode, including embeds, callouts, and other Obsidian-flavored Markdown extensions. If `Target-Type`/`Target` are specified with `heading` or `block`, only that section is rendered. `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error, since frontmatter has no HTML rendering.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            For a URL-path-targeted read: which part of the target to return\n            (default `content`), mirroring PATCH\'s scopes with a round-trip\n            guarantee \u2014 what a scope returns is exactly what a `replace` at that\n            scope consumes.\n            \n            - `content` (default): the node\'s body \u2014 a heading\'s body with its\n              levels made relative to the target, a block\'s text, a frontmatter\n              value.\n            - `marker`: the label \u2014 a heading\'s raw text (no `#`s, and without the\n              duplicate-marker suffix its map key may carry), a block\'s bare id, a\n              frontmatter key.\n            - `markerAndContent`: the whole node \u2014 a heading\'s subtree with its own\n              line as `# Title` (levels relative to its parent), a block\'s full\n              span including its `^id`, or a frontmatter entry as a `{key: value}`\n              JSON object.\n            \n            `parent` places a section but carries no readable value, and returns\n            `400 InvalidTargetScopeHeader`. Only meaningful when the URL path\n            addresses a sub-part of the note.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              description: "Returned when the URL path targets a frontmatter field (`.../frontmatter/fieldName`); the JSON value of that field."\n              schema: {}\n            "application/vnd.olrapi.document-map+json":\n              schema:\n                description: |\n                  The document map. To receive the deprecated 1.x shape \u2014 heading paths as\n                  `::`-joined strings, block ids prefixed with `^`, and no `version` \u2014\n                  send `Markdown-Patch-Version: 1`.\n                properties:\n                  blocks:\n                    description: "Block reference ids, bare (no leading `^`), in document order."\n                    example:\n                      - "blockref1"\n                      - "anotherBlockRef"\n                    items:\n                      type: "string"\n                    type: "array"\n                  frontmatterFields:\n                    example:\n                      - "title"\n                      - "tags"\n                      - "dateCreated"\n                    items:\n                      type: "string"\n                    type: "array"\n                  headings:\n                    "$ref": "#/components/schemas/HeadingTree"\n                  version:\n                    description: "Content-hash token for the file, the same value as its `ETag`; pass it back as a PATCH `ifMatch`, or as `If-Match` on any write, to make the write conditional on the file being unchanged."\n                    example: "a1b2c3"\n                    type: "string"\n                type: "object"\n            "application/vnd.olrapi.note+json":\n              schema:\n                "$ref": "#/components/schemas/NoteJson"\n            text/html:\n              description: |\n                Returned when `Accept: text/html` is specified. The note (or, if `Target-Type`/`Target` are specified with `heading` or `block`, just that section) rendered to HTML via Obsidian\'s Markdown renderer (embeds, callouts, etc. included). `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error.\n              schema:\n                example: |\n                  <h1>This is my document</h1>\n                  <p>something else here</p>\n                type: "string"\n            text/markdown:\n              schema:\n                example: |\n                  # This is my document\n                  \n                  something else here\n                type: "string"\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version, as a strong entity tag -- the same token as the document map\'s `version` and note JSON\'s `version`. Send it as `If-Match` on a write to make that write fail, rather than overwrite a change made in between, if the file has changed. Sent with the file itself, a section of it, and the document map, all of which depend only on the file\'s bytes; a matching `If-None-Match` on those reads is answered `304 Not Modified`. Not sent as this token with `Accept: text/html` or note JSON, which also depend on other files (embeds, backlinks) -- read note JSON\'s `version` field instead."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            The `Markdown-Patch-Version` header was invalid (not `1` or `2`), the deprecated `Target-Type`/`Target` headers were invalid, the `Target-Scope` header was not a readable scope (`content`, `marker`, `markerAndContent`), or a frontmatter target was combined with `Accept: text/html` (frontmatter has no HTML rendering).\n        "404":\n          description: "File or target section does not exist"\n      summary: |\n        Return the content of the active file open in Obsidian.\n      tags:\n        - "Active File"\n    patch:\n      description: |\n        Modifies the currently-open note with a single structured instruction: an operation applied to a scope of a target \u2014 a heading, block reference, or frontmatter field within that document.\n        \n        Edit a document with a single structured instruction \u2014 an **operation** applied to a **scope** of a **target** node (a heading, block reference, or frontmatter field). By default the whole instruction travels as a JSON request body; [raw-content mode](#raw-content-mode-templating-friendly) instead carries the instruction\'s fields in URL path elements/headers with the raw payload as the body.\n        \n        > **Migrating from the header-driven format?** See [Deprecated: the 1.x header-driven format](#deprecated-the-1x-header-driven-format) at the end.\n        \n        # The algebra\n        \n        - **operation** \u2014 `replace`, `prepend`, `append`, or `delete`.\n        - **scope** (optional, default `content`):\n          - `content` \u2014 the node\'s body. For a heading, that\'s its whole subtree *below* the heading line.\n          - `marker` \u2014 the label only: a heading line, a block `^id`, or a frontmatter key. `replace` renames it.\n          - `markerAndContent` \u2014 the marker *and* the body together: for a heading, its heading line plus everything beneath it. Unlike `content`, the heading line is inside the edited span, so a `replace` here rewrites the heading itself. `prepend`/`append` insert a *sibling* before/after it.\n          - `parent` \u2014 a heading\'s place in the tree. Valid only with `replace`, and carries a `destination` (a **move**).\n        - **target** \u2014 for a heading, an array of heading texts from the top level down (`["Overview","Details"]`), or `null`/`[]` for the document root; for a block, the bare id without `^`; for a frontmatter field, the key.\n        - **within** (optional, heading targets only) \u2014 a positional refinement: an index picking one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, \u2026), 0-based in document order, negative counting from the end (`-1` = last; isolated `^id` lines are not counted). The instruction then edits *that block*: with `content` scope, `replace`/`prepend`/`append` splice literally into it \u2014 you own the joint, so `append` with `\\n- item` *continues* a list \u2014 and `delete` removes it; with `markerAndContent` scope, `prepend`/`append` insert a new block immediately before/after it. Not combinable with `createTargetIfMissing`.\n        - **payload** \u2014 carried in exactly one field, chosen by what it is:\n          - `content` \u2014 a markdown/text string (heading & block bodies/labels, or a frontmatter key rename).\n          - `value` \u2014 arbitrary JSON (frontmatter values).\n          - `destination` \u2014 where a moved heading lands.\n        \n        Not every combination is meaningful; invalid ones are rejected with a `400`.\n        \n        **Relative heading levels.** Heading `#`-counts inside a `content` string are *relative* to the edited span, so you never count `#`s: under `content` scope a leading `#` becomes a direct child of the target; under `markerAndContent` (or a sibling insert) it lands at the target\'s own level. Nesting inside your content is preserved as you wrote it \u2014 replacing a `##` section with `# New\\n\\n## Child` yields `## New` and `### Child`. A level rebased past `######` (h6) is still written, but the response carries a `heading-depth-overflow` entry in the `Markdown-Patch-Warnings` header \u2014 percent-encoded JSON, since a warning message embeds document text verbatim and header values must be ASCII; run it through `decodeURIComponent` before parsing.\n        \n        > **Note:** because the heading line is part of the `markerAndContent` span, a `replace` whose content has *no* heading removes it \u2014 the section is dissolved into a plain paragraph. Include a leading `#` (at any depth; it is rebased for you) to keep it a heading.\n        \n        # How to Use & Examples\n        \n        All of the below examples assume you have a document that looks like this:\n        \n        ```markdown\n        ---\n        alpha: 1\n        beta: test\n        delta:\n        zeta: 1\n        yotta: 1\n        gamma:\n        - one\n        - two\n        ---\n        \n        # Heading 1\n        \n        This is the content for heading one\n        \n        Also references some [[#^484ef2]]\n        \n        ## Subheading 1:1\n        Content for Subheading 1:1\n        \n        ### Subsubheading 1:1:1\n        \n        ### Subsubheading 1:1:2\n        \n        Testing how block references work for a table.[[#^2c7cfa]]\n        Some content for Subsubheading 1:1:2\n        \n        More random text.\n        \n        ^2d9b4a\n        \n        ## Subheading 1:2\n        \n        Content for Subheading 1:2.\n        \n        some content with a block reference ^484ef2\n        \n        ## Subheading 1:3\n        | City         | Population |\n        | ------------ | ---------- |\n        | Seattle, WA  | 8          |\n        | Portland, OR | 4          |\n        \n        ^2c7cfa\n        ```\n        \n        ## Append, prepend, or replace content below a heading\n        \n        To append the content "Hello" below "Subsubheading 1:1:1" under "Heading 1":\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1", "Subsubheading 1:1:1"],\n          "operation": "append",\n          "content": "Hello"\n        }\n        ```\n        \n        `prepend` and `replace` work the same way, with different results. Because `target` is an array, a heading whose text contains `::` needs no escaping.\n        \n        > **Note:** the heading line itself is not part of the `content` scope. When you `replace` a heading\'s content, supply only the body \u2014 do not include the heading line, or it will be duplicated. To rename the heading, see below.\n        \n        ## Renaming a heading\n        \n        Give the new text. That\'s all \u2014 no `#` characters, and nothing to look up:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1"],\n          "operation": "replace",\n          "scope": "marker",\n          "content": "New Name"\n        }\n        ```\n        \n        `marker` scope addresses the label rather than the line, so the heading keeps whatever level it had and the body underneath is untouched. You never need to know the heading\'s depth to rename it.\n        \n        > **Do not include `#` characters here.** They are not stripped \u2014 they become part of the heading text, so `"## New Name"` renames the heading to `## New Name` and renders as `## ## New Name`. (This is the reverse of the deprecated 1.x format, where the `#`s were required. If you are migrating, drop them.)\n        \n        The same instruction shape renames a block id (`targetType: "block"`, new id without `^`) or a frontmatter key (`targetType: "frontmatter"`, new key name in `content`).\n        \n        ## Whitespace is library-owned\n        \n        Your `content` crosses the API in trimmed, canonical form: leading and trailing blank lines are stripped, and a non-empty write always ends with exactly one newline. `"X"`, `"X\\n"`, `"\\nX\\n"`, and `"X\\n\\n"` all produce the same document \u2014 newlines at the edges of your content are not a channel for controlling layout, so there is nothing to get wrong.\n        \n        Blank-line separators are the API\'s job. At any joint where your content faces body text, the engine supplies the blank line that keeps it a separate block. Given a document containing:\n        \n        ```markdown\n        # One\n        \n        body of one\n        ```\n        \n        - `append` becomes a new block after the body \u2192 `# One\\n\\nbody of one\\n\\nX\\n`\n        - `prepend` becomes a new block before the body \u2192 `# One\\n\\nX\\n\\nbody of one\\n`\n        - `replace` swaps the body \u2192 `# One\\n\\nX\\n`\n        \n        Where no separator is owed, none is added \u2014 a heading line is self-delimiting, and existing blank lines, gaps between sections, and document edges are preserved rather than rewritten:\n        \n        - The blank line between a heading and its body is kept in place: `replace` swaps the body beneath it and `prepend` inserts below it. A document written flush (`# One\\nbody of one\\n`) keeps its flush style \u2014 `replace` gives `# One\\nX\\n` \u2014 and replacing a body with its own text is byte-identity in either style.\n        - Writing into an empty section lands flush under its heading (`# E\\nX\\n`), with the section\'s existing trailing gap serving as the separator below.\n        \n        One consequence worth knowing: a `content`-scope `append`/`prepend` always begins a new block \u2014 it can never continue an existing paragraph or list. To edit inline within an existing block, address the block itself, which puts you on the literal-splice path where content lands exactly as given and you own the joint. Two ways to do that: target the block via its reference (`^id`) if it has one, or add `within: <index>` to a heading instruction to pick one of the section\'s body blocks by position \u2014 no `^id` required. For example, to extend the last list of a section:\n        \n        ```json\n        { "targetType": "heading", "target": ["Log"], "within": -1, "operation": "append", "content": "\\n- new item" }\n        ```\n        \n        Because a `within` edit is literal, the leading `\\n` is yours to write \u2014 without it the text continues the block\'s last line. Indices are positional, so read the document map or section first, and pair the edit with `ifMatch` from that read so a concurrent change fails the patch rather than landing on the wrong block.\n        \n        ## Append, prepend, or replace content of a block reference\n        \n        To append "Hello" below the block referenced by `2d9b4a`:\n        \n        ```json\n        { "targetType": "block", "target": "2d9b4a", "operation": "append", "content": "Hello" }\n        ```\n        \n        ## Append, prepend, or replace table rows via a block reference\n        \n        To add a new city/population pair to the table referenced by `2c7cfa`, pass the row(s) as a 2-D JSON array in `value`:\n        \n        ```json\n        { "targetType": "block", "target": "2c7cfa", "operation": "append", "value": [["Chicago, IL", "16"]] }\n        ```\n        \n        `prepend` puts the new row first (right below the heading row); `replace` swaps all body rows for the ones you supply. Each row must have exactly as many cells as the table has columns; a mismatched row, or targeting a block that isn\'t a table, is rejected.\n        \n        Cells are content, not table source, so you don\'t format them: a `|` in a cell is escaped for you and stays in the cell it belongs to. A cell containing a line break is rejected, since a table row is a single line \u2014 if you need a visual break inside a cell, send `<br>` yourself.\n        \n        ## Setting a frontmatter field\n        \n        Frontmatter values are JSON, so they ride in `value` (not `content`). To set `alpha` to `2`:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "alpha", "operation": "replace", "value": 2 }\n        ```\n        \n        Add `"createTargetIfMissing": true` to create a field that might not exist yet. For `append`/`prepend`, `value` is merged into the existing value (list concat, dict merge, string concat).\n        \n        ## Adding and removing tags\n        \n        Obsidian stores frontmatter tags in the `tags` field. To add `project/active`, merging into the list and creating it if absent:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "append", "value": ["project/active"], "createTargetIfMissing": true }\n        ```\n        \n        There is no direct "remove item" operation. To remove a tag, read the current list (GET, or `vault_read` in the MCP API), filter it client-side, and replace the whole field:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "replace", "value": ["remaining-tag-1", "remaining-tag-2"] }\n        ```\n        \n        ## Moving a heading section\n        \n        `scope: "parent"` with `operation: "replace"` re-parents (and re-levels) a section. To move "Details" under "Appendix" as its last child:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Overview", "Details"],\n          "operation": "replace",\n          "scope": "parent",\n          "destination": { "parent": ["Appendix"], "place": "last" }\n        }\n        ```\n        \n        `place` may be `"first"`, `"last"`, `{ "before": <heading path> }`, or `{ "after": <heading path> }`. Use `"parent": null` to move to the document root.\n        \n        ## Deleting\n        \n        `operation: "delete"` empties the `content` scope, removes the whole subtree (`markerAndContent`), or dissolves just the heading line (`marker`):\n        \n        ```json\n        { "targetType": "heading", "target": ["Heading 1", "Subheading 1:2"], "operation": "delete", "scope": "markerAndContent" }\n        ```\n        \n        ## Optimistic concurrency\n        \n        Pass `ifMatch` with the `version` token from a document map (see below). If the file changed since, the patch fails with `412` and the file is untouched \u2014 refetch and retry.\n        \n        The `If-Match` and `If-None-Match` headers work here too, in every mode, exactly as on the other writes: `If-Match` takes the same token (the `ETag` from a `GET` of the file, quoted or bare), a list of them, or `*`. When a JSON instruction carries `ifMatch` and the request also sends `If-Match`, both must hold. A successful patch answers with the patched file\'s version in `ETag`, ready for the next conditional edit.\n        \n        ## Identifying patch targets in a file\n        \n        Issue a GET request to `/vault/{path}` with an `Accept` header of `application/vnd.olrapi.document-map+json` to get the headings, block references, and frontmatter fields present in the file (and its `version` token). If a heading has a duplicate sibling (same text, same parent) or a block reference ID repeats, only the first occurrence keeps its plain-text/id key \u2014 each later occurrence\'s key carries a non-printable marker suffix; copy it verbatim from the map into `target` rather than typing it by hand. See "Targeting a Sub-part of your Document" for details.\n        \n        # Raw-content mode (templating-friendly)\n        \n        Putting the whole instruction in a JSON body has one sharp edge: the `content` string must be JSON-escaped, which tools that *template* markdown into an HTTP body (Shortcuts, Tasker, curl with `--data` from a template) often cannot do reliably. Raw-content mode removes that requirement: the instruction\'s fields travel **outside** the body, and the body is the raw payload \u2014 no JSON escaping required.\n        \n        The target can ride in either of two places (never both \u2014 that\'s a `422`):\n        \n        - **URL path elements**, exactly as GET/PUT/POST use them: `PATCH /vault/note.md/heading/A/B`. No version header needed.\n        - **`Target-Type` / `Target` headers**, together with an explicit `Markdown-Patch-Version: 2`. The `Target` encoding is type-dependent, mirroring the instruction\'s `target` field: a heading Target is **JSON, percent-encoded** \u2014 `["A","B"]` sent as `%5B%22A%22%2C%22B%22%5D`, or `null` for the document root \u2014 while block and frontmatter Targets are the plain id/key (percent-encoded if non-ASCII). Because `Target` headers on a PATCH are ambiguous with the deprecated 1.x format, omitting the version header fails loudly with `400 PatchHeaderTargetingRequiresExplicitVersion` rather than guessing.\n        \n        The remaining fields map to headers: `Operation` (required), `Target-Scope` (all four scopes, including `parent`), `Within` (the instruction\'s `within` index as a plain integer, e.g. `-1` \u2014 splice into one of the section\'s body blocks instead of adding a new one), `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, `If-Match` (a precondition on the file, as on every write: the document-map `version` token, bare or ETag-quoted), and `Destination` (a move\'s destination object as percent-encoded JSON). The 1.x-only `Target-Delimiter` and `Trim-Target-Whitespace` headers are rejected.\n        \n        The body is the payload carrier, chosen by its content type:\n        \n        | Body | Instruction field |\n        | --- | --- |\n        | `text/markdown` (any `text/*`) | `content` |\n        | `application/json` | `value` |\n        | *(no body)* | none \u2014 a `delete`, or a move via `Destination` |\n        \n        An empty body deliberately maps to *no* carrier: a `replace` with an accidentally-empty template fails as a missing carrier instead of clearing the section. To clear content on purpose, use an instruction body with `"content": ""`.\n        \n        ```sh\n        # Append a templated line under a heading \u2014 no JSON escaping anywhere\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # Extend the section\'s last list *in place* (not a new block below it):\n        # Within picks the block, and the leading newline in the body makes the\n        # spliced text a new item of that list\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Within: -1" \\\n          -H "Content-Type: text/markdown" \\\n          --data $\'\\n- \'"$TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # The same edit with header targeting (note the explicit version and JSON Target)\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Markdown-Patch-Version: 2" \\\n          -H "Target-Type: heading" \\\n          -H "Target: %5B%22Log%22%5D" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md"\n        ```\n        \n        Everything downstream is identical to instruction mode: the same validation, the same warnings header, the same error mapping. A raw-mode request may also send `application/vnd.olrapi.patch-instruction+json` \u2014 but only as a *whole-instruction body* with no targeting elsewhere; combining it with URL or header targeting is a `422 ConflictingTargetSpecification`.\n        \n        > **Note:** on `/active/` endpoints, a URL suffix (e.g. `/active/heading/Log`) previously had no effect on PATCH \u2014 it was ignored and the whole file was patched. It now targets the addressed section, matching PUT/POST.\n        \n        # Deprecated: the 1.x header-driven format\n        \n        The earlier PATCH format spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, and `Trim-Target-Whitespace` headers, with the payload in a `text/markdown` (or JSON-string) body. **It is deprecated and will be removed in 6.0.** Requests that use it still work, but every response carries a `Deprecation: true; sunset-version="6.0"` header.\n        \n        The JSON-instruction format described above is the default. To use the deprecated format, send `Markdown-Patch-Version: 1`; the header also selects the 1.x document map (`::`-joined heading paths, no `version`) on GET. Without any version header, a non-object body with no targeting is rejected with `400 InvalidPatchInstruction`, and `Target-Type`/`Target` headers are rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 those same header names are also raw-content mode\'s (with different `Target` encoding), so the request must explicitly pick `1` or `2`. To upgrade, drop the version header and either move each 1.x header into the JSON body as below, or switch to [raw-content mode](#raw-content-mode-templating-friendly) and keep your body as-is:\n        \n        | 1.x header | Instruction field |\n        | --- | --- |\n        | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n        | `Target-Type: heading` | `"targetType": "heading"` |\n        | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` (a real array \u2014 no delimiter) |\n        | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n        | body (`text/markdown`) | `"content": "..."` |\n        | body (`application/json` value) | `"value": <json>` |\n        | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n        | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n        | `Trim-Target-Whitespace` | *(dropped; the engine owns boundary whitespace)* |\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            Raw-content mode: the type of node the instruction targets (`heading`,\n            `block`, or `frontmatter`). Must be used together with the `Target`\n            header and an explicit `Markdown-Patch-Version: 2`; alternatively, put\n            the target in the URL path (`.../heading/A/B`) and omit both headers.\n            Supplying both is rejected with `422 ConflictingTargetSpecification`.\n          in: "header"\n          name: "Target-Type"\n          required: false\n          schema:\n            enum:\n              - "heading"\n              - "block"\n              - "frontmatter"\n            type: "string"\n        - description: |\n            Raw-content mode: the node the instruction targets. The encoding is\n            type-dependent, mirroring the instruction\'s `target` field. For a\n            `heading`, the value is JSON \u2014 an array of heading texts from the top\n            level down, or `null` for the document root \u2014 then percent-encoded:\n            `["A","B"]` is sent as `%5B%22A%22%2C%22B%22%5D`. For a `block` or\n            `frontmatter` target, the value is the plain id/key, percent-encoded if\n            it contains non-ASCII characters. A heading value that does not decode\n            to JSON (e.g. a bare 1.x-style `A::B` path) is rejected with\n            `400 InvalidTargetHeader`.\n          in: "header"\n          name: "Target"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `within` \u2014 a single integer (e.g.\n            `-1`) refining a heading target to one of the section\'s direct-body\n            top-level blocks (0-based document order, negative counting from the\n            end; isolated `^id` lines are not counted). With the default `content`\n            scope the body is spliced literally into that block \u2014 an `append`\n            *continues* it \u2014 and a bodiless `delete` removes it; with\n            `Target-Scope: markerAndContent`, `prepend`/`append` insert the body as\n            a new block beside it. Heading targets only; cannot be combined with\n            `Create-Target-If-Missing`.\n          in: "header"\n          name: "Within"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s operation. Required whenever the\n            target rides in the URL path or the `Target-Type`/`Target` headers.\n          in: "header"\n          name: "Operation"\n          required: false\n          schema:\n            enum:\n              - "replace"\n              - "prepend"\n              - "append"\n              - "delete"\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `scope` \u2014 `content` (default),\n            `marker`, `markerAndContent`, or `parent` (a move; carries its\n            destination in the `Destination` header). See the instruction-body\n            documentation for what each scope addresses.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n              - "parent"\n            type: "string"\n        - description: |\n            Raw-content mode: where a moved heading lands (`Target-Scope: parent`).\n            The instruction\'s `destination` object as JSON, then percent-encoded:\n            `{"parent":["Appendix"],"place":"last"}` is sent as\n            `%7B%22parent%22%3A%5B%22Appendix%22%5D%2C%22place%22%3A%22last%22%7D`.\n            A move carries no body.\n          in: "header"\n          name: "Destination"\n          required: false\n          schema:\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              addTag:\n                summary: "Add a tag (merge into the tags list, creating it if absent)"\n                value:\n                  createTargetIfMissing: true\n                  operation: "append"\n                  target: "tags"\n                  targetType: "frontmatter"\n                  value:\n                    - "project/active"\n              appendToBlock:\n                summary: "Append text to a block addressed by its reference id"\n                value:\n                  content: "More detail for this block."\n                  operation: "append"\n                  target: "2c7cfa"\n                  targetType: "block"\n              appendUnderHeading:\n                summary: "Append text below a heading"\n                value:\n                  content: "Hello"\n                  operation: "append"\n                  target:\n                    - "Heading 1"\n                    - "Subheading 1:1:1"\n                  targetType: "heading"\n              continueList:\n                summary: "Continue an existing list in place (within: positional block edit)"\n                value:\n                  content: "\\n- new item"\n                  operation: "append"\n                  target:\n                    - "Log"\n                  targetType: "heading"\n                  within: -1\n              moveSection:\n                summary: "Move a heading section under a new parent"\n                value:\n                  destination:\n                    parent:\n                      - "Appendix"\n                    place: "last"\n                  operation: "replace"\n                  scope: "parent"\n                  target:\n                    - "Overview"\n                    - "Details"\n                  targetType: "heading"\n              setFrontmatter:\n                summary: "Set a frontmatter field to a JSON value"\n                value:\n                  operation: "replace"\n                  target: "alpha"\n                  targetType: "frontmatter"\n                  value: 2\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          "application/vnd.olrapi.patch-instruction+json":\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          text/markdown:\n            schema:\n              example: |\n                - A raw markdown line: no JSON escaping needed.\n              type: "string"\n        description: |\n          Instruction mode: a single patch instruction as JSON (`application/json`, or\n          `application/vnd.olrapi.patch-instruction+json` to declare it explicitly).\n          Raw-content mode: the raw payload \u2014 a `text/markdown` body is the instruction\'s\n          `content` carrier, an `application/json` body its `value` carrier, and no body at\n          all carries nothing (a delete, or a move via the `Destination` header). An empty\n          raw-mode body never clears content: a `replace` without a payload is rejected as a\n          missing carrier, so an accidentally-empty template cannot wipe a section (use an\n          instruction body with `"content": ""` to clear deliberately).\n        required: false\n      responses:\n        "200":\n          description: "Success. The body is the patched document. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the patch produced warnings: a percent-encoded JSON array of `{ code, message }` objects (percent-encoded because a warning message embeds document text verbatim, which may contain non-ASCII characters that are not valid in a raw header value). Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request; the instruction was malformed, the operation\xD7scope\xD7targetType combination is not part of the algebra, the `Markdown-Patch-Version` header was invalid, an instruction-mode request had a non-object body, or a raw-content-mode header could not be decoded (a heading `Target` that is not percent-encoded JSON, a malformed `Destination`, an unsupported body content type). Header-based targeting without an explicit `Markdown-Patch-Version` returns `PatchHeaderTargetingRequiresExplicitVersion` here. See response message for details."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The file, or the addressed target within it, does not exist (and `createTargetIfMissing` was not set)."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`rejectIfContentPreexists` was set and the content already appears in the target span."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header, or the JSON instruction\'s own `ifMatch` field, did not hold against the file as it is now. The file was not modified; the message names its current version."\n        "422":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Conflicting target specifications: more than one of URL path elements, `Target-Type`/`Target` headers, and an `application/vnd.olrapi.patch-instruction+json` instruction body was supplied."\n      summary: |\n        Partially update content in the currently open note.\n      tags:\n        - "Active File"\n    post:\n      description: |\n        Appends content to the end of the currently-open note.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the content is appended within that section and the full updated file content is returned with a `200` status. Without a target, the content is appended to the end of the file and a `204` status is returned.\n        \n        If you need `prepend` or `replace` operations, use `PATCH` instead.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content you would like to append."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; content appended to the targeted section (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; content appended to end of file."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request"\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Append content to the active file open in Obsidian.\n      tags:\n        - "Active File"\n    put:\n      description: |\n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the target section is replaced with the request body and the full updated file content is returned with a `200` status. If the target does not exist it will be created. Without a target, the entire file is replaced and a `204` status is returned.\n      parameters:\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          "*/*":\n            schema:\n              type: "string"\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content of the file you would like to upload."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; targeted section replaced (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; entire file replaced."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file that was acted on, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL."\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Incoming file could not be processed.  Make sure you have specified a reasonable file name, and make sure you have set a reasonable \'Content-Type\' header; if you are uploading a note, \'text/markdown\' is likely the right choice.\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Update the content of the active file open in Obsidian.\n      tags:\n        - "Active File"\n  /commands/:\n    get:\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                commands:\n                  - id: "global-search:open"\n                    name: "Search: Search in all files"\n                  - id: "graph:open"\n                    name: "Graph view: Open graph view"\n              schema:\n                properties:\n                  commands:\n                    items:\n                      properties:\n                        id:\n                          type: "string"\n                        name:\n                          type: "string"\n                      type: "object"\n                    type: "array"\n                type: "object"\n          description: "A list of available commands."\n      summary: |\n        Get a list of available commands.\n      tags:\n        - "Commands"\n  "/commands/{commandId}/":\n    post:\n      parameters:\n        - description: "The id of the command to execute"\n          in: "path"\n          name: "commandId"\n          required: true\n          schema:\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The command you specified does not exist."\n      summary: |\n        Execute a command.\n      tags:\n        - "Commands"\n  "/events/{emitter}/{event}/":\n    parameters:\n      - description: "The Obsidian object whose event to follow (`vault`, `metadataCache`, `workspace`), or the plugin id of an extension that registered events."\n        in: "path"\n        name: "emitter"\n        required: true\n        schema:\n          type: "string"\n      - description: "The event\'s name, one of those listed for the emitter: Obsidian\'s own name for a built-in emitter, or the name the extension registered it under."\n        in: "path"\n        name: "event"\n        required: true\n        schema:\n          type: "string"\n    post:\n      description: |\n        Registers a subscription to one Obsidian event and returns the URL of a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html) stream that delivers each matching occurrence as it happens.\n        \n        Streaming is two steps because a browser\'s `EventSource` can only make `GET` requests, and a `GET` has no body to carry a filter. So the filter is registered here, and the stream is opened with `GET /events/{emitter}/{event}/{subscriptionId}/`, using the returned `url`.\n        \n        #### Events\n        \n        `{emitter}` and `{event}` are Obsidian\'s own names. Only these can be streamed:\n        \n        | Emitter | Events |\n        |---|---|\n        | `vault` | `create`, `modify`, `delete`, `rename` |\n        | `metadataCache` | `changed`, `deleted`, `resolve`, `resolved` |\n        | `workspace` | `file-open`, `active-leaf-change`, `layout-change` |\n        \n        Plugins extending this server can add their own events, with their plugin id as `{emitter}`. The payload of an extension\'s event is whatever that extension\'s serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note\'s text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.\n        \n        To react to a note\'s frontmatter changing, use `metadataCache` `changed` rather than `vault` `modify`. `modify` fires before Obsidian has re-read the file\'s metadata, so its frontmatter can be stale.\n        \n        #### What each event carries\n        \n        Every message\'s `event:` field is the event name. Its `data:` is a JSON object:\n        \n        - `emitter`, `event`: what fired.\n        - `path`: the file or folder the event is about, or `null`.\n        - `file`: that file\'s NoteJson (the same shape `/search/` evaluates), or `null` for a folder, a deleted file, or an event with no file. `content` is included only when the filter reads `file.content`: a `var`, `missing`, or `missing_some` path naming it. A string that merely says "content", such as a path compared against it, doesn\'t count.\n        - `isFolder` (`vault` events): whether `path` names a folder.\n        - `oldPath` (`vault` `rename`): the path before the rename.\n        - `previous` (`metadataCache` `deleted`): the `frontmatter` and `tags` the file had.\n        - `viewType` (`workspace` `active-leaf-change`): the type of the newly active view.\n        \n        Obsidian passes some events more than this, such as `changed`\'s full note text or `active-leaf-change`\'s live view. None of it is sent.\n        \n        The `id:` of each message is `<epoch>-<counter>`. The epoch changes whenever the plugin reloads. A client that reconnects and sees a new epoch, or a gap in the counter, has missed events. Nothing is replayed, so search to catch up.\n        \n        #### The filter\n        \n        The request body is an optional JsonLogic expression, evaluated against the `data` object above. It supports the same extra `glob` and `regexp` operators as `/search/`. Only events for which it is truthy are sent. With no body, or `{}`, every occurrence is sent. A filter JsonLogic can\'t evaluate, or one whose `regexp` pattern won\'t compile, is refused with `400`.\n        \n        #### The stream URL\n        \n        When signed URLs are enabled, `url` is signed and opens the stream without an `Authorization` header, so it can be handed to an `EventSource`, `curl -N`, or another process. Otherwise it needs the API key like any other request. The URL expires after `ttl` seconds (default: the signed-URL lifetime in settings). A stream opened before then stays open. A reconnect after that is refused, and the client needs a new subscription. Subscriptions are held in memory, so a plugin reload ends them all.\n        \n        Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can\'t be used to widen it.\n        \n        At most 16 streams may be open at once, and at most 256 subscriptions may exist. Beyond that, requests get `503`.\n      parameters:\n        - description: "How long the stream URL stays valid, in seconds; clamped to 10-86400. Defaults to the plugin\'s signed-URL lifetime."\n          in: "query"\n          name: "ttl"\n          required: false\n          schema:\n            type: "integer"\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: "object"\n          "application/vnd.olrapi.jsonlogic+json":\n            examples:\n              frontmatter_value:\n                summary: "Only notes whose status is done (use with metadataCache/changed)."\n                value: |\n                  {"==": [{"var": "file.frontmatter.status"}, "done"]}\n              notes_in_folder:\n                summary: "Only files under journal/."\n                value: |\n                  {"glob": ["journal/*", {"var": "path"}]}\n            schema:\n              externalDocs:\n                url: "https://jsonlogic.com/operations.html"\n              type: "object"\n        required: false\n      responses:\n        "201":\n          content:\n            application/json:\n              schema:\n                properties:\n                  emitter:\n                    type: "string"\n                  event:\n                    type: "string"\n                  expiresAt:\n                    description: "After this, the stream can no longer be opened; one already open stays open."\n                    format: "date-time"\n                    type: "string"\n                  id:\n                    description: "The subscription id."\n                    type: "string"\n                  signed:\n                    description: "Whether `url` carries a signature, or needs the API key."\n                    type: "boolean"\n                  url:\n                    description: "The stream to open with GET. Signed when signed URLs are enabled."\n                    type: "string"\n                required:\n                  - "id"\n                  - "emitter"\n                  - "event"\n                  - "url"\n                  - "signed"\n                  - "expiresAt"\n                type: "object"\n          description: "Subscription registered."\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No event named (`/events/` or `/events/{emitter}/`), a filter JsonLogic cannot evaluate, or a body that is not JSON."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The emitter or event cannot be streamed. The body lists what can, as `supportedEvents`."\n        "503":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Too many subscriptions exist."\n      summary: |\n        Subscribe to an Obsidian event as a Server-Sent Events stream\n      tags:\n        - "Events"\n  "/events/{emitter}/{event}/{subscriptionId}/":\n    get:\n      description: |\n        Streams the subscription\'s events as `text/event-stream`, with a keep-alive comment every 15 seconds, until the client disconnects or the plugin reloads. See `POST /events/{emitter}/{event}/` for what each message carries.\n        \n        Authenticates with the API key, or with the `sig`, `exp` and `n` parameters of the URL that registering the subscription returned. A stream opened before the subscription expires stays open after it.\n      parameters:\n        - in: "path"\n          name: "emitter"\n          required: true\n          schema:\n            type: "string"\n        - in: "path"\n          name: "event"\n          required: true\n          schema:\n            type: "string"\n        - description: "The `id` returned when the subscription was registered."\n          in: "path"\n          name: "subscriptionId"\n          required: true\n          schema:\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n      responses:\n        "200":\n          content:\n            text/event-stream:\n              example: |\n                event: modify\n                id: 3f9a1c2e-7\n                data: {"emitter":"vault","event":"modify","path":"journal/today.md","isFolder":false,"file":{"path":"journal/today.md","tags":[],"frontmatter":{},"stat":{"ctime":1705276800000,"mtime":1705363200000,"size":1024},"links":[],"backlinks":[],"unresolvedLinks":[]}}\n                \n              schema:\n                type: "string"\n          description: "The event stream."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No API key, and no valid signature for this subscription."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No such subscription for this emitter and event, or it has expired."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n        "503":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Too many streams are open."\n      summary: |\n        Open the Server-Sent Events stream of a subscription\n      tags:\n        - "Events"\n  /mcp/:\n    get:\n      description: |\n        Opens a long-lived SSE stream so the server can push messages to the client for an existing session. Requires the session ID returned by the `initialize` response. This is a session operation of the sessionful protocol revisions (`2024-10-07` through `2025-11-25`); the `2026-07-28` revision removed it, and clients on that revision open a `subscriptions/listen` stream over POST instead.\n      parameters:\n        - description: "Session ID returned by the server on initialization."\n          in: "header"\n          name: "Mcp-Session-Id"\n          required: true\n          schema:\n            type: "string"\n        - description: "MCP protocol version negotiated during initialization (e.g. `2025-06-18`). Unrecognised values are rejected with 400."\n          in: "header"\n          name: "MCP-Protocol-Version"\n          required: false\n          schema:\n            type: "string"\n      responses:\n        "200":\n          content:\n            text/event-stream:\n              schema:\n                type: "string"\n          description: "SSE stream opened. The server pushes JSON-RPC messages as server-sent events."\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Unsupported MCP-Protocol-Version."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "API key required."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Session not found."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Open a server-sent events stream for an existing sessionful MCP session.\n      tags:\n        - "MCP"\n    post:\n      description: |\n        Interact with this plugin\'s MCP server using the [Streamable HTTP transport](https://modelcontextprotocol.io/docs/concepts/transports#streamable-http).\n        \n        Point any MCP-compatible client (Claude Code, Cursor, or any MCP SDK client that supports the Streamable HTTP transport) at this endpoint and pass your API key as a bearer token.\n        \n        ## Protocol revisions\n        \n        The endpoint serves the `2026-07-28` revision and, alongside it, the sessionful revisions from `2024-10-07` through `2025-11-25`. Which one a request gets is decided per request, from the request itself \u2014 there are no sessions and the `Mcp-Session-Id` header is neither issued nor read.\n        \n        **`2026-07-28` (recommended).** Every request stands alone: there is no `initialize` handshake, and each request carries its own protocol version and client identity in `params._meta`:\n        \n        ```json\n        {\n          "io.modelcontextprotocol/protocolVersion": "2026-07-28",\n          "io.modelcontextprotocol/clientInfo": { "name": "my-client", "version": "1.0.0" },\n          "io.modelcontextprotocol/clientCapabilities": {}\n        }\n        ```\n        \n        Requests must also carry the standard headers \u2014 `MCP-Protocol-Version`, `Mcp-Method`, and (where the body names one) `Mcp-Name` \u2014 and each must agree with the body; a disagreement is answered with `400 Bad Request` and JSON-RPC error `-32020`. A protocol version the server does not serve is answered with `-32022`, and a malformed `_meta` envelope with `-32602`.\n        \n        Call `server/discover` to learn the supported revisions, capabilities, and server identity in one request. Results carry `resultType`, and the cacheable ones (`server/discover`, `tools/list`, `resources/list`, `resources/templates/list`, `resources/read`) also carry the `ttlMs` and `cacheScope` freshness hints.\n        \n        **Sessionful revisions (`2024-10-07` through `2025-11-25`).** Clients that open with an `initialize` request are served the revision they negotiate, including sessions. The server returns a session ID in the `Mcp-Session-Id` response header; include it on every later request, use `GET /mcp/` with it to open the server-to-client notification stream, and `DELETE /mcp/` with it to end the session. A request naming a session that no longer exists is answered `404 Not Found`, which means the client should hand-shake again.\n        \n        Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool, every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.\n        \n        Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `400 Bad Request`.\n        \n        ## Available tools\n        \n        | Tool | Description |\n        |---|---|\n        | `vault_list` | List files and subdirectories inside a vault directory |\n        | `vault_read` | Read a text file\'s full content, frontmatter, tags, and stat; refuses anything that is not valid UTF-8 |\n        | `vault_read_binary` | Read an attachment: images as an image block, anything else as a signed download link or embedded bytes |\n        | `vault_get_download_url` | Mint a signed, expiring link to a file that works without the API key (only when signed URLs are enabled) |\n        | `vault_get_upload_url` | Mint a signed, single-use link for uploading a file over `PUT` (only when signed URLs are enabled) |\n        | `events_get_listener_url` | Subscribe to an Obsidian event and mint a signed link to its Server-Sent Events stream, as `POST /events/{emitter}/{event}/` does (only when signed URLs are enabled) |\n        | `vault_write` | Create or overwrite a text file; refuses paths whose extension names a binary type |\n        | `vault_append` | Append content to the end of a vault file |\n        | `vault_patch` | Patch a specific heading, block reference, or frontmatter field |\n        | `vault_delete` | Delete a vault file (moves to trash by default) |\n        | `vault_move` | Move (rename) a vault file to a new path |\n        | `vault_copy` | Copy a vault file to a new path |\n        | `vault_get_document_map` | List the headings, block references, and frontmatter fields in a file |\n        | `active_file_get_path` | Return the vault path of the file currently open in Obsidian |\n        | `search_query` | Search using a JsonLogic query evaluated against each note\'s metadata |\n        | `search_simple` | Full-text search using Obsidian\'s built-in search |\n        | `tag_list` | List all tags across the vault with usage counts |\n        | `command_list` | List all registered Obsidian commands |\n        | `command_execute` | Execute an Obsidian command by ID |\n        | `open_file` | Open a file in the Obsidian UI |\n        \n        `search_simple` returns at most the 20 highest-scoring files and the first 10 matches in each unless the call sets `maxResults` or `maxMatchesPerFile`. Obsidian\'s simple search matches each word of a query separately, so an unbounded search containing a common word can return megabytes, and an MCP result usually goes straight into the model\'s context. When anything was left out, a second text block beginning `[Search results limited:` says how much and how to see more. Its `contextLength` is at most 500 characters. `POST /search/simple/` takes the same two parameters but has no limit by default, and does not bound `contextLength`.\n        \n        ### Binary files\n        \n        `vault_read` and `vault_write` are text tools: they decode and encode UTF-8, which is lossy for anything that is not text. `vault_read` refuses a file whose bytes are not valid UTF-8, and `vault_write` and `vault_append` refuse a path whose extension names a binary type (image other than SVG, audio, video, font, PDF, archive), so the read-as-text-then-write-back mistake that destroys attachments is refused at both ends.\n        \n        `vault_read_binary` reads attachments. A raster image is returned as an MCP `image` content block, downscaled to fit 1568px on its long side, with a text block giving its path, MIME type, size, and dimensions. An SVG is returned unchanged, as its source text in a `resource` block. An image still larger than 512 KiB once downscaled is returned as a `resource_link` instead, the same as any other oversized file -- or refused, with a pointer at the REST endpoint, when signed URLs are off and there is no link to give. Any other file is returned as a `resource_link` to a signed download URL when signed URLs are enabled, or embedded as base64 in a `resource` block when they are not and the file is under 512 KiB. `as: "bytes"` forces embedding; `as: "link"` forces a link.\n        \n        The 512 KiB ceiling guards the renderer as well as the model\'s context: a tool result carrying roughly a megabyte or more of base64 crashes Obsidian\'s Electron renderer, taking this plugin\'s HTTP server down with it.\n        \n        Clients vary in how much of a tool result they show. Some do not surface a `resource_link` to the person at all, and some render a text block\'s markdown as raw characters, so the tool descriptions tell the agent not to leave the person with nothing when the file is for them rather than for the agent.\n        \n        The preferred route is for the agent to fetch the signed URL to scratch space and hand that local file to whatever its host uses to show a file. The picture then travels from the vault to the person\'s screen without its bytes passing through the agent\'s context -- no base64, no token cost for the pixels -- and it goes over `GET /vault/<path>`, which streams a large file happily, rather than through a tool result. Agents are told explicitly not to read the download back in, since that would pay exactly the cost the link exists to avoid. Where a host cannot do that, the fallback is to repeat the markdown link in the reply, which yields something clickable rather than a visible picture.\n        \n        There is no upload tool that carries bytes through the model. Upload a file with `PUT /vault/{filename}` \u2014 with the API key, or with a signed upload URL from `vault_get_upload_url`.\n        \n        ### Signed URLs\n        \n        On by default; can be turned off under Advanced settings, where the lifetime is also set (default 300 seconds). While enabled, `vault_get_download_url`, `vault_get_upload_url` and `events_get_listener_url` are registered, and `vault_read_binary` links to non-image files instead of embedding them.\n        \n        A signed URL authorizes a **whole-file** write to exactly the path it names. The signature covers the method, the normalized path, the expiry and a random per-link nonce (`n`), and nothing else \u2014 so a request that also carries `Target-Type`/`Target` headers, or whose path continues into `/heading`, `/block` or `/frontmatter`, is refused with `40102` rather than quietly becoming a targeted edit of a document the link never named. Targeted writes need the API key.\n        \n        A signed `PUT` stores exactly the bytes it is sent, whatever `Content-Type` it declares: it bypasses the JSON and text parsers, which would otherwise reparse and re-serialize the body and silently reformat a pretty-printed `.json`.\n        \n        A `PUT` link\'s single use is claimed when the request is authorized, not when it finishes, so concurrent redemptions cannot all pass the check; a request that does not end in a 2xx gives the claim back, so a rejected or aborted attempt never spends the link.\n        \n        A signed request whose path carries a backslash is refused. Verification treats `\\` as a separator and dispatch does not, so the two layers would disagree about which file `a%5Cb` names; no legitimate link needs one, since the separator is normalized away before signing. With verbose logging on, `sig` and `n` are redacted from the logged URL: they are a bearer capability, and console output gets pasted into bug reports.\n        \n        A signed URL is `GET` or `PUT /vault/{filename}?sig=\u2026&exp=\u2026&n=\u2026`. The signature is an HMAC-SHA256 over the method, the normalized vault path, the expiry, and the random per-link nonce `n`, under a secret generated at plugin load and held only in memory; it stands in for the `Authorization` header on that one request. Download links can be used repeatedly until they expire and are served with `Content-Disposition: inline` (`download=1` asks for an attachment). Upload links are consumed by the first request that succeeds. Links do not survive an Obsidian restart.\n        \n        ## Available resources\n        \n        | URI | Description |\n        |---|---|\n        | `obsidian://local-rest-api/openapi.yaml` | Full OpenAPI specification for this REST API, including routes that extensions describe |\n      parameters:\n        - description: "Session ID returned by the server on initialization. A session operation of the sessionful protocol revisions (`2024-10-07` through `2025-11-25`): omit it for the initial `initialize` request, send it on every later request of that session, and expect 404 if the session has ended. The `2026-07-28` revision has no sessions \u2014 the header is neither issued nor read there."\n          in: "header"\n          name: "Mcp-Session-Id"\n          required: false\n          schema:\n            type: "string"\n        - description: "Protocol revision this request speaks. Required on every request on the `2026-07-28` revision, where it must match `params._meta[\\"io.modelcontextprotocol/protocolVersion\\"]`; on the sessionful revisions it carries the version negotiated during `initialize` (e.g. `2025-06-18`). Unrecognised values are rejected with 400."\n          in: "header"\n          name: "MCP-Protocol-Version"\n          required: false\n          schema:\n            type: "string"\n        - description: "The JSON-RPC method named in the request body. Required on `2026-07-28` requests; a value that disagrees with the body is rejected with 400 and JSON-RPC error `-32020`."\n          in: "header"\n          name: "Mcp-Method"\n          required: false\n          schema:\n            type: "string"\n        - description: "The primary subject named in the request body \u2014 `params.name` for `tools/call` and `prompts/get`, `params.uri` for `resources/read`. Required on `2026-07-28` requests that carry one; a value that disagrees with the body is rejected with 400 and JSON-RPC error `-32020`."\n          in: "header"\n          name: "Mcp-Name"\n          required: false\n          schema:\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              call_vault_patch:\n                summary: "Patch a heading in a vault file (tools/call)"\n                value:\n                  id: 3\n                  jsonrpc: "2.0"\n                  method: "tools/call"\n                  params:\n                    arguments:\n                      content: |\n                        New line of content\n                      operation: "append"\n                      path: "path/to/note.md"\n                      target:\n                        - "My Section"\n                      targetType: "heading"\n                    name: "vault_patch"\n              call_vault_read:\n                summary: "Read a vault file (tools/call)"\n                value:\n                  id: 2\n                  jsonrpc: "2.0"\n                  method: "tools/call"\n                  params:\n                    arguments:\n                      path: "path/to/note.md"\n                    name: "vault_read"\n              discover:\n                summary: "Discover the supported protocol revisions and capabilities (2026-07-28)"\n                value:\n                  id: 1\n                  jsonrpc: "2.0"\n                  method: "server/discover"\n                  params:\n                    _meta:\n                      io.modelcontextprotocol/clientCapabilities: {}\n                      io.modelcontextprotocol/clientInfo:\n                        name: "my-client"\n                        version: "1.0.0"\n                      io.modelcontextprotocol/protocolVersion: "2026-07-28"\n              list_tools:\n                summary: "List all available MCP tools (2026-07-28)"\n                value:\n                  id: 2\n                  jsonrpc: "2.0"\n                  method: "tools/list"\n                  params:\n                    _meta:\n                      io.modelcontextprotocol/clientCapabilities: {}\n                      io.modelcontextprotocol/clientInfo:\n                        name: "my-client"\n                        version: "1.0.0"\n                      io.modelcontextprotocol/protocolVersion: "2026-07-28"\n              read_openapi_resource:\n                summary: "Read the OpenAPI spec resource (resources/read)"\n                value:\n                  id: 4\n                  jsonrpc: "2.0"\n                  method: "resources/read"\n                  params:\n                    uri: "obsidian://local-rest-api/openapi.yaml"\n            schema:\n              description: "A JSON-RPC 2.0 request message."\n              properties:\n                id:\n                  description: "Request identifier. Include for calls that expect a response; omit for notifications."\n                  oneOf:\n                    - type: "string"\n                    - type: "number"\n                jsonrpc:\n                  description: "JSON-RPC version. Must be \\"2.0\\"."\n                  enum:\n                    - "2.0"\n                  type: "string"\n                method:\n                  description: "MCP method to invoke."\n                  enum:\n                    - "server/discover"\n                    - "initialize"\n                    - "tools/list"\n                    - "tools/call"\n                    - "resources/list"\n                    - "resources/read"\n                    - "prompts/list"\n                    - "prompts/get"\n                    - "ping"\n                  type: "string"\n                params:\n                  description: "Method-specific parameters."\n                  type: "object"\n              required:\n                - "jsonrpc"\n                - "method"\n              type: "object"\n        required: true\n      responses:\n        "200":\n          description: "Message handled. The body is either a single JSON-RPC response (`application/json`) or a server-sent event stream carrying request-scoped notifications followed by the response (`text/event-stream`); notifications are answered with `202 Accepted` and no body. On a sessionful-revision `initialize` the `Mcp-Session-Id` response header carries the new session ID; `2026-07-28` requests are served without one."\n          headers:\n            Mcp-Session-Id:\n              description: "Session ID assigned by the server. Present only on a sessionful-revision `initialize` response."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Unsupported `MCP-Protocol-Version`, or \u2014 on the `2026-07-28` revision \u2014 a JSON-RPC error response carrying `-32020` (headers disagree with the body), `-32022` (unsupported protocol version), or `-32602` (malformed `_meta` envelope)."\n        "401":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "API key required."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Session not found. The `Mcp-Session-Id` header names a session that has ended; hand-shake again with `initialize`."\n        "429":\n          "$ref": "#/components/responses/TooManyAuthenticationFailures"\n      summary: |\n        Send a JSON-RPC 2.0 message to the MCP server.\n      tags:\n        - "MCP"\n  /obsidian-local-rest-api.crt:\n    get:\n      description: |\n        Returns, in PEM format, the certificate authority that signed the certificate the HTTPS server presents; import this as a trusted authority in your OS, browser, or HTTP client to connect without certificate warnings.\n        \n        The authority carries a critical `nameConstraints` extension permitting only `127.0.0.1`, `localhost`, the configured binding host, and the configured subject alternative names, so trusting it grants it no authority over other hostnames.\n        \n        Installations still running certificate material generated before the plugin began issuing a separate certificate authority return their single self-signed certificate instead. The authenticated `GET /` response\'s `certificateInfo.regenerateReason` reports `ca-used-as-leaf` in that case.\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Returns the certificate to trust in order to connect to this API.\n      tags:\n        - "System"\n  "/open/{filename}":\n    post:\n      description: |\n        Note: Obsidian will create a new document at the path you have\n        specified if such a document did not already exist.\n      parameters:\n        - description: |\n            Path to the file to return (relative to your vault root).\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: "Open this as a new leaf?"\n          in: "query"\n          name: "newLeaf"\n          required: false\n          schema:\n            type: "boolean"\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Open the specified document in the Obsidian user interface.\n      tags:\n        - "Open"\n  /openapi.json:\n    get:\n      description: |\n        The same document as `/openapi.yaml`, including the routes that extension plugins describe.\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                type: "object"\n          description: "Success"\n      summary: |\n        Returns the OpenAPI document describing the capabilities of this API, as JSON.\n      tags:\n        - "System"\n  /openapi.yaml:\n    get:\n      description: |\n        Includes the routes of any installed extension plugin that describes them. Each path an extension contributes carries an `x-obsidian-extension` field naming that extension\'s plugin ID.\n      responses:\n        "200":\n          description: "Success"\n      summary: |\n        Returns OpenAPI YAML document describing the capabilities of this API.\n      tags:\n        - "System"\n  /search/:\n    post:\n      description: |\n        Evaluates a provided query against each file in your vault.\n        \n        This endpoint supports multiple query formats.  Your query should be specified in your request\'s body, and will be interpreted according to the `Content-type` header you specify from the below options. Additional query formats may be added in the future.\n        \n        # JsonLogic (`application/vnd.olrapi.jsonlogic+json`)\n        \n        Accepts a JsonLogic query specified as JSON.  See [JsonLogic](https://jsonlogic.com/operations.html)\'s documentation for information about the base set of operators available, but in addition to those operators the following operators are available:\n        \n        - `glob: [PATTERN, VALUE]`: Returns `true` if a string matches a glob pattern.  E.g.: `{"glob": ["*.foo", "bar.foo"]}` is `true` and `{"glob": ["*.bar", "bar.foo"]}` is `false`.\n        - `regexp: [PATTERN, VALUE]`: Returns `true` if a string matches a regular expression.  E.g.: `{"regexp": [".*\\.foo", "bar.foo"]` is `true` and `{"regexp": [".*\\.bar", "bar.foo"]}` is `false`.\n        \n        Returns only non-falsy results.  "Non-falsy" here treats the following values as "falsy":\n        \n        - `false`\n        - `null` or `undefined`\n        - `0` (and `NaN`)\n        - `""`\n        - `[]`\n        - `{}`\n        \n        This matters most for a query that selects a value rather than testing a condition. `{"var": "frontmatter.aliases"}` returns the notes whose `aliases` field has something in it; a note with `aliases: []` is left out exactly as a note with no `aliases` field at all is, so a file\'s absence from the results does not mean it lacks the field. To test whether a field is present, use JsonLogic\'s `missing` operator: `{"!": {"missing": ["frontmatter.aliases"]}}` matches every note that has the field, including those where it is `[]`, `false`, or `0`. Note that `missing` treats a field whose value is `""` or `null` (as from a frontmatter key left blank, like `aliases:`) as missing too.\n        \n        Files are represented as an object having the schema described\n        in the Schema named \'NoteJson\' at the bottom of this page.\n        Understanding the shape of a JSON object from a schema can be\n        tricky; so you may find it helpful to examine the generated metadata\n        for individual files in your vault to understand exactly what values\n        are returned.  To see that, access the `GET` `/vault/{filePath}`\n        route setting the header:\n        `Accept: application/vnd.olrapi.note+json`.  See examples below\n        for working examples of queries performing common search operations.\n      requestBody:\n        content:\n          "application/vnd.olrapi.jsonlogic+json":\n            examples:\n              find_by_frontmatter_url_glob:\n                summary: "Find notes having URL or a matching URL glob frontmatter field."\n                value: |\n                  {\n                    "or": [\n                      {"===": [{"var": "frontmatter.url"}, "https://myurl.com/some/path/"]},\n                      {"glob": [{"var": "frontmatter.url-glob"}, "https://myurl.com/some/path/"]}\n                    ]\n                  }\n              find_by_frontmatter_value:\n                summary: "Find notes having a certain frontmatter field value."\n                value: |\n                  {\n                    "==": [\n                      {"var": "frontmatter.myField"},\n                      "myValue"\n                    ]\n                  }\n              find_by_tag:\n                summary: "Find notes having a certain tag"\n                value: |\n                  {\n                    "in": [\n                      "myTag",\n                      {"var": "tags"}\n                    ]\n                  }\n              find_missing_frontmatter_field:\n                summary: "Find notes that do not have a certain frontmatter field (a field that is blank or an empty string counts as not present)"\n                value: |\n                  {\n                    "missing": ["frontmatter.myField"]\n                  }\n            schema:\n              externalDocs:\n                url: "https://jsonlogic.com/operations.html"\n              type: "object"\n        required: true\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                items:\n                  properties:\n                    filename:\n                      description: "Path to the matching file"\n                      type: "string"\n                    result:\n                      oneOf:\n                        - type: "string"\n                        - type: "number"\n                        - items: {}\n                          type: "array"\n                        - type: "object"\n                        - type: "boolean"\n                  required:\n                    - "filename"\n                    - "result"\n                  type: "object"\n                type: "array"\n          description: "Success"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Bad request.  Make sure you have specified an acceptable\n            Content-Type for your search query.\n      summary: |\n        Search for documents matching a specified search query\n      tags:\n        - "Search"\n  /search/simple/:\n    post:\n      parameters:\n        - description: "Your search query"\n          in: "query"\n          name: "query"\n          required: true\n          schema:\n            type: "string"\n        - description: "How much context to return around the matching string"\n          in: "query"\n          name: "contextLength"\n          required: false\n          schema:\n            default: 100\n            type: "number"\n        - description: "The most files to return. The highest-scoring files are kept, and the `Total-Results` header gives how many matched in all. Unlimited when absent."\n          in: "query"\n          name: "maxResults"\n          required: false\n          schema:\n            minimum: 1\n            type: "integer"\n        - description: "The most matches to return for each file, in document order. Each file\'s `totalMatches` gives how many it had in all. Unlimited when absent. Obsidian\'s simple search matches each word of the query separately, so a query containing a common word can match thousands of times in a single file; this is what keeps such a result a manageable size."\n          in: "query"\n          name: "maxMatchesPerFile"\n          required: false\n          schema:\n            minimum: 1\n            type: "integer"\n      responses:\n        "200":\n          content:\n            application/json:\n              schema:\n                items:\n                  properties:\n                    filename:\n                      description: "Path to the matching file"\n                      type: "string"\n                    matches:\n                      items:\n                        properties:\n                          context:\n                            type: "string"\n                          match:\n                            properties:\n                              end:\n                                type: "number"\n                              start:\n                                type: "number"\n                            required:\n                              - "start"\n                              - "end"\n                            type: "object"\n                        required:\n                          - "match"\n                          - "context"\n                        type: "object"\n                      type: "array"\n                    score:\n                      type: "number"\n                    totalMatches:\n                      description: "How many matches the file had in all. Larger than the length of `matches` when `maxMatchesPerFile` left some out."\n                      type: "number"\n                  type: "object"\n                type: "array"\n          description: "Success"\n          headers:\n            Total-Results:\n              description: "How many files matched in all. Larger than the number of items returned when `maxResults` left some out."\n              schema:\n                type: "integer"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "No `query` parameter, or a `maxResults` or `maxMatchesPerFile` that is not a single positive integer."\n      summary: |\n        Search for documents matching a specified text query\n      tags:\n        - "Search"\n  /tags/:\n    get:\n      description: |\n        Returns all tags found across all files in the vault, drawn from both inline (`#tag`) and frontmatter tag syntax. Each tag is returned without the `#` prefix. Hierarchical tags (e.g. `work/tasks`) also contribute a count to every parent prefix (e.g. `work`), mirroring how Obsidian displays tag counts in its sidebar.\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                tags:\n                  - count: 3\n                    name: "project"\n                  - count: 1\n                    name: "important"\n                  - count: 2\n                    name: "work"\n                  - count: 2\n                    name: "work/tasks"\n              schema:\n                properties:\n                  tags:\n                    items:\n                      properties:\n                        count:\n                          description: "Number of times this tag is used across the vault."\n                          type: "number"\n                        name:\n                          description: "Tag name without the leading `#`."\n                          type: "string"\n                      type: "object"\n                    type: "array"\n                type: "object"\n          description: "A list of tags with their usage counts."\n      summary: |\n        Get a list of all tags with metadata.\n      tags:\n        - "Tags"\n  /vault/:\n    get:\n      description: |\n        Lists files in the root directory of your vault.\n        \n        Note: that this is exactly the same API endpoint as the below "List files that exist in the specified directory." and exists here only due to a quirk of this particular interactive tool.\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                files:\n                  - "mydocument.md"\n                  - "somedirectory/"\n              schema:\n                properties:\n                  files:\n                    items:\n                      type: "string"\n                    type: "array"\n                type: "object"\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Directory does not exist"\n      summary: |\n        List files that exist in the root of your vault.\n      tags:\n        - "Vault Directories"\n  "/vault/{filename}":\n    additionalOperations:\n      copy:\n        description: |\n          Copies a file from its current location to a new location specified in the Destination header, leaving the source file in place.\n        parameters:\n          - description: |\n              The new path for the copy, relative to your vault root. The path must stay inside the vault: `..` segments are rejected, even ones that would resolve back inside the vault, and so are absolute paths (starting with `/`). If the path ends with a trailing slash, the source filename is preserved and the copy is placed in that directory (e.g. "archive/" copies "notes/todo.md" to "archive/todo.md"). If the path contains non-ASCII characters (e.g. accented letters), percent-encode the value (e.g. `r%C3%A9sum%C3%A9.md` for `r\xE9sum\xE9.md`).\n            in: "header"\n            name: "Destination"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              If "true", the copy proceeds even when a file already exists at the destination. Defaults to "false", which returns a 409 if the destination exists.\n            in: "header"\n            name: "Allow-Overwrite"\n            required: false\n            schema:\n              default: "false"\n              enum:\n                - "true"\n                - "false"\n              type: "string"\n          - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n            in: "path"\n            name: "filename"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              Write only if the file is still the version you read. Send the `ETag` from\n              a `GET` of the file (or from a previous write), or the `version` from its\n              document map or note JSON -- they are the same token. A comma-separated\n              list matches if any entry does, and `*` matches any file that exists.\n              \n              If the file has changed since, or does not exist, the request fails with\n              `412` (error code `41200`) and nothing is written; read the file again and\n              redo the edit against what is there now. Tags are compared strongly: a\n              weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n              writes it, or bare. A value that is neither `*` nor an entity-tag list is\n              refused with `400` (error code `40024`).\n              \n              Writes made through this API are queued per file, so two requests that\n              hold the same tag cannot both pass the check: the first to arrive writes,\n              and the second fails with `412`.\n            in: "header"\n            name: "If-Match"\n            required: false\n            schema:\n              example: "\\"a1b2c3\\""\n              type: "string"\n        responses:\n          "204":\n            description: "File successfully copied."\n            headers:\n              Content-Location:\n                description: "The vault-relative path of the newly-created copy (e.g. `archive/file.md`). Non-ASCII characters are percent-encoded."\n                schema:\n                  type: "string"\n          "400":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Bad request - Missing Destination header, malformed percent-encoding, or path escapes the vault root (e.g. starts with "/" or contains a `..` segment).\n          "403":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n          "404":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Source file does not exist."\n          "405":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Your path references a directory instead of a file; this request method is valid only for files.\n          "409":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Destination file already exists."\n          "412":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n        summary: |\n          Copy a file to a new location in your vault.\n        tags:\n          - "Vault Files"\n      move:\n        description: |\n          Moves a file from its current location to a new location specified in the Destination header. This operation preserves file history and updates internal links.\n        parameters:\n          - description: |\n              The new path for the file, relative to your vault root. The path must stay inside the vault: `..` segments are rejected, even ones that would resolve back inside the vault, and so are absolute paths (starting with `/`). If the path ends with a trailing slash, the source filename is preserved and the file is placed in that directory (e.g. "archive/" moves "notes/todo.md" to "archive/todo.md"). If the path contains non-ASCII characters (e.g. accented letters), percent-encode the value (e.g. `r%C3%A9sum%C3%A9.md` for `r\xE9sum\xE9.md`).\n            in: "header"\n            name: "Destination"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              If "true", the move proceeds even when a file already exists at the destination. Defaults to "false", which returns a 409 if the destination exists.\n            in: "header"\n            name: "Allow-Overwrite"\n            required: false\n            schema:\n              default: "false"\n              enum:\n                - "true"\n                - "false"\n              type: "string"\n          - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n            in: "path"\n            name: "filename"\n            required: true\n            schema:\n              format: "path"\n              type: "string"\n          - description: |\n              Write only if the file is still the version you read. Send the `ETag` from\n              a `GET` of the file (or from a previous write), or the `version` from its\n              document map or note JSON -- they are the same token. A comma-separated\n              list matches if any entry does, and `*` matches any file that exists.\n              \n              If the file has changed since, or does not exist, the request fails with\n              `412` (error code `41200`) and nothing is written; read the file again and\n              redo the edit against what is there now. Tags are compared strongly: a\n              weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n              writes it, or bare. A value that is neither `*` nor an entity-tag list is\n              refused with `400` (error code `40024`).\n              \n              Writes made through this API are queued per file, so two requests that\n              hold the same tag cannot both pass the check: the first to arrive writes,\n              and the second fails with `412`.\n            in: "header"\n            name: "If-Match"\n            required: false\n            schema:\n              example: "\\"a1b2c3\\""\n              type: "string"\n        responses:\n          "204":\n            description: "File successfully moved."\n            headers:\n              Content-Location:\n                description: "The vault-relative path of the file at its new location (e.g. `archive/file.md`). Non-ASCII characters are percent-encoded."\n                schema:\n                  type: "string"\n          "400":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Bad request - Missing Destination header, malformed percent-encoding, or path escapes the vault root (e.g. starts with "/" or contains a `..` segment).\n          "403":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n          "404":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Source file does not exist."\n          "405":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: |\n              Your path references a directory instead of a file; this request method is valid only for files.\n          "409":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Destination file already exists."\n          "412":\n            content:\n              application/json:\n                schema:\n                  "$ref": "#/components/schemas/Error"\n            description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n        summary: |\n          Move a file to a new location in your vault.\n        tags:\n          - "Vault Files"\n    delete:\n      parameters:\n        - description: |\n            If "true", the file is permanently deleted instead of being moved to trash. Defaults to "false", which moves the file to trash following the user\'s Obsidian "Deleted files" preference (either the ".trash" folder or the system trash).\n          in: "query"\n          name: "permanent"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n      responses:\n        "204":\n          description: "Success"\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "File does not exist."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Delete a particular file in your vault.\n      tags:\n        - "Vault Files"\n    get:\n      description: |\n        Returns the content of the file at the specified path in your vault should the file exist.\n        \n        Binary files are served as raw bytes, with a `Content-Type` derived from the file extension, so this endpoint reads attachments \u2014 images, PDFs, audio \u2014 as well as notes. There is no size limit on the response.\n        \n        A signed download URL (`?sig=\u2026&exp=\u2026&n=\u2026`, from the MCP `vault_get_download_url` tool) authenticates the request in place of the `Authorization` header while signed URLs are enabled in the plugin settings. Such a request is served `inline` rather than as an attachment unless `download=1` is also given.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        # Retrieving Document Metadata\n        \n        ## Metadata\n        \n        If you specify the header `Accept: application/vnd.olrapi.note+json`, will return a JSON representation of your note including parsed tag and frontmatter data as well as filesystem metadata.\n        \n        ## Document Map\n        \n        If you specify the header `Accept: application/vnd.olrapi.document-map+json`, will return a JSON object outlining what PATCH targets exist. See "responses" below for details.\n        \n        ## Rendered HTML\n        \n        If you specify the header `Accept: text/html`, will return the note rendered to HTML using Obsidian\'s own Markdown renderer \u2014 the same rendering used in Obsidian\'s preview mode, including embeds, callouts, and other Obsidian-flavored Markdown extensions. If `Target-Type`/`Target` are specified with `heading` or `block`, only that section is rendered. `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error, since frontmatter has no HTML rendering.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            For a URL-path-targeted read: which part of the target to return\n            (default `content`), mirroring PATCH\'s scopes with a round-trip\n            guarantee \u2014 what a scope returns is exactly what a `replace` at that\n            scope consumes.\n            \n            - `content` (default): the node\'s body \u2014 a heading\'s body with its\n              levels made relative to the target, a block\'s text, a frontmatter\n              value.\n            - `marker`: the label \u2014 a heading\'s raw text (no `#`s, and without the\n              duplicate-marker suffix its map key may carry), a block\'s bare id, a\n              frontmatter key.\n            - `markerAndContent`: the whole node \u2014 a heading\'s subtree with its own\n              line as `# Title` (levels relative to its parent), a block\'s full\n              span including its `^id`, or a frontmatter entry as a `{key: value}`\n              JSON object.\n            \n            `parent` places a section but carries no readable value, and returns\n            `400 InvalidTargetScopeHeader`. Only meaningful when the URL path\n            addresses a sub-part of the note.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n        - description: "On a signed-URL request, `1` asks for `Content-Disposition: attachment` (a download) instead of the `inline` disposition signed links are otherwise served with. Ignored on API-key requests, which are always served as attachments."\n          in: "query"\n          name: "download"\n          required: false\n          schema:\n            enum:\n              - "1"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              description: "Returned when the URL path targets a frontmatter field (`.../frontmatter/fieldName`); the JSON value of that field."\n              schema: {}\n            "application/vnd.olrapi.document-map+json":\n              schema:\n                description: |\n                  The document map. To receive the deprecated 1.x shape \u2014 heading paths as\n                  `::`-joined strings, block ids prefixed with `^`, and no `version` \u2014\n                  send `Markdown-Patch-Version: 1`.\n                properties:\n                  blocks:\n                    description: "Block reference ids, bare (no leading `^`), in document order."\n                    example:\n                      - "blockref1"\n                      - "anotherBlockRef"\n                    items:\n                      type: "string"\n                    type: "array"\n                  frontmatterFields:\n                    example:\n                      - "title"\n                      - "tags"\n                      - "dateCreated"\n                    items:\n                      type: "string"\n                    type: "array"\n                  headings:\n                    "$ref": "#/components/schemas/HeadingTree"\n                  version:\n                    description: "Content-hash token for the file, the same value as its `ETag`; pass it back as a PATCH `ifMatch`, or as `If-Match` on any write, to make the write conditional on the file being unchanged."\n                    example: "a1b2c3"\n                    type: "string"\n                type: "object"\n            "application/vnd.olrapi.note+json":\n              schema:\n                "$ref": "#/components/schemas/NoteJson"\n            text/html:\n              description: |\n                Returned when `Accept: text/html` is specified. The note (or, if `Target-Type`/`Target` are specified with `heading` or `block`, just that section) rendered to HTML via Obsidian\'s Markdown renderer (embeds, callouts, etc. included). `Target-Type: frontmatter` is not supported for this Accept type and returns a 400 error.\n              schema:\n                example: |\n                  <h1>This is my document</h1>\n                  <p>something else here</p>\n                type: "string"\n            text/markdown:\n              schema:\n                example: |\n                  # This is my document\n                  \n                  something else here\n                type: "string"\n          description: "Success"\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version, as a strong entity tag -- the same token as the document map\'s `version` and note JSON\'s `version`. Send it as `If-Match` on a write to make that write fail, rather than overwrite a change made in between, if the file has changed. Sent with the file itself, a section of it, and the document map, all of which depend only on the file\'s bytes; a matching `If-None-Match` on those reads is answered `304 Not Modified`. Not sent as this token with `Accept: text/html` or note JSON, which also depend on other files (embeds, backlinks) -- read note JSON\'s `version` field instead."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            The `Markdown-Patch-Version` header was invalid (not `1` or `2`), the deprecated `Target-Type`/`Target` headers were invalid, the `Target-Scope` header was not a readable scope (`content`, `marker`, `markerAndContent`), or a frontmatter target was combined with `Accept: text/html` (frontmatter has no HTML rendering).\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          description: "File or target section does not exist"\n      summary: |\n        Return the content of a single file in your vault.\n      tags:\n        - "Vault Files"\n    patch:\n      description: |\n        Modifies an existing note with a single structured instruction: an operation applied to a scope of a target \u2014 a heading, block reference, or frontmatter field within that document.\n        \n        Edit a document with a single structured instruction \u2014 an **operation** applied to a **scope** of a **target** node (a heading, block reference, or frontmatter field). By default the whole instruction travels as a JSON request body; [raw-content mode](#raw-content-mode-templating-friendly) instead carries the instruction\'s fields in URL path elements/headers with the raw payload as the body.\n        \n        > **Migrating from the header-driven format?** See [Deprecated: the 1.x header-driven format](#deprecated-the-1x-header-driven-format) at the end.\n        \n        # The algebra\n        \n        - **operation** \u2014 `replace`, `prepend`, `append`, or `delete`.\n        - **scope** (optional, default `content`):\n          - `content` \u2014 the node\'s body. For a heading, that\'s its whole subtree *below* the heading line.\n          - `marker` \u2014 the label only: a heading line, a block `^id`, or a frontmatter key. `replace` renames it.\n          - `markerAndContent` \u2014 the marker *and* the body together: for a heading, its heading line plus everything beneath it. Unlike `content`, the heading line is inside the edited span, so a `replace` here rewrites the heading itself. `prepend`/`append` insert a *sibling* before/after it.\n          - `parent` \u2014 a heading\'s place in the tree. Valid only with `replace`, and carries a `destination` (a **move**).\n        - **target** \u2014 for a heading, an array of heading texts from the top level down (`["Overview","Details"]`), or `null`/`[]` for the document root; for a block, the bare id without `^`; for a frontmatter field, the key.\n        - **within** (optional, heading targets only) \u2014 a positional refinement: an index picking one of the section\'s direct-body top-level blocks (a paragraph, list, table, code fence, \u2026), 0-based in document order, negative counting from the end (`-1` = last; isolated `^id` lines are not counted). The instruction then edits *that block*: with `content` scope, `replace`/`prepend`/`append` splice literally into it \u2014 you own the joint, so `append` with `\\n- item` *continues* a list \u2014 and `delete` removes it; with `markerAndContent` scope, `prepend`/`append` insert a new block immediately before/after it. Not combinable with `createTargetIfMissing`.\n        - **payload** \u2014 carried in exactly one field, chosen by what it is:\n          - `content` \u2014 a markdown/text string (heading & block bodies/labels, or a frontmatter key rename).\n          - `value` \u2014 arbitrary JSON (frontmatter values).\n          - `destination` \u2014 where a moved heading lands.\n        \n        Not every combination is meaningful; invalid ones are rejected with a `400`.\n        \n        **Relative heading levels.** Heading `#`-counts inside a `content` string are *relative* to the edited span, so you never count `#`s: under `content` scope a leading `#` becomes a direct child of the target; under `markerAndContent` (or a sibling insert) it lands at the target\'s own level. Nesting inside your content is preserved as you wrote it \u2014 replacing a `##` section with `# New\\n\\n## Child` yields `## New` and `### Child`. A level rebased past `######` (h6) is still written, but the response carries a `heading-depth-overflow` entry in the `Markdown-Patch-Warnings` header \u2014 percent-encoded JSON, since a warning message embeds document text verbatim and header values must be ASCII; run it through `decodeURIComponent` before parsing.\n        \n        > **Note:** because the heading line is part of the `markerAndContent` span, a `replace` whose content has *no* heading removes it \u2014 the section is dissolved into a plain paragraph. Include a leading `#` (at any depth; it is rebased for you) to keep it a heading.\n        \n        # How to Use & Examples\n        \n        All of the below examples assume you have a document that looks like this:\n        \n        ```markdown\n        ---\n        alpha: 1\n        beta: test\n        delta:\n        zeta: 1\n        yotta: 1\n        gamma:\n        - one\n        - two\n        ---\n        \n        # Heading 1\n        \n        This is the content for heading one\n        \n        Also references some [[#^484ef2]]\n        \n        ## Subheading 1:1\n        Content for Subheading 1:1\n        \n        ### Subsubheading 1:1:1\n        \n        ### Subsubheading 1:1:2\n        \n        Testing how block references work for a table.[[#^2c7cfa]]\n        Some content for Subsubheading 1:1:2\n        \n        More random text.\n        \n        ^2d9b4a\n        \n        ## Subheading 1:2\n        \n        Content for Subheading 1:2.\n        \n        some content with a block reference ^484ef2\n        \n        ## Subheading 1:3\n        | City         | Population |\n        | ------------ | ---------- |\n        | Seattle, WA  | 8          |\n        | Portland, OR | 4          |\n        \n        ^2c7cfa\n        ```\n        \n        ## Append, prepend, or replace content below a heading\n        \n        To append the content "Hello" below "Subsubheading 1:1:1" under "Heading 1":\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1", "Subsubheading 1:1:1"],\n          "operation": "append",\n          "content": "Hello"\n        }\n        ```\n        \n        `prepend` and `replace` work the same way, with different results. Because `target` is an array, a heading whose text contains `::` needs no escaping.\n        \n        > **Note:** the heading line itself is not part of the `content` scope. When you `replace` a heading\'s content, supply only the body \u2014 do not include the heading line, or it will be duplicated. To rename the heading, see below.\n        \n        ## Renaming a heading\n        \n        Give the new text. That\'s all \u2014 no `#` characters, and nothing to look up:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Heading 1", "Subheading 1:1"],\n          "operation": "replace",\n          "scope": "marker",\n          "content": "New Name"\n        }\n        ```\n        \n        `marker` scope addresses the label rather than the line, so the heading keeps whatever level it had and the body underneath is untouched. You never need to know the heading\'s depth to rename it.\n        \n        > **Do not include `#` characters here.** They are not stripped \u2014 they become part of the heading text, so `"## New Name"` renames the heading to `## New Name` and renders as `## ## New Name`. (This is the reverse of the deprecated 1.x format, where the `#`s were required. If you are migrating, drop them.)\n        \n        The same instruction shape renames a block id (`targetType: "block"`, new id without `^`) or a frontmatter key (`targetType: "frontmatter"`, new key name in `content`).\n        \n        ## Whitespace is library-owned\n        \n        Your `content` crosses the API in trimmed, canonical form: leading and trailing blank lines are stripped, and a non-empty write always ends with exactly one newline. `"X"`, `"X\\n"`, `"\\nX\\n"`, and `"X\\n\\n"` all produce the same document \u2014 newlines at the edges of your content are not a channel for controlling layout, so there is nothing to get wrong.\n        \n        Blank-line separators are the API\'s job. At any joint where your content faces body text, the engine supplies the blank line that keeps it a separate block. Given a document containing:\n        \n        ```markdown\n        # One\n        \n        body of one\n        ```\n        \n        - `append` becomes a new block after the body \u2192 `# One\\n\\nbody of one\\n\\nX\\n`\n        - `prepend` becomes a new block before the body \u2192 `# One\\n\\nX\\n\\nbody of one\\n`\n        - `replace` swaps the body \u2192 `# One\\n\\nX\\n`\n        \n        Where no separator is owed, none is added \u2014 a heading line is self-delimiting, and existing blank lines, gaps between sections, and document edges are preserved rather than rewritten:\n        \n        - The blank line between a heading and its body is kept in place: `replace` swaps the body beneath it and `prepend` inserts below it. A document written flush (`# One\\nbody of one\\n`) keeps its flush style \u2014 `replace` gives `# One\\nX\\n` \u2014 and replacing a body with its own text is byte-identity in either style.\n        - Writing into an empty section lands flush under its heading (`# E\\nX\\n`), with the section\'s existing trailing gap serving as the separator below.\n        \n        One consequence worth knowing: a `content`-scope `append`/`prepend` always begins a new block \u2014 it can never continue an existing paragraph or list. To edit inline within an existing block, address the block itself, which puts you on the literal-splice path where content lands exactly as given and you own the joint. Two ways to do that: target the block via its reference (`^id`) if it has one, or add `within: <index>` to a heading instruction to pick one of the section\'s body blocks by position \u2014 no `^id` required. For example, to extend the last list of a section:\n        \n        ```json\n        { "targetType": "heading", "target": ["Log"], "within": -1, "operation": "append", "content": "\\n- new item" }\n        ```\n        \n        Because a `within` edit is literal, the leading `\\n` is yours to write \u2014 without it the text continues the block\'s last line. Indices are positional, so read the document map or section first, and pair the edit with `ifMatch` from that read so a concurrent change fails the patch rather than landing on the wrong block.\n        \n        ## Append, prepend, or replace content of a block reference\n        \n        To append "Hello" below the block referenced by `2d9b4a`:\n        \n        ```json\n        { "targetType": "block", "target": "2d9b4a", "operation": "append", "content": "Hello" }\n        ```\n        \n        ## Append, prepend, or replace table rows via a block reference\n        \n        To add a new city/population pair to the table referenced by `2c7cfa`, pass the row(s) as a 2-D JSON array in `value`:\n        \n        ```json\n        { "targetType": "block", "target": "2c7cfa", "operation": "append", "value": [["Chicago, IL", "16"]] }\n        ```\n        \n        `prepend` puts the new row first (right below the heading row); `replace` swaps all body rows for the ones you supply. Each row must have exactly as many cells as the table has columns; a mismatched row, or targeting a block that isn\'t a table, is rejected.\n        \n        Cells are content, not table source, so you don\'t format them: a `|` in a cell is escaped for you and stays in the cell it belongs to. A cell containing a line break is rejected, since a table row is a single line \u2014 if you need a visual break inside a cell, send `<br>` yourself.\n        \n        ## Setting a frontmatter field\n        \n        Frontmatter values are JSON, so they ride in `value` (not `content`). To set `alpha` to `2`:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "alpha", "operation": "replace", "value": 2 }\n        ```\n        \n        Add `"createTargetIfMissing": true` to create a field that might not exist yet. For `append`/`prepend`, `value` is merged into the existing value (list concat, dict merge, string concat).\n        \n        ## Adding and removing tags\n        \n        Obsidian stores frontmatter tags in the `tags` field. To add `project/active`, merging into the list and creating it if absent:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "append", "value": ["project/active"], "createTargetIfMissing": true }\n        ```\n        \n        There is no direct "remove item" operation. To remove a tag, read the current list (GET, or `vault_read` in the MCP API), filter it client-side, and replace the whole field:\n        \n        ```json\n        { "targetType": "frontmatter", "target": "tags", "operation": "replace", "value": ["remaining-tag-1", "remaining-tag-2"] }\n        ```\n        \n        ## Moving a heading section\n        \n        `scope: "parent"` with `operation: "replace"` re-parents (and re-levels) a section. To move "Details" under "Appendix" as its last child:\n        \n        ```json\n        {\n          "targetType": "heading",\n          "target": ["Overview", "Details"],\n          "operation": "replace",\n          "scope": "parent",\n          "destination": { "parent": ["Appendix"], "place": "last" }\n        }\n        ```\n        \n        `place` may be `"first"`, `"last"`, `{ "before": <heading path> }`, or `{ "after": <heading path> }`. Use `"parent": null` to move to the document root.\n        \n        ## Deleting\n        \n        `operation: "delete"` empties the `content` scope, removes the whole subtree (`markerAndContent`), or dissolves just the heading line (`marker`):\n        \n        ```json\n        { "targetType": "heading", "target": ["Heading 1", "Subheading 1:2"], "operation": "delete", "scope": "markerAndContent" }\n        ```\n        \n        ## Optimistic concurrency\n        \n        Pass `ifMatch` with the `version` token from a document map (see below). If the file changed since, the patch fails with `412` and the file is untouched \u2014 refetch and retry.\n        \n        The `If-Match` and `If-None-Match` headers work here too, in every mode, exactly as on the other writes: `If-Match` takes the same token (the `ETag` from a `GET` of the file, quoted or bare), a list of them, or `*`. When a JSON instruction carries `ifMatch` and the request also sends `If-Match`, both must hold. A successful patch answers with the patched file\'s version in `ETag`, ready for the next conditional edit.\n        \n        ## Identifying patch targets in a file\n        \n        Issue a GET request to `/vault/{path}` with an `Accept` header of `application/vnd.olrapi.document-map+json` to get the headings, block references, and frontmatter fields present in the file (and its `version` token). If a heading has a duplicate sibling (same text, same parent) or a block reference ID repeats, only the first occurrence keeps its plain-text/id key \u2014 each later occurrence\'s key carries a non-printable marker suffix; copy it verbatim from the map into `target` rather than typing it by hand. See "Targeting a Sub-part of your Document" for details.\n        \n        # Raw-content mode (templating-friendly)\n        \n        Putting the whole instruction in a JSON body has one sharp edge: the `content` string must be JSON-escaped, which tools that *template* markdown into an HTTP body (Shortcuts, Tasker, curl with `--data` from a template) often cannot do reliably. Raw-content mode removes that requirement: the instruction\'s fields travel **outside** the body, and the body is the raw payload \u2014 no JSON escaping required.\n        \n        The target can ride in either of two places (never both \u2014 that\'s a `422`):\n        \n        - **URL path elements**, exactly as GET/PUT/POST use them: `PATCH /vault/note.md/heading/A/B`. No version header needed.\n        - **`Target-Type` / `Target` headers**, together with an explicit `Markdown-Patch-Version: 2`. The `Target` encoding is type-dependent, mirroring the instruction\'s `target` field: a heading Target is **JSON, percent-encoded** \u2014 `["A","B"]` sent as `%5B%22A%22%2C%22B%22%5D`, or `null` for the document root \u2014 while block and frontmatter Targets are the plain id/key (percent-encoded if non-ASCII). Because `Target` headers on a PATCH are ambiguous with the deprecated 1.x format, omitting the version header fails loudly with `400 PatchHeaderTargetingRequiresExplicitVersion` rather than guessing.\n        \n        The remaining fields map to headers: `Operation` (required), `Target-Scope` (all four scopes, including `parent`), `Within` (the instruction\'s `within` index as a plain integer, e.g. `-1` \u2014 splice into one of the section\'s body blocks instead of adding a new one), `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, `If-Match` (a precondition on the file, as on every write: the document-map `version` token, bare or ETag-quoted), and `Destination` (a move\'s destination object as percent-encoded JSON). The 1.x-only `Target-Delimiter` and `Trim-Target-Whitespace` headers are rejected.\n        \n        The body is the payload carrier, chosen by its content type:\n        \n        | Body | Instruction field |\n        | --- | --- |\n        | `text/markdown` (any `text/*`) | `content` |\n        | `application/json` | `value` |\n        | *(no body)* | none \u2014 a `delete`, or a move via `Destination` |\n        \n        An empty body deliberately maps to *no* carrier: a `replace` with an accidentally-empty template fails as a missing carrier instead of clearing the section. To clear content on purpose, use an instruction body with `"content": ""`.\n        \n        ```sh\n        # Append a templated line under a heading \u2014 no JSON escaping anywhere\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # Extend the section\'s last list *in place* (not a new block below it):\n        # Within picks the block, and the leading newline in the body makes the\n        # spliced text a new item of that list\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Operation: append" \\\n          -H "Within: -1" \\\n          -H "Content-Type: text/markdown" \\\n          --data $\'\\n- \'"$TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md/heading/Log"\n        \n        # The same edit with header targeting (note the explicit version and JSON Target)\n        curl -k -X PATCH \\\n          -H "Authorization: Bearer $API_KEY" \\\n          -H "Markdown-Patch-Version: 2" \\\n          -H "Target-Type: heading" \\\n          -H "Target: %5B%22Log%22%5D" \\\n          -H "Operation: append" \\\n          -H "Content-Type: text/markdown" \\\n          --data "- $TEMPLATED_CONTENT" \\\n          "https://127.0.0.1:27124/vault/notes/daily.md"\n        ```\n        \n        Everything downstream is identical to instruction mode: the same validation, the same warnings header, the same error mapping. A raw-mode request may also send `application/vnd.olrapi.patch-instruction+json` \u2014 but only as a *whole-instruction body* with no targeting elsewhere; combining it with URL or header targeting is a `422 ConflictingTargetSpecification`.\n        \n        > **Note:** on `/active/` endpoints, a URL suffix (e.g. `/active/heading/Log`) previously had no effect on PATCH \u2014 it was ignored and the whole file was patched. It now targets the addressed section, matching PUT/POST.\n        \n        # Deprecated: the 1.x header-driven format\n        \n        The earlier PATCH format spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, and `Trim-Target-Whitespace` headers, with the payload in a `text/markdown` (or JSON-string) body. **It is deprecated and will be removed in 6.0.** Requests that use it still work, but every response carries a `Deprecation: true; sunset-version="6.0"` header.\n        \n        The JSON-instruction format described above is the default. To use the deprecated format, send `Markdown-Patch-Version: 1`; the header also selects the 1.x document map (`::`-joined heading paths, no `version`) on GET. Without any version header, a non-object body with no targeting is rejected with `400 InvalidPatchInstruction`, and `Target-Type`/`Target` headers are rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 those same header names are also raw-content mode\'s (with different `Target` encoding), so the request must explicitly pick `1` or `2`. To upgrade, drop the version header and either move each 1.x header into the JSON body as below, or switch to [raw-content mode](#raw-content-mode-templating-friendly) and keep your body as-is:\n        \n        | 1.x header | Instruction field |\n        | --- | --- |\n        | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n        | `Target-Type: heading` | `"targetType": "heading"` |\n        | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` (a real array \u2014 no delimiter) |\n        | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n        | body (`text/markdown`) | `"content": "..."` |\n        | body (`application/json` value) | `"value": <json>` |\n        | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n        | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n        | `Trim-Target-Whitespace` | *(dropped; the engine owns boundary whitespace)* |\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: |\n            Raw-content mode: the type of node the instruction targets (`heading`,\n            `block`, or `frontmatter`). Must be used together with the `Target`\n            header and an explicit `Markdown-Patch-Version: 2`; alternatively, put\n            the target in the URL path (`.../heading/A/B`) and omit both headers.\n            Supplying both is rejected with `422 ConflictingTargetSpecification`.\n          in: "header"\n          name: "Target-Type"\n          required: false\n          schema:\n            enum:\n              - "heading"\n              - "block"\n              - "frontmatter"\n            type: "string"\n        - description: |\n            Raw-content mode: the node the instruction targets. The encoding is\n            type-dependent, mirroring the instruction\'s `target` field. For a\n            `heading`, the value is JSON \u2014 an array of heading texts from the top\n            level down, or `null` for the document root \u2014 then percent-encoded:\n            `["A","B"]` is sent as `%5B%22A%22%2C%22B%22%5D`. For a `block` or\n            `frontmatter` target, the value is the plain id/key, percent-encoded if\n            it contains non-ASCII characters. A heading value that does not decode\n            to JSON (e.g. a bare 1.x-style `A::B` path) is rejected with\n            `400 InvalidTargetHeader`.\n          in: "header"\n          name: "Target"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `within` \u2014 a single integer (e.g.\n            `-1`) refining a heading target to one of the section\'s direct-body\n            top-level blocks (0-based document order, negative counting from the\n            end; isolated `^id` lines are not counted). With the default `content`\n            scope the body is spliced literally into that block \u2014 an `append`\n            *continues* it \u2014 and a bodiless `delete` removes it; with\n            `Target-Scope: markerAndContent`, `prepend`/`append` insert the body as\n            a new block beside it. Heading targets only; cannot be combined with\n            `Create-Target-If-Missing`.\n          in: "header"\n          name: "Within"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s operation. Required whenever the\n            target rides in the URL path or the `Target-Type`/`Target` headers.\n          in: "header"\n          name: "Operation"\n          required: false\n          schema:\n            enum:\n              - "replace"\n              - "prepend"\n              - "append"\n              - "delete"\n            type: "string"\n        - description: |\n            Raw-content mode: the instruction\'s `scope` \u2014 `content` (default),\n            `marker`, `markerAndContent`, or `parent` (a move; carries its\n            destination in the `Destination` header). See the instruction-body\n            documentation for what each scope addresses.\n          in: "header"\n          name: "Target-Scope"\n          required: false\n          schema:\n            default: "content"\n            enum:\n              - "content"\n              - "marker"\n              - "markerAndContent"\n              - "parent"\n            type: "string"\n        - description: |\n            Raw-content mode: where a moved heading lands (`Target-Scope: parent`).\n            The instruction\'s `destination` object as JSON, then percent-encoded:\n            `{"parent":["Appendix"],"place":"last"}` is sent as\n            `%7B%22parent%22%3A%5B%22Appendix%22%5D%2C%22place%22%3A%22last%22%7D`.\n            A move carries no body.\n          in: "header"\n          name: "Destination"\n          required: false\n          schema:\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          application/json:\n            examples:\n              addTag:\n                summary: "Add a tag (merge into the tags list, creating it if absent)"\n                value:\n                  createTargetIfMissing: true\n                  operation: "append"\n                  target: "tags"\n                  targetType: "frontmatter"\n                  value:\n                    - "project/active"\n              appendToBlock:\n                summary: "Append text to a block addressed by its reference id"\n                value:\n                  content: "More detail for this block."\n                  operation: "append"\n                  target: "2c7cfa"\n                  targetType: "block"\n              appendUnderHeading:\n                summary: "Append text below a heading"\n                value:\n                  content: "Hello"\n                  operation: "append"\n                  target:\n                    - "Heading 1"\n                    - "Subheading 1:1:1"\n                  targetType: "heading"\n              continueList:\n                summary: "Continue an existing list in place (within: positional block edit)"\n                value:\n                  content: "\\n- new item"\n                  operation: "append"\n                  target:\n                    - "Log"\n                  targetType: "heading"\n                  within: -1\n              moveSection:\n                summary: "Move a heading section under a new parent"\n                value:\n                  destination:\n                    parent:\n                      - "Appendix"\n                    place: "last"\n                  operation: "replace"\n                  scope: "parent"\n                  target:\n                    - "Overview"\n                    - "Details"\n                  targetType: "heading"\n              setFrontmatter:\n                summary: "Set a frontmatter field to a JSON value"\n                value:\n                  operation: "replace"\n                  target: "alpha"\n                  targetType: "frontmatter"\n                  value: 2\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          "application/vnd.olrapi.patch-instruction+json":\n            schema:\n              "$ref": "#/components/schemas/PatchInstruction"\n          text/markdown:\n            schema:\n              example: |\n                - A raw markdown line: no JSON escaping needed.\n              type: "string"\n        description: |\n          Instruction mode: a single patch instruction as JSON (`application/json`, or\n          `application/vnd.olrapi.patch-instruction+json` to declare it explicitly).\n          Raw-content mode: the raw payload \u2014 a `text/markdown` body is the instruction\'s\n          `content` carrier, an `application/json` body its `value` carrier, and no body at\n          all carries nothing (a delete, or a move via the `Destination` header). An empty\n          raw-mode body never clears content: a `replace` without a payload is rejected as a\n          missing carrier, so an accidentally-empty template cannot wipe a section (use an\n          instruction body with `"content": ""` to clear deliberately).\n        required: false\n      responses:\n        "200":\n          description: "Success. The body is the patched document. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the patch produced warnings: a percent-encoded JSON array of `{ code, message }` objects (percent-encoded because a warning message embeds document text verbatim, which may contain non-ASCII characters that are not valid in a raw header value). Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request; the instruction was malformed, the operation\xD7scope\xD7targetType combination is not part of the algebra, the `Markdown-Patch-Version` header was invalid, an instruction-mode request had a non-object body, or a raw-content-mode header could not be decoded (a heading `Target` that is not percent-encoded JSON, a malformed `Destination`, an unsupported body content type). Header-based targeting without an explicit `Markdown-Patch-Version` returns `PatchHeaderTargetingRequiresExplicitVersion` here. See response message for details."\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The file, or the addressed target within it, does not exist (and `createTargetIfMissing` was not set)."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`rejectIfContentPreexists` was set and the content already appears in the target span."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header, or the JSON instruction\'s own `ifMatch` field, did not hold against the file as it is now. The file was not modified; the message names its current version."\n        "422":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Conflicting target specifications: more than one of URL path elements, `Target-Type`/`Target` headers, and an `application/vnd.olrapi.patch-instruction+json` instruction body was supplied."\n      summary: |\n        Partially update content in an existing note.\n      tags:\n        - "Vault Files"\n    post:\n      description: |\n        Appends content to the end of an existing note. If the specified file does not yet exist, it will be created as an empty file.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the content is appended within that section and the full updated file content is returned with a `200` status. Without a target, the content is appended to the end of the file and a `204` status is returned.\n        \n        If you need `prepend` or `replace` operations, use `PATCH` instead.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If the specified Target does not exist, create it?"\n          in: "header"\n          name: "Create-Target-If-Missing"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content you would like to append."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; content appended to the targeted section (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; content appended to end of file."\n          headers:\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Bad Request"\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Append content to a new or existing file.\n      tags:\n        - "Vault Files"\n    put:\n      description: |\n        Creates a new file in your vault or updates the content of an existing one if the specified file already exists.\n        \n        Any content type is accepted: a request body that is not text or JSON is stored as raw bytes, so attachments -- images, PDFs, audio -- can be uploaded here as well as notes. A body sent with no `Content-Type` at all is treated as `application/octet-stream` and stored as raw bytes, which is what RFC 9110 allows. There is no size limit beyond the request-size cap.\n        \n        A signed upload URL (`?sig=\u2026&exp=\u2026&n=\u2026`, from the MCP `vault_get_upload_url` tool) authenticates a single whole-file `PUT` in place of the `Authorization` header; the link is consumed by the request that succeeds. A signed `PUT` stores exactly the bytes sent, whatever `Content-Type` it declares -- it is not routed through the JSON or text parsers, which would otherwise reparse and re-serialize the body. It authorizes a whole-file write only: a request that also targets part of the document, through `Target-Type`/`Target` headers or through `/heading`, `/block` or `/frontmatter` path elements, is refused.\n        \n        # Targeting a Sub-part of your Document\n        \n        You can operate on a specific section of a note instead of the whole file by embedding a target in the URL path, immediately after the note identifier. The first segment after the note is the target type, and the remaining segments address the target:\n        \n        - `.../heading/My%20Section` targets the section beneath the `My Section` heading \u2014 the body content below the heading line.\n        - For a nested heading, add one path segment per level: `.../heading/My%20Section/Subsection` targets `Subsection` under `My Section`. Because each level is its own segment, a heading whose text contains `::` (or any other delimiter) needs no escaping.\n        - `.../block/abc123` targets the block with reference ID `abc123`.\n        - `.../frontmatter/fieldName` targets the `fieldName` frontmatter field.\n        \n        Percent-encode any segment that contains non-ASCII characters or a literal `/` (e.g. `H%C3%A9llo` for `H\xE9llo`, or `TODO%2FDONE` for a heading named `TODO/DONE`). Each URL path segment is decoded on its own, so an encoded `%2F` stays a literal slash *inside* that one segment rather than acting as a separator \u2014 that is what lets a heading name contain a slash. The same rule applies to the note path itself: because a file or folder name can never contain a slash, the note must be addressed with real `/` separators between its path components (`/vault/folder/note.md`), not with the separators encoded (`/vault/folder%2Fnote.md`), which no longer resolves.\n        \n        If a document has a duplicate sibling heading (the same text repeated under the same parent) or a duplicate block reference ID, only the first occurrence is addressable by its plain text/id. Each later occurrence gets its own address with a non-printable marker suffix appended by the server \u2014 fetch the document map (`Accept: application/vnd.olrapi.document-map+json`) and copy that occurrence\'s key verbatim; don\'t try to type or reconstruct the marker yourself.\n        \n        `GET` returns just the addressed section. By default that is the target\'s `content` scope; add a `Target-Scope` header to read the `marker` (the label \u2014 a heading\'s raw text, a block\'s bare id, a frontmatter key) or `markerAndContent` (the whole node, in exactly the shape a PATCH `replace` at that scope consumes \u2014 a heading subtree comes back with its own line as `# Title`, levels relative to its parent, so a read-modify-write never counts `#`s). `PUT` replaces the section and `POST` appends to it, with heading levels normalized and separator whitespace managed for you. `PATCH` also accepts a URL target \u2014 its raw-content mode \u2014 with the operation and other instruction fields in headers (`Operation`, `Target-Scope`, \u2026) and the raw payload as the body. For the full instruction algebra (renames, moves, deletes, typed frontmatter values), see the PATCH documentation.\n        \n        On `PUT` and `POST`, the `Content-Type` of your request body selects how the payload is interpreted, and not every target accepts both:\n        \n        - A `text/markdown` body is literal markdown. Valid for `heading` and `block` targets. On a `frontmatter` target it is stored as the field\'s plain string value.\n        - An `application/json` body is structured data. On a `block` target that addresses a table, it is a 2-D array of row cells (`[["Chicago", "16"]]`). On a `frontmatter` target it is the field\'s typed value (a list, dictionary, number, or string). A `heading` target has no structured form \u2014 its body is markdown text \u2014 so a JSON body there is rejected with `400 InvalidPatchInstruction` rather than being stringified into your note.\n        \n        ## Which file did it act on?\n        \n        A URL that embeds a target is ambiguous on its face: `/vault/notes/log.md/heading/Today` could address the `Today` section of `notes/log.md`, or a file literally named `notes/log.md/heading/Today`. The server resolves it by walking backwards down the path until it finds a real file, and reports the answer in a `Content-Location` response header holding the vault-relative path it settled on. Each path component is percent-encoded on its own \u2014 non-ASCII characters, and reserved characters like `#`, `?` and `,` that a client would otherwise read as a fragment, a query or a header-list separator \u2014 so the value can be pasted straight back into a request URL. A request whose URL names the file outright gets no such header \u2014 there is nothing it could tell you that the URL does not.\n        \n        `/active/` responses carry `Content-Location` for the same reason, whether or not a target is embedded: the file the request acted on is whichever note happened to be open.\n        \n        ## Deprecated: header-based targeting\n        \n        Earlier releases addressed a sub-part with `Target-Type`, `Target`, and `Target-Delimiter` request headers (plus `Target-Scope` and `Trim-Target-Whitespace`) rather than URL path segments. **That form is deprecated and will be removed in 6.0.** It is only processed when you also send `Markdown-Patch-Version: 1`, and responses served that way carry a `Deprecation: true; sunset-version="6.0"` header. On GET/PUT/POST, supplying those targeting headers without that version is rejected with `400 HeaderTargetingRequiresVersion1` \u2014 reach the sub-part with URL path segments instead. (On PATCH, `Target-Type`/`Target` headers also have a *non-deprecated* meaning under an explicit `Markdown-Patch-Version: 2` \u2014 raw-content mode, with a different `Target` encoding; see the PATCH documentation.) Supplying both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n        \n        When a target is specified the target section is replaced with the request body and the full updated file content is returned with a `200` status. If the target does not exist it will be created. Without a target, the entire file is replaced and a `204` status is returned.\n      parameters:\n        - description: "Path to the relevant file (relative to your vault root).\\n Optionally, you may include a reference to target a sub-part of the document; see \\"Targeting a Sub-part of your Document\\" for details."\n          in: "path"\n          name: "filename"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n        - description: |\n            Selects which markdown-patch format governs this request. You do not normally\n            need to send this header. By default (2.0), a PATCH carries its whole instruction\n            in the JSON request body, the document map returns a nested heading tree plus a\n            `version` token, and a sub-part of a document is targeted with URL path elements\n            (e.g. `.../heading/My%20Section`). Set it to `1` to opt into the deprecated 1.x\n            behavior: the header-driven PATCH format, header-based targeting\n            (`Target-Type`/`Target`/`Target-Delimiter`/`Target-Scope`) on GET/PUT/POST, and\n            the `::`-joined document map. Responses served by 1.x carry a\n            `Deprecation: true; sunset-version="6.0"` header. Any value other than `1` or `2`\n            returns `400 InvalidPatchVersionHeader`.\n            \n            One place an *explicit* `2` matters: PATCH\'s raw-content mode with header-based\n            targeting. Because `Target-Type`/`Target` headers on a PATCH are ambiguous between\n            the 1.x format and raw-content mode, a PATCH carrying them without this header is\n            rejected with `400 PatchHeaderTargetingRequiresExplicitVersion` \u2014 send `1` for the\n            deprecated engine or `2` for raw-content mode. On GET/PUT/POST, supplying those\n            targeting headers without `1` is rejected with `400 HeaderTargetingRequiresVersion1`\n            (use URL path elements instead), and PATCH URL-element targeting likewise needs no\n            version header.\n          in: "header"\n          name: "Markdown-Patch-Version"\n          required: false\n          schema:\n            default: "2"\n            enum:\n              - "1"\n              - "2"\n            type: "string"\n        - description: "If patch data already exists in Target, reject the patch?"\n          in: "header"\n          name: "Reject-If-Content-Preexists"\n          required: false\n          schema:\n            default: "false"\n            enum:\n              - "true"\n              - "false"\n            type: "string"\n        - description: "Signature of a signed URL, minted by the MCP `vault_get_download_url` / `vault_get_upload_url` / `events_get_listener_url` tools or by `POST /events/{emitter}/{event}/`. Together with `exp` and `n`, authenticates this one request without an `Authorization` header. Only honoured while signed URLs are enabled in the plugin settings."\n          in: "query"\n          name: "sig"\n          required: false\n          schema:\n            type: "string"\n        - description: "Expiry of a signed URL as Unix seconds; part of what `sig` signs."\n          in: "query"\n          name: "exp"\n          required: false\n          schema:\n            type: "integer"\n        - description: "Random per-link nonce, minted with the URL and part of what `sig` signs. Required whenever `sig` and `exp` are given: a signed request without it cannot verify. It exists so that two links minted for the same path within the same second are distinct -- `exp` has one-second granularity, so without it they would be byte-identical, and spending one would spend the other."\n          in: "query"\n          name: "n"\n          required: false\n          schema:\n            type: "string"\n        - description: |\n            Write only if the file is still the version you read. Send the `ETag` from\n            a `GET` of the file (or from a previous write), or the `version` from its\n            document map or note JSON -- they are the same token. A comma-separated\n            list matches if any entry does, and `*` matches any file that exists.\n            \n            If the file has changed since, or does not exist, the request fails with\n            `412` (error code `41200`) and nothing is written; read the file again and\n            redo the edit against what is there now. Tags are compared strongly: a\n            weak `W/"\u2026"` tag never matches. The tag may be sent quoted, as RFC 9110\n            writes it, or bare. A value that is neither `*` nor an entity-tag list is\n            refused with `400` (error code `40024`).\n            \n            Writes made through this API are queued per file, so two requests that\n            hold the same tag cannot both pass the check: the first to arrive writes,\n            and the second fails with `412`.\n          in: "header"\n          name: "If-Match"\n          required: false\n          schema:\n            example: "\\"a1b2c3\\""\n            type: "string"\n        - description: |\n            `*` writes only if nothing exists at the path yet -- a create that will\n            not overwrite. A list of entity tags instead fails the write if the file is\n            currently at any of those versions. A failed precondition is `412` (error\n            code `41200`) and nothing is written; a malformed value is `400` (error\n            code `40024`).\n          in: "header"\n          name: "If-None-Match"\n          required: false\n          schema:\n            example: "*"\n            type: "string"\n      requestBody:\n        content:\n          "*/*":\n            schema:\n              type: "string"\n          text/markdown:\n            schema:\n              example: |\n                # This is my document\n                \n                something else here\n              type: "string"\n        description: "Content of the file you would like to upload."\n        required: true\n      responses:\n        "200":\n          content:\n            text/markdown:\n              schema:\n                type: "string"\n          description: "Success; targeted section replaced (via URL path elements). The full updated file content is returned. Any advisory warnings (e.g. a heading rebased past level 6) are JSON-encoded, then percent-encoded, in the `Markdown-Patch-Warnings` response header."\n          headers:\n            Content-Location:\n              description: "Vault-relative path of the file the URL resolved to, e.g. `notes/file.md`. Each path component is percent-encoded on its own -- non-ASCII characters, and reserved characters such as `#`, `?` and `,` that would otherwise be read as a fragment, a query or a header-list separator -- so the value can be pasted straight back into a request URL. Sent only when the URL embedded a target (`/heading/...`, `/block/...`, `/frontmatter/...`), since that is the case where the file the request acted on is not evident from the URL alone; absent on a whole-file request."\n              required: false\n              schema:\n                example: "notes/file.md"\n                type: "string"\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n            Markdown-Patch-Warnings:\n              description: "Present only when the write produced warnings: a percent-encoded JSON array of `{ code, message }` objects. Decode with `decodeURIComponent` before parsing as JSON."\n              schema:\n                type: "string"\n        "204":\n          description: "Success; entire file replaced."\n          headers:\n            ETag:\n              description: "The file\'s version after this write, as a strong entity tag: send it as `If-Match` on your next write to make that one conditional too, without reading the file again."\n              schema:\n                example: "\\"a1b2c3\\""\n                type: "string"\n        "400":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Incoming file could not be processed.  Make sure you have specified a reasonable file name, and make sure you have set a reasonable \'Content-Type\' header; if you are uploading a note, \'text/markdown\' is likely the right choice.\n        "403":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "The path is inside Obsidian\'s configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin\'s `data.json` -- including this plugin\'s own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable \'Allow access to the configuration directory\' in the plugin\'s Advanced settings to permit it."\n        "405":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: |\n            Your path references a directory instead of a file; this request method is valid only for updating files.\n        "409":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "`Reject-If-Content-Preexists` was set and the content already appears in the targeted section."\n        "412":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Precondition Failed: an `If-Match` or `If-None-Match` header did not hold against the file as it is now -- it has changed since the version `If-Match` named, no longer exists, or (under `If-None-Match: *`) already exists. Nothing was written. The message names the file\'s current version."\n      summary: |\n        Create a new file in your vault or update the content of an existing one.\n      tags:\n        - "Vault Files"\n  "/vault/{pathToDirectory}/":\n    get:\n      parameters:\n        - description: |\n            Path to list files from (relative to your vault root).  Note that empty directories will not be returned.\n            \n            Note: this particular interactive tool requires that you provide an argument for this field, but the API itself will allow you to list the root folder of your vault. If you would like to try listing content in the root of your vault using this interactive tool, use the above "List files that exist in the root of your vault" form above.\n          in: "path"\n          name: "pathToDirectory"\n          required: true\n          schema:\n            format: "path"\n            type: "string"\n      responses:\n        "200":\n          content:\n            application/json:\n              example:\n                files:\n                  - "mydocument.md"\n                  - "somedirectory/"\n              schema:\n                properties:\n                  files:\n                    items:\n                      type: "string"\n                    type: "array"\n                type: "object"\n          description: "Success"\n        "404":\n          content:\n            application/json:\n              schema:\n                "$ref": "#/components/schemas/Error"\n          description: "Directory does not exist"\n      summary: |\n        List files that exist in the specified directory.\n      tags:\n        - "Vault Directories"\nsecurity:\n  - apiKeyAuth: []\nservers:\n  - description: "HTTPS (Secure Mode)"\n    url: "https://{host}:{port}"\n    variables:\n      host:\n        default: "127.0.0.1"\n        description: "Binding host"\n      port:\n        default: "27124"\n        description: "HTTPS port"\n  - description: "HTTP (Insecure Mode)"\n    url: "http://{host}:{port}"\n    variables:\n      host:\n        default: "127.0.0.1"\n        description: "Binding host"\n      port:\n        default: "27123"\n        description: "HTTP port"\ntags:\n  - name: "Vault Files"\n  - name: "Active File"\n  - name: "Vault Directories"\n  - name: "Tags"\n  - name: "Search"\n  - name: "Commands"\n  - name: "Events"\n  - name: "Open"\n  - name: "System"\n  - name: "MCP"\nx-topics:\n  - content: |\n      # Migrating from 1.x to 2.x\n      \n      Version 5.0 of this plugin upgraded its markdown-editing engine ([markdown-patch](https://github.com/coddingtonbear/markdown-patch)) from 1.x to 2.x, and the 2.x conventions are now the **default** for PATCH requests, sub-document targeting, and the document map.\n      \n      > **Version numbers, disambiguated:** "1.x" and "2.x" in this guide refer to the *markdown-patch format*, selected per-request with the `Markdown-Patch-Version` header. The *plugin* switched defaults in its 5.0 release and will remove the 1.x format entirely in 6.0.\n      \n      The 1.x format still works \u2014 send `Markdown-Patch-Version: 1` \u2014 but it is **deprecated and will be removed in plugin 6.0**. Every response served the 1.x way carries a `Deprecation: true; sunset-version="6.0"` header so you can spot lingering legacy traffic in your client logs.\n      \n      # Am I affected?\n      \n      You are affected if you:\n      \n      - send **PATCH** requests that spread the instruction across `Operation`, `Target-Type`, `Target`, `Target-Delimiter`, `Target-Scope`, `Create-Target-If-Missing`, `Reject-If-Content-Preexists`, or `Trim-Target-Whitespace` headers;\n      - target a heading, block, or frontmatter field on **GET, PUT, or POST** using `Target-Type` / `Target` / `Target-Delimiter` headers;\n      - consume the **document map** (`Accept: application/vnd.olrapi.document-map+json`);\n      - parse the **`MD-Patch-Warnings`** response header;\n      - use the **MCP tools** `vault_patch`, `vault_read` (with a heading target), or `vault_get_document_map`.\n      \n      You are **not** affected if you only read and write whole files, search, or use the active-file endpoints without section targeting.\n      \n      # Old request shapes fail loudly\n      \n      Old-style requests sent without a version header are rejected loudly rather than reinterpreted:\n      \n      | Legacy request shape (no version header) | Result |\n      | --- | --- |\n      | GET/PUT/POST with `Target-Type`/`Target` headers | `400 HeaderTargetingRequiresVersion1` |\n      | PATCH with `Target-Type`/`Target` headers | `400 PatchHeaderTargetingRequiresExplicitVersion` |\n      | PATCH with a non-object body and no targeting | `400 InvalidPatchInstruction` |\n      | Any `Markdown-Patch-Version` other than `1` or `2` | `400 InvalidPatchVersionHeader` |\n      \n      (The PATCH header case is ambiguous by design: `Target-Type`/`Target` on a PATCH mean the deprecated 1.x format under version `1`, but [raw-content mode](#raw-content-mode-the-low-effort-migration) under an explicit version `2` \u2014 so the server refuses to guess.)\n      \n      That covers the *shape* of a request, not its payload. A 2.x request carrying heading `content` written the 1.x way is accepted, and its headings are re-leveled \u2014 see [heading levels](#heading-levels-in-content-are-now-relative) below before migrating any client that writes headings.\n      \n      **The stopgap:** add `Markdown-Patch-Version: 1` to every affected request and everything behaves exactly as before \u2014 including the `::`-joined document map on GET. That buys you until plugin 6.0, no other changes required.\n      \n      # Migrating PATCH requests\n      \n      The 2.x PATCH carries the whole instruction as one JSON body instead of scattering it across headers.\n      \n      **Before (1.x):**\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Operation: append" \\\n        -H "Target-Type: heading" \\\n        -H "Target: Heading 1::Subheading 1:1" \\\n        -H "Content-Type: text/markdown" \\\n        --data "Hello" \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      **After (2.x):**\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Content-Type: application/json" \\\n        --data \'{"targetType": "heading", "target": ["Heading 1", "Subheading 1:1"], "operation": "append", "content": "Hello"}\' \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      Field-by-field:\n      \n      | 1.x header | 2.x instruction field |\n      | --- | --- |\n      | `Operation: append` | `"operation": "append"` (now also `"delete"`) |\n      | `Target-Type: heading` | `"targetType": "heading"` |\n      | `Target: A::B` (+ `Target-Delimiter`) | `"target": ["A", "B"]` \u2014 a real array, no delimiter |\n      | `Target-Scope: content` | `"scope": "content"` (adds `"parent"` for moves) |\n      | body (`text/markdown`) | `"content": "..."` |\n      | body (`application/json` value) | `"value": <json>` |\n      | `Create-Target-If-Missing: true` | `"createTargetIfMissing": true` |\n      | `Reject-If-Content-Preexists: true` | `"rejectIfContentPreexists": true` |\n      | `Trim-Target-Whitespace` | *(dropped \u2014 see below)* |\n      \n      Things that changed meaning along the way:\n      \n      - **Heading targets are arrays.** `"target": ["A", "B"]` replaces `A::B`. A heading whose text contains `::` (or any other would-be delimiter) needs no escaping, and `Target-Delimiter` is gone. For a block, `target` is the bare id without `^`; for frontmatter, the key name.\n      - **Renaming a heading no longer takes `#` characters.** Under 1.x you supplied the full heading line (`## New Name`); under 2.x, `scope: "marker"` with `"content": "New Name"` renames the heading while preserving its level. The `#`s are *not* stripped anymore \u2014 if you keep sending them, they become literal text in the heading. If you are migrating, drop them.\n      - **Frontmatter values are typed JSON.** Send them in `"value"` (a list, dict, number, or string), not as a serialized string body.\n      - **Heading levels in `content` are relative to the target.** 1.x wrote your `#`s literally; 2.x rebases them. This one doesn\'t fail \u2014 see the next section.\n      \n      ## Heading levels in `content` are now relative\n      \n      Under 1.x, a heading in your `content` was written exactly as you sent it. Under 2.x, heading levels are relative to where the content lands, and the engine adds the target\'s depth for you:\n      \n      - with `scope: "content"` (the default), `#` means a direct child of the target, so under a `##` target a `#` is written as `###`;\n      - with `scope: "markerAndContent"`, levels are relative to the target\'s *parent* heading instead, so the heading line you send for a `##` under a `#` is `# Title`.\n      \n      A 1.x client that keeps sending the same body gets a `200` and a different document. Replacing the content of `## A` with its current text, `### B` and all, writes `##### B`: the `###` is taken as relative and pushed down by the target\'s two levels. Under a deep enough target, a heading is pushed past h6 and stops being a heading at all; the write still succeeds, and the only sign is a `heading-depth-overflow` warning in the `Markdown-Patch-Warnings` response header.\n      \n      If your client sends headings in `content`, do one of these when you migrate:\n      \n      - **Read the section through the API** and send back what you read. A GET returns the same relative levels a PATCH expects, so read-modify-write round-trips unchanged.\n      - **Subtract the baseline** from every heading in content you took from the raw file, or wrote with absolute levels in mind: the target\'s level under `content` scope (`###` under a `##` target becomes `#`), its parent\'s level under `markerAndContent`.\n      - **Stay on `Markdown-Patch-Version: 1`** for those requests until you can do either of the above.\n      \n      Content with no headings in it is unaffected.\n      \n      See the PATCH operation documentation for the full instruction algebra \u2014 scopes, moves (`scope: "parent"` with a `destination`), deletes, and table-row writes.\n      \n      ## Raw-content mode: the low-effort migration\n      \n      If your client *templates* markdown into the request body (Shortcuts, Tasker, curl from a shell variable), JSON-escaping that content is fragile. Raw-content mode keeps the 1.x posture \u2014 instruction outside the body, raw payload in it \u2014 but moves the target into URL path elements:\n      \n      ```sh\n      curl -k -X PATCH \\\n        -H "Authorization: Bearer $API_KEY" \\\n        -H "Operation: append" \\\n        -H "Content-Type: text/markdown" \\\n        --data "- $TEMPLATED_CONTENT" \\\n        "https://127.0.0.1:27124/vault/note.md/heading/Heading%201/Subheading%201:1"\n      ```\n      \n      For many 1.x clients this migration is just "delete the `Target-Type`/`Target`/`Target-Delimiter` headers and append the target to the URL, one path segment per heading level." The exception is a body containing headings: raw-content mode is the 2.x format, so those are [re-leveled](#heading-levels-in-content-are-now-relative) too. `Operation`, `Target-Scope` (all four scopes), `Create-Target-If-Missing`, and `Reject-If-Content-Preexists` headers all still work here; `Target-Delimiter` and `Trim-Target-Whitespace` are rejected. A `text/*` body carries `content`, an `application/json` body carries `value`, and no body carries nothing (a `delete`, or a move via a `Destination` header).\n      \n      Header-based targeting (`Target-Type`/`Target` instead of URL elements) also exists in raw-content mode, but requires an explicit `Markdown-Patch-Version: 2` and encodes a heading `Target` as percent-encoded JSON \u2014 see the PATCH operation documentation.\n      \n      # Migrating targeted GET/PUT/POST requests\n      \n      Header-based targeting on reads and writes is deprecated wholesale; the URL is the target now.\n      \n      **Before (1.x):**\n      \n      ```sh\n      curl -k -H "Authorization: Bearer $API_KEY" \\\n        -H "Target-Type: heading" \\\n        -H "Target: Heading 1::Subheading 1:1" \\\n        "https://127.0.0.1:27124/vault/note.md"\n      ```\n      \n      **After (2.x):**\n      \n      ```sh\n      curl -k -H "Authorization: Bearer $API_KEY" \\\n        "https://127.0.0.1:27124/vault/note.md/heading/Heading%201/Subheading%201:1"\n      ```\n      \n      Each nested heading level is its own path segment. Percent-encode any segment containing non-ASCII characters or a literal `/` (`TODO%2FDONE` for a heading named `TODO/DONE` \u2014 each segment is decoded individually, so an encoded slash stays inside its segment). `block` and `frontmatter` targets work the same way: `.../block/abc123`, `.../frontmatter/fieldName`.\n      \n      Sending both URL-path targeting and the header form in one request fails with `422 ConflictingTargetSpecification`.\n      \n      # The document map changed shape\n      \n      `GET /vault/{path}` with `Accept: application/vnd.olrapi.document-map+json` now returns the 2.0 map.\n      \n      **Before (1.x):**\n      \n      ```json\n      {\n        "headings": ["Heading 1", "Heading 1::Subheading 1:1", "Heading 2"],\n        "blocks": ["484ef2"],\n        "frontmatterFields": ["alpha", "beta"]\n      }\n      ```\n      \n      **After (2.x):**\n      \n      ```json\n      {\n        "headings": {\n          "Heading 1": { "Subheading 1:1": {} },\n          "Heading 2": {}\n        },\n        "blocks": ["484ef2"],\n        "frontmatterFields": ["alpha", "beta"],\n        "version": "3f9a1c"\n      }\n      ```\n      \n      - **`headings` is a nested tree**, not a flat list of `::`-joined paths. Each key maps to its child headings; a path through the tree is exactly the array you send as a heading `target`.\n      - **`version` is new**: a content-hash token. Pass it back as `ifMatch` in a PATCH instruction (or an `If-Match` header in raw-content mode) for optimistic concurrency \u2014 if the file changed in between, the patch fails with `412` and the file is untouched.\n      - **Duplicates are now addressable.** If a heading has a duplicate sibling (same text, same parent) or a block id repeats, the first occurrence keeps its plain key and each later occurrence\'s key carries a non-printable marker suffix. Copy that key verbatim from the map into your `target` \u2014 don\'t try to type or reconstruct the marker.\n      \n      Sending `Markdown-Patch-Version: 1` still returns the old flat map (with the `Deprecation` header) until plugin 6.0.\n      \n      # Behavior changes to watch for\n      \n      - **Whitespace is library-owned.** The 2.x engine reduces your `content` to trimmed, canonical form (leading and trailing blank lines are meaningless) and itself supplies the blank line wherever inserted content faces body text, so a naive `append` or `prepend` always lands as its own block and can never merge into an existing paragraph; `Trim-Target-Whitespace` is gone because there is nothing left for it to fix. If your 1.x client added `\\n` padding to manage spacing, it is now ignored \u2014 and a `content`-scope `append` can no longer continue an existing list or paragraph (use a `^id` block target for inline edits).\n      - **Heading levels in `content` are relative.** A leading `#` becomes a direct child of the target regardless of the target\'s own depth \u2014 you never count `#`s. A 1.x body sent unchanged is re-leveled rather than rejected; see [heading levels](#heading-levels-in-content-are-now-relative).\n      - **The warnings header was renamed** from `MD-Patch-Warnings` to `Markdown-Patch-Warnings`, and its JSON value is now percent-encoded so warnings can embed non-ASCII document text. Run it through `decodeURIComponent` before parsing.\n      - **URL targets on `/active/` PATCH now work.** Previously a suffix like `/active/heading/Log` was silently ignored on PATCH and the whole file was patched; it now targets the addressed section, matching PUT/POST.\n      - **Cleaner error mapping.** Unparseable frontmatter YAML is a `400`, a frontmatter key collision is a `409`, a mismatched table row or a cell containing a line break is a `400`, and an `ifMatch`/`If-Match` mismatch is a `412` \u2014 cases that previously surfaced as generic errors or `500`s.\n      \n      # MCP tool changes\n      \n      The MCP tools moved to 2.x with no version escape hatch:\n      \n      - **`vault_patch`** accepts only the 2.0 JSON instruction shape described above.\n      - **`vault_read`** requires a heading target to be an array of heading texts; a bare `"A::B"` string is rejected rather than split on `::`.\n      - **`vault_get_document_map`** returns the nested-tree map with the `version` token.\n      \n      # What\'s new that you couldn\'t do before\n      \n      Migrating unlocks more than parity:\n      \n      - `operation: "delete"` \u2014 remove a section, its body, or just its heading line, without a read-modify-write.\n      - `scope: "parent"` \u2014 move a heading section elsewhere in the tree, with levels rebased for you.\n      - Optimistic concurrency via `version`/`ifMatch` (`412` on conflict).\n      - Table-row writes: pass a 2-D JSON array in `value` to a block target that addresses a table; cell content is escaped for you.\n      - Duplicate headings and repeated block ids are individually addressable via the document map.\n      - Headings containing `::` or `/` are targetable with no escaping gymnastics.\n      \n      # Timeline\n      \n      | Plugin version | markdown-patch 1.x format | markdown-patch 2.x format |\n      | --- | --- | --- |\n      | < 5.0 | default | \u2014 |\n      | 5.0 | deprecated; opt in with `Markdown-Patch-Version: 1` (responses carry `Deprecation: true; sunset-version="6.0"`) | **default** |\n      | 6.0 | **removed** | default |\n    title: "Migrating from 1.x to 2.x"\n';
 
 // node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = /* @__PURE__ */ Symbol("Let zodToJsonSchema decide on which parser to use");
@@ -99891,7 +101336,7 @@ function toStandardSchema(shape, direction = "input") {
 
 // src/events.ts
 var import_obsidian3 = require("obsidian");
-var import_crypto3 = require("crypto");
+var import_crypto4 = require("crypto");
 
 // node_modules/better-sse/build/index.mjs
 var import_node_events = require("node:events");
@@ -100448,7 +101893,7 @@ var import_json_logic_js2 = __toESM(require_logic());
 var import_glob_to_regexp2 = __toESM(require_glob_to_regexp());
 
 // src/signedUrls.ts
-var import_crypto2 = require("crypto");
+var import_crypto3 = require("crypto");
 var import_path3 = require("path");
 var DefaultSignedUrlTtlSeconds = 300;
 var MinimumSignedUrlTtlSeconds = 10;
@@ -100475,7 +101920,7 @@ function normalizeVaultFilePath(path3) {
   return normalized.length > 0 ? normalized : null;
 }
 var UrlSigner = class {
-  constructor(secret = (0, import_crypto2.randomBytes)(32), now = () => Date.now()) {
+  constructor(secret = (0, import_crypto3.randomBytes)(32), now = () => Date.now()) {
     this.now = now;
     this.secret = secret;
   }
@@ -100493,7 +101938,7 @@ var UrlSigner = class {
    * resource always does.
    */
   digest(method, resource, exp, nonce) {
-    return (0, import_crypto2.createHmac)("sha256", this.secret).update(`${method}
+    return (0, import_crypto3.createHmac)("sha256", this.secret).update(`${method}
 ${resource}
 ${exp}
 ${nonce}`).digest("hex");
@@ -100508,7 +101953,7 @@ ${nonce}`).digest("hex");
       throw new Error(`Cannot sign a URL for "${path3}": it does not name a file inside the vault.`);
     }
     const exp = this.nowSeconds() + clampSignedUrlTtl(ttlSeconds);
-    const nonce = (0, import_crypto2.randomBytes)(9).toString("base64url");
+    const nonce = (0, import_crypto3.randomBytes)(9).toString("base64url");
     return { sig: this.digest(method, normalized, exp, nonce), exp, nonce };
   }
   /**
@@ -100519,7 +101964,7 @@ ${nonce}`).digest("hex");
     if (!resource.startsWith("/events/")) {
       throw new Error(`Not an event-stream resource: ${resource}`);
     }
-    const nonce = (0, import_crypto2.randomBytes)(9).toString("base64url");
+    const nonce = (0, import_crypto3.randomBytes)(9).toString("base64url");
     return { sig: this.digest("GET", resource, exp, nonce), exp, nonce };
   }
   /** Check a signature against a GET of an event stream. */
@@ -100544,7 +101989,7 @@ ${nonce}`).digest("hex");
     const expSeconds = Number(exp);
     const expected = Buffer.from(this.digest(method, resource, expSeconds, nonce), "hex");
     if (!/^[0-9a-f]+$/i.test(sig) || sig.length !== expected.length * 2) return "invalid";
-    if (!(0, import_crypto2.timingSafeEqual)(expected, Buffer.from(sig, "hex"))) return "invalid";
+    if (!(0, import_crypto3.timingSafeEqual)(expected, Buffer.from(sig, "hex"))) return "invalid";
     if (method === "PUT") this.prune();
     if (expSeconds < this.nowSeconds()) return "expired";
     if (method === "PUT" && this.consumedPutSignatures.has(sig.toLowerCase())) {
@@ -100791,7 +102236,7 @@ var EventStreams = class {
    * a client that reconnects can tell it missed events: a new epoch, or a gap in the
    * counter. Nothing is replayed.
    */
-  epoch = (0, import_crypto3.randomBytes)(4).toString("hex");
+  epoch = (0, import_crypto4.randomBytes)(4).toString("hex");
   counter = 0;
   /** Streams admitted by {@link open} whose session is still being created. */
   opening = 0;
@@ -100891,7 +102336,7 @@ var EventStreams = class {
       );
     }
     const subscription = {
-      id: (0, import_crypto3.randomBytes)(12).toString("base64url"),
+      id: (0, import_crypto4.randomBytes)(12).toString("base64url"),
       emitter,
       event,
       filter: filter ?? null,
@@ -101840,7 +103285,7 @@ var McpHandler = class {
     if (!sessionId) {
       const { server, handles } = this.buildServer();
       const transport = new NodeStreamableHTTPServerTransport({
-        sessionIdGenerator: () => (0, import_crypto4.randomUUID)(),
+        sessionIdGenerator: () => (0, import_crypto5.randomUUID)(),
         onsessioninitialized: (id) => {
           this.sessions.set(id, { server, transport, handles });
         },
@@ -102318,7 +103763,7 @@ var McpHandler = class {
       {
         path: external_exports.string().describe(SOURCE_VAULT_PATH_DESCRIPTION),
         destination: external_exports.string().describe(
-          dedent`Destination path relative to vault root; must not escape the vault root. May end with '/' to preserve the source filename in the target directory (e.g. destination 'archive/' moves 'notes/todo.md' to 'archive/todo.md').`
+          dedent`Destination path relative to vault root; must not escape the vault root or contain '..' segments. May end with '/' to preserve the source filename in the target directory (e.g. destination 'archive/' moves 'notes/todo.md' to 'archive/todo.md').`
         ),
         allowOverwrite: external_exports.boolean().optional().describe(
           dedent`If true, move proceeds even when a file already exists at the destination; otherwise the move throws (default: false).`
@@ -102356,7 +103801,7 @@ var McpHandler = class {
       {
         path: external_exports.string().describe(SOURCE_VAULT_PATH_DESCRIPTION),
         destination: external_exports.string().describe(
-          dedent`Destination path relative to vault root; must not escape the vault root. May end with '/' to preserve the source filename in the target directory (e.g. destination 'archive/' copies 'notes/todo.md' to 'archive/todo.md').`
+          dedent`Destination path relative to vault root; must not escape the vault root or contain '..' segments. May end with '/' to preserve the source filename in the target directory (e.g. destination 'archive/' copies 'notes/todo.md' to 'archive/todo.md').`
         ),
         allowOverwrite: external_exports.boolean().optional().describe(
           dedent`If true, copy proceeds even when a file already exists at the destination; otherwise the copy throws (default: false).`
@@ -102939,7 +104384,9 @@ var RequestHandler = class {
     return req.get(this.settings.authorizationHeaderName ?? "Authorization");
   }
   requestIsAuthenticated(req) {
-    return this.authorizationHeader(req) === `Bearer ${this.settings.apiKey}`;
+    const presented = this.authorizationHeader(req);
+    if (presented === void 0) return false;
+    return constantTimeEquals(presented, `Bearer ${this.settings.apiKey}`);
   }
   /**
    * Whether a request carries a valid signed-URL signature for its own path.
@@ -105075,6 +106522,312 @@ var RequestHandler = class {
   }
 };
 
+// src/i18n.ts
+var import_obsidian6 = require("obsidian");
+var en = {
+  /* --- headings --- */
+  "heading.rest": "How to access via REST",
+  "heading.mcp": "How to access via MCP",
+  "heading.settings": "Settings",
+  /* --- REST section --- */
+  "rest.intro": "You can access the REST API via the following URLs:",
+  "rest.secureName": "Encrypted (HTTPS) API URL",
+  "rest.secureNote": "Requires that {link} be configured as a trusted certificate authority.  See {wikiLink} for more information.",
+  "rest.insecureName": "Non-encrypted (HTTP) API URL",
+  "rest.endpointUrl": "API URL",
+  "rest.authHeader": "Your API key should be passed as a bearer token via the {header} header:",
+  "rest.authLabel": "authorization header value",
+  "rest.apiKeyHint": "Some tools ask for the API key on its own instead:",
+  "rest.seeMore": "Comprehensive documentation of what API endpoints are available can be found in {docsLink}.",
+  "rest.serverStatus": "Server status",
+  "rest.secureServerName": "Encrypted (HTTPS) server",
+  "rest.insecureServerName": "Non-encrypted (HTTP) server",
+  "rest.serverUrlCopyLabel": "server URL",
+  "rest.disabledHintBelow": "You can enable this in the settings below.",
+  "rest.disabledHintSubPage": "You can enable this from the plugin's settings page.",
+  "rest.apiKeyDesc": 'Passed as a bearer token via the {header} header; see the "How to access" pages below for details.',
+  "rest.howToAccessDesc": "Connection URLs, authentication, and API documentation.",
+  /* --- MCP section --- */
+  "mcp.intro": "You can connect to the MCP server via the following endpoints:",
+  "mcp.secureName": "Encrypted (HTTPS) MCP endpoint",
+  "mcp.insecureName": "Non-encrypted (HTTP) MCP endpoint",
+  "mcp.endpointUrl": "MCP endpoint URL",
+  "mcp.disabledHint": "You can enable this from the plugin's settings page.",
+  "mcp.authHeader": "Your API key should be passed as a bearer token via the {header} header:",
+  "mcp.authLabel": "authorization header value",
+  "mcp.apiKeyHint": "Some tools ask for the API key on its own instead:",
+  "mcp.example": "Example Claude code MCP configuration (for .Claude/settings.json):",
+  "mcp.seeMore": "Configuration examples for other MCP clients can be found in {docsLink}.",
+  "mcp.howToAccessDesc": "MCP endpoints, authentication, and client configuration examples.",
+  /* --- common link labels --- */
+  "link.certificate": "this certificate",
+  "link.wiki": "wiki",
+  "link.docs": "the online docs",
+  "link.readme": "the project readme",
+  /* --- copy feedback --- */
+  "copy.tooltip": "Copy {label}",
+  "copy.success": "Copied {label} to clipboard.",
+  "copy.failure": "Could not copy {label} to the clipboard.",
+  /* --- status --- */
+  "status.off": "Disabled",
+  "status.starting": "Starting",
+  "status.listening": "Listening",
+  "status.failed": "Could not start",
+  /* --- certificate warnings --- */
+  "status.expired": "Your certificate has expired!",
+  "status.expiredDesc": ' You must re-generate your certificate below by pressing the "Re-generate certificates" button below in order to connect securely to this API.',
+  "status.expiringSoonOne": "Your certificate will expire in {days} day!",
+  "status.expiringSoonOther": "Your certificate will expire in {days} days!",
+  "status.expiringDesc": ' You should re-generate your certificate below by pressing the "Re-generate certificates" button below in order to continue to connect securely to this API.',
+  "status.regenerate": "You should re-generate your certificate!",
+  "status.regenerateDesc": ' Your certificate was generated using earlier standards than are currently used by Obsidian Local REST API with MCP. Some systems or tools may not accept your certificate with its current configuration, and re-generating your certificate may improve compatibility with such tools.  To re-generate your certificate, press the "Re-generate certificates" button below.',
+  /* --- settings --- */
+  "setting.insecureServer": "Enable non-encrypted (HTTP) server",
+  "setting.insecureServerDesc": "Enables a non-encrypted (HTTP) server on the port designated below.  By default this plugin requires a secure HTTPS connection, but in safe environments you may turn on the non-encrypted server to simplify interacting with the API. Interactions with the API will still require the API key shown above.  Under no circumstances is it recommended that you expose this service to the internet, especially if you turn on this feature!",
+  "setting.resetCrypto": "Reset all cryptography",
+  "setting.resetCryptoDesc": "Regenerates your certificate, private key, public key, and API key. This settings panel will be closed when you confirm.",
+  "setting.resetCryptoBtn": "Reset all crypto",
+  "setting.regenerateCert": "Re-generate certificates",
+  "setting.regenerateCertDesc": "Regenerates your certificate authority, server certificate, and their keys; your API key remains unchanged. Anything that trusted the previous certificate will need to trust the new one. This settings panel will be closed when you press this.",
+  "setting.regenerateCertBtn": "Re-generate certificates",
+  "setting.restoreDefaults": "Restore default settings",
+  "setting.restoreDefaultsDesc": "Resets this plugin's settings to defaults. This settings panel will be closed when you confirm.",
+  "setting.restoreDefaultsBtn": "Restore defaults",
+  "setting.advancedSettingsHeading": "Advanced settings",
+  "setting.advancedSettingsDesc": "Advanced settings are dangerous and may make your environment less secure.",
+  "setting.enableSecureServer": "Enable encrypted (HTTPS) server",
+  "setting.enableSecureServerDesc": "This controls whether the HTTPS server is enabled.  You almost certainly want to leave this switch in its default state ('on'), but may find it useful to turn this switch off for troubleshooting.",
+  "setting.securePort": "Encrypted (HTTPS) server port",
+  "setting.securePortDesc": "This configures the port on which your REST API will listen for HTTPS connections.  It is recommended that you leave this port with its default setting as tools integrating with this API may expect the default port to be in use.  Under no circumstances is it recommended that you expose this service directly to the internet.",
+  "setting.insecurePort": "Non-encrypted (HTTP) server port",
+  "setting.apiKey": "API key",
+  "setting.certificateHostnames": "Certificate hostnames",
+  "setting.certificateHostnamesDesc": 'List of extra hostnames to add to your certificate\'s `subjectAltName` field. One hostname per line. You must click the "Re-generate certificates" button above after changing this value for this to have an effect: the certificate authority only permits the hostnames it was generated with, so the server certificate cannot be renewed for new ones.  This is useful for situations in which you are accessing Obsidian from a hostname other than the host on which it is running.',
+  "setting.authorizationHeader": "Authorization header",
+  "setting.bindingHost": "Binding host",
+  "setting.verboseLogging": "Enable verbose logging",
+  "setting.verboseLoggingDesc": "When enabled, logs server startup messages and a one-line access log entry for every request to the browser console.",
+  /* --- settings added after the settings page was rewritten --- */
+  "setting.enableSignedUrls": "Enable signed URLs",
+  "setting.enableSignedUrlsDesc": "Lets the MCP tools hand out expiring links to individual vault files (vault_get_download_url, vault_get_upload_url, and vault_read_binary's link mode) that work without the API key, so a browser or a shell can fetch or upload a file directly. Anyone holding such a link can read (or, for an upload link, write once to) that one file until it expires. The signing secret is regenerated every time the plugin loads, so links never outlive a restart.",
+  "setting.signedUrlTtl": "Signed URL lifetime (seconds)",
+  "setting.signedUrlTtlDesc": "How long a signed URL stays valid. Between {min} and {max} seconds; the default is {default}.",
+  "setting.stateReadTimeout": "Extension state read budget (milliseconds)",
+  "setting.stateReadTimeoutDesc": "How long GET / waits for an extension plugin to report its state before serving null for that plugin. Extensions are read concurrently, so this bounds the whole wait. Between {min} and {max} milliseconds; the default is {default}.",
+  "setting.configDirAccess": "Allow access to the configuration directory",
+  "setting.configDirAccessDesc": "When off (the default), the API refuses to read or write any file inside Obsidian's configuration directory (currently '{configDir}'). That directory holds plugin code and each plugin's data.json \u2014 including this plugin's own, where your API key lives \u2014 so writing there is effectively arbitrary code execution and reading there leaks secrets. Leave this off unless you specifically need to manage your Obsidian configuration through the API, and understand that turning it on grants every holder of your API key that power.",
+  /* --- certificate display & update --- */
+  "cert.status": "Certificate status",
+  "cert.expired": "Expired",
+  "cert.expiresInOne": "Expires in {days} day",
+  "cert.expiresInOther": "Expires in {days} days",
+  "cert.shouldRegenerate": "Should be regenerated",
+  "cert.updateAvailable": "Update available",
+  "cert.valid": "Valid",
+  "cert.caUpdate": 'Certificate generation has been updated to support the stricter verification performed by recent versions of some browsers and tools (Firefox, for example). Your current certificate will keep working everywhere it works today. If you find that a browser or tool rejects it, press "Re-generate certificates" below, then re-import the newly generated certificate wherever you had trusted the old one.',
+  /* --- settings page sections --- */
+  "setting.certificates": "Certificates",
+  "setting.certificatesDesc": "Regenerate certificates and edit certificate hostnames, key material, and the API key.",
+  /* --- modal dialogs --- */
+  "modal.resetTitle": "Reset all cryptography?",
+  "modal.resetMessage": "This regenerates your certificate, private key, public key, and API key, and closes this settings panel. This cannot be undone.",
+  "modal.restoreTitle": "Restore default settings?",
+  "modal.restoreMessage": "This resets this plugin's settings to defaults and closes this settings panel. This cannot be undone.",
+  /* --- advanced page --- */
+  "advanced.license": "License",
+  "advanced.caCert": "CA certificate",
+  "advanced.caCertDesc": "The certificate authority that signed the server certificate; this is what clients download and trust. Leave empty if your server certificate is self-signed.",
+  "advanced.caPrivateKey": "CA private key",
+  "advanced.caPrivateKeyDesc": "Used to renew the server certificate automatically before it expires. Leave empty to disable automatic renewal.",
+  "advanced.serverCert": "Server certificate",
+  "advanced.serverCertDesc": "The certificate presented by the HTTPS server.",
+  "advanced.serverPublicKey": "Server public key",
+  "advanced.serverPrivateKey": "Server private key",
+  /* --- advanced static text --- */
+  "advanced.warning": "The settings below are potentially dangerous and are intended for use only by people who know what they are doing. Do not change any of these settings if you do not understand what that setting is used for and what security impacts changing that setting will have.",
+  "advanced.noWarranty": "Use of this software is licensed to you under the MIT license, and it is important that you understand that this license provides you with no warranty. For the complete license text please see {licenseLink}."
+};
+var messageKeys = Object.keys(en);
+var zh = {
+  /* --- headings --- */
+  "heading.rest": "\u5982\u4F55\u901A\u8FC7 REST \u8BBF\u95EE",
+  "heading.mcp": "\u5982\u4F55\u901A\u8FC7 MCP \u8BBF\u95EE",
+  "heading.settings": "\u8BBE\u7F6E",
+  /* --- REST section --- */
+  "rest.intro": "\u60A8\u53EF\u4EE5\u901A\u8FC7\u4EE5\u4E0B URL \u8BBF\u95EE REST API\uFF1A",
+  "rest.secureName": "\u52A0\u5BC6\uFF08HTTPS\uFF09API \u5730\u5740",
+  "rest.secureNote": "\u9700\u8981\u5C06 {link} \u914D\u7F6E\u4E3A\u53D7\u4FE1\u4EFB\u7684\u8BC1\u4E66\u9881\u53D1\u673A\u6784\u3002\u8BF7\u53C2\u9605 {wikiLink} \u4E86\u89E3\u66F4\u591A\u4FE1\u606F\u3002",
+  "rest.insecureName": "\u975E\u52A0\u5BC6\uFF08HTTP\uFF09API \u5730\u5740",
+  "rest.endpointUrl": "API \u5730\u5740",
+  "rest.authHeader": "\u60A8\u7684 API \u5BC6\u94A5\u5E94\u901A\u8FC7 {header} \u6807\u5934\u4EE5 Bearer \u4EE4\u724C\u5F62\u5F0F\u4F20\u9012\uFF1A",
+  "rest.authLabel": "\u6388\u6743\u6807\u5934\u503C",
+  "rest.apiKeyHint": "\u67D0\u4E9B\u5DE5\u5177\u9700\u8981\u5355\u72EC\u7684 API \u5BC6\u94A5\uFF1A",
+  "rest.seeMore": "\u6709\u5173\u53EF\u7528 API \u7AEF\u70B9\u7684\u5B8C\u6574\u6587\u6863\uFF0C\u8BF7\u53C2\u9605 {docsLink}\u3002",
+  "rest.serverStatus": "\u670D\u52A1\u5668\u72B6\u6001",
+  "rest.secureServerName": "\u52A0\u5BC6\uFF08HTTPS\uFF09\u670D\u52A1\u5668",
+  "rest.insecureServerName": "\u975E\u52A0\u5BC6\uFF08HTTP\uFF09\u670D\u52A1\u5668",
+  "rest.serverUrlCopyLabel": "\u670D\u52A1\u5668 URL",
+  "rest.disabledHintBelow": "\u60A8\u53EF\u4EE5\u5728\u4E0B\u65B9\u7684\u8BBE\u7F6E\u4E2D\u542F\u7528\u3002",
+  "rest.disabledHintSubPage": "\u60A8\u53EF\u4EE5\u5728\u63D2\u4EF6\u8BBE\u7F6E\u9875\u9762\u4E2D\u542F\u7528\u6B64\u9879\u3002",
+  "rest.apiKeyDesc": "\u901A\u8FC7 {header} \u6807\u5934\u4EE5 Bearer \u4EE4\u724C\u5F62\u5F0F\u4F20\u9012\uFF1B\u8BE6\u60C5\u8BF7\u53C2\u9605\u4E0B\u65B9\u7684\u300C\u5982\u4F55\u8BBF\u95EE\u300D\u9875\u9762\u3002",
+  "rest.howToAccessDesc": "\u8FDE\u63A5 URL\u3001\u8EAB\u4EFD\u9A8C\u8BC1\u548C API \u6587\u6863\u3002",
+  /* --- MCP section --- */
+  "mcp.intro": "\u60A8\u53EF\u4EE5\u901A\u8FC7\u4EE5\u4E0B\u7AEF\u70B9\u8FDE\u63A5\u5230 MCP \u670D\u52A1\u5668\uFF1A",
+  "mcp.secureName": "\u52A0\u5BC6\uFF08HTTPS\uFF09MCP \u7AEF\u70B9",
+  "mcp.insecureName": "\u975E\u52A0\u5BC6\uFF08HTTP\uFF09MCP \u7AEF\u70B9",
+  "mcp.endpointUrl": "MCP \u7AEF\u70B9\u5730\u5740",
+  "mcp.disabledHint": "\u60A8\u53EF\u4EE5\u5728\u63D2\u4EF6\u8BBE\u7F6E\u9875\u9762\u4E2D\u542F\u7528\u6B64\u9879\u3002",
+  "mcp.authHeader": "\u60A8\u7684 API \u5BC6\u94A5\u5E94\u901A\u8FC7 {header} \u6807\u5934\u4EE5 Bearer \u4EE4\u724C\u5F62\u5F0F\u4F20\u9012\uFF1A",
+  "mcp.authLabel": "\u6388\u6743\u6807\u5934\u503C",
+  "mcp.apiKeyHint": "\u67D0\u4E9B\u5DE5\u5177\u9700\u8981\u5355\u72EC\u7684 API \u5BC6\u94A5\uFF1A",
+  "mcp.example": "Claude Code MCP \u914D\u7F6E\u793A\u4F8B\uFF08\u7528\u4E8E .Claude/settings.json\uFF09\uFF1A",
+  "mcp.seeMore": "\u5176\u4ED6 MCP \u5BA2\u6237\u7AEF\u7684\u914D\u7F6E\u793A\u4F8B\uFF0C\u8BF7\u53C2\u9605 {docsLink}\u3002",
+  "mcp.howToAccessDesc": "MCP \u7AEF\u70B9\u3001\u8EAB\u4EFD\u9A8C\u8BC1\u548C\u5BA2\u6237\u7AEF\u914D\u7F6E\u793A\u4F8B\u3002",
+  /* --- common link labels --- */
+  "link.certificate": "\u6B64\u8BC1\u4E66",
+  "link.wiki": "\u7EF4\u57FA\u9875\u9762",
+  "link.docs": "\u5728\u7EBF\u6587\u6863",
+  "link.readme": "\u9879\u76EE\u8BF4\u660E",
+  /* --- copy feedback --- */
+  "copy.tooltip": "\u590D\u5236{label}",
+  "copy.success": "\u5DF2\u5C06{label}\u590D\u5236\u5230\u526A\u8D34\u677F\u3002",
+  "copy.failure": "\u65E0\u6CD5\u5C06{label}\u590D\u5236\u5230\u526A\u8D34\u677F\u3002",
+  /* --- status --- */
+  "status.off": "\u5DF2\u7981\u7528",
+  "status.starting": "\u6B63\u5728\u542F\u52A8",
+  "status.listening": "\u6B63\u5728\u76D1\u542C",
+  "status.failed": "\u65E0\u6CD5\u542F\u52A8",
+  /* --- certificate warnings --- */
+  "status.expired": "\u60A8\u7684\u8BC1\u4E66\u5DF2\u8FC7\u671F\uFF01",
+  "status.expiredDesc": "\u60A8\u5FC5\u987B\u70B9\u51FB\u4E0B\u65B9\u300C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u300D\u6309\u94AE\u6765\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\uFF0C\u624D\u80FD\u5B89\u5168\u5730\u8FDE\u63A5\u5230\u6B64 API\u3002",
+  "status.expiringSoonOne": "\u60A8\u7684\u8BC1\u4E66\u5C06\u5728 {days} \u5929\u540E\u8FC7\u671F\uFF01",
+  "status.expiringSoonOther": "\u60A8\u7684\u8BC1\u4E66\u5C06\u5728 {days} \u5929\u540E\u8FC7\u671F\uFF01",
+  "status.expiringDesc": "\u60A8\u5E94\u5F53\u70B9\u51FB\u4E0B\u65B9\u300C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u300D\u6309\u94AE\u6765\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\uFF0C\u4EE5\u7EE7\u7EED\u5B89\u5168\u5730\u8FDE\u63A5\u5230\u6B64 API\u3002",
+  "status.regenerate": "\u5EFA\u8BAE\u60A8\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\uFF01",
+  "status.regenerateDesc": "\u60A8\u7684\u8BC1\u4E66\u4F7F\u7528\u7684\u6807\u51C6\u4F4E\u4E8E Obsidian \u672C\u5730 REST API\uFF08\u542B MCP\uFF09\u5F53\u524D\u4F7F\u7528\u7684\u6807\u51C6\u3002\u67D0\u4E9B\u7CFB\u7EDF\u6216\u5DE5\u5177\u53EF\u80FD\u65E0\u6CD5\u63A5\u53D7\u5F53\u524D\u914D\u7F6E\u7684\u8BC1\u4E66\uFF0C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u53EF\u63D0\u9AD8\u4E0E\u8FD9\u4E9B\u5DE5\u5177\u7684\u517C\u5BB9\u6027\u3002\u8981\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\uFF0C\u8BF7\u70B9\u51FB\u4E0B\u65B9\u7684\u300C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u300D\u6309\u94AE\u3002",
+  /* --- settings --- */
+  "setting.insecureServer": "\u542F\u7528\u975E\u52A0\u5BC6\uFF08HTTP\uFF09\u670D\u52A1\u5668",
+  "setting.insecureServerDesc": "\u5728\u4E0B\u65B9\u6307\u5B9A\u7684\u7AEF\u53E3\u4E0A\u542F\u7528\u975E\u52A0\u5BC6\uFF08HTTP\uFF09\u670D\u52A1\u5668\u3002\u9ED8\u8BA4\u60C5\u51B5\u4E0B\uFF0C\u6B64\u63D2\u4EF6\u8981\u6C42\u5B89\u5168\u7684 HTTPS \u8FDE\u63A5\uFF0C\u4F46\u5728\u5B89\u5168\u73AF\u5883\u4E2D\uFF0C\u60A8\u53EF\u4EE5\u542F\u7528\u975E\u52A0\u5BC6\u670D\u52A1\u5668\u4EE5\u7B80\u5316\u4E0E API \u7684\u4EA4\u4E92\u3002\u4E0E API \u7684\u4EA4\u4E92\u4ECD\u9700\u4F7F\u7528\u4E0A\u65B9\u663E\u793A\u7684 API \u5BC6\u94A5\u3002\u5728\u4EFB\u4F55\u60C5\u51B5\u4E0B\u90FD\u4E0D\u5EFA\u8BAE\u5C06\u6B64\u670D\u52A1\u66B4\u9732\u5230\u4E92\u8054\u7F51\uFF0C\u7279\u522B\u662F\u5728\u542F\u7528\u6B64\u529F\u80FD\u65F6\uFF01",
+  "setting.resetCrypto": "\u91CD\u7F6E\u6240\u6709\u52A0\u5BC6\u4FE1\u606F",
+  "setting.resetCryptoDesc": "\u5C06\u91CD\u65B0\u751F\u6210\u60A8\u7684\u8BC1\u4E66\u3001\u79C1\u94A5\u3001\u516C\u94A5\u548C API \u5BC6\u94A5\u3002\u786E\u8BA4\u540E\u6B64\u8BBE\u7F6E\u9762\u677F\u5C06\u5173\u95ED\u3002",
+  "setting.resetCryptoBtn": "\u91CD\u7F6E\u6240\u6709\u52A0\u5BC6",
+  "setting.regenerateCert": "\u91CD\u65B0\u751F\u6210\u8BC1\u4E66",
+  "setting.regenerateCertDesc": "\u5C06\u91CD\u65B0\u751F\u6210\u60A8\u7684\u8BC1\u4E66\u9881\u53D1\u673A\u6784\u3001\u670D\u52A1\u5668\u8BC1\u4E66\u53CA\u5176\u5BC6\u94A5\uFF1B\u60A8\u7684 API \u5BC6\u94A5\u4FDD\u6301\u4E0D\u53D8\u3002\u4EFB\u4F55\u4FE1\u4EFB\u65E7\u8BC1\u4E66\u7684\u5BF9\u8C61\u90FD\u9700\u8981\u4FE1\u4EFB\u65B0\u8BC1\u4E66\u3002\u70B9\u51FB\u540E\u6B64\u8BBE\u7F6E\u9762\u677F\u5C06\u5173\u95ED\u3002",
+  "setting.regenerateCertBtn": "\u91CD\u65B0\u751F\u6210\u8BC1\u4E66",
+  "setting.restoreDefaults": "\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E",
+  "setting.restoreDefaultsDesc": "\u5C06\u6B64\u63D2\u4EF6\u7684\u8BBE\u7F6E\u91CD\u7F6E\u4E3A\u9ED8\u8BA4\u503C\u3002\u786E\u8BA4\u540E\u6B64\u8BBE\u7F6E\u9762\u677F\u5C06\u5173\u95ED\u3002",
+  "setting.restoreDefaultsBtn": "\u6062\u590D\u9ED8\u8BA4",
+  "setting.advancedSettingsHeading": "\u9AD8\u7EA7\u8BBE\u7F6E",
+  "setting.advancedSettingsDesc": "\u9AD8\u7EA7\u8BBE\u7F6E\u53EF\u80FD\u5E26\u6765\u5B89\u5168\u98CE\u9669\uFF0C\u53EF\u80FD\u964D\u4F4E\u60A8\u7684\u73AF\u5883\u5B89\u5168\u6027\u3002",
+  "setting.enableSecureServer": "\u542F\u7528\u52A0\u5BC6\uFF08HTTPS\uFF09\u670D\u52A1\u5668",
+  "setting.enableSecureServerDesc": "\u63A7\u5236\u662F\u5426\u542F\u7528 HTTPS \u670D\u52A1\u5668\u3002\u60A8\u51E0\u4E4E\u80AF\u5B9A\u5E0C\u671B\u4FDD\u6301\u6B64\u5F00\u5173\u7684\u9ED8\u8BA4\u72B6\u6001\uFF08\u300C\u5F00\u300D\uFF09\uFF0C\u4F46\u5728\u6392\u67E5\u95EE\u9898\u65F6\u53EF\u80FD\u5E0C\u671B\u5C06\u5176\u5173\u95ED\u3002",
+  "setting.securePort": "\u52A0\u5BC6\uFF08HTTPS\uFF09\u670D\u52A1\u5668\u7AEF\u53E3",
+  "setting.securePortDesc": "\u914D\u7F6E REST API \u76D1\u542C HTTPS \u8FDE\u63A5\u7684\u7AEF\u53E3\u3002\u5EFA\u8BAE\u4FDD\u7559\u9ED8\u8BA4\u7AEF\u53E3\uFF0C\u56E0\u4E3A\u4E0E\u6B64 API \u96C6\u6210\u7684\u5DE5\u5177\u53EF\u80FD\u671F\u671B\u4F7F\u7528\u9ED8\u8BA4\u7AEF\u53E3\u3002\u5728\u4EFB\u4F55\u60C5\u51B5\u4E0B\u90FD\u4E0D\u5EFA\u8BAE\u5C06\u6B64\u670D\u52A1\u76F4\u63A5\u66B4\u9732\u5230\u4E92\u8054\u7F51\u3002",
+  "setting.insecurePort": "\u975E\u52A0\u5BC6\uFF08HTTP\uFF09\u670D\u52A1\u5668\u7AEF\u53E3",
+  "setting.apiKey": "API \u5BC6\u94A5",
+  "setting.certificateHostnames": "\u8BC1\u4E66\u4E3B\u673A\u540D",
+  "setting.certificateHostnamesDesc": "\u8981\u6DFB\u52A0\u5230\u8BC1\u4E66 `subjectAltName` \u5B57\u6BB5\u7684\u989D\u5916\u4E3B\u673A\u540D\u5217\u8868\uFF0C\u6BCF\u884C\u4E00\u4E2A\u4E3B\u673A\u540D\u3002\u66F4\u6539\u6B64\u503C\u540E\uFF0C\u5FC5\u987B\u70B9\u51FB\u4E0A\u65B9\u7684\u300C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u300D\u6309\u94AE\u624D\u80FD\u751F\u6548\uFF1A\u8BC1\u4E66\u9881\u53D1\u673A\u6784\u53EA\u5141\u8BB8\u4F7F\u7528\u751F\u6210\u65F6\u6307\u5B9A\u7684\u4E3B\u673A\u540D\uFF0C\u56E0\u6B64\u65E0\u6CD5\u4E3A\u65B0\u4E3B\u673A\u540D\u7EED\u671F\u670D\u52A1\u5668\u8BC1\u4E66\u3002\u5F53\u60A8\u9700\u8981\u4ECE\u8FD0\u884C Obsidian \u4E4B\u5916\u7684\u4E3B\u673A\u540D\u8BBF\u95EE\u65F6\uFF0C\u6B64\u8BBE\u7F6E\u975E\u5E38\u6709\u7528\u3002",
+  "setting.authorizationHeader": "\u6388\u6743\u6807\u5934",
+  "setting.bindingHost": "\u7ED1\u5B9A\u4E3B\u673A",
+  "setting.verboseLogging": "\u542F\u7528\u8BE6\u7EC6\u65E5\u5FD7",
+  "setting.verboseLoggingDesc": "\u542F\u7528\u540E\uFF0C\u5C06\u5728\u6D4F\u89C8\u5668\u63A7\u5236\u53F0\u4E2D\u8BB0\u5F55\u670D\u52A1\u5668\u542F\u52A8\u6D88\u606F\u548C\u6BCF\u4E2A\u8BF7\u6C42\u7684\u5355\u884C\u8BBF\u95EE\u65E5\u5FD7\u3002",
+  /* --- settings added after the settings page was rewritten --- */
+  "setting.enableSignedUrls": "\u542F\u7528\u7B7E\u540D URL",
+  "setting.enableSignedUrlsDesc": "\u5141\u8BB8 MCP \u5DE5\u5177\u7B7E\u53D1\u6307\u5411\u5355\u4E2A vault \u6587\u4EF6\u7684\u77ED\u671F\u94FE\u63A5\uFF08vault_get_download_url\u3001vault_get_upload_url \u4EE5\u53CA vault_read_binary \u7684\u94FE\u63A5\u6A21\u5F0F\uFF09\uFF0C\u65E0\u9700 API \u5BC6\u94A5\u5373\u53EF\u4F7F\u7528\uFF0C\u4ECE\u800C\u8BA9\u6D4F\u89C8\u5668\u6216 shell \u76F4\u63A5\u8BFB\u53D6\u6216\u4E0A\u4F20\u6587\u4EF6\u3002\u4EFB\u4F55\u6301\u6709\u6B64\u7C7B\u94FE\u63A5\u7684\u4EBA\u90FD\u80FD\u5728\u8BE5\u94FE\u63A5\u8FC7\u671F\u524D\u8BFB\u53D6\uFF08\u5BF9\u4E8E\u4E0A\u4F20\u94FE\u63A5\uFF0C\u5219\u662F\u5199\u5165\u4E00\u6B21\uFF09\u90A3\u4E00\u4E2A\u6587\u4EF6\u3002\u7B7E\u540D\u5BC6\u94A5\u5728\u6BCF\u6B21\u63D2\u4EF6\u52A0\u8F7D\u65F6\u91CD\u65B0\u751F\u6210\uFF0C\u56E0\u6B64\u94FE\u63A5\u4E0D\u4F1A\u5728\u91CD\u542F\u540E\u7EE7\u7EED\u6709\u6548\u3002",
+  "setting.signedUrlTtl": "\u7B7E\u540D URL \u6709\u6548\u671F\uFF08\u79D2\uFF09",
+  "setting.signedUrlTtlDesc": "\u7B7E\u540D URL \u7684\u6709\u6548\u65F6\u957F\u3002\u4ECB\u4E8E {min} \u548C {max} \u79D2\u4E4B\u95F4\uFF1B\u9ED8\u8BA4\u503C\u4E3A {default}\u3002",
+  "setting.stateReadTimeout": "\u6269\u5C55\u72B6\u6001\u8BFB\u53D6\u9884\u7B97\uFF08\u6BEB\u79D2\uFF09",
+  "setting.stateReadTimeoutDesc": "GET / \u5728\u8FD4\u56DE\u8BE5\u63D2\u4EF6\u7684 null \u72B6\u6001\u524D\uFF0C\u7B49\u5F85\u6269\u5C55\u63D2\u4EF6\u4E0A\u62A5\u72B6\u6001\u7684\u6700\u957F\u65F6\u95F4\u3002\u6269\u5C55\u662F\u5E76\u53D1\u8BFB\u53D6\u7684\uFF0C\u56E0\u6B64\u8BE5\u503C\u7EA6\u675F\u7684\u662F\u6574\u4F53\u7B49\u5F85\u65F6\u95F4\u3002\u4ECB\u4E8E {min} \u548C {max} \u6BEB\u79D2\u4E4B\u95F4\uFF1B\u9ED8\u8BA4\u503C\u4E3A {default}\u3002",
+  "setting.configDirAccess": "\u5141\u8BB8\u8BBF\u95EE\u914D\u7F6E\u76EE\u5F55",
+  "setting.configDirAccessDesc": "\u5173\u95ED\u65F6\uFF08\u9ED8\u8BA4\uFF09\uFF0CAPI \u62D2\u7EDD\u8BFB\u53D6\u6216\u5199\u5165 Obsidian \u914D\u7F6E\u76EE\u5F55\uFF08\u5F53\u524D\u4E3A '{configDir}'\uFF09\u4E2D\u7684\u4EFB\u4F55\u6587\u4EF6\u3002\u8BE5\u76EE\u5F55\u5B58\u653E\u63D2\u4EF6\u4EE3\u7801\u548C\u6BCF\u4E2A\u63D2\u4EF6\u7684 data.json\u2014\u2014\u5305\u62EC\u672C\u63D2\u4EF6\u5B58\u653E API \u5BC6\u94A5\u7684\u6587\u4EF6\u2014\u2014\u56E0\u6B64\u5199\u5165\u8BE5\u76EE\u5F55\u5B9E\u9645\u4E0A\u7B49\u540C\u4E8E\u4EFB\u610F\u4EE3\u7801\u6267\u884C\uFF0C\u8BFB\u53D6\u5219\u4F1A\u6CC4\u9732\u5BC6\u94A5\u3002\u9664\u975E\u60A8\u786E\u5B9E\u9700\u8981\u901A\u8FC7 API \u7BA1\u7406 Obsidian \u914D\u7F6E\uFF0C\u5426\u5219\u8BF7\u4FDD\u6301\u5173\u95ED\uFF0C\u5E76\u7406\u89E3\u5F00\u542F\u540E\u6BCF\u4F4D\u6301\u6709\u60A8 API \u5BC6\u94A5\u7684\u4EBA\u90FD\u5C06\u83B7\u5F97\u8BE5\u6743\u9650\u3002",
+  /* --- certificate display & update --- */
+  "cert.status": "\u8BC1\u4E66\u72B6\u6001",
+  "cert.expired": "\u5DF2\u8FC7\u671F",
+  "cert.expiresInOne": "\u5C06\u5728 {days} \u5929\u540E\u8FC7\u671F",
+  "cert.expiresInOther": "\u5C06\u5728 {days} \u5929\u540E\u8FC7\u671F",
+  "cert.shouldRegenerate": "\u5EFA\u8BAE\u91CD\u65B0\u751F\u6210",
+  "cert.updateAvailable": "\u6709\u53EF\u7528\u66F4\u65B0",
+  "cert.valid": "\u6709\u6548",
+  "cert.caUpdate": "\u8BC1\u4E66\u751F\u6210\u5DF2\u66F4\u65B0\uFF0C\u652F\u6301\u67D0\u4E9B\u6D4F\u89C8\u5668\u548C\u5DE5\u5177\uFF08\u4F8B\u5982 Firefox\uFF09\u6700\u8FD1\u7248\u672C\u6267\u884C\u7684\u66F4\u4E25\u683C\u9A8C\u8BC1\u3002\u60A8\u5F53\u524D\u7684\u8BC1\u4E66\u5728\u76EE\u524D\u5DF2\u652F\u6301\u7684\u6240\u6709\u5730\u65B9\u4ECD\u53EF\u6B63\u5E38\u4F7F\u7528\u3002\u5982\u679C\u53D1\u73B0\u6D4F\u89C8\u5668\u6216\u5DE5\u5177\u62D2\u7EDD\u8BE5\u8BC1\u4E66\uFF0C\u8BF7\u70B9\u51FB\u4E0B\u65B9\u7684\u300C\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\u300D\uFF0C\u7136\u540E\u5728\u4E4B\u524D\u4FE1\u4EFB\u65E7\u8BC1\u4E66\u7684\u5730\u65B9\u91CD\u65B0\u5BFC\u5165\u65B0\u751F\u6210\u7684\u8BC1\u4E66\u3002",
+  /* --- settings page sections --- */
+  "setting.certificates": "\u8BC1\u4E66",
+  "setting.certificatesDesc": "\u91CD\u65B0\u751F\u6210\u8BC1\u4E66\uFF0C\u7F16\u8F91\u8BC1\u4E66\u4E3B\u673A\u540D\u3001\u5BC6\u94A5\u6750\u6599\u548C API \u5BC6\u94A5\u3002",
+  /* --- modal dialogs --- */
+  "modal.resetTitle": "\u91CD\u7F6E\u6240\u6709\u52A0\u5BC6\u4FE1\u606F\uFF1F",
+  "modal.resetMessage": "\u6B64\u64CD\u4F5C\u5C06\u91CD\u65B0\u751F\u6210\u60A8\u7684\u8BC1\u4E66\u3001\u79C1\u94A5\u3001\u516C\u94A5\u548C API \u5BC6\u94A5\uFF0C\u5E76\u5173\u95ED\u6B64\u8BBE\u7F6E\u9762\u677F\u3002\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
+  "modal.restoreTitle": "\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E\uFF1F",
+  "modal.restoreMessage": "\u6B64\u64CD\u4F5C\u5C06\u91CD\u7F6E\u6B64\u63D2\u4EF6\u7684\u8BBE\u7F6E\u4E3A\u9ED8\u8BA4\u503C\uFF0C\u5E76\u5173\u95ED\u6B64\u8BBE\u7F6E\u9762\u677F\u3002\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
+  /* --- advanced page --- */
+  "advanced.license": "\u8BB8\u53EF\u8BC1",
+  "advanced.caCert": "CA \u8BC1\u4E66",
+  "advanced.caCertDesc": "\u7B7E\u7F72\u670D\u52A1\u5668\u8BC1\u4E66\u7684\u8BC1\u4E66\u9881\u53D1\u673A\u6784\uFF1B\u5BA2\u6237\u7AEF\u4F1A\u4E0B\u8F7D\u5E76\u4FE1\u4EFB\u6B64\u8BC1\u4E66\u3002\u5982\u679C\u60A8\u7684\u670D\u52A1\u5668\u8BC1\u4E66\u662F\u81EA\u7B7E\u540D\u7684\uFF0C\u8BF7\u7559\u7A7A\u3002",
+  "advanced.caPrivateKey": "CA \u79C1\u94A5",
+  "advanced.caPrivateKeyDesc": "\u7528\u4E8E\u5728\u8BC1\u4E66\u5230\u671F\u524D\u81EA\u52A8\u7EED\u671F\u670D\u52A1\u5668\u8BC1\u4E66\u3002\u7559\u7A7A\u4EE5\u7981\u7528\u81EA\u52A8\u7EED\u671F\u3002",
+  "advanced.serverCert": "\u670D\u52A1\u5668\u8BC1\u4E66",
+  "advanced.serverCertDesc": "HTTPS \u670D\u52A1\u5668\u5448\u73B0\u7684\u8BC1\u4E66\u3002",
+  "advanced.serverPublicKey": "\u670D\u52A1\u5668\u516C\u94A5",
+  "advanced.serverPrivateKey": "\u670D\u52A1\u5668\u79C1\u94A5",
+  /* --- advanced static text --- */
+  "advanced.warning": "\u4EE5\u4E0B\u8BBE\u7F6E\u53EF\u80FD\u5B58\u5728\u5B89\u5168\u98CE\u9669\uFF0C\u4EC5\u4F9B\u4E86\u89E3\u5176\u4F5C\u7528\u7684\u4EBA\u4F7F\u7528\u3002\u5982\u679C\u60A8\u4E0D\u4E86\u89E3\u67D0\u9879\u8BBE\u7F6E\u7684\u7528\u9014\u53CA\u5176\u5B89\u5168\u5F71\u54CD\uFF0C\u8BF7\u4E0D\u8981\u66F4\u6539\u5B83\u3002",
+  "advanced.noWarranty": "\u672C\u8F6F\u4EF6\u7684\u4F7F\u7528\u6839\u636E MIT \u8BB8\u53EF\u8BC1\u6388\u6743\u7ED9\u60A8\uFF0C\u8BF7\u52A1\u5FC5\u7406\u89E3\u8BE5\u8BB8\u53EF\u8BC1\u4E0D\u63D0\u4F9B\u4EFB\u4F55\u62C5\u4FDD\u3002\u5B8C\u6574\u7684\u8BB8\u53EF\u8BC1\u6587\u672C\u8BF7\u53C2\u9605 {licenseLink}\u3002"
+};
+function detectLanguage() {
+  const lang = (0, import_obsidian6.getLanguage)();
+  return lang.startsWith("zh") ? "zh" : "en";
+}
+var currentLang = detectLanguage();
+var locales = { en, zh };
+function t(key, vars) {
+  return translate(locales[currentLang], key, vars);
+}
+function translate(translations, key, vars) {
+  let str = translations[key] ?? en[key];
+  if (vars) {
+    for (const [k2, v2] of Object.entries(vars)) {
+      str = str.replace(new RegExp(`\\{${k2}\\}`, "g"), String(v2));
+    }
+  }
+  return str;
+}
+function tPlural(base, count) {
+  const category = new Intl.PluralRules(currentLang).select(count);
+  const suffix = category === "one" ? "One" : "Other";
+  return t(`${base}${suffix}`, { days: count });
+}
+
+// src/i18nTemplate.ts
+var PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
+function splitTemplate(template) {
+  const parts = [];
+  let last = 0;
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    const index = match.index ?? 0;
+    if (index > last) {
+      parts.push({ kind: "text", value: template.slice(last, index) });
+    }
+    parts.push({ kind: "placeholder", name: match[1] });
+    last = index + match[0].length;
+  }
+  if (last < template.length) {
+    parts.push({ kind: "text", value: template.slice(last) });
+  }
+  return parts;
+}
+function renderTemplate(parent, template, renderers) {
+  for (const part of splitTemplate(template)) {
+    if (part.kind === "text") {
+      if (part.value) parent.createSpan({ text: part.value });
+      continue;
+    }
+    const render = renderers[part.name];
+    if (render) {
+      render(parent);
+    } else {
+      parent.createSpan({ text: `{${part.name}}` });
+    }
+  }
+}
+
 // src/serverTimeouts.ts
 var SERVER_KEEP_ALIVE_TIMEOUT_MS = 6e4;
 var SERVER_HEADERS_TIMEOUT_MS = 65e3;
@@ -105083,17 +106836,47 @@ function configureHttpServerTimeouts(server) {
   server.headersTimeout = SERVER_HEADERS_TIMEOUT_MS;
 }
 
+// src/serverBinding.ts
+function describeServerError(error3, protocol, host, port) {
+  const prefix = `Local REST API: the ${protocol} server could not start`;
+  switch (error3.code) {
+    case "EADDRINUSE":
+      return `${prefix} because port ${port} is already in use, possibly by this plugin in another vault. Choose a different port in this plugin's settings.`;
+    case "EACCES":
+      return `${prefix} because port ${port} requires elevated privileges on this system. Choose a port above 1024 in this plugin's settings.`;
+    case "EADDRNOTAVAIL":
+      return `${prefix} because ${host} is not an address of this machine. Check the binding host in this plugin's settings.`;
+    default:
+      return `${prefix} on ${host}:${port}: ${error3.message}`;
+  }
+}
+function listenServer(server, port, host, callbacks) {
+  server.on("error", callbacks.onError);
+  server.listen(port, host, callbacks.onListening);
+}
+function closeServer(server) {
+  if (!server) return Promise.resolve();
+  return new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  });
+}
+
 // src/main.ts
-var LocalRestApi = class extends import_obsidian6.Plugin {
+var LocalRestApi = class extends import_obsidian7.Plugin {
   secureServer = null;
   insecureServer = null;
+  serverRefresh = Promise.resolve();
+  refreshTimer;
+  refreshGeneration = 0;
+  unloaded = false;
+  serverStatus = {
+    HTTP: { state: "off" },
+    HTTPS: { state: "off" }
+  };
+  serverStatusListeners = /* @__PURE__ */ new Set();
   requestHandler;
-  refreshServerState;
   async onload() {
-    this.refreshServerState = this.debounce(
-      this._refreshServerState.bind(this),
-      1e3
-    );
     await this.loadSettings();
     this.requestHandler = new RequestHandler(
       this.app,
@@ -105124,8 +106907,9 @@ var LocalRestApi = class extends import_obsidian6.Plugin {
         }
       }
     }
-    this.addSettingTab(new LocalRestApiSettingTab(this.app, this));
+    this.unloaded = false;
     this.refreshServerState();
+    this.addSettingTab(new LocalRestApiSettingTab(this.app, this));
     this.app.workspace.trigger("obsidian-local-rest-api:loaded");
   }
   getPublicApi(pluginManifest) {
@@ -105139,67 +106923,116 @@ var LocalRestApi = class extends import_obsidian6.Plugin {
     }
     return this.requestHandler.registerApiExtension(pluginManifest);
   }
-  debounce(func, delay) {
-    let debounceTimer;
-    return (...args) => {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => func(...args), delay);
+  getServerStatus(protocol) {
+    return this.serverStatus[protocol];
+  }
+  onServerStatusChange(listener) {
+    this.serverStatusListeners.add(listener);
+    return () => {
+      this.serverStatusListeners.delete(listener);
     };
   }
+  notifyServerStatusChange() {
+    for (const listener of this.serverStatusListeners) listener();
+  }
+  refreshServerState() {
+    this.scheduleServerRefresh(1e3);
+  }
   _refreshServerState() {
-    if (this.secureServer) {
-      this.secureServer.closeAllConnections();
-      this.secureServer.close();
-      this.secureServer = null;
+    this.scheduleServerRefresh(0);
+  }
+  scheduleServerRefresh(delay) {
+    if (this.unloaded) return;
+    window.clearTimeout(this.refreshTimer);
+    const generation = ++this.refreshGeneration;
+    const queue = () => {
+      this.serverRefresh = this.serverRefresh.then(() => this.restartServers(generation)).catch((error3) => {
+        console.error("[REST API] Could not restart the servers", error3);
+      });
+    };
+    this.serverStatus = {
+      HTTPS: { state: this.settings.enableSecureServer ?? true ? "starting" : "off" },
+      HTTP: { state: this.settings.enableInsecureServer ? "starting" : "off" }
+    };
+    if (delay > 0) {
+      this.refreshTimer = window.setTimeout(queue, delay);
+    } else {
+      this.refreshTimer = void 0;
+      queue();
     }
-    if ((this.settings.enableSecureServer ?? true) && this.settings.crypto) {
-      this.secureServer = https.createServer(
-        {
-          key: this.settings.crypto.privateKey,
-          cert: buildServerCertificateChain(this.settings.crypto)
-        },
-        this.requestHandler.api
-      );
-      configureHttpServerTimeouts(this.secureServer);
-      this.secureServer.listen(
-        this.settings.port,
-        this.settings.bindingHost ?? DefaultBindingHost
-      );
-      if (this.settings.enableVerboseLogging) {
-        console.debug(
-          `[REST API] Listening on https://${this.settings.bindingHost ?? DefaultBindingHost}:${this.settings.port}/`
-        );
-      }
-    }
-    if (this.insecureServer) {
-      this.insecureServer.closeAllConnections();
-      this.insecureServer.close();
-      this.insecureServer = null;
+    this.notifyServerStatusChange();
+  }
+  isCurrentRefresh(generation) {
+    return !this.unloaded && generation === this.refreshGeneration;
+  }
+  async restartServers(generation) {
+    if (!this.isCurrentRefresh(generation)) return;
+    const previous = [this.secureServer, this.insecureServer];
+    this.secureServer = null;
+    this.insecureServer = null;
+    await Promise.all(previous.map(closeServer));
+    if (!this.isCurrentRefresh(generation)) return;
+    const host = this.settings.bindingHost ?? DefaultBindingHost;
+    if (this.settings.enableSecureServer ?? true) {
+      this.startServer("HTTPS", host, this.settings.port, generation);
     }
     if (this.settings.enableInsecureServer) {
-      this.insecureServer = http2.createServer(this.requestHandler.api);
-      configureHttpServerTimeouts(this.insecureServer);
-      this.insecureServer.listen(
-        this.settings.insecurePort,
-        this.settings.bindingHost ?? DefaultBindingHost
-      );
-      if (this.settings.enableVerboseLogging) {
-        console.debug(
-          `[REST API] Listening on http://${this.settings.bindingHost ?? DefaultBindingHost}:${this.settings.insecurePort}/`
-        );
+      this.startServer("HTTP", host, this.settings.insecurePort, generation);
+    }
+  }
+  startServer(protocol, host, port, generation) {
+    let server;
+    const onError = (error3) => {
+      if (server?.listening) {
+        console.error(`[REST API] ${protocol} server error on ${host}:${port}`, error3);
+        return;
       }
+      if (server && this.secureServer === server) this.secureServer = null;
+      if (server && this.insecureServer === server) this.insecureServer = null;
+      if (!this.isCurrentRefresh(generation)) return;
+      console.error(`[REST API] ${protocol} server error on ${host}:${port}`, error3);
+      const reason = describeServerError(error3, protocol, host, port);
+      this.serverStatus[protocol] = { state: "failed", reason };
+      new import_obsidian7.Notice(reason);
+      this.notifyServerStatusChange();
+    };
+    try {
+      if (protocol === "HTTPS") {
+        const crypto3 = this.settings.crypto;
+        if (!crypto3) throw new Error("No TLS certificate is configured.");
+        server = this.secureServer = https.createServer(
+          { key: crypto3.privateKey, cert: buildServerCertificateChain(crypto3) },
+          this.requestHandler.api
+        );
+      } else {
+        server = this.insecureServer = http2.createServer(this.requestHandler.api);
+      }
+      configureHttpServerTimeouts(server);
+      listenServer(server, port, host, {
+        onListening: () => {
+          if (!this.isCurrentRefresh(generation)) return;
+          if (this.settings.enableVerboseLogging) {
+            console.debug(
+              `[REST API] Listening on ${protocol.toLowerCase()}://${host}:${port}/`
+            );
+          }
+          this.serverStatus[protocol] = { state: "listening" };
+          this.notifyServerStatusChange();
+        },
+        onError
+      });
+    } catch (error3) {
+      onError(error3 instanceof Error ? error3 : new Error(String(error3)));
     }
   }
   onunload() {
+    this.unloaded = true;
+    ++this.refreshGeneration;
+    window.clearTimeout(this.refreshTimer);
+    this.serverStatusListeners.clear();
     this.requestHandler?.dispose();
-    if (this.secureServer) {
-      this.secureServer.closeAllConnections();
-      this.secureServer.close();
-    }
-    if (this.insecureServer) {
-      this.insecureServer.closeAllConnections();
-      this.insecureServer.close();
-    }
+    void closeServer(this.secureServer);
+    void closeServer(this.insecureServer);
   }
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
@@ -105208,7 +107041,7 @@ var LocalRestApi = class extends import_obsidian6.Plugin {
     await this.saveData(this.settings);
   }
 };
-var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
+var LocalRestApiSettingTab = class extends import_obsidian7.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -105246,16 +107079,16 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
   renderCopyableValue(el, value, label, cls = "copyable-value") {
     const wrapper = el.createDiv({ cls });
     wrapper.createEl("pre", { text: value });
-    new import_obsidian6.ExtraButtonComponent(wrapper).setIcon("copy").setTooltip(`Copy ${label}`).onClick(() => {
+    new import_obsidian7.ExtraButtonComponent(wrapper).setIcon("copy").setTooltip(t("copy.tooltip", { label })).onClick(() => {
       void this.copyToClipboard(value, label);
     });
   }
   async copyToClipboard(value, label) {
     try {
       await navigator.clipboard.writeText(value);
-      new import_obsidian6.Notice(`Copied ${label} to clipboard.`);
+      new import_obsidian7.Notice(t("copy.success", { label }));
     } catch {
-      new import_obsidian6.Notice(`Could not copy ${label} to the clipboard.`);
+      new import_obsidian7.Notice(t("copy.failure", { label }));
     }
   }
   /**
@@ -105276,18 +107109,28 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
    * so the main page's status table leaves it off.
    */
   renderServerUrlTable(el, options) {
-    const settings = this.plugin.settings;
-    const altNames = this.getSubjectAltNames();
     const table = el.createEl("table", { cls: "api-urls" });
     const tbody = table.createEl("tbody");
     const addRow = (row) => {
-      const tr = tbody.createEl(
-        "tr",
-        row.enabled ? { title: "Enabled" } : { cls: "disabled", title: `Disabled.  ${options.disabledHint}` }
-      );
-      tr.createEl("td", { text: row.enabled ? "\u2705" : "\u274C" });
+      const status = this.plugin.getServerStatus(row.protocol);
+      const appearance = {
+        off: { icon: "\u274C", label: t("status.off") },
+        starting: { icon: "\u23F3", label: t("status.starting") },
+        listening: { icon: "\u2705", label: t("status.listening") },
+        failed: { icon: "\u26A0\uFE0F", label: t("status.failed") }
+      }[status.state];
+      const tr = tbody.createEl("tr");
+      if (status.state === "off") {
+        tr.addClass("disabled");
+        tr.title = options.disabledHint;
+      }
+      tr.createEl("td", { text: appearance.icon, attr: { "aria-hidden": "true" } });
       const nameTd = tr.createEl("td", { cls: "name" });
       nameTd.createSpan({ text: row.name });
+      nameTd.createDiv({ cls: "server-status-label", text: appearance.label });
+      if (status.state === "failed") {
+        nameTd.createDiv({ cls: "server-status-reason", text: status.reason });
+      }
       if (row.note) {
         nameTd.createEl("br");
         nameTd.createEl("br");
@@ -105298,121 +107141,131 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
         this.renderCopyableValue(urlTd, url3, options.copyLabel);
       }
     };
-    addRow({
-      enabled: settings.enableSecureServer !== false,
-      name: options.secureName,
-      urls: [
-        `https://127.0.0.1:${settings.port}${options.pathSuffix}`,
-        ...altNames.map(
-          (name) => `https://${name}:${settings.port}${options.pathSuffix}`
-        )
-      ],
-      note: options.includeCertificateNote ? (noteEl) => {
-        noteEl.createSpan({ text: "Requires that " });
-        noteEl.createEl("a", {
-          href: `https://127.0.0.1:${settings.port}/${CERT_NAME}`,
-          text: "this certificate"
-        });
-        noteEl.createSpan({
-          text: " be configured as a trusted certificate authority.  See "
-        });
-        noteEl.createEl("a", {
-          href: "https://github.com/coddingtonbear/obsidian-web/wiki/How-do-I-get-my-browser-trust-my-Obsidian-Local-REST-API-certificate%3F",
-          text: "wiki"
-        });
-        noteEl.createSpan({ text: " for more information." });
-      } : void 0
-    });
-    addRow({
-      enabled: settings.enableInsecureServer !== false,
-      name: options.insecureName,
-      urls: [
-        `http://127.0.0.1:${settings.insecurePort}${options.pathSuffix}`,
-        ...altNames.map(
-          (name) => `http://${name}:${settings.insecurePort}${options.pathSuffix}`
-        )
-      ]
-    });
+    const certificateLinkLabel = t("link.certificate");
+    const wikiLinkLabel = t("link.wiki");
+    let rendered = false;
+    let unsubscribe = () => void 0;
+    const render = () => {
+      if (rendered && !table.isConnected) {
+        unsubscribe();
+        return;
+      }
+      rendered = true;
+      const settings = this.plugin.settings;
+      const altNames = this.getSubjectAltNames();
+      tbody.empty();
+      addRow({
+        protocol: "HTTPS",
+        name: options.secureName,
+        urls: [
+          `https://127.0.0.1:${settings.port}${options.pathSuffix}`,
+          ...altNames.map(
+            (name) => `https://${name}:${settings.port}${options.pathSuffix}`
+          )
+        ],
+        note: options.includeCertificateNote ? (noteEl) => {
+          const certUrl = `https://127.0.0.1:${settings.port}/${CERT_NAME}`;
+          const wikiUrl = "https://github.com/coddingtonbear/obsidian-web/wiki/How-do-I-get-my-browser-trust-my-Obsidian-Local-REST-API-certificate%3F";
+          renderTemplate(noteEl, t("rest.secureNote"), {
+            link: (parent) => parent.createEl("a", {
+              href: certUrl,
+              text: certificateLinkLabel
+            }),
+            wikiLink: (parent) => parent.createEl("a", {
+              href: wikiUrl,
+              text: wikiLinkLabel
+            })
+          });
+        } : void 0
+      });
+      addRow({
+        protocol: "HTTP",
+        name: options.insecureName,
+        urls: [
+          `http://127.0.0.1:${settings.insecurePort}${options.pathSuffix}`,
+          ...altNames.map(
+            (name) => `http://${name}:${settings.insecurePort}${options.pathSuffix}`
+          )
+        ]
+      });
+    };
+    render();
+    unsubscribe = this.plugin.onServerStatusChange(render);
+    return unsubscribe;
   }
   renderConnectionInfo(el) {
     const apiKeyDiv = el.createDiv();
     apiKeyDiv.classList.add("api-key-display");
     apiKeyDiv.createEl("p", {
-      text: "You can access the REST API via the following URLs:"
+      text: t("rest.intro")
     });
-    this.renderServerUrlTable(apiKeyDiv, {
+    const unsubscribe = this.renderServerUrlTable(apiKeyDiv, {
       pathSuffix: "/",
-      secureName: "Encrypted (HTTPS) API URL",
-      insecureName: "Non-encrypted (HTTP) API URL",
-      copyLabel: "API URL",
+      secureName: t("rest.secureName"),
+      insecureName: t("rest.insecureName"),
+      copyLabel: t("rest.endpointUrl"),
       includeCertificateNote: true,
-      disabledHint: "You can enable this from the plugin's settings page."
+      disabledHint: t("rest.disabledHintSubPage")
     });
     const authHeaderP = apiKeyDiv.createEl("p");
-    authHeaderP.createSpan({
-      text: "Your API key should be passed as a bearer token via the "
+    const headerName = this.plugin.settings.authorizationHeaderName ?? DefaultBearerTokenHeaderName;
+    renderTemplate(authHeaderP, t("rest.authHeader"), {
+      header: (parent) => parent.createEl("code", { text: headerName })
     });
-    authHeaderP.createEl("code", {
-      text: this.plugin.settings.authorizationHeaderName ?? DefaultBearerTokenHeaderName
-    });
-    authHeaderP.createSpan({ text: " header:" });
     this.renderCopyableValue(
       apiKeyDiv,
       `Bearer ${this.plugin.settings.apiKey}`,
-      "authorization header value"
+      t("rest.authLabel")
     );
     apiKeyDiv.createEl("p", {
-      text: "Some tools ask for the API key on its own instead:"
+      text: t("rest.apiKeyHint")
     });
     this.renderCopyableValue(
       apiKeyDiv,
       this.plugin.settings.apiKey ?? "",
-      "API key"
+      t("setting.apiKey")
     );
     const seeMore = apiKeyDiv.createEl("p");
-    seeMore.createSpan({
-      text: "Comprehensive documentation of what API endpoints are available can be found in "
+    renderTemplate(seeMore, t("rest.seeMore"), {
+      docsLink: (parent) => parent.createEl("a", {
+        href: "https://coddingtonbear.github.io/obsidian-local-rest-api/",
+        text: t("link.docs")
+      })
     });
-    seeMore.createEl("a", {
-      href: "https://coddingtonbear.github.io/obsidian-local-rest-api/",
-      text: "the online docs"
-    });
-    seeMore.createSpan({ text: "." });
+    return unsubscribe;
   }
   renderMcpInfo(el) {
     const mcpDiv = el.createDiv();
     mcpDiv.classList.add("mcp-display");
     mcpDiv.createEl("p", {
-      text: "You can connect to the MCP server via the following endpoints:"
+      text: t("mcp.intro")
     });
-    this.renderServerUrlTable(mcpDiv, {
+    const unsubscribe = this.renderServerUrlTable(mcpDiv, {
       pathSuffix: "/mcp/",
-      secureName: "Encrypted (HTTPS) MCP endpoint",
-      insecureName: "Non-encrypted (HTTP) MCP endpoint",
-      copyLabel: "MCP endpoint URL",
+      secureName: t("mcp.secureName"),
+      insecureName: t("mcp.insecureName"),
+      copyLabel: t("mcp.endpointUrl"),
       includeCertificateNote: true,
-      disabledHint: "You can enable this from the plugin's settings page."
+      disabledHint: t("mcp.disabledHint")
     });
     const mcpSecureUrl = `https://127.0.0.1:${this.plugin.settings.port}/mcp/`;
     const headerName = this.plugin.settings.authorizationHeaderName ?? DefaultBearerTokenHeaderName;
     const mcpAuthHeaderP = mcpDiv.createEl("p");
-    mcpAuthHeaderP.createSpan({
-      text: "Your API key should be passed as a bearer token via the "
+    renderTemplate(mcpAuthHeaderP, t("mcp.authHeader"), {
+      header: (parent) => parent.createEl("code", { text: headerName })
     });
-    mcpAuthHeaderP.createEl("code", { text: headerName });
-    mcpAuthHeaderP.createSpan({ text: " header:" });
     this.renderCopyableValue(
       mcpDiv,
       `Bearer ${this.plugin.settings.apiKey}`,
-      "authorization header value"
+      t("mcp.authLabel")
     );
     mcpDiv.createEl("p", {
-      text: "Some tools ask for the API key on its own instead:"
+      text: t("mcp.apiKeyHint")
     });
     this.renderCopyableValue(
       mcpDiv,
       this.plugin.settings.apiKey ?? "",
-      "API key"
+      t("setting.apiKey")
     );
     const mcpSampleConfig = JSON.stringify(
       {
@@ -105430,37 +107283,36 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
       2
     );
     mcpDiv.createEl("p", {
-      text: "Example Claude code MCP configuration (for .Claude/settings.json):"
+      text: t("mcp.example")
     });
     mcpDiv.createEl("pre", { text: mcpSampleConfig });
     const mcpSeeMore = mcpDiv.createEl("p");
-    mcpSeeMore.createSpan({
-      text: "Configuration examples for other MCP clients can be found in "
+    renderTemplate(mcpSeeMore, t("mcp.seeMore"), {
+      docsLink: (parent) => parent.createEl("a", {
+        href: "https://github.com/coddingtonbear/obsidian-local-rest-api#readme",
+        text: t("link.readme")
+      })
     });
-    mcpSeeMore.createEl("a", {
-      href: "https://github.com/coddingtonbear/obsidian-local-rest-api#readme",
-      text: "the project readme"
-    });
-    mcpSeeMore.createSpan({ text: "." });
+    return unsubscribe;
   }
   renderCertificateWarnings(el) {
     const { remainingCertificateValidityDays, standardsIssue } = this.getCertificateStatus();
     if (remainingCertificateValidityDays !== null && remainingCertificateValidityDays < 0) {
       const expiredCertDiv = el.createDiv();
       expiredCertDiv.classList.add("certificate-expired");
-      expiredCertDiv.createEl("b", { text: "Your certificate has expired!" });
+      expiredCertDiv.createEl("b", { text: t("status.expired") });
       expiredCertDiv.createSpan({
-        text: ' You must re-generate your certificate below by pressing the "Re-generate certificates" button below in order to connect securely to this API.'
+        text: t("status.expiredDesc")
       });
     } else if (remainingCertificateValidityDays !== null && remainingCertificateValidityDays < 30) {
       const soonExpiringCertDiv = el.createDiv();
       soonExpiringCertDiv.classList.add("certificate-expiring-soon");
       const daysRemaining = Math.floor(remainingCertificateValidityDays);
       soonExpiringCertDiv.createEl("b", {
-        text: `Your certificate will expire in ${daysRemaining} day${daysRemaining === 1 ? "" : "s"}!`
+        text: tPlural("status.expiringSoon", daysRemaining)
       });
       soonExpiringCertDiv.createSpan({
-        text: ' You should re-generate your certificate below by pressing the "Re-generate certificates" button below in order to continue to connect securely to this API.'
+        text: t("status.expiringDesc")
       });
     }
     if (standardsIssue === "legacy-ipv4-san") {
@@ -105469,16 +107321,16 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
         "certificate-regeneration-recommended"
       );
       shouldRegenerateCertificateDiv.createEl("b", {
-        text: "You should re-generate your certificate!"
+        text: t("status.regenerate")
       });
       shouldRegenerateCertificateDiv.createSpan({
-        text: ' Your certificate was generated using earlier standards than are currently used by Obsidian Local REST API with MCP. Some systems or tools may not accept your certificate with its current configuration, and re-generating your certificate may improve compatibility with such tools.  To re-generate your certificate, press the "Re-generate certificates" button below.'
+        text: t("status.regenerateDesc")
       });
     } else if (standardsIssue === "ca-used-as-leaf") {
       const updateAvailableDiv = el.createDiv();
       updateAvailableDiv.classList.add("certificate-update-available");
       updateAvailableDiv.createSpan({
-        text: 'Certificate generation has been updated to support the stricter verification performed by recent versions of some browsers and tools (Firefox, for example). Your current certificate will keep working everywhere it works today. If you find that a browser or tool rejects it, press "Re-generate certificates" below, then re-import the newly generated certificate wherever you had trusted the old one.'
+        text: t("cert.caUpdate")
       });
     }
   }
@@ -105504,7 +107356,7 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
     return setting.settingEl;
   }
   confirmDestructiveAction(options) {
-    const modal = new import_obsidian6.ConfirmationModal(this.app);
+    const modal = new import_obsidian7.ConfirmationModal(this.app);
     modal.titleEl.setText(options.title);
     modal.contentEl.createEl("p", { text: options.message });
     modal.addButton((btn) => {
@@ -105520,67 +107372,69 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
     const { remainingCertificateValidityDays, standardsIssue } = this.getCertificateStatus();
     const certificateDisplayValue = () => {
       if (remainingCertificateValidityDays === null) return "";
-      if (remainingCertificateValidityDays < 0) return "Expired";
+      if (remainingCertificateValidityDays < 0) return t("cert.expired");
       if (remainingCertificateValidityDays < 30) {
         const days = Math.floor(remainingCertificateValidityDays);
-        return `Expires in ${days} day${days === 1 ? "" : "s"}`;
+        return tPlural("cert.expiresIn", days);
       }
-      if (standardsIssue === "legacy-ipv4-san") return "Should be regenerated";
-      if (standardsIssue === "ca-used-as-leaf") return "Update available";
-      return "Valid";
+      if (standardsIssue === "legacy-ipv4-san") return t("cert.shouldRegenerate");
+      if (standardsIssue === "ca-used-as-leaf") return t("cert.updateAvailable");
+      return t("cert.valid");
     };
     return [
       {
         type: "group",
         items: [
           {
-            name: "Server status",
+            name: t("rest.serverStatus"),
             render: (setting) => {
               const el = this.prepareCustomContent(setting);
-              this.renderServerUrlTable(el, {
+              return this.renderServerUrlTable(el, {
                 pathSuffix: "/",
-                secureName: "Encrypted (HTTPS) server",
-                insecureName: "Non-encrypted (HTTP) server",
-                copyLabel: "server URL",
+                secureName: t("rest.secureServerName"),
+                insecureName: t("rest.insecureServerName"),
+                copyLabel: t("rest.serverUrlCopyLabel"),
                 includeCertificateNote: false,
-                disabledHint: "You can enable this in the settings below."
+                disabledHint: t("rest.disabledHintBelow")
               });
             }
           },
           {
-            name: "API key",
-            desc: `Passed as a bearer token via the ${this.plugin.settings.authorizationHeaderName ?? DefaultBearerTokenHeaderName} header; see the "How to access" pages below for details.`,
+            name: t("setting.apiKey"),
+            desc: t("rest.apiKeyDesc", {
+              header: this.plugin.settings.authorizationHeaderName ?? DefaultBearerTokenHeaderName
+            }),
             render: (setting) => {
               this.renderCopyableValue(
                 setting.controlEl,
                 this.plugin.settings.apiKey ?? "",
-                "API key",
+                t("setting.apiKey"),
                 "inline-copyable-value"
               );
             }
           },
           {
             type: "page",
-            name: "How to access via REST",
-            desc: "Connection URLs, authentication, and API documentation.",
+            name: t("heading.rest"),
+            desc: t("rest.howToAccessDesc"),
             items: [
               {
-                name: "How to access via REST",
+                name: t("heading.rest"),
                 render: (setting) => {
-                  this.renderConnectionInfo(this.prepareCustomContent(setting));
+                  return this.renderConnectionInfo(this.prepareCustomContent(setting));
                 }
               }
             ]
           },
           {
             type: "page",
-            name: "How to access via MCP",
-            desc: "MCP endpoints, authentication, and client configuration examples.",
+            name: t("heading.mcp"),
+            desc: t("mcp.howToAccessDesc"),
             items: [
               {
-                name: "How to access via MCP",
+                name: t("heading.mcp"),
                 render: (setting) => {
-                  this.renderMcpInfo(this.prepareCustomContent(setting));
+                  return this.renderMcpInfo(this.prepareCustomContent(setting));
                 }
               }
             ]
@@ -105589,31 +107443,31 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Settings",
+        heading: t("heading.settings"),
         items: [
           {
-            name: "Enable non-encrypted (HTTP) server",
-            desc: "Enables a non-encrypted (HTTP) server on the port designated below.  By default this plugin requires a secure HTTPS connection, but in safe environments you may turn on the non-encrypted server to simplify interacting with the API. Interactions with the API will still require the API key shown above.  Under no circumstances is it recommended that you expose this service to the internet, especially if you turn on this feature!",
+            name: t("setting.insecureServer"),
+            desc: t("setting.insecureServerDesc"),
             control: { type: "toggle", key: "enableInsecureServer" }
           },
           {
             type: "page",
-            name: "Certificates",
-            desc: "Regenerate certificates and edit certificate hostnames, key material, and the API key.",
+            name: t("setting.certificates"),
+            desc: t("setting.certificatesDesc"),
             displayValue: certificateDisplayValue,
             status: standardsIssue === "legacy-ipv4-san" ? "warning" : null,
             items: this.getCertificateSettingDefinitions()
           },
           {
-            name: "Reset all cryptography",
-            desc: "Regenerates your certificate, private key, public key, and API key. This settings panel will be closed when you confirm.",
+            name: t("setting.resetCrypto"),
+            desc: t("setting.resetCryptoDesc"),
             render: (setting) => {
               setting.addButton((cb) => {
-                cb.setButtonText("Reset all crypto").setDestructive().onClick(() => {
+                cb.setButtonText(t("setting.resetCryptoBtn")).setDestructive().onClick(() => {
                   this.confirmDestructiveAction({
-                    title: "Reset all cryptography?",
-                    message: "This regenerates your certificate, private key, public key, and API key, and closes this settings panel. This cannot be undone.",
-                    confirmText: "Reset all crypto",
+                    title: t("modal.resetTitle"),
+                    message: t("modal.resetMessage"),
+                    confirmText: t("setting.resetCryptoBtn"),
                     onConfirm: () => {
                       delete this.plugin.settings.apiKey;
                       delete this.plugin.settings.crypto;
@@ -105627,15 +107481,15 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
             }
           },
           {
-            name: "Restore default settings",
-            desc: "Resets this plugin's settings to defaults. This settings panel will be closed when you confirm.",
+            name: t("setting.restoreDefaults"),
+            desc: t("setting.restoreDefaultsDesc"),
             render: (setting) => {
               setting.addButton((cb) => {
-                cb.setButtonText("Restore defaults").setDestructive().onClick(() => {
+                cb.setButtonText(t("setting.restoreDefaultsBtn")).setDestructive().onClick(() => {
                   this.confirmDestructiveAction({
-                    title: "Restore default settings?",
-                    message: "This resets this plugin's settings to defaults and closes this settings panel. This cannot be undone.",
-                    confirmText: "Restore defaults",
+                    title: t("modal.restoreTitle"),
+                    message: t("modal.restoreMessage"),
+                    confirmText: t("setting.restoreDefaultsBtn"),
                     onConfirm: () => {
                       this.plugin.settings = Object.assign({}, DEFAULT_SETTINGS);
                       void this.plugin.saveSettings();
@@ -105649,8 +107503,8 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
           },
           {
             type: "page",
-            name: "Advanced settings",
-            desc: "Advanced settings are dangerous and may make your environment less secure.",
+            name: t("setting.advancedSettingsHeading"),
+            desc: t("setting.advancedSettingsDesc"),
             items: this.getAdvancedSettingDefinitions()
           }
         ]
@@ -105660,73 +107514,61 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
   getAdvancedSettingDefinitions() {
     return [
       {
-        name: "License",
+        name: t("advanced.license"),
         render: (setting) => {
           const el = this.prepareCustomContent(setting);
           el.createEl("p", {
-            text: `
-              The settings below are potentially dangerous and
-              are intended for use only by people who know what
-              they are doing. Do not change any of these settings if
-              you do not understand what that setting is used for
-              and what security impacts changing that setting will have.
-            `
+            text: t("advanced.warning")
           });
           const noWarrantee = el.createEl("p");
-          noWarrantee.createSpan({
-            text: `
-              Use of this software is licensed to you under the
-              MIT license, and it is important that you understand that
-              this license provides you with no warranty.
-              For the complete license text please see
-            `
+          renderTemplate(noWarrantee, t("advanced.noWarranty"), {
+            licenseLink: (parent) => parent.createEl("a", { href: LicenseUrl, text: LicenseUrl })
           });
-          noWarrantee.createEl("a", {
-            href: LicenseUrl,
-            text: LicenseUrl
-          });
-          noWarrantee.createSpan({ text: "." });
         }
       },
       {
-        name: "Enable encrypted (HTTPS) server",
-        desc: "This controls whether the HTTPS server is enabled.  You almost certainly want to leave this switch in its default state ('on'), but may find it useful to turn this switch off for troubleshooting.",
+        name: t("setting.enableSecureServer"),
+        desc: t("setting.enableSecureServerDesc"),
         control: { type: "toggle", key: "enableSecureServer" }
       },
       {
-        name: "Encrypted (HTTPS) server port",
-        desc: "This configures the port on which your REST API will listen for HTTPS connections.  It is recommended that you leave this port with its default setting as tools integrating with this API may expect the default port to be in use.  Under no circumstances is it recommended that you expose this service directly to the internet.",
+        name: t("setting.securePort"),
+        desc: t("setting.securePortDesc"),
         control: { type: "number", key: "port", min: 1, max: 65535 }
       },
       {
-        name: "Non-encrypted (HTTP) server port",
+        name: t("setting.insecurePort"),
         control: { type: "number", key: "insecurePort", min: 1, max: 65535 }
       },
       {
-        name: "API key",
+        name: t("setting.apiKey"),
         control: { type: "text", key: "apiKey" }
       },
       {
-        name: "Authorization header",
+        name: t("setting.authorizationHeader"),
         control: { type: "text", key: "authorizationHeaderName" }
       },
       {
-        name: "Binding host",
+        name: t("setting.bindingHost"),
         control: { type: "text", key: "bindingHost" }
       },
       {
-        name: "Enable verbose logging",
-        desc: "When enabled, logs server startup messages and a one-line access log entry for every request to the browser console.",
+        name: t("setting.verboseLogging"),
+        desc: t("setting.verboseLoggingDesc"),
         control: { type: "toggle", key: "enableVerboseLogging" }
       },
       {
-        name: "Enable signed URLs",
-        desc: "Lets the MCP tools hand out expiring links to individual vault files (vault_get_download_url, vault_get_upload_url, and vault_read_binary's link mode) that work without the API key, so a browser or a shell can fetch or upload a file directly. Anyone holding such a link can read (or, for an upload link, write once to) that one file until it expires. The signing secret is regenerated every time the plugin loads, so links never outlive a restart.",
+        name: t("setting.enableSignedUrls"),
+        desc: t("setting.enableSignedUrlsDesc"),
         control: { type: "toggle", key: "enableSignedUrls" }
       },
       {
-        name: "Signed URL lifetime (seconds)",
-        desc: `How long a signed URL stays valid. Between ${MinimumSignedUrlTtlSeconds} and ${MaximumSignedUrlTtlSeconds} seconds; the default is ${DefaultSignedUrlTtlSeconds}.`,
+        name: t("setting.signedUrlTtl"),
+        desc: t("setting.signedUrlTtlDesc", {
+          min: MinimumSignedUrlTtlSeconds,
+          max: MaximumSignedUrlTtlSeconds,
+          default: DefaultSignedUrlTtlSeconds
+        }),
         control: {
           type: "number",
           key: "signedUrlTtlSeconds",
@@ -105735,8 +107577,12 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
         }
       },
       {
-        name: "Extension state read budget (milliseconds)",
-        desc: `How long GET / waits for an extension plugin to report its state before serving null for that plugin. Extensions are read concurrently, so this bounds the whole wait. Between ${MinimumStateReadTimeoutMs} and ${MaximumStateReadTimeoutMs} milliseconds; the default is ${DefaultStateReadTimeoutMs}.`,
+        name: t("setting.stateReadTimeout"),
+        desc: t("setting.stateReadTimeoutDesc", {
+          min: MinimumStateReadTimeoutMs,
+          max: MaximumStateReadTimeoutMs,
+          default: DefaultStateReadTimeoutMs
+        }),
         control: {
           type: "number",
           key: "stateReadTimeoutMs",
@@ -105745,8 +107591,10 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
         }
       },
       {
-        name: "Allow access to the configuration directory",
-        desc: `When off (the default), the API refuses to read or write any file inside Obsidian's configuration directory (currently '${this.app.vault.configDir}'). That directory holds plugin code and each plugin's data.json \u2014 including this plugin's own, where your API key lives \u2014 so writing there is effectively arbitrary code execution and reading there leaks secrets. Leave this off unless you specifically need to manage your Obsidian configuration through the API, and understand that turning it on grants every holder of your API key that power.`,
+        name: t("setting.configDirAccess"),
+        desc: t("setting.configDirAccessDesc", {
+          configDir: this.app.vault.configDir
+        }),
         control: { type: "toggle", key: "enableConfigDirAccess" }
       }
     ];
@@ -105754,17 +107602,17 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
   getCertificateSettingDefinitions() {
     return [
       {
-        name: "Certificate status",
+        name: t("cert.status"),
         render: (setting) => {
           this.renderCertificateWarnings(this.prepareCustomContent(setting));
         }
       },
       {
-        name: "Re-generate certificates",
-        desc: "Regenerates your certificate authority, server certificate, and their keys; your API key remains unchanged. Anything that trusted the previous certificate will need to trust the new one. This settings panel will be closed when you press this.",
+        name: t("setting.regenerateCert"),
+        desc: t("setting.regenerateCertDesc"),
         render: (setting) => {
           setting.addButton((cb) => {
-            cb.setButtonText("Re-generate certificates").setDestructive().onClick(() => {
+            cb.setButtonText(t("setting.regenerateCertBtn")).setDestructive().onClick(() => {
               delete this.plugin.settings.crypto;
               void this.plugin.saveSettings();
               this.plugin.unload();
@@ -105774,31 +107622,31 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
         }
       },
       {
-        name: "Certificate hostnames",
-        desc: 'List of extra hostnames to add to your certificate\'s `subjectAltName` field. One hostname per line. You must click the "Re-generate certificates" button above after changing this value for this to have an effect: the certificate authority only permits the hostnames it was generated with, so the server certificate cannot be renewed for new ones.  This is useful for situations in which you are accessing Obsidian from a hostname other than the host on which it is running.',
+        name: t("setting.certificateHostnames"),
+        desc: t("setting.certificateHostnamesDesc"),
         control: { type: "textarea", key: "subjectAltNames" }
       },
       {
-        name: "CA certificate",
-        desc: "The certificate authority that signed the server certificate; this is what clients download and trust. Leave empty if your server certificate is self-signed.",
+        name: t("advanced.caCert"),
+        desc: t("advanced.caCertDesc"),
         control: { type: "textarea", key: "cryptoCaCert" }
       },
       {
-        name: "CA private key",
-        desc: "Used to renew the server certificate automatically before it expires. Leave empty to disable automatic renewal.",
+        name: t("advanced.caPrivateKey"),
+        desc: t("advanced.caPrivateKeyDesc"),
         control: { type: "textarea", key: "cryptoCaPrivateKey" }
       },
       {
-        name: "Server certificate",
-        desc: "The certificate presented by the HTTPS server.",
+        name: t("advanced.serverCert"),
+        desc: t("advanced.serverCertDesc"),
         control: { type: "textarea", key: "cryptoCert" }
       },
       {
-        name: "Server public key",
+        name: t("advanced.serverPublicKey"),
         control: { type: "textarea", key: "cryptoPublicKey" }
       },
       {
-        name: "Server private key",
+        name: t("advanced.serverPrivateKey"),
         control: { type: "textarea", key: "cryptoPrivateKey" }
       }
     ];
@@ -105961,6 +107809,7 @@ var LocalRestApiSettingTab = class extends import_obsidian6.PluginSettingTab {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ApiVersionUnsupportedError,
+  LocalRestApiSettingTab,
   getAPI
 });
 /*! Bundled license information:

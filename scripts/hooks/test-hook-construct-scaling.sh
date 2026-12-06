@@ -53,7 +53,6 @@ CLOSED_TIMEOUT=${HOOK_SCALING_CLOSED_TIMEOUT:-3}
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO_ROOT/scripts/lib/timeout-bin.sh"
 
-# Members that hang with fd 0 closed today (the open `$(cat)` bug).
 KNOWN_HANG=' guard-identical-denied-retry.sh read-clamp.sh block-edit-live-settings.sh block-write-into-main-checkout.sh block-bank-lift-writes.sh block-himmel-config-writes.sh guard-bus-store.sh guard-relay-writes.sh '
 
 FAILED=0
@@ -66,8 +65,6 @@ if [ -z "${EPOCHREALTIME:-}" ]; then
 fi
 command -v jq >/dev/null 2>&1 || { echo "FAIL fixture: jq not found"; exit 1; }
 
-# A UTF-8 locale: the quadratic cost is worst there, and it is what the station
-# and the CI runners run hooks under. No locale would time the cheap path.
 LOCALES=$(locale -a 2>/dev/null)
 UTF8_LOCALE=''
 for l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
@@ -83,24 +80,23 @@ MEMBERS=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].com
     | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
 [ -n "$MEMBERS" ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 
-# Bound memory and CPU where prlimit exists (util-linux; absent on macOS).
 LIMIT=()
 if command -v prlimit >/dev/null 2>&1; then LIMIT=(prlimit --as=1073741824 --cpu=60); fi
 
-payload() {  # payload <command> <file>
+payload() {
     jq -n --arg c "$1" --arg cwd "$SANDBOX" \
         '{tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd, session_id: "hook-construct"}' > "$2" \
         && [ -s "$2" ] || { echo "FAIL fixture: jq wrote no payload to ${2##*/}"; exit 1; }
 }
 
-rep() {  # rep <string> <count> -- doubling, so building the payload is linear
+rep() {
     local s=$1 cnt=$2 out=$1 k=1
     while [ $(( k * 2 )) -le "$cnt" ]; do out+=$out; k=$(( k * 2 )); done
     while [ "$k" -lt "$cnt" ]; do out+=$s; k=$(( k + 1 )); done
     printf '%s' "$out"
 }
 
-prose() {  # prose <lines> -- a python heredoc of multibyte prose
+prose() {
     local i out="python3 - <<'PYEOF'"$'\n'
     # read-sink-ok: $1 is a line count in an arithmetic compare, not a path
     for ((i = 0; i < $1; i++)); do
@@ -111,7 +107,7 @@ prose() {  # prose <lines> -- a python heredoc of multibyte prose
 
 MS=0
 RC=0
-run_ms() {  # run_ms <member> <payload file> -- wall ms into MS, exit status into RC
+run_ms() {
     local t0 t1
     t0=${EPOCHREALTIME//[!0-9]/}
     env -i PATH="$PATH" HOME="$SANDBOX/home" TMPDIR="${TMPDIR:-/tmp}" \
@@ -123,12 +119,8 @@ run_ms() {  # run_ms <member> <payload file> -- wall ms into MS, exit status int
     MS=$(( (t1 - t0) / 1000 ))
 }
 
-# A member answers 0 (allow / no opinion) or 2 (deny); 124 is the timeout.
 rc_ok() { [ "$1" -eq 0 ] || [ "$1" -eq 2 ]; }
 
-# merge_run <member> <payload file> <old ms> <old rc> -- one more run; only
-# successful runs feed the minimum, and a failed status other than a timeout
-# stays failed.
 merge_run() {
     local oms=$3 orc=$4
     run_ms "$1" "$2"
@@ -136,7 +128,6 @@ merge_run() {
     if rc_ok "$RC" && rc_ok "$orc" && [ "$oms" -lt "$MS" ]; then MS=$oms; fi
 }
 
-# verdict <small ms> <big ms> <small rc> <big rc> -- prints why the row fails, else nothing
 verdict() {
     local base=$1
     [ "$base" -ge "$FLOOR_MS" ] || base=$FLOOR_MS
@@ -149,7 +140,6 @@ verdict() {
     fi
 }
 
-# gen <name> <scanner> <unit> <N> <prefix> <suffix> <closer>
 gen() {
     local name=$1 scanner=$2 unit=$3 n=$4 pre=$5 suf=$6 cl=$7 m mname
     local small big brc srcs why worstm='' bigw=0 members=0 bad=0 scan_small=-1 line
@@ -195,7 +185,6 @@ CHOKE=block-chokepoint-env-prefix.sh
     gen 'brace groups'              block-destructive-commands.sh '{ echo a; ' 25  ''      ''     '; }'
     gen 'apply_patch headers'       "$CHOKE" $'*** Update File: a/b.txt\n@@\n-old\n+new\n' 50 $'apply_patch <<\'EOF\'\n*** Begin Patch\n' $'*** End Patch\nEOF' ''
 }
-# heredoc: lines, not repeats of one string
 {
     payload "$(prose 40)" "$SANDBOX/hs.json"
     payload "$(prose 320)" "$SANDBOX/hb.json"
@@ -223,7 +212,6 @@ CHOKE=block-chokepoint-env-prefix.sh
     [ "$hbad" -eq 0 ] && pass "22 KB heredoc: $hmembers members, slowest 8N ${hworst}ms ($hworstm) (<= ${RATIO_MAX}x, <= ${BUDGET_MS}ms)"
 }
 
-# Closed stdin: start every member at once with fd 0 closed.
 payload 'git status' "$SANDBOX/closed.json"
 for m in $MEMBERS; do
     [ -f "$ROOT/$m" ] || continue

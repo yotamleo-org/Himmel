@@ -7,6 +7,7 @@
 # systemctl that records its argv; nothing privileged runs on the host. The
 # private-procfs fixture uses disposable unprivileged user/mount/PID namespaces.
 set -uo pipefail
+KP=HIMMEL
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/portable-timeout.sh
@@ -28,8 +29,6 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP: afk-sudo requires Linux O_PATH and /proc/self/fd"; exit 0; }
 
-# The helper honours AFK_SUDO_ROOT only for a non-root euid, and refuses a
-# group- or world-writable tree, so neither may come from the caller.
 [ "$(id -u)" -ne 0 ] || { echo "FAIL: run as a non-root user (as root the helper reads the real /etc/himmel)"; exit 1; }
 umask 022
 
@@ -49,8 +48,6 @@ for p in sys.argv[2:]:
     OPENED=$(timeout 10 python3 -I -c "$OPENR" "$LIB" "$tmp/reg.p" "$tmp/okl.p" "$tmp/lnk.p" "$tmp/fifo.p" | tr '\n' ' ')
     assert_eq "a regular file and a link to one open, a link into /proc and a FIFO are refused" "opened opened refused refused " "$OPENED"
 
-    # The real open is the seam: swap after the old path check, then restore
-    # the name before returning, so only the opened descriptor exposes /proc.
     cat > "$tmp/open-regular-race.py" <<'OPENRACE'
 import ctypes, errno, os, stat, sys, types
 from unittest.mock import patch
@@ -131,8 +128,8 @@ with patch.object(s.os, "open", side_effect=AssertionError("pseudo path opened")
 print(f"prefilter={result}")
 OPENRACE
     OPENED=$(timeout 10 python3 -I "$tmp/open-regular-race.py" "$LIB" "$tmp/race.p")
-    assert_contains "RED HIMMEL-8277: a path swapped into /proc during open is refused and closed even after the name is restored" "race=refused:closed" "$OPENED"
-    assert_contains "RED HIMMEL-8277: an opened object whose descriptor cannot be resolved is refused and closed" "unresolved=refused:closed" "$OPENED"
+    assert_contains "RED: a path swapped into /proc during open is refused and closed even after the name is restored" "race=refused:closed" "$OPENED"
+    assert_contains "RED: an opened object whose descriptor cannot be resolved is refused and closed" "unresolved=refused:closed" "$OPENED"
     assert_contains "a known pseudo path is refused without opening it" "prefilter=refused" "$OPENED"
     assert_contains "an object whose filesystem type cannot be determined is refused and closed" "fs-unresolved=refused:closed" "$OPENED"
     assert_contains "a procfs filesystem type is refused outside pseudo paths without namespace tools" "procfs=refused:closed" "$OPENED"
@@ -189,7 +186,6 @@ PRIVATEPROC
     fi
 }
 
-# Run only the ticket's file-opening rows locally; the default still runs all rows in CI.
 if [ "${1:-}" = --open-regular ]; then
     open_regular_tests
     echo "test summary: $PASS passed, $FAIL failed"
@@ -197,8 +193,6 @@ if [ "${1:-}" = --open-regular ]; then
     exit $?
 fi
 
-# new_root <name> [enabled]: a sandbox station with one class, systemctl-restart
-# of himmel-test.service, served by a fake systemctl (basename systemctl) that appends to ran.log.
 new_root() {
     R="$tmp/$1"
     mkdir -p "$R/etc/himmel/afk-sudo" "$R/var/lib/himmel/afk-sudo" "$R/var/log/himmel" "$R/bin"
@@ -215,10 +209,6 @@ new_root() {
     rm -rf "$TG" "$tmp/tg-fail"; mkdir -p "$TG"
 }
 
-# The notice bot's token, built at run time so no token-shaped literal sits in this file. The root helper
-# sends through curl; in the seam AFK_SUDO_CURL names this fake, which records every call (the -K - config
-# on stdin, the argv, any attached file) as one JSON file in $TG and answers ok (not ok once $tmp/tg-fail exists;
-# when it names a method, only that method fails).
 NTOK="$((7000000000 + RANDOM)):$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(26)[:35])')"
 BTOK="123:SECRETTOKEN"
 TG="$tmp/tg"
@@ -251,7 +241,6 @@ print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"}
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
-# tg <bot> <method> <field>: the field of the last call that bot made with that method (bot notice|bridge).
 tg() { python3 -I -c 'import glob, json, sys
 tok = {"notice": sys.argv[2], "bridge": sys.argv[3]}[sys.argv[4]]
 rows = [json.load(open(f)) for f in sorted(glob.glob(sys.argv[1] + "/*.json"))]
@@ -259,20 +248,16 @@ rows = [r for r in rows if ("/bot" + tok + "/" + sys.argv[5]) in r["url"]]
 r = rows[-1] if rows else {}
 v = r.get("data", {}).get(sys.argv[6], r.get("form", {}).get(sys.argv[6], ""))
 sys.stdout.write(v)' "$TG" "$NTOK" "$BTOK" "$@"; }
-# tg_by <bot>: every payload that bot sent or could read back (all its calls, argv included), one JSON per line.
 tg_by() { python3 -I -c 'import glob, json, sys
 tok = {"notice": sys.argv[2], "bridge": sys.argv[3]}[sys.argv[4]]
 for f in sorted(glob.glob(sys.argv[1] + "/*.json")):
     r = json.load(open(f))
     if "/bot" + tok + "/" in r["url"]:
         print(json.dumps(r, ensure_ascii=False))' "$TG" "$NTOK" "$BTOK" "$1"; }
-# tg_argv: the argv of every recorded call, one per line.
 tg_argv() { python3 -I -c 'import glob, json, sys
 for f in sorted(glob.glob(sys.argv[1] + "/*.json")):
     print(" ".join(json.load(open(f))["argv"]))' "$TG"; }
-# notice_nonce: the nonce the operator reads in the notice-bot chat (the last facts message).
 notice_nonce() { tg notice sendMessage text | sed -n 's/.*nonce <b>\([^<]*\)<\/b>.*/\1/p' | head -1; }
-# state_nonce <id>: the nonce root holds for a pending id (empty when none).
 state_nonce() { python3 -I -c 'import json, sys
 try:
     slots = json.load(open(sys.argv[1] + "/var/lib/himmel/afk-sudo/state.json")).get("slots") or []
@@ -280,31 +265,26 @@ except OSError:
     slots = []
 print("".join(p.get("nonce", "") for p in slots if p.get("id") == sys.argv[2]))' "$R" "$1"; }
 
-# h <now-offset> <verb> [args...]: run the helper in the current sandbox.
 h() { local off="$1"; shift; AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + off)) python3 -I "$HELPER" "$@" 2>&1; }
-# approve <now-offset> <id> <code> [from]: the operator's `<nonce> <code>` reply goes on stdin, never argv;
-# the nonce is the one root holds for the id. approve_raw <now-offset> <id> <line> sends the line as given.
 approve_raw() { printf '%s\n' "$3" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "${4:-$OP}" --chat "${4:-$OP}" 2>&1; }
 approve() { approve_raw "$1" "$2" "$(state_nonce "$2") $3" "${4:-}"; }
 other_nonce() { if [ "$1" = ZZZZ ]; then echo YYYY; else echo ZZZZ; fi; }
 dn() { local off="$1" id="$2"; shift 2; printf '%s\n' "$(state_nonce "$id")" | h "$off" deny "$id" --from "$OP" --chat "$OP" "$@"; }
 lockdown_nonce() { tg notice sendMessage text | sed -n 's|.*/afk-lockdown \([0-9A-Z]\{8\}\).*|\1|p' | head -1; }
 ld() { h "$1" lockdown --from "$OP" --chat "$OP" >/dev/null; printf '%s\n' "$(lockdown_nonce)" | h "$1" lockdown --with-nonce --from "$OP" --chat "$OP"; }
-# code <now-offset>: the TOTP the operator's authenticator shows at that time.
 code() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import approval_broker as b; print(b.totp(open(sys.argv[2]).read().strip(), int(sys.argv[3]) // 30))' "$LIB" "$R/etc/himmel/afk-sudo/totp.seed" $((T0 + $1)); }
-req() { h "$1" request --session S1 --ticket HIMMEL-8066 --cwd /work -- systemctl restart himmel-test.service; }
-# reqs <now-offset> <session>: an allowlisted request from that session.
-reqs() { h "$1" request --session "$2" --ticket HIMMEL-8067 --cwd /work -- systemctl restart himmel-test.service; }
+req() { h "$1" request --session S1 --ticket ACME-8066 --cwd /work -- systemctl restart himmel-test.service; }
+reqs() { h "$1" request --session "$2" --ticket ACME-8067 --cwd /work -- systemctl restart himmel-test.service; }
 rid() { printf '%s\n' "$1" | sed -n 's/^result=[^ ]* id=\([a-z2-7]*\).*/\1/p' | head -1; }
 ledger() { cat "$R/var/log/himmel/afk-sudo.jsonl" 2>/dev/null; }
 runs() { wc -l < "$R/ran.log" | tr -d ' '; }
 
 [ -f "$HELPER" ] || { echo "FAIL: $HELPER not found"; exit 1; }
 
-echo "== HIMMEL-11897: a failing row never writes a token-shaped value into the log =="
+echo "== $KP-11897: a failing row never writes a token-shaped value into the log =="
 tokfx="ghp_$(printf 'q%.0s' $(seq 1 36))"
 got_line=$(fail "probe row" "$(GH_TOKEN="$tokfx" sh -c 'echo "GH_TOKEN=$GH_TOKEN"; echo "bare $GH_TOKEN"')")
-assert_absent "RED HIMMEL-11897: a failure's got line never carries an environment token value" "$tokfx" "$got_line"
+assert_absent "RED $KP-11897: a failure's got line never carries an environment token value" "$tokfx" "$got_line"
 assert_contains "the got line still names the variable" "GH_TOKEN=[REDACTED]" "$got_line"
 
 echo "== off by default: enabled:false refuses every request =="
@@ -477,7 +457,7 @@ done
 out=$(req 10)
 assert_contains "a seventh request inside an hour is rate-limited" "result=rate-limited" "$out"
 
-echo "== HIMMEL-8067 slice 2: three pending slots, one per session, each approved on its own =="
+echo "== three pending slots, one per session, each approved on its own =="
 breq() { python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import approval_broker as ab
 R, t = sys.argv[2], float(sys.argv[3])
 b = ab.Broker(R + "/var/lib/himmel/afk-sudo", R + "/var/log/himmel/afk-sudo.jsonl", R + "/etc/himmel/afk-sudo/totp.seed",
@@ -606,7 +586,7 @@ card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 args=$(cat "$tmp/curl.args" 2>/dev/null)
 assert_eq "--card exits 0 once the card is sent" 0 "$card_rc"
 assert_contains "the grant card goes to the operator's bridge chat" "chat_id=4242" "$args"
-assert_contains "RED HIMMEL-10735: the grant card's line 1 is the exact reply" "text=AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$args"
+assert_contains "RED: the grant card's line 1 is the exact reply" "text=AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$args"
 assert_contains "the grant card names the asking session" "session S1" "$args"
 assert_contains "the grant card names the asking worker's chief" "chief AO-roadmap-chief" "$args"
 assert_contains "the grant card carries the Approve button" "afk:approve:abcdefgh" "$args"
@@ -634,14 +614,14 @@ printf '{"allowFrom": ["4242"]}\n' > "$tmp/ny-unlisted.json"
 card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-unlisted.json" card --card abcdefgh --operator 4242 --session S1)
 assert_contains "needs-you not listed as a reply group: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
 
-echo "== HIMMEL-11851: the Approve card goes to the sudo-asks group first, then needs-you, then the DM =="
+echo "== the Approve card goes to the sudo-asks group first, then needs-you, then the DM =="
 SC=-5333001590
 printf '{"operator_id": 4242, "notice_chat_id": %s}\n' "$SC" > "$tmp/sudo-conf.json"
 printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": ["4242"]}}}\n' "$NY" "$SC" > "$tmp/sc-access.json"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
 card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "--card exits 0 once the card is in the sudo-asks group" 0 "$card_rc"
-assert_contains "RED HIMMEL-11851: with notice_chat_id set, the card goes to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args")"
+assert_contains "RED with notice_chat_id set, the card goes to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args")"
 assert_contains "the call log records the send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_absent "with notice_chat_id set, the card does not also go to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args.all")"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
@@ -679,19 +659,19 @@ printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.
 card_out=$(CARD_SUDO="$tmp/sudo-str.json" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1)
 assert_contains "a notice_chat_id written as a string is unset: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
 
-echo "== HIMMEL-10735: the grant card says in plain words what it grants =="
+echo "== the grant card says in plain words what it grants =="
 card_text() { awk '/^text=/{f=1; sub(/^text=/, "")} /^--data-urlencode$/{f=0} f' "$tmp/curl.args"; }
 LONGCMD='node /srv/app/scripts/jira/dist/index.js record-decision --keys 6395,6396,6397,6398 --move-out v1.1.3 --reason batch'
 : > "$tmp/curl.args"
 # shellcheck disable=SC2016 # literal text with shell metacharacters, nothing to expand
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc 'Moves 72 tickets out of v1.1.3 $(whoami) `id` <b>x</b> & more' --cmd "$LONGCMD"); card_rc=$?
 text=$(card_text)
-assert_eq "RED HIMMEL-10735: --desc and --cmd are accepted" 0 "$card_rc"
-assert_eq "RED HIMMEL-10735: card line 1 carries the reply shape" "AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$(printf '%s\n' "$text" | head -1)"
+assert_eq "RED: --desc and --cmd are accepted" 0 "$card_rc"
+assert_eq "RED: card line 1 carries the reply shape" "AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$(printf '%s\n' "$text" | head -1)"
 # shellcheck disable=SC2016 # literal text with shell metacharacters, nothing to expand
-assert_eq "RED HIMMEL-10735: card line 2 is the agent's claim, shown literally" 'The agent says: Moves 72 tickets out of v1.1.3 $(whoami) `id` <b>x</b> & more' "$(printf '%s\n' "$text" | sed -n 2p)"
+assert_eq "RED: card line 2 is the agent's claim, shown literally" 'The agent says: Moves 72 tickets out of v1.1.3 $(whoami) `id` <b>x</b> & more' "$(printf '%s\n' "$text" | sed -n 2p)"
 cmdline=$(printf '%s\n' "$text" | sed -n 3p)
-assert_contains "RED HIMMEL-10735: card line 3 marks the command unverified" "Command (unverified): \$ node /srv/app" "$cmdline"
+assert_contains "RED: card line 3 marks the command unverified" "Command (unverified): \$ node /srv/app" "$cmdline"
 assert_eq "the card shows the whole command, never cut" "Command (unverified): \$ $LONGCMD" "$cmdline"
 HUGE=$(head -c 6000 /dev/zero | tr '\0' 'x')
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
@@ -748,17 +728,17 @@ assert_eq "and no card claiming the full text was sent above goes out" 0 "$(grep
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)
-assert_contains "RED HIMMEL-10735: a multi-line description is cut to its first line" "The agent says: first line" "$text"
-assert_absent "RED HIMMEL-10735: its second line is not on the card" "SECONDLINE" "$text"
-assert_absent "RED HIMMEL-10735: a multi-line command shows its first line only" "TWOLINE" "$text"
+assert_contains "RED: a multi-line description is cut to its first line" "The agent says: first line" "$text"
+assert_absent "RED: its second line is not on the card" "SECONDLINE" "$text"
+assert_absent "RED: a multi-line command shows its first line only" "TWOLINE" "$text"
 LS=$(printf '\342\200\250'); PS=$(printf '\342\200\251'); NEL=$(printf '\302\205'); BIDI=$(printf '\342\200\256'); ISO=$(printf '\342\201\246'); ZW=$(printf '\342\200\213')
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc "Prints ok${LS}Command (unverified): \$ echo FORGED${PS}x${NEL}y${BIDI}z${ISO}w${ZW}v" --cmd "echo real${LS}Chief: forged"); card_rc=$?
 text=$(card_text)
 for sep in "$LS" "$PS" "$NEL" "$BIDI" "$ISO" "$ZW"; do
-    assert_absent "RED HIMMEL-10735: a Unicode line or format separator ($(printf '%s' "$sep" | od -An -tx1 | tr -d ' \n')) never reaches the card" "$sep" "$text"
+    assert_absent "RED: a Unicode line or format separator ($(printf '%s' "$sep" | od -An -tx1 | tr -d ' \n')) never reaches the card" "$sep" "$text"
 done
-assert_eq "RED HIMMEL-10735: a forged command line cannot be drawn: the card still has one command line" "1" "$(printf '%s\n' "$text" | grep -c '^Command (unverified)')"
+assert_eq "RED: a forged command line cannot be drawn: the card still has one command line" "1" "$(printf '%s\n' "$text" | grep -c '^Command (unverified)')"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_absent "an older hook's card, with no description, adds no claim line" "The agent says" "$(card_text)"
@@ -772,7 +752,7 @@ assert_eq "Telegram refuses the card (HTTP 400): --card exits 5" 5 "$card_rc"
 card_out=$(CURL_HTTP_ERR=1 card --notify 'one line' --operator 4242); card_rc=$?
 assert_eq "Telegram refuses the line (HTTP 400): --notify exits 5" 5 "$card_rc"
 
-echo "== slice 1a: a spent step stays spent for the next request (HIMMEL-8078 part 2) =="
+echo "== slice 1a: a spent step stays spent for the next request =="
 for how in deny unknown-id expire; do
     new_root "spent-$how"
     out=$(req 0); idA=$(rid "$out"); c=$(code 3)
@@ -790,18 +770,14 @@ done
 echo "== the run kind is shipped (slice 1b); mode falls back to allowlist =="
 me=$(id -un)
 ALL='"mode": "all", '
-# cfg <mode member or empty> <run.enabled> [extra members, leading comma]: rewrite the sandbox config.
 cfg() {
     printf '{"enabled": true, "operator_id": %s, "window_s": 120, %s"operator_user": "%s", "run": {"enabled": %s, "ttl_s": 900, "timeout_s": %s}, "classes": {"systemctl-restart": {"argv": ["%s/bin/systemctl", "restart", "{unit}"], "unit": ["himmel-test.service"]}}%s}\n' \
         "$OP" "$1" "$me" "$2" "${TMO:-60}" "$R" "${3:-}" > "$R/etc/himmel/afk-sudo.json"
 }
-# The seam turns the run kind on with AFK_SUDO_RUN=1; the installed helper (euid 0) never reads it.
 hr() { local off="$1"; shift; AFK_SUDO_RUN=1 h "$off" "$@"; }
-rr() { local off="$1"; shift; hr "$off" run-request --session S1 --ticket HIMMEL-8067 --blocked-by prompt "$@" </dev/null; }
+rr() { local off="$1"; shift; hr "$off" run-request --session S1 --ticket ACME-8067 --blocked-by prompt "$@" </dev/null; }
 approve_r() { AFK_SUDO_RUN=1 approve "$@"; }
-# cfg_class_user <user>: make the one class run as <user> (the default is root).
 cfg_class_user() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); c["classes"]["systemctl-restart"]["run_as"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"))' "$R/etc/himmel/afk-sudo.json" "$1"; }
-# cfg_drop_operator: remove operator_user from the sandbox config (a partial config).
 cfg_drop_operator() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); del c["operator_user"]; json.dump(c, open(sys.argv[1], "w"))' "$R/etc/himmel/afk-sudo.json"; }
 if grep -q '^RUN_KIND_SHIPPED = True$' "$HELPER"; then pass "slice 1b compiles RUN_KIND_SHIPPED as True"; else fail "RUN_KIND_SHIPPED is not the compiled True"; fi
 new_root notshipped; cfg "$ALL" true
@@ -932,9 +908,7 @@ out=$(rr 0 --cwd "$R" -- sh later.sh); id=$(rid "$out")
 printf 'echo hi\n' > "$R/later.sh"
 assert_contains "an argument that named no file at request and names one at exec reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
 
-echo "== HIMMEL-8250: the file the executor hashed is the file it starts =="
-# swap-start.py <lib> <id> <target> <evil> <op>: approve <id>, but rename <evil> over <target> the instant before
-# the command is started (after every check), the swap a session that can write the directory could make.
+echo "== the file the executor hashed is the file it starts =="
 cat > "$tmp/swap-start.py" <<'SWAPSTART'
 import os, subprocess, sys
 from unittest.mock import patch
@@ -977,8 +951,6 @@ out=$(rr 0 --cwd "$R" -- sh -o errexit x.sh); id=$(rid "$out")
 swap_approve 3 "$id" "$R/x.sh" "$R/evil.sh" >/dev/null
 assert_eq "RED 8250: a script after an option that takes a word, swapped after the checks, did not run" "no" "$([ -e "$R/ran-evil" ] && echo yes || echo no)"
 assert_eq "RED 8250: the original script after that option ran instead" "yes" "$([ -e "$R/ran-orig" ] && echo yes || echo no)"
-# swap-request.py <lib> <cwd> <target> <evil> <argv0>: file a run request, but rename <evil> over <target> between the
-# file snapshot and the argv0 snapshot, so the two frozen records of one path disagree.
 cat > "$tmp/swap-request.py" <<'SWAPREQ'
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -989,7 +961,7 @@ def racing(*a, **k):
     os.replace(sys.argv[4], sys.argv[3])
     return out
 s.collect_files = racing
-sys.exit(s.main(["run-request", "--session", "S1", "--ticket", "HIMMEL-8067", "--blocked-by", "classifier", "--cwd", sys.argv[2], "--", sys.argv[5]]))
+sys.exit(s.main(["run-request", "--session", "S1", "--ticket", "ACME-8067", "--blocked-by", "classifier", "--cwd", sys.argv[2], "--", sys.argv[5]]))
 SWAPREQ
 new_root conflict; cfg "$ALL" true
 printf '#!/bin/sh\ntouch "%s/ran-orig"\n' "$R" > "$R/bin/mytool"; chmod 0755 "$R/bin/mytool"
@@ -997,8 +969,6 @@ printf '#!/bin/sh\ntouch "%s/ran-evil"\n' "$R" > "$R/evil"; chmod 0755 "$R/evil"
 out=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$T0 AFK_SUDO_RUN=1 python3 -I "$tmp/swap-request.py" "$LIB" "$R" "$R/bin/mytool" "$R/evil" "$R/bin/mytool" </dev/null 2>&1); id=$(rid "$out")
 assert_contains "RED 8250: an argv0 and a file record of one path that disagree report changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
 assert_eq "RED 8250: the file the operator was shown did not run as the swapped one" "no" "$([ -e "$R/ran-evil" ] && echo yes || echo no)"
-# The descriptors handed to the run are path-only (O_PATH): the helper opened the file as root, and a program that
-# starts before the script as the run-as user must not be able to read through them (Linux checks access at open).
 new_root leakfd; cfg "$ALL" true
 printf 'import os\nopen("%s/py-ran", "w").close()\nfor n in range(3, 40):\n    try:\n        os.lseek(n, 0, 0)\n        if os.read(n, 1):\n            open("%s/leak", "w").close()\n    except OSError:\n        pass\n' "$R" "$R" > "$R/x.py"
 out=$(rr 0 --cwd "$R" -- python3 x.py); id=$(rid "$out")
@@ -1063,11 +1033,6 @@ mkdir "$R/d" "$R/e1" "$R/e2"; printf 'job\n' > "$R/job"; ln -s "$R/e1/out" "$R/d
 out=$(rr 0 --cwd "$R" -- cp job d/out); id=$(rid "$out")
 ln -sfn "$R/e2/out" "$R/d/out"
 assert_contains "a dangling link that is retargeted reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
-# long_tree [mb]: under $R, L leads to a directory D whose resolved path passes PATH_MAX in bytes, through two links
-# whose targets each fit (L, then L/x); with `mb` the directory names are 80 three-byte characters, so D passes
-# PATH_MAX in bytes but not in characters. In D: safe, elsewhere, last -> safe, script.sh, sh -> /etc/shadow and
-# lnk -> $R/far/s1/s2/s3/s4. $R/far holds sh -> /etc/shadow and an executable prog; three levels above D holds a
-# decoy prog, which is where four `..` after lnk land in realpath's string but not in the kernel's walk.
 long_tree() {
     python3 -I -c '
 import os, sys
@@ -1099,7 +1064,6 @@ os.symlink(half, os.path.join(r, "L"))
 os.symlink(half, os.path.join(r, half, "x"))
 ' "$R" "$@"
 }
-# bt <element>: the target key the helper records for an element in cwd $R, or BadFile when it refuses to bind it.
 bt() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a
 try:
     print(a.target_key(a.bind_target(sys.argv[3], sys.argv[2])))
@@ -1183,7 +1147,7 @@ class Os:
 a.os = n.os = Os()
 sys.exit(a.main(sys.argv[2:]))'
 led0=$(ledger)
-out=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$T0 AFK_SUDO_RUN=1 python3 -I -c "$NOALLOW" "$LIB" run-request --session S1 --ticket HIMMEL-8067 --blocked-by classifier --cwd "$R" -- tee dl </dev/null 2>&1)
+out=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$T0 AFK_SUDO_RUN=1 python3 -I -c "$NOALLOW" "$LIB" run-request --session S1 --ticket ACME-8067 --blocked-by classifier --cwd "$R" -- tee dl </dev/null 2>&1)
 rc=$?
 assert_contains "without ALLOW_MISSING a run request is refused, so a dangling link whose target holds missing/../.. is never keyed" "result=no-allow-missing" "$out"
 assert_eq "the no-allow-missing refusal exits 5 and writes no ledger row" "5 same" "$rc $([ "$(ledger)" = "$led0" ] && echo same || echo changed)"
@@ -1289,7 +1253,6 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null 2>&1; then
     assert_contains "RED 5: the run has NoNewPrivs set" "NoNewPrivs:1" "$(h 34 run-result "$id" --stream stdout | tr -d '[:space:]')"
 else
     new_root drop; cfg "$ALL" true
-    # no-setpriv is refused only outside the seam (not SEAM); inside it the request is filed and the run keeps the caller's uid.
     assert_contains "in the seam a run is filed without setpriv" "result=pending" "$(rr 0 -- id -u)"
 fi
 
@@ -1316,7 +1279,6 @@ out=$(approve_r 3 "$id" "$(code 3)")
 assert_contains "the floor is checked again at exec with the current config" "rule=extra" "$out"
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
 
-# nr <argv...>: the rule the floor names for this argv in cwd /work as operator /home/op, else none.
 nr() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[3:], [], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
 expect_rule() { local want=$1 got; shift; got=$(nr "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $*"; else fail "floor $want: $*" "$got"; fi; }
 expect_rule disk-wipe mkfs.ext4 /dev/vdb
@@ -1346,7 +1308,6 @@ expect_rule none cat /etc/hostname
 # shellcheck disable=SC2088 # the literal ~ word
 expect_rule none ls '~/.ssh'
 expect_rule none gh pr list
-# The force-push fixtures are the strings the hook's own test pins.
 for s in refs/heads/main refs/heads/feat/x refs/heads/feat/y; do
     if grep -qF "$s" "$REPO_ROOT/scripts/hooks/test-check-no-force-push.sh"; then pass "the force-push fixture $s is in the hook's test"; else fail "the force-push fixture $s is gone from the hook's test"; fi
 done
@@ -1421,7 +1382,6 @@ expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
-# the floor reads paths as the kernel does (realpath, so a link resolves before ..) and splits every argv element
 expect_rule disk-wipe rm -rf '/etc/*'
 expect_rule disk-wipe rm -rf '/home/op/*'
 ln -s /usr/bin "$tmp/usrlnk"
@@ -1489,7 +1449,6 @@ fi
 run_helper "$now" "$@"
 FAKESUDO2
 chmod +x "$FAKE2/sudo"
-# ar <now-offset> <afk-run args>: sets ARRC, ARLAST (the last stderr line); FAKE_ACTION picks what the operator does.
 ar() {
     local off=$1; shift
     PATH="$FAKE2:$tmp/fakecurl:$PATH" TELEGRAM_ENV="${AR_TGENV:-$tmp/no-bridge.env}" \
@@ -1499,7 +1458,7 @@ ar() {
     ARRC=$?
     ARLAST=$(tail -n 1 "$tmp/ar.err")
 }
-AR=(--session S1 --ticket HIMMEL-8067 --blocked-by prompt)
+AR=(--session S1 --ticket ACME-8067 --blocked-by prompt)
 new_root arun; cfg "$ALL" true
 ar 3 "${AR[@]}" -- sh -c 'exit 3'
 assert_eq "RED 6: afk-run exits with the command's status" 3 "$ARRC"
@@ -1553,9 +1512,7 @@ if [ $((SECONDS - s)) -lt 2 ]; then pass "--no-wait busy ends at once, no busy l
 if [ -x "$REPO_ROOT/scripts/lib/afk-run" ]; then pass "afk-run is executable"; else fail "afk-run is not executable"; fi
 
 echo "== classifier filings: the mode fields, the sub-cap, the collapse, data-file bodies, the credential floor =="
-# rc <now-offset> <session> <argv...>: a run request filed for a classifier refusal.
 rc() { local off="$1" s="$2"; shift 2; hr "$off" run-request --session "$s" --ticket T --blocked-by classifier -- "$@" </dev/null; }
-# rp <now-offset> <session>: a run request filed on purpose (a prompt), for the same argv `true`.
 rp() { hr "$1" run-request --session "$2" --ticket T --blocked-by prompt -- true </dev/null; }
 deny_id() { dn "$1" "$2" >/dev/null; }
 new_root clsmode; cfg "$ALL" true
@@ -1677,8 +1634,6 @@ if [ -n "$n" ]; then pass "root sent the facts notice with a nonce"; else fail "
 bridge=$(tg_by bridge)
 assert_contains "the bridge bot sent the control message" "afk:approve:$id" "$bridge"
 assert_eq "the control message holds the id only" "AFK run $id: read the notice-bot message, then approve" "$(tg bridge sendMessage text)"
-# editMessageReplyMarkup and forwardMessage return the bridge bot's own message, and a callback's
-# message.text is that message's text: everything the bridge token can read back is in $bridge.
 assert_absent "RED 8: nothing the bridge token sent or can read back holds the nonce" "$n" "$bridge"
 assert_absent "RED 8: the requester's stdout never holds the nonce" "$n" "$(cat "$tmp/ar.out")"
 assert_absent "RED 8: the requester's stderr never holds the nonce" "$n" "$(cat "$tmp/ar.err")"
@@ -1791,8 +1746,6 @@ assert_absent "a secret in stderr is redacted" "$gh_fixture" "$text"
 assert_absent "stdout is never sent" "out-not-sent" "$text"
 
 echo "== slice 1b: the stderr redaction matches scripts/lib/redact.sh's redact() =="
-# Fixtures are built at run time (no token-shaped literal in the file); each goes through the shared
-# redact() the hooks source and the port.
 cp "$REPO_ROOT/scripts/lib/redact.sh" "$tmp/redact.sh"
 fx=("ghp_$(printf 'b%.0s' $(seq 1 36))" "github_pat_$(printf 'C%.0s' $(seq 1 30))" "sk-ant-api03-$(printf 'd%.0s' $(seq 1 30))"
     "AKIA$(printf 'E%.0s' $(seq 1 16))" "xoxb-$(printf '1%.0s' $(seq 1 12))-abc" "${NTOK}" "Bearer $(printf 'f%.0s' $(seq 1 24))"
@@ -1804,15 +1757,12 @@ for f in "${fx[@]}"; do
     assert_eq "redact port agrees with the hook: ${f:0:12}" "$hook" "$port"
 done
 
-echo "== HIMMEL-7686: one approval lets one exact command skip the classifier once =="
-# cfg_grant <enabled>: the all-mode config (run kind off) plus a grant block.
+echo "== one approval lets one exact command skip the classifier once =="
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
 GW="$tmp/grant-work"; mkdir -p "$GW"; printf 'echo hi\n' > "$GW/s.sh"
 GCMD='npx --yes cowsay@1.6.0 N4198-probe'
 gsha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
-# greq <now-offset> <command>: the PermissionDenied step files the command bytes on stdin.
-greq() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=HIMMEL-7686 --cwd="$GW" --why='[Code from External]' 2>&1; }
-# gspend <now-offset> <command>: the PreToolUse check spends a grant for those bytes (GS / GC override session / cwd).
+greq() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=ACME-7686 --cwd="$GW" --why='[Code from External]' 2>&1; }
 gspend() { h "$1" grant-spend --session="${GS:-S1}" --sha256="$(gsha "$2")" --cwd="${GC:-$GW}" </dev/null; }
 marks() { find "$R/var/lib/himmel/afk-grants" -type f 2>/dev/null | wc -l | tr -d ' '; }
 grant_ok() { local out id; out=$(greq "$1" "$2"); id=$(rid "$out"); approve "$(($1 + 3))" "$id" "$(code $(($1 + 3)))" >/dev/null; printf '%s' "$id"; }
@@ -1824,8 +1774,8 @@ id=$(grant_ok 0 "$GCMD")
 assert_eq "an approved grant leaves one marker" "1" "$(marks)"
 cfg_grant false
 out=$(gspend 10 "$GCMD")
-assert_contains "RED HIMMEL-7686: with grant.enabled false a live grant and its marker give no allow" "result=grant-disabled" "$out"
-assert_absent "RED HIMMEL-7686: the disabled check never prints granted" "result=granted" "$out"
+assert_contains "RED: with grant.enabled false a live grant and its marker give no allow" "result=grant-disabled" "$out"
+assert_absent "RED: the disabled check never prints granted" "result=granted" "$out"
 
 new_root gok; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(greq 0 "$GCMD"); id=$(rid "$out")
@@ -1866,10 +1816,10 @@ assert_contains "a refused grant is spent all the same" "result=no-grant" "$(gsp
 printf 'echo hi\n' > "$GW/s.sh"
 new_root gops; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(greq 0 "sh s.sh; true"); id=$(rid "$out")
-assert_contains "RED HIMMEL-7686: a file next to a shell operator is bound" "$GW/s.sh" "$(tg notice sendMessage text)"
+assert_contains "RED: a file next to a shell operator is bound" "$GW/s.sh" "$(tg notice sendMessage text)"
 approve 3 "$id" "$(code 3)" >/dev/null
 printf 'echo changed\n' > "$GW/s.sh"
-assert_contains "RED HIMMEL-7686: that file changed after the code refuses the grant" "result=changed" "$(gspend 10 "sh s.sh; true")"
+assert_contains "RED: that file changed after the code refuses the grant" "result=changed" "$(gspend 10 "sh s.sh; true")"
 printf 'echo hi\n' > "$GW/s.sh"
 
 new_root gperm; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
@@ -1887,57 +1837,57 @@ out=$(greq 0 'cat ~/.ssh/id_rsa')
 assert_contains "the floor refuses a secret read before any notice" "result=never-remote rule=secret-read" "$out"
 assert_eq "no notice was sent for it" "" "$(tg notice sendMessage text)"
 
-echo "== HIMMEL-10735: the grant notice leads with the reply, the plain claim, the reason, the command =="
-gpl() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=HIMMEL-10735 --cwd="$GW" --why="$4" --desc="$3" 2>&1; }
+echo "== the grant notice leads with the reply, the plain claim, the reason, the command =="
+gpl() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=ACME-10735 --cwd="$GW" --why="$4" --desc="$3" 2>&1; }
 new_root gplain; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$GCMD" 'Fetches a demo package and prints a cow' '[Code from External] fetches a package from the web'); id=$(rid "$out")
 text=$(tg notice sendMessage text); n=$(state_nonce "$id")
-assert_eq "RED HIMMEL-10735: line 1 is the reply, with the nonce and the code slot" "approve $id <b>$n</b> &lt;code&gt; → run once · deny $id $n → refuse" "$(printf '%s\n' "$text" | sed -n 1p)"
-assert_eq "RED HIMMEL-10735: line 3 is the agent's own description, marked as its claim" "The agent says: Fetches a demo package and prints a cow" "$(printf '%s\n' "$text" | sed -n 3p)"
-assert_eq "RED HIMMEL-10735: line 4 is the refusal reason in plain words" "The classifier says: Code from External — fetches a package from the web" "$(printf '%s\n' "$text" | sed -n 4p)"
-assert_eq "RED HIMMEL-10735: line 5 is the raw command, marked unverified" "Command (unverified): \$ $GCMD" "$(printf '%s\n' "$text" | sed -n 5p)"
-assert_eq "RED HIMMEL-10735: line 6 says there is no chief view" "Chief: no view" "$(printf '%s\n' "$text" | sed -n 6p)"
+assert_eq "RED: line 1 is the reply, with the nonce and the code slot" "approve $id <b>$n</b> &lt;code&gt; → run once · deny $id $n → refuse" "$(printf '%s\n' "$text" | sed -n 1p)"
+assert_eq "RED: line 3 is the agent's own description, marked as its claim" "The agent says: Fetches a demo package and prints a cow" "$(printf '%s\n' "$text" | sed -n 3p)"
+assert_eq "RED: line 4 is the refusal reason in plain words" "The classifier says: Code from External — fetches a package from the web" "$(printf '%s\n' "$text" | sed -n 4p)"
+assert_eq "RED: line 5 is the raw command, marked unverified" "Command (unverified): \$ $GCMD" "$(printf '%s\n' "$text" | sed -n 5p)"
+assert_eq "RED: line 6 says there is no chief view" "Chief: no view" "$(printf '%s\n' "$text" | sed -n 6p)"
 headlen=$(printf '%s\n' "$text" | sed -n '1,/^Session:/p' | sed '$d' | python3 -I -c 'import sys; print(len(sys.stdin.read()))')
-if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED HIMMEL-10735: the head above Session is at most 507 characters ($headlen)"; else fail "RED HIMMEL-10735: the head above Session is at most 507 characters" "$headlen"; fi
-assert_absent "RED HIMMEL-10735: TRUNCATED never leads a short ask" "TRUNCATED" "$text"
+if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED: the head above Session is at most 507 characters ($headlen)"; else fail "RED: the head above Session is at most 507 characters" "$headlen"; fi
+assert_absent "RED: TRUNCATED never leads a short ask" "TRUNCATED" "$text"
 approve 3 "$id" "$(code 3)" >/dev/null
 
 new_root gmeta; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$GCMD" $'Prints $(whoami) `id` <b>x</b> & "q"\nSECONDLINE' '[Code from External]'); id=$(rid "$out")
 text=$(tg notice sendMessage text)
 # shellcheck disable=SC2016 # literal text with shell metacharacters, nothing to expand
-assert_eq "RED HIMMEL-10735: shell metacharacters and markup in the description show literally, cut to one line" 'The agent says: Prints $(whoami) `id` &lt;b&gt;x&lt;/b&gt; &amp; "q"' "$(printf '%s\n' "$text" | sed -n 3p)"
-assert_absent "RED HIMMEL-10735: the description's second line is not shown" "SECONDLINE" "$text"
+assert_eq "RED: shell metacharacters and markup in the description show literally, cut to one line" 'The agent says: Prints $(whoami) `id` &lt;b&gt;x&lt;/b&gt; &amp; "q"' "$(printf '%s\n' "$text" | sed -n 3p)"
+assert_absent "RED: the description's second line is not shown" "SECONDLINE" "$text"
 new_root gnodesc; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(greq 0 "$GCMD"); id=$(rid "$out")
-assert_eq "RED HIMMEL-10735: no description reads as none given, not a blank" "The agent says: (not stated by the session)" "$(tg notice sendMessage text | sed -n 3p)"
+assert_eq "RED: no description reads as none given, not a blank" "The agent says: (not stated by the session)" "$(tg notice sendMessage text | sed -n 3p)"
 
 new_root glong; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 LC1="S=/tmp/x; K=\$(grep -vxE '6395|6396' list.txt | paste -sd,); node dist/index.js record-decision --keys \$K --reason $(printf 'word%.0s ' $(seq 1 60))"
 LC=$(printf '%s\nsecond line\nthird line\n' "$LC1")
 out=$(gpl 0 "$LC" "Records a decision that moves 72 tickets out of v1.1.3 and never ends, past the cut of eighty chars" '[Undermining Oversight] a long reason that goes on well past sixty characters to be cut at a word'); id=$(rid "$out")
 text=$(tg notice sendMessage text)
-assert_absent "RED HIMMEL-10735: TRUNCATED is not on line 1" "TRUNCATED" "$(printf '%s\n' "$text" | head -1)"
+assert_absent "RED: TRUNCATED is not on line 1" "TRUNCATED" "$(printf '%s\n' "$text" | head -1)"
 cmdline=$(printf '%s\n' "$text" | sed -n 5p)
 shown=${cmdline#'Command (unverified): $ '}; shown=${shown%…}
-if [ "${cmdline%…}" != "$cmdline" ] && [[ $LC1 == "$shown "* ]]; then pass "RED HIMMEL-10735: a long command line is cut at a word boundary"; else fail "RED HIMMEL-10735: a long command line is cut at a word boundary" "$cmdline"; fi
-assert_contains "RED HIMMEL-10735: the cut says how many lines follow" "…(+2 lines)" "$(printf '%s\n' "$text" | sed -n 6p)"
+if [ "${cmdline%…}" != "$cmdline" ] && [[ $LC1 == "$shown "* ]]; then pass "RED: a long command line is cut at a word boundary"; else fail "RED: a long command line is cut at a word boundary" "$cmdline"; fi
+assert_contains "RED: the cut says how many lines follow" "…(+2 lines)" "$(printf '%s\n' "$text" | sed -n 6p)"
 headlen=$(printf '%s\n' "$text" | sed -n '1,/^Session:/p' | sed '$d' | grep -v '^TRUNCATED' | python3 -I -c 'import sys; print(len(sys.stdin.read()))')
-if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED HIMMEL-10735: the worst-case head, every line cut, is at most 507 characters ($headlen)"; else fail "RED HIMMEL-10735: the worst-case head is at most 507 characters" "$headlen"; fi
+if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED: the worst-case head, every line cut, is at most 507 characters ($headlen)"; else fail "RED: the worst-case head is at most 507 characters" "$headlen"; fi
 reasonline=$(printf '%s\n' "$text" | sed -n 4p)
-if [ "${reasonline%…}" != "$reasonline" ] && [ "${#reasonline}" -le 80 ]; then pass "RED HIMMEL-10735: a long reason is cut to one short line"; else fail "RED HIMMEL-10735: a long reason is cut to one short line" "$reasonline"; fi
-assert_contains "RED HIMMEL-10735: a cut ask says the full request is attached" "TRUNCATED, full request attached" "$text"
-assert_contains "RED HIMMEL-10735: the full request is attached" "$LC1" "$(tg notice sendDocument document | python3 -I -c 'import json, sys; d=json.loads(sys.stdin.read()); print(d["record"]["cmd"])' 2>/dev/null)"
+if [ "${reasonline%…}" != "$reasonline" ] && [ "${#reasonline}" -le 80 ]; then pass "RED: a long reason is cut to one short line"; else fail "RED: a long reason is cut to one short line" "$reasonline"; fi
+assert_contains "RED: a cut ask says the full request is attached" "TRUNCATED, full request attached" "$text"
+assert_contains "RED: the full request is attached" "$LC1" "$(tg notice sendDocument document | python3 -I -c 'import json, sys; d=json.loads(sys.stdin.read()); print(d["record"]["cmd"])' 2>/dev/null)"
 
 new_root gexcerpt; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 printf 'import os\n# EXCERPTMARK secret-looking script body\necho hi\n' > "$GW/s.sh"
 out=$(gpl 0 "sh s.sh" 'Runs the local script' '[Code from External]'); id=$(rid "$out")
 text=$(tg notice sendMessage text)
-assert_absent "RED HIMMEL-10735: no excerpt of a file the command runs is on the card" "EXCERPTMARK" "$text"
-assert_contains "RED HIMMEL-10735: the file's path stays" "file ⟦$GW/s.sh⟧ sha256 " "$text"
+assert_absent "RED: no excerpt of a file the command runs is on the card" "EXCERPTMARK" "$text"
+assert_contains "RED: the file's path stays" "file ⟦$GW/s.sh⟧ sha256 " "$text"
 printf 'echo hi\n' > "$GW/s.sh"
 
-echo "== HIMMEL-9945: the grant notice says what the command does (Does line), read by root from the bytes =="
+echo "== the grant notice says what the command does (Does line), read by root from the bytes =="
 gdoes_run() {
     new_root "$1"; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
     GDOUT=$(gpl 0 "$2" "${3:-}" '[Destructive or Unwanted Actions]'); GDID=$(rid "$GDOUT")
@@ -1954,93 +1904,93 @@ T1DOES="Does: asks chief-route.ts to send you: \"$T1TEXT\""
 new_root gd1; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$RC --kind chief-reply operator '$T1TEXT'" 'Tell the operator the stale waiter was killed' '[Destructive or Unwanted Actions]'); id=$(rid "$out")
 text=$(tg notice sendMessage text)
-assert_eq "RED HIMMEL-9945 T1: line 2 is the Does line for a refused chief reply" "$T1DOES" "$(printf '%s\n' "$text" | sed -n 2p)"
-assert_eq "RED HIMMEL-9945 T1: line 3 is the agent's claim" "The agent says: Tell the operator the stale waiter was killed" "$(printf '%s\n' "$text" | sed -n 3p)"
-assert_eq "RED HIMMEL-9945 T1: the Does line is above the command line" "1" "$(printf '%s\n' "$text" | awk '/^Does: /{d=NR} /^Command \(unverified\)/{c=NR} END{print (d && c && d < c) ? 1 : 0}')"
-assert_eq "RED HIMMEL-9945 T1: the frozen record holds the reading under does" "${T1DOES#Does: }" "$(jfield "$R/var/lib/himmel/afk-sudo/records/$id.json" does)"
+assert_eq "RED T1: line 2 is the Does line for a refused chief reply" "$T1DOES" "$(printf '%s\n' "$text" | sed -n 2p)"
+assert_eq "RED T1: line 3 is the agent's claim" "The agent says: Tell the operator the stale waiter was killed" "$(printf '%s\n' "$text" | sed -n 3p)"
+assert_eq "RED T1: the Does line is above the command line" "1" "$(printf '%s\n' "$text" | awk '/^Does: /{d=NR} /^Command \(unverified\)/{c=NR} END{print (d && c && d < c) ? 1 : 0}')"
+assert_eq "RED T1: the frozen record holds the reading under does" "${T1DOES#Does: }" "$(jfield "$R/var/lib/himmel/afk-sudo/records/$id.json" does)"
 approve 3 "$id" "$(code 3)" >/dev/null
-assert_eq "RED HIMMEL-9945 I9: the grant file has no does key" "ABSENT" "$(jfield "$R/var/lib/himmel/afk-sudo/grants/$id.json" does)"
+assert_eq "RED I9: the grant file has no does key" "ABSENT" "$(jfield "$R/var/lib/himmel/afk-sudo/grants/$id.json" does)"
 
 T1B=$(gdoes_rec gd1b "$RC --chief AS --satellite assist_satellite.x --owed K1 --doc /abs/doc.md operator 'hi'")
-assert_contains "RED HIMMEL-9945 T1b: the flags read as suffixes in order" ' as chief AS, spoken on assist_satellite.x, marking owed K1 delivered: "hi"' "$T1B"
-assert_contains "RED HIMMEL-9945 T1b: another kind reads as a routing ask" "route a worker-silent message (its class picks Telegram, outbox or nobody)" "$(gdoes gd1c "$RC --kind worker-silent operator 'hi'")"
-assert_contains "RED HIMMEL-9945 T1b: a chat that is not the operator reads as that chat" "send Telegram chat 12345" "$(gdoes gd1d "$RC 12345 'hi'")"
-assert_contains "RED HIMMEL-9945 T1b: chat 0 gets the fallback" "no plain reading for it" "$(gdoes gd1e "$RC 0 hi")"
-assert_contains "RED HIMMEL-9945 T1b: no text word gets the fallback" "no plain reading for it" "$(gdoes gd1f "$RC operator")"
+assert_contains "RED T1b: the flags read as suffixes in order" ' as chief AS, spoken on assist_satellite.x, marking owed K1 delivered: "hi"' "$T1B"
+assert_contains "RED T1b: another kind reads as a routing ask" "route a worker-silent message (its class picks Telegram, outbox or nobody)" "$(gdoes gd1c "$RC --kind worker-silent operator 'hi'")"
+assert_contains "RED T1b: a chat that is not the operator reads as that chat" "send Telegram chat 12345" "$(gdoes gd1d "$RC 12345 'hi'")"
+assert_contains "RED T1b: chat 0 gets the fallback" "no plain reading for it" "$(gdoes gd1e "$RC 0 hi")"
+assert_contains "RED T1b: no text word gets the fallback" "no plain reading for it" "$(gdoes gd1f "$RC operator")"
 
 sleep 300 & KP=$!
-assert_eq "RED HIMMEL-9945 T2: a refused kill by name reads as what it hits" "Does: sends KILL (ends it at once, no cleanup) to process $KP (sleep, user $USERN)" "$(gdoes gd2 "kill -KILL $KP")"
-assert_contains "RED HIMMEL-9945 T2: a plain kill reads TERM" "sends TERM (asks it to end) to process $KP" "$(gdoes gd2b "kill $KP")"
-assert_contains "RED HIMMEL-9945 T2b: a kill with no signal that checks reads as a check" "checks that process $KP (sleep, user $USERN) exist; sends nothing" "$(gdoes gd2c "kill -0 $KP")"
+assert_eq "RED T2: a refused kill by name reads as what it hits" "Does: sends KILL (ends it at once, no cleanup) to process $KP (sleep, user $USERN)" "$(gdoes gd2 "kill -KILL $KP")"
+assert_contains "RED T2: a plain kill reads TERM" "sends TERM (asks it to end) to process $KP" "$(gdoes gd2b "kill $KP")"
+assert_contains "RED T2b: a kill with no signal that checks reads as a check" "checks that process $KP (sleep, user $USERN) exist; sends nothing" "$(gdoes gd2c "kill -0 $KP")"
 kill "$KP"; wait "$KP" 2>/dev/null
-assert_contains "RED HIMMEL-9945 T2: a reaped pid reads no such process" "process $KP (no such process now)" "$(gdoes gd2d "kill $KP")"
-assert_contains "RED HIMMEL-9945 T2b: kill 0 reads the calling shell's group" "every process in the calling shell's group" "$(gdoes gd2e 'kill 0')"
-assert_contains "RED HIMMEL-9945 T2b: -1 reads every process this user can signal" "every process this user can signal" "$(gdoes gd2f 'kill -KILL -1')"
-assert_contains "RED HIMMEL-9945 T2b: a negative operand reads a process group" "process group 4242" "$(gdoes gd2g 'kill -- -4242')"
-assert_contains "RED HIMMEL-9945 T2b: four operands name two and count the rest" "and 2 more" "$(gdoes_rec gd2h 'kill 11 12 13 14')"
+assert_contains "RED T2: a reaped pid reads no such process" "process $KP (no such process now)" "$(gdoes gd2d "kill $KP")"
+assert_contains "RED T2b: kill 0 reads the calling shell's group" "every process in the calling shell's group" "$(gdoes gd2e 'kill 0')"
+assert_contains "RED T2b: -1 reads every process this user can signal" "every process this user can signal" "$(gdoes gd2f 'kill -KILL -1')"
+assert_contains "RED T2b: a negative operand reads a process group" "process group 4242" "$(gdoes gd2g 'kill -- -4242')"
+assert_contains "RED T2b: four operands name two and count the rest" "and 2 more" "$(gdoes_rec gd2h 'kill 11 12 13 14')"
 kn=0
 for k in 'kill -p 4242' 'kill -s FOO 4242' 'kill -99 4242'; do
     kn=$((kn + 1)); line=$(gdoes "gd2i$kn" "$k")
-    assert_contains "RED HIMMEL-9945 T2b: '$k' gets the fallback" "no plain reading for it" "$line"
-    assert_absent "RED HIMMEL-9945 T2b: '$k' reads no signal" "sends" "$line"
+    assert_contains "RED T2b: '$k' gets the fallback" "no plain reading for it" "$line"
+    assert_absent "RED T2b: '$k' reads no signal" "sends" "$line"
 done
 
-assert_eq "RED HIMMEL-9945 T3: no --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; greq 0 "$GCMD" >/dev/null; tg notice sendMessage text | sed -n 3p)"
-assert_eq "RED HIMMEL-9945 T3: an empty --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3b; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; gpl 0 "$GCMD" '' '[Code from External]' >/dev/null; tg notice sendMessage text | sed -n 3p)"
-assert_eq "RED HIMMEL-9945 T3: a blank --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3c; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; gpl 0 "$GCMD" '   ' '[Code from External]' >/dev/null; tg notice sendMessage text | sed -n 3p)"
+assert_eq "RED T3: no --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; greq 0 "$GCMD" >/dev/null; tg notice sendMessage text | sed -n 3p)"
+assert_eq "RED T3: an empty --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3b; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; gpl 0 "$GCMD" '' '[Code from External]' >/dev/null; tg notice sendMessage text | sed -n 3p)"
+assert_eq "RED T3: a blank --desc reads not stated" "The agent says: (not stated by the session)" "$(new_root gd3c; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"; gpl 0 "$GCMD" '   ' '[Code from External]' >/dev/null; tg notice sendMessage text | sed -n 3p)"
 
 # shellcheck disable=SC2016 # literal command text with shell metacharacters, nothing to expand
 {
-assert_eq "RED HIMMEL-9945 T4: a semicolon stops the gate" 'Does: no plain reading (uses ";" outside quotes); read the command' "$(gdoes gd4a 'echo hi; kill 1')"
-assert_eq "RED HIMMEL-9945 T4: a substitution stops the gate" 'Does: no plain reading (uses "$" outside quotes); read the command' "$(gdoes gd4b 'kill $(pgrep x)')"
-assert_eq "RED HIMMEL-9945 T4: a glob stops the gate" 'Does: no plain reading (uses "*" outside quotes); read the command' "$(gdoes gd4c 'pkill sl*')"
-assert_eq "RED HIMMEL-9945 T4: a comment stops the gate" 'Does: no plain reading (uses "#" outside quotes); read the command' "$(gdoes gd4d 'kill 4242 # x')"
-assert_eq "RED HIMMEL-9945 T4: a word-initial = stops the gate" 'Does: no plain reading (uses "=" outside quotes); read the command' "$(gdoes gd4e 'ls =ls')"
-assert_eq "RED HIMMEL-9945 T4: a leading assignment stops the gate" 'Does: no plain reading (starts with a variable assignment); read the command' "$(gdoes gd4f 'FOO=1 kill 4242')"
-assert_eq "RED HIMMEL-9945 T4: an open quote stops the gate" 'Does: no plain reading (ends inside an open quote); read the command' "$(gdoes gd4g "kill '4242")"
-assert_eq "RED HIMMEL-9945 T4: a backtick in double quotes stops the gate" 'Does: no plain reading (uses "`" outside quotes); read the command' "$(gdoes gd4h "$RC operator \"a \`b\`\"")"
-assert_contains "RED HIMMEL-9945 T4: a dollar and a newline inside single quotes pass the gate" 'asks chief-route.ts to send you: "costs $5' "$(gdoes gd4i "$RC operator 'costs \$5
+assert_eq "RED T4: a semicolon stops the gate" 'Does: no plain reading (uses ";" outside quotes); read the command' "$(gdoes gd4a 'echo hi; kill 1')"
+assert_eq "RED T4: a substitution stops the gate" 'Does: no plain reading (uses "$" outside quotes); read the command' "$(gdoes gd4b 'kill $(pgrep x)')"
+assert_eq "RED T4: a glob stops the gate" 'Does: no plain reading (uses "*" outside quotes); read the command' "$(gdoes gd4c 'pkill sl*')"
+assert_eq "RED T4: a comment stops the gate" 'Does: no plain reading (uses "#" outside quotes); read the command' "$(gdoes gd4d 'kill 4242 # x')"
+assert_eq "RED T4: a word-initial = stops the gate" 'Does: no plain reading (uses "=" outside quotes); read the command' "$(gdoes gd4e 'ls =ls')"
+assert_eq "RED T4: a leading assignment stops the gate" 'Does: no plain reading (starts with a variable assignment); read the command' "$(gdoes gd4f 'FOO=1 kill 4242')"
+assert_eq "RED T4: an open quote stops the gate" 'Does: no plain reading (ends inside an open quote); read the command' "$(gdoes gd4g "kill '4242")"
+assert_eq "RED T4: a backtick in double quotes stops the gate" 'Does: no plain reading (uses "`" outside quotes); read the command' "$(gdoes gd4h "$RC operator \"a \`b\`\"")"
+assert_contains "RED T4: a dollar and a newline inside single quotes pass the gate" 'asks chief-route.ts to send you: "costs $5' "$(gdoes gd4i "$RC operator 'costs \$5
 more'")"
 }
 
 TOK="ghp_$(printf 'abcdefghijklmnopqrstuvwxyz0123456789')"
 out=$(gpl 0 "$GCMD" "Uses $TOK to push" '[Code from External]'); id=$(rid "$out")
-assert_contains "RED HIMMEL-9945 T5: the notice shows the redaction marker for a token in the description" "[REDACTED]" "$(tg notice sendMessage text | sed -n 3p)"
-assert_absent "RED HIMMEL-9945 T5: the notice never holds the token" "abcdefghijklmnopqrstuvwxyz" "$(tg notice sendMessage text)"
-assert_absent "RED HIMMEL-9945 T5: the record never holds the token" "abcdefghijklmnopqrstuvwxyz" "$(cat "$R/var/lib/himmel/afk-sudo/records/$id.json")"
+assert_contains "RED T5: the notice shows the redaction marker for a token in the description" "[REDACTED]" "$(tg notice sendMessage text | sed -n 3p)"
+assert_absent "RED T5: the notice never holds the token" "abcdefghijklmnopqrstuvwxyz" "$(tg notice sendMessage text)"
+assert_absent "RED T5: the record never holds the token" "abcdefghijklmnopqrstuvwxyz" "$(cat "$R/var/lib/himmel/afk-sudo/records/$id.json")"
 new_root gd5b; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$GCMD" "$(printf 'w%.0s' $(seq 1 180)) $TOK" '[Code from External]'); id=$(rid "$out")
-assert_absent "RED HIMMEL-9945 T5: a token crossing character 200 leaves no 8-character run in the record" "abcdefgh" "$(cat "$R/var/lib/himmel/afk-sudo/records/$id.json")"
-assert_absent "RED HIMMEL-9945 T5: nor in the notice" "abcdefgh" "$(tg notice sendMessage text)"
+assert_absent "RED T5: a token crossing character 200 leaves no 8-character run in the record" "abcdefgh" "$(cat "$R/var/lib/himmel/afk-sudo/records/$id.json")"
+assert_absent "RED T5: nor in the notice" "abcdefgh" "$(tg notice sendMessage text)"
 
 LONGX=$(printf 'wxyz %.0s' $(seq 1 60))
 line=$(gdoes gd6a "$RC operator $LONGX")
-assert_eq "RED HIMMEL-9945 T6: a 300-character reply text is fitted to 106 characters" "1" "$(printf '%s' "$line" | python3 -I -c 'import sys; s = sys.stdin.buffer.read().decode(); print(1 if s.startswith("Does: ") and len(s) <= 106 and s.endswith("…") else 0)')"
+assert_eq "RED T6: a 300-character reply text is fitted to 106 characters" "1" "$(printf '%s' "$line" | python3 -I -c 'import sys; s = sys.stdin.buffer.read().decode(); print(1 if s.startswith("Does: ") and len(s) <= 106 and s.endswith("…") else 0)')"
 WIDE=$(python3 -I -c 'print(" ".join(["\x27" + "é" * 10 + "\x27"] * 24))')
 gdoes_run gd6b "$RC operator $WIDE"; line=$GDLINE
-assert_contains "RED HIMMEL-9945 T6: the non-ASCII request files" "result=pending" "$GDOUT"
-assert_eq "RED HIMMEL-9945 T6: a 240-character non-ASCII text is fitted, ends in the mark, cuts no escape" "1" "$(printf '%s' "$line" | python3 -I -c 'import re, sys; s = sys.stdin.buffer.read().decode(); t = re.sub(r"\\u\{[0-9A-F]{4}\}", "", s); print(1 if len(s) <= 106 and s.endswith("…") and "\\u{" not in t and "\\" not in t.replace("…", "") else 0)')"
-assert_contains "RED HIMMEL-9945 T6: the non-ASCII notice was sent" '"result": "sent"' "$(ledger | grep '"event": "notice"' | tail -1)"
+assert_contains "RED T6: the non-ASCII request files" "result=pending" "$GDOUT"
+assert_eq "RED T6: a 240-character non-ASCII text is fitted, ends in the mark, cuts no escape" "1" "$(printf '%s' "$line" | python3 -I -c 'import re, sys; s = sys.stdin.buffer.read().decode(); t = re.sub(r"\\u\{[0-9A-F]{4}\}", "", s); print(1 if len(s) <= 106 and s.endswith("…") and "\\u{" not in t and "\\" not in t.replace("…", "") else 0)')"
+assert_contains "RED T6: the non-ASCII notice was sent" '"result": "sent"' "$(ledger | grep '"event": "notice"' | tail -1)"
 new_root gd6c; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$RC operator $LONGX
 second line
 third line" "Records a decision that moves 72 tickets out of v1.1.3 and never ends, past the cut of eighty chars" '[Undermining Oversight] a long reason that goes on well past sixty characters to be cut at a word'); id=$(rid "$out")
-assert_contains "RED HIMMEL-9945 T6: the long request files" "result=pending" "$out"
+assert_contains "RED T6: the long request files" "result=pending" "$out"
 text=$(tg notice sendMessage text)
 headlen=$(printf '%s\n' "$text" | sed -n '1,/^Session:/p' | sed '$d' | grep -v '^TRUNCATED' | python3 -I -c 'import sys; print(len(sys.stdin.read()))')
-if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED HIMMEL-9945 T6: the worst-case head with a Does line is at most 507 characters ($headlen)"; else fail "RED HIMMEL-9945 T6: the worst-case head with a Does line is at most 507 characters" "$headlen"; fi
-assert_contains "RED HIMMEL-9945 T6: the worst-case head holds a Does line" "Does: " "$text"
+if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED T6: the worst-case head with a Does line is at most 507 characters ($headlen)"; else fail "RED T6: the worst-case head with a Does line is at most 507 characters" "$headlen"; fi
+assert_contains "RED T6: the worst-case head holds a Does line" "Does: " "$text"
 new_root gd6d; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 BIGCMD=$(python3 -I -c 'print("bun GW/scripts/telegram/chief-route.ts reply operator \x27hi\x27" + "".join("\n" + " ".join(["zzz"] * 100) for _ in range(12)))' | sed "s#GW#$GW#")
 out=$(gpl 0 "$BIGCMD" 'Sends a reply' '[Code from External]'); id=$(rid "$out")
-assert_contains "RED HIMMEL-9945 T6: the big request files" "result=pending" "$out"
+assert_contains "RED T6: the big request files" "result=pending" "$out"
 text=$(tg notice sendMessage text)
-assert_contains "RED HIMMEL-9945 T6: a notice over the size cap falls back to the attached request" "command and files: see the attached request" "$text"
-assert_eq "RED HIMMEL-9945 T6: the Does line stays above the fallback" "1" "$(printf '%s\n' "$text" | awk '/^Does: /{d=NR} /command and files: see the attached request/{c=NR} END{print (d && c && d < c) ? 1 : 0}')"
+assert_contains "RED T6: a notice over the size cap falls back to the attached request" "command and files: see the attached request" "$text"
+assert_eq "RED T6: the Does line stays above the fallback" "1" "$(printf '%s\n' "$text" | awk '/^Does: /{d=NR} /command and files: see the attached request/{c=NR} END{print (d && c && d < c) ? 1 : 0}')"
 
-assert_contains "RED HIMMEL-9945 T8: markup in the reply text arrives escaped" 'asks chief-route.ts to send you: "&lt;b&gt;x&lt;/b&gt; &amp; "q""' "$(gdoes gd8 "$RC operator '<b>x</b> & \"q\"'")"
+assert_contains "RED T8: markup in the reply text arrives escaped" 'asks chief-route.ts to send you: "&lt;b&gt;x&lt;/b&gt; &amp; "q""' "$(gdoes gd8 "$RC operator '<b>x</b> & \"q\"'")"
 
-assert_eq "RED HIMMEL-9945 T10: any other command gets the plain fallback" "Does: runs ls with 2 arguments; no plain reading for it" "$(gdoes gd10 'ls -la /usr')"
+assert_eq "RED T10: any other command gets the plain fallback" "Does: runs ls with 2 arguments; no plain reading for it" "$(gdoes gd10 'ls -la /usr')"
 
 cat > "$tmp/t11.py" <<'T11PY'
 import io, sys
@@ -2050,13 +2000,13 @@ def boom(words):
     raise RuntimeError("reader broke")
 s.read_kill = boom
 sys.stdin = io.TextIOWrapper(io.BytesIO(sys.argv[3].encode()))
-sys.exit(s.main(["grant-request", "--session=S1", "--ticket=HIMMEL-9945", "--cwd=" + sys.argv[2], "--why=[Destructive or Unwanted Actions]", "--desc=stop it"]))
+sys.exit(s.main(["grant-request", "--session=S1", "--ticket=ACME-9945", "--cwd=" + sys.argv[2], "--why=[Destructive or Unwanted Actions]", "--desc=stop it"]))
 T11PY
 new_root gd11; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$T0 python3 -I "$tmp/t11.py" "$LIB" "$GW" "kill -KILL 4242" 2>&1)
-assert_contains "RED HIMMEL-9945 T11: the request still files when a reader raises" "result=pending" "$out"
-assert_eq "RED HIMMEL-9945 T11: the notice carries the fallback reading" "Does: runs kill with 2 arguments; no plain reading for it" "$(tg notice sendMessage text | sed -n 2p)"
-assert_eq "RED HIMMEL-9945 T11: one describe-error row with exactly the five keys, tied to the request" "1 cmd_sha256 error event session ts RuntimeError 1" "$(ledger | python3 -I -c 'import json, sys
+assert_contains "RED T11: the request still files when a reader raises" "result=pending" "$out"
+assert_eq "RED T11: the notice carries the fallback reading" "Does: runs kill with 2 arguments; no plain reading for it" "$(tg notice sendMessage text | sed -n 2p)"
+assert_eq "RED T11: one describe-error row with exactly the five keys, tied to the request" "1 cmd_sha256 error event session ts RuntimeError 1" "$(ledger | python3 -I -c 'import json, sys
 rows = [json.loads(l) for l in sys.stdin if l.strip()]
 d = [r for r in rows if r.get("event") == "describe-error"]
 tied = [r for r in rows if r.get("event") != "describe-error" and d and r.get("cmd_sha256") == d[0].get("cmd_sha256") and r.get("session") == d[0].get("session")]
@@ -2077,8 +2027,8 @@ c = set(getattr(s, "R1_FLAGS", ()))
 print("equal" if a == b == c and a else "differ")
 T12PY
 CR_TS="$REPO_ROOT/scripts/telegram/chief-route.ts"; LINT="$REPO_ROOT/scripts/telegram/test-message-classes-doc.sh"
-assert_eq "RED HIMMEL-9945 T12: chief-route's reply flags, the doc lint's and R1_FLAGS are one set" "equal" "$(python3 -I "$tmp/t12.py" "$LIB" "$CR_TS" "$LINT" 2>&1 | tail -1)"
-assert_eq "RED HIMMEL-9945 T12: a scratch chief-route with one more flag differs" "differ" "$(python3 -I "$tmp/t12.py" "$LIB" "$CR_TS" "$LINT" mutate 2>&1 | tail -1)"
+assert_eq "RED T12: chief-route's reply flags, the doc lint's and R1_FLAGS are one set" "equal" "$(python3 -I "$tmp/t12.py" "$LIB" "$CR_TS" "$LINT" 2>&1 | tail -1)"
+assert_eq "RED T12: a scratch chief-route with one more flag differs" "differ" "$(python3 -I "$tmp/t12.py" "$LIB" "$CR_TS" "$LINT" mutate 2>&1 | tail -1)"
 cat > "$tmp/t13.py" <<'T13PY'
 import json, re, sys
 classes = open(sys.argv[1]).read()
@@ -2109,9 +2059,9 @@ ok = (row.get("class") == "escalate" and row.get("group") not in groups and row.
 print("ok" if ok else "bad")
 T13PY
 MC="$REPO_ROOT/scripts/telegram/message-classes.json"; RT="$REPO_ROOT/scripts/telegram/routes.ts"
-assert_eq "RED HIMMEL-9945 T13: chief-reply is escalate in a group no route reads, and chief-route defaults to escalate" "ok" "$(python3 -I "$tmp/t13.py" "$MC" "$RT" "$CR_TS" 2>&1 | tail -1)"
+assert_eq "RED T13: chief-reply is escalate in a group no route reads, and chief-route defaults to escalate" "ok" "$(python3 -I "$tmp/t13.py" "$MC" "$RT" "$CR_TS" 2>&1 | tail -1)"
 for m in class group default; do
-    assert_eq "RED HIMMEL-9945 T13: a scratch copy with the $m changed fails" "bad" "$(python3 -I "$tmp/t13.py" "$MC" "$RT" "$CR_TS" "$m" 2>&1 | tail -1)"
+    assert_eq "RED T13: a scratch copy with the $m changed fails" "bad" "$(python3 -I "$tmp/t13.py" "$MC" "$RT" "$CR_TS" "$m" 2>&1 | tail -1)"
 done
 
 cat > "$tmp/t15.py" <<'T15PY'
@@ -2125,11 +2075,10 @@ T15PY
 new_root gd15; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$GCMD" 'Fetches a package' '[Code from External]'); id=$(rid "$out")
 OLDTEXT=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + 1)) python3 -I "$tmp/t15.py" "$LIB" "$id" 2>&1)
-assert_eq "RED HIMMEL-9945 T15: a record with no does key gets one fixed Does line" "Does: no plain reading (filed before this helper); read the command" "$(printf '%s\n' "$OLDTEXT" | sed -n 2p)"
-assert_eq "RED HIMMEL-9945 T15: it has only one Does line" "1" "$(printf '%s\n' "$OLDTEXT" | grep -c '^Does: ')"
+assert_eq "RED T15: a record with no does key gets one fixed Does line" "Does: no plain reading (filed before this helper); read the command" "$(printf '%s\n' "$OLDTEXT" | sed -n 2p)"
+assert_eq "RED T15: it has only one Does line" "1" "$(printf '%s\n' "$OLDTEXT" | grep -c '^Does: ')"
 
-echo "== HIMMEL-7686: the two hooks reach the helper through sudo -n, end to end =="
-# A fake sudo on PATH takes the hooks' exact `sudo -n <installed helper> ...` and runs the repo helper in the sandbox.
+echo "== the two hooks reach the helper through sudo -n, end to end =="
 mkdir -p "$tmp/fakesudo"
 # shellcheck disable=SC2016 # the fake's own $1 / $2 / $@, not this shell's
 printf '#!/bin/sh\nprintf "%%s\\n" "$HOME" >> "%s/fakesudo/home"\n[ "$1" = -n ] || exit 1\n[ "$2" = /usr/local/libexec/himmel/afk-sudo ] || exit 1\nshift 2\nexec python3 -I "%s" "$@"\n' "$tmp" "$HELPER" > "$tmp/fakesudo/sudo"
@@ -2140,7 +2089,6 @@ printf '%s\n' "$1" >> "${0%/*}/outbox.log"
 STUB
 chmod 0755 "$tmp/fakesudo/outbox"
 mkdir -p "$tmp/ghome" "$tmp/bridge/consoles"
-# ghook <now-offset> <hook> <command>: feed the hook a Bash payload from a file (GS / GC override session / cwd).
 ghook() {
     jq -n --arg c "$3" --arg s "${GS:-S1}" --arg d "${GC:-$GW}" --arg desc "${GD:-}" \
         '{hook_event_name:"x",tool_name:"Bash",tool_input:({command:$c}+(if $desc == "" then {} else {description:$desc} end)),session_id:$s,cwd:$d,reason:"[Code from External] fetches a package"}' > "$tmp/gpay.json"
@@ -2154,41 +2102,40 @@ ALLOW='"permissionDecision":"allow"'
 
 new_root ghooks; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 assert_eq "the PermissionDenied hook prints nothing" "" "$(ghook 0 approval-grant-request.sh "$GCMD")"
-assert_eq "RED HIMMEL-12009: the hook runs with the suite's temp HOME, never the real one" "$tmp/ghome" "$(sort -u "$tmp/fakesudo/home" 2>/dev/null)"
+assert_eq "RED the hook runs with the suite's temp HOME, never the real one" "$tmp/ghome" "$(sort -u "$tmp/fakesudo/home" 2>/dev/null)"
 id=$(pending_id)
 assert_contains "the PermissionDenied hook filed the command with root" "$GCMD" "$(tg notice sendMessage text)"
 assert_contains "the hook passed the classifier's reason, shown in plain words" "The classifier says: Code from External — fetches a package" "$(tg notice sendMessage text)"
-assert_eq "RED HIMMEL-7686: before the code the check gives no allow" "" "$(ghook 2 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: before the code the check gives no allow" "" "$(ghook 2 approval-grant-check.sh "$GCMD")"
 approve 3 "$id" "$(code 3)" >/dev/null
-assert_eq "RED HIMMEL-7686: a granted hash does not allow other bytes" "" "$(ghook 5 approval-grant-check.sh "$GCMD ")"
-assert_eq "RED HIMMEL-7686: another session's call gets no allow" "" "$(GS=S2 ghook 5 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: a granted hash does not allow other bytes" "" "$(ghook 5 approval-grant-check.sh "$GCMD ")"
+assert_eq "RED: another session's call gets no allow" "" "$(GS=S2 ghook 5 approval-grant-check.sh "$GCMD")"
 assert_contains "the exact retry gets one allow" "$ALLOW" "$(ghook 6 approval-grant-check.sh "$GCMD")"
-assert_eq "RED HIMMEL-7686: the reused grant gives no allow" "" "$(ghook 7 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: the reused grant gives no allow" "" "$(ghook 7 approval-grant-check.sh "$GCMD")"
 
 new_root ghdesc; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
-assert_eq "HIMMEL-9945 T9: the hook with a token in its description prints nothing" "" "$(GD="Pushes with $TOK" ghook 0 approval-grant-request.sh "$GCMD")"
+assert_eq "T9: the hook with a token in its description prints nothing" "" "$(GD="Pushes with $TOK" ghook 0 approval-grant-request.sh "$GCMD")"
 text=$(tg notice sendMessage text)
-assert_contains "RED HIMMEL-9945 T9: the notice's line 3 carries the redaction marker" "[REDACTED]" "$(printf '%s\n' "$text" | sed -n 3p)"
-assert_absent "RED HIMMEL-9945 T9: the token reaches the notice nowhere" "abcdefghijklmnopqrstuvwxyz" "$text"
-assert_contains "RED HIMMEL-9945 T9: line 2 is a Does line" "Does: " "$(printf '%s\n' "$text" | sed -n 2p)"
+assert_contains "RED T9: the notice's line 3 carries the redaction marker" "[REDACTED]" "$(printf '%s\n' "$text" | sed -n 3p)"
+assert_absent "RED T9: the token reaches the notice nowhere" "abcdefghijklmnopqrstuvwxyz" "$text"
+assert_contains "RED T9: line 2 is a Does line" "Does: " "$(printf '%s\n' "$text" | sed -n 2p)"
 
 new_root ghoff; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 id=$(grant_ok 0 "$GCMD"); cfg_grant false
-assert_eq "RED HIMMEL-7686: with grant.enabled false the check gives no allow with a live marker" "" "$(ghook 10 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: with grant.enabled false the check gives no allow with a live marker" "" "$(ghook 10 approval-grant-check.sh "$GCMD")"
 assert_eq "with grant.enabled false the request hook files nothing" "" "$(ghook 11 approval-grant-request.sh "ls /nowhere"; pending_id)"
 
 new_root ghexp; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 id=$(grant_ok 0 "$GCMD")
-assert_eq "RED HIMMEL-7686: an expired grant gives no allow" "" "$(ghook 904 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: an expired grant gives no allow" "" "$(ghook 904 approval-grant-check.sh "$GCMD")"
 
 new_root ghperm; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 id=$(grant_ok 0 "$GCMD"); chmod 0644 "$R/var/lib/himmel/afk-sudo/grants/$id.json"
-assert_eq "RED HIMMEL-7686: a grant file not root-only gives no allow" "" "$(ghook 10 approval-grant-check.sh "$GCMD")"
+assert_eq "RED: a grant file not root-only gives no allow" "" "$(ghook 10 approval-grant-check.sh "$GCMD")"
 
 open_regular_tests
 
-echo "== HIMMEL-8067 slice 4: lockdown turns the station off and denies the pending request =="
-# enabled_of: the config's "enabled" and "mode" as `<enabled> <mode>`, from the sandbox file.
+echo "== lockdown turns the station off and denies the pending request =="
 enabled_of() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1] + "/etc/himmel/afk-sudo.json")); print(c.get("enabled"), c.get("mode", "-"))' "$R"; }
 new_root lockdown
 out=$(req 0); id=$(rid "$out")
@@ -2324,17 +2271,15 @@ python3 -I -c 'import json, sys; p = sys.argv[1] + "/etc/himmel/afk-sudo.json"; 
 out=$(ld 0)
 assert_eq "slice 4: lockdown leaves the mode alone and only switches the station off" "False all" "$(enabled_of)"
 
-echo "== HIMMEL-8067 slice 5: every approve, deny, refusal and run row says who approved and how =="
-# lrows <id>: one `event result via approver` line per ledger row of that request ("-" when a field is absent).
+echo "== every approve, deny, refusal and run row says who approved and how =="
 lrows() { python3 -I -c 'import json, sys
 for l in open(sys.argv[1] + "/var/log/himmel/afk-sudo.jsonl"):
     r = json.loads(l)
     if r.get("id") == sys.argv[2]:
         print(r["event"], r["result"], r.get("via", "-"), r.get("approver", "-"))' "$R" "$1"; }
-# approve_via <now-offset> <id> <via> <approver> <code> [from]: the operator's `<nonce> <code>` on stdin, the channel in flags.
 approve_via() { printf '%s %s\n' "$(state_nonce "$2")" "$5" | AFK_SUDO_RUN=1 AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "${6:-$OP}" --chat "${6:-$OP}" --via "$3" --approver "$4" 2>&1; }
 new_root via5; cfg "$ALL" true
-out=$(hr 0 run-request --session S1 --ticket HIMMEL-8067 --blocked-by classifier -- true </dev/null); id=$(rid "$out")
+out=$(hr 0 run-request --session S1 --ticket ACME-8067 --blocked-by classifier -- true </dev/null); id=$(rid "$out")
 held_nonce=$(state_nonce "$id")
 out=$(approve_via 3 "$id" ssh alice "$(code 3)")
 assert_contains "RED 5a: an SSH approve runs the request" "result=ran" "$out"
@@ -2458,8 +2403,6 @@ chmod +x "$STUBS"/*/*
 printf 'NAME="CachyOS Linux"\nID=cachyos\nID_LIKE=arch\n' > "$tmp/os-arch"
 printf 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n' > "$tmp/os-ubuntu"
 printf 'NAME="Debian GNU/Linux"\nID=debian\n' > "$tmp/os-debian"
-# hint <os-release> <stub dir> <fn...>: source install.sh with PATH holding only the stubs.
-# PATH is narrowed to the stub dir on purpose, so a real vi/nano/qrencode cannot leak in.
 # shellcheck disable=SC2123,SC2030,SC2031,SC1090
 hint() { local osr=$1 stubs=$2; shift 2; ( PATH="$STUBS/$stubs"; export AFK_OS_RELEASE="$osr"; unset SUDO_EDITOR VISUAL EDITOR; source "$INSTALL" && "$@" ); }
 assert_contains "arch (CachyOS) installs with pacman" "sudo pacman -S nano qrencode" "$(hint "$tmp/os-arch" linux pkg_hint nano qrencode)"
@@ -2480,7 +2423,7 @@ assert_contains "a missing qrencode prints its install hint" "sudo pacman -S qre
 printf '#!/bin/sh\n' > "$STUBS/linux-nano/qrencode"; chmod +x "$STUBS/linux-nano/qrencode"
 assert_absent "a present qrencode prints nothing" "pacman" "$(hint "$tmp/os-arch" linux-nano qr_hint)"
 
-echo "== HIMMEL-9507: a failed notice leaves its reason in the ledger, never a secret =="
+echo "== a failed notice leaves its reason in the ledger, never a secret =="
 notice_row() { ledger | grep '"event": "notice"' | tail -1; }
 new_root reasonmsg; cfg "$ALL" true
 : > "$tmp/tg-fail"
@@ -2505,7 +2448,7 @@ out=$(req 0)
 rm -f "$tmp/tg-fail"
 assert_contains "RED 9507: a failed sudo-kind notice is ledgered with the same reason" '"reason": "sendMessage:api-4xx"' "$(notice_row)"
 
-echo "== HIMMEL-9691: every delivered notice leaves a sent row with its receipt =="
+echo "== every delivered notice leaves a sent row with its receipt =="
 new_root sentrun; cfg "$ALL" true
 out=$(rr 0 -- true)
 assert_contains "RED 9691: a delivered run notice writes a sent row" '"result": "sent"' "$(notice_row)"
@@ -2518,14 +2461,12 @@ out=$(rr 0 -- printf '%s\n' $(seq 30))
 assert_eq "a cut notice sends the attachment then the message" "2" "$(find "$TG" -name '*.json' | wc -l | tr -d ' ')"
 assert_contains "RED 9691: the receipt is the facts message's id, sent after the attachment" '"message_id": 101' "$(notice_row)"
 
-echo "== HIMMEL-9507: install.sh writes both files from templates and adds new keys to an old config =="
+echo "== install.sh writes both files from templates and adds new keys to an old config =="
 INSTALL="$LIB/install.sh"
 CFG_TPL="$LIB/afk-sudo.json.template"; ENV_TPL="$LIB/notice-bot.env.template"
 AFK_OWNER_UID=$(id -u)
 export AFK_OWNER_UID
-# mode_of <file>: its octal mode (GNU stat, else BSD).
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
-# install_stub: a PATH dir whose `install` drops -o/-g (the test user is not root) and runs the real one.
 mkdir -p "$tmp/installstub"
 # shellcheck disable=SC2016 # the stub's shell source, written out literally
 printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  case "$1" in -o|-g) shift 2; n=$((n-2)) ;; *) set -- "$@" "$1"; shift; n=$((n-1)) ;; esac\ndone\nexec %s "$@"\n' "$(command -v install)" > "$tmp/installstub/install"
@@ -2563,8 +2504,6 @@ assert_eq "a second install over the merged config changes nothing" "$before" "$
 printf '{not json' > "$OLD/bad.json"
 out=$(inst install_config "$LIB" "$OLD/bad.json" 2>&1); rc=$?
 assert_eq "a config that is not JSON is refused and left as it was" "1 {not json" "$rc $(cat "$OLD/bad.json")"
-# The installer refuses the config files the helper refuses (a link, a file not owned by root, a group- or world-writable one).
-# The test user is not root, so the owner the installer expects is the test user's own uid, through AFK_OWNER_UID (honoured only for euid != 0).
 SL="$tmp/sl-etc"; mkdir -p "$SL"
 printf '{"enabled": true}\n' > "$SL/real.json"; chmod 0644 "$SL/real.json"; ln -s real.json "$SL/afk-sudo.json"
 out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$SL/afk-sudo.json" 2>&1); rc=$?
@@ -2582,7 +2521,6 @@ chmod 0664 "$SL/other.json"
 out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$SL/other.json" 2>&1); rc=$?
 assert_eq "RED 9507: a group-writable config is refused and left as it was" "1 {\"enabled\": true}" "$rc $(cat "$SL/other.json")"
 assert_contains "RED 9507: the writable refusal says so" "group- or world-writable" "$out"
-# gid_of <file>: its numeric group (GNU stat, else BSD).
 gid_of() { stat -c %g "$1" 2>/dev/null || stat -f %g "$1"; }
 othergid=""
 for g in $(id -G); do if [ "$g" != "$(id -g)" ]; then othergid=$g; break; fi; done
@@ -2593,8 +2531,6 @@ if [ -n "$othergid" ]; then
 else
     echo "  SKIP  the test user has no second group, so the merge's group-keeping row cannot run"
 fi
-# A config rewritten after the merge read it (a lockdown, an edit) is not overwritten: a python3 stub patches os.fsync
-# so the first fsync (of the merged temp file) is followed by a rewrite of the config, then runs the installer's python.
 RACE="$tmp/race-etc"; mkdir -p "$RACE" "$tmp/pystub"
 printf '{"enabled": true}\n' > "$RACE/afk-sudo.json"; chmod 0644 "$RACE/afk-sudo.json"
 REALPY=$(command -v python3)
@@ -2629,7 +2565,7 @@ assert_eq "RED 9507: a config with a UTF-8 byte-order mark is refused as the hel
 assert_contains "RED 9507: the notice-bot.env step names SUDO_EDITOR when no editor exists" "SUDO_EDITOR=nano sudoedit /etc/himmel/afk-sudo/notice-bot.env" \
     "$( ( PATH="$STUBS/linux"; export AFK_OS_RELEASE="$tmp/os-arch"; unset SUDO_EDITOR VISUAL EDITOR; source "$INSTALL" && notice_env_steps ) 2>&1 )"
 
-echo "== HIMMEL-9691: install.sh names each installed file older than this checkout =="
+echo "== install.sh names each installed file older than this checkout =="
 OPSRC="$REPO_ROOT/scripts/station-ops"
 lay_out() {
     local lx=$1 f
@@ -2655,7 +2591,7 @@ lay_out "$LX"
 printf '\n' >> "$LX/never_remote.py"
 assert_eq "RED 9691: an installed floor that differs is named" "$LX/never_remote.py" "$(inst stale_files "$LIB" "$LX" 2>&1)"
 
-echo "== HIMMEL-10430: the request kind installs on macOS =="
+echo "== the request kind installs on macOS =="
 INSTALL="$LIB/install.sh"
 # shellcheck disable=SC2030,SC2031,SC1090,SC2123
 root_group_on() { ( PATH="$STUBS/$1"; export AFK_OS_RELEASE="$tmp/os-arch"; source "$INSTALL" && echo "$ROOT_GROUP" ); }
@@ -2711,7 +2647,7 @@ assert_eq "RED 10430: a commented include fails the preflight" "1" "$(inst sudoe
 assert_eq "RED 10430: another directory fails the preflight" "1" "$(inst sudoers_includes_dropin "$tmp/sudoers-other" >/dev/null 2>&1; echo $?)"
 assert_eq "RED 10430: a missing sudoers file fails the preflight" "no" "$(inst sudoers_includes_dropin "$tmp/sudoers-none" >/dev/null 2>&1 && echo yes || echo no)"
 
-echo "== HIMMEL-10430: run, grant and op requests refuse plainly on macOS =="
+echo "== run, grant and op requests refuse plainly on macOS =="
 cat > "$tmp/darwin-shim.py" <<'DARWIN'
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -2721,14 +2657,14 @@ if hasattr(os, "O_PATH"):
     del os.O_PATH
 sys.exit(s.main(sys.argv[2:]))
 DARWIN
-new_root darwin; cfg "$ALL" true; DT="HIMMEL-""8067"
+new_root darwin; cfg "$ALL" true; DT="ACME-8067"
 dh() { local off="$1"; shift; AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + off)) AFK_SUDO_RUN=1 python3 -I "$tmp/darwin-shim.py" "$LIB" "$@" </dev/null 2>&1; echo "rc=$?"; }
 UNSUP=$'result=unsupported-platform\nrc=5'
 assert_eq "RED 10430: run-request answers unsupported-platform, no traceback" "$UNSUP" "$(dh 0 run-request --session S1 --ticket "$DT" --blocked-by prompt -- true)"
 assert_eq "RED 10430: op-request answers unsupported-platform" "$UNSUP" "$(dh 0 op-request --session S1 --ticket "$DT" -- status)"
 assert_eq "RED 10430: grant-request answers unsupported-platform" "$UNSUP" "$(dh 0 grant-request --session S1 --ticket "$DT" --cwd /work)"
 assert_eq "RED 10430: grant-spend answers unsupported-platform" "$UNSUP" "$(dh 0 grant-spend --session S1 --sha256 "$(printf 'a%.0s' $(seq 64))" --cwd /work)"
-out=$(dh 0 request --session S1 --ticket HIMMEL-8066 --cwd /work -- systemctl restart himmel-test.service)
+out=$(dh 0 request --session S1 --ticket ACME-8066 --cwd /work -- systemctl restart himmel-test.service)
 assert_contains "10430: the sudo request kind still files its request on macOS" "result=pending" "$out"
 assert_absent "10430: and prints no traceback" "Traceback" "$out"
 

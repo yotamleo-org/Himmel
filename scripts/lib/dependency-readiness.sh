@@ -34,17 +34,6 @@ research-deep|PERPLEXITY_API_KEY|Perplexity
 notebooklm|GEMINI_API_KEY|Gemini
 '
 
-# dependency_readiness_scan — env seams (all overridable, for tests and for
-# the himmel-update advisory step which runs outside CLAUDE_DIR/REPO_ROOT's
-# himmel-doctor.sh defaults):
-#   DEP_READY_COMMANDS_DIR  default: ${CLAUDE_DIR:-$HOME/.claude}/commands
-#   DEP_READY_ENV_FILE      default: $HOME/.config/obsidian-second-brain/.env
-#   DEP_READY_CATALOG       default: ${REPO_ROOT:-.}/docs/tooling-catalog.md
-# Prints one line per finding, nothing when clean:
-#   READY-DRIFT key-missing <skill> <key>   — skill enabled, key absent/blank
-#   READY-DRIFT doc-disabled <skill> <key>  — skill enabled+keyed, but a doc
-#                                              still calls its toolkit disabled
-# Never exits non-zero and never prints a key VALUE — presence checks only.
 dependency_readiness_scan() {
     local cmds_dir env_file catalog
     cmds_dir="${DEP_READY_COMMANDS_DIR:-${CLAUDE_DIR:-$HOME/.claude}/commands}"
@@ -55,11 +44,8 @@ dependency_readiness_scan() {
     while IFS='|' read -r skill key term; do
         [ -n "$skill" ] || continue
         cmd_file="$cmds_dir/$skill.md"
-        [ -f "$cmd_file" ] || continue   # not enabled here — nothing to check
+        [ -f "$cmd_file" ] || continue
 
-        # Present means non-blank after stripping a single layer of optional
-        # quotes: KEY="" and KEY="   " (quoted-empty / quoted-whitespace)
-        # must count as missing, same as bare KEY=.
         keyed=0
         if [ -f "$env_file" ] && grep -qE "^${key}=.+" "$env_file" 2>/dev/null \
             && ! grep -qE "^${key}=[\"']?[[:space:]]*[\"']?\$" "$env_file" 2>/dev/null; then
@@ -71,14 +57,6 @@ dependency_readiness_scan() {
             continue
         fi
 
-        # Direction 2: enabled + keyed, but a doc still claims the toolkit is
-        # disabled — the "ready-but-disabled" drift this ticket exists to
-        # catch (docs/tooling-catalog.md's stale line, 2026-06-12..2026-07-29).
-        # Requires "disabled" + "toolkit" + the key term all on the SAME line
-        # (the real bug's exact shape: "**Research toolkit:** disabled (needs
-        # XAI...)"). A looser same-line "disabled"+term-only match false-
-        # positived on this doc's unrelated CR-critic-panel prose, which
-        # happens to mention both "gemini" and "disabled" in one paragraph.
         if [ -f "$catalog" ] && grep -i "disabled" "$catalog" 2>/dev/null | grep -i "toolkit" | grep -qi "$term"; then
             echo "READY-DRIFT doc-disabled $skill $key"
         fi

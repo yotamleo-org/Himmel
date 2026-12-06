@@ -32,7 +32,6 @@ contains() {
 }
 alive()    { kill -0 "$1" 2>/dev/null; }
 state_val() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
-# Wait up to ~5 s for a pid to die (a killed orphan is reaped by init, not by us).
 wait_dead() { n=0; while alive "$1" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done; }
 
 stub="$tmp/stub-pass.sh"

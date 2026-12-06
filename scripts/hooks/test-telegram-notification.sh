@@ -44,7 +44,6 @@ EOF
 chmod +x "$STUB_DIR/bun"
 
 build_case() {
-    # args: <repo_name>
     local name="$1"
     CASE_REPO="$(mktemp -d "$ROOT_TMP/${name}.XXXXXX")" || return 1
     git -C "$CASE_REPO" init -q
@@ -95,7 +94,6 @@ printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
 run_hook ""
 if grep -q '^TELEGRAM_GROUP_CHAT_ID=$' "$BUN_ARGS" 2>/dev/null; then pass "no chat id reaches the relay"; else fail "no chat id reaches the relay (got: $(cat "$BUN_ARGS" 2>/dev/null))"; fi
 
-# 2. Bun invoked with notification + composed env.
 build_case "himmel"
 run_hook ""
 if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "bun invoked exactly once"; else fail "bun invoked exactly once"; fi
@@ -111,8 +109,6 @@ else
     fail "TG_MESSAGE passed through (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 3. Salus-named repo -> TG_MESSAGE cleared (never forwards notification text),
-#    but the status still relays.
 build_case "salus-vault"
 run_hook ""
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi

@@ -1,36 +1,83 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
-# Usage: t3-send.sh <title|threadId> <msg-file>   (msg-file "-" reads stdin)
+# Usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
 # The title must match one thread exactly (after trimming). Sends with
 # `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
-# rc 0 sent (prints "sent <id> (<title>)"); rc 1 the t3 CLI failed (its stderr passes
-# through); rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
+# rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
+# rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
+# rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
 # (every match is printed, nothing sent); rc 4 no thread has that title.
+# One send per thread runs at a time (a per-thread lock held across check, send and verify).
+# Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
+# same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
+# the same (thread, latest run id, message sha256) was sent in the last 10 minutes, or the run that
+# send started is still the thread's active run, so the same static wake sent again after that run
+# completes, or during a later run, still goes out. The ledger is
+# $T3_SEND_LEDGER (default ~/.local/state/himmel/t3-send-ledger.jsonl). HIMMEL_T3_SEND_DEDUPE_OFF=1
+# turns the keyless dedupe off; an explicit key is always honoured.
+# When `t3 thread send` fails or times out, the send's fate is read back from the thread's user
+# messages (orchestration_v2_projection_messages): stderr gets one WRITE_STATE line.
+#   WRITE_STATE: sent     a new user message with this exact message sha256 is there: rc 0, as sent
+#   WRITE_STATE: none     no new user message and the latest run did not advance: rc 1
+#   WRITE_STATE: unknown  the run advanced or another message landed without this hash, or the
+#                         database cannot be read: rc 1
+# A target whose latest assistant reply starts with RETIRED prints a warning on stderr; the send still goes.
+# Everything printed has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh).
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
-# ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root).
-# Platform: POSIX bash 3.2+, jq.
+# ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
+# T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
+# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (seconds, default 120).
+# Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
+# shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 BIN="${T3_SEND_BIN:-$HOME/.t3/bin/t3}"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/himmel"
+LEDGER="${T3_SEND_LEDGER:-$STATE/t3-send-ledger.jsonl}"
+LOCKDIR="${T3_SEND_LOCKDIR:-$STATE/t3-send-locks}"
+DB="${T3_SEND_DB:-${T3CODE_HOME:-$HOME/.t3}/userdata/statev2.sqlite}"
+SEND_TIMEOUT="${T3_SEND_TIMEOUT:-120}"
+WINDOW=600
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
-[ $# -eq 2 ] || die 2 "usage: t3-send.sh <title|threadId> <msg-file|->"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || die 2 "cannot load scripts/lib/prim.sh"
+# shellcheck source=../lib/redact.sh
+. "$HERE/../lib/redact.sh" || die 2 "cannot load scripts/lib/redact.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+
+say() { printf '%s\n' "$(redact_high "$1")"; }
+warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
+die() { warn "t3-send: $2"; exit "$1"; }
+
+IDEM=""
+ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
+        *) ARGS+=("$1"); shift ;;
+    esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+[ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file|->"
 KEY="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 MSG="$2"
 [ -n "$KEY" ] || die 2 "empty thread title"
 if [ "$MSG" != "-" ] && { [ ! -f "$MSG" ] || [ ! -r "$MSG" ]; }; then die 2 "msg-file not readable: $MSG"; fi
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then die 2 "sha256sum or shasum is required"; fi
 
-# shellcheck source=../lib/prim.sh
-. "$HERE/../lib/prim.sh" || die 2 "cannot load scripts/lib/prim.sh"
+sha256_stdin() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+
 TMP="$(tmpdir)" || die 1 "mktemp failed"
 trap 'rm -rf "$TMP"' EXIT
 if [ "$MSG" = "-" ]; then cat > "$TMP/msg" || die 2 "cannot read the message"; else cp "$MSG" "$TMP/msg" || die 2 "cannot read the message"; fi
 
 "$BIN" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
-    || { cat "$TMP/err" >&2; die 1 "thread list failed"; }
+    || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
 jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
 
 ID="$(jq -r --arg k "$KEY" '[.[] | select(.threadId == $k)] | first | .threadId // empty' "$TMP/list")" || die 1 "could not read the thread list"
@@ -42,14 +89,119 @@ else
     N="$(grep -c . "$TMP/matches")"
     [ "$N" -gt 0 ] || die 4 "no thread titled '$KEY'"
     if [ "$N" -gt 1 ]; then
-        echo "t3-send: $N threads are titled '$KEY'; refusing to guess:" >&2
-        while IFS="$(printf '\t')" read -r i s t; do echo "  $i  [$s]  $t" >&2; done < "$TMP/matches"
+        warn "t3-send: $N threads are titled '$KEY'; refusing to guess:"
+        while IFS="$(printf '\t')" read -r i s t; do warn "  $i  [$s]  $t"; done < "$TMP/matches"
         exit 3
     fi
     ID="$(cut -f1 "$TMP/matches")"
     TITLE="$(cut -f3 "$TMP/matches")"
 fi
 
-"$BIN" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null \
-    || { cat "$TMP/err" >&2; die 1 "thread send failed for $ID"; }
-echo "sent $ID ($TITLE)"
+MSGSHA="$(printf '%s' "$(cat "$TMP/msg")" | sha256_stdin)"
+
+read_run() {
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "$BIN" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
+    RUN="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .latestRunId // "none"' "$TMP/list2" 2>/dev/null)" || return 1
+    ACTIVE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | ((.status // "") | test("^(running|starting|active)$"))' "$TMP/list2" 2>/dev/null)" || return 1
+}
+
+ledger_match() {
+    [ -f "$LEDGER" ] || return 1
+    grep -F -- "\"thread\":\"$ID\"" "$LEDGER" > "$TMP/ledger-thread" 2>/dev/null || return 1
+    tail -n 200 "$TMP/ledger-thread" > "$TMP/ledger-tail" 2>/dev/null || return 1
+    jq -e -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
+        any(.[]; .thread == $t and .ts > $cut
+            and (if $k != "" then .key == $k
+                 else (.sha == $s and (.run == $r or ($act and (.started // "") == $r))) end))' "$TMP/ledger-tail" >/dev/null 2>&1
+}
+
+ledger_row() {
+    if mkdir -p "$(dirname "$LEDGER")" 2>/dev/null \
+        && jq -cn --argjson ts "$(date +%s)" --arg t "$ID" --arg r "$1" --arg s "$MSGSHA" --arg k "$IDEM" --arg st "$2" \
+            '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k, started: $st}' >> "$LEDGER" 2>/dev/null; then
+        return 0
+    fi
+    warn "t3-send: WARNING: could not record this send in $LEDGER; a retry of it will not be recognised"
+}
+
+ledger_add() {
+    local started=""
+    if read_run && [ "$RUN" != "$PRE_RUN" ]; then started="$RUN"; fi
+    ledger_row "$PRE_RUN" "$started"
+}
+
+user_messages() {
+    local esc
+    esc="$(printf '%s' "$ID" | sed "s/'/''/g")"
+    sqlite3 -readonly -cmd ".timeout 2000" -json "$DB" \
+        "SELECT message_id AS id, json_extract(payload_json, '\$.text') AS text FROM orchestration_v2_projection_messages
+         WHERE thread_id = '$esc' AND role = 'user' AND created_at >= '$PRE_TS'" 2>/dev/null
+}
+
+warn_if_retired() {
+    local show reply
+    show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 15} "$BIN" thread show "$ID" --json 2>/dev/null)" || return 0
+    reply="$(printf '%s' "$show" | jq -r '[.messages[]? | select(.role == "assistant")] | last | .text // ""' 2>/dev/null)" || return 0
+    case "$reply" in
+        RETIRED*) echo "t3-send: WARNING: RETIRED - thread $ID's latest reply starts with RETIRED; it has handed off, so this message may sit unread (the chief owes a successor)" >&2 ;;
+    esac
+}
+
+write_state() {
+    local rows n i text hit=0 post
+    if read_run; then post="$RUN"; else post="?"; fi
+    if [ "$PRE_OK" != 1 ]; then echo "WRITE_STATE: unknown" >&2; return 1; fi
+    rows="$(user_messages)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
+    [ -n "$rows" ] || rows="[]"
+    rows="$(printf '%s' "$rows" | jq -c --rawfile pre "$TMP/pre-ids" '($pre | split("\n")) as $skip | [.[] | select(.id as $i | $skip | index($i) | not)]' 2>/dev/null)" \
+        || { echo "WRITE_STATE: unknown" >&2; return 1; }
+    n="$(printf '%s' "$rows" | jq -r 'length' 2>/dev/null)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
+    i=0
+    while [ "$i" -lt "$n" ]; do
+        text="$(printf '%s' "$rows" | jq -j --argjson i "$i" '.[$i].text // ""')"
+        if [ "$(printf '%s' "$text" | sha256_stdin)" = "$MSGSHA" ]; then hit=1; break; fi
+        i=$((i + 1))
+    done
+    if [ "$hit" = 1 ]; then echo "WRITE_STATE: sent" >&2; return 0; fi
+    if [ "$n" -eq 0 ] && [ "$post" = "$PRE_RUN" ]; then echo "WRITE_STATE: none" >&2; return 1; fi
+    echo "WRITE_STATE: unknown" >&2
+    return 1
+}
+
+locked_send() {
+    local rc
+    read_run || die 1 "thread list failed"
+    PRE_RUN="$RUN"; PRE_ACTIVE="$ACTIVE"
+    PRE_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+    : > "$TMP/pre-ids"
+    PRE_OK=0
+    if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1 \
+        && user_messages > "$TMP/pre-rows" 2>/dev/null && jq -r '.[]?.id' "$TMP/pre-rows" > "$TMP/pre-ids" 2>/dev/null; then
+        PRE_OK=1
+    fi
+    if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_match; then
+        say "ALREADY_SENT $ID ($TITLE)"
+        return 0
+    fi
+    warn_if_retired
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT"} "$BIN" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        ledger_add
+        say "sent $ID ($TITLE)"
+        return 0
+    fi
+    warn "$(cat "$TMP/err")"
+    if write_state; then
+        ledger_add
+        say "sent $ID ($TITLE)"
+        return 0
+    fi
+    echo "t3-send: thread send failed for $ID" >&2
+    return 1
+}
+
+mkdir -p "$LOCKDIR" 2>/dev/null || die 1 "cannot create $LOCKDIR"
+LOCKNAME="$LOCKDIR/$(printf '%s' "$ID" | sha256_stdin).lock"
+with_lock "$LOCKNAME" locked_send
+exit $?

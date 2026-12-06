@@ -7,8 +7,6 @@ _WS_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/worker-identity.sh
 . "$_WS_HERE/worker-identity.sh"
 
-# worker_named_successor <worker doc>: print the newest explicitly named existing
-# successor in the same family and directory, or nothing. Never use file mtimes.
 worker_named_successor() {
     local doc="$1" dir stem label base named path next_label next_stem expected own_set suc_set own_n
     [ -r "$doc" ] || return 0
@@ -17,8 +15,6 @@ worker_named_successor() {
     [[ $label =~ ^(N[0-9]+)[a-z]*$ ]] || return 0
     base="${BASH_REMATCH[1]}"
     # shellcheck disable=SC2016  # literal delimiters around Markdown paths
-    # Every Results heading opens the record (a relaunch appends its own), but a heading or bullet
-    # inside a fenced block is quoted text. A negated hand-off ("no hand-off to ...") names no successor.
     named="$(awk '
         /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
         fence != "" { next }
@@ -44,12 +40,10 @@ worker_named_successor() {
     [ "$path" != "$doc" ] && [ -f "$path" ] && [ -r "$path" ] && [ ! -L "$path" ] || return 0
     next_label="$(worker_label "$path")"
     [[ $next_label =~ ^${base}[a-z]*$ ]] || return 0
-    # Equal labels are the legacy <stem>-RESUME hand-off; letters only move forward.
     if [ "$next_label" != "$label" ] && [[ ! $next_label > $label ]]; then return 0; fi
     expected="$(printf '%s' "${stem%-RESUME}" | sed -E "s/-(leg)?${label}(-|\$)/-\\1${next_label}\\2/")-RESUME"
     next_stem="$(basename "$path" .md)"
     [ "$next_stem" = "$expected" ] || return 0
-    # A successor that never launched proves nothing: its own Results must hold a marker bullet.
     awk '
         /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
         fence != "" { next }
@@ -57,7 +51,6 @@ worker_named_successor() {
         /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
         r && /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/ { f = 1; exit }
         END { exit !f }' "$path" || return 0
-    # A successor running under any of this worker's own session names is no distinct worker.
     own_set=",$(worker_identity "$doc" | cut -f2),$stem,"
     suc_set=",$(worker_identity "$path" | cut -f2),$next_stem,"
     for own_n in ${own_set//,/ }; do
@@ -66,9 +59,6 @@ worker_named_successor() {
     printf '%s\n' "$path"
 }
 
-# worker_handoff_tail <worker doc>: success when the worker's newest own marker bullet is itself a
-# WRAPPED or BLOCKED hand-off (not negated) and that hand-off names a successor. A later ordinary
-# BLOCKED (waiting on CI) is a working worker and fails.
 worker_handoff_tail() {
     local last
     [ -r "$1" ] || return 1

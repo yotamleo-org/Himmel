@@ -128,12 +128,51 @@ launcher whose session model is Haiku passes `--disallowedTools Agent`.
 [enforced: guard-subagent-model] **Single-writer** — many readers,
 ONE writer, never fan parallel writes at one shared artifact. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
-Gemini (antigravity-t3), Cursor, xAI/Grok, Copilot, Anthropic (Claude tiers) and
+Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
 per corpus, so the sentence is not "dispatch Grok to salus today".
 
+**A T3 thread launch carries its route (decision 1618).** The first line of a
+T3 thread's first message is `ROUTE: <kind>` in the helper forms of
+`scripts/lanes/route.mjs`, and the launch names a model; a Claude model (haiku,
+sonnet, opus or fable) also names its effort. `guard-t3-route.sh` reads every
+thread that `t3_thread_launch`, `create_threads` or `delegate_task` starts and
+refuses a launch from a leaf helper session, a launch with no ROUTE line, no model,
+an Antigravity orchestrator pair, a kind the routing table does not have, an active
+Claude/Codex/Gemini model with no effort option, or a model or effort that fails
+the role-capability bar in `route.mjs verify --helper` (including `chief*` kinds,
+GPT-6.1 Terra UI bounds, and Gemini 4 Hydrogen scoped bounds); a `delegate_task`
+whose role does not match the stated kind is refused too. An unranked external
+harness (grok, cursor) still checks that the stated kind exists in the routing table.
+When any thread of a call is refused the whole call is. The check fails open when
+it cannot run, records one row per thread in the route ledger, and is allowed with
+`ROUTE_GUARD_OK=1` in the launching shell. It runs across Claude Code, Codex and
+Antigravity (`lane-parity.md`).
+[enforced: guard-t3-route]
+
+**The think chain falls back to Antigravity only on a spent Claude bank (decision 1618, rule 7).**
+When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move
+to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
+ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-4-hydrogen standard)
+whose own bank reads open. Builds stay on Claude; Codex stays by name only until it
+is measured. A Claude outage with bank left does not move the thread. The router
+(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the bank reading
+`scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
+runs only while a Claude bank reads spent; all Gemini models draw one quota group, so
+one reading covers each of them. An unknown or empty Gemini bank keeps the thread on
+Claude: an unknown bank is never chosen automatically.
+
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
+
+### Project engineering defaults
+
+Prove a new Himmel mechanism end to end and check its value and cost before
+building further. Reserve the highest-capability tier for the hard judgment call.
+Use a suitable lower tier to coordinate routine operations, ingests and bulk triage.
+
+<!-- mem:e9c0126c43f0 -->
+<!-- mem:6dcc4aece8c1 -->
 
 ### Adding a rule — pick the cheapest layer
 **Default to lean-invoke** (a slash command run on demand). Escalate to

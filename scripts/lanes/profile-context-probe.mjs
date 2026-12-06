@@ -51,9 +51,6 @@ import { scanSkillCosts, pluginCacheOf, runtimeNamesOf, installApplies } from '.
 
 export { runtimeNamesOf };
 
-// The SAME interpreter resolution the wired hooks get. On Windows an unresolved
-// shell can be the WSL launcher or a 0-byte WindowsApps alias, so we need the
-// resolved one to reliably run usage-preflight.sh.
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -61,13 +58,6 @@ const REPO_ROOT = join(SCRIPT_DIR, '..', '..');
 const CLAUDE_TIMEOUT_MS = 120_000;
 const BASELINE_PROMPT = 'reply with the single word ok';
 
-// ── pure helpers (exercised by the CI-safe companion test, no spawning) ────
-
-// Split raw `--output-format stream-json` stdout into parsed event objects.
-// A blank trailing line (or a lone stray newline) is common and silently
-// skipped; any OTHER unparseable line is a real protocol surprise and throws
-// — swallowing it would let a truncated/garbled stream masquerade as "no
-// events found" instead of a loud parse failure.
 export function parseStreamJsonLines(text) {
   return text.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
 }
@@ -80,9 +70,6 @@ export function findResultEvent(events) {
   return events.find((e) => e?.type === 'result') ?? null;
 }
 
-// First-turn context tokens per the measured schema:
-// input + cache_creation + cache_read. Returns null when the result event or
-// its usage block is missing (spawn failure / timeout / unexpected shape).
 export function firstTurnTokens(resultEvent) {
   const u = resultEvent?.usage;
   if (!u || typeof u !== 'object') return null;
@@ -91,24 +78,10 @@ export function firstTurnTokens(resultEvent) {
   return input_tokens + cache_creation_input_tokens + cache_read_input_tokens;
 }
 
-// The plugin@marketplace id -> bare plugin `name` (the namespace prefix a
-// skill/slash_command/`plugin:<name>:` MCP server is keyed by — see the
-// init-event schema note in the discovery probe). Not unique
-// across marketplaces (two catalog entries can share a name), which is fine
-// here: this is a membership check, not an identity check.
-// `names` (runtimeNamesOf) maps an id to its plugin.json name, which
-// is the real namespace under strict:true; absent = the entry name.
 function pluginName(id, names) {
   return names?.get(id) ?? id.split('@')[0];
 }
 
-// Builtin and account-synced plugins come from Claude Code and the
-// claude.ai account; a --settings profile cannot disable them, so they are
-// environment (reported, never failed), not bloat. anthropic-skills arrives
-// synced but has no plugins[] entry to derive from.
-// A skills-dir plugin (~/.claude/skills) is NOT environment: it is
-// ours to remove, and until it is a plugin no profile can control it, so
-// userScopeProblems fails it. Its namespace stays allowed so it is reported once.
 const ENVIRONMENT_SOURCE = /@(builtin|synced)$/;
 const USER_SCOPE_SOURCE = /@skills-dir$/;
 const ENVIRONMENT_NAMESPACES = ['anthropic-skills'];
@@ -120,13 +93,6 @@ export function environmentSources(initEvent, enabledIds) {
   return environmentPlugins(initEvent, enabledIds).map((p) => p.source).sort();
 }
 
-// Skill dirs under <configDir>/skills load in every session, bare
-// included, whatever enabledPlugins says. Dotdirs (.trash), files and `synced`
-// (Claude Code's own claude.ai account-sync cache, environment) are not ours.
-// A symlink to a skill dir (a manual link) loads too, so it is followed with
-// statSync; a dangling link (ENOENT) or a link to a file loads nothing and is
-// skipped. Only a missing path is ever treated as empty: any other read or stat
-// error propagates, so an uninspectable skill cannot pass as clean.
 export function userScopeSkillDirs(configDir) {
   const root = join(configDir, 'skills');
   let entries;
@@ -145,8 +111,6 @@ export function userScopeSkillDirs(configDir) {
   return entries.filter((d) => !d.name.startsWith('.') && d.name !== 'synced' && isDir(d)).map((d) => d.name).sort();
 }
 
-// One problem per source of user-scope skills: the init event's skills-dir
-// plugins (what actually loaded) and the dirs on disk (what would load).
 export function userScopeProblems(initEvent, enabledIds, userScopeDirs = []) {
   const problems = [];
   const loaded = userScopePlugins(initEvent, enabledIds).map((p) => p.source).sort();
@@ -155,9 +119,6 @@ export function userScopeProblems(initEvent, enabledIds, userScopeDirs = []) {
   return problems;
 }
 
-// initEvent.plugins[].source EXACT-diffed against the resolved enabled-true
-// id set. extra = bloat (something loaded that shouldn't be); missing =
-// injection failure (a plugin the resolver enabled never actually loaded).
 export function pluginSourceDiff(initEvent, enabledIds) {
   const env = new Set([...environmentSources(initEvent, enabledIds), ...userScopePlugins(initEvent, enabledIds).map((p) => p.source)]);
   const actual = new Set((initEvent?.plugins ?? []).map((p) => p.source).filter((id) => !env.has(id)));
@@ -168,10 +129,6 @@ export function pluginSourceDiff(initEvent, enabledIds) {
   };
 }
 
-// Namespaced skills/slash_commands (`plugin:entry`) and plugin MCP servers
-// (`plugin:<name>:<server>`) whose namespace does not map to an enabled
-// plugin. UN-namespaced entries (no ':', or the un-namespaced user/project
-// tiers) are not this check's concern — they load regardless of profile.
 export function namespaceExtras(initEvent, enabledIds, runtimeNames) {
   const names = new Set([
     ...enabledIds.map((id) => pluginName(id, runtimeNames)),
@@ -195,18 +152,12 @@ export function namespaceExtras(initEvent, enabledIds, runtimeNames) {
   return extras;
 }
 
-// An enabled plugin that fails to load still shows in the
-// resolved set, so "enabled" proves nothing. Each role-required plugin must
-// expose at least one skill, slash command or agent namespaced `<name>:` in the
-// init event. Returns one problem string per plugin that exposes nothing.
 export function roleCoverageProblems(initEvent, requiredIds, runtimeNames) {
   const exposed = new Set();
   for (const entry of [...(initEvent?.skills ?? []), ...(initEvent?.slash_commands ?? []), ...(initEvent?.agents ?? [])]) {
     const m = /^([^:]+):/.exec(typeof entry === 'string' ? entry : entry?.name ?? '');
     if (m) exposed.add(m[1]);
   }
-  // An MCP-only plugin (shadcn-mcp, context7) exposes a
-  // `plugin:<name>:<server>` server; any status (needs-auth included) proves it loaded.
   for (const srv of initEvent?.mcp_servers ?? []) {
     const m = /^plugin:([^:]+):/.exec(srv?.name ?? '');
     if (m) exposed.add(m[1]);
@@ -214,24 +165,17 @@ export function roleCoverageProblems(initEvent, requiredIds, runtimeNames) {
   return requiredIds.filter((id) => !exposed.has(pluginName(id, runtimeNames))).map((id) => `role-required plugin ${id} exposes no skill, command, agent or MCP server (enabled but not loaded)`);
 }
 
-// `claude -p /context` replies with an assistant event carrying
-// context_usage, whose skills[] is the POST-cap listing (what the model is sent).
 export function findContextUsage(events) {
   const e = events.find((x) => x?.type === 'assistant' && (x.context_usage || x.message?.context_usage));
   return e ? (e.context_usage ?? e.message.context_usage) : null;
 }
 
-// Past the 1% listing budget Claude Code keeps every skill NAME and drops the
-// description, so a name-only entry costs about name-length/3 tokens. Heuristic
-// (measured: bare entries 2-13 tok, described ones far above).
 export function isNameOnlySkill(skill) {
   return (skill?.tokens ?? 0) <= Math.ceil(String(skill?.name ?? '').length / 3) + 2;
 }
 
 const pluginSkills = (contextUsage, id, names) => (contextUsage?.skills ?? []).filter((s) => s.plugin_name === pluginName(id, names));
 
-// Per required plugin: how many skills reached the listing, how many are
-// name-only, and their summed tokens.
 export function listingReport(contextUsage, requiredIds, runtimeNames) {
   return requiredIds.map((id) => {
     const skills = pluginSkills(contextUsage, id, runtimeNames);
@@ -239,8 +183,6 @@ export function listingReport(contextUsage, requiredIds, runtimeNames) {
   });
 }
 
-// Measured listing cost for the per-profile tool roll-up: the Skill tool's
-// total listing tokens and the same split by plugin, from a /context reply.
 export function listingTokensByPlugin(contextUsage) {
   const plugins = {};
   let skill = 0;
@@ -253,13 +195,6 @@ export function listingTokensByPlugin(contextUsage) {
   return { skill, plugins };
 }
 
-// The listing budget (a fraction of the context window) at which every
-// role-required skill keeps its description while all other skills sit
-// name-only: current listing tokens plus the uncapped cost of each name-only
-// required skill's description, over raw_max_tokens. costEntries come from
-// skill-cost.mjs's scan, matched by skill name under a `/<plugin>/` path (the
-// plugin cache); chars/4 is the estimate. Feeds skillOverrides +
-// skillListingBudgetFraction. null when the window size is unknown.
 export function requiredBudget(contextUsage, requiredIds, costEntries, runtimeNames) {
   const rawMax = contextUsage?.raw_max_tokens;
   if (!Number.isFinite(rawMax) || rawMax <= 0) return null;
@@ -267,11 +202,10 @@ export function requiredBudget(contextUsage, requiredIds, costEntries, runtimeNa
   let extraTokens = 0;
   let unmatched = 0;
   for (const id of requiredIds) {
-    const plugin = pluginName(id, runtimeNames); // the listing namespace
-    const entry = id.split('@')[0]; // the plugin-cache directory
+    const plugin = pluginName(id, runtimeNames);
+    const entry = id.split('@')[0];
     for (const s of pluginSkills(contextUsage, id, runtimeNames).filter(isNameOnlySkill)) {
       const bare = s.name.slice(plugin.length + 1);
-      // several cached versions of one plugin can match: take the largest
       const matches = costEntries.filter((e) => e.name === bare && pluginCacheOf(e.path)?.plugin === entry);
       if (!matches.length) unmatched += 1;
       const chars = Math.max(0, ...matches.map((e) => e.chars));
@@ -281,14 +215,6 @@ export function requiredBudget(contextUsage, requiredIds, costEntries, runtimeNa
   return { listingTokens, extraTokens, unmatched, fraction: Math.ceil(((listingTokens + extraTokens) / rawMax) * 1000) / 1000 };
 }
 
-// EVERY skill of a required plugin must reach the model DESCRIBED.
-// skillPlugins (names of plugins that expose skills in the init event) lets an
-// agent-only plugin skip the check; omitted = every required plugin has skills.
-// The versions Claude loads for a plugin come from
-// <configDir>/plugins/installed_plugins.json: Map `<plugin>@<marketplace>` ->
-// Set(version), counting only installs that apply to `cwd` (user scope, or a
-// project install whose projectPath is cwd). null when unreadable, so callers
-// fall back to the latest cached version.
 export function installedVersionsOf(configDir, cwd) {
   try {
     const doc = JSON.parse(readFileSync(join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'));
@@ -297,7 +223,6 @@ export function installedVersionsOf(configDir, cwd) {
       const versions = (Array.isArray(installs) ? installs : [])
         .filter((i) => installApplies(i, cwd))
         .map((i) => String(i?.version ?? '')).filter(Boolean)
-        // an install whose cache dir is gone is not what the session loads (falls back to latest)
         .filter((v) => key.includes('@') && existsSync(join(configDir, 'plugins', 'cache', key.split('@')[1], key.split('@')[0], v)));
       if (versions.length) out.set(key, new Set(versions));
     }
@@ -307,21 +232,15 @@ export function installedVersionsOf(configDir, cwd) {
   }
 }
 
-// The skills a required plugin should expose: `<plugin>:<name>` for every scanned
-// skill under the version(s) Claude loads (installedVersions), else the plugin's
-// LATEST cached version (an older cached version can carry skills the current one
-// dropped). Matches the plugin-cache directory components (marketplace + plugin),
-// not a path substring.
 export function expectedSkillNames(costEntries, requiredIds, installedVersions, runtimeNames) {
   const names = new Set();
   for (const id of requiredIds) {
-    const plugin = id.split('@')[0]; // the plugin-cache directory
-    const ns = pluginName(id, runtimeNames); // the listing namespace
+    const plugin = id.split('@')[0];
+    const ns = pluginName(id, runtimeNames);
     const marketplace = id.split('@')[1];
     const mine = costEntries.filter((e) => e.scope === 'plugin-skills').map((e) => ({ e, c: pluginCacheOf(e.path) }))
       .filter((x) => x.c?.plugin === plugin && (!marketplace || x.c.marketplace === marketplace));
     const installed = installedVersions?.get(id);
-    // an installed version with zero skills counts zero; only no (present) install falls back to latest
     const want = installed?.size
       ? installed
       : new Set([mine.map((x) => x.c.version).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1)]);
@@ -330,8 +249,6 @@ export function expectedSkillNames(costEntries, requiredIds, installedVersions, 
   return names;
 }
 
-// expectedSkills (a Set of `<plugin>:<name>` from expectedSkillNames) additionally
-// flags a required skill that never reached the listing at all.
 export function listingProblems(contextUsage, requiredIds, { skillPlugins, expectedSkills, names: runtimeNames } = {}) {
   if (!requiredIds.length) return [];
   if (!contextUsage) return ['no context_usage in /context output (cannot verify the post-cap skill listing)'];
@@ -357,8 +274,6 @@ export function countLoadedSkills(initEvent) {
   return (initEvent?.skills?.length ?? 0) + (initEvent?.slash_commands?.length ?? 0);
 }
 
-// The full per-profile verdict: plugin injection correctness + the
-// contextBudget ceiling. Returns { pass, problems } — problems is [] iff pass.
 export function evaluateProfile({ enabledIds, requiredIds = [], initEvent, resultEvent, measuredTokens, budget, contextUsage, expectedSkills, runtimeNames, userScopeDirs }) {
   const problems = [];
   if (!initEvent) {
@@ -376,10 +291,6 @@ export function evaluateProfile({ enabledIds, requiredIds = [], initEvent, resul
   if (missing.length) problems.push(`expected plugin(s) did not load: ${missing.join(', ')}`);
   const nsExtras = namespaceExtras(initEvent, enabledIds, runtimeNames);
   if (nsExtras.length) problems.push(`namespaced entries from a disabled/unknown plugin: ${nsExtras.join(', ')}`);
-  // An errored turn can still carry a usage block (tokens were spent before the
-  // failure), which would otherwise let a crashed/refused claude call PASS on
-  // token count alone. subtype !== 'success' catches non-is_error failure
-  // shapes too (e.g. error_max_turns).
   if (resultEvent && (resultEvent.is_error || resultEvent.subtype !== 'success')) {
     problems.push(`result event reported failure (subtype=${resultEvent.subtype ?? 'unknown'}, is_error=${!!resultEvent.is_error})`);
   }
@@ -391,18 +302,12 @@ export function evaluateProfile({ enabledIds, requiredIds = [], initEvent, resul
 
 const fmtNum = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n) : 'n/a');
 
-// `<PASS|FAILED> <profile> measured=<n> budget=<n> baseline=<n> delta=<n>`
 export function formatNote(profileName, { pass, measured, budget, baseline }) {
   const delta = typeof measured === 'number' && typeof baseline === 'number' ? measured - baseline : null;
   return `${pass ? 'PASS' : 'FAILED'} ${profileName} measured=${fmtNum(measured)} budget=${fmtNum(budget)} baseline=${fmtNum(baseline)} delta=${fmtNum(delta)}`;
 }
 
-// ── ledger (best-effort, mirrors verify-return.mjs's end-row shape) ────────
 const jsonStr = (s) => JSON.stringify(String(s));
-// profileName is part of the run_id (not just note/timestamp): two profiles
-// measured in the same minute under the same pid would otherwise collide on
-// one run_id, letting one profile's outcome overwrite/conflict with the
-// other's under a shared identity.
 export function buildLedgerRow(profileName, note, exitCode, { now = new Date(), pid = process.pid } = {}) {
   const iso = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const compact = iso.slice(0, 16).replace(/[-:]/g, '');
@@ -411,8 +316,6 @@ export function buildLedgerRow(profileName, note, exitCode, { now = new Date(), 
     `"ended_at":${jsonStr(iso)},"exit_code":${exitCode},"outcome":${jsonStr(outcome)},` +
     `"items_processed":null,"note":${jsonStr(note)}}`;
 }
-// null targetPath = ledger disabled (the default) — a deliberate no-op, not
-// an error, so it prints nothing.
 function appendLedger(profileName, note, exitCode, targetPath) {
   if (!targetPath) return;
   try {
@@ -423,26 +326,21 @@ function appendLedger(profileName, note, exitCode, targetPath) {
   }
 }
 
-// Tool schemas in a captured /v1/messages body, ranked by serialized bytes.
 export function rankToolBytes(body) {
   const tools = (body?.tools ?? []).map((t) => ({ name: t.name, bytes: Buffer.byteLength(JSON.stringify(t), 'utf8') })).sort((a, b) => b.bytes - a.bytes);
   return { total: tools.reduce((n, t) => n + t.bytes, 0), tools };
 }
 
-// A turn can fire side requests (title, summary) with few or no tools; the main
-// request is the one carrying the most.
 export function pickMainRequest(captured) {
   let best = null;
   for (const c of captured) if (!best || (c.body?.tools?.length ?? 0) > (best.tools?.length ?? 0)) best = c.body;
   return best;
 }
 
-// Registry profiles that carry a tool trim; a null entry (operator) carries none.
 export function trimmedProfileNames(registry) {
   return Object.keys(registry.profiles ?? {}).filter((n) => registry.profiles[n]?.denyTools);
 }
 
-// The profile's settings minus its tool trim, for the "before" run.
 export function untrimmedSettings(settings, denyTools = []) {
   const { disableWorkflows: _drop, ...rest } = settings;
   const deny = (settings.permissions?.deny ?? []).filter((d) => !denyTools.includes(d));
@@ -453,9 +351,6 @@ export function formatToolBytes(name, ranking, top = 12) {
   return [`${name} tools=${ranking.tools.length} bytes=${ranking.total}`, ...ranking.tools.slice(0, top).map((t) => `  ${t.name} ${t.bytes}`)].join('\n');
 }
 
-// CLI arg parsing, pure so it's unit-testable without touching argv/env
-// globals. Throws on an unknown/malformed flag (fail loud, not silently
-// ignored — same reasoning as plugin-profiles.mjs's CLI parse).
 export function parseProbeArgs(argv) {
   let profile = null, ledgerFlag, noLedger = false, toolBytes = false, untrimmed = false;
   for (let i = 0; i < argv.length; i++) {
@@ -480,19 +375,14 @@ export function parseProbeArgs(argv) {
   return { profile, ledgerFlag, noLedger, toolBytes, untrimmed };
 }
 
-// The safe-default resolution described in the file header above. `env` is
-// injected so this is testable without mutating process.env.
 export function resolveLedgerTarget({ ledgerFlag, noLedger }, env) {
   if (noLedger) return null;
   if (ledgerFlag === 'live') return ledgerPath(env);
   if (ledgerFlag) return ledgerFlag;
-  if (env.HIMMEL_FLOW_RUNS_LEDGER) return ledgerPath(env); // explicit env opt-in
-  return null; // safe default — no ledger write
+  if (env.HIMMEL_FLOW_RUNS_LEDGER) return ledgerPath(env);
+  return null;
 }
 
-// ── live spawn (never imported by the CI-safe test) ────────────────────────
-
-// Spawned directly, no shell wrapper.
 function spawnClaude(extraArgs, prompt) {
   const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--permission-mode', 'dontAsk',
     '--output-format', 'stream-json', '--verbose', ...extraArgs, prompt];
@@ -507,17 +397,6 @@ function spawnClaude(extraArgs, prompt) {
   });
 }
 
-// A run's { initEvent, resultEvent, measured } — or an all-null shape on any
-// launch/parse failure (spawn error, timeout, non-JSONL output). Never throws:
-// a probe run failing to produce events IS a result (evaluateProfile turns
-// the null initEvent into a FAILED verdict), not a crash.
-//
-// ONE retry on ETIMEDOUT: a sequential multi-profile run occasionally hit a
-// single ETIMEDOUT spawn while the account's own 7-day bank utilization sat
-// near cap — the API's own near-cap latency, not this profile's content: the
-// SAME profile re-run standalone, seconds later, measured cleanly. Retrying
-// once turns that ordinary API-latency noise into a real regression signal
-// instead of a coin-flip FAILED row.
 function runClaude(extraArgs, prompt = BASELINE_PROMPT, retriesLeft = 1) {
   const r = spawnClaude(extraArgs, prompt);
   if (r.error?.code === 'ETIMEDOUT' && retriesLeft > 0) {
@@ -538,9 +417,6 @@ function runClaude(extraArgs, prompt = BASELINE_PROMPT, retriesLeft = 1) {
   return { initEvent: findInitEvent(events), resultEvent, measured: firstTurnTokens(resultEvent), contextUsage: findContextUsage(events) };
 }
 
-// Why this run must not spend, or null to proceed. 30s timeout, mirroring the
-// claude spawn's own CLAUDE_TIMEOUT_MS bound: a hung/slow preflight must degrade
-// to a skip (exit 3), never hang or crash this probe.
 function bankPreflightSkip() {
   if (process.env.HIMMEL_BILLED_OK !== '1') return 'makes real, billed claude calls; set HIMMEL_BILLED_OK=1 (on-demand only)';
   const bash = resolveBash();
@@ -551,11 +427,8 @@ function bankPreflightSkip() {
   return token === 'PROCEED' ? null : `bank-preflight verdict ${token || '(none)'}`;
 }
 
-// The proxy's answer when the upstream call fails: fixed text, never the error string (an error can carry request-derived text).
 export function upstreamErrorBody(_err) { return 'upstream request failed'; }
 
-// One turn through a logging proxy; resolves the captured /v1/messages requests.
-// Async because the proxy must serve while the child runs (spawnSync would block it).
 async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
   const captured = [];
   const srv = http.createServer((req, res) => {
@@ -564,7 +437,7 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       if (req.method === 'POST' && req.url.startsWith('/v1/messages')) {
-        try { captured.push({ url: req.url, body: JSON.parse(body.toString('utf8')) }); } catch { /* not json */ }
+        try { captured.push({ url: req.url, body: JSON.parse(body.toString('utf8')) }); } catch {}
       }
       const up = https.request({ host: 'api.anthropic.com', path: req.url, method: req.method, headers: { ...req.headers, host: 'api.anthropic.com' } }, (ur) => {
         res.writeHead(ur.statusCode, ur.headers);
@@ -616,7 +489,7 @@ async function toolBytesMain(opts) {
       if (!main) process.exitCode = 1;
     }
   } finally {
-    try { rmSync(settingsDir, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
+    try { rmSync(settingsDir, { recursive: true, force: true }); } catch {}
   }
 }
 
@@ -634,8 +507,6 @@ function main() {
   if (baselineRun.measured === null) process.stderr.write('profile-context-probe: baseline measurement failed — deltas will read n/a\n');
   const baseline = baselineRun.measured;
 
-  // registry/settings-layer reads: a corrupted registry or an unparseable
-  // settings file must exit cleanly (2), not crash with a raw stack trace.
   let registry, profileNames, installed;
   try {
     registry = loadRegistry();
@@ -655,9 +526,6 @@ function main() {
   const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   const costEntries = () => (scanned ??= scanSkillCosts({ cwd: REPO_ROOT, configDir }).entries);
   let anyFailed = false;
-  // Private per-run tmpdir (mkdtempSync is exclusive/unpredictable), not a
-  // shared predictable path — a predictable path + non-exclusive writeFileSync
-  // is a symlink/race target.
   const settingsDir = mkdtempSync(join(tmpdir(), 'profile-context-'));
   try {
     for (const name of profileNames) {
@@ -677,11 +545,9 @@ function main() {
       let run, ctxRun;
       try {
         run = runClaude(['--settings', settingsPath]);
-        // /context is answered locally by Claude Code (no model turn) and reports
-        // the post-cap skill listing the model actually receives.
         ctxRun = runClaude(['--settings', settingsPath], '/context');
       } finally {
-        try { unlinkSync(settingsPath); } catch { /* best-effort cleanup */ }
+        try { unlinkSync(settingsPath); } catch {}
       }
 
       const requiredIds = ROLE_REQUIRES[name] ?? [];
@@ -698,7 +564,7 @@ function main() {
       if (!pass) anyFailed = true;
     }
   } finally {
-    try { rmSync(settingsDir, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
+    try { rmSync(settingsDir, { recursive: true, force: true }); } catch {}
   }
 
   process.stdout.write(anyFailed ? 'profile-context-probe: FAILED — one or more profiles regressed\n' : 'profile-context-probe: PASS — all profiles within budget\n');

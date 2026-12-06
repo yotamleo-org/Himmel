@@ -34,14 +34,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Each case builds its own minimal sandbox inline (only the suites that case
-# needs), so the fixtures stay local to the assertion that reads them.
-# --------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------
-# Case 17 -- resume rotation, the contract proper. 17g-17m are in the -rotation-guards and -rotation-cursor siblings.
-# --------------------------------------------------------------------------
 echo "== Case 17: resume rotation (17a-17f) =="
 sb17=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-rotate.XXXXXX") || {
   echo "FAIL: Case 17 sandbox: mktemp -d failed"
@@ -51,14 +43,9 @@ order17="$sb17/order.log"
 cursor17="$sb17/rotate.cursor"
 mk_rotate_sandbox "$sb17" "$order17"
 
-# 17a — truncation writes the cursor.
 echo "== Case 17a: truncation writes the cursor =="
 out17a=$(SUITE_ROTATE_STATE="$cursor17" SUITE_RUN_BUDGET="$RST_ROTATE_BUDGET" bash "$RUNNER" "$sb17" 2>&1)
 rc17a=$?
-# Guard first: if this ever fails, the assertions below are meaningless — it
-# means the runner's OWN pre-first-suite setup ate the fixture's budget on this
-# box, not a rotation bug. The fix for a red HERE is to raise RST_ROTATE_BUDGET
-# and RST_ROTATE_SLEEP together, never to touch the rotation logic.
 if [ "$(cat "$order17" 2>/dev/null)" = "test-a.sh" ]; then
   pass "17a: exactly test-a.sh ran before the budget expired"
 else
@@ -90,7 +77,6 @@ else
   fail "17a: expected a NOTE: rotation line; output: $out17a"
 fi
 
-# 17b — resume + wrap covers everything.
 echo "== Case 17b: resume + wrap covers everything =="
 : > "$order17"
 out17b=$(SUITE_ROTATE_STATE="$cursor17" SUITE_RUN_BUDGET=600 bash "$RUNNER" "$sb17" 2>&1)
@@ -126,7 +112,6 @@ else
   fail "17b: not all six suites ran exactly once; order log: $(cat "$order17" 2>/dev/null)"
 fi
 
-# 17c — a completed run clears the cursor.
 echo "== Case 17c: a completed run clears the cursor =="
 if [ ! -f "$cursor17" ]; then
   pass "17c: cursor cleared after a completed run"
@@ -134,7 +119,6 @@ else
   fail "17c: cursor still present at $cursor17 after a completed run"
 fi
 
-# 17d — a stale cursor falls back, loudly.
 echo "== Case 17d: a stale cursor falls back loudly =="
 : > "$order17"
 printf 'test-zzz-gone.sh\n' > "$cursor17"
@@ -166,7 +150,6 @@ else
   fail "17d: not all six suites ran; order log: $(cat "$order17" 2>/dev/null)"
 fi
 
-# 17e — SUITE_ROTATE=0 disables it.
 echo "== Case 17e: SUITE_ROTATE=0 disables rotation =="
 rm -f "$cursor17"
 : > "$order17"
@@ -183,7 +166,6 @@ else
   fail "17e: cursor was written despite SUITE_ROTATE=0"
 fi
 
-# 17f — --list never rotates and never writes a cursor.
 echo "== Case 17f: --list never rotates or writes a cursor =="
 printf 'test-d.sh\n' > "$cursor17"
 before17f=$(cat "$cursor17")
@@ -195,8 +177,6 @@ else
   fail "17f: expected exit 0 got $rc17f; output: $out17f"
 fi
 run_lines17f=$(printf '%s\n' "$out17f" | grep -E '^\[RUN \]')
-# Pipe-free: a single awk per name finds the first matching line number and
-# exits, in place of a grep -n | head -n1 | cut -d: -f1 chain.
 idx_a17f=$(awk '/test-a\.sh/ { print NR; exit }' <<< "$run_lines17f")
 idx_d17f=$(awk '/test-d\.sh/ { print NR; exit }' <<< "$run_lines17f")
 if [ -n "$idx_a17f" ] && [ -n "$idx_d17f" ] && [ "$idx_a17f" -lt "$idx_d17f" ]; then

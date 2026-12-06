@@ -162,33 +162,13 @@ CHUNKS_TOTAL=0
 NO_CLEANUP=0
 UPDATE_COLLECTION=""
 UPDATE_ARGS=(update)
-# A named qmd index (`qmd --index NAME`), e.g. salus. Empty = the default index.
 INDEX_NAME=""
 IDX_DESC=""
-# A durable timestamp written ONLY on the verified-success path
-# below, next to the index data qmd-staleness.sh already reads.
 QMD_INDEX_PATH="${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
-# qmd opens INDEX_PATH, so the egress gate and qmd must read the same file.
 export INDEX_PATH="$QMD_INDEX_PATH"
 QMD_REFRESH_STAMP="${QMD_REFRESH_STAMP:-$(dirname "$QMD_INDEX_PATH")/refresh-stamp}"
-# What himmel-doctor (C83) and the cadence alert read: the remaining hash count and
-# the last provider error of the last run that reached the embed verdict.
 QMD_REINDEX_STATE="${QMD_REINDEX_STATE:-$(dirname "$QMD_INDEX_PATH")/reindex-state}"
 
-# --- completeness-assert sentinels -----------------------------
-#
-# The assert reads `qmd embed` output. That is coupling to a human-readable
-# string, and the decision NOT to replace it with a SQL check is deliberate —
-# see the header note. What this pins down is the failure mode: keep the
-# sentinels NAMED, in one place, with the version they were verified against,
-# and recognise BOTH outcomes rather than treating "not complete" as
-# "incomplete". A reword then reports itself instead of impersonating a stale
-# index.
-#
-# complete : the no-op pass. Matched as a fixed ASCII substring only — the real
-#            line is prefixed with a UTF-8 check mark.
-# did-work : the pass embedded something, i.e. work WAS pending. Regex, because
-#            the counts vary.
 QMD_SENTINEL_COMPLETE='All content hashes already have embeddings'
 QMD_SENTINEL_DID_WORK='Embedded [0-9]+ chunks?'
 QMD_SENTINEL_VERIFIED_AGAINST='qmd 2.6.3'
@@ -232,15 +212,9 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
 EOF
 }
 
-# Invoke the resolved qmd. Two tokens when --qmd-js is in play (`bun <js> …`),
-# one otherwise — each quoted separately so a space in either path (a Windows
-# certainty) cannot split it. Group-bounded by qmd_bounded, from
-# qmd-bin.sh; an embed cut short resumes on the next fire.
 run_qmd() {
     local secs
     secs=$(qmd_timeout_secs)
-    # EMBED_CAP_SECS (set per embed session) is the embed time budget still unspent:
-    # it tightens the deadline, never loosens it (0 = unbounded).
     if [ -n "${EMBED_CAP_SECS:-}" ] && { [ "$secs" -eq 0 ] || [ "$EMBED_CAP_SECS" -lt "$secs" ]; }; then secs="$EMBED_CAP_SECS"; fi
     if [ -n "$INDEX_NAME" ]; then set -- --index "$INDEX_NAME" "$@"; fi
     if [ -n "$QMD_JS" ]; then
@@ -250,20 +224,14 @@ run_qmd() {
     fi
 }
 
-# The upstream scan counts hashes, not pending chunks. Keep the
-# diagnostic number, but never present it as an embedding backlog.
 relabel_hash_count() {
     sed 's/unique hashes need vectors/unique hashes in qmd scan (not a pending chunk count)/g'
 }
 
-# qmd can report contention with either exit 0 or nonzero. Check its BUSY
-# sentinel before exit status, on BOTH the initial and verification passes.
-# Retry once immediately: no scheduler delay or unbounded wait for another job.
 run_embed() {
     local out rc attempt
     for attempt in 1 2; do
         rc=0
-        # The BUSY retry gets only the budget the first attempt left unspent.
         if [ "$attempt" -eq 2 ] && [ -n "${EMBED_CAP_SECS:-}" ]; then
             EMBED_CAP_SECS=$((EMBED_MAX_SECS - (SECONDS - EMBED_T0)))
             [ "$EMBED_CAP_SECS" -ge 1 ] || return 124
@@ -280,17 +248,12 @@ run_embed() {
             return 9
         fi
         relabel_hash_count <<<"$out"
-        # The embed budget cut the session (the deadline's rc 124): not a failure,
-        # the caller reports it as an incomplete embed.
         if [ "$rc" -eq 124 ] && [ "${EMBED_BUDGET_CUT:-0}" -eq 1 ]; then return 124; fi
-        # Normalize ordinary failures so an upstream rc 9 cannot impersonate BUSY.
         [ "$rc" -eq 0 ] || return 4
         return 0
     done
 }
 
-# "pids: <pid> (<command>), ..." for a space-separated pid list: a bare pid is
-# gone by the time anyone reads the cron log, which is the only evidence kept.
 name_holders() {
     local pid cmd out=""
     for pid in $1; do
@@ -308,8 +271,6 @@ write_lock_holder() {
     awk -v ino="$ino" '$4 == "WRITE" && $7 == 120 && $6 ~ (":" ino "$") { print $5; exit }' /proc/locks 2>/dev/null || true
 }
 
-# Best-effort: who has the index (or its WAL side files) open right now, for
-# the busy log lines.
 index_holders() {
     local h="" w=""
     w=$(write_lock_holder)
@@ -329,9 +290,6 @@ index_holders() {
     printf 'unknown'
 }
 
-# A non-negative decimal integer of at most 9 digits, else the default (a bad
-# env value must not turn the bounded wait into an endless loop, and a digit
-# string past 64-bit range must not wrap to 0).
 secs_or_default() {
     case "$1" in
         ''|*[!0-9]*|??????????*)
@@ -341,10 +299,6 @@ secs_or_default() {
     esac
 }
 
-# `qmd update` dies with SQLITE_BUSY ("database is locked") while another writer
-# (an MCP daemon, a capture, a second cadence) holds the index write lock. Wait
-# it out: retry on that signature only, every QMD_REINDEX_BUSY_RETRY_SECS up to
-# QMD_REINDEX_BUSY_WAIT_SECS in total.
 run_update() {
     local wait_max step waited out rc nap t0="$SECONDS"
     wait_max=$(secs_or_default "${QMD_REINDEX_BUSY_WAIT_SECS:-}" 180)
@@ -375,13 +329,6 @@ run_update() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --qmd-bin)
-            # Demand a real operand. Without this, a trailing `--qmd-bin` makes
-            # `shift 2` fail under set -e and the script dies with no message,
-            # and `--qmd-bin --dry-run` silently swallows the next FLAG as the
-            # path (surfacing later as a confusing "not an executable file").
-            # An EXPLICITLY EMPTY operand is rejected too: `--qmd-bin ""` would
-            # otherwise leave QMD_BIN empty and fall through to PATH resolution,
-            # silently ignoring the flag the caller deliberately passed.
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
                 echo "ERR qmd-reindex: --qmd-bin requires an absolute path operand" >&2
                 usage >&2
@@ -397,8 +344,6 @@ while [ $# -gt 0 ]; do
             fi
             shift ;;
         --qmd-js)
-            # Same operand discipline as --qmd-bin above: reject a missing,
-            # empty, or flag-shaped operand rather than swallowing the next arg.
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
                 echo "ERR qmd-reindex: --qmd-js requires an absolute path operand" >&2
                 usage >&2
@@ -464,9 +409,6 @@ case "$UPDATE_COLLECTION" in
         NO_CLEANUP=1 ;;
 esac
 
-# A named index lives in its own files (qmd's own layout): NAME.sqlite in the
-# cache dir, NAME.yml in the config dir. The refresh stamp is per index, so a
-# salus refresh never certifies the default index (or the reverse).
 case "$INDEX_NAME" in
     '') ;;
     -*|*[!A-Za-z0-9._-]*)
@@ -480,23 +422,12 @@ case "$INDEX_NAME" in
         QMD_REINDEX_STATE="$(dirname "$QMD_INDEX_PATH")/$INDEX_NAME.reindex-state" ;;
 esac
 
-# --qmd-js is meaningless without an executable to pass it to: on its own it
-# would be silently ignored while the caller believes they pinned the bun-served
-# install. Reject it explicitly.
 if [ -n "$QMD_JS" ] && [ -z "$QMD_BIN" ]; then
     echo "ERR qmd-reindex: --qmd-js requires --qmd-bin (the invocation is '<qmd-bin> <qmd-js> …')" >&2
     usage >&2
     exit 1
 fi
 
-# Resolve qmd. An explicit --qmd-bin wins; otherwise fall back to the SHARED
-# resolver's preference order, NOT a bare `command -v qmd`. The
-# bare lookup finds the broken Claude-plugin stub that shadows the bun shim on
-# Git Bash $PATH inside a Claude Code session — the exact context an operator
-# runs this from by hand — and that stub dies with "Module not found …
-# dist/cli/qmd.js". qmd_pinned_invocation prefers the bun-served install the
-# same way qmd_cmd does, and returns absolute tokens.
-# Sourced unconditionally: qmd_bin_desc runs on every path, including `--qmd-bin`.
 # shellcheck source=../lib/qmd-bin.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-bin.sh"
@@ -515,11 +446,6 @@ if [ -z "$QMD_BIN" ]; then
     unset _resolved
 fi
 
-# Demand a real, absolute, executable file — the same discipline graphmap-cadence
-# applies to the `claude` it pins. `command -v` also resolves shell FUNCTIONS and
-# ALIASES (to their own name) and relative PATH entries (to a relative path);
-# either would be meaningless once a scheduled runner has cd'd elsewhere under a
-# different PATH.
 case "$QMD_BIN" in
     /*|[A-Za-z]:[/\\]*) : ;;
     *)
@@ -531,9 +457,6 @@ if [ ! -f "$QMD_BIN" ] || [ ! -x "$QMD_BIN" ]; then
     echo "ERR qmd-reindex: qmd path '$QMD_BIN' is not an executable file." >&2
     exit 2
 fi
-# The script arg gets the same absolute + real-file discipline. It is NOT
-# required to be executable — it is a .js handed to an interpreter, not run
-# directly.
 if [ -n "$QMD_JS" ]; then
     case "$QMD_JS" in
         /*|[A-Za-z]:[/\\]*) : ;;
@@ -550,10 +473,6 @@ fi
 
 stamp() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '?'; }
 
-# Durable refresh timestamp, written ONLY from the verified-success
-# path below. Best-effort and non-fatal on purpose — a stamp-write failure means
-# qmd-staleness.sh falls back to its existing proxy, not that a genuinely
-# complete reindex should now report failure over a side-channel write.
 write_refresh_stamp() {
     local dir tmp
     [ -z "$UPDATE_COLLECTION" ] || return 0
@@ -576,11 +495,7 @@ write_refresh_stamp() {
     return 0
 }
 
-# The embed backlog record: <remaining> is a count or "unknown", <last_error> the
-# last provider error line or "none". Written only where the embed verdict is
-# known (rc 5, success); best-effort like the stamp, a failed write never changes
-# the run's own result. `summary=` is the one line the cadence alert quotes.
-write_reindex_state() { # <rc> <remaining> <last_error>
+write_reindex_state() {
     local dir tmp summary
     [ -z "$UPDATE_COLLECTION" ] || return 0
     dir=$(dirname "$QMD_REINDEX_STATE")
@@ -612,22 +527,11 @@ fi
 
 echo "qmd-reindex: start $(stamp) (qmd: $(qmd_bin_desc)$IDX_DESC)"
 
-# Invalidate any stamp from an earlier run BEFORE mutating the index:
-# 'qmd update' below can re-index files even if this run later fails
-# the embed or completeness steps, so a stamp certifying an EARLIER verified-complete
-# state must not survive to be read as this run's freshness. write_refresh_stamp()
-# re-installs it only once this run itself reaches verified-complete.
 if [ -z "$UPDATE_COLLECTION" ]; then
     rm -f "$QMD_REFRESH_STAMP" 2>/dev/null || true
     rm -f "$QMD_REINDEX_STATE" 2>/dev/null || true
 fi
 
-# --- 0. embed-model precheck ------------------------------------
-# An embed pass with a configured model other than the index's would fail on a
-# dimension change, or on the same dimension silently mix two vector spaces.
-# Refuse BEFORE touching the index; an unreadable index only WARNs.
-# Skipped for a named index: qmd-embed-model.sh reads index.yml, the DEFAULT
-# index's config, and would judge salus's local vectors against that remote model.
 model_rc=0
 if [ -z "$INDEX_NAME" ]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/qmd-embed-model.sh" check --index "$QMD_INDEX_PATH" >&2 || model_rc=$?
@@ -639,10 +543,6 @@ case "$model_rc" in
     *) echo "WARN qmd-reindex: could not verify the index's embed model (rc $model_rc); continuing." >&2 ;;
 esac
 
-# --- 0b. egress gate ---------------------------------------------------------
-# A bare `qmd embed` embeds every ACTIVE document in the database with the
-# configured model. When that model is remote, every collection the config or
-# the database holds must pass the egress matrix, or nothing runs.
 QMD_CFG_FILE="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/${INDEX_NAME:-index}.yml"
 remote_model=0
 case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in *openai:*) remote_model=1 ;; esac
@@ -653,7 +553,6 @@ if [ "$remote_model" -eq 1 ]; then
         echo "ERR qmd-reindex: a remote model is configured but the egress gate or node is missing — index NOT refreshed." >&2
         exit 10
     fi
-    # The provider key is the daemon's, never a session's (scripts/lib/qmd-daemon-env.sh).
     # shellcheck source=../lib/qmd-daemon-env.sh
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
     key_rc=0
@@ -681,7 +580,6 @@ usage_read() {
         if [ -n "${QMD_REINDEX_KEY_USAGE_CMD:-}" ]; then
             "$QMD_REINDEX_KEY_USAGE_CMD" 2>/dev/null
         elif [ "$provider" = openrouter ] && command -v curl >/dev/null 2>&1; then
-            # -q first: a user's curlrc must not redirect the request or echo the key.
             printf 'header = "Authorization: Bearer %s"\n' "${QMD_OPENAI_API_KEY:-}" \
                 | curl -q -sS --max-time 15 -K - https://openrouter.ai/api/v1/key 2>/dev/null \
                 | sed -nE 's/.*"usage"[[:space:]]*:[[:space:]]*([0-9][0-9.eE+-]*).*/\1/p'
@@ -718,7 +616,6 @@ if [ "$remote_model" -eq 1 ]; then
     trap 'rc=$?; trap - EXIT; write_usage_row || true; exit "$rc"' EXIT
 fi
 
-# --- 1. re-index changed files across every configured collection -----------
 echo "qmd-reindex: [1/3] qmd update"
 update_rc=0
 run_update || update_rc=$?
@@ -735,40 +632,19 @@ if [ "$update_rc" -ne 0 ]; then
     exit 3
 fi
 
-# --- 2+3. embed sessions until the completeness assert passes ---------------
-# One `qmd embed` is a bounded SESSION (--timeout, default 30 min): a backlog
-# larger than one session, or one slowed by a provider outage, ends the session
-# with vectors still pending. So the runner loops sessions: a session that
-# embedded chunks resumes at once, a session that embedded none twice in a row
-# stops the loop, and the loop is bounded in sessions and seconds. Session 1
-# is the work pass; the run only succeeds on the all-clear of a LATER session,
-# so a session never certifies itself. A "Embedded N chunks" line is the
-# progress evidence; the fork logs "embed: request failed status=<code>" for
-# every failed provider attempt, which is how the rc 5 cause names the status.
-# A no-op embed prints "All content hashes already have embeddings". Match the
-# ASCII substring only: the real line is prefixed with a UTF-8 check mark.
 EMBED_MAX_SESSIONS=$(secs_or_default "${QMD_REINDEX_EMBED_MAX_SESSIONS:-}" 4)
 [ "$EMBED_MAX_SESSIONS" -ge 1 ] || EMBED_MAX_SESSIONS=1
 EMBED_MAX_SECS=$(secs_or_default "${QMD_REINDEX_EMBED_MAX_SECS:-}" 7200)
 
-# The count of unique hashes that still need vectors, from a fresh `qmd update`
-# scan (the only qmd command that counts them); empty when the scan printed none.
-# Best-effort: a failed scan must not change the rc 5 this is reporting.
 remaining_hashes() {
     local out n
-    # A recount that failed or timed out left partial output: report none of it.
     out=$(run_qmd "${UPDATE_ARGS[@]}" 2>&1) || return 0
-    # No `{…;q}`: BSD sed (macOS) rejects it; keep the first match in bash.
     n=$(sed -nE 's/^(.*[^0-9])?([0-9]+) unique hashes need vectors.*/\2/p' <<<"$out")
     printf '%s' "${n%%$'\n'*}"
 }
 
-# The rc 5 report: the cause first, then what is left and the last provider error.
 fail_incomplete() {
     local cause="$1" n
-    # The recount is not an embed session, but it must not stretch the run past the
-    # embed bound by a whole command timeout: it gets its own short deadline, and a
-    # recount that does not finish reads as "unknown".
     EMBED_CAP_SECS=$(secs_or_default "${QMD_REINDEX_RECOUNT_SECS:-}" 120)
     [ "$EMBED_CAP_SECS" -ge 1 ] || EMBED_CAP_SECS=1
     n=$(remaining_hashes)
@@ -789,7 +665,6 @@ fail_incomplete() {
     exit 5
 }
 
-# The HTTP statuses seen so far, as "HTTP 503, HTTP 429" ("timeout" for status 0).
 provider_status_list() {
     local s out=""
     # shellcheck disable=SC2086
@@ -813,10 +688,6 @@ while :; do
         2) echo "qmd-reindex: [3/3] verifying embed completeness" ;;
         *) echo "qmd-reindex: embed session $SESSION (max $EMBED_MAX_SESSIONS)" ;;
     esac
-    # A session may not outrun the embed budget: its deadline is the budget still
-    # unspent (at least 1s; the loop below has already stopped if none is left),
-    # so the run overshoots QMD_REINDEX_EMBED_MAX_SECS by at most the kill grace
-    # (QMD_KILL_GRACE_SECS, 5s) plus the time to reap the process group.
     EMBED_CAP_SECS=$((EMBED_MAX_SECS - (SECONDS - EMBED_T0)))
     [ "$EMBED_CAP_SECS" -ge 1 ] || EMBED_CAP_SECS=1
     EMBED_BUDGET_CUT=0
@@ -844,25 +715,17 @@ while :; do
         fi
         exit 4
     fi
-    # Match with a HERE-STRING, not `printf … | grep -q` (same class already
-    # fixed in check-security-reviewed.sh). Under `set -o pipefail`, grep -q
-    # exits early on a match, printf takes SIGPIPE (141), and pipefail surfaces
-    # 141 as the pipeline status — a SUCCESSFUL match would then read as a
-    # failure once the output outgrows the pipe buffer, and here that
-    # inversion reports "embed INCOMPLETE" (rc=5) on a fully COMPLETE embed.
     if grep -qF -- "$QMD_SENTINEL_COMPLETE" <<<"$SESSION_OUT"; then
         [ "$SESSION" -ge 2 ] && break
-        continue    # nothing pending after session 1; session 2 still verifies it
+        continue
     elif grep -qE -- "$QMD_SENTINEL_DID_WORK" <<<"$SESSION_OUT"; then
         CHUNKS=$(sed -nE 's/.*Embedded ([0-9]+) chunks?.*/\1/p' <<<"$SESSION_OUT")
         CHUNKS=${CHUNKS%%$'\n'*}
         CHUNKS_TOTAL=$((CHUNKS_TOTAL + ${CHUNKS:-0}))
         if [ "${CHUNKS:-0}" -gt 0 ]; then STALLS=0; else STALLS=$((STALLS + 1)); fi
     else
-        break    # neither sentinel: the unreadable-verifier report below
+        break
     fi
-    # POSITIVE evidence of incompleteness: the session found work left to do,
-    # so vectors really are lagging the lex index.
     if [ "$STALLS" -ge 2 ]; then
         if [ -n "$PROVIDER_STATUSES" ]; then
             fail_incomplete "provider errors ($(provider_status_list)); $STALLS sessions in a row embedded no chunks"
@@ -876,17 +739,8 @@ done
 EMBED_CAP_SECS=""
 VERIFY_OUT="$SESSION_OUT"
 if grep -qF -- "$QMD_SENTINEL_COMPLETE" <<<"$VERIFY_OUT"; then
-    :   # complete — fall through to the success line below
+    :
 else
-    # NEITHER sentinel matched. Do not guess. Treating an
-    # unrecognized verifier as "INCOMPLETE" (rc 5) would mean that the day qmd rewords
-    # its output, a fully COMPLETE index reports a loud daily failure with a
-    # diagnosis that is simply WRONG, and the operator's rational response to a
-    # cadence that cries wolf every night is to disarm it, re-opening the very
-    # staleness hole the cadence closed. Report what actually happened instead:
-    # the assert can no longer read its verifier. Still FAIL-CLOSED (nonzero,
-    # nothing is called complete) — the fix is to make the wrong answer
-    # distinguishable from the right one, not to start trusting it.
     {
         echo "ERR qmd-reindex: completeness assert UNRECOGNIZED verifier output — cannot tell complete from incomplete."
         echo "    This is NOT 'the index is stale' — it is 'this script can no longer read qmd'."
@@ -903,11 +757,6 @@ else
     exit 6
 fi
 
-# --- 4. stamp, then drop orphaned embedding chunks -----------
-# `qmd update` cleans orphaned content hashes but not the vectors behind them;
-# only `qmd cleanup` does. The stamp is written first so a cleanup failure (rc 8,
-# its own code, never read as an embed problem) cannot make a complete index
-# read as stale.
 stamp_then_cleanup() {
     write_refresh_stamp
     write_reindex_state 0 0 none

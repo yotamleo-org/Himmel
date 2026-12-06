@@ -4,7 +4,6 @@ import { join, resolve } from "node:path";
 
 const DOCS = resolve(__dirname, "../../../docs");
 const BASE = "/Himmel/";
-// the site ships no favicon yet; scripts/docs-site/test-site-build.sh skips it in its link sweep too.
 const NOT_SHIPPED = new Set([`${BASE}favicon.svg`]);
 
 function standalonePages(dir = DOCS, rel = ""): string[] {
@@ -38,7 +37,6 @@ test("J1. the standalone HTML pages are byte-identical at their docs/ paths", as
   }
 });
 
-// the same-origin paths (fragment dropped) an HTML body links to or loads; a path outside the site base is kept so the crawl reports it.
 function localPaths(html: string, from: string): string[] {
   const out = new Set<string>();
   for (const m of html.matchAll(/\b(?:href|src)=(?:"([^"]+)"|'([^']+)')/g)) {

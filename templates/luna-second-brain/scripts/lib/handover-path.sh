@@ -32,7 +32,7 @@ handover_root() {
             ( cd "$HANDOVER_DIR" && pwd )
             return 0
         fi
-        echo "handover-path: HANDOVER_DIR='$HANDOVER_DIR' is not a directory" >&2
+        echo "handover-path: HANDOVER_DIR is set but is not a directory" >&2
         return 2
     fi
 
@@ -50,9 +50,6 @@ handover_root() {
     ( cd "$inline" && pwd )
 }
 
-# handover_root_ensure — like handover_root but creates the Mode A inline
-# dir if missing. Use during bootstrap (setup.sh) or before a guaranteed
-# write op. Side-effecting on purpose.
 handover_root_ensure() {
     if [ -z "${HANDOVER_DIR:-}" ]; then
         local repo_root

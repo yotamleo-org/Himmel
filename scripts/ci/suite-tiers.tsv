@@ -1,7 +1,7 @@
 # suite-tiers.tsv: one machine-read tier per suite, path<TAB>tier<TAB>reason.
 #
 # tier    pr | local | flow | quarantine | daily
-# reason  pr: catch:<PR> | trust-path | static-gate | guard | flow-miss:HIMMEL-<n>; any other tier: free text
+# reason  pr: catch:<PR> | trust-path | static-gate | guard | flow-miss; any other tier: free text
 # A trust-owned suite (its path, or a sibling of a file, under ci-trust-paths.txt) is never local.
 # scripts/ci/run-shell-tests.sh reads local rows in pr mode, quarantine rows in every mode, and daily rows in every mode: a daily suite (a timing suite) is skipped in all of them but SUITE_TIER_MODE=daily, the timing-daily job. scripts/ci/test-suite-tiers.sh lints it; each of these fails the build:
 # a row with no suite (stale), a duplicate row, a malformed row (not three fields),
@@ -97,9 +97,8 @@ marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	local	behaviour s
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
-scripts/agents-md/test-generate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/api-lane/test-claude-api.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/api-lane/test-claude-api.sh	pr	trust-path
 scripts/ci/test-apt-install.sh	pr	trust-path
 scripts/ci/test-cancel-superseded-runs.sh	pr	trust-path
 scripts/ci/test-check-actions-pinned.sh	pr	static-gate
@@ -264,6 +263,7 @@ scripts/cr/test-pr-check-rounds.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/cr/test-pr-check-run.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-pr-check-step0.sh	pr	trust-path
 scripts/cr/test-residue-scan.sh	pr	trust-path
+scripts/cr/test-review-round-growth.sh	pr	trust-path
 scripts/cr/test-review-round.sh	pr	trust-path
 scripts/cr/test-ship-tail-model-free.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-standards-cadence.sh	local	behaviour suite, backfilled
@@ -517,14 +517,14 @@ scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-bus-idle-waker.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-cap-reset-time.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
 scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss:HIMMEL-11303
+scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-headed-arm-tabs.sh	local	new since the audit, behaviour suite
 scripts/handover/test-headed-arm.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -601,7 +601,7 @@ scripts/himmelctl/test/test-wizard-bootstrap.sh	local	behaviour suite, 0 catches
 scripts/himmelctl/test/test-wizard-cadence-per-unit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-cadence-registry.sh	pr	static-gate
 scripts/himmelctl/test/test-wizard-commit-rules.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/himmelctl/test/test-wizard-himmel-conf.sh	pr	flow-miss:HIMMEL-5373
+scripts/himmelctl/test/test-wizard-himmel-conf.sh	pr	flow-miss
 scripts/himmelctl/test/test-wizard-config.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-contributor-profile.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-deps-lint.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -704,7 +704,6 @@ scripts/hooks/test-check-cr-before-push-precommit.sh	pr	guard
 scripts/hooks/test-check-cr-before-push.sh	pr	guard
 scripts/hooks/test-check-cr-best-effort.sh	pr	guard
 scripts/hooks/test-check-cr-marker-on-pr-create.sh	pr	guard
-scripts/hooks/test-check-debrand-coverage.sh	pr	static-gate
 scripts/hooks/test-check-doctor-check-ids.sh	pr	guard
 scripts/hooks/test-check-gh-json-fields.sh	pr	guard
 scripts/hooks/test-check-graph-artifact-branch.sh	pr	guard
@@ -878,13 +877,11 @@ scripts/lib/test-cr-ledger-evidence.sh	pr	static-gate
 scripts/lib/test-cr-merge-gate.sh	pr	trust-path
 scripts/lib/test-crontab-locked-rmw.sh	pr	trust-path
 scripts/lib/test-dedupe-path.sh	pr	trust-path
-scripts/lib/test-deprecated-forwarder.sh	pr	trust-path
 scripts/lib/test-detach.sh	pr	trust-path
 scripts/lib/test-detect-hook-dup.sh	pr	trust-path
 scripts/lib/test-doc-freshness.sh	pr	trust-path
 scripts/lib/test-doc-guard-map.sh	pr	trust-path
 scripts/lib/test-ensure-workspace-trust.sh	pr	guard
-scripts/lib/test-env-alias.sh	pr	trust-path
 scripts/lib/test-env-append.sh	pr	trust-path
 scripts/lib/test-env-value.sh	pr	trust-path
 scripts/lib/test-fix-qmd-stub.sh	pr	trust-path
@@ -911,7 +908,6 @@ scripts/lib/test-impacted-suites-runner.sh	pr	trust-path
 scripts/lib/test-initiative-workers.sh	pr	trust-path
 scripts/lib/test-launch-guard-check.sh	pr	trust-path
 scripts/lib/test-worker-identity.sh	pr	trust-path
-scripts/lib/test-legacy-names.sh	pr	trust-path
 scripts/lib/test-llm-backend.sh	pr	trust-path
 scripts/lib/test-load-config.sh	pr	trust-path
 scripts/lib/test-load-dotenv.sh	pr	trust-path
@@ -1147,7 +1143,6 @@ scripts/test-himmel-update-plugin-update.sh	local	behaviour suite, 0 catches in 
 scripts/test-himmel-update-toolchain.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-tools.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-versions.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-himmel-update.sh	local	new since the audit, behaviour suite
 scripts/test-install-symmetry-vm.sh	local	new since the audit, behaviour suite
 scripts/test-keyring-isolation.sh	pr	guard
 scripts/test-lane-mirror-seed.sh	local	behaviour suite, 0 catches in the 400-PR audit window

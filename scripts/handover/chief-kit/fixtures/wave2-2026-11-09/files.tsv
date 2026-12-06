@@ -59,11 +59,11 @@
 4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/claude/projects/-x-himmel/o0/subagents/agent-j.jsonl
 4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/claude/projects/-x-himmel/o0/subagents/agent-j.meta.json
 4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/claude/projects/-y-notme/n0.jsonl
-4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-1-N1-used.md
-4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-2-N2-none.md
-4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-3-N3-shipping.md
-4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-4-N4-nobullet.md
-4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-5-N5-called.md
+4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/@@KP@@-1-N1-used.md
+4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/@@KP@@-2-N2-none.md
+4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/@@KP@@-3-N3-shipping.md
+4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/@@KP@@-4-N4-nobullet.md
+4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/@@KP@@-5-N5-called.md
 4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/HIMMEL-nextleg-NZ-roadmap-chief.md
 4534	scripts/eval/worker-digest/fixtures/graph-use-qmd/handovers/notes.md
 4534	scripts/eval/worker-digest/fixtures/graph-use/claude-codex/projects/-x-himmel/c1.jsonl

@@ -20,8 +20,8 @@ The current assertions test the traversal `worker` and unknown `leg` values sepa
 
 ```diff
    expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd")).toBe(400);
-+  expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd&leg=HIMMEL-0-N1-none")).toBe(400);
-   expect(await brief("?worker=HIMMEL-0-N1-none")).toBe(404);
++  expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd&leg=ACME-0-N1-none")).toBe(400);
+   expect(await brief("?worker=ACME-0-N1-none")).toBe(404);
 ```
 
 </dd>
@@ -76,7 +76,7 @@ return 400, preserving worker-first validation.
 
 - **Source mode**: Auto
 - **Repository**: [yotamleo-org/Himmel](<https://github.com/yotamleo-org/Himmel>)
-- **Branch**: [chore/himmel-8204-sweep-m3b](<https://github.com/yotamleo-org/Himmel/tree/chore%2Fhimmel-8204-sweep-m3b>)
+- **Branch**: [chore/acme-8204-sweep-m3b](<https://github.com/yotamleo-org/Himmel/tree/chore%2Fhimmel-8204-sweep-m3b>)
 - **File**: [.coderabbit.yaml](<https://github.com/yotamleo-org/Himmel/blob/74a82fc8d447ae40a70ec9b8bcbc6f0b0ea64dc0/.coderabbit.yaml>)
 - **Commit**: [74a82fc](<https://github.com/yotamleo-org/Himmel/commit/74a82fc8d447ae40a70ec9b8bcbc6f0b0ea64dc0>)
 - **Layers**: Repository YAML

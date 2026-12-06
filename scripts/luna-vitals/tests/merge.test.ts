@@ -51,5 +51,5 @@ test("the conflict's chosen entry mirrors the emitted row", () => {
 test("a mergeRows-produced conflict passes the writeArtifact validation gate", async () => {
   const out = mergeRows({ deterministic: [], llm: [r("migraine", "2024-06-14", 2, "a.md"), r("migraine", "2024-06-14", 3, "b.md")], bucket: "x" });
   expect(out.conflicts.length).toBe(1);
-  await writeArtifact(join(tmpdir(), "luna-vitals-merge-conflict-writepath.json"), out); // must not throw
+  await writeArtifact(join(tmpdir(), "luna-vitals-merge-conflict-writepath.json"), out);
 });

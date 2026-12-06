@@ -11,7 +11,6 @@ export function hostNsFile(): string {
   return join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns');
 }
 
-// node's userInfo() asks getpwuid; bun's follows HOME, so under bun read the root-owned passwd file.
 function passwdHome(): string {
   if (!process.versions.bun) return userInfo().homedir;
   const uid = String(process.getuid?.());
@@ -38,7 +37,6 @@ export interface WalkOpts {
   env?: Readonly<Record<string, string | undefined>>;
   markers?: readonly string[];
   commands?: readonly string[];
-  // Test-only: run once with a check removed to prove its row fails on that check.
   disable?: FenceCheck[];
 }
 

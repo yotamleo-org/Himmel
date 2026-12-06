@@ -277,7 +277,10 @@ is correct).
 **Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
-chief's GO key per worker doc and generation, so the GO key is the secret to guard. A rotation becomes
+chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
+uses the bucket's physical absolute path and never reads `HANDOVER_DIR` for derivation; a `v:1`
+generation keeps its old key until its next rotation. Moving or re-cloning the handover root at a
+different physical path requires relaunching its live workers. A rotation becomes
 current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
 `set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
@@ -358,14 +361,31 @@ peer message. This pins what counts as a ruling on the bus.
   verifier is the model and cannot be made structural. If that recurs
   *despite* a valid token, it's upstream harness/model feedback, not
   something to paper over by weakening skepticism.
-- **No structural enforcement yet.** The natural PreToolUse chokepoint — a
-  hook that denies a sealed brief lacking a `RETASK-TOKEN:` block (plus a
-  session dispatch ledger), and a companion hook that verifies the token on
-  scope-expanding messages — is **pre-designed but deliberately HELD**
-  (this incident is the rule's *motivation*, not its first
-  drift; build `guard-retask-channel.sh` on the first recurrence, fail-open
-  so it enforces parent discipline while the child's own check stays the
-  real security boundary).
+- **Structural enforcement.** `scripts/hooks/guard-retask-channel.sh`
+  runs on the Claude `Agent` tool and on the T3 `mcp__t3-code__delegate_task` tool
+  (the brief is `tool_input.prompt` or `tool_input.task`). At PreToolUse it denies a
+  brief with no block line, a block with no valid token, or a token this session
+  already used, and the deny prints a ready block with a fresh nonce.
+  - **Block line:** a line that starts with `RETASK` (after any leading `>`, spaces,
+    `*` or `-`) followed by ` CHANNEL:`, `:` or ` nonce`. It covers four shapes:
+    the §3 template, `> **RETASK:** your nonce is`, `RETASK nonce:` and
+    `RETASK: your nonce is`. The token is a label, a hyphen and at least 8 hex
+    characters, on that line or the two after it. Every block line counts, so a brief
+    that quotes someone's used token is denied.
+  - **Record:** a claim row at PreToolUse and a used row at PostToolUse (an Agent
+    status of `completed` or `async_launched`; any `delegate_task` return), kept as
+    sha256 digests in `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`, never
+    a token. A claim blocks only a different caller, so a corrected retry passes.
+  - **Fail-open:** an error of the hook's own lets the call through and is logged
+    once per session and class; the child's own check stays the real security
+    boundary. Bypass: `RETASK_GUARD_OK=1` in the launching shell.
+  - **Residuals:** two same-caller calls sharing a nonce before either ran both pass;
+    a worker's own inbound token is not in the record; a new session starts with an
+    empty record; the T3 used row is unproven until the live proof.
+  - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex and Antigravity T3
+    chains, Hermes, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
+  - The companion hook that verifies the token on scope-expanding messages stays
+    **held**.
 
 **A chief's halt/stand-down needs no token and cannot be reasoned away.**
 The fail-safe direction in §3 (STOP/narrowing honored regardless of token)
@@ -429,7 +449,7 @@ direct store writes are another matter.
   slows a same-uid attacker and does not stop one. Do not reason from it as if
   it did.
 
-## 5. Honest fallback — discipline until (and after) the guard exists
+## 5. Honest fallback — the discipline the guard does not cover
 
 No fully clean trusted channel exists in the current harness: transport-origin
 is real but not child-verifiable, and the accept/reject decision is
@@ -437,7 +457,9 @@ irreducibly the model's.
 
 - **Never dispatch a sealed brief without the RETASK block.** The bare
   "your chief MAY expand scope" clause *without* a token is worse than
-  nothing (§2) — clause + token ship together or not at all.
+  nothing (§2) — clause + token ship together or not at all. The guard
+  refuses the `Agent` and T3 `delegate_task` cases (§4); every other dispatch
+  path rests on this rule alone.
 - **When a child still refuses a genuine revision:** don't argue in-channel
   (each persuasion round looks *more* like injection). Let it finish the
   sealed scope, then dispatch a continuation agent with the child's

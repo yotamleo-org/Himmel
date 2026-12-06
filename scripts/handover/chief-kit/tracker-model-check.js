@@ -15,8 +15,6 @@ if (a < 0 || b < a) { console.log('FAIL - the page carries a /*MODEL*/ block'); 
 const model = new Function(html.slice(a, b) + '\nreturn model;')();
 const nums = (rows) => rows.map((p) => p[0]);
 
-// Synthetic plan: v1.0.1 running, v1.0.2 queued, v2/v3 deferred (no caps); themes tooling, handover.
-// row: num,title,st,ver,layer,theme,mid,flag,notes,user_impact,erange,ready,impact,slice,issue_plain,load
 const P = [
     [10, 'done fix', 2, 0, 0, 0, 1, 0, [], 'Users get A', 'S', 4, 5, '', 'plain A', 0.009],
     [11, 'worker fix', 1, 0, 0, 0, 2, 0, [], 'Users get B', 'M', 3, 3, '', 'plain B', 0.018],
@@ -30,7 +28,6 @@ const D = { V: ['v1.0.1', 'v1.0.2', 'v2/v3'], T: ['tooling', 'handover'], P, VC:
     WORKER: { 11: ['N9', 'LIVE', 77], 10: ['N8', 'READY', 70] } };
 const M = model(D);
 
-// Every number drills to its tickets.
 eq('the version tally counts done, in progress, to do and live workers', M.tally(M.inV(0)),
     { n: 4, done: 1, prog: 1, todo: 2, live: 1, left: 3 });
 eq('done % drills to the done tickets', nums(M.drill('done', { v: 0 })), [10]);
@@ -41,7 +38,6 @@ eq('a done ticket shows no worker even if its doc lingers', M.worker(P[0]), null
 eq('a theme drills across the train only', nums(M.drill('all', { t: 0 })), [11, 14, 10]);
 eq('the train figure spans every v1.0.x version', M.tally(M.inTrain()).n, 5);
 
-// Budget by kind and by ticket, against the version's own caps.
 const ld = M.load(0);
 eq('the version budget sums planned tickets only', [ld.used, ld.cap, ld.planned, ld.tcap], [0.036, 0.6, 3, 20]);
 eq('a kind carries its tickets, heaviest first', nums(ld.kinds[0].tickets), [11, 10]);
@@ -50,7 +46,6 @@ eq('a kind under its cap has headroom', [ld.kinds[1].used, ld.kinds[1].over, ld.
 eq('an off-plan ticket adds no budget', nums(ld.kinds[1].tickets), [12]);
 eq('the deferred bucket has no cap', [M.load(2).deferred, M.load(2).cap], [true, null]);
 
-// Summaries: deterministic words from user impact.
 const s0 = M.summary(M.inV(0), 'theme');
 eq('the version summary leads with user changes by theme', s0.lead,
     'Ships 2 changes for users and 1 internal one; mostly tooling (2).');
@@ -59,7 +54,6 @@ eq('an internal-only set reads as housekeeping', M.summary([P[2]], 'theme').lead
 eq('a theme summary names its version span', M.summary(M.inT(0), 'version').lead,
     'Ships 3 changes for users, from v1.0.1 to v1.0.2.');
 
-// Remaining only: done tickets leave every list, and every figure recomputes.
 eq('remaining-only drops done tickets from the tally', M.tally(M.inV(0, true)),
     { n: 3, done: 0, prog: 1, todo: 2, live: 1, left: 3 });
 eq('remaining-only empties the done drill-down', M.drill('done', { v: 0 }, true), []);
@@ -67,7 +61,6 @@ eq('remaining-only recomputes the budget', [M.load(0, true).used, nums(M.load(0,
 eq('remaining-only recomputes the summary', [M.summary(M.inV(0, true), 'theme').lead, M.summary(M.inV(0, true), 'theme').quotes[0].text],
     ['Ships 1 change for users and 1 internal one; mostly tooling (1).', 'Users get B']);
 
-// Trail versions: a trail reads as its parent's overflow, belongs to the train, and shows its P90 (cautious load).
 const M2 = model({ V: ['v1.0.1', 'v1.0.1b', 'v1.0.2', 'v1.0.2c', 'v2/v3'], T: ['tooling'], P: [],
     VC: [caps, Object.assign({ p9: 0.8 }, caps), caps, caps, null], VP: [0.7, 0.05, null, null, null] });
 eq('a trail is named as its parent overflow', [0, 1, 2, 3, 4].map(M2.vname),
@@ -75,8 +68,6 @@ eq('a trail is named as its parent overflow', [0, 1, 2, 3, 4].map(M2.vname),
 eq('a trail rides the v1.0.x train', [M2.train(1), M2.train(3), M2.train(4)], [true, true, false]);
 eq('the budget carries the P90 and its cap', [M2.load(1).p90, M2.load(1).p90cap, M2.load(0).p90cap], [0.05, 0.8, null]);
 
-// Steering (the release desk): a peel moves the lowest-return movable tickets out until every cap holds; pinned, worker and
-// done tickets never move; the what-if shows both versions before and after; the decisions queue orders what needs input.
 const c3 = { t: 3, tot: 0.05, l: [0.1, 0.1, 0.1, 0.1, 0.1], p9: 0.08 };
 const row = (n, st, v, mid, imp, flag) => [n, 't' + n, st, v, 0, 0, mid, flag || 0, [], 'Users get ' + n, 'S', 3, imp, '', '', flag === 2 ? 0 : mid * 0.009];
 const M3 = model({ V: ['v1.0.1', 'v1.0.1b', 'v1.0.2', 'v2/v3'], T: ['tooling'], CUR: 0, PIN: [23],
@@ -110,7 +101,6 @@ const M4 = model({ V: ['v1.0.1', 'v1.0.1b'], T: ['tooling'], CUR: 0, P: [row(40,
 eq('fold back takes trail work by best return while the parent stays in its caps', nums(M4.fold(1)), [41]);
 eq('a trail whose parent has room is a decision', M4.decisions().map((d) => d.type + ':' + d.i), ['fold:1']);
 
-// Estimate vs actual: a done ticket's wrapped workers and minutes, grouped by its size estimate, smallest size first.
 const sized = (r, e) => { r[10] = e; return r; };
 const M5 = model({ V: ['v1.0.1'], T: ['tooling'], CUR: 0, VC: [c3], U: [], WORKER: {},
     P: [sized(row(50, 2, 0, 1, 3), 'S'), sized(row(51, 2, 0, 1, 3), 'S'), sized(row(52, 2, 0, 1, 3), 'M–L'),
@@ -123,7 +113,6 @@ eq('accuracy groups measured done tickets by estimate, smallest first, with medi
 eq('the in-progress column drills to every started ticket, worker or not', nums(M.drill('doing', { v: 0 })), [11]);
 eq('a page without actuals measures nothing', M.accuracy(), []);
 
-// The page's own data runs through the same model (the Python blob and the JS agree on shapes).
 const m = /<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html);
 const R = model(JSON.parse(m[1]));
 const r1 = R.drill('live', { v: 0 });

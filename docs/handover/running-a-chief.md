@@ -70,7 +70,7 @@ The chief renders its board, one static page, from its own state and
 re-renders it locally as it changes: the fleet against its cap, each worker's stage,
 and what needs a decision. The same board shows on the Fleet page of
 `himmelctl ui` when you start it with `HANDOVER_DIR` set. Both are in
-[The local dashboard](../ui.md#the-chiefs-board-and-roadmap-tracker).
+[The local dashboard](../ui.md#the-chief-board-and-roadmap-tracker).
 
 For a fixed list of well-scoped tickets you want done unattended in one
 session, an AFK shift is simpler: [AFK (unattended) runs](afk-mode.md).
@@ -629,10 +629,20 @@ Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `edit-runner` without `model: haiku` loses the Haiku exemption in
 `guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter (`test-guard-agent-model.sh` checks it).
-Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
+
+**The route line (decision 1618).** An untyped or `general-purpose` helper's prompt
+opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
+effort (pass the effort on the call where the Agent tool offers it): `research` and
+`draft` on `sonnet` at medium, `implement` on `sonnet` at medium, `review` on `sonnet`
+at high, `audit` on `opus` at high, `docs`, `critic-spec` and `critic-plan` on `sonnet`
+at high (while the spec critic's class is open, a `critic-spec` call on `opus` under the
+class ruling below also passes). A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+<reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
+`TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
 A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
 `EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
 `guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
@@ -658,7 +668,8 @@ Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
 Standing operator rulings keep four helper classes on Opus at high effort, and
-a chief that follows the table over them is wrong: audits (backlog, version,
+a chief that follows the table over them is wrong (decision 1618 item 3 has since
+moved docs work, mockups and HTML renders to Sonnet at high): audits (backlog, version,
 done, collision or drift audits, decision explainers, spend measurement),
 docs work, mockups and HTML renders, and spec critics. Over 2026-11-01 and
 2026-11-02 these classes were about 87 % of the chief `general-purpose` Opus
@@ -674,18 +685,20 @@ The rules:
    (`ticket-auditor`, `page-reviewer`, `brief-drafter`, `edit-runner`) passed
    `model: opus`, which contradicts its own row. Put `TIER: operator-ruling
    <decision or ruling> (<class>)` and `EFFORT: operator-ruling, <class> runs at
-   high` in the prompt so both warnings pass with a real reason.
+   high` in the prompt so both warnings pass with a real reason. The first line is
+   `ROUTE: audit` for an audit or decision explainer and `ROUTE: critic-spec` for a
+   spec critic. Docs work, mockups and HTML renders open `ROUTE: docs` and run on
+   `sonnet` at high with one Opus review pass (decision 1618 item 3).
 2. **One audit per question per window.** Before dispatching an audit, list
    the state repo's `specs/audits/` and query it for the same question and
    window. If another chief already has a report, read it and do not dispatch a
    second. On 2026-11-02 two chiefs each paid for a spend audit of overlapping
    windows (7.14 and 6.73 $-eq).
 3. **A research read that is not an audit, docs work, a mockup or a spec
-   critic goes to `general-purpose` on `sonnet` at high.** Reading a Slack
+   critic goes to `general-purpose` on `sonnet` at medium and opens
+   `ROUTE: research`.** Reading a Slack
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
-   no `TIER:` line (2026-11-04). Add `EFFORT: high, a research read needs depth`
-   (or a better reason) because high effort draws its own warning. Opus stays
-   for the one hard call.
+   no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
 A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
 release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
@@ -732,7 +745,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
 
 Pass **`--profile worker-impl`** on a native-lane worker: it narrows
 the worker's plugin set, appends the standing rules from
-[`worker-preface.md`](worker-preface.md) to its system prompt (which is why the v3
+[`worker-preface.md`](worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP
@@ -886,34 +899,54 @@ whose launcher refuses on its usage (exit 11, for example OpenRouter credit unde
 `OPENROUTER_MIN_CREDIT_USD`) reports FAIL, not SKIP: read the detail column
 before treating it as a lane defect.
 
-**Worker tabs** (off by default): launch the chief with `HIMMEL_WORKER_SESSION_TABS=1`
-in its environment, for example `HIMMEL_WORKER_SESSION_TABS=1 claude`, and every worker
-session it dispatches opens as a tab in one Konsole window per chief instead
-of a separate window each. The switch passes to successor chiefs through the
-environment. Unset, every launch is unchanged.
+**Worker tabs** (on by default): every worker session a chief dispatches, judges
+and resumes included, opens as a tab in one Konsole host window per chief instead
+of a separate window each. To turn tabs off for the whole station, add the line
+`worker_tabs=off` to `~/.himmel/himmel.conf.local` (or `~/.himmel/himmel.conf`).
+It wins over an exported `HIMMEL_WORKER_SESSION_TABS=1`. To turn them off for one
+chief's launches, start that chief with `HIMMEL_WORKER_SESSION_TABS=0` in its
+environment; the switch passes to successor chiefs through the environment.
 
-- The first worker opens the window. `headed-arm.sh` records that window's pid
-  in its lock directory as `tabs-<chief name>.window`. Each later
-  worker opens as a new tab in it over Konsole's D-Bus (`qdbus6`
-  `/Windows/1 newSession`), titled with the worker's session name.
+- The first launch opens an empty host window titled `HIMMEL-tabs-<chief name>`.
+  Its first tab runs only a short `sleep`, so the window belongs to no worker.
+  `headed-arm.sh` records the host's pid in its lock directory as
+  `tabs-<chief name>.window`. Every worker, the first one included, opens as a
+  new tab in it over Konsole's D-Bus (`qdbus6` `newSession` on the window), titled
+  with the worker's session name. Its launch log line reads
+  `konsole launched pid=<host> for <name> tab=/Sessions/<n>`.
+- A successor chief adopts its predecessor's (or its chain's) live host window.
+  A recorded pid is adopted only when it is a live konsole titled
+  `HIMMEL-tabs-`, so an older worker's own window is never adopted. The next
+  launch opens a host window instead, and its record replaces the old pid.
+- Two launches with no host take turns through a claim,
+  `tabs-<chief name>.host.lock`, with the same stale rule as a launch's own claim.
+  One opens the host; the other waits for it and tabs into it.
 - The tab's process is the worker itself, so closing a worker
   (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
   crashed worker leaves only its own tab dead. The window and the other tabs
-  stay up either way.
-- A worker falls back to a window of its own, never lost, when the recorded
-  window is gone (that new window becomes the chief's window), when D-Bus
-  fails (a `WARN: tab launch` line in its launch log), on macOS, for chief
-  arms, and when `HIMMEL_CONSOLE_NAME` is unset.
+  stay up either way. The window closes by itself once its last worker and its
+  placeholder `sleep` (60 seconds) have both ended.
+- A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
+  which refuses while anything still runs in it. A bare `kill` of a window pid
+  ends every worker tab in it.
+- A worker falls back to a window of its own, never lost and never recorded,
+  when the host window does not come up (`WARN: tab host window ... did not come
+  up`), when another launch holds the host claim past the wait
+  (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
+  (`WARN: tab launch`), on
+  macOS, for chief arms, and when `HIMMEL_CONSOLE_NAME` is unset.
 - A bypass-granted launch from the bypass launch service (or its hand-started
-  daemon) joins an existing shared workers window as a tab, with the granted
+  daemon) joins an existing host window as a tab, with the granted
   flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
-  creates the shared window: with none open it opens a window of its own, which
+  creates the host window: with none open it opens a window of its own, which
   is never recorded and never adopted by a later launch or chief.
-- The window keeps the first worker's `HIMMEL-` tab title, so the KWin rule
-  that places new `HIMMEL-` windows still matches it.
-- Limits: two workers dispatched at the same instant before any window exists
-  can open two windows. The tick's dead-window sweep closes a window only when
-  nothing runs in it, so a dead tab beside live ones stays until you close it.
+  `himmelctl bypass on` records tabs for the service by default; run it with
+  `HIMMEL_WORKER_SESSION_TABS=0` to record none, and the service's launches then
+  open windows of their own.
+- The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
+  `HIMMEL-` windows matching it.
+- Limits: the tick's dead-window sweep does not close a host window. A host
+  left holding only dead tabs is reaped with `--reap-window`.
 
 ## Claudex workers: the inbox is the only channel
 
@@ -1210,7 +1243,7 @@ worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
 you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
 --successor <it>` once. Either run disarms the marker, so the waiter never runs the batch a
-second time. That run sends each native worker one himmel-bus relay record naming
+second time. That run starts no model call. It sends each native worker one himmel-bus relay record naming
 the successor (the bus proves you sent it, so the record carries no token), and each claudex
 worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
 fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
@@ -1280,7 +1313,7 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-Relay cost eval (`scripts/eval/relay-cost/README.md`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
+Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
 **Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
 line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
@@ -1628,7 +1661,10 @@ its subagent children too.
   brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
   holds no background task, so T3 closes it 120 s after its last turn and you
   launch a fresh one. [`docs/internals/t3-relay.md`](../internals/t3-relay.md).
-  `scripts/t3/keepalive.sh` is no longer part of any relay contract.
+  `scripts/t3/keepalive.sh` is no longer part of any relay contract. Run by hand, its
+  default `--max-seconds` is 7000, under the 2-hour cap (7,200,000 ms) the harness puts
+  on a background Bash command, so it ends with `KEEPALIVE-EXPIRED` before the harness
+  kills it.
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -1653,6 +1689,33 @@ its subagent children too.
   woken).
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was armed.
+
+### Checkpoint a T3 worker over its context limit
+
+For an Antigravity worker, prepare the artifact on Linux with Python's
+`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
+the worker to pause.
+
+On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
+or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
+doc. Send the request with `scripts/t3/t3-send.sh` or
+`mcp__t3-code__t3_thread_send`. That costs one large-context turn. Ask the
+worker to append the line for this request and pause work until you have used
+the artifact.
+
+Wait one interval of at most 300 seconds. Confirm the worker added a checkpoint
+line in response to that request, then run
+`bash scripts/t3/prepare-t3-resume.sh --doc <chief-doc> --thread <threadId>`.
+For Antigravity, add `--t3-items <json>` with the complete activity view from
+`t3_thread_read`. The artifact records the export's SHA-256 and byte count.
+Verification refuses publication if those bytes change during preparation.
+Add `--upto <row> --chiefs <csv>` when preparing a pack.
+Use the artifact path printed on the `RESUME` line after verification.
+The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
+tree, a checkpoint for the current HEAD, and a stable worker generation.
+The shared `<handover-root>/.context-defaults-off` switch mutes
+the wake and makes the script exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
 
@@ -1711,9 +1774,23 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   key in its doc stem. Merge or review only a PR whose title carries that key; any other
   PR a T3 thread opens is not yours to act on.
 
+### Every chief runs operations on a cheap model
+
+This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
+T3 Code, or a chief of one provider's lane. A chief starts workers and helpers, runs the gates and merges
+through them. Its job is operations, not judgement, so it runs on a cheap model at the minimum bar for the
+chief role (the routing table and main-chief launch profile migrate separately while this operating contract
+applies). Critics, signing, judging and hold review go to helper threads, each on the model its role maps
+to, with critics and judges from another model family than the author. A chief sends up only what is the
+operator's alone, and owns the delegation of its own workers and helpers. To launch a chief as a T3 thread,
+use [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md), name the `model` explicitly (and
+`instanceId` on `t3_thread_launch`), and when agent-launched pick a title not ending in `-chief` or `-console`
+(those suffixes are reserved for operator-created threads in the T3 UI). The coordinator below is a different
+role: it only routes.
+
 ### A T3 coordinator runs as fresh short sessions
 
-A coordinator is a T3 thread that routes events and status for a chief (a sub-chief). It keeps its state in a
+A coordinator is a T3 thread that routes events and status for a chief. It keeps its state in a
 file and runs as short fresh sessions. A long thread woken on a timer resends its whole context on every wake
 and compacts in place. The tool forms are in
 [`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes).
@@ -1805,6 +1882,7 @@ disposable project with no schedule or peers:
 ## See also
 
 - [`chief-template.md`](chief-template.md): the chief's operating contract
+- [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md): launching a chief in a T3 thread
 - [`chief-handoff-template.md`](chief-handoff-template.md): the handover skeleton
 - [`worker-brief-template.md`](worker-brief-template.md): what a dispatched worker gets
 - [`afk-mode.md`](afk-mode.md): the unattended-pipeline alternative

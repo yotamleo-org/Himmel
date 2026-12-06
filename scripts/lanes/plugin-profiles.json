@@ -152,6 +152,7 @@
     "Bash(bash scripts/handover/chief-kit/series-next.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-publish.sh:*)": "fleet",
     "Bash(bash scripts/lib/usage-preflight.sh:*)": "fleet",
+    "Bash(bash scripts/hermes/dispatch-trusted.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/cut-tag.sh:*)": "release",
     "Bash(bash scripts/vm/launch-guest.sh:*)": "infra",
     "Bash(bash scripts/vm/guest-exec.sh:*)": "infra",
@@ -172,7 +173,14 @@
     "Bash(bash scripts/lib/clean-sandbox.sh:*)": "housekeeping",
     "Bash(bash scripts/git/restore-to-head.sh:*)": "housekeeping",
     "Bash(bash scripts/ci/run-shell-tests.sh:*)": "housekeeping",
-    "Bash(bash scripts/lint/shell-lint.sh:*)": "housekeeping"
+    "Bash(bash scripts/lint/shell-lint.sh:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh query:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh search:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh vsearch:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh get:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh multi-get:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh ls:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh status:*)": "housekeeping"
   },
   "floor": [
     "handover@himmel",
@@ -271,6 +279,17 @@
     "domain-modeling@himmel"
   ],
   "_comment_contextBudget": "Calibration audit 2026-10-02: 813 merged PR bodies searched; 738 bodies contain numeric worker-burn (739 worker records, including two explicitly separate workers in #1113), none names its author's profile unambiguously. Every profile has n=0 attributable merged workers and retains contextBudget under the n<3 rule; user/design/design-* /lane-* /bare/chief-relay/console-judge/chief have no additional profile-specific observation here. worker-impl has one historical 70500 first-turn observation (#777); telegram has one 32541 observation (#680). These probes are not three measured workers. Sources/date range, aggregation and exclusions: docs/internals/lane-calibration.md, calibration audit. Operator stays null and resolves standard/200000 by default. No child autocompact inheritance measurement was made: UNMEASURED. 2026-10-25: the launcher now records session_id beside profile and lane, and scripts/eval/profile-openings.py joins that to each transcript's first request (14 days to 2026-10-25, native lane, single-profile launches). Set from the median at n of 3 or more: worker-impl n=1745, worker-bus n=7, console-judge n=13 (per-profile comments). Keep, with n: release-manager n=1 (median 45888); n=0 for user, design, design-motion, design-3d, design-imagegen, design-a11y, design-diagram, design-slides, design-reference, design-trial, code, code-ui, lane-impl, lane-review, lane-content, worker-vm, worker-e2e, telegram, bare, chief-relay and chief (none was launched through headed-arm-worker.sh in the window, or its launches carry no profile of their own). Re-run the reader once they have n of 3 or more.",
+  "t3RoleLimits": {
+    "chief": 450000,
+    "coordinator": 300000,
+    "design": 1000000,
+    "claude_worker": 400000,
+    "claude_standard": 200000,
+    "codex_worker": 250000,
+    "antigravity_worker": 250000,
+    "grok_worker": 180000,
+    "default": 200000
+  },
   "profiles": {
     "operator": null,
     "user": {
@@ -622,6 +641,7 @@
       "enable": [],
       "drop": ["lean-skills@himmel"],
       "mcpServers": ["himmel-bus"],
+      "denyTools": ["Agent", "Task"],
       "contextBudget": 45000,
       "contextMode": "standard",
       "autocompact": 200000

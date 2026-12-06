@@ -13,7 +13,6 @@ ok()   { echo "  ok   - $1"; }
 bad()  { echo "  FAIL - $1" >&2; fails=$((fails+1)); }
 check(){ if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# --- fixture: a fresh "vault" with the overlay source + a base _CLAUDE.md ---
 VAULT="$(mktemp -d 2>/dev/null || mktemp -d -t salus)"
 trap 'rm -rf "$VAULT"' EXIT
 mkdir -p "$VAULT/_profiles"
@@ -38,26 +37,15 @@ check "posture names Antigravity/agy as a trusted interactive processor" "grep -
 check "posture keeps API-key Gemini denied" "grep -qi 'API-key Gemini' '$VAULT/_CLAUDE.md'"
 check "no repo-local .agents/hooks.json installed" "[ ! -e '$VAULT/.agents/hooks.json' ] && [ ! -d '$VAULT/.agents' ]"
 
-# skin archive ships schema-only (header + separator, ZERO data rows)
 _datarows="$(grep -cE '^\| 20[0-9][0-9]-' "$VAULT/_skin-photo-archive.md" 2>/dev/null || true)"
 check "skin archive has ZERO data rows" "[ \"\${_datarows:-0}\" -eq 0 ]"
 
-# PHI-free: the shipped overlay/template must contain NONE of the operator's
-# personal/PHI literals. The literal list lives OUTSIDE the repo (the leak
-# denylist, default ~/.claude/himmel-leak-denylist.txt) so no real PHI is
-# committed here — an old hardcoded canary list (a real name +
-# medications) once leaked into this very test. Skipped (with a note) when the
-# denylist is absent.
 _denylist="${HIMMEL_LEAK_DENYLIST:-$HOME/.claude/himmel-leak-denylist.txt}"
 if [ -f "$_denylist" ]; then
   _phi_hit=0
-  # `|| [ -n "$_t" ]`: process a final line with no trailing newline too, so the
-  # last denylist term is never silently skipped (this is a security canary).
   while IFS= read -r _t || [ -n "$_t" ]; do
-    _t="${_t%%$'\r'}"                       # strip CR (Windows-edited denylist)
+    _t="${_t%%$'\r'}"
     case "$_t" in ''|\#*) continue ;; esac
-    # Substring (not -w): a PHI canary should catch the token ANYWHERE; this also
-    # matches the PowerShell twin's -SimpleMatch semantics (twins in lockstep).
     if grep -rFiq -- "$_t" "$VAULT/.claude" "$VAULT/_skin-photo-archive.md" "$VAULT/.salus-profile" 2>/dev/null; then
       _phi_hit=1; break
     fi
@@ -68,7 +56,6 @@ else
 fi
 
 echo "== idempotency: re-apply must NOT overwrite operator content =="
-# operator adds a real data row + a second settings sentinel + a customized .salus
 printf '| 2026-01-02 | hands | active | x | **eczema** | note |\n' >> "$VAULT/_skin-photo-archive.md"
 printf '{"_sentinel":"do-not-clobber"}\n' > "$VAULT/.claude/settings.json"
 printf 'operator-customized\n' > "$VAULT/.salus"
@@ -95,8 +82,6 @@ check "a stray .agents/hooks.json is left untouched" "[ -f '$VAULT/.agents/hooks
 rm -rf "$VAULT/.agents"
 
 echo "== egress floor BEHAVIOR (the structural PHI floor must actually DENY, not just exist) =="
-# CR Critical: assert the installed hook's exit codes per tool, so a
-# regression that inverted a deny-arm would fail loudly instead of passing green.
 HOOK="$VAULT/.claude/hooks/block-cloud-egress.sh"
 egress_exit() { printf '%s' "$1" | bash "$HOOK" >/dev/null 2>&1; echo $?; }
 e_web="$(egress_exit '{"tool_name":"WebFetch"}')"

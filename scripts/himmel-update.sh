@@ -41,16 +41,23 @@ cd "$ROOT"
 . "$ROOT/scripts/lib/update-channel.sh"
 prefer_bun_on_path
 
-# is_dirty_tracked [DIR]
-# like guardrails/lib.sh's is_dirty(), but untracked files don't
-# count. The three pull/switch gates below only need to know about changes
-# `git pull --ff-only` / `git switch --detach` could actually clobber or
-# refuse to move past — untracked strays are neither; git itself refuses a
-# pull or switch that would overwrite one, so the gate protects nothing by
-# also refusing on them. Deliberately NOT a change to is_dirty() itself —
-# the edit-on-main guard shares that predicate and DOES want untracked files
-# counted ("dirty means the same thing everywhere" applies there,
-# not here).
+UPD_VERBOSE=0
+UPD_NO_COLOR=0
+UPD_NO_SUDO=0
+UPD_TTY_OUT=0
+UPD_COLOR=0
+UPD_LOG=""
+case "${HIMMEL_UPDATE_VERBOSE:-}" in 1|true) UPD_VERBOSE=1 ;; esac
+case "${HIMMEL_UPDATE_NO_SUDO:-}" in 1|true) UPD_NO_SUDO=1 ;; esac
+
+upd_interactive() {
+    case "${HIMMEL_UPDATE_INTERACTIVE:-}" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    [ -t 0 ] && [ "$UPD_TTY_OUT" = 1 ]
+}
+
 is_dirty_tracked() {
     local dir="${1:-.}"
     local out
@@ -61,14 +68,6 @@ is_dirty_tracked() {
     [ -n "$out" ]
 }
 
-# ─── plugin install-state gap report ────────────────────────────
-# Advisory: `marketplace update` only re-syncs plugins that are ALREADY
-# installed — it never tells you a himmel-marketplace plugin is missing, or is
-# being served from a NON-@himmel marketplace whose `autoUpdate` silently
-# shadows the himmel SHA pin. This reports both gaps so the operator can install
-# / migrate. Best-effort: never fails the update. Both input paths are
-# env-overridable (HIMMEL_MARKETPLACE_JSON / HIMMEL_INSTALLED_PLUGINS_JSON) so
-# the logic is testable against fixtures.
 report_plugin_gap() {
     local market_json="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
     local installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
@@ -92,10 +91,6 @@ report_plugin_gap() {
         return 0
     fi
 
-    # tr -d '\r': jq emits CRLF on Windows; a trailing \r corrupts the key match.
-    # mp_name comes from the manifest `.name`; this assumes the marketplace is
-    # registered under that same name (true for himmel — registration name ==
-    # manifest name). A divergent registration name would misreport all as missing.
     local mp_name declared installed_specs
     mp_name=$(jq -r '.name // "himmel"' "$market_json" 2>/dev/null | tr -d '\r' || true)
     [ -z "$mp_name" ] && mp_name="himmel"
@@ -109,38 +104,21 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
-    # .plugins[$k] holds one entry per scope/project, first-written first; a
-    # stale project-scope pin can precede the user install, so read the user
-    # entry and fall back to the first only when there is none.
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
     local entry_q='(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0])'
     while IFS= read -r name; do
         [ -z "$name" ] && continue
         total=$((total + 1))
-        # ANY install of this plugin from a marketplace OTHER than @himmel is a
-        # shadow — report it even when an @himmel copy is ALSO installed, because
-        # the external copy's autoUpdate still defeats the pin. The trailing '@'
-        # anchors the name so 'obsidian' can't match 'obsidian-triage@…' (plugin
-        # names are [a-z0-9-], no regex metachars); -v -Fx drops the @himmel copy.
         other=$(printf '%s\n' "$installed_specs" | grep "^$name@" | grep -v -Fx "$name@$mp_name" | head -1 || true)
         if [ -n "$other" ]; then
             shadowed="$shadowed  $name  (currently: $other)
 "
         elif printf '%s\n' "$installed_specs" | grep -Fxq "$name@$mp_name"; then
             ok=$((ok + 1))
-            # --versions only: an installed @himmel copy whose version differs
-            # from the marketplace source is an update the re-sync has not landed.
             if [ -n "${VER_FILE:-}" ]; then
                 iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
-                # Source version read order: the local plugin.json,
-                # then the marketplace entry's .version (an external plugin has no
-                # local dir). With neither, nothing declares a source, so there is
-                # no drift to count: the installed version (or its commit sha) is
-                # reported as current.
                 lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
                 sv=$(jq -r '.version // empty' "$lp" 2>/dev/null | tr -d '\r' || true)
-                # A local manifest that exists but does not parse is an unread
-                # source, not an undeclared one: it stays unknown below.
                 bad_src=0
                 if [ -f "$lp" ] && ! jq -e . "$lp" >/dev/null 2>&1; then
                     bad_src=1
@@ -154,12 +132,9 @@ report_plugin_gap() {
                     if [ -z "$iv" ]; then
                         iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .gitCommitSha // empty" "$installed_json" 2>/dev/null | tr -d '\r' | cut -c1-7 || true)
                     fi
-                    # No declared source: a readable installed version/sha is current.
                     if [ -z "$iv" ]; then
                         unknown_ver="$unknown_ver $name"
                     fi
-                # An unreadable iv means the comparison was never made —
-                # report unknown for this plugin, not "current".
                 elif [ -z "$iv" ]; then
                     unknown_ver="$unknown_ver $name"
                 elif [ "$iv" != "$sv" ]; then
@@ -209,30 +184,8 @@ EOF
     return 0
 }
 
-# ─── hermes update ──────────────────────────────────
-# Hermes (NousResearch/hermes-agent) is an EDITABLE install from a local git
-# checkout (default %LOCALAPPDATA%/hermes/hermes-agent on Windows,
-# ~/.hermes/hermes-agent on Linux/macOS), NOT a himmel plugin and
-# NOT in this repo — so `git pull` of this checkout never updates it. This step
-# pulls that checkout and refreshes the editable install. Operator-personal +
-# à-la-carte: absent/unconfigured/offline is always a clean SKIP (never fails
-# the himmel update) — but once the checkout IS present + configured + the
-# remote IS reachable, a genuine update failure (non-ff pull, or the editable
-# pip refresh erroring) IS a real failure and propagates as such (see
-# run_hermes_step below, which surfaces it as STATUS_hermes="failed" and
-# aborts the chain like any other item). HERMES_HOME (install root) /
-# HERMES_PY (venv python) override the defaults; HERMES_PY mirrors
-# scripts/hermes/invoke.sh resolution.
 update_hermes() {
-    local mode="$1"   # check | apply
-    # HERMES_HOME is the hermes install ROOT (the runbook + operator env set it
-    # to %LOCALAPPDATA%\hermes on Windows, ~/.hermes on Linux/macOS) — config +
-    # venv + the editable git checkout, the last living in the hermes-agent/
-    # subdir. So the checkout we pull is $root/hermes-agent. Default root:
-    # $LOCALAPPDATA/hermes when LOCALAPPDATA is set (Windows), else
-    # $HOME/.hermes (upstream hermes' own default config home). We also
-    # tolerate HERMES_HOME pointing straight at the checkout (… /.git) for
-    # robustness.
+    local mode="$1"
     local root="${HERMES_HOME:-}"
     if [ -z "$root" ]; then
         if [ -n "${LOCALAPPDATA:-}" ]; then root="$LOCALAPPDATA/hermes"
@@ -253,9 +206,6 @@ update_hermes() {
         return 0
     fi
 
-    # Resolve the branch's CONFIGURED upstream (branch.<name>.remote + .merge)
-    # rather than assuming a same-named branch on origin. Detached HEAD or no
-    # upstream configured falls back to origin/HEAD.
     local branch remote merge_ref
     branch=$(git -C "$src" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
     remote=""; merge_ref=""
@@ -269,11 +219,6 @@ update_hermes() {
     fi
 
     if [ "$mode" = "check" ]; then
-        # Non-mutating remote comparison: `git fetch` updates
-        # remote-tracking refs + FETCH_HEAD in the EXTERNAL hermes checkout,
-        # which violates --check's read-only contract. `git ls-remote` queries
-        # the remote directly over the wire without touching any local git
-        # state — no refs, no FETCH_HEAD, nothing written under $src/.git.
         local here there
         here=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
         there=$(git -C "$src" ls-remote "$remote" "$merge_ref" 2>/dev/null | cut -f1)
@@ -292,33 +237,11 @@ update_hermes() {
         return 0
     fi
 
-    # apply. Fetch FIRST, separately from the merge, so an unreachable remote
-    # (offline / transient network) is a clean SKIP — "couldn't attempt" —
-    # never a "failed". Only once the fetch has genuinely succeeded does a
-    # non-fast-forward merge (diverged / local edits) count as a real FAILURE
-    # (a single `git pull --ff-only` would swallow BOTH
-    # cases as a non-aborting warn, hiding a genuine broken update behind
-    # "skipped").
-    # Capture stderr (never discard it) so a genuine failure — invalid
-    # remote, deleted upstream ref, auth failure, repo corruption — can be
-    # told apart from an actually-unreachable remote
-    # (a plain `2>/dev/null` would treat EVERY fetch error as offline).
-    # `2>&1 >/dev/null` dups stderr into the capture pipe, THEN sends stdout
-    # (already empty under -q) to /dev/null — set -e safe via the &&/|| form.
-    # LC_ALL=C pins git's diagnostics to English, because the offline
-    # classification below matches English phrases.
     local head_before
     head_before=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
     local fetch_err fetch_rc
     fetch_err=$(LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
     if [ "$fetch_rc" -ne 0 ]; then
-        # Only genuine offline/transient-network errors get the clean skip;
-        # anything else (bad remote, deleted ref, auth, corruption) is a real
-        # failure and must abort the chain, not masquerade as "offline".
-        # Here-string, not `printf | grep -q` — under pipefail grep -q's
-        # early exit SIGPIPEs the producer and a genuine match can read as
-        # failure; git stderr is tiny, far under the 64 KiB
-        # here-string ceiling.
         if grep -qiE 'could not resolve host|failed to connect|connection timed out|connection refused|operation timed out|network is unreachable|temporary failure in name resolution|could not resolve proxy|no route to host|couldn'"'"'t resolve host|network unreachable' <<< "$fetch_err"; then
             echo "    skip: could not reach origin (offline?)."
             return 0
@@ -326,27 +249,6 @@ update_hermes() {
         echo "    FAILED: hermes git fetch failed ($(printf '%s' "$fetch_err" | head -n1)) — resolve in $src." >&2
         return 1
     fi
-    # A non-fast-forward FETCH_HEAD is not automatically a fault here:
-    # NousResearch FORCE-PUSHES hermes-agent's main — its own
-    # remote-tracking reflog records `forced-update` — so after every rewrite
-    # our HEAD stops being an ancestor of upstream and this merge fails
-    # PERMANENTLY, wedging the whole update chain until a human hand-resets
-    # the checkout. himmel keeps nothing inside this checkout (its tailoring
-    # lives in the sibling $HERMES_HOME/profiles/), so upstream is
-    # authoritative and orphaned upstream commits are re-fetchable by
-    # definition. We therefore resync — but ONLY when BOTH hold:
-    #   * the working tree is clean — uncommitted work is the one thing
-    #     `reset --hard` destroys irrecoverably; and
-    #   * no commit we hold is authored or committed by this checkout's own
-    #     identity — which keeps the contract that a local unpushed
-    #     commit is never silently discarded (test-himmel-update-hermes.sh
-    #     Case 5 still FAILs).
-    # These guards protect a DESTRUCTIVE operation, so every uncertain path —
-    # dirty tree, unknown identity, or a git command that errored — takes the
-    # FAILED arm and fails CLOSED. Known caveat: an operator commit made under
-    # a DIFFERENT identity than the one configured now reads as upstream churn;
-    # the rescue tag below is the backstop, and it is not best-effort — if the
-    # tag cannot be written we refuse to reset at all.
     if ! git -C "$src" merge --ff-only -q FETCH_HEAD 2>/dev/null; then
         local dirty email hist ours old_head dropped
         dirty=$(git -C "$src" status --porcelain 2>/dev/null) || {
@@ -360,16 +262,8 @@ update_hermes() {
                 echo "    FAILED: hermes git pull was not fast-forward and the local history could not be read — resolve in $src." >&2
                 return 1
             }
-            # Case-INSENSITIVE: git stores an identity with the case it was
-            # configured with, so a checkout that committed as `Dev@Example.com`
-            # and now reads `dev@example.com` must still recognise its own work
-            # (a case-only difference must never read as upstream churn).
-            # Here-strings, not pipelines — a `| grep -c` would hide git's own
-            # exit status behind grep's, and pipefail turns a legitimate zero
-            # count into a pipeline failure.
             hist=$(tr '[:upper:]' '[:lower:]' <<< "$hist")
             email=$(tr '[:upper:]' '[:lower:]' <<< "$email")
-            # Exact whole-line match.
             ours=no
             case $'\n'"$hist"$'\n' in *$'\n'"$email"$'\n'*) ours=yes ;; esac
         fi
@@ -378,9 +272,6 @@ update_hermes() {
             return 1
         fi
         old_head=$(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo "?")
-        # Report how many commits the reset re-points, so an identity the
-        # checks did NOT recognise as ours is visible in the update log rather
-        # than silent — the residual case the rescue tag exists to cover.
         dropped=$(git -C "$src" rev-list --count FETCH_HEAD..HEAD 2>/dev/null || echo "?")
         git -C "$src" tag -f himmel-pre-resync >/dev/null 2>&1 || {
             echo "    FAILED: could not record the rescue tag himmel-pre-resync — refusing to resync $src." >&2
@@ -392,28 +283,15 @@ update_hermes() {
         }
         echo "    upstream rewrote history — resynced $old_head -> $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo '?') ($dropped orphaned upstream commit(s) re-pointed; previous HEAD kept at tag himmel-pre-resync)."
     fi
-    # Resolve the venv python at RUNTIME: HERMES_PY wins only when
-    # it still points at an executable, else probe $src/venv — a moved/rebuilt
-    # venv (or a stale HERMES_PY) re-resolves instead of breaking the refresh.
     local py
     py="$(resolve_hermes_py "$src")" || py=""
     if hermes_pm_launcher "$src" >/dev/null; then
-        # PM-managed install: hermes owns its dependency generations
-        # (Python 3.14 under ~/.hermes/tools); pip-installing into that interpreter
-        # would fight the package manager. Code is pulled; hermes refreshes its own deps.
         echo "    note: hermes is PM-managed (.hermes/bin/hermes) — code pulled; dependencies are refreshed by hermes itself, no pip editable refresh."
     elif [ -n "$py" ] && [ -x "$py" ]; then
-        # uv-created venvs ship WITHOUT pip (uv venv default), so a plain
-        # `$py -m pip install` fails with "No module named pip". Bootstrap pip
-        # via stdlib ensurepip first — best-effort, harmless if pip is present.
         "$py" -m pip --version >/dev/null 2>&1 \
             || "$py" -m ensurepip --upgrade >/dev/null 2>&1 \
             || echo "    warn: could not bootstrap pip in the hermes venv (ensurepip failed) — see docs/hermes-runbook.md." >&2
         echo "    refreshing editable install (deps may have changed)…"
-        # The editable pip refresh IS the second half of "update" (code pulled
-        # but the install left stale) — a genuine error here is a real
-        # failure, not a best-effort warn (same rationale as the pull
-        # above).
         if ! "$py" -m pip install -e "$src" --quiet; then
             echo "    FAILED: pip editable refresh failed — see docs/hermes-runbook.md (recover a broken venv pip)." >&2
             return 1
@@ -427,13 +305,60 @@ update_hermes() {
     return 0
 }
 
-# restart_hermes_gateways <old_head> <new_head> — a
-# running hermes-gateway unit keeps stale modules in memory until restarted.
-# Stations run either the per-profile shape (hermes-gateway-<profile>.service)
-# or the multiplexed shape (bare hermes-gateway.service) — list BOTH patterns,
-# since `hermes-gateway-*` alone does not match the bare unit name. No-op when
-# the checkout did not actually move; never aborts the update chain on a
-# restart failure (a stale-but-running gateway beats an aborted update).
+review_panels_in_flight() {
+    local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
+    local -a argv
+    rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
+    while read -r pid args; do
+        case "$args" in *critic-panel.sh*|*panel-first-pass.sh*|*critic-first-pass.sh*) ;; *) continue ;; esac
+        argv=() exact=0
+        if [ -r "$proc/$pid/cmdline" ]; then
+            while IFS= read -r -d '' word; do argv+=("$word"); exact=1; done 2>/dev/null < "$proc/$pid/cmdline"
+        fi
+        [ "$exact" = 1 ] || read -r -a argv <<< "$args"
+        case "${argv[0]##*/}" in bash|sh) ;; *) continue ;; esac
+        i=1
+        while [[ ${argv[i]-} == [-+]* ]]; do
+            [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
+            [[ ${argv[i]} =~ ^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$ ]] && i=$((i + 1))
+            i=$((i + 1))
+        done
+        if [ "$exact" = 0 ]; then
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ! ${argv[i]} =~ (^|/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$ ]]; do i=$((i + 1)); done
+        fi
+        script=${argv[i]-}; script=${script##*/}
+        case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
+        line="pid $pid $script"
+        for ((i = i + 1; i < ${#argv[@]}; i++)); do
+            case "${argv[i]}" in --branch|--head) line="$line ${argv[i]} ${argv[i + 1]-}" ;; esac
+        done
+        printf '%s\n' "$line"
+    done <<< "$rows"
+    return 0
+}
+
+wait_for_review_panels() {
+    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
+    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
+    bound=$((10#$bound))
+    while :; do
+        if ! panels=$(review_panels_in_flight); then
+            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
+            return 1
+        fi
+        [ -z "$panels" ] && return 0
+        panels=${panels//$'\n'/; }
+        if [ "$waited" -ge "$bound" ]; then
+            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
+        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
 restart_hermes_gateways() {
     local old_head="$1" new_head="$2"
     [ "$old_head" = "$new_head" ] && return 0
@@ -454,8 +379,14 @@ restart_hermes_gateways() {
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
+    local left="${units//$'\n'/ }"
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
+        if ! wait_for_review_panels; then
+            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
+            return 0
+        fi
+        left="${left#"$unit"}"; left="${left# }"
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             echo "    restarted $unit"
         else
@@ -465,30 +396,10 @@ restart_hermes_gateways() {
     return 0
 }
 
-# ─── codex plugin re-sync + hooks.json sanitize ───────────
-# The codex-CLI side is provisioned by scripts/codex/install-himmel-codex.sh,
-# whose phase 3 strips the top-level `description` key from external-plugin
-# hooks.json (sanitize-plugin-hooks.sh). Codex BEFORE rust-v0.143.0 rejects that
-# key and silently unloads those hooks; upstream fixed it in rust-v0.143.0
-# (PR #30229), so on newer codex the strip is a no-op benefit.
-# Running the INSTALLER is a first-install action, so on its own the sanitize
-# would happen once — while a later codex plugin re-sync/update re-adds
-# `description`, silently unloading the hooks again with nothing to re-clean them.
-# Hence this step: it re-runs the installer on /himmel-ops:himmel-update, so phase 3 (and
-# therefore the sanitize) runs on UPDATES TOO, not just at first install,
-# alongside the Claude marketplace
-# re-sync. install-himmel-codex.sh is non-destructive + idempotent (re-runs are
-# no-ops) and chains sanitize as its phase 3, so it is the right re-run entry
-# point. Operator-personal + à-la-carte: skips cleanly when codex is absent or
-# was never provisioned, and is always best-effort (never fails the himmel
-# update). CODEX_BIN (codex CLI) / CODEX_HOME (default ~/.codex) override, mirror
-# install-himmel-codex.sh + sanitize-plugin-hooks.sh.
 update_codex() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
-    # codex CLI present? CODEX_BIN override mirrors install-himmel-codex.sh's
-    # resolve_codex (explicit-but-unusable -> skip, no silent PATH fallback).
     if [ -n "${CODEX_BIN:-}" ]; then
         if [ ! -x "$CODEX_BIN" ]; then
             echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
@@ -498,8 +409,6 @@ update_codex() {
         echo "    skip: codex CLI not on PATH — codex side not provisioned."
         return 0
     fi
-    # Provisioned? The plugin cache dir exists once install-himmel-codex.sh has
-    # run at least once — its absence means the codex side was never set up.
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
@@ -514,7 +423,6 @@ update_codex() {
         echo "    codex provisioned — /himmel-ops:himmel-update (no --check) will re-sync plugins."
         return 0
     fi
-    # apply: idempotent re-provision (marketplace + plugin set only).
     if ! bash "$installer"; then
         echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
     fi
@@ -523,12 +431,13 @@ update_codex() {
 
 update_antigravity_backstop() {
     local mode="$1"
-    local t3_home="${T3CODE_HOME:-$HOME/.t3}"
     local installer="$ROOT/scripts/antigravity/install-antigravity-backstop.sh"
-    [ -f "$installer" ] || return 0
-    if [ ! -d "$t3_home/userdata/providers/antigravity" ] && [ ! -d "$HOME/.gemini" ] && ! command -v agy >/dev/null 2>&1; then
-        return 0
-    fi
+    local setup_lib="$ROOT/scripts/t3/harness-setup.sh"
+    [ -f "$installer" ] && [ -f "$setup_lib" ] || return 0
+    # shellcheck source=scripts/t3/harness-setup.sh
+    # shellcheck disable=SC1091
+    . "$setup_lib"
+    harness_setup antigravity || return 0
     echo ""
     echo "==> antigravity user-scope hook backstop"
     if [ "$mode" = "check" ]; then
@@ -541,18 +450,6 @@ update_antigravity_backstop() {
     return 0
 }
 
-# ─── codex / claude CLI versions ───────────────────────────────
-# `himmelctl update` is meant to leave the whole station current, but the two
-# agent CLIs were never touched: the operator updated codex by hand and nothing
-# said anything about claude. codex is upgraded through the method that owns it
-# (user-owned npm global or an advertised standalone self-updater; package
-# managers print a needs-you remedy and are never executed),
-# behind the VM-first gate. claude is held to the chief-launch floor
-#  and brought current the same way. Both land in the chain-status
-# table via _probe_tool_row.
-#   sync_agent_clis check | apply
-
-# Resolve executable symlinks without GNU readlink flags (BSD/macOS too).
 _cli_realpath() {
     local p="$1" dir link hops=0
     [ -n "$p" ] || return 1
@@ -568,7 +465,6 @@ _cli_realpath() {
     done
 }
 
-# _cli_owner <resolved path> — npm | brew | pacman, or empty when unknown.
 _cli_owner() {
     local p="$1"
     if command -v pacman >/dev/null 2>&1 && pacman -Qo "$p" >/dev/null 2>&1; then
@@ -585,12 +481,9 @@ _cli_bare_version() {
     printf '%s\n' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1 || true
 }
 
-# _npm_latest <package> — latest published version, empty when unreachable.
 _npm_latest() {
     command -v npm >/dev/null 2>&1 || return 0
     local out="" cache
-    # A private cache: --check and --versions promise to write nothing, and a
-    # bare `npm view` fills ~/.npm.
     # prim-ok: the himmel-update suites run a copy of this script in a clone holding only the libs each lists (no prim.sh), and a missing lib would silently drop the version probe
     cache="$(mktemp -d "${TMPDIR:-/tmp}/himmel-npm-view.XXXXXX")" || return 0
     if command -v timeout >/dev/null 2>&1; then
@@ -700,13 +593,6 @@ _sync_codex_cli() {
     return 0
 }
 
-# _sync_claude_cli <check|apply>. claude is held to the floor the
-# chief launch needs (scripts/lib/claude-version.sh) and brought current with
-# npm latest. The updater is picked by owner: npm global -> npm install -g
-# @anthropic-ai/claude-code@latest; anything else the operator owns (the native
-# installer) -> `claude update`; brew/pacman print the needs-you command and are
-# never executed. Re-checked after the roll; still below the floor is a loud
-# failure (rc 1). `check` stays report-only.
 _sync_claude_cli() {
     local mode="$1" bin inst latest path owner cmd rc=0 out after gate_rc floor_rc=0 below=0 behind=0
     bin="${CLAUDE_BIN:-$(command -v claude 2>/dev/null || true)}"
@@ -780,7 +666,6 @@ _sync_claude_cli() {
     floor_rc=2
     [ -z "$after" ] || { floor_rc=0; claude_version_lt "$after" "$CLAUDE_MIN_VERSION" || floor_rc=$?; }
     if [ "$floor_rc" -eq 1 ]; then
-        # at or above the floor now
         if [ "$rc" -ne 0 ]; then
             echo "    claude updater exited $rc (now $after) — $(_last_line_trimmed "$out")" >&2
             echo "    retry by hand: $cmd" >&2
@@ -819,7 +704,7 @@ _sync_claude_cli() {
 }
 
 sync_agent_clis() {
-    local mode="$1" rc=0   # check | apply
+    local mode="$1" rc=0
     echo ""
     echo "==> codex / claude CLI"
     _sync_codex_cli "$mode"
@@ -968,14 +853,6 @@ EOF
     return 0
 }
 
-# ─── guardrail-mode block drift check ───────────────────────────
-# The himmel-owned user-level guardrail block (guardrail-skip-in-himmel.js) is a
-# himmel-managed artifact; the wrapper body auto-updates via this pull, but the
-# baked node/bash/wrapper paths in ~/.claude/settings.json do NOT. If the block
-# is in global mode but its baked node path no longer resolves (e.g. a
-# version-manager node upgrade), the guardrails silently stop firing outside
-# himmel. This surfaces that. ADVISORY — never mutates settings, never fails the
-# update. CLAUDE_USER_SETTINGS overridable for tests.
 report_guardrail_block() {
     local block="$ROOT/scripts/hooks/guardrail-block.mjs" status
     echo ""
@@ -992,21 +869,6 @@ report_guardrail_block() {
     return 0
 }
 
-# ─── installer-drift pass ──────────────────────────────────────
-# `himmelctl status` already knew about drift the updater never looked at (a
-# repo with no pre-commit/commit-msg hook sat degraded for 9 days).
-# This pass runs at the END of an update: converge what `himmelctl ensure` can
-# fix safely and idempotently (DRIFT_CONVERGE_IDS, an explicit allow-list — never
-# "everything red"), re-check, and print every red/degraded item it could not
-# converge in a loud DRIFT block with a remedy. `check` mode only reports.
-# Advisory; never fails the update. HIMMEL_DRIFT_CTL overrides the himmelctl
-# command (test seam). Never auto-deletes git config: a leaked url.*.insteadOf
-# is WARN + the unset command only.
-# qmd-index: ensure registers any missing himmel/luna/skills
-# collection (idempotent qmd_install + collection add + ensure-skill-index.sh;
-# it never embeds or reindexes). It does not honour the embed-model swap lock,
-# so _qmd_swap_held keeps qmd-index in the DRIFT block while a
-# swap holds it.
 DRIFT_CONVERGE_IDS="pre-commit-hooks qmd-index"
 DRIFT_LINES=""
 
@@ -1015,8 +877,6 @@ _drift_ctl() {
     else node "$ROOT/scripts/himmelctl/bin.js" "$@"; fi
 }
 
-# _drift_rows: stdin = status --json; one `id<TAB>severity<TAB>desired<TAB>actual<TAB>detail`
-# line per red/degraded item, plus any item that is armed though the profile wants it off.
 _drift_rows() {
     node -e '
 const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -1028,8 +888,6 @@ for (const i of r.items) {
 }' 2>/dev/null
 }
 
-# 0 = a live embed-model swap holds the lock (same path and stale rule as
-# scripts/luna/qmd-embed-model.sh: dead pid, or no pid and a minute old).
 _qmd_swap_held() {
     local d="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/embed-swap.lock" pid
     [ -d "$d" ] || return 1
@@ -1045,12 +903,6 @@ _drift_add() { DRIFT_LINES="${DRIFT_LINES}$1
         remedy: $2
 "; }
 
-# Captured, not piped: under pipefail `grep -q` closing early can SIGPIPE the producer.
-# 0 = plugin-unregistered reported; 1 = registered (health exited 0, or exited 1
-# on other WARN signals only — the registration check always runs on that path,
-# so unrelated degraded signals are not drift); 2 = indeterminate: the check did
-# not run or did not verify (exit 2 no logs, plugin-presence-unchecked, crash, or
-# rc 1 with no WARN line). Never claim a fix — or a clean state — on 2.
 _codex_unregistered() {
     local out rc=0; out="$(bash "$1" 2>/dev/null)" || rc=$?
     case "$out" in *plugin-unregistered*) return 0 ;; *plugin-presence-unchecked*) return 2 ;; esac
@@ -1071,7 +923,6 @@ report_drift() {
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
-            # Left in $pending: it lands in the DRIFT block below with the swap remedy.
             if [ "$id" = "qmd-index" ] && _qmd_swap_held; then
                 echo "    not converging qmd-index: an embed-model swap holds the qmd lock"
                 swap_held=1
@@ -1083,7 +934,6 @@ report_drift() {
             fi
             echo "    converging $id: himmelctl ensure --items $id --yes"
             _drift_ctl ensure --items "$id" --yes >/dev/null 2>&1 || true
-            # A failed re-check keeps the last valid rows (never clears them).
             local rejson renew
             if rejson="$(_drift_ctl status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
@@ -1109,8 +959,6 @@ report_drift() {
                 fi
                 continue
             fi
-            # Converged ids drop out of $pending in apply mode; in check mode
-            # they are reported above as "would converge", not as drift.
             case " $DRIFT_CONVERGE_IDS " in *" $id "*)
                 [ "$mode" = "check" ] && ! { [ "$id" = "qmd-index" ] && [ "$swap_held" = 1 ]; } && continue ;;
             esac
@@ -1130,8 +978,6 @@ EOF
         echo "    skip: himmelctl status --json unavailable (no install profile? run himmelctl install)."
     fi
 
-    # (3a) a url.*.insteadOf in the LOCAL config that no himmel installer wrote
-    # (a test-fixture leak) rewrites every remote URL. WARN only.
     local key
     while IFS= read -r key; do
         [ -n "$key" ] || continue
@@ -1140,7 +986,6 @@ EOF
 $(git -C "$ROOT" config --local --name-only --get-regexp '^url\..*\.insteadof$' 2>/dev/null || true)
 EOF
 
-    # (3c) the codex himmel plugin registration (startup-health plugin-unregistered).
     local health="$ROOT/scripts/codex/startup-health.sh" cinstaller="$ROOT/scripts/codex/install-himmel-codex.sh"
     local hrc=1
     if [ -f "$health" ] && { [ -n "${CODEX_BIN:-}" ] && [ -x "${CODEX_BIN:-}" ] || command -v codex >/dev/null 2>&1; }; then
@@ -1163,8 +1008,6 @@ EOF
         fi
     fi
 
-    # (3d) the morning-report cadence. `arm --auto` arms it once, never twice, and leaves
-    # alone a cadence the operator disarmed; a machine with no handover root is skipped quietly (rc 5).
     local mrc="$ROOT/scripts/handover/morning-report-cadence.sh" mout mrc_rc=0
     if [ -f "$mrc" ]; then
         if [ "$mode" = "check" ]; then
@@ -1192,13 +1035,7 @@ EOF
 }
 
 
-# ─── statusLine hud migration ──────────────────────────────────
-# Existing installs wired to the bash bar need one best-effort re-wire after the
-# repo update. Fresh installs already get the hud renderer from setup/adopt.
 rewire_statusline() {
-    # Resolve the user settings.json: explicit test override wins, else honor a
-    # relocated CLAUDE_CONFIG_DIR, else the ~/.claude default. Without the
-    # CLAUDE_CONFIG_DIR fallback a relocated config would be silently skipped.
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local match_re='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
     local cur lib="$ROOT/scripts/lib/wire-statusline.sh"
@@ -1219,8 +1056,6 @@ rewire_statusline() {
     fi
 
     cur=$(jq -r '.statusLine.command? // ""' "$settings" 2>/dev/null || printf '')
-    # A user who never wired or deliberately unwired must not be re-wired by an
-    # update; only an EXISTING himmel wiring migrates.
     if ! printf '%s' "$cur" | grep -Eq "$match_re"; then
         echo "    skip: statusLine not himmel-wired — leaving it alone."
         return 0
@@ -1229,9 +1064,6 @@ rewire_statusline() {
         echo "    skip: wire-statusline.sh not found ($lib)."
         return 0
     fi
-    # The hud renderer is `node …/dist/index.js` — migrating a WORKING bash bar
-    # on a node-less machine would trade it for a silently broken statusLine.
-    # Skip (keeping the bash bar, the stated fallback) instead.
     if ! command -v node >/dev/null 2>&1; then
         echo "    skip: node not on PATH — leaving the bash statusLine bar in place."
         return 0
@@ -1248,11 +1080,6 @@ rewire_statusline() {
     fi
     return 0
 }
-# ─── queue-lock self-heartbeat hook wiring ─────────────────────
-# A worker's queue lock only stays fresh when the PostToolUse self-heartbeat hook is in the
-# checkout's .claude/settings.json. The sanctioned writer is idempotent (no change when the
-# entry is already there) and refuses a file it cannot round-trip byte-for-byte. Best-effort:
-# never fails the update; himmel-doctor C85 names a checkout where it is still missing.
 wire_self_heartbeat() {
     local settings="$ROOT/.claude/settings.json"
     local wire="$ROOT/scripts/observability/wire-session-telemetry-hooks.mjs"
@@ -1272,19 +1099,8 @@ wire_self_heartbeat() {
     fi
     return 0
 }
-# ─── lean plugin-set reconcile ─────────────────────────────────
-# The lean plugin profile was additive-only: install-plugins
-# installs the template's `true` plugins but never writes the `false` ones, so
-# a plugin enabled once (manual toggle, old template, himmelctl full-set) stays
-# enabled forever and drifts back after every update (~10% context at session
-# start). This step reconciles the user settings.json enabledPlugins DOWN to the
-# template floor on every update — the plugin analog of --strict-mcp-config.
-# Whitelist model: only template-`true` plugins survive; everything else is
-# forced `false`. settings.local.json per-machine overrides still win (the
-# harness layers them over settings.json; the reconciler never touches it).
-# Best-effort: never fails the update. CLAUDE_USER_SETTINGS overridable for tests.
 reconcile_plugins() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local script="$ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh"
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     echo ""
@@ -1297,16 +1113,8 @@ reconcile_plugins() {
         echo "    skip: jq not on PATH (cannot reconcile plugin set)."
         return 0
     fi
-    # Adopter-safe default: WARN-only. `/himmel-ops:himmel-update` must never silently
-    # disable a plugin an adopter intentionally enabled — it reports the drift
-    # and stops. Enforcement (writing the floor) is OPT-IN via
-    # HIMMEL_RECONCILE_PLUGINS (1/all/true) — set once per machine so the
-    # operator gets automatic drift-clearing while a fresh adopter clone does
-    # not. Wanted plugins survive enforcement via settings.local.json regardless.
     local apply=0
     case "${HIMMEL_RECONCILE_PLUGINS:-}" in 1|all|true|yes) apply=1 ;; esac
-    # Scalar flag (not a `dry=()` array): on bash 3.2, expanding an empty array as
-    # `"${dry[@]}"` under `set -u` trips "unbound variable"; branch the call instead.
     local do_apply=0
     [ "$mode" = "apply" ] && [ "$apply" -eq 1 ] && do_apply=1
     if [ "$do_apply" -eq 1 ]; then
@@ -1323,12 +1131,8 @@ reconcile_plugins() {
     return 0
 }
 
-# ─── i-have-adhd always-on flag ────────────────────────────────
-# Delegated to scripts/machine-setup/enable-i-have-adhd-always.sh, which owns the
-# contract (idempotent; HIMMEL_NO_ADHD_ALWAYS=1 opts out and is never recreated
-# over). Best-effort: never fails an update.
 enable_adhd_always() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local script="$ROOT/scripts/machine-setup/enable-i-have-adhd-always.sh"
     [ -f "$script" ] || return 0
     if [ "$mode" = apply ]; then
@@ -1339,26 +1143,25 @@ enable_adhd_always() {
     return 0
 }
 
-# ─── retired-plugin removal offer ─────────────────────────
-# Delegated to scripts/machine-setup/remove-retired-plugin.sh, which owns the
-# contract (silent when absent; prompt with DEFAULT=remove on a TTY; advisory
-# only and never a silent removal otherwise). Best-effort: never fails an update.
 offer_retired_plugin_removal() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local script="$ROOT/scripts/machine-setup/remove-retired-plugin.sh"
     [ -f "$script" ] || return 0
     if [ "$mode" = apply ]; then
-        bash "$script" || true
+        if [ "$UPD_TTY_OUT" = 1 ] && [ -t 0 ] && { : >&8; } 2>/dev/null; then
+            bash "$script" >&8 || true
+        else
+            bash "$script" || true
+        fi
     else
         bash "$script" --advisory-only || true
     fi
     return 0
 }
 
-# Read-only, bounded previews only: migrations always require operator consent.
-# Missing inputs/tools and probe failures are silent, best-effort skips.
 report_pending_migrations() {
     (
+        local mode="${1:-check}"
         load_dotenv HANDOVER_DIR LUNA_VAULT_PATH 2>/dev/null || true
         local timer="$ROOT/scripts/lib/timeout-bin.sh" out=""
         [ -r "$timer" ] || exit 0
@@ -1366,7 +1169,6 @@ report_pending_migrations() {
         . "$timer" 2>/dev/null
         [ -n "${_TIMEOUT_BIN:-}" ] || exit 0
 
-        # Bound the resolver AND all user dry-runs together, not each item.
         # shellcheck disable=SC2016 # Expansion belongs to the bounded child shell.
         "$_TIMEOUT_BIN" -k 1 3 bash -c '
             helper="$1/scripts/lib/handover-path.sh"
@@ -1374,7 +1176,6 @@ report_pending_migrations() {
             [ -r "$helper" ] && [ -r "$script" ] || exit 0
             . "$helper" # read-sink-ok: path is built from the checkout ROOT, not operator input
             state=$(handover_root) || exit 0
-            # The legacy engine accepts --root <parent of handovers>.
             [ "${state##*/}" = handovers ] || exit 0
             for user in "$state"/*/; do
                 [ -r "$user" ] && [ -x "$user" ] || continue
@@ -1387,7 +1188,6 @@ report_pending_migrations() {
             done
         ' _ "$ROOT" 2>/dev/null || true
 
-        # Handover docs that still name a directory or path slice M or W moved.
         # shellcheck disable=SC2016 # Expansion belongs to the bounded child shell.
         "$_TIMEOUT_BIN" -k 1 10 bash -c '
             helper="$1/scripts/lib/handover-path.sh"
@@ -1405,7 +1205,6 @@ report_pending_migrations() {
             done
         ' _ "$ROOT" 2>/dev/null || true
 
-        # Env and settings files that still name a slice W env name or script path.
         # shellcheck disable=SC2016 # Expansion belongs to the bounded child shell.
         "$_TIMEOUT_BIN" -k 1 5 bash -c '
             script="$1/scripts/setup/migrate-renamed-names.py"
@@ -1419,11 +1218,36 @@ report_pending_migrations() {
             done
         ' _ "$ROOT" 2>/dev/null || true
 
+        # shellcheck disable=SC2016
+        "$_TIMEOUT_BIN" -k 1 10 bash -c '
+            helper="$1/scripts/lib/handover-path.sh"
+            script="$1/scripts/setup/migrate-renamed-names.py"
+            [ -r "$helper" ] && [ -r "$script" ] && command -v python3 >/dev/null 2>&1 || exit 0
+            . "$helper" # read-sink-ok: path is built from the checkout ROOT, not operator input
+            state=$(handover_root) || exit 0
+            [ -d "$state" ] || exit 0
+            if [ "$2" != apply ]; then
+                n=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --check {} + | wc -l | tr -d " ")
+                [ "$n" -gt 0 ] || exit 0
+                printf "renamed-names migration needed: %s fleet manifests under %s; preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
+                    "$n" "$state" "$state" "*.fleet.json" "$script"
+                exit 0
+            fi
+            rc=0
+            backups="$HOME/.himmel/state/renamed-names-backups/$(date -u +%Y%m%dT%H%M%SZ)"
+            res=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --apply --backup-dir "$backups" --relative-to "$state" {} + 2>&1) || rc=$?
+            printf "%s\n" "$res" | grep -F "; skipped" | sed "s/^/    warn: /"
+            n=$(printf "%s\n" "$res" | grep -c "^rewrote ")
+            [ "$n" -eq 0 ] || printf "renamed-names: migrated %s fleet manifests under %s; the originals are in %s\n" "$n" "$state" "$backups"
+            [ "$rc" -eq 0 ] || printf "    warn: the fleet manifest migration failed (rc %s, non-fatal); preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
+                "$rc" "$state" "*.fleet.json" "$script"
+            exit 0
+        ' _ "$ROOT" "$mode" 2>/dev/null || { [ "$mode" != apply ] || echo "    warn: the fleet manifest migration did not finish (non-fatal); run the update again"; }
+
         local vault="${LUNA_VAULT_PATH:-}"
         local script="$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
         [ -n "$vault" ] && [ -r "$vault" ] && [ -x "$vault" ] && [ -r "$script" ] || exit 0
         command -v node >/dev/null 2>&1 || exit 0
-        # No --manifest: even the migration dry-run can write when one is given.
         if out=$("$_TIMEOUT_BIN" -k 1 3 node "$script" "$vault" --dry-run 2>/dev/null); then
             if grep -q '^PLAN ' <<< "$out"; then
                 printf 'clip-lifecycle migration needed: %s; preview: node %q %q --dry-run\n' "$vault" "$script" "$vault"
@@ -1433,15 +1257,6 @@ report_pending_migrations() {
     return 0
 }
 
-# run_env_migration check|apply — move himmel's .env items to their config
-# layers and secrets to the keyring (scripts/setup/migrate-env.sh: backup,
-# copy, verify with the real readers, then remove the moved lines). check
-# prints the dry-run plan; apply runs migrate-env.sh, which never gets -y from
-# here: under the operator's consent it moves the behaviour keys, and with no
-# unlocked keyring a secret nothing reads to the legacy file; it prints the one
-# command (with -y) to apply the rest at their own prompt. Exit 4 from
-# migrate-env.sh (no keyring for the secrets) is `incomplete`, not a failure.
-# Key names only, never values.
 run_env_migration() {
     local script="$ROOT/scripts/setup/migrate-env.sh" envfile="$ROOT/.env" out rc=0
     [ -f "$script" ] || return 0
@@ -1450,7 +1265,6 @@ run_env_migration() {
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
     case "$rc:$out" in
         0:*"nothing to move"*)
-            # No keyring: the secrets cannot move, so the station is not up to date.
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
@@ -1529,7 +1343,7 @@ sync_agy_profiles() {
         if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why); no allowlist line for it"; fi
     done
     if [ -n "$ready" ]; then
-        echo "    add these ids to the .t3.instance_allowlist array in ~/.himmel/config.json (himmel never writes that file):"
+        echo "    add these ids to the .t3.instance_narrow array in ~/.himmel/config.json (himmel never writes that file):"
         sep=""
         for p in $ready; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
         echo ""
@@ -1555,13 +1369,13 @@ sync_t3_providers() {
     fi
     echo ""
     echo "==> T3 provider instances"
-    out=$(bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
+    out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_allowlist" ;;
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
         3:*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="refused: an instance names a bypass flag; nothing written"
             return 1 ;;
@@ -1572,13 +1386,70 @@ sync_t3_providers() {
     return 0
 }
 
-# run_cron_runner_migration check|apply — the installed failure-review runner bakes the path of the
-# script it calls; the leg-to-worker rename moved that script (scripts/lib/rename-aliases.tsv, kind
-# directory), so a runner armed before it fails every night with "No such file or directory".
-# check prints one advisory; apply re-arms with failure-review-cadence.sh arm --force, keeping the
-# cron line's time and the runner's mode (live only if the old runner was). The project key is read
-# from the old runner for that one call and never printed. Seams are the cadence script's own:
-# FAILREV_CRONTAB, FAILREV_RUNNER_DIR.
+sync_harness_links() {
+    local script="$ROOT/scripts/t3/harness-links.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Harness skill links: skipped (scripts/t3/harness-links.sh is not in this checkout)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="script missing"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "==> Harness skill links: skipped (jq is not on PATH)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    echo ""
+    echo "==> Harness skill links"
+    out=$(bash "$script" --apply 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    if [ "$rc" -ne 0 ]; then
+        STATUS_harness_links="failed"; DETAIL_harness_links="see the report above"
+        return 1
+    fi
+    case "$out" in
+        *"(no change)"*)
+            STATUS_harness_links="up-to-date"
+            case "$out" in
+                *WARN*|*NEEDS-APPROVAL*)
+                    DETAIL_harness_links="no links changed; see warnings above" ;;
+                *)
+                    DETAIL_harness_links="every set-up harness home already linked" ;;
+            esac
+            ;;
+        *)
+            STATUS_harness_links="updated"; DETAIL_harness_links="reconciled skill links in set-up harness homes" ;;
+    esac
+    return 0
+}
+
+sync_tmp_reap() {
+    local script="$ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Disk temp reaper: skipped (scripts/luna/tmp-reap-cadence.sh is not in this checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="script missing"
+        return 0
+    fi
+    if [ -f "$ROOT/.git" ]; then
+        echo "==> Disk temp reaper: skipped (run from a linked worktree; the hourly job must point at the primary checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="linked worktree; run from the primary checkout"
+        return 0
+    fi
+    echo ""
+    echo "==> Disk temp reaper"
+    out=$(bash "$script" arm 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    case "$rc" in
+        0) ;;
+        2) STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="$(_last_line_trimmed "$out")"; return 0 ;;
+        *) STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
+    esac
+    case "$out" in
+        *"already armed"*) STATUS_tmp_reap="up-to-date"; DETAIL_tmp_reap="the hourly reaper row is in place" ;;
+        *) STATUS_tmp_reap="updated"; DETAIL_tmp_reap="armed the hourly reaper of the disk temp root" ;;
+    esac
+    return 0
+}
+
 run_cron_runner_migration() {
     local mode="$1" newscript="$ROOT/scripts/eval/worker-digest/failure-review-cadence.sh"
     local runner="${FAILREV_RUNNER_DIR:-${HOME:-}/.claude/failure-review-cadence}/failure-review-cadence.sh"
@@ -1589,14 +1460,12 @@ run_cron_runner_migration() {
     local line baked vault key live=0 old new moved="" kind rest entry hh mm out rc=0
     line="$(grep -F 'failure-review-cadence.sh' "$runner" | grep -F ' run --vault ' | head -1)" || true
     [ -n "$line" ] || return 0
-    # The runner line is: <bash> <script> run --vault <vault>[ --live] >> "$log" 2>&1, paths printf %q-escaped.
     rest="${line#* }"
     baked="${rest%% run --vault *}"; baked="${baked//\\/}"
     [ -e "$baked" ] && return 0
     vault="${line#* run --vault }"; vault="${vault% >> \"\$log\" 2>&1}"
     case "$vault" in *' --live') live=1; vault="${vault% --live}" ;; esac
     vault="${vault//\\/}"
-    # The renamed path: the baked path with a moved directory (registry row kind directory) swapped.
     while IFS=$'\t' read -r old new kind _; do
         [ "$kind" = directory ] || continue
         case "$baked" in *"/$old/"*) ;; *) continue ;; esac
@@ -1608,7 +1477,6 @@ run_cron_runner_migration() {
 
     entry="$(LC_ALL=C "$cron_bin" -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -E '# HIMMEL-FailureReview$' | head -1)" || true
     [ -n "$entry" ] || return 0
-    # arm writes a daily row (day, month, weekday all *); any other row is the operator's own schedule, which a re-arm would flatten to daily.
     local dom mon dow
     read -r mm hh dom mon dow _ <<< "$entry"
     [ "$dom $mon $dow" = '* * *' ] || return 0
@@ -1647,81 +1515,38 @@ run_cron_runner_migration() {
     return 0
 }
 
-# ─── the full dependency chain ──────────────────────────────────
-# Six MANAGED items — the things this file already updates (or, for jira/qmd/
-# luna below, already has a real recipe for elsewhere in this repo that this
-# wires in rather than re-inventing): the checkout pull, the marketplace
-# re-sync, the jira CLI dist rebuild, the qmd fork, hermes, and the luna
-# template. graphify/headroom are NOT managed yet —
-# deliberately absent here.
-#
-# Per-item status is one of: updated | up-to-date | skipped | failed |
-# not-attempted. ONLY "failed" (a step that ran and genuinely errored, never a
-# clean skip for an absent/unconfigured optional tool) aborts the chain — the
-# first failure stops the remaining items at "not-attempted", the status table
-# always prints, and the script exits non-zero. bash-3.2-safe throughout: no
-# arrays, no associative maps — six items means six named STATUS_*/DETAIL_*
-# scalar pairs, read back by print_status_table's own fixed heredoc list
-# (mirrors report_cadence_stale's read-loop style above).
 STATUS_pull="not-attempted";          DETAIL_pull=""
 STATUS_marketplace="not-attempted";   DETAIL_marketplace=""
 STATUS_jira_cli="not-attempted";      DETAIL_jira_cli=""
 STATUS_qmd_fork="not-attempted";      DETAIL_qmd_fork=""
 STATUS_hermes="not-attempted";        DETAIL_hermes=""
 STATUS_luna_template="not-attempted"; DETAIL_luna_template=""
-# graphify is NOT a chain item (sync_graphify is a best-effort advisory step), so
-# it has no fixed row: print_status_table adds one only when sync_graphify set
-# STATUS_graphify — today only for the uv-missing skip.
 STATUS_graphify="";                   DETAIL_graphify=""
-# The graph-data fetch (sync_graph) is advisory too: its row prints once it ran.
 STATUS_graph="";                      DETAIL_graph=""
-# The .env migration is not a chain item either: its row prints only when the
-# step ran and found a .env.
 STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
 STATUS_agy_profiles="";               DETAIL_agy_profiles=""
-# The config UI rebuild + service restart is advisory too: its row prints only when the pulled range touched scripts/config-ui.
+STATUS_harness_links="";              DETAIL_harness_links=""
+STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-# probe-mode station tools (rtk, ...) are advisory too.
-# Their count is registry-driven, so rows accumulate here as "name|status|detail"
-# lines (written by sync_probe_tools, read back by print_status_table) instead of
-# one fixed STATUS_/DETAIL_ pair each.
+STATUS_telegram="";                  DETAIL_telegram=""
+STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
-# 1. checkout pull. The real `git pull --ff-only` (apply only — --check mode
-#    has its own read-only fetch+rev-list reporting above and sets STATUS_pull
-#    itself). Distinguishes up-to-date (HEAD unchanged) from updated so the
-#    status table is honest, not just "ran without error".
 update_pull() {
     local before after autostash="" channel
-    # resolved HERE, not up front for every mode — --plugins-check
-    # and every --only item but `pull` never call update_pull() at all, so a
-    # malformed HIMMEL_UPDATE_CHANNEL or profile value must not abort them (
-    # channel validation belongs to the mode that actually
-    # needs the pull configuration). A resolution failure here is reported the
-    # same way any other chain-item failure is — through STATUS_pull/DETAIL_pull
-    # and a non-zero return — not a hard `exit`, so the status table still
-    # prints once at the end.
     if ! channel=$(_resolve_update_channel); then
         STATUS_pull="failed"; DETAIL_pull="could not resolve update channel — see the message above"
         return 1
     fi
-    # An explicit channel (env HIMMEL_UPDATE_CHANNEL, or the operator
-    # profile's `channel` key) replaces the plain `git pull --ff-only` with
-    # tag-following (_channel_follow, defined below). Unset (the default)
-    # falls straight through to the unchanged pull below — no station that
-    # has never opted in sees any behavior change.
     if [ -n "$channel" ]; then
         _channel_follow "$channel" apply
         return $?
     fi
     before=$(git rev-parse HEAD 2>/dev/null || echo "")
-    # HIMMEL_UPDATE_AUTOSTASH=1 opts into stash->pull->restore around the pull so a
-    # dirty tree (e.g. local skill-dev diffs to skills-lock.json/.gitignore) can be
-    # updated through instead of the pre-check refusing.
     [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ] && autostash="--autostash"
     # shellcheck disable=SC2086  # $autostash is a fixed literal or empty; intentional split
     if ! git pull --ff-only $autostash; then
@@ -1733,11 +1558,6 @@ update_pull() {
         fi
         return 1
     fi
-    # `git pull --ff-only --autostash` returns 0 even when the autostash REAPPLY
-    # conflicts: the fast-forward applied, but git left conflict markers in the
-    # tree and kept the stash (verified: git 2.55). Detect that here and report
-    # failed — otherwise the chain would proceed on a conflicted tree reported as
-    # "updated".
     if [ -n "$autostash" ] && [ -n "$(git ls-files --unmerged 2>/dev/null)" ]; then
         STATUS_pull="failed"
         DETAIL_pull="pull applied but autostash reapply conflicted — your local changes are preserved in 'git stash list' and left as conflict markers; resolve them (or 'git checkout -- .' then 'git stash pop' later), then re-run"
@@ -1752,22 +1572,14 @@ update_pull() {
     return 0
 }
 
-# Last non-empty line of $1, leading whitespace stripped — used to pull a
-# one-line DETAIL_* summary out of a captured multi-line step output (the
-# steps below echo indented "    ..." lines; the table's own indentation
-# would otherwise double up).
 _last_line_trimmed() {
     local line
     line=$(printf '%s' "$1" | tail -1)
     printf '%s' "${line#"${line%%[![:space:]]*}"}"
 }
 
-# 2. marketplace re-sync. claude CLI absent is a clean skip (many machines);
-#    present-but-failing is a real failure. HIMMEL_UPDATE_CLAUDE_BIN overrides
-#    the binary (tests — a stub that logs/fails without touching the real
-#    ~/.claude marketplace state; mirrors update_codex's CODEX_BIN seam).
 update_marketplace() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         STATUS_marketplace="skipped"; DETAIL_marketplace="claude CLI not on PATH"
@@ -1780,10 +1592,6 @@ update_marketplace() {
     local update_rc=0
     "$claude_bin" plugin marketplace update himmel || update_rc=$?
 
-    # temp_git_* clone dirs left in the plugin cache by past
-    # marketplace re-syncs accumulate (~48/day). -mmin +1440 (>24h) spares
-    # anything from an install still in flight; -mtime +1 would need ~48h
-    # (day-truncated), missing dirs in the 24-48h range.
     local cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache"
     local swept=0
     if [ -d "$cache" ]; then
@@ -1794,9 +1602,6 @@ update_marketplace() {
     local sweep_detail=""
     [ "$swept" -eq 0 ] || sweep_detail="; swept $swept stale temp_git_* dir(s) from plugin cache"
 
-    # A plugin re-sync rewrites the openai-codex cache and restores its 5 s
-    # SessionEnd timeout; re-raise it. Best-effort: a skipped
-    # hooks.json is advisory here, never a failed marketplace update.
     local bump="$ROOT/scripts/codex/bump-codex-sessionend-timeout.sh"
     if [ -f "$bump" ]; then
         bash "$bump" >/dev/null 2>&1 || sweep_detail="$sweep_detail; codex SessionEnd bump skipped a file, run scripts/codex/bump-codex-sessionend-timeout.sh"
@@ -1811,17 +1616,8 @@ update_marketplace() {
     return 1
 }
 
-# 3. jira CLI dist rebuild. scripts/jira/dist is a GITIGNORED build artifact —
-#    adopt.sh's build_jira_cli builds it once at fresh-clone time and SKIPS if
-#    already built (an install-time step only). A `git pull` here can change
-#    scripts/jira/*.ts without ever rebuilding dist/, so the jira CLI silently
-#    runs stale code after an update. This is the update-time counterpart:
-#    always rebuilds (never skip-if-exists), reusing adopt.sh's own npm/bun
-#    recipe rather than inventing a new one. No npm/bun on PATH, or no
-#    scripts/jira here at all, is a clean skip; a present package manager that
-#    fails the build is a real failure.
 update_jira_cli() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local jira_dir="$ROOT/scripts/jira"
 
     if [ ! -f "$jira_dir/package.json" ]; then
@@ -1859,23 +1655,6 @@ update_jira_cli() {
     return 1
 }
 
-# Config UI bundle + service. scripts/config-ui/agui-web/dist is a GITIGNORED build
-#    artifact and himmel-ui.service (himmelctl ui --service) only rebuilds it at its
-#    own start, so a pull that changed scripts/config-ui left the running service
-#    serving the old bundle and the old server code until someone restarted it by
-#    hand. When the pulled range (PULL_HEAD_BEFORE..HEAD) touched scripts/config-ui:
-#    rebuild the bundle with the recipe the server itself uses, then restart the
-#    service if it is active. The build runs BEFORE the restart: a failed build
-#    leaves the running service alone, on its old build, and says so. Advisory (the
-#    caller ignores the return): a failed UI build must not stop the chain.
-#    check mode only reports what apply would do, from HEAD..@{u}.
-#    A pulled range is not the only reason the bundle can be behind: a merge-path pull
-#    (wrap-merged.sh) leaves no range, so the tree sha of scripts/config-ui the bundle was
-#    built from is recorded and a full update rebuilds whenever HEAD's differs.
-# config_ui_confirm_up <unit> — systemctl restart of a Type=simple unit returns once the process
-#    has forked, so a server that dies on start still "restarted". The unit must answer active at
-#    every one-second sample for HIMMEL_UI_CONFIRM_SECS (default 5) and, when its unit file names
-#    a port and curl exists, serve HTTP there. On failure CUI_CONFIRM_WHY says why.
 config_ui_confirm_up() {
     local unit="$1" n="${HIMMEL_UI_CONFIRM_SECS:-5}" i=0 s port
     port=$(sed -n 's/.*--service --port \([0-9][0-9]*\).*/\1/p' "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" 2>/dev/null | head -n 1)
@@ -1894,15 +1673,11 @@ config_ui_confirm_up() {
     return 0
 }
 update_config_ui() {
-    local mode="$1"   # check | apply | force (--only config_ui: no pulled range, rebuild now)
+    local mode="$1"
     local web="$ROOT/scripts/config-ui/agui-web" unit="himmel-ui.service"
     local from to changed="" bun log state pending="$HOME/.himmel/state/config-ui-rebuild-pending"
     local built="$HOME/.himmel/state/config-ui-built-tree" tree built_tree="" stale=""
     [ -f "$web/package.json" ] || return 0
-    # The unit serves the primary checkout: a run from a linked worktree would build the worktree's
-    # bundle and restart the primary's unit, so it does neither and says why.
-    # Both paths are read in the absolute form: the plain forms differ in spelling (".git" against a full path) in a
-    # primary whose .git carries a commondir file, which read as a linked worktree.
     if [ "$mode" != "check" ] && [ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
         STATUS_config_ui="skipped"; DETAIL_config_ui="run from a linked worktree — $unit serves the primary checkout, so nothing was rebuilt; run the update there"
         return 0
@@ -1923,7 +1698,6 @@ update_config_ui() {
     elif [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; then
         changed=$(git diff --name-only "$from" "$to" -- scripts/config-ui 2>/dev/null) || changed=""
     fi
-    # A step that failed leaves $pending, so the next update retries it: by then the pulled range is empty.
     [ -n "$changed" ] || [ -f "$pending" ] || [ -n "$stale" ] || return 0
 
     echo ""
@@ -1942,11 +1716,9 @@ update_config_ui() {
         return 1
     fi
     if [ -n "$tree" ]; then mkdir -p "${built%/*}" 2>/dev/null && printf '%s\n' "$tree" > "$built" 2>/dev/null || true; fi
-    # a unit left failed by an earlier restart is restarted too; an absent or stopped one is not ours to start
     state=""
     if command -v systemctl >/dev/null 2>&1; then
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
-        # An installed unit always answers (active, inactive, failed, ...); silence means the user bus could not be reached.
         if [ -z "$state" ]; then
             mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
             STATUS_config_ui="failed"
@@ -1955,8 +1727,6 @@ update_config_ui() {
         fi
     fi
     if [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "failed" ]; then
-        # StartLimitBurst=5 per 600 s: a few merges in a row (or a crash loop) leave the unit in start-limit-hit, where
-        # every restart is refused and the retry never lands. This restart is deliberate, so clear the counter first.
         systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true  # swallow-ok: nothing to reset on a healthy unit
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             if config_ui_confirm_up "$unit"; then
@@ -2049,16 +1819,8 @@ update_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticke
     return 1
 }
 
-# 4. qmd fork update. qmd ships from the himmel FORK, pinned by commit SHA
-#    (scripts/lib/qmd-bin.sh) — `git pull` of THIS checkout
-#    never touches that separate clone. qmd_install() (sourced from
-#    qmd-bin.sh) IS the real, existing update mechanism: idempotent, skips
-#    cleanly when already fork-served at the pin, else clones/fetches +
-#    rebuilds + re-links. No qmd-bin.sh, or no git/bun on PATH (never adopted
-#    qmd), is a clean skip; a present git+bun that fails install/build is a
-#    real failure.
 update_qmd_fork() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local lib="$ROOT/scripts/lib/qmd-bin.sh"
 
     if [ ! -f "$lib" ]; then
@@ -2067,14 +1829,6 @@ update_qmd_fork() {
     fi
     if ! command -v git >/dev/null 2>&1 || ! command -v bun >/dev/null 2>&1; then
         STATUS_qmd_fork="skipped"; DETAIL_qmd_fork="git or bun not on PATH"
-        # this precondition-gap skip reads identically to a clean
-        # "nothing to do" skip in the status table, but it is not one — qmd
-        # will NEVER update on this machine until the missing tool is
-        # installed ("verify the artifact, not the return code" per
-        # docs/internals/enforcement.md). QMD_FORK_BUN_MISSING flags it for
-        # report_qmd_bun_missing() to surface loudly, in both check and apply
-        # (this precondition runs before the mode branch, so it is set either
-        # way).
         QMD_FORK_BUN_MISSING=1
         QMD_FORK_MISSING_TOOLS=""
         command -v git >/dev/null 2>&1 || QMD_FORK_MISSING_TOOLS="git"
@@ -2083,11 +1837,6 @@ update_qmd_fork() {
     fi
     # shellcheck source=lib/qmd-bin.sh
     # shellcheck disable=SC1090,SC1091
-    # A PRESENT-but-unsourceable qmd-bin.sh is a genuine breakage of a
-    # himmel-shipped managed helper — distinct from the "not found" / "no
-    # git or bun" precondition-gap skips just above, which are legit
-    # environment gaps, not bugs. Fail the chain in apply mode instead of
-    # reporting a misleading "skipped".
     if ! . "$lib"; then
         STATUS_qmd_fork="failed"; DETAIL_qmd_fork="could not source qmd-bin.sh"
         _ver_row qmd_fork - - unknown "could not source qmd-bin.sh"
@@ -2105,12 +1854,6 @@ update_qmd_fork() {
     fi
     if qmd_install; then
         STATUS_qmd_fork="updated"; DETAIL_qmd_fork="$(qmd_cmd --version 2>/dev/null)"
-        # installing the new build does NOT reload the RUNNING
-        # daemon. The shared qmd HTTP MCP daemon on :8181 is a long-lived
-        # process; the qmd ensure script only STARTs one when nothing is
-        # serving, so after a fork-ref bump the new code is on disk while every
-        # MCP call still hits the old build resident in memory, silently, with
-        # a green status line.
         if qmd_daemon_serving; then
             DETAIL_qmd_fork="${DETAIL_qmd_fork:+$DETAIL_qmd_fork }(daemon restart pending)"
             QMD_DAEMON_RESTART_PENDING=1
@@ -2123,17 +1866,6 @@ update_qmd_fork() {
     return 1
 }
 
-# True when a QMD-SHAPED MCP daemon is currently answering on the shared URL.
-#
-# Reuses the qmd plugin hook's own probe shape verbatim (an MCP `initialize`
-# POST, then a serverInfo.name == "qmd" match) rather than a raw TCP/port check
-# — the shape match is what makes a FOREIGN listener on 8181 read as "no qmd
-# daemon" instead of falsely counting as one. `localhost` (not 127.0.0.1) for
-# the same reason the hook uses it: on Windows it resolves to ::1 and an IPv4
-# probe gets connection-refused against a healthy daemon.
-#
-# Best-effort by construction: no curl, or no answer, means "no daemon we need
-# to warn about" — this only ever decides whether to PRINT an advisory.
 qmd_daemon_serving() {
     local url body tok hostport hdrs="$ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
     local payload='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"himmel-update","version":"1"}}}'
@@ -2165,9 +1897,6 @@ qmd_daemon_serving() {
     esac
 }
 
-# Advisory: print the operator command block when the qmd step installed new
-# code under a live daemon. Silent otherwise — a notice that prints on every
-# update is a notice nobody reads.
 report_qmd_daemon_restart() {
     [ "${QMD_DAEMON_RESTART_PENDING:-0}" = "1" ] || return 0
     local ensure="$ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" rc=0  # t13b-ok: path of the existing repo script, starts nothing
@@ -2194,19 +1923,6 @@ report_qmd_daemon_restart() {
     echo "    which an agent may not do — run this yourself (skip step 2 when step 1"
     echo "    lists nothing):"
     echo ""
-    # Scoped to the HTTP DAEMON's FULL argv shape ('qmd … mcp … --http'), not a
-    # bare 'qmd' and not 'qmd.*mcp'. qmd also runs as a
-    # per-session STDIO MCP server whose command line matches 'qmd.*mcp' just as
-    # well — a looser pattern would have the operator forcibly terminate live
-    # stdio servers belonging to OTHER sessions. Only the --http daemon holds
-    # the stale code this notice is about.
-    # THREE commands, in order, and the first one only LOOKS.
-    # A single force-stop one-liner with "review the matches first"
-    # underneath is advice nobody can act on — the processes are already gone by
-    # the time it is read. The pattern is scoped to the HTTP daemon's full argv
-    # shape ('qmd … mcp … --http'), not 'qmd.*mcp': qmd
-    # also runs as a per-session STDIO MCP server that the looser pattern
-    # matches just as well, and stopping those kills other sessions' servers.
     echo "      # 1. LOOK — confirm these are the daemon, and only the daemon:"
     echo "      ps -axww -o pid=,command= | grep '[q]md.*mcp.*--http'"
     echo "      # 2. STOP — same filter, once the list above looks right:"
@@ -2215,14 +1931,6 @@ report_qmd_daemon_restart() {
     echo "      bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" # t13b-ok: printed restart hint naming the existing script
 }
 
-# Advisory (#2591): hook-integrity pins these paths at SessionStart and refuses
-# a re-pin unless HEAD is the anchor tip, so a pull that changes any of them
-# AND leaves HEAD off the default branch's remote tip (a channel or detached-tag
-# checkout) leaves the Claude session that ran this update unable to run Bash
-# or Edit. A default-branch fast-forward lands on the tip and re-pins cleanly.
-# Keep in step with record-hook-integrity.sh's pinned directory list. Printed
-# LAST, so it is the line the calling agent reads. PULL_HEAD_BEFORE is set just
-# before update_pull runs; unset means no pull was attempted.
 HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib"
 report_session_restart_required() {
     [ -n "${CLAUDECODE:-}" ] || return 0
@@ -2237,8 +1945,6 @@ report_session_restart_required() {
     [ -z "$anchor" ] || [ "$after" != "$anchor" ] || return 0
     # shellcheck disable=SC2086  # fixed literal path list, split intentionally
     changed=$(git diff --name-only "$PULL_HEAD_BEFORE" "$after" -- $HOOK_PIN_PATHS 2>/dev/null) || return 0
-    # Same file filter as the recorder: *.sh, plus himmel-bus/lib/*.mjs one level deep.
-    # grep exits 1 on no match; under set -e that would end the whole update.
     changed=$(printf '%s\n' "$changed" | grep -E '\.sh$|^marketplace/plugins/himmel-bus/lib/[^/]+\.mjs$') || changed=''
     [ -n "$changed" ] || return 0
     echo ""
@@ -2248,26 +1954,90 @@ report_session_restart_required() {
     echo "    (re-pin refused: not the anchor tip). Exit claude and start a new session."
 }
 
-report_afk_helper_stale() {
-    local lib="$ROOT/scripts/lib/afk-sudo" stale n
+update_afk_helper() {
+    local mode="${1:-check}" lib="$ROOT/scripts/lib/afk-sudo" stale n me cmd
     [ -r "$lib/install.sh" ] || return 0
     # shellcheck source=lib/afk-sudo/install.sh
     stale=$( ( . "$lib/install.sh" && stale_files "$lib" "${HIMMEL_AFK_LIBEXEC:-/usr/local/libexec/himmel}" ) 2>/dev/null) || return 0
     [ -n "$stale" ] || return 0
     n=$(printf '%s\n' "$stale" | wc -l | tr -d ' ')
+    me=$(id -un)
+    cmd=$(printf 'sudo bash %q --user %q' "$lib/install.sh" "$me")
     echo ""
     echo "==> afk-sudo root helper is OLDER than this checkout"
     echo "    $n installed file(s) differ, e.g. ${stale%%$'\n'*}; a pull never refreshes the root-owned copies."
-    printf '    Refresh them (operator, at a terminal): sudo bash %q --user %q\n' "$lib/install.sh" "$(id -un)"
+    if [ "$mode" = "apply" ] && [ "$UPD_NO_SUDO" != 1 ] && upd_interactive && command -v sudo >/dev/null 2>&1; then
+        echo "    refreshing with sudo — you may be asked for your password."
+        if sudo bash "$lib/install.sh" --user "$me"; then
+            echo "    refreshed: the installed afk-sudo helper now matches this checkout."
+            STATUS_afk_helper="updated"; DETAIL_afk_helper="$n root-owned file(s) refreshed with sudo"
+        else
+            echo "    WARNING: the sudo refresh failed — run it again by hand: $cmd"
+            STATUS_afk_helper="failed"; DETAIL_afk_helper="sudo refresh failed; run: $cmd"
+        fi
+        return 0
+    fi
+    echo "    WARNING: not refreshed (needs sudo at an interactive terminal; skipped under --check, --no-sudo or a non-TTY run)."
+    echo "    Refresh them (operator, at a terminal): $cmd"
+    STATUS_afk_helper="skipped"; DETAIL_afk_helper="stale; run: $cmd"
+    return 0
 }
 
-# Advisory: the ONE update_qmd_fork skip reason that means qmd is
-# PERMANENTLY disabled on this machine until fixed, not a one-off/transient
-# miss. STATUS_qmd_fork reads "skipped" in the status table either way — the
-# same word a harmless "no update available" skip uses — so without this,
-# a missing-bun machine reads as a clean run forever. "Verify the artifact,
-# not the return code" (docs/internals/enforcement.md): a precondition that
-# silently disables an updater must never read as success.
+update_telegram_bridge() {
+    local mode="${1:-apply}" unit="telegram-bridge.service" reason="" from to changed="" state n="${HIMMEL_TELEGRAM_CONFIRM_SECS:-3}"
+    if [ "$mode" = "apply" ] && [ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+        return 0
+    fi
+    from="${PULL_HEAD_BEFORE:-}"
+    to=$(git rev-parse HEAD 2>/dev/null) || to=""
+    if [ "$mode" = "force" ]; then
+        changed="force"
+    elif [ "$mode" = "check" ]; then
+        changed=$(git diff --name-only HEAD '@{u}' -- scripts/telegram marketplace/plugins/telegram-himmel 2>/dev/null) || changed=""
+    elif [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; then
+        changed=$(git diff --name-only "$from" "$to" -- scripts/telegram marketplace/plugins/telegram-himmel 2>/dev/null) || changed=""
+    fi
+    [ -n "$changed" ] || return 0
+    if ! command -v systemctl >/dev/null 2>&1; then
+        reason="systemctl not found"
+    elif ! systemctl --user cat "$unit" >/dev/null 2>&1; then
+        reason="$unit is not installed (or the user bus did not answer)"
+    fi
+    if [ -n "$reason" ]; then
+        STATUS_telegram="skipped"; DETAIL_telegram="$reason — nothing restarted"
+        return 0
+    fi
+    if [ "$mode" = "check" ]; then
+        STATUS_telegram="skipped"; DETAIL_telegram="check mode — would restart $unit (telegram files changed upstream)"
+        return 0
+    fi
+    echo ""
+    echo "==> telegram bridge restart ($unit)"
+    state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+    case "$state" in
+        active|activating) ;;
+        *)
+            echo "    $unit is not running (${state:-no answer}) — left as it is."
+            STATUS_telegram="skipped"; DETAIL_telegram="$unit not active (${state:-no answer}) — nothing restarted"
+            return 0 ;;
+    esac
+    if ! systemctl --user restart "$unit" >/dev/null 2>&1; then
+        echo "    ERROR: systemctl --user restart $unit failed."
+        STATUS_telegram="failed"; DETAIL_telegram="systemctl --user restart $unit failed — restart it by hand"
+        return 1
+    fi
+    [ "$n" -le 0 ] || sleep "$n"
+    state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+    if [ "$state" != "active" ]; then
+        echo "    ERROR: $unit restarted but is '${state:-no answer}', not active — see: journalctl --user -u $unit"
+        STATUS_telegram="failed"; DETAIL_telegram="restarted but did not stay active (${state:-no answer}) — see: journalctl --user -u $unit"
+        return 1
+    fi
+    echo "    restarted; $unit is active."
+    STATUS_telegram="updated"; DETAIL_telegram="$unit restarted and active"
+    return 0
+}
+
 report_qmd_bun_missing() {
     [ "${QMD_FORK_BUN_MISSING:-0}" = "1" ] || return 0
     echo ""
@@ -2284,24 +2054,14 @@ report_qmd_bun_missing() {
     return 0
 }
 
-# 5. hermes update. Reuses update_hermes() (defined above) and
-#    classifies its outcome into STATUS_hermes/DETAIL_hermes for the shared
-#    status table. update_hermes returns NON-ZERO for a genuine
-#    failure (checkout present + configured but the pull/pip refresh actually
-#    errored) while staying 0 for every "couldn't attempt" skip (absent,
-#    foreign checkout, offline). This step propagates that distinction —
-#    STATUS_hermes="failed" + return 1 on a real failure (so the chain's
-#    `if ! run_hermes_step apply; then chain_rc=1` aborts it like every other
-#    item), STATUS_hermes="skipped" on a clean skip, STATUS_hermes="updated"
-#    otherwise.
 run_hermes_step() {
-    local mode="$1"   # check | apply
+    local mode="$1"
     local out rc
     if out=$(update_hermes "$mode" 2>&1); then rc=0; else rc=$?; fi
     printf '%s\n' "$out"
     DETAIL_hermes="$(_last_line_trimmed "$out")"
     if [ "$mode" = "check" ]; then
-        STATUS_hermes="skipped"   # check mode never mutates, by update_hermes's own contract
+        STATUS_hermes="skipped"
         return 0
     fi
     if [ "$rc" -ne 0 ]; then
@@ -2315,30 +2075,10 @@ run_hermes_step() {
     return 0
 }
 
-# 6. luna template upgrade. Vault-side counterpart to this harness update
-#  — the vault at LUNA_VAULT_PATH is scaffolded once from
-#    templates/luna-second-brain and never re-reads it; upgrade.sh is the
-#    real, existing content-preserving refresh path (never touches
-#    journal/notes/clips; a _CLAUDE.md conflict is fail-closed — original kept,
-#    conflicted merge written to a sidecar, version stamp NOT advanced). No
-#    LUNA_VAULT_PATH (or no vault/upgrade.sh there) is a clean skip — operator-
-#    personal + à-la-carte, same class as hermes. --yes (non-interactive)
-#    matches this file's other auto-apply steps (hermes, codex, qmd fork);
-#    safe because upgrade.sh's own contract never destroys user content.
 update_luna_template() {
-    local mode="$1"   # check | apply
-    # Load LUNA_VAULT_PATH from the primary checkout's .env when it is not
-    # already in the process env (a live shell env var still wins — load_dotenv
-    # only fills the gap). Without this, `himmelctl update` run from a shell that
-    # never exported LUNA_VAULT_PATH silently skipped the luna-template upgrade
-    # even though it was configured in .env (operator report 2026-07-21).
+    local mode="$1"
     load_dotenv LUNA_VAULT_PATH 2>/dev/null || true
     local vault="${LUNA_VAULT_PATH:-}" vsrc=""
-    # The installer wires the vault into the install profile and the
-    # Claude settings env block, not the checkout dotenv. Fall back to those so an
-    # update run from a plain terminal/cron still finds it. Profile vault.mode
-    # "none" means no vault, and also stops the settings fallback: the installer
-    # never clears the settings env when a profile switches to no vault.
     if [ -z "$vault" ] && command -v jq >/dev/null 2>&1; then
         local prof sett optout=""
         prof=$(_channel_profile_path)
@@ -2364,7 +2104,7 @@ update_luna_template() {
         return 0
     fi
     if [ ! -d "$vault" ]; then
-        STATUS_luna_template="skipped"; DETAIL_luna_template="vault dir not found ($vault)$note"
+        STATUS_luna_template="skipped"; DETAIL_luna_template="LUNA_VAULT_PATH is set but is not a directory$note"
         return 0
     fi
     if [ ! -f "$upgrade" ]; then
@@ -2387,13 +2127,6 @@ update_luna_template() {
     local flag="--check"
     [ "$mode" = "apply" ] && flag="--yes"
     local out rc
-    # Guard the command substitution (CR codex-1): the --check dispatch calls
-    # this function UNGUARDED (bare `update_luna_template check`, not the
-    # `if ! update_luna_template apply` chain form that already suspends set -e),
-    # so a non-zero upgrade.sh — e.g. `--check` signalling "upgrade available" —
-    # would otherwise trigger errexit HERE and kill the whole script before the
-    # check-mode status table prints. The `if …; then rc=0; else rc=$?; fi`
-    # form captures the real rc while staying set -e-safe in every call context.
     if out=$(bash "$upgrade" --template-dir "$template" --vault-dir "$vault" "$flag" 2>&1); then rc=0; else rc=$?; fi
     printf '%s\n' "$out"
     if [ "$mode" = "check" ]; then
@@ -2410,10 +2143,6 @@ update_luna_template() {
         DETAIL_luna_template="$(_last_line_trimmed "$out")$note"
         return 0
     fi
-    # rc 3 = upgrade.sh NEEDS-RECONCILE — the only non-success is
-    # withheld local edits (zero write failures). Not a failed chain item and
-    # not "updated" either: the vault stays unstamped, so --check keeps
-    # offering the upgrade until the operator reconciles the withheld files.
     if [ "$rc" -eq 3 ]; then
         STATUS_luna_template="needs-reconcile"; DETAIL_luna_template="$(_last_line_trimmed "$out")$note"
         local held keeps="" rel
@@ -2435,8 +2164,6 @@ EOF
     return 1
 }
 
-# Prints the six-item status table in FIXED chain order (a heredoc read-loop,
-# not a bash array — bash-3.2-safe, mirrors report_cadence_stale's style).
 print_status_table() {
     echo ""
     echo "==> update chain status"
@@ -2460,8 +2187,6 @@ qmd_fork
 hermes
 luna_template
 EOF
-    # the one advisory (non-chain) row — only when it has something
-    # to report, so a healthy run keeps the six-item table.
     if [ -n "$STATUS_graphify" ]; then
         printf '    %-14s %-14s %s\n' "graphify" "$STATUS_graphify" "$DETAIL_graphify"
     fi
@@ -2483,11 +2208,23 @@ EOF
     if [ -n "$STATUS_bypass_daemon" ]; then # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         printf '    %-14s %-14s %s\n' "bypass_daemon" "$STATUS_bypass_daemon" "$DETAIL_bypass_daemon" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
+    if [ -n "$STATUS_telegram" ]; then
+        printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
+    fi
+    if [ -n "$STATUS_afk_helper" ]; then
+        printf '    %-14s %-14s %s\n' "afk_helper" "$STATUS_afk_helper" "$DETAIL_afk_helper"
+    fi
     if [ -n "$STATUS_agy_profiles" ]; then
         printf '    %-14s %-14s %s\n' "agy_profiles" "$STATUS_agy_profiles" "$DETAIL_agy_profiles"
     fi
     if [ -n "$STATUS_t3_providers" ]; then
         printf '    %-14s %-14s %s\n' "t3_providers" "$STATUS_t3_providers" "$DETAIL_t3_providers"
+    fi
+    if [ -n "$STATUS_harness_links" ]; then
+        printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
+    fi
+    if [ -n "$STATUS_tmp_reap" ]; then
+        printf '    %-14s %-14s %s\n' "tmp_reap" "$STATUS_tmp_reap" "$DETAIL_tmp_reap"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -2498,23 +2235,12 @@ $PROBE_TOOL_ROWS
 EOF
 }
 
-# ─── --versions report plumbing ────────────────────────────────
-# The per-component probes above already read "installed" and "available" while
-# they run in check mode; they hand those two values to _ver_row instead of a
-# second copy of each probe living in a report function. _ver_row appends to a
-# FILE (VER_FILE), not a shell variable, because several probes run inside a
-# `$(...)` subshell (run_hermes_step) where a variable write would be lost.
-# A no-op unless --versions armed VER_FILE, so --check / apply are unchanged.
-#   _ver_row <id> <installed> <available> <state> [note]
-# state: current | behind | unknown | info (informational, never counted).
 _ver_row() {
     [ -n "${VER_FILE:-}" ] || return 0
     local note="${5:-}"
     printf '%s|%s|%s|%s|%s\n' "$1" "${2//|//}" "${3//|//}" "$4" "${note//|//}" >> "$VER_FILE"
 }
 
-# _ver_describe [ref] — `<describe> (<short sha>)`, or just the short sha when
-# the repo has no tag to describe against.
 _ver_describe() {
     local ref="${1:-HEAD}" d s
     d=$(git describe --tags --always "$ref" 2>/dev/null) || d="?"
@@ -2525,16 +2251,12 @@ _ver_describe() {
     esac
 }
 
-# Installed qmd version, best effort (qmd_cmd comes from the sourced qmd-bin.sh).
 _ver_qmd_installed() {
     local v
     v=$(qmd_cmd --version 2>/dev/null | head -1) || v=""
     printf '%s' "${v:-?}"
 }
 
-# jira CLI: dist/ is a gitignored build of scripts/jira/src, so "behind" means
-# the build is missing or older than a source file (or package.json) — the exact
-# staleness `git pull` leaves behind and the apply chain's rebuild repairs.
 _ver_jira_row() {
     local dir="$1" dist="$1/dist/index.js" newer built
     if [ ! -f "$dist" ]; then
@@ -2550,10 +2272,6 @@ _ver_jira_row() {
     fi
 }
 
-# luna template: turn upgrade.sh --check's one-line answer into a row.
-#   "... template vX available (vault is vY) ..."  -> behind, installed vY, available vX
-#   "... vault is current (vX)."                     -> current
-# anything else (a non-zero rc, an unrecognised line) is unknown, not current.
 _ver_luna_row() {
     local out="$1" rc="$2" tmpl vault
     tmpl=$(printf '%s\n' "$out" | sed -n 's/.*template v\([0-9][^ ]*\) available (vault is v\([0-9][^)]*\)).*/\1/p' | head -1)
@@ -2570,8 +2288,6 @@ _ver_luna_row() {
     _ver_row luna_template - - unknown "upgrade.sh --check gave no version (rc $rc)"
 }
 
-# npm and bun carry no pin in this repo (both self-upgrade to latest on apply),
-# so there is nothing to be "behind": the row reports what is installed.
 _ver_pm_rows() {
     local pm v
     for pm in npm bun; do
@@ -2584,8 +2300,6 @@ _ver_pm_rows() {
     done
 }
 
-# A packaged / tarball install has no upstream; its himmel row is the same
-# release-tag lookup --check uses (scripts/lib/release-check.sh).
 _ver_nongit_row() {
     local inst rc=0
     # shellcheck source=lib/release-check.sh
@@ -2611,34 +2325,15 @@ _ver_nongit_row() {
     esac
 }
 
-# The read-only checkout comparison shared by --check and --versions: fetches
-# remote refs only, prints the branch/upstream/behind/ahead report, sets
-# STATUS_pull/DETAIL_pull and emits the himmel row. Returns 0 when it produced a
-# comparison (or a channel report), 2 on a malformed channel setting (already
-# reported), 10 when origin was unreachable and 11 when the branch has no
-# upstream (both after printing the message --check has always printed) — so
-# --check can still report the plugin gap and stop, while --versions carries on
-# to the other components.
 check_pull() {
     local upstream behind ahead ahead_note
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
-    # resolved here, not up front — only the modes that actually
-    # need the channel resolve it, so a malformed value still exits loud here.
     if ! UPDATE_CHANNEL=$(_resolve_update_channel); then
         return 2
     fi
     if [ -n "$UPDATE_CHANNEL" ]; then
-        # channel mode follows tags, not the branch's upstream —
-        # its own read-only fetch+compare, never the plain branch/upstream
-        # behind/ahead report below.
         echo "branch:   $branch"
         echo "channel:  $UPDATE_CHANNEL"
-        # propagate _channel_follow's own rc — it already returns
-        # 0 for every non-failure outcome (up to date, no release yet,
-        # offline, behind-in-check-mode, HEAD ahead) and 1 only on a genuine
-        # failure (e.g. the origin ls-remote query itself failed). A bare
-        # `return 0` here swallowed that 1, so --check's dispatcher below saw
-        # rc=0 and exited 0 even after printing "could not query origin".
         _channel_follow "$UPDATE_CHANNEL" check
         return $?
     fi
@@ -2675,11 +2370,6 @@ check_pull() {
     return 0
 }
 
-# Prints one row per updatable component, in a fixed order, and returns the
-# report's exit code: 1 when any component is behind, else 3 when any could not
-# be determined (unknown is NOT "proved current"), else 0. A component with no
-# row (not installed / not configured) reads n/a with the chain's own skip
-# reason when it has one.
 print_versions_table() {
     local id row inst avail state note behind=0 unknown=0
     echo ""
@@ -2704,8 +2394,6 @@ EOF
         [ "$state" = "unknown" ] && unknown=$((unknown + 1))
         printf '    %-14s %-8s %-30s %-30s %s\n' "$id" "$state" "$inst" "$avail" "$note"
     done
-    # registry-driven probe-tool rows — any id the fixed list above
-    # does not name, in the order sync_probe_tools wrote them.
     local extra_ids
     extra_ids=$(cut -d'|' -f1 "$VER_FILE" 2>/dev/null | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|hermes|luna_template|cli_proxy|node|npm|bun|pm' | awk '!seen[$0]++')
     while IFS= read -r id; do
@@ -2727,22 +2415,6 @@ EOF
     return 0
 }
 
-# ─── probe-mode station tools ──────────────────────────────────
-# Registry tag_release/probe entries that declare an `upgrade` block (rtk)
-# name a binary installed on THIS machine. Only the nightly
-# drift-fix cadence used to upgrade them, so with that cadence unarmed an
-# operator's /himmel-ops:himmel-update said "everything current" while the drift guard
-# still read them BEHIND.
-#
-# The guard is the single source of "BEHIND + latest": it runs ONCE and its
-# `<name>: BEHIND (... latest tag vX; installed Y ...)` line is parsed, so there
-# is no second copy of the probe / latest-release logic here. The upgrade itself
-# is apply-tool-upgrade.sh, which re-probes and only reports success if the
-# version strictly advanced. Entries marked `unattended: false` are operator
-# gated: the one-command manual upgrade is printed, never run. Advisory: a
-# failure fills a `failed` row and returns 1 for `--only tools`, but the callers
-# in the update chain swallow it.
-#   sync_probe_tools check | apply
 sync_probe_tools() {
     local mode="$1" registry guard upgrader entries drift_out
     local name unattended line latest inst manual out rc failed=0
@@ -2767,8 +2439,6 @@ for e in reg.get("entries", []):
         print("%s\x1f%s" % (e.get("name", ""), "true" if up.get("unattended") is True else "false"))
 PY
 ) || {
-        # An unreadable registry is undetermined, not "none declared": say so and
-        # leave an `unknown` row so --versions exits 3 instead of reading clean.
         echo "    registry unreadable ($registry) — probe tools undetermined."
         _probe_tool_row registry skipped "unreadable: $registry"
         _ver_row registry - - unknown "unreadable: $registry"
@@ -2839,31 +2509,15 @@ EOF
 
 _probe_tool_row() { PROBE_TOOL_ROWS="${PROBE_TOOL_ROWS}$1|$2|${3//|//}"$'\n'; }
 
-# ─── graphify pin sync ─────────────────────────────────────────
-# Best-effort advisory: roll an EXISTING graphify install forward to the pinned
-# version so `himmelctl update` propagates a graphify pin bump to other machines.
-# The de-fork made graphify a version-pinned upstream
-# PyPI install, so a pin bump only reaches a machine if something reinstalls at
-# the new pin — `git pull` alone updates graphify-bin.sh but not the installed
-# tool. Sources the ONE resolver impl; a missing/foreign install is handled
-# inside graphify_update (fresh install / never clobber). Never aborts the script.
 sync_graphify() {
     local lib="$ROOT/scripts/lib/graphify-bin.sh"
     echo "==> graphify pin sync"
-    # this step skips while a live Claude session
-    # holds graphify-mcp, on every platform (Windows: the uv tool dir is locked;
-    # Linux/macOS: a live swap mixes versions in the holder). Name the way out.
     echo "    (skips while a live Claude session holds graphify-mcp; to clear it, reconnect /mcp or quit the holders, then re-run: bash scripts/himmel-update.sh --graphify-only — e.g. with no session live, from a scheduled slot)"
     if [ ! -f "$lib" ]; then
         echo "    skip: graphify-bin.sh not found ($lib)."
         return 0
     fi
     if ! command -v uv >/dev/null 2>&1; then
-        # this precondition-gap skip used to finish green with no
-        # status-table row, so graphify never installed and every graphify
-        # surface failed later with no pointer back — the same "skip that is
-        # not a no-op" shape as the missing-bun qmd skip. Record a
-        # table row and name the platform-correct fix.
         local uv_hint
         if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
             uv_hint="brew install uv"
@@ -2881,39 +2535,17 @@ sync_graphify() {
         echo "    warn: could not load graphify-bin.sh (non-fatal)." >&2
         return 0
     fi
-    # No blanket "(non-fatal)" here any more: that wording was
-    # actively wrong in the reported case — the step had left graphify BROKEN,
-    # not merely un-updated. graphify_update now reports its own outcome
-    # precisely (skipped / still-working / broken, with the repair command), so
-    # this caller must not paper over it with a generic reassurance. It stays
-    # advisory to the CHAIN (return 0) — himmel-update does not abort on it —
-    # but the operator-visible text comes from the step itself.
     graphify_update || echo "    warn: graphify pin sync did not complete — see the message above for the resulting state." >&2
-    # A held-guard skip never clears itself from inside a live session; give it a
-    # non-OK table row so it cannot read as up to date (the counter is cleared on
-    # any non-skip outcome, so a summary means THIS run skipped).
     local skip_summary
     skip_summary="$(graphify_pin_skip_summary)"
     if [ -n "$skip_summary" ]; then
         STATUS_graphify="skipped"
         DETAIL_graphify="$skip_summary — pin NOT advanced; clear: bash scripts/himmel-update.sh --graphify-only (no live session)"
     fi
-    # re-apply the priced hooks — a hand-run `graphify install`
-    # (which the operator is told to do in several places) re-adds the stock,
-    # unpriced entries; this recurring sweep heals that.
     graphify_price_hooks
     return 0
 }
 
-# sync_graph [apply|check] — install the published himmel graph from the
-# graph-data branch so this station skips its own
-# paid semantic pass. Best-effort like sync_graphify: every outcome returns 0
-# and a station that cannot use the branch stays AST-only and says why.
-# Installs only when graph-data's built_at_commit is an ancestor of HEAD and at
-# most GRAPH_MAX_BEHIND commits behind it, and the fetched bytes pass the same
-# host-path check the publisher ran. A stale, foreign, missing or tampered graph
-# leaves graphify-out/ untouched. check fetches nothing: it reads the branch tip
-# with ls-remote and says what apply would fetch.
 GRAPH_MAX_BEHIND=150
 sync_graph() {
     local mode="${1:-apply}" remote="${HIMMEL_UPDATE_GRAPH_REMOTE:-origin}"
@@ -2929,7 +2561,6 @@ sync_graph() {
         echo "    $1 — staying AST-only, graphify-out/ untouched"
         STATUS_graph="skipped"; DETAIL_graph="AST-only: $1"
     }
-    # The publishing station builds its own semantic graph: never overwrite it.
     local role chk gc="$ROOT/scripts/himmelctl/lib/graph-choices.js"
     role="$(node "$gc" role 2>/dev/null)" || role=""
     case "$role" in
@@ -2963,7 +2594,6 @@ sync_graph() {
     fi
     git -C "$ROOT" fetch --quiet --no-tags "$remote" refs/heads/graph-data 2>/dev/null \
         || { _graph_ast_only "git fetch $remote graph-data failed"; return 0; }
-    # The sha ls-remote named, not FETCH_HEAD: a branch moved since gives no commit here.
     fetched="${ls_out%%[[:space:]]*}"
     git -C "$ROOT" rev-parse --verify --quiet "$fetched^{commit}" >/dev/null \
         || { _graph_ast_only "the fetched graph-data is not a commit"; return 0; }
@@ -2988,20 +2618,16 @@ sync_graph() {
     gbac=$(bash "$ROOT/scripts/graphify/check-graph-freshness.sh" --out "$stage" --print-built-at 2>/dev/null) || gbac=""
     [ "$gbac" = "$bac" ] || { _graph_ast_only "the fetched graph.json was not built at the commit graph-data names"; return 0; }
     printf '%s\n' "$bac" > "$stage/.graphify_published" || { _graph_ast_only "could not write the install marker"; return 0; }
-    # The promote lock the AST and semantic passes share: never write under them.
     lock="$out/.promote.lock"
     # prim-ok: the lock must be the mkdir directory ast-update.sh and semantic-update.sh take; with_lock's flock record would not exclude them
     if ! mkdir "$lock" 2>/dev/null; then
         _graph_ast_only "another graph refresh holds $lock; the next update retries"; return 0
     fi
     printf '%s\n' "himmel-update-$$" > "$lock/owner" 2>/dev/null || true
-    # The shared lock protocol needs the acquired stamp: without it a waiter cannot age the lock.
     if ! date -u +%s > "$lock/acquired" 2>/dev/null; then
         rm -rf "$lock"
         _graph_ast_only "could not stamp $lock"; return 0
     fi
-    # One rename per file, manifest.json (the transaction-complete marker) and
-    # the install marker last.
     for f in graph.json GRAPH_REPORT.md manifest.json .graphify_published; do
         if ! mv -f "$stage/$f" "$out/$f"; then
             rm -rf "$lock"
@@ -3009,10 +2635,6 @@ sync_graph() {
         fi
     done
     rm -rf "$lock" "$stage"; stage=""
-    # Stamp the corpus as it stood at the build commit as the semantic baseline
-    # (model-free): the installed graph covers those bytes, and a doc changed
-    # since then stays owed to the next semantic-update.sh run. The snapshot sits
-    # outside the checkout: inside it, git ls-files would see an empty corpus.
     snap_paths=('*.md')
     for f in .graphifyignore .graphify-corpus-ignore; do
         if git -C "$ROOT" cat-file -e "$bac:$f" 2>/dev/null; then snap_paths+=("$f"); fi
@@ -3037,46 +2659,6 @@ sync_graph() {
     return 0
 }
 
-# ─── cli-proxy-api host roll ───────────────────────────────────
-# The Axis-B twin of sync_graphify, and the gap scripts/upstreams.json's own
-# cli-proxy-api note names outright: "NOTHING here restarts the running proxy --
-# bumping the pin does NOT swap a live instance ... the operator runs
-# cli-proxy-lane.sh --roll to actually roll the host."
-#
-# So a merged pin bump reached this machine's REPO and never reached the proxy
-# serving 127.0.0.1:8317. That staleness is invisible to check-plugin-drift.sh:
-# for a tag_release/mode:base entry the guard reads `synced_base` (a literal in
-# upstreams.json that apply-drift-bump.sh moved with the pin), never the
-# installed artifact — so the row reads CURRENT the instant the bump merges,
-# while the host runs the old binary indefinitely.
-#
-# Unattended-safe because cli-proxy-lane.sh owns the dangerous parts itself:
-# it is pin-aware (a version stamp, so a no-op run downloads nothing), its
-# claudex-live guard REFUSES to bounce the proxy while a
-# client is actively connected (an in-flight codex-lane render would die), it
-# stages the swap with a rollback copy, and it health-gates on /v1/models
-# before declaring success. That set of properties is exactly what the qmd
-# daemon lacks, which is why THIS step may run automatically and the qmd one
-# only prints (see report_qmd_daemon_restart).
-#
-# ROLL ONLY WHEN THE PIN MOVED. `-Restart` bounces unconditionally, so calling
-# it on every himmel-update would drop a live codex render for no reason.
-# Compare the machine's version stamp to the in-repo pin first and skip when
-# they agree. Never aborts the script (advisory, like sync_graphify).
-# Compare two versions. THREE outcomes, because "cannot tell" must not collapse
-# into either answer:
-#   0 = $1 is strictly LOWER than $2  -> genuinely behind, safe to roll
-#   1 = $1 is equal to or higher      -> not behind, leave alone
-#   2 = CANNOT COMPARE                -> no python3, or a version that does not
-#                                        parse as one (a `custom`/`dev` stamp)
-#
-# rc 2 is the fix for two round-4 bugs that both ended in an unwanted roll:
-# graphify-bin.sh's shape (which this otherwise mirrors) defaults every
-# non-numeric component to 0, so an unparseable stamp compared as (0,0,0) and
-# read as "behind"; and a python3-less host fell through to a "pin is
-# authoritative" branch that rolled on ANY difference, including a newer
-# install. Both violated the never-downgrade guarantee. Now the caller treats
-# rc 1 and rc 2 alike — do not roll — so uncertainty can never move the host.
 _cli_proxy_version_cmp() {
     [ -n "$1" ] && [ -n "$2" ] || return 2
     command -v python3 >/dev/null 2>&1 || return 2
@@ -3119,15 +2701,6 @@ sys.exit(0 if key(sys.argv[1]) < key(sys.argv[2]) else 1)
 PY
 }
 
-# _vm_proof_gate <step> — the gate in front of a host roll that needs VM proof
-# first (scripts/upstreams/pin-holds.json). Resolves the route with
-# scripts/lib/vm-mode.sh and returns 0 only when the roll may proceed:
-#   local/remote  the VM-proof route is printed and the roll goes ahead.
-#   none          HELD (rc 1). Never auto-rolls: only `--only <step>` with
-#                 HIMMEL_UPDATE_VM_ACK=<rollback point> (an existing snapshot or
-#                 backup of the touched paths, taken before this run) proceeds.
-#   error         HELD (rc 2), offering only "fix the config"; an ack is ignored.
-# A missing vm-mode.sh is an error, so it fails closed.
 _vm_proof_gate() {
     local step="$1" lib="$ROOT/scripts/lib/vm-mode.sh" route rc ack="${HIMMEL_UPDATE_VM_ACK:-}"
     if [ -f "$lib" ]; then
@@ -3158,12 +2731,10 @@ _vm_proof_gate() {
 }
 
 sync_cli_proxy() {
-    local mode="${1:-apply}"   # check | apply
+    local mode="${1:-apply}"
     local lane="$ROOT/scripts/setup/cli-proxy-lane.sh"
     local pin stamp_file installed cmp_rc
     echo "==> cli-proxy-api host roll"
-    # Linux only: the lane script ships a linux_amd64 asset + a systemd user
-    # unit, so a macOS host keeps the skip.
     if [ "$(uname -s 2>/dev/null)" != "Linux" ]; then
         echo "    skip: the cli-proxy lane script is Linux-only."
         _ver_row cli_proxy - - n/a "lane script not found"
@@ -3174,7 +2745,6 @@ sync_cli_proxy() {
         _ver_row cli_proxy - - n/a "lane script not found"
         return 0
     fi
-    # The pin is the VERSION literal scripts/upstreams.json's version_pin names.
     pin="$(grep -oE '^VERSION="[0-9][0-9A-Za-z.+-]*"' "$lane" 2>/dev/null | head -1 | sed -E 's/.*"([^"]*)".*/\1/')"
     if [ -z "$pin" ]; then
         echo "    skip: could not read the VERSION pin from cli-proxy-lane.sh."
@@ -3194,14 +2764,6 @@ sync_cli_proxy() {
         _ver_row cli_proxy "v$installed" "v$pin" current
         return 0
     fi
-    # NEVER DOWNGRADE, and never roll on an unverified direction (CR rounds
-    # 4+5). A bare `!=` treated an installed version NEWER than the pin as
-    # drift and rolled the host BACKWARDS while printing it as an upgrade — a
-    # local test build or hand-rolled hotfix silently reverted. Mirrors
-    # graphify_update's contract: himmel-update never downgrades or clobbers a
-    # non-behind install. rc 1 (not behind) and rc 2 (cannot compare) are
-    # treated ALIKE — the only path to a roll is a positively-established
-    # "behind".
     if _cli_proxy_version_cmp "$installed" "$pin"; then cmp_rc=0; else cmp_rc=$?; fi
     if [ "$cmp_rc" -eq 1 ]; then
         echo "    not behind: host v${installed:-?} is not older than pin v$pin — leaving as-is (never downgrades)."
@@ -3209,9 +2771,6 @@ sync_cli_proxy() {
         return 0
     fi
     if [ "$cmp_rc" -ne 0 ]; then
-        # Cannot compare: no python3, or a stamp that is not a version at all.
-        # Refuse to roll rather than guess a direction, and hand the operator
-        # the command so an intentional convergence is still one paste away.
         _ver_row cli_proxy "v${installed:-?}" "v$pin" unknown "could not compare (no python3, or the stamp is not a version)"
         echo "    cannot verify: host v${installed:-?} vs pin v$pin could not be compared" >&2
         echo "                   (no python3, or the version stamp is not a version) — NOT rolling." >&2
@@ -3224,52 +2783,26 @@ sync_cli_proxy() {
         _ver_row cli_proxy "v${installed:-?}" "v$pin" behind
         return 0
     fi
-    # VM proof first (pin-holds.json cli-proxy-api): vm.mode decides whether the
-    # roll may run. A configured none holds it unless acked; an error holds it.
     local gate_rc
     _vm_proof_gate cli_proxy; gate_rc=$?
     if [ "$gate_rc" -ne 0 ]; then
         echo "    not rolling: host stays on v${installed:-?} (pin v$pin)." >&2
-        # A configured none is a deliberate hold (rc 0); a broken config is not.
         [ "$gate_rc" -eq 1 ] && return 0
         return 1
     fi
-    # Delegate the whole stop -> install -> restart -> verify sequence to the
-    # lane's own --roll: chaining separate --stop/--install/
-    # --restart calls here left a silent-success trap where a refused
-    # --install (unit still running) meant --restart relaunched the OLD
-    # binary while printing a clean "back up" — --roll's own verify step
-    # catches that instead of this caller having to re-implement it.
     echo "    rolling host v${installed:-?} -> v$pin (--roll; stop -> install -> restart -> verify the pin)"
     if bash "$lane" --roll; then
         echo "    cli-proxy-api rolled to v$pin."
         return 0
     fi
-    # A refusal here is usually the lane declining to kill an in-flight
-    # codex-lane render — a correct refusal, not a breakage. Say so instead of
-    # implying the host is broken.
     echo "    warn: cli-proxy roll did not complete (host stays on v${installed:-?}) — see the message above." >&2
     echo "          if it refused a bounce, a codex-lane client was connected; re-run when idle:" >&2
     echo "          bash \"$lane\" --roll" >&2
-    # Return NON-ZERO so the caller decides what it means. The advisory block
-    # calls this with `|| true` — a failed roll must never abort a himmel
-    # update — but `--only cli_proxy` propagates it, because an operator who
-    # asked for exactly this one step is entitled to a truthful exit code.
-    # Swallowing it here made every failure (a refused bounce, but equally a
-    # failed download, rollback or health check) exit 0 and read as success.
     return 1
 }
 
-# ─── installed marketplaces catch-up ───────────────────────────
-# Chain item 2 re-syncs exactly ONE marketplace (himmel), where a failure must
-# abort the update. This is the rest of them — the `mkt-manual` rows that
-# check-plugin-drift.sh reports BEHIND and that /drift-fix step 2 deliberately
-# ignores (a marketplace re-sync is not a version bump, so the drift worker's PR
-# flow has nothing to carry). Advisory + failure-isolated: the helper attempts
-# every row regardless of what the previous row did, and a non-zero rc here
-# never aborts the himmel update.
 sync_marketplaces() {
-    local mode="${1:-apply}"   # check | apply
+    local mode="${1:-apply}"
     local helper="$ROOT/scripts/upstreams/update-marketplaces.sh"
     echo "==> installed marketplaces catch-up"
     if [ ! -f "$helper" ]; then
@@ -3285,18 +2818,8 @@ sync_marketplaces() {
     return 0
 }
 
-# ─── enabled-but-not-installed @himmel plugin install ──────────
-# `marketplace update` only re-syncs plugins that are ALREADY installed, and
-# update_installed_plugins skips enabled-but-not-installed specs,
-# so a plugin the checkout newly vendors and the settings enable (PR 2382:
-# i-have-adhd) was never installed — himmelctl status read the plugin set as
-# degraded. Install exactly the specs that are (a) declared by this checkout's
-# marketplace manifest, (b) `true` in the user enabledPlugins or enabled by a
-# shipped profile (plugin-profiles.json), and (c) absent from
-# installed_plugins.json. Never touches a disabled or non-@himmel spec.
-# Advisory + failure-isolated; an unreadable installed file installs nothing.
 install_missing_himmel_plugins() {
-    local mode="${1:-apply}"   # check | apply
+    local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local manifest="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
@@ -3313,11 +2836,6 @@ install_missing_himmel_plugins() {
     local mp_name specs
     mp_name=$(jq -r '.name // "himmel"' "$manifest" 2>/dev/null | tr -d '\r' || true)
     [ -n "$mp_name" ] || mp_name="himmel"
-    # A shipped profile's plugins are injected per launch (--settings), never
-    # written to settings.json, so they count as enabled too: base + floor +
-    # every profile's enable list. A missing or unreadable registry adds none,
-    # and a spec the user settings name explicitly (true or false) is never
-    # overridden by a profile.
     local profiles="$ROOT/scripts/lanes/plugin-profiles.json"
     jq -e . "$profiles" >/dev/null 2>&1 || profiles=/dev/null
     specs=$(jq -r --arg mp "$mp_name" --slurpfile s "$settings" --slurpfile i "$installed" --slurpfile p "$profiles" '
@@ -3354,26 +2872,8 @@ EOF
     return 0
 }
 
-# ─── installed plugin version catch-up ─────────────────────────
-# sync_marketplaces above only re-syncs a MARKETPLACE REGISTRY (`claude plugin
-# marketplace update <name>`) — it never touches an individual plugin's
-# installed content, so a plugin sourced from its own remote (scroll-world,
-# superpowers, …) just sits stale even after every marketplace
-# refresh. This runs the missing step: `claude plugin update <spec>` for every
-# installed non-@himmel plugin. A checkout-sourced @himmel plugin (marketplace
-# `source` is a "./plugins/x" string) is excluded — its content is this
-# checkout, already re-read by `claude plugin marketplace update himmel`
-# (chain item 2), so a separate `plugin update` there is redundant — unless
-# its plugin.json version moved past the installed one. A
-# url/git-subdir-sourced @himmel plugin (marketplace `source` is an object,
-# e.g. find-docs) is NOT the checkout and is updated like any
-# other remote plugin.
-# Advisory + failure-isolated, same as sync_marketplaces: one plugin failing
-# to update must never abort the others or the update. MUST run before
-# reconcile_plugins, so a plugin update can never leave a floor-`false` plugin
-# enabled — the call site enforces that order.
 update_installed_plugins() {
-    local mode="${1:-apply}"   # check | apply
+    local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     echo "==> installed plugin version catch-up"
@@ -3399,11 +2899,6 @@ update_installed_plugins() {
         echo "    skip: could not read enabledPlugins from $settings."
         return 0
     }
-    # The marketplace re-read does not move an installed checkout plugin off
-    # its recorded OLD version: installed_plugins.json keeps <old-version>
-    # until `plugin update` runs, though the plugin itself loads in place.
-    # So a checkout plugin whose user-scope installed version differs from its
-    # plugin.json version is updated too.
     local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
     local bumped="" name src want have
     if [ -f "$manifest" ] && [ -f "$installed" ]; then
@@ -3421,12 +2916,6 @@ $(jq -r --slurpfile s "$settings" '.plugins[]? | select(.source | type == "strin
 EOF
     fi
     specs="$(printf '%s%s\n' "$specs" "$bumped" | sed '/^$/d')"
-    # enabledPlugins also lists plugins that are NOT installed
-    # (stale entries), and `claude plugin update` on those prints a red
-    # "not installed" failure each. Keep only specs present in
-    # installed_plugins.json; the count of the rest is one summary line. An
-    # absent/unreadable installed file cannot prove anything, so it filters
-    # nothing (the old behaviour).
     if [ -n "$specs" ] && [ -f "$installed" ]; then
         local kept="" n_skipped=0 spec_i
         while IFS= read -r spec_i; do
@@ -3471,10 +2960,6 @@ EOF
     return 0
 }
 
-# ─── same-version plugin cache refresh ─────────────────────────
-# Reinstalls an enabled checkout-sourced @himmel plugin whose same-version cache differs anywhere in its tree: a shipped file differing or
-# missing, or a cache file neither shipped, excluded nor ignored (scripts/lib/plugin-cache-drift.sh); an incomplete compare counts as drift.
-
 _remove_cache_extras() {
     local tree="$1" cache="$2" line rel
     while IFS= read -r line; do
@@ -3486,7 +2971,7 @@ _remove_cache_extras() {
 }
 
 refresh_drifted_plugin_caches() {
-    local mode="${1:-apply}"   # check | apply
+    local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local manifest="$ROOT/marketplace/.claude-plugin/marketplace.json"
@@ -3567,11 +3052,6 @@ EOF
     return 0
 }
 
-# _node_vs_pin <node-version> <pin> — prints match|behind|ahead|unknown.
-# Compares only as many dot-components as the pin gives (20 = major, 20.11 =
-# major.minor, 20.11.0 = major.minor.patch); a leading "v" is ignored on both.
-# A pin or version that is not plain digits-and-dots (lts/*, a -nightly build)
-# is "unknown" — reported, never an error.
 _node_vs_pin() {
     local have="${1#v}" pin="${2#v}"
     case "$pin"  in ''|*[!0-9.]*|.*|*.|*..*|*.*.*.*) echo unknown; return 0 ;; esac
@@ -3589,38 +3069,8 @@ _node_vs_pin() {
     echo match
 }
 
-# ─── node/npm/bun toolchain ────────────────────────────────────
-# Installers pin Node from .nvmrc ONCE, at install time (ubuntu.sh/macos.sh),
-# and this script consumes node/npm/bun throughout (jira_cli,
-# qmd_fork, the pre-push npm-audit gate...) but until now never checked
-# whether the pin had since moved. Best-effort advisory, matching
-# sync_graphify/sync_cli_proxy's shape (never gates the chain).
-#
-# node is deliberately REPORT-ONLY, even on a version-manager (nvm/fnm)
-# install this function could technically re-alias programmatically: whatever
-# node is active right now is very likely serving a running lane (this very
-# script, a live Claude Code session, its hooks) the instant this runs, and
-# silently moving "default" out from under it is exactly the surprise this
-# step must never cause ("Advisory-first" per the ticket). It prints the
-# exact remediation command and stops there.
-#
-# npm and bun are REPORT-ONLY too. npm ships with the pinned node
-# and moves when node does; bun's version is .bun-version and the installers
-# fetch exactly that build against a pinned sha256. A self-updater (npm's or
-# bun's built-in one) would replace either with whatever was published last,
-# unverified and possibly minutes old, so neither runs; the fix hint names the
-# checksum-pinned install path instead.
-#
-# A node version that is behind the pin is also the trigger for the
-# guardrail-mode block hazard report_guardrail_block documents (a
-# version-manager node upgrade can leave ~/.claude/settings.json's baked node
-# path stale) — this function is called immediately BEFORE report_guardrail_block
-# in both the --check and apply advisory blocks below specifically so that
-# check re-runs and surfaces its remedy in the SAME pass, not several
-# sections later where it is easy to miss.
 report_toolchain() {
-    local mode="$1"   # check | apply — node, npm and bun are all report-only;
-                       # apply only adds the bun status-table row.
+    local mode="$1"
     echo ""
     echo "==> node/npm/bun toolchain"
     warn_bun_versions
@@ -3703,21 +3153,8 @@ report_toolchain() {
     return 0
 }
 
-# Tag names origin actually advertises (a plain `git tag
-# --list` scans EVERY local tag, including ones from another remote or a
-# stray local `git tag` — an unrelated higher-version local tag could hijack
-# or block the resolved channel target even though `git fetch --tags origin`
-# ran first, since that fetch never clobbers a same-named local tag that
-# already points elsewhere. Querying origin directly makes it the sole
-# source of truth for which tag NAMES are candidates at all.
 _channel_origin_tag_names() {
     local out sha ref
-    # Capture to a variable and check the real exit status
-    # -- a `done < <(git ls-remote ...)` process substitution
-    # discards ls-remote's rc entirely, so a transient failure AFTER the
-    # earlier `git fetch --tags origin` succeeded produced an EMPTY name
-    # list indistinguishable from "no release on this channel yet",
-    # silently reporting up-to-date instead of failing loud.
     out=$(git ls-remote --tags origin 'v*' 2>/dev/null) || return 1
     [ -z "$out" ] && return 0
     while IFS="$(printf '\t')" read -r sha ref; do
@@ -3731,17 +3168,6 @@ $out
 EOF
 }
 
-# The commit origin advertises for one tag NAME — never a local ref lookup,
-# for the same reason as above: a local tag object can be stale or poisoned
-# even when its NAME matches what origin advertises. Prefers the peeled
-# `^{}` entry (an annotated tag's target commit) over the direct entry (the
-# tag object itself). Queries BOTH refspecs explicitly
-# — `git ls-remote --tags origin "$want"` alone never returns the peeled
-# entry, only the glob form ('v*') does, so an annotated tag resolved to its
-# tag-OBJECT id rather than its commit id; that id then never string-equals
-# `git rev-parse HEAD` even when HEAD is genuinely AT the release, and
-# merge-base peels both sides to the same commit either direction, so the
-# mismatch was misreported as "HEAD ahead" instead of "already at".
 _channel_origin_tag_commit() {
     local want="$1" out sha ref direct="" peeled=""
     out=$(git ls-remote --tags origin "refs/tags/$want" "refs/tags/$want^{}" 2>/dev/null) || return 1
@@ -3762,26 +3188,12 @@ EOF
     fi
 }
 
-# Highest origin-advertised tag on the given channel (caller fetches tags
-# first so the winning tag's objects are present locally — this function
-# itself only reasons about NAMES, hermetically testable with fixture tags
-# and no network). stable: only tags with no -pre.N suffix are candidates.
-# pre: both forms are candidates (a stable release still outranks a -pre.N
-# of the same version, via _channel_tag_max). Echoes the winning tag; rc 1 +
-# no output means no candidate tag exists at all on this channel; rc 2 means
-# the origin query itself failed — distinct from "no
-# candidate", since the caller must fail loud rather than report "no
-# release yet" for a query it never actually completed.
 _channel_resolve_tag() {
     local names
     names=$(_channel_origin_tag_names) || return 2
     _channel_best_tag "$1" "$names"
 }
 
-# Core channel-follow logic, shared by --check (mode=check, read-only) and
-# the real apply chain (mode=apply, via update_pull() above). Sets
-# STATUS_pull/DETAIL_pull like update_pull()'s own plain-pull path so the
-# status table stays honest either way.
 _channel_follow() {
     local channel="$1" mode="$2" tag describe tag_commit head_commit before
 
@@ -3820,8 +3232,6 @@ _channel_follow() {
     fi
 
     describe=$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD 2>/dev/null || echo "?")
-    # Origin-verified SHA, not a local `refs/tags/$tag` lookup
-    # (same reasoning as _channel_origin_tag_commit above).
     tag_commit=$(_channel_origin_tag_commit "$tag" || echo "")
     head_commit=$(git rev-parse HEAD 2>/dev/null || echo "")
     if [ -z "$tag_commit" ] || [ -z "$head_commit" ]; then
@@ -3838,7 +3248,6 @@ _channel_follow() {
     fi
 
     if git merge-base --is-ancestor "$tag_commit" "$head_commit" 2>/dev/null; then
-        # HEAD is a descendant of the tag — never downgrade.
         echo "status:   not behind — leaving as-is (HEAD ahead of $channel $tag, at $describe)."
         STATUS_pull="up-to-date"; DETAIL_pull="not behind — leaving as-is (HEAD ahead of $tag)"
         _ver_row himmel "$(_ver_describe)" "$tag" current "$channel channel; HEAD ahead of the tag"
@@ -3852,24 +3261,12 @@ _channel_follow() {
             _ver_row himmel "$(_ver_describe)" "$tag" behind "$channel channel"
             return 0
         fi
-        # apply mode: never move a dirty checkout — unlike the plain-pull
-        # path above, this ignores HIMMEL_UPDATE_AUTOSTASH unconditionally.
-        # `git switch --detach` isn't a `git pull`; autostash's
-        # stash/pull/restore semantics don't apply to it, so channel mode
-        # always refuses on a dirty tree rather than silently stashing.
         if is_dirty_tracked "$ROOT"; then
             STATUS_pull="failed"
             DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run"
             return 1
         fi
         before="$describe"
-        # git switch --detach, NEVER git checkout <tag> — this
-        # repo hard-refuses `git checkout -- <path>` shapes; detach is also
-        # the semantically correct verb for "move onto a tag, no branch".
-        # Detach onto the origin-verified COMMIT, not the tag NAME (CR round
-        # 5, codex-1) — resolving "$tag" here would walk the local
-        # refs/tags/$tag ref again, the exact lookup tag_commit above
-        # deliberately bypassed.
         if ! git switch --detach "$tag_commit" >/dev/null 2>&1; then
             STATUS_pull="failed"
             DETAIL_pull="git switch --detach $tag failed — resolve manually, then re-run"
@@ -3879,24 +3276,13 @@ _channel_follow() {
         return 0
     fi
 
-    # Neither is an ancestor of the other — HEAD and the tag diverged (e.g. a
-    # local commit off a point release's history). Fail loud rather than
-    # guess which one the operator wants.
     STATUS_pull="failed"
     DETAIL_pull="cannot compare HEAD ($describe) to $channel $tag — histories diverged; resolve manually, then re-run"
     return 1
 }
 
-# Test seam: source with HIMMEL_UPDATE_LIB=1 to load the functions above without
-# running any update mode (lets test-himmel-update-hermes.sh call update_hermes
-# directly with HERMES_HOME fixtures — no network, no repo mutation).
 [ "${HIMMEL_UPDATE_LIB:-}" = "1" ] && return 0
 
-# ─── --help and unknown-flag refusal ───────────────────────────
-# Before this gate an unrecognised argument (a typo'd `--chek`, or `--help`)
-# fell straight through to the REAL update — a pull, a service restart and a
-# vault upgrade. Usage text and the refusal both run before load_dotenv and any
-# git or network call: no side effects.
 print_usage() {
     cat <<'USAGE'
 Usage: scripts/himmel-update.sh [MODE]
@@ -3913,7 +3299,7 @@ Modes:
                       marked; read-only. Exit 0 all current, 1 any behind,
                       3 none behind but some could not be determined
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
                       luna_template graphify graph cli_proxy marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -3923,10 +3309,27 @@ USAGE
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,
                       behind the agy_design_profile flag, default off)
+                      harness_links (link shared user skills into set-up
+                      harness homes)
+                      tmp_reap (arm the hourly reaper of the disk temp root)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
   -h, --help          this text
+
+Options (any position):
+  -v, -vv, -vvv, --verbose
+                      print the full step-by-step output; the default shows
+                      only changes, warnings, errors and the status table
+  --no-color          no ANSI color (also off when stdout is not a terminal or
+                      NO_COLOR is set)
+  --no-sudo           never run sudo; print the exact command instead (afk-sudo
+                      root helper refresh)
+
+Every real, --check and --only run writes its full transcript to
+himmel-update-YYYYMMDD-HHMMSS.log in the logs folder under ~/.himmel (mode 0600,
+copied to himmel-update-latest.log) and prints that path first, and again on failure. --only prints the
+chosen step's output in full.
 
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
 branch upstream; HIMMEL_UPDATE_AUTOSTASH=1 autostashes a dirty tree around the pull.
@@ -3935,12 +3338,257 @@ HIMMEL_UPDATE_VM_ACK=<rollback point> is the operator ack for a VM-proof roll
 vm.mode config error nothing rolls (docs/setup/vm-mode.md).
 USAGE
 }
+UPD_LATEST=""
+UPD_FULL=0
+UPD_FIFO_DIR=""
+UPD_SENTINEL=""
+UPD_AWK_PROG=''
+read -r -d '' UPD_AWK_PROG <<'AWK' || true
+function ccode(c) {
+    if (c == "R") return ESC "[1;31m"
+    if (c == "Y") return ESC "[33m"
+    if (c == "G") return ESC "[32m"
+    if (c == "D") return ESC "[2m"
+    if (c == "H") return ESC "[1m"
+    return ""
+}
+function emit(s, c) {
+    if (color && c != "N" && c != "B") print ccode(c) s ESC "[0m"
+    else print s
+    fflush()
+}
+function classify(s,   l, p) {
+    rtn = 0
+    if (s ~ /^[ \t]*$/) return "B"
+    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|incomplete|needs-reconcile|not-attempted)( |$)/) {
+        split(s, p, " ")
+        if (p[2] == "failed") return "R"
+        if (p[2] == "updated") return "G"
+        if (p[2] == "pending" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
+        return "D"
+    }
+    l = tolower(s)
+    if (s ~ /✗/ || (l ~ RE_RED && l !~ RE_NEG)) return "R"
+    if (l ~ /warn/) return "Y"
+    if (l ~ RE_DIM) { rtn = 1; return "D" }
+    if (l ~ /^[ \t]*ok:/) { rtn = 1; return "G" }
+    if (l ~ RE_YEL) return "Y"
+    if (l ~ RE_GRN) return "G"
+    return "N"
+}
+function redact_basic(s,   rest, out, m, tok, pre, hdr) {
+    rest = s; out = ""
+    while (match(tolower(rest), "basic[ \t]+[a-z0-9+/=_-]+")) {
+        m = substr(rest, RSTART, RLENGTH)
+        pre = substr(rest, 1, RSTART - 1)
+        out = out pre
+        rest = substr(rest, RSTART + RLENGTH)
+        tok = m
+        sub("^[A-Za-z]+[ \t]+", "", tok)
+        hdr = (tolower(pre) ~ /authorization[ \t]*[:=][ \t]*["']?$/)
+        if (pre !~ /[A-Za-z0-9]$/ && (hdr || (length(tok) >= 8 && tok !~ /^[a-z]+$/))) m = substr(m, 1, 5) " ***"
+        out = out m
+    }
+    return out rest
+}
+function redact_bot(s,   rest, out, m, n) {
+    rest = s; out = ""
+    while (match(rest, "[0-9]+:[A-Za-z0-9_-]+")) {
+        m = substr(rest, RSTART, RLENGTH)
+        n = index(m, ":")
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (n > 8 && length(m) - n >= 30) m = "[redacted]"
+        out = out m
+    }
+    return out rest
+}
+function redact(s,   rest, out, m) {
+    gsub("(ghp|gho|ghs|ghu)_[A-Za-z0-9]+", "[redacted]", s)
+    gsub("github_pat_[A-Za-z0-9_]+", "[redacted]", s)
+    gsub("glpat-[A-Za-z0-9_-]+", "[redacted]", s)
+    gsub("xox[abprs]-[A-Za-z0-9-]+", "[redacted]", s)
+    gsub("sk-(ant|proj)-[A-Za-z0-9_-]+", "[redacted]", s)
+    gsub("(AKIA|ASIA)[0-9A-Z]+", "[redacted]", s)
+    gsub("eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+([.][A-Za-z0-9_-]*)?", "[redacted]", s)
+    gsub("://[^/ \t@]+@", "://***@", s)
+    gsub("[Bb]earer [A-Za-z0-9._~+=/-]+", "Bearer ***", s)
+    s = redact_basic(s)
+    s = redact_bot(s)
+    rest = s; out = ""
+    while (match(tolower(rest), RE_KV)) {
+        m = substr(rest, RSTART, RLENGTH)
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (match(m, "[=:][ \t]*")) m = substr(m, 1, RSTART + RLENGTH - 1) "***"
+        out = out m
+    }
+    return out rest
+}
+function show_all(   i) {
+    decided = 1
+    for (i = 1; i <= nbuf; i++) emit(buf[i], head_class(buf[i]))
+    nbuf = 0
+}
+function head_class(s,   c) {
+    c = classify(s)
+    if (c == "N" && s ~ /^==> /) return "H"
+    return c
+}
+function start(line) {
+    nbuf = 0; decided = 0
+    rules_only = (line ~ /^=+$/)
+    buf[++nbuf] = line
+    if (line ~ /^==> /) check_header(line)
+}
+function check_header(h,   c) {
+    c = classify(h)
+    if (h ~ RE_ALWAYS || c == "R" || tolower(h) ~ /warn|attention|restart|older|disabled|needs/) show_all()
+}
+BEGIN {
+    ESC = sprintf("%c", 27)
+    RE_RED = "(^|[^a-z0-9_-])(error|errors|failed|failure|fatal|aborted|panic)([^a-z0-9]|$)"
+    RE_NEG = "(no|0|zero|without|non) (errors?|failures?|failed)|failed: 0"
+    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
+    RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
+    RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
+    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
+    decided = 1; nbuf = 0; rules_only = 0
+}
+{
+    line = $0
+    if (line == sent) { print "done" > ack; close(ack); next }
+    if (logfile != "") { print redact(line) >> logfile; fflush(logfile) }
+    if (mode == "err" || full) { emit(line, head_class(line)); next }
+    if (line ~ /^==> /) {
+        if (rules_only && !decided) { buf[++nbuf] = line; rules_only = 0; check_header(line) }
+        else start(line)
+        next
+    }
+    if (line ~ /^=+$/) {
+        if (decided) { emit(line, "N"); next }
+        if (rules_only) { buf[++nbuf] = line; next }
+        start(line)
+        next
+    }
+    c = classify(line)
+    if (c == "B") {
+        if (decided) emit(line, "B")
+        else if (nbuf > 0) buf[++nbuf] = line
+        next
+    }
+    if (decided) { emit(line, c); next }
+    if (rtn) { buf[++nbuf] = line; next }
+    show_all()
+    emit(line, c)
+}
+AWK
+
+upd_filter() {
+    awk -v mode="$1" -v color="$UPD_COLOR" -v full="$UPD_FULL" -v logfile="$UPD_LOG" \
+        -v sent="$UPD_SENTINEL" -v ack="$UPD_FIFO_DIR/ack-$1" "$UPD_AWK_PROG"
+}
+
+upd_paint() {
+    if [ "$UPD_COLOR" = 1 ]; then
+        printf '\033[%sm%s\033[0m\n' "$1" "$2"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+
+upd_finish() {
+    local rc=$? i=0
+    set +e
+    trap - EXIT
+    printf '%s\n' "$UPD_SENTINEL"
+    printf '%s\n' "$UPD_SENTINEL" >&2
+    exec 1>&8 2>&9
+    while [ "$i" -lt 100 ] && { [ ! -e "$UPD_FIFO_DIR/ack-out" ] || [ ! -e "$UPD_FIFO_DIR/ack-err" ]; }; do
+        sleep 0.05
+        i=$((i + 1))
+    done
+    exec 8>&- 9>&-
+    rm -rf "$UPD_FIFO_DIR"
+    if [ -n "$UPD_LOG" ]; then
+        if cp -f "$UPD_LOG" "$UPD_LATEST.$$" 2>/dev/null; then
+            chmod 600 "$UPD_LATEST.$$" 2>/dev/null
+            mv -f "$UPD_LATEST.$$" "$UPD_LATEST" 2>/dev/null
+        fi
+        if [ "$rc" -ne 0 ]; then
+            upd_paint "1;31" "✗ himmel-update failed (exit $rc) — full log: $UPD_LOG" >&2
+        fi
+    fi
+    exit "$rc"
+}
+
+upd_setup_output() {
+    local dir="${HIMMEL_UPDATE_LOG_DIR:-$HOME/.himmel/logs}" ts fifo base
+    if [ -z "${NO_COLOR:-}" ] && [ "$UPD_NO_COLOR" != 1 ]; then
+        if [ "$UPD_TTY_OUT" = 1 ] && [ "${TERM:-}" != dumb ]; then
+            UPD_COLOR=1
+        elif [ -n "${FORCE_COLOR:-}" ] && [ "$FORCE_COLOR" != 0 ]; then
+            UPD_COLOR=1
+        fi
+    fi
+    awk -v mode=out -v color=0 -v full=0 -v logfile= -v sent=x -v ack=/dev/null "$UPD_AWK_PROG" </dev/null >/dev/null 2>&1 || {
+        upd_paint "33" "WARNING: no install log and no concise output — this awk cannot run the output filter" >&2
+        return 0
+    }
+    UPD_FULL="$UPD_VERBOSE"
+    [ "${1:-}" != "--only" ] || UPD_FULL=1
+    ts=$(date +%Y%m%d-%H%M%S)
+    if ( umask 077; mkdir -p "$dir" ) 2>/dev/null; then
+        UPD_LOG="$dir/himmel-update-$ts.log"
+        if ! ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null; then
+            UPD_LOG="$dir/himmel-update-$ts-$$.log"
+            ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null || UPD_LOG=""
+        fi
+        [ -z "$UPD_LOG" ] || chmod 600 "$UPD_LOG" 2>/dev/null || true
+        UPD_LATEST="$dir/himmel-update-latest.log"
+    fi
+    base="$dir"
+    if [ -z "$UPD_LOG" ]; then
+        base="${TMPDIR:-$HOME}"
+        upd_paint "33" "WARNING: no install log — could not create a file in $dir" >&2
+    fi
+    UPD_FIFO_DIR=$(mktemp -d "$base/.himmel-update-fifo.XXXXXX" 2>/dev/null) || { UPD_LOG=""; return 0; } # prim-ok: the fifo dir must sit in the private log dir and this script runs from checkouts that do not carry prim.sh
+    fifo="$UPD_FIFO_DIR"
+    if ! mkfifo "$fifo/out" "$fifo/err" 2>/dev/null; then
+        rm -rf "$fifo"; UPD_LOG=""; return 0
+    fi
+    UPD_SENTINEL="@@himmel-update-done-$$-${RANDOM:-0}@@"
+    if [ -n "$UPD_LOG" ]; then
+        if [ "$UPD_FULL" = 1 ]; then
+            upd_paint "2" "log: $UPD_LOG"
+        else
+            upd_paint "2" "log: $UPD_LOG  (-vvv prints the full output)"
+        fi
+    fi
+    exec 8>&1 9>&2
+    upd_filter out < "$fifo/out" >&8 &
+    upd_filter err < "$fifo/err" >&9 &
+    exec > "$fifo/out" 2> "$fifo/err"
+    export HIMMEL_UPDATE_LOGGING=1
+    trap upd_finish EXIT
+}
+
+upd_args=()
+for upd_a in "$@"; do
+    case "$upd_a" in
+        -v|-vv|-vvv|--verbose) UPD_VERBOSE=1 ;;
+        --no-color) UPD_NO_COLOR=1 ;;
+        --no-sudo) UPD_NO_SUDO=1 ;;
+        *) upd_args+=("$upd_a") ;;
+    esac
+done
+set -- ${upd_args[@]+"${upd_args[@]}"}
+if [ -t 1 ]; then UPD_TTY_OUT=1; fi
+
 case "${1:-}" in
     ""|--check|--dry-run|--versions|--only|--plugins-check) ;;
     --graphify-only)
-        # alias for `--only graphify`, the standing way to clear a
-        # pin-sync skip (every in-session run is blocked by the live
-        # graphify-mcp holder) from a slot with no Claude session live.
         shift
         set -- --only graphify "$@" ;;
     -h|--help)
@@ -3952,14 +3600,13 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-# Let the repo-root .env supply update opt-ins (HIMMEL_UPDATE_AUTOSTASH), same
-# as the Jira CLI reads .env — a live shell env var still wins (load_dotenv only
-# fills UNSET keys). Without this, the var had to be exported in the launching
-# shell; putting it in .env silently did nothing.
+case "${1:-}" in
+    ""|--check|--dry-run|--only)
+        [ "${HIMMEL_UPDATE_LOGGING:-}" = 1 ] || upd_setup_output "${1:-}" ;;
+esac
+
 load_dotenv HIMMEL_UPDATE_AUTOSTASH
 
-# ─── --plugins-check mode ────────────────────────────────────────────────────
-# Just the plugin install-state report; no git, no network. Exit 0 always.
 if [ "${1:-}" = "--plugins-check" ]; then
     report_plugin_gap
     warn_doc_guard_off "$ROOT"
@@ -3967,22 +3614,10 @@ if [ "${1:-}" = "--plugins-check" ]; then
 fi
 
 case "${1:-}" in
-    ""|--check|--dry-run) report_pending_migrations ;;
+    "") report_pending_migrations apply ;;
+    --check|--dry-run) report_pending_migrations check ;;
 esac
 
-# ─── non-git install: a packaged / tarball install has no upstream ─
-# Everything below this block is built on `git`: pull,
-# fetch, rev-list. An install with no .git of its own (a release tarball, or a
-# native package under /usr/share) has nothing to pull — and because git walks
-# UP, `git pull` there would act on whatever repo happens to ENCLOSE the install
-# dir. So this block owns that case, keyed on this script's own root, exactly as
-# the session-start nudge (check-update-available.sh) is:
-#   --check / --dry-run   a release-tag lookup (scripts/lib/release-check.sh);
-#                         exit 0 always, but a lookup that FAILED is reported as
-#                         such — never as "up to date"
-#   --only pull / update  REFUSE (rc 1) and name the packaged update route; no
-#                         network, no git, no silent no-op
-#   --plugins-check, and the other --only items, need no git and run unchanged.
 if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" != "--versions" ] && { [ "${1:-}" != "--only" ] || [ "${2:-}" = "pull" ]; }; }; then
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
@@ -4029,26 +3664,10 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
     exit 0
 fi
 
-# ─── --only <item> mode ────────────────────────────────────────
-# Run ONE step and stop. The point is re-running a single step after it was the
-# one thing that did not land — an operator who has just restarted the qmd
-# daemon by hand, or a cli-proxy roll that correctly refused to bounce a live
-# codex render and can now be retried — without paying for a full pull +
-# marketplace + jira-dist + luna-template cycle to reach it.
-#
-# Deliberately a SEPARATE early-exit mode (like --plugins-check), not a filter
-# threaded through the chain and the advisory block: the chain's abort-on-first-
-# failure ordering exists because its items genuinely depend on each other, and
-# a per-item filter would quietly turn that dependency chain into an arbitrary
-# subset with the same status table. One item, run directly, then report.
-#
-# `--only pull` still honours the dirty-tree pre-check (including the
-# HIMMEL_UPDATE_AUTOSTASH=1 opt-in, same as the main path) — it is the one
-# selectable item that touches the working tree.
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -4070,15 +3689,11 @@ if [ "${1:-}" = "--only" ]; then
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
         bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        telegram)      update_telegram_bridge force || only_rc=1 ;;
+        afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
         hermes)        run_hermes_step apply    || only_rc=1 ;;
         luna_template) update_luna_template apply || only_rc=1 ;;
-        # graphify and marketplaces report their own outcome inline and stay
-        # best-effort, matching their contract inside the advisory block.
-        # cli_proxy is the exception (CR: exact-head panel, codex-2): an
-        # operator who asked for exactly this one step is entitled to a truthful
-        # exit code, so a failed roll propagates here even though the advisory
-        # block still swallows it.
         graphify)      sync_graphify ;;
         graph)         sync_graph apply ;;
         cli_proxy)     sync_cli_proxy || only_rc=1 ;;
@@ -4086,9 +3701,6 @@ if [ "${1:-}" = "--only" ]; then
         toolchain)     report_toolchain apply ;;
         clis)          sync_agent_clis apply || only_rc=1 ;;
         plugins)       report_plugin_gap ;;
-        # chain_rc is only initialised further down; the refresh sets it on a
-        # failed reinstall, and an operator who asked for exactly this step
-        # gets that as the exit code.
         plugin-refresh) chain_rc=0; refresh_drifted_plugin_caches apply; only_rc=$chain_rc ;;
         tools)         sync_probe_tools apply || only_rc=1 ;;
         drift)         report_drift apply ;;
@@ -4096,8 +3708,10 @@ if [ "${1:-}" = "--only" ]; then
         env_migration) run_env_migration apply || only_rc=1 ;;
         t3_providers)  sync_t3_providers || only_rc=1 ;;
         agy_profiles)  sync_agy_profiles || only_rc=1 ;;
+        harness_links) sync_harness_links || only_rc=1 ;;
+        tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -4107,15 +3721,6 @@ if [ "${1:-}" = "--only" ]; then
     exit "$only_rc"
 fi
 
-# ─── --versions mode ───────────────────────────────────────────
-# One row per updatable component — installed vs available, behind marked — for
-# `himmelctl --version --all`. It runs the SAME read-only probes --check runs
-# (check_pull, report_plugin_gap, update_jira_cli/qmd_fork/luna_template check,
-# run_hermes_step check, sync_cli_proxy check, report_toolchain check) with
-# their prose discarded and each probe's installed/available pair captured via
-# _ver_row, so there is no second copy of any probe. Nothing is pulled, rebuilt,
-# restarted or upgraded: --check's own contract (a remote-ref fetch on the
-# himmel checkout, `ls-remote` for hermes, `upgrade.sh --check` for luna).
 if [ "${1:-}" = "--versions" ]; then
     VER_FILE=$(mktemp "${TMPDIR:-/tmp}/himmel-versions.XXXXXX")
     trap 'rm -f "$VER_FILE"' EXIT
@@ -4143,11 +3748,6 @@ if [ "${1:-}" = "--versions" ]; then
     exit "$versions_rc"
 fi
 
-# ─── --check / --dry-run mode ────────────────────────────────────────────────
-# Reports behind/ahead counts + plugin gap; pulls nothing. Exit 0 always —
-# except a malformed HIMMEL_UPDATE_CHANNEL or profile value, which still
-# exits 2 below: that's a configuration failure to
-# report, not a repo-state fact --check can silently swallow into "0 behind".
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     check_pull_rc=0
     check_pull || check_pull_rc=$?
@@ -4162,25 +3762,17 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     reconcile_plugins check
     enable_adhd_always check
     offer_retired_plugin_removal check
-    # `|| true` on each: check mode is READ-ONLY reporting and must never
-    # abort under set -e. STATUS_* is already set as a side effect before
-    # any of these return, so `|| true` just prevents a non-zero return
-    # (e.g. update_qmd_fork's can't-source "failed" case above) from
-    # errexiting the script before print_status_table runs — the apply
-    # chain below is where a failure is allowed to abort (via chain_rc).
     update_marketplace check || true
     update_jira_cli check || true
     update_config_ui check || true
     update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    update_telegram_bridge check || true
     update_qmd_fork check || true
     run_hermes_step check || true
     update_codex check || true
     update_antigravity_backstop check || true
     sync_agent_clis check || true
     update_luna_template check || true
-    # both are read-only in check mode (a version-stamp
-    # comparison and a registry listing) — neither rolls the proxy nor calls the
-    # claude CLI, so --check stays the zero-mutation dry-run it promises to be.
     sync_cli_proxy check || true
     sync_marketplaces check || true
     sync_graph check || true
@@ -4189,7 +3781,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     refresh_drifted_plugin_caches check || true
     report_cadence_stale
     report_qmd_bun_missing
-    report_afk_helper_stale
+    update_afk_helper check
     report_toolchain check
     sync_probe_tools check || true
     report_guardrail_block
@@ -4202,21 +3794,8 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
-# ─── dirty-tree pre-check ───────────────────────────────────────
-# A `git pull` into a dirty TRACKED tree is exactly the failure this guards
-# against — refuse up front rather than let `git pull --ff-only` fail
-# confusingly (or, worse, silently mix local edits into the pulled tree).
-# untracked-only dirt doesn't count here — `--ff-only` never
-# touches untracked files and refuses on its own if an incoming path would
-# overwrite one, so gating on them protects nothing and just leaves the
-# checkout stuck on stale strays (a bun.lock, a plugin config). Deliberately
-# is_dirty_tracked(), NOT guardrails/lib.sh's is_dirty() — that predicate is
-# unchanged and still counts untracked files for the edit-on-main guard.
 if is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
-        # Opt-in: autostash local changes around the pull instead of
-        # refusing — update_pull adds --autostash and reports failed (stash kept)
-        # if the reapply conflicts. Set per-invocation to avoid weakening the default refusal.
         echo "" >&2
         echo "update: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
     else
@@ -4228,19 +3807,6 @@ if is_dirty_tracked "$ROOT"; then
     fi
 fi
 
-# ─── the full dependency chain ──────────────────────────────────
-# Six managed items, in order, tracked via chain_rc rather than exiting
-# immediately on failure. The CHAIN still aborts on the first genuine failure
-# (never a clean skip) — each later item is guarded by `[ "$chain_rc" -eq 0 ]`
-# so once chain_rc flips to 1 it is never attempted, staying "not-attempted"
-# (and its own "==> [N/6] ..." header never prints). But the five pre-existing
-# advisory steps below (update_codex's plugin re-sync
-# among them) predate this ticket and ALWAYS ran regardless of the git-pull
-# outcome — a chain failure must not skip them, so they now run
-# UNCONDITIONALLY after the chain, win or lose. The status table prints
-# exactly ONCE, after the advisory steps, and the script exits non-zero only
-# then — never mid-chain (set -e must not kill the script before the report
-# prints).
 chain_rc=0
 
 echo "==> [1/6] git pull --ff-only (branch: $branch)"
@@ -4276,14 +3842,6 @@ fi
 if [ "$chain_rc" -eq 0 ]; then
     echo ""
     echo "==> [5/6] hermes update"
-    # Guarded like every other item: run_hermes_step returns non-zero on a
-    # GENUINE hermes failure (a real pull/pip-refresh error), aborting the
-    # chain here exactly like every other item — never on an absent/foreign/
-    # offline skip (see its own comment above). A compound command's
-    # condition also suspends set -e for everything executed while it's
-    # tested, so this structurally protects against the
-    # `out=$(update_hermes ...)` command substitution silently killing the
-    # script before the status table prints.
     if ! run_hermes_step apply; then
         chain_rc=1
     fi
@@ -4297,22 +3855,11 @@ if [ "$chain_rc" -eq 0 ]; then
     fi
 fi
 
-# After a clean chain only, so verify runs the readers this update just pulled
-# and rebuilt. A failed migration leaves .env as it was and stays advisory.
 if [ "$chain_rc" -eq 0 ]; then
     run_env_migration apply || true
     run_cron_runner_migration apply || true
 fi
 
-# ─── dependency-readiness advisory ─────────────────────────────
-# Best-effort mirror of himmel-doctor's C17 (scripts/himmel-doctor.sh):
-# surfaces the SAME two drift directions (an enabled skill missing its
-# declared API key; an enabled+keyed skill whose docs still call its toolkit
-# disabled) right after an update, since a `git pull` is exactly the kind of
-# event that can introduce or fix a stale doc without the operator noticing.
-# Shares scripts/lib/dependency-readiness.sh's declaration map with the
-# doctor check — one source of truth. Presence-only, no network probes.
-# Advisory; never fails the update.
 report_dependency_readiness() {
     local lib="$ROOT/scripts/lib/dependency-readiness.sh"
     echo ""
@@ -4328,33 +3875,8 @@ report_dependency_readiness() {
         return 0
     fi
     echo "    $total dependency-readiness finding(s) (presence-only, key values never read):"
-    # $3=skill $4=key — READY-DRIFT lines are "READY-DRIFT <direction> <skill> <key>";
-    # $2 is the direction label (the same off-by-one check_c17 had, fixed in lockstep).
     printf '%s\n' "$out" | grep '^READY-DRIFT key-missing ' | awk '{print "      · "$3" is enabled but "$4" is absent/blank"}'
     printf '%s\n' "$out" | grep '^READY-DRIFT doc-disabled ' | awk '{print "      · "$3" is enabled+keyed but a doc still marks its toolkit disabled"}'
-    return 0
-}
-
-# ─── working-principles backfill ──────────────────────────────
-# An adopter who installed himmel before himmel demoted the "working
-# principles" block out of the always-on project CLAUDE.md loses it silently
-# on the next pull unless they manually re-run adopt.sh. Best-effort mirror of
-# adopt.sh's own wire_user_claude_md calls (both user-scope targets) so a
-# routine himmel-update backfills it too. Never fails the update.
-backfill_user_claude_md() {
-    local lib="$ROOT/scripts/lib/user-claude-md.sh"
-    local template="$ROOT/docs/setup/user-scope-claude-md-template.md"
-
-    echo ""
-    echo "==> working-principles backfill"
-    if [ ! -f "$lib" ]; then echo "    skip: user-claude-md.sh not found."; return 0; fi
-    if [ ! -f "$template" ]; then echo "    skip: user-scope-claude-md-template.md not found."; return 0; fi
-    # shellcheck source=scripts/lib/user-claude-md.sh
-    # shellcheck disable=SC1091
-    . "$lib"
-    wire_user_claude_md "$template" "$HOME/.claude/CLAUDE.md" || true
-    wire_user_claude_md "$template" "$HOME/.codex/AGENTS.md" || true
-    echo "    checked ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md (idempotent: appends the himmel block when absent, refreshes it in place when present)."
     return 0
 }
 
@@ -4367,8 +3889,6 @@ backfill_user_claude_md() {
 ensure_bus_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
-    # Missing ancestors (a fresh HOME without ~/.local) get the default mode;
-    # only the three directories below are ours to make private.
     [ -e "$state" ] || mkdir -p "$(dirname "$state")" 2>/dev/null || true
     for d in "$state" "$state/himmel" "$state/himmel/bus"; do
         [ -e "$d" ] || mkdir -m 700 "$d" 2>/dev/null || true
@@ -4376,13 +3896,6 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-# ─── existing advisory steps (best-effort; ALWAYS run, chain outcome or not)─
-# None of these are managed CHAIN items (headroom is not yet managed; graphify
-# is now covered by the best-effort sync_graphify step above) — they
-# stay best-effort and never abort the script. They run here UNCONDITIONALLY, even
-# after a mid-chain failure (chain_rc=1) — keeping their behavior
-# of always running regardless of the pull/marketplace/jira/qmd/luna outcome,
-# including the update_codex plugin re-sync.
 update_codex apply
 update_antigravity_backstop apply
 sync_agent_clis apply || true
@@ -4390,13 +3903,10 @@ rewire_statusline
 wire_self_heartbeat
 sync_graphify
 sync_graph apply || true
-# advisory: a failed UI build leaves the running service alone and shows in the status table, never aborts the update.
 update_config_ui apply || true
 update_luna_mcp || true
 update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-# `|| true`: a failed cli-proxy roll must never abort a himmel update. The
-# function now returns non-zero so `--only cli_proxy` can report it (above);
-# here the advisory contract still applies.
+update_telegram_bridge apply || true
 sync_cli_proxy || true
 sync_marketplaces
 install_missing_himmel_plugins apply
@@ -4408,22 +3918,21 @@ enable_adhd_always apply
 offer_retired_plugin_removal apply
 report_cadence_stale apply
 report_qmd_bun_missing
-report_afk_helper_stale
+update_afk_helper apply
 report_toolchain apply
-# `|| true` — a failed tool upgrade is advisory, never aborts the update.
 sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
-backfill_user_claude_md
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 report_drift apply
 sync_agy_profiles || true
 sync_t3_providers || true
+sync_harness_links || true
+sync_tmp_reap || true
 
 print_status_table
 
-# Print-only gap-audit offer; never runs the audit, never fails the update.
 gap_audit_offer_safe() {
     local lib="$ROOT/scripts/lib/gap-audit.sh"
     [ -f "$lib" ] || return 0
@@ -4447,12 +3956,6 @@ cat <<'EOF'
     - hermes (if installed) was pulled + reinstalled; restart its gateway to
       pick up changes (docs/hermes-runbook.md).
 EOF
-# Only claim Luna files were refreshed when the step actually RAN
-# (updated/up-to-date) — by the time we reach here chain_rc is 0, so
-# STATUS_luna_template is one of updated/up-to-date/skipped (a failure would
-# have exit 1'd above); needs-reconcile (withheld local edits, not
-# a failure); skipped (vault/upgrade.sh missing, or LUNA_VAULT_PATH
-# unset) prints nothing, matching the other steps' silence-on-skip.
 case "$STATUS_luna_template" in
     needs-reconcile)
         echo "    - the luna template step withheld local edits in the vault (see the"
@@ -4469,3 +3972,4 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 report_session_restart_required
+[ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true

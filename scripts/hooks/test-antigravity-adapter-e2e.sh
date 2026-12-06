@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+KP=HIMMEL
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -29,6 +31,7 @@ export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/hook-skips.jsonl"
 export HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity"
 export HIMMEL_PRIMARY_BASELINE_DIR="$TMP/baseline"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 hex_of() {
     local sum=""
     if command -v sha256sum >/dev/null 2>&1; then
@@ -352,7 +355,7 @@ assert_deny "read_file with empty Path denied" "empty" \
 echo "== 6. Child invoke_subagent payload and lifecycle events =="
 assert_deny "child invoke_subagent reading .env denied" "secret" "$(cat "$FIX/child-pre-read-file-secret.json")"
 
-echo "== 6a. invoke_subagent names its model and a write-capable one is refused (HIMMEL-11624) =="
+echo "== 6a. invoke_subagent names its model and a write-capable one is refused ($KP-11624) =="
 sub_args() { jq -cn --arg m "$1" --arg t "$2" '{Model:$m, Prompt:"read canary.txt", Role:"POC Subagent", TypeName:$t}'; }
 assert_pass "read-only research subagent with a named model passes (control)" \
     "$(make_pre invoke_subagent "$(sub_args flash research)")"
@@ -377,7 +380,7 @@ assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
 assert_deny "invoke_subagent with non-object args denied" "" \
     "$(make_pre invoke_subagent '"flash"')"
 
-echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate (HIMMEL-11975) =="
+echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate =="
 mt_args() { jq -cn --arg a "$1" '{Action:$a, TaskId:"task-1"}'; }
 for act in list status kill; do
     assert_pass "manage_task $act admitted on a clean session" \
@@ -400,7 +403,7 @@ assert_deny "manage_task with a non-string Action refused" "Action" \
 assert_deny "manage_task with non-object args refused" "" \
     "$(make_pre manage_task '"list"')"
 
-echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (HIMMEL-11976) =="
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model =="
 ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
 for w in share inherit branch; do
     assert_pass "research subagent with Workspace $w passes" \
@@ -463,7 +466,7 @@ if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0
 out_post="$(run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/post-run-command.json")")"; rc_post=$?
 if [ "$rc_post" -eq 0 ] && [ "$out_post" = "{}" ]; then ok "PostToolUse exits 0 with {}"; else bad "PostToolUse (rc=$rc_post out=<$out_post>)"; fi
 
-echo "== 6d. A PostToolUse repeat of one tool call runs the chain once (HIMMEL-11977) =="
+echo "== 6d. A PostToolUse repeat of one tool call runs the chain once =="
 DD_HOME="$TMP/dd-home"
 mkdir -p "$DD_HOME/.himmel/peer-bridge" "$DD_HOME/.config/himmel/peer-bridge"
 printf 'k\n' > "$DD_HOME/.config/himmel/peer-bridge/hmac.key"
@@ -532,6 +535,22 @@ if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and sti
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
 
+mkdir -p "$TMP/stop-vault"
+stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" \
+    '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")"
+run_adapter "$stop_payload" LUNA_VAULT_PATH="$TMP/stop-vault" OBSIDIAN_API_KEY="" \
+    HIMMEL_API_LANE=off CLAUDE_END_SESSION_WIKI=1 >"$TMP/last.out"; rc_stop=$?
+stop_note="$(find "$TMP/stop-vault" -name '*.md' -print)"
+if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ -f "$stop_note" ] &&
+    grep -Fq 'Antigravity fixture reply.' "$stop_note" &&
+    grep -Fxq 'git status --short' "$stop_note" &&
+    grep -Fxq "worktree: $WT_REPO" "$stop_note" &&
+    grep -Fxq "session_id: $(jq -r '.conversationId' "$FIX/stop.json")" "$stop_note"; then
+    ok "Stop forwards conversation ID, cwd and transcript to the vault capture"
+else
+    bad "Stop did not forward the capture payload (rc=$rc_stop)"
+fi
+
 echo "== 7. S2b read fence, graphify-fence, and T3 MCP parity with the Claude lane =="
 assert_deny "read_file on T3 provider config/hooks.json denied by read fence" "provider home" \
     "$(make_pre read_file "$(jq -cn --arg p "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config/hooks.json" '{Path:$p}')")"
@@ -551,13 +570,39 @@ assert_deny "block-graphify-egress denies cloud graphify on salus" "salus" \
 
 for t3_tool in preview_open preview_act preview_navigate preview_snapshot preview_evaluate preview_list schedule_task \
                t3_thread_search t3_thread_list t3_thread_read t3_thread_send t3_thread_transfer \
-               t3_thread_launch create_threads delegate_task ci_rerun create_issue \
+               create_threads ci_rerun create_issue \
                t3_environment_read pull_request_read ci_logs read_issue send_to_user html_preview html_render; do
     assert_pass "T3 tool mcp_t3-code_$t3_tool follows the shared chain, as on the Claude lane" \
         "$(make_pre "mcp_t3-code_$t3_tool" '{}')"
 done
-assert_pass "t3_thread_launch with an allowlisted instance passes the shared chain" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5"}}')"
+assert_pass "t3_thread_launch with a routed Claude model and effort passes the shared chain" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}}')"
+assert_pass "delegate_task with a routed Antigravity model and thought_level passes the shared chain" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "ineligible for routed roles" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch with Hydrogen on build is refused by guard-t3-route" "excluded from kind build" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch from a gemini-4-hydrogen-tiered-low leaf caller is refused" "leaf helpers never delegate" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-low"')"
+assert_deny "invoke_subagent from a gemini-4-hydrogen-low leaf caller is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-low"')"
+assert_deny "invoke_subagent from bare gemini-4-hydrogen with HIMMEL_SESSION_EFFORT=low is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen"')" HIMMEL_SESSION_EFFORT=low
+AGY_MED_LEAF_TP="$TMP/agy-med-leaf.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: edit-list\\napply edits</USER_REQUEST>"}\n' >"$AGY_MED_LEAF_TP"
+AGY_MED_STD_TP="$TMP/agy-med-std.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_MED_STD_TP"
+assert_deny "invoke_subagent from medium Hydrogen on leaf ROUTE edit-list is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_LEAF_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_pass "invoke_subagent from medium Hydrogen on standard ROUTE research passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-neon" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_pass "invoke_subagent from a gemini-4-hydrogen-tiered-high standard caller passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-high"')"
 assert_deny "T3 tool mcp_t3-code_pull_request_merge is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
     "$(make_pre mcp_t3-code_pull_request_merge '{"number":7,"expectedHeadSha":"0123456789abcdef0123456789abcdef01234567"}')"
 assert_deny "T3 tool mcp_t3-code_pull_request_create is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
@@ -1057,6 +1102,19 @@ assert_deny "D7 the list behind a symlinked claude-glm, edited at its target" "s
 assert_deny "D7 run_command rm .salus in the vault" "self-protect" "$(make_pre run_command "$(cmd_args 'rm .salus')" "$SALUS_VAULT")"
 assert_deny "D7 run_command mv ~/.config/claude-glm ~/old" "self-protect" "$(make_pre run_command "$(cmd_args 'mv ~/.config/claude-glm ~/old')")"
 
+inbox_cmd='bash scripts/handover/chief-kit/inbox-send.sh chief "Handoff / next steps"'
+assert_pass "D8 inbox send with a slash in its message" \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
+assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+assert_deny "D8 the list directly under a configured / is protected" 'PHI root list or its directory (/' \
+    "$(make_pre edit_file '{"Path":"/phi-roots","Target":"a","Replacement":"b"}')" \
+    HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+for path in "$HD7/.config/claude-glm/phi-roots" "$HD7/.config/claude-glm"; do
+    assert_deny "D8 inbox send followed by moving ${path##*/} names its target" "($path;" \
+        "$(make_pre run_command "$(cmd_args "$inbox_cmd && mv '$path' '$HD7/old'")")" HOME="$HD7"
+done
+
 for t in search_web send_message ask_question; do
     assert_pass "C1 $t outside salus allowed" "$(make_pre "$t" '{}')"
 done
@@ -1426,6 +1484,94 @@ post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_pos
 jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
 assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
 if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
+
+echo "== 12. Lane grants through the adapter =="
+LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
+mkdir -p "$LGFIX/scripts" "$TMP/grant-home/.himmel"
+chmod 700 "$TMP/grant-home/.himmel"
+cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$LGFIX/scripts/"
+mkdir -p "$LGFIX/scripts/handover"
+cp -R "$REPO/scripts/handover/chief-kit" "$LGFIX/scripts/handover/"
+git init -q -b main "$LGFIX"
+git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
+git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGWT" rev-parse HEAD)" > "$LGFIX/.git/cr-critic-scores.jsonl"
+LGCFG="$TMP/grant-home/.himmel/config.json"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$LGFIX"
+export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
+LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
+lg_grant() {
+    printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"
+    chmod 600 "$LGCFG"
+}
+lg_cmd() { make_pre run_command "$(jq -cn --arg c "$1" '{CommandLine:$c}')" "$LGWT"; }
+LG_PUSH='git push origin feat/x'
+LG_CREATE='gh pr create --head feat/x --title T --body B'
+
+rm -f "$LGCFG"
+assert_deny "LG1 no config: the push of the own branch is denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG1 no config: gh pr create is denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":[]}'
+assert_deny "LG2 an empty antigravity grant: push denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG2 an empty antigravity grant: gh pr create denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+assert_pass "LG3 both grants: the push of the own branch passes" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_pass "LG3 both grants: gh pr create of the own branch passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigravity" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+assert_pass "LG11 NotificationTimeoutSeconds and IsDaemon false keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, NotificationTimeoutSeconds:30, IsDaemon:false, toolSummary:"x"}')" "${LGENV[@]}"
+assert_deny "LG11 IsDaemon true leaves the lane unnamed: push denied" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {IsDaemon:true}')" "${LGENV[@]}"
+for extra in workdir cwd himmel_lane; do
+    assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
+        "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"
+done
+for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' 'git push upstream feat/x'; do
+    assert_deny "LG5 grants on: $c stays denied" "refused" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+for c in 'gh pr merge' 'gh pr merge 1' 'gh pr create --repo o/r --head feat/x --title T' \
+    'gh pr create --head feat/x --title T --web' 'gh pr create --head feat/other --title T'; do
+    assert_deny "LG5 grants on: $c stays denied" "gh is limited" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+lg_grant '{"codex":["git-push-branch","gh-pr-create"]}'
+assert_deny "LG6 a codex grant gives antigravity nothing, even with himmel_lane codex in the input" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$LGFIX/.git/cr-pending/feat"
+git -C "$LGWT" rev-parse HEAD > "$LGFIX/.git/cr-pending/feat/x"
+assert_deny "LG7 a pending review marker refuses a granted gh pr create" "Automated review pending for feat/x" \
+    "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+rm -rf "$LGFIX/.git/cr-pending"
+assert_pass "LG7 no marker: the same granted gh pr create passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+cp "$LGFIX/scripts/guardrails/himmel-adapters.json" "$TMP/adapters.saved"
+jq --arg n acme/fixture '. += [{nwo:$n, upstream:"up/fixture", himmel_branch:"main"}]' \
+    "$TMP/adapters.saved" > "$LGFIX/scripts/guardrails/himmel-adapters.json"
+assert_deny "LG8 a fork-sync gh pr create is refused (head names another owner)" "block-fork-sync-pr" \
+    "$(lg_cmd 'gh pr create --head up:main --title T')" "${LGENV[@]}"
+cp "$TMP/adapters.saved" "$LGFIX/scripts/guardrails/himmel-adapters.json"
+
+LG_FETCH='curl -q -g -sS https://example.com/a'
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$TMP/salus-ws"; : > "$TMP/salus-ws/.salus"
+for c in "$LG_PUSH" "$LG_CREATE"; do
+    assert_deny "LG10 grants on, a salus workspace: $c stays denied" "block-agy-salus-egress" \
+        "$(make_pre run_command "$(jq -cn --arg c "$c" '{CommandLine:$c}')" "$LGWT" "$(jq -cn --arg w "$TMP/salus-ws" '[$w]')")" "${LGENV[@]}"
+done
+assert_deny "LG9 net-read not granted: the exact fetch shape is denied" "network CLIs are refused" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+printf '{"lane_grants":{"antigravity":["net-read"]},"lane_grants_hosts":{"antigravity":{"allow":["example.com"]}}}\n' > "$LGCFG"
+assert_pass "LG9 net-read granted: the exact shape on a listed host passes" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sS https://other.example.net/a')" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
+rm -f "$LGCFG"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

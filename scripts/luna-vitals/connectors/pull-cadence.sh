@@ -89,11 +89,6 @@ case "${1:-}" in
     }
     BAT_DIR="${PULLCADENCE_BAT_DIR:-$(resolve_user_home)/.claude/pull-cadence}"
 
-    # Resolve the himmel root to the PRIMARY checkout, never this script's own
-    # location (mirrors upstream-watch-cadence.sh's resolve_himmel_root):
-    # arming from a feature worktree would embed that
-    # worktree's absolute path in the persistent runner, and the post-merge
-    # prune then deletes it — every later fire would cd into nothing.
     resolve_himmel_root() {
         local common_dir
         command -v git >/dev/null 2>&1 || return 1
@@ -198,10 +193,6 @@ EOF
         exit 2
     fi
 
-    # Advisory-only (never blocks arm): warn when the connector has no
-    # refresh token yet, so the operator learns this BEFORE the first silent
-    # re-consent-needed fire rather than after (docs/luna/google-health-
-    # connector-setup.md documents the one-time OAuth setup).
     warn_if_unconfigured() {
         [ "$SUBCMD" = "arm" ] || return 0
         # shellcheck source=../../lib/load-dotenv.sh
@@ -239,8 +230,6 @@ EOF
             echo "  prev log   $log.prev (last write: $mtime)"
         fi
     }
-
-    # -- POSIX (crontab) -------------------------------------------------------
 
     cron_escape() {
         local s
@@ -478,13 +467,8 @@ EOF
     ;;
 esac
 
-# -- resolve paths ------------------------------------------------------------
-
 SCRIPT_DIR="$(cd "$(dirname -- "$0")" && pwd)"
-# Repo root is three levels up from scripts/luna-vitals/connectors/.
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-
-# -- date window --------------------------------------------------------------
 
 if [ -z "${TO:-}" ]; then
     TO="$(TZ=UTC date -v-2d +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -d '2 days ago' +%Y-%m-%d)"
@@ -494,29 +478,17 @@ if [ -z "${FROM:-}" ]; then
     FROM="$(TZ=UTC date -v-3d +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -d '3 days ago' +%Y-%m-%d)"
 fi
 
-# -- artifact output ----------------------------------------------------------
-
 artifact_dir="${LUNA_VITALS_ARTIFACT_DIR:-$HOME/.claude/gh-vitals}"
 mkdir -p "$artifact_dir"
 artifact="$artifact_dir/gh-${TO}.json"
 
-# -- flow-run ledger ----------------------------------------------------------
-
 FLOW_RUN_LEDGER="$REPO_ROOT/scripts/lib/flow-run-ledger.sh"
-# host arg "" — the lib defaults it (hostname/uname fallback lives in ONE place)
 FLOW_RUN_ID=$(bash "$FLOW_RUN_LEDGER" --append-start luna-vitals-pull "" "" "" "" "" "" "$$" 2>/dev/null) || FLOW_RUN_ID=""
 
-# -- run pull -----------------------------------------------------------------
-
-# Disable errexit so we can capture the pull exit code explicitly.
 set +e
 if [ -n "${PULL_CMD:-}" ]; then
-    # TEST-ONLY seam (eval) — must never be set in a production scheduler env.
-    # PULL_CMD is evaluated in a subshell to avoid exec'ing a new binary, keeping tests fast.
-    # Example: PULL_CMD='exit 75'
     ( eval "$PULL_CMD" )
 else
-    # cd to repo root so bun auto-loads .env from <repo>/.env (bun reads .env from CWD).
     cd "$REPO_ROOT"
     BUN_BIN=""
     if [ -n "${HOME:-}" ] && [ -f "$REPO_ROOT/scripts/lib/resolve-bun.sh" ]; then
@@ -546,8 +518,6 @@ if [ -n "$FLOW_RUN_ID" ]; then
     bash "$FLOW_RUN_LEDGER" --append-end luna-vitals-pull "$FLOW_RUN_ID" "" "$pull_rc" "$FLOW_RUN_OUTCOME" "" "" >/dev/null 2>&1 || true
 fi
 
-# -- handle result ------------------------------------------------------------
-
 if [ "$pull_rc" -eq "$RECONSENT_EXIT" ]; then
     echo "[pull-cadence] re-consent needed: Google Health OAuth token has expired or was revoked." >&2
     echo "[pull-cadence] To re-auth, run auth-url then auth-exchange:" >&2
@@ -569,8 +539,6 @@ if [ "$pull_rc" -ne 0 ]; then
 fi
 
 bash "$ALERT_LIB" clear luna-vitals-pull || true
-
-# -- success ------------------------------------------------------------------
 
 echo "$artifact"
 printf '[pull-cadence] review the artifact above; operator inspects it first, then land it:\n' >&2

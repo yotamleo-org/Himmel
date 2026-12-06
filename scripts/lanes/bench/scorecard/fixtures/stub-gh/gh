@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic gh stub for test-extra-metrics.sh (HIMMEL-2977 CI fix):
+# Deterministic gh stub for test-extra-metrics.sh (ACME-2977 CI fix):
 # extra-metrics.sh calls `gh pr list -R <repo> --state merged --limit 1000
 # --json number,title,mergedAt --jq '.'` unconditionally; a CI runner has no
 # `gh auth`, so that call fails and extra-metrics.sh exits before the

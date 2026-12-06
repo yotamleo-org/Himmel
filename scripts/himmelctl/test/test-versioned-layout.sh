@@ -41,13 +41,8 @@ work=$(cd "$work" && pwd -P)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# The fixture is the WORKING tree (tracked + untracked, not ignored), so the
-# suite exercises the code under test, not the last commit.
 tree_src="$work/tree"
 mkdir -p "$tree_src"
-# --ignore-failed-read is GNU tar only; bsdtar (macOS) rejects it as an unknown
-# option, so pass it only where supported (a tracked-but-deleted file then
-# fails the copy on bsdtar, which a clean CI checkout never has)
 tar_ifr=""
 tar_help=$(tar --help 2>&1)
 case "$tar_help" in *--ignore-failed-read*) tar_ifr="--ignore-failed-read" ;; esac
@@ -55,18 +50,13 @@ git -C "$repo_root" ls-files -co --exclude-standard -z \
   | tar -C "$repo_root" --null $tar_ifr -T - -cf - 2>/dev/null \
   | tar -xf - -C "$tree_src" || fail "could not copy the working tree"
 [ -f "$tree_src/scripts/himmelctl/bin.js" ] || fail "working-tree copy has no bin.js"
-# Stubs derive their root exactly as scripts/adopt.sh does (logical pwd), and
-# log it. That root is what adopt.sh writes into env.HIMMEL_REPO and every
-# hook command.
 for s in adopt.sh setup.sh; do
   # shellcheck disable=SC2016 # expands when the stub RUNS
   printf '#!/usr/bin/env bash\nd="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"\nprintf "%%s\\n" "$d" >> "$INSTALL_CALL_LOG"\n' > "$tree_src/scripts/$s"
   chmod +x "$tree_src/scripts/$s"
 done
 
-# A release pair for <version>, built like scripts/release/build-tarball.sh
-# (top dir himmel-<version>/, sha256sum-format .sha256).
-make_release() { # <version> <outdir> [<topdir>]
+make_release() {
   local v="$1" out="$2" top="${3:-himmel-$1}" st
   st=$(mktemp -d "$work/rel.XXXXXX") || fail "mktemp failed"
   cp -a "$tree_src" "$st/$top"
@@ -77,10 +67,6 @@ make_release() { # <version> <outdir> [<topdir>]
   rm -rf "$st"
 }
 
-# PATH stubs. curl: a release-check.sh lookup (-w, no -o) answers the tag in
-# $FAKE_LATEST_TAG; a download (-o dest) copies <basename of url> out of
-# $FAKE_RELEASE_DIR and logs it. gh: `auth status` rc $FAKE_GH_AUTH_RC,
-# `attestation verify` rc $FAKE_GH_ATTEST_RC.
 stubbin="$work/stubbin"
 mkdir -p "$stubbin"
 cat > "$stubbin/curl" <<'EOF'
@@ -112,16 +98,14 @@ EOF
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$stubbin/claude"
 chmod +x "$stubbin/curl" "$stubbin/gh" "$stubbin/claude"
 
-# A fresh versioned install: <case>/share/<v>/ + share/current -> <v>, laid out
-# as the README recipe does.
-new_layout() { # <case-dir> <version>
+new_layout() {
   mkdir -p "$1/share" "$1/bin" "$1/home" "$1/prov" "$1/cache" "$1/rel"
   cp -a "$tree_src" "$1/share/$2"
   ln -s "$2" "$1/share/current"
   : > "$1/curl.log"
 }
 
-run_ctl() { # <case-dir> <args...>: always through `current`
+run_ctl() {
   local td="$1"; shift
   (cd "$td/home" && HOME="$td/home" USERPROFILE="$(winpath "$td/home")" \
     PATH="$stubbin:$PATH" \
@@ -150,7 +134,6 @@ cat > "$work/profile.json" <<'JSON'
 }
 JSON
 
-# ── A: install through `current` wires `current`, records <v> ────────────────
 td="$work/caseA"
 new_layout "$td" 0.3.0
 out=$(run_ctl "$td" install --from-profile "$work/profile.json"); rc=$?
@@ -165,7 +148,6 @@ grepq "$begin" -F "\"himmel_root\":\"$td/share/0.3.0\"" \
   || fail "caseA: ledger himmel_root should be the versioned dir (the bytes that wrote the rows): $begin"
 echo "ok: caseA install through current wires current/ (adopt root + launcher) and records share/0.3.0 in the ledger"
 
-# ── B: update --dry-run ──────────────────────────────────────────────────────
 out=$(run_ctl "$td" update --dry-run); rc=$?
 [ "$rc" -eq 0 ] || fail "caseB: update --dry-run exited $rc: $out"
 grepq "$out" -F "versioned tarball update of $td/share" || fail "caseB: dry-run did not name the tarball plan: $out"
@@ -180,7 +162,6 @@ grepq "$clone_out" -Fx "derived: $bash_bin $repo_root/scripts/himmel-update.sh" 
   || fail "caseB: a git clone's update is no longer the himmel-update.sh line: $clone_out"
 echo "ok: caseB dry-run names the tarball plan (no network) on the layout; a clone still derives himmel-update.sh"
 
-# ── C: update swaps current to the new version dir ───────────────────────────
 make_release 0.4.0 "$td/rel"
 out=$(run_ctl "$td" update); rc=$?
 [ "$rc" -eq 0 ] || fail "caseC: update exited $rc: $out"
@@ -197,7 +178,6 @@ grep -Fq "\"$td/share/current/scripts/himmelctl/bin.js\"" "$td/bin/himmelctl.js"
   || fail "caseC: launcher no longer targets current/ after the update"
 echo "ok: caseC update extracts share/0.4.0, swaps current, keeps 0.3.0 for rollback, launcher still on current/"
 
-# ── D: a bad checksum extracts nothing and never swaps ───────────────────────
 td="$work/caseD"
 new_layout "$td" 0.3.0
 make_release 0.4.0 "$td/rel"
@@ -210,7 +190,6 @@ grepq "$out" -i 'checksum' || fail "caseD: failure does not name the checksum: $
 [ -z "$(compgen -G "$td/share/.[!.]*")" ] || fail "caseD: staging left behind"
 echo "ok: caseD bad checksum -> rc $rc, nothing extracted, current unchanged"
 
-# ── E: a failed attestation (gh present + authenticated) extracts nothing ────
 td="$work/caseE"
 new_layout "$td" 0.3.0
 make_release 0.4.0 "$td/rel"
@@ -221,7 +200,6 @@ grep -Fq 'gh attestation verify' "$td/curl.log" || fail "caseE: attestation was 
 [ ! -e "$td/share/0.4.0" ] || fail "caseE: share/0.4.0 extracted despite a failed attestation"
 echo "ok: caseE failed attestation -> rc $rc, nothing extracted, current unchanged"
 
-# ── F: up to date, nothing downloaded, nothing changed ──────────────────────
 td="$work/caseF"
 new_layout "$td" 0.4.0
 out=$(run_ctl "$td" update); rc=$?
@@ -231,7 +209,6 @@ grepq "$out" -i 'up to date' || fail "caseF: no up-to-date status: $out"
 [ "$(readlink "$td/share/current")" = 0.4.0 ] || fail "caseF: current moved"
 echo "ok: caseF up to date -> nothing fetched, current unchanged"
 
-# ── G: the new version dir already exists, refused ─────────────────────────
 td="$work/caseG"
 new_layout "$td" 0.3.0
 make_release 0.4.0 "$td/rel"
@@ -243,7 +220,6 @@ out=$(run_ctl "$td" update); rc=$?
 [ -s "$td/curl.log" ] && fail "caseG: downloaded although the target exists"
 echo "ok: caseG existing share/0.4.0 -> refused before any download, left untouched"
 
-# ── H: a tarball whose top dir is not himmel-<version>/, refused ────────────
 td="$work/caseH"
 new_layout "$td" 0.3.0
 make_release 0.4.0 "$td/rel" himmel-9.9.9
@@ -254,8 +230,6 @@ out=$(run_ctl "$td" update); rc=$?
 [ -z "$(compgen -G "$td/share/.[!.]*")" ] || fail "caseH: staging left behind"
 echo "ok: caseH mis-rooted tarball -> refused, nothing swapped"
 
-# ── I: himmel-update.sh's non-git refusal names `himmelctl update` for the ───
-# ── versioned layout, and keeps the package/re-extract route otherwise. ─────
 out=$(HOME="$td/home" "$bash_bin" "$td/share/current/scripts/himmel-update.sh" 2>&1); rc=$?
 [ "$rc" -eq 1 ] || fail "caseI: himmel-update.sh on the layout exited $rc (want the rc 1 refusal): $out"
 grepq "$out" -F 'himmelctl update' || fail "caseI: the refusal does not name himmelctl update: $out"
@@ -267,10 +241,6 @@ grepq "$out" -F 'himmelctl update' && fail "caseI: a flat (non-versioned) tree w
 grepq "$out" -F 'package manager' || fail "caseI: a flat tree lost the package-manager route: $out"
 echo "ok: caseI himmel-update.sh routes the layout to himmelctl update, a flat tree to its package manager"
 
-# ── J: versionedLayout compares dev+ino as bigint ───────────────────────────
-# Number inodes above 2**53 collapse: 2**53 and 2**53+1 are the same Number, so
-# two distinct directories looked identical. The stub honours {bigint: true}
-# and answers Number(ino) otherwise, as a real stat does.
 td="$work/caseJ"
 mkdir -p "$td/base/1.0.0"
 ln -s 1.0.0 "$td/base/current"

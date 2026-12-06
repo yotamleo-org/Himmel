@@ -432,8 +432,37 @@ shell history and the process environment just the same; rely on the `.env`
 fallback (above) instead. That password is for the **VirtualBox VM window
 only**: the guest's `ssh_pwauth` stays off (SSH accepts the pubkey alone)
 unless you also pass `--allow-password-ssh`. `--dry-run` prints the generated
-`user-data` (passwd line redacted) without writing the ISO. Attach the
-written ISO as a virtual DVD at IDE port 1 device 0:
+`user-data` (passwd line redacted) without writing the ISO.
+
+`user-data` also prefers post-quantum hybrid SSH key exchange on the guest.
+It installs `/usr/local/sbin/himmel-pq-kex`, which runs once from `runcmd`
+and writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a `KexAlgorithms`
+line:
+
+- The candidates are `mlkem768x25519-sha256`, `sntrup761x25519-sha512` and
+  `sntrup761x25519-sha512@openssh.com`, in that order.
+- The script keeps only the names the guest's OpenSSH lists in `ssh -Q kex`.
+  `sshd` has no `-Q`, but the client and server of one OpenSSH build support
+  the same KEX names. An unsupported name would make `sshd` refuse to start.
+- `curve25519-sha256,curve25519-sha256@libssh.org` always comes last. It is
+  the fallback for `vmsdk.py`: `~/.himmel/vm-venv` runs Paramiko 5.0.0, which
+  has no post-quantum KEX.
+- The script checks the file with `sshd -t`, then runs
+  `systemctl reload-or-restart ssh`. If `sshd -t` rejects the file, the script
+  deletes it and does not reload, so the guest keeps OpenSSH's default KEX.
+
+Which hybrid the guest selects depends on its Ubuntu release:
+
+| Guest | OpenSSH | Selected `KexAlgorithms` |
+|-------|---------|--------------------------|
+| Ubuntu 26.04 LTS `resolute` | 10.2p1 | `mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+| Ubuntu 24.04 `noble` | 9.6p1 | `sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+
+Paramiko 5.1.0 added `mlkem768x25519-sha256` (`KexMLKEM768X25519`). Once the
+guests run Ubuntu 26.04 or later and `vm-venv` runs Paramiko 5.1.0 or later,
+the classical curve25519 fallback can be dropped.
+
+Attach the written ISO as a virtual DVD at IDE port 1 device 0:
 
 ```bash
 VBoxManage storageattach <vm> --storagectl IDE --port 1 --device 0 \
@@ -550,6 +579,65 @@ Drive the guest with `~/.himmel/vm-venv/bin/python` (any script that imports
 
 Destructive suites (`uninstall`, install/uninstall symmetry) run **WET only
 inside this guest**: restore the `clean` snapshot first, never on a station.
+
+## Leases and orphaned VMs
+
+A test VM left running after its worker is gone holds gigabytes of station memory
+and nothing stops it. Every running test VM is therefore either **owned** or an
+**orphan**, and `scripts/vm/vm-lease.sh` tells which.
+
+A running VM is owned when one of these holds it:
+
+- an active CI runner unit (`himmel-ci-<i>`);
+- a live `vm-lock.sh` holder;
+- a lease: a live, unexpired holder file under `~/.himmel/vm/leases/<vm>/` from the
+  VM's current boot. A holder from an earlier boot never counts.
+
+**What takes a lease.** `vmsdk.py` takes one on `up` and on the first SSH
+connection to a VM, and `down` drops it. `launch-guest.sh` takes one before it starts the run (a failed take warns and
+the launch goes on). The holder is the calling session or process. The lease lasts
+240 minutes from its last renewal and dies with its holder. A VM in its first 5 minutes
+with no holder reads `booting`, not orphan.
+
+**Holding a VM by hand.** To keep a VM up with no worker on it:
+
+```bash
+bash scripts/vm/vm-lease.sh take <vm> --operator --ttl <minutes>   # 1 to 10080
+```
+
+The hold ends at its TTL. `drop` removes only the calling session's own holder, never
+an operator hold: to end one early, take it again with `--ttl 1`.
+
+**Reading it.** `bash scripts/vm/vm-lease.sh status` prints one line per running VM
+and changes nothing:
+
+```text
+<vm> owned <ci|vmlock|lease|booting> <who> <age>m
+<vm> orphan <nolease|dead|expired|ssh-only> <age>m
+<vm> unknown <why>
+```
+
+`ssh-only` is an orphan with an open connection on its SSH forward. A VM that could
+not be read is `unknown`, never an orphan. It exits 4 when the VMs cannot be read
+and 5 on a host with no VirtualBox. Station VMs, peer-job clones and non-`himmel-*`
+VMs outside the registry are out of scope.
+
+**The chief tick.** Every 120 seconds (never under `TICK_FAST=1`) the tick starts
+`vm-lease.sh tick` detached. That run writes `~/.himmel/vm/leases/.tick.last`, and the
+tick reads it into two compact fields:
+
+- `vms=<vm>:<who>:<age>m[,...]` lists the owned VMs.
+- `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` lists the orphans.
+
+Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
+reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
+line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
+growing older does not wake it, and neither does `vms=`.
+
+**The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
+75-second bound. It WARNs on an orphan or an unknown VM and names the `take
+--operator` fix. It WARNs when the VMs cannot be read and reports INFO on a host
+with no VirtualBox. It changes no VM.
 
 ---
 

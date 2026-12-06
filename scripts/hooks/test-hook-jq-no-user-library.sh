@@ -62,8 +62,10 @@ marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
+scripts/cr/impacted-suites.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
+scripts/handover/chief-kit/delta-class.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	pending	-	-
 scripts/hooks/afk-prompt-to-request.sh	pending	-	-
 scripts/hooks/allow-thread-resolve.sh	pending	-	-
@@ -106,6 +108,7 @@ scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
 scripts/hooks/cadence-approve-engines.sh	pending	-	-
 scripts/hooks/cadence-deny-background.sh	pending	-	-
 scripts/hooks/cadence-deny-powershell.sh	pending	-	-
+scripts/hooks/check-cr-before-push.sh	pending	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
 scripts/hooks/check-hook-file-parse.sh	pending	-	-
 scripts/hooks/check-oxlint-hardening.sh	pending	-	-
@@ -130,11 +133,14 @@ scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	pending	-	-
+scripts/hooks/guard-retask-channel.sh	pending	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pending	-	-
+scripts/hooks/guard-t3-route.sh	pending	-	-
 scripts/hooks/guard-t3-thread-tools.sh	pending	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	pending	-	-
 scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
+scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
 scripts/hooks/guard-worker-wakeup.sh	pending	-	-
 scripts/hooks/inject-initiative.sh	pending	-	-
 scripts/hooks/inject-where-are-we.sh	pending	-	-
@@ -183,6 +189,7 @@ scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
+scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/provenance-identity.sh	pending	-	-
 scripts/lib/provenance.sh	pending	-	-
 scripts/lib/qmd-bin.sh	pending	-	-
@@ -205,15 +212,19 @@ scripts/handover/arm-resume.sh	text	scripts/hooks/block-rogue-claude-schedule.sh
 scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
 scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
+scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
+scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
+scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
+scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
 CHILDREN_END
 
@@ -771,7 +782,16 @@ done
     printf '#!%s\n' "$BASH_BIN"
     printf '%s\n' 'lib=$1 fn=$2'
     printf 'cmd=$(HOME=/dev/null "%s" -r ".tool_input.command // \\"\\"")\n' "$REAL_JQ"
-    printf '%s\n' '. "$lib"' '"$fn" "$cmd"'
+    printf '%s\n' '. "$lib"'
+    cat <<'DRIVER'
+if [ "$fn" = pr_head_reviewed ]; then
+    head=$(git rev-parse HEAD) || exit 1
+    printf '{"kind":"avail","status":"ok","head":"%s"}\n' "$head" > .git/cr-critic-scores.jsonl || exit 1
+    pr_head_reviewed "$PWD" "$PWD/.git" "$head" && printf "%s\n" reviewed
+else
+    "$fn" "$cmd"
+fi
+DRIVER
 } > "$T/fx/driver.sh"
 for tool in bash cat grep sed; do
     ln -s "$(type -P "$tool")" "$T/nojq/$tool"

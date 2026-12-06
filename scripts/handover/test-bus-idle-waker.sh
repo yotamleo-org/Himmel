@@ -18,10 +18,6 @@ export BUS_WAKER_STATE_DIR="$tmp/wstate"
 export BUS_WAKER_BUS_ROOT="$tmp/no-bus-root"
 mkdir -p "$HANDOVER_DIR/inbox/.cursor"
 
-# Fake qdbus6: processId answers $QPID (or $QPID_LATER after its first call),
-# getAllDisplayedText prints $QSCREEN ($QSCREEN_LATER after its first call; screens copied from a real konsole), and
-# every other call (sendText) is recorded in $QLOG, one per line; fake bus prints
-# $BUS_N. $tmp/proc stands in for /proc.
 FIX="$HERE/fixtures/bus-waker"
 cat > "$tmp/qdbus" <<'EOF'
 #!/usr/bin/env bash
@@ -32,7 +28,9 @@ case "$3" in
   org.kde.konsole.Session.getAllDisplayedText)
     if [ -n "${QSCREEN_LATER:-}" ] && [ -e "$QLOG.screen" ]; then cat "$QSCREEN_LATER"; else cat "$QSCREEN"; fi
     : > "$QLOG.screen" ;;
-  *) printf '%s\n' "$*" >> "$QLOG" ;;
+  *)
+    printf '%s\n' "$*" >> "$QLOG"
+    if [ "${QFAIL_COMPACT:-0}" -eq 1 ] && [[ ${4:-} == /compact\ * ]]; then exit 1; fi ;;
 esac
 EOF
 cat > "$tmp/bus" <<'EOF'
@@ -68,12 +66,12 @@ printf 'zsh\0' > "$tmp/proc/4444/cmdline"
 printf 'python3\0-n\0legX\0' > "$tmp/proc/4646/cmdline"
 FIXED='You have unread himmel messages: call mcp__himmel-bus__read now.'
 
-run() { # run <polls> <grace> [extra args]; env BUS_N / inbox decide the count
+run() {
   local polls="$1" grace="$2"; shift 2
   : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn" "$QLOG.tipn"
   BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" \
     bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
-    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>&1
+    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>"$QLOG.err"
   RUN_RC=$?
 }
 
@@ -96,7 +94,6 @@ SEND="org.kde.konsole-1 /Sessions/3 org.kde.konsole.Session.sendText"
 BUS_N=abc run 6 0
 [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a non-numeric count sends nothing" || fail "non-numeric count sent"
 
-# Content never travels: an inbox line carrying a command is counted, not typed.
 printf 'from=con $(touch %s/pwned); rm -rf ~\n' "$tmp" > "$HANDOVER_DIR/inbox/legX.md"
 printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX"
 BUS_N=0 run 8 0.5
@@ -104,12 +101,10 @@ if grep -qF "$FIXED" "$QLOG" && ! grep -q -e 'pwned' -e 'rm -rf' "$QLOG" && [ ! 
   pass "inbox line wakes with the fixed text only, never its content"
 else fail "inbox wake: $(cat "$QLOG")"; fi
 
-# A consumed inbox line (cursor at EOF) wakes nothing.
 wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 BUS_N=0 run 4 0
 [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a consumed inbox line sends nothing" || fail "consumed inbox woke"
 
-# Exit when the konsole session is gone (fail-safe: no endless loop).
 cat > "$tmp/qdbus-dead" <<'EOF'
 #!/usr/bin/env bash
 exit 1
@@ -119,8 +114,6 @@ BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus-dead" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER"
 rc=$?
 [ "$rc" -eq 1 ] && pass "a dead session ends the waker with rc=1" || fail "dead session: expected rc=1, got rc=$rc"
 
-# A window with EnableSecuritySensitiveDBusAPI off refuses sendText: named, rc=3.
-# Copied from a real qdbus6 run: the error goes to STDOUT, rc=2.
 cat > "$tmp/qdbus-denied" <<'EOF'
 #!/usr/bin/env bash
 printf 'Error: org.freedesktop.DBus.Error.AccessDenied\nSecurity sensitive DBus API is disabled in the settings.\n'
@@ -134,7 +127,6 @@ if [ "$rc" -eq 3 ] && grep -qxF "$denied_line" "$tmp/denied-err" && ! grep -q 's
   pass "an AccessDenied sendText ends with rc=3 and names the denial, not a gone session"
 else fail "denied: expected rc=3, got rc=$rc: $(cat "$tmp/denied-err")"; fi
 
-# The one-line form, on stderr.
 cat > "$tmp/qdbus-denied-1l" <<'EOF'
 #!/usr/bin/env bash
 printf 'org.freedesktop.DBus.Error.AccessDenied: Security sensitive DBus API is disabled in the settings.\n' >&2
@@ -168,7 +160,6 @@ printf 'aaaaaaa\nbbb\n' > "$HANDOVER_DIR/inbox/legX.md"
 BUS_N=0 run 8 0.5
 grep -qF "$FIXED" "$QLOG" && pass "a zero-padded cursor still counts bytes in decimal" || fail "08 cursor: $(cat "$QLOG")"
 
-# --pid: the waker armed for a launched konsole stops once that konsole is gone.
 sleep 0 & dead=$!; wait "$dead"
 : > "$QLOG"
 BUS_N=0 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name legX --service s --session /S --pid "$dead" --poll 0.2 --max-polls 50 >/dev/null 2>"$tmp/pid-err"
@@ -182,11 +173,9 @@ rc=$?
 BUS_N=2 run 3 0 --pid "$$"
 [ "$RUN_RC" -eq 0 ] && grep -qF 'unread himmel messages: call mcp__himmel-bus__read now.' "$QLOG" && pass "--pid: a live konsole still gets the wake" || fail "--pid live: rc=$RUN_RC, qlog: $(cat "$QLOG")"
 
-echo "== rewake cap (HIMMEL-8863) =="
-# Mail that is never read (the worker is over the fill line and cannot read it) must not be re-typed forever:
-# --rewake 0 makes every poll eligible, so the sendText count is the cap.
+echo "== rewake cap (ACME-8863) =="
 sends() { grep -cF "$FIXED" "$QLOG"; }
-wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX" # the earlier inbox lines are consumed: only the bus count moves
+wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=2 run 14 0 --rewake 0
 [ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 5 ] && pass "unread mail nobody reads: the default cap stops the wakes at 5" || fail "rc=$RUN_RC default cap: wanted 5 wakes, got $(sends)"
@@ -197,14 +186,12 @@ BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --na
   --poll 0.2 --grace 0 --rewake 0 --max-polls 10 --max-wakes 2 >/dev/null 2>"$tmp/cap-err"
 [ "$(sends)" -eq 2 ] && pass "--max-wakes 2 stops at 2 wakes" || fail "--max-wakes 2: got $(sends) wakes"
 [ "$(grep -c 'rewake cap' "$tmp/cap-err")" -eq 1 ] && pass "the cap is reported once, not once per poll" || fail "cap report lines: $(cat "$tmp/cap-err")"
-# A new message after the cap (the unread count changes) wakes again, and the capped state is cleared.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=2 BUS_AFTER_CALLS=6 BUS_N_AFTER=3 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 4 ] && pass "a new message after the cap wakes again (2 wakes, then 2 more for the new count)" || fail "new mail after cap: wanted 4 wakes, got $(sends)"
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=2 BUS_AFTER_CALLS=6 BUS_N_AFTER=0 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 2 ] && [ ! -e "$BUS_WAKER_STATE_DIR/legX" ] && pass "mail read after the cap clears the capped state" || fail "read after cap: $(sends) wakes, state '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
-# The real `bus unread` is a 0/1 presence flag: a second bus message leaves it at 1, so the newest record number (`bus tip`) is what moves.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=5 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 4 ] && pass "a second bus message after the cap (unread stays the flag 1, tip moves) wakes again" || fail "flag 1 to 1, tip 5 to 6: wanted 4 wakes, got $(sends)"
@@ -242,7 +229,6 @@ printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX" || fail "inbox cursor not writab
 BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
 [ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 5 ] && pass "unread inbox lines still wake while the bus count is stale" || fail "rc=$RUN_RC stale bus count beside an inbox: wanted 5 wakes, got $(sends)"
 wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
-# Survivors of the first review: the count falling to a smaller non-zero value ends the set and clears the state, and 2 to 0 to 2 starts a new one.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 3 ] && [ ! -e "$BUS_WAKER_STATE_DIR/legX" ] && pass "a count falling from 3 to 2 after the cap ends the set: a wake, and the capped state cleared" || fail "3 to 2: wanted 3 wakes and no state, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
@@ -257,7 +243,6 @@ rc=$?
 [ "$rc" -eq 64 ] && pass "--max-wakes 00 is refused too (rc=64), it would silence every wake" || fail "--max-wakes 00: expected rc=64, got rc=$rc"
 
 echo "== dialog and target =="
-# Screens copied from a real konsole (Claude Code 2.1.303) through getAllDisplayedText.
 QSCREEN="$FIX/screen-permission.txt" BUS_N=2 run 8 0
 [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a pending permission dialog gets no keystroke (Enter would pick 1. Yes)" || fail "typed into a permission dialog: $(cat "$QLOG")"
 QSCREEN="$FIX/screen-trust.txt" BUS_N=2 run 8 0
@@ -279,7 +264,6 @@ BUS_N=2 run 3 0
 if grep -q sendText "$QLOG" && ! sed 's/.*sendText //' "$QLOG" | grep -q '[0-9]'; then
   pass "the idle prompt is woken, and the typed line carries no digit"
 else fail "idle wake or digit-free text: $(cat "$QLOG")"; fi
-# A worker name wider than the window truncates the box's top rule to ` <name>… ─`.
 QSCREEN="$FIX/screen-idle-longname.txt" BUS_N=2 run 3 0
 grep -qF "$FIXED" "$QLOG" && pass "an idle prompt under a truncated session-name rule is woken" || fail "long-name idle prompt not woken: $(cat "$QLOG")"
 sed 's/^❯.*/❯ half-typed reply/' "$FIX/screen-idle-longname.txt" > "$tmp/draft-longname"
@@ -297,29 +281,27 @@ QPID=4646 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 4 ] && [ ! -s "$QLOG" ] && pass "another program carrying -n <name> is refused, rc=4" || fail "non-claude -n target: rc=$RUN_RC, qlog: $(cat "$QLOG")"
 QPID_LATER=4444 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 4 ] && [ ! -s "$QLOG" ] && pass "a session whose process changed after startup is refused before the wake, rc=4" || fail "replaced target: rc=$RUN_RC, qlog: $(cat "$QLOG")"
-# A real worker's claude argv, read from /proc/<processId>/cmdline.
 mkdir -p "$tmp/proc/4545" && cp "$FIX/cmdline-leg" "$tmp/proc/4545/cmdline"
 : > "$QLOG"
-QPID=4545 BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name HIMMEL-6343-N2734-write-verdict-affects-version-2026-10-19 \
+LEGNAME="$(tr '\0' '\n' < "$FIX/cmdline-leg" | grep -x -A1 -e '-n' | tail -n 1)"
+QPID=4545 BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name "$LEGNAME" \
   --service org.kde.konsole-1 --session /Sessions/3 --poll 0.2 --grace 0 --rewake 100 --max-polls 3 >/dev/null 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && grep -qF "$FIXED" "$QLOG" && pass "a real worker argv naming the session (-n <name>) is accepted" || fail "real worker argv: rc=$rc, qlog: $(cat "$QLOG")"
 QPID=4545 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 4 ] && [ ! -s "$QLOG" ] && pass "the same real argv aimed at another --name is refused, rc=4" || fail "real argv, wrong name: rc=$RUN_RC"
 
-# A claudex worker runs konsole -> script -c worker-claude-launcher.sh -> claude -n <name>:
-# the session's own process is `script`, the named claude is its descendant.
-fakeproc() { # fakeproc <pid> <children or ''> <argv0> [argv...]
+fakeproc() {
   local p="$1" kids="$2"; shift 2
   mkdir -p "$tmp/proc/$p/task/$p"
   printf '%s' "$kids" > "$tmp/proc/$p/task/$p/children"
   : > "$tmp/proc/$p/cmdline"
   for a in "$@"; do printf '%s\0' "$a" >> "$tmp/proc/$p/cmdline"; done
 }
-fgstat() { # fgstat <pid> <pgrp> <tpgid>: /proc/<pid>/stat as the kernel prints it (state ppid pgrp session tty tpgid ...)
+fgstat() {
   printf '%s (claude) S 1 %s %s 34832 %s 4194304\n' "$1" "$2" "$2" "$3" > "$tmp/proc/$1/stat"
 }
-sent_once() { # the wake sentence was typed exactly once
+sent_once() {
   [ "$(grep -cF "$FIXED" "$QLOG")" -eq 1 ]
 }
 fakeproc 5000 5001 script -q -a -f /x.log -c /x/worker-claude-launcher.sh -n legX
@@ -359,7 +341,6 @@ fgstat 5042 5042 5042
 fgstat 5043 5043 5043
 QPID=5040 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 0 ] && sent_once && pass "a claude 3 levels below the session is accepted" || fail "depth 3: rc=$RUN_RC, qlog: $(cat "$QLOG")"
-# A named claude that is not the terminal's foreground process group must not receive the wake: another program owns the input.
 fakeproc 5050 5051 bash
 fakeproc 5051 '' claude -n legX
 fgstat 5051 5051 5999
@@ -377,7 +358,6 @@ fgstat 5071 5071 5072
 fgstat 5072 5072 5072
 QPID=5070 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 0 ] && sent_once && pass "of two named claudes only the foreground group counts, so the target is unambiguous" || fail "one foreground of two: rc=$RUN_RC, qlog: $(cat "$QLOG")"
-# script gives claude its own pty, so claude is foreground there even when the script wrapper itself is backgrounded on the session's terminal.
 fakeproc 5080 5081 bash
 fakeproc 5081 5082 script -q -c /x/worker-claude-launcher.sh
 fakeproc 5082 '' claude -n legX
@@ -392,7 +372,6 @@ fgstat 5091 5091 5091
 fgstat 5092 5092 5092
 QPID=5090 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 0 ] && sent_once && pass "a foreground claude under a foreground script wrapper below a shell is accepted" || fail "foreground wrapper: rc=$RUN_RC, qlog: $(cat "$QLOG")"
-# An argument holding newlines must stay one argument: a foreground `claude -n other` whose argv carries "-n" and the name on separate lines is not the named claude.
 fakeproc 5100 5101 bash
 fakeproc 5101 '' claude -n other $'notes\n-n\nlegX'
 fgstat 5101 5101 5101
@@ -400,8 +379,6 @@ QPID=5100 BUS_N=2 run 3 0
 [ "$RUN_RC" -eq 4 ] && [ ! -s "$QLOG" ] && pass "an argument containing newlines cannot spell -n <name>, refused rc=4" || fail "newline argument: rc=$RUN_RC, qlog: $(cat "$QLOG")"
 
 echo "== waker state file =="
-# A waker that ends on rc=3 or rc=4 leaves <state dir>/<name> holding rc3 or rc4 for the
-# chief tick; a healthy start clears a stale one, and a clean end leaves none.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus-denied" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name legX --service s --session /S --poll 0.2 --grace 0 --rewake 0 --max-polls 50 >/dev/null 2>&1
 [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = rc3 ] && pass "an AccessDenied end (rc=3) leaves state rc3" || fail "rc3 state: '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
@@ -461,7 +438,7 @@ w=0; while [ "$(ncalls)" -lt 1 ] && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1))
 mkdir -p "$BROOT/seen"; printf '[1]' > "$BROOT/seen/legX"
 wait "$BPID"
 c="$(ncalls)"
-[ "$c" -ge 2 ] && pass "HIMMEL-11590 a mark written after a cached answer of 1 makes the next poll call the CLI again (got $c)" || fail "seen stamp: node calls $c, wanted 2 or more"
+[ "$c" -ge 2 ] && pass "a mark written after a cached answer of 1 makes the next poll call the CLI again (got $c)" || fail "seen stamp: node calls $c, wanted 2 or more"
 rm -rf "$BROOT/seen"
 
 printf '0\n' > "$BUSV"
@@ -469,7 +446,7 @@ brun 10 0 "$tmp/no-such-bus-root"
 c="$(ncalls)"
 [ "$RUN_RC" -eq 0 ] && [ "$c" -eq 10 ] && pass "an unreadable bus root calls node every poll (got $c of 10)" || fail "unreadable stamp: node calls $c of 10, rc=$RUN_RC"
 
-echo "== idle pass starts two programs (HIMMEL-11818) =="
+echo "== idle pass starts two programs =="
 CNT="$tmp/cnt"
 mkdir -p "$CNT/only" "$CNT/proc/4242" "$CNT/broot/log" "$CNT/broot/cur"
 for prog in stat sleep date cat wc tr tail awk git node dirname rm mkdir uname; do
@@ -571,6 +548,204 @@ grep -qF "$FIXED" "$QLOG" && pass "a symlinked inbox is sized through the link: 
 
 echo "== succession doc =="
 if grep -q 'run `bus adopt <new chief>` as the worker' "$REPO/docs/handover/worker-sections/succession.md" && grep -q 'no edge to' "$REPO/docs/handover/worker-sections/succession.md"; then pass "succession.md tells the worker to run bus adopt and why"; else fail "succession.md lacks the bus adopt instruction"; fi
+
+echo "== headed checkpoint compaction =="
+compact_dir="$tmp/compact"
+compact_repo="$tmp/$(printf '%0108d' 0)/compact-repo"
+compact_doc="$HANDOVER_DIR/ACME-9-N77-worker.md"
+compact_cfg="$tmp/compact-cfg"
+compact_sid=8c330cbc-0476-4f41-9913-b90caae905aa
+compact_tr="$compact_cfg/projects/project/$compact_sid.jsonl"
+printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline"
+printf '4242 (claude) S 1 4242 4242 1 4242\n' > "$tmp/proc/4242/stat"
+mkdir -m 700 "$compact_dir"
+mkdir -p "$(dirname "$compact_tr")" "$(dirname "$compact_repo")"
+printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+git init -q -b worker "$compact_repo"
+compact_git() { git -C "$compact_repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.email=t@t -c user.name=t "$@"; }
+compact_git commit -q --allow-empty -m base
+compact_git update-ref refs/remotes/origin/main HEAD
+compact_head="$(compact_git rev-parse HEAD)"
+request() {
+    jq -cn --arg d "$compact_doc" --arg h "$compact_head" --arg s "$compact_sid" \
+        --argjson at "${1:-$(date +%s)}" --arg branch "${2:-worker}" \
+        '{doc:$d,head:$h,session:$s,written_at:$at,branch:$branch,boundary:-1}' > "$compact_dir/request.json"
+    printf '## Results\n\n## Chief Rulings\n- 10:11 LIVE — CHECKPOINT %s clean\n\n## Token and console\nTOKEN_SHOULD_STAY_IN_DOC\n' "$compact_head" > "$compact_doc"
+}
+compact_run() {
+    CLAUDE_CONFIG_DIR="$compact_cfg" BUS_N="${BUS_N:-0}" run 1 0 --compact-dir "$compact_dir" \
+        --compact-doc "$compact_doc" --compact-worktree "$compact_repo"
+}
+compact_sent() {
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] &&
+        [ "$(tail -n 1 "$QLOG")" = "$SEND "$'\r' ] &&
+        grep -qF "$SEND /compact " "$QLOG" && grep -qF "$compact_head" "$QLOG" &&
+        ! grep -q 'TOKEN_SHOULD_STAY_IN_DOC' "$QLOG"
+}
+for reason in off expired moved-head wrong-branch foreign-session dirty hidden-untracked draft dialog menu boundary malformed unknown subagent grammar cap; do
+    request
+    original_doc="$compact_doc"
+    case "$reason" in
+        off) touch "$HANDOVER_DIR/.context-defaults-off" ;;
+        expired) request "$(( $(date +%s) - 3601 ))" ;;
+        moved-head)
+            compact_git commit -q --allow-empty -m moved
+            compact_git update-ref refs/remotes/origin/main HEAD ;;
+        wrong-branch) request "$(date +%s)" other ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' 9c330cbc-0476-4f41-9913-b90caae905aa > "$tmp/proc/4242/cmdline" ;;
+        dirty|hidden-untracked)
+            if [ "$reason" = hidden-untracked ]; then compact_git config --local status.showUntrackedFiles no; fi
+            compact_git update-ref refs/remotes/origin/worker HEAD
+            compact_git config --local branch.worker.remote origin
+            compact_git config --local branch.worker.merge refs/heads/worker
+            compact_git config --local remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+            sed 's/ clean$/ pushed/' "$compact_doc" > "$tmp/pushed-doc"
+            cp "$tmp/pushed-doc" "$compact_doc"
+            touch "$compact_repo/untracked" ;;
+        boundary) printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr" ;;
+        malformed) printf 'invalid\n' > "$compact_dir/request.json" ;;
+        unknown) printf '%s\n' '{"type":"user","version":"2.1.333"}' > "$compact_tr" ;;
+        subagent)
+            mkdir -p "${compact_tr%.jsonl}/subagents"
+            printf '%s\n' '{"toolUseId":"toolu_1","requestShape":"background","agentType":"general-purpose"}' > "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+        grammar)
+            compact_doc="$HANDOVER_DIR/"'ACME-9-N77-unsafe$.md'
+            request ;;
+        cap)
+            compact_doc="$HANDOVER_DIR/ACME-9-N77-$(printf '%0170d' 0).md"
+            long_branch="long-$(printf '%0134d' 0)"
+            compact_git branch -m "$long_branch"
+            request "$(date +%s)" "$long_branch" ;;
+    esac
+    case "$reason" in
+        draft) QSCREEN="$tmp/draft-screen" compact_run ;;
+        dialog) QSCREEN="$FIX/screen-permission.txt" compact_run ;;
+        menu) QSCREEN="$FIX/screen-trust.txt" compact_run ;;
+        *) compact_run ;;
+    esac
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "$reason blocks checkpoint typing" || fail "$reason checkpoint send"
+    case "$reason" in
+        expired|moved-head|wrong-branch|boundary|malformed)
+            [ ! -e "$compact_dir/request.json" ] && pass "$reason request is dropped" || fail "$reason request stayed" ;;
+    esac
+    case "$reason" in
+        moved-head) compact_head="$(compact_git rev-parse HEAD)" ;;
+        cap) compact_git branch -m worker ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline" ;;
+        subagent) rm -f "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+    esac
+    compact_doc="$original_doc"
+    rm -f "$HANDOVER_DIR/.context-defaults-off" "$compact_repo/untracked"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+    case "$reason" in dirty|hidden-untracked) cp "$tmp/pushed-doc" "$compact_doc" ;; esac
+    compact_run
+    compact_sent && pass "$reason control sends exactly one instructed compact" || fail "$reason control did not send"
+    if [ "$reason" = hidden-untracked ]; then compact_git config --local --unset status.showUntrackedFiles; fi
+    compact_git commit -q --allow-empty -m "$reason"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+done
+request
+compact_run
+compact_sent && pass "second sha in the same launch can send" || fail "second sha did not send"
+request
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a restarted waker never retypes a claimed sha" || fail "restarted waker replayed"
+
+new_compact_head() {
+    compact_git commit -q --allow-empty -m "$1"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+}
+for failure in wide-runtime lock; do
+    new_compact_head "$failure"
+    case "$failure" in
+        wide-runtime)
+            chmod 755 "$compact_dir"
+            diagnostic='checkpoint runtime directory refused'
+            ;;
+        lock)
+            rm -f -- "$compact_dir/lock"
+            mkdir "$compact_dir/lock"
+            diagnostic='checkpoint lock failed'
+            ;;
+    esac
+    BUS_N=1 compact_run
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+        ! grep -qF "$SEND /compact " "$QLOG" &&
+        pass "$failure: ordinary mail wakes while compaction stays off" || fail "$failure: ordinary mail wake was lost"
+    grep -qF "$diagnostic" "$QLOG.err" &&
+        pass "$failure: the checkpoint refusal is logged" || fail "$failure: missing checkpoint diagnostic"
+    case "$failure" in
+        wide-runtime) chmod 700 "$compact_dir" ;;
+        lock) rmdir "$compact_dir/lock" ;;
+    esac
+    compact_run
+    compact_sent && pass "$failure control sends after correcting only the bad state" || fail "$failure control did not send"
+done
+
+new_compact_head spaced-doc
+original_doc="$compact_doc"
+compact_doc="$HANDOVER_DIR/ACME-9-N77-with space.md"
+request
+compact_run
+compact_sent && grep -qF "$compact_doc" "$QLOG" &&
+    pass "spaced handover doc reaches the terminal" || fail "spaced handover doc did not reach the terminal"
+compact_doc="$original_doc"
+
+new_compact_head near-expiry
+request "$(( $(date +%s) - 3540 ))"
+compact_run
+compact_sent && pass "fresh request near expiry can send" || fail "near-expiry request did not send"
+request "$(( $(date +%s) - 3601 ))"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+    pass "sent request wakes after the original request expires" || fail "sent request lost its post-boundary wake at original expiry"
+
+new_compact_head expired-sent
+compact_run
+compact_sent && pass "sent expiry control can dispatch" || fail "sent expiry control did not dispatch"
+printf '%s\n' "$(( $(date +%s) - 3601 ))" > "$compact_dir/claim.$compact_head/sent"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && [ ! -e "$compact_dir/request.json" ] &&
+    pass "stale sent claim is no longer tracked" || fail "stale sent claim still triggers a wake"
+
+new_compact_head ambiguous
+QFAIL_COMPACT=1 compact_run
+[ "$RUN_RC" -eq 1 ] && [ "$(wc -l < "$QLOG")" -eq 1 ] && pass "failed send attempts only the line" || fail "failed send shape"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "failed send is not retried" || fail "failed send retried"
+
+for task in absent bash monitor; do
+    new_compact_head "$task"
+    case "$task" in
+        bash) printf '%s\n' '{"type":"user","toolUseResult":{"backgroundTaskId":"job1"}}' >> "$compact_tr" ;;
+        monitor) printf '%s\n' '{"type":"user","toolUseResult":{"taskId":"monitor1"}}' >> "$compact_tr" ;;
+    esac
+    compact_run
+    compact_sent && pass "$task background control permits compact" || fail "$task background control did not compact"
+    printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+    compact_run
+    if [ "$task" = absent ]; then
+        [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+            pass "after the boundary, absent task gets one fixed wake" || fail "missing post-boundary wake"
+    else
+        [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+            pass "after the boundary, live $task supplies its own wake" || fail "extra wake with live $task"
+    fi
+    compact_run
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+        pass "$task wake decision survives a restart" || fail "$task wake decision replayed"
+done
+
+grep -vE '^[[:space:]]*(#|$)' "$REPO/scripts/ci/ci-trust-paths.txt" > "$tmp/trust-patterns"
+grep -Eq -f "$tmp/trust-patterns" <<< 'scripts/handover/bus-idle-waker.sh' &&
+    pass "the matcher covers the checkpoint typing sink" || fail "the checkpoint typing sink is outside the trust matcher"
 
 echo "bus-idle-waker: $failures failure(s)"
 exit "$failures"

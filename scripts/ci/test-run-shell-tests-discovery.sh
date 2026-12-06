@@ -53,40 +53,7 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Each case builds its own minimal sandbox inline (only the suites that case
-# needs), so the fixtures stay local to the assertion that reads them.
-# --------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------
-# Case 18 — SKIP_LIST verdicts are invariant under the scan root
-#
-# SKIP_LIST entries used to be matched against the SCAN-ROOT-RELATIVE path, so
-# every directory-qualified entry went inert the moment the scan root moved
-# into its own directory: a scoped `scripts/handover` run discovered the suite
-# as "test-arm-resume.sh", matched nothing, and RAN a suite the ledger says can
-# never run here. Measured live on 2026-08-30: that scoped run
-# hit CAP EXCEEDED at 604s and red-washed the worker's scoped evidence, while the
-# full-scan ledger claimed the suite never runs. Both observations were true —
-# which is the bug.
-#
-# 18b is the regression proper: it FAILS on the pre-fix runner. 18a is its
-# full-scan twin, so the pair asserts PARITY (byte-identical [SKIP] lines)
-# rather than merely "it skips somewhere". 18c/18d/18e are the controls that
-# keep that parity from being vacuous — a matcher that skipped everything, or
-# one that matched on a bare substring, would satisfy 18a+18b on its own.
-#
-# The fixture deliberately names a REAL production SKIP_LIST entry
-# ("handover/test-arm-resume.sh"): SKIP_LIST has no env seam, so naming one of
-# its entries is the only way to exercise the production table — exactly what
-# Case 11 does for the slow-suite table.
-# --------------------------------------------------------------------------
-echo "== Case 18 (HIMMEL-2260): SKIP_LIST parity across scan roots =="
-# Templated mktemp, not a bare `mktemp -d`: BSD/macOS mktemp requires a
-# template. The failure capture is not ceremony here — an unguarded failure
-# leaves $sb18 EMPTY, and every path below then resolves to "/scripts/..."
-# at the filesystem root. The body is guarded rather than re-indented, so
-# the diff stays readable; the closing `fi` is tagged at the case end.
+echo "== Case 18: SKIP_LIST parity across scan roots =="
 sb18=$(mktemp -d "${TMPDIR:-/tmp}/cr-2260-skiplist.XXXXXX") || {
   fail "2260/18: could not create the Case 18 sandbox (mktemp -d failed)"
   sb18=""
@@ -94,30 +61,21 @@ sb18=$(mktemp -d "${TMPDIR:-/tmp}/cr-2260-skiplist.XXXXXX") || {
 if [ -n "$sb18" ]; then
 mkdir -p "$sb18/scripts/handover" "$sb18/scripts/xhandover" "$sb18/scripts/nested"
 
-# Matches the production SKIP_LIST entry "handover/test-arm-resume.sh".
 cat > "$sb18/scripts/handover/test-arm-resume.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-skiplisted"
 exit 0
 EOF
-# Control 1: same directory, NOT listed -> must RUN under every scan root.
 cat > "$sb18/scripts/handover/test-2260-control.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-control"
 exit 0
 EOF
-# Control 2 (boundary): "xhandover/" contains the entry's "handover/" as a
-# substring but not as a path component, so a sloppy substring matcher would
-# skip this suite and a "/"-boundary matcher must run it.
 cat > "$sb18/scripts/xhandover/test-arm-resume.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-boundary"
 exit 0
 EOF
-# Control 3 (basename collision, codex-1): shares its BASENAME with the
-# SKIP_LIST entry scripts/test-plugin-test.sh but lives one directory deeper. It
-# must RUN — an entry is matched by its whole repo-relative path, never by
-# basename, or a listed suite silently drags unrelated namesakes down with it.
 cat > "$sb18/scripts/nested/test-plugin-test.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-namesake"
@@ -125,11 +83,6 @@ exit 0
 EOF
 chmod +x "$sb18/scripts/handover"/*.sh "$sb18/scripts/xhandover"/*.sh "$sb18/scripts/nested"/*.sh
 
-# probe18 <scan-root> — runs the runner over that root and republishes the
-# sentinels as ran18_{skiplisted,control,boundary} alongside out18/rc18.
-# `env -u SUITE_TIER_MODE` for the same reason Case 11 does it: an inherited
-# fast/extended mode would filter this sandbox's fixtures on a different axis
-# than the one under test.
 probe18() {
   rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary" "$sb18/ran-namesake"
   out18=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$1" 2>&1); rc18=$?
@@ -141,7 +94,6 @@ probe18() {
   return 0
 }
 
-# 18a — full scan (the shape SKIP_LIST was written for).
 echo "== Case 18a: full scan skips the listed suite =="
 probe18 "$sb18/scripts"
 out18a=$out18; rc18a=$rc18; skipline18a=$skipline18
@@ -167,7 +119,6 @@ else
   fail "2260/18a: controls did not run (control=$ran18_control boundary=$ran18_boundary); output: $out18a"
 fi
 
-# 18b — the regression: the SAME entry under a scoped root. Pre-fix, this ran.
 echo "== Case 18b: scoped scan skips the same suite identically (the regression) =="
 probe18 "$sb18/scripts/handover"
 out18b=$out18; rc18b=$rc18; skipline18b=$skipline18
@@ -194,7 +145,6 @@ else
   fail "2260/18b: the unlisted control did not run under the scoped root; output: $out18b"
 fi
 
-# 18c — boundary control under the scoped root that CONTAINS the near-miss.
 echo "== Case 18c: a path-component near-miss is not skipped =="
 probe18 "$sb18/scripts/xhandover"
 if [ "$ran18_boundary" = yes ] && [ -z "$skipline18" ]; then
@@ -203,9 +153,6 @@ else
   fail "2260/18c: the near-miss suite was skipped (ran=$ran18_boundary skipline='$skipline18'); output: $out18"
 fi
 
-# 18d — scan-root SPELLING invariance: a trailing slash is the same root.
-# Case 6 asserts this for --skip-extra; this is its SKIP_LIST twin, since the
-# two now share one matching predicate.
 echo "== Case 18d: trailing-slash scoped root gives the same verdict =="
 probe18 "$sb18/scripts/handover/"
 if [ "$ran18_skiplisted" = no ] && [ "$skipline18" = "$skipline18a" ]; then
@@ -214,9 +161,6 @@ else
   fail "2260/18d: trailing-slash root diverged (ran=$ran18_skiplisted line='$skipline18'); output: $out18"
 fi
 
-# 18e — --list agrees with execution. --list is the plan a coordinator reads
-# to decide what a scoped run will cover; a plan that disagrees with the run
-# is the same false-evidence class from a different direction.
 echo "== Case 18e: --list reports the same scoped skip =="
 out18e=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts/handover" 2>&1); rc18e=$?
 if [ "$rc18e" -eq 0 ] \
@@ -227,24 +171,6 @@ else
   fail "2260/18e: --list plan disagrees (rc=$rc18e); output: $out18e"
 fi
 
-# 18h — a scan root reached through a SYMLINK gives the same verdict (the CR
-# round-2 finding). A symlinked root makes `find` report the suite WITHOUT the
-# "scripts/" component the entry carries, so an entry matched against the
-# spelling the caller typed would miss and the listed suite would RUN. The
-# runner resolves the scan root once (scan_resolved) precisely so the verdict
-# cannot depend on which name reaches the same directory.
-#
-# Symlink creation is not universally available (unprivileged Windows), so this
-# case SKIPS ITSELF loudly rather than failing where it cannot be exercised — a
-# host that cannot make the link cannot exhibit the bug either.
-#
-# The guard tests -L, NOT -d, and that distinction is the whole case: MSYS `ln
-# -s` without winsymlinks silently COPIES the directory instead of linking it,
-# and a -d guard accepts that copy. The copy is a genuinely different path, so
-# the runner correctly RUNS the suite there — which then reads as this case
-# failing when nothing is wrong. (Observed exactly that on the first run of
-# this case.) Only a real symlink reaches the same directory under a second
-# name, which is the condition under test.
 echo "== Case 18h: a symlinked scan root gives the same verdict =="
 ln -s "$sb18/scripts/handover" "$sb18/link-handover" 2>/dev/null || true
 if [ -L "$sb18/link-handover" ]; then
@@ -260,25 +186,11 @@ if [ -L "$sb18/link-handover" ]; then
     fail "2260/18h: the unlisted control did not run under the symlinked root; output: $out18"
   fi
 else
-  # Drop a non-symlink stand-in (the MSYS copy case) so it cannot be discovered
-  # as a stray fixture by any later scan of this sandbox.
   [ -e "$sb18/link-handover" ] && rm -rf "$sb18/link-handover"
   echo "  SKIP  2260/18h: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
-# 18k — the symlinked root must be DISCOVERED in the first
-# place, which is a strictly earlier failure than the [SKIP]-verdict parity
-# 18h checks. GNU `find "$scan" ... -print` reports a symlinked scan root as
-# the link itself and does NOT descend into it (unlike `find -H`/`-L`), so
-# discovery over $sb18/link-handover returns EMPTY pre-fix and the runner
-# dies at its own "no test suites discovered under scan root" guard (exit 1)
-# before any SKIP_LIST logic runs at all. 18h's assertions would already
-# catch that collapse indirectly (the control's sentinel goes missing too),
-# but only as a side effect of a check aimed at something else; this case
-# names the discovery failure directly, reusing the same $sb18/link-handover
-# fixture and probe18 helper 18h already set up (no symlink is re-created —
-# if 18h could not make a real one, neither can this).
-echo "== Case 18k: a symlinked scan root discovers and runs its suites (HIMMEL-2508) =="
+echo "== Case 18k: a symlinked scan root discovers and runs its suites =="
 if [ -L "$sb18/link-handover" ]; then
   probe18 "$sb18/link-handover"
   if [ "$rc18" -eq 0 ]; then
@@ -300,21 +212,10 @@ else
   echo "  SKIP  2508/18k: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
-# 18l — --list must plan the symlinked root the same way it
-# plans the physical one. --list runs the identical discovery `find` a real
-# run does, so pre-fix it fails the same way (empty plan, exit 1) — a
-# coordinator that plans with --list and then executes would see two
-# different lies about the same scan root rather than one. This compares
-# against 18e's plan (over $sb18/scripts/handover) with each output's own
-# scan-root prefix stripped, so the assertion is genuine parity — the same
-# two suites, [SKIP]/[RUN] preserved — not merely "the link path appeared
-# somewhere in the output".
-echo "== Case 18l: --list over a symlinked scan root plans the same suites as the physical root (HIMMEL-2508) =="
+echo "== Case 18l: --list over a symlinked scan root plans the same suites as the physical root =="
 if [ -L "$sb18/link-handover" ]; then
   out18l=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/link-handover" 2>&1); rc18l=$?
   # shellcheck disable=SC2001  # ${var//pattern/} can't take $sb18's own "/"s
-  # as literal pattern text without per-slash backslash-escaping the
-  # expansion; sed reads more plainly here than that would.
   plan18e=$(sed "s#$sb18/scripts/handover/##g" <<< "$out18e" | grep -E '^\[(SKIP|RUN )\]')
   # shellcheck disable=SC2001  # see above
   plan18l=$(sed "s#$sb18/link-handover/##g" <<< "$out18l" | grep -E '^\[(SKIP|RUN )\]')
@@ -333,33 +234,7 @@ else
   echo "  SKIP  2508/18l: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
-# 18m — negative pin: `-H` dereferences the scan-root ARGUMENT
-# only; a symlink encountered further down the tree during the walk must
-# still NOT be followed. Without this row, nothing here distinguishes the
-# narrow `-H` this fix shipped from a `-L`, which would also fix the reported
-# bug but additionally follow every symlink `find` walks past -- letting the
-# runner descend into arbitrary link targets and re-run suites through a
-# second path. This plants the symlink one level BELOW a physical,
-# non-symlinked scan root, alongside a real (non-symlinked) sibling suite in
-# the same directory that must still be discovered -- so the row cannot pass
-# vacuously by discovering nothing at all. This is a no-regression PIN, not a
-# red-first case: plain pre-fix `find` never follows symlinks either, so this
-# assertion holds on both the pre-fix and the fixed runner.
-#
-# Both halves below are already guarded against vacuity in their own right --
-# the full-scan half requires rc=0 AND the positive control to have executed
-# before its negative assertion counts, and the --list half requires rc=0 AND
-# the plan to name the positive control before the absence of the linked suite
-# counts. What NEITHER of them did was EXECUTE the `-H` vs
-# `-L` claim this comment makes: nothing here ever ran a `-L` runner, so the
-# comment was the only evidence that the pin can tell the two apart. 18m-R
-# below closes that: it builds a scratch `-L` mutant of the runner and asserts,
-# through the RED-control contract, that the very same fixture DOES follow the
-# interior symlink under `-L`. A literal migration of the two halves above to
-# the contract helper would be wrong -- the helper FAILS an assert whose
-# observed value equals the correct one, and a no-regression pin's observed
-# value is by construction the correct one; a mutation control needs a mutant.
-echo "== Case 18m: a symlink INSIDE the tree is not followed -- -H is not -L (HIMMEL-2508) =="
+echo "== Case 18m: a symlink INSIDE the tree is not followed -- -H is not -L =="
 mkdir -p "$sb18/scripts/inner" "$sb18/link-target"
 cat > "$sb18/scripts/inner/test-2508-real.sh" <<EOF
 #!/usr/bin/env bash
@@ -391,11 +266,6 @@ if [ -L "$sb18/scripts/inner/linked-suite" ]; then
   else
     fail "2508/18m: the interior-symlink suite ran -- discovery followed a symlink below the scan root; output: $out18m"
   fi
-  # This is a negative assertion (absence of the linked suite from the plan),
-  # which a failed or degenerate --list run would satisfy for free -- an
-  # empty plan also lacks 'test-2508-linked.sh'. Require the run to exit 0
-  # AND name the positive control (test-2508-real.sh) before the absence of
-  # the linked suite is allowed to count as anything.
   out18m_list=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts" 2>&1); rc18m_list=$?
   if [ "$rc18m_list" -ne 0 ]; then
     fail "2508/18m: --list exited $rc18m_list -- a failed plan proves nothing about what it omits; output: $out18m_list"
@@ -407,19 +277,6 @@ if [ -L "$sb18/scripts/inner/linked-suite" ]; then
     fail "2508/18m: --list named the interior-symlinked suite; output: $out18m_list"
   fi
 
-  # 18m-R — the RED control that makes 18m's `-H` vs `-L` claim
-  # EXECUTABLE. 18m asserts the interior-symlinked suite is not discovered;
-  # only this row shows that assertion can tell `-H` from `-L` at all. Build a
-  # scratch copy of the runner with `-H` swapped for `-L` (the
-  # mutant NEVER lives in the real tree, and no trap here consumes a repointed
-  # path — the scratch root is pinned once and removed explicitly below), run
-  # the SAME fixture through it, and require the predicted wrong value.
-  #
-  # The mutant is laid out as <scratch>/scripts/ci/run-shell-tests.sh with
-  # scripts/lib alongside it, because the runner resolves REPO_ROOT from
-  # ${BASH_SOURCE[0]}/../.. and sources proc-tree.sh / git-test-env.sh from
-  # there; a bare mktemp copy would die at that source line and register as
-  # the contract's `crashed` mode rather than exercising the mutation.
   mut18r_root=$(mktemp -d "${TMPDIR:-/tmp}/rst-18m-red.XXXXXX") || mut18r_root=""
   if [ -z "$mut18r_root" ]; then
     fail "2508/18m-R: mktemp failed -- could not build the -L mutant scratch root"
@@ -428,13 +285,7 @@ if [ -L "$sb18/scripts/inner/linked-suite" ]; then
     mkdir -p "$mut18r_root/scripts/ci"
     ln -s "$mut18r_repo/scripts/lib" "$mut18r_root/scripts/lib" 2>/dev/null || true
     mut18r="$mut18r_root/scripts/ci/run-shell-tests.sh"
-    # The mutation anchor, matched LITERALLY (awk index(), not a regex): the
-    # discovery `find` invocation in scripts/ci/run-shell-tests.sh. This
-    # couples 18m-R to that line — if the runner's find invocation is
-    # respelled, the guard below fails LOUDLY with the observed counts rather
-    # than silently producing an unmutated copy that "proves" the pin.
     # shellcheck disable=SC2016  # literal source text of the runner, not an
-    # expansion to perform here.
     mut18r_old='find -H "$scan"'
     # shellcheck disable=SC2016  # see above
     mut18r_new='find -L "$scan"'
@@ -483,11 +334,6 @@ else
 fi
 rm -rf "$sb18/scripts/inner" "$sb18/link-target"
 
-# 18g — basename over-reach (the codex-1 panel finding on this PR). The entry
-# is scripts/test-plugin-test.sh; a namesake one directory deeper must still RUN.
-# Without this, a boundary-anchored suffix match on an UNDER-qualified entry
-# would skip every nested suite sharing the basename — the same false-evidence
-# class as the bug this ticket fixes, pointing the other way.
 echo "== Case 18g: a same-basename suite in another directory is not skipped =="
 probe18 "$sb18/scripts"
 if [ "$ran18_namesake" = yes ]; then
@@ -496,12 +342,6 @@ else
   fail "2260/18g: the namesake suite was skipped by the scripts/test-plugin-test.sh entry; output: $out18"
 fi
 
-# 18i — --skip-extra keeps its SCAN-ROOT-RELATIVE semantics. The
-# table matcher is suffix-tolerant on purpose; --skip-extra must NOT be, or a
-# caller who scoped a run precisely silently loses unrelated nested suites.
-# Under the full sandbox root the control's relpath is
-# "handover/test-2260-control.sh", so a bare "test-2260-control.sh" names
-# nothing at this root and must skip nothing.
 echo "== Case 18i: --skip-extra is scan-root-relative, not suffix-matched =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary" "$sb18/ran-namesake"
 out18i=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts" --skip-extra test-2260-control.sh 2>&1)
@@ -512,7 +352,6 @@ if [ "$rc18i" -eq 0 ] && [ -e "$sb18/ran-control" ] \
 else
   fail "2260/18i: --skip-extra suffix-matched a nested suite (rc=$rc18i); output: $out18i"
 fi
-# And it still matches when the relpath IS the entry (the documented use).
 rm -f "$sb18/ran-control"
 out18i2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra test-2260-control.sh 2>&1)
 if [ ! -e "$sb18/ran-control" ] && grepq "$out18i2" -F 'skipped via --skip-extra'; then
@@ -521,12 +360,6 @@ else
   fail "2260/18i: --skip-extra failed to skip its own scan-root-relative entry; output: $out18i2"
 fi
 
-# 18j — the capability table matches whole paths too. Uses
-# the SUITE_REQUIRE_TOOL env seam with a guaranteed-absent tool so the skip
-# branch is deterministic on EVERY host — the production entry's tool (pwsh)
-# exists on some hosts and not others, which would make this vacuous where it
-# is present. The entry names the top-level suite; the nested namesake must
-# still run.
 echo "== Case 18j: a capability entry does not reach a same-basename suite elsewhere =="
 mkdir -p "$sb18/scripts/nested"
 cat > "$sb18/scripts/test-cap-collide.sh" <<EOF
@@ -551,19 +384,6 @@ else
 fi
 rm -f "$sb18/scripts/test-cap-collide.sh" "$sb18/scripts/nested/test-cap-collide.sh"
 
-# 18f — glob-safety of the SHARED PREDICATE, exercised through a table that
-# actually uses it. suite_entry_matches matches entries inside `case` patterns,
-# where an UNQUOTED expansion would be glob-expanded and a '*' entry would
-# wildcard the whole corpus away — reported as a clean green run.
-#
-# Two tables look like probes and are not. --skip-extra is compared with a
-# literal `[ "$_path" = "$relneedle" ]`, and tier_lookup matches EXACTLY too, so
-# SUITE_TIER never reaches the predicate: a '*' entry in either passes no matter
-# how the predicate behaves. The tables that still call suite_entry_matches are
-# SKIP_LIST (is_skipped) and SUITE_REQUIRE_TOOL (capability_lookup). SKIP_LIST
-# has no env seam, so this goes through SUITE_REQUIRE_TOOL with a guaranteed-
-# absent tool, like 18j: if '*' expanded, EVERY suite would be capability-
-# skipped and the control suite would never run.
 echo "== Case 18f: a glob in a suite table is matched literally, not expanded =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
 out18f=$(SUITE_REQUIRE_TOOL='*  himmel-absent-tool-2260  # glob probe' \
@@ -576,8 +396,6 @@ else
   fail "2260/18f: a '*' table entry behaved as a wildcard through suite_entry_matches (rc=$rc18f); output: $out18f"
 fi
 
-# 18f2 — the same literalness for --skip-extra, which now has its OWN exact
-# comparison. Separate assertion because it exercises separate code.
 echo "== Case 18f2: a glob in --skip-extra is matched literally =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
 out18f2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra '*' 2>&1)
@@ -591,46 +409,12 @@ else
 fi
 
 rm -rf "$sb18"
-fi   # end: Case 18 sandbox guard
+fi
 
 
-# --------------------------------------------------------------------------
-# Case 21 — a run that measured its own environment, not the tests.
-# Two independent signatures, each with its own control:
-#
-#   21a  the scan root is DELETED mid-run  -> ABORTED, exit 3, no Summary at
-#        all and no --pr post. This is the filed incident: merge-on-green
-#        pruned the worktree a full-tree after-report was executing inside, so
-#        every remaining `bash "$suite"` exited 127 and the run rendered
-#        PASS 6 / SKIP 19 / FAIL 422. Only `gh` failing for the same reason
-#        kept that artifact off a merged, green PR.
-#   21b  >=90% of the suites that RAN at rc=127, over a floor of 10 such
-#        failures            -> CONTAMINATED, exit 4, no post.
-#        The second, independent signature: it does not depend on the root
-#        still being missing when the run ends, so it also covers a root that
-#        was replaced, or a PATH/mount that collapsed mid-run.
-#   21c  five suites, ALL rc=127 -> ratio met, floor missed, so an ordinary
-#        red run that still posts. Without the floor, a suite whose fixture is
-#        genuinely missing a binary would be reclassified as contamination.
-#   21d  as many failures as 21b but at ordinary rc=1 -> also an ordinary red
-#        run that still posts. This is what keeps the predicate anchored on
-#        rc=127 rather than on "a lot of red".
-#   21e  the root is REMOVED AND RECREATED at the same path -> ABORTED,
-#        exit 3, "replaced" not "vanished". Round-1 CR finding codex-2: an
-#        existence test passes for a different checkout sitting at the same
-#        pathname, which is what `git worktree add` leaves behind.
-#   21f  12 rc=127 failures alongside 30 passes -> an ordinary red run that
-#        still posts. Round-1 CR finding codex-1: measured against FAILURES
-#        this is 100% and would be suppressed, silencing a real regression;
-#        measured against the whole run it is 28% and is reported.
-#
-# Every sub-case drives the SAME GH_CMD stub Case 19 uses, because "did not
-# post" is the assertion that matters — printing a wrong tally locally is a
-# nuisance, publishing one to a merged PR is the bug.
-# --------------------------------------------------------------------------
 echo "== Case 21: vanished scan root / rc=127 contamination =="
 
-mk_gh21() {  # mk_gh21 <stub-path> <log-path>
+mk_gh21() {
   cat > "$1" <<GHEOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$2"
@@ -639,15 +423,6 @@ GHEOF
   chmod +x "$1"
 }
 
-# --- 21a: scan root deleted mid-run ---------------------------------------
-# The deletion is REAL, not simulated: the first suite the runner executes
-# removes the scan root out from under it, which is precisely what
-# `git worktree remove` did in the incident. The sandbox is a fresh
-# `mktemp -d` and nothing else — never a worktree, never a checkout.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21a=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21a.XXXXXX")
 if [ -z "$sb21a" ] || [ ! -d "$sb21a" ]; then
   fail "21a: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -658,10 +433,6 @@ gh21a_log="$sb21a.gh.log"
 mk_gh21 "$gh21a" "$gh21a_log"
 rm -f "$gh21a_log"
 
-# Sorted first, so it runs before the suites it strands. It pins the SHAPE of
-# the path it is about to delete before deleting anything (a
-# control must never aim a recursive delete at a variable it merely trusts),
-# and steps out of the tree first so its own cwd is not the thing it removes.
 cat > "$sb21a/test-01-nuke.sh" <<NUKEEOF
 #!/usr/bin/env bash
 set -uo pipefail
@@ -696,8 +467,6 @@ if grepq "$out21a" -F 'ABORTED: scan root vanished'; then
 else
   fail "21a: expected 'ABORTED: scan root vanished'; output: $out21a"
 fi
-# The whole point: no tally is rendered at all, so there is nothing for a
-# reader (or base-status.sh) to mistake for a test result.
 if grepq "$out21a" -F '== Summary =='; then
   fail "21a: a Summary was rendered for a run whose tree had vanished; output: $out21a"
 else
@@ -708,8 +477,6 @@ if [ -s "$gh21a_log" ]; then
 else
   pass "21a: --pr 2517 given, but nothing was posted"
 fi
-# Proves the sub-case exercised what it claims: the root really is gone, so
-# the abort above is the runner detecting a real deletion, not a stat quirk.
 if [ -d "$sb21a" ]; then
   fail "21a: the nuke suite did not actually remove the scan root — the case tested nothing"
 else
@@ -717,14 +484,6 @@ else
 fi
 rm -f "$gh21a" "$gh21a_log"
 
-# --- 21b: rc=127 storm ------------------------------------------------------
-# Twelve suites, each ending on a command that does not exist: 12/12 = 100%
-# of failures at rc=127, over the floor. The scan root is INTACT throughout,
-# so 21a's guard cannot be what fires here — this is the independent signature.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21b=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21b.XXXXXX")
 if [ -z "$sb21b" ] || [ ! -d "$sb21b" ]; then
   fail "21b: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -764,20 +523,6 @@ else
 fi
 rm -rf "$sb21b"
 
-# --- 21c: CONTROL — the same shape, below the floor -------------------------
-# The floor is the ONLY thing that may separate this from 21b, so the case has
-# to meet the ratio and miss the floor — otherwise it proves nothing about
-# either (round-3 CR finding codex-1: an earlier shape put a passing suite
-# alongside three failures, which misses the 90%-of-`ran` ratio too, so removing
-# the floor entirely would not have turned it red). Five suites, all rc=127:
-# 5/5 = 100% clears the ratio, and 5 rc=127 failures sits under the floor of 10. It
-# must stay an ordinary red run and must still post — without the floor, every
-# small run with one missing-binary fixture would be called contaminated and go
-# unreported.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21c.XXXXXX")
 if [ -z "$sb21c" ] || [ ! -d "$sb21c" ]; then
   fail "21c: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -805,11 +550,6 @@ if [ "$rc21c" -eq 1 ] && ! grepq "$out21c" -F 'CONTAMINATED'; then
 else
   fail "21c: expected exit 1 with no CONTAMINATED, got $rc21c; output: $out21c"
 fi
-# Proves the control really produced the shape it claims: FIVE suites ran and
-# every one of them exited 127, so the ratio half is genuinely satisfied and the
-# floor is the only thing holding CONTAMINATED back. A control whose suites
-# failed some other way, or which missed the ratio too, would pass this case
-# while testing nothing about the floor.
 if grepq "$out21c" -F ' FAIL: 5' && grepq "$out21c" -F ' PASS: 0' && grepq "$out21c" -F '(rc=127'; then
   pass "21c: the control really produced 5 rc=127 failures and nothing else"
 else
@@ -822,13 +562,6 @@ else
 fi
 rm -rf "$sb21c"
 
-# --- 21d: CONTROL — as much red as 21b, but at rc=1 -------------------------
-# Twelve failures, over the floor, none of them rc=127. This is what a genuine
-# mass regression looks like, and it must still be reported and posted.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21d=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21d.XXXXXX")
 if [ -z "$sb21d" ] || [ ! -d "$sb21d" ]; then
   fail "21d: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -868,17 +601,6 @@ else
 fi
 rm -rf "$sb21d"
 
-# --- 21e: the scan root is REPLACED, not merely removed ---------------------
-# Round-1 CR finding codex-2: an existence test passes for a tree that was
-# pruned and RECREATED at the same pathname — which is precisely what
-# `git worktree add` does, and what merge-on-green's own gutted-tree recovery
-# recipe tells an operator to run. The run would then publish, against the head
-# it started with, a tally measured across two different checkouts. The guard
-# pins the root's inode at start, so identity is what it re-checks.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21e=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21e.XXXXXX")
 if [ -z "$sb21e" ] || [ ! -d "$sb21e" ]; then
   fail "21e: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -889,7 +611,6 @@ gh21e_log="$sb21e.gh.log"
 mk_gh21 "$gh21e" "$gh21e_log"
 rm -f "$gh21e_log"
 
-# Same shape-pin discipline as 21a before any recursive delete.
 cat > "$sb21e/test-01-swap.sh" <<SWAPEOF
 #!/usr/bin/env bash
 set -uo pipefail
@@ -927,10 +648,6 @@ if [ -s "$gh21e_log" ]; then
 else
   pass "21e: --pr 2517 given, but nothing was posted"
 fi
-# The control's own precondition: a directory really is present at the path, so
-# the abort above came from the IDENTITY check and not from the existence test
-# 21a already covers. Without this the case would pass just as well if the swap
-# suite had merely deleted the tree.
 if [ -d "$sb21e" ]; then
   pass "21e: a directory really does exist at the path (the existence test would have passed)"
 else
@@ -939,17 +656,6 @@ fi
 rm -rf "$sb21e"
 rm -f "$gh21e" "$gh21e_log"
 
-# --- 21f: CONTROL — a broad but PARTIAL rc=127 regression -------------------
-# The case round-1 CR finding codex-1 named: delete a shared helper that a dozen
-# suites call, and 12 of 12 FAILURES are rc=127 while the rest of the run is
-# fine. Measured against failures that reads as contamination and the report is
-# withheld from the PR — silencing a real, diff-caused regression, the exact
-# loss the report exists to prevent. Measured against the whole run (12 of 42,
-# 28%) it is what it is: an ordinary red run that must still be posted.
-# A failed mktemp leaves the variable EMPTY, and every path below is built
-# on it — the fixtures would then be written to, and deleted from, the
-# filesystem root (round-2 CR finding codex-3). Capture the failure here,
-# where it is one line, rather than discovering it as a stray '/test-*.sh'.
 sb21f=$(mktemp -d "${TMPDIR:-/tmp}/rst-case21f.XXXXXX")
 if [ -z "$sb21f" ] || [ ! -d "$sb21f" ]; then
   fail "21f: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
@@ -986,9 +692,6 @@ if [ "$rc21f" -eq 1 ] && ! grepq "$out21f" -F 'CONTAMINATED'; then
 else
   fail "21f: expected exit 1 with no CONTAMINATED, got $rc21f; output: $out21f"
 fi
-# Proves the control produced the shape codex-1 described — 12 failures, ALL of
-# them rc=127, i.e. 100% of the failure set. Over the old failure-based
-# denominator this is exactly the input that fired.
 if grepq "$out21f" -F ' FAIL: 12' && grepq "$out21f" -F ' PASS: 30'; then
   pass "21f: the control really produced 12 rc=127 failures alongside 30 passes"
 else
@@ -1001,13 +704,7 @@ else
 fi
 rm -rf "$sb21f"
 
-# --------------------------------------------------------------------------
-# Case 26 — FAIL_LOG_DIR/.run-complete completion sentinel.
-# Written when the suite loop runs to its end (pass or fail), never when the
-# runner is killed mid-loop, so a partial log set is distinguishable from a
-# complete one.
-# --------------------------------------------------------------------------
-echo "== Case 26: FAIL_LOG_DIR completion sentinel (HIMMEL-3906) =="
+echo "== Case 26: FAIL_LOG_DIR completion sentinel =="
 sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
 mkdir -p "$sb26/scripts"
@@ -1020,17 +717,15 @@ if [ -f "$sb26/logs/.run-complete" ] && [ -f "$sb26/logs/test-a-red.sh.log" ]; t
 else
   fail "26a: expected .run-complete + the red suite's log; ls: $(ls -A "$sb26/logs" 2>&1)"
 fi
-# a run with no failures still leaves the sentinel (dir created for it)
 rm -rf "$sb26/logs"; rm -f "$sb26/scripts/test-a-red.sh"
 FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
 if [ -f "$sb26/logs/.run-complete" ]; then pass "26b: an all-green run still writes .run-complete"
 else fail "26b: no sentinel after an all-green run"; fi
-# killed mid-loop: the 2nd suite SIGKILLs the runner (exec keeps the pid); a stale sentinel must not survive
 printf '#!/usr/bin/env bash\nexit 1\n' > "$sb26/scripts/test-a-red.sh"
 # shellcheck disable=SC2016 # the suite body must expand $RST_PIDFILE itself, not this shell
 printf '#!/usr/bin/env bash\nkill -9 "$(cat "$RST_PIDFILE")"\nsleep 5\n' > "$sb26/scripts/test-b-green.sh"
 chmod +x "$sb26/scripts/test-a-red.sh" "$sb26/scripts/test-b-green.sh"
-mkdir -p "$sb26/logs"; : > "$sb26/logs/.run-complete"  # stale sentinel left by the previous (complete) run
+mkdir -p "$sb26/logs"; : > "$sb26/logs/.run-complete"
 # shellcheck disable=SC2016 # the inner bash -c expands $$ and its own args
 RST_PIDFILE="$sb26/pid" FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE \
   bash -c 'echo $$ > "$RST_PIDFILE"; exec bash "$0" "$1"' "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
@@ -1039,8 +734,6 @@ if [ ! -e "$sb26/logs/.run-complete" ] && [ -f "$sb26/logs/test-a-red.sh.log" ];
 else
   fail "26c: expected partial logs without the sentinel; ls: $(ls -A "$sb26/logs" 2>&1)"
 fi
-# nested runner inheriting the outer FAIL_LOG_DIR (the shard runs the runner's own self-tests):
-# its normal completion must not vouch for the outer run, which is then killed mid-loop
 rm -rf "$sb26/logs" "$sb26/inner"; mkdir -p "$sb26/inner"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/inner/test-inner.sh"; chmod +x "$sb26/inner/test-inner.sh"
 # shellcheck disable=SC2016 # the suite body must expand these itself, not this shell
@@ -1049,14 +742,11 @@ chmod +x "$sb26/scripts/test-a-red.sh"
 # shellcheck disable=SC2016 # the inner bash -c expands $$ and its own args
 RST_PIDFILE="$sb26/pid" RST_RUNNER="$RUNNER" RST_INNER="$sb26/inner" RST_MARK="$sb26/inner-done" FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE \
   bash -c 'echo $$ > "$RST_PIDFILE"; exec bash "$0" "$1"' "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
-# the marker proves the nested runner really ran to a clean exit, so the absent sentinel is not vacuous
 if [ ! -e "$sb26/logs/.run-complete" ] && [ -e "$sb26/inner-done" ]; then
   pass "26d: a nested runner sharing FAIL_LOG_DIR does not write the outer run's sentinel"
 else
   fail "26d: nested runner wrote .run-complete under a killed outer run; ls: $(ls -A "$sb26/logs" 2>&1)"
 fi
-# run budget expires mid-loop: the remaining suites are skipped (never ran), so the loop
-# ends normally but the run is NOT complete and must not write the sentinel
 rm -rf "$sb26/logs"
 printf '#!/usr/bin/env bash\nsleep 2\nexit 1\n' > "$sb26/scripts/test-a-red.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/scripts/test-b-green.sh"

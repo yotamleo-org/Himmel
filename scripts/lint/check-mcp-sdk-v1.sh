@@ -37,7 +37,6 @@ found=0
 V1='@modelcontextprotocol/sdk'
 VENDOR_X=(':!*/.obsidian/plugins/*' ':!.obsidian/plugins/*')
 
-# scan <label> <git-grep-args...> -- <pathspec...>: print each hit, count it.
 scan() {
     local label="$1"; shift
     local out rc=0
@@ -53,12 +52,10 @@ scan "v1 dependency" "\"$V1\"[[:space:]]*:" -- '*package.json' "${VENDOR_X[@]}"
 scan "v1 lock entry" "$V1" -- '*package-lock.json' '*npm-shrinkwrap.json' '*bun.lock' '*yarn.lock' '*pnpm-lock.yaml' "${VENDOR_X[@]}"
 scan "v1 import" "(from|import|require)[[:space:]]*[(]?[[:space:]]*['\"]${V1}['\"/]" \
     -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.mts' '*.cts' "${VENDOR_X[@]}"
-# A specifier alone on its own line: the multiline require(\n'...')/import(\n'...') form.
 scan "v1 import" "^[[:space:]]*['\"]${V1}(/[^'\"]*)?['\"][[:space:]]*[,);]*[[:space:]]*(//.*|/[*].*)?$" \
     -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.mts' '*.cts' "${VENDOR_X[@]}"
 scan "vendored bundle embeds v1 SDK" "node_modules/${V1}[/@]" -- '*/.obsidian/plugins/*' '.obsidian/plugins/*'
 
-# Vendored bundles on the v2 packages: report, never certify.
 notes="$(git -C "$ROOT" grep -lIE 'node_modules/@modelcontextprotocol/(server|core|node|client)[/@]' -- '*/.obsidian/plugins/*' '.obsidian/plugins/*' 2>/dev/null)"
 if [ -n "$notes" ]; then
     printf '%s\n' "$notes" | while IFS= read -r f; do

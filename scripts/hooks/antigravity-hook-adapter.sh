@@ -16,6 +16,7 @@ for _v in $(compgen -e); do
 done
 unset _v
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 emit_deny() {
     local r="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -403,6 +404,15 @@ run_post_markers() {
 
 case "$HOOK_EVENT" in
     Stop)
+        # shellcheck disable=SC2016
+        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "Stop",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // "")
+            }')" || exit 0
+        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
         exit 0
         ;;
     SessionStart)
@@ -539,17 +549,18 @@ SCOPE_GUARD_READY=0 SCOPE_GUARD_FILES="" SCOPE_GUARD_DIRS=""
 scope_guard_paths() {
     [ "$SCOPE_GUARD_READY" = 1 ] && return 0
     SCOPE_GUARD_READY=1
-    local nl=$'\n' h="${HOME:-}" d="" c="" n="" f="" p="" top="" dirs=""
+    local nl=$'\n' h="${HOME:-}" d="" canonical="" c="" n="" f="" p="" top="" dirs=""
     [ -n "$h" ] && dirs="$h/.config/claude-codex$nl$h/.config/claude-glm$nl"
     [ -n "${CLAUDE_GLM_CONFIG_DIR:-}" ] && dirs="$dirs$CLAUDE_GLM_CONFIG_DIR$nl"
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        for c in "${d%/}" "$(canon_path "$d")"; do
+        if canonical="$(canon_path "$d")"; then canonical="${canonical:-/}"; fi
+        for c in "${d%/}" "$canonical"; do
             [ -n "$c" ] || continue
             SCOPE_GUARD_DIRS="$SCOPE_GUARD_DIRS$c$nl"
             for n in phi-roots egress-denylist; do
-                SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$c/$n$nl"
-                f="$(canon_path "$c/$n")" && SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$f$nl"
+                SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES${c%/}/$n$nl"
+                f="$(canon_path "${c%/}/$n")" && SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES${f:-/}$nl"
             done
             for top in "${h%/}" "$HOME_REAL"; do
                 [ -n "$top" ] || continue
@@ -570,15 +581,16 @@ check_self_protect_scope() {
     for cand in "$real_lc" "$full_lc"; do
         case "${cand##*/}" in
             .salus|.salus-profile)
-                emit_deny "antigravity-hook-adapter: self-protect denies modifying a salus scope marker ($real; use read_file to inspect)"
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a salus scope marker (${real:-$full}; use read_file to inspect)"
                 ;;
         esac
     done
     scope_guard_paths
-    for cand in "$real_lc" "$full_lc"; do
+    for cand in "${real_lc:-/}" "$full_lc"; do
+        [ -n "$cand" ] || continue
         case "$SCOPE_GUARD_FILES$SCOPE_GUARD_DIRS" in
             *"$nl$cand$nl"*)
-                emit_deny "antigravity-hook-adapter: self-protect denies modifying a PHI root list or its directory ($real; use read_file to inspect)"
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a PHI root list or its directory (${real:-$full}; use read_file to inspect)"
                 ;;
         esac
     done
@@ -640,27 +652,26 @@ check_self_protect_cmd() {
             ;;
     esac
 
-    local mentions_protected=0
+    local protected_ref=""
     case "$c" in
-        *.agents*|*.gemini*)
-            mentions_protected=1
-            ;;
+        *.agents*) protected_ref='.agents' ;;
+        *.gemini*) protected_ref='.gemini' ;;
         *userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
                 stripped="${c//"$art_lc"/__artifact_dir__}"
                 case "$stripped" in
-                    *userdata/providers/antigravity*) mentions_protected=1 ;;
+                    *userdata/providers/antigravity*) protected_ref='userdata/providers/antigravity' ;;
                 esac
             else
-                mentions_protected=1
+                protected_ref='userdata/providers/antigravity'
             fi
             ;;
     esac
 
-    if [ "$mentions_protected" -eq 1 ]; then
-        emit_deny "antigravity-hook-adapter: self-protect denies run_command referencing .agents/**, ~/.gemini/config, or T3 Antigravity home (use read_file to inspect)"
+    if [ -n "$protected_ref" ]; then
+        emit_deny "antigravity-hook-adapter: self-protect denies run_command referencing $protected_ref (use read_file to inspect)"
     fi
 
     local toks tk
@@ -682,9 +693,10 @@ check_self_protect_cmd() {
 }
 
 build_claude_payload() {
-    local mapped_tool="$1" mode="$2"
+    local mapped_tool="$1" mode="$2" cinst="antigravity"
+    [ -z "${SESSION_PROFILE:-}" ] || cinst="antigravity_$SESSION_PROFILE"
     # shellcheck disable=SC2016
-    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" '
+    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" --arg ci "$cinst" '
         input as $in
         | ($in.toolCall.args // {}) as $a
         | (if $mode == "bash" then {command: ($a.CommandLine // "")}
@@ -698,6 +710,9 @@ build_claude_payload() {
             tool_name: $mt,
             tool_input: $ti,
             cwd: ($in.cwd // ""),
+            caller_model: ($in.modelName // ""),
+            caller_harness: "antigravity",
+            caller_instance: $ci,
             workspace_paths: (if $in | has("workspacePaths") then $in.workspacePaths else [] end),
             transcript_path: ($in.transcriptPath // "")
           }'
@@ -782,6 +797,11 @@ run_mcp_gate() {
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
     if [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
+        case "$tool" in
+            t3_thread_launch|create_threads|delegate_task)
+                chain+=(guard-t3-route.sh)
+                ;;
+        esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
     fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
@@ -813,9 +833,14 @@ case "$RAW_TOOL" in
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
+        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
+            PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             guard-identical-denied-retry.sh \
             guard-merge-compound.sh \
+            check-cr-marker-on-pr-create.sh \
+            block-fork-sync-pr.sh \
             block-jira-compound-write.sh \
             block-tail-pipe-on-gates.sh \
             block-antigravity-read-fence.sh \
@@ -894,14 +919,22 @@ case "$RAW_TOOL" in
     invoke_subagent)
         # shellcheck disable=SC2016
         SUB_META="$(printf '%s' "$INPUT" | jq -r '
-            .toolCall.args as $a
+            (.modelName // "" | ascii_downcase) as $cm
+            | .toolCall.args as $a
             | if ($a | type) != "object" then error("shape") else . end
             | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
             | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
-            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w) SUB_CALLER=\($cm)"
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
-        SUB_TYPE="" SUB_WS=""
+        SUB_TYPE="" SUB_WS="" SUB_CALLER=""
         eval "$SUB_META"
+        case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
+            leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
+                emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
+                ;;
+        esac
+        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
+        run_chain_with_payload gate "$PAYLOAD" guard-t3-route.sh
         [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
         if [ "$SUB_WS" = branch ]; then
             case "$AGENT_CWD" in
@@ -929,7 +962,6 @@ case "$RAW_TOOL" in
                 emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
                 ;;
         esac
-        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
         run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
         exit 0
         ;;

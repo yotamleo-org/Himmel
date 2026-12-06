@@ -129,10 +129,6 @@ describe('schema_version', () => {
 
 describe('chmodSync warning', () => {
   it('writeCache does not throw when chmodSync fails (best-effort contract)', () => {
-    // The chmodSync warn-on-fail path is exercised via the implementation
-    // contract: writeCache must not throw even if chmod fails. Forcing
-    // chmodSync to fail in a unit test is flaky; this observational
-    // assertion pins the contract.
     expect(() => writeCache(dir, { cwd: dir, owner: 'a', name: 'b' })).not.toThrow();
   });
 });

@@ -151,6 +151,27 @@ cache, a marketplace install does not).
 A PR open across this change that edits a plugin must bump it; a sibling's bump on an
 unrelated plugin is no reason to merge main.
 
+**Interaction with main (shadow).** A PR green alone can break the main it merges into.
+`chief-kit/current-base-interaction.sh classify <pr> <head>` reads the PR against the
+current base and prints one class: `NONE`, `DISJOINT`, `INTERACTION`, `CONFLICT` or
+`UNKNOWN`. An edge is a shared path, a one-hop explicit reference from a code file (an
+executable, import, `source` or path-qualified reference; comments and loose stems do not
+count), or a tree-invariant row hit that `scripts/ci/interaction-x3-exclusions.txt` does
+not exclude. The machine computes a floor of suites from those edges. A judge can add a
+suite with an `interaction-add: <suite path>` line and can never remove one.
+`prove` (chief-only) runs the floor on a scratch combined tree through the anchor's
+`home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
+record. A floor of more than 10 suites, or an estimated 120 seconds from
+`scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
+(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
+and re-running its checks, which loses no recall because the classification stays
+`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+`scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
+audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
+prints the next command. In shadow nothing refuses a merge. The merge paths
+(`merge-on-green.sh`, `dependabot-go.sh`, `pr-merge.sh`, `go-gate.sh`) do not call the
+gate yet; wiring them, and flipping the constant to enforce, are separate later changes.
+
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.
 Measured 10-24: 8 of the last 40 merged PRs merged main in, and open-to-merge had a
@@ -172,3 +193,34 @@ main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.
+
+## Shadow aggregate gates
+
+Two checks report beside the 19 required contexts and are not required yet.
+
+- `ci-gate` is the last job of `ci.yml`. It needs every required `ci.yml` job and
+  runs whatever they did. It is green when each required job succeeded and no
+  optional job (`plan`, `ci-quick`, the two sentinels, `plugin-version-bump`)
+  failed, was cancelled or is missing from its needs.
+- `pr-policy-gate` is the one job of `pr-policy.yml`: PR title lint, code-owner
+  review and the live-base plugin version bump, on every pull_request type and on
+  review events. No step is gated on the event, so a review-event run cannot report
+  green past a red pull_request run. Every checker runs from the base tip, never the
+  PR checkout, and the title is read live.
+
+`scripts/ci/test-ci-gate.sh` holds both: a `ci.yml` job that is neither gated by
+`ci-gate` nor excluded fails it, and so does a legacy required context that
+`ci-gate` or `pr-policy-gate` does not cover.
+
+Ruleset 17745842 still requires the legacy contexts, and the `fail-fast-*` twins and
+`ci-quick` sentinels stay until it changes. Operator step: after 20 pull requests
+where both gates agreed with every legacy context, require only `ci-gate` and
+`pr-policy-gate`. Neither gate arms auto-merge or replaces the exact-head GO.
+
+## Measuring the ship loop
+
+`python3 -I scripts/ci/ship-loop-measure.py --window <from>..<to> --prs <ranges> --tsv <file>`
+reads merged PRs through read-only `gh` and reports, per PR, the NO-GO round trips, the
+time from a NO-GO to the next green and the CI minutes. Run it before and after a change
+to the ship loop to show the gain on real PRs; `--bundle <dir>` replays saved data
+without calling `gh`.

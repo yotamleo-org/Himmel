@@ -23,7 +23,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 ledger_path() {
     if [ -n "${LAUNCH_GUEST_COST_LEDGER:-}" ]; then printf '%s\n' "$LAUNCH_GUEST_COST_LEDGER"; return 0; fi
-    # handover_root reads only the live env; feed it the .env HANDOVER_DIR first
     # shellcheck disable=SC1091
     if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
     # shellcheck source=scripts/lib/handover-path.sh
@@ -46,8 +45,6 @@ LEDGER="$(ledger_path)" || exit 1
 [ -r "$LEDGER" ] || { echo "vm-cost: no ledger at $LEDGER" >&2; exit 1; }
 
 if [ "$MODE" = today ]; then
-    # one space-free line, one entry per account: <account>:<usd>usd[?]/<n>runs, the ? marking a
-    # total that leaves out a row whose cost could not be read; no output when no row is from today (UTC)
     jq -R 'fromjson? | select(type == "object")' "$LEDGER" \
         | jq -rs --arg today "$(date -u +%Y-%m-%d)" '
             def usd2: (. * 100 | round) as $c

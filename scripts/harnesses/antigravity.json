@@ -28,5 +28,5 @@
   ],
   "egress_provider": "google-antigravity",
   "lane": "antigravity-t3",
-  "quota_source": "pending"
+  "quota_source": "agy-usage"
 }

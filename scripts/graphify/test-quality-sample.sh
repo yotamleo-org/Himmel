@@ -28,11 +28,10 @@ REAL_QMD="$(command -v qmd)"
 
 WS="$(mktemp -d "${TMPDIR:-/tmp}/test-quality-sample.XXXXXX")" || exit 1
 trap 'rm -rf "$WS"' EXIT
-unset GRAPHIFY_OUT  # ast-update.sh honours it; every graph build must land under $C/graphify-out
+unset GRAPHIFY_OUT
 C="$WS/corpus" BIN="$WS/bin"
 mkdir -p "$C" "$BIN"
 
-# --- the sample: 36 graphify scripts (the known-query target among them) + 14 docs
 { git -C "$REPO" ls-files scripts/graphify | grep -E '\.(sh|py)$' | head -36
   git -C "$REPO" ls-files docs/internals | grep '\.md$' | head -14; } > "$WS/list"
 while IFS= read -r f; do
@@ -50,7 +49,6 @@ printf '\nSample marker: %s\n' "$MARK" >> "$DOC"
 nodes() { python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["nodes"]))' "$C/graphify-out/graph.json"; }
 edges() { python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["links"]))' "$C/graphify-out/graph.json"; }
 isnum() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
-# ge90 <now> <baseline>: now >= 0.9 x baseline, integer-exact; a non-numeric count is false
 ge90() { isnum "${1:-}" && isnum "${2:-}" && [ $(( $1 * 10 )) -ge $(( $2 * 9 )) ]; }
 
 echo "G1: first AST build on the sample sets the baseline"
@@ -79,8 +77,6 @@ elif ge90 "$N2" "$N0"; then fail "G4 control did not trip: $N2 vs $N0"
 else pass "G4 control tripped ($N2 vs baseline $N0)"; fi
 
 echo "S1: a failed semantic chunk exits non-zero after the good chunks merge"
-# graphify shim: `extract` prints the two lines graphify printed in the 2026-10-16 batch-1 incident
-# (8 of 9 chunks died, exit 0) and writes one node per doc; every other verb is the real graphify.
 REAL_GRAPHIFY="$(command -v graphify)"
 cat > "$BIN/graphify" <<EOF
 #!/usr/bin/env bash
@@ -105,7 +101,6 @@ PY
 echo "[graphify extract] tokens: 1 in / 1 out, est. cost (~claude-cli): \$0.0000"
 EOF
 chmod +x "$BIN/graphify"
-# restore the 24 scripts dropped in G4 and rebuild so S1 starts from the full baseline
 while IFS= read -r f; do [ -f "$C/$f" ] || { mkdir -p "$C/$(dirname "$f")"; cp "$REPO/$f" "$C/$f"; }; done < "$WS/list"
 bash "$HERE/ast-update.sh" "$C" >/dev/null 2>&1; rc=$?
 N3=$(nodes)
@@ -133,7 +128,6 @@ QD="$WS/qmd" ; mkdir -p "$QD/cfg/qmd" "$QD/cache"
 export INDEX_PATH="$QD/index.sqlite" QMD_INDEX_PATH="$QD/index.sqlite" QMD_REFRESH_STAMP="$QD/refresh-stamp" \
   XDG_CONFIG_HOME="$QD/cfg" XDG_CACHE_HOME="$QD/cache" QMD_CONFIG_DIR="$QD/cfg/qmd" QMD_TIMEOUT_SECS=60
 unset QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL
-# qmd shim: update/search/status/collection run the real qmd; embed and cleanup are stubbed.
 cat > "$BIN/qmd-shim" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
@@ -171,7 +165,7 @@ echo "Q3: injected failures exit non-zero and leave no stamp"
 out=$(QS_EMBED=pending reindex); rc=$?
 [ "$rc" -eq 5 ] && pass "Q3 incomplete embed exit 5" || fail "Q3 incomplete embed exit $rc, want 5"
 [ ! -e "$QMD_REFRESH_STAMP" ] && pass "Q3 no stamp after the incomplete embed" || fail "Q3 stamp written after the incomplete embed"
-: > "$QMD_REFRESH_STAMP"  # stale stamp from an earlier run
+: > "$QMD_REFRESH_STAMP"
 out=$(QS_EMBED=fail reindex); rc=$?
 [ "$rc" -eq 4 ] && pass "Q3 embed failure exit 4" || fail "Q3 embed failure exit $rc, want 4"
 [ ! -e "$QMD_REFRESH_STAMP" ] && pass "Q3 no stamp after the embed failure" || fail "Q3 stamp written after the embed failure"

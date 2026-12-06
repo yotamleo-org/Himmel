@@ -27,18 +27,16 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/h7173.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-expect() { # <label> <want-rc> <root>
+expect() {
   bash "$LINT" "$3" >"$tmp/out" 2>&1; rc=$?
   if [ "$rc" -eq "$2" ]; then pass "$1 -> exit $2"; else fail "$1 -> expected $2 got $rc"; sed -n '1,6p' "$tmp/out"; fi
 }
-says() { # <label> <fixed string the last run must have printed>
+says() {
   if grep -qF -- "$2" "$tmp/out"; then pass "$1"; else fail "$1 (missing: $2)"; fi
 }
 
-subst() { sed "$1" "$2" > "$2.new" && mv "$2.new" "$2"; } # <sed script> <file>: edit a file in place
+subst() { sed "$1" "$2" > "$2.new" && mv "$2.new" "$2"; }
 
-# live <name>: a fresh copy of every manifest and buffer file the lint reads; sets LIVE
-# (not a subshell, so a failed copy stops the test instead of handing back an empty root).
 live() {
   local d="$tmp/$1" f
   LIVE=$d
@@ -123,7 +121,7 @@ mkdir -p "$m/tools/newpkg" && printf '{}\n' > "$m/tools/newpkg/package.json"
 expect "a new unlisted manifest is refused" 1 "$m"
 says "the new manifest is named" "tools/newpkg/package.json: no npm entry for /tools/newpkg"
 
-echo "== labels (HIMMEL-7663) =="
+echo "== labels =="
 live nolabels || { echo "live copy failed"; exit 1; }
 m=$LIVE
 subst '/^    labels: \[\]$/d' "$m/.github/dependabot.yml"

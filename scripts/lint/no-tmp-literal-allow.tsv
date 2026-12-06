@@ -20,3 +20,37 @@
 ^scripts/hooks/block-edit-live-settings\.sh$	in /tmp/\* \| /var/tmp/\*	the scratch-copy exception names the system temp dirs it still accepts
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
+^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
+^scripts/ci/suite-reasons\.tsv$	/tmp suite locks	skip-list reason text quoting the chief-kit Linux-only guard, no path is created
+^scripts/eval/fold-vs-keep/fixtures/tasks/judge\.json$		recorded judge-replay fixture prompts naming historical scratchpad paths
+^scripts/eval/fold-vs-keep/fixtures/tasks/vm-scripts/vm-6958\.sh$	/tmp/acme-6958	VM guest proof script running inside a throwaway guest VM, not on the host
+^scripts/eval/fold-vs-keep/fixtures/tasks/vm\.json$		recorded VM-replay fixture prompts naming guest VM and historical scratchpad paths
+^scripts/eval/friction/fixtures/proj3/-fx-classes/s4\.jsonl$		recorded session-transcript fixture for friction classification
+^scripts/eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl$		recorded session-transcript fixture for retrieval evaluation
+^scripts/handover/chief-kit/test-headed-arm-worker-env\.sh$	/tmp/nosig 99999999999 /tmp/worker\.log	dry-run CLI argument fixture; never writes to /tmp
+^scripts/handover/chief-kit/test-write-verdict\.sh$	--evidence-file /tmp/claude-1000/j1979/evidence\.md	command-string fixture testing write-verdict argument parsing
+^scripts/himmelctl/test/test-wizard-uninstall-converge\.sh$	bin\.sameFsEntry\('/tmp/acme-2501-a', '/tmp/acme-2501-b'\)	mocked fs.statSync unit test inputs; never touches /tmp
+^scripts/hooks/lib-test-write-fence\.sh$	mktemp -d /tmp/acme-2526-bwimc-tmpfix\.XXXXXX	deliberately places a fixture repo inside /tmp to test /tmp-primary fence rules
+^scripts/hooks/test-auto-approve-safe-bash\.sh$	/tmp/x-acme-31(31|92)-absent	non-existent lookalike path strings passed to the hook classifier
+^scripts/hooks/test-block-edit-live-settings\.sh$	open\('/tmp/claude-1000/x/scratchpad/out\.txt'	command-string fixture piped to the hook classifier
+^scripts/hooks/test-block-fork-sync-pr\.sh$	--title 'chore\(deps\): \[ACME-8282\] sync core dev from upstream'	command-string fixture piped to the hook classifier
+^scripts/hooks/test-block-jira-compound-write\.sh$	/tmp/(a\.md|c\.md|s|t)	command-string fixtures piped to the hook classifier
+^scripts/hooks/test-block-primary-git-writes\.sh$	/tmp/acme-3(407|565)-outside-cfg|git archive read into /tmp is not a write	hook classifier test strings and section heading exercising outside-repo /tmp cases
+^scripts/hooks/test-block-terminal-write-fence\.sh$	mktemp -d /tmp/acme-2526-fence-tmpmain\.XXXXXX	deliberately places a fixture repo inside /tmp to assert the /tmp root itself
+^scripts/hooks/test-block-write-into-main-checkout-forms\.sh$	/tmp/acme-4213-|/tmp archive relief excludes a primary under /tmp|/tmp symlink into the primary	hook classifier test strings and section headings exercising /tmp exemptions
+^scripts/hooks/test-block-write-into-main-checkout-wrappers\.sh$	/tmp/acme-(4329-f|9913\.bundle)	hook classifier test strings exercising wrapper and git-bundle /tmp cases
+^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
+^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
+^scripts/hooks/test-guard-pr-check-literal\.sh$	node /tmp/x/scripts/jira/dist/index\.js comment ACME-1	command-string fixture piped to the hook classifier
+^scripts/hooks/test-record-primary-baseline\.sh$	echo "== row \(codex-9\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
+^scripts/jira/src/commands/download\.test\.ts$	'--out', '/tmp/x'	mocked CLI argument test strings; never writes to /tmp
+^scripts/jira/sync-versions\.test\.mjs$	'--v1-keys', '/tmp/k\.txt'	pure parseArgs unit test string; never touches /tmp
+^scripts/lanes/bench/scorecard/fixtures/tool-usage/basic/leg-a\.jsonl$		recorded scorecard fixture transcript
+^scripts/telegram/alibaba-probe-once\.test\.ts$	expect\(override\)\.toBe\("/tmp/marker"\)	pure markerPath unit test string; never touches /tmp
+^scripts/telegram/chief-route\.test\.ts$	/launch-bypass-worker /tmp/worker\.md	lockdown route classifier test string; never touches /tmp
+^scripts/telegram/spawn-claudex\.test\.ts$	CODEX_BANK_CACHE: "/tmp/c\.json"	pure codexBankCachePath unit test strings; never touches /tmp
+^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
+^scripts/test-uninstall\.sh$	an empty /tmp/\.git	diagnostic failure message naming a common stray-git location
+^scripts/vm/lib/assert-provenance\.sh$	^INV="\$\{INV_BASE:-/tmp\}"$	runs inside the throwaway test VM guest, not on the host
+^scripts/vm/test-after-report\.sh$	/tmp/quiet-run-ar-acme-2623-	asserts the log path pattern produced inside the test VM guest
+^scripts/vm/test-inventory\.sh$	"/tmp/inv-\$L[AB]/home\.sha"	compares inventory files collected inside the test VM guest

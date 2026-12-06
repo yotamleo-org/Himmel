@@ -139,31 +139,66 @@ def swap(text, direction, prs=None):
     return rx.sub(sub, text)
 
 
-def document(verb, question, prs=None):
+def _balance_quotes(text):
+    if text.count('"') % 2 == 0:
+        return text
+    i = text.rindex('"')
+    return " ".join((text[:i] + text[i + 1:]).split())
+
+
+def _doc_to_lex_only(question):
+    lex_lines = []
+    converted = []
+    for raw in question.splitlines():
+        s = raw.lstrip()
+        low = s.lower()
+        if low.startswith("lex:"):
+            s = _balance_quotes(s)
+            if s[4:].strip():
+                lex_lines.append(s)
+        elif low.startswith(("vec:", "hyde:", "expand:")):
+            body = _balance_quotes(s.split(":", 1)[1].strip())
+            if body:
+                converted.append(f"lex: {shape_lex(body, quote_flags=True)}")
+    if lex_lines:
+        return "\n".join(lex_lines)
+    if converted:
+        return "\n".join(converted)
+    flat = _balance_quotes(" ".join(question.split()))
+    if not flat:
+        return question
+    return f"lex: {shape_lex(flat, quote_flags=True)}"
+
+
+def document(verb, question, prs=None, lex_only=False):
     """The query document for question, or question itself when it does not expand."""
     if "\n" in question or question.lstrip().lower().startswith(PREFIXES):
+        if lex_only and verb == "query":
+            return _doc_to_lex_only(question)
         return question
     if question.count('"') % 2:
-        return question
+        if not (lex_only and verb == "query") or not _balance_quotes(question):
+            return question
+        question = _balance_quotes(question)
     question = quote_dash(question)
-    if verb == "query" and NEGATION.search(question):
+    if verb == "query" and not lex_only and NEGATION.search(question):
         return question
     alts = [swap(question, d, prs) for d in ("to-new", "to-old")]
     swapped = any(a != question for a in alts)
-    if not swapped:
+    if not swapped and not lex_only:
         return question
     lines = []
-    for line in [question, *alts]:
+    for line in ([question, *alts] if swapped else [question]):
         shaped = shape_lex(line)
         if shaped not in lines:
             lines.append(shaped)
     doc = [f"lex: {line}" for line in lines]
-    if verb == "query":
+    if verb == "query" and not lex_only:
         doc.append(f"vec: {question}")
     return "\n".join(doc)
 
 
-def argv(verb, args, prs=None):
+def argv(verb, args, prs=None, lex_only=False):
     """The qmd argv with the question expanded; unchanged when nothing expands."""
     if verb not in ("query", "search"):
         return [verb, *args]
@@ -191,24 +226,34 @@ def argv(verb, args, prs=None):
     if not positional:
         return [verb, *args]
     question = " ".join(positional)
-    doc = document(verb, question, prs)
+    doc = document(verb, question, prs, lex_only=lex_only)
     if doc == question:
+        if lex_only and verb == "query" and "--no-rerank" not in flags:
+            return ["query", *flags, "--no-rerank", "--", question]
         return [verb, *args]
     if not doc.startswith("lex: "):
+        if lex_only and verb == "query" and "--no-rerank" not in flags:
+            return ["query", *flags, "--no-rerank", "--", doc]
         return [verb, *flags, "--", doc]
-    if verb == "search":
-        return ["query", *flags, "--no-rerank", "--", doc]
+    if verb == "search" or lex_only:
+        extra = [] if "--no-rerank" in flags else ["--no-rerank"]
+        return ["query", *flags, *extra, "--", doc]
     return ["query", *flags, "--", doc]
 
 
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] == "doc" and sys.argv[2] in ("query", "search"):
-        print(document(sys.argv[2], sys.argv[3]))
+    args = sys.argv[1:]
+    lex_only = False
+    if len(args) >= 2 and args[1] == "--lex-only":
+        lex_only = True
+        args = [args[0], *args[2:]]
+    if len(args) == 3 and args[0] == "doc" and args[1] in ("query", "search"):
+        print(document(args[1], args[2], lex_only=lex_only))
         return 0
-    if len(sys.argv) >= 3 and sys.argv[1] == "argv":
-        sys.stdout.write("".join(a + "\0" for a in argv(sys.argv[2], sys.argv[3:])))
+    if len(args) >= 2 and args[0] == "argv":
+        sys.stdout.write("".join(a + "\0" for a in argv(args[1], args[2:], lex_only=lex_only)))
         return 0
-    print("usage: vocab-expand.py doc query|search <question> | argv <verb> <arg>...", file=sys.stderr)
+    print("usage: vocab-expand.py doc [--lex-only] query|search <question> | argv [--lex-only] <verb> <arg>...", file=sys.stderr)
     return 2
 
 

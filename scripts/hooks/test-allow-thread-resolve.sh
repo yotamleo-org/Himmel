@@ -46,7 +46,6 @@ TID='PRRT_kwDOAbCdEf4A-b_Z9'
 TAIL="--owner yotamleo-org --repo Himmel --number 3628 --thread-id $TID --reason \"fixed abc1234\""
 GOOD="node $CLI $TAIL"
 
-# run_hook <cwd> <command> -> stdout of the hook; sets RC
 run_hook() {
     local f="$TMP/payload.json"
     jq -n --arg c "$2" --arg d "$1" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' >"$f"
@@ -74,7 +73,6 @@ expect_none() {
     fi
 }
 
-# expect_deny <name> <cwd> <command> <text the deny reason must carry>
 expect_deny() {
     local name="$1" cwd="$2" cmd="$3" want="$4"
     run_hook "$cwd" "$cmd"
@@ -88,16 +86,14 @@ expect_deny() {
     fi
 }
 
-# ---- the audited shape -------------------------------------------------------
 expect_allow 'fixed <sha> from a worktree' "$WT" "$GOOD"
 expect_allow 'fixed <sha> from the primary' "$PRIMARY" "$GOOD"
 expect_allow 'full 40-hex sha' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 1 --thread-id $TID --reason \"fixed 0123456789abcdef0123456789abcdef01234567\""
-expect_allow 'followup HIMMEL-n' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 3628 --thread-id $TID --reason \"followup HIMMEL-7196\""
+expect_allow 'followup HIMMEL-n' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 3628 --thread-id $TID --reason \"followup ACME-7196\""
 expect_allow 'rejected <text>' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 3628 --thread-id $TID --reason \"rejected not a defect, the guard is intended\""
-expect_allow 'single-quoted reason (PR 4011)' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup HIMMEL-7766'"
+expect_allow 'single-quoted reason (PR 4011)' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup ACME-7766'"
 expect_allow 'single-quoted rejected <text>' "$WT" "node $CLI --owner yotamleo-org --repo Himmel --number 3628 --thread-id $TID --reason 'rejected not a defect'"
 
-# ---- every variation falls through ------------------------------------------
 expect_none 'chained with ;' "$WT" "$GOOD; echo hi"
 expect_none 'chained with &&' "$WT" "$GOOD && echo hi"
 expect_none 'chained with ||' "$WT" "$GOOD || echo hi"
@@ -134,7 +130,7 @@ expect_deny 'branch-relative cli path (PR 4010)' "$WT" "node $REL $TAIL" "Retry 
 expect_deny 'dot-slash relative cli path' "$WT" "node ./$REL $TAIL" "Retry once with exactly: $GOOD"
 expect_deny 'CLAUDE_PROJECT_DIR cli path' "$WT" "node \$CLAUDE_PROJECT_DIR/$REL $TAIL" "Retry once with exactly: $GOOD"
 expect_deny 'braced CLAUDE_PROJECT_DIR cli path' "$WT" "node \${CLAUDE_PROJECT_DIR}/$REL $TAIL" "Retry once with exactly: $GOOD"
-expect_deny 'relative path keeps a single-quoted reason' "$WT" "node $REL --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup HIMMEL-7766'" "Retry once with exactly: node $CLI --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup HIMMEL-7766'"
+expect_deny 'relative path keeps a single-quoted reason' "$WT" "node $REL --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup ACME-7766'" "Retry once with exactly: node $CLI --owner yotamleo-org --repo Himmel --number 4011 --thread-id $TID --reason 'followup ACME-7766'"
 expect_none 'relative cli path, chained' "$WT" "node $REL $TAIL; echo hi"
 expect_none 'relative cli path, other repo' "$WT" "node $REL --owner yotamleo-org --repo Other --number 3628 --thread-id $TID --reason \"fixed abc1234\""
 expect_none 'other variable in cli path' "$WT" "node \$HOME/$REL $TAIL"
@@ -152,7 +148,6 @@ expect_none 'other node script' "$WT" "node $PRIMARY/plugins/himmel-gh/lib/threa
 expect_none 'other mutation' "$WT" "gh pr merge 3628"
 expect_none 'empty command' "$WT" ""
 
-# ---- the anchor: $HIMMEL_REPO on refs/heads/main, the CLI main's own bytes --
 HIMMEL_REPO='' expect_none 'HIMMEL_REPO unset' "$WT" "$GOOD"
 HIMMEL_REPO='' expect_none 'HIMMEL_REPO unset, relative cli path' "$WT" "node $REL $TAIL"
 HIMMEL_REPO="$WT" expect_none 'HIMMEL_REPO names a worktree' "$WT" "node $WT/$REL $TAIL"
@@ -167,7 +162,6 @@ mv "$CLI" "$CLI.real" && ln -s "$CLI.real" "$CLI" || exit 1
 expect_none 'symlinked cli' "$WT" "$GOOD"
 rm "$CLI" && mv "$CLI.real" "$CLI" || exit 1
 expect_allow 'the cli restored' "$WT" "$GOOD"
-# forged gitfile: a worktree's .git rewritten to a planted repo that carries its own cli
 WT2="$TMP/wt2"; EVIL="$TMP/evil"
 g -C "$PRIMARY" worktree add -q "$WT2" -b forged || exit 1
 g init -q "$EVIL" && mkdir -p "$EVIL/plugins/himmel-gh/lib" && echo '// planted' >"$EVIL/$REL" || exit 1
@@ -178,7 +172,6 @@ expect_none 'forged worktree gitfile, planted cli' "$WT2" "node $EVIL/$REL $TAIL
 expect_none 'forged worktree gitfile, its own cli' "$WT2" "node $WT2/$REL $TAIL"
 HOOK="$HOOK_SAVED"
 
-# ---- registered adapter repos (scripts/guardrails/himmel-adapters.json) ---
 ADAPTERS="$PRIMARY/scripts/guardrails/himmel-adapters.json"
 cp "$ADAPTERS" "$TMP/adapters.keep" || exit 1
 ATAIL() { printf '%s' "--owner $1 --repo $2 --number 1 --thread-id $TID --reason \"fixed abc1234\""; }
@@ -223,7 +216,6 @@ expect_none 'symlinked registry: no adapter allowed' "$WT" "node $CLI $(ATAIL yo
 rm "$ADAPTERS" "$ADAPTERS.real" && cp "$TMP/adapters.keep" "$ADAPTERS" || exit 1
 expect_allow 'the registry restored' "$WT" "node $CLI $(ATAIL yotamleo-org himmel-voice)"
 
-# non-Bash tool, empty and unparseable stdin: no decision, exit 0
 jq -n --arg c "$GOOD" --arg d "$WT" '{tool_name:"PowerShell",tool_input:{command:$c},cwd:$d}' >"$TMP/p2.json"
 OUT="$(bash "$HOOK" <"$TMP/p2.json" 2>/dev/null)"; RC=$?
 if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  non-Bash tool"; else echo "FAIL none:  non-Bash tool (rc=$RC out=$OUT)"; FAILED=1; fi
@@ -232,7 +224,6 @@ if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  empty stdin"; else e
 OUT="$(printf 'not json' | bash "$HOOK" 2>/dev/null)"; RC=$?
 if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  unparseable stdin"; else echo "FAIL none:  unparseable stdin (rc=$RC out=$OUT)"; FAILED=1; fi
 
-# the hook is registered: wirer inventory and the settings Bash chain both name it
 REPO="$(cd "$REAL_HOOK_DIR/../.." && pwd)"
 if grep -q "'allow-thread-resolve.sh'" "$REPO/scripts/hooks/wire-hook-bash.mjs" \
     && [ "$(grep -c 'run-hook-with-bash.js\\" --chain .*scripts/hooks/allow-thread-resolve.sh' "$REPO/.claude/settings.json")" -ge 1 ] \

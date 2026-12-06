@@ -31,8 +31,6 @@ FAILED=0
 ERR_TMP="$(mktemp "${TMPDIR:-/tmp}/cadence-deny-background.XXXXXX")"
 trap 'rm -f "$ERR_TMP"' EXIT
 
-# decide <json> → DENY if the hook exited 2 AND stderr carries the redirect
-# message; else PASS. Captures stderr to ERR_TMP (no pipe → no pipefail trap).
 decide() {
     local rc
     printf '%s' "$1" | bash "$HOOK" 2>"$ERR_TMP" >/dev/null
@@ -54,12 +52,10 @@ assert() {
     fi
 }
 
-# --- DENY: a backgrounded Bash call under the cadence profile ---
 assert "background find"          DENY "$(decide '{"tool_name":"Bash","tool_input":{"command":"find . -name x","run_in_background":true}}')"
 assert "background media fetch"   DENY "$(decide '{"tool_name":"Bash","tool_input":{"command":"curl -s http://x/y","run_in_background":true}}')"
 assert "background + extra field" DENY "$(decide '{"tool_name":"Bash","tool_input":{"command":"echo hi","run_in_background":true,"timeout":30000}}')"
 
-# --- PASS: foreground and non-applicable (the deny must not over-reach) ---
 assert "foreground find"          PASS "$(decide '{"tool_name":"Bash","tool_input":{"command":"find . -name x"}}')"
 assert "explicit false"           PASS "$(decide '{"tool_name":"Bash","tool_input":{"command":"echo hi","run_in_background":false}}')"
 assert "string true not boolean"  PASS "$(decide '{"tool_name":"Bash","tool_input":{"command":"echo hi","run_in_background":"true"}}')"

@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -40,6 +40,7 @@
 # refused (exit 2). A flag wins, else HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT
 # (effort also CLAUDE_CODE_EFFORT_LEVEL). An in-process judge call sees no model
 # env, so it passes the flags.
+# --route-id or HIMMEL_ROUTE_ID supplies the signed route_id header.
 #
 # Writes <root>/<user>/<bucket>/verdicts/<qid>/<name>.md (name defaults to
 # `judge`; <name>-<head>.md beside a NO-GO for another head), where <root>
@@ -63,6 +64,7 @@
 #     flipped: <y|n>            (with prior: y when it differs from the answer)
 #     nogo-cause: <cause>       (a NO-GO written with --cause)
 #     supersedes: <qid>/<name>:<sha256>   (one per --supersedes entry of a GO)
+#     ruling: <decision id>     (a GO naming an authority NO-GO, from --ruling)
 #
 #     CEILINGS: <header>        (a --pr verdict without --delta-noop: the
 #     <id>\t<file>\t<anchor>\t<ticket> ...   ceilings ledger rows open for the
@@ -79,6 +81,12 @@
 # hand-written exact-format file buys nothing. A GO needs a readable GO key
 # (exit 3 without one); a NO-GO without one is written unsigned: it still vetoes,
 # it buys no delta round.
+#
+# After a --pr write without --delta-noop, --lane or --repo it removes the judge's
+# pending marker for this PR, head and qid (go-gate.sh's go_judge_pending_file,
+# written by gen-judge-brief.py --dispatch-json) when the record answers it (the
+# marker's dispatched-at is not after the record's written-at, so a later
+# re-dispatch's marker stays); a failed removal only warns.
 #
 # the `pr:` line sits at a fixed place, two lines after the verdict
 # line, where go.sh --trust-reviewed reads it and refuses a verdict naming
@@ -160,24 +168,30 @@
 # A `layer-decision:` evidence line without its text|os|classifier|accept
 # keyword draws a stderr warning (review-round.sh would silently ignore it).
 #
-# `--cause <ci|outside-code|defect>` records why a NO-GO stands, as the signed header
+# `--cause <ci|outside-code|authority|defect>` records why a NO-GO stands, as the signed header
 # line `nogo-cause:`: ci when the only blocker is CI not finished or not green at that
-# head, outside-code when it lies outside the diff, defect for anything in the diff.
-# Only a ci or outside-code NO-GO can ever be superseded at its head. The asked cause is
-# lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
-# veto), for an unknown value, a class set other than exactly `other`, a `finding:`
-# line, or a same-head NO-GO this one replaces in the same file whose own cause
-# (go_nogo_cause) is not ci or outside-code. On a GO the option is ignored with a note.
+# head, outside-code when it lies outside the diff, authority when the only blocker is a
+# ruling only the operator can give (any class), defect for anything in the diff.
+# Only a ci, outside-code or authority NO-GO can ever be superseded at its head. The asked
+# cause is lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
+# veto), for an unknown value, a class set other than exactly `other` (authority is exempt), a
+# `finding:` line, or a same-head NO-GO this one replaces in the same file whose own cause
+# (go_nogo_cause) is not ci, outside-code or authority, or is authority while the asked cause
+# is ci or outside-code. On a GO the option is ignored with a note.
+# `--ruling <decision id>` (a GO with --supersedes only) is required when a named NO-GO has
+# cause authority, and is refused when none does: the id must be a recorded (not reserved)
+# row of the bucket's rulings ledger (go_ruling_held), and is signed in as `ruling: <id>`.
+# The merge gate (go_nogo_after) lifts an authority NO-GO only on that line and the ledger.
 # `--supersedes <qid>/<name>:<sha256>` (repeatable; a GO with --pr only, never with
 # --delta-noop or --bind) names a same-head NO-GO of another qid that this GO
 # replaces, as gen-judge-brief.py's `supersedes` key rendered it. Each entry must pass
 # go_supersede_entry_ok, name no go-pr- qid and not this qid, name a record that
 # go_nogo_records lists as a NO-GO for <head> on this PR, hash (go_record_sha256) to the
-# named sha and carry a ci or outside-code cause; every NO-GO of a named qid at <head>
-# must be named, and the evidence must name each qid as a whole word. Any failure exits
+# named sha and carry a ci, outside-code or authority cause; every NO-GO of a named qid
+# at <head> must be named, and the evidence must name each qid as a whole word. Any failure exits
 # 2 and writes nothing. Each entry is signed into the header as `supersedes:`. On a
 # NO-GO the option is ignored with a note and checks nothing. Evidence carrying a
-# `nogo-cause:` or `supersedes:` line exits 2.
+# `nogo-cause:`, `supersedes:` or `ruling:` line exits 2.
 #
 # Exit codes:
 #   0  written (the path on stdout)
@@ -186,7 +200,7 @@
 #      qid binding, a session listed in judge-desk/sessions, or that registry unreadable);
 #      a dsk qid; a GO with no readable GO key; a helper library that cannot load; or the
 #      root / <user>/<bucket> scope is unresolved
-#   4  refused: symlink, conflicting or unparsed verdict
+#   4  refused: symlink, conflicting or unparsed verdict, or changing the route of an existing routed GO at the same head
 #   5  write failed
 #   6  refused (--bind only): the PR's head is not the verdict's head
 #   7  refused (--bind only): the PR's head could not be read from gh
@@ -201,12 +215,11 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" = 1 ] && [ -z "${HIMMEL_CONSOLE_JUDGE_QID:-}" ]
     echo "write-verdict: refusing - a judge session with no qid binding writes no verdict; nothing written" >&2
     exit 3
 fi
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -220,7 +233,8 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0
+LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
+ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
@@ -228,6 +242,9 @@ while [ "$#" -gt 0 ]; do
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
         --effort) [ "$#" -ge 2 ] || usage; EFFORT=$2; shift 2 ;;
+        --provider) [ "$#" -ge 2 ] || usage; PROVIDER=$2; PROVIDER_SET=1; shift 2 ;;
+        --thread-id) [ "$#" -ge 2 ] || usage; THREAD_ID=$2; THREAD_ID_SET=1; shift 2 ;;
+        --route-id) [ "$#" -ge 2 ] || usage; ROUTE_ID=$2; ROUTE_SET=1; shift 2 ;;
         --bind-reviewed)
             [ "$#" -ge 2 ] || usage
             [ -n "$2" ] || { echo "write-verdict: --bind-reviewed needs the full 40-char lowercase hex sha (got an empty value)" >&2; exit 2; }
@@ -244,6 +261,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE=$2; shift 2 ;;
         --judge) [ "$#" -ge 2 ] || usage; NAME=$2; NAME_SET=1; shift 2 ;;
         --cause) [ "$#" -ge 2 ] || usage; CAUSE=$2; CAUSE_SET=1; shift 2 ;;
+        --ruling) [ "$#" -ge 2 ] || usage; RULING=$2; RULING_SET=1; shift 2 ;;
         --supersedes) [ "$#" -ge 2 ] || usage; [ -n "$2" ] || SUP_EMPTY=1; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
         *) usage ;;
     esac
@@ -266,6 +284,17 @@ if [ "$ANSWER" = NO-GO ] && [ -n "$SUPERSEDES" ]; then
     echo "write-verdict: --supersedes ignored on a NO-GO" >&2
     SUPERSEDES="" SUP_EMPTY=0
 fi
+if [ "$ANSWER" = NO-GO ] && [ "$RULING_SET" -eq 1 ]; then
+    echo "write-verdict: --ruling ignored on a NO-GO" >&2
+    RULING="" RULING_SET=0
+fi
+if [ "$RULING_SET" -eq 1 ]; then
+    case "$RULING" in ''|0*|*[!0-9]*) echo "write-verdict: --ruling needs a decision id (a decimal number, no leading zero; got '$RULING')" >&2; exit 2 ;; esac
+    if [ -z "$SUPERSEDES" ]; then
+        echo "write-verdict: --ruling needs --supersedes: it backs the NO-GO the GO replaces" >&2
+        exit 2
+    fi
+fi
 if [ -n "$SUPERSEDES" ]; then
     if [ "$SUP_EMPTY" -eq 1 ]; then
         echo "write-verdict: --supersedes needs <qid>/<name>:<sha256> (got an empty value)" >&2
@@ -285,8 +314,6 @@ if [ "$HEAD_OK" -ne 1 ] || [ "${#HEAD}" -ne 40 ]; then
     echo "write-verdict: head must be the full 40-char lowercase hex sha (got '$HEAD')" >&2
     exit 2
 fi
-# --bind-reviewed binds a NO-GO the judge ruled on a later head to
-# the last reviewed head; the delta check itself runs once the repo is known.
 if [ -n "$BIND" ]; then
     case "$BIND" in *[!0123456789abcdef]*) BIND_OK=0 ;; *) BIND_OK=1 ;; esac
     if [ "$BIND_OK" -ne 1 ] || [ "${#BIND}" -ne 40 ]; then
@@ -302,8 +329,6 @@ if [ -n "$BIND" ]; then
         exit 2
     fi
 fi
-# --delta-noop: a GO for a later head of a PR a real GO already judged, never a NO-GO,
-# an adopted repo's record or a branch-only GO; the classifier runs once the repo is known.
 if [ -n "$DNOOP" ]; then
     case "$DNOOP" in *[!0123456789abcdef]*) DNOOP_OK=0 ;; *) DNOOP_OK=1 ;; esac
     if [ "$DNOOP_OK" -ne 1 ] || [ "${#DNOOP}" -ne 40 ]; then
@@ -334,20 +359,44 @@ if [ "$THREADS_OK_SET" -eq 1 ]; then
     esac
 fi
 if [ "$PRBIND" -eq 1 ]; then
+    [ "$ROUTE_SET" -eq 0 ] || { echo "write-verdict: --bind inherits the source verdict's route id" >&2; exit 2; }
     if [ "$ANSWER" != GO ] || [ -n "$EVIDENCE" ] || [ -n "$BRANCH" ] || [ -n "$BIND" ] || [ -n "$DNOOP" ] || [ -n "$PRIOR" ] \
-            || [ -n "$RESIDUAL_OF" ] || [ -n "$MODEL" ] || [ -n "$EFFORT" ] || [ "$NAME_SET" -eq 1 ] || [ "$THREADS_OK_SET" -eq 1 ]; then
-        echo "write-verdict: --bind records a GO from an existing branch GO only: pass <qid> GO <head> --bind --pr <n> [--repo <owner/name>], with no --evidence-file, --judge, --branch, --model, --effort, --prior, --residual-of, --bind-reviewed, --delta-noop or --open-threads-ok" >&2
+            || [ -n "$RESIDUAL_OF" ] || [ -n "$MODEL" ] || [ -n "$EFFORT" ] || [ "$PROVIDER_SET" -eq 1 ] || [ "$THREAD_ID_SET" -eq 1 ] || [ "$NAME_SET" -eq 1 ] || [ "$THREADS_OK_SET" -eq 1 ]; then
+        echo "write-verdict: --bind records a GO from an existing branch GO only: pass <qid> GO <head> --bind --pr <n> [--repo <owner/name>], with no --evidence-file, --judge, --branch, --model, --effort, --provider, --thread-id, --prior, --residual-of, --bind-reviewed, --delta-noop or --open-threads-ok" >&2
         exit 2
     fi
     NAME="bind-pr$PR-$HEAD"
     [ -n "$PR" ] || { echo "write-verdict: --bind needs --pr <n>" >&2; exit 2; }
 fi
+if [ -n "$DNOOP" ]; then
+    [ "$ROUTE_ID" = none ] || { echo "write-verdict: --delta-noop has no judge run of its own" >&2; exit 2; }
+elif [ "$PRBIND" -eq 0 ] && [ "$ROUTE_SET" -eq 0 ]; then
+    ROUTE_ID=${HIMMEL_ROUTE_ID:-none}
+fi
+if [ "$ROUTE_ID" != none ] && ! [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]]; then
+    echo "write-verdict: --route-id must be 12 lowercase hexadecimal characters or none" >&2
+    exit 2
+fi
 if [ "$PRBIND" -eq 0 ]; then
 [ -n "$EVIDENCE" ] || { echo "write-verdict: --evidence-file <path> is required" >&2; exit 2; }
-# the record names the model and effort that ruled, so judge accuracy is measurable.
-# A flag wins; an in-process judge call has no model env, so it passes the flags.
 [ -n "$MODEL" ] || MODEL=${HIMMEL_VERDICT_MODEL:-}
 [ -n "$EFFORT" ] || EFFORT=${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}
+[ "$PROVIDER_SET" -eq 1 ] || PROVIDER=${HIMMEL_VERDICT_PROVIDER:-}
+[ "$THREAD_ID_SET" -eq 1 ] || THREAD_ID=${T3_THREAD_ID:-}
+if [ -n "$PROVIDER" ] || [ "$PROVIDER_SET" -eq 1 ]; then
+    case "$PROVIDER" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
+            echo "write-verdict: --provider must be 1-64 chars of [A-Za-z0-9._-] (got '$PROVIDER')" >&2; exit 2 ;;
+    esac
+    [ "${#PROVIDER}" -le 64 ] || { echo "write-verdict: --provider exceeds 64 chars" >&2; exit 2; }
+fi
+if [ -n "$THREAD_ID" ] || [ "$THREAD_ID_SET" -eq 1 ]; then
+    case "$THREAD_ID" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*)
+            echo "write-verdict: --thread-id must be 1-128 chars of [A-Za-z0-9._:-] with no '..' (got '$THREAD_ID')" >&2; exit 2 ;;
+    esac
+    [ "${#THREAD_ID}" -le 128 ] || { echo "write-verdict: --thread-id exceeds 128 chars" >&2; exit 2; }
+fi
 for wv_f in model:"$MODEL" effort:"$EFFORT"; do
     case "${wv_f#*:}" in
         ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*)
@@ -364,8 +413,6 @@ case "$PRIOR" in
     ''|GO|NO-GO) ;;
     *) echo "write-verdict: --prior must be GO or NO-GO (got '$PRIOR')" >&2; exit 2 ;;
 esac
-# the verdict names its PR, as go.sh's PR argument is spelled
-# (no leading zero), so two PRs on one head are told apart.
 case "$PR" in
     '') if [ -z "$BRANCH" ] || [ "$ANSWER" != GO ]; then
             echo "write-verdict: --pr <n> is required (only a GO may be written with --branch and no --pr, for a branch with no PR yet)" >&2; exit 2
@@ -390,8 +437,6 @@ fi
 case "$BRANCH" in
     *[!A-Za-z0-9._/-]*|*..*|/*|*/) echo "write-verdict: --branch '$BRANCH' is not a plain branch name ([A-Za-z0-9._/-], no '..')" >&2; exit 2 ;;
 esac
-# The evidence must live in this uid's Claude scratch root, reached without a
-# symlink at any step from that root down.
 SCRATCH="/tmp/claude-$(id -u)"
 _wv_lib="${BASH_SOURCE[0]%/*}/../../lib/himmel-tmp.sh"
 if [ -r "$_wv_lib" ]; then
@@ -413,20 +458,8 @@ if [ -L "$SCRATCH" ] || [ ! -d "$SCRATCH" ] || [ ! -O "$SCRATCH" ]; then
     echo "write-verdict: '$SCRATCH' is not a directory this uid owns (or is a symlink)" >&2
     exit 2
 fi
-# No other user may reach anything below the root: under a root only this uid
-# can enter, nobody else can swap a path segment between these checks and the
-# cat, however a descendant is permissioned. The mode is read with stat
-# (GNU `-c %a`, else BSD `-f %Lp`), not `ls -ld`, whose macOS `@` suffix for
-# extended attributes refused every write. A `+` after the mode
-# in `ls -ld` (an ACL that may grant others access) is still refused.
-#
-# an `ls -ld` that fails or prints nothing cannot show the root
-# free of an ACL, so it refuses like the stat branch does.
 ev_mode=$(stat -c %a "$SCRATCH" 2>/dev/null) || ev_mode=$(stat -f %Lp "$SCRATCH" 2>/dev/null) || ev_mode=""
 ev_ls=$(ls -ld "$SCRATCH" 2>/dev/null) || ev_ls=""
-# an `ls` that exits 0 with a non-mode line (garbage, a space) is
-# no better, so the first field must be a directory mode string, `d` and nine
-# permission characters, optionally followed by `+`, `.` or `@`.
 ev_modestr=${ev_ls%%[[:space:]]*}
 [[ $ev_modestr =~ ^d[-rwxsStT]{9}[+.@]?$ ]] || ev_mode=unreadable
 case "$ev_mode:$ev_modestr" in
@@ -451,15 +484,21 @@ if [ ! -f "$EVIDENCE" ] || [ ! -r "$EVIDENCE" ] || [ ! -s "$EVIDENCE" ]; then
     echo "write-verdict: evidence file '$EVIDENCE' is missing, unreadable, not a regular file or empty" >&2
     exit 2
 fi
+EVIDENCE_ORIG=$EVIDENCE
+EV_SNAP=$(mktemp "${TMPDIR:-$SCRATCH}/write-verdict-ev.XXXXXX") || { echo "write-verdict: cannot create a temp evidence snapshot" >&2; exit 5; }
+trap 'rm -f "$EV_SNAP"' EXIT
+cat "$EVIDENCE_ORIG" > "$EV_SNAP" || { echo "write-verdict: cannot snapshot evidence file '$EVIDENCE_ORIG'" >&2; exit 5; }
+if [ ! -s "$EV_SNAP" ]; then
+    echo "write-verdict: evidence file '$EVIDENCE_ORIG' is empty" >&2
+    exit 2
+fi
+EVIDENCE=$EV_SNAP
 # a record is text. A NUL or other control byte (tab, LF and CR
 # stay) would make every consumer's whole-file read refuse the record.
 if [ "$(wc -c < "$EVIDENCE")" != "$(LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' < "$EVIDENCE" | wc -c)" ]; then
     echo "write-verdict: evidence file '$EVIDENCE' holds a NUL or non-text control byte - refusing" >&2
     exit 2
 fi
-# every new NO-GO names the finding class before it can buy
-# a delta round. GO evidence need not carry a class. Keep one unambiguous
-# field; unknown labels and empty members cannot become a fresh class.
 classes=$(awk '/^class:/ { sub(/^class:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print }' "$EVIDENCE")
 if [ "$ANSWER" = NO-GO ]; then
     classes=$(awk '/^class:/ { sub(/^class:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print }' "$EVIDENCE")
@@ -470,7 +509,6 @@ if [ "$ANSWER" = NO-GO ]; then
         exit 2
     fi
 fi
-# a class set naming other must say why: exactly one non-empty class-reason line.
 classes=${classes//$'\n'/,}
 if [[ ,$classes, =~ [,[:blank:]]other[,[:blank:]] ]]; then
     cr_byte=$(printf '\r')
@@ -479,7 +517,6 @@ if [[ ,$classes, =~ [,[:blank:]]other[,[:blank:]] ]]; then
         exit 2
     fi
 fi
-# one canonical header and verdict line per record, and flipped is computed, never typed.
 if grep -Eq '^## Verdict[[:space:]]*$' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a '## Verdict' heading; the writer emits the one canonical header" >&2
     exit 2
@@ -488,8 +525,12 @@ if grep -Eq '^\*\*(GO|NO-GO)\*\*' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a bold **GO** / **NO-GO** verdict line; the writer emits the one verdict line" >&2
     exit 2
 fi
-if grep -Eq '^(model|effort):' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a model: or effort: line; pass --model / --effort and the writer records them" >&2
+if grep -Eq '^(model|effort|provider):' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a model:, effort: or provider: line; pass --model / --effort / --provider and the writer records them" >&2
+    exit 2
+fi
+if grep -Eq '^(route_id|route-session):' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a route field; pass --route-id and the writer records it" >&2
     exit 2
 fi
 if grep -Eq '^delta(-judged|-class)?:' "$EVIDENCE"; then
@@ -505,7 +546,11 @@ if grep -Eq '^(flipped|prior):' "$EVIDENCE"; then
     exit 2
 fi
 if grep -Eq '^nogo-cause:' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|defect> and the writer records it" >&2
+    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|authority|defect> and the writer records it" >&2
+    exit 2
+fi
+if grep -Eq '^ruling:' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a ruling: line; pass --ruling <decision id> and the writer checks and records it" >&2
     exit 2
 fi
 if grep -Eq '^supersedes:' "$EVIDENCE"; then
@@ -519,9 +564,6 @@ if [ "$ANSWER" = GO ]; then
         exit 2
     fi
 fi
-# every bullet under a Non-blocking / Follow-ups / Residuals heading names a
-# HIMMEL-<n> ticket or carries `no-ticket: <reason>`; an unticketed residual is
-# refused so it cannot live only as verdict prose.
 # shellcheck source=scripts/handover/chief-kit/residual-lines.sh
 . "$(dirname "$0")/residual-lines.sh"
 unfiled=$(unfiled_residual_section_lines "$EVIDENCE")
@@ -532,10 +574,6 @@ if [ -n "$unfiled" ]; then
     echo "write-verdict: file each residual (HIMMEL-<n> on the line) or mark it 'no-ticket: <reason>' - nothing was written" >&2
     exit 2
 fi
-# review-round.sh honours a layer-decision line only as
-# `layer-decision: text|os|classifier|accept <reason>`; one without the keyword
-# is silently dropped and the repeated-class stop stays. Warn at write time
-# (not refuse: a NO-GO only narrows) with the same two patterns.
 if awk '/^layer-decision:/ && (!/^layer-decision: (text|os|classifier|accept)[ \t]+[^ \t]/ || /\r$/) { bad = 1 } END { exit !bad }' "$EVIDENCE"; then
     echo "write-verdict: warning - a layer-decision line lacks a layer keyword; review-round.sh will not honour it. Write: layer-decision: text|os|classifier|accept <reason>" >&2
 fi
@@ -546,8 +584,16 @@ case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | t
         echo "write-verdict: refusing - this is a chief relay (HIMMEL_CONSOLE_RELAY is set); a relay never writes a verdict." >&2
         exit 3 ;;
 esac
-SESSION=${CLAUDE_CODE_SESSION_ID:-unknown}
-case "$SESSION" in *[!A-Za-z0-9-]*) SESSION=invalid ;; esac
+if [ "$THREAD_ID_SET" -eq 1 ] && [ -n "$THREAD_ID" ]; then
+    SESSION="t3:$THREAD_ID"
+elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+    SESSION=$CLAUDE_CODE_SESSION_ID
+    case "$SESSION" in *[!A-Za-z0-9-]*) SESSION=invalid ;; esac
+elif [ -n "$THREAD_ID" ]; then
+    SESSION="t3:$THREAD_ID"
+else
+    SESSION=unknown
+fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/go-gate.sh
@@ -557,7 +603,8 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_verdict_mac >/dev/null 2>&1 || ! declare -F go_key_file >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 \
-        || ! declare -F go_verdict_snapshot >/dev/null 2>&1; then
+        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending_file >/dev/null 2>&1 || ! declare -F go_written_at >/dev/null 2>&1; then
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
@@ -585,10 +632,6 @@ if [ -e "$DESK_REG" ] || [ -L "$DESK_REG" ]; then
         *) echo "write-verdict: refusing - $DESK_REG cannot be read, so this session may be a judge desk's; nothing written" >&2; exit 3 ;;
     esac
 fi
-# The gated checkout: HIMMEL_REPO, else the primary checkout of this script's own tree,
-# never the caller's cwd. Without --repo the reads of the repo under review (the
-# --bind-reviewed and --delta-noop delta checks, the ceiling lookup, the PR and thread
-# reads) run there, so the verdict is the same from any directory.
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh" 2>/dev/null && git_env_scrub
@@ -597,8 +640,6 @@ fi
 . "$HERE/../../lib/gate-repo-resolver.sh" || { echo "write-verdict: cannot load scripts/lib/gate-repo-resolver.sh; nothing written" >&2; exit 2; }
 GATE_DIR=$(gate_repo_dir write-verdict "; nothing written" "; nothing written") || exit 2
 origin_nwo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]'; }  # swallow-ok: no origin reads empty, which keeps the harness bucket
-# A HIMMEL_REPO whose origin is another repo than this harness's must not write into
-# this harness's bucket: refuse. An adopted repo's verdict names it with --repo.
 GATE_NWO=$(origin_nwo "$GATE_DIR")
 if [ "$VREPO_SET" -eq 0 ]; then
     HARNESS_NWO=$(origin_nwo "$ANCHOR")
@@ -608,8 +649,6 @@ if [ "$VREPO_SET" -eq 0 ]; then
         exit 2
     fi
 fi
-# The repo under review: --repo names an adopted repo, read in the caller's checkout of it;
-# else the gated checkout, by its origin.
 WV_REPO=${VREPO:-$GATE_NWO}
 WV_OWNER='{owner}' WV_NAME='{repo}'
 [ -z "$WV_REPO" ] || { WV_OWNER=${WV_REPO%%/*}; WV_NAME=${WV_REPO#*/}; }
@@ -658,24 +697,28 @@ if [ "$PRBIND" -eq 1 ]; then
     fi
     BIND_FROM=${bsrc##*/}
     BIND_SHA=$(printf '%s' "$bsnap" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1) # swallow-ok: an empty digest is refused just below
-    BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort)
+    BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort) PROVIDER=$(bind_field "$bsnap" provider)
     if [ -z "$BIND_SHA" ] || [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
         echo "write-verdict: --bind refused - the source $BIND_FROM carries no model, effort or readable bytes; nothing written" >&2
         exit 2
     fi
+    ROUTE_ID=$(go_verdict_route_id "$bsnap") || { echo "write-verdict: --bind refused - the source route id is unreadable" >&2; exit 2; }
+    if [ "$ROUTE_ID" != none ]; then
+        ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+        if [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+            :
+        elif [[ $ROUTE_SESSION =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ $ROUTE_SESSION != *..* ]]; then
+            :
+        else
+            echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
+        fi
+    fi
     bindbody=$(mktemp "${TMPDIR:-/tmp}/write-verdict-bind.XXXXXX") || { echo "write-verdict: cannot create a temp file" >&2; exit 5; }
-    trap 'rm -f "$bindbody"' EXIT
+    trap 'rm -f "$bindbody" "$EV_SNAP"' EXIT
     bound_body_after_header "$bsnap" > "$bindbody"
     EVIDENCE=$bindbody
 fi
 
-# the judged head must be a strict descendant of the reviewed head
-# whose delta is test-path-only or comment-only - review-round.sh's own rule,
-# asked through its read-only verb so the writer and the gate cannot disagree.
-# It runs in the repo under review (in_reviewed); the absolute script path
-# is never handed off to the anchor. The verdict line stays on the judged head
-# (moving it to the reviewed head would strip the judged head of its veto); the
-# reviewed head is only annotated.
 REVIEWED=""
 if [ -n "$BIND" ]; then
     if ! in_reviewed bash "$ANCHOR/scripts/cr/review-round.sh" trivial-descendant "$BIND" "$HEAD" >/dev/null 2>&1; then
@@ -685,12 +728,7 @@ if [ -n "$BIND" ]; then
     REVIEWED=$BIND
 fi
 
-# --delta-noop: the judged head must carry this qid's signed GO, and the classifier
-# must call the delta none. It runs in the repo under review (in_reviewed) and
-# only as the anchor's own copy; anything it prints but `none`, or any failure, refuses.
 if [ -n "$DNOOP" ]; then
-    # A no-op is never itself a judged head. This is checked here, not left to delta-class.sh,
-    # which reads a head recorded by a no-op through to the real judged head.
     dn_noop=0 dn_real=0
     for dn_f in "$ROOT/$SCOPE/verdicts/$QID"/*.md; do
         [ -f "$dn_f" ] || continue
@@ -760,10 +798,6 @@ for seg in "$@"; do
         mkdir "$dir" 2>/dev/null || { echo "write-verdict: cannot create '$dir'" >&2; exit 5; }
     fi
 done
-# a redirect appends -<40-hex head> to the name, so a long --judge
-# name could push <name>.md past the 255-byte filename limit and lose the
-# ruling. A name over 150 bytes is cut to 100 plus a hash of the full name, so
-# the result is deterministic and every redirect target stays well under 255.
 bound_name() {
     [ "${#NAME}" -gt 150 ] || return 0
     nb_h=$(printf '%s' "$NAME" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || cksum; } | tr -d ' ' | cut -c1-16)
@@ -772,11 +806,6 @@ bound_name() {
 bound_name
 TARGET="$dir/$NAME.md"
 
-# Hold the qid's lock across the scan and the publish: two writers racing on
-# one qid could otherwise both pass the scan, and the last mv erase a NO-GO.
-# mkdir is the portable atomic test-and-set (no flock on macOS).
-# The lock records its owner (pid=<pid> at=<UTC time>) so a stale one says
-# whose it was and whether that writer is still running.
 lockd="$dir/.write-verdict.lock"
 tmpf=""
 tries=0
@@ -799,14 +828,15 @@ until mkdir "$lockd" 2>/dev/null; do
     fi
     sleep 0.1
 done
-trap 'rm -f "$tmpf" "$bindbody" "$lockd/owner"; rmdir "$lockd" 2>/dev/null' EXIT
+trap 'rm -f "$tmpf" "$bindbody" "$EV_SNAP" "$lockd/owner"; rmdir "$lockd" 2>/dev/null' EXIT
 printf 'pid=%s at=%s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lockd/owner" 2>/dev/null || true
+if [ "$PRBIND" -eq 0 ] && [ -n "${EVIDENCE_ORIG:-}" ]; then
+    if [ -L "$EVIDENCE_ORIG" ] || [ ! -f "$EVIDENCE_ORIG" ] || ! cmp -s "$EVIDENCE_ORIG" "$EV_SNAP"; then
+        echo "write-verdict: evidence file '$EVIDENCE_ORIG' changed while acquiring the verdict lock - refusing" >&2
+        exit 2
+    fi
+fi
 
-# a NO-GO in <name>.md for another head is never replaced - the
-# PR may return to that head, where another judge's GO would then stand alone.
-# The ruling goes to <name>-<head>.md beside it instead; its header names that
-# file, as review-round.sh's judge_nogo_record requires. The check repeats on
-# the new name, so a judge itself named <name>-<head> loses no veto either.
 while [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; do
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
     old=$(tr -d '\r' < "$TARGET" 2>/dev/null | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' \
@@ -826,9 +856,9 @@ fi
 if [ "$CAUSE_SET" -eq 1 ]; then
     cause_why=""
     case "$CAUSE" in
-        ci|outside-code)
+        ci|outside-code|authority)
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-            if [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
+            if [ "$CAUSE" != authority ] && [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
                 cause_why="the class set is not exactly other"
             elif tr -d '\r' < "$EVIDENCE" | grep -q '^finding:'; then
                 cause_why="the evidence carries a finding: line"
@@ -837,11 +867,12 @@ if [ "$CAUSE_SET" -eq 1 ]; then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
                     ci|outside-code) ;;
-                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci or outside-code" ;;
+                    authority) [ "$CAUSE" = authority ] || cause_why="it replaces a same-head authority NO-GO in $TARGET, which needs an operator ruling to lift" ;;
+                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci, outside-code or authority" ;;
                 esac
             fi ;;
         defect) ;;
-        *) cause_why="not one of ci, outside-code, defect" ;;
+        *) cause_why="not one of ci, outside-code, authority, defect" ;;
     esac
     if [ -n "$cause_why" ]; then
         echo "write-verdict: --cause $CAUSE recorded as defect ($cause_why)" >&2
@@ -849,9 +880,6 @@ if [ "$CAUSE_SET" -eq 1 ]; then
     fi
 fi
 
-# Before a GO, every verdict already here must parse and none may rule NO-GO
-# on HEAD. A NO-GO skips the scan: it only narrows.
-# The parse is go_trust_verdict's, line for line.
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 for f in "$dir"/*.md; do
     [ "$ANSWER" = GO ] || break
@@ -867,6 +895,16 @@ for f in "$dir"/*.md; do
         echo "write-verdict: refusing - '$f' already rules NO-GO for head $HEAD; a GO never overrides a veto" >&2
         exit 4
     fi
+    if [ "$head" = "$HEAD" ] && [ "$f" = "$TARGET" ]; then
+        if ! go_verdict_snapshot "$f" || ! old_route=$(go_verdict_route_id "$GO_VERDICT_SNAP"); then
+            echo "write-verdict: cannot read the existing route evidence for head $HEAD" >&2
+            exit 4
+        fi
+        if [ "$old_route" != none ] && [ "$old_route" != "$ROUTE_ID" ]; then
+            echo "write-verdict: refusing to change the existing route id for head $HEAD; have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed" >&2
+            exit 4
+        fi
+    fi
 done
 
 sup_refuse() {
@@ -874,7 +912,7 @@ sup_refuse() {
     exit 2
 }
 if [ -n "$SUPERSEDES" ]; then
-    sup_vd="$ROOT/$SCOPE/verdicts" sup_named="" sup_qids=""
+    sup_vd="$ROOT/$SCOPE/verdicts" sup_named="" sup_qids="" sup_auth=0
     while IFS= read -r sup_e; do
         [ -n "$sup_e" ] || continue
         sup_q=${sup_e%%/*}; sup_rest=${sup_e#*/}; sup_n=${sup_rest%%:*}; sup_s=${sup_rest#*:}
@@ -893,12 +931,21 @@ if [ -n "$SUPERSEDES" ]; then
         sup_c=$(printf '%s' "$sup_snap" | go_nogo_cause "$SCOPE" "$sup_q" "$sup_n")
         case "$sup_c" in
             ci|outside-code) ;;
-            *) sup_refuse "$sup_f has cause $sup_c: only a ci or outside-code NO-GO can be superseded" ;;
+            authority) sup_auth=1 ;;
+            *) sup_refuse "$sup_f has cause $sup_c: only a ci, outside-code or authority NO-GO can be superseded" ;;
         esac
         sup_named="$sup_named$sup_q $sup_n"$'\n'
         sup_qids="$sup_qids$sup_q"$'\n'
         SUP_LINES="${SUP_LINES}supersedes: $sup_e"$'\n'
     done <<< "$SUPERSEDES"
+    if [ "$sup_auth" -eq 1 ]; then
+        [ "$RULING_SET" -eq 1 ] || sup_refuse "a named NO-GO has cause authority: pass --ruling <decision id> of the operator ruling that settles it"
+        go_ruling_held "$ROOT/$SCOPE/specs/decisions/rulings-in-force.jsonl" "$RULING" \
+            || sup_refuse "decision $RULING is not a recorded ruling in the rulings ledger of $ROOT/$SCOPE"
+        SUP_LINES="${SUP_LINES}ruling: $RULING"$'\n'
+    elif [ "$RULING_SET" -eq 1 ]; then
+        sup_refuse "--ruling backs an authority NO-GO and none of the named NO-GOs has that cause"
+    fi
     sup_uq=$(printf '%s' "$sup_qids" | LC_ALL=C sort -u) || sup_refuse "cannot list the named qids"
     [ -n "$sup_uq" ] || sup_refuse "no entry names a qid"
     while IFS= read -r sup_q; do
@@ -915,7 +962,6 @@ if [ -n "$SUPERSEDES" ]; then
 fi
 
 tmpf=$(mktemp "$dir/.write-verdict.XXXXXX") || { echo "write-verdict: cannot create a temp file in '$dir'" >&2; exit 5; }
-# Each write is checked: a failed header must not publish a partial verdict.
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 if ! {
     printf '# VERDICT %s - %s\n\n' "$QID" "$NAME" &&
@@ -929,6 +975,9 @@ if ! {
     { [ "$CAUSE_SET" -eq 0 ] || printf 'nogo-cause: %s\n' "$CAUSE"; } &&
     { [ -z "$SUP_LINES" ] || printf '%s' "$SUP_LINES"; } &&
     printf 'model: %s\neffort: %s\n' "$MODEL" "$EFFORT" &&
+    { [ -z "$PROVIDER" ] || printf 'provider: %s\n' "$PROVIDER"; } &&
+    printf 'route_id: %s\n' "$ROUTE_ID" &&
+    { [ -z "$ROUTE_SESSION" ] || printf 'route-session: %s\n' "$ROUTE_SESSION"; } &&
     { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
     { [ -z "$BIND_FROM" ] || printf 'bound-from: %s\nbound-source-sha256: %s\nbound-pr-head: %s\nbound-by: write-verdict --bind; no new judgement\n' "$BIND_FROM" "$BIND_SHA" "$BIND_PRHEAD"; } &&
     { [ -z "$DNOOP" ] || printf 'delta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$DNOOP"; } &&
@@ -937,19 +986,14 @@ if ! {
     { [ -z "$REVIEWED" ] || printf 'reviewed-head: %s\nbound-by: write-verdict --bind-reviewed; the delta from the reviewed head is test-path-only or comment-only\n\n' "$REVIEWED"; } &&
     { [ -z "$CEILINGS_BLOCK" ] || printf '%s\n\n' "$CEILINGS_BLOCK"; } &&
     cat "$EVIDENCE" &&
-    # the body ends in a newline, so the mac line is a line of its own.
     { [ -z "$(tail -c 1 "$EVIDENCE")" ] || printf '\n'; }
 } > "$tmpf"; then
     echo "write-verdict: writing '$TARGET' failed" >&2
     exit 5
 fi
-# sign every byte above the mac line with the GO key, bound to this
-# record's scope, qid and name; a record without a valid mac buys no round and
-# no merge trust, so a key that cannot sign refuses the write.
 if MAC=$(go_verdict_mac "$SCOPE" "$QID" "$NAME" < "$tmpf"); then
     SIGNED=1
 elif [ "$ANSWER" = NO-GO ]; then
-    # A NO-GO only narrows: written unsigned it still vetoes, it just buys no round.
     echo "write-verdict: warning - NO-GO written without a mac (no readable GO key); it vetoes but buys no delta round" >&2
     SIGNED=0
 else
@@ -968,19 +1012,34 @@ fi
 # the chief's pid) lives. only the PR's own dir (j<PR> or j<PR><a-z>, the --pr value)
 # is released; another PR's judge dir that held the evidence is left to its own verdict.
 # Best effort: the verdict is already on disk.
-jd_seg=${EVIDENCE#"$SCRATCH"/}; jd_seg=${jd_seg%%/*}
+jd_seg=${EVIDENCE_ORIG#"$SCRATCH"/}; jd_seg=${jd_seg%%/*}
 case "${PR:+$jd_seg}" in
     "j$PR"|"j$PR"[a-z])
         { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true ;;
 esac
-# --residual-of <parent>: hand each ticket the residual lines cite to `jira edit --residual-of`,
-# which owns the depth, affectsVersion and fixVersion routing so next-dispatchable.sh can hold
-# residuals back. Best effort: the verdict is already on disk, a failed stamp only warns.
+if [ -n "$THREAD_ID" ] && [ -n "$EVIDENCE_ORIG" ]; then
+    t3_rhash=$(printf '%s' "$THREAD_ID" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16) # swallow-ok: an empty hash skips best-effort .verdict-written release; the verdict is already on disk
+    t3_rpre=$(printf '%s' "$THREAD_ID" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-16)
+    t3_rpre=${t3_rpre%-}
+    [ -n "$t3_rpre" ] || t3_rpre=thread
+    if [ "${#t3_rhash}" -eq 16 ] && [ "$jd_seg" = "t3-${t3_rpre}-${t3_rhash}" ]; then
+        { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true
+    fi
+fi
+if [ -n "$PR" ] && [ -z "$DNOOP" ] && [ "$LANE" -eq 0 ] && [ -z "$VREPO" ]; then
+    jp_file=$(go_judge_pending_file "$ROOT/$SCOPE" "$PR" "$HEAD" "$QID")
+    jp_at=""
+    if [ -f "$jp_file" ] && [ -r "$jp_file" ]; then jp_at=$(sed -n 's/^dispatched-at: //p' "$jp_file"); fi
+    jp_wa=$(go_written_at "$TARGET") || jp_wa=""
+    if { [ -e "$jp_file" ] || [ -L "$jp_file" ]; } && [ ! -L "${jp_file%/*}" ] && [ -n "$jp_wa" ] \
+            && [[ $jp_at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && ! [[ $jp_at > $jp_wa ]]; then
+        rm -f "$jp_file" 2>/dev/null || echo "write-verdict: warning - could not remove the judge-pending marker $jp_file" >&2
+    fi
+fi
 if [ -n "$RESIDUAL_OF" ]; then
     if [ -n "${WV_JIRA_CMD:-}" ]; then
         wv_jira=$WV_JIRA_CMD
     else
-        # dist/ is built in the primary checkout only, which HIMMEL_REPO names
         wv_jira="node ${HIMMEL_REPO:-$_ah_d/../../..}/scripts/jira/dist/index.js"
     fi
     for wv_key in $(filed_residual_keys "$EVIDENCE"); do

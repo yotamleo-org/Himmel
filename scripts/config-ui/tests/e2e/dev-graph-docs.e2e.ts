@@ -152,8 +152,6 @@ test.describe("phone autoplay", () => {
       window.scrollTo(0, document.documentElement.scrollHeight);
     });
     await page.mouse.move(5, 5);
-    // the caption changes height from step to step, and the browser keeps what the reader sees in place by
-    // moving scrollY with it, so what must hold still is where the conditions list sits in the viewport
     const seen = () => page.evaluate(() => document.querySelector(".dg-conditions summary")!.getBoundingClientRect().top);
     const before = await seen();
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);

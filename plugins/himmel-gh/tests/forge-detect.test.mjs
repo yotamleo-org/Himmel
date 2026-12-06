@@ -76,12 +76,6 @@ describe('detectForge — safe github default', () => {
   });
 });
 
-// The forge is the origin URL's HOST (the domain or a subdomain of
-// it), never a substring of the URL. Driven by the answer table forge.sh's own
-// suite and status-report's suite read (scripts/lib/fixtures/forge-origins.tsv),
-// so this matcher is held to the same answers as forge_detect. `none` (neither
-// forge; forge_detect exits 3) is the one place the plugin diverges on purpose:
-// it defaults to github.
 const ORIGINS_TSV = fileURLToPath(new URL('../../../scripts/lib/fixtures/forge-origins.tsv', import.meta.url));
 const FORGE_SH = fileURLToPath(new URL('../../../scripts/lib/forge.sh', import.meta.url));
 const rows = readFileSync(ORIGINS_TSV, 'utf8')
@@ -92,7 +86,6 @@ const rows = readFileSync(ORIGINS_TSV, 'utf8')
     return { want, url };
   });
 
-// forge_detect's answer for `url`, or 'none' when it exits non-zero (FORGE unset).
 function shellForge(dir) {
   const env = { ...process.env };
   delete env.FORGE;
@@ -120,7 +113,6 @@ describe('detectForge — host-anchored (forge-origins.tsv)', () => {
       repo = gitRepoWithOrigin(url);
       const sh = shellForge(repo);
       expect(sh).toBe(want);
-      // `none` is the plugin's github default; any real answer must match exactly.
       expect(detectForge(repo, {})).toBe(sh === 'none' ? 'github' : sh);
     });
   }

@@ -31,15 +31,13 @@ while [ $# -gt 0 ]; do case "$1" in
 esac; done
 { [ -n "$bugs" ] && [ -f "$findings" ]; } || { echo "append-cr-bugs: need --bugs + an existing --findings file" >&2; exit 0; }
 
-slug_of(){ printf '%s' "${1%-*}"; }   # gptoss-3 -> gptoss
+slug_of(){ printf '%s' "${1%-*}"; }
 
-# avail_ok <slug> → rc 0 if the slug is marked `ok` in the availability file.
 avail_ok(){
   [ -n "$avail" ] && [ -f "$avail" ] || return 1
   awk -F'\t' -v s="$1" '$1==s && $2=="ok"{f=1} END{exit !f}' "$avail"
 }
 
-# 1) Open / reopen each current finding.
 present=""
 while IFS="$(printf '\t')" read -r fid sev sym || [ -n "$fid" ]; do
   [ -n "$fid" ] || continue
@@ -53,21 +51,17 @@ while IFS="$(printf '\t')" read -r fid sev sym || [ -n "$fid" ]; do
   fi
 done < "$findings"
 
-# 2) Resolve open bugs whose finding-id is ABSENT this run AND whose critic is available.
 [ -f "$bugs" ] || exit 0
-# Real finding-ids are ASCII <slug>-<int>; the placeholder bullet value is a
-# non-ASCII em-dash, so this ASCII class naturally excludes it (and keeps this
-# source file ASCII-only — a literal em-dash breaks shellcheck output on Windows).
 { grep -oE '^- \*\*CR finding:\*\* [A-Za-z0-9._-]+$' "$bugs" 2>/dev/null || true; } | awk '{print $NF}' | sort -u | while read -r fid; do
   [ -n "$fid" ] || continue
-  case " $present " in *" $fid "*) continue;; esac        # still present -> leave
+  case " $present " in *" $fid "*) continue;; esac
   m="$(bash "$BUG" find --bugs "$bugs" --finding-id "$fid" 2>/dev/null || true)"
   [ -n "$m" ] || continue
   bn="${m%%"$TAB"*}"; st="${m#*"$TAB"}"
   { [ "$st" = "open" ] || [ "$st" = "fixing" ]; } || continue
   if avail_ok "$(slug_of "$fid")"; then
     bash "$BUG" status --bugs "$bugs" --id "$bn" --to resolved >/dev/null 2>&1 || true
-  fi                                                       # critic unavailable → leave open (F-D)
+  fi
 done
 
 exit 0

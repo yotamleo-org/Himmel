@@ -53,7 +53,6 @@
 
 _PY_ARMOR_HAVE_GNU_TIMEOUT=""
 
-# rc 0 iff GNU coreutils timeout is available. Probed once per process.
 _py_armor_have_gnu_timeout() {
     if [ -z "$_PY_ARMOR_HAVE_GNU_TIMEOUT" ]; then
         if timeout --version 2>/dev/null | grep -qi coreutils; then
@@ -81,30 +80,14 @@ py_armor_capture() {
         echo "WARN py-armor: mktemp failed — cannot create temp file for py_armor_capture output" >&2
         return 1
     fi
-    # Buffer the interpreter's STDERR to a file too, then replay
-    # it to the caller's stderr AFTER the call returns. Otherwise a wedged
-    # python3's orphaned child keeps the caller's INHERITED stderr fd open;
-    # a caller that captures via $(... 2>&1) (a pipe) then blocks in the
-    # command substitution until the orphan exits (~30s), defeating
-    # timeout -k's bounded kill — the same orphan-holds-the-pipe hazard the
-    # stdout routing already dodges. An orphan that only ever holds
-    # regular-file fds cannot block the caller's pipe (file reads return at
-    # EOF). Best-effort: if the stderr temp file can't be created, fall back
-    # to leaving stderr on the caller's fd (the older behavior — the
-    # bounded kill is not improved in that rare case, but nothing regresses).
-    # `|| _rc=$?` keeps this errexit-safe when the caller runs set -e:
-    # the rc is captured, cleanup runs, and the function's own return
-    # status carries the failure.
     _err_file=$(mktemp -t py-armor.err.XXXXXX 2>/dev/null) || _err_file=""
     if [ -n "$_err_file" ]; then
         py_armor "$@" >"$_out_file" 2>"$_err_file" || _rc=$?
-        cat "$_err_file" >&2 2>/dev/null || true   # replay python's stderr
+        cat "$_err_file" >&2 2>/dev/null || true
         rm -f "$_err_file" 2>/dev/null || true
     else
         py_armor "$@" >"$_out_file" || _rc=$?
     fi
-    # Reading a regular file never blocks on an orphan writer (unlike a
-    # $() pipe) — cat reads to current EOF and returns.
     PY_ARMOR_OUT=$(cat "$_out_file" 2>/dev/null) || PY_ARMOR_OUT=""
     rm -f "$_out_file" 2>/dev/null || true
     return "$_rc"
@@ -112,9 +95,9 @@ py_armor_capture() {
 
 py_armor_mtime() {
     local _m=""
-    _m=$(stat -c %Y "$1" 2>/dev/null) || _m=""               # GNU
+    _m=$(stat -c %Y "$1" 2>/dev/null) || _m=""
     if [ -z "$_m" ]; then
-        _m=$(stat -f %m "$1" 2>/dev/null) || _m=""           # BSD/macOS
+        _m=$(stat -f %m "$1" 2>/dev/null) || _m=""
     fi
     if [ -z "$_m" ]; then
         if py_armor_capture -c 'import os,sys; print(int(os.path.getmtime(sys.argv[1])))' "$1" 2>/dev/null; then

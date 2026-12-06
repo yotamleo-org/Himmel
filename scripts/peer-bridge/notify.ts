@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { dirname, join } from "node:path";
 import type { Chain } from "./chain";
-import { canonicalKey } from "./config";
+import { canonicalKey, canonicalPqKey } from "./config";
 import { STATION_NAME_RE } from "./envelope";
-import { fingerprint, keyId } from "./sign";
+import { fingerprint, keyId, legacyKeyId } from "./sign";
 import { PEER_NAME_RE, SESSION_ID_RE } from "./ids";
 import { sanitize } from "./sanitize";
 import { WAKE_LABELS, type Dir, type WakeLabel } from "./threads";
@@ -21,10 +21,11 @@ export type BudgetNotify = Base & { type: "budget"; which: "wake" | "escalate"; 
 export type AlertNotify = Base & { type: "alert"; count: number };
 export const UNPAIRED_STEPS = ["their-key", "our-name", "their-name"] as const;
 export type UnpairedNotify = Base & { type: "unpaired"; missing: (typeof UNPAIRED_STEPS)[number]; key: string };
-export type PairOfferNotify = Base & { type: "pair-offer"; offer: string; station: string; key: string; exp: number };
-export type PairResultNotify = Base & { type: "pair-result"; offer: string; state: "APPROVED" | "REJECTED" | "EXPIRED" | "REFUSED"; key: string; rule?: string };
+export type PairOfferNotify = Base & { type: "pair-offer"; offer: string; station: string; key: string; pqKey?: string; exp: number };
+export type PairResultNotify = Base & { type: "pair-result"; offer: string; state: "APPROVED" | "REJECTED" | "EXPIRED" | "REFUSED"; key: string; pqKey?: string; rule?: string };
 export type PairAlertNotify = Base & { type: "pair-alert" };
-export type NotifyRec = WakeNotify | EscalateNotify | DraftNotify | ResultNotify | DailyNotify | BudgetNotify | AlertNotify | UnpairedNotify | PairOfferNotify | PairResultNotify | PairAlertNotify;
+export type GroupHintNotify = Base & { type: "group-hint" };
+export type NotifyRec = WakeNotify | EscalateNotify | DraftNotify | ResultNotify | DailyNotify | BudgetNotify | AlertNotify | UnpairedNotify | PairOfferNotify | PairResultNotify | PairAlertNotify | GroupHintNotify;
 export type Keyboard = { prefix: "peer" | "pair"; peer: string; id: string };
 
 export const notifyFile = (stateDir: string) => join(stateDir, "notify", "notify.jsonl");
@@ -120,21 +121,34 @@ export function renderNotify(rec: NotifyRec, himmelRoot: string): { text: string
       need(STATION_NAME_RE.test(rec.station), "station");
       need(canonicalKey(rec.key), "key");
       need(Number.isSafeInteger(rec.exp), "expiry");
+      if (rec.pqKey === undefined) {
+        return { text: `peer ${rec.peer} · legacy v1 pairing card from station ${rec.station} lacks an ML-DSA-44 key; re-pair with setup.ts pair ${rec.peer}` };
+      }
+      need(canonicalPqKey(rec.pqKey), "pqKey");
       return {
-        text: `peer ${rec.peer} · pairing card from station ${rec.station} · approve by ${stamp(rec.exp)}\nfingerprint: ${fingerprint(rec.key)}\nCompare all five groups with the fingerprint ${rec.peer}'s operator reads to you by call or another messenger. Approve only if every group matches.`,
+        text: `peer ${rec.peer} · pairing card from station ${rec.station} · approve by ${stamp(rec.exp)}\nfingerprint: ${fingerprint(rec.key, rec.pqKey)}\nCompare all five groups with the fingerprint ${rec.peer}'s operator reads to you by call or another messenger. Approve only if every group matches.`,
         keyboard: { prefix: "pair", peer: rec.peer, id: rec.offer },
       };
     }
     case "pair-result": {
       need(DRAFT_RE.test(rec.offer), "offer");
       need(canonicalKey(rec.key), "key");
-      const words: Record<string, string> = { APPROVED: `approved: key ${keyId(rec.key)} is trusted`, REJECTED: "rejected", EXPIRED: "expired", REFUSED: `refused (${rec.rule})` };
+      let approvedWord: string;
+      if (rec.pqKey === undefined) {
+        approvedWord = `approved (legacy v1 Ed25519-only key ${legacyKeyId(rec.key)}; re-pair required)`;
+      } else {
+        need(canonicalPqKey(rec.pqKey), "pqKey");
+        approvedWord = `approved: key ${keyId(rec.key, rec.pqKey)} is trusted`;
+      }
+      const words: Record<string, string> = { APPROVED: approvedWord, REJECTED: "rejected", EXPIRED: "expired", REFUSED: `refused (${rec.rule})` };
       need(Object.hasOwn(words, rec.state), "state");
       if (rec.state === "REFUSED") need(REASON_RE.test(rec.rule ?? ""), "rule");
       return { text: `peer ${rec.peer} · pairing offer ${rec.offer} · ${words[rec.state]}` };
     }
     case "pair-alert":
       return { text: `peer ${rec.peer} · two different keys were offered for ${rec.peer} within 30 minutes; nothing was trusted; pair at the terminal with the fingerprint their operator reads to you` };
+    case "group-hint":
+      return { text: "this group is bot-only; talk to your operator bot instead" };
     default:
       throw new Error("notify: unknown type");
   }

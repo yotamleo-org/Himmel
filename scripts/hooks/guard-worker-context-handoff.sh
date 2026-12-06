@@ -110,11 +110,6 @@ warn_allow() {
     exit 0
 }
 
-# True when $1 is ONE command: no newline, no unclosed quote, no $'…' quote,
-# no backtick or $( outside single quotes, and no & | ; < > ( ) outside any
-# quotes. Quoted
-# text stays usable (a bullet's `;`), but nothing can chain, pipe, background,
-# redirect or substitute a second command.
 is_bare_command() {
     local s=$1 n=${#1} i=0 c q=''
     case "$s" in *"
@@ -130,7 +125,6 @@ is_bare_command() {
         elif [ "$c" = '$' ] && [ "${s:$((i + 1)):1}" = '(' ]; then
             return 1
         elif [ -z "$q" ] && [ "$c" = '$' ] && [ "${s:$((i + 1)):1}" = "'" ]; then
-            # ANSI-C $'…' lets \' escape, so its end cannot be found this way.
             return 1
         elif [ "$q" = '"' ]; then
             [ "$c" = '"' ] && q=''
@@ -145,11 +139,6 @@ is_bare_command() {
     [ -z "$q" ]
 }
 
-# True when $1 (already is_bare_command) is `bash <script> ...` and <script> is,
-# as ONE parsed word, bare or "double"/'single' quoted with no $ or backslash,
-# an allowed hand-off script. A quoted word may carry spaces, so a
-# checkout path with spaces passes; a script after a path that merely ends in
-# the allowed name must sit on a path-segment boundary.
 is_handoff_script_call() {
     local re rest word
     HANDOFF_SCRIPT=""
@@ -157,7 +146,6 @@ is_handoff_script_call() {
     [[ $1 =~ $re ]] || return 1
     word="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
     rest="${BASH_REMATCH[5]}"
-    # The word ends at a space or the end: nothing glued after its closing quote.
     case "$rest" in ''|[[:space:]]*) ;; *) return 1 ;; esac
     case "$word" in
         scripts/handover/chief-kit/append-results.sh|*/scripts/handover/chief-kit/append-results.sh) ;;
@@ -169,6 +157,7 @@ is_handoff_script_call() {
         *) return 1 ;;
     esac
     HANDOFF_SCRIPT=${word##*/}
+    HANDOFF_ARGS=$rest
     return 0
 }
 
@@ -177,8 +166,6 @@ is_handoff_call() {
     HANDOFF_CALL=no
     case "$tool" in
         SendMessage|ListAgents|ToolSearch|TaskStop) HANDOFF_CALL=allow ;;
-        # The mail reads, by exact name and read-only. The idle waker keeps
-        # typing "read them now" while mail sits unread; a denied read let it do so for hours.
         mcp__himmel-bus__read|mcp__plugin_himmel-bus_himmel-bus__read|ReadNotifications|FetchInboxMessage) HANDOFF_CALL=allow ;;
         Write|Edit|MultiEdit)
             path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
@@ -186,7 +173,6 @@ is_handoff_call() {
             ;;
         Bash)
             cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
-            # A bare call only, or a second command rides the allow.
             if is_bare_command "$cmd"; then
                 if is_handoff_script_call "$cmd"; then
                     if [ "$MODE" = handoff ] && [ "$HANDOFF_SCRIPT" = append-results.sh ]; then
@@ -195,13 +181,8 @@ is_handoff_call() {
                     else
                         HANDOFF_CALL=allow
                     fi
-                # WIP add/commit/push, and the status/rev-parse reads a
-                # checkpoint needs, so the hand-off leaves nothing uncommitted.
                 elif grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(add|commit|push|status|rev-parse)([[:space:]]|$)' <<< "$cmd"; then
                     HANDOFF_CALL=allow
-                # Back to the worktree: one bare cd, nothing chained after it. The
-                # operand is a literal path: bare, "double" or 'single' quoted;
-                # a $ or backslash in it (a variable target) is refused.
                 elif grep -qE "^[[:space:]]*cd([[:space:]]+([^][:space:];&|<>\$\"'\\\\]+|\"[^\"\$\\\\]*\"|'[^']*'))?[[:space:]]*\$" <<< "$cmd"; then
                     HANDOFF_CALL=allow
                 elif [ "$MODE" = handoff ]; then
@@ -232,9 +213,7 @@ find_doc() {
     started_iso=${first%%	*}
     first_text=${first#*	}
     doc=$(printf '%s' "$first_text" | grep -oE '/[^[:space:]"'"'"'`]+\.md' | head -n 1)
-    if [ -z "$doc" ] || [ ! -f "$doc" ]; then
-        # the launcher's `load <doc> and continue` names a doc whose
-        # path may carry spaces, which the space-free match above truncates.
+    if [ -z "$doc" ] || [ ! -f "$doc" ] || [ ! -r "$doc" ]; then
         spaced=$(printf '%s' "$first_text" | sed -nE 's/^load (\/.*\.md) and continue.*$/\1/p' | head -n 1)
         [ -z "$spaced" ] || doc=$spaced
     fi
@@ -335,22 +314,119 @@ EOF
     esac
 }
 
+request_checkpoint_compact() {
+    local dir="${HIMMEL_WORKER_COMPACT_DIR:-}" command sid args sha state re
+    local branch current now
+    local transcript wd doc first first_text started_iso spaced
+    [ "$MODE" = compact ] && [ "$GATE" = 1 ] || return 0
+    [ -n "$dir" ] || return 0
+    . "$HERE/../lib/context-defaults.sh" || return 0
+    context_compact_dir_ok "$dir" || return 0
+    command="$(jq -er 'select(.tool_name == "Bash" and .tool_response.interrupted != true) | .tool_input.command | strings' <<< "$input")" || return 0
+    is_bare_command "$command" && is_handoff_script_call "$command" &&
+        [ "$HANDOFF_SCRIPT" = append-results.sh ] || return 0
+    sid="$(jq -er '.session_id | strings | select(test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))' <<< "$input")" || return 0
+    transcript="$(jq -er '.transcript_path | strings' <<< "$input")" || return 0
+    wd="$(jq -er '.cwd | strings' <<< "$input")" || return 0
+    find_doc
+    [ -f "$doc" ] && [ -r "$doc" ] && [ -d "$wd" ] || return 0
+    args="${HANDOFF_ARGS#"${HANDOFF_ARGS%%[![:space:]]*}"}"
+    case "$args" in
+        "'$doc' "*) args=${args#"'$doc' "} ;;
+        "\"$doc\" "*) args=${args#"\"$doc\" "} ;;
+        "$doc "*) args=${args#"$doc "} ;;
+        *) return 0 ;;
+    esac
+    # shellcheck disable=SC2016  # Markdown backticks are literal.
+    re='^["'\'']LIVE (— |– |- )?CHECKPOINT `?([0-9a-f]{40})`? (pushed|clean)["'\''][[:space:]]*$'
+    [[ $args =~ $re ]] || return 0
+    sha=${BASH_REMATCH[2]} state=${BASH_REMATCH[3]}
+    jq -er '.tool_response.stdout | strings' <<< "$input" |
+        grep -Fxq -- "append-results: appended to $doc" || return 0
+
+    . "$HERE/../lib/git-clean.sh"
+    . "$HERE/../lib/prim.sh"
+    . "$HERE/../lib/result.sh"
+    wd="$(git_clean -C "$wd" rev-parse --show-toplevel)" || return 0
+    current="$(git_clean -C "$wd" rev-parse HEAD)" || return 0
+    branch="$(git_clean -C "$wd" symbolic-ref --short HEAD)" || return 0
+    now="$(date +%s)" || return 0
+    with_lock "$dir/lock" write_checkpoint_request "$dir" "$sid" "$branch" "$current" "$sha" "$state" "$now" "$wd" "$doc" "$transcript"
+}
+
+# shellcheck disable=SC2329  # Called by run_or_unknown.
+read_pending_checkpoint() {
+    jq -er --arg sid "$1" --arg doc "$2" --arg branch "$3" --arg head "$4" --argjson now "$5" '
+        select(.session == $sid and .doc == $doc and .branch == $branch and .head == $head
+            and (.boundary | type == "number" and . >= -1 and floor == .)
+            and (.written_at | type == "number" and floor == . and . <= $now and . > ($now - 3600))) | .head
+    ' "$6"
+}
+
+# shellcheck disable=SC2329  # Called by with_lock.
+write_checkpoint_request() {
+    local dir="$1" sid="$2" branch="$3" current="$4" sha="$5" state="$6" now="$7"
+    local wd="$8" doc="$9" transcript="${10}"
+    local checkpoint boundary temp porcelain upstream
+    if ! context_defaults_enabled; then rm -f -- "$dir/request.json"; return 0; fi
+    if [ -L "$dir/request.json" ]; then
+        rm -f -- "$dir/request.json"
+    elif [ -e "$dir/request.json" ]; then
+        if run_or_unknown read_pending_checkpoint "$sid" "$doc" "$branch" "$current" "$now" "$dir/request.json" 2>/dev/null; then
+            [ "$RESULT_OUT" != "$sha" ] || return 0
+        else
+            rm -f -- "$dir/request.json" || return 0
+        fi
+    fi
+    [ "$sha" = "$current" ] && [ ! -e "$dir/claim.$sha" ] || return 0
+    [ -r "$doc" ] || return 0
+    checkpoint="$(awk '/^## / { results = ($0 ~ /^## (Results|Chief Rulings|Console Rulings)([[:space:]]|$)/) }
+        results && /^- [0-9][0-9]:[0-9][0-9] LIVE (— |– |- )?CHECKPOINT / { line = $0 }
+        END { print line }' "$doc")" || return 0
+    case "$checkpoint" in
+        *" CHECKPOINT $sha $state"|*" CHECKPOINT \`$sha\` $state") ;;
+        *) return 0 ;;
+    esac
+    porcelain="$(git_clean -C "$wd" status --porcelain --untracked-files=all)" || return 0
+    [ -z "$porcelain" ] || return 0
+    run_or_unknown git_clean -C "$wd" for-each-ref --format='%(upstream)' --count=1 "refs/heads/$branch" || return 0
+    upstream="$RESULT_OUT"
+    if [ -n "$upstream" ]; then
+        run_or_unknown git_clean -C "$wd" rev-parse --verify "$upstream" || return 0
+        upstream="$RESULT_OUT"
+    fi
+    if [ "$upstream" != "$sha" ]; then
+        [ "$state" = clean ] && git_clean -C "$wd" merge-base --is-ancestor HEAD refs/remotes/origin/main || return 0
+    fi
+    [ -r "$transcript" ] || return 0
+    boundary="$({ grep -bF 'compact_boundary' "$transcript" || [ "$?" -eq 1 ]; } |
+        jq -Rr 'capture("^(?<offset>[0-9]+):(?<row>.*)$") |
+            select(.row | fromjson? | .type == "system" and .subtype == "compact_boundary" and .isSidechain == false) | .offset' |
+        tail -n 1)" || return 0
+    temp="$(mktemp "$dir/.request.XXXXXX")" || return 0
+    if ! jq -cn --arg doc "$doc" --arg session "$sid" --arg branch "$branch" --arg head "$sha" \
+        --argjson boundary "${boundary:--1}" --argjson written_at "$now" \
+        '{doc:$doc,session:$session,branch:$branch,head:$head,boundary:$boundary,written_at:$written_at}' > "$temp" ||
+        ! mv -f -- "$temp" "$dir/request.json"; then
+        rm -f -- "$temp"
+    fi
+}
+
 if ! command -v jq >/dev/null 2>&1; then
     [ "$GATE" = 1 ] && gate_log "jq not on PATH"
     warn_allow "jq not on PATH"
 fi
 
 input=$(cat)
-# An in-process subagent (worker, judge call) inherits the worker's env and its
-# transcript_path, so it would read the parent's fill and be denied too. It is
-# never the one to hand off: exempt it, keyed on a NON-EMPTY STRING agent_id
-# (the block-subagent-park.sh idiom; `// empty` would read `false` as absent).
 if printf '%s' "$input" | jq -e '(.agent_id | type) == "string" and .agent_id != ""' >/dev/null 2>&1; then
     exit 0
 fi
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
+case "$event" in
+    PostToolUse) request_checkpoint_compact; exit 0 ;;
+    PostToolUseFailure) exit 0 ;;
+esac
 if [ "$event" = "PreCompact" ]; then
-    # An operator's own /compact is never refused.
     [ "$(printf '%s' "$input" | jq -r '.trigger // empty' 2>/dev/null)" = "manual" ] && exit 0
     tool=""
 else
@@ -394,7 +470,6 @@ case "$fill_rc:$fill" in
     *) warn_allow "context fill UNKNOWN (context-fill.sh rc $fill_rc)" ;;
 esac
 
-# --- the threshold, as a % of the window, from the autocompact ceiling ------
 snap=$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$HERE/../context-fill.sh" --cache-path 2>/dev/null)
 window=$(jq -r '.context_window_size // empty | floor' "$snap" 2>/dev/null)
 case "$window" in ''|*[!0-9]*|0) window="" ;; esac
@@ -419,17 +494,14 @@ if [ -n "$window" ] && [ -n "$ceiling" ] && [ "$ceiling" -gt 0 ]; then
     threshold=$(( (CEILING_SHARE * ceiling + window - 1) / window ))
     basis="${CEILING_SHARE} % of the ${ceiling}-token autocompact ceiling on a ${window}-token window"
 else
-    # No window in the snapshot: the fill cannot be turned into tokens.
     threshold=$CEILING_SHARE
     basis="${CEILING_SHARE} % of the window (window size unknown)"
 fi
 [ "$fill" -ge "$threshold" ] || exit 0
 
-# --- hand-off calls always pass -------------------------------------------
 is_handoff_call
 [ "$HANDOFF_CALL" = allow ] && exit 0
 
-# --- this worker's doc, from the launcher's first turn -----------------------
 find_doc
 if [ -z "$doc" ] || [ ! -f "$doc" ] || [ ! -r "$doc" ]; then
     warn_allow "worker handover doc not found or unreadable in the first turn"
@@ -449,11 +521,8 @@ if { [ -r "$tail_lib" ] && . "$tail_lib"; } 2>/dev/null; then
     esac
 fi
 
-# --- compact's unlock: the newest CHECKPOINT bullet names a pushed HEAD, or
-# HEAD on a clean tree with nothing unpushed ----------------------------------
 checkpoint_ok() {
     local line cp head up porcelain
-    # An inherited GIT_DIR/GIT_WORK_TREE would read another repo's HEAD.
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     # shellcheck disable=SC2016  # the backticks are literal Markdown
     line=$(grep -E '^- .*CHECKPOINT `?[0-9a-f]{40}`? (pushed|clean)' "$doc" 2>/dev/null | tail -n 1)
@@ -468,17 +537,12 @@ checkpoint_ok() {
         [ -n "$up" ] && [ "$up" = "$head" ]
         return
     fi
-    # `clean`: a worker that has only read has nothing to commit, and
-    # the pre-push CR gate refuses an empty push (N1386). It needs a clean tree
-    # and nothing unpushed: HEAD is its upstream, or HEAD is already in
-    # origin/main (a fresh branch at its base).
-    porcelain=$(git -C "$wd" status --porcelain 2>/dev/null) || return 1
+    porcelain=$(git -C "$wd" status --porcelain --untracked-files=all 2>/dev/null) || return 1
     [ -z "$porcelain" ] || return 1
     [ -n "$up" ] && [ "$up" = "$head" ] && return 0
     git -C "$wd" merge-base --is-ancestor HEAD refs/remotes/origin/main 2>/dev/null
 }
 
-# --- handoff's unlock: a RESUME doc written by this session -----------------
 dir=$(dirname "$doc")
 stem=$(basename "$doc" .md)
 started=""
@@ -487,7 +551,6 @@ if [ -n "$started_iso" ]; then
 fi
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }  # gnu-ok: GNU -c paired with BSD -f on this line
 
-# The worker id is the first `-`-separated part shaped like a letter plus digits.
 worker_id=$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)
 worker_base=$(printf '%s' "$worker_id" | sed -E 's/[a-z]$//')
 next_stem="${stem%-RESUME}"
@@ -513,14 +576,11 @@ resume_candidates() {
         if [ -n "$worker_id" ]; then
             tok=$(basename "$cand" .md | tr '-' '\n' | grep -E "^${worker_base}[a-z]?\$" | head -n 1)
             [ -n "$tok" ] || continue
-            # a resumed worker's successor letter moves forward only; past z, the unsuffixed id
             [ -z "$suffix" ] || [[ ${tok#"$worker_base"} > $suffix ]] ||
                 { [ "$no_successor" = 1 ] && [ "$tok" = "$worker_base" ]; } || continue
         else
             [ "$cand" = "$want" ] || continue
         fi
-        # An unknown session start cannot tell this session's RESUME doc from a
-        # stale one, so no doc counts.
         [ -n "$started" ] || continue
         m=$(mtime "$cand") || continue
         [ "$m" -ge "$started" ] || continue
@@ -633,7 +693,6 @@ if [ "$event" = "PreCompact" ]; then
         [ -n "$(resume_candidates)" ] && exit 0
     fi
 elif [ "$blocked" = 1 ]; then
-    # BLOCKED is a hand-off: neither unlock reopens ordinary work after it.
     :
 elif [ "$MODE" = "compact" ]; then
     checkpoint_ok && exit 0
@@ -643,10 +702,6 @@ else
     handoff_unlock_ok && exit 0
 fi
 
-# Display routing follows the worker's own accepted succession chain, not the
-# launch environment's retired chief. Like succession-tracker.sh it reads Results
-# to EOF, since append-results.sh writes at EOF; the strict bullet grammar below
-# keeps a quoted or mirrored ruling from changing the hint.
 # shellcheck disable=SC2016  # literal Markdown backticks in strict handshake grammar
 current_chief=$(awk -v chief="$HIMMEL_CONSOLE_NAME" '
     BEGIN { retired[chief] = 1 }
@@ -654,8 +709,6 @@ current_chief=$(awk -v chief="$HIMMEL_CONSOLE_NAME" '
     seen && /^- ([0-9][0-9]:[0-9][0-9] )?(LIVE — )?SUCCESSION accepted: (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+) replaces (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+)[[:space:]]*$/ {
         sub(/^.*SUCCESSION accepted: /, ""); gsub(/`/, "")
         split($0, words, /[[:space:]]+/)
-        # the newest acceptance wins: any name already in the chain can be replaced, so a correction
-        # overrides an earlier one and a chained replacement still resolves to the newest chief
         if (words[3] in retired) { retired[words[1]] = 1; chief = words[1] }
     }
     END { print chief }

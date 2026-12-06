@@ -168,7 +168,7 @@ a chief may read this path, unlike the desk's digests.
 |---|---|---|
 | Carries | questions, status, info, answers | signed envelopes: `req`, `res`, `capacity-ask`, `capacity`, `cancel`, `halt` |
 | Reaches | reader, digest, tainted desk, operator | verifier, resolver, `jobs.jsonl`, `jobs.ts`, any chief |
-| Parser | two control-line regexes | a third control-line regex, then an Ed25519 check, then a closed schema |
+| Parser | two control-line regexes | a third control-line regex (`#env:v2`), then a hybrid Ed25519 + ML-DSA-44 check (both must verify), then a closed schema |
 | LLM | the tool-less reader | none, on either side |
 
 This path is inert while `serves` is empty, which is the default and what our own
@@ -186,9 +186,9 @@ Claude session, a TTY):
 | `pair <peer> [<station-name>] [--card '<their card>']` | the guided form, one command per side: sets our station name if it is unset, makes the station key once (later runs show the same key again), prints the fingerprint to read out of band, asks our running poller to post our pairing card in the group and prints its answer (`queued; it appears in the group within a minute`, `asked 3 times today for this key`, another refusal rule, or that the poller did not answer). It also prints the card line, for the peer's operator to paste into their own `--card` if the tap does not reach them. The card never holds the fingerprint. With `--card` and the peer's card (the bare line or the two-line Telegram copy) it then runs the `trust` check below on their name and key |
 | `station-name <name>` | sets our `self.stationName` (what `from` carries). A name `egress.ts` `badHost` would refuse (the host's name or first label, `localhost`, a `.local` name) is refused, because egress would refuse every envelope that holds it |
 | `keygen --show` | prints the current key's public part, key id and fingerprint again; never the private key |
-| `keygen` | creates `C/station.ed25519` (PKCS8, 0600, `O_CREAT\|O_EXCL`) and prints the public key (base64), its key id (8 hex of `sha256(pub)`) and its fingerprint (20 hex in groups of four) |
-| `trust <peer> <station-name> <pubkey>` | prints the key's fingerprint and asks you to **type** the one the peer's operator gave you out of band. It writes `theirs.stationName` and adds the key to `theirs.keys` (at most two) only on a match. The public key may travel over the group; the fingerprint must not |
-| `keygen --rotate`, `--activate` | `--rotate` makes a next key and prints it while we keep signing with the current one; the peer runs `trust` with it; `--activate` switches and deletes the old key file |
+| `keygen` | creates `C/station.ed25519` and `C/station.mldsa44` (PKCS8, 0600, `O_CREAT\|O_EXCL`) and prints both public keys (base64: 32-byte Ed25519 and 1312-byte ML-DSA-44), their shared key id (8 hex of `sha256(ed25519_pub \|\| mldsa44_pub)`) and fingerprint (20 hex / 80 bits in groups of four; a human out-of-band check with ~40 bits of idealized Grover margin, distinct from ML-DSA-44 signature strength) |
+| `trust <peer> <station-name> <ed25519-pubkey> <mldsa44-pubkey>` | prints the hybrid key's fingerprint and asks you to **type** the one the peer's operator gave you out of band. It writes `theirs.stationName` and adds the key pair (`pub` + `pqPub`) to `theirs.keys` (at most two) only on a match. The public keys may travel over the group; the fingerprint must not |
+| `keygen --rotate`, `--activate` | `--rotate` makes a next key pair (`station.ed25519.next` + `station.mldsa44.next`) and prints it while we keep signing with the current pair; the peer runs `trust` with it; `--activate` switches and deletes the old key files |
 | `untrust <peer> [--key <id>]` | removes one trusted key, or all. A key also ages out 30 days after its successor was added |
 | `allow-suite <peer> <alias> <path>`, `deny-suite <peer> <alias>` | the only writers of `C/<peer>.suites` (0600): the suites this station will run for that peer, by the alias you type |
 | `kill <peer>`, `unkill <peer>` | the only writers of `C/<peer>.killed` |
@@ -244,27 +244,29 @@ key missing.
   an older build, a station with no operator chat and an expired offer stay at the
   terminal.
 
+### Re-pairing an existing peer after the `#env:v2` hybrid upgrade (e.g. Goomal Mac)
+
+Peers that were paired under `#env:v1` (Ed25519 only) hold only `station.ed25519` and `theirs.keys` entries without `pqPub`. After pulling this build, the `#env:v2` gate refuses `#env:v1` envelopes (`legacy-v1-refused`) and `peers.json` refuses any key entry missing a valid ML-DSA-44 `pqPub` (`key-shape`), so there is no silent downgrade. To upgrade an existing peer link (such as Goomal Mac), both operators run at their own terminal:
+
+1. Pull this build on both stations and stop the peer-bridge poller (`systemctl --user stop himmel-peer-bridge.service` on Linux; `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.himmel.peer-bridge.plist` on macOS).
+2. Remove the old Ed25519-only key files, including any leftover rotation key (`rm -f ~/.config/himmel/peer-bridge/station.ed25519 ~/.config/himmel/peer-bridge/station.ed25519.next`), and clear legacy Ed25519-only trusted keys for **every** configured peer in `peers.json` (either before upgrading via `bun scripts/peer-bridge/setup.ts untrust <peer>` for each peer, or by emptying every `peers.<peer>.theirs.keys` array to `[]` while keeping mode `0600`). Any remaining entry without `pqPub` keeps the upgraded poller from starting.
+3. Start the poller again, then run `bun scripts/peer-bridge/setup.ts pair <peer>` on both sides for each peer to re-link. `pair` generates the new hybrid pair (`station.ed25519` + `station.mldsa44`), posts the `#pair station=<name> key=<ed25519> pq=<mldsa44>` card to the group, and prints the new 5-group fingerprint covering both keys.
+4. Compare all five fingerprint groups out of band (call or another messenger) and tap Approve in the operator DM (or pass `--card '<their card>'` to `setup.ts pair`).
+
+See [Cryptography inventory](crypto-inventory.md) for the full list of primitives and why ML-DSA-44 is used over Telegram.
+
 ### The envelope
 
 A typed message is exactly four lines:
 
 ```text
 /peer@<their bot username>
-#env:v1 k=<8 hex key id> id=<8 hex>
-<canonical JSON, one line, printable ASCII, at most 3000 bytes>
-sig=<86 base64url characters>
+#env:v2 k=<8 hex key id> id=<8 hex>
+<canonical JSON, one line, printable ASCII, at most 600 bytes>
+sig=<86 base64url Ed25519>.<3227 base64url ML-DSA-44>
 ```
 
-The signature is Ed25519 over `"himmel-peer-env-v1\n" + line 2 + "\n" + line 3`, the
-exact bytes, so the domain tag and line 2 are bound. Line 3 must equal its own
-canonical re-encode (schema order, integers only, no whitespace), which refuses a
-duplicate key, a key out of order, `1.0`, an exponent and any whitespace. Common
-fields, in order: `v`, `msg` (equals line 2's `id`), `from`, `to` (station names),
-`chat` (a string), `iat`, `exp`, `kind`. We set `exp` to `iat + 86400` for every
-kind; a receiver accepts any `exp` with `iat < exp <= iat + 86400`. The
-body is closed per kind; `envelope.ts` owns the schema, the suite-path regex
-`^scripts/[a-z0-9_/.-]{1,120}\.sh$` and the two time constants `TIMEOUT_S_MAX`
-(10200 s) and `ALLOWANCE_S` (1200 s).
+Both signatures (Ed25519 and ML-DSA-44) are computed over `"himmel-peer-env-v2\n" + line 2 + "\n" + line 3`, the exact bytes, so the domain tag and line 2 are bound, and **both must verify (mandatory AND)**. ML-DSA-44 is used instead of ML-DSA-65 because an ML-DSA-65 signature (4,412 base64url chars) exceeds Telegram's 4,096-character message limit; the 600-byte line-3 ceiling keeps every valid hybrid envelope under the 4,000-character default `maxTextChars`. Both `encodeCanonical` and the receiver enforce that 600-byte ceiling on every envelope, including multi-suite `req` payloads, so callers with long suite lists must split them across smaller requests. Line 3 must equal its own canonical re-encode (schema order, integers only, no whitespace), which refuses a duplicate key, a key out of order, `2.0`, an exponent and any whitespace. Common fields, in order: `v` (`2`), `msg` (equals line 2's `id`), `from`, `to` (station names), `chat` (a string), `iat`, `exp`, `kind`. We set `exp` to `iat + 86400` for every kind; a receiver accepts any `exp` with `iat < exp <= iat + 86400`. The body is closed per kind; `envelope.ts` owns the schema, the suite-path regex `^scripts/[a-z0-9_/.-]{1,120}\.sh$` and the two time constants `TIMEOUT_S_MAX` (10200 s) and `ALLOWANCE_S` (1200 s).
 
 | Kind | Direction | Body |
 |---|---|---|
@@ -284,11 +286,11 @@ and logs the step, the `msg` id and a sha256, never the text.
    window keyed on `(chat, sender, id)`. The window keeps each id until its
    verified `exp`, has no count eviction, and is persisted to
    `S/<peer>/envelope-ids.jsonl`, so a flood of text cannot flush it.
-2. Four lines, the first our address line, line 2 matching `#env:v1`.
-3. Line 3 printable ASCII and at most 3000 bytes; line 4 the signature shape.
-4. The peer is not killed, and has a live key whose id is `k`. A killed peer is
+2. Four lines, the first our address line, line 2 matching `#env:v2`. A legacy `#env:v1` line is refused here with the named rule `legacy-v1-refused` (never silently accepted or downgraded).
+3. Line 3 printable ASCII and at most 600 bytes; line 4 the hybrid signature shape (`sig=<86>.<3227>`).
+4. The peer is not killed, and has a live hybrid key pair whose id is `k`. A killed peer is
    dropped here, silently.
-5. The Ed25519 signature verifies, before any parse. A failure feeds the tripwire.
+5. Both the Ed25519 and ML-DSA-44 signatures verify (mandatory AND), before any parse. A failure feeds the tripwire.
 6. `JSON.parse`, the canonical re-encode, then the closed schema.
 7. Binding: `msg`, `from`, `to`, `chat`, `iat` (not more than 10 minutes in our
    future) and `exp` (still ahead). Only now is the id inserted in the window.
@@ -498,11 +500,11 @@ it shows the resolved job and waits for a typed `yes`.
 ### Outbound
 
 Every envelope is built by our code from resolved values, signed by the poller
-with `C/station.ed25519`, and passed through `checkEnvelopeOutbound`: line 1 and 2
-by their own anchored shapes against our config, line 3 re-validated with the
+with `C/station.ed25519` and `C/station.mldsa44`, and passed through `checkEnvelopeOutbound`: line 1 and 2
+by their own anchored shapes against our config (a legacy `#env:v1` line is refused `legacy-v1-refused`), line 3 re-validated with the
 receiver's schema and bound to our station name, the peer's and the chat, the
 content rules of the text path on line 3 alone, and line 4 accepted only by
-verifying as our signature over lines 2 and 3 (a line that merely looks like a
+verifying as our hybrid signature (Ed25519 + ML-DSA-44) over lines 2 and 3 (a line that merely looks like a
 signature is refused, since a bot token's secret part fits that shape). The matrix
 row is `peer-jobs` to `peer-telegram` for `peer-message`. No thread or `opens`
 check runs: an envelope opens no text thread.
@@ -610,6 +612,14 @@ records each sent message, with the chat it went to, in `S/notify/sent/`
 of every message is built from our own values only. A failed verification sends
 one alert and stops delivery until the poller restarts. A message Telegram
 refuses outright is skipped with one fallback line.
+
+A `group-hint` record is written when the operator posts in a configured peer
+group and admission drops the post at the allowed-sender rule: at most one per
+peer per 6 hours, counted from `notify.jsonl`, so a restart keeps it. The peer
+bridge bot sends it to `operatorDmChatId` as one fixed line, "this group is
+bot-only; talk to your operator bot instead". Nothing is sent to the group, and
+no byte of the post is stored in the record. A post made as an anonymous admin
+carries another sender id and gets no hint.
 
 The peer poller is the only program that polls the peer bridge bot, so it is
 the only one that ever receives the operator's replies and taps in that chat. No

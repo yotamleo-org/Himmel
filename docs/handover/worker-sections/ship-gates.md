@@ -1,0 +1,42 @@
+# Worker shipping gates
+
+1. Commit with the ticket key and the required first-commit attestations.
+2. Run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
+   to suites that cover the feature or fix. When a fix changes a test, run that
+   suite before review, using the VM route if it touches the host.
+3. Push after review clears. Clear the review marker after the first push, then open the PR with
+   `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
+   The body's first heading is `## User summary`: plain sentences on who notices the change and what is
+   different for them, no file paths. `worker-pr-open.sh` and `ready-check.sh --only 7` refuse a body without it
+   and print the template.
+   Include all fixes found while CI runs in one push.
+   To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
+   `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's
+   head and current base before and after registering all of its non-exempt
+   changed files. Parking retains broader holds rather than narrowing them. A PR
+   containing only hold-exempt files cannot be parked. If parking is not confirmed,
+   keep the worker active; no ordinary narrowing fallback runs. A park attempt
+   with a hold doc records `LIVE — PR-OPEN-PARK-PENDING` first to supersede any
+   earlier park; if this status cannot be written, the attempt stops before opening
+   or updating the PR. Without a hold doc, parking cannot be confirmed.
+   The marker does not release the queue lock or authorize a
+   merge. When the chief authorizes stopping on the still-open PR, follow the normal
+   handoff, queue-lock release and subtree checks; use `WRAPPED — PR-OPEN-PARKED
+   pr=<number> head=<sha>` for that confirmed park, not a claim that the PR merged.
+4. After the PR opens and after each later push, run
+   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` and fix
+   any coverage issues it reports.
+5. Confirm `/pr-check` cleared for this head. As final CI starts, send
+   `JUDGE-REQUEST <pr> <head>` per the [lane instructions](judge-request.md)
+   if the PR changes a path in the default branch’s `scripts/ci/ci-trust-paths.txt`
+   (check both names of a rename) or the lane requires a signed verdict.
+   If the diff or trust list cannot be verified, request the judge.
+   Run `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
+   On exit 0 for the same head, post READY directly if no judge is required.
+
+A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
+`ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the
+local gates on the delta, then push (the push cancels the stale run).
+`ci-gate` and `pr-policy-gate` are shadow checks beside the required contexts: a red
+one at your head is a real finding, fixed the same way, but READY still waits on the
+required contexts.

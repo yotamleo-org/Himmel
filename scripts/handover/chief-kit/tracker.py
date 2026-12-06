@@ -20,8 +20,13 @@ USAGE
     python3 tracker.py ... --emit-fp     print the freshness fingerprint and exit
     python3 tracker.py --version <v> --out <page.html> [--priority-file PLAN] [--chains-file FILE] [--prs-file FILE]
         [--mirror-dir DIR] [--jira-base-url URL] [--plan-dir DIR --luna-root DIR [--handovers DIR]]
+        [--queue-file FILE | --queue-unavailable REASON]
                                          the FOCUS page of one version: status columns, priority blocks,
-                                         sectors, PR + CI, blockers, merge chains, per-column Jira parity on stdout
+                                         sectors, PR + CI, blockers, merge chains, per-column Jira parity on stdout;
+                                         a valid --queue-file (next-dispatchable.sh --queue lines) puts
+                                         `#n · <Jira priority>` on each card and orders the columns by n, the plan
+                                         group kept as a `plan: <group>` label; otherwise the page says
+                                         `queue unavailable — <reason>` and keeps the plan's blocks
 
 --versions-file defaults to <mirror-dir>.versions.tsv; its bytes (or '-' when missing) are a fingerprint input, so a
 release moves tracker= to STALE.
@@ -37,13 +42,11 @@ import json
 import os
 import re
 import subprocess
+import functools
 import time
 from datetime import datetime, timedelta, timezone
 from html import escape as esc
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
-from env_alias import legacy_names_on
 
 MIRROR = LUNA = HANDOVERS = ''
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
@@ -76,9 +79,15 @@ def default_handovers(luna):
     return os.path.join(luna, 'handovers', slug, 'himmel')
 LAYERS = ['bugs', 'enhancements', 'features', 'misc', 'audit']
 VER_RE = re.compile(r'^v1\.0\.(\d+)([a-z]?)$')
-# the train is every v1.N.x: v1.0.x, the v1.1.x line (ex v1.0.2b..h) and the milestone minors v1.2.0+.
 TRAIN_RE = re.compile(r'^v1\.\d+\.\d+[a-z]?$')
-SKIP_RE = re.compile(r'HIMMEL-3882|/dashboard|/artifacts|backlog|\.bak|/graphify-out/')
+SKIP_TAIL = r'|/dashboard|/artifacts|backlog|\.bak|/graphify-out/'
+
+
+@functools.lru_cache(maxsize=None)
+def skip_re():
+    return re.compile(re.escape(jira_project_key() + '-3882') + SKIP_TAIL)
+
+
 KEY_RE = re.compile(r'HIMMEL-\d+')
 MAX_NOTES, TTL = 5, 7 * 86400
 ROOT = OUT = LUNA_MAP = VERSIONS = ''
@@ -108,8 +117,6 @@ def plan_globs():
              if os.path.exists(p)])
 
 
-# a ticket is in progress when a live worker works it. A worker doc is HIMMEL-<n>-N<k>-*.md in the
-# bucket; it is live while its queue lock is held and fresh and its newest marker is not WRAPPED / HALTED.
 WORKER_SESSION_RE = re.compile(r'^HIMMEL-(\d+)-(N\d+[a-z]?)-.*\.md$')
 MARK_RE = re.compile(r'^- (?:\d{1,2}:\d{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)(?:[^A-Za-z0-9_].*)?$')
 PR_RE = re.compile(r'\b(?:PR|READY|GO)\s+#?(\d{3,5})\b')
@@ -137,13 +144,13 @@ def held_docs():
             age = now - datetime.strptime(o.get('heartbeat', ''), '%Y-%m-%dT%H:%M:%SZ').replace(
                 tzinfo=timezone.utc).timestamp()
         except (ValueError, TypeError):
-            age = 0  # an unparsable heartbeat is fresh, as queue-lock.sh status reads it
+            age = 0
         if age <= ttl and o.get('handover'):
             out.add(os.path.realpath(o['handover']))
     return out
 
 
-MARKER_MEMO = None  # a dict while --emit-fp runs: live_legs and actuals both ask for the same docs
+MARKER_MEMO = None
 
 
 def leg_marker(path):
@@ -183,10 +190,8 @@ def _leg_marker(path):
 def manifest_workers(m):
     """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
+    if w is None and 'legs' in m:
+        raise ValueError('fleet manifest carries the pre-rename legs array')
     return w or []
 
 
@@ -294,9 +299,6 @@ def actuals():
     return out
 
 
-# who filed what. A worker doc's Results bullet saying "filed HIMMEL-m" spawned m from the worker's ticket; a
-# chief doc's OPERATOR bullet (not a RULING, IS AWAKE or ITEMS line) saying "Filed HIMMEL-m" makes m operator-directed.
-# Only the ticket key is read, never the bullet's clock time.
 FILED_RE = re.compile(r'(?i)\bfiled\s+((?:HIMMEL-\d+(?:\s*(?:,|\+|&|and)\s*)?)+)')
 OPER_RE = re.compile(r'^- (?:\d{1,2}:\d{2}\s+)?\**OPERATOR\b(?!\**\s*(?:RULINGS?|IS AWAKE|ITEMS)\b)')
 
@@ -320,7 +322,7 @@ def filings():
         for l in text.partition('\n## Results')[2].split('\n## ')[0].splitlines():
             if l.startswith('- '):
                 for k in filed_keys(l):
-                    if k > n:  # an origin is always the older ticket
+                    if k > n:
                         worker.setdefault(k, n)
     for p in sorted({p for d in (HANDOVERS, os.path.join(HANDOVERS, 'logs')) for w in ('console', 'chief')
                      for p in glob.glob(os.path.join(d, '*%s*.md' % w))}):
@@ -334,7 +336,6 @@ def filings():
     return worker, op
 
 
-# A description or title naming the ticket this one came from. The first hit by position wins; it must be older.
 ORIGIN_RE = re.compile(r'(?i)\[(HIMMEL-\d+)\s+follow-?up\]|(HIMMEL-\d+)\s+follow-?up|'
                        r'\b(?:deferred|spun out|split out|carved out|spawned|follow-?up|followup)\b'
                        r'(?:\s+(?:from|of|to|for|on))?[^\n.]{0,60}?(HIMMEL-\d+)|\bfrom\s+(HIMMEL-\d+)')
@@ -427,8 +428,6 @@ def plan_rules(meta):
 
     def emv(k):
         return em[k] if isinstance(em.get(k), (int, float)) else None
-    # Effort model B words the caps "a version holds < N" / "total mean load within X" and carries
-    # the bank rate as effort_model.bank_per_seq; the older wording still parses.
     return dict(tickets=val(r'(?:ticket count|version holds)\s*<\s*(\d+)'), total=val(r'total (?:mean )?load within\s*([\d.]+)'),
                 per=emv('bank_per_seq') if emv('bank_per_seq') is not None else val(r'effort_mid\s*x\s*([\d.]+)'),
                 seq=[float(x) for x in sm.groups()] if sm else None,
@@ -575,7 +574,6 @@ def num(key):
     return int(key.split('-')[1])
 
 
-# The Jira-first view keeps shipped and closed-without-shipping separate; either terminal field closes a ticket.
 BUCKETS = {'to do': 'todo', 'backlog': 'todo', 'in progress': 'prog', 'in review': 'rev', 'ci': 'ci', 'in ci': 'ci',
            'done': 'done', 'resolved': 'done', 'closed': 'wont', 'in public': 'done',
            'wont do': 'wont', "won't do": 'wont', 'wont fix': 'wont', "won't fix": 'wont'}
@@ -688,7 +686,6 @@ def jira_parity(tk, vers, cur):
     diff = [k for k in sorted(set(pg) | set(jr)) if k not in pg or k not in jr or rank[pg[k][0]] != rank[jr[k][0]]]
     if not diff:
         return 'parity: %s ok %s%s' % (v, page, tail)
-    # a page status earlier in the workflow than Jira's is the mirror trailing a live move; anything else is a real mismatch
     lag = all(k not in pg or (k in jr and rank[pg[k][0]] < rank[jr[k][0]]) for k in diff)
     names = ', '.join('HIMMEL-%d page %s jira %s' % (k, pg[k][1] if k in pg else '(absent)', jr[k][1] if k in jr else '(absent)')
                       for k in diff[:8]) + (' (+%d more)' % (len(diff) - 8) if len(diff) > 8 else '')
@@ -727,7 +724,7 @@ def jira_view(mir, workers, vers, prows, vnames, target=None):
     def future_done(t):
         return t['b'] == 'done' and cur >= 0 and t['v'] > cur and not vers[t['v']]['rel']
     placed, kept = {t['k'] for t in tk if not future_done(t)}, []
-    for t in tk:  # a Done ticket already counted in another version keeps that one, never a second row in the current
+    for t in tk:
         if future_done(t):
             if t['k'] in placed:
                 continue
@@ -770,8 +767,6 @@ def priority_groups(path):
 
 
 _KEYS = r'(HIMMEL-\d+(?:\s*(?:,(?:\s*and)?|and|\+)\s*HIMMEL-\d+)*)'
-# a ticket's own dependency line: `Depends on` / `Blocked by` at line start (after a list bullet), or a `Links:` line
-# naming one. Prose about another ticket, a quoted command and a negated mention never start a line with the phrase.
 _DEP_RE = re.compile(r'^\s*(?:[-*]\s+)?[*_]*(?:links\s*:.*?)?(?:depends\s+on|blocked[\s-]*by)[*_]*\s*:?[*_]*\s*' + _KEYS,
                      re.I | re.M)
 _AFTER_RE = re.compile(r'\bafter\s+' + _KEYS, re.I)
@@ -1030,10 +1025,10 @@ def grep_index():
     """key -> [(rel, nkeys)] over the handover tree; dump-like files (>25 keys) are skipped."""
     idx = {}
     for dp, dn, fn in os.walk(HANDOVERS):
-        if SKIP_RE.search(dp + '/'):
+        if skip_re().search(dp + '/'):
             continue
         for f in fn:
-            if not f.endswith('.md') or SKIP_RE.search(f):
+            if not f.endswith('.md') or skip_re().search(f):
                 continue
             p = os.path.join(dp, f)
             try:
@@ -1059,7 +1054,7 @@ def qmd_hits(key):
     out = []
     for h in arr:
         rel = h.get('file', '').replace('qmd://luna/', '', 1)
-        if SKIP_RE.search('/' + rel) or not os.path.exists(os.path.join(LUNA, rel)):
+        if skip_re().search('/' + rel) or not os.path.exists(os.path.join(LUNA, rel)):
             continue
         if pat.search(h.get('snippet', '') + ' ' + h.get('title', '') + ' ' + rel):
             out.append(rel)
@@ -1136,7 +1131,7 @@ def bench(mir, rows, n_plan, act, seqm, erange):
         for n in ns:
             m = mir.get('HIMMEL-%d' % n)
             if m and bucket(m) == 'wont':
-                s['n'] -= 1  # closed without shipping: out of every count
+                s['n'] -= 1
                 continue
             s['done' if m and m['st'] == 2 else 'open'] += 1
             a = act.get(n)
@@ -1152,8 +1147,6 @@ def bench(mir, rows, n_plan, act, seqm, erange):
 
     def row(key, title, size, est, own, b, members, done, rs=None):
         tw = (own['wall'] if own else 0) + b['wall']
-        # the workers the ratio divides: the operator bundle counts only its estimated members. An undated worker adds no
-        # wall, so a ratio over any undated worker would understate the actual: it is left blank.
         workers, dated, rw = (rs['workers'], rs['dated'], rs['wall']) if rs else \
             ((own['workers'] if own else 0) + b['workers'], (own['dated'] if own else 0) + b['dated'], tw)
         mps = round(rw / est, 1) if est and rw and done and workers == dated else None
@@ -1781,8 +1774,36 @@ def read_stale(path):
     return head[1], {num(l.strip()) for l in lines[1:] if KEY_RE.fullmatch(l.strip())}
 
 
+def read_queue(path, unavailable, version):
+    bad = lambda reason: (False, {}, None, reason)
+    if unavailable:
+        return bad(unavailable)
+    if not path:
+        return bad('no queue file')
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError:
+        return bad('no queue file')
+    if any(re.match(r'^# (quota-pause|gh-stall) ', l) for l in lines):
+        return bad('paused')
+    heads = [l.split('\t') for l in lines if l.startswith('# queue-head\t')]
+    rows = [l.split('\t') for l in lines if l.startswith('# queue\t')]
+    if not heads:
+        return bad('no head')
+    h = heads[0]
+    if len(heads) == 1 and len(h) > 1 and h[1] == 'unavailable':
+        return bad('unavailable %s' % (h[2] if len(h) > 2 else ''))
+    if (len(heads) != 1 or len(h) < 3 or not re.fullmatch(r'[0-9]+', h[2]) or int(h[2]) != len(rows) or len({r[2] for r in rows if len(r) > 2}) != len(rows)
+            or any(len(r) < 6 or r[1] != str(i) or not KEY_RE.fullmatch(r[2]) for i, r in enumerate(rows, 1))):
+        return bad('incomplete')
+    if h[1] != version:
+        return bad('queue is for %s' % h[1])
+    kv = dict(x.split('=', 1) for x in h[3:] if '=' in x)
+    return True, {num(r[2]): (int(r[1]), r[3]) for r in rows}, [h[1], int(h[2]), kv.get('doc', ''), kv.get('pline', '')], ''
+
+
 def version_page(mir, version, groups, prs, chains, base, repo, workers=None, chains_mtime=None, drain='', prio_mtime=None, bucket_dir=None, chief_doc=None,
-                 stale=('unknown', frozenset())):
+                 stale=('unknown', frozenset()), queue=(False, {}, None, 'no queue file')):
     """(html, stdout parity line, focus fingerprint): the FOCUS page of one version.
 
     Columns are the Jira status names of the version's open tickets, moved by an open PR's CI (`ci_column`) and each
@@ -1813,6 +1834,9 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     names, rows = priority_rows(opn, groups)
     block = {k: n for n in names for k in rows[n]}
     order = {k: i for i, k in enumerate(k for n in names for k in rows[n])}
+    qok, qrows, qhead, qreason = queue
+    if qok:
+        order = {k: (0, qrows[k][0]) if k in qrows else (1, k) for k in opn}
     cols = {c: [] for c in VCOLS}
     jcol = {k: opn[k]['sn'] or opn[k]['cat'] for k in opn}
     ecol = {k: ci_column(jcol[k], (prs or {}).get(k, [])) for k in opn}
@@ -1822,7 +1846,7 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     for k in sorted(opn, key=order.get):
         mcols.setdefault(jcol[k], []).append(k)
     par = column_parity(version, mcols)
-    chains = [ch for ch in chains if not WAITING_CHAIN_RE.search(ch['name'])]  # Waiting on you is derived below, never hand-kept
+    chains = [ch for ch in chains if not WAITING_CHAIN_RE.search(ch['name'])]
     chains = [ch for ch in chains if any(version in mir.get(st.get('key', ''), {}).get('fv', []) for st in ch['steps'])]
     merged = sum(1 for ch in chains for st in ch['steps'] if step_state(st) == 'merged')
     chains = [dict(ch, steps=[st for st in ch['steps'] if step_state(st) != 'merged']) for ch in chains]
@@ -1860,6 +1884,9 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
                          % (ci, esc(repo), n, n, ci, ' · draft' if d else '') for n, ci, d in sorted((prs or {}).get(k, [])))
         if prs is not None and not badges and bucket(m) != 'todo':
             badges = '<span class="pr nopr">no open PR</span>'
+        if qok:
+            badges = ('<span class="qn">#%d · %s</span>' % (qrows[k][0], esc(qrows[k][1])) if k in qrows else '') + badges + \
+                '<span class="grp">plan: %s</span>' % esc(block[k])
         sec = m['sector']
         sc = SECTOR_COLORS.get(sec, 'var(--muted)')
         bl = blocker_list(mir, k)
@@ -1890,9 +1917,11 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         parts = []
         for bi, n in enumerate(names):
             bk = [k for k in ks if block[k] == n]
-            if bk:
+            if bk and not qok:
                 parts.append('<div class="block b%d"><div class="bh">%s <span>%d</span></div>\n%s</div>'
                              % (min(bi, 7), esc(n), len(bk), ''.join(card(k) for k in bk)))
+        if ks and qok:
+            parts.append('<div class="block qblock">\n%s</div>' % ''.join(card(k) for k in ks))
         colhtml.append('<section class="col" data-col="%s"><h2>%s <span class="n">%d</span></h2>%s%s</section>'
                        % (esc(c), esc(c), len(ks), pl, ''.join(parts) or '<div class="empty">none</div>'))
     parline = 'parity %s: %s' % (version, ', '.join(tally) if par is not None else 'unavailable')
@@ -1943,6 +1972,12 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     owed, owed_read, owed_unread, chief_owes, holds_unread = operator_owed(bucket_dir, chief_doc, version, opn, mir)
     nwait = len(wait) + len(owed)
     critic_unread = [u for u in owed_unread if u != 'owed.jsonl' and not u.startswith('release ')]
+    needs = [(order[k], '<li><b>Needs you:</b> %s %s <span class="own">Jira %s · %s</span></li>' % (
+        key_html(k), esc(clip(opn[k]['title'], 100)), esc(jcol[k]), esc(', '.join(sorted(set(OPERATOR_LABELS) & set(opn[k]['labels'])))))) for k in wait]
+    needs += [(order.get(n) if n else None, '<li class="owed"><b>Needs you:</b> %s%s <span class="own">%s · %s · action: %s</span></li>' % (
+        key_html(n) + ' ' if n else '', esc(t), esc(src), esc(ctx), esc(act))) for src, n, t, ctx, act in owed]
+    if qok:
+        needs.sort(key=lambda r: (1,) if r[0] is None else (0,) + r[0])
     waithtml = '<section data-section="waiting" data-count="%d" data-actor="operator"><h2 class="sh">Waiting on you <span class="n">%d</span>%s%s%s%s%s</h2>%s</section>' % (
         nwait, nwait, '' if owed_read else ' <span class="n">no operator-owed source read</span>',
         ' <span class="n">%d critic file%s unread, skipped: %s</span>' % (
@@ -1950,10 +1985,7 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         ' <span class="n">owed ledger unread</span>' if 'owed.jsonl' in owed_unread else '',
         ''.join(' <span class="n">%s unread, rows unchanged</span>' % esc(u) for u in owed_unread if u.startswith('release ')),
         ' <span class="n">pool holds unread: %s</span>' % esc(', '.join(holds_unread)) if holds_unread else '',
-        '<ol class="needs-you">%s</ol>' % (''.join('<li><b>Needs you:</b> %s %s <span class="own">Jira %s · %s</span></li>' % (
-            key_html(k), esc(clip(opn[k]['title'], 100)), esc(jcol[k]), esc(', '.join(sorted(set(OPERATOR_LABELS) & set(opn[k]['labels']))))) for k in wait)
-            + ''.join('<li class="owed"><b>Needs you:</b> %s%s <span class="own">%s · %s · action: %s</span></li>' % (
-                key_html(n) + ' ' if n else '', esc(t), esc(src), esc(ctx), esc(act)) for src, n, t, ctx, act in owed))
+        '<ol class="needs-you">%s</ol>' % ''.join(h for _, h in needs)
         if nwait else '<div class="empty">%s</div>' % ('nothing is waiting on you' if owed_read else
                                                        'no operator-owed source read: the Jira labels name no waiting ticket, and that is all that was checked'))
     for actor, section, title in [('chief', 'chief-owes', 'Chief owes'), ('unknown', 'reconciliation', 'Reconciliation')]:
@@ -1980,7 +2012,8 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
                                  for st in ch['steps']]] for ch in chains],
         'waiting': [[k, sorted(set(OPERATOR_LABELS) & set(opn[k]['labels']))] for k in wait] + [list(o) for o in owed] + [owed_read],
         'prs': None if prs is None else [[k, [[n, d] for n, _, d in sorted(v)]] for k, v in sorted(prs.items())],
-        'workers': [[k, r.get('leg'), r.get('state'), open_worker_prs(r)] for k, r in sorted(workers.items()) if k in opn]},
+        'workers': [[k, r.get('leg'), r.get('state'), open_worker_prs(r)] for k, r in sorted(workers.items()) if k in opn],
+        'queue': [qhead, sorted([k, n, p] for k, (n, p) in qrows.items())] if qok else [qreason]},
         sort_keys=True)
     vfp = hashlib.sha256(fp.encode('utf-8')).hexdigest()[:16]
     ndt = utc_dt(upd)
@@ -1989,7 +2022,8 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         v=esc(version), n=len(opn), d=done, h=merged, gen=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), mir=esc(utc_stamp(upd)),
         age=esc(age), waiting=waithtml,
         marks='no phase %d · %s' % (sum(1 for k in opn if started(k) and not phases(k)), 'stale: unknown' if stale_state == 'unknown' else
-                                    'stale %d%s' % (len(stale_cards), ' (partial)' if stale_state == 'partial' else '')),
+                                    'stale %d%s' % (len(stale_cards), ' (partial)' if stale_state == 'partial' else ''))
+              + (' · queue: order of %s' % esc(qhead[2]) if qok else ' · queue unavailable — %s' % esc(qreason)),
         drain='<div class="drain">%s</div>\n' % esc(drain) if drain else '',
         prs='' if prs is not None else ' PR state unavailable (gh could not be read), so no card is flagged for a missing PR.',
         chains='<h2 class="sh">Waves and merge chains</h2><div class="chains">%s</div>' % chainhtml if chainhtml else '',
@@ -2039,6 +2073,7 @@ a{{color:var(--acc);text-decoration:none}}
 .st-unknown b{{background:#dc2626;color:#fff}}
 .st-merged{{color:var(--muted)}}.own{{font-size:11px;color:var(--muted)}}.wk{{color:var(--muted);font-size:11px}}
 .drain{{font-size:12px;font-weight:600;margin:2px 0}}.ft{{color:#fff;background:#7c3aed;font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;margin-top:3px}}.isft{{outline:2px solid #7c3aed}}
+.qn{{font-size:11px;font-weight:600;margin-left:4px}}.grp{{font-size:10px;color:var(--muted);margin-left:4px}}.qblock{{--c:var(--line)}}
 .b0{{--c:var(--p0)}}.b1{{--c:var(--p1)}}.b2{{--c:var(--p2)}}.b3{{--c:var(--p3)}}.b4{{--c:var(--p4)}}.b5{{--c:var(--p5)}}.b6{{--c:var(--p6)}}.b7{{--c:var(--p7)}}
 </style></head><body>
 <h1>{v} tracker</h1>
@@ -2098,6 +2133,10 @@ def main():
     ap.add_argument('--jira-base-url', default=os.environ.get('JIRA_BASE_URL', ''),
                     help='Jira base URL for the kanban cards\' browse links (default $JIRA_BASE_URL, as the jira CLI reads it; '
                          'without one a card key is plain text)')
+    ap.add_argument('--queue-file', default=None, help='--version: a next-dispatchable.sh --queue snapshot; a valid one numbers each '
+                                                       'card (#n · Jira priority) and orders the columns by it')
+    ap.add_argument('--queue-unavailable', default=None, metavar='REASON', help='--version: no queue was read; the page says '
+                                                                                 'queue unavailable — REASON')
     ap.add_argument('--stale-file', default=None, help='--version: the STALE feed (line 1 `state<TAB>complete|partial|unknown`, then one HIMMEL-<n> '
                                                        'per line); a listed card shows STALE. Missing or malformed: stale: unknown, no card marked')
     ap.add_argument('--refresh-luna', action='store_true')
@@ -2123,7 +2162,7 @@ def main():
         if not os.path.isdir(MIRROR):
             raise SystemExit('tracker: --mirror-dir %s is not a directory' % MIRROR)
         fp0 = ''
-        if a.plan_dir:  # the tick reads tracker= from this page's .fp, the same value --emit-fp derives
+        if a.plan_dir:
             ROOT, LUNA = os.path.abspath(a.plan_dir), os.path.abspath(a.luna_root)
             VERSIONS = os.path.abspath(a.versions_file) if a.versions_file else MIRROR + '.versions.tsv'
             HANDOVERS = os.path.abspath(a.handovers) if a.handovers else default_handovers(LUNA)
@@ -2136,7 +2175,6 @@ def main():
             chains_mtime = os.path.getmtime(a.chains_file) if a.chains_file else None
         except (OSError, ValueError):
             raise SystemExit('tracker: --chains-file %s is unreadable' % a.chains_file)
-        # the drain line is the file's trailing {"drain": "..."} row, not a chain
         drain = ' '.join(c['drain'] for c in chains if isinstance(c, dict) and isinstance(c.get('drain'), str) and 'steps' not in c)
         chains = [c for c in chains if not (isinstance(c, dict) and 'drain' in c and 'steps' not in c)]
         repo = a.repo or origin_repo()
@@ -2146,7 +2184,7 @@ def main():
                                       read_workers(a.workers_dir), chains_mtime, drain,
                                       os.path.getmtime(a.priority_file) if a.priority_file else None,
                                       os.path.abspath(a.owed_dir) if a.owed_dir else None, os.path.abspath(a.chief_doc) if a.chief_doc else None,
-                                      read_stale(a.stale_file))
+                                      read_stale(a.stale_file), read_queue(a.queue_file, a.queue_unavailable, a.version))
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         open(OUT, 'w', encoding='utf-8').write(html)
         open(OUT + '.vfp', 'w', encoding='utf-8').write(vfp + '\n')
@@ -2164,11 +2202,11 @@ def main():
     HANDOVERS = os.path.abspath(a.handovers) if a.handovers else default_handovers(LUNA)
     if a.emit_fp:
         global MARKER_MEMO
-        MARKER_MEMO = {}  # one short-lived process reads each worker doc's marker once
+        MARKER_MEMO = {}
         print(fingerprint())
         return
     t0 = time.time()
-    fp0 = fingerprint()  # taken before any input is read, so an edit mid-render leaves the page STALE, never falsely ok
+    fp0 = fingerprint()
     S =os.path.join(ROOT, 'stage3')
     meta = json.load(open(os.path.join(S, 'meta.json'), encoding='utf-8'))
     mir = read_mirror()
@@ -2188,9 +2226,7 @@ def main():
         for r in read_tsv(p)[1]:
             if (r.get('impact') or '').isdigit():
                 impact[r['key']] = int(r['impact'])
-    # a ticket's group is its Jira Sector, read from the mirror; no plan theme, overlay or label feeds it.
     theme = {k: m['sector'] or '(no sector)' for k, m in mir.items()}
-    # user-facing impact (stage1 explain), readiness + T-shirt range (stage2).
     for p in sorted(glob.glob(os.path.join(ROOT, 'stage1', 'C??.explain.tsv'))):
         for r in read_tsv(p)[1]:
             uimp[r['key']] = clip(r.get('user_impact') or '', 400)
@@ -2207,10 +2243,7 @@ def main():
     seqm = dict(zip(('XS', 'S', 'M', 'L', 'XL'), rules['seq'] or []))
 
     def fields(k, sl='', mid=0.0):
-        # P[14] issue_plain; P[15] the ticket's load in bank: effort_mid x per, or only its slice when planning comes first.
-        # Under an effort model the placer's effort_mid already is the slice's mean (overrun included), so it is used as is.
         ld = None if rules['per'] is None else round((seqm.get(sl, 0) if sl and not rules['model'] else mid) * rules['per'], 4)
-        # the ticket's own plain Impact block wins; the stage1 explain sidecar is the fallback.
         pi = clip((mir.get(k) or {}).get('impact', ''), 400)
         return [pi or uimp.get(k, ''), erange.get(k, ''), ready.get(k), impact.get(k), sl, plain.get(k, ''), ld]
     themes = sorted(set(theme.values()) | {'(no sector)'})
@@ -2237,7 +2270,7 @@ def main():
         if m and bucket(m) == 'wont':
             continue
         lay = r.get('layer') or 'misc'
-        fl = 1 if (m and m['fv'] and r['version'] not in m['fv']) else 0  # drift
+        fl = 1 if (m and m['fv'] and r['version'] not in m['fv']) else 0
         rows.append([num(k), clip(m['title'] if m else '(not in mirror)', 62),
                      m['st'] if m else 0, vidx[r['version']], LAYERS.index(lay) if lay in LAYERS else 3,
                      tidx[theme.get(k, '(no sector)')], round(float(r['effort_mid'] or 0), 1), fl,
@@ -2260,7 +2293,6 @@ def main():
             continue
         unpl.append([num(r['key']), clip(m['title'] if m else '', 60), m['st'] if m else 0,
                      clip(r['reason'], 60)])
-    # parked closures stay visible (evidence = the reason); other closure flags are not shown.
     for r in read_tsv(os.path.join(S, 'closures.tsv'))[1]:
         if r['close_flag'] != 'park-ns':
             continue
@@ -2271,7 +2303,7 @@ def main():
                      clip(r.get('close_evidence', ''), 70)])
 
     upd = max((m['upd'] for m in mir.values()), key=lambda u: utc_dt(u) or datetime.min.replace(tzinfo=timezone.utc), default='')
-    nothm = sum(1 for r in rows if r[5] == tidx['(no sector)'] and r[2] != 2)  # open only
+    nothm = sum(1 for r in rows if r[5] == tidx['(no sector)'] and r[2] != 2)
     seq = rules['seq']
     jv, ru = read_versions(VERSIONS, mir)
     split = bool(a.out_done or a.out_future or a.target_version)
@@ -2297,9 +2329,9 @@ def main():
     for p in pages:
         p['kb'] = kanban(p['JT'], jv, p['JC'], a.jira_base_url, p['JW'], p['JF'], mir)
     for t in jt:
-        del t['ln']  # the card line is static HTML above; keep it out of the page data
+        del t['ln']
     p90 = meta.get('version_p90_fw') if isinstance(meta.get('version_p90_fw'), dict) else {}
-    act = actuals()  # before ATS below: it sets ACT_NEWEST
+    act = actuals()
     bn, bop, bun = bench(mir, rows, n_plan, act, seqm, erange)
     write_bench(OUT + '.bench.tsv', bn, bop, bun)
     data = dict(gen=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), mir=utc_stamp(upd),
@@ -2317,16 +2349,16 @@ def main():
     for p in pages:
         d = dict(data, P=p['P'], N=p['N'], DR=p['DR'], U=p['U'], JT=p['JT'], JC=p['JC'], JN=p['JN'], JA=p['JA'], JW=p['JW'],
                  **{k: v for k, v in p['x'].items() if v is not None})
-        if p['kind'] in ('focus', 'future'):  # the accuracy tables are the Done page's
+        if p['kind'] in ('focus', 'future'):
             d.update(BN=[], BOP=None, BUN=None, ACT={})
         blob = json.dumps(d, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-        html = re.sub(r'__DATA__|__KANBAN__', lambda m: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)  # one pass: no re-scan of ticket text
+        html = re.sub(r'__DATA__|__KANBAN__', lambda m: blob if m.group(0) == '__DATA__' else p['kb'], TEMPLATE)
         os.makedirs(os.path.dirname(p['path']), exist_ok=True)
         open(p['path'], 'w', encoding='utf-8').write(html)
         if p['path'] == OUT:
             open(OUT + '.fp', 'w', encoding='utf-8').write(fp0 + '\n')
     outp = OUT
-    unp = sum(1 for r in rows if r[7] == 2 and r[2] != 2)  # open only
+    unp = sum(1 for r in rows if r[7] == 2 and r[2] != 2)
     drift = sum(1 for r in rows if r[7] == 1)
     dif = done_in_future(mir, read_versions(VERSIONS, mir, False)[0], ru)
     cov = sum(1 for r in rows[:n_plan] if r[8])

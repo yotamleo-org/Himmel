@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015,SC2016  # SC2016: the case-12 stubs are written with literal $ for the stub to expand; SC2015: A && B || C is intentional in check()/the final line, as in test-append-results.sh
 # scripts/handover/chief-kit/test-wrap-merged.sh - suite for wrap-merged.sh
 # the one-call MERGED + WRAPPED for a worker. Hermetic: gh, git,
@@ -24,6 +25,7 @@
 #  13. board failure -> rc 7;  14. append failure -> rc 6, the board still re-rendered
 #
 # Platform guard: Linux bash 3.2+ (fleet-manifest.sh needs flock + jq).
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -45,7 +47,6 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$(
 HEAD_OID="1111111111111111111111111111111111111111"
 MERGE_OID="abcdef0123456789abcdef0123456789abcdef01"
 
-# --- stubs (each appends its argv to a call log) --------------------------
 mkdir -p "$W/bin"
 cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -78,8 +79,9 @@ echo "jira $*" >> "$WM_CALLS"
 echo "pk=${JIRA_PROJECT_KEY:-} $1" >> "$WM_CALLS.pk"
 [ "$1" != versions ] || { printf 'v1.0.1\tfalse\t2026-12-01\n'; exit 0; }
 [ "$1" != mirror ] || exit "${WM_MIRROR_RC:-0}"
-printf 'HIMMEL-5594\tTask\tIn Review\ttitle\n'
+printf '@@KP@@-5594\tTask\tIn Review\ttitle\n'
 EOF
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/bin/jira"; rm -f "$W/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$W"/bin/*
 
 export WM_GH="$W/bin/gh" WM_CLOSE="$W/bin/close" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
@@ -93,12 +95,11 @@ ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$W/tt/gh"
 export GH_READ_ENV_ROOT="$W/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
-# fresh fixture: chief doc, manifest with the worker, worker doc naming PR 777
 fixture() {
     : > "$WM_CALLS"
     CHIEF="$W/2026-roadmap-chief.md"
     MANIFEST="$W/2026-roadmap-chief.fleet.json"
-    WORKER="$W/HIMMEL-5594-N2034-wrap-merged-2026-10-14.md"
+    WORKER="$W/$KP-5594-N2034-wrap-merged-2026-10-14.md"
     rm -f "$MANIFEST" "$MANIFEST.lock"
     printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE chief\n' > "$CHIEF"
     printf '# worker\nRETASK token x\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE x\n- 10:30 READY 777 %s GREEN\n- 10:40 WRAPPED\n' "$HEAD_OID" > "$WORKER"
@@ -108,13 +109,11 @@ fixture() {
 NO_SESSION='close-wrapped-worker: refusing - 0 live session(s) matched worker names [x] (need exactly 1)'
 run() { rc=0; out="$(bash "$SCRIPT" "$@" 2>&1)" || rc=$?; calls="$(cat "$WM_CALLS")"; }
 
-# --- 1. usage -------------------------------------------------------------
 fixture
 run --fleet "$MANIFEST" "$WORKER";                     check "1: no --doc -> rc 2" "$rc" 2
 run --doc "$CHIEF" "$WORKER";                        check "1: no --fleet -> rc 2" "$rc" 2
 run --doc "$CHIEF" --fleet "$MANIFEST";           check "1: no worker doc -> rc 2" "$rc" 2
 
-# --- 2. happy path --------------------------------------------------------
 fixture
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "2: rc 0" "$rc" 0
@@ -129,25 +128,22 @@ bullet="$(tail -n 1 "$CHIEF")"
 contains "2: bullet records mergeCommit.oid[0:8]" "$bullet" "MERGED #777 → abcdef01"
 lacks "2: bullet never carries the head oid" "$bullet" "11111111"
 contains "2: bullet names label + ticket status" "$bullet" "N2034"
-contains "2: bullet names ticket status" "$bullet" "HIMMEL-5594 In Review"
+contains "2: bullet names ticket status" "$bullet" "$KP-5594 In Review"
 contains "2: bullet says window closed" "$bullet" "WRAPPED, window closed."
 lacks "2: bullet has no >" "$bullet" ">"
 lacks "2: Jira never transitioned" "$calls" "jira transition"
 
-# --- 3. --pr overrides ----------------------------------------------------
 fixture
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER" --pr 888
 contains "3: gh asked about PR 888" "$calls" "pr view 888"
 contains "3: bullet names #888" "$(tail -n 1 "$CHIEF")" "MERGED #888"
 
-# --- 3b. the merged PR is printed for the caller --------------------------
 fixture
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 PR 111 opened\n- 10:30 READY 222 %s GREEN\n- 10:40 WRAPPED\n' "$HEAD_OID" > "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "3b: rc 0" "$rc" 0
 contains "3b: prints the merged PR (newest bullet)" "$out" "wrap-merged: merged pr=222 sha="
 
-# --- 4. not merged --------------------------------------------------------
 fixture
 WM_PR_STATE=OPEN run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "4: rc 3" "$rc" 3
@@ -156,7 +152,6 @@ lacks "4: close not called" "$calls" "close "
 lacks "4: an unmerged PR re-renders no board" "$calls" "board "
 check "4: chief doc unchanged" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 
-# --- 5. close refusal propagates -----------------------------------------
 fixture
 WM_CLOSE_RC=4 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "5: close rc 4 propagates" "$rc" 4
@@ -165,18 +160,15 @@ lacks "5: no pull" "$calls" "pull"
 check "5: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 contains "5: a failed step after a merged PR still re-renders the board" "$calls" "board --doc $CHIEF --changed"
 
-# --- 6. re-run is idempotent ---------------------------------------------
 fixture
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 : > "$WM_CALLS"
-# second run: the window is gone, so close reports 0 sessions (the stub left the entry in the manifest)
 WM_CLOSE_RC=5 WM_CLOSE_ERR="$NO_SESSION" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "6: re-run rc 0" "$rc" 0
 check "6: exactly one MERGED bullet" "$(grep -c 'MERGED #777' "$CHIEF")" 1
 contains "6: close asked again, never skipped" "$calls" "close --fleet $MANIFEST $WORKER"
 check "6: the stale manifest entry is retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
 
-# --- 7. pull failure ------------------------------------------------------
 fixture
 WM_PULL_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "7: rc 5" "$rc" 5
@@ -186,14 +178,12 @@ contains "7: the board is still re-rendered" "$calls" "board --doc $CHIEF --chan
 WM_PULL_RC=1 WM_BOARD_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "7: a failing board after a failed pull keeps the pull's rc" "$rc" 5
 
-# --- 9. a manifest failure inside close is a failure ----------------------
 fixture
 WM_CLOSE_RC=1 WM_CLOSE_ERR='close-wrapped-worker: session closed but fleet manifest update failed' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "9: rc 1" "$rc" 1
 contains "9: names the step" "$out" "close-wrapped-worker"
 lacks "9: no pull" "$calls" "pull"
 check "9: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
-# 0 sessions but the manifest entry cannot be retired: rc 1, no pull, no bullet
 fixture
 printf 'not json' > "$MANIFEST"
 WM_CLOSE_RC=5 WM_CLOSE_ERR="$NO_SESSION" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -202,14 +192,12 @@ contains "9: names the manual step" "$out" "fleet-manifest.sh remove"
 lacks "9: no pull" "$calls" "pull"
 check "9: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 
-# --- 8. no PR anywhere ----------------------------------------------------
 fixture
 printf '# worker\n\n## Results\n\n- 10:00 LIVE x\n' > "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "8: rc 2" "$rc" 2
 contains "8: says no PR" "$out" "no PR"
 
-# --- 10. relative / symlinked-dir worker path still matches the manifest -----
 fixture
 cd "$W" || exit 1
 run --doc "$CHIEF" --fleet "$MANIFEST" "${WORKER##*/}"
@@ -222,9 +210,6 @@ run --doc "$CHIEF" --fleet "$MANIFEST" "$W/dirlink/${WORKER##*/}"
 contains "10: symlinked dir resolves, close ran" "$calls" "close --fleet $MANIFEST $WORKER"
 rm -f "$W/dirlink"
 
-# --- 11. WRAPPED but absent from the manifest with the window alive ---------
-# (a symlinked root, a // path or a worker added without --fleet): the manifest is
-# no proof, so close still runs, and its refusal stops the run.
 fixture
 bash "$HERE/fleet-manifest.sh" remove "$MANIFEST" "$WORKER" >/dev/null 2>&1 || { echo "FAIL: fixture manifest remove" >&2; exit 1; }
 WM_CLOSE_RC=6 WM_CLOSE_ERR='close-wrapped-worker: refusing - subtree alive' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -234,13 +219,11 @@ contains "11: a refused close says so on the line the waiter reads as retryable"
 lacks "11: no pull" "$calls" "pull"
 check "11: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 lacks "11: never says window closed" "$out" "window already closed"
-# more than one session matched: also a refusal, not an already-closed
 WM_CLOSE_RC=5 WM_CLOSE_ERR='close-wrapped-worker: refusing - 2 live session(s) matched' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "11: 2 sessions rc 5" "$rc" 5
 lacks "11: 2 sessions: no pull" "$calls" "pull"
 check "11: 2 sessions: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 
-# --- 12. a checkout path with a space keeps the default commands intact ----
 fixture
 SP="$W/sp ace"
 mkdir -p "$SP/scripts/handover" "$SP/scripts/lib"
@@ -254,7 +237,6 @@ check "12: space-path default commands rc 0" "$rc" 0
 contains "12: default close ran" "$calls" "close --fleet $MANIFEST $WORKER"
 contains "12: default board ran" "$calls" "board --doc $CHIEF --changed"
 
-# --- 13. board failure -> rc 7, the bullet is already written ---------------
 fixture
 WM_BOARD_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "13: rc 7" "$rc" 7
@@ -269,7 +251,6 @@ contains "13b: the warning names the step and the timer" "$out" "WARN step board
 lacks "13b: no step failure line" "$out" "wrap-merged: step board failed"
 contains "13b: the bullet was written" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 
-# --- 14. append failure -> rc 6, the board still re-rendered ----------------
 fixture
 chmod 444 "$CHIEF"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -279,10 +260,6 @@ contains "14: names the step" "$out" "append-results"
 contains "14: the board is still re-rendered" "$calls" "board --doc $CHIEF --changed"
 contains "14: the log failure line the waiter reports, not retries" "$out" "wrap-merged: step log failed"
 
-# --- 15-18. tracker refresh ------------------------------------
-# On MERGED the wrap re-mirrors Jira, snapshots the versions and re-renders the
-# roadmap tracker the chief doc names, prints tracker=CHANGED|UNCHANGED|failed:<why>
-# and never fails the wrap. RED on main: no tracker step, so the page stays stale.
 if command -v python3 >/dev/null 2>&1; then
     printf '#!/usr/bin/env bash\nexit 3\n' > "$W/bin/boom"; chmod +x "$W/bin/boom"
     TR="$W/tracker"; TPLAN="$TR/plan"; TMIR="$TR/mirror"
@@ -290,13 +267,13 @@ if command -v python3 >/dev/null 2>&1; then
     printf '%s\n' '{"main_sha_at_build":"abcdef123456"}' > "$TPLAN/stage3/meta.json"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
         v1.0.1 0.1 0 0 0 0 0.1 1 > "$TPLAN/stage3/versions.tsv"
-    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid HIMMEL-1 v1.0.1 bugs 1 > "$TPLAN/stage3/placement.tsv"
+    printf '%s\t%s\t%s\t%s\n' key version layer effort_mid $KP-1 v1.0.1 bugs 1 > "$TPLAN/stage3/placement.tsv"
     printf '%s\t%s\t%s\n' key close_flag close_evidence > "$TPLAN/stage3/closures.tsv"
     printf '%s\t%s\n' key reason > "$TPLAN/stage3/unplaced.tsv"
-    printf '%s\t%s\n' key theme HIMMEL-1 tooling > "$TPLAN/stage1/C01.tsv"
-    printf '%s\n' '---' 'key: "HIMMEL-1"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# HIMMEL-1: a planned bug' > "$TMIR/HIMMEL-1.md"
+    printf '%s\t%s\n' key theme $KP-1 tooling > "$TPLAN/stage1/C01.tsv"
+    printf '%s\n' '---' 'key: "'"$KP"'-1"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'fixVersions: ["v1.0.1"]' 'type: "Bug"' '---' '# '"$KP"'-1: a planned bug' > "$TMIR/$KP-1.md"
     export TICK_TRACKER_MIRROR_DIR="$TMIR" TRACKER_HANDOVERS_DIR="$TR/luna/handovers/tester/himmel"
-    tracker_fixture() {  # tracker_fixture [tracker: value]
+    tracker_fixture() {
         fixture
         printf '# chief\n\n## Live state\n\n%s\ntracker-plan: %s\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE chief\n' \
             "${1:+tracker: $1}" "$TPLAN" > "$CHIEF"
@@ -356,15 +333,14 @@ if command -v python3 >/dev/null 2>&1; then
     tracker_fixture
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "18: a chief with no tracker: line prints tracker=skip" "$out" "tracker=skip"
-    # 19-23. remaining-only board: the wrap re-renders the open tickets of the chief doc's version from the fresh mirror.
-    printf '%s\n' '---' 'key: "HIMMEL-2"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-2: an open ticket' > "$TMIR/HIMMEL-2.md"
-    printf '%s\n' '---' 'key: "HIMMEL-3"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-3: a finished ticket' > "$TMIR/HIMMEL-3.md"
-    printf '%s\n' '---' 'key: "HIMMEL-40"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-40: a grouped ticket' > "$TMIR/HIMMEL-40.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-2"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-2: an open ticket' > "$TMIR/$KP-2.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-3"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-3: a finished ticket' > "$TMIR/$KP-3.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-40"' 'updated: "2026-09-30T11:30:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-40: a grouped ticket' > "$TMIR/$KP-40.md"
     mkdir -p "$W/specs/plans"
     printf '%s\n' '`priority:` line for the console:' '' '40 | 2 | rest of v1.1.3' > "$W/specs/plans/v1.1.3-approved-plan.md"
     printf '%s\n' '`priority:` line for the console:' '' '3 | 40 | x' > "$W/specs/plans/v1.1.4-approved-plan.md"
     printf '%s\n' '`priority:` line for the console:' '' '41 | 2 | rest of v1.1.3' > "$W/specs/plans/v1.1.3-approved-plan-2026-10-01.md"
-    remaining_fixture() {  # remaining_fixture [tracker: value]
+    remaining_fixture() {
         tracker_fixture "$@"
         printf 'remaining-board: v1.1.3\n' >> "$CHIEF"
     }
@@ -373,19 +349,19 @@ if command -v python3 >/dev/null 2>&1; then
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "19: a wrap renders the remaining board, remaining=CHANGED" "$out" "remaining=CHANGED"
     contains "19: the plan is the one named for the version, not the newest of another" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "## rest of version (2)"
-    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- HIMMEL-2 [To Do] an open ticket\n- HIMMEL-40 '
-    contains "19: the board lists the open ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-2 [To Do] an open ticket"
-    lacks "19: the board has no Done ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-3"
+    contains "19: the dated plan wins over the undated one" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" $'## rest of version (2)\n- '"$KP"$'-2 [To Do] an open ticket\n- '"$KP"$'-40 '
+    contains "19: the board lists the open ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-2 [To Do] an open ticket"
+    lacks "19: the board has no Done ticket" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-3"
 
     remaining_fixture 'https://claude.ai/artifact/x'
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "20: a second wrap over unchanged tickets is remaining=UNCHANGED" "$out" "remaining=UNCHANGED"
 
-    printf '%s\n' '---' 'key: "HIMMEL-2"' 'updated: "2026-09-30T12:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# HIMMEL-2: an open ticket' > "$TMIR/HIMMEL-2.md"
+    printf '%s\n' '---' 'key: "'"$KP"'-2"' 'updated: "2026-09-30T12:30:00.000+0000"' 'statusCategory: "Done"' 'status: "Done"' 'fixVersions: ["v1.1.3"]' 'type: "Bug"' '---' '# '"$KP"'-2: an open ticket' > "$TMIR/$KP-2.md"
     remaining_fixture 'https://claude.ai/artifact/x'
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "21: a ticket that went Done drops off the board, remaining=CHANGED" "$out" "remaining=CHANGED"
-    lacks "21: the finished ticket is gone from the file" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "HIMMEL-2"
+    lacks "21: the finished ticket is gone from the file" "$(cat "$W/roadmap-remaining-v1.1.3.md" 2>/dev/null)" "$KP-2"
 
     remaining_fixture
     run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -396,7 +372,6 @@ if command -v python3 >/dev/null 2>&1; then
     contains "23: no remaining-board: line prints remaining=skip" "$out" "remaining=skip"
     check "23: and the wrap still succeeds (rc 0)" "$rc" 0
 
-    # 23b. one writer per page: with focus-version: the FOCUS page is focus-refresh's alone
     printf '#!/usr/bin/env bash\necho "focus $*" >> "$WM_CALLS"\necho focus=ok\n' > "$W/bin/focus-ok"; chmod +x "$W/bin/focus-ok"
     tracker_fixture 'https://claude.ai/artifact/x'
     printf 'focus-version: v1.1.3\n' >> "$CHIEF"
@@ -408,8 +383,7 @@ if command -v python3 >/dev/null 2>&1; then
     contains "23b: and handed to the focus refresh" "$calls" "focus --doc $CHIEF --mirror-fresh $TMIR"
     unset TICK_TRACKER_MIRROR_DIR TRACKER_HANDOVERS_DIR
 
-    # 23c. the mirror dir and the Jira project key follow JIRA_PROJECT_KEY, HIMMEL only as the default
-    wm_pk() { # <key or empty> - one wrap on a focus-owned chief, HOME under the sandbox
+    wm_pk() {
         tracker_fixture 'https://claude.ai/artifact/x'
         printf 'focus-version: v1.1.3\n' >> "$CHIEF"
         rm -f "$WM_CALLS.pk"
@@ -461,8 +435,6 @@ else
     echo "skip - 15-18 tracker rows: no python3"
 fi
 
-# --- 24-26. focus refresh ---------------------------------------------------
-# The chief doc's focus-version: line opts in; the refresh never fails the wrap.
 printf '#!/usr/bin/env bash\necho "focus $*" >> "$WM_CALLS"\n[ -z "${WM_FOCUS_OUT:-}" ] || echo "$WM_FOCUS_OUT"\nexit "${WM_FOCUS_RC:-0}"\n' > "$W/bin/focus"; chmod +x "$W/bin/focus"
 export WM_FOCUS="$W/bin/focus"
 fixture
@@ -477,9 +449,9 @@ contains "25: the refresh is asked with the chief doc" "$calls" "focus --doc $CH
 check "25: rc 0" "$rc" 0
 fixture
 printf 'focus-version: v1.1.3\n' >> "$CHIEF"
-printf 'UNOWNED HIMMEL-1 x | writer=- | fix=y\nsdrift=1:0a1b2c3d\n' > "$W/focus-drift.txt"
+printf 'UNOWNED '"$KP"'-1 x | writer=- | fix=y\nsdrift=1:0a1b2c3d\n' > "$W/focus-drift.txt"
 WM_FOCUS_OUT="focus=ok" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-contains "25b: a good refresh prints its drift rows" "$out" "drift: UNOWNED HIMMEL-1 x | writer=- | fix=y"
+contains "25b: a good refresh prints its drift rows" "$out" "drift: UNOWNED $KP-1 x | writer=- | fix=y"
 contains "25b: and its drift line" "$out" "drift: sdrift=1:0a1b2c3d"
 WM_FOCUS_OUT="focus=FAILED:drift:budget" WM_FOCUS_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "25b: a failed drift stage is printed with its reason" "$out" "focus=FAILED:drift:budget"
@@ -497,7 +469,30 @@ printf 'focus-version: v1.1.3\n' >> "$CHIEF"
 WM_FOCUS="$W/bin/focus-hang" WM_FOCUS_TIMEOUT=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
-# 26c. focus-version: auto, or no line beside a release: line, hands the page to focus-refresh
+cat > "$W/bin/focus-tmo" <<'EOS'
+#!/usr/bin/env bash
+tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+echo focus=ok
+EOS
+chmod +x "$W/bin/focus-tmo"
+focus_default="$(sed -n 's/^BUDGET="${FOCUS_REFRESH_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/focus-refresh.sh")"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+WM_TMO_OUT="$W/tmo-default" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: the outer timeout default is the refresh's own budget plus 30 s" "$(cat "$W/tmo-default")" "$((focus_default + 30))"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_TMO_OUT="$W/tmo-budget" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: a set FOCUS_REFRESH_BUDGET moves the outer timeout with it" "$(cat "$W/tmo-budget")" 130
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_FOCUS_TIMEOUT=77 WM_TMO_OUT="$W/tmo-over" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: WM_FOCUS_TIMEOUT still overrides" "$(cat "$W/tmo-over")" 77
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=abc WM_TMO_OUT="$W/tmo-abc" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b3: a non-numeric FOCUS_REFRESH_BUDGET never fails the wrap" "$rc" 0
+check "26b3: and the outer timeout falls back to the default plus 30 s" "$(cat "$W/tmo-abc")" "$((focus_default + 30))"
 for opt in 'focus-version: auto' ''; do
     fixture
     printf 'tracker: https://example.invalid/t\nrelease: R1\n' >> "$CHIEF"

@@ -23,35 +23,25 @@ export const LOGIN_EXISTS = "a login is already set";
 function childEnv(env: Env, drop: string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined && !drop.includes(k)) out[k] = v;
-  // this door spawns himmel-secrets itself, so it carries the resolver module's fail-closed under a test runner.
   if (testKeyringOff(env, true)) out.HIMMEL_SECRETS_KEYRING = "off";
   return out;
 }
 
-// The resolver runs outside any git checkout, so it never sees a project and only the user-scope item serves the login
-// (every write targets that scope); a project-scoped item of the server's own checkout cannot shadow it.
 const CWD = "/";
 
-// The resolver reads a lookup error, a timeout and no match alike as "exit 1, nothing printed". `secret-tool search` tells
-// them apart: it exits 0 on no match, so a clean search that names no item is the only proof the keyring holds no login.
 function keyringHoldsItem(env: Env): boolean {
   if (env.HIMMEL_SECRETS_KEYRING === "off" || testKeyringOff(env, true)) return false;
   const r = spawnSync("secret-tool", ["search", "--all", "service", "himmel", "key", KEY, "scope", "user"], { env: childEnv(env), cwd: CWD, encoding: "utf8", timeout: 5_000 });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false; // no keyring tooling at all: nothing to hide a login in
-  // some secret-tool builds exit 1 with nothing printed on no match; any other nonzero exit, a kill, or an error message is a failure.
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
   const silentNoMatch = r.status === 1 && !r.stdout.trim() && !r.stderr.trim();
   if (r.error || (r.status !== 0 && !silentNoMatch)) throw new Error(`the keyring could not be searched, so the login cannot be read: ${r.error?.message ?? `exit ${r.status}`}`);
   return `${r.stdout}\n${r.stderr}`.split("\n").some((l) => l.trim() === `attribute.key = ${KEY}`);
 }
 
-// The keyring item, null when none is stored. The child env loses the key and $CREDENTIALS_DIRECTORY and the read skips
-// .env, so only the keyring serves it: a process env that names the key never overrides or stands in for the vault.
 function vaultGet(env: Env): string | null {
   const r = spawnSync("bash", [SECRETS, "get", "--no-dotenv", KEY], { env: childEnv(env, [KEY, "CREDENTIALS_DIRECTORY"]), cwd: CWD, encoding: "utf8", timeout: 15_000 });
   if (r.error) throw new Error(`the keyring could not be read: ${r.error.message}`);
   if (r.status === 0) return r.stdout.slice(KEY.length + 1).replace(/\n$/, "");
-  // a locked or silent keyring, or a lookup that failed while the item exists, is an error, not "no login": the 404 would
-  // invite setting a login over the one it hides.
   if (r.status === 1 && /keyring (locked|did not answer)/.test(r.stderr)) throw new Error(`the keyring is locked or not answering, so the login cannot be read; unlock it and retry`);
   if (r.status === 1) {
     if (keyringHoldsItem(env)) throw new Error(`the keyring lookup failed although it holds a login, so the login cannot be read; retry`);
@@ -66,11 +56,9 @@ function vaultPut(env: Env, line: string): void {
   if (r.status !== 0) throw new Error(`the keyring could not be written: ${r.stderr.trim().replace(/^himmel-secrets: /, "") || `exit ${r.status}`}`);
 }
 
-// A pre-keyring login file stays where it is until the keyring holds the login; the keyring wins on every read after.
 function legacyExists(path: string): boolean {
   try { lstatSync(path); return true; } catch { return false; }
 }
-// A file that stays would serve the old password again whenever the keyring cannot be read, so a failed removal is loud.
 function removeLegacy(path: string): void {
   try { unlinkSync(path); } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -100,14 +88,12 @@ function parse(raw: string, what: string): Login {
 
 const noticed = new Set<string>();
 
-// The pre-keyring file was read: say so, and move it into the keyring when the keyring will take it.
 function migrate(path: string, line: string, env: Env, keyringErr: Error | null): void {
   let why = keyringErr?.message ?? "";
   let moved = false;
   if (!keyringErr) {
     try {
       vaultPut(env, line);
-      // the file goes only once the keyring hands back exactly what was written: a write that reports success but stored nothing must not cost the login.
       if (vaultGet(env) !== line) throw new Error("the keyring did not return the login after writing it");
       unlinkSync(path);
       moved = true;
@@ -119,8 +105,6 @@ function migrate(path: string, line: string, env: Env, keyringErr: Error | null)
     (moved ? "It was moved there and the file removed." : `It was not moved yet (${why}); it is tried again on the next read.`));
 }
 
-// null when no login is set; throws on a keyring that cannot be read, or a file that could have been planted or read by others.
-// The keyring item wins; a pre-keyring file is the fallback and moves into the keyring on its first successful read.
 export function readLogin(path: string, env: Env = process.env): Login | null {
   let line: string | null = null;
   let keyringErr: Error | null = null;
@@ -145,8 +129,6 @@ function matches(l: Login, user: string, password: string): boolean {
 
 export type LoginResult = { status: 200; session: string } | { status: 401 | 404 | 500; error: string } | { status: 429; retryAfterS: number; error: string };
 
-// The server binds loopback only, so every client shares one address: the failure limit is global, not per IP.
-// A session is bound to the hash it logged in against, so setting the login again ends every session.
 export function createAuth(path: string, now: () => number, env: Env = process.env) {
   const sessions = new Map<string, { exp: number; hash: string }>();
   let fails: number[] = [];
@@ -168,14 +150,13 @@ export function createAuth(path: string, now: () => number, env: Env = process.e
       sessions.set(id, { exp: t + SESSION_TTL_MS, hash: l.hash });
       return { status: 200, session: id };
     },
-    // the session id the Cookie header carries, when it names a live session; null otherwise.
     session(cookie: string | null): string | null {
       const id = sessionId(cookie);
       if (!id) return null;
       const s = sessions.get(id);
       if (s === undefined) return null;
       let l: Login | null = null;
-      try { l = readLogin(path, env); } catch { /* an unreadable login ends the session */ }
+      try { l = readLogin(path, env); } catch { }
       if (now() >= s.exp || l?.hash !== s.hash) { sessions.delete(id); return null; }
       return id;
     },

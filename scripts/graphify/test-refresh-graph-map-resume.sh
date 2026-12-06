@@ -52,12 +52,6 @@ Cohesion: 0.06
 Nodes (20): a, b (+18 more)
 '
 
-# Stub graphify. `<target> --update`: walks STUB_CHUNKS chunks; a chunk whose
-# cache file already exists is a hit (no call logged), otherwise it is "called"
-# (logged to STUB_CALLS), cached, and announced like graphify does. The chunk
-# STUB_HOLLOW_AT never recovers: it prints hollow-retry lines (counted in
-# STUB_HOLLOW_COUNT) until the run kills it. `cluster-only <target>` writes the
-# report without replacing the graph assembled from completed chunk caches.
 BIN="$WS/bin"; mkdir -p "$BIN"
 cat > "$BIN/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -169,9 +163,6 @@ run_refresh() {
 }
 reset() { rm -rf "$OUTD" "${MAPS:?}"/*; rm -f "$STUB_CALLS" "$STUB_HOLLOW_COUNT" "$STUB_CLAUDE_CALLS"; }
 
-# --- R1: a chunk that keeps coming back hollow is retried a bounded number of
-# times, then the run stops as FAILED (rc 5), keeping the finished chunks and
-# promoting nothing. ---
 echo "R1: a persistently hollow chunk is retried a bounded number of times"
 reset
 out=$( STUB_CHUNKS=4 STUB_HOLLOW_AT=2 STUB_WAIT_HOLLOW=3 GRAPHIFY_HOLLOW_RETRY_MAX=3 GRAPHIFY_MAX_CONCURRENCY=1 run_refresh 2>&1 ); rc=$?
@@ -185,8 +176,6 @@ n=$(wc -l < "$STUB_HOLLOW_COUNT" 2>/dev/null || echo 0)
 grep -q 'chunk' "$OUTD/.graphify_failed_chunks" 2>/dev/null \
   && pass "R1 the failed chunk is recorded" || fail "R1 the failed chunk should be recorded in .graphify_failed_chunks"
 
-# --- R2: a corpus larger than the per-run cap stops at the cap, cached, with a
-# distinct resumable status and no partial promote. ---
 echo "R2: a run stops at the chunk cap with its chunks cached"
 reset
 out=$( STUB_CHUNKS=6 STUB_WAIT_CHUNK=3 GRAPHIFY_MAX_CHUNKS_PER_RUN=3 run_refresh 2>&1 ); rc=$?
@@ -197,7 +186,6 @@ cached=$( cd "$OUTD/cache" 2>/dev/null && printf '%s ' *.json )
 [ ! -e "$OUTD/graph.json" ] && pass "R2 nothing partial was promoted" || fail "R2 a partial graph.json was promoted"
 echo "$out" | grep -q 'chunk cap=3' && pass "R2 the cap is printed" || fail "R2 stderr should print chunk cap=3: $out"
 
-# --- R3: the next run resumes from the cached chunks. ---
 echo "R3: the next run resumes and completes"
 rm -f "$STUB_CALLS"
 out=$( STUB_CHUNKS=6 GRAPHIFY_MAX_CHUNKS_PER_RUN=3 run_refresh 2>&1 ); rc=$?
@@ -206,8 +194,6 @@ calls=$(tr '\n' ' ' < "$STUB_CALLS" 2>/dev/null)
 [ "$calls" = "c4 c5 c6 " ] && pass "R3 only the uncached chunks were called" || fail "R3 should call only c4 c5 c6, called: $calls"
 [ -f "$OUTD/graph.json" ] && pass "R3 the graph is promoted" || fail "R3 graph.json was not promoted"
 
-# --- R2b: a capped run whose finished chunks cannot be kept is NOT resumable,
-# so it must fail (rc 2), never exit the resumable rc 4. ---
 echo "R2b: a chunk-cap stop that cannot keep its chunks exits 2, not 4"
 reset
 mkdir -p "$OUTD"; : > "$OUTD/cache"
@@ -215,23 +201,18 @@ out=$( STUB_CHUNKS=6 STUB_WAIT_CHUNK=3 GRAPHIFY_MAX_CHUNKS_PER_RUN=3 run_refresh
 [ "$rc" -eq 2 ] && pass "R2b exits 2 (cap reached, chunks not kept)" || fail "R2b should exit 2 (got $rc): $out"
 echo "$out" | grep -q 'could not keep the finished chunks' && pass "R2b the keep failure is reported" || fail "R2b stderr should report the keep failure: $out"
 
-# --- R2c: graphify announces a failed incremental checkpoint and still reports
-# the chunk done; a cap stop after that is not trustworthy progress (rc 2). ---
 echo "R2c: a chunk-cap stop after a failed checkpoint exits 2, not 4"
 reset
 out=$( STUB_CHUNKS=6 STUB_WAIT_CHUNK=3 STUB_CKPT_FAIL_AT=2 GRAPHIFY_MAX_CHUNKS_PER_RUN=3 run_refresh 2>&1 ); rc=$?
 [ "$rc" -eq 2 ] && pass "R2c exits 2 (cap reached after a failed checkpoint)" || fail "R2c should exit 2 (got $rc): $out"
 echo "$out" | grep -q 'checkpoint failed' && pass "R2c the checkpoint failure is reported" || fail "R2c stderr should report the checkpoint failure: $out"
 
-# --- R4: the default cap derives from the deadline over seconds-per-chunk. ---
 echo "R4: the cap is the run deadline divided by the seconds per chunk"
 reset
 out=$( STUB_CHUNKS=1 GRAPHIFY_RUN_DEADLINE_SECONDS=7200 GRAPHIFY_SECONDS_PER_CHUNK=130 run_refresh 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && pass "R4 the run itself completes (rc 0)" || fail "R4 should exit 0 (got $rc): $out"
 echo "$out" | grep -q 'chunk cap=55' && pass "R4 7200 / 130 prints chunk cap=55" || fail "R4 stderr should print chunk cap=55: $out"
 
-# --- R5: a deadline that needed timeout's SIGKILL (rc 137) keeps the finished
-# chunks just like a plain deadline (rc 124). ---
 echo "R5: a SIGKILL-escalated deadline stop keeps the finished chunks"
 reset
 out=$( STUB_CHUNKS=6 STUB_DIE_AFTER=2 run_refresh 2>&1 ); rc=$?
@@ -241,7 +222,6 @@ cached=$( cd "$OUTD/cache" 2>/dev/null && printf '%s ' *.json )
   && pass "R5 the 2 finished chunks are kept" || fail "R5 cache should hold c1 c2: $cached"
 [ ! -e "$OUTD/graph.json" ] && pass "R5 nothing partial was promoted" || fail "R5 a partial graph.json was promoted"
 
-# --- R6: an all-zero tunable is rejected, not divided by. ---
 echo "R6: all-zero tunables are usage errors"
 reset
 out=$( STUB_CHUNKS=1 GRAPHIFY_SECONDS_PER_CHUNK=00 run_refresh 2>&1 ); rc=$?
@@ -250,8 +230,6 @@ echo "$out" | grep -q 'positive integer' && pass "R6 names the positive-integer 
 out=$( STUB_CHUNKS=1 GRAPHIFY_HOLLOW_RETRY_MAX=00 run_refresh 2>&1 ); rc=$?
 [ "$rc" -eq 1 ] && pass "R6 hollow-retry-max 00 exits 1" || fail "R6 hollow max 00 should exit 1 (got $rc): $out"
 
-# --- R7: extraction finished but clustering failed: the whole extraction is the
-# expensive part, so its cache is kept for the next run. ---
 echo "R7: a failure after extraction keeps the extraction cache"
 reset
 out=$( STUB_CHUNKS=3 STUB_CLUSTER_FAIL=1 run_refresh 2>&1 ); rc=$?
@@ -261,8 +239,6 @@ cached=$( cd "$OUTD/cache" 2>/dev/null && printf '%s ' *.json )
   && pass "R7 the extraction cache is kept" || fail "R7 cache should hold c1..c3: $cached"
 [ ! -e "$OUTD/graph.json" ] && pass "R7 nothing partial was promoted" || fail "R7 a partial graph.json was promoted"
 
-# --- R8: a graphify that ignores the stop TERM is SIGKILLed after the grace, so
-# the cap still ends the run. ---
 echo "R8: a TERM-ignoring graphify is killed after the grace at the cap"
 reset
 _tmo=$(command -v timeout || command -v gtimeout || true)
@@ -275,10 +251,6 @@ out=$( STUB_CHUNKS=12 STUB_IGNORE_TERM=1 STUB_WAIT_CHUNK=2 GRAPHIFY_MAX_CHUNKS_P
   && pass "R8 the run was cut short after the cap (c2 cached, c12 never reached)" || fail "R8 the TERM-ignoring graphify ran to the end or lost its chunks"
 fi
 
-# --- R9: the hollow limit scales with the effective concurrency: with several
-# API workers, retries from different chunks interleave with no completion
-# between them, so 5 hollow lines at concurrency 6 are not a failed chunk; an
-# all-hollow run still stops, at limit x concurrency. ---
 echo "R9: the hollow limit scales with the API concurrency"
 reset
 out=$( STUB_CHUNKS=4 STUB_HOLLOW_BLIP_AT=2 STUB_HOLLOW_BLIP=5 GRAPHIFY_HOLLOW_RETRY_MAX=3 GRAPHIFY_MAX_CONCURRENCY=6 run_refresh 2>&1 ); rc=$?
@@ -290,10 +262,6 @@ out=$( STUB_CHUNKS=4 STUB_HOLLOW_AT=2 STUB_WAIT_HOLLOW=6 GRAPHIFY_HOLLOW_RETRY_M
 n=$(wc -l < "$STUB_HOLLOW_COUNT" 2>/dev/null || echo 0)
 [ "$n" -ge 6 ] && [ "$n" -le 7 ] && pass "R9 it stopped after $n lines (limit 3 x concurrency 2)" || fail "R9 should stop at 6 lines (7 at most), saw $n"
 
-# --- R10: graphify gives up on a chunk that stays hollow after its own retries,
-# marks it partial and carries on, so a completion line can still follow. A
-# give-up is not progress: one give-up among real completions must still fail
-# the run without promoting, retaining good chunks for a later retry. ---
 echo "R10: a give-up on a hollow chunk counts as hollow, never as progress"
 reset
 out=$( STUB_CHUNKS=12 STUB_GIVEUP_ALL=1 STUB_WAIT_CHUNK=3 GRAPHIFY_HOLLOW_RETRY_MAX=3 run_refresh 2>&1 ); rc=$?
@@ -324,8 +292,6 @@ python3 -I -c 'import json,sys; assert {n["id"] for n in json.load(open(sys.argv
 calls=$(tr '\n' ' ' < "$STUB_CLAUDE_CALLS" 2>/dev/null)
 [ "$calls" = "2 " ] && pass "R10 retry only dispatches the failed chunk" || fail "R10 retry repeated finished chunks: $calls"
 
-# --- R11: parallel workers may report the highest chunk index first. The cap
-# counts completed chunks, not the index of the callback that arrived last. ---
 echo "R11: out-of-order completions still stop at the cap"
 reset
 out=$( STUB_CHUNKS=4 STUB_REVERSE_DONE=1 STUB_WAIT_CHUNK=1 GRAPHIFY_MAX_CHUNKS_PER_RUN=1 run_refresh 2>&1 ); rc=$?
@@ -334,7 +300,6 @@ cached=$( cd "$OUTD/cache" 2>/dev/null && printf '%s ' *.json )
 [ "$cached" = "c1.json " ] && pass "R11 only one completed chunk is cached" || fail "R11 cap 1 allowed extra chunks: $cached"
 [ ! -e "$OUTD/graph.json" ] && pass "R11 no partial graph promoted" || fail "R11 partial graph promoted"
 
-# --- R12: a cap stop must not hide a give-up already queued by another worker. ---
 echo "R12: queued give-up after a cap stop still records the failure"
 reset
 out=$( STUB_CHUNKS=4 STUB_GIVEUP_AFTER_CAP=1 GRAPHIFY_MAX_CHUNKS_PER_RUN=1 run_refresh 2>&1 ); rc=$?

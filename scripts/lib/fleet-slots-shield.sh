@@ -21,8 +21,6 @@ fleet_slots_resolve() {
   printf '%s' "${HIMMEL_FLEET_SLOTS:-${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-$(id -u)}"
 }
 
-# rc 0 iff the resolved slot dir is strictly inside <tmp>; otherwise the arm
-# under test would reserve outside it, so the caller must refuse to run.
 fleet_slots_assert_isolated() {
   local tmp="${1:?fleet_slots_assert_isolated: suite TMP required}" resolved
   resolved="$(fleet_slots_resolve)"

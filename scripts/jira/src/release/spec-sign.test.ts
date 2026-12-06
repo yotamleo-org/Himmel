@@ -12,10 +12,12 @@ import { RESIDUAL_ROWS } from './test-residual-fixtures.js';
 import { checkResiduals, checkRoundResiduals, headerTickets, lintSpec, SPEC_CHECK_VERBS, specSigner, type SignerAlert } from './spec-sign.js';
 import { estimateLine, planOf } from './sign-lint.js';
 import { readSignerState } from './engine-core.js';
+import { coreMatch } from './core.js';
 import * as ledger from './ledger.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
 import { withLock } from './ledger.js';
+const KP = "HIMMEL";
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 
@@ -148,8 +150,8 @@ const PAD_GRAMMARS = ['critic-spec-r9', 'critic-r9-plan', 'critic-r9a'];
 function padFolder(directory: string, kind: 'returns' | 'decisions' | 'ledger', key: string): void {
   mkdirSync(directory, { recursive: true });
   for (let i = 0; i < 2100; i++) {
-    const names = kind === 'returns' ? [`HIMMEL-1-pad-${i}.md`, `${i % 4 ? 'HIMMEL-1' : `${key}0`}-pad-${i}.md.${PAD_GRAMMARS[i % 3]}.md`]
-      : [2 * i, 2 * i + 1].map(n => kind === 'decisions' ? `verbatim-decision-1-pad-${n}.txt` : `HIMMEL-1-pad-${n}.jsonl`);
+    const names = kind === 'returns' ? [`ACME-1-pad-${i}.md`, `${i % 4 ? `ACME-1` : `${key}0`}-pad-${i}.md.${PAD_GRAMMARS[i % 3]}.md`]
+      : [2 * i, 2 * i + 1].map(n => kind === 'decisions' ? `verbatim-decision-1-pad-${n}.txt` : `ACME-1-pad-${n}.jsonl`);
     for (const name of names) writeFileSync(join(directory, name), '');
   }
 }
@@ -162,7 +164,7 @@ describe('signed minerva specs', () => {
   const specEnv = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
   const sctx = (env: Record<string, string> = specEnv()) => ctx(env);
   const r2 = (): Ctx => ({ ...sctx(), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key') });
-  const declared = (c: Ctx = sctx()) => declare(c, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R', mode: 'observe' });
+  const declared = (c: Ctx = sctx()) => declare(c, { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R', mode: 'observe' });
 
   function spec(name = 'K-1-fixture-2026-10-31.md', dir = join(root, 'specs'), body: string[] = []): string {
     mkdirSync(dir, { recursive: true });
@@ -482,7 +484,7 @@ describe('signed minerva specs', () => {
     }
 
     async function normalCappedSign(f: CappedFixture, sourceRoot: string) {
-      await cli('operator', 'spec', 'R1', '--keys', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan,
+      await cli('operator', 'spec', 'R1', '--keys', 'ACME-10205', '--spec', f.spec, '--plan', f.plan,
         '--verdict', f.verdicts[0], '--verdict', f.verdicts[1], '--source-root', sourceRoot,
         '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'));
       return readOperatorRecords('spec', specEnv())[0];
@@ -493,18 +495,18 @@ describe('signed minerva specs', () => {
       const frozen = fixtureHashes(f.specsRoot);
       const row = await normalCappedSign(f, linked);
       expect(row).toMatchObject({ source_root: realpathSync(linked), source_head: git(linked, 'rev-parse', 'HEAD'),
-        residuals: 2, capped_carry: { mode: 'capped-carry', key: 'HIMMEL-10205', carried: [
+        residuals: 2, capped_carry: { mode: 'capped-carry', key: 'ACME-10205', carried: [
           expect.objectContaining({ kind: 'spec', finding_id: 'F1' }),
           expect.objectContaining({ kind: 'plan', finding_id: 'F1' }),
         ] } });
       expect(fixtureHashes(f.specsRoot)).toEqual(frozen);
       const out = vi.spyOn(console, 'log').mockImplementation(() => {});
       try {
-        await cli('spec-check', 'HIMMEL-10205');
-        expect(out).toHaveBeenCalledWith(`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`);
+        await cli('spec-check', 'ACME-10205');
+        expect(out).toHaveBeenCalledWith(`SPEC ok ACME-10205 ${f.spec} ${row.id}`);
       } finally { out.mockRestore(); }
       writeFileSync(f.ledgerPath, `${readFileSync(f.ledgerPath, 'utf8')}\n`);
-      expect(specCheck(specEnv(), ['HIMMEL-10205'], null).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+      expect(specCheck(specEnv(), ['ACME-10205'], null).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
     });
 
     it('refuses capped signing when the verified source root lacks the branch citation', async () => {
@@ -903,7 +905,7 @@ describe('signed minerva specs', () => {
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*Critic rounds/s);
     writeFileSync(p, `${readFileSync(p, 'utf8')}\n## Critic rounds\n\n- R1: fixed in §1\n`);
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*1 dispositioned/s);
-    writeFileSync(p, `${readFileSync(p, 'utf8')}- R2: deferred → HIMMEL-9000\n`);
+    writeFileSync(p, `${readFileSync(p, 'utf8')}- R2: deferred → ${KP}-9000\n`);
     expect(sign(sctx(), ['K-1'], p, { verdicts: findings() }).residuals).toBe(2);
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: [verdict(p, 'spec', 'looks fine'), verdict(p, 'plan', 'PLAN CLEAN')] }))
       .toThrow(/last line/);
@@ -972,11 +974,11 @@ describe('signed minerva specs', () => {
   function cappedFixture(cleanKind?: 'spec' | 'plan', invalidLint = false, rounds = 5, citation?: string, criticLine?: string): CappedFixture {
     if (!realBun) throw new Error('capped fixture requires Bun on PATH; install the pinned .bun-version');
     const scratchRoot = mkdtempSync(join(root, 'capped-'));
-    const specText = '---\ntickets: HIMMEL-10205\n---\n# HIMMEL-10205 fixture\n\nKey: HIMMEL-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n'
+    const specText = '---\ntickets: ACME-10205\n---\n# ACME-10205 fixture\n\nKey: ACME-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n'
       + (citation ? `\n## Fact ownership\n\n| Fact | Existing surfaces | Owner after | Non-owners |\n|---|---|---|---|\n| source | \`${citation}\` | source | n/a |\n` : '')
       + (criticLine ? `\n## Critic rounds\n\n${criticLine}\n` : '');
-    const request = { scratchRoot, key: 'HIMMEL-10205', specText: invalidLint ? specText.replace('Estimate record: estimate.json', '') : specText,
-      planText: '---\ntickets: HIMMEL-10205\n---\n# HIMMEL-10205 plan\n\n- Ticket: HIMMEL-10205\n\n- Task 1: build the fixture.\n',
+    const request = { scratchRoot, key: 'ACME-10205', specText: invalidLint ? specText.replace('Estimate record: estimate.json', '') : specText,
+      planText: '---\ntickets: ACME-10205\n---\n# ACME-10205 plan\n\n- Ticket: ACME-10205\n\n- Task 1: build the fixture.\n',
       returns: [1, 2, 3, 4, 5].slice(0, rounds).flatMap(round => (['spec', 'plan'] as const).map(kind => ({ kind, round,
         text: kind === cleanKind ? `${kind.toUpperCase()} CLEAN\n` : `- **F1** (${kind === 'spec' ? 'minor' : 'medium'}) residual\n${kind.toUpperCase()} FINDINGS 1\n`,
         reads: ['spec', 'plan', { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' },
@@ -990,7 +992,7 @@ describe('signed minerva specs', () => {
     return f;
   }
   const cappedSign = (api: 'spec' | 'spec-review', f: CappedFixture, extra: Record<string, unknown> = {}) => {
-    const o = { keys: ['HIMMEL-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, ...extra };
+    const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, ...extra };
     return api === 'spec' ? signSpec(sctx(), { ...o, decision: '387', verbatim: 'approve' }) : specReview(sctx(), o);
   };
   const fixtureHashes = (dir: string): Record<string, string> => Object.fromEntries(readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -998,7 +1000,7 @@ describe('signed minerva specs', () => {
     return e.isDirectory() ? Object.entries(fixtureHashes(p)) : [[p, sha(p)]];
   }));
 
-  const cappedCheck = (api: 'spec' | 'spec-review', keys = ['HIMMEL-10205'], issues?: Map<string, IssueSnap>) =>
+  const cappedCheck = (api: 'spec' | 'spec-review', keys = ['ACME-10205'], issues?: Map<string, IssueSnap>) =>
     specCheck(specEnv(), keys, null, { kinds: [api], ...(issues ? { issues } : {}) });
 
   function externalCappedFixture(location: string): CappedFixture {
@@ -1033,7 +1035,7 @@ console.log(JSON.stringify(f));
     if (location === 'spec-return') return dirname(f.verdicts[0]);
     if (location === 'plan-return') return dirname(f.verdicts[1]);
     if (location === 'plan-document') return dirname(f.plan);
-    return join(f.specsRoot, location === 'key' ? 'HIMMEL-10205' : location);
+    return join(f.specsRoot, location === 'key' ? 'ACME-10205' : location);
   }
 
   function addUnaccountedReturn(f: CappedFixture, directory: string, round: number): void {
@@ -1054,14 +1056,14 @@ console.log(JSON.stringify(f));
     writeFileSync(join(f.specsRoot, 'design'), 'optional non-directory lookup');
     expect(cappedCheck(api).ok).toBe(true);
     unlinkSync(join(f.specsRoot, 'design'));
-    for (const directory of ['design', 'spec', 'plan', 'HIMMEL-10205']) {
+    for (const directory of ['design', 'spec', 'plan', 'ACME-10205']) {
       const path = join(f.specsRoot, directory); mkdirSync(path);
-      for (const name of ['HIMMEL-10205-other.md.critic-spec-r2.md', 'HIMMEL-10205-other.md.critic-r1-plan.md', 'HIMMEL-10205-other.md.critic-r2a.md',
-        'unrelated.txt', ...(directory === 'HIMMEL-10205' ? [] : ['HIMMEL-99999-other.md.critic-plan-r99.md'])]) cpSync(f.verdicts[0], join(path, name));
+      for (const name of ['ACME-10205-other.md.critic-spec-r2.md', 'ACME-10205-other.md.critic-r1-plan.md', 'ACME-10205-other.md.critic-r2a.md',
+        'unrelated.txt', ...(directory === 'ACME-10205' ? [] : ['ACME-99999-other.md.critic-plan-r99.md'])]) cpSync(f.verdicts[0], join(path, name));
     }
     unchangedProofFiles(row.capped_carry!);
-    expect(cappedCheck(api).lines).toEqual([`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`]);
-    const proof = JSON.parse(execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan,
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
+    const proof = JSON.parse(execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan,
       '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]], { encoding: 'utf8', timeout: 15000 })) as pinned.CappedFoldProof;
     expect(proof.returns.map(r => r.round)).toEqual([5, 5]);
   });
@@ -1075,12 +1077,12 @@ console.log(JSON.stringify(f));
     if (fault === 'alias') {
       const elsewhere = join(dirname(f.specsRoot), 'alias-target'); mkdirSync(elsewhere); symlinkSync(elsewhere, directory);
     }
-    if (fault === 'overflow') heldPads(directory, 'HIMMEL-10205');
-    if (fault === 'padded') padFolder(directory, 'returns', 'HIMMEL-10205');
+    if (fault === 'overflow') heldPads(directory, `ACME-10205`);
+    if (fault === 'padded') padFolder(directory, 'returns', `ACME-10205`);
     if (fault === 'unreadable') { mkdirSync(directory); chmodSync(directory, 0); }
     try {
       unchangedProofFiles(row.capped_carry!);
-      expect(cappedCheck(api).lines).toEqual([`${fault === 'padded' ? 'SPEC ok' : 'SPEC-STALE'} HIMMEL-10205 ${f.spec} ${row.id}`]);
+      expect(cappedCheck(api).lines).toEqual([`${fault === 'padded' ? 'SPEC ok' : 'SPEC-STALE'} ACME-10205 ${f.spec} ${row.id}`]);
     } finally { if (fault === 'unreadable') chmodSync(directory, 0o700); }
   };
   const directoryFaults = (faults: string[]) => (['spec', 'spec-review'] as const).flatMap(api => faults.map(fault => [api, fault] as const));
@@ -1103,10 +1105,10 @@ console.log(JSON.stringify(f));
     }
     const row = cappedSign(api, f);
     expect(readOperatorRecords(api, specEnv()).map(r => r.id)).toEqual([row.id]);
-    expect(cappedCheck(api).lines).toEqual([`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     addUnaccountedReturn(f, returnDirectory(f, location), round);
     unchangedProofFiles(row.capped_carry!);
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
@@ -1144,7 +1146,7 @@ console.log(JSON.stringify(f));
       const persisted = actual(path, key, fields);
       if (!changed && path === join(sctx().dir, 'operator.jsonl') && (fields as OperatorRow).kind === api) {
         changed = true;
-        addUnaccountedReturn(f, join(f.specsRoot, 'HIMMEL-10205'), round);
+        addUnaccountedReturn(f, join(f.specsRoot, 'ACME-10205'), round);
       }
       return persisted;
     });
@@ -1155,8 +1157,8 @@ console.log(JSON.stringify(f));
     expect(rows).toHaveLength(1);
     expect(changed).toBe(true);
     unchangedProofFiles(rows[0].capped_carry!);
-    expect(error).toBe(`persisted-but-stale ${rows[0].id}: capped-fold: ambiguous or unaccounted latest return: ${join(f.specsRoot, 'HIMMEL-10205', basename(f.verdicts[0]).replace('r5.md', `r${round}a.md`))}; inspect this record before retrying`);
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${rows[0].id}`]);
+    expect(error).toBe(`persisted-but-stale ${rows[0].id}: capped-fold: ambiguous or unaccounted latest return: ${join(f.specsRoot, 'ACME-10205', basename(f.verdicts[0]).replace('r5.md', `r${round}a.md`))}; inspect this record before retrying`);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${rows[0].id}`]);
   });
 
   function resetFixture(f: CappedFixture, reseal = true): CappedFixture & { decision: string } {
@@ -1169,11 +1171,11 @@ const f = ${JSON.stringify(f)};
 const decision = join(f.specsRoot, 'decisions', 'verbatim-decision-990-fixture.txt');
 mkdirSync(dirname(decision));
 const quote = 'start this ticket over from scratch';
-writeFileSync(decision, 'HIMMEL-10205 '+quote+'\\n');
+writeFileSync(decision, 'ACME-10205 '+quote+'\\n');
 const seconds = Math.floor(Date.now()/1000)+2.140625;
 utimesSync(decision, seconds, seconds);
 process.env.HIMMEL_CONSOLE='1';
-await roundReset(f.specsRoot, 'HIMMEL-10205', { decision:'990', quote });
+await roundReset(f.specsRoot, 'ACME-10205', { decision:'990', quote });
 for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-(spec|plan)-r[1-5]\\.md$/.test(n)).sort() : []) {
   const p=join(dirname(f.spec), name);
   writeFileSync(p, readFileSync(p,'utf8').replace('Fixture:', 'New epoch Fixture:'));
@@ -1192,7 +1194,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
   function evidencePath(f: CappedFixture, role: string): string {
     const paths: Record<string, string> = { spec: f.spec, plan: f.plan, page: join(dirname(f.spec), 'page.html'),
       estimate: join(dirname(f.spec), 'estimate.json'), return: f.verdicts[0], ledger: f.ledgerPath,
-      manifest: join(dirname(f.ledgerPath), 'manifest.json'), snapshot: join(dirname(f.ledgerPath), 'HIMMEL-10205', sha(f.spec)),
+      manifest: join(dirname(f.ledgerPath), 'manifest.json'), snapshot: join(dirname(f.ledgerPath), 'ACME-10205', sha(f.spec)),
       decision: join(f.specsRoot, 'decisions', 'verbatim-decision-990-fixture.txt') };
     return paths[role];
   }
@@ -1220,13 +1222,13 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     declared();
     const f = cappedFixture();
     const row = cappedSign(api, f);
-    expect(cappedCheck(api).lines).toEqual([`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const path = evidencePath(f, role);
     writeFileSync(path, `${readFileSync(path, 'utf8')}\n`);
     const out = cappedCheck(api);
-    expect(out.lines, role).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(out.lines, role).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
     const ordinary: Record<string, string> = { spec: 'spec', plan: 'plan', return: 'verdict' };
-    expect(out.answer.get('HIMMEL-10205'), role).toEqual({ missing: role in ordinary
+    expect(out.answer.get('ACME-10205'), role).toEqual({ missing: role in ordinary
       ? `${ordinary[role]} ${path} changed since ${row.id}`
       : `capped proof stale since ${row.id}: capped evidence changed or unreadable: ${path}` });
   });
@@ -1243,7 +1245,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(readFileSync(f.ledgerPath, 'utf8').startsWith(ledgerBefore)).toBe(true);
     expect(JSON.parse(readFileSync(f.ledgerPath, 'utf8').trim().split('\n').at(-1)!)).toMatchObject({ row: 'reset', epoch: 1 });
     expect(paths.map(sha)).toEqual(hashes);
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
@@ -1256,14 +1258,14 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     const mtime = statSync(f.decision).mtimeMs;
     expect(mtime % 1).not.toBe(0);
     expect(proof.pins.find(p => p.role === 'decision')).toMatchObject({ path: f.decision, mtime_ms: mtime });
-    expect(cappedCheck(api).lines).toEqual([`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const bytes = readFileSync(f.decision);
     if (fault === 'bytes') { writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
     if (fault === 'selection') writeFileSync(join(dirname(f.decision), 'verbatim-decision-990-second.txt'), bytes);
     if (fault === 'mtime') { utimesSync(f.decision, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision)).toEqual(bytes); }
     if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision, moved); symlinkSync(moved, f.decision); }
     if (fault === 'directory-alias') { const moved = join(dirname(f.specsRoot), 'same-decisions'); renameSync(dirname(f.decision), moved); symlinkSync(moved, dirname(f.decision)); }
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each(['spec', 'spec-review'] as const)('capped carry recording checkout removed: %s', api => {
@@ -1275,7 +1277,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     cpSync(f.specsRoot, elsewhere, { recursive: true });
     expect(sha(join(elsewhere, 'designs', basename(f.spec)))).toBe(sha(f.spec));
     rmSync(dirname(f.specsRoot), { recursive: true });
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
@@ -1291,25 +1293,25 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     if (fault === 'schema') proof.schema = 2;
     if (fault === 'reader-version') proof.reader_version = 2;
     if (fault === 'missing-pin') proof.pins = proof.pins.filter((p: { role: string }) => p.role !== 'ledger');
-    if (fault === 'key') copy.keys = ['HIMMEL-10205', 'HIMMEL-8888'];
-    if (fault === 'proof-key') { proof.key = 'HIMMEL-8888'; for (const c of proof.carried) c.key = proof.key; }
+    if (fault === 'key') copy.keys = ['ACME-10205', 'ACME-8888'];
+    if (fault === 'proof-key') { proof.key = 'ACME-8888'; for (const c of proof.carried) c.key = proof.key; }
     if (fault === 'spec') { copy.spec_path = join(root, 'same-spec.md'); cpSync(f.spec, copy.spec_path); }
     if (fault === 'plan') { copy.plan_path = join(root, 'same-plan.md'); cpSync(f.plan, copy.plan_path); }
     if (fault === 'returns') { const path = join(root, 'same-return.md'); cpSync(f.verdicts[0], path); copy.verdicts = [{ path, sha256: sha(path) }, row.verdicts![1]]; }
     if (fault === 'count') copy.residuals = 0;
     appendChain(join(sctx().dir, 'operator.jsonl'), loadKey(sctx().keyPath), copy);
     expect(readOperatorRecords(api, specEnv()).at(-1)?.id).toBe(copy.id);
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${copy.spec_path} ${copy.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${copy.spec_path} ${copy.id}`]);
   });
 
   it.each(['spec', 'spec-review'] as const)('capped carry parent proof remains fresh for an inheriting child: %s', api => {
     declared();
     const f = cappedFixture();
     const row = cappedSign(api, f);
-    const issues = new Map([['HIMMEL-8888', { type: 'Sub-task', parent: 'HIMMEL-10205' } as IssueSnap]]);
-    expect(cappedCheck(api, ['HIMMEL-8888'], issues).lines).toEqual([`SPEC ok HIMMEL-8888 ${f.spec} ${row.id}`]);
+    const issues = new Map([['ACME-8888', { type: 'Sub-task', parent: 'ACME-10205' } as IssueSnap]]);
+    expect(cappedCheck(api, ['ACME-8888'], issues).lines).toEqual([`SPEC ok ACME-8888 ${f.spec} ${row.id}`]);
     writeFileSync(f.ledgerPath, `${readFileSync(f.ledgerPath, 'utf8')}\n`);
-    expect(cappedCheck(api, ['HIMMEL-8888'], issues).lines).toEqual([`SPEC-STALE HIMMEL-8888 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api, ['ACME-8888'], issues).lines).toEqual([`SPEC-STALE ACME-8888 ${f.spec} ${row.id}`]);
   });
 
   it.each(['spec', 'spec-review'] as const)('capped carry signs frozen findings: %s', api => {
@@ -1318,7 +1320,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     const before = fixtureHashes(f.specsRoot);
     const row = cappedSign(api, f);
     expect(row.residuals).toBe(2);
-    expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'HIMMEL-10205' });
+    expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'ACME-10205' });
     expect(row.capped_carry?.carried.map(c => [c.kind, c.finding_id, c.status])).toEqual([
       ['spec', 'F1', 'open-carried'], ['plan', 'F1', 'open-carried'],
     ]);
@@ -1356,7 +1358,7 @@ const p = JSON.parse(output);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, digest:createHash('sha256').update(output).digest('hex')})+'\\n');
 const h = 'f'.repeat(64);
 function changeHash(pin) { const old=pin.sha256; pin.sha256=h; for(const x of p.pins) if(x.path===pin.path && x.sha256===old) x.sha256=h; }
-if(mode==='key') { p.key='HIMMEL-99999'; for(const c of p.carried)c.key=p.key; }
+if(mode==='key') { p.key='ACME-99999'; for(const c of p.carried)c.key=p.key; }
 if(mode==='spec-hash') changeHash(p.spec);
 if(mode==='plan-hash') changeHash(p.plan);
 if(mode==='return-full') changeHash(p.returns[1]);
@@ -1492,7 +1494,7 @@ if(mode==='output')process.stdout.write(' '.repeat(4*1024*1024+1));
     process.chdir(root);
     try { expect(cappedSign(api, f).capped_carry?.carried).toHaveLength(2); }
     finally { process.chdir(old); }
-    expect(cappedCalls).toEqual([[expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan,
+    expect(cappedCalls).toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan,
       '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
   });
 
@@ -1507,14 +1509,14 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const c = sctx();
     Object.assign(c, fakeProc());
     const input = { engine, api, ctx: { release: c.release, dir: c.dir, keyPath: c.keyPath, env: c.env, procRoot: c.procRoot, hostNsPath: c.hostNsPath },
-      args: { keys: ['HIMMEL-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve' } };
+      args: { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve' } };
     const script = `${observe}const i=JSON.parse(process.argv[1]); const m=await import(i.engine); const row=m[i.api==='spec'?'signSpec':'specReview']({...i.ctx,now:()=>new Date('2026-10-21T10:00:00.000Z'),jira:{},mirrorRoot:null},i.args); console.log(JSON.stringify({engine:i.engine,row}));`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(input)], { cwd: root, encoding: 'utf8', timeout: 15000 });
     expect(child.status, child.stderr).toBe(0);
     const result = JSON.parse(child.stdout);
     expect(result.row.capped_carry.carried).toHaveLength(2);
     expect(readFileSync(log, 'utf8').trim().split('\n'), 'one attempt, logged before it ran').toHaveLength(1);
-    expect(JSON.parse(readFileSync(log, 'utf8').trim())).toEqual([expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan,
+    expect(JSON.parse(readFileSync(log, 'utf8').trim())).toEqual([expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan,
       '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]);
     const beforeRows = readFileSync(join(c.dir, 'operator.jsonl'), 'utf8');
     const beforeCalls = readFileSync(log, 'utf8');
@@ -1548,7 +1550,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const alias = join(root, 'plan-alias.md');
     symlinkSync(f.spec, alias);
     expect(() => cappedSign(api, f, { plan: alias })).toThrow(api === 'spec' ? /residual findings.*capped verifier unavailable\/refused/ : /--plan is the spec/);
-    expect(() => cappedSign(api, f, { keys: ['HIMMEL-10205', 'HIMMEL-10206'] })).toThrow(api === 'spec' ? /residual findings.*one key/ : /names HIMMEL-10205, not --keys/);
+    expect(() => cappedSign(api, f, { keys: ['ACME-10205', 'ACME-10206'] })).toThrow(api === 'spec' ? /residual findings.*one key/ : /names ACME-10205, not --keys/);
     expect(() => cappedSign(api, f, { verdicts: [f.verdicts[0]] })).toThrow(api === 'spec' ? /exactly two --verdict/ : /residual findings.*paired SPEC\/PLAN/);
     expect(() => cappedSign(api, f, { supersedes: 'O-R1-9999' })).toThrow(api === 'spec' ? /no verified spec record/ : /no live spec-review record/);
     noCappedRows();
@@ -1557,7 +1559,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     expect(() => cappedSign(api, gated)).toThrow(/minerva-spec-gate.sh refused/);
     expect(cappedCalls).toHaveLength(1);
     noCappedRows();
-    const o = { keys: ['HIMMEL-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts };
+    const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts };
     const fenced = sctx({ ...specEnv(), HIMMEL_CONSOLE_LEG: '1' });
     cappedCalls.length = 0;
     expect(() => api === 'spec' ? signSpec(fenced, { ...o, decision: '387', verbatim: 'approve' }) : specReview(fenced, o)).toThrow(/chief-spawned worker/);
@@ -1596,7 +1598,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     for (const path of f.verdicts) {
       const original = readFileSync(path, 'utf8');
       for (const changed of [original.replace(/^Reviewed:.*\n/m, ''), original.replace(/Reviewed: spec [0-9a-f]{64}/, `Reviewed: spec ${'a'.repeat(64)}`),
-        original.replace('Key: HIMMEL-10205', 'Key: HIMMEL-10206')]) {
+        original.replace('Key: ACME-10205', 'Key: ACME-10206')]) {
         writeFileSync(path, changed);
         expect(() => cappedSign(api, f)).toThrow(/Reviewed|review|latest|Key:|names|header|return must declare/);
         noCappedRows();
@@ -1720,10 +1722,10 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     if (fault === 'directory') mkdirSync(path);
     if (fault === 'oversized') { writeFileSync(path, ''); truncateSync(path, 16 * 1024 * 1024 + 1); }
     if (fault === 'device') symlinkSync('/dev/null', path);
-    const out = child('check', { keys: ['HIMMEL-10205'], kinds: [api] });
+    const out = child('check', { keys: ['ACME-10205'], kinds: [api] });
     expect(out.signal).toBeNull();
     expect(out.status).toBe(0);
-    expect(out.out?.lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+    expect(out.out?.lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
   });
   function signedPair(): { p: string; id: string; good: string; goodId: string } {
     declared();
@@ -1946,13 +1948,13 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
 
   it('spec-review refuses a key that is a prefix of the reviewed key, and a cross-ticket record', () => {
     declared();
-    const h = rspec(join(root, 'rs-h'), '- Ticket: HIMMEL-9564', '# HIMMEL-9564: a reviewed design');
-    expect(() => review(sctx(), h, [critic(h.spec, 'SPEC CLEAN', { key: 'HIMMEL-9564' })], { keys: ['HIMMEL-956'] }))
-      .toThrow(/names HIMMEL-9564, not --keys HIMMEL-956/);
+    const h = rspec(join(root, 'rs-h'), '- Ticket: ACME-9564', '# ACME-9564: a reviewed design');
+    expect(() => review(sctx(), h, [critic(h.spec, 'SPEC CLEAN', { key: 'ACME-9564' })], { keys: ['ACME-956'] }))
+      .toThrow(/names ACME-9564, not --keys ACME-956/);
     const f = rspec();
     expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')], { keys: ['K-9'] })).toThrow(/names K-2, not --keys K-9/);
-    writeFileSync(`${h.spec}.critic-spec-r1.md`, readFileSync(`${h.spec}.critic-spec-r1.md`, 'utf8').replace('Key: HIMMEL-9564', 'Key: HIMMEL-956'));
-    expect(() => review(sctx(), h, [`${h.spec}.critic-spec-r1.md`], { keys: ['HIMMEL-956'] })).toThrow(/the spec's header does not name HIMMEL-956/);
+    writeFileSync(`${h.spec}.critic-spec-r1.md`, readFileSync(`${h.spec}.critic-spec-r1.md`, 'utf8').replace('Key: ACME-9564', 'Key: ACME-956'));
+    expect(() => review(sctx(), h, [`${h.spec}.critic-spec-r1.md`], { keys: ['ACME-956'] })).toThrow(/the spec's header does not name ACME-956/);
     expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
   });
 
@@ -1985,7 +1987,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const reviewedSha = sha(f.spec);
     const v = critic(f.spec, 'SPEC FINDINGS 3');
     writeFileSync(f.spec, `${readFileSync(f.spec, 'utf8')}\n## Critic rounds\n\n- Round 1: three findings, file ${basename(v)}\n`
-      + '  - R1: fixed in §1\n  - R2: ASSUMPTION A1\n  - R3: deferred → HIMMEL-9000\n');
+      + `  - R1: fixed in §1\n  - R2: ASSUMPTION A1\n  - R3: deferred → ${KP}-9000\n`);
     const r = review(sctx(), f, [v]);
     expect(r.reviewed_sha256).toBe(reviewedSha);
     expect(r.spec_sha256).toBe(sha(f.spec));
@@ -2003,7 +2005,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     f.verdicts = (['spec', 'plan'] as const).map(kind => f.all.filter(p => p.includes(`.critic-${kind}-r`)).at(-1) as string);
     return f;
   };
-  const v2Keys = (f: V2Fixture) => f.keys ?? [/(HIMMEL-\d+)/.exec(basename(f.spec))![1]];
+  const v2Keys = (f: V2Fixture) => f.keys ?? [/(ACME-\d+)/.exec(basename(f.spec))![1]];
   const v2Sign = (f: V2Fixture, extra: Record<string, unknown> = {}, c: Ctx = sctx()) => signSpec(c, {
     keys: v2Keys(f), spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve', ...extra,
   });
@@ -2030,9 +2032,9 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     };
   }
   function v2OnlyFixture(): V2Fixture {
-    return v2Build({ key: 'HIMMEL-10205',
-      specText: '---\ntickets: HIMMEL-10205\n---\n# HIMMEL-10205 fixture\n\nKey: HIMMEL-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n',
-      planText: '---\ntickets: HIMMEL-10205\n---\n# HIMMEL-10205 plan\n\n- Ticket: HIMMEL-10205\n\n- Task 1: build the fixture.\n',
+    return v2Build({ key: 'ACME-10205',
+      specText: '---\ntickets: ACME-10205\n---\n# ACME-10205 fixture\n\nKey: ACME-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n',
+      planText: '---\ntickets: ACME-10205\n---\n# ACME-10205 plan\n\n- Ticket: ACME-10205\n\n- Task 1: build the fixture.\n',
       returns: [1, 2, 3, 4, 5].flatMap(round => (['spec', 'plan'] as const).map(kind => ({ kind, round,
         text: `- **F1** (${kind === 'spec' ? 'medium; Fact overlap' : 'minor'}) residual\n${kind.toUpperCase()} FINDINGS 1\n`,
         reads: ['spec', 'plan', { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' }, { path: 'specs/designs/page.html', text: '<p>fixture</p>\n' }] }))) });
@@ -2119,7 +2121,8 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     it('capped carry v2 refuses six of the seven keys and eight keys: no record (E2)', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const done = v2Hermetic(f);
       expect(() => v2Sign(f, { keys: keys.slice(0, 6) })).toThrow(new RegExp(`${GROUP_REFUSAL.source}capped-fold: capped-fold: tickets must declare only ${keys.slice(0, 6).join(', ')}`));
-      expect(() => v2Sign(f, { keys: [...keys, 'HIMMEL-9808'] })).toThrow(new RegExp(`${GROUP_REFUSAL.source}capped-fold: capped-fold: tickets must declare only ${[...keys, 'HIMMEL-9808'].join(', ')}`));
+      const extra = keys[0].replace(/\d+$/, '9808');
+      expect(() => v2Sign(f, { keys: [...keys, extra] })).toThrow(new RegExp(`${GROUP_REFUSAL.source}capped-fold: capped-fold: tickets must declare only ${[...keys, extra].join(', ')}`));
       noCappedRows();
       expect(attemptFlags(), 'a group goes to the v2 route only').toEqual(['--keys', '--keys']);
       done();
@@ -2152,7 +2155,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       cpSync(f.verdicts[0], unsealed);
       expect(check(keys), 'a new unsealed return').toEqual(stale);
       unlinkSync(unsealed);
-      const foreign = join(dirname(f.spec), 'HIMMEL-9801-foreign.md.critic-spec-r5.md');
+      const foreign = join(dirname(f.spec), `${keys[0]}-foreign.md.critic-spec-r5.md`);
       writeFileSync(foreign, 'a foreign return of the same key');
       expect(check(keys), 'a foreign file of the key at the signed round').toEqual(stale);
       unlinkSync(foreign);
@@ -2183,7 +2186,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const first = v2Sign(f);
       expect(() => v2Sign(f)).toThrow(new RegExp(`${keys[0]} is already signed in ${first.id}; re-sign with --supersedes ${first.id}`));
       expect(() => v2Sign(f, { keys: keys.slice(0, 6), supersedes: first.id }), 'the verifier refuses six of the seven before the engine reaches its own check').toThrow(GROUP_REFUSAL);
-      expect(() => sign(sctx(), keys.slice(0, 6), spec('HIMMEL-9801-clean.md'), { supersedes: first.id }), 'an ordinary signing that drops a key').toThrow(new RegExp(`--keys must keep every key of ${first.id}; missing ${keys[6]}`));
+      expect(() => sign(sctx(), keys.slice(0, 6), spec('ACME-9801-clean.md'), { supersedes: first.id }), 'an ordinary signing that drops a key').toThrow(new RegExp(`--keys must keep every key of ${first.id}; missing ${keys[6]}`));
       expect(check(keys)).toEqual(okLines(keys, f, first.id));
       const later = v2Sign(f, { supersedes: first.id }, { ...sctx(), now: () => new Date('2026-10-22T10:00:00.000Z') });
       expect(later.capped_carry).toMatchObject({ schema: 2 });
@@ -2191,10 +2194,10 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     });
 
     it('capped carry v2 refuses a group-shaped spec without its Estimate record line through the real release operator spec: no record (E5)', async () => {
-      const keys = ['HIMMEL-9801', 'HIMMEL-9802'];
+      const keys = ['ACME-9801', 'ACME-9802'];
       const f = v2Build({ key: keys[0], declarations: false,
-        specText: `---\ntickets: [${keys.join(', ')}]\n---\n# HIMMEL-9801 group\n\nThe contract names every member.\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n`,
-        planText: '# HIMMEL-9801 plan\n\n- Task 1: build the fixture.\n',
+        specText: `---\ntickets: [${keys.join(', ')}]\n---\n# ACME-9801 group\n\nThe contract names every member.\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n`,
+        planText: '# ACME-9801 plan\n\n- Task 1: build the fixture.\n',
         returns: [1, 2, 3, 4, 5].flatMap(round => (['spec', 'plan'] as const).map(kind => ({ kind, round,
           text: `- **F1** (${kind === 'spec' ? 'medium; Fact overlap' : 'minor'}) residual\n${kind.toUpperCase()} FINDINGS 1\n`, reads: ['spec', 'plan'] }))) });
       await expect(cliSign(f, keys)).rejects.toThrow(/release operator spec: minerva-spec-gate.sh refused the spec:/);
@@ -2228,14 +2231,14 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const f = cappedFixture(); const done = v2Hermetic(f as V2Fixture);
       const row = cappedSign('spec', f);
       const attempts = cappedSpawn.attempts.map(a => [...a]);
-      expect(attempts, 'the whole attempt list of the signing, before the comparison child runs').toEqual([[expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
-      expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'HIMMEL-10205' });
-      const printed = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
+      expect(attempts, 'the whole attempt list of the signing, before the comparison child runs').toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
+      expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'ACME-10205' });
+      const printed = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
       expect(JSON.stringify(row.capped_carry)).toBe(printed.trim());
-      expect(cappedSpawn.attempts.slice(0, 1)).toEqual([[expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
+      expect(cappedSpawn.attempts.slice(0, 1)).toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
       expect(attemptFlags().slice(0, 1)).toEqual(['--key']);
       expect(attemptFlags().includes('--keys')).toBe(false);
-      expect(check(['HIMMEL-10205'])).toEqual([`SPEC ok HIMMEL-10205 ${f.spec} ${row.id}`]);
+      expect(check(['ACME-10205'])).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
       done();
     });
 
@@ -2308,7 +2311,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       noCappedRows();
       spawnReset();
       const row = cappedSign('spec', f);
-      expect(row.capped_carry).toMatchObject({ schema: 2, anchor: 'HIMMEL-10205' });
+      expect(row.capped_carry).toMatchObject({ schema: 2, anchor: 'ACME-10205' });
       expect(attemptFlags()).toEqual(['--key', '--keys']);
     });
 
@@ -2366,7 +2369,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
 
     it('capped carry v2 refuses an answer that is not a schema-2 proof, and never asks again: schema 1, unparseable, an invalid shape (P3-2)', () => {
       const f = v2Build({ builder: 'known-single', variant: 'refusedCap' }); const other = cappedFixture();
-      const v1 = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'HIMMEL-10205', '--spec', other.spec, '--plan', other.plan, '--spec-return', other.verdicts[0], '--plan-return', other.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
+      const v1 = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', other.spec, '--plan', other.plan, '--spec-return', other.verdicts[0], '--plan-return', other.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
       spawnReset();
       cappedSpawn.fn = () => v1;
       expect(() => v2Sign(f)).toThrow(/; v2: capped proof schema disagrees: a --keys call was answered with schema 1$/);
@@ -2401,13 +2404,13 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const single = cappedFixture(); const v1Row = cappedSign('spec', single);
       const g = v2Build({ builder: 'group' }); const keys = g.keys!; const v2Row = v2Sign(g);
       expect([v1Row.capped_carry!.schema, v2Row.capped_carry!.schema]).toEqual([1, 2]);
-      const lines = () => check(['HIMMEL-10205', ...keys]);
-      expect(lines()).toEqual([`SPEC ok HIMMEL-10205 ${single.spec} ${v1Row.id}`, ...okLines(keys, g, v2Row.id)]);
+      const lines = () => check(['ACME-10205', ...keys]);
+      expect(lines()).toEqual([`SPEC ok ACME-10205 ${single.spec} ${v1Row.id}`, ...okLines(keys, g, v2Row.id)]);
       const copy = (row: typeof v2Row, id: string, schema: number) => ({ ...row, id, supersedes: row.id, capped_carry: { ...JSON.parse(JSON.stringify(row.capped_carry)), schema } });
       appendChain(join(sctx().dir, 'operator.jsonl'), loadKey(sctx().keyPath), copy(v2Row, 'O-R1-9001', 3));
-      expect(lines()).toEqual([`SPEC ok HIMMEL-10205 ${single.spec} ${v1Row.id}`, ...staleLines(keys, g, 'O-R1-9001')]);
+      expect(lines()).toEqual([`SPEC ok ACME-10205 ${single.spec} ${v1Row.id}`, ...staleLines(keys, g, 'O-R1-9001')]);
       appendChain(join(sctx().dir, 'operator.jsonl'), loadKey(sctx().keyPath), copy(v1Row, 'O-R1-9002', 3));
-      expect(lines()).toEqual([`SPEC-STALE HIMMEL-10205 ${single.spec} O-R1-9002`, ...staleLines(keys, g, 'O-R1-9001')]);
+      expect(lines()).toEqual([`SPEC-STALE ACME-10205 ${single.spec} O-R1-9002`, ...staleLines(keys, g, 'O-R1-9001')]);
     });
 
     it('capped carry v2 CLEAN spec and CLEAN plan sign ordinarily: no verifier is spawned and no capped proof is stored (E18)', () => {
@@ -2428,7 +2431,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       if (fault === 'schema-1') proof.schema = 1;
       if (fault === 'reader-version') proof.reader_version = 1;
       if (fault === 'missing-pin') proof.pins = proof.pins.filter((p: { role: string }) => p.role !== 'ledger');
-      if (fault === 'keys') copy.keys = [...keys, 'HIMMEL-8888'];
+      if (fault === 'keys') copy.keys = [...keys, 'ACME-8888'];
       if (fault === 'anchor') { proof.anchor = keys[1]; for (const c of proof.carried) c.key = keys[1]; for (const pin of proof.pins) if (pin.role === 'member-absence') pin.keys = keys.filter(k => k !== keys[1]); }
       if (fault === 'spec') { copy.spec_path = join(root, 'same-spec.md'); cpSync(f.spec, copy.spec_path); }
       if (fault === 'plan') { copy.plan_path = join(root, 'same-plan.md'); cpSync(f.plan, copy.plan_path); }
@@ -2483,7 +2486,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(check(keys)).toEqual(okLines(keys, f, row.id));
     });
 
-    const ANCHORS = [['last', 'HIMMEL-9899', ['HIMMEL-9801', 'HIMMEL-9802', 'HIMMEL-9803', 'HIMMEL-9899']], ['in the middle', 'HIMMEL-9830', ['HIMMEL-9801', 'HIMMEL-9830', 'HIMMEL-9899']]] as const;
+    const ANCHORS = [['last', 'ACME-9899', ['ACME-9801', 'ACME-9802', 'ACME-9803', 'ACME-9899']], ['in the middle', 'ACME-9830', ['ACME-9801', 'ACME-9830', 'ACME-9899']]] as const;
     function v2AnchorFixture(anchor: string, keys: readonly string[]): V2Fixture {
       const estimate = { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' };
       const f = v2Build({ key: anchor, declarations: false,
@@ -2530,7 +2533,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     it('capped carry v2 refuses a proof whose keys have the signing input\'s count and one different key', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!;
       armProof(() => {}, realKeys(keys));
-      expect(() => v2Sign(f, { keys: [...keys.slice(0, 6), 'HIMMEL-9808'] })).toThrow(/; v2: capped proof input binding disagrees$/);
+      expect(() => v2Sign(f, { keys: [...keys.slice(0, 6), 'ACME-9808'] })).toThrow(/; v2: capped proof input binding disagrees$/);
       expect(attemptFlags()).toEqual(['--keys']);
       noCappedRows();
     });
@@ -2654,7 +2657,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const AGREEMENT_CASES = (['spec', 'plan'] as const).flatMap(which => AGREEMENT.map(([fault, words]) => [which, fault, words] as const));
     const agreementLines = (fault: string, keys: string[], specSha: string): string[] => {
       const list = [...keys].sort().join(', ');
-      return ({ 'reviewed-wrong': [`Reviewed: spec ${'e'.repeat(64)}`], 'keys-other': [`Keys: ${keys[0]}, HIMMEL-9999`], 'reviewed-doubled': [`Reviewed: spec ${specSha}`, `Reviewed: spec ${specSha}`],
+      return ({ 'reviewed-wrong': [`Reviewed: spec ${'e'.repeat(64)}`], 'keys-other': [`Keys: ${keys[0]}, ACME-9999`], 'reviewed-doubled': [`Reviewed: spec ${specSha}`, `Reviewed: spec ${specSha}`],
         'keys-doubled': [`Keys: ${list}`, `Keys: ${list}`], control: [`Keys: ${list}`, `Reviewed: spec ${specSha}`] } as Record<string, string[]>)[fault];
     };
     const realProof = (f: V2Fixture) => JSON.parse(spawnSync(realBun, [expectedVerifier, 'capped-fold', '--keys', [...f.keys!].sort().join(','), '--spec', f.spec, '--plan', f.plan,
@@ -2830,6 +2833,99 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(check(['K-1', 'K-2'], m)).toEqual([`SPEC ok K-1 ${p} ${r.id}`, `SPEC-NEEDS-OPERATOR K-2 ${p} ${r.id} ${mark.id}`]);
     });
 
+    describe('a child reads its parent\'s signed spec only under its own signer rules (inheritParent)', () => {
+      const kidSnaps = new Map<string, IssueSnap>([
+        ['K-1', { key: 'K-1', status: 'To Do', type: 'Epic', priority: 'Medium', fixVersions: [], resolution: null }],
+        ['K-2', { key: 'K-2', status: 'To Do', type: 'Bug', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+        ['K-3', { key: 'K-3', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+        ['K-4', { key: 'K-4', status: 'To Do', type: 'Sub-task', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+      ]);
+      const kids = () => mirror([['K-1', 'Epic'], ['K-2', 'Bug', 'K-1'], ['K-3', 'Task', 'K-1'], ['K-4', 'Sub-task', 'K-1']]);
+      const inherit = (keys: string[], m: string) => specCheck(specEnv(), keys, m, { inheritParent: true }).lines;
+      const gated = (m: string) => {
+        const signerState = readSignerState(specEnv(), m);
+        const specFor = (k: string) => specCheck(specEnv(), [k], m, { inheritParent: true, signer: signerState }).answer.get(k) ?? { missing: 'no answer' };
+        const rows: OperatorRow[] = [{ id: 'S-1', kind: 'core-snapshot', ts: LATER, decision: null, keys: ['K-3', 'K-4'] }];
+        return coreMatch(['scripts/handover/merge-on-green.sh'], ['K-2', 'K-3', 'K-4'], {
+          patterns: ['^scripts/handover/merge-on-green\\.sh$'], issues: kidSnaps, records: rows, signer: signerState, specFor,
+        });
+      };
+
+      it('a Task child reads its chief-signed parent only with inheritParent, and reads NO-SPEC while the parent is unsigned', () => {
+        declared();
+        const m = kids();
+        expect(inherit(['K-3'], m)).toEqual(['NO-SPEC K-3']);
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        expect(check(['K-3'], m)).toEqual(['NO-SPEC K-3']);
+        expect(inherit(['K-3'], m)).toEqual([`SPEC ok K-3 ${p} ${r.id}`]);
+        expect(inherit(['K-2'], m)).toEqual([`SPEC ok K-2 ${p} ${r.id}`]);
+      });
+
+      it('a Task child never inherits a parent spec-review row, which is no signature; a Sub-task child still does', () => {
+        declared();
+        const f = rspec();
+        review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')]);
+        const m = mirror([['K-2', 'Epic'], ['K-3', 'Task', 'K-2'], ['K-4', 'Sub-task', 'K-2']]);
+        const both = { kinds: ['spec', 'spec-review'] as const, inheritParent: true };
+        const lines = (keys: string[]) => specCheck(specEnv(), keys, m, { ...both, kinds: [...both.kinds] }).lines;
+        expect(lines(['K-3'])).toEqual(['NO-SPEC K-3']);
+        expect(lines(['K-4'])).toEqual([expect.stringMatching(/^SPEC ok K-4 /)]);
+      });
+
+      it('the core-check command reads a chief-signed parent spec for a grandfathered Task child, and a child marked operator-only still needs the operator', async () => {
+        declared();
+        for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
+        vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+        vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+        sign(sctx(), ['K-1'], spec());
+        coreSnapshot(sctx(), { keys: ['K-3'] });
+        const m = kids();
+        const run = async () => {
+          const out: string[] = [];
+          const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
+          try {
+            await cli('core-check', '--paths', 'scripts/handover/merge-on-green.sh', '--mirror', m, '--key', 'K-3');
+          } finally {
+            log.mockRestore();
+          }
+          return out;
+        };
+        expect(await run()).toEqual([expect.stringMatching(/^BYPASS K-3 grandfathered O-R1-\d+ core-snapshot$/)]);
+        signer(['K-3'], 'operator', '1170');
+        expect(await run()).toEqual([expect.stringMatching(/^BYPASS-NEEDS-SPEC K-3 grandfathered K-3 needs the operator's own signature/)]);
+      });
+
+      it('a child marked operator-only reads SPEC-NEEDS-OPERATOR on a chief-signed parent and SPEC ok on an operator-signed one', () => {
+        declared();
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        const m = kids();
+        const mark = signer(['K-2', 'K-3', 'K-4'], 'operator', '1170');
+        expect(inherit(['K-2', 'K-3', 'K-4'], m)).toEqual(['K-2', 'K-3', 'K-4'].map((k) => `SPEC-NEEDS-OPERATOR ${k} ${p} ${r.id} ${mark.id}`));
+        const op = opSign(r, ['K-1'], ['K-1']);
+        expect(inherit(['K-2', 'K-3', 'K-4'], m)).toEqual(['K-2', 'K-3', 'K-4'].map((k) => `SPEC ok ${k} ${p} ${op.id}`));
+      });
+
+      it('core-check with a marked operator-only child: bug, grandfathered Task and grandfathered Sub-task stay BYPASS-NEEDS-SPEC on a chief-signed parent and become BYPASS on an operator-signed one', () => {
+        declared();
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        const m = kids();
+        signer(['K-2', 'K-3', 'K-4'], 'operator', '1170');
+        expect(gated(m)).toEqual([
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-2 bug K-2 needs the operator's own signature/),
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-3 grandfathered K-3 needs the operator's own signature/),
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-4 grandfathered K-4 needs the operator's own signature/),
+        ]);
+        const op = opSign(r, ['K-1'], ['K-1']);
+        expect(gated(m)).toEqual([
+          'BYPASS K-2 bug issue type Bug', 'BYPASS K-3 grandfathered S-1 core-snapshot', 'BYPASS K-4 grandfathered S-1 core-snapshot',
+        ]);
+        expect(op.signer).toBe('operator');
+      });
+    });
+
     function sliced() {
       declared();
       const p = headed('V-1-sliced.md', 'V-1');
@@ -2874,12 +2970,12 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
 
     it('headerTickets reads the front matter tickets line and the - Ticket: and Key: lines before the first ## heading, and no line after it (I18)', () => {
       const text = [
-        '---', 'tickets: HIMMEL-10477, HIMMEL-10478', 'date: 2026-11-21', '---', '# HIMMEL-10641: a slice', '',
-        '- Ticket: HIMMEL-10641', '- Tickets: HIMMEL-1 and PR 5749', 'Key: SALUS-3', 'Keys: HIMMEL-2', 'tickets: HIMMEL-77',
-        'See HIMMEL-55 in passing.', '', '## Section', '- Ticket: HIMMEL-99', 'Key: HIMMEL-98', '',
+        '---', 'tickets: ACME-10477, ACME-10478', 'date: 2026-11-21', '---', '# ACME-10641: a slice', '',
+        '- Ticket: ACME-10641', '- Tickets: ACME-1 and PR 5749', 'Key: BETA-3', 'Keys: ACME-2', 'tickets: ACME-77',
+        'See ACME-55 in passing.', '', '## Section', '- Ticket: ACME-99', 'Key: ACME-98', '',
       ].join('\n');
-      expect(headerTickets(text)).toEqual(['HIMMEL-10477', 'HIMMEL-10478', 'HIMMEL-10641', 'HIMMEL-1', 'SALUS-3', 'HIMMEL-2']);
-      expect(headerTickets('# no header\n\n## Body\n- Ticket: HIMMEL-9\n')).toEqual([]);
+      expect(headerTickets(text)).toEqual(['ACME-10477', 'ACME-10478', 'ACME-10641', 'ACME-1', 'BETA-3', 'ACME-2']);
+      expect(headerTickets('# no header\n\n## Body\n- Ticket: ACME-9\n')).toEqual([]);
     });
 
     it('station flip on real chain rows: a chief row, then a station operator record, reads SPEC ok; a chief row written after it reads SPEC-NEEDS-OPERATOR naming the station record (I11)', () => {
@@ -2978,7 +3074,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     });
 
     it('printer shape: specCheck driven into each verb prints a line that matches the fixture\'s full line for that verb field for field, ids normalised, a voided key\'s line included; the fixture holds every verb of SPEC_CHECK_VERBS (I14)', () => {
-      const fixture = readFileSync(join(fileURLToPath(new URL('../../../../', import.meta.url)), 'scripts/handover/chief-kit/fixtures/spec-check-lines.txt'), 'utf8')
+      const fixture = readFileSync(join(fileURLToPath(new URL('../../../../', import.meta.url)), 'scripts/handover/chief-kit/fixtures/spec-check-lines.txt'), 'utf8').replaceAll('@@KP@@', 'HIMMEL')
         .split('\n').filter(Boolean).map((l) => l.split('\t'));
       const verbOf = (line: string) => [...SPEC_CHECK_VERBS].sort((x, y) => y.length - x.length).find((v) => line === v || line.startsWith(`${v} `));
       const shape = (line: string, path: string | null) => {
@@ -3321,7 +3417,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
 
     it('(a) a plan return with undispositioned findings and a refusing capped verifier gets the signing message', async () => {
       const f = cappedFixture(undefined, false, 4);
-      await sameRefusal('spec', fileArgs('HIMMEL-10205', f.spec, f.verdicts, f.plan), /residual findings[\s\S]*capped verifier unavailable\/refused/);
+      await sameRefusal('spec', fileArgs('ACME-10205', f.spec, f.verdicts, f.plan), /residual findings[\s\S]*capped verifier unavailable\/refused/);
     });
 
     it('(b) a path:line Fact ownership cell gets the signing lint refusal, with this checkout\'s new message', async () => {
@@ -3494,7 +3590,7 @@ it('spec-sign.ts and engine-core.ts never import engine.ts, and engine-core.ts n
   };
   reads('spec-sign.ts', [join(dir, 'engine')]);
   reads('engine-core.ts', [join(dir, 'engine'), join(dir, 'spec-sign')]);
-  expect(wrong, 'see HIMMEL-10654 R8: new code a moved function calls goes in spec-sign.ts or engine-core.ts; a declaration that stays in engine.ts and is now needed by moved code moves to engine-core.ts').toEqual([]);
+  expect(wrong, 'see ACME-10654 R8: new code a moved function calls goes in spec-sign.ts or engine-core.ts; a declaration that stays in engine.ts and is now needed by moved code moves to engine-core.ts').toEqual([]);
 });
 
 describe('residual lines: one grammar', () => {
@@ -3508,7 +3604,7 @@ describe('residual lines: one grammar', () => {
 
   it('T-R7a: parseResidualLines classifies the shared table', () => {
     expect(RESIDUAL_ROWS.map(r => [r.line, classOf(r.context, r.line)])).toEqual(RESIDUAL_ROWS.map(r => [r.line, r.cls]));
-    const q = pinned.parseResidualLines(['  - R3-F27: deferred → HIMMEL-1', '- P3-P17: fixed']).qualified;
+    const q = pinned.parseResidualLines([`  - R3-F27: deferred → ${KP}-1`, '- P3-P17: fixed']).qualified;
     expect(q.map(({ kind, round, id }) => [kind, round, id])).toEqual([['spec', 3, 'F27'], ['plan', 3, 'P17']]);
   });
 

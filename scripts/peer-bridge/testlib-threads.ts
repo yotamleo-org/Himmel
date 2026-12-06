@@ -34,7 +34,6 @@ export function rootMsg(tag: string, message_id: number, over: Partial<PeerMsgRe
   return inbound(tag, message_id, { message_id, ...over });
 }
 
-// "send:nudge", "state:AWAITING", "wake:answer", "resend": one word per action.
 export function sig(actions: Action[]): string[] {
   return actions.map(a => "send" in a ? `send:${a.send.tpl}` : "resend" in a ? "resend" : "wake" in a ? `wake:${a.wake.label}` : `state:${a.state.state}`);
 }

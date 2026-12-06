@@ -80,17 +80,17 @@ both() {
 
 R=$(new_repo first)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one
 
 Platforms tested: linux
 Security reviewed: manual — read the diff"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two"
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two"
 both "$R" "trailers in the first commit" 0 "ATTEST PASS"
 
 R=$(new_repo later)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two
 
 Platforms tested: linux
 Security reviewed: manual — read the diff"
@@ -100,46 +100,46 @@ contains "range later: the found line" "$out" "ATTEST platforms needed found: Pl
 
 R=$(new_repo none)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two"
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two"
 both "$R" "no trailer anywhere" 1 "ATTEST FAIL missing=platforms,security"
 
 R=$(new_repo mergeonly)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
 git -C "$R" checkout -q -b side main
-commit_file "$R" other.txt "chore: [HIMMEL-1] side"
+commit_file "$R" other.txt "chore: [ACME-1] side"
 git -C "$R" checkout -q feat
 git -C "$R" merge -q --no-ff side -m "Merge side
 
 Platforms tested: linux
 Security reviewed: manual — merge only"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two"
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two"
 both "$R" "a trailer only on a merge commit" 1 "ATTEST FAIL missing=platforms,security"
 
 R=$(new_repo docsonly)
 git -C "$R" checkout -q -b feat
-commit_file "$R" docs/a.md "docs: [HIMMEL-1] note"
+commit_file "$R" docs/a.md "docs: [ACME-1] note"
 both "$R" "docs-only" 0 "ATTEST platforms not-needed"
 run_range "$R"
 contains "range docs-only: security not needed" "$out" "ATTEST security not-needed"
 
 R=$(new_repo readme)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/telegram/README.md "docs: [HIMMEL-1] note"
+commit_file "$R" scripts/telegram/README.md "docs: [ACME-1] note"
 both "$R" "scripts README only" 0 "ATTEST platforms not-needed"
 
 R=$(new_repo mixedfirst)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one
 
 Platforms tested: Linux
 Security reviewed: Manual — read the diff"
 both "$R" "mixed case, first commit" 0 "ATTEST PASS"
 R=$(new_repo mixedlater)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two
 
 PLATFORMS TESTED: linux
 Security reviewed: Manual — read the diff"
@@ -147,11 +147,11 @@ both "$R" "mixed case, later commit only" 0 "ATTEST PASS"
 
 R=$(new_repo split)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one
 
 Platforms tested: yes
 $BAD"
-commit_file "$R" scripts/y.sh "fix(x): [HIMMEL-1] two
+commit_file "$R" scripts/y.sh "fix(x): [ACME-1] two
 
 Platforms tested: linux
 $GOOD"
@@ -163,7 +163,7 @@ case "$out" in *"ATTEST security"*) echo "FAIL - --only platforms: a security li
 R=$(new_repo nobase)
 git -C "$R" checkout -q --orphan unrelated
 git -C "$R" commit -q --allow-empty -m "chore: unrelated root"
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
 rc=0; out="$(cd "$R" && bash "$LIB" range main HEAD 2>&1)" || rc=$?
 check "range without a merge base: rc" "$rc" "2"
 contains "range without a merge base: ATTEST ERROR" "$out" "ATTEST ERROR"
@@ -217,10 +217,10 @@ rc=0; out="$(printf 'scripts/a.sh\n' | PATH="$badbin:$PATH" bash "$LIB" needs 2>
 check "needs with a failing grep: rc 2" "$rc" "2"
 R=$(new_repo badgrep)
 git -C "$R" checkout -q -b feat
-commit_file "$R" scripts/x.sh "fix(x): [HIMMEL-1] one"
+commit_file "$R" scripts/x.sh "fix(x): [ACME-1] one"
 rc=0; out="$(cd "$R" && PATH="$badbin:$PATH" bash "$LIB" range main HEAD 2>&1)" || rc=$?
 check "range with a failing grep: rc 2" "$rc" "2"
-printf '%s' '[{"messageHeadline":"fix(x): [HIMMEL-1] one","messageBody":"","parents":{"totalCount":1}}]' > "$tmp/bg-commits.json"
+printf '%s' '[{"messageHeadline":"fix(x): [ACME-1] one","messageBody":"","parents":{"totalCount":1}}]' > "$tmp/bg-commits.json"
 printf 'scripts/x.sh\n' > "$tmp/bg-files.txt"
 rc=0; out="$(PATH="$badbin:$PATH" bash "$LIB" pr-json "$tmp/bg-commits.json" "$tmp/bg-files.txt" 2>&1)" || rc=$?
 check "pr-json with a failing grep: rc 2" "$rc" "2"

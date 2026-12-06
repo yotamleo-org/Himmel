@@ -41,7 +41,6 @@ trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
 ) || exit 1
 g() { git -C "$SB" "$@"; }
 
-# Scan root `.` walks these trees; find fails on a missing one.
 mkdir -p "$SB/scripts/ci" "$SB/scripts/lib" "$SB/scripts/cr" "$SB/scripts/tools" "$SB/docs" \
          "$SB/templates" "$SB/marketplace" "$SB/packaging"
 cp "$RUNNER" "$SB/scripts/ci/run-shell-tests.sh"
@@ -58,7 +57,7 @@ printf 'scripts/test-old.sh\t5\nscripts/test-idle.sh\t5\n' > "$SB/scripts/ci/sui
 
 NR_LOG="$SB/ran.log"
 export NR_LOG
-mksuite() {  # <path> <name> <exit code>
+mksuite() {
   printf '#!/usr/bin/env bash\n# %s\necho %s >> "$NR_LOG"\nexit %s\n' "$2" "$2" "$3" > "$SB/$1"
 }
 mksuite scripts/test-old.sh old 0
@@ -70,15 +69,12 @@ g update-ref refs/remotes/origin/main "$BASE"
 
 RUN="$SB/scripts/ci/run-shell-tests.sh"
 NEW=scripts/test-fresh.sh
-# new_suite_pr <branch> <exit code> — a PR off BASE adding only a suite and its subject.
 new_suite_pr() {
   g checkout -q -B "$1" "$BASE"
   printf '# subject\n' > "$SB/scripts/tools/fresh.sh"
   mksuite "$NEW" fresh "$2"
   g add -A; g commit -q -m "feat: fresh"
 }
-# shards <n> — every shard as ci.yml runs it, then the aggregator's selection,
-# discovery and verify. Sets $vrc and $vout; $M holds every manifest line.
 shards() {
   local k=1
   rm -rf "$SB/m"; : > "$NR_LOG"
@@ -97,7 +93,6 @@ verify() {
          --selection "$SB/sel.txt" --discovered "$SB/disc.txt" 2>&1); vrc=$?
 }
 
-# --- NR1 ---------------------------------------------------------------------
 new_suite_pr adds 0
 g ls-files > "$SB/tracked.txt"
 lout=$(bash "$LINT" --lint --tiers "$TIERS" --trust "$SB/scripts/ci/ci-trust-paths.txt" --tracked "$SB/tracked.txt" 2>&1); lrc=$?
@@ -122,7 +117,6 @@ else
 fi
 if [ "$vrc" -eq 0 ]; then pass "NR1: the aggregator verifies it"; else fail "NR1: verify rc=$vrc: $vout"; fi
 
-# --- NR2 ---------------------------------------------------------------------
 g update-ref refs/remotes/origin/main "$(g rev-parse HEAD)"
 BASE=$(g rev-parse HEAD)
 g checkout -q -B later "$BASE"
@@ -137,7 +131,6 @@ else
   fail "NR2: vrc=$vrc $vout manifests: $M"
 fi
 
-# --- NR3 ---------------------------------------------------------------------
 sed -i.bak "/^ran 0 ${NEW//\//\\/}\$/d" "$SB"/m/manifest-shard*.txt
 rm -f "$SB"/m/*.bak
 verify 2
@@ -155,7 +148,6 @@ else
   fail "NR3: failing suite: rc=$vrc: $vout"
 fi
 
-# --- NR4 ---------------------------------------------------------------------
 g checkout -q -B retier "$BASE"
 printf 'scripts/test-fresh.sh\tlocal\tbehaviour suite\n' >> "$TIERS"
 g add -A; g commit -q -m "chore: retier"

@@ -49,76 +49,32 @@
 # exit 0 with a stderr warning — never strand a successful PR-create.
 set -euo pipefail
 
-# ─── helpers ────────────────────────────────────────────────────────────────
 warn() { echo "trigger-cr-on-pr-create: $*" >&2; }
 
-# Shared per-head-SHA ledger — see scripts/lib/coderabbit-trigger-ledger.sh
-# for the dedup contract, and for cr_trigger_repo_armed, the
-# foreign-repo guard. Sourcing failure fails CLOSED for the POST specifically
-# (warn + exit 0, post nothing): without the lib this hook can neither dedup
-# nor tell whose repo the PR is on. The hook itself still exits 0, so a
-# successful PR create is never stranded.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/coderabbit-trigger-ledger.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" ] && . "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh"; } 2>/dev/null; then
-    # Was: fall back to a per-PR comment scan and post anyway. That fallback is
-    # gone — this lib now also owns cr_trigger_repo_armed, the
-    # check that keeps the trigger off FOREIGN repos, so a run without it
-    # cannot tell whose PR it is about to comment on. Not posting is the cheap
-    # failure: it costs one PR with no CodeRabbit review, whereas a comment
-    # on a stranger's PR is not ours to make.
     warn "WARNING: could not load coderabbit-trigger-ledger.sh — cannot verify this PR's repo is ours; not triggering CodeRabbit. Post '@coderabbitai review' manually if this PR is on one of our repos"
     exit 0
 fi
 
-# Read stdin once (small payload — safe to buffer).
 payload=""
 if ! payload=$(cat); then
     warn "WARNING: could not read stdin; fail-open"
     exit 0
 fi
 
-# Fast-path: pure-bash substring check before any jq / network. PostToolUse
-# fires on every Bash call and the vast majority have nothing to do with
-# `gh pr create`. `gh pr create` has no JSON-special chars, so a substring scan
-# cannot miss a real invocation; a false positive here only buys the slow path
-# (jq + the anchored regex below), which then correctly rejects it.
-# The fast path is a cheap NECESSARY condition, nothing more — it exists only
-# to skip the jq+regex work on the overwhelming majority of Bash calls, and it
-# must never be able to produce a false negative.
-#
-# Any multi-word literal here can: the shell collapses nothing, so `gh  pr
-# create` and `gh pr  create` are both valid and both miss a `gh pr create` or
-# `pr create` substring. Two successive CR rounds found exactly that, one
-# whitespace position apart — a regress with no end, because there is always
-# another gap to widen. Matching the single token `create` ends the class:
-# every spelling of `gh pr create` contains it, so no whitespace arrangement
-# can slip past. The cost is that a few unrelated commands (`docker create`,
-# `gh release create`) reach the anchored regex below, which correctly
-# rejects them.
 case "$payload" in
-    *create* | *new*) ;;  # might be real (`pr create` / `pr new`) — fall through to the slow path
+    *create* | *new*) ;;
     *) exit 0 ;;
 esac
 
-# Everything past the fast-path needs jq. A text-only fallback cannot honour
-# the "scan ONLY .tool_response" invariant (see extract_pr_url): without a
-# JSON parser there is no reliable boundary between tool_input and
-# tool_response (key order is not guaranteed), so a grep over the raw payload
-# can pick up a URL embedded in the command or PR title and post the trigger
-# on the WRONG PR. A wrong-PR comment is worse than no comment — nothing
-# catches a spurious one. So: no jq → warn + exit 0 (fail-open per the header policy).
-# The warning can fire on a fast-path false positive (e.g. `echo "gh pr
-# create"`); acceptable noise in the rare jq-less environment. Deliberate
-# divergence from the PreToolUse sibling's grep -oP fallback: the sibling only
-# GATES on the command (worst case there: a missed block), while this hook POSTS to a PR it names.
 if ! command -v jq >/dev/null 2>&1; then
     warn "WARNING: jq not in PATH — cannot safely isolate the new PR URL from tool_response; if this created a PR, post '@coderabbitai review' on it manually (CodeRabbit is best effort, so nothing is held)"
     exit 0
 fi
 
-# Extract tool_input.command (jq guaranteed by the guard above).
 extract_command() {
     local input="$1"
     jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null
@@ -129,23 +85,6 @@ if [ -z "$cmd" ]; then
     exit 0
 fi
 
-# Quote-blind matcher fix. The anchored regex below reads `;` `&`
-# `|` backtick and `$(` as command separators, so `echo "; gh pr create"` put
-# `gh pr create` at a command position though nothing ran it. Blank out quoted
-# spans first (this block is BYTE-IDENTICAL in the PreToolUse/PostToolUse twin):
-#   - '…'  is inert in full, so the whole span goes;
-#   - "…"  goes too, unless it carries `$(` or a backtick: those run inside
-#     double quotes, so `echo "$(gh pr create)"` is a real invocation, and a
-#     quote inside the substitution would end this scan's span early. Such a
-#     command returns unchanged (the older, wider scan);
-#   - a backslash outside quotes escapes the next byte, so `\"` opens nothing;
-#   - an unterminated quote returns the command unchanged — the older, wider
-#     scan — because on the blocking twin the cheap direction is to over-match.
-# Only a span that carries a command-position byte (`;&|` backtick `$(` `{` `!`
-# or a newline) is masked, as one `_`; any other span keeps its text with the
-# quotes dropped, because the shell glues a quoted span to its neighbours:
-# `gh pr create""` and `gh pr "create"` run `gh pr create`, while `gh'x' pr
-# create` runs `ghx` and `create"x"` runs `createx`.
 # shellcheck disable=SC1003,SC2016  # literal \ and $( in case patterns
 strip_quoted_spans() {
     local s="$1" out="" span="" q="" c
@@ -153,9 +92,6 @@ strip_quoted_spans() {
     case "$s" in
         *'#'* | *'<<'* | *'$'"'"*) printf '%s' "$s"; return ;;
     esac
-    # A nested shell body runs its quoted text as code; judge the signal on a
-    # copy with quotes deleted and whitespace flattened so `"-c"` and a tab
-    # cannot hide it.
     local t="${s//[\"\'\\]/}" re_c='(^| )-[a-zA-Z]*c' re_e='(^|[^[:alnum:]_])eval( |$)'
     t="${t//[[:space:]]/ }"
     if [[ $t =~ $re_c ]] || [[ $t =~ $re_e ]]; then printf '%s' "$s"; return; fi
@@ -199,46 +135,7 @@ strip_quoted_spans() {
     if [ -n "$q" ]; then printf '%s' "$s"; else printf '%s' "$out"; fi
 }
 
-# Anchored: `gh pr create` only at a command position — line-start or after
-# a command-separator (`;`, `&`, `|`, backtick, `$(` / `(`). Same rationale as
-# the PreToolUse sibling (S-1, task #22): avoids false positives on
-#   echo "gh pr create docs"     (string literal)
-#   cat foo | grep 'gh pr create' (substring inside another command)
-#   # TODO: gh pr create later    (comment)
-# while still catching real calls hidden in subshells:
-#   $(gh pr create -t foo)        (command substitution)
-#   `gh pr create -t foo`         (legacy backtick substitution)
-# Deliberate divergence from the sibling: `\s*` sits OUTSIDE
-# the alternation here. grep matches per LINE, so `^` already anchors every
-# line of a multi-line command — but an INDENTED continuation line, ordinary
-# in this harness:
-#   git add . && \
-#     gh pr create -t foo
-# starts with whitespace, which `(^|[...]\s*)` rejects: a silent false
-# negative that leaves the PR unreviewed, the exact failure this hook
-# exists to close. `(^|[...])\s*` accepts it while keeping every negative
-# case above negative.
 # shellcheck disable=SC2016  # literal $ inside the character class — intentional
-# POSIX bracket classes, NOT `\s`/`\b`: those are GNU extensions. On BSD grep
-# (macOS) `\s` matches a literal `s` and `\b` a literal `b`, so the ENTIRE
-# matcher would silently never fire — the gate would look installed and do
-# nothing on a whole platform (CR codex-2 + glm-3, independently agreed).
-# `\b` is replaced by an explicit "end of token" alternation.
-#
-# This line is BYTE-IDENTICAL to the PreToolUse sibling
-# check-cr-marker-on-pr-create.sh; keep it that way (lockstep; the two
-# have already diverged once). Two changes landed together:
-#   - the end-of-token class widened from `[[:space:]]` to `[^[:alnum:]_-]`, so
-#     an argument-less invocation ending on a metacharacter (`gh pr create;`,
-#     `$(gh pr create)`, `gh pr create>out`) is no longer silently skipped —
-#     the sibling had this first, this twin did not;
-#   - the command position gained `{` / `!` plus one optional reserved-word or
-#     wrapper prefix, closing `{ gh pr create; }`, `if gh pr create`,
-#     `! gh pr create`, `then|else|elif|while|until|do gh pr create` and
-#     `sudo|env|nohup|timeout|command|exec|xargs … gh pr create`.
-# The full rationale (why exactly these heads, why `[^|;&]*` is bounded, and
-# why this is not a tokenizer) lives on the sibling, next to the
-# same line; it is not duplicated here so the two cannot drift in prose either.
 stripped=$(strip_quoted_spans "$cmd")
 # shellcheck disable=SC2016  # literal $ inside the character class
 if _rtk_out=$(printf '%s\n' "$stripped" | sed -E 's/(^|[;&|`$({!])([[:space:]]*)((if|then|else|elif|while|until|do|time|sudo|nohup|command|exec)[[:space:]]+)?rtk[[:space:]]+(proxy[[:space:]]+)?/\1\2\3/g'); then stripped=$_rtk_out; fi
@@ -247,13 +144,6 @@ if ! echo "$stripped" | grep -qE '(^|[;&|`$({!])[[:space:]]*((if|then|else|elif|
     exit 0
 fi
 
-# Extract the new PR URL from the tool RESPONSE (gh prints it to stdout). Scan
-# ONLY strings under .tool_response — never .tool_input — so a URL embedded in
-# the PR title or command cannot be mistaken for gh's output. Recursing over
-# every string makes this robust to Claude Code version differences in the
-# tool_response field name (stdout / output / content / ...). jq-only by
-# design: the no-jq case already warned and exited above — a text-only scan
-# cannot honour the tool_response-only invariant.
 extract_pr_url() {
     local input="$1"
     printf '%s' "$input" \
@@ -263,60 +153,39 @@ extract_pr_url() {
 
 pr_url=$(extract_pr_url "$payload" || true)
 if [ -z "$pr_url" ]; then
-    # No PR URL in the response → the create opened no PR (it failed, --dry-run
-    # prints no /pull/<n> URL, or a PR already exists). Nothing to do.
     exit 0
 fi
 
-# Parse owner/repo/number from the URL.
-num=${pr_url##*/}               # 1461
+num=${pr_url##*/}
 rest=${pr_url%/pull/*}          # https://github.com/owner/repo
-repo_path=${rest#*github.com/}  # owner/repo
+repo_path=${rest#*github.com/}
 if [ -z "$num" ] || [ -z "$repo_path" ] || [ "$repo_path" = "$rest" ]; then
     warn "WARNING: could not parse owner/repo/number from '$pr_url'; trigger the review manually"
     exit 0
 fi
 
-# `gh pr create` can open a PR on ANY repo — an upstream, someone
-# else's fork — and this hook used to comment on whatever it was. Check before
-# any gh call, so a foreign PR costs no API round-trip either. Redundant with
-# the same check inside cr_trigger_post_review (that one covers the sibling
-# push hook and the forge seam); kept here because the head-SHA fallback below
-# posts directly, without going through that function.
 if ! cr_trigger_repo_armed "$repo_path"; then
     warn "$repo_path: $CR_TRIGGER_FOREIGN_ADVISORY"
     exit 0
 fi
 
-# Need gh to look up the head SHA, to scan for an existing trigger, and to
-# post the comment.
 if ! command -v gh >/dev/null 2>&1; then
     warn "WARNING: gh not in PATH; could not trigger CodeRabbit on PR #$num — post '@coderabbitai review' manually"
     exit 0
 fi
 
-# Head SHA for the ledger key. A fresh `gh pr create` has exactly one head,
-# but reading it back from the PR object (rather than trusting a local ref)
-# keeps this correct even if something else moved HEAD between the create and
-# this hook running.
 head_sha=$(gh pr view "$num" --repo "$repo_path" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)
 if [ -n "$head_sha" ]; then
-    # scan_existing=1: a reused/reopened PR number can carry a stale trigger
-    # comment from a prior life — see the header note.
     cr_trigger_post_review "$head_sha" "$num" "$repo_path" 1
     exit 0
 fi
 warn "WARNING: could not resolve the head SHA for PR #$num — falling back to the per-PR comment scan"
 
-# Fallback (head SHA unresolvable): the older
-# per-PR scan. Idempotency (one review per PR): if a `@coderabbitai (full
-# )?review` trigger already exists on the PR, do not double-post.
 existing=$(gh api "repos/$repo_path/issues/$num/comments" --paginate --jq '.[].body' 2>/dev/null || true)
 if printf '%s\n' "$existing" | grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review'; then
     exit 0
 fi
 
-# Post the trigger. Non-blocking on failure: the PR is already created.
 if gh pr comment "$num" --repo "$repo_path" --body "@coderabbitai review" >/dev/null 2>&1; then
     echo "trigger-cr-on-pr-create: posted @coderabbitai review on PR #$num ($repo_path)" >&2
 else

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +61,6 @@ function fixture() {
   writeFileSync(p.snapshot, JSON.stringify(snapshot));
   writeFileSync(p.stub, STUB, { mode: 0o700 });
   writeFileSync(p.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
-  // the alert sender is always this stub: no fixture can reach the real Telegram sender
   writeFileSync(p.alert, `#!/bin/bash\necho "type=$TG_NOTIFICATION_TYPE msg=$TG_MESSAGE" >> '${p.alertLog}'\n`, { mode: 0o700 });
   writeFileSync(p.cls, 'An unquoted variable expansion in a test: [ $x = y ].\n');
   writeFileSync(p.a, 'echo one\n[ $x = y ]\n');
@@ -99,6 +99,7 @@ test('an OK call: sites kept, cost and model in the artifact, grant is Read,Glob
   assert.equal(r.art.site_count, 1);
   assert.equal(r.art.cost_usd, '0.004242');
   assert.equal(r.art.model, 'claude-haiku-5-5');
+  assert.doesNotMatch(r.art.reason, /nothing was checked/);
   const seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /--tools Read,Glob,Grep /);
   assert.match(seen, /--allowedTools Read,Glob,Grep /);
@@ -164,16 +165,18 @@ test('a site naming a file that was not asked about is INVALID and no site is ke
 });
 
 test('a reply that is not the JSON object, or has a bad line, is INVALID', () => {
+  const why = (r) => `${r.art?.status}/${r.status}: ${r.art?.reason} | ${r.stderr}`;
   for (const text of ['I found a site in a.sh line 2.', JSON.stringify({ nope: 1 }),
     JSON.stringify({ sites: [{ file: '/x', line: 0, why: '' }] })]) {
     const f = fixture();
     const r = f.run(f.args, { STUB_OUT: result(text) });
-    assert.equal(r.art.status, 'INVALID', text);
-    assert.equal(r.status, 3);
+    assert.equal(r.art?.status, 'INVALID', `${text}: ${why(r)}`);
+    assert.equal(r.status, 3, why(r));
   }
   const f = fixture();
   const bad = result(JSON.stringify({ sites: [{ file: f.p.a, line: 1.5, why: '' }] }));
-  assert.equal(f.run(f.args, { STUB_OUT: bad }).art.status, 'INVALID');
+  const r = f.run(f.args, { STUB_OUT: bad });
+  assert.equal(r.art?.status, 'INVALID', why(r));
 });
 
 test('a fenced JSON reply is accepted; an empty sites array is a valid answer', () => {
@@ -290,8 +293,6 @@ test('--cancel keeps the settle alive when the TERM to the call group lands agai
   const f = fixture();
   const late = join(f.dir, 'late-bin');
   mkdirSync(late);
-  // The shim is the settle's node: it sends the second TERM to its own process group, which is claude-api.sh's
-  // group (qmd_bounded gives the call one), as the bounded wrapper does when its trap runs after the settle began.
   const sent = join(f.dir, 'group-term-sent');
   writeFileSync(join(late, 'node'), `#!/bin/bash\nif [[ " $* " == *" settle "* ]]; then\n  [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$PPID" ] || { kill -TERM -- "-$PPID"; : > "${sent}"; }\n  sleep 0.5\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${late}:${f.env.PATH}`, STUB_HOLD: f.p.hold };
@@ -315,7 +316,6 @@ test('--cancel keeps the settle alive when the call already ended and the TERM l
   const mark = join(f.dir, 'post-call');
   const groupPidFile = join(f.dir, 'group-sentinel.pid');
   mkdirSync(post);
-  // node resets an inherited signal ignore, so a node sentinel dies on TERM
   writeFileSync(join(post, 'node'), `#!/bin/bash\nif [[ " $* " == *outcome.mjs* ]]; then\n  hold='setTimeout(() => {}, 60000)'\n  "${process.execPath}" -e "$hold" >/dev/null 2>&1 &\n  tree_sentinel=$!\n  ( "${process.execPath}" -e "$hold" >/dev/null 2>&1 & echo $! > "${groupPidFile}" )\n  group_sentinel=$(cat "${groupPidFile}")\n  : > "${mark}"\n  wait $tree_sentinel\n  for _ in $(seq 1200); do\n    st=$(cut -d' ' -f3 /proc/$group_sentinel/stat 2>/dev/null) || break\n    [ -n "$st" ] && [ "$st" != Z ] || break\n    sleep 0.05\n  done\nfi\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const env = { ...f.env, PATH: `${post}:${f.env.PATH}` };
   const child = spawn('bash', [BRIDGE, ...f.args, '--timeout', '60'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -369,7 +369,6 @@ test('--cancel never signals a reused pid: a stale pid file with a free lock is 
 test('--cancel signals only the process that holds the task lock, not a pid the pid file merely names', async () => {
   const f = fixture();
   const bystander = spawn('sleep', ['30'], { stdio: 'ignore' });
-  // Its own process group, so the kill below also takes flock's sleep child.
   const holder = spawn('flock', [join(SCRATCH, `bulk-${f.id}.lock`), 'sleep', '30'], { stdio: 'ignore', detached: true });
   mkdirSync(join(SCRATCH, `bulk-${f.id}`), { recursive: true });
   writeFileSync(join(SCRATCH, `bulk-${f.id}`, 'pid'), `${bystander.pid}\n`);
@@ -406,4 +405,246 @@ test('a sites file that cannot be read back is ERROR, never an empty OK', () => 
   const a = JSON.parse(readFileSync(out, 'utf8'));
   assert.equal(a.status, 'ERROR');
   assert.equal(a.site_count, 0);
+});
+
+const OAI_KEY = 'sk-test-dummy-00000000000000000000';
+const GEM_KEY = 'AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000';
+const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
+const oaiAnswer = (text) => ({ id: 'resp_1', model: 'gpt-6-luna', status: 'completed',
+  output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+  usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 500, output_tokens_details: { reasoning_tokens: 0 } } });
+const gemAnswer = (text) => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+  usageMetadata: USAGE, modelVersion: 'gemini-3.1-flash-lite', responseId: 'resp_1' });
+const PROVIDERS = [
+  { kind: 'openai', model: 'gpt-6-luna', key: OAI_KEY, cost: '0.000332', other: 'sk-live-abcdefghijklmnop1234', answer: oaiAnswer,
+    path: '/v1/responses', prompt: (body) => body.input, bearer: (h) => h.authorization === `Bearer ${OAI_KEY}` },
+  { kind: 'openai', model: 'gpt-5.4-mini', key: OAI_KEY, cost: '0.002865', other: 'sk-live-abcdefghijklmnop1234', answer: oaiAnswer,
+    path: '/v1/responses', prompt: (body) => body.input, bearer: (h) => h.authorization === `Bearer ${OAI_KEY}` },
+  { kind: 'gemini', model: 'gemini-3.1-flash-lite', key: GEM_KEY, cost: '0.000955', other: 'AIzaSyOTHERotherOTHERother1234567', answer: gemAnswer,
+    path: '/v1beta/models/gemini-3.1-flash-lite:generateContent', prompt: (body) => body.contents[0].parts[0].text,
+    bearer: (h) => h['x-goog-api-key'] === GEM_KEY },
+];
+
+async function providerFixture(spec, { cap = '1.000000', responder, hold = false, text } = {}) {
+  const f = fixture();
+  const sub = join(f.dir, spec.kind);
+  mkdirSync(sub);
+  mkdirSync(join(f.dir, '.claude', 'himmel'), { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), '');
+  const ledgerPath = join(sub, 'ledger.json');
+  const config = join(sub, 'config.json');
+  writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledgerPath, ...(spec.kind === 'gemini' ? { enforce_budget: true } : {}),
+    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
+  const keyFile = join(sub, 'key-A.env');
+  writeFileSync(keyFile, `${spec.kind === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'}=${spec.key}\n`);
+  chmodSync(keyFile, 0o600);
+  const answerText = text ?? JSON.stringify({ sites: [{ file: f.p.a, line: 2, why: 'unquoted $x' }] });
+  const requests = [];
+  let respond = responder;
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+      if (hold) return;
+      const [status, payload] = respond ? respond(requests.at(-1), requests) : [200, spec.answer(answerText)];
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '', HIMMEL_GEMINI_POLL_MS: '20' };
+  if (spec.kind === 'openai') Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` });
+  else Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
+  const args = f.args.map((a) => (a === 'claude-haiku-5-5' ? spec.model : a));
+  const run = (over = args, extra = {}) => new Promise((resolve) => {
+    const child = spawn('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', (c) => { stdout += c; });
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('close', (status) => resolve({ status, stdout, stderr, art: f.read(stdout.trim()), artPath: stdout.trim() }));
+  });
+  const ledger = () => JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  const close = () => { server.closeAllConnections(); server.close(); };
+  return { ...f, args, run, requests, ledger, close, env, setResponder: (fn) => { respond = fn; }, workErr: (r) => join(dirname(r.artPath), 'err.txt') };
+}
+async function withProvider(spec, opts, fn) {
+  const p = await providerFixture(spec, opts);
+  try { await fn(p); } finally { p.close(); }
+}
+
+for (const spec of PROVIDERS) {
+  test(`${spec.kind}: --model ${spec.model} keeps the validated sites with no claude call and no Anthropic key`, () => withProvider(spec, {}, async (p) => {
+    assert.equal(p.env.ANTHROPIC_API_KEY, '');
+    const r = await p.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.art.status, 'OK');
+    assert.deepEqual(r.art.sites, [{ file: p.p.a, line: 2, why: 'unquoted $x' }]);
+    assert.equal(r.art.model, spec.model);
+    assert.equal(r.art.cost_usd, spec.cost);
+    assert.equal(p.called(), false, 'the claude stub ran');
+    assert.equal(p.requests.length, 1);
+    assert.equal(p.requests[0].url, spec.path);
+    assert.ok(spec.bearer(p.requests[0].headers), 'the call carried its own key');
+    const sent = spec.prompt(p.requests[0].body);
+    assert.match(sent, /An unquoted variable expansion in a test/);
+    assert.ok(sent.includes(p.p.a) && sent.includes(p.p.b));
+    assert.match(sent, /You have no tools/);
+    assert.match(r.art.reason, /empty list means nothing was checked/);
+    assert.doesNotMatch(sent, /Read, Glob and Grep/);
+    const jobs = Object.values(p.ledger().accounts.A.jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, 'settled');
+    assert.equal(jobs[0].actual_usd, spec.cost);
+  }));
+
+  test(`${spec.kind}: ${spec.model} a site outside the asked files is INVALID and no site is kept`, () => withProvider(spec, {
+    text: JSON.stringify({ sites: [{ file: '/etc/passwd', line: 1, why: 'x' }] }) }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 3);
+    assert.equal(r.art.status, 'INVALID');
+    assert.deepEqual(r.art.sites, []);
+  }));
+
+  test(`${spec.kind}: ${spec.model} a refused launch never falls back to the subscription, even with HIMMEL_API_FALLBACK=on`, () => withProvider(spec, {}, async (p) => {
+    const r = await p.run(p.args, { HIMMEL_API_LANE: '', HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'REFUSED');
+    assert.match(r.art.reason, /api lane is OFF/);
+    assert.equal(p.called(), false, 'the subscription ran');
+    assert.equal(p.requests.length, 0);
+  }));
+
+  test(`${spec.kind}: ${spec.model} a budget over the account cap or too small for the prompt is REFUSED before any request`, async () => {
+    await withProvider(spec, { cap: '0.010000' }, async (p) => {
+      const r = await p.run();
+      assert.equal(r.status, 3, r.stderr);
+      assert.equal(r.art.status, 'REFUSED');
+      assert.match(r.art.reason, /ledger/);
+      assert.equal(p.requests.length, 0);
+    });
+    await withProvider(spec, {}, async (p) => {
+      const r = await p.run(p.args.map((a) => (a === '0.05' ? '0.00001' : a)));
+      assert.equal(r.status, 3, r.stderr);
+      assert.equal(r.art.status, 'REFUSED');
+      assert.match(r.art.reason, /budget too small/);
+      assert.equal(p.requests.length, 0);
+    });
+  });
+
+  test(`${spec.kind}: ${spec.model} a call past its timeout is TIMEOUT, keeps no site and leaves its reservation marked unknown`, () => withProvider(spec, { hold: true }, async (p) => {
+    const r = await p.run([...p.args, '--timeout', '2']);
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'TIMEOUT');
+    assert.deepEqual(r.art.sites, []);
+    const jobs = Object.values(p.ledger().accounts.A.jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, 'unknown');
+  }));
+
+  test(`${spec.kind}: ${spec.model} a provider error that echoes the key is redacted in the artifact and the error file`, () => withProvider(spec, {
+    responder: () => [500, { error: { message: `upstream rejected ${spec.key} and ${spec.other}` } }] }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'ERROR');
+    assert.deepEqual(r.art.sites, []);
+    const err = readFileSync(p.workErr(r), 'utf8');
+    assert.match(err, /\[redacted\]/);
+    for (const text of [err, JSON.stringify(r.art), r.stderr, r.stdout]) {
+      assert.ok(!text.includes(spec.key), 'the key reached an output');
+      assert.ok(!text.includes(spec.other), 'a key-shaped token reached an output');
+    }
+  }));
+}
+
+test('gemini-3.8-flash routes to the Gemini launcher and is REFUSED there as unpriced, with no request and no subscription fallback', () => withProvider(PROVIDERS[2], {}, async (p) => {
+  const r = await p.run(p.args.map((a) => (a === PROVIDERS[2].model ? 'gemini-3.8-flash' : a)), { HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'REFUSED');
+  assert.match(r.art.reason, /no price for model gemini-3\.8-flash/);
+  assert.equal(p.requests.length, 0);
+  assert.equal(p.called(), false);
+}));
+
+test('an unknown provider, or a model outside the bulk tier of a known one, is refused before any call', () => {
+  const f = fixture();
+  const swap = (val) => f.args.map((a, i) => (f.args[i - 1] === '--model' ? val : a));
+  for (const model of ['grok-4', 'mistral-small', 'gpt-6.2-sol', 'gpt-6-astra', 'gemini-4-carbon', 'gemini-3.1-pro', 'gpt-6-luna/x', 'GPT-6-luna']) {
+    const r = f.run(swap(model));
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+  }
+  assert.equal(f.called(), false);
+});
+
+const BATCH_SPEC = PROVIDERS[2];
+const batchResponder = (answers) => {
+  let polls = 0;
+  return (req) => {
+    if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b1', metadata: { state: 'BATCH_STATE_PENDING' } }];
+    if (req.method === 'GET' && req.url === '/v1beta/batches/b1') {
+      polls += 1;
+      if (polls < 2) return [200, { name: 'batches/b1', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }];
+      return [200, { name: 'batches/b1', done: true, metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+        response: { inlinedResponses: { inlinedResponses: answers.map((text, i) => (typeof text === 'object' ? { metadata: { key: `p${i + 1}` }, error: { message: text.error } } : { metadata: { key: `p${i + 1}` }, response: gemAnswer(text) })) } } }];
+    }
+    return [404, { error: { message: 'not found' } }];
+  };
+};
+
+test('gemini batch kind: one Batch job, one request per listed file, sites merged and settled at the batch rate', async () => {
+  const p = await providerFixture(BATCH_SPEC);
+  try {
+    p.setResponder(batchResponder([JSON.stringify({ sites: [{ file: p.p.a, line: 2, why: 'one' }] }), JSON.stringify({ sites: [] })]));
+    const r = await p.run([...p.args, '--kind', 'batch']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.art.status, 'OK');
+    assert.deepEqual(r.art.sites, [{ file: p.p.a, line: 2, why: 'one' }]);
+    assert.equal(r.art.cost_usd, '0.001000');
+    assert.equal(p.called(), false);
+    const create = p.requests.find((q) => q.method === 'POST');
+    assert.equal(create.url, `/v1beta/models/${BATCH_SPEC.model}:batchGenerateContent`);
+    const reqs = create.body.batch.input_config.requests.requests;
+    assert.equal(reqs.length, 2);
+    assert.ok(reqs[0].request.contents[0].parts[0].text.includes(p.p.a) && !reqs[0].request.contents[0].parts[0].text.includes(p.p.b));
+    assert.ok(reqs[1].request.contents[0].parts[0].text.includes(p.p.b));
+    const jobs = Object.values(p.ledger().accounts.A.jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, 'settled');
+    assert.equal(jobs[0].actual_usd, '0.001000');
+  } finally { p.close(); }
+});
+
+test('gemini batch kind: a request that failed, or a site naming another request\'s file, keeps no site', async () => {
+  const cases = { fail: 'INVALID', 'other-file': 'INVALID', 'request-error': 'ERROR' };
+  for (const [bad, expected] of Object.entries(cases)) {
+    const p = await providerFixture(BATCH_SPEC);
+    try {
+      const answersFor = {
+        fail: [JSON.stringify({ sites: [{ file: p.p.a, line: 2, why: 'earlier answer' }] }), 'not json at all'],
+        'other-file': [JSON.stringify({ sites: [{ file: p.p.b, line: 1, why: 'wrong file for this request' }] }), JSON.stringify({ sites: [] })],
+        'request-error': [JSON.stringify({ sites: [{ file: p.p.a, line: 2, why: 'earlier answer' }] }), { error: 'the request failed' }],
+      }[bad];
+      p.setResponder(batchResponder(answersFor));
+      const r = await p.run([...p.args, '--kind', 'batch']);
+      assert.equal(r.status, 3, `${bad}: ${r.stderr}`);
+      assert.equal(r.art.status, expected, bad);
+      assert.deepEqual(r.art.sites, []);
+    } finally { p.close(); }
+  }
+});
+
+test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked', () => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
+  const r = await p.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'OK');
+  assert.equal(r.art.site_count, 0);
+  assert.match(r.art.reason, /sites are unverified and an empty list means nothing was checked/);
+}));
+
+test('the batch kind needs a Gemini flash model and a known kind', () => {
+  const f = fixture();
+  assert.equal(f.run([...f.args, '--kind', 'batch']).status, 2);
+  assert.equal(f.run([...f.args, '--kind', 'stream']).status, 2);
+  assert.equal(f.called(), false);
 });

@@ -53,24 +53,24 @@ bash "$OWE" close --bucket "$B" --id o1 >/dev/null 2>&1; rc=$?
 check "close without a key exits 2" "$rc" "2"
 bash "$OWE" close --bucket "$B" --id o1 --key '' >/dev/null 2>&1; rc=$?
 check "close with an empty key exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o9 --key HIMMEL-1 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o9 --key ACME-1 >/dev/null 2>&1; rc=$?
 check "close of an unknown id exits 1" "$rc" "1"
 check "refused closes append nothing" "$(cat "$F")" "$before"
 
-bash "$OWE" close --bucket "$B" --id o1 --key HIMMEL-10099 >/dev/null; rc=$?
+bash "$OWE" close --bucket "$B" --id o1 --key ACME-10099 >/dev/null; rc=$?
 check "close with a key exits 0" "$rc" "0"
 check "earlier rows are byte-identical after a close" "$(head -n 2 "$F")" "$before"
 check "the close is a new last row" "$(wc -l < "$F" | tr -d ' ')" "3"
-check "closing row key" "$(sed -n 3p "$F" | jq -r .key)" "HIMMEL-10099"
+check "closing row key" "$(sed -n 3p "$F" | jq -r .key)" "ACME-10099"
 check "closing row names its target" "$(sed -n 3p "$F" | jq -r .ref)" "o1"
 list="$(bash "$OWE" list --bucket "$B")"
 check "list drops the closed row" "$(printf '%s\n' "$list" | cut -f1)" "o2"
 all="$(bash "$OWE" list --bucket "$B" --all)"
-contains "list --all keeps the closed row with its key" "$all" "$(printf 'o1\tticket\t%s\tHIMMEL-10099\tZ' "$NOW")"
-bash "$OWE" close --bucket "$B" --id o1 --key HIMMEL-10099 >/dev/null 2>&1; rc=$?
+contains "list --all keeps the closed row with its key" "$all" "$(printf 'o1\tticket\t%s\tACME-10099\tZ' "$NOW")"
+bash "$OWE" close --bucket "$B" --id o1 --key ACME-10099 >/dev/null 2>&1; rc=$?
 check "closing a closed row exits 1" "$rc" "1"
 
-K3=HIMMEL-3
+K3=ACME-3
 JIRA_STUB="$WORK/jira-stub"
 cat > "$JIRA_STUB" <<'STUB'
 #!/bin/sh
@@ -89,33 +89,33 @@ contains "10911 the refusal names the PROOF form" "$out" "PROOF <row-id> PASS|FA
 check "10911 the refused proof close appends nothing" "$(cat "$F")" "$before"
 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 >/dev/null 2>&1; rc=$?
 check "10911 a proof row with no ticket key and no --ticket exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result MAYBE --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result MAYBE --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a result that is not PASS or FAIL exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact 'two words' --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact 'two words' --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 an artifact of two words exits 2" "$rc" "2"
 check "10911 nothing was posted by a refusal" "$(cat "$WORK/calls.log" 2>/dev/null)" ""
-STUB_FAIL=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+STUB_FAIL=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a comment the CLI refuses exits 5" "$rc" "5"
 check "10911 the row stays open after a refused comment" "$(bash "$OWE" list --bucket "$B" | cut -f1)" "o2"
-STUB_DROP=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+STUB_DROP=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a comment the read-back cannot find exits 5" "$rc" "5"
 check "10911 the row stays open after a failed read-back" "$(bash "$OWE" list --bucket "$B" | cut -f1)" "o2"
 rm -f "$WORK/calls.log"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null; rc=$?
 check "10911 a proof closes with its PROOF comment" "$rc" "0"
 check "10911 the close wrote the PROOF line on the ticket" "$(cat "$WORK/comments.$K3")" "PROOF o2 PASS 2027-01-15 doc:706"
 check "10911 the close row carries the key" "$(tail -n 1 "$F" | jq -r '.op + " " + .ref + " " + .key')" "close o2 $SHA"
 check "nothing is open" "$(bash "$OWE" list --bucket "$B")" ""
 P="$WORK/p-bucket"; mkdir -p "$P"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key HIMMEL-3 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
-bash "$OWE" add --bucket "$P" --chief Z --kind step --key HIMMEL-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof","due":"2027-02-01"}' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind step --key ACME-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof","due":"2027-02-01"}' >/dev/null
 bash "$OWE" close --bucket "$P" --id o1 --key "$SHA" --proof-result FAIL --proof-artifact specs/audits/x.md >/dev/null 2>&1; rc=$?
 check "10911 the ticket comes from the row key and FAIL closes too" "$rc" "0"
 check "10911 the FAIL line is on the row's ticket" "$(tail -n 1 "$WORK/comments.$K3")" "PROOF o1 FAIL 2027-01-15 specs/audits/x.md"
-bash "$OWE" close --bucket "$P" --id o2 --key HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$P" --id o2 --key ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a proof step closed with a bare key is refused (11532: only a PROOF line or a validated: key discharges it)" "$rc" "2"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key HIMMEL-3 --text 'again' --metadata '{"due":"2027-02-01"}' >/dev/null
-printf 'PROOF o3 PASS 2027-01-15 doc:1\n' >> "$WORK/comments.HIMMEL-3"; rm -f "$WORK/calls.log"
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'again' --metadata '{"due":"2027-02-01"}' >/dev/null
+printf 'PROOF o3 PASS 2027-01-15 doc:1\n' >> "$WORK/comments.ACME-3"; rm -f "$WORK/calls.log"
 bash "$OWE" close --bucket "$P" --id o3 --key "$SHA" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "10911 a close whose PROOF line is already on the ticket exits 0" "$rc" "0"
 check "10911 and it posts nothing a second time" "$(grep -c '^comment ' "$WORK/calls.log")" "0"
@@ -148,23 +148,22 @@ for _n in 1 2 3 4 5 6 7 8; do bash "$OWE" add --bucket "$C" --chief Z --kind tic
 wait
 check "eight concurrent adds write eight rows" "$(wc -l < "$C/owed.jsonl" | tr -d ' ')" "8"
 check "eight concurrent adds get eight distinct ids" "$(jq -r .id "$C/owed.jsonl" | sort -u | wc -l | tr -d ' ')" "8"
-bash "$OWE" close --bucket "$C" --id o3 --key HIMMEL-1 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o3 --key ACME-1 >/dev/null 2>&1; rc=$?
 check "a row added concurrently can be closed" "$rc" "0"
 
 check "an empty bucket lists nothing" "$(mkdir -p "$WORK/empty" && bash "$OWE" list --bucket "$WORK/empty"; echo "rc=$?")" "rc=0"
 
-# Durable typed proof actions share the existing writer and lock.
 I="$WORK/identity"; mkdir -p "$I"
 identity=$(printf proof | sha256sum | cut -d' ' -f1)
 meta='{"actor":"chief","action":"validate-proof","validation":"pending","recommendation":"CLOSE"}'
 for _n in 1 2 3 4 5 6 7 8; do
-    bash "$OWE" add --bucket "$I" --chief Z --kind proof --key HIMMEL-9848 --text validate --identity "$identity" --metadata "$meta" > "$WORK/id.$_n" 2>&1 &
+    bash "$OWE" add --bucket "$I" --chief Z --kind proof --key ACME-9848 --text validate --identity "$identity" --metadata "$meta" > "$WORK/id.$_n" 2>&1 &
 done
 wait
 check "9848 concurrent identical adds create one action" "$(wc -l < "$I/owed.jsonl" 2>/dev/null | tr -d ' ')" 1
 check "9848 all responses return same id" "$(sort -u "$WORK"/id.*)" o1
-bash "$OWE" close --bucket "$I" --id o1 --key HIMMEL-9848 >/dev/null 2>&1
-OWE_NOW_EPOCH=1800000900 bash "$OWE" add --bucket "$I" --chief successor --kind proof --key HIMMEL-9848 --text replay --identity "$identity" --metadata "$meta" >/dev/null 2>&1
+bash "$OWE" close --bucket "$I" --id o1 --key ACME-9848 >/dev/null 2>&1
+OWE_NOW_EPOCH=1800000900 bash "$OWE" add --bucket "$I" --chief successor --kind proof --key ACME-9848 --text replay --identity "$identity" --metadata "$meta" >/dev/null 2>&1
 check "9848 replay never reopens closed action" "$(bash "$OWE" list --bucket "$I")" ""
 check "9848 replay appends nothing" "$(wc -l < "$I/owed.jsonl" | tr -d ' ')" 2
 out=$(bash "$OWE" list --bucket "$I" --all --json 2>/dev/null)
@@ -179,8 +178,6 @@ bash "$OWE" add --bucket "$I" --chief Z --kind proof --text no --identity 012345
 check "9848 truncated identity refuses" "$?" 2
 check "9848 legacy list stays six columns" "$(bash "$OWE" list --bucket "$I" --all | awk -F '\t' '{print NF}')" 6
 
-# Simulate a sync failure after a successful append: no success response, and
-# the next writer must sync/reuse the existing action rather than append again.
 S="$WORK/sync-fail"; mkdir -p "$S/bin" "$S/bucket"
 printf '#!/bin/sh\nexit 1\n' > "$S/bin/python3"; chmod +x "$S/bin/python3"
 out=$(PATH="$S/bin:$PATH" bash "$OWE" add --bucket "$S/bucket" --chief Z --kind proof --text pending --identity "$identity" --metadata '{"due":"2027-02-01"}' 2>/dev/null); rc=$?
@@ -191,7 +188,7 @@ check "9848 retry after sync failure returns existing id" "$out" o1
 check "9848 retry after sync failure appends nothing" "$(wc -l < "$S/bucket/owed.jsonl" | tr -d ' ')" 1
 
 PW="$WORK/proof-wake"; mkdir -p "$PW"
-out=$(bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'HIMMEL-77 proof-wake' --metadata '{"actor":"chief","action":"notify","event":"proof-wake"}' 2>&1); rc=$?
+out=$(bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'ACME-77 proof-wake' --metadata '{"actor":"chief","action":"notify","event":"proof-wake"}' 2>&1); rc=$?
 check "10955 a proof-wake notification is an accepted event" "$rc|$out" "0|o1"
 bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'bad event' --metadata '{"actor":"chief","action":"notify","event":"proof-launch"}' >/dev/null 2>&1
 check "10955 an unknown event is still refused" "$?" 2
@@ -279,10 +276,10 @@ check "10970 R8 prose after op-request is not read as an op name" "$rc" 0
 C="$WORK/close-confirm"; mkdir -p "$C"
 bash "$OWE" add --bucket "$C" --chief Z --kind ticket --text 'one' >/dev/null
 bash "$OWE" add --bucket "$C" --chief Z --kind ticket --text 'two' >/dev/null
-bash "$OWE" close --bucket "$C" --id o1 --key HIMMEL-1 --metadata '{}{}' >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o1 --key ACME-1 --metadata '{}{}' >/dev/null 2>&1; rc=$?
 check "10352 X13-16 close metadata with two JSON values exits 2" "$rc" 2
 check "10352 X13-16 the refused close appended nothing" "$(grep -c '"op":"close"' "$C/owed.jsonl")" 0
-bash "$OWE" close --bucket "$C" --id o1 --key HIMMEL-1 --metadata '{}' >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o1 --key ACME-1 --metadata '{}' >/dev/null 2>&1; rc=$?
 check "10352 X13-16 close metadata with one value still closes" "$rc" 0
 bash "$OWE" close-confirm --bucket "$C" --id o1 >/dev/null 2>&1; rc=$?
 check "10352 X13-12 close-confirm of a closed row exits 0" "$rc" 0
@@ -307,8 +304,8 @@ check "10352 X09-2 refused hashes appended nothing" "$(jq -s '[.[] | select(.op 
 
 S="$WORK/s-bucket"; mkdir -p "$S"
 SF="$S/owed.jsonl"
-bash "$OWE" add --bucket "$S" --chief Z --kind step --key HIMMEL-9525 --text 'a ticket-keyed step' >/dev/null
-bash "$OWE" add --bucket "$S" --chief Z --kind step --key HIMMEL-1 --text 'a step' >/dev/null
+bash "$OWE" add --bucket "$S" --chief Z --kind step --key ACME-9525 --text 'a ticket-keyed step' >/dev/null
+bash "$OWE" add --bucket "$S" --chief Z --kind step --key ACME-1 --text 'a step' >/dev/null
 before="$(cat "$SF")"
 out="$(bash "$OWE" close --bucket "$S" --id o2 --key 8b4a6d2e 2>&1)"; rc=$?
 check "11774 a close with a made-up commit id exits 2" "$rc" "2"
@@ -317,7 +314,7 @@ check "11774 the refused close appends nothing" "$(cat "$SF")" "$before"
 bash "$OWE" close --bucket "$S" --id o2 --key "$SHA" >/dev/null 2>&1; rc=$?
 check "11774 control: a close with a real commit id still exits 0" "$rc" "0"
 check "11774 control: the close row carries the real sha" "$(tail -n 1 "$SF" | jq -r .key)" "$SHA"
-bash "$OWE" close --bucket "$S" --id o1 --key HIMMEL-9525 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$S" --id o1 --key ACME-9525 >/dev/null 2>&1; rc=$?
 check "11774 control: a ticket key is not checked as a commit" "$rc" "0"
 bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'short sha' >/dev/null
 bash "$OWE" close --bucket "$S" --id o3 --key "$(printf '%s' "$SHA" | cut -c1-12)" >/dev/null 2>&1; rc=$?
@@ -353,7 +350,7 @@ check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
-bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key HIMMEL-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
+bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
 printf '%s\n' '{"op":"close","ref":"o1","ts":"2027-01-15T08:00:00Z","epoch":1800000000,"chief":"Z","key":"8b4a6d2e"}' >> "$S2F"
 contains "11774 the bad close shows the bad key" "$(bash "$OWE" list --bucket "$S2" --all)" "8b4a6d2e"
 bash "$OWE" correct --bucket "$S2" --id o1 --field key --value "$SHA" --reason 'the close key was no commit' >/dev/null 2>&1; rc=$?
@@ -366,9 +363,9 @@ contains "11774 list --all shows the corrected sha" "$all" "$(printf 'o1\tproof\
 lacks "11774 list --all no longer shows the bad key" "$all" "8b4a6d2e"
 check "11774 a corrected row stays closed" "$(bash "$OWE" list --bucket "$S2")" ""
 check "11774 list --json still reads and keeps the row closed" "$(bash "$OWE" list --bucket "$S2" --all --json | jq -r '.[0].closed')" "true"
-bash "$OWE" correct --bucket "$S2" --id o1 --field key --value HIMMEL-9525 --reason 'a ticket is the better key' >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S2" --id o1 --field key --value ACME-9525 --reason 'a ticket is the better key' >/dev/null 2>&1; rc=$?
 check "11774 a second correction exits 0" "$rc" "0"
-contains "11774 the newest correction wins" "$(bash "$OWE" list --bucket "$S2" --all)" "$(printf 'o1\tproof\t%s\tHIMMEL-9525\tZ' "$NOW")"
+contains "11774 the newest correction wins" "$(bash "$OWE" list --bucket "$S2" --all)" "$(printf 'o1\tproof\t%s\tACME-9525\tZ' "$NOW")"
 before="$(cat "$S2F")"
 bash "$OWE" correct --bucket "$S2" --id o1 --field key --value 8b4a6d2e --reason 'still no commit' >/dev/null 2>&1; rc=$?
 check "11774 a correction to a made-up commit id exits 2" "$rc" "2"
@@ -376,20 +373,20 @@ bash "$OWE" correct --bucket "$S2" --id o1 --field key --value "$SHA" >/dev/null
 check "11774 a correction with no reason exits 2" "$rc" "2"
 bash "$OWE" correct --bucket "$S2" --id o1 --field text --value x --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of a field other than key exits 2" "$rc" "2"
-bash "$OWE" correct --bucket "$S2" --id o9 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S2" --id o9 --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an unknown row exits 1" "$rc" "1"
 check "11774 refused corrections append nothing" "$(cat "$S2F")" "$before"
-bash "$OWE" correct --bucket "$S" --id o2 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id o2 --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of a row closed with a real sha works" "$rc" "0"
 open_id="$(bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'still open')"
 check "11774 the open row exists" "$open_id" "o5"
 before="$(cat "$SF")"
-bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
 NOW2=1796126400
-PK=HIMMEL-9101
+PK=ACME-9101
 export OWE_NOW_EPOCH=$NOW2
 SHA40="$(printf 'd%.0s' $(seq 1 40))"
 TS0="2026-12-01T10:00:00Z"
@@ -405,7 +402,7 @@ chmod +x "$J2"
 export OWE_JIRA_CLI="$J2" STUB_DIR="$WORK"
 nbn=0
 newb() { nbn=$((nbn + 1)); NB2="$WORK/s1b$nbn"; mkdir -p "$NB2"; F2="$NB2/owed.jsonl"; }
-proofstep() { bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text "${1:-run the live proof}" \
+proofstep() { bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text "${1:-run the live proof}" \
     --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9001}'; }
 rewake() { bash "$OWE" rewake --bucket "$NB2" "$@"; }
 refused() {
@@ -444,7 +441,7 @@ check "11532-rewake-ok: proof_wake reason, attempt and since" "$(printf '%s' "$r
 check "11532-rewake-ok: origin_ts is now and expires 14 days on" "$(printf '%s' "$row2" | jq -r '.proof_wake.origin_ts + "|" + .proof_wake.expires')" "2026-12-01T12:00:00Z|2026-12-15"
 check "11532-rewake-ok: due is the date arg" "$(printf '%s' "$row2" | jq -r .due)" "2026-12-05"
 check "11532-rewake-ok: rewake_of names the old row" "$(printf '%s' "$row2" | jq -r .rewake_of)" "o1"
-check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(printf '%s' "$row2" | jq -r '[.kind, .key, .text, .actor, (.source_pr|tostring)] | join("|")')" "step|HIMMEL-9101|run the live proof|proof|9001"
+check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(printf '%s' "$row2" | jq -r '[.kind, .key, .text, .actor, (.source_pr|tostring)] | join("|")')" "step|ACME-9101|run the live proof|proof|9001"
 check "11532-rewake-ok: identity is sha256(old id, kind, arg)" "$(printf '%s' "$row2" | jq -r .identity)" "$(printf 'o1\ndate\n2026-12-05' | sha256sum | cut -d' ' -f1)"
 check "11532-rewake-ok: the old row is no longer open" "$(bash "$OWE" list --bucket "$NB2" | cut -f1)" "o2"
 
@@ -506,11 +503,11 @@ check "11532-rewake-conflict: a row closed by a different rewake exits 1" "$rc" 
 contains "11532-rewake-conflict: and names the successor" "$(cat "$WORK/rw.out")" "o2"
 
 newb
-bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key HIMMEL-9101 --text 'by-hand proof' --metadata '{"due":"2026-12-05"}' >/dev/null
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'by-hand proof' --metadata '{"due":"2026-12-05"}' >/dev/null
 proofstep >/dev/null
 for id in o1 o2; do
     before="$(cat "$F2")"
-    bash "$OWE" close --bucket "$NB2" --id "$id" --key HIMMEL-9101 >"$WORK/cl.out" 2>&1; rc=$?
+    bash "$OWE" close --bucket "$NB2" --id "$id" --key ACME-9101 >"$WORK/cl.out" 2>&1; rc=$?
     check "11532-plain-close-refused: $id exits 2" "$rc" "2"
     contains "11532-plain-close-refused: $id names the ways forward" "$(cat "$WORK/cl.out")" "--proof-result"
     check "11532-plain-close-refused: $id writes nothing" "$(cat "$F2")" "$before"
@@ -525,7 +522,7 @@ check "11532-proof-close-ok: and writes the PROOF line" "$(cat "$WORK/c2.$PK")" 
 
 newb; proofstep >/dev/null; proofstep 'second proof' >/dev/null
 VMETA='{"actor":"chief","action":"validate-proof","validation":"pending","owed_refs":["o1"]}'
-bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key HIMMEL-9101 --text 'validate it' --metadata "$VMETA" >/dev/null
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate it' --metadata "$VMETA" >/dev/null
 before="$(cat "$F2")"
 bash "$OWE" close --bucket "$NB2" --id o2 --key validated:o3 >/dev/null 2>&1; rc=$?
 check "11532-validated-key-checked: a vid whose owed_refs lacks the row is refused" "$rc" "2"
@@ -539,30 +536,30 @@ check "11532-validated-key-checked: a vid that names the row discharges it" "$rc
 check "11532-validated-key-checked: the close row carries the key" "$(tail -n 1 "$F2" | jq -r .key)" "validated:o3"
 
 OUTCOME='{"outcome":{"identity":"'"$(printf 'i%.0s' $(seq 1 64) | tr i a)"'","decision_hash":"'"$(printf 'b%.0s' $(seq 1 64))"'","verdict":"CLOSE","status":"Done","rationale":"r","decision_json":"{}","version_pending":false}}'
-printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o2 --key HIMMEL-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
+printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o2 --key ACME-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
 check "11532-outcome-only-on-validate-row: a proof row closed with an outcome exits 2" "$rc" "2"
-printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o3 --key HIMMEL-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
+printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o3 --key ACME-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
 check "11532-outcome-only-on-validate-row: the validate-proof row takes it" "$rc" "0"
 
 newb
-bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key HIMMEL-9101 --text 'no date' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'no date' >/dev/null 2>&1; rc=$?
 check "11532-s1-by-hand-needs-due: a by-hand kind proof row with no due exits 2" "$rc" "2"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
 check "11532-s1-by-hand-needs-due: a step with actor proof and no due exits 2" "$rc" "2"
 check "11532-s1-by-hand-needs-due: nothing is written" "$([ -s "$F2" ] && echo written || echo empty)" "empty"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key HIMMEL-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
 check "11532-s1-by-hand-needs-due: with a due it is written" "$rc" "0"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key HIMMEL-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?
 check "11532-s1-by-hand-needs-due: a validate-proof row is no proof row and needs no due" "$rc" "0"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'wake' --metadata '{"actor":"proof","due":"2026-12-05","proof_wake":{"kind":"now","reason":"r","attempt":1,"origin_ts":"2026-12-01T12:00:00Z"}}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'wake' --metadata '{"actor":"proof","due":"2026-12-05","proof_wake":{"kind":"now","reason":"r","attempt":1,"origin_ts":"2026-12-01T12:00:00Z"}}' >/dev/null 2>&1; rc=$?
 check "11532-caller-proof-wake-refused: a caller-supplied proof_wake exits 2" "$rc" "2"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'src' --metadata '{"actor":"chief","source_pr":9001}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'src' --metadata '{"actor":"chief","source_pr":9001}' >/dev/null 2>&1; rc=$?
 check "11532-field-source_pr: an integer source_pr is accepted" "$rc" "0"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'src' --metadata '{"actor":"chief","source_pr":"x"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'src' --metadata '{"actor":"chief","source_pr":"x"}' >/dev/null 2>&1; rc=$?
 check "11532-field-source_pr: a string is refused" "$rc" "2"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"o1"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"o1"}' >/dev/null 2>&1; rc=$?
 check "11532-field-rewake_of: a row id is accepted" "$rc" "0"
-bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key HIMMEL-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"x"}' >/dev/null 2>&1; rc=$?
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"x"}' >/dev/null 2>&1; rc=$?
 check "11532-field-rewake_of: anything else is refused" "$rc" "2"
 for ev in proof-staged proof-wake-expired proof-launch-failed proof-wake-read-failed; do
     bash "$OWE" add --bucket "$NB2" --chief Z --kind ruling --text "ev $ev" --metadata '{"actor":"chief","action":"notify","event":"'"$ev"'"}' >/dev/null 2>&1; rc=$?
@@ -600,6 +597,76 @@ contains "11532-close-after-half-rewake: and names the successor" "$(cat "$WORK/
 unset OWE_JIRA_CLI STUB_DIR OWE_NOW_EPOCH
 export OWE_NOW_EPOCH=$NOW
 
+SP="$WORK/supersede"; mkdir -p "$SP"
+SPF="$SP/owed.jsonl"
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1 || exit 1
+check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+before="$(cat "$SPF")"
+for case_row in "o9:1" "o5:1" "o3:2" "o4:2" "o1:2" ":2"; do
+    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "${case_row%%:*}" >/dev/null 2>&1; rc=$?
+    check "12245 superseded-by '${case_row%%:*}' exits ${case_row##*:}" "$rc" "${case_row##*:}"
+done
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by >/dev/null 2>&1; rc=$?
+check "12245 a missing --superseded-by value exits 2" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
+check "12245 an older open row cannot supersede a newer one" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "12245 --superseded-by with --key exits 2" "$rc" "2"
+for conflict in "--key" "--proof-result" "--proof-artifact" "--ticket"; do
+    for conflict_value in "" "TEST-1"; do
+        bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 "$conflict" "$conflict_value" >/dev/null 2>&1; rc=$?
+        check "12245 --superseded-by with $conflict '$conflict_value' exits 2" "$rc" "2"
+    done
+done
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10 >/dev/null 2>&1; rc=$?
+check "12245 superseding an unknown row exits 1" "$rc" "1"
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6 >/dev/null 2>&1; rc=$?
+check "12245 superseding an already closed row exits 1" "$rc" "1"
+check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
+check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a same-key same-kind supersede exits 0" "$rc" "0"
+check "12245 the old row leaves list" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o2 o3 o4 "
+check "12245 the superseding row stays open on its key" "$(bash "$OWE" list --bucket "$SP" | grep '^o2' | cut -f1,4)" "$(printf 'o2\tTEST-1')"
+check "12245 the close row links the superseding row" "$(tail -n 1 "$SPF" | jq -r '[.op, .ref, .superseded_by, .key] | join(" ")')" "close o1 o2 TEST-1"
+check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --all --json | jq -r '.[] | select(.id == "o1") | [.closed, .superseded_by] | join(" ")')" "true o2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding a row twice exits 1" "$rc" "1"
+check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
+
+SR="$WORK/supersede-role"; mkdir -p "$SR"
+SRF="$SR/owed.jsonl"
+vp='{"actor":"chief","action":"validate-proof","validation":"pending"}'
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+before="$(cat "$SRF")"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row cannot supersede a live proof row" "$rc" "2"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row cannot supersede a validate-proof row" "$rc" "2"
+check "12245 refused role mismatches append nothing" "$(cat "$SRF")" "$before"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row can supersede a validate-proof row" "$rc" "0"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row can supersede a live proof row" "$rc" "0"
+check "12245 the newer rows of both roles stay open" "$(bash "$OWE" list --bucket "$SR" | cut -f1 | tr '\n' ' ')" "o3 o4 "
+
+SA="$WORK/supersede-actor"; mkdir -p "$SA"
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'proof actor' --metadata '{"actor":"proof","due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker actor' --metadata '{"actor":"worker"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker action' --metadata '{"actor":"worker","action":"next-step"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SA" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a row with another actor cannot supersede it" "$rc" "2"
+bash "$OWE" close --bucket "$SA" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a row with another action and the same actor cannot supersede it" "$rc" "2"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

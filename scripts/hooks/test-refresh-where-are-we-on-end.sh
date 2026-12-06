@@ -30,37 +30,17 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_STOP_QUEUE_DIR="$TMP/stop-queue"
 
-# --- Hermetic HIMMEL_REPO: scripts/ only, deliberately NO .env --------------
-# WHY: the hook sources scripts/lib/load-dotenv.sh, which treats
-# a KEY as "absent" when it is unset OR EMPTY (deliberate) and
-# fills any absent key from $HIMMEL_REPO/.env. Pointing HIMMEL_REPO at the REAL
-# repo root — as this suite used to — means an operator .env that sets
-# HIMMEL_WHERE_ARE_WE clobbers every case below that passes an EMPTY value for
-# "OFF" (a real value overwrites empty, since empty reads as absent). A
-# NON-empty value like 'false' is immune (it never reads as absent), which is
-# why "OFF via 'false' grammar" already passed. A real repo root's .env can
-# equally supply HIMMEL_WHERE_ARE_WE_STALE_HOURS whenever a case leaves it
-# unset — this hermetic root removes that exposure too, not just the OFF
-# cases. Copying (not symlinking) that one subtree — dock.mjs's CLI-entry
-# guard (`import.meta.url === pathToFileURL(process.argv[1]).href`) breaks
-# under a `scripts/` symlink, since Node resolves import.meta.url through
-# symlinks to the REALPATH while argv[1] stays the invoked path (caught while
-# building the sibling inject-where-are-we suite's fix) — means .env, which
-# lives at the repo ROOT, is never part of the copy.
 HERMETIC_ROOT="$TMP/hermetic-repo"
 mkdir -p "$HERMETIC_ROOT/scripts"
 cp -a "$REPO_ROOT/scripts/where-are-we" "$HERMETIC_ROOT/scripts/where-are-we"
 [ -e "$HERMETIC_ROOT/.env" ] && { echo "FATAL: hermetic root unexpectedly has a .env" >&2; exit 1; }
 
-# --- Case 1: OFF → no refresh, exit 0 ---------------------------------------
 state1="$TMP/s1"; mkdir -p "$state1"
 sentinel1="$TMP/sentinel1"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$state1" \
     HIMMEL_WHERE_ARE_WE="" \
     HIMMEL_WHERE_ARE_WE_COLLECT_CMD="touch '$sentinel1'" \
     bash "$HOOK" </dev/null >/dev/null 2>&1; rc1=$?
-# Gate now runs in the detached child — give it time to (not) fire
-# before asserting the refresh stayed off; a regressed gate would touch by now.
 sleep 0.5
 if [ "$rc1" = 0 ] && [ ! -e "$sentinel1" ]; then
     pass "OFF -> no refresh, exit 0"
@@ -69,9 +49,6 @@ else
     fail "OFF -> expected no refresh+0, got rc=$rc1 sentinel=$sv"
 fi
 
-# --- Case 2: ON → refresh runs DETACHED + marker stamped on success ----------
-# The hook returns immediately; the stub collector owns its completion marker.
-# Poll for both work and its marker.
 state2="$TMP/s2"; mkdir -p "$state2"
 sentinel2="$TMP/sentinel2"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$state2" \
@@ -87,22 +64,19 @@ else
     fail "ON -> expected detached refresh + marker, rc=$rc2 sentinel=$sv marker=$mv"
 fi
 
-# --- Case 2b: OFF via falsy grammar ('false') -------------------------------
 state2b="$TMP/s2b"; mkdir -p "$state2b"
 sentinel2b="$TMP/sentinel2b"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$state2b" \
     HIMMEL_WHERE_ARE_WE=false \
     HIMMEL_WHERE_ARE_WE_COLLECT_CMD="touch '$sentinel2b'" \
     bash "$HOOK" </dev/null >/dev/null 2>&1; rc2b=$?
-sleep 0.5   # gate runs in the detached child now — barrier before the negative check
+sleep 0.5
 if [ "$rc2b" = 0 ] && [ ! -e "$sentinel2b" ]; then
     pass "OFF via 'false' grammar -> no refresh, exit 0"
 else
     fail "OFF via 'false' -> expected no refresh+0, got rc=$rc2b"
 fi
 
-# --- Case 3: ON but refresh FAILS → marker NOT stamped (no freshness lie) ----
-# Detached: give the child a moment to run+fail, then assert the marker is absent.
 state3="$TMP/s3"; mkdir -p "$state3"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$state3" \
     HIMMEL_WHERE_ARE_WE=1 \
@@ -116,7 +90,6 @@ else
     fail "failed refresh -> expected no marker, rc=$rc3 marker=$mv"
 fi
 
-# A completed collector failure reaches the queue after its evidence write.
 state3b="$TMP/s3b"; mkdir -p "$state3b"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$state3b" \
     HIMMEL_WHERE_ARE_WE=1 \
@@ -128,7 +101,6 @@ else
     fail "queued child masked collector rc=$rc3b or lost evidence"
 fi
 
-# --- Case 4: ON but broken root → still exit 0 (fail-open) -------------------
 state4="$TMP/s4"; mkdir -p "$state4"
 HIMMEL_REPO="$TMP/nonexistent-repo" WHERE_ARE_WE_STATE_DIR="$state4" \
     HIMMEL_WHERE_ARE_WE=1 bash "$HOOK" </dev/null >/dev/null 2>&1; rc4=$?
@@ -138,16 +110,6 @@ else
     fail "broken root -> expected exit 0, got rc=$rc4"
 fi
 
-# --- Case 5: full-body detach keeps the PARENT fast -------------
-# The discriminating test: inject latency into the PREAMBLE (HIMMEL_WHERE_ARE_WE_TEST_DELAY
-# sleeps at the start of the child body) — NOT into the collect, which was already
-# detached before (so a slow COLLECT_CMD would pass on the OLD code too).
-# With the full-body detach the preamble runs in the detached child, so the parent
-# returns immediately; a regression that un-detached the body would run this 12s
-# delay in the FOREGROUND and blow the <10s assertion. Then confirm the child still
-# completes async (sentinel + marker) AFTER the delay. Skipped where GNU coreutils
-# `timeout` is absent (stock macOS); the detach primitive is covered portably by
-# scripts/lib/test-detach.sh.
 if [ -n "$_TIMEOUT_BIN" ]; then
     state5="$TMP/s5"; mkdir -p "$state5"
     sentinel5="$TMP/sentinel5"
@@ -158,7 +120,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         HIMMEL_WHERE_ARE_WE_COLLECT_CMD="touch '$sentinel5' '$state5/.refreshed-at'" \
         bash "$HOOK" </dev/null >/dev/null 2>&1; rc5=$?
     _elapsed=$(( $(date +%s) - _t0 ))
-    # Wait out the 12s preamble delay, then confirm the child completed.
     i=0; while { [ ! -e "$sentinel5" ] || [ ! -e "$state5/.refreshed-at" ]; } && [ "$i" -lt 250 ]; do sleep 0.1; i=$((i + 1)); done
     if [ "$rc5" = 0 ] && [ "$_elapsed" -lt 10 ] && [ -e "$sentinel5" ] && [ -e "$state5/.refreshed-at" ]; then
         pass "slow PREAMBLE -> parent returns fast AND child completes async"

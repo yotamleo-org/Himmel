@@ -22,7 +22,6 @@ RT="$WORK/xdg"; mkdir -p "$RT"
 F="$WORK/ten.txt"; seq 1 10 > "$F"
 EMPTY_OBJ='{}'
 
-# pre <session> <tool_use_id> <agent_id or -> <path> [offset limit] [extra-json-object]
 pre_json() {
     jq -cn --arg s "$1" --arg t "$2" --arg a "$3" --arg p "$4" --arg o "${5:-}" --arg l "${6:-}" --argjson x "${7:-$EMPTY_OBJ}" '
         {tool_name:"Read", session_id:$s, tool_use_id:$t,
@@ -30,7 +29,6 @@ pre_json() {
                      + (if $l != "" then {limit:($l|tonumber)} else {} end) + $x)}
         + (if $a != "-" then {agent_id:$a} else {} end)'
 }
-# post <session> <tool_use_id> <agent_id or -> <path> <offset> <limit> <startLine> <numLines> <totalLines> [response-extra-json]
 post_json() {
     jq -cn --arg s "$1" --arg t "$2" --arg a "$3" --arg p "$4" --arg o "$5" --arg l "$6" \
         --argjson st "$7" --argjson n "$8" --argjson tot "$9" --argjson x "${10:-$EMPTY_OBJ}" '
@@ -40,15 +38,14 @@ post_json() {
          tool_response:({type:"text", file:{filePath:$p, content:"x", numLines:$n, startLine:$st, totalLines:$tot}} * $x)}
         + (if $a != "-" then {agent_id:$a} else {} end)'
 }
-run() { # <hook> <json> [extra env...] -> rc
+run() {
     local h="$1" j="$2"; shift 2
     printf '%s' "$j" | env XDG_RUNTIME_DIR="$RT" HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=2000 "$@" bash "$h" >"$WORK/out" 2>"$WORK/err"
     echo $?
 }
-expect() { # <label> <want rc> <got rc>
+expect() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 (want rc=$2 got rc=$3: $(cat "$WORK/err"))"; fi
 }
-# cycle <session> <tid> <agent> <path> <offset> <limit> <startLine> <numLines> <totalLines> [resp-extra]: Pre then Post
 cycle() {
     local rc
     rc=$(run "$PRE" "$(pre_json "$1" "$2" "$3" "$4" "$5" "$6")")

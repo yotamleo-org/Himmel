@@ -11,7 +11,6 @@ set -uo pipefail
 root="$(git rev-parse --show-toplevel)"
 node_bin="${NODE:-node}"
 
-# The keyring stays off for every row but the S0-R8 ones, which switch the stub on for themselves.
 export HIMMEL_SECRETS_KEYRING=off
 SS_ROOT="$root" "$node_bin" - <<'NODE'
 'use strict';

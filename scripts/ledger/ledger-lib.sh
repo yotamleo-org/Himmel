@@ -15,9 +15,6 @@
 
 LEDGER_HEADER=$'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote'
 
-# ledger_resolve [<owner/name>]: set LEDGER_PATH and LEDGER_REPO (the bucket name
-# for messages) and return 0; on failure set LEDGER_WHY and return 1. The file
-# itself may not exist.
 ledger_resolve() {
     local repo="${1:-}" lib_dir anchor root scope top
     LEDGER_PATH="" LEDGER_REPO="" LEDGER_WHY=""
@@ -55,11 +52,6 @@ ledger_resolve() {
     return 0
 }
 
-# ledger_current <file>: print the newest row per id, in the order each id
-# first appeared. A row that is not ten fields, or a header that differs,
-# prints only `malformed ...` and returns 1. The file is read once; a last
-# line with no newline is an append still in progress and is left out, so a
-# reader racing a writer sees whole rows.
 ledger_current() {
     local snap
     snap=$(cat -- "$1" && printf x) || { echo "malformed ledger (unreadable)"; return 1; }
@@ -74,7 +66,6 @@ ledger_current() {
     '
 }
 
-# ledger_chars <text>: its length in characters (UTF-8 continuation bytes not counted).
 ledger_chars() {
     printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '
 }

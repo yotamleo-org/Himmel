@@ -25,7 +25,7 @@ check_has() { if has "$2" "$3"; then assert_pass "$1"; else assert_fail "$1 — 
 check_eq() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 
 CLONE="$TMP/clone"
-mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3" "$CLONE/scripts/lanes" || exit 1
+mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
 if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/guardrails/lib.sh"        "$CLONE/scripts/guardrails/lib.sh" \
     && cp "$src_scripts/lib/cadence-format.sh"    "$CLONE/scripts/lib/cadence-format.sh" \
@@ -36,7 +36,10 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/update-channel.sh"    "$CLONE/scripts/lib/update-channel.sh" \
     && cp "$src_scripts/lib/plugin-cache-drift.sh"    "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && cp "$src_scripts/t3/provider-instances.sh" "$CLONE/scripts/t3/provider-instances.sh" \
+    && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
+    && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
+    && cp "$src_scripts/himmelctl/lib/bypass-flags.json" "$CLONE/scripts/himmelctl/lib/bypass-flags.json" \
     && cp "$src_scripts/lib/flags.sh"             "$CLONE/scripts/lib/flags.sh" \
     && cp "$src_scripts/lib/flags.tsv"            "$CLONE/scripts/lib/flags.tsv" \
     && cp "$src_scripts/lib/prim.sh"              "$CLONE/scripts/lib/prim.sh" \
@@ -45,7 +48,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/chokepoints.json"         "$CLONE/scripts/chokepoints.json" \
     && cp "$src_scripts/lanes/plugin-profiles.json" "$CLONE/scripts/lanes/plugin-profiles.json" \
     && cp "$src_scripts/lanes/plugin-profiles.mjs" "$CLONE/scripts/lanes/plugin-profiles.mjs" \
-    && cp "$src_scripts/lib/env-alias.mjs"        "$CLONE/scripts/lib/env-alias.mjs" \
     && cp "$src_scripts/lib/is-main.mjs"          "$CLONE/scripts/lib/is-main.mjs" \
     && git init --quiet "$CLONE"; }; then
     echo "FAIL: mock clone setup" >&2
@@ -59,6 +61,8 @@ cat > "$RESOLVER" <<EOF
 echo "$TMP/profiles/\$1.json"
 EOF
 chmod +x "$RESOLVER"
+cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
+jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
 AGY_STUB="$TMP/agy-empty-list.sh"
 cat > "$AGY_STUB" <<'STUB'
@@ -77,8 +81,7 @@ seed() {
 
 run() {
     RC=0
-    OUT="$(cd "$CLONE" && T3_PI_RESOLVER="$RESOLVER" T3_PI_PROFILES="alpha,beta" \
-        bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 ids() { jq -r '.providerInstances | keys | join(",")' "$1"; }
 baks() { find "$(dirname "$1")" -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
@@ -105,7 +108,7 @@ check_eq  "no second backup" 1 "$(baks "$T3S")"
 echo "--only t3_providers: T3CODE_HOME names the settings file"
 seed "$TMP/t3alt/userdata/settings.json"
 RC=0
-OUT="$(cd "$CLONE" && T3CODE_HOME="$TMP/t3alt" T3_PI_RESOLVER="$RESOLVER" T3_PI_PROFILES="alpha,beta" \
+OUT="$(cd "$CLONE" && T3CODE_HOME="$TMP/t3alt" \
     bash scripts/himmel-update.sh --only t3_providers 2>&1)" || RC=$?
 check_eq  "exit 0" 0 "$RC"
 check_eq  "the T3CODE_HOME file got the instances" "claudeAgent,claudeAgent_alpha,claudeAgent_beta" \
@@ -131,7 +134,7 @@ for d in /usr/bin /bin; do
 done
 before="$(cksum < "$T3S")"
 RC=0
-OUT="$(cd "$CLONE" && PATH="$NOJQ" T3_PI_RESOLVER="$RESOLVER" T3_PI_PROFILES="alpha,beta" \
+OUT="$(cd "$CLONE" && PATH="$NOJQ" \
     bash scripts/himmel-update.sh --only t3_providers 2>&1)" || RC=$?
 check_eq  "exit 0" 0 "$RC"
 check_has "names jq in the skip line" "skipped (jq" "$OUT"
@@ -145,6 +148,15 @@ run --only t3_providers
 check_eq  "exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
 check_eq  "settings file untouched" "$before" "$(cksum < "$T3S")"
+
+echo "--only t3_providers: exported T3_PI_PROFILES, T3_PI_RESOLVER and T3_PI_EMPTY_OK are ignored"
+rm -rf "$HOME/.t3"
+seed "$T3S"
+RC=0
+OUT="$(cd "$CLONE" && T3_PI_PROFILES="hijack" T3_PI_RESOLVER="$TMP/no-such-resolver.sh" T3_PI_EMPTY_OK="hijack" \
+    bash scripts/himmel-update.sh --only t3_providers 2>&1)" || RC=$?
+check_eq  "exit 0" 0 "$RC"
+check_eq  "the live profile list was used, not the exported one" "claudeAgent,claudeAgent_alpha,claudeAgent_beta" "$(ids "$T3S")"
 
 AGY_REG="$TMP/agy-registry.json"
 printf '%s\n' '{"profiles":{"design":{"fromProfiles":[]}}}' > "$AGY_REG"
@@ -162,7 +174,7 @@ AGY_ROOT="$HOME/.t3/userdata/providers/antigravity"
 runon() {
     RC=0
     OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=1 T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" \
-        T3_PI_AGY_PROFILES="$CLONE/scripts/t3/antigravity-profiles.sh" T3_PI_RESOLVER="$RESOLVER" T3_PI_PROFILES="alpha,beta" \
+        T3_PI_AGY_PROFILES="$CLONE/scripts/t3/antigravity-profiles.sh" \
         bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 
@@ -197,7 +209,7 @@ RC=0
 (cd "$CLONE" && T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
 check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
-check_has "the allowlist is the operator's to paste" "instance_allowlist" "$OUT"
+check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
 check_has "status row reads updated" "agy_profiles *updated" "$OUT"
 check_eq  "the T3 settings file is not written by this step" "$before" "$(cksum < "$T3S")"
 

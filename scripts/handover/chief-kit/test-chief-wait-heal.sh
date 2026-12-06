@@ -68,7 +68,7 @@ inbox="$WORK/in/consoles/c.md"; : > "$inbox"
 chief="$WORK/chief.md"
 reset() { rm -f "$inbox".wait* "$STUB/heal.calls" "$STUB/tick.calls" "$WORK/owed.jsonl" "$WORK/station-heal.ts" "$SS_STATE"; printf '%s\n' '# chief' > "$chief"; }
 run_waiter() {
-    bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
+    HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
     local wp=$! n=0
     while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
     if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi

@@ -75,7 +75,6 @@ open(portfile, 'w').write(str(s.server_address[1]))
 s.serve_forever()
 PY
 
-# start_stub <name> <plan> -> sets URL; cleanup kills the server.
 start_stub() {
     local pf="$TMP/port.$1" i=0
     rm -f "$pf"
@@ -86,7 +85,6 @@ start_stub() {
     AUTHFILE="$pf.auth"
 }
 
-# run_proof <url> [VAR=val ...] -> OUT (stdout+stderr), RC
 run_proof() {
     local url="$1"
     shift
@@ -94,7 +92,6 @@ run_proof() {
     RC=$?
 }
 
-# (a) 7 Busy at once + 3 admitted after a short delay -> BURST-PASS.
 start_stub a "B,B,B,B,B,B,B,D0.5,D0.5,D0.5"
 run_proof "$URL" QMD_BURST_N=10
 assert_eq "(a) 7 busy + 3 served: exit 0" 0 "$RC"
@@ -103,44 +100,37 @@ assert_has "(a) table counts the busy replies" "busy" "$OUT"
 assert_eq "(a) the daemon saw the bearer token" "Bearer $TOKEN" "$(cat "$AUTHFILE" 2>/dev/null)"
 assert_lacks "(a) bearer token not printed" "$TOKEN" "$OUT"
 
-# (b) an admitted call slower than QMD_BURST_LIMIT -> BURST-FAIL naming the call.
 start_stub b "B,D3"
 run_proof "$URL" QMD_BURST_N=2 QMD_BURST_LIMIT=2
 assert_eq "(b) slow admitted call: exit 1" 1 "$RC"
 assert_has "(b) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(b) names the limit breach" "over the 2 s limit" "$OUT"
 
-# (b2) N=1 passes.
 start_stub b2 "D0.1,D3"
 run_proof "$URL" QMD_BURST_N=1 QMD_BURST_BUSY_MAX=2
 assert_eq "(b2) N=1 plain result passes" 0 "$RC"
 
-# (b3) a Busy reply slower than QMD_BURST_BUSY_MAX is a failure naming the call.
 start_stub b3 "B,BD3"
 run_proof "$URL" QMD_BURST_N=2 QMD_BURST_BUSY_MAX=2
 assert_eq "(b3) slow Busy reply: exit 1" 1 "$RC"
 assert_has "(b3) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(b3) names the busy window" "busy window" "$OUT"
 
-# (c) a call that never answers is cut at the curl cap: FAIL, not a hang.
 start_stub c "D0.2,H"
 run_proof "$URL" QMD_BURST_N=2 QMD_BURST_CURL_CAP=2
 assert_eq "(c) never-answering call: exit 1" 1 "$RC"
 assert_has "(c) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(c) names the timeout" "no reply" "$OUT"
 
-# (d) no listener -> exit 2.
 run_proof "http://127.0.0.1:1/mcp" QMD_BURST_N=2
 assert_eq "(d) no daemon: exit 2" 2 "$RC"
 assert_lacks "(d) no verdict line" "BURST-PASS" "$OUT"
 
-# Negative: a non-loopback URL with a token is refused before any request.
 run_proof "http://example.invalid:8181/mcp" QMD_BURST_N=2
 assert_eq "non-loopback with token: exit 2" 2 "$RC"
 assert_has "non-loopback with token: says why" "non-loopback" "$OUT"
 assert_lacks "non-loopback with token: token not printed" "$TOKEN" "$OUT"
 
-# Negative: the token never reaches curl's argv (a fake curl records it).
 mkdir "$TMP/bin"
 cat > "$TMP/bin/curl" <<SH
 #!/usr/bin/env bash

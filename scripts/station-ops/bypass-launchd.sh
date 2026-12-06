@@ -21,6 +21,7 @@
 #                                                   WORKER_SESSION_API_ACCOUNT=<name>, named in the ask and the GRANT log line)
 #   blocks=<#n tokens, single spaces>              (optional; the pull requests the work blocks, named in the ask)
 #   recommend=<go | no | no:<reason, at most 60 characters>>   (required; the chief's word, shown in the ask)
+#   brake=off                                      (optional; only the value off; passes --brake-off to that one launch, named in the ask)
 # Which flag a go code may grant: the registry scripts/himmelctl/lib/bypass-flags.json is the list of hook flags and
 # scripts/station-ops/bypass-flag-tiers.tsv gives each a tier: grant, decision (needs decision=), floor (never granted;
 # launch it from your own shell) or none (not a switch). Both are read once at start from HEAD of this checkout with the
@@ -68,7 +69,8 @@ if [ -n "$MANAGED" ]; then
     if [ "$(uname -s)" = Darwin ]; then PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; else PATH=/usr/local/bin:/usr/bin:/bin; fi
     export PATH LC_ALL=C TZ=UTC
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
-        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR
+        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
+        HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -79,6 +81,10 @@ if [ -n "$SERVICE" ]; then
     [ -z "$MANAGED" ] || [ "${HOME:-}" = "$PW_HOME" ] || die "HOME (${HOME:-unset}) differs from the passwd home ($PW_HOME); the unit pins HOME, so the manager's environment was changed"
 fi
 HOMEDIR="${PW_HOME:-$HOME}"
+ROUTE_GRANTS="$HOMEDIR/.himmel/state/bypass-service/route-grants.log"
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${HIMMEL_ROUTE_GRANTS:-}" ]; then
+    ROUTE_GRANTS="$HIMMEL_ROUTE_GRANTS"
+fi
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 KIT="$REPO/scripts/handover/chief-kit"
@@ -118,7 +124,6 @@ if [ -z "$CHECK" ] && [ "$until" = forever ]; then
     OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
 elif [ -z "$CHECK" ]; then
 [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--until wants YYYY-MM-DD"
-# BSD date (macOS) has no -d; probe for its -j -f form once, so GNU date keeps the form it always used.
 if date -j -f %Y-%m-%d 2000-01-01 +%s >/dev/null 2>&1; then
     EXPIRES="$(date -u -j -f '%Y-%m-%d %H:%M:%S' "$until 00:00:00" +%s 2>/dev/null)" || die "--until $until is not a date"
 else
@@ -156,14 +161,12 @@ GRANTABLE=$(awk -F'\t' 'NR == FNR { r[$1] = 1; next } ($2 == "grant" || $2 == "d
 grantable=$(printf '%s\n' "$GRANTABLE" | grep -c .)
 strip=()
 while IFS= read -r n; do strip+=(-u "$n"); done < <({ printf '%s\n' "$REG_NAMES"; printf '%s\n' "$TIER_ROWS" | cut -f1; compgen -e | grep -E '_OK$|_BYPASS'; } | sort -u)
-# macOS has no /run/user (and a read-only /run): its default is the per-user TMPDIR.
 if [ "$(uname -s)" = Darwin ]; then
     if [ -n "$MANAGED" ]; then run_dir_default="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; else run_dir_default="${TMPDIR:-/tmp}"; fi
     run_dir_default="${run_dir_default%/}"
 else run_dir_default="/run/user/$(id -u)"; fi
 W="${XDG_RUNTIME_DIR:-$run_dir_default}/himmel-chief/gen-briefs"
 sha256_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | cut -d" " -f1; }
-# setsid is util-linux; stock macOS has perl, whose POSIX::setsid does the same before exec.
 if command -v setsid >/dev/null 2>&1; then DETACH=(setsid nohup)
 elif command -v perl >/dev/null 2>&1; then DETACH=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' nohup)
 else DETACH=(nohup); fi
@@ -188,7 +191,11 @@ if [ -n "$SERVICE" ]; then
     elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then CHILD_BASE+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
     pinned_handover=$(sed -n 's/^handover_dir=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)
     [[ "$pinned_handover" =~ ^/[A-Za-z0-9._/@+-]+$ ]] && CHILD_BASE+=(HANDOVER_DIR="$pinned_handover")
-    [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ] && CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    if [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ]; then
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    else
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=0)
+    fi
     CHILD_BASE+=(TELEGRAM_ACCESS_PATH="$ACCESS" BRIDGE_ROOT="${INBOUND%/inbound.jsonl}")
     if [ -z "$MANAGED" ]; then
         for pass_n in ${BYPASSD_CHILD_PASS:-}; do
@@ -233,7 +240,9 @@ launch_env() {
         ${tmo[@]+"${tmo[@]}"} env -i "${kid_env[@]}" ${SESS[@]+"${SESS[@]}"} "${envs[@]}" "$@"
         return
     fi
-    [ -z "${names:-}" ] || [ "${HIMMEL_WORKER_SESSION_TABS:-}" != 1 ] || tabs_join=(HIMMEL_WORKER_SESSION_TABS=join)
+    if [ -n "${names:-}" ]; then
+        case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0|join) ;; *) tabs_join=(HIMMEL_WORKER_SESSION_TABS=join) ;; esac
+    fi
     env "${strip[@]}" -u WORKER_SESSION_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL -u WORKER_SESSION_API_LANE -u WORKER_SESSION_API_ACCOUNT \
         -u HEADED_ARM_LAUNCHER_ENV -u HEADED_ARM_LAUNCHER_ENV_LINES ${tabs_join[@]+"${tabs_join[@]}"} "${envs[@]}" "$@"
 }
@@ -286,7 +295,7 @@ preflight() {
     heartbeat
     if [ -n "$SERVICE" ] && ! session_env; then PF_REASON="$SESS_WHY"; return 1; fi
     [ -f "$BUCKET/$chief.fleet.json" ] && fl=(--fleet "$BUCKET/$chief.fleet.json")
-    out=$(LE_TIMEOUT=$((CALLT * 2)) launch_env bash "$LAUNCHER" --dry-run --profile worker-impl ${fl[@]+"${fl[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" 2>&1)
+    out=$(LE_TIMEOUT=$((CALLT * 2)) launch_env bash "$LAUNCHER" --dry-run ${brake_flag[@]+"${brake_flag[@]}"} --profile worker-impl ${fl[@]+"${fl[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" 2>&1)
     rc=$?
     heartbeat
     [ "$rc" -ne 0 ] || return 0
@@ -296,12 +305,82 @@ preflight() {
     return 1
 }
 
+route_grant_status() {
+    GRANT_ERROR=$(python3 -I -c '
+import errno
+import os
+import re
+import stat
+import sys
+
+try:
+    with open(sys.argv[1], "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as grants:
+        if not stat.S_ISREG(os.fstat(grants.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "grant log must be a regular file")
+        lines = grants.read().replace(b"\r\n", b"\n").split(b"\n")
+except FileNotFoundError:
+    sys.exit(3)
+except OSError as error:
+    print(errno.errorcode.get(error.errno, type(error).__name__))
+    sys.exit(2)
+
+record = re.compile(rb"STEP-GRANT (\S+) ticket=\S+ (?:leg|session)=\S+ rule=\S+ rung=\S+ go=[A-Z2-9]{6}"
+                    rb" v=1 ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z host=[A-Za-z0-9._-]+ source=bypass-service kind=step-grant")
+grant_id = os.fsencode(sys.argv[2])
+for line in lines:
+    match = record.fullmatch(line)
+    if match is not None and match.group(1) == grant_id:
+        sys.exit(0)
+sys.exit(3)
+' "$ROUTE_GRANTS" "$1" 2>&1)
+    local status=$?
+    case $status in
+        0) return 0 ;;
+        3) return 1 ;;
+    esac
+    GRANT_ERROR="route-step grant file cannot be read: ${GRANT_ERROR:-status $status}"
+    return 2
+}
+
+require_unused_route_grant() {
+    local status=0
+    route_grant_status "$1" || status=$?
+    case $status in
+        0) REASON="route-step grant ID already issued"; return 1 ;;
+        1) return 0 ;;
+        *) REASON="$GRANT_ERROR"; return 1 ;;
+    esac
+}
+
+check_route_step() {
+    local leg session field_name
+    ticket=$(field ticket); leg=$(field leg); session=$(field session)
+    rule=$(field rule); rung=$(field rung); reason=$(field reason); chief=$(field chief)
+    base=${1##*/}; base=${base%.req}
+    if ! [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]]; then field_name=request-id
+    elif ! require_unused_route_grant "$base"; then return 1
+    elif ! [[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then field_name=ticket
+    elif ! [[ "$rule" =~ ^[A-Z][0-9]+$ ]]; then field_name=rule
+    elif ! gitd cat-file blob "$HEAD_SHA:scripts/lanes/routing-table.json" |
+        jq -e --arg rung "$rung" '.ladder | index($rung) != null' >/dev/null; then field_name=rung
+    elif ! [[ "$reason" =~ [^[:space:]] && ! "$reason" =~ [[:cntrl:]] ]]; then field_name=reason
+    elif ! [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]]; then field_name=chief
+    elif [[ "$leg" =~ ^[A-Za-z0-9._-]{1,120}$ && -z "$session" ]]; then scope="leg=$leg"; return 0
+    elif [[ "$session" =~ ^[A-Za-z0-9._-]{1,120}$ && -z "$leg" ]]; then scope="session=$session"; return 0
+    else field_name='leg-or-session'
+    fi
+    REASON="malformed route-step: $field_name"
+    return 1
+}
+
 check_request() {
     local f row in_reg text tier src why="" fl=()
     REASON=""
+    request_kind=$(field kind)
+    if [ "$request_kind" = route-step ]; then check_route_step "$1"; return; fi
     brief=$(field brief); model=$(field model); chief=$(field chief)
     flags=$(field flags); effort=$(field effort); decision=$(field decision)
-    api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend)
+    api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend); brake=$(field brake)
     [ -n "$flags" ] || flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK
     base=$(basename "$brief" .md)
     [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] || why+="${why:+, }brief-path"
@@ -312,6 +391,7 @@ check_request() {
     [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || why+="${why:+, }api_account"
     [[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || why+="${why:+, }blocks"
     [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || why+="${why:+, }recommend"
+    [[ -z "$brake" || "$brake" == off ]] || why+="${why:+, }brake"
     if [ -n "$why" ]; then REASON="malformed: $why"; return 1; fi
     envs=(); bad=""; names=""; skips=""; paid=""; undecided=""
     IFS=, read -ra fl <<<"$flags"
@@ -348,6 +428,8 @@ check_request() {
     [ -z "$effort" ] || envs+=("WORKER_SESSION_EFFORT=$effort")
     [ -z "$api_account" ] || { envs+=("WORKER_SESSION_API_LANE=on" "WORKER_SESSION_API_ACCOUNT=$api_account"); tags+="${tags:+ · }API account $api_account"; }
     [ -z "$blocks" ] || tags+="${tags:+ · }Blocks PRs: $blocks"
+    brake_flag=()
+    [ -z "$brake" ] || { brake_flag=(--brake-off); tags+="${tags:+ · }HOURLY BRAKE OFF (this launch only)"; }
     flag_line="flag"; [ "${#fl[@]}" -eq 1 ] || flag_line="flags"
     if [ "${#skips}" -le $(( 199 - ${#flag_line} )) ]; then flag_line+=" $skips"; else flag_line+=" $names"; fi
     case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
@@ -427,7 +509,7 @@ if [ -n "$CHECK" ]; then
     rc=0
     if [ -n "$REQ_FILE" ]; then
         [ -f "$REQ_FILE" ] || die "--request $REQ_FILE is not a file"
-        if req_load "$REQ_FILE" && check_request; then echo accepted; else echo "refused: ${REASON:-request unreadable}"; rc=1; fi
+        if req_load "$REQ_FILE" && check_request "$REQ_FILE"; then echo accepted; else echo "refused: ${REASON:-request unreadable}"; rc=1; fi
     fi
     owner=$(readlink "$LOCK" 2>/dev/null)
     if lock_owner_alive "$owner"; then
@@ -469,7 +551,16 @@ for pend in "$Q"/*.req.pending; do
         mv "$pend" "$req.refused"; log "REFUSED ${req##*/} (the pending entry is not a regular file)"
         continue
     fi
-    if grep -q '^granted_at=' "$pend" 2>/dev/null; then
+    if req_load "$pend" && [ "$(field kind)" = route-step ]; then
+        route_id=${req##*/}; route_id=${route_id%.req}
+        grant_status=0
+        route_grant_status "$route_id" || grant_status=$?
+        case $grant_status in
+            0) mv "$pend" "$req.done"; log "RECOVERED ${req##*/} (route-step grant already recorded)" ;;
+            1) mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (route-step request in flight at restart; file a new request)" ;;
+            *) log "REFUSED recovery ${req##*/} ($GRANT_ERROR)" ;;
+        esac
+    elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
         mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
         send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     else
@@ -478,6 +569,34 @@ for pend in "$Q"/*.req.pending; do
 done
 
 US=$'\037' HELD=()
+after_route_go() {
+    local req=$1 code=$2 stamp grant_host
+    if ! live; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
+        send bypass-result "Route step $base: refused after your go because the queue stopped."; return 0
+    fi
+    if stale_now; then
+        mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
+        send bypass-result "Route step $base: your go was not used. The request waits for a restart."
+        hold; return 3
+    fi
+    if ! require_unused_route_grant "$base"; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
+        send bypass-result "Route step $base: $REASON."; return 0
+    fi
+    if ! stamp=$(date -u +%FT%TZ) || ! grant_host=$(hostname) || ! [[ "$grant_host" =~ ^[A-Za-z0-9._-]+$ ]] ||
+        ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
+        printf 'STEP-GRANT %s ticket=%s %s rule=%s rung=%s go=%s v=1 ts=%s host=%s source=bypass-service kind=step-grant\n' \
+            "$base" "$ticket" "$scope" "$rule" "$rung" "$code" "$stamp" "$grant_host" >>"$ROUTE_GRANTS"); then
+        mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
+        send bypass-failed "Route step $base: your go could not be recorded. File a new request."; return 0
+    fi
+    mv "$req.pending" "$req.done"
+    log "GRANT $base ticket=$ticket $scope rule=$rule rung=$rung go=$code"
+    send bypass-result "Route step $base: grant recorded."
+    return 0
+}
+
 after_go() {
     local req=$1 code=$2 sha=$3 rsha=$4 asked=$5 fleet=() lp lrc
     if ! live || [ -L "$brief" ] || [ "$(sha256_of "$brief")" != "$sha" ]; then
@@ -500,13 +619,13 @@ after_go() {
         send bypass-failed "bypass launch $base: your go was not recorded (the request file cannot be written), so nothing ran. File a new request."
         return 0
     }
-    log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code"
+    log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code${brake:+ brake=off}"
     mkdir -p "$W"
     heartbeat
     [ -f "$BUCKET/$chief.fleet.json" ] && child "$CALLT" bash "$KIT/fleet-manifest.sh" add "$BUCKET/$chief.fleet.json" "$brief" --lane native --pending >>"$LOG" 2>&1 \
         && fleet=(--fleet "$BUCKET/$chief.fleet.json")
     heartbeat
-    launch_env "${DETACH[@]}" bash "$LAUNCHER" \
+    launch_env "${DETACH[@]}" bash "$LAUNCHER" ${brake_flag[@]+"${brake_flag[@]}"} \
         --profile worker-impl ${fleet[@]+"${fleet[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" \
         >"$W/$base.launch.out" 2>&1 &
     lp=$!; sleep "${BYPASSD_SETTLE:-12}"; heartbeat; touch "$W/sig-$base"
@@ -517,8 +636,8 @@ after_go() {
             send bypass-failed "bypass launch $base: FAILED (rc $lrc), see $W/$base.launch.out"; return 0
         fi
     fi
-    mv "$req.pending" "$req.done"; log "LAUNCHED $base"
-    send bypass-result "bypass launch $base: launched with ${envs[*]} (approved by your go code). Launch log $W/$base.launch.out"
+    mv "$req.pending" "$req.done"; log "LAUNCHED $base${brake:+ (hourly brake off for this launch)}"
+    send bypass-result "bypass launch $base: launched with ${envs[*]}${brake:+ · hourly brake off for this launch} (approved by your go code). Launch log $W/$base.launch.out"
     return 0
 }
 
@@ -557,7 +676,7 @@ while :; do
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
             send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
-        check_request || { mv "$req.pending" "$req.refused"; log "REFUSED $REASON $req"; continue; }
+        check_request "$req" || { mv "$req.pending" "$req.refused"; log "REFUSED $REASON $req"; continue; }
         log "RETRY $base: the request was touched since its go was held"
         after_go "$req" "$code" "$sha" "$rsha" "$asked" || [ $? -ne 3 ] || break
     done
@@ -567,25 +686,35 @@ while :; do
         if stale_now; then hold; break; fi
         case ${req##*/} in *[[:cntrl:]]*) mv "$req" "$req.refused"; log "REFUSED request name has a control character"; continue ;; esac
         req_load "$req" || { refuse "$req" "request unreadable"; continue; }
-        rsha=$(sha256_text "$REQ_TEXT")
-        check_request || { refuse "$req" "$REASON"; continue; }
-        if ! preflight; then
+        check_request "$req" || { refuse "$req" "$REASON"; continue; }
+        if [ "$request_kind" != route-step ] && ! preflight; then
             mv "$req" "$req.refused"; log "REFUSED-PREFLIGHT $base $PF_REASON"
             tell_chief "$chief" "REFUSED-PREFLIGHT $base $PF_REASON — the operator was not asked; fix the cause and file a new request"
             continue
         fi
         code=$(LC_ALL=C tr -dc 'A-Z2-9' </dev/urandom | head -c 6)
         off=$(wc -c 2>/dev/null <"$INBOUND") || off=0; off=${off//[[:space:]]/}
-        sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
-        mv "$req" "$req.pending"
-        log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}"
-        IFS=- read -r k1 k2 worker _ <<<"$base"
-        send bypass-ask "go $code → launch · no $code → refuse
+        if [ "$request_kind" = route-step ]; then
+            mv "$req" "$req.pending" || continue
+            log "ASK $base route-step ticket=$ticket $scope rule=$rule rung=$rung chief=$chief"
+            send bypass-ask "go $code → grant route step · no $code → refuse
+$ticket $scope $rule $rung
+Reason: $reason
+Chief: $chief
+Expires 6 h"
+        else
+            rsha=$(sha256_text "$REQ_TEXT")
+            sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
+            mv "$req" "$req.pending"
+            log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}${brake:+ brake=off}"
+            IFS=- read -r k1 k2 worker _ <<<"$base"
+            send bypass-ask "go $code → launch · no $code → refuse
 $k1-$k2 $worker on ${model#claude-}${effort:+ $effort}
 $flag_line
 ${tags:+$tags
 }$word
 Expires 6 h · brief sha ${sha:0:12}"
+        fi
         t0=$(date +%s); verdict=expired
         while [ $(( $(date +%s) - t0 )) -lt "$TTL" ] && live; do
             heartbeat
@@ -596,9 +725,19 @@ Expires 6 h · brief sha ${sha:0:12}"
             sleep "$POLL"
         done
         if [ "$verdict" != go ]; then
-            mv "$req.pending" "$req.$verdict"; log "$verdict $base"; send bypass-result "bypass launch $base: $verdict, nothing ran."; continue
+            mv "$req.pending" "$req.$verdict"; log "$verdict $base"
+            if [ "$request_kind" = route-step ]; then
+                send bypass-result "Route step $base: $verdict, no grant recorded."
+            else
+                send bypass-result "bypass launch $base: $verdict, nothing ran."
+            fi
+            continue
         fi
-        after_go "$req" "$code" "$sha" "$rsha" "$t0" || [ $? -ne 3 ] || break
+        if [ "$request_kind" = route-step ]; then
+            after_route_go "$req" "$code" || [ $? -ne 3 ] || break
+        else
+            after_go "$req" "$code" "$sha" "$rsha" "$t0" || [ $? -ne 3 ] || break
+        fi
     done
     sleep "$POLL"
 done

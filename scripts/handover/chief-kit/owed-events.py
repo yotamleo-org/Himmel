@@ -4,11 +4,12 @@
 No dispatch hold or delivery side effect. A consumer acknowledges a notification
 with owe.sh close; the identity survives restart/succession and never reopens.
 
-An open proof row with a window end date (kind proof with no actor, or kind step
-with actor proof; its due, else the one `by YYYY-MM-DD` in its text) wakes on that
-date: one proof-wake notification in pending, and a read-only proof brief built from
+A past-due or undated keyed step is named by its own row id in pending; no row is
+written for it. An open proof row with a window end date (kind proof with no actor,
+or kind step with actor proof; its due, else the one `by YYYY-MM-DD` in its text)
+wakes on that date: its row id in pending, and a read-only proof brief built from
 the row at <bucket>/proof-wakes/<KEY>-<id>.md, listed in proof_wakes. No session is
-launched here; the chief launches the brief the notification names.
+launched here; the chief launches the brief of the row it was woken with.
 
 The `spool` verb writes the owed lines of a partial merge to the station spool, one
 JSON row per line, every access under an exclusive flock. A run given --spool,
@@ -361,11 +362,8 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
             with os.fdopen(fd, 'w') as stream:
                 stream.write(PROOF_BRIEF.format(key=row['key'], id=row['id'], due=due, text=row['text'], bucket=bucket))
             os.replace(tmp, brief)
-        item = notify('proof-wake', row['id'], 'chief', '%s proof-wake: launch a read-only proof worker on %s: %s'
-                      % (row['key'], brief, row['text']), [row['id'], due])
-        if item:
-            out['pending'].append(item)
-            out['proof_wakes'].append(str(brief))
+        out['pending'].append(row['id'])
+        out['proof_wakes'].append(str(brief))
 
     today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
     for row in opened:
@@ -381,19 +379,14 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         try:
             date = datetime.date.fromisoformat(due)
         except (ValueError, TypeError):
-            event = 'step-due-invalid'
+            out['invalid_ids'].append(row['id'])
         else:
             if today <= date:
                 continue
-            event = 'step-due'
-        pending = notify(event, row['id'], 'chief', row['key'] + ' ' + event + ': ' + row['text'], [row['id'], due])
-        if event.endswith('invalid'):
-            out['invalid_ids'].append(row['id'])
-        if pending:
-            out['pending'].append(pending)
-            if event == 'step-due':
-                out['stale_ids'].append(row['id'])
-                out['stale_step_ids'].append(row['id'])
+            out['stale_ids'].append(row['id'])
+            out['stale_step_ids'].append(row['id'])
+        if row['id'] not in out['pending']:
+            out['pending'].append(row['id'])
         if row.get('actor') == 'operator':
             item = notify('operator-digest', row['id'], 'operator', row['key'] + ': ' + row['text'], [row['id'], due])
             if item:

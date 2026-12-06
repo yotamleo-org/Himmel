@@ -45,9 +45,6 @@ YTDLP_TIMEOUT = int(os.environ.get("YT_SCRAPLING_YTDLP_TIMEOUT", "180"))
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 PLAYER_KEY = "ytInitialPlayerResponse = "
 LOGIN_HOSTS = ("consent.youtube.com", "accounts.google.com")
-# Sub tracks in preference order: English as authored (or YouTube's own "en"
-# auto track), then the original-language auto track; any other English track
-# next, and a non-English original-language auto track last.
 SUB_PREFERENCE = (".en.json3", ".en-orig.json3")
 SUB_LANGS = "en.*,en,.*-orig"
 
@@ -132,13 +129,10 @@ def extract_meta(page_html, video_id, final_url=None):
     if play == "LOGIN_REQUIRED":
         return {"status": "login_wall", "detail": "LOGIN_REQUIRED"}
     if play == "ERROR" and _is_private(ps):
-        # A private video also reports ERROR: the logged-in
-        # fallback may still read it, so it is a login wall, never removed.
         return {"status": "login_wall", "detail": "ERROR: private video"}
     if play == "ERROR":
         return {"status": "removed", "detail": play}
     if play == "UNPLAYABLE":
-        # Region, age or members-only: recoverable, so the fallback may still run.
         return {"status": "error", "detail": play}
     vd = pr.get("videoDetails")
     if not vd:
@@ -246,12 +240,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not VIDEO_ID_RE.match(args.video_id):
         ap.error("--video-id must be a YouTube video id")
-    # Route rules match the canonical URL; the hl pin is fetch-only, or an
-    # exact-video skip/only rule would stop matching.
     canon = f"https://www.youtube.com/watch?v={args.video_id}"
-    # hl=en: _is_private reads the English reason text, so ask for English;
-    # playabilityStatus has no language-independent private signal, so the
-    # locale is pinned. Revisit if YouTube ignores hl.
     url = f"{canon}&hl=en"
     if not scrapling_permitted(args.vault, canon):
         out = {"status": "skipped", "detail": "local-headless denied by route or kill switch"}

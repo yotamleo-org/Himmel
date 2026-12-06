@@ -47,12 +47,8 @@
 # so a remote failure still fails this script.
 set -uo pipefail
 
-# The default target is vm.mode's VM, not a hardcoded local one; vm.mode=none
-# SKIPs.
 # shellcheck source=lib/vm-mode.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib/vm-mode.sh"
-# rc 1 = a configured none: SKIP (exit 3); rc 2 = a resolver error: a loud
-# config error (exit 2), never a SKIP.
 vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 1 ] && exit 3; exit "$vm_guard_rc"; }
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
@@ -62,11 +58,8 @@ REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/tmp/himmel-luna-upgrade-vm"
 TEMPLATE="$REPO/templates/luna-second-brain"
 OUT_LOG="$(mktemp -t luna-upgrade-vm-out.XXXXXX)"
-trap 'rm -f "$OUT_LOG"' EXIT   # clean the capture temp on every exit path (incl. rc 1/3)
+trap 'rm -f "$OUT_LOG"' EXIT
 
-# Intentional: $SSH_OPTS word-splits into flags (SC2086) and the remote command
-# expands host-side before transport (SC2029 -- we WANT host vars like
-# REMOTE_DIR substituted before the VM runs the body).
 # shellcheck disable=SC2086,SC2029
 ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
 
@@ -77,15 +70,11 @@ if [ ! -d "$TEMPLATE" ] || [ ! -f "$TEMPLATE/scripts/upgrade.sh" ]; then
   exit 1
 fi
 
-# 0. connectivity (fail soft with rc 3 -- VM not ready is not a code defect).
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
   exit 3
 fi
 
-# 0b. Detect the guest OS. cmd.exe (Windows OpenSSH default shell) expands %OS%
-# to "Windows_NT"; a POSIX guest echoes the literal "%OS%". A Windows guest runs
-# the engine under Git Bash.
 GUEST_OS="$(ssh_vm 'echo %OS%' 2>/dev/null || true)"
 case "$GUEST_OS" in
   Windows_NT*) GUEST_WIN=1 ;;
@@ -93,27 +82,18 @@ case "$GUEST_OS" in
 esac
 echo "[detect] guest OS probe='$GUEST_OS' -> GUEST_WIN=$GUEST_WIN"
 
-# 1. stage the real template to $REMOTE_DIR (a Git-Bash path on both OSes). Every
-#    path applies the shared secret excludes (.env, .env.*, *.local.json) and the
-#    guest is asserted clean afterwards; the template's public
-#    .env.example (template-owned, overwritten by the engine) is kept explicitly.
 # shellcheck source=lib/vm-guest-excludes.sh
 . "$REPO/scripts/lib/vm-guest-excludes.sh" \
   || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; exit 1; }
 RSYNC_SECRET_EXCL=(); TAR_SECRET_EXCL=()
 while IFS= read -r _x; do RSYNC_SECRET_EXCL+=("$_x"); done < <(vm_guest_rsync_excludes)
 while IFS= read -r _x; do TAR_SECRET_EXCL+=("$_x"); done < <(vm_guest_tar_excludes)
-# The exclude list must be in force BEFORE any copy: with no errexit a failed load
-# would leave the arrays empty and the secrets already in the guest when the
-# post-copy assert fires.
 if [ "${#RSYNC_SECRET_EXCL[@]}" -eq 0 ] || [ "${#TAR_SECRET_EXCL[@]}" -eq 0 ]; then
   echo "==> REFUSING: the secret-exclusion list is empty; nothing was copied" >&2; exit 1
 fi
 TMPL_PARENT="$(dirname "$TEMPLATE")"; TMPL_NAME="$(basename "$TEMPLATE")"
 
-# tar-stream stage: no rsync/scp dependency, applies the excludes, then the one
-# literal public template file (tar has no include-exemption).
-stage_tar() { # $1 = ssh runner wrapper taking the remote tar command
+stage_tar() {
   tar -C "$TMPL_PARENT" --exclude='*/.git' --exclude='*/node_modules' \
     "${TAR_SECRET_EXCL[@]}" -cf - "$TMPL_NAME" | "$1" "tar -C $REMOTE_DIR -xf -" || return 1
   if [ -f "$TEMPLATE/.env.example" ]; then
@@ -125,11 +105,6 @@ win_bash() { ssh_vm "bash -lc \"$1\""; }
 
 echo "[stage] copying $TEMPLATE to $REMOTE_DIR ..."
 if [ "$GUEST_WIN" -eq 1 ]; then
-  # Windows guest: the default ssh shell is cmd.exe, so POSIX rm/mkdir and env-
-  # prefixes are not available directly -- route through Git Bash via
-  # bash -lc "..." (cmd keeps the double-quoted arg intact). Stage by streaming a
-  # plain tar over ssh stdin (no -z: avoids a gzip dependency; the link is
-  # loopback). This dodges both scp Windows-path translation AND cmd quoting.
   win_bash "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
   stage_tar win_bash || stage_failed tar
   vm_guest_assert_clean win_bash "$REMOTE_DIR" full || exit 1
@@ -144,11 +119,6 @@ else
   vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
 fi
 
-# 2. run the assertions on the VM. The default ssh shell differs by OS (cmd.exe
-#    on Windows, sh on Linux), so a POSIX env-prefix (VAR=x bash -s) is NOT
-#    portable -- instead PREPEND the host-resolved vars to the stdin body and run
-#    a bare `bash -s` (works under both cmd.exe and sh). Self-contained body;
-#    echoes RESULT:/RAN: lines and exits non-zero on any failure.
 {
 printf 'REMOTE_DIR=%s\nWIN=%s\n' "$REMOTE_DIR" "$GUEST_WIN"
 cat <<'REMOTE'
@@ -184,7 +154,7 @@ HAVE_PY=0; [ -n "$PYBIN" ] && HAVE_PY=1
 # On a bootstrap-floor Linux VM python3 may be absent; install best-effort via
 # the scoped NOPASSWD drop-in. Windows has python; skip apt there.
 if [ "$HAVE_PY" -ne 1 ] && [ "${WIN:-0}" != 1 ]; then
-  echo "  [setup] no working python -- installing via sudo apt-get (HIMMEL-492 NOPASSWD) ..."
+  echo "  [setup] no working python -- installing via sudo apt-get (NOPASSWD) ..."
   sudo -n apt-get install -y python3 >/tmp/luna-upgrade-py.log 2>&1 \
     || echo "  [setup] apt-get install python3 failed (see /tmp/luna-upgrade-py.log)"
   PYBIN="$(_have_py || true)"; HAVE_PY=0; [ -n "$PYBIN" ] && HAVE_PY=1
@@ -292,9 +262,6 @@ REMOTE
 } | ssh_vm "bash -s" | tee "$OUT_LOG"
 rc=${PIPESTATUS[1]}
 
-# RAN floor: the remote body emits `RAN: <n> assertions`. Assert it cleared the
-# Phase B floor (B1..B7 = 12 asserts) so a silent Phase-B skip (e.g. a missing
-# python GAP-exit) can NOT report a vacuous green: rc would be 0 but RAN < 12.
 PHASE_B_FLOOR=12
 ran=$(grep -oE 'RAN: [0-9]+' "$OUT_LOG" | grep -oE '[0-9]+' | tail -1)
 if [ "$rc" -eq 0 ] && [ "${ran:-0}" -lt "$PHASE_B_FLOOR" ]; then

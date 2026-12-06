@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-status-drift.sh
 # scripts/handover/chief-kit/test-focus-refresh-chains.sh - the chains stage of focus-refresh.sh:
 # every refresh regenerates focus-chains.json from the chain registry, publishes it only on success, and keeps the
@@ -6,6 +7,7 @@
 # pass, the graph read and the dispositions read are stubs; the registry reader and chain-render.py are real.
 #
 # Platform guard: the chief kit is Linux-only; this suite exercises a kit script.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,7 +22,7 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fail
 if ! command -v node >/dev/null 2>&1; then echo "SKIP - test-focus-refresh-chains.sh (node not installed)"; exit 0; fi
 
 unset GH_REPO HIMMEL_CONSOLE_DOC HANDOVER_DIR HIMMEL_CONFIG_DIR
-export HOME="$tmp/home"; mkdir -p "$HOME"   # no row reads the operator's own config
+export HOME="$tmp/home"; mkdir -p "$HOME"
 export FX="$tmp/fx" TICKET_STATUS_STATE_DIR="$tmp/state" JIRA_PROJECT_KEY=HIMMEL USER_SLUG=fxuser
 export HANDOVER_DIR="$tmp/handover"
 export HIMMEL_CORE_CHECK_BATCH=off
@@ -70,9 +72,12 @@ EOS
 cat >"$tmp/bin/dispo" <<'EOS'
 #!/usr/bin/env bash
 echo "dispo $*" >> "$FX/log"
+[ ! -e "$FX/dispo.fail" ] || exit 1
 [ -e "$FX/dispo.pause" ] && { cat "$FX/dispo.pause"; exit 0; }
-printf '# disposition HIMMEL-9101 listed LOCAL\n# disposition HIMMEL-9102 collision scripts/x.sh held by open PR 5\n'
+printf '# disposition @@KP@@-9101 listed LOCAL\n# disposition @@KP@@-9102 collision scripts/x.sh held by open PR 5\n'
+[ ! -e "$FX/dispo.queue" ] || cat "$FX/dispo.queue"
 EOS
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/dispo"; rm -f "$tmp/bin/dispo".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 export FR_JIRA="$tmp/bin/jira" FR_SWEEP="$tmp/bin/sweep" FR_TRACKER="$tmp/bin/tracker" FR_DRIFT="$tmp/bin/drift" FR_KNOWN_SYNC="$tmp/bin/ksync"
@@ -81,35 +86,33 @@ export TICK_TRACKER_MIRROR_DIR="$tmp/mir/HIMMEL"
 
 DOC="$tmp/doc/chief.md"
 REGISTRY="$HANDOVER_DIR/fxuser/himmel/chains.json"
-mir() { # <n> <labels json>: an open v1.1.3 ticket
+mir() {
     local n="$1" labels="$2" blocked_by="${3:-[]}"
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: %s\nfixVersions: ["v1.1.3"]\nresolution: null\nblocked_by: %s\n---\n\n# HIMMEL-%s: t\n' "$n" "$labels" "$blocked_by" "$n" > "$tmp/mir/HIMMEL/HIMMEL-$n.md"
 }
-reset() { # fresh doc dir, mirror, registry and logs
+reset() {
     rm -rf "$tmp/doc" "$tmp/mir" "$HANDOVER_DIR" "${FX:?}"/*
     mkdir -p "$tmp/doc" "$tmp/mir/HIMMEL" "$HANDOVER_DIR/fxuser/himmel"
     printf '# chief\n\n## Live state\nfocus-version: v1.1.3\n' > "$DOC"
     mir 9101 '[]'; mir 9102 '[]'; mir 9103 '["standalone"]'
-    printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"stage-test","goal":"The stage test chain","members":["HIMMEL-9101"]}]}\n' > "$REGISTRY"
+    printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"stage-test","goal":"The stage test chain","members":["'"$KP"'-9101"]}]}\n' > "$REGISTRY"
 }
 refresh() { bash "$FOCUS" --doc "$DOC" --repo example-org/example-repo "$@" >"$tmp/out" 2>"$tmp/err"; echo $? >"$tmp/rc"; }
 out() { cat "$tmp/out"; }
 st() { sed -n "s/^$1=//p" "$tmp/doc/focus-state" | head -n 1; }
 CH="$tmp/doc/focus-chains.json"
-# drain_of <file>: the drain line of focus-chains.json
 drain_of() { python3 -I -c 'import json, sys
 print(" ".join(c["drain"] for c in json.load(open(sys.argv[1])) if "drain" in c))' "$1"; }
 
-# --- a valid registry: the file is regenerated, the tracker reads it, the drain line holds the invariant
 reset
 refresh
 check "a refresh with a registry prints ok" "$(out)" "focus=ok"
 check "and exits 0" "$(cat "$tmp/rc")" 0
 check "focus-chains.json is written beside the chief doc" "$([ -f "$CH" ] && echo yes)" yes
 contains "it holds the registry's chain, named by its goal" "$(cat "$CH" 2>/dev/null)" '"name": "The stage test chain"'
-check "the graph is read for the registry's members only" "$(grep '^graph' "$FX/log" | head -n 1)" "graph --keys HIMMEL-9101 --json"
+check "the graph is read for the registry's members only" "$(grep '^graph' "$FX/log" | head -n 1)" "graph --keys $KP-9101 --json"
 check "the tracker read the regenerated file, with its drain row" "$(drain_of "$FX/tracker-chains.json")" \
-    "v1.1.3 drain: open 3 · in-chain 1 · standalone 1 · unchained 1 HIMMEL-9102 · dispatchable 1 · dropped {collision 1}"
+    "v1.1.3 drain: open 3 · in-chain 1 · standalone 1 · unchained 1 $KP-9102 · dispatchable 1 · dropped {collision 1}"
 check "the published file is the one the tracker read" "$(cmp -s "$CH" "$FX/tracker-chains.json" && echo same)" same
 contains "the tracker is handed the bucket and the chief doc its Waiting on you reads" "$(cat "$FX/tracker-args")" "--owed-dir $tmp/doc --chief-doc $DOC"
 check "the state shows drain-unchained=1" "$(st drain-unchained)" 1
@@ -118,7 +121,6 @@ stage_left=""
 for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && stage_left=yes; done
 check "the stage left no staged file behind" "$stage_left" ""
 
-# --- the registry path comes from handover_root, not from the doc dir
 reset
 mv "$REGISTRY" "$tmp/doc/chains.json"
 refresh
@@ -127,7 +129,6 @@ check "so no focus-chains.json is written" "$([ -e "$CH" ] && echo yes || echo n
 graph_calls="$(grep -c '^graph' "$FX/log" 2>/dev/null)"
 check "and the graph is not read" "${graph_calls:-0}" 0
 
-# --- no registry at all: the stage is skipped and a hand-kept file stays
 reset
 rm -f "$REGISTRY"
 printf '[{"name":"hand kept","steps":[]}]\n' > "$CH"
@@ -136,7 +137,6 @@ refresh
 check "no registry prints ok" "$(out)" "focus=ok"
 check "a hand-kept focus-chains.json is left as it is" "$(cmp -s "$CH" "$tmp/hand.json" && echo same)" same
 
-# --- a malformed registry: WARN, the last good file byte-identical, the page still published
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -152,7 +152,6 @@ check "the state is ok with the warning recorded" "$(st status):$(st warn)" "ok:
 refresh --status
 contains "--status reports the warning" "$(out)" "focus=WARN:chains registry"
 
-# --- a failing graph read is a WARN too, and the file stays
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -165,7 +164,6 @@ refresh
 check "the next refresh recovers" "$(out)" "focus=ok"
 check "and clears the warning" "$(st warn)" ""
 
-# --- a registry with no chains is valid: the old chains go and the drain row stays
 reset
 refresh
 printf '{"schema":"himmel.chain-registry/1","chains":[]}\n' > "$REGISTRY"
@@ -175,7 +173,6 @@ check "and the file holds no chain row" "$(python3 -I -c 'import json, sys
 print(sum(1 for c in json.load(open(sys.argv[1])) if "steps" in c))' "$CH")" 0
 contains "and the drain row stays" "$(drain_of "$CH")" "drain: open 3"
 
-# --- a graph the renderer cannot read is a render WARN, and the file stays
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -204,13 +201,12 @@ reset
 refresh
 cp "$CH" "$tmp/good.json"
 { printf '# gh-stall GH-STALL github read timed out after 80s token=main caller=next-dispatchable nothing-was-judged\n# stale-gh rows=1 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none\n'
-    printf 'LOCAL?\tHIMMEL-1\tMedium\tv1\tstale\tfiles=a.sh\tstale-gh\n'; } > "$FX/dispo.pause"
+    printf 'LOCAL?\t'"$KP"'-1\tMedium\tv1\tstale\tfiles=a.sh\tstale-gh\n'; } > "$FX/dispo.pause"
 refresh
 check "stale-focus: stale rows leave the last good focus-chains.json byte for byte" "$(cmp -s "$CH" "$tmp/good.json" && echo same)" same
 contains "stale-focus: stderr names the pause" "$(cat "$tmp/err")" "gh-stall GH-STALL"
 rm -f "$FX/dispo.pause"
 
-# --- focus-plan set: the priority line comes from a hand-kept plan, not the registry
 reset
 printf 'focus-plan: %s/plan.md\n' "$tmp/doc" >> "$DOC"
 printf 'priority: 9101 | rest of v1.1.3 | 9999\n' > "$tmp/doc/plan.md"
@@ -220,8 +216,6 @@ reset
 refresh
 lacks "no focus-plan, no priority-source warning" "$(cat "$tmp/err")" "priority-source"
 
-# --- a shell with no HANDOVER_DIR still finds the root the repo's .env configures
-# A fixture repo (its scripts copied from FR_FIXTURE_SCRIPTS, default this tree) whose .env names a root elsewhere.
 SRC="${FR_FIXTURE_SCRIPTS:-$(cd "$HERE/../.." && pwd)}"
 FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
 rm -rf "$FXR" "$CFG" "${tmp:?}/home"
@@ -246,7 +240,6 @@ contains "a wrong root: the skip is named on stderr" "$(cat "$tmp/err")" "chains
 check "no HANDOVER_DIR: the judge ladder is written under the configured root" "$([ -f "$CFG/.judge-ladder" ] && echo yes)" yes
 check "no HANDOVER_DIR: nothing is written under the stub folder" "$([ -e "$FXR/handovers/.judge-ladder" ] && echo yes || echo no)" no
 
-# --- run from a linked worktree (no .env of its own), the primary-env lookup leaves no advisory on stderr
 PRIM="$tmp/primrepo"; WTR="$tmp/primwt"
 rm -rf "$PRIM" "$WTR"
 mkdir -p "$PRIM/scripts/handover" "$PRIM/handovers" "$CFG/fxuser/himmel"
@@ -281,7 +274,6 @@ cgrrc=0; (cd "$ELSE" && env -u FR_CHAIN_GRAPH CHAIN_GRAPH_JIRA="$tmp/bin/jira" b
 check "outside the checkout: the real chains graph is read, the refresh prints ok" "$cgrrc $(out)" "0 focus=ok"
 check "outside the checkout: focus-chains.json is regenerated" "$([ -f "$CH" ] && echo yes)" yes
 
-# --- no exit leaves a .focus-stage.* folder in the doc dir (the vault sync stages whatever sits there)
 stages_left() { local f n=0; for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 cat >"$tmp/bin/sweep-fail" <<'EOS'
 #!/usr/bin/env bash
@@ -304,7 +296,27 @@ reset
 FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
 check "a refresh killed on its budget ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)" 0
-# a run killed outright (SIGKILL, OOM, a closed session) cannot run its trap: the next run sweeps what it left
+good_fields() { echo "$(st sha8)|$(st sdrift)|$(st stale)|$(st delivered)|$(st ver)|$(st warn)"; }
+reset
+printf 'status=ok\nstage=\ngen=5890\ndirty=\nsha8=f2a8da7f\nsdrift=unknown\nstale=partial:0:\ndelivered=partial:0:\nver=v1.1.3\nwarn=chains graph, drift gh\ndrain-unchained=\nts=1796173394\n' > "$tmp/doc/focus-state"
+FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
+check "a timeout over a good state still reads FAILED:timeout" "$(out)" "focus=FAILED:timeout"
+check "and keeps the last good fields" "$(good_fields)" "f2a8da7f|unknown|partial:0:|partial:0:|v1.1.3|chains graph, drift gh"
+check "and marks them stale" "$(st fields-stale)" 1
+reset
+refresh
+check "a good pass leaves no stale marker" "$(st fields-stale)" ""
+good_ts="$(st last-good)"
+case "$good_ts" in '' | *[!0-9]*) good_ts="" ;; esac
+check "and stamps the time of the good pass" "$([ -n "$good_ts" ] && echo stamped)" stamped
+good_before="$(good_fields)"
+FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
+check "a later timeout keeps that pass's fields" "$(good_fields)" "$good_before"
+check "keeps the time of the last good pass" "$(st last-good)" "$good_ts"
+check "and marks the fields stale" "$(st fields-stale)" 1
+rm -f "$tmp/mir/HIMMEL.lock"
+refresh
+check "the next good pass clears the marker" "$(st fields-stale)" ""
 reset
 mkdir -p "$tmp/doc/.focus-stage.dead" "$tmp/doc/.focus-stage.live"
 touch_ago 7200 "$tmp/doc/.focus-stage.dead"
@@ -313,7 +325,6 @@ check "a refresh sweeps a stage folder left by a killed run" "$([ -e "$tmp/doc/.
 check "and leaves a recent stage folder alone (it may belong to a live run)" "$([ -e "$tmp/doc/.focus-stage.live" ] && echo kept || echo gone)" kept
 check "and leaves nothing of its own behind" "$(stages_left)" 1
 
-# --- the drift stage is report-only: its failure is a WARN, the page still publishes
 cat >"$tmp/bin/drift-budget" <<'EOS'
 #!/usr/bin/env bash
 echo "HEALTH - drift: the pass was cut off after 90s | writer=- | fix=bash scripts/handover/chief-kit/status-drift.sh"
@@ -333,7 +344,7 @@ cat >"$tmp/bin/drift-silent" <<'EOS'
 echo "HEALTH - nothing useful"
 EOS
 chmod +x "$tmp"/bin/drift-*
-drift_case() { # <name> <stub> <warn detail> <sdrift in state>
+drift_case() {
     reset
     echo "$1" > "$FX/vfp"
     FR_DRIFT="$tmp/bin/$2" refresh
@@ -370,7 +381,7 @@ chmod +x "$tmp/bin/nd-gh"
 mkdir -p "$tmp/nd-git"
 git -C "$tmp/nd-git" init -q -b main && git -C "$tmp/nd-git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init
 eligible() {
-    printf -- '---\nkey: "HIMMEL-9110"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nlabels: ["standalone"]\nfixVersions: ["v1.1.3"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-9110: free\n\n## Description\n\nEdit scripts/lib/alpha.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row\n' > "$tmp/mir/HIMMEL/HIMMEL-9110.md"
+    printf -- '---\nkey: "'"$KP"'-9110"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nlabels: ["standalone"]\nfixVersions: ["v1.1.3"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# '"$KP"'-9110: free\n\n## Description\n\nEdit scripts/lib/alpha.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row\n' > "$tmp/mir/HIMMEL/$KP-9110.md"
 }
 dispatcher() {
     NEXT_DISPATCH_MIRROR="$tmp/mir/HIMMEL" NEXT_DISPATCH_GH_CMD="$tmp/bin/nd-gh" NEXT_DISPATCH_JIRA_CLI="$tmp/bin/nd-jira.js" \
@@ -378,21 +389,21 @@ dispatcher() {
         bash "$HERE/next-dispatchable.sh" --no-classify --mirror "$tmp/mir/HIMMEL" 2>/dev/null
 }
 reset
-mir 9104 '["standalone"]' '["HIMMEL-9105"]'; mir 9105 '["standalone"]' '["HIMMEL-9104"]'
+mir 9104 '["standalone"]' '["'"$KP"'-9105"]'; mir 9105 '["standalone"]' '["'"$KP"'-9104"]'
 eligible
 echo c1 > "$FX/vfp"
 refresh
-check "two standalone tickets blocking each other end the run focus=WARN:cycle naming both" "$(out)" "focus=WARN:cycle HIMMEL-9104,HIMMEL-9105"
+check "two standalone tickets blocking each other end the run focus=WARN:cycle naming both" "$(out)" "focus=WARN:cycle $KP-9104,$KP-9105"
 check "a loop: exits 0" "$(cat "$tmp/rc")" 0
 check "a loop: the page was still published" "$(grep -c 'vfpc1' "$tmp/doc/roadmap-tracker.html" 2>/dev/null)" 1
 check "a loop: focus-chains.json is still regenerated" "$(cmp -s "$CH" "$FX/tracker-chains.json" && echo same)" same
-check "a loop: the state is ok with the keys recorded" "$(st status):$(st warn)" "ok:cycle HIMMEL-9104,HIMMEL-9105"
-contains "a loop: stderr names the keys and the fix" "$(cat "$tmp/err")" "WARN: cycle HIMMEL-9104,HIMMEL-9105"
+check "a loop: the state is ok with the keys recorded" "$(st status):$(st warn)" "ok:cycle $KP-9104,$KP-9105"
+contains "a loop: stderr names the keys and the fix" "$(cat "$tmp/err")" "WARN: cycle $KP-9104,$KP-9105"
 refresh --status
-check "a loop: --status (what the tick prints) carries the keys" "$(out)" "focus=WARN:cycle HIMMEL-9104,HIMMEL-9105"
+check "a loop: --status (what the tick prints) carries the keys" "$(out)" "focus=WARN:cycle $KP-9104,$KP-9105"
 nd_out="$(dispatcher)"
-contains "a loop: the dispatcher still lists an unrelated eligible ticket" "$nd_out" "	HIMMEL-9110	"
-lacks "a loop: and lists neither looped ticket" "$nd_out" "HIMMEL-9104	"
+contains "a loop: the dispatcher still lists an unrelated eligible ticket" "$nd_out" "	$KP-9110	"
+lacks "a loop: and lists neither looped ticket" "$nd_out" "$KP-9104	"
 FR_SWEEP="$tmp/bin/sweep-fail" refresh
 check "a loop: a failed stage still ends FAILED" "$(out)" "focus=FAILED:sweep:rc3"
 mir 9105 '["standalone"]'
@@ -401,25 +412,25 @@ check "a loop cut: the next refresh ends focus=ok" "$(out)" "focus=ok"
 check "a loop cut: and clears the warning" "$(st warn)" ""
 
 reset
-mir 9104 '["standalone"]' '["HIMMEL-9199"]'
+mir 9104 '["standalone"]' '["'"$KP"'-9199"]'
 refresh
-check "a link whose status cannot be read ends focus=WARN:unknown naming the key" "$(out)" "focus=WARN:unknown HIMMEL-9104,HIMMEL-9199"
+check "a link whose status cannot be read ends focus=WARN:unknown naming the key" "$(out)" "focus=WARN:unknown $KP-9104,$KP-9199"
 refresh --status
-check "an unreadable link: --status carries the keys" "$(out)" "focus=WARN:unknown HIMMEL-9104,HIMMEL-9199"
+check "an unreadable link: --status carries the keys" "$(out)" "focus=WARN:unknown $KP-9104,$KP-9199"
 
 reset
-mir 9101 '[]' '["HIMMEL-9103"]'; mir 9103 '["standalone"]' '["HIMMEL-9101"]'
-mir 9106 '[]' '["HIMMEL-9108"]'; mir 9107 '[]' '["HIMMEL-9106"]'; mir 9108 '[]' '["HIMMEL-9107"]'
-mir 9104 '["standalone"]' '["HIMMEL-9199"]'
+mir 9101 '[]' '["'"$KP"'-9103"]'; mir 9103 '["standalone"]' '["'"$KP"'-9101"]'
+mir 9106 '[]' '["'"$KP"'-9108"]'; mir 9107 '[]' '["'"$KP"'-9106"]'; mir 9108 '[]' '["'"$KP"'-9107"]'
+mir 9104 '["standalone"]' '["'"$KP"'-9199"]'
 refresh
 check "a registered-standalone loop, a loop of three and an unreadable link are one sorted set each" "$(out)" \
-    "focus=WARN:cycle HIMMEL-9101,HIMMEL-9103,HIMMEL-9106,HIMMEL-9107,HIMMEL-9108, unknown HIMMEL-9104,HIMMEL-9199"
+    "focus=WARN:cycle $KP-9101,$KP-9103,$KP-9106,$KP-9107,$KP-9108, unknown $KP-9104,$KP-9199"
 
 reset
-for n in 0 1 2 3 4 5 6 7 8 9; do mir "912$n" '[]' "[\"HIMMEL-912$(( (n + 1) % 10 ))\"]"; done
+for n in 0 1 2 3 4 5 6 7 8 9; do mir "912$n" '[]' "[\"$KP-912$(( (n + 1) % 10 ))\"]"; done
 refresh
 check "a long loop names eight keys and counts the rest" "$(out)" \
-    "focus=WARN:cycle HIMMEL-9120,HIMMEL-9121,HIMMEL-9122,HIMMEL-9123,HIMMEL-9124,HIMMEL-9125,HIMMEL-9126,HIMMEL-9127,+2"
+    "focus=WARN:cycle $KP-9120,$KP-9121,$KP-9122,$KP-9123,$KP-9124,$KP-9125,$KP-9126,$KP-9127,+2"
 
 mkdir -p "$tmp/node-version-fails"
 REAL_NODE="$(command -v node)"
@@ -430,12 +441,77 @@ exec "$REAL_NODE" "\$@"
 EOS
 chmod +x "$tmp/node-version-fails/node"
 reset
-mir 9104 '["standalone"]' '["HIMMEL-9105"]'; mir 9105 '["standalone"]' '["HIMMEL-9104"]'
+mir 9104 '["standalone"]' '["'"$KP"'-9105"]'; mir 9105 '["standalone"]' '["'"$KP"'-9104"]'
 echo v9 > "$FX/vfp"
 PATH="$tmp/node-version-fails:$PATH" refresh
 check "a version read that fails after the member read succeeds ends WARN:chains registry, never ok" "$(out)" "focus=WARN:chains registry"
 contains "and stderr names the version read's own error" "$(cat "$tmp/err")" "chain-state: the version read broke"
 check "and the page was still published" "$(grep -c 'vfpv9' "$tmp/doc/roadmap-tracker.html" 2>/dev/null)" 1
+
+reset
+rm -f "$REGISTRY"
+sed "s/@@KP@@/$KP/g" "$HERE/fixtures/queue-lines/expected.txt" > "$FX/dispo.queue"
+refresh
+contains "F1 RED: with no chains registry the dispositions read still runs, with --queue" "$(grep '^dispo' "$FX/log")" "--dispositions --queue"
+check "F1: the dispositions read carries the argument set focus-args.txt records" "$(cat "$(dirname "$FOCUS")/fixtures/queue-lines/focus-args.txt")" \
+    "$(grep -m1 '^dispo ' "$FX/log" | sed "s|^dispo ||; s|$tmp/mir/HIMMEL|<mirror>|; s|$DOC|<doc>|")"
+check "F1: the tracker gets --queue-file <stage>/dispositions.txt" "$(grep -c -E -- '--queue-file [^ ]*/dispositions\.txt( |$)' "$FX/tracker-args" 2>/dev/null)" 1
+reset
+: > "$FX/dispo.fail"
+refresh
+contains "F2: a failed dispositions read hands the tracker --queue-unavailable read-failed" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-unavailable read-failed"
+lacks "F2: and no --queue-file" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-file"
+reset
+refresh
+f3_plain="$(drain_of "$CH" 2>/dev/null)"
+contains "F3 control: the run without queue lines wrote a drain row" "$f3_plain" "drain: open 3"
+reset
+sed "s/@@KP@@/$KP/g" "$HERE/fixtures/queue-lines/expected.txt" > "$FX/dispo.queue"
+refresh
+check "F3: the drain row is the same with queue lines in the dispositions read" "$(drain_of "$CH" 2>/dev/null)" "$f3_plain"
+
+WB="$tmp/wallet"; FRTOK=ghp_FRREADTOKEN0123456789; FRTOK2=ghp_FRREADTOKEN2_0123456789
+mkdir -p "$WB/bin" "$WB/root"; git init -q "$WB/root"
+cat >"$WB/bin/busctl" <<'EOS'
+#!/usr/bin/env bash
+echo busctl >> "$WALLET_LOG"; echo "b false"
+EOS
+cat >"$WB/bin/secret-tool" <<'EOS'
+#!/usr/bin/env bash
+echo secret-tool >> "$WALLET_LOG"
+case "$*" in
+    "lookup service himmel key himmel_github_token_vm2 scope user") printf '%s' "$WALLET_TOK_vm2" ;;
+    "lookup service himmel key himmel_github_token_vm scope user") printf '%s' "$WALLET_TOK_vm" ;;
+    *) exit 1 ;;
+esac
+EOS
+cat >"$WB/bin/gh" <<'EOS'
+#!/usr/bin/env bash
+echo "tok=${GH_TOKEN:-main} $*" >> "$WGH_LOG"
+[ "$1 $2" = "pr list" ] || exit 0
+case "${WGH_MODE:-}:${GH_TOKEN:+read}" in
+    rl:read) echo "gh: HTTP 403: API rate limit exceeded for user" >&2; exit 1 ;;
+    stall:read) exit 124 ;;
+esac
+echo '[]'
+EOS
+chmod +x "$WB"/bin/*
+wrun() {
+    reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
+    WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \
+        GH_READ_ENV_ROOT="$WB/root" GH_READ_ENV_KEYRING=on DBUS_SESSION_BUS_ADDRESS="unix:path=$WB/no-bus" PATH="$WB/bin:$PATH" refresh
+}
+prs_reads() { grep -c "pr list --state open --limit 300" "$WB/gh.log"; }
+wrun ok
+check "W1 a refresh starts 2 busctl and 8 secret-tool: the PR list reloads no token the refresh holds" \
+    "$(out) $(grep -c '^busctl' "$WB/wallet.log") $(grep -c '^secret-tool' "$WB/wallet.log")" "focus=ok 2 8"
+check "W2 control: the PR list is one read on the first read token" \
+    "$(prs_reads) $(grep -c "^tok=$FRTOK pr list --state open --limit 300" "$WB/gh.log")" "1 1"
+wrun rl
+check "W3 control: both read tokens rate-limited, the PR list is never retried on main and the stage fails" \
+    "$(out) $(prs_reads) $(grep -c '^tok=main pr list --state open --limit 300' "$WB/gh.log")" "focus=FAILED:prs 2 0"
+wrun stall
+check "W4 control: a read that exits 124 is not retried and the stage fails" "$(out) $(prs_reads)" "focus=FAILED:prs 1"
 
 printf '%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

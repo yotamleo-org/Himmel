@@ -12,6 +12,7 @@
 #   7. an Important on a trust-path PR needs a judge source too.
 #
 # Platform guard: POSIX bash 3.2+.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,12 +40,12 @@ case "$*" in
 esac
 exit 91
 STUB
-# jira stub: the fixture's follow-up key exists, every other key is not found.
 cat > "$tmp/bin/jira" <<'STUB'
 #!/usr/bin/env bash
-[ "$1" = get ] && [ "$2" = HIMMEL-6352 ] && { printf 'HIMMEL-6352\tBug\tTo Do\tt\n'; exit 0; }
+[ "$1" = get ] && [ "$2" = @@KP@@-6352 ] && { printf '@@KP@@-6352\tBug\tTo Do\tt\n'; exit 0; }
 echo "Issue does not exist" >&2; exit 1
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/jira"; rm -f "$tmp/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bin/gh" "$tmp/bin/jira"
 export PATH="$tmp/bin:$PATH"
 export JIRA_CMD="$tmp/bin/jira"
@@ -68,30 +69,27 @@ export USER_SLUG=u
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 VSCOPE="u/$VBUCKET"
 verdict() {
-  local vf="$1/$VSCOPE/verdicts/$2/${6:-HIMMEL-1-judge-$2}.md" vmac wa="" hl=""
+  local vf="$1/$VSCOPE/verdicts/$2/${6:-$KP-1-judge-$2}.md" vmac wa="" hl=""
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   [ -z "${8:-}" ] || wa="written-at: $8"$'\n\n'
   [ -z "${9:-}" ] || hl="$9"$'\n'
-  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
+  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
     "$2" "$wa" "$3" "$4" "$hl" "${5:-reason}" "${7:-e}" > "$vf"
   # shellcheck disable=SC2094  # the read finishes before the append below
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$2" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 
-BR=chore/himmel-5647-config-ui-playwright-ci
+BR=chore/acme-5647-config-ui-playwright-ci
 FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
-# check 19 fetches origin/main and reads origin/main..<head>: real heads
 SHA=$(ready_pass_repo "$REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export READY_STUB_HEAD="$SHA" READY_STUB_BRANCH="$BR"
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
-# ready-check reads the branch from the GraphQL snapshot; a branch other than the fixture's keeps the earlier-head
-# fixture deferral out of its items 7 and 18, so this suite exercises only cr-disposition.sh's own gate
 export READY_STUB_GQL_BRANCH=gql-other
 ready_pass_ledger "$REPO" "$SHA"
 defer_finding() {
-  local dout dto="${5:-HIMMEL-6352}"
+  local dout dto="${5:-$KP-6352}"
   [ "$dto" != - ] || dto=""
   dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch "${4:-$BR}" --head "$FHEAD" --model gpt-6.1-sol --id "$1" \
     --severity "$2" --file scripts/config-ui/agui-web/src/main.tsx --line 23 --verdict deferred \
@@ -105,33 +103,29 @@ export HANDOVER_DIR="$HDIR"
 gos() { rc=0; out="$(bash "$GOSH" --contract yes "$@" 2>&1)" || rc=$?; }
 nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
 
-# --- 1. a worker-deferred Important never gets a GO --------------------------
 gos 90 "$SHA"
 check    "1: worker-deferred Important -> exit 9" "$rc" "9"
 contains "1: names the finding at its head" "$out" "census-reset-1@$FHEAD"
 nogo     "1: worker-deferred Important"
 
-# --- 2. record refuses a worker and a follow-up short of three attests -------
-rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
+rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
-rc=0; bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
+rc=0; bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss >/dev/null 2>&1 || rc=$?
 check "2: follow-up with two attests -> exit 2" "$rc" "2"
 rc=0; bash "$DISP" record 90 "$SHA" "nope-1@$FHEAD" fix-here --source chief >/dev/null 2>&1 || rc=$?
 check "2: record for a finding not in the ledger -> exit 2" "$rc" "2"
 check "2: refusals append nothing" "$(grep -c '"disposition"' "$LEDGER")" "0"
 
-# --- 3. a follow-up naming a key that does not exist ----------------------
-bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-999999 \
+bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-999999 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos 90 "$SHA"
 check    "3: follow-up to a missing key -> exit 9" "$rc" "9"
-contains "3: says the key does not exist" "$out" "HIMMEL-999999 does not exist"
+contains "3: says the key does not exist" "$out" "$KP-999999 does not exist"
 nogo     "3: missing key"
 
-# --- 4. a chief follow-up with three attests passes ---------------------
-rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
+rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest no-weakened-guard --attest ci-green --attest no-data-loss >/dev/null 2>&1 || rc=$?
 check "4: record follow-up with repeated --attest -> exit 0" "$rc" "0"
 contains "4: the source names CHIEF_SESSION_NAME over its old name" "$(cat "$LEDGER")" "console:chief-x"
@@ -140,12 +134,11 @@ check "4: judged follow-up with three attests -> exit 0" "$rc" "0"
 check "4: the GO is written (its path is go.sh's last line)" "${out##*$'\n'}" "$HDIR/.locks/go/90.$SHA"
 rm -rf "$HDIR/.locks"
 
-# --- 5. head-bound, tamper-evident, fix-here never clears -----------------
 ready_pass_ledger "$REPO" "$SHA2"
 READY_STUB_HEAD="$SHA2" gos 90 "$SHA2"
 check "5: disposition recorded at another head -> exit 9" "$rc" "9"
 cp "$LEDGER" "$tmp/ledger.bak"
-sed -i.x 's/"disposition":"follow-up:HIMMEL-6352"/"disposition":"follow-up:HIMMEL-6353"/' "$LEDGER"
+sed -i.x 's/"disposition":"follow-up:'"$KP"'-6352"/"disposition":"follow-up:'"$KP"'-6353"/' "$LEDGER"
 gos 90 "$SHA"
 check    "5: an edited disposition row -> exit 9" "$rc" "9"
 contains "5: names the bad mac" "$out" "mac"
@@ -157,16 +150,15 @@ contains "5: says fix-here" "$out" "fix-here"
 cp "$tmp/ledger.bak" "$LEDGER"
 nogo     "5: refusals"
 
-# --- 6. a Critical needs a judge --------------------------------------------
 defer_finding codex-9 crit "A deferred Critical"
 gos 90 "$SHA"
 check "6: worker-deferred Critical -> exit 9" "$rc" "9"
-bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:HIMMEL-6352 \
+bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos 90 "$SHA"
 check    "6: chief follow-up on a Critical -> exit 9" "$rc" "9"
 contains "6: says a judge must rule" "$out" "judge"
-rc=0; bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:HIMMEL-6352 \
+rc=0; bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JD1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "6: record judge source -> exit 0" "$rc" "0"
 gos 90 "$SHA"
@@ -176,48 +168,44 @@ gos 90 "$SHA"
 check    "6: a GO verdict that does not rule the finding -> exit 9" "$rc" "9"
 contains "6: says the verdict does not rule it" "$out" "does not rule"
 JDIR="$HDIR/$VSCOPE/verdicts/JD1"
-{ cat "$JDIR/HIMMEL-1-judge-JD1.md"; printf -- '- codex-9@%s follow-up:HIMMEL-6352\n' "$FHEAD"; } > "$JDIR/forged.md"
-verdict "$HDIR" JD1 "**GO** for head \`$SHA2\`." 90 "- codex-9@$FHEAD follow-up:HIMMEL-6352" other
-verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 91 "- codex-9@$FHEAD follow-up:HIMMEL-6352" otherpr
+{ cat "$JDIR/$KP-1-judge-JD1.md"; printf -- '- codex-9@%s follow-up:'"$KP"'-6352\n' "$FHEAD"; } > "$JDIR/forged.md"
+verdict "$HDIR" JD1 "**GO** for head \`$SHA2\`." 90 "- codex-9@$FHEAD follow-up:$KP-6352" other
+verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 91 "- codex-9@$FHEAD follow-up:$KP-6352" otherpr
 gos 90 "$SHA"
 check "6: a ruling only in an unsigned, other-head or other-PR file -> exit 9" "$rc" "9"
 rm -f "$JDIR/forged.md" "$JDIR/other.md" "$JDIR/otherpr.md"
-verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 reason evid "- codex-9@$FHEAD follow-up:HIMMEL-6352"
+verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 reason evid "- codex-9@$FHEAD follow-up:$KP-6352"
 gos 90 "$SHA"
 check "6: a ruling only under Evidence checked -> exit 9" "$rc" "9"
 rm -f "$JDIR/evid.md"
-verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 "- codex-9@$FHEAD follow-up:HIMMEL-6352"
+verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 "- codex-9@$FHEAD follow-up:$KP-6352"
 gos 90 "$SHA"
 check "6: judge source with a GO verdict ruling the finding -> exit 0" "$rc" "0"
 rm -rf "$HDIR/.locks"
 
-# --- 7. an Important on a trust-path PR needs a judge ----------------------
 TA="$tmp/anchor"; TO="$tmp/origin.git"
 git init -q --bare "$TO"; git init -q "$TA"
 mkdir -p "$TA/scripts/lib"; cp "$HERE/../../lib/go-gate.sh" "$TA/scripts/lib/go-gate.sh"
-# ready-check's check 19 runs the anchor's impacted-suites.sh
 mkdir -p "$TA/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$TA/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$TA/scripts/lib/"
 git -C "$TA" add -A; git -C "$TA" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$TA" remote add origin "$TO"; git -C "$TA" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TO" symbolic-ref HEAD refs/heads/main
-export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh
-verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow-up:HIMMEL-6352"
+export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh
+verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow-up:$KP-6352"
 gos --trust-reviewed JT1 90 "$SHA"
 check    "7: chief follow-up on a trust-path Important -> exit 9" "$rc" "9"
 contains "7: names the trust path" "$out" "trust path"
-bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
+bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JT1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos --trust-reviewed JT1 90 "$SHA"
 check "7: judge follow-up on a trust-path Important -> exit 0" "$rc" "0"
 unset READY_CHECK_ANCHOR READY_STUB_TRUST_FILE
 
-# --- 8. past the first signed amend, only a signed amend lowers it ---------
 defer_finding ledger-gap-1 imp "Ledger amend rows carry no authentication"
 CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "reason=cutover row" \
   --reason "first signed amend" >/dev/null 2>&1 || { echo "FAIL: fixture signed amend was not written" >&2; exit 1; }
-# An unsigned amend: written by the sanctioned writer, then its mac stripped.
 unsigned_amend() {
   CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "$1" \
     --reason "hand-written" >/dev/null 2>&1 || { echo "FAIL: fixture amend was not written" >&2; exit 1; }
@@ -234,13 +222,12 @@ CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set ver
 out="$(bash "$DISP" check 90 "$SHA" 2>&1)"
 check "8: a signed disproved amend clears it" "$(grep -c 'ledger-gap-1@' <<< "$out")" "0"
 
-# --- 9. an adopter PR's judge verdict lives in the adopter's bucket ---
 defer_finding adopt-9 crit "A deferred Critical on an adopter PR"
-printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:HIMMEL-6352\n\n## Evidence checked\n\n- read the diff\n' "$FHEAD" > "$evd/adopt-ev.md"
-bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:HIMMEL-6352 \
+printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:'"$KP"'-6352\n\n## Evidence checked\n\n- read the diff\n' "$FHEAD" > "$evd/adopt-ev.md"
+bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JA1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-  bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model test-model --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
+  bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model claude-opus-5-5 --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
   || { echo "FAIL: cannot write the adopter verdict: $wvout" >&2; fails=$((fails+1)); }
 rc=0; out="$(bash "$DISP" check 90 "$SHA" 2>&1)" || rc=$?
 contains "9: without --repo the adopter bucket is not read" "$out" "[OPEN] crit adopt-9@$FHEAD"
@@ -252,10 +239,7 @@ rc=0; out="$(bash "$DISP" check 90 "$SHA" --repo o/third-repo 2>&1)" || rc=$?
 contains "9: --repo of another repo does not read it" "$out" "[OPEN] crit adopt-9@$FHEAD"
 check "9: another repo's check fails" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" nonzero
 
-# --- 10. a GitHub rate limit on the head-branch read reads as a rate limit ---
-# GH_CMD replaces gh for the one `pr view --json headRefName` call: the GraphQL answer
-# (RATE_LIMIT), the REST wording, an unrelated failure and a success.
-gh_stub() {  # <name> <stderr text, empty for success>
+gh_stub() {
   { printf '#!/usr/bin/env bash\n'
     if [ -n "$2" ]; then printf 'echo %q >&2; exit 1\n' "$2"; else printf 'printf "%%s\\n" %q; exit 0\n' "$BR"; fi
   } > "$tmp/bin/$1"
@@ -376,9 +360,9 @@ check    "13: the head-branch read runs in the gated checkout" "$(cat "$tmp/t13.
 
 D1FIX="$HERE/fixtures/cr-disposition/d1-ruling-line.txt"
 VD="$HDIR/$VSCOPE/verdicts"
-FUKEY=HIMMEL-6352
-OTHERKEY=HIMMEL-6353
-d1() { sed -e "s/<fid>/$1/" -e "s/<fhead>/$FHEAD/" "$D1FIX"; }
+FUKEY=$KP-6352
+OTHERKEY=$KP-6353
+d1() { sed -e "s/<fid>/$1/" -e "s/<fhead>/$FHEAD/" -e "s/@@KP@@/$KP/" "$D1FIX"; }
 export READY_STUB_BRANCH=t14
 defer_finding t14-imp imp "A deferred Important on a trust path" t14
 defer_finding t14-crit crit "A deferred Critical on a trust path" t14
@@ -396,7 +380,7 @@ chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
 wv() {
   local wvout
   wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-    bash "$HERE/write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model test-model --effort high --evidence-file "$3" 2>&1) \
+    bash "$HERE/write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model claude-opus-5-5 --effort high --evidence-file "$3" 2>&1) \
     || { echo "FAIL - cannot write verdict $1: $wvout"; fails=$((fails+1)); }
 }
 printf '%s\n\n## Evidence checked\n\n- read the diff\n' "$D1BOTH" > "$evd/jv2-ev.md"
@@ -404,7 +388,7 @@ jv2() { wv JV2 93 "$evd/jv2-ev.md"; }
 chief_rows() {
   local f
   for f in t14-imp t14-crit; do
-    bash "$DISP" record 93 "$SHA" "$f@$FHEAD" follow-up:HIMMEL-6352 --source chief \
+    bash "$DISP" record 93 "$SHA" "$f@$FHEAD" follow-up:"$KP"-6352 --source chief \
       --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || { echo "FAIL - chief row for $f not recorded"; fails=$((fails+1)); }
   done
 }
@@ -435,8 +419,8 @@ gos --trust-reviewed JV2 93 "$SHA"
 check "14 R1: a judge GO through the real writer ruling both -> go.sh exit 0" "$rc" "0"
 check "14 R1: the GO file is written" "$([ -f "$HDIR/.locks/go/93.$SHA" ] && gofile)" "1"
 chk 93 "$SHA" --trust-path yes
-contains "14 R1: t14-imp is cleared by JV2" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV2)"
-contains "14 R1: t14-crit is cleared by JV2" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV2)"
+contains "14 R1: t14-imp is cleared by JV2" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
+contains "14 R1: t14-crit is cleared by JV2" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
 
 t14_reset; jv2
 gos --trust-reviewed JV1 93 "$SHA"
@@ -474,8 +458,8 @@ t14_reset
 verdict "$HDIR" JV3ok "**GO** for head \`$SHA\`." 93 "$D1BOTH"
 chk 93 "$SHA" --trust-path yes
 check    "14 R4 control: the same signed record for PR 93 at the head -> exit 0" "$rc" "0"
-contains "14 R4 control: t14-imp cleared" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV3ok)"
-contains "14 R4 control: t14-crit cleared" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV3ok)"
+contains "14 R4 control: t14-imp cleared" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JV3ok)"
+contains "14 R4 control: t14-crit cleared" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:$KP-6352 (verdict:JV3ok)"
 
 for c in legacy two-attests reordered; do
   t14_reset
@@ -507,7 +491,7 @@ check    "14 R6 (a): a fix-here row stays open whatever JV2 rules -> exit 9" "$r
 contains "14 R6 (a): says fix-here" "$out" "[OPEN] imp t14-imp@$FHEAD: the ruling is fix-here"
 nogo     "14 R6 (a)"
 t14_reset
-bash "$DISP" record 93 "$SHA" "t14-imp@$FHEAD" follow-up:HIMMEL-6352 --source chief \
+bash "$DISP" record 93 "$SHA" "t14-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
   --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 tail -n 1 "$LEDGER" | sed 's/,"mac":"[0-9a-f]*"//' > "$tmp/unsigned14.jsonl"
 check "14 R6 (b): the raw row carries no mac" "$(grep -c '"mac"' "$tmp/unsigned14.jsonl")" "0"
@@ -523,12 +507,12 @@ wv JV2 93 "$evd/r7-ev.md"
 gos --trust-reviewed JV2 93 "$SHA"
 check "14 R7 (a): a ruling for another key -> exit 9" "$rc" "9"
 chk 93 "$SHA" --trust-path yes
-contains "14 R7 (a): the reason names both keys" "$out" "judge JV2 rules follow-up:HIMMEL-6353 but the finding is deferred to HIMMEL-6352"
+contains "14 R7 (a): the reason names both keys" "$out" "judge JV2 rules follow-up:$KP-6353 but the finding is deferred to $KP-6352"
 t14_reset; jv2
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/jira-miss"; chmod +x "$tmp/bin/jira-miss"
 READY_PASS_JIRA_NEXT="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
 check    "14 R7 (b): the ruled key is not in Jira -> exit 9" "$rc" "9"
-contains "14 R7 (b): says the key does not exist" "$out" "HIMMEL-6352 does not exist"
+contains "14 R7 (b): says the key does not exist" "$out" "$KP-6352 does not exist"
 t14_reset
 defer_finding t14-nokey imp "A deferral with no follow-up ticket" t14n -
 verdict "$HDIR" JV2 "**GO** for head \`$SHA\`." 93 "$(d1 t14-nokey)"
@@ -537,21 +521,21 @@ check    "14 R7 (c): a deferral with no deferred_to gets no verdict route -> exi
 contains "14 R7 (c): it stays open" "$out" "[OPEN] imp t14-nokey@$FHEAD"
 
 t14_reset
-defer_finding t14-spec imp "A spec critic finding sharing the head" t14 HIMMEL-6352 spec
+defer_finding t14-spec imp "A spec critic finding sharing the head" t14 "$KP"-6352 spec
 printf '%s\n%s\n\n## Evidence checked\n\n- read the diff\n' "$D1BOTH" "$(d1 t14-spec)" > "$evd/r14-ev.md"
 wv JV2 93 "$evd/r14-ev.md"
 chk 93 "$SHA" --trust-path yes
 check    "14 R14: a ruling never clears a spec finding -> exit 1" "$rc" "1"
 contains "14 R14: t14-spec stays open" "$out" "[OPEN] imp t14-spec@$FHEAD"
-contains "14 R14: the diff Important is cleared" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV2)"
-contains "14 R14: the diff Critical is cleared" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:HIMMEL-6352 (verdict:JV2)"
+contains "14 R14: the diff Important is cleared" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
+contains "14 R14: the diff Critical is cleared" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
 
 t14_reset; jv2
 verdict "$HDIR" JV7 "**GO** for head \`$SHA2\`." 93
-printf '\0' >> "$VD/JV7/HIMMEL-1-judge-JV7.md"
+printf '\0' >> "$VD/JV7/$KP-1-judge-JV7.md"
 chk 93 "$SHA" --trust-path yes
 check   "14 R8 (a): a NUL-bearing record under a listed qid -> exit 2" "$rc" "2"
-one_line "14 R8 (a)" "$VD/JV7/HIMMEL-1-judge-JV7.md"
+one_line "14 R8 (a)" "$VD/JV7/$KP-1-judge-JV7.md"
 gos --trust-reviewed JV2 93 "$SHA"
 check   "14 R8 (f): through go.sh -> exit 11" "$rc" "11"
 t14_reset; jv2
@@ -563,15 +547,16 @@ one_line "14 R8 (b)" "$VD/JV7/empty.md"
 t14_reset; jv2
 rc=0; out="$(HANDOVER_DIR="$tmp/missing" bash "$DISP" check 93 "$SHA" --trust-path yes 2>&1)" || rc=$?
 check   "14 R8 (c): an unresolved handover root -> exit 2" "$rc" "2"
-one_line "14 R8 (c)" "$tmp/missing"
+one_line "14 R8 (c)" "handover-path: HANDOVER_DIR is set but is not a directory"
+check "14 R8 (c): the missing path is omitted" "$(grep -cF -e "$tmp/missing" <<< "$out")" "0"
 t14_reset; jv2
 chk 93 "$SHA" --trust-path yes --repo -bad/x
 check   "14 R8 (d): a repo with no verdict scope -> exit 2" "$rc" "2"
 one_line "14 R8 (d)" "-bad/x"
 t14_reset
 verdict "$HDIR" JV7 "**GO** for head \`$SHA\`." 93 "$D1BOTH"
-sed -i.x '$ s/^mac: .*/mac: 0000000000000000000000000000000000000000000000000000000000000000/' "$VD/JV7/HIMMEL-1-judge-JV7.md"
-rm -f "$VD/JV7/HIMMEL-1-judge-JV7.md.x"
+sed -i.x '$ s/^mac: .*/mac: 0000000000000000000000000000000000000000000000000000000000000000/' "$VD/JV7/$KP-1-judge-JV7.md"
+rm -f "$VD/JV7/$KP-1-judge-JV7.md.x"
 chk 93 "$SHA" --trust-path yes
 check "14 R8 (e): the ruling only in a record whose mac fails -> exit 1 (the qid is dropped)" "$rc" "1"
 both_open "14 R8 (e)"
@@ -619,7 +604,7 @@ t14_reset; k14
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
 chk 93 "$SHA" --trust-path yes
 check    "14 R14 (a): J's ruling counts when J's GO names K's ci same-head NO-GO -> exit 0" "$rc" "0"
-contains "14 R14 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:HIMMEL-6352 (verdict:JVJ)"
+contains "14 R14 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JVJ)"
 t14_reset; k14
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14"
 chk 93 "$SHA" --trust-path yes
@@ -639,6 +624,37 @@ check    "14 R14 (d): J's GO with a malformed signed supersedes: line -> exit 2"
 contains "14 R14 (d): it says it is not a GitHub wait" "$out" "(not a GitHub wait"
 rm -rf "$VD/JVK" "$VD/JVJ" "$VD/JVL"
 
+LEDG14="$HDIR/$VSCOPE/specs/decisions/rulings-in-force.jsonl"
+rule14() { mkdir -p "$(dirname "$LEDG14")"; printf '{"id": %s, "date": "2026-11-30", "line": "Operator: ruled", "status": "in-force", "path": "specs/decisions/verbatim-decision-%s-x.txt"}\n' "$1" "$1" > "$LEDG14"; }
+ka14() {
+  rm -rf "$VD/JVK"
+  verdict "$HDIR" JVK "**NO-GO** for head \`$SHA\`." 93 reason judge e "$T1_14" "nogo-cause: $1"
+  KS14=$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VD/JVK/judge.md")
+}
+t14_reset; ka14 authority; rule14 1797
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
+chk 93 "$SHA" --trust-path yes
+check    "14 R16 (a): J's GO naming K's authority NO-GO and a ledger-held ruling counts (the PR 6474 shape) -> exit 0" "$rc" "0"
+contains "14 R16 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:${KP}-6352 (verdict:JVJ)"
+t14_reset; ka14 defect; rule14 1797
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
+chk 93 "$SHA" --trust-path yes
+check    "14 R16 (b): a defect NO-GO is not superseded at the same head, ruling or not -> exit 1" "$rc" "1"
+contains "14 R16 (b): the reason names K's NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
+t14_reset; ka14 authority; rule14 1797
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "14 R16 (c): an authority NO-GO named by a GO that cites no ruling stands -> exit 1" "$rc" "1"
+t14_reset; ka14 authority; rule14 1796
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
+chk 93 "$SHA" --trust-path yes
+check    "14 R16 (d): a ruling id the ledger does not hold does not lift it -> exit 1" "$rc" "1"
+t14_reset; ka14 authority; rm -f "$LEDG14"
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
+chk 93 "$SHA" --trust-path yes
+check    "14 R16 (e): no ledger at all does not lift it -> exit 1" "$rc" "1"
+rm -rf "$VD/JVK" "$VD/JVJ" "$HDIR/$VSCOPE/specs"
+
 t14_reset; chief_rows; jv2
 gos --trust-reviewed JV2 93 "$SHA"
 check "14 R9: chief coverage rows do not block the judge's ruling -> exit 0" "$rc" "0"
@@ -648,13 +664,13 @@ READY_STUB_TRUST_FILE='' gos 95 "$SHA"
 check "14 R11: off a trust path a plain go.sh with JV6 ruling both -> exit 0" "$rc" "0"
 t14_reset
 defer_finding t14b-imp imp "One deferred Important off a trust path" t14b
-READY_STUB_BRANCH=t14b bash "$DISP" record 96 "$SHA" "t14b-imp@$FHEAD" follow-up:HIMMEL-6352 --source chief \
+READY_STUB_BRANCH=t14b bash "$DISP" record 96 "$SHA" "t14b-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
   --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 rc=0; out="$(READY_STUB_BRANCH=t14b HANDOVER_DIR="$tmp/missing" bash "$DISP" check 96 "$SHA" --trust-path no 2>&1)" || rc=$?
 check "14 R12: a row-route pass reads no verdict, even with no handover root -> exit 0" "$rc" "0"
 
 d1norm() { tr '\n' ' ' | sed 's/> //g; s/  */ /g'; }
-d1doc=$(sed 's/HIMMEL-6352/<KEY>/' "$D1FIX" | d1norm)
+d1doc=$(sed 's/@@KP@@-6352/<KEY>/' "$D1FIX" | d1norm)
 d1doc=${d1doc% }
 check "14 R13: the absence matcher fires on the old template wording" \
   "$(printf '%s\n' '> that head carries that line. The chief (never the worker) records it with `cr-disposition.sh record … --source' '> judge:<qid>`.' | d1norm | grep -c -e '--source judge:')" "1"

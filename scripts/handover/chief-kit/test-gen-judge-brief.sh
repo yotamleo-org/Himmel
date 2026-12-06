@@ -9,7 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-gen-judge-brief.sh
 set -u
-KP=HIMMEL
+KP=ACME
 export UNGUARDED_LAUNCH_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${GEN_JUDGE_BRIEF:-$HERE/gen-judge-brief.py}"
@@ -30,7 +30,6 @@ BUCKET="$WORK/bucket"
 HEAD40="0123456789abcdef0123456789abcdef01234567"
 CHIEF="HIMMEL-nextleg-2026-10-13Z-roadmap-chief"
 
-# brief-lint's core gate asks the jira CLI for every key in the title (scripts/jira/dist is untracked, absent in CI): a fixture stand-in calls every key NOT-CORE
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
 const a = process.argv.slice(2);
@@ -48,14 +47,15 @@ exit 1
 GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
+export GEN_JUDGE_BRIEF_INTERACTION=off
 
 cat > "$WORK/spec.json" <<EOF
-{"qid": "j2599a", "ticket": "HIMMEL-3746", "pr": 2599, "head": "$HEAD40",
- "tickets": ["HIMMEL-3746", "HIMMEL-3254"],
+{"qid": "j2599a", "ticket": "ACME-3746", "pr": 2599, "head": "$HEAD40",
+ "tickets": ["ACME-3746", "ACME-3254"],
  "author_doc": "$WORK/author-doc.md",
  "question": "Does PR 2599 parse the SUCCESSION bullet strictly enough that an ambiguous line reads missing?",
  "reason": "Disputed review finding: the worker and the reviewer disagree on a trailing-text bullet.",
- "prior": "HIMMEL-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.",
+ "prior": "ACME-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.",
  "description": "Rule on whether the succession tracker's bullet parse is strict",
  "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify at Sonnet"},
  "attack": ["a bullet with trailing prose after the replaces clause", "two bullets, the older one naming the successor"],
@@ -68,7 +68,7 @@ run() { python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --bucket "$BUCKET" --d
 
 out="$(run)"; rc=$?
 [ "$rc" = 0 ] && pass "a valid spec generates (rc 0)" || fail "rc=$rc: $out"
-DOC="$BUCKET/HIMMEL-3746-judge-j2599a-2026-10-13-RESUME.md"
+DOC="$BUCKET/ACME-3746-judge-j2599a-2026-10-13-RESUME.md"
 [ -f "$DOC" ] && pass "the brief is named <TICKET>-judge-<qid>-<date>-RESUME.md" || fail "no $DOC; ls: $(ls "$BUCKET" 2>&1)"
 b="$(cat "$DOC" 2>/dev/null)"
 has "the printed output names the doc" "$out" "$DOC"
@@ -83,7 +83,7 @@ has "the chief is named" "$b" "$CHIEF"
 has "the handover root is named" "$b" "$WORK/handovers"
 has "the Tier line is exact" "$b" "> **Tier:** opus — unverified-finding: a finding the chief could not verify at Sonnet"
 has "the PR head is evidence" "$b" "$HEAD40"
-has "the ticket is evidence" "$b" "HIMMEL-3254"
+has "the ticket is evidence" "$b" "ACME-3254"
 has "the author doc is evidence" "$b" "$WORK/author-doc.md"
 has "an attack-list item is carried" "$b" "a bullet with trailing prose after the replaces clause"
 has "a chief-supplied evidence item is carried" "$b" "the reviewer's finding text"
@@ -98,7 +98,6 @@ lacks "no <TICKET> placeholder is left" "$b" "# <TICKET>"
 lacks "no unfilled <free text> tier is left" "$b" "<category>: <free text>"
 lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
-# the launcher's own Tier gate: a copy arms through headed-arm-worker.sh --dry-run
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$WORK/preflight.sh"
 mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
 rc=0; arm_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1)" || rc=$?
@@ -108,16 +107,15 @@ else
     fail "headed-arm-worker --judge did not complete a dry run on the generated brief (rc=$rc): $arm_out"
 fi
 
-# refusals: nothing written
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
 run >/dev/null 2>&1; rc=$?
 [ "$rc" = 1 ] && pass "re-running over an existing brief refuses (rc 1)" || fail "overwrite rc=$rc"
 
-mutate() { # <name> <python expr over d> -> $WORK/<name>.json
+mutate() {
     python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d,open(sys.argv[3],"w"))' "$WORK/spec.json" "$2" "$WORK/$1.json"
 }
-refuse() { # <label> <name> <stderr fragment>
+refuse() {
     rm -rf "$BUCKET"
     python3 "$SUT" "$WORK/$2.json" --chief "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/$2.err"; rc=$?
     if [ "$rc" = 1 ] && grep -q "$3" "$WORK/$2.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1; then pass "$1"; else fail "$1 (rc=$rc, err: $(cat "$WORK/$2.err"))"; fi
@@ -176,8 +174,7 @@ mutate dbad 'd["delta_class"]="full"';                               refuse "an 
 mutate dnopr 'd["delta_class"]="finding"; del d["pr"]; del d["head"]'; refuse "a finding delta with no PR head is refused" dnopr "delta_class"
 mutate dopus 'd["delta_class"]="finding"; d["model"]="claude-opus-5-5"'; refuse "a finding delta pinned to opus is refused" dopus "delta_class"
 
-# The nonce <letter>-<qid>-<hex> must stay inside the vault token grammar (1-3 upper-case letters).
-jletter() { # <label> <stderr fragment> <args...>: refused, rc 1, nothing written
+jletter() {
     local n="$1" frag="$2"; shift 2
     rm -rf "$BUCKET"
     python3 "$SUT" "$WORK/spec.json" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" "$@" >/dev/null 2>"$WORK/jl.err"; rc=$?
@@ -189,22 +186,17 @@ jletter "an explicitly empty --letter is refused" "letter" --chief "$CHIEF" --le
 jletter "a letter derived from the chief name that is 4 letters long is refused" "letter" --chief HIMMEL-nextleg-2026-10-13ABCD-roadmap-chief
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --letter ABC --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>&1; rc=$?
-[ "$rc" = 0 ] && grep -q 'ABC-j2599a-' "$BUCKET"/HIMMEL-3746-judge-j2599a-*.md && pass "a 3-letter --letter is accepted and minted" || fail "3-letter letter rc=$rc"
+[ "$rc" = 0 ] && grep -q 'ABC-j2599a-' "$BUCKET"/ACME-3746-judge-j2599a-*.md && pass "a 3-letter --letter is accepted and minted" || fail "3-letter letter rc=$rc"
 
-# The removal release refuses --console even with compatibility enabled.
 rm -rf "$BUCKET"
-HIMMEL_LEGACY_NAMES=1 python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/old.err"; rc=$?
+python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/old.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/old.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1 && pass "the old --console is unknown and writes no brief" || fail "old --console rc=$rc: $(cat "$WORK/old.err")"
 ! grep -q 'is deprecated: use' "$WORK/old.err" && pass "the old --console offers no forwarding" || fail "old --console still forwards: $(cat "$WORK/old.err")"
-rm -rf "$BUCKET"
-HIMMEL_LEGACY_NAMES=0 python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/off.err"; rc=$?
-[ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/off.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1 && pass "legacy names off: --console is an unknown option (rc 2, nothing written)" || fail "off --console rc=$rc: $(cat "$WORK/off.err")"
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/none.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'required: --chief' "$WORK/none.err" && pass "no chief flag at all is still refused (rc 2)" || fail "missing chief rc=$rc: $(cat "$WORK/none.err")"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --letter ABC --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>&1
 
-# the judge reads pin to the PR head sha directly, never FETCH_HEAD
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 gb="$(cat "$BUCKET"/"$KP"-3746-judge-j2599a-*.md 2>/dev/null)"
 has "generated brief names the sha-pinned read" "$gb" "git cat-file -t $HEAD40"
@@ -231,7 +223,7 @@ CHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\tthe a.sh helper never handles CRLF\ta CRLF report\t\topen\t2026-11-08\t\t\n' > "$WORK/ceilings.tsv"
 cp "$(command -v bash)" "$WORK/claude"
 sed -e "s/\"head\": \"$HEAD40\"/\"head\": \"$CHEAD\"/" -e 's/"qid": "j2599a"/"qid": "j2599c"/' "$WORK/spec.json" > "$WORK/cspec.json"
-cbrief() { # <ledger> <letter> [env...]: generate the ceilings brief under a claude-named shell, cwd in the fixture repo
+cbrief() {
     local led=$1 letter=$2
     shift 2
     rm -rf "$WORK/cbucket"
@@ -262,23 +254,36 @@ rm -rf "$WORK/nbucket"
 nb="$(cat "$WORK"/nbucket/*-judge-j2599d-2026-10-13-RESUME.md 2>/dev/null)"
 has "ceilings: control, the no-pr brief was written" "$nb" "j2599d"
 lacks "ceilings: a spec with no pr carries no ceilings item" "$nb" "Recorded ceilings"
+lacks "interaction: switched off, the brief carries no interaction item" "$cb" "Current-base interaction"
+printf '#!/usr/bin/env bash\nprintf "class=INTERACTION\\nedges=X1:1,X2:0,X3:0\\nfloor=scripts/x/test-a.sh\\n"\n' > "$WORK/stub-interaction.sh"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$WORK/stub-interaction-bad.sh"
+cb="$(cbrief "$WORK/ceilings.tsv" G GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-interaction.sh")"
+has "interaction: the brief carries the classifier output" "$cb" "floor=scripts/x/test-a.sh"
+has "interaction: the item names the classify command for this pr and head" "$cb" "current-base-interaction.sh classify 2599 $CHEAD"
+has "interaction: the floor is stated as not waivable" "$cb" "you cannot remove or waive a suite"
+has "interaction: the add line is the one judge input" "$cb" "interaction-add: <suite path>"
+cb="$(cbrief "$WORK/ceilings.tsv" H GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-interaction-bad.sh")"
+has "interaction: an unreadable classify says not read" "$cb" "INTERACTION: not read (exit 2)"
+lacks "interaction: a spec with no pr carries no interaction item" "$nb" "Current-base interaction"
 
-# --dispatch-json: one native Agent input object on stdout, no bucket, lock or RESUME write.
 HOOKS_DIR="$(cd "$HERE/../../hooks" && pwd)"
+export HIMMEL_ROUTE_LEDGER="$WORK/route-ledger.jsonl"
 DBUCKET="$WORK/dbucket"; DSCRATCH="$WORK/dverdicts"
-dj() { # <spec name>: run dispatch mode; stdout -> $dj_out, stderr -> $WORK/dj.err, rc -> $dj_rc
+dj() {
     dj_out="$(python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json --bucket "$DBUCKET" --date 2026-10-13 \
         --scratch-root "$DSCRATCH" 2>"$WORK/dj.err")"; dj_rc=$?
 }
 jf() { printf '%s' "$dj_out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); v=d.get(sys.argv[1]); print(json.dumps(v) if not isinstance(v, str) else v)' "$1" 2>/dev/null; }
-guards() { # <payload json>: "<agent-model rc> <subagent-model rc> <agent-model stdout bytes>"
+guards() {
     local o1 r1 r2
     o1="$(printf '%s' "$1" | bash "$HOOKS_DIR/guard-agent-model.sh" 2>/dev/null)"; r1=$?
-    printf '%s' "$1" | env -u SUBAGENT_MODEL_OK bash "$HOOKS_DIR/guard-subagent-model.sh" >/dev/null 2>&1; r2=$?
+    printf '%s' "$1" | env -u SUBAGENT_MODEL_OK -u HIMMEL_ROUTE_EFFORT_FIELD -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG bash "$HOOKS_DIR/guard-subagent-model.sh" >/dev/null 2>&1; r2=$?
     printf '%s %s %s' "$r1" "$r2" "${#o1}"
 }
 as_call() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":json.load(sys.stdin)}))'; }
 
+case "$HANDOVER_DIR" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: HANDOVER_DIR $HANDOVER_DIR escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
 dj spec
 [ "$dj_rc" = 0 ] && pass "dispatch: a first judge spec emits (rc 0)" || fail "dispatch rc=$dj_rc: $(cat "$WORK/dj.err")"
 keys="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin))))' 2>/dev/null)"
@@ -305,7 +310,7 @@ lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
 lacks "dispatch: no ESCALATION on a first judge" "$p" "ESCALATION:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
-    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>\`"
+    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>\`"
 has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
@@ -339,7 +344,7 @@ dj dtrust
 g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "dispatch: a trust delta passes both model guards" || fail "trust delta guards: $g"
 
-djrefuse() { # <label> <spec name> <stderr fragment>
+djrefuse() {
     dj "$2"
     if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q "$3" "$WORK/dj.err" && [ ! -e "$DBUCKET" ]; then pass "$1"; else fail "$1 (rc=$dj_rc, out=$dj_out, err: $(cat "$WORK/dj.err"))"; fi
 }
@@ -401,7 +406,7 @@ masked() {
             -e 's/Z-j2599a-[0-9a-f]\{8\}/Z-j2599a-@MASKED@/g' -e 's/^CEILINGS: .*/CEILINGS: @MASKED@/' -e "s/$HEAD40/@HEAD@/g"
 }
 cat > "$WORK/golden.txt" <<'GOLDEN'
-{"description": "Judge j2599a on HIMMEL-3746", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
+{"description": "Judge j2599a on ACME-3746", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
 You are a judge call (judge-ro) for `j2599a`: rule on ONE question, read-only. Your reply follows the contract in your agent definition.
 
 JUDGE-BRIEF: @MASKED@
@@ -412,7 +417,7 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 
 **Reason (why this needs a judge):** Disputed review finding: the worker and the reviewer disagree on a trailing-text bullet.
 
-**Prior art:** HIMMEL-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.
+**Prior art:** ACME-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.
 
 **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
 
@@ -423,8 +428,8 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 ```text
 CEILINGS: @MASKED@
 ```
-3. Ticket HIMMEL-3746: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=HIMMEL node <primary checkout>/scripts/jira/dist/index.js get HIMMEL-3746`, comments included).
-4. Ticket HIMMEL-3254: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=HIMMEL node <primary checkout>/scripts/jira/dist/index.js get HIMMEL-3254`, comments included).
+3. Ticket ACME-3746: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=ACME node <primary checkout>/scripts/jira/dist/index.js get ACME-3746`, comments included).
+4. Ticket ACME-3254: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=ACME node <primary checkout>/scripts/jira/dist/index.js get ACME-3254`, comments included).
 5. Author handover doc `@WORK@/author-doc.md`: the worker's own account of what it did; read it for its claims, then check them against the diff.
 6. `@WORK@/extra.txt`: the reviewer's finding text.
 
@@ -436,7 +441,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, else `defect`.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -517,8 +522,16 @@ dspec r8 108 "$NDOC" - 1;      drun r8
 has "delta: a PR with no records says a first judge" "$(cat "$WORK/dj.err")" "a first judge"
 dspec e1 201 "$NDOC" - 1;      drun e1
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "medium" ] && has "effort: a first judge of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort docs-only rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge first non-trust $NDOC" ] && pass "route: a first judge with no trust path opens with the J3 line" || fail "route: the J3 line is not the first line: $(jf prompt | head -n 1)"
+g="$(guards "$(as_call "$dj_out")")"
+[ "$g" = "0 0 0" ] && pass "route: a first judge with no trust path passes both hooks" || fail "route: J3 call guards: $g"
+routed="$(cd "$HERE/../../.." && node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class non-trust --no-lanes | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["effort"])')"
+[ "$routed" = "$(jf effort)" ] && pass "route: the effort the generator sets for J3 equals the router's answer ($routed)" || fail "route: generator effort $(jf effort) vs router $routed"
 dspec e2 202 "$NCI" - 1;       drun e2
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a trust-path PR keeps no effort key and --effort high" "$(jf prompt)" "--effort high" || fail "effort trust path rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+lacks "route: a trust-path first judge carries no ROUTE line" "$(jf prompt)" "ROUTE:"
+g="$(guards "$(as_call "$dj_out")")"
+[ "$g" = "0 0 0" ] && pass "route: a trust-path first judge passes both hooks at high" || fail "route: trust-path first judge guards: $g"
 dspec e3 203 "$NHOOK" - 1;     drun e3
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
 dspec e5 205 "$HEAD40" - 1;    drun e5
@@ -588,7 +601,7 @@ p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.
 has "supersedes: the write line pins the record by qid, name and go_record_sha256" "$p" "--supersedes jk301/judge:$KSHA"
 has "supersedes: the brief names the record's absolute path to read" "$p" "Read \`$KF\` before you rule."
 has "supersedes: the brief says the GO evidence names the qid" "$p" "your evidence names \`jk301\`"
-has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|defect>"
+has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|authority|defect>"
 has "cause: the brief says when each cause applies" "$p" "On a NO-GO, pass \`--cause ci\` when the only blocker is CI at this head"
 sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
 sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
@@ -602,6 +615,27 @@ sspec s8 '["jo301"]'; srefused "a qid whose only NO-GO is at another head is ref
 sspec s9 '["jd301"]' 302; srefused "a qid whose NO-GO has cause defect is refused" s9
 grep -q "$SROOT/$SSCOPE/verdicts/jd301/judge.md" "$WORK/s.err" && pass "supersedes: the defect refusal names the file" || fail "supersedes: the defect refusal names no file: $(cat "$WORK/s.err")"
 sspec s10 '["jn301"]' 303; srefused "a qid whose NO-GO carries no cause is refused" s10
+
+krec ja301 judge "$HEAD40" 304 "nogo-cause: authority" >/dev/null
+JAF="$SROOT/$SSCOPE/verdicts/ja301/judge.md"
+# shellcheck disable=SC2016  # the inner shell expands its own arguments
+JASHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$JAF")"
+aspec() {
+    sspec "$1" "$2" "${3:-304}"
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["ruling"]=json.loads(sys.argv[2]); json.dump(d,open(sys.argv[1],"w"))' "$WORK/$1.json" "$4"
+}
+aspec a1 '["ja301"]' 304 1797; srun a1
+p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"])' 2>/dev/null)"
+[ "$s_rc" = 0 ] && pass "authority: a named authority NO-GO with a ruling dispatches" || fail "authority: rc=$s_rc: $(cat "$WORK/s.err")"
+has "authority: the write line pins the record and cites the ruling" "$p" "--supersedes ja301/judge:$JASHA --ruling 1797\`"
+sspec a2 '["ja301"]' 304; srefused "an authority NO-GO with no ruling in the spec is refused" a2
+arefused() {
+    srun "$2"
+    if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q -- "$3" "$WORK/s.err"; then pass "authority: $1"; else fail "authority: $1 rc=$s_rc: $(cat "$WORK/s.err")"; fi
+}
+aspec a3 '["jk301"]' 301 1797; arefused "a ruling beside a ci NO-GO is refused" a3 "no ruling to cite"
+aspec a4 '["ja301"]' 304 0; arefused "a ruling that is not a positive whole number is refused" a4 "ruling must be a decision id"
+aspec a5 '["ja301"]' 304 '"1797"'; arefused "a ruling given as text is refused" a5 "ruling must be a decision id"
 
 vrec() {
     local d="$SROOT/$SSCOPE/verdicts/$2"
@@ -679,6 +713,54 @@ fi
 vrec NO-GO jx301 judge "$HEAD40" 301
 sspec s11 '["jk301"]'; srun s11
 if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q 'jx301' "$WORK/s.err"; then pass "supersedes: a NO-GO of a qid the spec does not name still refuses the same head"; else fail "supersedes s11 rc=$s_rc: $(cat "$WORK/s.err")"; fi
+
+GSCOPE="$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$(cd "$HERE/../../.." && pwd)")"
+GPEND="$HANDOVER_DIR/$GSCOPE/judge-pending"; GMARK="$GPEND/2599.$HEAD40.j2599a"
+mutate nohead 'del d["pr"]; del d["head"]; d["completion"] = "Rule GO or NO-GO."'
+rm -rf "$GPEND"; dj spec
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+gat="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-at: //p')"; gep="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-epoch: //p')"
+gconv="$(python3 -I -c 'import sys,time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(sys.argv[1]))))' "${gep:-x}" 2>/dev/null)"
+if [ "$dj_rc" = 0 ] && [ "$(printf '%s\n' "$gm" | sed -n '1p;2p;3p;6p')" = "qid: j2599a
+pr: 2599
+head: $HEAD40
+spec: $WORK/spec.json" ] && [ -n "$gat" ] && [ "$gat" = "$gconv" ] && [ "$(ls -A "$GPEND")" = "2599.$HEAD40.j2599a" ]; then
+    pass "marker G1: a dispatch with pr and head writes the six-line marker, both stamps one second, no temp file left"
+else fail "marker G1 rc=$dj_rc at=$gat epoch=$gep ls=$(ls -A "$GPEND" 2>&1): $gm"; fi
+has "marker G1: stderr names the marker it wrote" "$(cat "$WORK/dj.err")" "pending marker $GMARK written"
+mutate zpr 'd["pr"] = "02599"'
+rm -rf "$GPEND"; dj zpr
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+if [ "$dj_rc" = 0 ] && printf '%s\n' "$gm" | grep -qx 'pr: 2599'; then pass "marker G1: a zero-prefixed pr is marked under its canonical number, name and body"
+else fail "marker G1 zero-prefixed pr rc=$dj_rc: $gm $(ls -A "$GPEND" 2>&1)"; fi
+rm -rf "$GPEND"; djnp spec
+[ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: --no-persist writes no marker" || fail "marker G2 no-persist rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
+dj nohead
+[ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: a spec with no head writes no marker" || fail "marker G2 no head rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
+mkdir -p "$GPEND"; printf 'qid: j2599a\npr: 2599\nhead: %s\ndispatched-at: 2000-01-01T00:00:00Z\ndispatched-epoch: 946684800\nspec: %s\n' "$HEAD40" "$WORK/spec.json" > "$GMARK"
+dj spec
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+gat="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-at: //p')"
+if [ "$dj_rc" = 0 ] && [[ $gat =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ "$gat" != 2000-01-01T00:00:00Z ]; then
+    pass "marker G3: a rerun replaces the old dispatched-at"
+else fail "marker G3 rc=$dj_rc: $gm"; fi
+for g4 in "HANDOVER_DIR=$WORK/no-such-root" "USER_SLUG=bad/slug"; do
+    dj_out="$(env "$g4" HOME="$WORK/g4home" python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
+    if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'never hand-build the judge call' "$WORK/dj.err"; then pass "marker G4: $g4 refuses a dispatch that must mark (rc 1, nothing on stdout)"
+    else fail "marker G4 $g4 rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+done
+dj_out="$(env HANDOVER_DIR="$WORK/no-such-root" HOME="$WORK/g4home" python3 "$SUT" "$WORK/nohead.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
+[ "$dj_rc" = 0 ] && [ "$(jf subagent_type)" = judge-ro ] && pass "marker G5: a spec with no head still dispatches with no scope" || fail "marker G5 rc=$dj_rc: $(cat "$WORK/dj.err")"
+rm -rf "$GPEND"; mkdir -p "$WORK/g6real"; ln -s "$WORK/g6real" "$GPEND"; dj spec
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && [ -z "$(ls -A "$WORK/g6real")" ]; then pass "marker G6: a symlinked judge-pending/ refuses (rc 1, nothing on stdout)"
+else fail "marker G6 rc=$dj_rc out=$dj_out: $(cat "$WORK/dj.err")"; fi
+rm -f "$GPEND"
+python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --bucket "$WORK/g7bucket" --date 2026-10-13 --handover-root "$WORK/handovers" \
+    --scratch-root "$WORK/g7verdicts" >/dev/null 2>"$WORK/g7.err"; rc=$?
+if [ "$rc" = 0 ] && ls "$WORK"/g7bucket/*-RESUME.md >/dev/null 2>&1 && [ ! -e "$GPEND" ]; then pass "marker G7: a headed run with pr and head writes its RESUME brief and no marker"
+else fail "marker G7 rc=$rc: $(cat "$WORK/g7.err")"; fi
+dj_out="$(python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json --letter abc 2>"$WORK/dj.err")"; dj_rc=$?
+[ "$dj_rc" = 1 ] && [ ! -e "$GPEND" ] && pass "marker G8: a dispatch refused after validate() writes no marker" || fail "marker G8 rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"

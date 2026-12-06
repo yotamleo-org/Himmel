@@ -40,8 +40,6 @@ const forge = detectForge(cwd, process.env);
 let owner;
 let name;
 if (forge === 'bitbucket') {
-  // bitbucket: `<bitbucketCli> repo view` → JSON {workspace, repo_slug, …}.
-  // Project to the SAME owner/name shape the github path emits + caches.
   const { stdout, stderr, exitCode } = await spawnForge(bitbucketCli(process.env), [
     'repo',
     'view',

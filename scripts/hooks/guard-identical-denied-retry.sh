@@ -40,6 +40,7 @@
 # bash 3.2-compatible (no mapfile, no associative arrays).
 set -uo pipefail
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-identical-denied-retry.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat 2>/dev/null) || exit 0 # swallow-ok: fail-open hook, an unreadable payload allows
@@ -87,10 +88,6 @@ case "$count" in
 esac
 [ "$count" -ge 2 ] || exit 0
 
-# The operator approved exactly these bytes once (afk-sudo grant); root wrote a
-# marker named by their sha256 in a root-owned directory. The repeat is then the sanctioned
-# retry, so leave it to approval-grant-check.sh, which asks root to spend the grant.
-# AFK_GRANT_DIR is the test seam.
 marks="${AFK_GRANT_DIR:-/var/lib/himmel/afk-grants}"
 if [ -d "$marks" ] && command -v sha256sum >/dev/null 2>&1; then
     sha=$(printf '%s' "$cmd" | sha256sum 2>/dev/null) || sha=''  # swallow-ok: no hash means no exemption

@@ -335,10 +335,12 @@ function coreKeys(verb: string, keys: string[]): string[] {
   return [...new Set(keys)].sort();
 }
 
-export function coreBypass(ctx: Ctx, o: { keys: string[]; decision: string; verbatim: string }): OperatorRow {
+export function coreBypass(ctx: Ctx, o: { keys: string[]; decision: string; verbatim: string; waiveSpec?: boolean }): OperatorRow {
   operatorFence(ctx);
   const keys = coreKeys('core-bypass', o.keys);
-  return locked(ctx, (l) => appendOperator(ctx, l.k, { kind: 'core-bypass', decision: o.decision, keys, verbatim: o.verbatim }));
+  return locked(ctx, (l) => appendOperator(ctx, l.k, {
+    kind: 'core-bypass', decision: o.decision, keys, verbatim: o.verbatim, ...(o.waiveSpec ? { waiveSpec: true as const } : {}),
+  }));
 }
 
 export function coreSnapshot(ctx: Ctx, o: { keys: string[] }): OperatorRow {

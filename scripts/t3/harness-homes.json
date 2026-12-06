@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "harnesses": [
+    {
+      "id": "claude",
+      "home": "~/.claude",
+      "rulesHome": "~/.claude",
+      "skills": [
+        {
+          "link": "~/.claude/skills",
+          "target": "~/.claude/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": ".claude/commands",
+          "target": ".claude/commands"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.claude.json"
+        },
+        {
+          "path": "<plugin>/.mcp.json"
+        }
+      ]
+    },
+    {
+      "id": "codex",
+      "home": "~/.codex",
+      "rulesHome": "~/.codex",
+      "skills": [
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": "~/.codex/skills",
+          "target": "~/.codex/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.codex/config.toml"
+        }
+      ]
+    },
+    {
+      "id": "grok-build",
+      "home": "~/.cursor",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.cursor",
+          "target": "~/.cursor"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.cursor/mcp.json"
+        }
+      ]
+    },
+    {
+      "id": "grok",
+      "home": "~/.grok",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": "~/.grok/bundled/skills",
+          "target": "~/.grok/bundled/skills"
+        },
+        {
+          "link": "~/.grok/managed-skills",
+          "target": "~/.grok/managed-skills"
+        }
+      ],
+      "mcp": []
+    },
+    {
+      "id": "antigravity",
+      "home": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>",
+      "rulesHome": "~/.gemini",
+      "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills",
+          "target": "~/.gemini/config/skills"
+        },
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/antigravity-cli/skills",
+          "target": "~/.gemini/antigravity-cli/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/mcp_config.json"
+        }
+      ]
+    }
+  ]
+}

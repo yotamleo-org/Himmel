@@ -36,10 +36,6 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 API_BASE="https://openrouter.ai/api/v1"
 UPTIME_MIN="${OPENROUTER_UPTIME_MIN:-90}"
-# Validate once at startup: a bad value would otherwise crash jq --argjson
-# mid-loop, silently skipping the remaining pin health checks (false-healthy).
-# Must be a valid JSON number for --argjson: digits with at most one INNER dot
-# (".5", "5.", "." are invalid JSON and would still crash jq).
 case "$UPTIME_MIN" in
   ''|*[!0-9.]*|*.*.*|.*|*.) echo "free-watch: OPENROUTER_UPTIME_MIN must be numeric, got '$UPTIME_MIN'" >&2; exit 1 ;;
 esac
@@ -47,8 +43,6 @@ esac
 CATALOG_FILE="" ENDPOINTS_DIR="" STATE_DIR="${HOME}/.himmel" REGISTRY="" NO_PROBE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    # Value-taking flags check $# first: with set -u a bare "$2" on a missing
-    # value would crash unbound instead of printing the friendly error.
     --catalog-file|--endpoints-dir|--state-dir|--registry)
       [ $# -ge 2 ] || { echo "free-watch: $1 requires a value" >&2; exit 1; }
       case "$1" in
@@ -65,10 +59,6 @@ done
 
 command -v jq >/dev/null 2>&1 || { echo "free-watch: jq is required" >&2; exit 1; }
 
-# Registry resolution mirrors critic-panel.sh in full:
-# --registry flag > CRITICS_JSON env > overlay critics.local.json > shipped.
-# Without the env tier the watcher could report health for a different
-# registry than the one the panel actually runs.
 if [ -z "$REGISTRY" ]; then
   if [ -n "${CRITICS_JSON:-}" ]; then
     REGISTRY="$CRITICS_JSON"
@@ -85,7 +75,6 @@ fi
 TMP_DIR="$(tmpdir)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-# ---- 1. catalog ------------------------------------------------------------
 CATALOG="$TMP_DIR/catalog.json"
 if [ -n "$CATALOG_FILE" ]; then
   cp "$CATALOG_FILE" "$CATALOG" \
@@ -94,24 +83,13 @@ else
   curl -sf --max-time 30 "$API_BASE/models" -o "$CATALOG" \
     || { echo "free-watch: catalog fetch failed" >&2; exit 1; }
 fi
-# ':free'-only subset, sorted by id. This filter is the free-only policy guard:
-# nothing outside it is ever diffed or suggested (a non-':free' registry pin is
-# separately FLAGGED as a policy violation below, not filtered silently).
 FREE="$TMP_DIR/free.json"
 jq '[.data[] | select(.id | endswith(":free"))
      | {id, name, context_length}] | sort_by(.id)' "$CATALOG" > "$FREE" \
   || { echo "free-watch: catalog JSON unreadable" >&2; exit 1; }
-# NB: Windows jq emits CRLF; every text-producing jq below strips \r.
 FREE_COUNT="$(jq 'length' "$FREE" | tr -d '\r')"
 echo "free-watch: catalog has $FREE_COUNT ':free' models"
 
-# ---- 2. pinned models from the registry -------------------------------------
-# Parsed BEFORE the snapshot is replaced so a malformed registry aborts the run
-# without losing the previous snapshot (the churn diff survives a retry).
-# Mirrors critic-panel.sh fallback semantics: "fallback_models" array OR legacy
-# "fallback_model" string, on EVERY row - a non-OpenRouter primary can carry an
-# OpenRouter fallback (the quota-exhaustion path). OpenRouter ids
-# are the author/slug form; on non-openrouter rows only those count.
 jq -r '.panel[] as $r
        | [$r.model, ($r.fallback_models[]?), ($r.fallback_model // empty)]
        | map(select(type == "string"))
@@ -120,12 +98,8 @@ jq -r '.panel[] as $r
   | tr -d '\r' | sort -u > "$TMP_DIR/pins" \
   || { echo "free-watch: registry unreadable: $REGISTRY" >&2; exit 1; }
 
-# ---- 3. snapshot diff --------------------------------------------------------
 mkdir -p "$STATE_DIR"
 SNAP="$STATE_DIR/openrouter-free-catalog.json"
-# A corrupt previous snapshot (killed prior run, manual edit) degrades to a
-# first run instead of aborting - it would otherwise wedge EVERY later run
-# until a human deletes the state file.
 if [ -f "$SNAP" ] && ! jq -e 'type == "array"' "$SNAP" >/dev/null 2>&1; then
   echo "free-watch: previous snapshot unreadable ($SNAP) - treating as first run" >&2
   rm -f "$SNAP"
@@ -133,7 +107,6 @@ fi
 if [ -f "$SNAP" ]; then
   jq -r '.[].id' "$SNAP" | tr -d '\r' > "$TMP_DIR/old.ids"
   jq -r '.[].id' "$FREE" | tr -d '\r' > "$TMP_DIR/new.ids"
-  # LC_ALL=C: comm must collate the way jq's sort_by(.id) sorted (codepoint).
   LC_ALL=C comm -13 "$TMP_DIR/old.ids" "$TMP_DIR/new.ids" > "$TMP_DIR/added"
   LC_ALL=C comm -23 "$TMP_DIR/old.ids" "$TMP_DIR/new.ids" > "$TMP_DIR/removed"
   while IFS= read -r id; do
@@ -145,16 +118,11 @@ if [ -f "$SNAP" ]; then
 else
   echo "free-watch: first run - snapshot created, no diff"
 fi
-# Atomic replace: an interrupted copy must not corrupt the previous snapshot.
-# The explicit guard matters: a failing non-final command in an && list is
-# exempt from set -e, so an unguarded cp failure would report success ("done")
-# while the snapshot silently never updates.
 if ! cp "$FREE" "$SNAP.tmp" || ! mv -f "$SNAP.tmp" "$SNAP"; then
   echo "free-watch: snapshot write failed ($SNAP)" >&2; exit 1
 fi
 
-# ---- 4. pinned-model checks --------------------------------------------------
-probe_endpoints() { # $1 = model id; prints endpoints JSON to stdout, or fails
+probe_endpoints() {
   if [ -n "$ENDPOINTS_DIR" ]; then
     local fixture
     fixture="$ENDPOINTS_DIR/$(echo "$1" | tr '/:' '__').json"
@@ -180,8 +148,6 @@ while IFS= read -r pin; do
     echo "FLAG probe-failed: $pin (endpoints API unreachable or unreadable)"
     continue
   fi
-  # status < 0 means OpenRouter deranked/disabled the endpoint; uptime_last_30m
-  # is null for some free providers (observed live 2026-07-10) - null is OK.
   if ! jq -e '.data.endpoints | length > 0' "$EP" >/dev/null; then
     echo "FLAG no-endpoints: $pin (zero live endpoints)"
     continue
@@ -192,7 +158,6 @@ while IFS= read -r pin; do
     if [ "$neg" -eq "$tot" ]; then
       echo "FLAG deranked-pin: $pin (all $tot endpoint(s) status < 0)"
     else
-      # Partial derank = lost provider redundancy; surface before it worsens.
       echo "FLAG deranked-pin-partial: $pin ($neg of $tot endpoint(s) status < 0)"
     fi
   fi
@@ -203,10 +168,6 @@ while IFS= read -r pin; do
   fi
 done < "$TMP_DIR/pins"
 
-# ---- 5. better-candidate suggestions ----------------------------------------
-# Code-capable heuristic: id or name mentions code/coder. A candidate beats the
-# pins when its context_length exceeds every pinned model's. Suggestions only -
-# the operator edits critics.local.json (qwenor row) manually.
 PINS_JSON="$(jq -R -s 'split("\n") | map(select(length > 0))' "$TMP_DIR/pins" | tr -d '\r')"
 MAX_PIN_CTX="$(jq -r --argjson pins "$PINS_JSON" \
   '[.[] | select(.id as $i | $pins | index($i)) | .context_length] | max // 0' "$FREE" | tr -d '\r')"

@@ -9,10 +9,7 @@ import stat
 import sys
 import time
 
-# A file's stamp is only trusted once the file was this much older than the moment it was read: a rewrite
-# that keeps the stamp can only happen inside the timestamp's resolution (a second on the coarsest disks).
 RACY_NS = 2_000_000_000
-# A refused cleanup is offered again after the retry window times the step for its count of refusals in a row.
 STEPS = (1, 2, 6, 24, 60)
 MARK = re.compile(r'^- (?:\d{1,2}:\d{2} )?(?:\*\*)?(READY|WRAPPED|MERGED)(?:[^A-Za-z]|$)')
 _CRC = []
@@ -77,7 +74,6 @@ def summarize(lines, raws):
 
 
 def sums_needed(marks, ready):
-    # every READY (a replacement is judged by the newest, a refused one is paced by its own bullet) and the newest cleanup bullet
     return [n for n, _ in ready] + [n for n, marker in marks if marker != 'READY'][-1:]
 
 
@@ -171,7 +167,6 @@ def candidates(fleet, inbox, last):
             summary = cached
         else:
             try:
-                # a document already known unread gets a short look, so one blocked file costs a pass little
                 lines, raws = read_lines(doc, min(bound, 0.5) if observed.get(label, {}).get('unread') else bound)
             except OSError as exc:
                 print(f'pending-events: worker={label} doc={doc}: {exc}', file=sys.stderr)
@@ -187,12 +182,8 @@ def candidates(fleet, inbox, last):
         matches, ready_events = summary['marks'], summary['ready']
         previous = observed.get(label, {})
         if label in cursors and 'ready' not in previous and cursors[label] > summary['n']:
-            # No snapshot and a cursor past the end: this is not the document the cursor
-            # counted, so meet the worker as new instead of calling its READY handled.
             del cursors[label]
         cursor = cursors.get(label, 0)
-        # Track the READY prefix already handled, independent of prose/line
-        # shifts and atomic editors. Older snapshots migrate without replay.
         old_events = previous.get('ready', ready_events)
         handled_ready = [digest for n, digest in old_events if n <= cursor]
         last_handled = next((n for n, digest in reversed(ready_events)
@@ -200,20 +191,13 @@ def candidates(fleet, inbox, last):
         replaced = bool(handled_ready) and last_handled is None
         first = label not in cursors or replaced
         if label in cursors and not replaced:
-            # An empty sample cannot erase a legacy cursor before its first
-            # usable snapshot. Prose and older READY edits do not move identity.
             if cursor and not old_events and not ready_events:
                 current[label] = previous
                 continue
             cursor = last_handled or 0
             cursors[label] = cursor
-        # A sample that does not match the acknowledged snapshot is only a proposal: it never
-        # replaces that snapshot here, whatever bullet the sample ends on.
         current[label] = dict(previous, unread=False) if replaced else dict(ready=ready_events)
         cleanup = [(n, marker) for n, marker in matches if marker != 'READY']
-        # A WRAPPED/MERGED bullet is the worker's live cleanup only while no READY follows it
-        # (the newest marker, as tick.sh reads tails= and acts=). A later READY is the event;
-        # a READY before the newest cleanup bullet is moot: its PR is already done.
         floor = cleanup[-1][0] if cleanup else 0
         if cleanup and matches[-1][0] == floor:
             n, marker = cleanup[-1]
@@ -223,8 +207,6 @@ def candidates(fleet, inbox, last):
                 keys[label] = digest
             continue
         if replaced:
-            # A truncate/write sample is only a proposal. Keep the last
-            # acknowledged snapshot/cursor until a stable candidate relays.
             current[label] = dict(previous, unread=False, replacement=ready_events)
             if previous.get('replacement') != ready_events:
                 current[label]['replacement_known'] = bool(
@@ -253,13 +235,10 @@ def candidates(fleet, inbox, last):
     for label, summary in summaries.items():
         current[label]['read'] = summary
     write_if_changed(observed_path, json.dumps(current))
-    # A label that left the manifest keeps no cursor: if it returns with another document,
-    # its READY is met as new rather than judged against a cursor that counted something else.
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
     for label, marker, n in events[pivot:] + events[:pivot]:
         output = Path(inbox + '.wait.le-' + label)
-        # held only while the refusal is younger than the hold: a record dated in the future (a clock stepped back) is no proof of that
         if output.exists() and 0 <= time.time() - output.stat().st_mtime < retry_after(inbox, label, keys[label]):
             if refused(output.read_text()):
                 continue

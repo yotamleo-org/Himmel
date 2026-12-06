@@ -84,7 +84,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high (`guard-agent-model.sh` denies it on a judge agent).
+  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,
@@ -165,9 +165,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   read.
   **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
   with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
-  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci` or
-  `--cause outside-code`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
-  generator refuses the key. The generator pins each named record by its sha256 in the judge's
+  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci`,
+  `--cause outside-code` or `--cause authority`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  generator refuses the key. For an `authority` NO-GO (its only blocker was a ruling the operator has since given), the
+  spec also carries `ruling`: the decision id, as a whole number, of a row `rulings-in-force.jsonl` holds; the generator
+  renders it as `--ruling <id>` and the GO's evidence says why that ruling settles the blocker. A `ruling` with no
+  authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
@@ -190,8 +193,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
   that passes `scripts/guardrails/agent-model-policy.json` and is rendered as the
   `ESCALATION:` line, Haiku is refused, and any other id is refused rather than guessed.
-  Dispatch mode writes nothing (no bucket document, queue lock or RESUME file), so a rerun for
-  the same qid is safe. The prompt carries a fresh RETASK nonce with the direct-parent rule and
+  Dispatch mode writes no bucket document, queue lock or RESUME file, so a rerun for the same
+  qid is safe; for a spec with `pr` and `head` (and without `--no-persist`) it writes one file,
+  the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
+  prints the object, and a rerun re-marks the head, which holds it until the rerun's own
+  verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
+  holds the automatic GO at its head (`ESCALATE auto-go 5 judge-pending`); its verdict at that
+  head clears it, and one still open at 60 min is `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes

@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -19,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  lintDescriptions,
   lintPositionalArgs,
   makeEntry,
   readSkillFrontmatter,
@@ -175,7 +178,6 @@ test('an entry that throws EACCES/EPERM is skipped, not fatal to the scan, and i
       try {
         chmodSync(unreadablePath, 0o600);
       } catch {
-        // best-effort restore; removal below must still happen either way
       }
     }
     rmSync(permRoot, { recursive: true, force: true });
@@ -218,10 +220,6 @@ test('an entry that throws EACCES/EPERM is skipped, not fatal to the scan, and i
 });
 
 test('a denied containing directory fails the stat itself, and is skipped and surfaced too', (t) => {
-  // chmod 000 on the FILE (see the test above) denies read but leaves stat
-  // working - it never exercises statThroughLink. Denying the containing
-  // DIRECTORY's search/execute bit is what makes statSync(skillMd) itself
-  // throw, which is the code path scanSkillDirectory calls BEFORE makeEntry.
   const permRoot = makeTmpDir('skill-cost-perm-dir-');
   let unreadableDir;
   t.after(() => {
@@ -229,7 +227,6 @@ test('a denied containing directory fails the stat itself, and is skipped and su
       try {
         chmodSync(unreadableDir, 0o700);
       } catch {
-        // best-effort restore; removal below must still happen either way
       }
     }
     rmSync(permRoot, { recursive: true, force: true });
@@ -317,19 +314,6 @@ test('a self-referential (cyclic) symlink throws ELOOP and is skipped and surfac
 });
 
 test('makeEntry surfaces ENOENT unconditionally, unlike directoryEntries/statThroughLink', (t) => {
-  // Reproduces "disappeared between discovery and read" (concurrent plugin
-  // install/skill update): readdirSync + statThroughLink already proved the
-  // path existed, then it vanished before readFileSync. There is no
-  // deterministic, non-racy way to interleave a deletion mid-way through the
-  // full scanSkillCosts() call chain: everything on that path uses the sync
-  // fs API with no yield point to inject at, and node:test's mock.method
-  // cannot intercept it either - `fs`'s builtin exports are non-configurable
-  // (verified: mock.method(fsNamespace, 'statSync', ...) throws
-  // "TypeError: Cannot redefine property: statSync" in this Node version).
-  // So this asserts the behaviour at the makeEntry level directly, per the
-  // sanctioned fallback: create the file, delete it, then call makeEntry on
-  // the now-gone path - a real ENOENT from a real readFileSync, just without
-  // pretending the deletion happened concurrently with the scan.
   const permRoot = makeTmpDir('skill-cost-perm-vanish-');
   t.after(() => rmSync(permRoot, { recursive: true, force: true }));
   const skillMd = join(permRoot, 'vanishing', 'SKILL.md');
@@ -346,10 +330,6 @@ test('makeEntry surfaces ENOENT unconditionally, unlike directoryEntries/statThr
   assert.equal(skipped[0].code, 'ENOENT');
   assert.equal(skipped[0].scope, 'project-skills');
 
-  // The exit-3 gate in runCli is `if (skipped.length > 0) process.exitCode = 3`
-  // - generic over which call site populated `skipped` (already proven at the
-  // CLI/process level by the ELOOP test above). This confirms the disappeared-
-  // entry case produces the identical {path, code, scope} shape that feeds it.
   const summary = summarizeSkillCosts([], skipped);
   assert.equal(summary.total.skipped, 1);
   assert.equal(summary.scopes.find((scope) => scope.scope === 'project-skills').skipped, 1);
@@ -382,7 +362,7 @@ test('--max-desc refuses an over-cap description and names the file and length',
 
   const refused = run(['--max-desc', '120', withinCap, overCap]);
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(refused.stderr, /SKILL\.md: description is 1600 chars \(cap 250\)/);
   assert.ok(!refused.stderr.includes('flat-command'), 'a within-cap file must not be reported');
 
   assert.equal(run(['--max-desc', '120']).status, 2, 'lint mode needs at least one path');
@@ -404,16 +384,12 @@ test('vendoredRoot does not search above the repo root (CR finding, PR #777)', (
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: CWD });
   const result = run(['--max-desc', '120', stray]);
   assert.equal(result.status, 1, 'a VENDORED.md above the repo root must not exempt an over-cap file');
-  assert.match(result.stderr, /stray\/SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(result.stderr, /stray\/SKILL\.md: description is 1600 chars \(cap 250\)/);
 
   rmSync(join(ROOT, 'VENDORED.md'));
   rmSync(join(CWD, 'stray'), { recursive: true });
 });
 
-// The plugin-root VENDORED.md exempted every
-// file under it, including the himmel-authored skills the SAME file declares as
-// `local=`. Live shape: lean-skills/VENDORED.md says `local=skills/context7-mcp`
-// and that skill's 265-char description sailed past the 120-char cap.
 test('a `local=` entry in VENDORED.md is NOT exempted by its own marker (CR round 1, PR #777)', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
   const tree = join(CWD, 'vendored-tree');
@@ -432,7 +408,7 @@ test('a `local=` entry in VENDORED.md is NOT exempted by its own marker (CR roun
 
   const caught = run(['--max-desc', '120', mine]);
   assert.equal(caught.status, 1, 'a local= file must be linted, not laundered by the tree marker');
-  assert.match(caught.stderr, /mine\/SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(caught.stderr, /mine\/SKILL\.md: description is 1600 chars \(cap 250\)/);
 
   rmSync(tree, { recursive: true });
 });
@@ -475,13 +451,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     'Talking about $3 in prose, outside any fence, is fine.',
   ].join('\n'));
 
-  // A command with NO argument-hint/$ARGUMENTS
-  // is exactly as vulnerable as one that declares them — pr-check.md itself is
-  // the proof, and the panel additionally found a live case in a vendored
-  // plugin (marketplace/plugins/claude-hud/commands/setup.md, excluded from
-  // the real gates because it's byte-pinned). The lint no longer
-  // gates on argument-hint at all, so this file is refused just like the one
-  // above, and callers exclude what they must not touch.
   const noArgHint = join(dir, 'no-arg-hint.md');
   write(noArgHint, [
     '---',
@@ -493,7 +462,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '```',
   ].join('\n'));
 
-  // ~~~ fences: the fence detector must not be backtick-only.
   const tildeFence = join(dir, 'tilde-fence.md');
   write(tildeFence, [
     '---',
@@ -505,9 +473,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '~~~',
   ].join('\n'));
 
-  // Nested fence lengths: a ``` example nested inside an
-  // outer ```` fence must not falsely close the outer fence, and the
-  // genuinely-closing final ```` must end it — the $4 inside stays reachable.
   const nestedFence = join(dir, 'nested-fence.md');
   write(nestedFence, [
     '---',
@@ -522,9 +487,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '````',
   ].join('\n'));
 
-  // \$N backslash-escaping: Claude Code's own substitution
-  // regex skips it, but it is not valid awk syntax inside a single-quoted
-  // program either way, so the lint refuses it exactly like the bare form.
   const escapedDigit = join(dir, 'escaped-digit.md');
   write(escapedDigit, [
     '---',
@@ -536,10 +498,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '```',
   ].join('\n'));
 
-  // Closing fence with trailing content: a same-length,
-  // same-char marker line followed by other text (a literal "```output"
-  // shown as an example) must NOT close the real fence — only a marker
-  // line followed by nothing but whitespace may close it.
   const trailingContentFence = join(dir, 'trailing-content-fence.md');
   write(trailingContentFence, [
     '---',
@@ -552,10 +510,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '```',
   ].join('\n'));
 
-  // Over-indented close: a fence-looking line indented
-  // MORE than the opener is CommonMark content, not a close — treating it as
-  // a close would end tracking early and let the real $8 after it evade the
-  // lint (a false negative).
   const overIndentedClose = join(dir, 'over-indented-close.md');
   write(overIndentedClose, [
     '---',
@@ -568,9 +522,6 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
     '```',
   ].join('\n'));
 
-  // Deeply-indented open+close PAIR at the SAME indent (positive control,
-  // positive control): this corpus's real numbered-list fences look exactly
-  // like this and must still be recognized end to end.
   const deepIndentPair = join(dir, 'deep-indent-pair.md');
   write(deepIndentPair, [
     '---',
@@ -645,10 +596,6 @@ test('CLI table, estimate, and JSON modes label the measurement uncapped', () =>
 });
 
 test('CLI exits 3 (not 0, not 2) when a path is skipped, in all three modes', (t) => {
-  // Drives the skip via a self-referential junction (ELOOP), not chmod:
-  // chmod 000 does not deny access for the owning process on this platform
-  // (see the tests above), but a self-referential junction reliably raises
-  // ELOOP here, so this regression actually executes instead of skipping.
   const permRoot = makeTmpDir('skill-cost-perm-cli-');
   t.after(() => rmSync(permRoot, { recursive: true, force: true }));
   const permCwd = join(permRoot, 'repo');
@@ -714,8 +661,6 @@ test('plugin walk tells apart two directories whose inodes collapse to one Numbe
     [join(configDir, 'plugins', 'b'), 2n ** 53n + 1n],
   ]);
   const realStat = fs.statSync;
-  // Honour {bigint: true} as a real stat does: exact BigInt inodes there, and
-  // the lossy Number otherwise, which collapses 2**53 and 2**53+1 to one value.
   fs.statSync = (path, options) => {
     const ino = inodes.get(path);
     const stat = realStat(path, options);
@@ -793,4 +738,105 @@ test('S2: an entry without the field counts in both, in the scope, the total and
   const estimate = run(['--estimate']);
   assert.equal(estimate.status, 0, estimate.stderr);
   assert.match(estimate.stdout, new RegExp(`listed: ${summary.total.listedChars} chars`));
+});
+
+function whenFixture(t) {
+  const repo = join(makeTmpDir('skill-cost-when-'), 'repo');
+  t.after(() => rmSync(dirname(repo), { recursive: true, force: true }));
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
+  const add = (rel, frontmatter) => {
+    write(join(repo, rel), skill(frontmatter));
+    return join(repo, rel);
+  };
+  const lint = (...files) => spawnSync(process.execPath, [cli, '--max-desc', '120', ...files], { encoding: 'utf8', cwd: repo });
+  return { repo, add, lint };
+}
+
+const TAGGED_LONG = 'Fixture skill that renders a fixture for the suite. Use when a row needs a tagged model-invoked description that is longer than the old flat cap of 120.';
+
+test('W1: a model-invoked skill with no when clause fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/plain/SKILL.md', 'name: plain\ndescription: Fixture skill that renders a fixture.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /plain\/SKILL\.md: no when clause: add a sentence starting "Use when", "Use for" or "Use to"/);
+});
+
+test('W2: the same skill with a "Use when" sentence of 121-250 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  assert.ok(TAGGED_LONG.length > 120 && TAGGED_LONG.length <= 250, `fixture is ${TAGGED_LONG.length} chars`);
+  const result = lint(add('skills/tagged/SKILL.md', `name: tagged\ndescription: ${TAGGED_LONG}`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W3 control: a manual-only skill with no tag at 120 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/manual/SKILL.md', `name: manual\ndescription: ${'m'.repeat(120)}\ndisable-model-invocation: true`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W4 control: a manual-only skill at 121 characters fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/manual/SKILL.md', `name: manual\ndescription: ${'m'.repeat(121)}\ndisable-model-invocation: true`));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /manual\/SKILL\.md: description is 121 chars \(cap 120\)/);
+});
+
+test('W5 control: a tagged model-invoked skill at 251 characters fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const head = 'Use when a fixture needs it. ';
+  const description = head + 'x'.repeat(251 - head.length);
+  const result = lint(add('skills/long/SKILL.md', `name: long\ndescription: ${description}`));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /long\/SKILL\.md: description is 251 chars \(cap 250\)/);
+});
+
+test('W6 control: a vendored skill with no tag passes', (t) => {
+  const { repo, add, lint } = whenFixture(t);
+  write(join(repo, 'vendor', 'VENDORED.md'), 'vendored_from=someone/upstream@1.0.0 path=skills/up\n');
+  const result = lint(add('vendor/skills/up/SKILL.md', 'name: up\ndescription: Upstream text with no tag.'));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W7: a local= skill under a VENDORED.md with no tag fails', (t) => {
+  const { repo, add, lint } = whenFixture(t);
+  write(join(repo, 'vendor', 'VENDORED.md'), 'vendored_from=someone/upstream@1.0.0 path=skills/up\n\nlocal=skills/mine\n');
+  const result = lint(add('vendor/skills/mine/SKILL.md', 'name: mine\ndescription: Our own text with no tag.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /mine\/SKILL\.md: no when clause/);
+});
+
+test('W8: "Use when." alone is not a when clause', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/bare/SKILL.md', 'name: bare\ndescription: Fixture skill. Use when.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bare\/SKILL\.md: no when clause/);
+});
+
+test('W9: "Use for X. Not Y." is not a when clause', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/short/SKILL.md', 'name: short\ndescription: Use for X. Not Y.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /short\/SKILL\.md: no when clause/);
+});
+
+test('W10 control: an untagged .agents/skills mirror at 120 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('.agents/skills/mirror/SKILL.md', `name: mirror\ndescription: ${'a'.repeat(120)}`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('tree: no skill in the hook roots or plugins/himmel-{gh,jira}/skills fails the description rule', () => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const md = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : []);
+  const skills = (dir) => (existsSync(dir) ? readdirSync(dir).map((s) => join(dir, s, 'SKILL.md')).filter((f) => existsSync(f)) : []);
+  const plugins = readdirSync(join(repo, 'marketplace', 'plugins')).map((p) => join(repo, 'marketplace', 'plugins', p));
+  const files = [
+    ...md(join(repo, '.claude', 'commands')),
+    ...skills(join(repo, '.claude', 'skills')),
+    ...skills(join(repo, '.agents', 'skills')),
+    ...plugins.flatMap((p) => [...md(join(p, 'commands')), ...skills(join(p, 'skills'))]),
+    ...['himmel-gh', 'himmel-jira'].flatMap((p) => skills(join(repo, 'plugins', p, 'skills'))),
+  ];
+  const offenders = lintDescriptions(files, { manualMax: 120, modelMax: 250 });
+  assert.deepEqual(offenders.map((o) => o.file.slice(repo.length + 1)), []);
 });

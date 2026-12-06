@@ -211,7 +211,7 @@ describe('a ruled-away operator ask wakes the chief', () => {
   const decisionFile = () => {
     const dir = join(root, 'specs', 'decisions');
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), `Operator, verbatim:\n\n"${WORDS}"\n\nAnswering the ask on HIMMEL-1: stop and park.\n`);
+    writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), `Operator, verbatim:\n\n"${WORDS}"\n\nAnswering the ask on ACME-1: stop and park.\n`);
   };
 
   it('a BACKLOG ruling of a backlog-to-version request is a refused ask', async () => {
@@ -553,24 +553,24 @@ describe('a ruled-away operator ask wakes the chief', () => {
     it('seed 9953>9914 and 9932>9915: requests filed without the relation take it once, surface as conflicts, and clear only when the children are placed', async () => {
       await setup();
       mirror([
-        { key: 'K-1', fixVersions: ['v1'] }, { key: 'HIMMEL-9914', fixVersions: ['v1'] }, { key: 'HIMMEL-9915', fixVersions: ['v1'] },
-        { key: 'HIMMEL-9953', fixVersions: [] }, { key: 'HIMMEL-9932', fixVersions: [] },
+        { key: 'K-1', fixVersions: ['v1'] }, { key: 'ACME-9914', fixVersions: ['v1'] }, { key: 'ACME-9915', fixVersions: ['v1'] },
+        { key: 'ACME-9953', fixVersions: [] }, { key: 'ACME-9932', fixVersions: [] },
       ]);
       const ask = (key: string, evidence: Record<string, unknown>) => request(at(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'required remainder of the parent', evidence, from: 'console' });
-      const q53 = ask('HIMMEL-9953', {});
-      const q32 = ask('HIMMEL-9932', {});
+      const q53 = ask('ACME-9953', {});
+      const q32 = ask('ACME-9932', {});
       expect(conflictsOf()).toEqual([]);
-      expect(ask('HIMMEL-9953', { follow_up_of: 'HIMMEL-9914', remainder: true }).req).toBe(q53.req);
-      expect(ask('HIMMEL-9932', { follow_up_of: 'HIMMEL-9915', remainder: true }).req).toBe(q32.req);
-      expect(conflictsOf()).toEqual(['HIMMEL-9915>HIMMEL-9932:open', 'HIMMEL-9914>HIMMEL-9953:open']);
+      expect(ask('ACME-9953', { follow_up_of: 'ACME-9914', remainder: true }).req).toBe(q53.req);
+      expect(ask('ACME-9932', { follow_up_of: 'ACME-9915', remainder: true }).req).toBe(q32.req);
+      expect(conflictsOf()).toEqual(['ACME-9915>ACME-9932:open', 'ACME-9914>ACME-9953:open']);
       claim(at(rmEnv));
       const r = rule(at(rmEnv), { req: q53.req, outcome: 'ADMIT', op: { kind: 'add', from_v: null, to_v: 'v1' }, sector: 'Planning & tracking', ground: 'required remainder', reason: 'parent 9914 cannot close without it', supersedes: [], authority: { kind: 'rm', ref: null } });
       await apply(at(rmEnv), r.id);
       mirror([
-        { key: 'K-1', fixVersions: ['v1'] }, { key: 'HIMMEL-9914', fixVersions: ['v1'] }, { key: 'HIMMEL-9915', fixVersions: ['v1'] },
-        { key: 'HIMMEL-9953', fixVersions: ['v1'] }, { key: 'HIMMEL-9932', fixVersions: [] },
+        { key: 'K-1', fixVersions: ['v1'] }, { key: 'ACME-9914', fixVersions: ['v1'] }, { key: 'ACME-9915', fixVersions: ['v1'] },
+        { key: 'ACME-9953', fixVersions: ['v1'] }, { key: 'ACME-9932', fixVersions: [] },
       ]);
-      expect(conflictsOf()).toEqual(['HIMMEL-9915>HIMMEL-9932:claimed']);
+      expect(conflictsOf()).toEqual(['ACME-9915>ACME-9932:claimed']);
     });
 
     describe('U1: a words re-ask keeps the required-remainder relation', () => {

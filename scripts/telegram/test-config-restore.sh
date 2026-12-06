@@ -47,8 +47,6 @@ out="$(cr enroll)"; rc=$?
 [ "$rc" -ne 0 ] && has "a second enroll refuses without --force" "already-enrolled" "$out" || fail "second enroll rc=$rc" "$out"
 
 echo "== enroll QR =="
-# A stub qrencode records its argv; a pipe would encode a trailing newline that an
-# authenticator app rejects, so the URI must arrive as ONE argument with none.
 mkdir -p "$T/qrbin" "$T/pyonly"
 # shellcheck disable=SC2016 # the stub's $ expansions are meant to be literal here
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$QR_ARGV"\nfor a in "$@"; do uri="$a"; done\nprintf "%%s" "$uri" > "$QR_URI"\necho QR-DRAWN\n' > "$T/qrbin/qrencode"
@@ -60,7 +58,7 @@ out="$(PATH="$T/qrbin:$PATH" HIMMEL_CONFIG_DIR="$T/qr1" cr enroll)"; rc=$?
 [ -e "$QR_URI" ] && pass "enroll calls qrencode" || fail "qrencode was never called" "$out"
 has "enroll shows what qrencode drew" "QR-DRAWN" "$out"
 printed="$(printf '%s\n' "$out" | grep '^otpauth://')"
-uri_got="$(cat "$QR_URI" 2>/dev/null; printf x)" # the sentinel keeps a trailing newline from being stripped
+uri_got="$(cat "$QR_URI" 2>/dev/null; printf x)"
 [ -n "$printed" ] && [ "$uri_got" = "${printed}x" ] && pass "qrencode gets exactly the printed URI, no trailing newline" || fail "qrencode URI" "$(od -c "$QR_URI" 2>/dev/null | tail -3)"
 [ "$(cat "$QR_ARGV" 2>/dev/null)" = "$(printf '%s\n%s\n%s' -t ansiutf8 "$printed")" ] && pass "qrencode is called as -t ansiutf8 <URI>, one argument each" || fail "qrencode argv" "$(cat "$QR_ARGV" 2>/dev/null)"
 out="$(PATH="$T/pyonly" HIMMEL_CONFIG_DIR="$T/qr2" cr enroll)"; rc=$?
@@ -107,6 +105,19 @@ has "past the lock, six requests in the hour hit the hourly cap" "reason=rate-li
 NOW=$((T0+3700))
 out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP")"
 has "past the lock and the hour, a fresh code restores" "result=restored" "$out"
+
+echo "== a restore that would drop keys =="
+printf '{"policy":{"CR_FLOOR_FALLBACK":"planted-value-8401"},"fleet":{"cap":"planted-cap-8401"},"newer":{"note":"planted-newer-8401"}}\n' > "$CFG"
+NOW=$((T0+7400))
+out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP")"; rc=$?
+[ "$rc" -ne 0 ] && has "a key-dropping restore is refused without --yes" "result=refused-removes-keys id=$bid" "$out" || fail "drop without --yes rc=$rc" "$out"
+has "the refusal names the key it would remove" "plan config.json remove: newer.note" "$out"
+lacks "the refusal carries no value" "planted-" "$out"
+grep -q 'planted-newer-8401' "$CFG" 2>/dev/null && pass "the refused restore leaves config.json as it was" || fail "config.json was rewritten without --yes"
+NOW=$((T0+11100))
+out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP" --yes)"; rc=$?
+[ "$rc" -eq 0 ] && has "with --yes it restores" "result=restored id=$bid" "$out" || fail "drop with --yes rc=$rc" "$out"
+grep -q 'planted-value-8401' "$CFG" 2>/dev/null && ! grep -q 'planted-newer-8401' "$CFG" && pass "the newer key is gone after --yes" || fail "the newer key stayed after --yes, or config.json is unreadable"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "OK: $PASS cases passed"; exit 0; fi

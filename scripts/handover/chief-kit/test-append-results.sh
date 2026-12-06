@@ -16,6 +16,7 @@
 #      is rejected -> rc != 0, doc unchanged (word-boundary match only)
 #
 # Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,22 +27,17 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/append-results-test.XXXXXX")" || { echo "FAIL:
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 fails=0
-# bucket-gitleaks.sh scans every bullet against the vault's config: point it
-# at a temp vault holding the template's.
 mkdir -p "$tmp/vault/.git"
 cp "$HERE/../../../templates/luna-second-brain/.gitleaks.toml" "$tmp/vault/.gitleaks.toml"
 export TICK_VAULT_DIR="$tmp/vault"
-# The himmel-bus CLI a SUCCESSION acknowledgement adopts through: never the real one here.
 # shellcheck disable=SC2016  # $* and $2 expand in the stub, not here
 printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief old -> $2"\n' "$tmp" > "$tmp/bus"
 chmod +x "$tmp/bus"
 export APPEND_RESULTS_BUS="$tmp/bus"
-# The worker's own bus identity: without one, the acknowledgement adopts nothing.
 export HIMMEL_BUS_NAME=legx
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 
-# --- 1. doc whose Results section is last -------------------------------
 d1="$tmp/d1.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE fixture\n' > "$d1"
 rc=0; bash "$SCRIPT" "$d1" "READY fixture" >/dev/null 2>&1 || rc=$?
@@ -55,7 +51,6 @@ esac
 bullet_count1="$(grep -c '^- ' "$d1")"
 check "1: old bullet is still present (2 bullets total)" "$bullet_count1" 2
 
-# --- 2. doc with no trailing newline -------------------------------------
 d2="$tmp/d2.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE fixture' > "$d2"
 rc=0; bash "$SCRIPT" "$d2" "WRAPPED fixture" >/dev/null 2>&1 || rc=$?
@@ -66,12 +61,10 @@ contains "2: new bullet is its own line" "$last_line2" "WRAPPED fixture"
 bullet_count2="$(grep -c '^- ' "$d2")"
 check "2: two distinct bullets (not glued together)" "$bullet_count2" 2
 
-# --- 3. missing doc -------------------------------------------------------
 rc=0; bash "$SCRIPT" "$tmp/does-not-exist.md" "LIVE fixture" >/dev/null 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && echo "ok - 3: missing doc rc != 0" || { echo "FAIL - 3: missing doc rc == 0"; fails=$((fails+1)); }
 [ -e "$tmp/does-not-exist.md" ] && { echo "FAIL - 3: missing doc got created"; fails=$((fails+1)); } || echo "ok - 3: nothing written"
 
-# --- 4. no `## Results` heading -------------------------------------------
 d4="$tmp/d4.md"
 printf '# worker\n\nno results section here\n' > "$d4"
 before_d4="$(cat "$d4")"
@@ -80,7 +73,6 @@ rc=0; bash "$SCRIPT" "$d4" "LIVE fixture" >/dev/null 2>&1 || rc=$?
 after_d4="$(cat "$d4")"
 check "4: doc unchanged" "$after_d4" "$before_d4"
 
-# --- 5. close-wrapped-worker.sh's WRAPPED gate accepts it first try ----------
 d5="$tmp/d5.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE start\n- 09:30 FINDING q1\n- 09:35 RESOLVED ruled\n- 09:40 READY 123 abc GREEN\n' > "$d5"
 rc=0; bash "$SCRIPT" "$d5" "WRAPPED merged" >/dev/null 2>&1 || rc=$?
@@ -91,7 +83,6 @@ check "5: append succeeds rc 0" "$rc" 0
 marker="$(worker_tail_status "$d5")"
 check "5: worker_tail_status reads WRAPPED first try" "$marker" "WRAPPED"
 
-# --- 6. `## Results-old` is a prefix match, not the heading ---
 d6="$tmp/d6.md"
 printf '# worker\n\n## Results-old\n\nstale content\n' > "$d6"
 before_d6="$tmp/d6.before"
@@ -100,12 +91,14 @@ rc=0; bash "$SCRIPT" "$d6" "LIVE fixture" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 4 ] && echo "ok - 6: '## Results-old' heading rc == 4 (no-heading refusal, not a real Results heading)" || { echo "FAIL - 6: '## Results-old' heading rc == $rc, want 4"; fails=$((fails+1)); }
 cmp -s "$d6" "$before_d6" && echo "ok - 6: doc unchanged" || { echo "FAIL - 6: doc unchanged"; fails=$((fails+1)); }
 
-# --- 7. PARKED-BANK / RESUMED are vocabulary; a coined marker is refused ---
 d7="$tmp/d7.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE working\n' > "$d7"
-rc=0; bash "$SCRIPT" "$d7" "PARKED-BANK committed and pushed, waiting for RESUME" >/dev/null 2>&1 || rc=$?
-check "7: PARKED-BANK append rc 0" "$rc" 0
-check "7: worker_tail_status reads PARKED-BANK, not the earlier LIVE" "$(worker_tail_status "$d7")" "PARKED-BANK"
+printf '%s\n' '- 10:01 PARKED-BANK historical row' >> "$d7"
+check "7: the saved legacy marker is readable" "$(worker_tail_status "$d7")" "PARKED-BANK"
+rc=0; bash "$SCRIPT" "$d7" "PARKED-BANK waiting; earlier marker was PARKED-BANK" >/dev/null 2>&1 || rc=$?
+check "7: legacy input appends" "$rc" 0
+check "7: new row uses the current marker and preserves the message" \
+    "$(tail -1 "$d7" | cut -d' ' -f3-)" "PARKED-USAGE waiting; earlier marker was PARKED-BANK"
 bash "$SCRIPT" "$d7" "RESUMED bank lifted" >/dev/null 2>&1
 check "7: worker_tail_status reads RESUMED" "$(worker_tail_status "$d7")" "RESUMED"
 rc=0; bash "$SCRIPT" "$d7" "PARKED-USAGE committed and pushed, waiting for RESUME" >/dev/null 2>&1 || rc=$?
@@ -121,23 +114,17 @@ for ok in "CONSULT design :: q :: read: x" "SUCCESSION accepted: a replaces b" "
     check "7: non-status bullet '${ok%% *}' still appends" "$rc" 0
 done
 
-# bash 3.2 (macOS) matches a [A-Z] range by locale collation, so it takes lowercase
-# letters; bash 5 defaults to ASCII ranges, so the row switches that off.
 printf 'shopt -u globasciiranges 2>/dev/null\n' > "$tmp/collate.env"
 rc=0; LC_ALL=en_US.UTF-8 BASH_ENV="$tmp/collate.env" bash "$SCRIPT" "$d7" "Released the lock" >/dev/null 2>&1 || rc=$?
 check "7: a collating locale does not read a capitalised word as a coined marker" "$rc" 0
 
-# --- 8. the refusal is worker-doc only; a chief doc takes any bullet ---
-# A worker doc carries its brief's "RETASK token" line; a chief doc (name ends
-# -chief.md) and a doc with no worker brief accept the bullets chief-template.md
-# tells the chief to write with this script.
-d8="$tmp/HIMMEL-9-roadmap-chief.md"
+d8="$tmp/ACME-9-roadmap-chief.md"
 printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8"
 d8b="$tmp/no-worker-label.md"
 cp "$d8" "$d8b"
-d8leg="$tmp/HIMMEL-9-N1-fixture-2026-10-06.md"
+d8leg="$tmp/$KP-9-N1-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8leg"
-for ok in "MERGED #12 → abc123" "VERDICT go on 12" "OPERATOR approved" "READY-STAGE 12" "HIMMEL-9 follow-up filed" "free text bullet"; do
+for ok in "MERGED #12 → abc123" "VERDICT go on 12" "OPERATOR approved" "READY-STAGE 12" "ACME-9 follow-up filed" "free text bullet"; do
     for doc in "$d8" "$d8b"; do
         rc=0; bash "$SCRIPT" "$doc" "$ok" >/dev/null 2>&1 || rc=$?
         check "8: '${ok%% *}' on ${doc##*/} rc 0" "$rc" 0
@@ -147,14 +134,12 @@ rc=0; bash "$SCRIPT" "$d8leg" "SHIPPED the thing" >/dev/null 2>&1 || rc=$?
 check "8: a worker doc still refuses a coined marker rc 6" "$rc" 6
 rc=0; bash "$SCRIPT" "$d8leg" "MERGED #12 → abc123" >/dev/null 2>&1 || rc=$?
 check "8: a worker doc refuses MERGED (not worker vocabulary) rc 6" "$rc" 6
-# A chief doc (name ends -chief.md) takes any bullet even though it quotes worker tokens.
 d8chief="$tmp/HIMMEL-nextleg-2026-10-25A-roadmap-chief.md"
 printf '# chief\n\nN1 RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8chief"
 rc=0; bash "$SCRIPT" "$d8chief" "MERGED #12 → abc123" >/dev/null 2>&1 || rc=$?
 check "8: a chief doc takes MERGED rc 0" "$rc" 0
 
-# --- 9. a short coined all-caps marker (WIP) is refused too; the real markers still append ---
-d9="$tmp/HIMMEL-9-N2-fixture-2026-10-06.md"
+d9="$tmp/$KP-9-N2-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d9"
 before_d9="$tmp/d9.before"; cp "$d9" "$before_d9"
 for coined in "WIP halfway" "OK done" "PR 12 open" "WIP"; do
@@ -169,7 +154,6 @@ done
 rc=0; bash "$SCRIPT" "$d9" "A single capital then prose" >/dev/null 2>&1 || rc=$?
 check "9: a one-letter lead is prose, appends" "$rc" 0
 
-# --- 10. a bullet gitleaks would refuse in the vault is refused before the write ---
 if command -v gitleaks >/dev/null 2>&1; then
     d10="$tmp/d10.md"
     printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10"
@@ -193,8 +177,7 @@ printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$
 rc=0; PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" >/dev/null 2>&1 || rc=$?
 check "10: an unusable gitleaks still appends rc 0" "$rc" 0
 
-# --- 11. a worker's SUCCESSION acknowledgement also adopts the new chief on the bus ---
-d11="$tmp/HIMMEL-9-N2-fixture-2026-10-21.md"
+d11="$tmp/$KP-9-N2-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-2.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d11"
 : > "$tmp/bus.log"
 rc=0; bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
@@ -227,8 +210,7 @@ bash "$SCRIPT" "$d11" "SUCCESSION accepted: CON-F-chief replaces CON-E-chief" >/
 check "11: a repeated acknowledgement still runs the adopt" "$(cat "$tmp/bus.log")" "adopt CON-F-chief"
 check "11: an unchanged chief writes no bus-adopt bullet" "$(grep -c 'bus-adopt:' "$d11")" "$before11"
 
-# --- 12. a stranded worker re-adopts its newest accepted successor at its next marker bullet ---
-d12="$tmp/HIMMEL-9-N3-fixture-2026-10-21.md"
+d12="$tmp/$KP-9-N3-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-3.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n- 10:05 SUCCESSION accepted: CON-B-chief replaces CON-A-chief\n- 10:09 SUCCESSION accepted: CON-C-chief replaces CON-B-chief\n' > "$d12"
 # shellcheck disable=SC2016  # $* and $2 expand in the stub, not here
 printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\necho "adopted: legx chief CON-A-chief -> $2"\n' "$tmp" > "$tmp/bus"
@@ -256,16 +238,13 @@ printf '#!/bin/sh\necho "$*" >> "%s/bus.log"\n' "$tmp" > "$tmp/bus"
 : > "$tmp/bus.log"
 bash "$SCRIPT" "$d12" "CONSULT design :: q :: read: x" >/dev/null 2>&1
 check "12: a non-marker bullet runs no adopt" "$(cat "$tmp/bus.log")" ""
-d12b="$tmp/HIMMEL-9-N4-fixture-2026-10-21.md"
+d12b="$tmp/$KP-9-N4-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-4.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d12b"
 bash "$SCRIPT" "$d12b" "LIVE no succession yet" >/dev/null 2>&1
 check "12: a doc with no accepted succession runs no adopt" "$(cat "$tmp/bus.log")" ""
 HIMMEL_BUS_NAME='' bash "$SCRIPT" "$d12" "LIVE unbound" >/dev/null 2>&1
 check "12: a worker with no bus identity runs no re-adopt" "$(cat "$tmp/bus.log")" ""
 
-# --- 13. adopt runs the anchor checkout's bus, not the worker worktree's own (possibly stale) copy ---
-# A worker cut before the stamp fix carries a bus whose adopt cannot honour a stamp; the
-# anchor's is current main's. The default resolution prefers the anchor and says which ran.
 anc13="$tmp/anchor13"
 mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
 for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
@@ -281,33 +260,32 @@ wt13="$tmp/wt13"
 git13 worktree add -q "$wt13" -b leg13
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "bus: old chief CON-A-chief is not gone and sent no relay naming $2" >&2\nexit 1\n' > "$wt13/marketplace/plugins/himmel-bus/bin/bus"
-d13="$tmp/HIMMEL-9-N5-fixture-2026-10-21.md"
+d13="$tmp/$KP-9-N5-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-5.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13"
 rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: the acknowledgement appends rc 0" "$rc" 0
 check "13: a stale worktree bus adopts through the anchor's" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief CON-A-chief → CON-B-chief \[via anchor\]$' "$d13")" 1
 rm -f "$anc13/marketplace/plugins/himmel-bus/bin/bus"
-d13b="$tmp/HIMMEL-9-N6-fixture-2026-10-21.md"
+d13b="$tmp/$KP-9-N6-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-6.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13b"
 rc=0; env -u APPEND_RESULTS_BUS bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13b" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: no anchor bus still appends rc 0" "$rc" 0
 check "13: no anchor bus falls back to the worktree copy and says so" "$(grep -c '^- [0-9:]* bus-adopt: refused (bus: old chief CON-A-chief is not gone and sent no relay naming CON-B-chief) \[via worktree\]$' "$d13b")" 1
-d13c="$tmp/HIMMEL-9-N7-fixture-2026-10-21.md"
+d13c="$tmp/$KP-9-N7-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-7.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d13c"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "adopted: legx chief old -> $2"\n' > "$tmp/bus"
 rc=0; bash "$wt13/scripts/handover/chief-kit/append-results.sh" "$d13c" "SUCCESSION accepted: CON-B-chief replaces CON-A-chief" >/dev/null 2>&1 || rc=$?
 check "13: an explicit APPEND_RESULTS_BUS still wins and is not labelled" "$(grep -c '^- [0-9:]* bus-adopt: adopted: legx chief old → CON-B-chief$' "$d13c")" 1
 
-# --- 14. a RESUME-shaped doc takes the bullet at the end of ## Results ---
-d14="$tmp/HIMMEL-9-N14-fixture-2026-11-08-RESUME.md"
+d14="$tmp/$KP-9-N14-fixture-2026-11-08-RESUME.md"
 printf '# worker\n\nYour RETASK token is X-14.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n\n## State at hand-off\n\n- committed\n\n## Remaining steps\n\n- ship\n\n## Traps learned\n\n- a trap\n' > "$d14"
 WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14" "WRAPPED fixture" >/dev/null 2>&1
 check "14: the bullet is the line right after the old Results bullet" "$(sed -n '8p' "$d14" | sed 's/^- [0-9:]* //')" "WRAPPED fixture"
 check "14: the blank line then the State heading follow it" "$(sed -n '9,10p' "$d14" | tr '\n' '|')" "|## State at hand-off|"
 check "14: the later sections are unchanged" "$(sed -n '11,$p' "$d14" | tr '\n' '|')" "|- committed||## Remaining steps||- ship||## Traps learned||- a trap|"
 check "14: the file's last line is still the old trap bullet" "$(tail -n 1 "$d14")" "- a trap"
-d14b="$tmp/HIMMEL-9-N15-fixture-2026-11-08-RESUME.md"
+d14b="$tmp/$KP-9-N15-fixture-2026-11-08-RESUME.md"
 printf '# worker\n\nYour RETASK token is X-15.\n\n## Results (newest at the bottom)\n\n## Chief Rulings (newest at the bottom)\n\n- 10:00 ruling\n\n## Traps learned\n\n- a trap\n' > "$d14b"
 WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14b" "LIVE fixture" >/dev/null 2>&1
 check "14: with a Chief Rulings section after Results the bullet lands at its end, in doc order" "$(sed -n '9,10p' "$d14b" | sed 's/^- [0-9:]* //' | tr '\n' '|')" "ruling|LIVE fixture|"
@@ -319,7 +297,7 @@ check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] 
 # shellcheck disable=SC2016  # $1 expands in the child shell
 check "14: a separate git dir names no primary root, never its parent" "$(bash -c '. "$1"; himmel_primary_root; echo "rc=$?"' _ "$tmp/sep/co/scripts/lib/jira-cli-path.sh")" "rc=1"
 
-K1=HIMMEL-1; K2=HIMMEL-2
+K1=ACME-1; K2=ACME-2
 JIRA15="$tmp/jira15"
 cat > "$JIRA15" <<'STUB'
 #!/bin/sh
@@ -331,13 +309,13 @@ esac
 STUB
 chmod +x "$JIRA15"
 export OWE_JIRA_CLI="$JIRA15" STUB_DIR="$tmp"
-d15="$tmp/HIMMEL-9-CH-fixture-2026-11-24-chief.md"
+d15="$tmp/ACME-9-CH-fixture-2026-11-24-chief.md"
 printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d15"
-rc=0; bash "$SCRIPT" "$d15" "PROOF HIMMEL-1 o87 PASS 2026-11-23 doc:706" >/dev/null 2>&1 || rc=$?
+rc=0; bash "$SCRIPT" "$d15" "PROOF ACME-1 o87 PASS 2026-11-23 doc:706" >/dev/null 2>&1 || rc=$?
 check "15: a PROOF bullet appends rc 0" "$rc" 0
 check "15: the bullet is in the doc" "$(grep -c " PROOF $K1 o87 PASS 2026-11-23 doc:706\$" "$d15")" 1
 check "15: the ticket carries the PROOF line keyed by the row id" "$(cat "$tmp/comments.$K1" 2>/dev/null)" "PROOF o87 PASS 2026-11-23 doc:706"
-rc=0; bash "$SCRIPT" "$d15" "LIVE-PROOF HIMMEL-2 o3 FAIL 2026-11-23 specs/audits/slice-a.md capacity none, link confirmed" >/dev/null 2>&1 || rc=$?
+rc=0; bash "$SCRIPT" "$d15" "LIVE-PROOF ACME-2 o3 FAIL 2026-11-23 specs/audits/slice-a.md capacity none, link confirmed" >/dev/null 2>&1 || rc=$?
 check "15: a LIVE-PROOF bullet with a trailing note appends rc 0" "$rc" 0
 check "15: the LIVE-PROOF line is on its own ticket without the note" "$(cat "$tmp/comments.$K2" 2>/dev/null)" "PROOF o3 FAIL 2026-11-23 specs/audits/slice-a.md"
 rm -f "$tmp/calls.log"; before15="$(cat "$d15")"
@@ -345,7 +323,7 @@ rc=0; bash "$SCRIPT" "$d15" "PROOF slice A passed, link confirmed" >/dev/null 2>
 check "15: a PROOF bullet with no key and row id is refused rc 8" "$rc" 8
 check "15: a refused PROOF bullet leaves the doc unchanged" "$(cat "$d15")" "$before15"
 check "15: a refused PROOF bullet calls nothing" "$(cat "$tmp/calls.log" 2>/dev/null)" ""
-rc=0; STUB_FAIL=1 bash "$SCRIPT" "$d15" "PROOF HIMMEL-1 o88 PASS 2026-11-23 doc:729" >/dev/null 2>&1 || rc=$?
+rc=0; STUB_FAIL=1 bash "$SCRIPT" "$d15" "PROOF ACME-1 o88 PASS 2026-11-23 doc:729" >/dev/null 2>&1 || rc=$?
 check "15: a ticket that refuses the comment fails rc 9" "$rc" 9
 check "15: a failed mirror leaves the doc unchanged" "$(cat "$d15")" "$before15"
 rm -f "$tmp/calls.log"
@@ -371,7 +349,7 @@ STUB
 chmod +x "$JIRA16"
 export OWE_JIRA_CLI="$JIRA16" STUB_DIR="$tmp"
 sha_a="$(printf 'a%.0s' {1..64})"; sha_b="$(printf 'b%.0s' {1..64})"; sha_c="$(printf 'c%.0s' {1..64})"
-d16="$tmp/HIMMEL-9-N16-fixture-2026-11-27.md"
+d16="$tmp/$KP-9-N16-fixture-2026-11-27.md"
 printf '# worker\n\nYour RETASK token is X-16.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d16"
 cp "$d16" "$tmp/d16.before"
 files16="spec=/s/spec.md plan=/s/plan.md spec-return=/s/r1.md plan-return=/s/r2.md keys=$K1"
@@ -412,14 +390,14 @@ run16 ok "$d16" "$ready16"
 check "16: accepted bytes with matching shas append rc 0" "$rc" 0
 check "16: the checked bullet is in the doc" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$ready16"
 contains "16: the CLI saw the bullet's files" "$(calls16)" "release sign-check --keys $K1 --spec /s/spec.md --plan /s/plan.md --verdict /s/r1.md --verdict /s/r2.md"
-contains "16: the CLI ran under the first key's project" "$(calls16)" "JIRA_PROJECT_KEY=HIMMEL"
+contains "16: the CLI ran under the first key's project" "$(calls16)" "JIRA_PROJECT_KEY=ACME"
 run16 ok "$d16" "RESOLVED — $ready16 route=spec-review"
 check "16: a spec-review bullet appends rc 0" "$rc" 0
 contains "16: the route reaches the CLI" "$(calls16)" "--route spec-review"
 run16 refuse "$d16" "LIVE ready to sign soon"
 check "16: a bullet without the token appends rc 0" "$rc" 0
 check "16: a bullet without the token calls nothing" "$(calls16)" ""
-d16chief="$tmp/HIMMEL-9-N16-fixture-2026-11-27-chief.md"
+d16chief="$tmp/$KP-9-N16-fixture-2026-11-27-chief.md"
 cp "$d16" "$d16chief"
 run16 refuse "$d16chief" "$ready16"
 check "16: a chief doc takes the token unchecked, rc 0" "$rc" 0
@@ -483,7 +461,7 @@ gn=0
 gate_new() {
     gn=$((gn + 1)); GD="$G/c$gn"; mkdir -p "$GD/handovers/u/b" "$GD/state" "$GD/repo"
     git -C "$GD/repo" init -q -b main; git -C "$GD/repo" remote add origin https://github.com/owner/repo.git
-    GB="$GD/handovers/u/b"; GDOC="$GB/HIMMEL-9101-N19101-gate-2026-12-01.md"
+    GB="$GD/handovers/u/b"; GDOC="$GB/ACME-9101-N19101-gate-2026-12-01.md"
     printf -- '---\nresume_cwd: %s\n---\n# gate\n> RETASK token HC-x\n## Results (newest at the bottom)\n- 10:00 LIVE start\n- 10:10 READY 9001 %s GREEN\n' "$GD/repo" "$GHEAD" > "$GDOC"
     echo merged > "$GD/mode-9001"
 }
@@ -491,7 +469,7 @@ gate_row() {
     local n=0 extra="${1:-}"
     [ -n "$extra" ] || extra='{}'
     [ ! -f "$GB/owed.jsonl" ] || n=$(grep -c '"op":"add"' "$GB/owed.jsonl")
-    jq -nc --arg id "o$((n + 1))" --argjson extra "$extra" '{op:"add",id:$id,ts:"2026-12-01T12:00:00Z",epoch:1796126400,chief:"c",kind:"step",key:"HIMMEL-9101",text:"run the live proof",actor:"proof",due:"2026-12-05",action:"next-step",source_pr:9001} + $extra' >> "$GB/owed.jsonl"
+    jq -nc --arg id "o$((n + 1))" --argjson extra "$extra" '{op:"add",id:$id,ts:"2026-12-01T12:00:00Z",epoch:1796126400,chief:"c",kind:"step",key:"ACME-9101",text:"run the live proof",actor:"proof",due:"2026-12-05",action:"next-step",source_pr:9001} + $extra' >> "$GB/owed.jsonl"
 }
 gate_run() {
     local doc="${2:-$GDOC}"
@@ -501,14 +479,14 @@ gate_run() {
         WORKER_SESSION_JIRA_STATUS=0 PROOF_WAKE_GH_TIMEOUT=2 CLOSE_FACTS_GH_TIMEOUT=2 HANDOVER_REGISTRY="$GD/none.json" bash "$SCRIPT" "$doc" "$1" 2>&1)" || rc=$?
 }
 gate_close_pass() {
-    GATE_DIR="$GD" OWE_JIRA_CLI="$G/jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" close --bucket "$GB" --id "$1" --key HIMMEL-9101 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1
+    GATE_DIR="$GD" OWE_JIRA_CLI="$G/jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" close --bucket "$GB" --id "$1" --key ACME-9101 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1
 }
 gate_wrote() { grep -c "WRAPPED merged" "$GDOC"; }
 
 gate_new; gate_row
 gate_run "WRAPPED merged"
 check "11532-wrap-owed-proof: an unrun owned proof row refuses the WRAPPED append (exit 12)" "$rc" 12
-contains "11532-wrap-owed-proof: the refusal names the row" "$gout" "BLOCKING o1 HIMMEL-9101"
+contains "11532-wrap-owed-proof: the refusal names the row" "$gout" "BLOCKING o1 ACME-9101"
 check "11532-wrap-owed-proof: no bullet is written" "$(gate_wrote)" 0
 gate_close_pass o1
 gate_run "WRAPPED merged"
@@ -593,10 +571,10 @@ check "11532-adopter-repo: a non-himmel worktree resolves its own repo and is ga
 contains "11532-adopter-repo: gh is asked about the adopter's repo" "$(cat "$GD/gh.log")" "--repo acme/adopter"
 
 gate_new; gate_row
-RES="$GB/HIMMEL-9101-N19101-gate-2026-12-01-RESUME.md"; cp "$GDOC" "$RES"
+RES="$GB/ACME-9101-N19101-gate-2026-12-01-RESUME.md"; cp "$GDOC" "$RES"
 gate_run "WRAPPED merged" "$RES"
 check "11532-resume-doc-gated: a RESUME doc is gated" "$rc" 12
-LEG="$GB/HIMMEL-9101-leg7-2026-12-01.md"; cp "$GDOC" "$LEG"
+LEG="$GB/ACME-9101-leg7-2026-12-01.md"; cp "$GDOC" "$LEG"
 gate_run "WRAPPED merged" "$LEG"
 check "11532-legacy-leg-doc-gated: a legacy -leg<k>- doc is gated" "$rc" 12
 
@@ -629,7 +607,7 @@ gate_run "WRAPPED merged"
 check "11532-check-unreadable-ledger-exit-13: an unreadable ledger is exit 13" "$rc" 13
 
 gate_new
-printf '%s\n' '{"schema":1,"kind":"owed","ts":"2026-12-01T10:00:00Z","key":"HIMMEL-9101","pr":9001,"repo":"owner/repo","who":"proof","due":"2026-12-05","ask":"the live proof","text":"the live proof: owed → proof by 2026-12-05","identity":"'"$(printf 'e%.0s' $(seq 1 64))"'","metadata":{"actor":"proof","due":"2026-12-05","wake":"complete the accepted PR #9001 remainder","action":"next-step","capability":"read-only proof worker"}}' > "$GD/state/owe-spool.jsonl"
+printf '%s\n' '{"schema":1,"kind":"owed","ts":"2026-12-01T10:00:00Z","key":"ACME-9101","pr":9001,"repo":"owner/repo","who":"proof","due":"2026-12-05","ask":"the live proof","text":"the live proof: owed → proof by 2026-12-05","identity":"'"$(printf 'e%.0s' $(seq 1 64))"'","metadata":{"actor":"proof","due":"2026-12-05","wake":"complete the accepted PR #9001 remainder","action":"next-step","capability":"read-only proof worker"}}' > "$GD/state/owe-spool.jsonl"
 gate_run "WRAPPED merged"
 check "11532-wrap-spool-only-row: a row only in the spool is pulled and blocks" "$rc" 12
 contains "11532-wrap-spool-only-row: it is in the ledger now, owned by the PR" "$(jq -r '.source_pr' "$GB/owed.jsonl")" 9001

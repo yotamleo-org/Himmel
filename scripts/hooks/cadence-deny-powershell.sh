@@ -52,9 +52,6 @@
 # bash 3.2-compatible.
 set -uo pipefail
 
-# --- Bow out ONLY when the payload positively names a different tool ---
-# Anything we cannot evaluate (no jq, empty or unparseable stdin) falls through
-# to the deny: the matcher already told us this is a PowerShell call.
 input=$(cat 2>/dev/null || true)
 if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
     tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
@@ -63,7 +60,6 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
     fi
 fi
 
-# Operator carve-out — see BYPASS in the header. No decision, not an allow.
 if [ "${CADENCE_POWERSHELL_OK:-}" = "1" ]; then
     exit 0
 fi

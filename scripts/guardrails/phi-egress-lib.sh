@@ -31,16 +31,7 @@ _guard_file_readable() {
     [ -f "$1" ] && [ -r "$1" ]
 }
 
-# _guard_endpoint_host <url> -> prints the lowercased, syntactically-validated
-# hostname on stdout and returns 0; returns 1 (nothing printed) when <url> is
-# empty, contains a backslash (some HTTP clients fold `\` into
-# `/`, so a backslash before the real authority can smuggle a different host
 # past a naive parser), is not an explicit `https://` URL (plaintext,
-# scheme-less, and arbitrary-scheme values all fail closed), or otherwise
-# fails to yield a non-empty host. EXACT-host allowlisting downstream (never
-# substring/prefix matching on the raw URL, which a lookalike host like
-# api.anthropic.com.evil.example would pass) is the caller's job; this
-# function only normalizes and validates the URL shape.
 _guard_endpoint_host() {
     local u="$1" host
     [ -n "$u" ] || return 1
@@ -48,30 +39,15 @@ _guard_endpoint_host() {
     case "$u" in *\\*) return 1 ;; esac
     case "$u" in https://*) : ;; *) return 1 ;; esac
     u="${u#*://}"       # strip the (validated) https:// scheme
-    u="${u%%/*}"        # authority = up to the first '/'
-    u="${u%%\?*}"       # strip ?query   (scheme-/path-less forms)
-    u="${u%%#*}"        # strip #fragment
-    host="${u##*@}"     # drop userinfo (user:pass@)
-    host="${host%%:*}"  # drop :port
+    u="${u%%/*}"
+    u="${u%%\?*}"
+    u="${u%%#*}"
+    host="${u##*@}"
+    host="${host%%:*}"
     [ -n "$host" ] || return 1
     printf '%s' "$host"
 }
 
-# --- The PHI config dir ------------------------------------------------------
-# ~/.config/himmel/phi is the neutral dir for phi-roots / egress-denylist;
-# ~/.config/claude-glm (and $CLAUDE_GLM_CONFIG_DIR, when set) are the old
-# ones. A list under ANY of them counts (a union, so a
-# neutral list can never hide an old one). The neutral dir keys on HOME alone,
-# so an environment variable cannot steer a fail-closed read away from it.
-
-# _guard_phi_dir_provable <dir> -> rc 0 iff the presence of a file in <dir> can
-# be proven either way. [ -e ] is also false on EACCES, so a locked dir or a
-# locked parent would otherwise read as "no list here". The nearest existing
-# ancestor must be a directory this process can traverse. A relative path that
-# runs out of parents ends at the working directory (tested with [ -x . ], since
-# [ -e . ] is itself false when the working directory cannot be searched), and a
-# path whose parent is the root ends at /; a dangling symlink counts as
-# existing, so it stops the walk and then fails the directory test.
 _guard_phi_dir_provable() {
     local d="$1" up
     while [ ! -e "$d" ] && [ ! -L "$d" ]; do
@@ -96,10 +72,6 @@ _guard_phi_dirs() {
     [ "$o" = "$HOME/.config/claude-glm" ] || printf '%s\n' "$HOME/.config/claude-glm"
 }
 
-# _guard_phi_list_paths <list name> -> prints each present copy over
-# _guard_phi_dirs (neutral, override, default). rc 0 printed; 2 = no HOME or an
-# unproven dir (`unprovable: <dir>` on stderr); 3 = none declared, which is NOT
-# clear. A dangling symlink counts as present. Contract: phi-dir-cases.tsv.
 _guard_phi_list_paths() {
     local name="$1" d dirs found=3
     dirs="$(_guard_phi_dirs)" || return 2
@@ -116,11 +88,6 @@ _guard_phi_list_paths() {
     return "$found"
 }
 
-# _guard_phi_list_entries <file> -> prints each root, trimmed, comments and
-# blanks dropped, backslashes folded, trailing slashes removed (an entry of only
-# slashes prints as /). rc 2 when the file cannot be read or is not named as one
-# of the two lists: the slurp comes first so a read error cannot pass for a short
-# list.
 _guard_phi_list_entries() {
     local content line
     case "${1##*/}" in
@@ -141,16 +108,12 @@ _guard_phi_list_entries() {
     done <<<"$content"
 }
 
-# _guard_phi_under <path> <root> -> rc 0 iff <path> is <root> or lies beneath it.
 _guard_phi_under() {
     [ "$2" = / ] && return 0
     case "$1/" in "$2"/*) return 0 ;; esac
     return 1
 }
 
-# _guard_phi_canon <path> -> prints the path with symlinks resolved through its
-# deepest existing ancestor; the input unchanged when that cannot be done (the
-# raw form is always compared as well).
 _guard_phi_canon() {
     local p="$1" rest="" real up
     while [ -n "$p" ]; do
@@ -167,12 +130,6 @@ _guard_phi_canon() {
     printf '%s' "$1"
 }
 
-# _guard_phi_decision <path> -> the egress decision for <path> over both dirs
-# and both lists. rc 0 = clear (lists were read, none covers the path); 1 =
-# listed, deny (the path is under a root, or holds one); 2 = unreadable, deny; 3
-# = none declared. Any unreadable copy wins over everything else, including a
-# hit, so the answer does not depend on read order. Callers under `set -e` must
-# capture the rc with `|| rc=$?`.
 _guard_phi_decision() {
     local path="$1" canon name lists entries f root real any=0 hit=0 rc
     [ -n "$path" ] || return 2
@@ -201,11 +158,6 @@ _guard_phi_decision() {
     return 0
 }
 
-# _guard_phi_unenforced_roots -> prints each root listed under the neutral dir
-# that an old dir does not cover: the guards cannot see it, so it has no guard
-# behind it. Both old locations must cover it, because some readers honour
-# $CLAUDE_GLM_CONFIG_DIR and some hard-code HOME. rc 2 when a neutral list cannot
-# be read (it may hold such a root). Goes away once the guards read the neutral dir.
 _guard_phi_unenforced_roots() {
     local neutral="${HOME:-}/.config/himmel/phi" name f e d n covered o entries old_entries
     [ -n "${HOME:-}" ] || return 2

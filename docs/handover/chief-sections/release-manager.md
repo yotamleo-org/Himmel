@@ -156,7 +156,7 @@ release is declared (`jira release state <R>` prints a status other than
   also withdraw it with `jira release withdraw`. `PENDING <id>` is a ruling Jira did not fully take. If
   Jira took none of it, the next run finishes it by readback. If Jira took part
   of it, the ruling stays `PENDING` on every run until the key's fixVersions
-  are fixed by hand in Jira. A run that dies (bank-preflight not
+  are fixed by hand in Jira. A run that dies (usage-preflight not
   `PROCEED`, a failed model call) rules nothing and releases the lease.
 - **Disputes go to the operator, not back to the RM.** Relay both reasons;
   the ruling stands until an operator record supersedes it. Never re-run a
