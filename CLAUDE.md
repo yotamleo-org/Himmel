@@ -51,9 +51,11 @@ widens permissions (`docs/internals/retask-channel.md`).
 
 Use `/handover` for handover records.
 
-- Operator reference docs → the owning repo's `docs/`; internal specs, plans
-  and decision records → the state repo bucket `specs/<type>/`, never himmel
-  `docs/`; vault content stays in luna. [prose]
+- Operator reference docs → the owning repo's `docs/`; vault content stays in
+  luna. [prose]
+- Public decision records → `docs/decisions/` (context, decision,
+  consequences); internal specs, plans and rejections → the state repo bucket
+  `specs/<type>/`, never himmel `docs/`. [enforced: docs-decision-records]
 
 On compaction,
 carry forward the ticket, branch, worktree, dirty or committed state, first-commit

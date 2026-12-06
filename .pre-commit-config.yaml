@@ -124,10 +124,10 @@ repos:
         pass_filenames: false
 
       - id: docs-decision-records
-        name: new docs/ file must not be a research comparison or rejection record
+        name: docs page or script readme must be a user document or a docs/decisions record
         entry: bash scripts/ci/check-docs-decision-records.sh
         language: system
-        files: ^docs/.*\.(md|html)$
+        files: ^(docs/|scripts/(.*/)?[Rr][Ee][Aa][Dd][Mm][Ee]\.([Mm][Dd]|[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn])$)
         pass_filenames: false
 
       - id: template-version

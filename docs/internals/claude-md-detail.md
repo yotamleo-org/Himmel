@@ -223,9 +223,11 @@ Code comments: keep list only, never ticket/review history. No added line of any
 - **Reference docs operators consume** → the owning repo's `docs/` (plugin specs
   → `plugins/<plugin>/README.md`). `templates/luna-second-brain/` is
   OSS-quality — it ships publicly as part of the public Himmel repo. [prose]
-- **Internal specs, plans, decision records** → the state repo bucket
+- **Internal specs, plans and rejection records** → the state repo bucket
   `<state-repo>/handovers/<USER_SLUG>/<repo-bucket>/specs/<type>/`, **never**
-  himmel `docs/` (reference + OSS-public only). [prose]
+  himmel `docs/` (reference + OSS-public only). **Public decision records** →
+  `docs/decisions/`, sections Context, Decision and Consequences, no rejected
+  options. [enforced: docs-decision-records]
 - **Vault content** (clips, notes, daily entries) → stays in luna. [prose]
 
 ### Retrieval routing
