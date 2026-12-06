@@ -535,6 +535,102 @@ jg_clear 14 "8l a verb that prints no line of its own -> exit 14"
 jg_audit_has "8l the audit reason is unparsed, never another line" "rc=5 reason=unparsed"
 rm -rf "$tmp"
 
+jg_scope() {
+    # shellcheck disable=SC2016  # $1 expands in the child shell
+    jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1"' _ "$tmp"
+}
+
+jg_gov() {
+    local qid="$1" name="$2" word="$3" head="$4" stamp="$5" scope body mac x
+    shift 5
+    scope=$(jg_scope) || { fail "jg_gov: scope"; return 1; }
+    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    body=$(printf '# VERDICT %s - %s\n\nwriter-session: judge-sess-1\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 1\n' "$qid" "$name" "$stamp" "$word" "$head"; printf x)
+    body="${body%x}"
+    for x in "$@"; do body="$body$x"$'\n'; done
+    # shellcheck disable=SC2016  # $1 to $3 expand in the child shell
+    mac=$(printf '%s' "$body" | jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_mac "$2" "$3" "$4"' _ "$tmp" "$scope" "$qid" "$name") || { fail "jg_gov: mac"; return 1; }
+    mkdir -p "$jg_bucket/$qid"
+    { printf '%s' "$body"; printf 'mac: %s\n' "$mac"; } > "$jg_bucket/$qid/$name.md"
+}
+
+jg_sha() {
+    # shellcheck disable=SC2016  # $1 expands in the child shell
+    jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_record_sha256' _ "$tmp" < "$jg_bucket/$1/$2.md"
+}
+
+jg_go_sh_rc() {
+    local scope
+    scope=$(jg_scope) || return 2
+    # shellcheck disable=SC2016  # $1 to $4 expand in the child shell
+    jg_env bash -c '. "$1/scripts/lib/go-gate.sh"; s=$(go_supersede_of "$2/sup1" "$3" "$4") || exit 2; go_nogo_after "$2" 1 "$1" "$3" "$s" "$4" >/dev/null' _ "$tmp" "$jg_bucket" "$B" "$scope"
+}
+
+jg_sup_case() {
+    jg_case
+    jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z ${1:+"nogo-cause: $1"} || return 1
+    jg_nsha=$(jg_sha nogo1 judge)
+    jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: ${2:-nogo1/judge:$jg_nsha}"
+}
+
+jg_expect() {
+    local want="$1" label="$2" gsrc=0
+    jg_hand
+    jg_go_sh_rc || gsrc=$?
+    if [ "$jg_rc" -eq "$want" ]; then pass; else fail "$label: judge-go wants rc $want (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"; fi
+    if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -ne 0 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
+}
+
+jg_sup_case ci
+jg_expect 0 "9a a ci NO-GO at the head superseded by a signed same-head GO"
+if [ "$jg_out" = "sup1/judge" ]; then pass; else fail "9a the superseding GO is the one taken (out=$jg_out)"; fi
+rm -rf "$tmp"
+
+jg_sup_case outside-code
+jg_expect 0 "9b an outside-code NO-GO at the head superseded by a signed same-head GO"
+rm -rf "$tmp"
+
+jg_case
+jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z "nogo-cause: ci"
+jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z
+jg_expect 8 "9c an unnamed ci NO-GO at the head still refuses"
+rm -rf "$tmp"
+
+jg_sup_case ""
+jg_expect 8 "9d a defect NO-GO named by the GO still refuses"
+rm -rf "$tmp"
+
+jg_sup_case authority
+jg_expect 8 "9e an authority NO-GO with no held ruling still refuses"
+rm -rf "$tmp"
+
+jg_sup_case ci "nogo1/judge:$(printf '%064d' 0)"
+jg_expect 8 "9f a supersedes line with the wrong sha256 still refuses"
+rm -rf "$tmp"
+
+jg_case
+jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:30:00Z "nogo-cause: ci"
+jg_nsha=$(jg_sha nogo1 judge)
+jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: nogo1/judge:$jg_nsha"
+jg_expect 8 "9g a GO older than the NO-GO it names still refuses"
+rm -rf "$tmp"
+
+jg_case
+jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z "nogo-cause: ci"
+jg_nsha=$(jg_sha nogo1 judge)
+{ grep -v '^mac: ' "$jg_bucket/nogo1/judge.md"; printf 'mac: 0000\n'; } > "$jg_bucket/nogo1/judge.new" && mv "$jg_bucket/nogo1/judge.new" "$jg_bucket/nogo1/judge.md"
+jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: nogo1/judge:$jg_nsha"
+jg_expect 8 "9h a ci NO-GO whose mac is tampered still refuses"
+rm -rf "$tmp"
+
+jg_case
+jg_later=$(git -C "$tmp" commit-tree -p "$B" -m later "$B^{tree}")
+jg_gov nogo1 judge NO-GO "$jg_later" 2026-11-29T04:10:00Z "nogo-cause: ci"
+jg_nsha=$(jg_sha nogo1 judge)
+jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: nogo1/judge:$jg_nsha"
+jg_expect 8 "9i a NO-GO at a later head is not cleared by a GO at this head"
+rm -rf "$tmp"
+
 echo
 echo "clear-review-marker tip rows: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
