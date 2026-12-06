@@ -3,8 +3,8 @@
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# launch on a profile with sonnetAutocompact or opusAutocompact pins that
-# profile's own ceiling instead) - the window
+# Sonnet 5.5 or Opus 5 launch on a profile with sonnetAutocompact or
+# opusAutocompact pins that profile's own ceiling instead) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
 # need.
