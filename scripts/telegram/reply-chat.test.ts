@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
-import { rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
+import { registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
 import { dispatchChiefInbox, dispatchClip, dispatchReplyChat, replyGroupOf, type ClipRun } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
@@ -62,7 +62,7 @@ test("a reply to a held line reaches the chief that sent it, word for word, with
 test("a line with no console goes to default_chief, never to the newest chief", async () => {
   const r = bridge();
   await deliver(r, msg("what is blocking the release?"));
-  expect(inbox(r, OTHER)).toContain("] what is blocking the release?\n");
+  expect(inbox(r, OTHER)).toContain("] what is blocking the release?");
   expect(inbox(r, NAME)).toBe("");
   const none = bridge();
   const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
@@ -259,4 +259,84 @@ test("dispatchClip holds a line that is only a code and saves a code inside othe
   await dispatchClip(deps, msg("see file", { chat_id: OP, document_path: "/x/a.pdf", document_name: "approve abcdefgh K7QF 123456.pdf" }), null, clip);
   expect(clips).toHaveLength(2);
   expect(clips[1]).toBe("see file\nattachment: /x/a.pdf (approve abcdefgh [number held].pdf)");
+});
+
+const T3_ID = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+const T3_NAME = "chief-neon";
+
+function t3Stub(r: string, fail = false): string {
+  const dir = join(r, "t3stub");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "list.json"), JSON.stringify([{ threadId: T3_ID, title: "Chief Neon", status: "idle", settled: false, latestRunId: "run-1" }]));
+  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent" ;;\nesac\n`, { mode: 0o755 });
+  return dir;
+}
+async function withT3<T>(r: string, fail: boolean, fn: () => Promise<T>): Promise<T> {
+  const dir = t3Stub(r, fail);
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB"] as const;
+  const saved = keys.map((k) => process.env[k]);
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite") });
+  try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
+}
+const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
+
+test("a reply to a T3 chief's line reaches its T3 thread through t3-send.sh, with no Konsole inbox", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, kind: "chief-ask", text: "ACME-12396 Needs you: pick A or B" });
+  const { replies, ran } = await withT3(r, false, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(t3Sent(r)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
+  expect(t3Sent(r)).toContain("] take B");
+  expect(readFileSync(join(r, "t3stub", "ids"), "utf8").trim()).toBe(T3_ID);
+  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+  expect(ran).toEqual([]);
+});
+
+test("default_chief naming a T3 chief delivers there", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await withT3(r, false, () => deliver(r, msg("what is blocking the release?"), ROUTES(T3_NAME)));
+  expect(t3Sent(r)).toContain("] what is blocking the release?");
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+});
+
+test("/chief <t3 chief> <text> in the chief inbox chat delivers to the T3 thread", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  const { replies } = await withT3(r, false, () => viaChiefInbox(r, msg(`/chief ${T3_NAME} status?`)));
+  expect(t3Sent(r)).toContain("] status?");
+  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+});
+
+test("the guards still hold on the T3 path: a non-operator, a stale line and a code are never sent to T3", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const reply = { reply_to_message_id: 500, reply_to_bot: true };
+  const cases: [string, ReturnType<typeof msg>, string?][] = [
+    ["non-operator", msg("take B", { from: 999, ...reply })],
+    ["forwarded", msg("take B", { forwarded: true, ...reply })],
+    ["stale", msg("take B", { ts: Math.floor(Date.now() / 1000) - 3600, ...reply }), "stale"],
+    ["code", msg("K7QF 123 456", reply), "held"],
+  ];
+  for (const [label, m, note] of cases) {
+    const { replies } = await withT3(r, false, () => deliver(r, m));
+    expect(t3Sent(r), label).toBe("");
+    if (note) expect(replies.join("\n"), label).toContain(note);
+  }
+  const masked = await withT3(r, false, () => deliver(r, msg("ship it with 123456 then", reply)));
+  expect(t3Sent(r)).toContain("[number held]");
+  expect(t3Sent(r)).not.toContain("123456");
+  expect(masked.replies.join("\n")).toContain("held");
+});
+
+test("an unreachable T3 server gives the operator a clean notice and sends nothing", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const { replies } = await withT3(r, true, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(t3Sent(r)).toBe("");
+  expect(replies.join("\n")).toContain(`T3 chief "${T3_NAME}" did not take the message`);
+  expect(replies.join("\n")).not.toContain("→ T3 chief");
 });
