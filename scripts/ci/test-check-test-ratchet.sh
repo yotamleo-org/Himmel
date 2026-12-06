@@ -14,7 +14,7 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-check-test-ratchet.XXXXXX")" || { echo "FAIL - cannot allocate scratch dir" >&2; exit 1; }
+SCRATCH="$(mktemp -d "${TMPDIR:-$HOME}/test-check-test-ratchet.XXXXXX")" || { echo "FAIL - cannot allocate scratch dir" >&2; exit 1; }
 : "${SCRATCH:?}"
 trap 'rm -rf "$SCRATCH"' EXIT
 
