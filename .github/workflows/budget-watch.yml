@@ -1,0 +1,65 @@
+name: budget-watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency: budget-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.1'
+      - name: Fetch the previous series
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prev"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=budget-series&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "no previous series"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prev.zip"
+          unzip -q -o "$RUNNER_TEMP/prev.zip" -d "$RUNNER_TEMP/prev"
+      - name: Measure main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/budgets.mjs nightly \
+            --series-in "$RUNNER_TEMP/prev/series.tsv" \
+            --series-out "$RUNNER_TEMP/budget-series/series.tsv" \
+            --date "$(date -u +%F)" \
+            --sha "$GITHUB_SHA" > "$RUNNER_TEMP/findings.json"
+          cat "$RUNNER_TEMP/findings.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: budget-series
+          path: ${{ runner.temp }}/budget-series/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Open, refresh or close the issue
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/budgets.mjs issue \
+            --findings "$RUNNER_TEMP/findings.json" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

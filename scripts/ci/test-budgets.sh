@@ -229,7 +229,7 @@ verdict issue-creates-label-first "$ok" "irc=$irc iout=$iout log=$(cat "$G/log")
 fresh n3; gsetup n3; night; iss
 n_today=$(grep -c "^$TODAY	" "$SOUT")
 ok=0
-[ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(writes)" -eq 0 ] && [ "$(calls 'label')" -eq 0 ] && [ "$n_today" -eq 4 ] && ok=1
+[ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(writes)" -eq 0 ] && [ "$(calls '^label')" -eq 0 ] && [ "$n_today" -eq 4 ] && ok=1
 verdict nightly-clean-quiet "$ok" "rc=$rc irc=$irc writes=$(writes) today-rows=$n_today log=$(cat "$G/log")"
 
 fresh n4; gsetup n4; write_cm "$R/CLAUDE.md" 300; night; iss

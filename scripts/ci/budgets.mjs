@@ -1,8 +1,11 @@
 // Usage: node scripts/ci/budgets.mjs check | measure [--json]
+//        | nightly --series-in F --series-out F --date YYYY-MM-DD --sha SHA [--gh BIN]
+//        | issue --findings F [--run-url URL] [--gh BIN]
 // Exit: 0 ok · 1 over budget or refused loosening · 2 cannot measure or malformed (2 wins).
+// nightly and issue exit 0 with findings; 2 only when they cannot run.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanRepoListing } from '../lanes/skill-cost.mjs';
 
@@ -16,6 +19,11 @@ const MEASURED_FILES = {
   'listing:project': ['.claude/commands/', '.claude/skills/'],
   'listing:plugins': ['marketplace/plugins/', '.claude/settings.json', 'marketplace/.claude-plugin/marketplace.json'],
 };
+
+const LABEL = 'budget-watch';
+const KEEP_DAYS = 60;
+const WEEK_AGO = [7, 9];
+const DAY_MS = 86400000;
 
 const run = (command, args) => spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
 const git = (...args) => run('git', args);
@@ -199,12 +207,142 @@ function measure(json) {
   return 0;
 }
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const dayOf = (date) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+
+function parseFlags(args, allowed) {
+  const flags = {};
+  for (let i = 0; i < args.length; i += 2) {
+    if (!allowed.includes(args[i]) || i + 1 >= args.length) return null;
+    flags[args[i].slice(2)] = args[i + 1];
+  }
+  return flags;
+}
+
+function parseSeries(text) {
+  const samples = [];
+  let anchor = null;
+  for (const line of text.split('\n')) {
+    const marked = /^# anchor ([0-9a-f]{40})$/.exec(line);
+    if (marked) {
+      anchor = marked[1];
+      continue;
+    }
+    const [date, sha, id, value, limit] = line.split('\t');
+    if (limit !== undefined && DATE.test(date) && /^\d+$/.test(value)) samples.push({ date, sha, id, value: Number(value), limit });
+  }
+  return { anchor, samples };
+}
+
+function insideTree(path) {
+  const target = resolve(path);
+  const parent = dirname(target);
+  const real = existsSync(parent) ? join(realpathSync(parent), basename(target)) : target;
+  const root = realpathSync(ROOT);
+  return [target, real].some((candidate) => candidate === root || candidate.startsWith(root + sep));
+}
+
+function nightly(args) {
+  const flags = parseFlags(args, ['--series-in', '--series-out', '--date', '--sha', '--gh']);
+  if (!flags || !flags['series-in'] || !flags['series-out'] || !DATE.test(flags.date ?? '') || !/^[0-9a-f]{40}$/.test(flags.sha ?? '')) {
+    return report([], ['usage: budgets.mjs nightly --series-in F --series-out F --date YYYY-MM-DD --sha <40 hex> [--gh BIN]']);
+  }
+  const { 'series-in': seriesIn, 'series-out': seriesOut, date, sha } = flags;
+  if (insideTree(seriesOut)) return report([], [`budget: --series-out ${seriesOut} is inside the work tree; the series is kept as an artifact, never in the repo`]);
+  const soft = readSoft();
+  if (soft.errors.length > 0) return report([], soft.errors);
+  const prior = existsSync(seriesIn) ? parseSeries(readFileSync(seriesIn, 'utf8')) : { anchor: null, samples: [] };
+  const live = [...soft.rows.values()].filter((row) => row.limit !== null);
+  const measured = measureRows(new Map(live.map((row) => [row.id, row])));
+  const unmeasured = live.filter((row) => !measured.values.has(row.id));
+  if (measured.problems.length > 0 || unmeasured.length > 0) {
+    return report([], measured.problems.length > 0 ? measured.problems : unmeasured.map((row) => `budget: ${row.id} could not be measured`));
+  }
+  const today = dayOf(date);
+  const findings = [];
+  const notes = [];
+  for (const row of live) {
+    const value = measured.values.get(row.id);
+    if (value > row.limit) {
+      findings.push({ kind: 'over', id: row.id, value, limit: row.limit, unit: row.unit, text: `${row.id} is ${value} ${row.unit}, over its limit ${row.limit} (+${value - row.limit})` });
+    }
+    const weekOld = prior.samples
+      .filter((sample) => sample.id === row.id && today - dayOf(sample.date) >= WEEK_AGO[0] && today - dayOf(sample.date) <= WEEK_AGO[1])
+      .sort((a, b) => dayOf(b.date) - dayOf(a.date))[0];
+    if (!weekOld) notes.push(`no week-old sample for ${row.id}`);
+    else if (weekOld.value > 0 && value * 100 >= weekOld.value * 110) {
+      findings.push({ kind: 'growth', id: row.id, value, previous: weekOld.value, previousDate: weekOld.date, unit: row.unit, text: `${row.id} is ${value} ${row.unit}, up from ${weekOld.value} on ${weekOld.date} (10% or more in a week)` });
+    }
+  }
+  let nextAnchor = soft.missing ? null : sha;
+  if (!prior.anchor) notes.push('no anchor');
+  else {
+    const read = run(flags.gh ?? 'gh', ['api', `repos/{owner}/{repo}/contents/${SOFT}?ref=${prior.anchor}`, '-H', 'Accept: application/vnd.github.raw']);
+    if (read.status !== 0) return report([], [`budget: cannot read ${SOFT} at anchor ${prior.anchor}: ${(read.stderr + read.stdout).trim()}`]);
+    const base = parseSoft(read.stdout);
+    if (base.errors.length > 0) return report([], base.errors);
+    const loosened = compareRows(base.rows, soft.rows);
+    for (const finding of loosened) findings.push({ kind: 'loosened', id: finding.id, what: finding.what ?? 'removed', text: finding.text });
+    nextAnchor = loosened.length > 0 ? prior.anchor : sha;
+  }
+  const kept = prior.samples.filter((sample) => sample.date !== date && today - dayOf(sample.date) <= KEEP_DAYS);
+  const added = live.map((row) => ({ date, sha, id: row.id, value: measured.values.get(row.id), limit: row.limit }));
+  const lines = [...(nextAnchor ? [`# anchor ${nextAnchor}`] : []), ...[...kept, ...added].map((s) => [s.date, s.sha, s.id, s.value, s.limit].join('\t'))];
+  mkdirSync(dirname(resolve(seriesOut)), { recursive: true });
+  writeFileSync(seriesOut, `${lines.join('\n')}\n`);
+  process.stdout.write(`${JSON.stringify({ date, sha, findings, notes }, null, 2)}\n`);
+  return 0;
+}
+
+function issue(args) {
+  const flags = parseFlags(args, ['--findings', '--run-url', '--gh']);
+  if (!flags?.findings) return report([], ['usage: budgets.mjs issue --findings F [--run-url URL] [--gh BIN]']);
+  let findings;
+  let sha;
+  try {
+    ({ findings, sha } = JSON.parse(readFileSync(flags.findings, 'utf8')));
+    if (!Array.isArray(findings)) throw new Error('no findings array');
+  } catch (error) {
+    return report([], [`budget: cannot read the findings file ${flags.findings}: ${error.message}`]);
+  }
+  const call = (...ghArgs) => {
+    const result = run(flags.gh ?? 'gh', ghArgs);
+    if (result.status !== 0) throw new Error(`gh ${ghArgs.slice(0, 2).join(' ')} failed: ${(result.stderr + result.stdout).trim()}`);
+    return result.stdout;
+  };
+  try {
+    const numbers = JSON.parse(call('issue', 'list', '--label', LABEL, '--state', 'open', '--json', 'number', '--limit', '100')).map((entry) => entry.number).sort((a, b) => a - b);
+    const [lowest, ...extras] = numbers;
+    if (findings.length === 0 && lowest === undefined) return 0;
+    if (findings.length > 0) {
+      const title = `Budget watch: ${findings.length} finding(s) on main`;
+      const body = [...findings.map((finding) => `- ${finding.kind}: ${finding.text}`), ...(flags['run-url'] ? ['', `Run: ${flags['run-url']}`] : [])].join('\n');
+      if (lowest === undefined) {
+        call('label', 'create', LABEL, '--color', 'FBCA04', '--description', 'Session-start budget findings on main', '--force');
+        call('issue', 'create', '--title', title, '--label', LABEL, '--body', body);
+      } else call('issue', 'edit', String(lowest), '--title', title, '--body', body);
+    } else {
+      call('issue', 'comment', String(lowest), '--body', `No over-limit, week-growth or loosening finding at ${sha}.`);
+      call('issue', 'close', String(lowest));
+    }
+    for (const number of extras) {
+      call('issue', 'comment', String(number), '--body', `Duplicate of #${lowest}.`);
+      call('issue', 'close', String(number));
+    }
+  } catch (error) {
+    return report([], [`budget: ${error.message}`]);
+  }
+  return 0;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'check' && rest.length === 0) process.exitCode = check();
   else if (command === 'measure' && (rest.length === 0 || (rest.length === 1 && rest[0] === '--json'))) process.exitCode = measure(rest.length === 1);
+  else if (command === 'nightly') process.exitCode = nightly(rest);
+  else if (command === 'issue') process.exitCode = issue(rest);
   else {
-    process.stderr.write('usage: budgets.mjs check | measure [--json]\n');
+    process.stderr.write('usage: budgets.mjs check | measure [--json] | nightly ... | issue ...\n');
     process.exitCode = 2;
   }
 }
