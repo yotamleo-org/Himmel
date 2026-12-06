@@ -1270,11 +1270,11 @@ mkps '100) echo " 200 /bin/zsh" ;; 200) echo " 300 /Users/u/.local/bin/agy" ;; 3
 mut() { sed "$1" "$GO_GATE_SRC" > "$AT/mut.sh"; }
 mut 's/-ge 64 \]/-ge 65 ]/'
 [ "$(role_at "$AT/mut.sh" "$FIX/deep-65" 100)" = worker ] && fail "agy-mutation: a cap of 65 still fails deep-65"
-# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+# shellcheck disable=SC2016  # a sed script: its $ is literal
 mut '/\*\/claude\/versions\/\*/d;/"\$comm" = claude/d'
 [ "$(role_at "$AT/mut.sh" "$FIX/fake-chief-under-claude" 100)" = worker ] && fail "agy-mutation: an exe-basename-only claude test still fails fake-chief-under-claude"
 [ "$(role_at "$AT/mut.sh" "$FIX/claude-leg-under-agy-chief" 100)" = worker ] && fail "agy-mutation: an exe-basename-only claude test still fails claude-leg-under-agy-chief"
-# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+# shellcheck disable=SC2016  # a sed script: its $ is literal
 mut 's/\${x% (deleted)}/${x}/'
 [ "$(role_at "$AT/mut.sh" "$FIX/agy-exe-deleted-worker" 100)" = worker ] && fail "agy-mutation: no (deleted) strip still fails agy-exe-deleted-worker"
 

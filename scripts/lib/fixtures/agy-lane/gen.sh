@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Regenerates the fixture /proc trees and cases.tsv beside this file.
-# Each case is a chain of hop kinds, caller first, pid 1 last; pids are 100, 101, ...
-# Usage: bash gen.sh   (rewrites every case directory)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHIEF=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae

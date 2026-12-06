@@ -871,7 +871,7 @@ chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1
 REPO_PHYS="$(cd "$HERE/../.." && pwd -P)"
 expect_eq "chief-mcp: mcp_config.json holds only himmel-bus with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{"himmel-bus":{command:"npm",args:["--prefix",($r+"/marketplace/plugins/himmel-bus"),"run","--silent","start"]}}}')"
-# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+# shellcheck disable=SC2016  # a grep pattern: its $ is literal
 expect_eq "chief-mcp: no placeholder is left in the file" "$(grep -c '\${' "$chief_home/config/mcp_config.json" 2>/dev/null)" 0
 chief_env bash "$GEN" --check --profile chief >/dev/null 2>&1; rc=$?
 expect_eq "chief-mcp: --check passes after apply" "$rc" 0
