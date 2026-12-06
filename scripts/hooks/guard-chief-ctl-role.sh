@@ -151,6 +151,41 @@ def drop_redirections(toks):
     return out
 
 
+ENV_SHORT_S = re.compile(r"^-[A-Za-z]*S(.*)$", re.S)
+ENV_ARG_FLAGS = {"-u", "-C", "-P", "--unset", "--chdir", "--default-signal", "--ignore-signal", "--block-signal"}
+
+
+def env_split_payloads(toks):
+    out = []
+    for i, t in enumerate(toks):
+        if os.path.basename(t) != "env":
+            continue
+        j = i + 1
+        while j < len(toks):
+            a = toks[j]
+            if a in ENV_ARG_FLAGS:
+                j += 2
+                continue
+            if a.startswith("--split-string="):
+                out.append(a.split("=", 1)[1])
+            elif a == "--split-string":
+                if j + 1 < len(toks):
+                    out.append(toks[j + 1])
+                j += 1
+            elif not a.startswith("--"):
+                m = ENV_SHORT_S.match(a) if a.startswith("-") else None
+                if m:
+                    if m.group(1):
+                        out.append(m.group(1))
+                    elif j + 1 < len(toks):
+                        out.append(toks[j + 1])
+                        j += 1
+            if not (a.startswith("-") or ASSIGN.match(a)):
+                break
+            j += 1
+    return out
+
+
 def segments(cmd):
     lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lex.whitespace_split = True
@@ -204,7 +239,8 @@ def classify_both(text, found, depth):
 
 ANSI_ANY = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 SEGMENT_SPLIT = re.compile(r"[\n;&|()`{}]")
-WORD_SPLIT = re.compile(r"[\s;&|()`{}<>]+")
+WORD_SPLIT = re.compile(r"[\s;&|()`{}<>=]+")
+STUCK_FLAG = re.compile(r"^-[A-Za-z]*S(?=chief)")
 
 
 def marks_stripped(text):
@@ -231,7 +267,7 @@ def scan_quote_stripped(text, found):
     for seg in chunks:
         words = WORD_SPLIT.split(seg)
         for idx, w in enumerate(words):
-            base = os.path.basename(w)
+            base = os.path.basename(STUCK_FLAG.sub("", w))
             canon = "chief-ctl" if base.startswith("chief-ctl") else base
             verbs = GATED_AFTER.get(canon)
             if not verbs:
@@ -247,7 +283,10 @@ def classify(cmd, found, depth=0):
         found.append(("unparsed", ""))
         return
     for seg in segments(cmd):
-        toks = strip_prefix(drop_redirections(seg))
+        bare = drop_redirections(seg)
+        for payload in env_split_payloads(bare):
+            classify_both(payload, found, depth + 1)
+        toks = strip_prefix(bare)
         if not toks:
             continue
         prog = os.path.basename(toks[0])

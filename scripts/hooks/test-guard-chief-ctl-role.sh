@@ -287,7 +287,17 @@ run "redirect: stuck ampersand suffix retire" deny "$W" "$(desync "chief-target.
 run "redirect: stuck substitution retire" deny "$W" "$(desync "echo \$(chief-target.sh $F retire --chief w)")"
 run "redirect: stuck backtick halt" deny "$W" "$(desync "echo \`chief-ctl.sh $F halt\`")"
 run "redirect: stuck pipe prefix halt" deny "$W" "$(desync "true|chief-ctl.sh $F halt")"
-run "redirect: stuck semicolon prefix in -c" deny "$W" "bash -c \"true;chief-target.sh {a[\\\"1 + 1\\\"]}>/dev/null retire --chief w\""
+run "redirect: stuck semicolon prefix in -c" deny "$W" "$(desync "bash -c \"true;chief-target.sh {a[\\\"1 + 1\\\"]}>/dev/null retire --chief w\"")"
+for ENVFORM in "env -S'%s'" "env -S\"%s\"" "env -S '%s'" "env --split-string='%s'" "env --split-string '%s'" "env -vS'%s'" "env -iS '%s'" "/usr/bin/env -S'%s'"; do
+  for PAYLOAD in "chief-ctl.sh halt" "chief-target.sh register --chief w" "chief-target.sh retire --chief w"; do
+    CMD=${ENVFORM//%s/$PAYLOAD}
+    run "env split: $CMD" deny "$W" "$CMD"
+    run "env split under desync: $CMD" deny "$W" "$(desync "$CMD")"
+  done
+done
+run "env split: read verb" allow "$W" "env -S'chief-target.sh show'"
+run "env split under desync: read verb" allow "$W" "$(desync "env -S'chief-target.sh show'")"
+run "env split: unrelated payload" allow "$W" "env -S'echo halt'"
 run "redirect: brace redirect then a read verb after and" allow "$W" 'echo {a,b}>/dev/null && chief-target.sh show'
 run "redirect: quoted expression named fd in -c" deny "$W" "bash -c 'chief-target.sh {a[\"1 + 1\"]}>/dev/null retire --chief w'"
 run "redirect: close brace subscript in -c" deny "$W" "bash -c 'chief-ctl.sh {a[}]}>/dev/null halt'"
