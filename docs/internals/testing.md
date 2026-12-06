@@ -37,7 +37,7 @@ pre-commit and, through its suite, on every PR. It refuses each of these:
   or a `.github/workflows/` file;
 - a `scripts/one-shot/` helper that carries `# selector: tree-scan`.
 
-The current example is `scripts/one-shot/check-leg-term.sh [--root DIR] [--paths FILE]`, the leg-to-worker sweep's helper: it prints one `HIT path:line: text` per leftover line outside `leg-term-allow.tsv` and exits 0 clean, 1 on hits, 2 on a usage or git error.
+The current example is `scripts/one-shot/check-leg-term.sh`, the leg-to-worker sweep's helper; see its header for usage and exit codes.
 
 The gate keys on a directory and a filename and never reads shell text. A
 ratchet renamed to dodge the `test-no-*` key is a new suite, and a new suite
@@ -822,18 +822,7 @@ Three readings that look like evidence and are not:
   exhausted — read the `X-Ratelimit-*` headers of a real call
   (`gh api -i graphql …`), not the summary endpoint.
 
-## Superseded runs under a runner backlog
-
-With a large fleet the org's 60-job cap backs up, and superseded
-`pull_request` runs sit in workflow-level `queued` — the concurrency group does
-not cancel them, and `codeowner-review-gate` / `workflow_dispatch` runs are
-outside it by design. From a chief, `bash scripts/ci/cancel-superseded-runs.sh
---dry-run [--branch <b>]` lists, and without `--dry-run` cancels, every live CI
-or codeowner-review-gate run on an open PR's branch whose head is not that PR's
-current head. It never touches a run at the current head, main, a
-schedule run or a branch with no open PR, and any `gh` read error cancels
-nothing and exits 1. Cancels land ~20 s later. Run from a chief only; not yet wired
-into `tick.sh` or the worker ship flow.
+## Superseded runs under a runner backlog — see `scripts/ci/cancel-superseded-runs.sh`
 
 Never rerun a CI run by hand or in a loop: the concurrency group `ci-pr-<N>`
 makes a rerun the newest request, so rerunning a run at a superseded sha cancels
