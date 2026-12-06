@@ -21,11 +21,120 @@
 chief_worker() {
     { [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; } && return 0
     case "$(printf '%s' "${HIMMEL_CONSOLE_JUDGE:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 0 ;; esac
-    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 0 ;; esac
+    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 0 ;; esac; [ "$(agy_lane_role)" = worker ] && return 0
     case "$(printf '%s' "${HIMMEL_CONSOLE_LEG:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ''|0|false|off|no) return 1 ;;
         *) return 0 ;;
     esac
+}
+
+_GO_AGY_CHIEF_HOME=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
+
+_go_agy_exe() {
+    local x
+    x=$(readlink "$1/$2/exe" 2>/dev/null) || return 1
+    printf '%s' "${x% (deleted)}"
+}
+
+_go_agy_kind() {
+    local root="$1" pid="$2" exe="" comm="" base=""
+    if exe=$(_go_agy_exe "$root" "$pid"); then
+        base="${exe##*/}"
+        [ "$base" = agy ] && { printf agy; return 0; }
+        [ "$base" = claude ] && { printf claude; return 0; }
+        case "$exe" in */claude/versions/*) printf claude; return 0 ;; esac
+    fi
+    IFS= read -r comm < "$root/$pid/comm" 2>/dev/null || comm=""
+    if [ -z "$base" ] && [ "$comm" = agy ]; then printf agy; return 0; fi
+    [ "$comm" = claude ] && { printf claude; return 0; }
+    [ -z "$base" ] && base="$comm"
+    [ "$base" = t3code ] && { printf t3code; return 0; }
+    printf other
+}
+
+_go_agy_env_has() {
+    local kv
+    while IFS= read -r -d '' kv || [ -n "$kv" ]; do
+        case "$1" in
+            leg) case "$kv" in HIMMEL_CONSOLE_LEG=?*) return 0 ;; esac ;;
+            marker) [ "$kv" = HIMMEL_CONSOLE=1 ] && return 0 ;;
+        esac
+    done < "$2" 2>/dev/null
+    return 1
+}
+
+_go_agy_home_ok() {
+    local tok prev="" ok=1
+    while IFS= read -r -d '' tok || [ -n "$tok" ]; do
+        [ "$prev" = --gemini-dir ] && [ "${tok##*/}" = "$_GO_AGY_CHIEF_HOME" ] && ok=0
+        prev="$tok"
+    done < "$1" 2>/dev/null
+    return "$ok"
+}
+
+_go_agy_role_at() {
+    local root="$1" pid="$2" n=0 ppid="" line="" i o=-1
+    local pids=() kinds=()
+    while :; do
+        n=$((n + 1))
+        ppid=""
+        [ -r "$root/$pid/status" ] || { printf worker; return 0; }
+        while IFS= read -r line; do
+            case "$line" in PPid:*) ppid="${line#PPid:}"; ppid="${ppid//[[:space:]]/}" ;; esac
+        done < "$root/$pid/status" 2>/dev/null
+        case "$ppid" in ''|*[!0-9]*) printf worker; return 0 ;; esac
+        pids[n]="$pid"
+        kinds[n]=$(_go_agy_kind "$root" "$pid")
+        if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
+        if [ "$n" -ge 64 ]; then printf worker; return 0; fi
+        pid="$ppid"
+    done
+    for ((i = 1; i <= n; i++)); do
+        [ "${kinds[i]}" = agy ] && o=$i
+    done
+    if [ "$o" -lt 0 ]; then printf none; return 0; fi
+    [ "$o" -lt "$n" ] || { printf worker; return 0; }
+    [ "${kinds[o + 1]}" = t3code ] || { printf worker; return 0; }
+    _go_agy_home_ok "$root/${pids[o]}/cmdline" || { printf worker; return 0; }
+    _go_agy_env_has marker "$root/${pids[o]}/environ" || { printf worker; return 0; }
+    for ((i = o + 1; i <= n; i++)); do
+        case "${kinds[i]}" in agy|claude) printf worker; return 0 ;; esac
+    done
+    for ((i = 1; i <= o; i++)); do
+        case "${kinds[i]}" in
+            agy|claude)
+                [ -r "$root/${pids[i]}/environ" ] || { printf worker; return 0; }
+                ! _go_agy_env_has leg "$root/${pids[i]}/environ" || { printf worker; return 0; }
+                ;;
+        esac
+    done
+    printf chief
+}
+
+_go_agy_role_ps() {
+    local psc="$1" pid="$2" n=0 out="" ppid="" comm=""
+    while [ "$n" -lt 64 ]; do
+        n=$((n + 1))
+        out=$("$psc" -o ppid=,comm= -p "$pid" 2>/dev/null) || { printf none; return 0; }
+        out="${out#"${out%%[![:space:]]*}"}"
+        ppid="${out%%[[:space:]]*}"
+        comm="${out#"$ppid"}"
+        comm="${comm#"${comm%%[![:space:]]*}"}"
+        comm="${comm##*/}"
+        [ "$comm" = agy ] && { printf worker; return 0; }
+        case "$ppid" in ''|*[!0-9]*) printf none; return 0 ;; esac
+        if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then printf none; return 0; fi
+        pid="$ppid"
+    done
+    printf worker
+}
+
+agy_lane_role() {
+    if [ -d /proc/self ]; then
+        _go_agy_role_at /proc "${BASHPID:-$$}"
+    else
+        _go_agy_role_ps /bin/ps "${BASHPID:-$$}"
+    fi
 }
 
 go_gate() {

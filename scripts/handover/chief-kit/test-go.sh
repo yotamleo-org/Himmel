@@ -254,10 +254,11 @@ cp "$(command -v bash)" "$AGYW/bin/agy"
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
-rc=0; out="$(HANDOVER_DIR="$LEGROOT" _as_agy bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+AGYROOT="$tmp/agyroot"; mkdir -p "$AGYROOT"
+rc=0; out="$(HANDOVER_DIR="$AGYROOT" _as_agy bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "agy worker: exit 3" "$rc" "3"
 contains "agy worker: names the reason" "$out" "an Antigravity worker thread"
-check "agy worker: nothing written" "$(ls -A "$LEGROOT")" ""
+check "agy worker: nothing written" "$(ls -A "$AGYROOT")" ""
 
 SGROOT="$tmp/sgroot"; mkdir -p "$SGROOT"
 rc=0; ( . "$HERE/../../lib/go-gate.sh"; HIMMEL_SIGNER=1 chief_worker ) || rc=$?

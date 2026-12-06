@@ -48,7 +48,9 @@ const FENCE_HEAD = 'release operator: a chief act on an operator decision; refus
 
 const fenceWhere = (marker: string) => (marker === 'HIMMEL_BRIDGE_SESSION'
   ? `${FENCE_HEAD} inside a Telegram bridge session or a process it started (the bridge names the operator's update, the chief's tick records it)`
-  : `${FENCE_HEAD} inside a chief-spawned worker`);
+  : marker === 'ANTIGRAVITY_WORKER'
+    ? `${FENCE_HEAD} inside an Antigravity worker thread`
+    : `${FENCE_HEAD} inside a chief-spawned worker`);
 
 export function operatorFence(ctx: Ctx): void {
   const own = FENCE_MARKERS.find((m) => ctx.env[m] === '1');

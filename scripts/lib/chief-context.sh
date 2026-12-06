@@ -58,6 +58,13 @@ chief_context_valid() {
 }
 
 chief_context_is_chief() {
+    local _cc_lib="${BASH_SOURCE[0]%/*}/go-gate.sh"
+    case "${BASH_SOURCE[0]}" in */*) ;; *) _cc_lib=./go-gate.sh ;; esac
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok 2>/dev/null || true
+    # shellcheck disable=SC1090
+    { [ -r "$_cc_lib" ] && . "$_cc_lib"; } 2>/dev/null || return 1
+    declare -F agy_lane_role >/dev/null 2>&1 || return 1
+    [ "$(agy_lane_role)" != worker ] || return 1
     [ "${HIMMEL_CONSOLE:-}" = "1" ] && [ -z "${HIMMEL_CONSOLE_LEG:-}" ]
 }
 
