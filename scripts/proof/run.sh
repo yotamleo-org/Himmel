@@ -91,16 +91,11 @@ chief_row() {
 }
 
 record_pass() {
-    local key="$1" art="$2" row first=1
+    local key="$1" art="$2" row
     shift 2
     for row in "$@"; do
-        if [ "$first" -eq 1 ] || [ "${row#*:}" = proof ]; then
-            bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" \
-                --proof-result PASS --proof-artifact "$art" --ticket "$key" >/dev/null || return 1
-        else
-            bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" >/dev/null || return 1
-        fi
-        first=0
+        bash "$OWE" close --bucket "$BUCKET" --chief proof-runner --id "${row%%:*}" --key "$key" \
+            --proof-result PASS --proof-artifact "$art" --ticket "$key" >/dev/null || return 1
     done
 }
 
