@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# scripts/ci/check-docs-decision-records.sh — refuse docs pages and script readmes
-# that are work records instead of user documents or public decision records.
-#
-# The public repo describes what himmel has and the choices it made, not research
-# or the options it turned down. Research, results, findings, rejections, specs
-# and plans belong in the state repo (specs/<type>/) or Jira. A public decision
-# record belongs in docs/decisions/ with Context, Decision and Consequences
-# sections and no rejected options. Deterministic; no model.
-#
-# Listed paths: everything under docs/, and scripts/**/readme.md or readme.markdown
-# in any letter case. Every line of a listed markdown or HTML file is read, no
-# code fence hides anything, and heading and table-cell text is normalized.
-#
-# Refused: rejected-option headings and rejection cells, dated and result
-# headings, spec and plan markers, record-shaped names on new paths, new docs/
-# files in another prose format, symlinks and gitlinks. Outside docs/decisions/
-# also decision-record headings and the record form. In docs/decisions/ a
-# <name>.md needs the level-2 headings Context, Decision, Consequences in order.
-# A changed file is refused only for findings its base blob did not have.
-#
 # Usage:
 #   check-docs-decision-records.sh [--base <rev>]      # staged and working changes vs the base
 #   check-docs-decision-records.sh --all               # every listed path in the index

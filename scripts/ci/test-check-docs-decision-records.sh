@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Test for scripts/ci/check-docs-decision-records.sh.
-#
-# The fixture rows run the gate on explicit files. The gate rows build an
-# isolated temp git repo (global and system git config off, origin/main at the
-# base commit), plant one change and run the gate in its no-argument mode.
-#
 # Usage: bash scripts/ci/test-check-docs-decision-records.sh
 set -uo pipefail
 
