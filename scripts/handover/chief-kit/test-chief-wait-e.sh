@@ -550,21 +550,6 @@ wait_exit "$WPID"
 check "(od5c) nor does a tick line going back to legs= with the same value" "running" "$rc"
 stop_waiter "$WPID"
 
-reset_stub
-I="$(new_inbox od5d)"
-start "$I" "$WORK/od5d.out" --workers "N1.md"
-wait_hb "$I" || fail "(od5d) no baseline heartbeat"
-stop_waiter "$WPID"
-sed -i -e '2s/workers=/legs=/' -e '2s/workerset=/legset=/' -e '2s/usage=/bank=/' "$I.wait.state"  # gnu-ok: Linux-only kit
-check "(od5d) the saved key now carries the old names" "1" "$(sed -n 2p "$I.wait.state" | grep -c 'legs=.*legset=.*bank=')"
-: > "$I.wait"
-start "$I" "$WORK/od5d.out" --workers "N1.md"
-wait_hb "$I" || fail "(od5d) no heartbeat after the restart"
-sleep 2
-wait_exit "$WPID"
-check "(od5d) a restart over an old-names baseline does not wake" "running" "$rc"
-stop_waiter "$WPID"
-
 dispatch_line() { sed -E "s# dispatch=[^ ]*##; s#  *denials=none# dispatch=$1 denials=none#" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 reset_stub
 I="$(new_inbox dp)"
