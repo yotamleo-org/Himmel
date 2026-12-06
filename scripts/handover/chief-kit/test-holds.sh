@@ -1194,10 +1194,11 @@ printf '\377\376\n' > "$REC10017"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 a recommendation file that cannot be decoded withholds the paste-ready grant (fail closed)" "$RC:$OUT" "0:"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
-contains "10017 ... and lists it as not recommended, naming the unreadable file" "$OUT" "not recommended: bypass - its recommendation file cannot be read"
+same "10017 ... and lists it as not recommended, naming the unreadable file" "$RC:$OUT" "0:$(printf 'PROJ-10017\tscripts/ci/rec-10017.sh\tnobody\tnot recommended: bypass - its recommendation file cannot be read')"
 if [ "$(id -u)" != 0 ]; then
     printf 'yes\n' > "$REC10017"
     chmod 000 "$REC10017"
+    same "10017 ... the staged yes file is unreadable" "$(cat "$REC10017" 2>/dev/null | wc -c | tr -d ' ')" 0
     run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
     same "10017 a recommended ask whose file is unreadable is withheld too" "$RC:$OUT" "0:"
 fi
