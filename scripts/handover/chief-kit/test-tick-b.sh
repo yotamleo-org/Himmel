@@ -705,6 +705,47 @@ contains '(8349) a STACKABLE row prints its key' "$pk_out" '# pool-keys 2 STACKA
 contains '(8349) a held-by-series disposition prints its key' "$pk_out" '# pool-keys 5 # '"$KP"'-804'
 same '(8349) a plain row and a listed disposition print no pool-keys line' "$(printf '%s\n' "$pk_out" | grep -c '^# pool-keys ')" '3'
 
+kg_state="$W/kg-state"; mkdir -p "$kg_state"
+kg_pd() { TICK_STATE_DIR="$kg_state" NEXT_DISPATCH_MIRROR="$W/kg-mirror" bash "$SUT" --pool-dispositions "$@" 2>/dev/null; }
+kg_hash() { printf '%s' "$1" | sha256sum | cut -c1-12; }
+for kg in APP2 MY_APP; do
+    kg_rows="$W/kg-$kg.rows"
+    printf 'SERIES\tLOCAL\t%s-801,%s-802\tHigh\tv1\tfiles=a.sh\nSTACKABLE %s-803 scripts/lib/a.sh\n# disposition %s-801 listed SERIES %s-801\n# disposition %s-804 collision a.sh held by series s1\nLOCAL\t%s-805\tHigh\tv1\tplain row\n' \
+        "$kg" "$kg" "$kg" "$kg" "$kg" "$kg" "$kg" > "$kg_rows"
+    kg_out="$(kg_pd < "$kg_rows")"
+    contains "(10306) $kg: a SERIES row prints its keys" "$kg_out" "# pool-keys 1 SERIES $kg-801,$kg-802"
+    contains "(10306) $kg: a STACKABLE row prints its key" "$kg_out" "# pool-keys 2 STACKABLE $kg-803"
+    contains "(10306) $kg: a held-by-series disposition prints its key" "$kg_out" "# pool-keys 4 # $kg-804"
+    contains "(10306) $kg: a SERIES row's keys are dispatchable" "$kg_out" "# pool-dispatchable $kg-802"
+    contains "(10306) $kg: a LOCAL row's key is dispatchable" "$kg_out" "# pool-dispatchable $kg-805"
+    contains "(10306) $kg: both disposition rows are read, the held one is disposed" "$kg_out" '# pool-counts 2/0/1/1'
+    printf '# disposition %s-104 blocker %s-902 (In Progress, live)\n' "$kg" "$kg" > "$kg_rows"
+    contains "(10306) $kg: a live blocker disposes its key" "$(kg_pd < "$kg_rows")" '# pool-counts 1/0/1/0'
+    printf '# disposition %s-105 blocker-unknown %s-902\n' "$kg" "$kg" > "$kg_rows"
+    contains "(10306) $kg: an unknown blocker disposes its key" "$(kg_pd < "$kg_rows")" '# pool-counts 1/0/1/0'
+    kg_dir="$W/kg-$kg"; mkdir -p "$kg_dir"
+    kg_doc="$kg_dir/chief.md"
+    kg_l1="$kg-101 slice $kg-901 then the rest"
+    kg_l3="$kg-103 question decision 12"
+    kg_l6="$kg-106 slice $kg-902 then the rest"
+    kg_l7="$kg-107 slice $kg-903 then the rest"
+    printf '%s\n' '# KG — CHIEF' '' '## Live state' '' "pool-disposition: $kg_l1" "pool-disposition: $kg_l3" "pool-disposition: $kg_l6" "pool-disposition: $kg_l7" '' '## Results' > "$kg_doc"
+    printf 'CLOSE-OR-DISPATCH %s-103 nothing\n' "$kg" > "$kg_dir/focus-drift.txt"
+    for n in 101 103 106 107; do printf '# disposition %s-%s listed LOCAL\n' "$kg" "$n"; done > "$kg_rows"
+    kg_mir="$(realpath -m "$W/kg-mirror")"
+    kg_sf="$kg_state/tick-pool-stale-$(printf '%s\n%s' "$(realpath -m "$kg_doc")" "$kg_mir" | cksum | cut -d' ' -f1).out"
+    printf 'STALE-DISPOSITION %s-106 line=%s %s-902=Done\nCHANGED-DISPOSITION %s-107 line=%s %s-903=open since %s-903 abc1234 via %s-903 abc1234 [%s-903] first\n' \
+        "$kg" "$(kg_hash "$kg_l6")" "$kg" "$kg" "$(kg_hash "$kg_l7")" "$kg" "$kg" "$kg" "$kg" > "$kg_sf"
+    kg_out="$(kg_pd --doc "$kg_doc" < "$kg_rows")"
+    contains "(10306) $kg: a slice onto a key of its own project is owned and disposed" "$kg_out" '# pool-counts 4/0/1/3'
+    not_contains "(10306) $kg: and is not listed unresolved" "$kg_out" "# pool-unresolved unowned $kg-101 "
+    contains "(10306) $kg: a CLOSE-OR-DISPATCH row marks a question with no end" "$kg_out" "# pool-unresolved stale $kg-103 its question decision names no end"
+    contains "(10306) $kg: a carried STALE-DISPOSITION row is read back" "$kg_out" "# pool-unresolved stale $kg-106 its pool-disposition target is gone: $kg-902=Done;"
+    contains "(10306) $kg: a carried CHANGED-DISPOSITION row is read back" "$kg_out" "# pool-unresolved changed $kg-107 $kg-903 merged abc1234 since the line was written"
+done
+same '(10306) no tick.sh or chief-wait.sh project-key pattern is the letters-only grammar' \
+    "$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/tick.sh")|$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/chief-wait.sh")" '0|0'
+
 dc_rel1='specs/decisions/chief-direction-2026-11-07-p1.md'
 dc_rel2='specs/decisions/chief-direction-2026-11-07-p2.md'
 dc_doc="$W/handover/chief-dc9502.md"
@@ -784,6 +825,13 @@ uw_ok="$(uw_chains)"
 printf '%s\n' '[{"name":"c","steps":[{"key":"'"$KP"'-1"},{"key":"'"$KP"'-99"}]}]' > "$W/uw-dir/focus-chains.json"
 uw_skip="$(uw_chains)"
 [ "$uw_stale|$uw_ok|$uw_skip" = 'STALE:1/2|ok|skip' ] && pass '(9860) with only a wired pair the STALE, ok and skip values stay byte-identical' || fail "(9860) with only a wired pair chains read $uw_stale|$uw_ok|$uw_skip, not STALE:1/2|ok|skip"
+for kg in APP2 MY_APP; do
+    uw_mirror "$kg-1" 'In Progress' '[]'
+    uw_mirror "$kg-5" 'Done' '[]'
+    printf '%s\n' '[{"name":"c","steps":[{"key":"'"$kg"'-1"},{"key":"'"$kg"'-5"}]}]' > "$W/uw-dir/focus-chains.json"
+    same "(10306) $kg: a focus chain step on a key with a digit or an underscore counts as stale when Done" "$(uw_chains)" 'STALE:1/2'
+    rm -f "$uw_m/$kg-1.md" "$uw_m/$kg-5.md"
+done
 rm -rf "$W/uw-tmp" "$W/uw-mirror" "$W/uw-dir"
 
 export OWED_STALE_SECS=14400
