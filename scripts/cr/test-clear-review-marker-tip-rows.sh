@@ -536,7 +536,7 @@ jg_audit_has "8l the audit reason is unparsed, never another line" "rc=5 reason=
 rm -rf "$tmp"
 
 jg_scope() {
-    # shellcheck disable=SC2016  # $1 expands in the child shell
+    # shellcheck disable=SC2016
     jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1"' _ "$tmp"
 }
 
@@ -544,25 +544,25 @@ jg_gov() {
     local qid="$1" name="$2" word="$3" head="$4" stamp="$5" scope body mac x
     shift 5
     scope=$(jg_scope) || { fail "jg_gov: scope"; return 1; }
-    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    # shellcheck disable=SC2016
     body=$(printf '# VERDICT %s - %s\n\nwriter-session: judge-sess-1\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 1\n' "$qid" "$name" "$stamp" "$word" "$head"; printf x)
     body="${body%x}"
     for x in "$@"; do body="$body$x"$'\n'; done
-    # shellcheck disable=SC2016  # $1 to $3 expand in the child shell
+    # shellcheck disable=SC2016
     mac=$(printf '%s' "$body" | jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_mac "$2" "$3" "$4"' _ "$tmp" "$scope" "$qid" "$name") || { fail "jg_gov: mac"; return 1; }
     mkdir -p "$jg_bucket/$qid"
     { printf '%s' "$body"; printf 'mac: %s\n' "$mac"; } > "$jg_bucket/$qid/$name.md"
 }
 
 jg_sha() {
-    # shellcheck disable=SC2016  # $1 expands in the child shell
+    # shellcheck disable=SC2016
     jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_record_sha256' _ "$tmp" < "$jg_bucket/$1/$2.md"
 }
 
 jg_go_sh_rc() {
     local scope
     scope=$(jg_scope) || return 2
-    # shellcheck disable=SC2016  # $1 to $4 expand in the child shell
+    # shellcheck disable=SC2016
     jg_env bash -c '. "$1/scripts/lib/go-gate.sh"; s=$(go_supersede_of "$2/sup1" "$3" "$4") || exit 2; go_nogo_after "$2" 1 "$1" "$3" "$s" "$4" >/dev/null' _ "$tmp" "$jg_bucket" "$B" "$scope"
 }
 
