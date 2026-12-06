@@ -194,6 +194,13 @@ mk80() {
     tok80="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$doc80" 2>&1)")"
 }
 lock80() { HANDOVER_DIR="$root" bash "$QL" status "$doc80" >/dev/null 2>&1 && echo free || echo held; }
+reap80() {
+    local p c
+    for p in "$@"; do
+        for c in $(pgrep -P "$p" 2>/dev/null); do reap80 "$c"; done
+        kill -KILL "$p" 2>/dev/null || true
+    done
+}
 
 mk80 sleeper
 sleep 300 & sleeper80=$!
@@ -261,6 +268,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 TERM-ignoring descendant: wrap succeeds" "$rc" "0"
 check "80 TERM-ignoring descendant: stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
 kill -KILL "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
 
 mk80 argvchanged
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -273,7 +281,7 @@ check "80 changed descendant argv: names the reason" "$(printf '%s\n' "$out" | g
 check "80 changed descendant argv: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 emptycmd
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -285,7 +293,7 @@ check "80 empty descendant cmd: wrap refused (rc 5)" "$rc" "5"
 check "80 empty descendant cmd: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 mixed
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -296,7 +304,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 waiter plus foreign process: wrap refused (rc 5)" "$rc" "5"
 check "80 waiter plus foreign process: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 waiter plus foreign process: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 badtoken
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -306,7 +314,7 @@ rc=0; out="$(wrap80 "$doc80" "wrong-token")" || rc=$?
 check "80 wrong token: wrap refused" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" "refused"
 check "80 wrong token: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 wrong token: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+reap80 "$waiter80"; wait "$waiter80" 2>/dev/null
 
 mk80 lookalike
 sleep 300 & foreign80=$!
