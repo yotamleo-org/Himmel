@@ -294,7 +294,6 @@ LAUNCH_FAILED_IDS = re.compile(r'the proof launch for ((?:o[1-9][0-9]*(?: |(?= f
 
 
 def noticed_ids(rows):
-    """The ids whose expiry or exhausted launch already has its chief notice (open or acknowledged)."""
     ids = set()
     for row in rows:
         if row.get('action') != 'notify' or row.get('event') not in NOTICE_EVENTS:

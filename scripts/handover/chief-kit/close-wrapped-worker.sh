@@ -80,14 +80,6 @@
 # TERM goes to that one pid only - it never signals a non-matching pid, and
 # 0 or >1 matches is a refusal, not a best guess.
 #
-# The proof backstop. A worker doc with a `READY <pr> <head> GREEN` bullet whose PR is
-# merged must leave no owned proof row unsettled. Every close path (the signal, CLOSED-ALREADY, a HALTED
-# tail, --finished and a hand-off BLOCKED) runs it after every refusing check, just before the TERM or the
-# CLOSED-ALREADY return: proof_wake.py pulls the spool, rebuilds a PR-body owed line that has no row, and
-# judges (check --backstop); each row still blocking gets `owe.sh rewake --wake now` (once: a retried close
-# finds it passing) and the close prints `PROOF-ESCAPED <label> <ids> -> wake now`. What cannot be settled is
-# exit 11. --check reads only (no pull, no rewake). Not for --chief, a doc with no READY bullet or no merged PR.
-#
 # After the signal the close does no housekeeping of its own and makes no GitHub
 # call. It writes one close record (doc, label, pid, proc_start, session id,
 # transcript, names, config and projects dirs, worktrees, repo, predecessor,
@@ -157,7 +149,7 @@
 #      worktree exists, or a named worktree is dirty or not at the PR's head
 #  11  refused - the transcript version needs a live probe; chief-wait wakes
 #      once with the named cause instead of silently retrying exit 7. Or (the proof backstop,
-#      below) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
+#      run on every close path) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
 #      be resolved, gh cannot be read, or an owed row or PR-body line can be neither woken nor
 #      rebuilt; its message opens `owed proof state not settled` and names the id or line
 #  12  refused (--reap-window) - the window still holds a live process: a live claude (named with its
