@@ -159,7 +159,7 @@ for mode in pr impacted; do
 done
 
 if [ -f "$WF" ]; then
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/docs-check-wf.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
+    tmp=$(mktemp -d -t docs-check-wf.XXXXXX) || exit 1; trap 'rm -rf "$tmp"' EXIT
     mutate() {
         sed -e "$2" "$WF" > "$tmp/m.yml"
         if cmp -s "$WF" "$tmp/m.yml"; then bad "control: $1 mutation changed nothing ($2)"; return; fi
@@ -209,7 +209,7 @@ if [ -f "$WF" ]; then
 fi
 
 if [ -f "$IMG_WF" ]; then
-    tmp2=$(mktemp -d "${TMPDIR:-/tmp}/docs-check-img.XXXXXX") || exit 1
+    tmp2=$(mktemp -d -t docs-check-img.XXXXXX) || exit 1
     trap 'rm -rf "${tmp:-}" "$tmp2"' EXIT
     sed -e "/sed -i/s# .github/workflows/docs-check.yml##" "$IMG_WF" > "$tmp2/ci-image.yml"
     if [ -n "$(check_bump "$tmp2/ci-image.yml")" ]; then ok "control: bump-covers-docs-check detected"; else bad "control: bump-covers-docs-check NOT detected"; fi
