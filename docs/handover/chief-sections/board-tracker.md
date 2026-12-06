@@ -134,36 +134,9 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     the mirror refresh, so refresh and render again. When `gh` or Jira cannot be
     read the page says so and flags no card for a missing PR.
 
-    **Which version the page shows.** `focus-version: auto`, or no
-    `focus-version:` line beside a `release: <R>` line, follows the current version
-    of the declared release: the first version of `jira release state <R> --json`
-    (the project's own `JIRA_PROJECT_KEY` and release, so an adopted project needs
-    nothing himmel-specific). A version cut and shipped moves the page on at the next
-    refresh, with no edit. To pin a version, write `focus-version: v1.1.3`; the
-    page then stays on it until you change the line. `focus-version: none` turns the
-    page off, and no line with no `release:` line also reads `focus=skip`. When the
-    release cannot be read (CLI failure, no `release:` line, no version), the refresh
-    prints `focus=FAILED:release`, warns on stderr and keeps the published page; it
-    never falls back to a stale version. `chief.sh next` carries the line forward.
+    **Which version the page shows.** `focus-version:` and the `release: <R>` line pick it: `auto`, or no `focus-version:` line beside a `release:` line, follows the current version of the declared release; a pinned version stays until you change the line; `none` turns the page off (`focus-refresh.sh` header). When the release cannot be read the refresh prints `focus=FAILED:release`, warns on stderr and keeps the published page; it never falls back to a stale version. `chief.sh next` carries the line forward.
 
-    **Automatic refresh.** When the version rule above resolves to a page (it does
-    unless it reads `focus=skip`),
-    `wrap-merged.sh` runs `bash "<kit>/focus-refresh.sh" --doc <chief doc>` after
-    every merge (it also reads `focus-plan:` and `<doc dir>/focus-chains.json`).
-    It stages the mirror, versions, status sweep, open PRs, the page and
-    `status-drift.sh` output. A good run publishes `focus-drift.txt` and replaces
-    `roadmap-tracker.html` (only when the page fingerprint moved). A failed chains or drift
-    stage is a warning, not a failure: the page is still published and the run ends
-    `focus=WARN:chains <why>` or `focus=WARN:drift <why>`; a drift pass that printed no report
-    keeps the last `focus-drift.txt`. `focus-state` records every run, `FAILED:<stage>` included.
-    The wrap prints `focus=ok|busy|WARN:<warn>|FAILED:<stage>|skip` and never fails on it. `focus-refresh.sh --doc <doc> --status` prints the same state
-    (`chief-wait.sh` wakes on `FAILED` or `DIRTY` for 10 min or more). The page stays
-    local, as above. Each card also shows its worker (owner, PR, state).
-    `status-drift.sh` is the report-only drift check (last line `sdrift=<n>:<sig8>`); its
-    `VERSION-DRIFT` row lists a Done or started ticket held only in a later unreleased version than
-    the current one, with the INTAKE request that folds it in (the wrap prints it as `drift:`);
-    `ticket-hold.sh <KEY> --reason <r> --owner <o>` (or `--release`) sets and clears the `held` label.
-    `ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <r> --owner <o>` frees a ticket a cloud session holds when that session will never end on its own: it writes one `cloud-takeover` row, makes no Jira call, and nothing calls it automatically.
+    **Automatic refresh.** When the version rule above resolves to a page, `wrap-merged.sh` runs `bash "<kit>/focus-refresh.sh" --doc <chief doc>` after every merge and prints `focus=ok|busy|WARN:<warn>|FAILED:<stage>|skip`, never failing the wrap (stages, WARN states and `focus-state` in the `focus-refresh.sh` header). `focus-refresh.sh --doc <doc> --status` prints the same state (`chief-wait.sh` wakes on `FAILED` or `DIRTY` for 10 min or more). The page stays local, as above. Each card also shows its worker (owner, PR, state). `status-drift.sh` is the report-only drift check (last line `sdrift=<n>:<sig8>`; its header lists the rows, `VERSION-DRIFT` included, which the wrap prints as `drift:`). `ticket-hold.sh <KEY> --reason <r> --owner <o>` (or `--release`) sets and clears the `held` label; its `--release --cloud-session <session_id>` form takes over a ticket a cloud session holds (header).
 
     The chief workflow publishes no split focus, Done or future pages (`tracker.py`
     still accepts `--out-done` and `--out-future`); drop any `tracker-done:` or
@@ -174,9 +147,4 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
   version and versionless started Tasks, Stories and Bugs (OWNED = a live worker or
   open PR holds it, RESET = move it to To Do with a reason comment). Run it after
   a version cut; expect `vmismatch=0`. Without the manifest, or when `gh` cannot be
-  read, ownership is unknown: unowned started rows print UNKNOWN and the run exits
-  3, never RESET (released-version rows still print RESET). A mirror file missing
-  its key or status, or a bad version, also exits 3; an unreadable mirror prints
-  no rows and exits 3, an unreadable versions file exits 4. A `BLOCKER-NO-VERSION`
-  row is an open versionless Task, Story or Bug that blocks an open ticket in the
-  active version; give it that version (or the `backlog` label, which opts out).
+  read, ownership is unknown and the audit prints UNKNOWN, never RESET; the exit codes and the `BLOCKER-NO-VERSION` class (give such a row the active version, or the `backlog` label) are in the script header.
