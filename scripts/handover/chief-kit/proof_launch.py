@@ -120,9 +120,12 @@ class Claims:
 
     def create(self, key, digest, attempt, data):
         path = self.dir / ('%s-%s-%d.json' % (key, digest, attempt))
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, 'w') as stream:
-            stream.write(json.dumps(data))
+        tmp = path.with_name(path.name + '.new%d' % os.getpid())
+        tmp.write_text(json.dumps(data))
+        try:
+            os.link(tmp, path)
+        finally:
+            tmp.unlink()
         return path
 
     def save(self, claim, **fields):
@@ -245,7 +248,10 @@ def arm(claims, claim, key, rows, ctx):
     if confirm.returncode == 0:
         claims.save(claim, outcome='launched', reason=(confirm.stdout.strip().splitlines() or [''])[-1][:300])
         return 'launched'
-    if rc not in (0, None):
+    if rc is None:
+        claims.save(claim, reason='the launcher was still running after the wait; its receipts settle the claim')
+        return 'lost'
+    if rc != 0:
         claims.save(claim, outcome='refused', reason='the launcher exited %s' % rc)
         return 'refused'
     claims.save(claim, outcome='lost', reason=((confirm.stderr or confirm.stdout).strip().splitlines() or ['unconfirmed'])[-1][:300])
@@ -264,7 +270,13 @@ def run(opt):
         say('PROOF-LAUNCH-SKIP no repo resolves for %s' % opt.doc)
         return 0
     # git-env-ok: both git calls here run with every GIT_* name dropped (proof_wake.GIT_CLEAN_ENV)
-    subprocess.run(['git', '-C', repo, 'fetch', '--quiet', 'origin', 'main'], capture_output=True, timeout=60, env=proof_wake.GIT_CLEAN_ENV)
+    try:
+        fetch = subprocess.run(['git', '-C', repo, 'fetch', '--quiet', 'origin', 'main'], capture_output=True, timeout=60, env=proof_wake.GIT_CLEAN_ENV).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        fetch = 1
+    if fetch != 0:
+        say('PROOF-LAUNCH-SKIP %s could not fetch origin/main' % repo)
+        return 0
     base = subprocess.run(['git', '-C', repo, 'rev-parse', 'origin/main'], capture_output=True, text=True, env=proof_wake.GIT_CLEAN_ENV).stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{40}', base):
         say('PROOF-LAUNCH-SKIP %s has no origin/main' % repo)
@@ -279,7 +291,7 @@ def run(opt):
     open_ids = {r['id'] for r in rows if not r['closed']}
     bound = {ref for r in rows if r.get('action') == 'validate-proof' for ref in r.get('owed_refs', [])}
     for claim in claims.load(archived=False):
-        if not set(claim['rows']) & open_ids:
+        if claim.get('bucket') == bucket and not set(claim['rows']) & open_ids:
             claims.archive(claim)
     held = proof_wake.validation_hold(rows)
     live_docs, live_keys = live_workers(opt.workers_from)
@@ -298,7 +310,11 @@ def run(opt):
         if not todo or key in live_keys:
             continue
         digest = hashlib.sha256('\n'.join(r['id'] for r in todo).encode()).hexdigest()[:12]
-        earlier = sorted((c for c in claims.load() if c['_key'] == key and c['_hash'] == digest), key=lambda c: c['_attempt'])
+        mine = [c for c in claims.load() if c['_key'] == key and c.get('bucket') == bucket]
+        earlier = sorted((c for c in mine if c['_hash'] == digest), key=lambda c: c['_attempt'])
+        others = [c for c in mine if c['_hash'] != digest and not c['_archived']]
+        if any(settle(c, claims, now, live_docs, bound) == 'wait' for c in others):
+            continue
         if earlier and settle(earlier[-1], claims, now, live_docs, bound) == 'wait':
             continue
         if len(earlier) >= MAX_ATTEMPTS:
@@ -310,7 +326,7 @@ def run(opt):
             continue
         label = allocate_label(bucket, opt.workers_from, claims.load())
         stem = '%s-%s-proof-wake-%s' % (key, label, ctx['day'])
-        data = dict(key=key, rows=[r['id'] for r in todo], attempt=len(earlier) + 1, created=now, label=label, stem=stem,
+        data = dict(bucket=bucket, key=key, rows=[r['id'] for r in todo], attempt=len(earlier) + 1, created=now, label=label, stem=stem,
                     doc=os.path.join(bucket, stem + '.md'), session=stem, outcome=None)
         path = claims.create(key, digest, len(earlier) + 1, data)
         claim = dict(data, _path=path, _key=key, _hash=digest, _attempt=len(earlier) + 1, _archived=False)

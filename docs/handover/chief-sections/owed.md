@@ -66,7 +66,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   printed only: it never wakes the chief. A staged row gets a weekly `proof-staged` notice and, for an operator or Mac need, an
   `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
-  read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live `date` wake with a reason
+  read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
   inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
   rebuilds it with `pull --rebuild-from-body`, and the row then blocks until run or rewoken), and on an `owed →` phrase naming no owned row id.
   A chief doc is never gated.

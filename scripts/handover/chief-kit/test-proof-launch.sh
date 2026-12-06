@@ -64,7 +64,7 @@ scenario() {
         GEN_BRIEFS_MIRROR="$S/mirror" GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" GEN_BRIEFS_GH_CMD="$WORK/gh-down.sh" \
         GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 BRIEF_LINT_JIRA_CLI="$WORK/stub-jira/index.js" BRIEF_LINT_MIRROR="$S/mirror" \
         PROOF_WAKE_GH="$WORK/gh-down.sh" PROOF_LAUNCH_CONFIRM_SECS=2
-    unset PROOF_LAUNCH_KILL_AFTER PROOF_LAUNCH_MAX PROOF_LAUNCH_PER_HOUR
+    unset PROOF_LAUNCH_KILL_AFTER PROOF_LAUNCH_MAX PROOF_LAUNCH_PER_HOUR PROOF_WAKE_GIT PROOF_LAUNCH_WAIT
     : > "$ARM_LOG"; : > "$S/state-events"; : > "$S/state/status-events.jsonl"
     B="$S/handovers/u/b"; REPO="$S/repo"; M="$B/chief.fleet.json"
     git init -q --bare -b main "$S/origin.git"
@@ -322,5 +322,32 @@ mirror "$KEY2"
 launch >/dev/null
 check "11532-caps: at most PROOF_LAUNCH_MAX arms a run" "1" "$(arms)"
 unset PROOF_LAUNCH_MAX
+
+scenario 20
+o1=$(woken_row now 'run the live check')
+git -C "$REPO" remote set-url origin "$S/gone.git"
+out=$(launch)
+contains "11532-fetch-failure-skips: a failed fetch is named" "$out" "PROOF-LAUNCH-SKIP"
+check "11532-fetch-failure-skips: a failed fetch arms nothing" "0" "$(arms)"
+git -C "$REPO" remote set-url origin "$S/origin.git"
+launch >/dev/null
+check "11532-fetch-failure-skips: the next run with a good fetch arms" "1" "$(arms)"
+
+scenario 21
+mkdir -p "$PROOF_LAUNCH_STATE"
+printf '{"bucket": "/another/bucket", "key": "%s-9399", "rows": ["Q9"], "created": %s, "outcome": "launched"}' "$KP" "$NOW0" > "$PROOF_LAUNCH_STATE/$KP-9399-aaaaaaaaaaaa-1.json"
+o1=$(woken_row now 'run the live check')
+launch >/dev/null
+check "11532-claims-per-bucket: another bucket's claim is not archived by this bucket" "yes" "$([ -f "$PROOF_LAUNCH_STATE/$KP-9399-aaaaaaaaaaaa-1.json" ] && echo yes || echo no)"
+
+scenario 22
+o1=$(woken_row now 'first check')
+PROOF_LAUNCH_KILL_AFTER=claim launch >/dev/null
+o2=$(woken_row now 'second check')
+launch >/dev/null
+check "11532-claims-per-key: a changed row set waits for the unsettled claim of its key" "0" "$(arms)"
+later 700
+launch >/dev/null
+check "11532-claims-per-key: once the old claim is settled the key launches" "1" "$(arms)"
 
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi

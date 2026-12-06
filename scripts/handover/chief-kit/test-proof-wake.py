@@ -585,6 +585,17 @@ class Readers(Fixture):
         self.assertEqual(self.ids(groups), [])
         self.assertIn('read-failed %s' % rid, err)
 
+    def test_fire_run_ancestry_failure_isolated(self):
+        rid = self.wake_row('run:nightly.yml')
+        other = self.wake_row('now')
+        after = self.commit('feat: later (#9104)')
+        gh = self.t / 'gh-run-ok'
+        gh.write_text('#!/bin/sh\necho \'[{"createdAt": "2026-12-02T01:00:00Z", "headSha": "%s", "conclusion": "success"}]\'\n' % after)
+        gh.chmod(0o755)
+        groups, err = self.fired(env={'PROOF_WAKE_GH': str(gh), 'PROOF_WAKE_GIT': str(self.t / 'no-such-git')})
+        self.assertEqual(self.ids(groups), [other], 'an unreadable ancestry check leaves the other rows alone')
+        self.assertIn('read-failed %s' % rid, err)
+
     def test_fire_load_stub(self):
         rid = self.wake_row('load:17')
         self.assertEqual(self.ids(self.fired(env={'PROOF_WAKE_LOADAVG': '3.5'})[0]), [])

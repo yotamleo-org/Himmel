@@ -428,7 +428,13 @@ def run_fired(repo, workflow, since):
         raise ReadFailed('gh could not list the runs of %s' % workflow)
     for run in runs:
         head = run.get('headSha') if isinstance(run, dict) else None
-        if isinstance(head, str) and SHA40.match(head) and git_out(repo, 'merge-base', '--is-ancestor', since['sha'], head)[0] == 0:
+        if not (isinstance(head, str) and SHA40.match(head)):
+            continue
+        try:
+            rc = git_out(repo, 'merge-base', '--is-ancestor', since['sha'], head)[0]
+        except (OSError, GhUnreadable) as exc:
+            raise ReadFailed(str(exc)) from None
+        if rc == 0:
             return True
     return False
 
