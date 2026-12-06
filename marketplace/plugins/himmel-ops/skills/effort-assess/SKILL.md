@@ -51,14 +51,7 @@ python3 "$D/effort_assess.py" version --in records.json   # JSON list of ticket 
 | `--red` | the named failing test or check |
 | `--goal`, `--alternative` (repeatable) | carried into the record |
 
-## The record
-
-`median_seq`, `sigma`, `mean_seq`, `p80_seq` (S-eq), `bank` (median, mean, P80),
-`band_seq` (P30..P70: show humans this, a one-step range behaves like P30..P70,
-not P10..P90), `config_version`, `goal`, `alternatives`, and `dod`.
-Version mode prints `mean_bank`, Fenton-Wilkinson `fw_p80_bank` / `fw_p90_bank`,
-a seeded Monte Carlo `mc_p80_bank` / `mc_p90_bank`, `agree` (P90 within the
-configured tolerance) and `within_caps` (mean <= cap and P90 <= cap).
+## The record: `effort_assess.py` writes the keys of the ticket and version records. Show humans `band_seq` (P30..P70): a one-step range behaves like P30..P70, not P10..P90.
 
 ## The DoD refusal
 
