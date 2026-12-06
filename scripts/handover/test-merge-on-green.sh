@@ -30,6 +30,7 @@ export TMPDIR="$MOG_SUITE_TMP"
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$MOG_HOME/installed_plugins.json"
 
 . "$SCRIPT_DIR/../lib/red-control.sh"
 

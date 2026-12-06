@@ -1774,11 +1774,12 @@ worktree_has_live_suite_run() {
 }
 
 prune_removed_worktree_plugin_rows() {
-    local dd="$himmel_repo/scripts/setup/dedupe-plugin-installs.sh" dd_to=""
+    local dd="$himmel_repo/scripts/setup/dedupe-plugin-installs.sh"
+    local dd_cmd=(bash "$dd" --prune-gone --apply)
     [ -f "$dd" ] || return 0
-    if command -v timeout >/dev/null 2>&1; then dd_to="timeout -k 5 30"
-    elif command -v gtimeout >/dev/null 2>&1; then dd_to="gtimeout -k 5 30"; fi
-    ${dd_to:+$dd_to} bash "$dd" --prune-gone --apply >/dev/null 2>&1 || true
+    if command -v timeout >/dev/null 2>&1; then dd_cmd=(timeout -k 5 30 "${dd_cmd[@]}")
+    elif command -v gtimeout >/dev/null 2>&1; then dd_cmd=(gtimeout -k 5 30 "${dd_cmd[@]}"); fi
+    "${dd_cmd[@]}" >/dev/null 2>&1 || true
     return 0
 }
 
