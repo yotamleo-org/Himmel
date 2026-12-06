@@ -298,7 +298,7 @@ if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standin
 else
   bad "S9: collect/table/upload missing, or the workflow commits"
 fi
-if [ -f "$WF" ] && grep -qx 'permissions:' "$WF" && grep -qx '  actions: read' "$WF" && grep -qx '  contents: read' "$WF" \
+if [ -f "$WF" ] && [ "$(awk '/^permissions:/{f=1;next} f&&/^  [a-z-]+:/{print;next} f{exit}' "$WF" | sort | tr '\n' '|')" = '  actions: read|  contents: read|' ] \
   && ! grep -qE '(: *write|id-token)' "$WF"; then
   ok "S9: the nightly workflow's permissions are exactly actions: read and contents: read"
 else
@@ -310,7 +310,7 @@ else
   bad "S9: checkout lacks persist-credentials: false"
 fi
 if [ -f "$WF" ] && grep -q 'head_branch == "main"' "$WF" && grep -q 'head_repository_id == .workflow_run.repository_id' "$WF" \
-  && grep -q 'sort_by(.created_at)' "$WF"; then
+  && grep -q '.expired == false' "$WF" && grep -q 'sort_by(.created_at) | last' "$WF"; then
   ok "S9: the prior-state lookup takes the newest same-repo main artifact"
 else
   bad "S9: the artifact lookup is not main-only, same-repo and created_at-sorted"
