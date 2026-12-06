@@ -582,7 +582,7 @@ def shell_cut(suite, text, targets, report):
             raise Refusal(f"{suite} :: {label}: the helper does not only compare ({why})")
         if inside_loop(lines, i):
             raise Refusal(f"{suite} :: {label}: the row sits inside a loop, so one line can count more than once")
-        if in_repeated_function(lines, defs, i):
+        if row_may_run_other_than_once(lines, defs, i):
             raise Refusal(f"{suite} :: {label}: the row sits inside a function called more than once")
         why = shell_structural_refusal(lines, i)
         if why:
@@ -617,7 +617,6 @@ def inside_loop(lines, idx):
 
 
 def function_ranges(lines, defs):
-    """[(name, first line, last line)] for every function whose closing brace can be found."""
     out = []
     for name, entries in defs.items():
         for (i, indent, _rest) in entries:
@@ -628,8 +627,7 @@ def function_ranges(lines, defs):
     return out
 
 
-def in_repeated_function(lines, defs, idx):
-    """True when the row's function can run more than once: not called from exactly one unconditional top-level line."""
+def row_may_run_other_than_once(lines, defs, idx):
     ranges = function_ranges(lines, defs)
     for name, i, end in ranges:
         if i < idx < end:
@@ -719,7 +717,6 @@ UNKNOWN_SUITE = "\u0000?"
 
 
 def unknown_title_matches(test_title, target):
-    """True when the test's title, with each unknown suite segment free to be any text, could equal target."""
     rx = ".+".join(re.escape(piece) for piece in test_title.split(UNKNOWN_SUITE))
     return re.fullmatch(rx, target, re.S) is not None
 
