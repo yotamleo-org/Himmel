@@ -58,7 +58,7 @@ const stampKey = async (file: string): Promise<string | null> => {
 let scans = 0;
 export const t3ToolScans = () => scans;
 let slot: { key: string; val: T3ToolRow[] } | null = null;
-let flight: { key: string; p: Promise<T3ToolRow[] | null> } | null = null;
+let flight: { file: string; p: Promise<T3ToolRow[] | null> } | null = null;
 const inWorker = (env: Env) => new Promise<T3ToolRow[] | null>((done, fail) => {
   scans++;
   try {
@@ -75,10 +75,10 @@ export async function readT3ToolRowsAsync(env: Env, { stale = false }: { stale?:
   if (!main) return null;
   const key = `${file}|${main}|${wal}`;
   if (slot?.key === key) return slot.val;
-  let p = flight?.key === key ? flight.p : null;
+  let p = flight?.file === file ? flight.p : null;
   if (!p) {
-    const mine = inWorker(env).then((val) => { if (val) slot = { key, val }; return val; }).catch(() => null).finally(() => { if (flight?.p === mine) flight = null; });
-    flight = { key, p: mine }; p = mine;
+    const mine = inWorker(env).then((val) => { slot = val ? { key, val } : null; return val; }).catch(() => { slot = null; return null; }).finally(() => { if (flight?.p === mine) flight = null; });
+    flight = { file, p: mine }; p = mine;
   }
   return stale && slot && slot.key.startsWith(`${file}|`) ? slot.val : p;
 }

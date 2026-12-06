@@ -105,8 +105,37 @@ test("an absent, garbled or unreadable T3 store leaves T3 not integrated and the
   expect(d.coverage.t3).toBeUndefined();
   expect(read(env, null, { lane: "t3" }).tools).toEqual([]);
   const missingTable = join(env.HOME, ".t3x"); mkdirSync(join(missingTable, "userdata"), { recursive: true });
-  new Database(join(missingTable, "userdata", "statev2.sqlite")).exec("CREATE TABLE other (x)");
+  const other = new Database(join(missingTable, "userdata", "statev2.sqlite"));
+  other.exec("CREATE TABLE other (x)"); other.close();
   expect(readT3ToolRows({ HOME: env.HOME, T3CODE_HOME: missingTable })).toBeNull();
+});
+
+test("a journal row with no tool health does not hide the T3 thread behind it", () => {
+  const rows = readT3ToolRows({ HOME: fixture() })!;
+  const bare = JSON.stringify({ eval: "leg-trajectory", run_id: CLAUDE_SESSION, status: "ok", lane: "native", ts: `${DAY}T10:00:00Z`, meta: { started_ts: Date.parse(`${DAY}T10:00:00Z`) } });
+  const d = read(journal([bare]), rows, { lane: "t3" });
+  expect(bash(d).calls).toBe(6);
+  expect(d.coverage.t3).toMatchObject({ threads: 1, deduped_sessions: 0 });
+});
+
+test("a changed store is rescanned once however many reads arrive, and a store that turns unreadable stops serving old counts", async () => {
+  const home = fixture(), file = join(home, ".t3", "userdata", "statev2.sqlite");
+  const first = await readT3ToolRowsAsync({ HOME: home });
+  const grow = () => {
+    const db = new Database(file);
+    db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [`g${Math.random()}`, "thread-w", null, null, "pt-w", null, null, 99, "command_execution", "completed", `${DAY}T13:00:00.000Z`, JSON.stringify({ nativeItemRef: { nativeId: "x" } })]);
+    db.close();
+  };
+  const a = t3ToolScans();
+  grow();
+  const burst = await Promise.all([readT3ToolRowsAsync({ HOME: home }), readT3ToolRowsAsync({ HOME: home }, { stale: true }), readT3ToolRowsAsync({ HOME: home })]);
+  expect(t3ToolScans()).toBe(a + 1);
+  expect(burst[0]).not.toBe(first);
+  expect(burst[0]!.reduce((n, r) => n + r.n, 0)).toBe(first!.reduce((n, r) => n + r.n, 0) + 1);
+  writeFileSync(file, "not a database");
+  expect(await readT3ToolRowsAsync({ HOME: home }, { stale: true })).toEqual(burst[0]);
+  expect(await readT3ToolRowsAsync({ HOME: home })).toBeNull();
+  expect(await readT3ToolRowsAsync({ HOME: home }, { stale: true })).toBeNull();
 });
 
 test("the async read is cached on the store's stamp, runs off-thread, and never writes the store", async () => {
