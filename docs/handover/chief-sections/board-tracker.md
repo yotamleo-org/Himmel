@@ -147,4 +147,4 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
   version and versionless started Tasks, Stories and Bugs (OWNED = a live worker or
   open PR holds it, RESET = move it to To Do with a reason comment). Run it after
   a version cut; expect `vmismatch=0`. Without the manifest, or when `gh` cannot be
-  read, ownership is unknown and the audit prints UNKNOWN, never RESET; the exit codes and the `BLOCKER-NO-VERSION` class (give such a row the active version, or the `backlog` label) are in the script header.
+  read, ownership is unknown and unowned started rows print UNKNOWN, never RESET (released-version rows still print RESET); the exit codes and the `BLOCKER-NO-VERSION` class (give such a row the active version, or the `backlog` label) are in the script header.
