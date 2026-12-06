@@ -930,8 +930,18 @@ agg_drop_blocking=""
 _PFS=$'\034'
 
 _queue_avail() {
-    printf '%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" \
+    printf '%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${6:-}" \
         >> "$PANEL_SPOOL_DIR/avail.${1//\//_}"
+}
+
+_member_effort() {
+    SLUG="$1" REG="$REG" node -e '
+      try {
+        const j = JSON.parse(require("fs").readFileSync(process.env.REG, "utf8"));
+        const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+        const r = (Array.isArray(j.panel) ? j.panel : []).find(x => x && x.slug === process.env.SLUG);
+        if (r && levels.includes(r.effort)) process.stdout.write(r.effort);
+      } catch (e) {}' 2>/dev/null
 }
 
 if [ -n "$_tier_excluded_raw" ]; then
@@ -1006,7 +1016,7 @@ _append_panel_ledger() {
 
     for _apl_spool in "$PANEL_SPOOL_DIR"/avail.*; do
         [ -f "$_apl_spool" ] || continue
-        while IFS=$'\034' read -r _apl_model _apl_status _apl_responding _apl_reason _apl_detail; do
+        while IFS=$'\034' read -r _apl_model _apl_status _apl_responding _apl_reason _apl_detail _apl_effort; do
             [ -n "$_apl_model" ] || continue
             if [ "$_apl_findings_failed" -eq 1 ] && [ "$_apl_status" = "ok" ]; then
                 _apl_status="unavailable"; _apl_responding=""
@@ -1018,6 +1028,7 @@ _append_panel_ledger() {
             [ -n "$_apl_responding" ] && set -- "$@" --responding-model "$_apl_responding"
             [ -n "$_apl_reason" ] && set -- "$@" --reason "$_apl_reason"
             [ -n "$_apl_detail" ] && set -- "$@" --detail "$_apl_detail"
+            [ -n "$_apl_effort" ] && set -- "$@" --effort "$_apl_effort"
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null || _apl_failed=1
         done < "$_apl_spool"
     done
@@ -1261,7 +1272,9 @@ process_member() {
         fi
     fi
     echo "$_pm_avail" >&2
-    _queue_avail "$_pm_slug" ok "$_pm_responding_model" "" ""
+    _pm_effort=""
+    [ "$_pm_responding_model" = "$_pm_model" ] && _pm_effort="$(_member_effort "$_pm_slug")"
+    _queue_avail "$_pm_slug" ok "$_pm_responding_model" "" "" "$_pm_effort"
     responded=$((responded + 1))
 
     _pm_member_out="$(cat "$_pm_out_file")"
