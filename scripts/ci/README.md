@@ -175,6 +175,24 @@ nightly CI run files or refreshes an issue when the extended tier goes red
 
 ---
 
+## Standing test-history table
+
+GitHub keeps CI run history for a short while. `python3 scripts/measurements/standing-table.py`
+keeps every red event of `ci.yml` in a state directory so the record grows past that window:
+
+- `collect --state DIR --since D --until D --repo OWNER/NAME --repo-dir .` reads the window,
+  fetches only runs not seen before, sorts each red event (catch candidate, test-only, rerun,
+  flake, main red, no next push) and merges it in. Run it daily with overlapping dates; a
+  `--since` past the recorded window is refused.
+- `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
+  it was never a catch candidate in the recorded window.
+- `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a
+  recorded cut was about, for a reader to class.
+- `local-reds` lists the suites that went red on this machine (the ledger `suite-ledger.sh`
+  writes) and whether a later run went green.
+
+---
+
 ## Triaging a red `shell-unit` suite
 
 `shell-unit` is a required check on every pull request. When a suite fails:
