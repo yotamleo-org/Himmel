@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/hooks/guard-chief-ctl-role.sh: the identity proof and the gated command shapes.
+# Tests for scripts/hooks/guard-chief-ctl-role.sh: the identity proof, the gated command shapes and their bypass spellings.
 #
 # Usage: bash scripts/hooks/test-guard-chief-ctl-role.sh
 # Promise: guard-chief-ctl-role blocks workers from running chief-only verbs or bypassing role/tokenization guards
