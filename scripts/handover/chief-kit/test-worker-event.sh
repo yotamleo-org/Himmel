@@ -969,122 +969,27 @@ run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; 
 owed21() {
     if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
 }
-step21='map(select(.kind == "step")) | .[0]'
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 260e1fdf724eae75e28fbf75b472c0f4 and a plan' '- 10:10 WRAPPED — design leg, no PR'
-run21 "WRAPPED N6021"
-check "21a design wrap: still handled" "$rc/${out%% *}" "0/HANDLED"
-check "21a design wrap: one owed step row for the ticket, a chief sign" "$(owed21 "$step21 | .key + \"/\" + .actor + \"/\" + .chief")" "${KP}-21/chief/chief-ZZ"
-contains "21a the row names the sign step and the spec" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 260e1fdf724e) if it is not signed yet"
-check "21a the row carries a due date" "$(owed21 "$step21 | .due | test(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}\$\")")" true
-check "21a the step is the only row: no notice row points at it" "$(owed21 'length')" 1
-run21 "WRAPPED N6021"
-check "21b a replayed wrap adds no second row" "$(owed21 'length')" 1
 
 doc21 no '- 10:00 LIVE — READY 77 abc' '- 10:10 WRAPPED — PR #77 partial merge, ticket stays open'
 run21 "WRAPPED N6021"
-contains "21c partial merge wrap: the owed row names the next slice" "$(owed21 "$step21 | .text")" "launch the next slice"
-lacks "21c and asks for no signature" "$(owed21 "$step21 | .text")" "sign the design"
-check "WE1 the step row's identity is sha256 of 'worker-event-next-step <stem>'" "$(owed21 "$step21 | .identity")" "$(printf '%s' "worker-event-next-step ${w21##*/}" | sed 's/\.md$//' | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
-contains "WE1 the step row's text holds the full phrase" "$(owed21 "$step21 | .text")" "${KP}-21 next step: launch the next slice, or close ${KP}-21 by hand when nothing remains"
-check "WE1 the step row carries its source doc and the worker label" "$(owed21 "$step21 | .source_doc + \"|\" + .source_label")" "$w21|N6021"
-
-w21two="$D21/${KP}-21-N6022-second-slice-2026-11-28.md"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$w21two" > "$W/list21two"
-chmod +x "$W/list21two"
-printf '%s\n' '# worker' '' '> **Completes ticket:** no' '' '## Results (newest at the bottom)' '- 11:00 WRAPPED — second slice' > "$w21two"
-run21two() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' 'WRAPPED N6022' > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21two" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
-openrows21() { bash "$HERE/owe.sh" list --bucket "$D21" --json | jq 'length'; }
-run21two
-check "21h two workers wrap on one ticket: both handled, one open row" "$rc/${out%% *}/$(openrows21)" "0/HANDLED/1"
-bash "$HERE/owe.sh" close --bucket "$D21" --id o1 --key ${KP}-21 >/dev/null
+check "22a partial merge wrap: handled, no owed row" "$rc/${out%% *}/$(owed21 'length')" "0/HANDLED/none"
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 260e1fdf724eae75e28fbf75b472c0f4' '- 10:10 WRAPPED — design leg, no PR'
 run21 "WRAPPED N6021"
-check "21i a replayed wrap whose step was closed adds none" "$rc/$(openrows21)" "0/0"
-run21two
-check "21i after the close, a later worker's wrap writes a new step" "$rc/$(openrows21)/$(owed21 'map(select(.kind == "step")) | length')" "0/1/2"
-
-for state21 in 'status: "Done"' 'statusCategory: "Done"'; do
-    doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-    printf '%s\n' '---' "$state21" '---' '# t' > "$D21/mirror/${KP}-21.md"
-    run21 "WRAPPED N6021"
-    check "21j a ticket already Done ($state21) gets no wrap step" "$rc/$(owed21 'length')" "0/none"
-done
-printf '%s\n' '---' 'status: "In Progress"' '---' '# t' 'status: "Done"' > "$D21/mirror/${KP}-21.md"
+check "22b design wrap: handled, no sign-the-design row" "$rc/${out%% *}/$(owed21 'length')" "0/HANDLED/none"
 doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-check "21j control: an open ticket whose body says Done still gets the step" "$rc/$(owed21 'length')" "0/1"
-rm -f "$D21/mirror/${KP}-21.md"
-
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-sed -i 's/^> \*\*Completes ticket:\*\* no$/&\n> **Proof leg:** '"${KP}"'-21/' "$w21" # gnu-ok: the chief kit is Linux-only
-run21 "WRAPPED N6021"
-check "21k a proof worker by its brief header writes no wrap step" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — proof '"${KP}"'-21 verdict=KEEP'
-run21 "WRAPPED N6021"
-check "21k a proof worker by its wrap tail writes no wrap step" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
-doc21 no '- 10:10 WRAPPED — proof '"${KP}"'-21 verdict=KEEP' '- 10:12 LIVE — the chief read the WRAPPED bullet'
-run21 "WRAPPED N6021"
-check "21k a later note that only quotes the wrap does not hide the proof tail" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — the proof '"${KP}"'-21 asked for is owed'
-run21 "WRAPPED N6021"
-check "21k control: prose that mentions a proof still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — design leg; the sibling doc reads WRAPPED — proof '"${KP}"'-21'
-run21 "WRAPPED N6021"
-check "21k control: a quoted proof tail inside an ordinary wrap still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
-
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-printf '%s\n' 'WRAPPED N6021' > "$W/msg"
-PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1; rc=$?
-check "21l while another wrap holds the bucket, this one waits and writes nothing" "$rc/$(owed21 'length')" "124/none"
-doc21 yes '- 10:00 LIVE — x' '- 10:10 WRAPPED — done'
-PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1; rc=$?
-check "21l a wrap that owes no step never waits for the bucket" "$rc/$(owed21 'length')" "0/none"
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-check "21l once the bucket is free it writes the step" "$rc/$(owed21 'length')" "0/1"
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789, the operator signs this one' '- 10:10 WRAPPED — design leg'
-run21 "WRAPPED N6021"
-check "21d an operator-signed design: the row is the operator's" "$(owed21 "$step21 | .actor")" operator
-contains "21d and names the operator ask" "$(owed21 "$step21 | .text")" "ask the operator to sign the design (last spec hash named: abcdef012345)"
-
-conditional='if it is not signed yet, then dispatch the build'
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789' '- 10:10 WRAPPED — design signed by chief DY; build legs in order'
-run21 "WRAPPED N6021"
-contains "21e a wrap that records a signature still owes the build, and asks to sign only if unsigned" "$(owed21 "$step21 | .text")" "$conditional"
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 1 sha256 1111111111111111' '- 10:02 LIVE — design signed by chief DY' '- 10:05 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 2222222222222222' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-contains "21e2 an earlier revision's signature never drops the sign step, and the last hash named wins" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 222222222222) $conditional"
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: the design is up' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-contains "21e3 a request with no hash names none" "$(owed21 "$step21 | .text")" "sign the design $conditional"
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: rev 1, the operator signs this one' '- 10:05 LIVE — READY-TO-SIGN sent: rev 2, the chief signs this one' '- 10:10 WRAPPED — READY-TO-SIGN sent, ticket left open'
-run21 "WRAPPED N6021"
-check "21e5 the last request that names a signer wins" "$(owed21 "$step21 | .actor")" chief
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: the operator signs this one; no chief sign-off needed' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-check "21e6 within the deciding line the operator wins over a later chief phrase" "$(owed21 "$step21 | .actor")" operator
-
-doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: no operator sign-off needed; the chief signs this one' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021"
-check "21e7 a negated operator sign-off is not an operator request" "$(owed21 "$step21 | .actor")" chief
-
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
-run21 "WRAPPED N6021 READY-TO-SIGN sent: spec sha256 3333333333333333"
-contains "21e4 a request only in the event message is a sign step" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 333333333333)"
-
-doc21 yes '- 10:00 LIVE — x' '- 10:10 WRAPPED — done'
-run21 "WRAPPED N6021"
-check "21f control: Completes ticket yes writes no owed row" "$(owed21 'length')" none
-
-doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — design leg'
 printf 'not json\n' > "$D21/owed.jsonl"
 run21 "WRAPPED N6021"
-check "21g an owed row that cannot be written refuses the cleanup" "$rc/$(cat "$LE_CALLS")" "10/"
-contains "21g and says why" "$out" "ESCALATE next-step-owe-failed"
+check "22c a partial wrap never touches the owed ledger, so it cannot escalate on it" "$rc/${out%% *}" "0/HANDLED"
+D22="$W/d22"; mkdir -p "$D22"
+chief22="$D22/chief-ZZ.md"
+printf '# chief\n\n## Results\n' > "$chief22"
+PDOC22="$D22/${KP}-22-N6022-proof.md"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s-22 verdict=CLOSE evidence=%s\n' "$KP" "$D22/absent.md" > "$PDOC22"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$PDOC22" > "$W/list22"
+chmod +x "$W/list22"
+printf '%s\n' "WRAPPED — proof ${KP}-22 verdict=CLOSE evidence=$D22/absent.md N6022" > "$W/msg22"
+: > "$LE_CALLS"
+PROOF_MIRROR_DIR="$D22/mirror" LE_LIST="$W/list22" bash "$SCRIPT" --doc "$chief22" --fleet "$D22/chief.fleet.json" "$W/msg22" >/dev/null 2>&1; rc=$?
+check "22d control: a real proof wrap still records its owed proof row" "$rc/$(jq -rs '[.[] | select(.action == "validate-proof")] | length' "$D22/owed.jsonl" 2>/dev/null)" "0/1"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

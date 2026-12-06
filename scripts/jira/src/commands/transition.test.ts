@@ -1189,3 +1189,114 @@ describe('keep record gate', () => {
     expect(readFileSync(fileURLToPath(new URL('../release/engine-core.ts', import.meta.url)), 'utf8')).toContain('seq(`O-${ctx.release}`');
   });
 });
+
+describe('a Done close refuses while an open proof row is owed on the ticket', () => {
+  const OWE = fileURLToPath(new URL('../../../handover/chief-kit/owe.sh', import.meta.url));
+  let bucket: string;
+  let errs: string[];
+  const owe = (kind: string, key: string, text: string) => {
+    const r = spawnSync('bash', [OWE, 'add', '--bucket', bucket, '--chief', 'neon', '--kind', kind, '--text', text, '--key', key], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    return r.stdout.trim();
+  };
+  const posts = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    bucket = emptyLedgerRoot;
+    errs = [];
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+    wire([{ name: 'v1.1.3' }]);
+  });
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('refuses Done, names the open proof row and posts nothing', async () => {
+    const id = owe('proof', 'ACME-1', 'run the live proof');
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain(id);
+    expect(errs.join('\n')).toContain('run the live proof');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('names every open proof row of the ticket', async () => {
+    const a = owe('proof', 'ACME-1', 'first proof');
+    const b = owe('proof', 'ACME-1', 'second proof');
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain(a);
+    expect(errs.join('\n')).toContain(b);
+  });
+
+  it('allows Done when the only proof row is closed', async () => {
+    const id = owe('proof', 'ACME-1', 'old proof');
+    writeFileSync(join(bucket, 'owed.jsonl'), readFileSync(join(bucket, 'owed.jsonl'), 'utf8') + JSON.stringify({ op: 'close', ref: id, ts: 't', epoch: 1, chief: 'neon', key: 'ACME-1' }) + '\n');
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('allows Done when the open rows are not proof rows or belong to another ticket', async () => {
+    owe('step', 'ACME-1', 'a step');
+    owe('ruling', 'ACME-1', 'a ruling');
+    owe('proof', 'ACME-2', 'proof on another ticket');
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('allows Done when there is no owed ledger', async () => {
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('allows Done when no bucket can be placed (a project outside the harness)', async () => {
+    paths.throwRoot = true;
+    try {
+      await run('ACME-1', 'Done');
+    } finally {
+      paths.throwRoot = false;
+    }
+    expect(process.exitCode).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('refuses Done when the ledger exists but cannot be read', async () => {
+    writeFileSync(join(bucket, 'owed.jsonl'), 'not json\n');
+    await run('ACME-1', 'Done');
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain('unreadable');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('lets a non-Done transition through while a proof row is open', async () => {
+    owe('proof', 'ACME-1', 'run the live proof');
+    await run('ACME-1', 'In Progress');
+    expect(process.exitCode).toBeUndefined();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('transitionIssue with proofBound set does not run the open-proof check', async () => {
+    owe('proof', 'ACME-1', 'run the live proof');
+    const req = vi.fn(async (method: string, path: string) => {
+      if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+      return { fields: { status: { name: method === 'GET' ? 'Done' : 'To Do', statusCategory: { key: 'done' } }, labels: [] } };
+    }) as typeof request;
+    expect((await transitionIssue('ACME-1', 'Done', { version: false, proofBound: true }, req)).name).toBe('Done');
+  });
+
+  it('transitionIssue throws without the override', async () => {
+    owe('proof', 'ACME-1', 'run the live proof');
+    const req = vi.fn(async (method: string, path: string) => {
+      if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+      return {};
+    }) as typeof request;
+    await expect(transitionIssue('ACME-1', 'Done', { version: false }, req)).rejects.toThrow(/open proof/);
+  });
+});
