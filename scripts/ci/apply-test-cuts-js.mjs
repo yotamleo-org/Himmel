@@ -1,5 +1,3 @@
-// scripts/ci/apply-test-cuts-js.mjs — the JS/TS parser half of apply-test-cuts.py.
-//
 // Usage: node apply-test-cuts-js.mjs <root> <file>
 // Prints one JSON object on stdout: {"tests":[...]} or {"error":"..."}.
 // Exit 0 whenever it printed JSON (an unparseable file is an {"error"}); exit 2 on usage.

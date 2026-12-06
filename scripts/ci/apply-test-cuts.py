@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""apply-test-cuts.py — apply a list of test cuts to the tree, the one deterministic way (batch 3 of the always-green tests design).
+"""apply-test-cuts.py — apply a list of test cuts to the tree, the one deterministic way.
 
 A cut is applied by this tool from a list, never by hand. Deciding that a test names no real bug is
 a reader's job and is done before the list exists; this tool only applies the list and refuses
@@ -507,7 +507,6 @@ def body_ok(name, body, lines, defs, memo, stack):
 
 
 def shell_structural_refusal(lines, i):
-    """Refuse a row whose removal would leave an empty block."""
     def neighbour(step):
         j = i + step
         while 0 <= j < len(lines):
@@ -526,7 +525,6 @@ def shell_structural_refusal(lines, i):
 
 
 def shell_cut(suite, text, targets, report):
-    """Remove the rows named in targets (list of dicts) from text. Returns (new_text, removed)."""
     lines = text.split("\n")
     if bash_syntax_error(text):
         raise Refusal(f"{suite}: the suite does not pass bash -n before the cut")

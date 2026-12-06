@@ -5,15 +5,6 @@
 # Seen failing: each refusal row goes red when its check is removed from apply-test-cuts.py (mutation run recorded in the PR).
 # Deterministic: a scratch tree per case, no fixed wait, no network, same result from the main checkout and a worktree; a missing JS parser is reported as SKIP.
 #
-# scripts/ci/test-apply-test-cuts.sh — apply-test-cuts.py on synthetic trees:
-#   CT1  dry run writes nothing; its plan equals the applied change exactly
-#   CT2  whole-file cut: file and its table rows go, shared helper data stays and is listed
-#   CT3  whole-file refusals: trust-path suite, wired-hook pair, non-test file, dangling reference
-#   CT4  shell rows: a compare-only row is cut; non-unique, command, subshell, unknown-helper rows are refused
-#   CT5  --verify-suite: green both times and count drops by the rows cut; a different drop refuses
-#   CT6  Python and JS/TS tests by parser: exact title and occurrence, ambiguity and unparseable refused
-#   CT7  shortcut counts lowered; a refusal leaves the whole tree untouched
-#
 # Usage: bash scripts/ci/test-apply-test-cuts.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 # shellcheck disable=SC2015,SC2016  # pass/skip never fail, so A && pass || fail is an if/else; fixture bodies are single-quoted so their $vars stay literal
@@ -317,7 +308,7 @@ newfx ct6x; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
 if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT"; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
 
-echo "== CT8 findings of the first panel round"
+echo "== CT8 path canonicalisation, symlinks, loops and scan limits"
 newfx ct8; fx="$FX"
 expect_refusal "the same test listed with and without occurrence 1 is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_sub\nscripts/foo/test_py.py\tTestMath.test_sub\t1\n' 'listed twice'
 expect_refusal "a suite reached through an in-tree symlink is refused, whatever its spelling" "$fx" 'scripts/alias/test-guard.sh\tWHOLE-FILE\n' 'through a symlink'
