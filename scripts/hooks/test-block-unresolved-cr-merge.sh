@@ -602,6 +602,51 @@ rm -f "$GOROOT/.locks/go/42.abc123"
 
 GH_STUB_MODE=clean t non-worker-untouched-by-go-gate 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 
+AGYW="$TMP/agy-chain"; mkdir -p "$AGYW"
+cp "$(command -v bash)" "$AGYW/agy"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+[ "$("$AGYW/agy" -c '. "$1"; agy_lane_role; :' agy "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
+agy_t() {
+  local name="$1" want="$2" cmd="$3" hook="${4:-$HOOK}" rc=0
+  export GH_STUB_LOG="$TMP/calls-$name.log"; : > "$GH_STUB_LOG"
+  # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+  payload Bash "$cmd" | "$AGYW/agy" -c 'bash "$1"; rc=$?; exit $rc' agy "$hook" >"$TMP/out-$name" 2>"$TMP/err-$name" || rc=$?
+  if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
+  else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
+}
+rm -f "$GOROOT/.locks/go/42.abc123"
+HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean agy_t agy-worker-no-go-blocks 2 "gh pr merge 42 --squash --match-head-commit abc123"
+grep -qi "no chief GO" "$TMP/err-agy-worker-no-go-blocks" || { echo "FAIL agy-worker-no-go reason missing"; fail=$((fail+1)); }
+printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
+HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean agy_t agy-worker-valid-go-allows 0 "gh pr merge 42 --squash --match-head-commit abc123"
+rm -f "$GOROOT/.locks/go/42.abc123"
+AGY_NOGATE="$TMP/nogate-agy"
+mkdir -p "$AGY_NOGATE/scripts/hooks"
+cp -R "$SCRIPT_DIR/../lib" "$AGY_NOGATE/scripts/lib"
+cp_crgate_deps "$AGY_NOGATE/scripts/lib"
+cp "$HOOK" "$AGY_NOGATE/scripts/hooks/block-unresolved-cr-merge.sh"
+rm -f "$AGY_NOGATE/scripts/lib/go-gate.sh"
+_rc=0
+payload Bash "gh pr merge 42 --squash --match-head-commit abc123" | GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-agy-nogate.log" \
+    bash "$AGY_NOGATE/scripts/hooks/block-unresolved-cr-merge.sh" >/dev/null 2>"$TMP/err-agy-nogate" || _rc=$?
+if [ "$_rc" = "2" ] && grep -q "cannot load scripts/lib/go-gate.sh" "$TMP/err-agy-nogate"; then
+    pass=$((pass+1)); echo "ok   agy-lib-missing-go-gate-denies-without-marker"
+else
+    fail=$((fail+1)); echo "FAIL agy-lib-missing-go-gate-denies-without-marker (rc=$_rc want 2) err=$(cat "$TMP/err-agy-nogate")"
+fi
+# shellcheck disable=SC2329  # invoked indirectly
+agy_lane_role() { printf none; }
+export -f agy_lane_role
+_rc=0
+payload Bash "gh pr merge 42 --squash --match-head-commit abc123" | GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-agy-stale.log" \
+    bash "$AGY_NOGATE/scripts/hooks/block-unresolved-cr-merge.sh" >/dev/null 2>"$TMP/err-agy-stale" || _rc=$?
+unset -f agy_lane_role
+if [ "$_rc" = "2" ]; then
+    pass=$((pass+1)); echo "ok   agy-stale-export-denies"
+else
+    fail=$((fail+1)); echo "FAIL agy-stale-export-denies (rc=$_rc want 2) err=$(cat "$TMP/err-agy-stale")"
+fi
+
 grep -qi "no chief GO" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing"; fail=$((fail+1)); }
 grep -q "42.abc123" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing GO path"; fail=$((fail+1)); }
 grep -qi "no chief GO" "$TMP/err-worker-stale-go-blocks" || { echo "FAIL worker-stale-go reason missing"; fail=$((fail+1)); }

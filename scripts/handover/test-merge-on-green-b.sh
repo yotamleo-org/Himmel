@@ -1870,6 +1870,20 @@ MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" MOG_ANCHOR_GIT=
 assert_audit_has "7001-c: audited as a solo refusal" "phase=solo-chief-worker"
 no_merge_call "7001-c: no merge call"
 
+solo_nogate_setup() { solo_cfg_setup "$1"; rm -f "$1/scripts/lib/go-gate.sh"; }
+MOG_WRAP=_as_agy HANDOVER_DIR="$GO_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001j" \
+    run_mog 17 "agy-solo-a: solo config under an Antigravity worker, no marker → exit 17"
+assert_audit_has "agy-solo-a: audited as a solo refusal" "phase=solo-chief-worker"
+no_merge_call "agy-solo-a: no merge call"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_nogate_setup STUB_SHA="solo7001k" \
+    run_mog 17 "agy-solo-b: solo config, scratch anchor without go-gate.sh → exit 17"
+no_merge_call "agy-solo-b: no merge call"
+mog_stale_export
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_nogate_setup STUB_SHA="solo7001l" \
+    run_mog 17 "agy-solo-c: solo config, stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
+no_merge_call "agy-solo-c: no merge call"
+unset -f agy_lane_role
+
 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=0 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001i" \
     run_mog 0 "7001-c2: solo config, HIMMEL_CONSOLE_LEG=0 → merged"
 assert_audit_has "7001-c2: audited as solo" "mode=solo"

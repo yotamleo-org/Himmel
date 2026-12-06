@@ -986,6 +986,19 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
   "$(printf '%s' "$HEALTHY_CACHE" > "$W/c.json"; CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
      CADENCE_USAGE_LEDGER="$W/ledger-new.jsonl" CADENCE_USAGE_WORKER=newleg FLEET_PS_CMD="$NO_FLEET" \
      CADENCE_USAGE_LANE=claudex CADENCE_USAGE_STATUS_CMD="$_new_stub" bash "$SUT" </dev/null 2>"$W/err.log")"
+_agy_pay() {
+  printf '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"}]}]}}}' "$1" "$1" > "$W/agy-usage.json"
+  printf '#!/bin/sh\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
+}
+for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
+  _agy_pay "${_agy_pair%%:*}"
+  rm -f "$W/gq-state" "$W/gq-state.third-party"
+  check "the chief lane runs the Gemini bank probe: remaining ${_agy_pair%%:*} -> ${_agy_pair#*:}" "${_agy_pair#*:}" \
+    "$(printf '%s' "$HEALTHY_CACHE" > "$W/c.json"; CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
+       CADENCE_USAGE_LEDGER="$W/ledger-new.jsonl" CADENCE_USAGE_WORKER=newleg FLEET_PS_CMD="$NO_FLEET" \
+       CADENCE_USAGE_LANE=antigravity-t3-chief CADENCE_USAGE_MODEL=gemini-4-neon GEMINI_QUOTA_AGY="$W/agy-stub" GEMINI_QUOTA_TEST_MODE=1 \
+       GEMINI_QUOTA_NOW=1795000000 GEMINI_QUOTA_STATE_FILE="$W/gq-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 bash "$SUT" </dev/null 2>"$W/err.log")"
+done
 
 bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
 # shellcheck disable=SC2031

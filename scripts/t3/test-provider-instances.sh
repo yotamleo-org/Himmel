@@ -534,7 +534,7 @@ real_env env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" bash "$GEN" -
 expect_eq "R8 after the home is applied: rc 0" "$rc" 0
 expect_eq "R8 after the home is applied: the key is present" "$(jq -r '.providerInstances|has("antigravity_design")' "$AS")" true
 
-for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay release-manager operator user console-judge; do
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
     for driver in codex antigravity; do
         id="${driver}_$role"
         jq -n --arg id "$id" --arg d "$driver" '{providerInstances:{($id):{driver:$d,enabled:true}}}' > "$AS"
@@ -612,6 +612,99 @@ cp "$AS" "$T/as.orig"
 agy_run >/dev/null; rc=$?
 expect_eq "unsafe input is not silently overwritten by a generated instance" "$rc" 3
 expect_ok "unsafe input file is byte-identical" cmp -s "$AS" "$T/as.orig"
+
+CHIEF_ENV_SET="ARMAUTOMERGE=1,HIMMEL_CONSOLE=1"
+LEG_ENV_SET="HIMMEL_CONSOLE_LEG=1"
+env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
+# shellcheck disable=SC2086  # the word split is the point
+agy_run_with() { local extra="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply $extra --settings-file "$AS" 2>&1; }
+ALL_AGY='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"antigravity_worker":{"driver":"antigravity","displayName":"Antigravity (worker)","enabled":true},"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
+
+fresh_as
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-chief-env-written: rc 0" "$rc" 0
+expect_eq "agy-chief-env-written: antigravity_chief is an antigravity driver instance" "$(jq -r '.providerInstances.antigravity_chief.driver' "$AS")" antigravity
+expect_eq "agy-chief-env-written: it carries exactly the chief pair" "$(env_set "$AS" antigravity_chief)" "$CHIEF_ENV_SET"
+expect_eq "agy-chief-env-written: HIMMEL_CONSOLE_LEG is not on it" "$(jq -r '[.providerInstances.antigravity_chief.environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+
+fresh_as "$ALL_AGY"
+jq -S '.providerInstances | with_entries(.value |= del(.environment))' "$AS" > "$T/leg.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-leg-written: rc 0" "$rc" 0
+for id in antigravity antigravity_design antigravity_worker; do
+    expect_eq "agy-leg-written: $id ends with exactly the LEG pair" "$(env_set "$AS" "$id")" "$LEG_ENV_SET"
+done
+expect_eq "agy-leg-written: a Claude worker instance gets no LEG pair" "$(jq -r '[.providerInstances["claudeAgent_worker-impl"].environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+expect_eq "agy-leg-written: a codex instance gets no LEG pair" "$(jq -r '[.providerInstances.mine.environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+jq -S '.providerInstances | del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent) | with_entries(.value |= del(.environment))' "$AS" > "$T/leg.after"
+jq -S 'del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent)' "$T/leg.before" > "$T/leg.before2"
+expect_ok "agy-leg-written: nothing else of those entries changed" cmp -s "$T/leg.before2" "$T/leg.after"
+
+fresh_as "$ALL_AGY"
+cp "$AS" "$T/only.before"
+out="$(agy_run_with "--only antigravity_chief" STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "only-scope: rc 0" "$rc" 0
+expect_eq "only-scope: antigravity_chief carries the chief pair" "$(env_set "$AS" antigravity_chief)" "$CHIEF_ENV_SET"
+jq -S 'del(.providerInstances.antigravity_chief)' "$AS" > "$T/only.after"
+jq -S '.' "$T/only.before" > "$T/only.before.s"
+expect_ok "only-scope: every other entry and key is byte-identical, the bare antigravity included" cmp -s "$T/only.before.s" "$T/only.after"
+fresh_as "$ALL_AGY"
+out="$(agy_run_with "--only antigravity_chief --only antigravity_design" STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "only-scope: two --only ids: rc 0" "$rc" 0
+expect_eq "only-scope: the second named id gets the LEG pair" "$(env_set "$AS" antigravity_design)" "$LEG_ENV_SET"
+expect_eq "only-scope: an unnamed entry is untouched" "$(env_set "$AS" antigravity_worker)" ""
+
+NORM='{"providerInstances":{"antigravity_chief":{"driver":"antigravity","enabled":true,"environment":[{"name":"ARMAUTOMERGE","sensitive":false,"value":"1"},{"name":"HIMMEL_CONSOLE","sensitive":false,"value":"1"}]},"antigravity_design":{"driver":"antigravity","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","sensitive":true,"value":"1"}]}}}'
+fresh_as "$NORM"
+cp "$AS" "$T/norm.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "normalised-accepted: T3's shape and order pass, rc 0" "$rc" 0
+expect_eq "normalised-accepted: the chief entry is not edited" "$(jq -S -c '.providerInstances.antigravity_chief' "$AS")" "$(jq -S -c '.providerInstances.antigravity_chief' "$T/norm.before")"
+expect_eq "normalised-accepted: the LEG entry with sensitive true is not edited" "$(jq -S -c '.providerInstances.antigravity_design' "$AS")" "$(jq -S -c '.providerInstances.antigravity_design' "$T/norm.before")"
+cp "$AS" "$T/norm.after1"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "normalised-accepted: a later run exits 0" "$rc" 0
+expect_ok "normalised-accepted: a later run leaves the file byte-identical" cmp -s "$AS" "$T/norm.after1"
+
+agy_refused() {
+    local name="$1" json="$2"
+    printf '%s' "$json" > "$AS"
+    cp "$AS" "$T/refused.orig"
+    agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null; local rc=$?
+    expect_eq "agy-env-refused: $name: rc 3" "$rc" 3
+    expect_ok "agy-env-refused: $name: file byte-identical" cmp -s "$AS" "$T/refused.orig"
+}
+CHIEF_PAIR='{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}'
+LEG_PAIR='{"name":"HIMMEL_CONSOLE_LEG","value":"1"}'
+agy_refused "another environment on antigravity_worker" '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","environment":[{"name":"FOO","value":"1"}]}}}'
+agy_refused "a third entry on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"FOO","value":"1"}]}}}'
+agy_refused "HIMMEL_CONSOLE=0 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE","value":"0"},{"name":"ARMAUTOMERGE","value":"1"}]}}}'
+agy_refused "the LEG pair replacing the chief pair on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$LEG_PAIR"']}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=0 on antigravity_design" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"0"}]}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=1 on claudeAgent_worker-impl" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":['"$LEG_PAIR"']}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=1 on a codex instance" '{"providerInstances":{"codex_worker":{"driver":"codex","environment":['"$LEG_PAIR"']}}}'
+agy_refused "an extra key other than sensitive" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1","extra":true}]}}}'
+agy_refused "a duplicate name" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"','"$LEG_PAIR"']}}}'
+agy_refused "config.environment on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","config":{"environment":['"$LEG_PAIR"']}}}}'
+agy_refused "env on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","env":{"HIMMEL_CONSOLE_LEG":"1"}}}}'
+agy_refused "launchArgs on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","launchArgs":"--x"}}}'
+agy_refused "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]}}}'
+agy_refused "ARMAUTOMERGE on claudeAgent_worker-impl" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}'
+agy_refused "a codex-driver antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"codex","environment":['"$CHIEF_PAIR"']}}}'
+
+fresh_as '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","displayName":"mine","enabled":true}}}'
+cp "$AS" "$T/kept.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-chief-existing-kept: rc 0" "$rc" 0
+expect_eq "agy-chief-existing-kept: the existing chief entry is not edited" "$(jq -S -c '.providerInstances.antigravity_chief' "$AS")" "$(jq -S -c '.providerInstances.antigravity_chief' "$T/kept.before")"
+expect_eq "agy-chief-existing-kept: one line names it" "$(grep -c 'antigravity_chief' <<<"$out" | tr -d ' ')" 1
+
+fresh_as "$ALL_AGY"
+agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null
+out="$(env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" STUB_PROFILE=chief STUB_RC=0 bash "$GEN" --settings-file "$AS" 2>&1)"
+expect_ok "narrow-list control: antigravity_design is printed" grep -qx 'antigravity_design' <<<"$out"
+expect_fail "narrow-list: the printed narrow line never contains antigravity_chief" grep -qx 'antigravity_chief' <<<"$out"
+expect_fail "narrow-list: nor an antigravity_chief_ id" grep -q '^antigravity_chief_' <<<"$out"
 
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"

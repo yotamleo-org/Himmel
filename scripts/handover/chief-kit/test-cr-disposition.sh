@@ -111,6 +111,15 @@ nogo     "1: worker-deferred Important"
 rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
+AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
+cp "$(command -v bash)" "$AGYW/bin/agy"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+_as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+[ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
+rc=0; _as_agy bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
+  --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
+check "2: record from an Antigravity worker -> exit 3" "$rc" "3"
 rc=0; bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss >/dev/null 2>&1 || rc=$?
 check "2: follow-up with two attests -> exit 2" "$rc" "2"

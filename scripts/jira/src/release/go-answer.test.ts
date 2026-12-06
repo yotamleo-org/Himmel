@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -228,6 +228,26 @@ describe('go-answer: the record', () => {
   it('G1: an ancestor with CLAUDECODE=1, or CLAUDECODE=1 in the verb\'s own env, is refused', () => {
     refused(/agent session/, writeArgs(), deps({ walk: tree({ 200: { env: { CLAUDECODE: '1' } } }) }));
     refused(/agent session/, writeArgs(), deps({ env: { ...env, CLAUDECODE: '1' } }));
+  });
+
+  it('G1c: an agent ancestor by the shared detector is refused as an agent session', () => {
+    const FIX = join(here, '..', '..', '..', 'lib', 'fixtures', 'agy-lane');
+    const fixtureWalk = (name: string) => {
+      const procRoot = temp('go-answer-fixture-');
+      cpSync(join(FIX, name), procRoot, { recursive: true, verbatimSymlinks: true });
+      mkdirSync(join(procRoot, '100', 'ns'), { recursive: true });
+      symlinkSync('pid:[4026531836]', join(procRoot, '100', 'ns', 'pid'));
+      symlinkSync('user:[4026531837]', join(procRoot, '100', 'ns', 'user'));
+      const hostNsPath = join(procRoot, 'host-ns-ref');
+      writeFileSync(hostNsPath, 'pid:[4026531836] user:[4026531837]\n');
+      return { procRoot, hostNsPath, execArgv: [] as string[], env: {} as Record<string, string> };
+    };
+    for (const name of ['agy-chief', 'exe-agy-comm-bash', 'claude-only', 'claude-node-comm']) {
+      refused(/agent session|Antigravity worker/, writeArgs(), deps({ walk: fixtureWalk(name) }));
+    }
+    refused(/agent session.*runs claude/, writeArgs(), deps({ walk: tree({ 200: { cmdline: ['claude', '--bg'] } }) }));
+    refused(/agent session/, writeArgs(), deps({ walk: fixtureWalk('claude-node-comm') }));
+    refused(/agent session/, writeArgs(), deps({ walk: fixtureWalk('agy-chief') }));
   });
 
   it('G1b: an ancestor whose argv[0] is claude, with no CLAUDECODE, is refused', () => {

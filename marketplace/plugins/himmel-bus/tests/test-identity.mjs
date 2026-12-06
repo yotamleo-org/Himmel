@@ -604,3 +604,58 @@ test('a 100-character session name registers, loads, formats and shows in the fl
   for await (const e of agui.busEvents(root)) events.push(e);
   assert.ok(events.some(e => e.delta[0].path === '/bus/msgs/ID1'));
 });
+
+const agyFix = new URL('../../../../scripts/lib/fixtures/agy-lane/', import.meta.url).pathname;
+const agyCases = (await readFile(join(agyFix, 'cases.tsv'), 'utf8')).trim().split('\n').slice(1).map(l => l.split('\t'));
+const kindOf = found => (found === null ? 'null' : found.harness === 'agy' ? 'agy' : 'claude');
+
+test('AGY1 nearestAgent equals the nearest column on every agy-lane fixture case', async () => {
+  assert.ok(agyCases.length >= 29);
+  for (const [name, start, , nearest] of agyCases) {
+    assert.equal(kindOf(await identity.nearestAgent(join(agyFix, name), Number(start))), nearest, name);
+  }
+});
+
+test('AGY2 the claude of a chief-spawned worker under the chief agy keeps its own identity (LEG claude)', async () => {
+  const found = await identity.nearestAgent(join(agyFix, 'claude-leg-under-agy-chief'), 100);
+  assert.equal(found.pid, 101);
+  assert.notEqual(found.harness, 'agy');
+  const plain = await identity.nearestAgent(join(agyFix, 'claude-under-agy-chief'), 100);
+  assert.equal(plain.harness, 'agy');
+  assert.equal(plain.pid, 102);
+});
+
+test('AGY3 bind of the chief agy pid from inside the chief tree succeeds', async t => {
+  const { root } = await fixture(t);
+  await identity.register(root, 'neon', { role: 'chief' });
+  const proc = join(agyFix, 'agy-chief');
+  await identity.bind(root, 'neon', 101, { proc, caller: 100 });
+  assert.equal((await identity.loadPeers(root)).neon.pid, 101);
+});
+
+test('AGY4 bind of an agy pid from a worker tree is refused, and a claude pid still binds', async t => {
+  const { root } = await fixture(t);
+  await identity.register(root, 'neon', { role: 'chief' });
+  await identity.register(root, 'cl', { role: 'chief' });
+  const proc = join(agyFix, 'claude-under-agy-worker');
+  await assert.rejects(identity.bind(root, 'neon', 102, { proc, caller: 100 }), /agy/);
+  assert.equal((await identity.loadPeers(root)).neon.pid, undefined);
+  await identity.bind(root, 'cl', 101, { proc, caller: 100 });
+  assert.equal((await identity.loadPeers(root)).cl.pid, 101);
+});
+
+test('AGY5 rebind of a chief name is refused after an agy bind', async t => {
+  const { root } = await fixture(t);
+  await identity.register(root, 'neon', { role: 'chief' });
+  const proc = join(agyFix, 'agy-chief');
+  await identity.bind(root, 'neon', 101, { proc, caller: 100 });
+  await assert.rejects(identity.rebind(root, 'neon', 101, { proc, caller: 100 }), /cannot be rebound/);
+});
+
+test('AGY6 mutation control: the cap is 64 processes, so a claude at the 64th is found and one at the 65th is not', async t => {
+  const chainTo = n => [P(1, 0, 'init', 1), ...Array.from({ length: n }, (_, i) => P(1000 + i, i === n - 1 ? 1 : 1001 + i, i === n - 1 ? 'claude' : 'bash', 5000 + i))];
+  const at64 = await fakeProc(t, chainTo(64));
+  const at65 = await fakeProc(t, chainTo(65));
+  assert.equal(kindOf(await identity.nearestAgent(at64, 1000)), 'claude');
+  assert.equal(kindOf(await identity.nearestAgent(at65, 1000)), 'null');
+});

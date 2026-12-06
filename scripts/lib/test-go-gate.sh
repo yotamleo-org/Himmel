@@ -1206,6 +1206,91 @@ ct_verify || fail "ct-10: a legacy v2 GO no longer verifies"
 ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=maybe\n'
 ! ct_verify || fail "ct-11: a GO with a contract that is neither yes nor no verifies"
 
+FIX="$HERE/fixtures/agy-lane"
+AT=$(mktemp -d "${TMPDIR:-/tmp}/go-gate-agy.XXXXXX") || exit 1
+trap 'rm -rf "$ROOT" "$AT"' EXIT
+CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
+WORKER_HEX=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
+
+# shellcheck disable=SC1090  # the sourced path is a variable
+role_at() { ( . "${1:-$GO_GATE_SRC}" 2>/dev/null && _go_agy_role_at "$2" "$3" ) 2>/dev/null; }
+
+while IFS=$'\t' read -r c start want _nearest; do
+    [ "$c" = case ] && continue
+    [ -n "$c" ] || continue
+    got=$(role_at "$GO_GATE_SRC" "$FIX/$c" "$start")
+    [ "$got" = "$want" ] || fail "agy-fixture $c: _go_agy_role_at is '$got', want '$want'"
+done < "$FIX/cases.tsv"
+
+mkdir -p "$AT/bin" "$AT/home/$WORKER_HEX" "$AT/home/$CHIEF_HEX"
+cp "$(command -v bash)" "$AT/bin/agy"
+cp "$(command -v bash)" "$AT/bin/t3code"
+cp "$(command -v bash)" "$AT/bin/t3codex"
+chain_worker() {
+    "$AT/bin/agy" -c "$1; rc=\$?; exit \$rc" agy --gemini-dir "$AT/home/$WORKER_HEX"
+}
+chain_chief() {
+    local parent="${2:-t3code}" n=0
+    rm -f "$AT/rc" "$AT/out"
+    # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+    setsid -f "$AT/bin/$parent" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2; echo \$? > \"$3\"" agy --gemini-dir "$4"; :' \
+        t3code "$AT/bin/agy" "{ $1; } > \"$AT/out\" 2>&1" "$AT/rc" "$AT/home/$CHIEF_HEX" </dev/null >/dev/null 2>&1
+    while [ ! -s "$AT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ -f "$AT/out" ] && cat "$AT/out"
+}
+GG_CALL=". '$GO_GATE_SRC'; agy_lane_role; :"
+cal_w=$(chain_worker "$GG_CALL" 2>/dev/null)
+cal_c=$(chain_chief "$GG_CALL" 2>/dev/null)
+cal_x=$(chain_chief "$GG_CALL" t3codex 2>/dev/null)
+[ "$cal_w" = worker ] || fail "calibration: the worker chain prints '$cal_w', want worker"
+[ "$cal_c" = chief ] || fail "calibration: the detached chief chain prints '$cal_c', want chief"
+[ "$cal_x" = worker ] || fail "calibration: the renamed-parent control prints '$cal_x', want worker"
+[ "$(bash -c ". '$GO_GATE_SRC'; agy_lane_role; :" 2>/dev/null)" = none ] || fail "agy-none: a plain shell is not 'none'"
+[ "$(bash -c ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = N ] || fail "chief_worker-none: a plain shell is a chief worker"
+[ "$(chain_worker ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = W ] || fail "chief_worker-worker: a worker chain with an empty env is not a chief worker"
+[ "$(chain_chief ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = N ] || fail "chief_worker-chief: the chief chain is a chief worker"
+[ "$(bash -c "unset BASHPID; . '$GO_GATE_SRC'; agy_lane_role; :" 2>/dev/null)" = none ] || fail "agy-bash32: no BASHPID is not 'none'"
+# shellcheck disable=SC1090  # the sourced path is a variable
+[ "$(. "$GO_GATE_SRC" 2>/dev/null; printf '%s' "${_GO_AGY_CHIEF_HOME:-}")" = "$(printf antigravity_chief | sha256sum | cut -d' ' -f1)" ] || fail "agy-const: _GO_AGY_CHIEF_HOME is not sha256 of antigravity_chief"
+
+PSV="$AT/ps-stub"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+mkps() { printf '#!/usr/bin/env bash\ncase "$4" in\n%s\nesac\n' "$1" > "$PSV"; chmod +x "$PSV"; }
+# shellcheck disable=SC1090  # the sourced path is a variable
+ps_role() { ( . "$GO_GATE_SRC" 2>/dev/null && _go_agy_role_ps "$PSV" 100 ) 2>/dev/null; }
+mkps '*) exit 1 ;;'
+[ "$(ps_role)" = none ] || fail "agy-ps: a first-call failure is not none"
+mkps '100) echo " 200 /bin/zsh" ;; 200) echo " 1 /Applications/T3.app/Contents/MacOS/t3code" ;; 1) echo "     0 /sbin/launchd" ;; *) exit 1 ;;'
+[ "$(ps_role)" = none ] || fail "agy-ps: a chain without agy is not none"
+mkps '100) echo " 200 /bin/zsh" ;; 200) echo " 300 /Users/u/.local/bin/agy" ;; *) exit 1 ;;'
+[ "$(ps_role)" = worker ] || fail "agy-ps: a full-path agy comm is not worker"
+mkps '100) echo " 200 /bin/zsh" ;; 200) echo " 300 /Users/u/.local/bin/agy" ;; 300) exit 1 ;; *) exit 1 ;;'
+[ "$(ps_role)" = worker ] || fail "agy-ps: an agy hop then a ps failure is not worker"
+
+mut() { sed "$1" "$GO_GATE_SRC" > "$AT/mut.sh"; }
+mut 's/-ge 64 \]/-ge 65 ]/'
+[ "$(role_at "$AT/mut.sh" "$FIX/deep-65" 100)" = worker ] && fail "agy-mutation: a cap of 65 still fails deep-65"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+mut '/\*\/claude\/versions\/\*/d;/"\$comm" = claude/d'
+[ "$(role_at "$AT/mut.sh" "$FIX/fake-chief-under-claude" 100)" = worker ] && fail "agy-mutation: an exe-basename-only claude test still fails fake-chief-under-claude"
+[ "$(role_at "$AT/mut.sh" "$FIX/claude-leg-under-agy-chief" 100)" = worker ] && fail "agy-mutation: an exe-basename-only claude test still fails claude-leg-under-agy-chief"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+mut 's/\${x% (deleted)}/${x}/'
+[ "$(role_at "$AT/mut.sh" "$FIX/agy-exe-deleted-worker" 100)" = worker ] && fail "agy-mutation: no (deleted) strip still fails agy-exe-deleted-worker"
+
+for f in "$GO_SCRIPT" "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC"; do
+    for fn in agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok; do
+        grep -E '^[[:space:]]*unset -f ' "$f" | grep -q -- "$fn" || fail "agy-purge: $(basename "$f") has no unset -f list naming $fn"
+    done
+done
+for s in chief-kit/auto-go.sh chief-kit/go-batch.sh merge-fork-pr.sh chief-kit/cancel-runs.sh chief-kit/worker-token.sh chief-kit/grant-round.sh chief-kit/size-override.sh chief-kit/current-base-interaction.sh; do
+    f="$HERE/../handover/$s"
+    # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+    grep -q 'go-gate.sh' "$f" && grep -q 'chief_worker' "$f" || fail "agy-static: $s does not load go-gate.sh and call chief_worker"
+done
+# shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+grep -q 'go-gate.sh' "$HERE/merge-block-alert.sh" && grep -q 'chief_worker' "$HERE/merge-block-alert.sh" || fail "agy-static: merge-block-alert.sh does not load go-gate.sh and call chief_worker"
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0

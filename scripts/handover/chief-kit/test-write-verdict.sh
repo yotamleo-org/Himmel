@@ -251,6 +251,14 @@ check "7: the real NO-GO is what the parser reads" "$rc" 2
 
 rc=0; env HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief worker is refused rc 3" "$rc" 3
+AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
+cp "$(command -v bash)" "$AGYW/bin/agy"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+_as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+[ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
+rc=0; HANDOVER_DIR="$root" USER_SLUG=tuser _as_agy bash "$SCRIPT" q8a GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
+check "8: an Antigravity worker is refused rc 3" "$rc" 3
 rc=0; env -u HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=q8 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a judge session (worker + judge marker, bound to its qid) may write" "$rc" 0
 rc=0; env -u HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q11 NO-GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?

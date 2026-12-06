@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1574,14 +1574,41 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
-  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity']).status, 0);
-  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'low', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity_chief']).status, 0);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'low', ['--instance', 'antigravity_chief']).status, 1);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity']).status, 1);
 
   const calls = [];
   const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+});
+
+test('ROUTE: chief on Antigravity verifies only on antigravity_chief, and that instance takes only chief', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-agy-chief-')) };
+  const v = (kind, instance, model = 'gemini-4-neon', effort = 'high') => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance, '--role', 't3'], env));
+  const chief = v('chief', 'antigravity_chief');
+  assert.equal(chief.ok, true);
+  assert.equal(chief.route.lane, 'antigravity-t3-chief');
+  assert.equal(chief.route.provider, 'google-antigravity');
+  assert.equal(chief.route.model, 'gemini-4-neon');
+  const design = v('design', 'antigravity_design');
+  assert.equal(design.route.provider, chief.route.provider);
+  for (const instance of ['antigravity_design', 'antigravity_worker', 'antigravity_creative', 'antigravity']) {
+    const r = v('chief', instance);
+    assert.deepEqual([r.ok, r.route.refusal], [false, 'chief-instance'], instance);
+  }
+  for (const kind of ['implement', 'build', 'chief-coordination']) {
+    const r = v(kind, 'antigravity_chief');
+    assert.deepEqual([r.ok, r.route.refusal], [false, 'chief-only-instance'], kind);
+  }
+  assert.equal(laneOfInstance('antigravity_chief'), 'antigravity-t3-chief');
+  assert.equal(laneOfInstance('antigravity-t3-chief'), 'antigravity-t3-chief');
+  assert.notEqual(laneOfInstance('antigravity_chief_x'), 'antigravity-t3-chief');
+  assert.notEqual(laneOfInstance('ANTIGRAVITY_CHIEF_x'), 'antigravity-t3-chief');
+  assert.equal(laneOfInstance('antigravity_design'), 'antigravity-t3-design');
+  assert.equal(laneOfInstance('antigravity_worker'), 'antigravity-t3');
 });
 
 test('judge family constraints hold without lane discovery and conflicting pins are refused', () => {
@@ -1610,6 +1637,10 @@ test('chief verification uses the active floor, admits top escalation and return
     const coordination = kind === 'chief-coordination';
     assert.equal(verify(kind, 'sonnet', 'medium', 'claudeAgent').ok, coordination);
     for (const [model, instance] of [['gpt-6.2-sol', 'codex_relay'], ['gemini-4-neon', 'antigravity_worker']]) {
+      if (kind === 'chief' && instance === 'antigravity_worker') {
+        assert.equal(verify(kind, model, 'high', instance).route.refusal, 'chief-instance', kind);
+        continue;
+      }
       const medium = verify(kind, model, 'medium', instance);
       assert.equal(medium.ok, coordination, kind);
       if (coordination) assert.equal(medium.route.class, 'standard');
