@@ -7,7 +7,9 @@
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
 #   threads[]: threadId, title, state (running | waiting | blocked | settled), waitingOn (thread | reply | null),
 #              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
-#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so)
+#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
+#              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
+#              show timed out, or --no-procs skipped the show; a settled thread has no such key)
 #   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
@@ -133,10 +135,12 @@ EOF
     done
 else
     OWNJ="[]"
+    WT=""
 fi
 
-OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" '
-    {threads: [.[] | . as $t
+OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" '
+    ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))}) | from_entries) as $paths
+    | {threads: [.[] | . as $t
         | (if .settled == true then "settled"
            elif .blockedOnThreadWait == true then "waiting"
            elif ((.status // "") | test("^(error|failed|blocked)$")) then "blocked"
@@ -148,7 +152,8 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" '
            createdAt: (.createdAt // null), updatedAt: (.updatedAt // null),
            pullRequests: (.openPullRequestCount // 0), backgroundTasks: ((.pendingBackgroundTasks // []) | length),
            pids: [$owned[] | select(.thread == $t.threadId) | .pid],
-           latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}],
+           latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
+          + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)],
      owned: $owned}')" || die 2 "could not build the thread list"
 OUT="$(redact_high "$OUT")"
 printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"

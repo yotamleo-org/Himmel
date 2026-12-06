@@ -68,6 +68,9 @@ expect_jq "the provider, its shell and the shell's child are owned; the server's
 expect_jq "a process whose cwd is a thread's worktree belongs to that thread" '[.owned[] | select(.pid == 202) | .thread]' '["t-run"]'
 expect_jq "a process in no thread's worktree is owned with no thread" '[.owned[] | select(.pid == 210) | .thread]' '[null]'
 expect_jq "a thread lists the pids it owns" '.threads[0].pids | sort' '[200,201,202]'
+expect_jq "S3-L1 an unsettled thread carries its worktree path" '.threads[0].worktreePath' '"/wt/run"'
+expect_jq "S3-L1 an unsettled thread whose show names no worktree carries null" '.threads[1] | [has("worktreePath"), .worktreePath]' '[true,null]'
+expect_jq "S3-L1 a settled thread carries no worktreePath" '.threads[4] | has("worktreePath")' 'false'
 
 jq -c '. + [{"threadId":"t-twin","title":"Same checkout","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/twin.json"
 echo '{"thread":{"threadId":"t-twin","worktreePath":"/wt/run"},"messages":[]}' > "$T/show-t-twin.json"
@@ -89,7 +92,7 @@ jq -c '.[0] += {latestRunId: "run:thread:t-run:ordinal:3", snoozed: true}' "$T/l
 STUB_LIST="$T/runs.json" bash "$LIST" > "$T/with-procs.json" 2>/dev/null
 STUB_LIST="$T/runs.json" expect_rc "L1 --no-procs on a fixture that owns a process exits 0" 0 bash "$LIST" --no-procs
 expect_jq "L1 --no-procs has no owned processes and no pids" '[.owned, ([.threads[].pids] | unique)]' '[[],[[]]]'
-got="$(jq -c '[.threads[] | del(.pids)]' "$T/out")"; want="$(jq -c '[.threads[] | del(.pids)]' "$T/with-procs.json")"
+got="$(jq -c '[.threads[] | del(.pids, .worktreePath)]' "$T/out")"; want="$(jq -c '[.threads[] | del(.pids, .worktreePath)]' "$T/with-procs.json")"
 if [ "$got" = "$want" ]; then ok "L1 every other field equals the run without the flag"; else bad "L1 other fields differ under --no-procs"; fi
 
 STUB_LIST="$T/runs.json" expect_rc "L2 a list with run ids exits 0" 0 bash "$LIST"
