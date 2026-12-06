@@ -688,10 +688,12 @@ project_match() {
 project_registered() {
     local want pr_path pr_canon
     [ -n "${1:-}" ] || return 1
-    want="$(cd "$1" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: an unreadable directory is simply not a registered project
+    [ -d "$1" ] || return 1
+    want="$(cd "$1" && pwd -P)" || return 1
     while IFS=$'\t' read -r _ pr_path _; do
         [ -n "$pr_path" ] || continue
-        pr_canon="$(cd "$pr_path" 2>/dev/null && pwd -P)" || continue  # swallow-ok: a registry path that cannot be entered is skipped
+        [ -d "$pr_path" ] || continue
+        pr_canon="$(cd "$pr_path" && pwd -P)" || continue
         [ "$pr_canon" != "$want" ] || return 0
     done <<< "$(project_list)"
     return 1

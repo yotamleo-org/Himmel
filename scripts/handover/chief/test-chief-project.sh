@@ -3,8 +3,7 @@
 # Promise: chief.sh --project takes a registry name or alias and a bare --project
 # lists the projects and exits 2 without writing a doc or taking a lock; if this
 # broke, /chief new --project would stop asking which project or start a chief
-# for the wrong one. The TTY prompt itself is not exercised (stdin is never a
-# terminal here).
+# for the wrong one.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
