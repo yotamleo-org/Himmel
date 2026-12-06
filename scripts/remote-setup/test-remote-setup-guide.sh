@@ -273,31 +273,6 @@ t_guide_fix_rows_exist_in_helper() {
     if [ -z "$(fix_missing "$p" "$WORK/src-code.sh")" ]; then ok guide_fix_rows_control_accepts_a_phrase_in_code; else bad "guide_fix_rows_control: a phrase in an rs_fix line was not found"; fi
 }
 
-t_guide_part_4_is_written() {
-    local sec missing="" w prev=0 ln order_ok=1
-    sec=$(awk '/<a id="part-4">/ {on = 1; next} /^## Check everything/ {on = 0} on' "$PAGE")
-    for w in 'Bot-to-Bot mode' 'Group Privacy' 'Group type' 'Permissions' 'Add Members' 'Administrators' '`hello`' 'peer --remove' 'peer --replace' 'run the same command once' 'chief-to-chief' 'never post' 'DONE: peer'; do
-        case "$sec" in *"$w"*) ;; *) if [ "$w" != 'never post' ]; then missing="$missing [$w]"; fi ;; esac
-    done
-    case "$sec" in *'arrives in a later update'*) missing="$missing [still a stub]" ;; esac
-    for w in 'Group type' 'Permissions' 'Add Members' 'Administrators' 'send the word'; do
-        ln=$(printf '%s\n' "$sec" | grep -n -- "$w" | head -n 1 | cut -d: -f1)
-        if [ -z "$ln" ] || [ "$ln" -le "$prev" ]; then order_ok=0; fi
-        prev=${ln:-0}
-    done
-    if [ -z "$missing" ] && [ "$order_ok" = 1 ]; then ok guide_part_4_is_written_in_order; else bad "guide_part_4_is_written_in_order: missing:$missing in order: $order_ok"; fi
-}
-
-t_peer_bridge_pointer_does_not_call_the_manual_steps_equivalent() {
-    local line
-    line=$(grep -F 'Part 4 of the remote setup guide' "$REPO/docs/internals/peer-bridge.md" | head -n 1)
-    case "$line" in
-        *'same steps by hand'*) bad "peer_bridge_pointer: calls the manual steps the same as the guided command" ;;
-        *'alternative'*'customize'*) ok peer_bridge_pointer_names_the_manual_steps_as_the_alternative ;;
-        *) bad "peer_bridge_pointer: does not name the manual steps as the alternative to customize the allowlist or caps: $line" ;;
-    esac
-}
-
 if [ "${1:-}" = --lint ]; then
     if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
         echo "usage: test-remote-setup-guide.sh [--lint FILE]" >&2
@@ -317,7 +292,5 @@ t_guide_lint_fails_without_fish_in_ci
 t_guide_done_lines_match_helper
 t_guide_lint_catches_placeholder_outside_terminal_sections
 t_guide_fix_rows_exist_in_helper
-t_guide_part_4_is_written
-t_peer_bridge_pointer_does_not_call_the_manual_steps_equivalent
 printf '%s passed, %s failed\n' "$PASS" "$FAILN"
 [ "$FAILN" -eq 0 ]

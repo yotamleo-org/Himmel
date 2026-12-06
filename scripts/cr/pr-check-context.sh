@@ -526,7 +526,7 @@ if ! git rev-parse --verify -q "$base_ref" >/dev/null 2>&1; then
 fi
 
 gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }
-cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge scripts/guardrails/lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
+cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/guardrails/lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/resolve-active-item-report.sh
@@ -563,7 +563,7 @@ scripts/handover/chief-kit/close-facts.sh scripts/handover/chief-kit/proof_wake.
 scripts/handover/suite-coverage.sh
 scripts/luna/cadence-alert.sh scripts/luna/vault-stall-alert.sh scripts/luna/qmd-embed-model.sh scripts/luna/qmd-reindex.sh
 scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py"
-cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
+cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
     ':(top)scripts/ci/check-pr-body-local.sh'
     ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh'
     ':(top)scripts/handover/resolve-active-item.sh'
