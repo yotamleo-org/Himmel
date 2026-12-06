@@ -211,6 +211,9 @@ prep 6505 "$H1"
 eq "no request and no ticket key: one reason line, no warning before it" "$(printf '%s\n' "$se" | grep -c '^')" 1
 
 SCOPE="${GS#"$HANDOVER_DIR"/}"
+mkdir -p "$WORK/home"
+export HOME="$WORK/home"
+bash -c '. "$1/scripts/lib/go-gate.sh" && go_key_ensure' _ "$REPO_ROOT" >/dev/null 2>&1 || fail "re-judge: cannot create the GO key under the sandbox home"
 nogo() {
     local d="$GS/verdicts/$1" f
     mkdir -p "$d"; f="$d/judge.md"
