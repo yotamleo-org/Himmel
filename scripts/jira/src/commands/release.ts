@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -309,6 +310,18 @@ export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'reply-readback.sh');
+
+export function runReadbackGate(script = readbackScript()): void {
+  const hookRunner = createRequire(import.meta.url)(join(repoRoot, 'scripts', 'hooks', 'run-hook-with-bash.js')) as { resolveBash: () => string | null };
+  const bash = hookRunner.resolveBash();
+  if (!bash) throw new Error('release operator spec: the read-back gate cannot run (no usable bash); no record written');
+  const r = spawnSync(bash, [script, 'gate'], { encoding: 'utf8', timeout: 30_000, shell: false });
+  if (r.status === 0) return;
+  const why = r.error ? r.error.message : r.signal ? `killed by ${r.signal}` : `exit ${r.status}`;
+  throw new Error(`release operator spec: the operator read-back gate refused (${why}); no record written\n${(r.stderr ?? '').trim()}`.trimEnd());
 }
 
 export const SPEC_CC_TIMEOUT_MS = 60_000;
@@ -911,6 +924,7 @@ export function registerRelease(program: Command): void {
       if (o.signer === 'chief' && (o.verbatimFile === undefined || o.words !== undefined)) {
         throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file, not --words');
       }
+      runReadbackGate();
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes,
         ...(o.signer === 'operator'
