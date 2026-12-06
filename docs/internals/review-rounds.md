@@ -5,7 +5,9 @@ cannot buy itself rounds. The chief is not the author, so the chief grants one
 more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 `write-verdict.sh` record. A worker or a relay caller is refused (exit 3).
 
-The PR form: usage and grant conditions are in the header of `scripts/handover/chief-kit/grant-round.sh`.
+## The PR form
+
+Usage and grant conditions are in the header of `scripts/handover/chief-kit/grant-round.sh`.
 
 ## The branch form: a capped branch with no PR yet
 

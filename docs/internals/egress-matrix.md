@@ -11,7 +11,9 @@ content to Alibaba for embeddings). *(That contradiction is now moot: DeepSeek
 and Alibaba were de-listed entirely — see the provider-policy note in
 Semantics.)*
 
-**Semantics:** see the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference evaluator `evaluate()` in `scripts/guardrails/test-egress-matrix.mjs`, station grants in `evaluateOnStation` of `scripts/guardrails/egress-matrix-eval.mjs`.
+## Semantics
+
+See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference evaluator `evaluate()` in `scripts/guardrails/test-egress-matrix.mjs`, station grants in `evaluateOnStation` of `scripts/guardrails/egress-matrix-eval.mjs`.
 - **Load-bearing nuance:** embedding, rerank, and vision-embedding send FULL
   content (text or images) to the provider. An "embedding lane" is content
   egress, not metadata egress, and is gated accordingly.
@@ -259,7 +261,9 @@ filesystem marker walks use the original path form) so Windows Git-Bash
 candidates and the Bash tool's always-MSYS `$PWD` match the drive-lettered
 corpus roots.
 
-### `.graphify-backend` file-declared backend: see the `.graphify-backend file-declared backend` note in the header of `scripts/guardrails/graphify-fence.sh`.
+### `.graphify-backend` file-declared backend
+
+See the `.graphify-backend file-declared backend` note in the header of `scripts/guardrails/graphify-fence.sh`.
 
 ## Direct-eval mode (`--eval`)
 
