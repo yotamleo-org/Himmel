@@ -95,7 +95,7 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
 jq -e '(.profiles | type) == "object"' "$REGISTRY" >/dev/null 2>&1 || die 2 "registry is not a JSON object with an object .profiles: $REGISTRY"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
-denied_role="$(jq -r --arg re "^($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$" '
+denied_role="$(jq -r --arg re "^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$" '
     .profiles | to_entries[] | (.key, (.value.fromProfiles // [])[]) | select(test($re; "i"))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
 [ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
 if [ "$MODE" = list ]; then
@@ -218,7 +218,7 @@ resolve_plugins() {
     ex="$(jq -c --arg p "$p" '.profiles[$p] | if has("excludePlugins") then .excludePlugins else [] end' "$REGISTRY")" || die 2 "malformed excludePlugins for '$p'"
     printf '%s' "$ex" | jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 || die 2 "profile '$p': excludePlugins must be a list of plugin ids"
     ids="$(jq -r --arg p "$p" --argjson froms "$froms" --argjson ex "$ex" '. as $d | [$froms[] as $f |
-        if $p == "worker" then (($d.base // []) - ($d.profiles[$f].drop // [])) + ($d.profiles[$f].enable // []) + ($d.floor // [])
+        if $p == "worker" or $p == "chief" then (($d.base // []) - ($d.profiles[$f].drop // [])) + ($d.profiles[$f].enable // []) + ($d.floor // [])
         else $d.profiles[$f].enable // [] end] | add // []
         | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
         | map(select(. as $i | $ex | index($i) | not)) | .[]' "$PLUGIN_PROFILES")" || die 2 "malformed plugin profiles: $PLUGIN_PROFILES"
@@ -353,11 +353,18 @@ build_mcp_json() {
     jq -e --arg p "$p" '.profiles[$p]
         | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object") and all(keys[]; test("^[A-Za-z0-9._-]+$"))) else true end)
         and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
+        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
         and (if has("mcpEnv") then (.mcpEnv | type == "object" and all(.[]; type == "object" and all(.[]; type == "string") and all(keys[]; test("^[A-Za-z_][A-Za-z0-9_]*$")))) else true end)' "$REGISTRY" >/dev/null 2>&1 \
-        || die 2 "profile '$p': mcpServers must be an object of server objects and optionalMcpServers a list of names, every name made of letters, digits, . _ -; mcpEnv must map a server name to an object of string variables"
+        || die 2 "profile '$p': mcpServers must be an object of server objects, optionalMcpServers and catalogMcpServers lists of names, every name made of letters, digits, . _ -; mcpEnv must map a server name to an object of string variables"
     for n in $(jq -r --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '(.profiles[$p].optionalMcpServers // [])[] as $n
         | select((($pp[0].mcpCatalog // {})[$n]) == null or ((($pp[0].mcpCatalog // {})[$n] | tostring) | contains("${"))) | $n' "$REGISTRY"); do
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
+    done
+    for n in $(jq -r --arg p "$p" '(.profiles[$p].catalogMcpServers // [])[]' "$REGISTRY"); do
+        jq -e --arg n "$n" '(.mcpCatalog // {})[$n] != null' "$PLUGIN_PROFILES" >/dev/null 2>&1 \
+            || die 2 "profile '$p': catalogMcpServers names '$n', which is not in mcpCatalog"
+        jq -e --arg n "$n" '.mcpCatalog[$n] | tostring | gsub("\\$\\{HIMMEL_REPO\\}"; "") | contains("${") | not' "$PLUGIN_PROFILES" >/dev/null 2>&1 \
+            || die 2 "profile '$p': catalogMcpServers '$n' carries a placeholder other than HIMMEL_REPO"
     done
     local tmp_root=""
     if jq -e --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
@@ -380,13 +387,15 @@ build_mcp_json() {
             [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
         fi
     fi
-    jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '
+    jq -S --arg p "$p" --arg tmp "$tmp_root" --arg repo "$REPO_ROOT" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof
         | (($pp[0].mcpCatalog // {}) as $cat
            | [($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not)) | {(.): $cat[.]}] | add // {})
+          + (($pp[0].mcpCatalog // {}) as $cat
+           | [($prof.catalogMcpServers // [])[] | {(.): ($cat[.] | walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end))}] | add // {})
           + ($prof.mcpServers // {})
         | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + ($prof.mcpEnv[$k] | map_values(gsub("@HIMMEL_TMP@"; $tmp)))) else . end)
-        | if ($prof | has("mcpServers") or has("optionalMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
+        | if ($prof | has("mcpServers") or has("optionalMcpServers") or has("catalogMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
 }
 
 build_skills_json() {
@@ -593,9 +602,9 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
-    if [ "$p" = worker ] && ! jq -e --slurpfile reg "$REGISTRY" '
+    if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" '
         [.entries[].include_only[]] | sort as $actual
-        | ($reg[0].profiles.worker.skillAllow | sort) as $wanted
+        | ($reg[0].profiles[$p].skillAllow | sort) as $wanted
         | $actual == $wanted and ($actual | length > 0 and length <= 22 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
         [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
         printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"

@@ -827,7 +827,7 @@ else
     bad "cannot prepare missing worker skill fixture"
 fi
 
-CHIEF_SKILLS="chief,check-ci,effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
+CHIEF_SKILLS="effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
 for sk in $(printf '%s' "$CHIEF_SKILLS" | tr ',' ' '); do mkskill "$T/plug/h/skills/$sk"; done
 jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),version:"1"}]' "$P/installed_plugins.json" > "$T/installed-chief.json" && cp "$T/installed-chief.json" "$P/installed_plugins.json"
 jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
@@ -858,7 +858,7 @@ fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 chief_env bash "$GEN" --apply --profile chief >/dev/null 2>"$T/chief-err"; rc=$?
 expect_eq "chief-skills: apply exits 0" "$rc" 0
-expect_eq "chief-skills: the home carries exactly the ten chief skills" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_SKILLS"
+expect_eq "chief-skills: the home carries exactly the eight chief skills" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_SKILLS"
 jq '.profiles.chief.skillAllow -= ["qmd"]' "$T/chief-registry.json" > "$T/chief-registry-drop.json"
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
@@ -891,6 +891,7 @@ chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"
 
 jq '.deniedRoles += ["chief"] | del(.profiles.chief)' "$REAL_REGISTRY" > "$T/reg-base-equiv.json"
 jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/others-pp.json"
+for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill "$T/plug/a/skills/$sk"; done
 for variant in shipped base-equiv; do
     fresh
     reg="$REAL_REGISTRY"; [ "$variant" = base-equiv ] && reg="$T/reg-base-equiv.json"
