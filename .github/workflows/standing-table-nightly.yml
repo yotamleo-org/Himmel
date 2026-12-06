@@ -1,13 +1,8 @@
 name: standing-table-nightly
 
-# The standing test-history table, once a night (decision 1957). Reads ci.yml's red
-# events with scripts/measurements/standing-table.py, merges them into the state
-# kept from the last run and uploads the state plus the rendered table as an
-# artifact. Nothing is committed. Informational only: not in ci.yml, not in
-# scripts/ci/workflow-red-list.txt, never a merge gate or a main-red trigger.
 on:
   schedule:
-    - cron: '27 3 * * *'   # daily, UTC, off the 17 7 CI nightly and the 43 1,8,15,22 sweeps
+    - cron: '27 3 * * *'
   workflow_dispatch:
     inputs:
       since_days:
@@ -32,16 +27,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SINCE_DAYS: ${{ inputs.since_days || '7' }}
     steps:
-      # The script tells a test change from a product change with git, so it needs history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # First run, or an expired artifact: no prior state, so start fresh.
       - name: Fetch the prior state (fresh only when none exists)
         run: |
           mkdir -p standing-table-state
-          # Only "no artifact exists" starts fresh; an API, download or copy failure fails the run,
-          # so a transient error never publishes a fresh state over the accumulated one.
           run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=20" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
           if [ -z "$run_id" ]; then
             echo "::notice::no prior standing-table artifact, starting fresh"
