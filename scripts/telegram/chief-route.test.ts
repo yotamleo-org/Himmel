@@ -7,7 +7,7 @@ import { BASH_BIN, buildPrompt } from "./run";
 import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
-import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
+import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
 const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
@@ -11263,5 +11263,25 @@ describe("T3 chief delivery", () => {
       await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, send);
       expect(sent).toEqual([]);
     }
+  });
+});
+
+describe("spawnT3Send watchdog", () => {
+  const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  test("a send killed at the wrapper deadline is reported as write-state unknown, and a missing thread id never spawns", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-watchdog-"));
+    writeFileSync(join(dir, "t3"), "#!/usr/bin/env bash\nexec sleep 30\n", { mode: 0o755 });
+    const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
+    const saved = keys.map((k) => process.env[k]);
+    Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
+    try {
+      const started = Date.now();
+      const res = await spawnT3Send(T3, "hello", 400);
+      expect(res.ok).toBe(false);
+      expect(res.detail).toContain("timed out");
+      expect(res.detail).toContain("WRITE_STATE: unknown");
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect((await spawnT3Send("not-a-uuid", "hello", 400)).ok).toBe(false);
+    } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   });
 });
