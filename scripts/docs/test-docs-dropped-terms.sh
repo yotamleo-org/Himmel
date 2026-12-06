@@ -81,8 +81,8 @@ docs/internals/egress-matrix.md	  `HIMMEL_DEEPSEEK_INFERENCE_OK=1` stay conditio
 docs/internals/egress-matrix.md	  The kimi backend (`moonshot`) is different: the operator retired the backend
 docs/internals/egress-matrix.md	  the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
 docs/internals/egress-matrix.md	  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
-docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies, and has
-docs/internals/egress-matrix.md	  no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
+docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
+docs/internals/egress-matrix.md	  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
 docs/internals/enforcement.md	leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
 docs/internals/enforcement.md	Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
 docs/internals/enforcement.md	- **Pin-dir class:** a Bash/PowerShell command whose text names
@@ -182,7 +182,7 @@ docs/internals/harness-compat.md	  `bash -c "exit 0"` startup smoke test before 
 docs/internals/harness-compat.md	`pwsh → cmd.exe → Git Bash → adapter` stack **per hook entry**, so the nine
 docs/internals/harness-compat.md	diagnostic batches peaked at 119–120 Git Bash processes). A `.codex/run-hook.sh`
 docs/internals/harness-compat.md	over-declaration is both noise AND a hook killed mid-flight: on Windows the
-docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows every hook runs as `pwsh -Command`, so see the
+docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning. Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
 docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %

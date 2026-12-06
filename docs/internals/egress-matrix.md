@@ -145,8 +145,8 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   `BACKEND="claude-cli"`, drawing the operator's own interactive 5h/weekly
   subscription usage budget (gated by `usage-preflight.sh` inside
   `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
-  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies, and has
-  no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
+  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
+  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
   fail-closed path any other unrecognized backend name does.
   `enrich-chat-notes.py` offers only `deepseek`, `codex` and `claude`; its
   egress gate refuses `deepseek`.
