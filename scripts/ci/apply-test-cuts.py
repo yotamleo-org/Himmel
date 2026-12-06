@@ -1100,8 +1100,7 @@ def scrubbed_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
-def scratch_link_target(tree, src, d):
-    """Where a tracked link points in the scratch copy: a link into the checkout is remapped inside the copy, a link that leaves the checkout is left out (None)."""
+def scratch_link_target_or_none(tree, src, d):
     target = os.readlink(src)
     real = os.path.realpath(os.path.join(os.path.dirname(src), target))
     rel = os.path.relpath(real, tree.root)
@@ -1117,7 +1116,7 @@ def scratch_copy(tree):
         dst = os.path.join(d, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.islink(src):
-            target = scratch_link_target(tree, src, d)
+            target = scratch_link_target_or_none(tree, src, d)
             if target is not None:
                 os.symlink(target, dst)
         else:
