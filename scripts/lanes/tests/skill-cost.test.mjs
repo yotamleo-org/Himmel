@@ -923,6 +923,7 @@ function repoListingFixture(t) {
     enabledPlugins: { 'loc@himmel': true, 'readme@himmel': true, 'hooks@himmel': true, 'up@himmel': true, 'off@himmel': false },
   }));
   write(join(repo, 'marketplace', '.claude-plugin', 'marketplace.json'), JSON.stringify({
+    name: 'himmel',
     plugins: [
       { name: 'loc', source: './plugins/loc' },
       { name: 'readme', source: './plugins/readme' },

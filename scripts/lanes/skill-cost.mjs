@@ -5,6 +5,7 @@
 // Exit codes: 0 = complete scan, 2 = usage/runtime error, 3 = scan completed
 // but one or more paths were skipped (EACCES/EPERM/ELOOP) - the totals are
 // understated; see `skipped` in --json or the table's `skipped` column.
+import { gitClean } from './git-clean.mjs';
 import {
   existsSync,
   readdirSync,
@@ -31,6 +32,7 @@ function isMain(importMetaUrl) {
 }
 
 const ROUTING_TEXT_CAP = 1536;
+const CHARS_PER_TOKEN = 3.54;
 const PLUGIN_SCAN_MAX_DEPTH = 6;
 const PLUGIN_SKILLS_SCOPE = 'plugin-skills';
 const SCOPES = [
@@ -261,6 +263,43 @@ export function scanCommandTrees(configDir, skipped = []) {
   return entries;
 }
 
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function enabledInstalls(configDir, cwd) {
+  const enabled = new Set();
+  for (const path of [join(configDir, 'settings.json'), join(cwd, '.claude', 'settings.json')]) {
+    for (const [id, on] of Object.entries(readJson(path)?.enabledPlugins ?? {})) {
+      if (on === true) enabled.add(id);
+    }
+  }
+  const installs = [];
+  for (const [id, list] of Object.entries(readJson(join(configDir, 'plugins', 'installed_plugins.json'))?.plugins ?? {})) {
+    if (!enabled.has(id)) continue;
+    const install = (Array.isArray(list) ? list : []).find((i) => installApplies(i, cwd) && typeof i?.installPath === 'string');
+    if (install) installs.push({ name: id.split('@')[0], path: install.installPath });
+  }
+  return installs;
+}
+
+function scanInstalledPlugin(path, name, skipped) {
+  const entries = [
+    ...scanSkillDirectory(join(path, 'skills'), PLUGIN_SKILLS_SCOPE, skipped),
+    ...scanCommands(join(path, 'commands'), 'plugin-commands', skipped),
+  ];
+  const rootSkill = join(path, 'SKILL.md');
+  if (statThroughLink(rootSkill, PLUGIN_SKILLS_SCOPE, skipped)?.isFile() === true) {
+    const entry = makeEntry(PLUGIN_SKILLS_SCOPE, rootSkill, name, false, skipped);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
 export function scanSkillCosts(options = {}) {
   const cwd = resolve(options.cwd ?? process.cwd());
   const configDir = resolve(options.configDir ?? join(homedir(), '.claude'));
@@ -271,8 +310,12 @@ export function scanSkillCosts(options = {}) {
     ...scanSkillDirectory(join(cwd, '.claude', 'skills'), 'project-skills', skipped),
     ...scanCommands(join(cwd, '.claude', 'commands'), 'project-commands', skipped),
   ];
-  for (const skillsDir of findPluginSkillDirectories(join(configDir, 'plugins'), skipped)) {
-    entries.push(...scanSkillDirectory(skillsDir, PLUGIN_SKILLS_SCOPE, skipped));
+  if (options.installed) {
+    for (const { name, path } of enabledInstalls(configDir, cwd)) entries.push(...scanInstalledPlugin(path, name, skipped));
+  } else {
+    for (const skillsDir of findPluginSkillDirectories(join(configDir, 'plugins'), skipped)) {
+      entries.push(...scanSkillDirectory(skillsDir, PLUGIN_SKILLS_SCOPE, skipped));
+    }
   }
 
   return {
@@ -282,6 +325,62 @@ export function scanSkillCosts(options = {}) {
       || compareText(a.path, b.path)
     )),
     skipped,
+  };
+}
+
+export function scanRepoListing(repoRoot) {
+  const root = resolve(repoRoot);
+  const tracked = gitClean(['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+    .split('\0')
+    .filter((file) => file && existsSync(join(root, file)));
+  const skipped = [];
+  const listed = (files, scope, fallback, prefix = '') => {
+    let chars = 0;
+    let count = 0;
+    for (const file of files) {
+      const entry = makeEntry(scope, join(root, file), fallback(file), false, skipped);
+      if (entry?.modelInvocable) {
+        chars += entry.chars + prefix.length;
+        count++;
+      }
+    }
+    return { chars, count, found: files.length };
+  };
+  const dirName = (file) => basename(dirname(file));
+  const commandName = (file) => basename(file, extname(file));
+  const commands = listed(tracked.filter((file) => /^\.claude\/commands\/[^/]+\.md$/.test(file)), 'project-commands', commandName);
+  const skills = listed(tracked.filter((file) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file)), 'project-skills', dirName);
+  const marketplace = readJson(join(root, 'marketplace', '.claude-plugin', 'marketplace.json')) ?? {};
+  const enabled = Object.entries(readJson(join(root, '.claude', 'settings.json'))?.enabledPlugins ?? {})
+    .filter(([id, on]) => on === true && id.split('@')[1] === marketplace.name)
+    .map(([id]) => id);
+  const plugins = { chars: 0, entries: 0 };
+  const unmeasured = [];
+  for (const id of enabled) {
+    const name = id.split('@')[0];
+    const source = (marketplace.plugins ?? []).find((plugin) => plugin.name === name)?.source;
+    if (typeof source !== 'string') {
+      unmeasured.push(`unmeasured: ${id} (upstream source)`);
+      continue;
+    }
+    const base = `marketplace/${source.replace(/^\.\//, '')}`;
+    const under = (pattern) => tracked.filter((file) => file.startsWith(`${base}/`) && pattern.test(file.slice(base.length + 1)));
+    const parts = [
+      listed(under(/^skills\/[^/]+\/SKILL\.md$/), PLUGIN_SKILLS_SCOPE, dirName, `${name}:`),
+      listed(under(/^SKILL\.md$/), PLUGIN_SKILLS_SCOPE, () => name, `${name}:`),
+      listed(under(/^commands\/[^/]+\.md$/), 'plugin-commands', commandName, `${name}:`),
+    ];
+    if (parts.every((part) => part.found === 0)) unmeasured.push(`unmeasured: ${id} (no tracked listing entry)`);
+    for (const part of parts) {
+      plugins.chars += part.chars;
+      plugins.entries += part.count;
+    }
+  }
+  if (skipped.length > 0) throw new Error(`cannot read ${skipped.map((skip) => skip.path).join(', ')}`);
+  return {
+    project: { chars: commands.chars + skills.chars, entries: commands.count + skills.count },
+    plugins,
+    unmeasured,
   };
 }
 
@@ -413,7 +512,7 @@ export function summarizeSkillCosts(entries, skipped = []) {
   }
 
   for (const summary of [...byScope.values(), total]) {
-    summary.estimatedTokens = summary.chars / 4;
+    summary.estimatedTokens = summary.chars / CHARS_PER_TOKEN;
     summary.bodyKB = summary.bodyBytes / 1024;
   }
 
@@ -427,7 +526,7 @@ export function summarizeSkillCosts(entries, skipped = []) {
 
 function formatTable(summary) {
   const rows = [...summary.scopes, summary.total];
-  const headers = ['scope', 'entries', 'uncapped chars', 'listed chars', 'est. tokens (chars/4)', 'body KB', 'symlinked', 'truncated', 'skipped'];
+  const headers = ['scope', 'entries', 'uncapped chars', 'listed chars', `est. tokens (chars/${CHARS_PER_TOKEN})`, 'body KB', 'symlinked', 'truncated', 'skipped'];
   const values = rows.map((row) => [
     row.scope,
     String(row.entries),
@@ -463,6 +562,7 @@ function parseCliArgs(argv) {
   let maxDesc;
   let modelMaxDesc = 250;
   let checkPositionalArgs = false;
+  let allCached = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--estimate' || arg === '--json') {
@@ -492,6 +592,10 @@ function parseCliArgs(argv) {
       checkPositionalArgs = true;
       continue;
     }
+    if (arg === '--all-cached') {
+      allCached = true;
+      continue;
+    }
     if (arg.startsWith('-')) throw new Error(`unknown argument "${arg}"`);
     files.push(arg);
   }
@@ -499,6 +603,7 @@ function parseCliArgs(argv) {
   if (maxDesc !== undefined && mode !== 'table') throw new Error(`--max-desc cannot be combined with --${mode}`);
   if (checkPositionalArgs && mode !== 'table') throw new Error(`--check-positional-args cannot be combined with --${mode}`);
   if (checkPositionalArgs && maxDesc !== undefined) throw new Error('--check-positional-args cannot be combined with --max-desc');
+  options.installed = !allCached;
   return { mode, options, maxDesc, modelMaxDesc, checkPositionalArgs, files };
 }
 
@@ -528,7 +633,7 @@ function runCli(argv) {
   if (mode === 'json') {
     process.stdout.write(JSON.stringify({ entries, skipped, summary }, null, 2) + '\n');
   } else if (mode === 'estimate') {
-    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/4); listed: ${summary.total.listedChars} chars over ${summary.total.listedEntries} model-invocable entries\n${summary.caveat}\n`);
+    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/${CHARS_PER_TOKEN}); listed: ${summary.total.listedChars} chars over ${summary.total.listedEntries} model-invocable entries\n${summary.caveat}\n`);
     if (skipped.length > 0) {
       const skippedList = skipped.map((skip) => `  ${skip.path} (${skip.code})`).join('\n');
       process.stderr.write(`skill-cost: WARNING - ${skipped.length} path(s) skipped due to filesystem errors; this total is UNDERSTATED.\n${skippedList}\n`);
