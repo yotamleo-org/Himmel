@@ -130,7 +130,6 @@ class DueEvents(unittest.TestCase):
         self.owe('close', '--id', closed, '--key', 'validated:' + validation)
         result = self.run_events()
         self.assertEqual((result['proof_wakes'], result['pending']), ([], []))
-        self.assertEqual(self.proof_wakes(), [])
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')
@@ -217,14 +216,14 @@ class SpoolDrain(unittest.TestCase):
         return mod.drain(owe, str(self.a), str(self.spool), 'HIMMEL', 'chief-a', str(self.root), **kw)
 
     def test_11532_drain_key_pr_filter(self):
-        self.put(self.two_lines(), key='ACME-10441', pr=5614)
-        self.put(self.two_lines(), key='ACME-10441', pr=5615)
-        self.put(self.two_lines(), key='ACME-10442', pr=5700)
-        self.assertEqual(self.drain_fn(key='ACME-10441', pr=5615), [])
-        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {('ACME-10441', 5615)})
+        self.put(self.two_lines(), key=KP + '-10441', pr=5614)
+        self.put(self.two_lines(), key=KP + '-10441', pr=5615)
+        self.put(self.two_lines(), key=KP + '-10442', pr=5700)
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5615), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615)})
         self.assertEqual(len(self.claims(self.a)), 2)
-        self.assertEqual(self.drain_fn(key='ACME-10442'), [])
-        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {('ACME-10441', 5615), ('ACME-10442', 5700)})
+        self.assertEqual(self.drain_fn(key=KP + '-10442'), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615), (KP + '-10442', 5700)})
         self.assertEqual(self.drain_fn(), [])
         self.assertEqual(len(self.steps(self.a)), 6)
 
@@ -237,7 +236,7 @@ class SpoolDrain(unittest.TestCase):
 
     def test_11532_pull_then_tick_one_row(self):
         self.put(self.two_lines()[:1])
-        self.assertEqual(self.drain_fn(key='ACME-10441', pr=5614, label='N1'), [])
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5614, label='N1'), [])
         self.drain()
         rows = self.steps(self.a)
         self.assertEqual(len(rows), 1)

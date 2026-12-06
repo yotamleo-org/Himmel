@@ -2692,10 +2692,10 @@ o="$(TICKET_STATUS_STATE_DIR="$WORK/g-state" GEN_BRIEFS_GH_CMD="$WORK/g-gh.sh" c
 G10_NEEDS="$(cat "$HERE/fixtures/proof-staging-expected.txt")"
 [ "$rc" = 1 ] && has "G10 the refusal names exactly the needs next-dispatchable lists for the same inputs (shared expected list)" "$o" "needs staging before a proof leg: $KP-9815 $G10_NEEDS (operator, \"throwaway PR\"); stage each" || fail "G10 rc=$rc: $o"
 
-pfmk g11 "w['keys']=['ACME-9830']"
+pfmk g11 "w['keys']=['$KP-9830']"
 o="$(cgrun g11)"; rc=$?
-[ "$rc" = 1 ] && has "11532-staged-vm-refused: a proof naming a fresh test VM is refused with the vm need" "$o" "ACME-9830 vm (vm," || fail "11532-staged-vm-refused rc=$rc: $o"
-pfmk g12 "w['keys']=['ACME-9831']"
+[ "$rc" = 1 ] && has "11532-staged-vm-refused: a proof naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-staged-vm-refused rc=$rc: $o"
+pfmk g12 "w['keys']=['$KP-9831']"
 o="$(cgrun g12)"; rc=$?
 [ "$rc" = 0 ] && pass "11532-staged-vm-refused: no VM is no need, the brief is written" || fail "11532-staged-vm-refused negative rc=$rc: $o"
 
