@@ -2807,7 +2807,7 @@ const READBACK_GATE = join(import.meta.dir, "../handover/chief-kit/reply-readbac
 export async function readbackGate(): Promise<void> {
   const p = Bun.spawn([BASH_BIN, READBACK_GATE, "gate"], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
   const err = (await new Response(p.stderr).text()).trim();
-  if (await p.exited !== 0) throw new Error(`an operator read-back is owed; confirm it before signing${err ? `: ${err}` : ""}`);
+  if (await p.exited !== 0) throw new Error(`the read-back gate refused signing${err ? `: ${err}` : ""}`);
 }
 
 export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {

@@ -1378,10 +1378,10 @@ const seedIfNeeded = async (specs: string) => {
 };
 const sendFile = (r: string, ...args: string[]) => readSend(r, ...(args[0] === "--by-request" || args[0] === "--sign" ? args : ["--sign", ...args]));
 const cleanChiefEnv = () => { const e = { ...process.env }; delete e.HIMMEL_CHIEF_INBOX; delete e.CHIEF_NAME; return e; };
-let extraEnv: Record<string, string> = {};
-const readSend = async (r: string, ...args: string[]) => {
+const readSend = (r: string, ...args: string[]) => readSendEnv(r, {}, ...args);
+const readSendEnv = async (r: string, env: Record<string, string>, ...args: string[]) => {
   await seedIfNeeded(join(r, "specs"));
-  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...cleanChiefEnv(), BRIDGE_ROOT: r, ...extraEnv }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...cleanChiefEnv(), BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
   const err = await new Response(p.stderr).text();
   const code = await p.exited;
   const outbox = join(r, "sessions", "__chat__", "outbox.jsonl");
@@ -11295,17 +11295,14 @@ describe("send-file --sign refuses while an operator read-back is owed", () => {
     writeFileSync(`${inbox}.readback`, "mark\t1\t0\tunbound\tyes but wait\n");
     return inbox;
   };
-  const run = async (r: string, env: Record<string, string>) => {
-    extraEnv = env;
-    try { return await sendFile(r, "1", join(r, "note.txt")); } finally { extraEnv = {}; }
-  };
+  const run = (r: string, env: Record<string, string>) => readSendEnv(r, env, "--sign", "1", join(r, "note.txt"));
   const note = (r: string) => writeFileSync(join(r, "note.txt"), "hello");
 
   test("an open mark refuses, names the read-back and sends nothing", async () => {
     const r = root(); note(r); const inbox = withInbox(r);
     const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
     expect(res.code).toBe(1);
-    expect(res.err).toContain("read-back is owed");
+    expect(res.err).toContain("read-back owed");
     expect(res.err).toContain("rb=1");
     expect(res.lines).toEqual([]);
     expect(existsSync(join(r, "outgoing"))).toBe(false);
