@@ -1087,4 +1087,26 @@ run21 "WRAPPED N6021"
 check "21g an owed row that cannot be written refuses the cleanup" "$rc/$(cat "$LE_CALLS")" "10/"
 contains "21g and says why" "$out" "ESCALATE next-step-owe-failed"
 
+doc21 no '- 10:00 LIVE — READY 77 abc' '- 10:10 WRAPPED — PR #77 partial merge, ticket stays open'
+run21 "WRAPPED N6021"
+check "22a partial merge wrap: handled, no owed row" "$rc/${out%% *}/$(owed21 'length')" "0/HANDLED/none"
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 260e1fdf724eae75e28fbf75b472c0f4' '- 10:10 WRAPPED — design leg, no PR'
+run21 "WRAPPED N6021"
+check "22b design wrap: handled, no sign-the-design row" "$rc/${out%% *}/$(owed21 'length')" "0/HANDLED/none"
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+printf 'not json\n' > "$D21/owed.jsonl"
+run21 "WRAPPED N6021"
+check "22c a partial wrap never touches the owed ledger, so it cannot escalate on it" "$rc/${out%% *}" "0/HANDLED"
+D22="$W/d22"; mkdir -p "$D22"
+chief22="$D22/chief-ZZ.md"
+printf '# chief\n\n## Results\n' > "$chief22"
+PDOC22="$D22/${KP}-22-N6022-proof.md"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s-22 verdict=CLOSE evidence=%s\n' "$KP" "$D22/absent.md" > "$PDOC22"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$PDOC22" > "$W/list22"
+chmod +x "$W/list22"
+printf '%s\n' "WRAPPED — proof ${KP}-22 verdict=CLOSE evidence=$D22/absent.md N6022" > "$W/msg22"
+: > "$LE_CALLS"
+PROOF_MIRROR_DIR="$D22/mirror" LE_LIST="$W/list22" bash "$SCRIPT" --doc "$chief22" --fleet "$D22/chief.fleet.json" "$W/msg22" >/dev/null 2>&1; rc=$?
+check "22d control: a real proof wrap still records its owed proof row" "$rc/$(jq -rs '[.[] | select(.action == "validate-proof")] | length' "$D22/owed.jsonl" 2>/dev/null)" "0/1"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
