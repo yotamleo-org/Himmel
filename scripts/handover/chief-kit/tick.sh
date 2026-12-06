@@ -4007,7 +4007,7 @@ owed_spool_bad=""
 owed_stale_secs="${OWED_STALE_SECS:-14400}"
 case "$owed_stale_secs" in ''|*[!0-9]*) owed_stale_secs=14400 ;; esac
 owed_stale_secs=$((10#$owed_stale_secs))
-owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+owed_state=$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; ts_state_dir)
 owed_spool="$owed_state/owe-spool.jsonl"
 
 if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$owed_spool" ] || [[ "${pd_summary:-}" == *'# readiness-clock '* ]]; }; then
@@ -4017,7 +4017,7 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
     owed_chief=${owed_chief%.md}
     if owed_events=$(printf '%s\n' "${pd_summary:-}" | sed -n 's/^# readiness-clock //p' | jq -s . | \
         python3 -I "$HERE/owed-events.py" --bucket "${console_doc%/*}" --now "$tick_now" --stale-seconds "$owed_stale_secs" \
-            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root"); then
+            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root" --repo "$REPO"); then
         owed_spool_bad=$(printf '%s' "$owed_events" | jq -r '.spool_bad | map(tostring) | join(",")')
         owed_summary=$(printf '%s' "$owed_events" | jq -r '.summary')
         owed_stale_n=$(printf '%s' "$owed_events" | jq '.stale_ids | length')
@@ -4033,6 +4033,17 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
         owed_summary='?'
         owed_event_actions='ACTION owed-events=unknown: reconcile unreadable owed/readiness inputs'
     fi
+fi
+
+proof_escaped="" proof_unwoken="" proof_dated=""
+if [ -n "$console_doc" ] && [ -s "${console_doc%/*}/owed.jsonl" ]; then
+    tick_now_s
+    proof_escaped=$(python3 -I "$HERE/proof_wake.py" escaped --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_escaped='?'  # swallow-ok: an unreadable ledger shows as ?, never as an all-clear
+    proof_unwoken=$(python3 -I "$HERE/proof_wake.py" unwoken --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_unwoken='?'  # swallow-ok: as above
+    proof_dated=$(python3 -I "$HERE/proof_wake.py" dated --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_dated='?'  # swallow-ok: as above
+    [ "$proof_escaped" != 0 ] || proof_escaped=""
+    [ "$proof_unwoken" != 0 ] || proof_unwoken=""
+    [ "$proof_dated" != 0/0 ] || proof_dated=""
 fi
 
 handoff_bytes=0
@@ -5136,6 +5147,9 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$repair_summary" ] || printf 'repair: %s\n' "$repair_summary"
     [ -z "$dbot_summary" ] || printf 'dependabot autoland: %s\n' "$dbot_summary"
     [ -z "$owed_summary" ] || printf 'owed: %s\n' "$owed_summary"
+    [ -z "$proof_escaped" ] || printf 'proof-escaped: %s\n' "$proof_escaped"
+    [ -z "$proof_unwoken" ] || printf 'proof-unwoken: %s\n' "$proof_unwoken"
+    [ -z "$proof_dated" ] || printf 'proof-dated: %s\n' "$proof_dated"
     printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
     [ -z "$flakes_tail" ] || printf 'suite flakes: %s\n' "${flakes_tail# flakes=}"
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
@@ -5249,6 +5263,9 @@ else
     compact_field close-cand "$close_cand"
     compact_field supply "$supply"
     compact_field owed "$owed_summary"
+    compact_field proof-escaped "$proof_escaped"
+    compact_field proof-unwoken "$proof_unwoken"
+    compact_field proof-dated "$proof_dated"
     compact_field chains "$chains_summary"
     compact_field residual-unversioned "$residual_unversioned"
     compact_field denials "$denials_summary"

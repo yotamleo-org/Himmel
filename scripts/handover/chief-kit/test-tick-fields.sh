@@ -1209,6 +1209,30 @@ mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-10572-
 mk_pgrep_x "$W/bin-wo-held" 5802
 not_contains 'a live worker that has not wrapped leaves wrapped-open= absent' "$(PATH="$W/bin-wo-held:$PATH" bash "$SUT" --workers "$W/handover/$wo_held.md")" 'wrapped-open='
 
+pw_dir="$W/pw11532"
+mkdir -p "$pw_dir"
+pw_tick() { TOKEN='' bash "$SUT" --doc "$pw_dir/chief.md" 2>/dev/null; }
+pw_owe() { bash "$HERE/owe.sh" "$@" --bucket "$pw_dir"; }
+printf '# chief\n\nfocus-version: v9.9.9\n' > "$pw_dir/chief.md"
+pw_now=$(date +%s)
+not_contains '11532-proof-escaped-field: no ledger, no proof field' "$(pw_tick)" ' proof-'
+OWE_NOW_EPOCH=$((pw_now - 90000)) pw_owe add --chief chief --kind step --key "$KP-9201" --text 'run the check' --metadata '{"actor":"proof","action":"next-step","due":"2099-01-01","source_pr":9001}' > /dev/null
+OWE_NOW_EPOCH=$((pw_now - 90000)) pw_owe add --chief chief --kind step --key "$KP-9202" --text 'a legacy row' --metadata '{"actor":"proof","due":"2099-01-01"}' > /dev/null
+contains '11532-proof-unwoken-field: a source_pr row 25 h old with no wake counts 1' "$(pw_tick)" ' proof-unwoken=1'
+pw_t="$(pw_tick)"
+not_contains '11532-proof-unwoken-field: the legacy row (no source_pr) does not count' "${pw_t#* proof-unwoken=1}" 'proof-unwoken'
+not_contains '11532-proof-escaped-field: nothing escaped, the field is hidden' "$pw_t" ' proof-escaped='
+pw_c=$(OWE_NOW_EPOCH=$((pw_now - 600)) pw_owe add --chief chief --kind step --key "$KP-9203" --text 'run another check' --metadata '{"actor":"proof","action":"next-step","due":"2099-01-01","source_pr":9002}')
+OWE_NOW_EPOCH=$((pw_now - 300)) pw_owe rewake --id "$pw_c" --wake now --reason 'escaped the wrap gate: the worker wrapped without a wake' > /dev/null
+contains '11532-proof-escaped-field: an escaped-the-wrap-gate rewake in the last day counts 1' "$(pw_tick)" ' proof-escaped=1'
+pw_d=$(OWE_NOW_EPOCH=$((pw_now - 600)) pw_owe add --chief chief --kind step --key "$KP-9204" --text 'run a dated check' --metadata '{"actor":"proof","action":"next-step","due":"2099-01-01","source_pr":9003}')
+OWE_NOW_EPOCH=$((pw_now - 300)) pw_owe rewake --id "$pw_d" --wake "date:$(date -u -d '+3 days' +%F)" --reason 'waits for the date' --since-sha 0123456789abcdef0123456789abcdef01234567 --since-ts 2026-12-01T10:00:00Z > /dev/null
+contains '11532-proof-dated-field: a date rewake of a merged row is counted over the rows settled or woken today' "$(pw_tick)" ' proof-dated=1/2'
+not_contains '11532-proof-dated-field: hidden at 0/0' "$(TOKEN='' bash "$SUT" --doc "$W/handover/none.md" 2>/dev/null)" ' proof-dated='
+
+same '11532-spool-path-via-ts-state-dir: the inline default path is gone from the owed block' "$(sed -n '/^owed_state=/,/^owed_spool=/p' "$SUT" | grep -c 'TICKET_STATUS_STATE_DIR')" 0
+same '11532-spool-path-via-ts-state-dir: the owed block asks ts_state_dir' "$(sed -n '/^owed_state=/p' "$SUT" | grep -c ts_state_dir)" 1
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields.sh'
     exit 0

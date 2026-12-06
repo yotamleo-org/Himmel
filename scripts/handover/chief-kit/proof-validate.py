@@ -430,6 +430,9 @@ def decision(opt):
         metadata['source_id'] = row['id']
         metadata['action'] = 'next-step' if not close else 'version-reconciliation'
         metadata['decision_hash'] = decision_hash
+        replaced = [r for r in rows if r['id'] in row.get('owed_refs', []) and r.get('source_pr') is not None]
+        if not close and replaced:
+            metadata['source_pr'] = min(replaced, key=lambda r: int(r['id'][1:]))['source_pr']
         owe(['add', '--bucket', opt.bucket, '--chief', row['chief'], '--kind', 'step', '--key', row['key'],
              '--text', nxt['text'], '--identity', digest([row['identity'], decision_hash, metadata['action']]),
              '--metadata-stdin'], json.dumps(metadata))
@@ -535,6 +538,9 @@ def record(opt):
         paths = re.findall(r'[^\s`<>]*specs/audits/[^\s`<>]+\.md', source)
         paths = list(dict.fromkeys(paths))
     prior = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json'])) if not opt.dry_run else []
+    launched = re.search(r'^proof-rows: (o[1-9][0-9]*(?:[ ,]+o[1-9][0-9]*)*)[ \t]*$',
+                         re.split(r'^## (?:Results|Chief Rulings|Console Rulings)\b', source, maxsplit=1, flags=re.M)[0], re.M)
+    bound = set(re.findall(r'o[1-9][0-9]*', launched[1])) if launched else None
     for key in keys:
         unbound = [p for p in paths if not any(k in Path(p).name for k in keys)]
         attributed = [p for p in paths if key in Path(p).name]
@@ -548,7 +554,8 @@ def record(opt):
             meta = {'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending',
                     'source_doc': str(Path(doc).resolve()) if doc else '', 'source_label': origin,
                     'evidence_path': path, 'binding': 'unknown', 'issues': issues,
-                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)]}
+                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)
+                                  and (bound is None or r['id'] in bound)]}
             artifact = ''
             try:
                 raw = regular_bytes(path) if path else None

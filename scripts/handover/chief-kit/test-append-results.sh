@@ -500,7 +500,7 @@ check "11532-wrap-woken-date-ok: a row with a date wake and a reason passes" "$r
 
 gate_new; gate_row "{\"proof_wake\":{\"kind\":\"merges\",\"arg\":\"20\",\"reason\":\"r\",\"attempt\":1,\"origin_ts\":\"2026-12-01T12:00:00Z\",\"expires\":\"2026-12-14\",\"since\":{\"sha\":\"$GSHA\",\"ts\":\"2026-12-01T10:00:00Z\"}}}"
 gate_run "WRAPPED merged"
-check "11532-wrap-merges-blocks-in-s1: a merges wake is not yet a pass" "$rc" 12
+check "11532-wrap-merges-woken-ok: a merges wake with a reason now passes the wrap" "$rc" 0
 
 gate_new; gate_row
 GATE_DIR="$GD" bash "$HERE/owe.sh" rewake --bucket "$GB" --id o1 --wake now --reason "run it" >/dev/null 2>&1

@@ -330,12 +330,11 @@ class Check(Fixture):
         self.rewake(rid, 'date:2026-12-05')
         self.assertEqual(self.check().returncode, 0)
 
-    def test_merges_blocks_in_s1(self):
+    def test_merges_woken_passes(self):
         wake = {'kind': 'merges', 'arg': '20', 'reason': 'r', 'attempt': 1, 'origin_ts': TS, 'expires': '2026-12-14', 'since': {'sha': SHA, 'ts': TS}}
         self.raw(proof_wake=wake)
-        r = self.check()
-        self.assertEqual(r.returncode, 12)
-        self.assertIn('BLOCKING o1 ACME-9101', r.stderr)
+        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(sorted(load('proof_wake', 'proof_wake.py').WAKE_KINDS), ['date', 'load', 'merged', 'merges', 'run'])
 
     def test_now_blocks(self):
         rid = self.row()
@@ -471,6 +470,198 @@ class Check(Fixture):
         pulled = self.check(pull=True)
         self.assertEqual(pulled.returncode, 12)
         self.assertIn('BLOCKING o1 ACME-9101', pulled.stderr)
+
+
+class Readers(Fixture):
+    """fired / expired / staged and the tick counts, over a real fixture repo and the real owe.sh ledger."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.t / 'repo'
+        self.repo.mkdir()
+        self.env['PROOF_WAKE_NOW'] = str(self.NOW)
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 't@example.com')
+        self.git('config', 'user.name', 't')
+        self.since = self.commit('feat: the merge the wake waits after (#9001)')
+
+    def git(self, *args):
+        # git-env-ok: the fixture repository's git calls run with every GIT_* name dropped
+        r = subprocess.run(['git', '-C', str(self.repo), *args], text=True, capture_output=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def commit(self, subject):
+        self.git('commit', '-q', '--allow-empty', '-m', subject)
+        sha = self.git('rev-parse', 'HEAD')
+        self.git('update-ref', 'refs/remotes/origin/main', sha)
+        return sha
+
+    def row(self, text='run the live proof', extra=None, due='2026-12-30'):
+        meta = {'actor': 'proof', 'due': due, 'action': 'next-step', 'source_pr': 9001, **(extra or {})}
+        return self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9150', '--text', text, '--metadata', json.dumps(meta))
+
+    def rewake(self, rid, wake, reason='waits for the event'):
+        r = subprocess.run(['bash', str(HERE / 'owe.sh'), 'rewake', '--id', rid, '--wake', wake, '--reason', reason,
+                            '--since-sha', self.since, '--since-ts', '2026-12-01T10:00:00Z', '--bucket', str(self.bucket)],
+                           text=True, capture_output=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def wake_row(self, wake, **kw):
+        return self.rewake(self.row(**kw), wake)
+
+    def fired(self, env=None, now=None):
+        args = ['fired', '--bucket', str(self.bucket), '--repo', str(self.repo)] + (['--now', str(now)] if now else [])
+        r = self.wake(*args, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout), r.stderr
+
+    def ids(self, groups):
+        return [row['id'] for g in groups for row in g['rows']]
+
+    def test_fire_now(self):
+        rid = self.wake_row('now')
+        groups, _ = self.fired()
+        self.assertEqual(self.ids(groups), [rid])
+        self.assertEqual((groups[0]['key'], groups[0]['kind'], groups[0]['rows'][0]['staged']), ('ACME-9150', 'now', False))
+
+    def test_fire_date_fake_clock(self):
+        rid = self.wake_row('date:2026-12-05')
+        day = 1796428800
+        self.assertEqual(self.ids(self.fired(now=self.NOW)[0]), [])
+        self.assertEqual(self.ids(self.fired(now=day - 1)[0]), [])
+        self.assertEqual(self.ids(self.fired(now=day)[0]), [rid])
+        self.assertEqual(self.ids(self.fired(env={'PROOF_WAKE_NOW': str(day)})[0]), [rid])
+
+    def test_fire_merged_after_since_only(self):
+        self.git('reset', '-q', '--hard', 'HEAD')
+        before = self.commit('fix: [ACME-9150] a merge before the wake was written')
+        self.since = before
+        rid = self.wake_row('merged:ACME-9150')
+        self.assertEqual(self.ids(self.fired()[0]), [], 'a commit at or before since.sha does not fire it')
+        self.commit('chore: [ACME-9151] another ticket')
+        self.assertEqual(self.ids(self.fired()[0]), [])
+        self.commit('fix: [ACME-9150] the named ticket merges (#9100)')
+        self.assertEqual(self.ids(self.fired()[0]), [rid])
+
+    def test_fire_merges_counts_pr_subjects(self):
+        rid = self.wake_row('merges:3')
+        self.commit('feat: one (#9101)')
+        self.commit('chore: no pr number here')
+        self.commit('feat: two (#9102)')
+        self.assertEqual(self.ids(self.fired()[0]), [], 'two PR subjects of three')
+        self.commit('feat: three (#9103)')
+        self.assertEqual(self.ids(self.fired()[0]), [rid])
+
+    def test_fire_run_descendant_only(self):
+        rid = self.wake_row('run:nightly.yml')
+        self.git('checkout', '-q', '--orphan', 'unrelated')
+        unrelated = self.commit('chore: a history that does not descend from the since sha')
+        self.git('checkout', '-q', 'main')
+        after = self.commit('feat: later (#9104)')
+        gh = self.t / 'gh-run'
+        gh.write_text('#!/bin/sh\necho "gh $*" >> "$STUB_DIR/gh-run.log"\ncat "$STUB_DIR/runs.json"\n')
+        gh.chmod(0o755)
+        env = {'PROOF_WAKE_GH': str(gh)}
+        runs = lambda head: (self.t / 'runs.json').write_text(json.dumps([{'createdAt': '2026-12-02T01:00:00Z', 'headSha': head, 'conclusion': 'success'}]))
+        runs('a' * 40)
+        self.assertEqual(self.ids(self.fired(env=env)[0]), [], 'a run of an unknown sha is no descendant of since.sha')
+        runs(unrelated)
+        self.assertEqual(self.ids(self.fired(env=env)[0]), [], 'nor is a run of an unrelated history')
+        runs(after)
+        self.assertEqual(self.ids(self.fired(env=env)[0]), [rid])
+        self.assertIn('run list --workflow nightly.yml --branch main --status completed --created >=2026-12-01T10:00:00Z',
+                      (self.t / 'gh-run.log').read_text())
+
+    def test_fire_run_read_failure_not_fired(self):
+        rid = self.wake_row('run:nightly.yml')
+        self.commit('feat: later (#9104)')
+        gh = self.t / 'gh-run-fail'
+        gh.write_text('#!/bin/sh\nexit 1\n')
+        gh.chmod(0o755)
+        groups, err = self.fired(env={'PROOF_WAKE_GH': str(gh)})
+        self.assertEqual(self.ids(groups), [])
+        self.assertIn('read-failed %s' % rid, err)
+
+    def test_fire_load_stub(self):
+        rid = self.wake_row('load:17')
+        self.assertEqual(self.ids(self.fired(env={'PROOF_WAKE_LOADAVG': '3.5'})[0]), [])
+        self.assertEqual(self.ids(self.fired(env={'PROOF_WAKE_LOADAVG': '17.2'})[0]), [rid])
+
+    def test_legacy_due_notifies_only(self):
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9150', '--text', 'a legacy row',
+                 '--metadata', json.dumps({'actor': 'proof', 'due': '2026-11-20', 'action': 'next-step'}))
+        self.assertEqual(self.ids(self.fired()[0]), [])
+
+    def test_keep_next_step_fires_as_date(self):
+        past = self.row(text='a KEEP step', due='2026-12-01')
+        future = self.row(text='a later KEEP step', due='2026-12-20')
+        self.assertEqual(self.ids(self.fired()[0]), [past])
+        self.assertNotIn(future, self.ids(self.fired()[0]))
+
+    def test_a_staged_row_is_flagged_and_listed(self):
+        rid = self.wake_row('now', text='run it on a fresh test VM')
+        groups, _ = self.fired()
+        self.assertEqual([(r['id'], r['staged']) for g in groups for r in g['rows']], [(rid, True)])
+        pw = load('proof_wake', 'proof_wake.py')
+        rows = json.loads(self.owe('list', '--all', '--json'))
+        self.assertEqual([(r['id'], need, who) for r, need, who in pw.staged(rows)], [(rid, 'vm', 'vm')])
+
+    def test_expiry_notice_once_a_late_event_still_fires(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        rid = self.wake_row('merged:ACME-9150')
+        rows = json.loads(self.owe('list', '--all', '--json'))
+        self.assertEqual([r['id'] for r in pw.expired(rows, self.NOW)], [])
+        late = self.NOW + 20 * 86400
+        self.assertEqual([r['id'] for r in pw.expired(rows, late)], [rid])
+        self.commit('fix: [ACME-9150] it merged late (#9110)')
+        groups, _ = self.fired(now=late)
+        self.assertEqual(self.ids(groups), [rid], 'a late event still fires')
+        self.assertEqual([r['id'] for r in pw.expired(rows, late, fired_ids={rid})], [], 'once fired it is not an expiry')
+
+    def test_expiry_utc_boundary(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        self.wake_row('merged:ACME-9150')
+        rows = json.loads(self.owe('list', '--all', '--json'))
+        self.assertEqual(rows[-1]['proof_wake']['expires'], '2026-12-15')
+        end = 1797292800
+        self.assertEqual([r['id'] for r in pw.expired(rows, end - 1)], [])
+        self.assertEqual([r['id'] for r in pw.expired(rows, end + 86399)], [])
+        self.assertEqual(len(pw.expired(rows, end + 86400)), 1)
+
+    def test_kinds_all_in_s3(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        self.assertEqual(sorted(pw.WAKE_KINDS), ['date', 'load', 'merged', 'merges', 'run'])
+
+    def count(self, verb, now=None):
+        r = self.wake(verb, '--bucket', str(self.bucket), *(['--now', str(now)] if now else []))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_unwoken_counts_only_source_pr(self):
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9150', '--text', 'a legacy row with a due',
+                 '--metadata', json.dumps({'actor': 'proof', 'due': '2026-12-30', 'action': 'next-step'}))
+        self.row(text='a made-by-this-build row')
+        self.row(text='run it on a fresh test VM')
+        self.wake_row('date:2026-12-10', text='already woken')
+        self.assertEqual(self.count('unwoken', now=self.NOW), '0', 'nothing is older than 24 h yet')
+        self.assertEqual(self.count('unwoken', now=self.NOW + 25 * 3600), '1', 'the legacy, staged and woken rows do not count')
+
+    def test_escaped_counts_24h(self):
+        self.rewake(self.row(text='one'), 'now', 'escaped the wrap gate (N1)')
+        self.rewake(self.row(text='two'), 'now', 'run it now')
+        self.assertEqual(self.count('escaped', now=self.NOW), '1')
+        self.assertEqual(self.count('escaped', now=self.NOW + 25 * 3600), '0')
+
+    def test_dated_ratio(self):
+        a, b, c = self.row(text='one'), self.row(text='two'), self.row(text='three')
+        self.rewake(a, 'date:2026-12-05')
+        self.rewake(b, 'now')
+        self.owe('close', '--id', c, '--key', 'ACME-9150', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
+        self.assertEqual(self.count('dated', now=self.NOW), '1/3')
+        self.assertEqual(self.count('dated', now=self.NOW + 25 * 3600), '0/0')
 
 
 class OneRule(unittest.TestCase):

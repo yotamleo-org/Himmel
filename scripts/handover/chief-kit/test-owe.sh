@@ -422,7 +422,11 @@ refused() {
 newb; proofstep >/dev/null
 SINCE=(--since-sha "$SHA40" --since-ts "$TS0")
 refused "11532-rewake-bad-kind" "kind" --id o1 --wake bogus:x --reason r "${SINCE[@]}"
-refused "11532-rewake-kind-not-in-s1" "not allowed" --id o1 --wake merges:20 --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-merges" "count" --id o1 --wake merges:0 --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-merged" "ticket key" --id o1 --wake merged:soon --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-run" "workflow" --id o1 --wake run:../x.sh --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-load" "load" --id o1 --wake load:high --reason r "${SINCE[@]}"
+refused "11532-rewake-event-needs-since" "since" --id o1 --wake merges:20 --reason r
 refused "11532-rewake-date-past" "past" --id o1 --wake date:2026-11-30 --reason r "${SINCE[@]}"
 refused "11532-rewake-date-beyond-window" "window" --id o1 --wake date:2026-12-16 --reason r "${SINCE[@]}"
 refused "11532-rewake-empty-reason" "reason" --id o1 --wake date:2026-12-05 --reason '' "${SINCE[@]}"
@@ -449,6 +453,18 @@ check "11532-rewake-ok: rewake_of names the old row" "$(printf '%s' "$row2" | jq
 check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(printf '%s' "$row2" | jq -r '[.kind, .key, .text, .actor, (.source_pr|tostring)] | join("|")')" "step|ACME-9101|run the live proof|proof|9001"
 check "11532-rewake-ok: identity is sha256(old id, kind, arg)" "$(printf '%s' "$row2" | jq -r .identity)" "$(printf 'o1\ndate\n2026-12-05' | sha256sum | cut -d' ' -f1)"
 check "11532-rewake-ok: the old row is no longer open" "$(bash "$OWE" list --bucket "$NB2" | cut -f1)" "o2"
+
+for wk in merged:ACME-9150 merges:20 run:nightly.yml load:17; do
+    newb; proofstep >/dev/null
+    out="$(rewake --id o1 --wake "$wk" --reason 'waits on the event' "${SINCE[@]}" 2>&1)"; rc=$?
+    check "11532-rewake-kind-allowed-in-s3: $wk exits 0" "$rc" "0"
+    row2="$(jq -c 'select(.op == "add" and .id == "o2")' "$F2")"
+    check "11532-event-kind-expires-14d: $wk expires 14 days after origin_ts and is due then" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg + "|" + .proof_wake.expires + "|" + .due')" "$wk|2026-12-15|2026-12-15"
+done
+newb; proofstep >/dev/null
+OWE_NOW_EPOCH=1796126400 rewake --id o1 --wake merges:20 --reason r "${SINCE[@]}" >/dev/null 2>&1
+OWE_NOW_EPOCH=1797500000 rewake --id o2 --wake load:3 --reason r >/dev/null 2>&1; rc=$?
+check "11532-event-kind-expires-14d: a rewake after the window ended is refused (2)" "$rc" "2"
 
 newb; proofstep >/dev/null
 rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null 2>&1
@@ -557,14 +573,14 @@ check "11532-outcome-only-on-validate-row: the validate-proof row takes it" "$rc
 
 newb
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'no date' >/dev/null 2>&1; rc=$?
-check "11532-s1-by-hand-needs-due: a by-hand kind proof row with no due exits 2" "$rc" "2"
+check "11532-s3-by-hand-now: a by-hand kind proof row with no due is written" "$rc" "0"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
-check "11532-s1-by-hand-needs-due: a step with actor proof and no due exits 2" "$rc" "2"
-check "11532-s1-by-hand-needs-due: nothing is written" "$([ -s "$F2" ] && echo written || echo empty)" "empty"
+check "11532-s3-by-hand-now: a step with actor proof and no due is written" "$rc" "0"
+check "11532-s3-by-hand-now: each carries a now wake, due today and an origin_ts" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + .due)] | join(" ")' "$F2")" "now|1|$(date -u -d "@$NOW2" +%Y-%m-%dT%H:%M:%SZ)|$(date -u -d "@$NOW2" +%F) now|1|$(date -u -d "@$NOW2" +%Y-%m-%dT%H:%M:%SZ)|$(date -u -d "@$NOW2" +%F)"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
-check "11532-s1-by-hand-needs-due: with a due it is written" "$rc" "0"
+check "11532-s3-by-hand-now: with a due it is written as it is, with no wake" "$(jq -rs '[.[] | select(.text == "dated")] | .[0] | (.due + "|" + ((.proof_wake // "none") | tostring))' "$F2")" "2026-12-05|none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?
-check "11532-s1-by-hand-needs-due: a validate-proof row is no proof row and needs no due" "$rc" "0"
+check "11532-s3-by-hand-now: a validate-proof row is no proof row and gets no wake" "$(jq -rs '[.[] | select(.text == "validate")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'wake' --metadata '{"actor":"proof","due":"2026-12-05","proof_wake":{"kind":"now","reason":"r","attempt":1,"origin_ts":"2026-12-01T12:00:00Z"}}' >/dev/null 2>&1; rc=$?
 check "11532-caller-proof-wake-refused: a caller-supplied proof_wake exits 2" "$rc" "2"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'src' --metadata '{"actor":"chief","source_pr":9001}' >/dev/null 2>&1; rc=$?
@@ -591,8 +607,8 @@ PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" add --bucket "$NB2" --chief Z --k
 check "11532-add-predicate-crash: an add whose proof-row check crashes exits 4, never an undated proof row" "$rc" "4"
 check "11532-add-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
 out="$(printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin 2>&1)"; rc=$?
-check "11532-add-big-metadata-needs-due: an undated proof row with 150 KB of metadata on stdin is refused (exit 2)" "$rc" "2"
-contains "11532-add-big-metadata-needs-due: and the refusal is the missing-due one" "$out" "needs a due"
+check "11532-add-big-metadata-gets-now: an undated proof row with 150 KB of metadata on stdin is written (exit 0)" "$rc" "0"
+check "11532-add-big-metadata-gets-now: and it carries the now wake" "$(jq -rs '.[-1].proof_wake.kind' "$F2")" "now"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/py-exit1"; chmod +x "$WORK/py-exit1"
 before="$(cat "$F2")"
 PROOF_WAKE_PYTHON="$WORK/py-exit1" bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" >/dev/null 2>&1; rc=$?
