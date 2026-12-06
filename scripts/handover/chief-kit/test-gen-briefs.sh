@@ -2698,6 +2698,8 @@ o="$(cgrun g11)"; rc=$?
 pfmk g12 "w['keys']=['$KP-9831']"
 o="$(cgrun g12)"; rc=$?
 [ "$rc" = 0 ] && pass "11532-staged-vm-refused: no VM is no need, the brief is written" || fail "11532-staged-vm-refused negative rc=$rc: $o"
+[ -s "$(cg_brief g12)" ] && pass "11532-staged-vm-refused: and g12's brief file exists" || fail "11532-staged-vm-refused: g12 wrote no brief"
+[ ! -e "$(cg_brief g11)" ] && pass "11532-staged-vm-refused: and the refused g11 wrote no brief" || fail "11532-staged-vm-refused: g11 wrote a brief despite the refusal"
 
 test_generator_mixed_proof_staging_and_selected_text() {
     local id=test_generator_mixed_proof_staging_and_selected_text k o rc t

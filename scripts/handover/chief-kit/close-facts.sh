@@ -147,7 +147,7 @@ doc_merged_prs() {
 }
 
 doc_repo() {
-    local doc="$1" cand common above="" abs rel bucket reg path
+    local doc="$1" cand common above="" abs rel bucket reg path hroot
     [ -f "$doc" ] || return 0
     while IFS= read -r cand; do
         [ -n "$cand" ] && [ -d "$cand" ] || continue
@@ -166,10 +166,16 @@ doc_repo() {
         if [ -d "$above" ]; then printf '%s\n' "$above"; return 0; fi
     fi
     abs="$(cd "$(dirname "$doc")" && pwd)/$(basename "$doc")"
-    case "$abs" in
-        */handovers/*) rel="${abs#*/handovers/}"; rel="${rel#*/}"; bucket="${rel%%/*}" ;;
-        *) return 0 ;;
-    esac
+    hroot="${HANDOVER_DIR:-}"
+    hroot="${hroot%/}"
+    if [ -n "$hroot" ] && [ "${abs#"$hroot"/}" != "$abs" ]; then
+        rel="${abs#"$hroot"/}"; rel="${rel#*/}"; bucket="${rel%%/*}"
+    else
+        case "$abs" in
+            */handovers/*) rel="${abs#*/handovers/}"; rel="${rel#*/}"; bucket="${rel%%/*}" ;;
+            *) return 0 ;;
+        esac
+    fi
     reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
     [ -n "$bucket" ] && [ -f "$reg" ] || return 0
     path=$(jq -r --arg b "$bucket" '[(.repos // {}) | to_entries[] | select((.value.bucket_name // .key) == $b) | (.value.path // "")][0] // ""' "$reg") || return 0

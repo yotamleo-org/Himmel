@@ -330,6 +330,10 @@ case "$CMD" in
                     validated:o[1-9]*) ;;
                     *) needs=1 ;;
                 esac
+                if [ -s "$F" ]; then
+                    succ="$(jq -rs --arg id "$ID" '[.[] | select(.op == "add" and .rewake_of == $id and (.proof_wake | type == "object"))] | .[0].id // ""' "$F")" || exit 4
+                    [ -z "$succ" ] || { echo "owe: row $ID already has the rewake successor $succ; settle that row instead" >&2; exit 1; }
+                fi
             fi
             if [ "$needs" -eq 1 ] || [ -n "$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ]; then
                 if [ -z "$PROOF_RESULT" ] || [ -z "$PROOF_ARTIFACT" ]; then

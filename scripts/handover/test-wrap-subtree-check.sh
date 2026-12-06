@@ -628,6 +628,10 @@ P7REPO="$W/p7repo"; mkdir -p "$P7REPO"; git -C "$P7REPO" init -q -b main; git -C
 P7SHA="$(printf 'a%.0s' $(seq 1 40))"; P7HEAD="$(printf 'b%.0s' $(seq 1 40))"
 cat > "$W/gh7" <<'STUB'
 #!/bin/sh
+case "$*" in
+    "pr view 9 --repo owner/repo --json body"* | "pr view 9 --repo owner/repo --json state,"*) ;;
+    *) echo "gh7: unexpected argv: $*" >&2; exit 2 ;;
+esac
 case "$*" in *"--json body"*) cat "$P7_BODY" 2>/dev/null; exit 0 ;; esac
 case "$(cat "$P7_MODE" 2>/dev/null)" in
     open) printf '{"state":"OPEN","mergeCommit":null,"mergedAt":null,"headRefOid":"%s"}\n' "$P7_HEAD" ;;

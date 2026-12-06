@@ -504,6 +504,8 @@ check "11532-wrap-merges-blocks-in-s1: a merges wake is not yet a pass" "$rc" 12
 
 gate_new; gate_row
 GATE_DIR="$GD" bash "$HERE/owe.sh" rewake --bucket "$GB" --id o1 --wake now --reason "run it" >/dev/null 2>&1
+check "11532-wrap-now-blocks: the now rewake itself succeeded" "$?" "0"
+check "11532-wrap-now-blocks: its successor carries a now wake" "$(jq -rs '[.[] | select(.op == "add" and .rewake_of == "o1")] | .[0].proof_wake.kind' "$GB/owed.jsonl")" "now"
 gate_run "WRAPPED merged"
 check "11532-wrap-now-blocks: a now wake blocks" "$rc" 12
 

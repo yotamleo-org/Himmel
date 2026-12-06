@@ -38,7 +38,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
 - **A proof row has one rule.** A proof row is `kind proof` with no `action`, or `kind step` with `actor proof`
   (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact`, or the key
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
-  chief's decision discharge). Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
+  chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
+  newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
   a proof row needs a `due` until the launcher exists, and refuses a caller-supplied `proof_wake`.
 - **A proof that waits is rewoken, not dated.**
   `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason "<why it cannot run now>" [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha256 of the row text>]`

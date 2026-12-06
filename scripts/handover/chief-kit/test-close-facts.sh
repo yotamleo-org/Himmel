@@ -269,11 +269,13 @@ check "doc_merged_prs: a MERGED bullet is not a READY bullet" "$(doc_merged_prs 
 
 echo "ROW: 11532-doc-repo-moved"
 AD="$W/adopter"; mk_repo "$AD"; g "$AD" worktree add -q "$AD/.claude/worktrees/wt1" -b wt1 >/dev/null 2>&1
+check "setup: the live .claude worktree exists" "$([ -d "$AD/.claude/worktrees/wt1" ] && echo y)" "y"
 printf -- '- 10:00 LIVE in %s/.claude/worktrees/wt1\n' "$AD" > "$W/dr1.md"
 check "doc_repo: an adopter worktree resolves its own repo" "$(doc_repo "$W/dr1.md")" "$AD"
 printf -- '---\nresume_cwd: %s/.claude/worktrees/wt1\n---\n# x\n' "$AD" > "$W/dr2.md"
 check "doc_repo: resume_cwd in the front matter resolves" "$(doc_repo "$W/dr2.md")" "$AD"
 g "$AD" worktree add -q "$AD/.t3/worktrees/t1" -b t1 >/dev/null 2>&1
+check "setup: the live T3 worktree exists" "$([ -d "$AD/.t3/worktrees/t1" ] && echo y)" "y"
 printf -- '- 10:00 LIVE in %s/.t3/worktrees/t1\n' "$AD" > "$W/dr3.md"
 check "doc_repo: a live T3 worktree resolves" "$(doc_repo "$W/dr3.md")" "$AD"
 mkdir -p "$W/handovers/u/bk" "$W/handovers/u/nobk"
@@ -285,6 +287,10 @@ check "doc_repo: the registry's bucket_name wins when set" "$(HANDOVER_REGISTRY=
 printf '{"repos":{"bk":{"path":"%s/missing"}}}\n' "$W" > "$W/registry-missing.json"
 check "doc_repo: a registry path that is no directory is no repo" "$(HANDOVER_REGISTRY="$W/registry-missing.json" doc_repo "$W/handovers/u/bk/dr4.md")" ""
 check "doc_repo: none of the above resolves to nothing" "$(HANDOVER_REGISTRY="$W/none.json" doc_repo "$W/handovers/u/bk/dr4.md")" ""
+mkdir -p "$W/hroot/u/bk"
+cp "$W/handovers/u/bk/dr4.md" "$W/hroot/u/bk/dr7.md"
+check "doc_repo: a document under a configured HANDOVER_DIR resolves through the registry" "$(HANDOVER_DIR="$W/hroot" HANDOVER_REGISTRY="$W/registry.json" doc_repo "$W/hroot/u/bk/dr7.md")" "$AD"
+check "doc_repo: a document outside HANDOVER_DIR and any handovers dir resolves to nothing" "$(HANDOVER_DIR="$W/hroot" HANDOVER_REGISTRY="$W/registry.json" doc_repo "$W/dr7-outside.md")" ""
 printf -- '- 10:00 LIVE in %s/.claude/worktrees/pruned\n' "$AD" > "$W/dr6.md"
 check "doc_repo: a pruned .claude worktree keeps the path above it" "$(doc_repo "$W/dr6.md")" "$AD"
 

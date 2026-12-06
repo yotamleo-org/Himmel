@@ -450,6 +450,15 @@ check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(prin
 check "11532-rewake-ok: identity is sha256(old id, kind, arg)" "$(printf '%s' "$row2" | jq -r .identity)" "$(printf 'o1\ndate\n2026-12-05' | sha256sum | cut -d' ' -f1)"
 check "11532-rewake-ok: the old row is no longer open" "$(bash "$OWE" list --bucket "$NB2" | cut -f1)" "o2"
 
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null 2>&1
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2" # read-sink-ok: test scratch ledger
+rm -f "$WORK/c2.ACME-9101"
+bash "$OWE" close --bucket "$NB2" --chief Z --id o1 --key ACME-9101 --proof-result PASS --proof-artifact doc:1 --ticket ACME-9101 >"$WORK/cl.out" 2>&1; rc=$?
+check "11532-close-with-successor: exit 1" "$rc" "1"
+contains "11532-close-with-successor: names the successor" "$(cat "$WORK/cl.out")" "rewake successor o2"
+check "11532-close-with-successor: no PROOF line reaches the ticket" "$([ -e "$WORK/c2.ACME-9101" ] && echo posted || echo none)" "none"
+
 if command -v flock >/dev/null 2>&1; then
     newb; proofstep >/dev/null
     ( exec 8>>"$F2"; flock 8; sleep 2 ) &

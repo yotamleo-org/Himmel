@@ -18,7 +18,7 @@ Every proof row your merge owns ends in one of three ways, and `WRAPPED` is refu
 - **Woken.** The proof waits on a real window (a 5-day count, the next nightly): name it with
   `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake date:YYYY-MM-DD --reason "<why it cannot run now>" --since-sha <merge sha> --since-ts <merge time>`.
   The date is at most 14 days after the first wake, the reason is required, and `--since-ts` is the PR's
-  `mergedAt`. The row then wakes a proof worker on that date through `owed-events.py`. A wake of kind `now`
+  `mergedAt`. On that date `owed-events.py` writes a proof brief into the chief's pending list; the chief launches it, nothing starts a proof worker on its own. A wake of kind `now`
   is no pass. A date is not a place to park a proof that can run now.
 - **Staged.** The row's own text names an outside actor's step: a test VM, a Mac run or station, or an operator
   step (`proof_staging.py`). The chief gets a notice for it; nothing else to do.

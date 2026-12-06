@@ -24,6 +24,8 @@ class NeedsForRow(unittest.TestCase):
         staging = load('proof_staging', 'proof_staging.py')
         names = lambda text, line='': [n for n, _, _ in staging.needs_for_row(text, line)]
         self.assertEqual(names('run it on a fresh test VM'), ['vm'])
+        self.assertEqual(names('Run the proof on this station, not on a fresh test VM'), [])
+        self.assertEqual(names('do not use a test VM for this proof'), ['vm'], 'only the not-on forms are negations')
         self.assertEqual(staging.needs_for_row('run it on the test VM', '')[0][:2], ('vm', 'vm'))
         self.assertEqual(names('there is no VM for this, run it on the station'), [])
         self.assertEqual(names('macOS is out of scope for this proof'), [])
@@ -267,6 +269,19 @@ class Check(Fixture):
         r = self.check()
         self.assertEqual(r.returncode, 12)
         self.assertIn('BLOCKING o2', r.stderr)
+
+    def test_a_rewake_of_cycle_is_unreadable_and_does_not_hang(self):
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9101', '--text', 'loops', '--metadata',
+                 json.dumps({'actor': 'proof', 'due': '2026-12-05', 'source_pr': 9001, 'rewake_of': 'o1'}))
+        r = self.check()
+        self.assertEqual(r.returncode, 13)
+        self.assertIn('loops back', r.stderr)
+
+    def test_a_malformed_spool_record_is_unreadable(self):
+        self.row()
+        self.spool.parent.mkdir(parents=True, exist_ok=True)
+        self.spool.write_text('not json\n')
+        self.assertEqual(self.check().returncode, 13)
 
     def test_a_forged_rewake_of_row_does_not_hide_an_open_proof(self):
         self.row()

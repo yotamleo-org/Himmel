@@ -231,8 +231,8 @@ def pull(bucket, key, pr, label, spool, chief='', rebuild=False, repo=''):
             if rc != 0:
                 raise Unreadable('the spool %s could not be written' % spool)
     bad = events.drain(owe, bucket, spool, project, chief, root, key=key, pr=pr, label=label)
-    if bad == ['file']:
-        raise Unreadable('the spool %s could not be read' % spool)
+    if bad:
+        raise Unreadable('the spool %s holds a record that could not be read or claimed' % spool)
     after = json.loads(owe('list', '--all', '--json'))
     have_identity = {r.get('identity') for r in after}
     try:
@@ -316,8 +316,12 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
         by_id = {r['id']: r for r in rows}
         mine_ids = set(seen)
         for row in mine:
+            walked = {row['id']}
             while row.get('rewake_of') in by_id:
                 row = by_id[row['rewake_of']]
+                if row['id'] in walked:
+                    raise Unreadable('the rewake_of chain of %s loops back to %s' % (mine[0]['id'], row['id']))
+                walked.add(row['id'])
                 mine_ids.add(row['id'])
         sha0, ts0 = prs[0][1], prs[0][2]
         for row in mine:
@@ -347,6 +351,8 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
             ledger_identity = {r.get('identity') for r in rows}
             for _, line in events.spool_lines(open(spool, 'rb').read()):
                 srow = events.spool_row(line) if line.strip() else None
+                if line.strip() and srow is None:
+                    raise Unreadable('the spool %s holds a record that could not be read' % spool)
                 if srow and srow['kind'] == 'owed' and srow['key'] == key and srow['pr'] in merges and srow['identity'] not in ledger_identity:
                     out.append('BLOCKING spool:%s %s' % (srow['identity'][:12], srow['text']))
                     out.append('  pull it: proof_wake.py pull --bucket %s --key %s --pr %s --label %s --spool %s'

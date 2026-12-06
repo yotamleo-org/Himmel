@@ -24,7 +24,7 @@ NEEDS = tuple(Need(*row) for row in (
     ('throwaway-repo', 'operator', r'\bthrowaway\b[^.\n]{0,40}?\b(?:repo(?:sitory)?|PR|pull request)\b', re.I),
     ('operator-step', 'operator', r"\boperator(?:'s)?\s+(?:approv\w*|launch\w*|stag\w*|logs? in|login)\b", re.I),
     ('go-file', 'chief', r'\bGO file\b', 0),
-    ('vm', 'vm', r'\b(?:test|fresh) VMs?\b|\bvm-e2e\b', re.I),
+    ('vm', 'vm', r'(?<!not on a )(?<!not on an )(?<!not on the )(?<!not on )(?<!not in a )(?<!not )\b(?:fresh (?:test )?|(?<!fresh )test )VMs?\b|\bvm-e2e\b', re.I),
     ('mac', 'operator', r'\bmacOS (?:run|rows?|station)\b|\bMac station\b|\bGoomal\b', re.I),
 ))
 _COMPILED = tuple((n, w, re.compile(p, f)) for n, w, p, f in NEEDS)
