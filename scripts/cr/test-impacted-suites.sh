@@ -1362,8 +1362,14 @@ mkf scripts/pa/dyn-cost.test.js "const m = await import('./cost.js');"
 mkf scripts/pa/req-cost.test.js "const m = require('./cost');"
 mkf scripts/pa/pkg-cost.test.js "import { c } from '@scope/pkg/cost';"
 mkf scripts/pa/join-cost.test.js "const m = require(path.join(root, '../x/cost'));"
+mkf scripts/pk/src/zed.ts 'export const z = 1;'
+mkf scripts/pk/tests/uses-zed.test.js "import { z } from '../dist/zed.js';"
+mkf scripts/pk/tests/other.test.js "import { z } from '../dist/other.js';"
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: same-stem js modules in two directories"
+change scripts/pk/src/zed.ts
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/pk/tests/uses-zed\.test\.js$' && ! grepq "$out" 'pk/tests/other\.test\.js'; then pass "js import by full path: a src module reaches the suite importing its built dist twin, and only that one"; else fail "js built-output import mis-listed: $out"; fi
 change scripts/pa/cost.js
 out="$(run_is "$range")"
 if ! grepq "$out" '^scripts/pb/uses-cost\.test\.js$'; then pass "js import by full path: a same-stem module in another directory is not listed"; else fail "js stem collision over-listed: $out"; fi

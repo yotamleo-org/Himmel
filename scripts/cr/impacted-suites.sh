@@ -1469,6 +1469,14 @@ while [ -s "$front" ]; do
         case "$name" in
             *.js|*.mjs|*.cjs|*.ts|*.mts|*.cts|*.jsx|*.tsx)
                 printf '/%s\n' "${f%.*}" >> "$work/importkeys" || io_fail "writing a full-path extensionless import key"
+                case "/$f" in
+                    */src/*)
+                        src_root="/$f"; src_root="${src_root%%/src/*}"; src_rest="${f#"${src_root#/}"}"; src_rest="${src_rest#/}"
+                        src_rest="${src_rest#src/}"; src_rest="${src_rest%.*}"
+                        for built in dist build lib; do
+                            printf '%s/%s/%s\n' "$src_root" "$built" "$src_rest" >> "$work/importkeys" || io_fail "writing a built-output import key"
+                        done ;;
+                esac
                 case "${name%.*}" in
                     index) if [ "${f#*/}" != "$f" ]; then printf '/%s\n' "${f%/*}" >> "$work/importkeys" || io_fail "writing a directory import key"; fi ;;
                 esac ;;
