@@ -5299,7 +5299,7 @@ sentence INLINE (a rail is not a lookup). A ≤400 B budget assertion in
 `scripts/hooks/test-inject-initiative.sh` holds the line. Measured deltas:
 [`docs/token-economy.md`](../token-economy.md#measured-preload-deltas).
 
-**Per-part control (mirrors `CRITIC_PANEL_TIERS`):** a comma-separated subset of the step vocabulary injects only those steps (e.g. `HIMMEL_INITIATIVE=prcheck,pr` = run automated review + open the PR, but don't auto-transition the ticket or write the handover); the grammar is in the header of `scripts/hooks/inject-initiative.sh`.
+**Per-part control (mirrors `CRITIC_PANEL_TIERS`):** a comma-separated subset of the step vocabulary injects only those steps (e.g. `HIMMEL_INITIATIVE=prcheck,pr` = run automated review + open the PR, but don't auto-transition the ticket or write the handover); the grammar is in the header of `scripts/hooks/inject-initiative.sh`, and the directive echoes the recognized tokens so a typo is visible
 in-session. No dependency enforcement — a degenerate subset (e.g. `handover`
 alone) just narrows the advice; the structural rails still apply, so it
 degrades gracefully rather than doing anything unsafe.
@@ -5345,6 +5345,14 @@ reader never observes a partial file.
 Spec: `scripts/hooks/test-record-primary-baseline.sh`.
 
 ### `detect-dirty-primary.sh` — primary-checkout dirty-write detector
+
+PostToolUse on the `Bash` matcher. The DETECTION half of the primary-checkout write pair
+— `block-write-into-main-checkout.sh` (documented in the PreToolUse section
+above) is the PREVENTION half. Exists because `block-edit-on-main.sh` is only
+wired on `Edit|Write|MultiEdit|NotebookEdit`: a Bash-mediated write (`cat >`,
+`sed -i`, a python heredoc) bypasses it entirely. The motivating incident: a
+dispatched subagent wrote four files into the primary checkout via Bash while
+it was on `main`, and nothing noticed for 18 minutes.
 
 **DELIBERATELY UNGATED by any worker marker.** An earlier draft gated this on
 `HIMMEL_WORKER=1`; that was withdrawn and must not come back — `HIMMEL_WORKER`
@@ -5434,7 +5442,11 @@ work silently.
 `scripts/hooks/stop-queue.mjs` replaces the fan-out with a durable directory
 plus ONE worker. Stdlib-only node; no new dependency runs on every session end.
 
-Subcommands: `enqueue --key NAME [--ttl SECONDS] -- COMMAND…`, `work` and `status`; the header of `scripts/hooks/stop-queue.mjs` says what each does.
+| Subcommand | What it does |
+|---|---|
+| `enqueue --key NAME [--ttl SECONDS] -- COMMAND…` | writes one entry atomically (tmp file + rename), starts the worker if none is live, exits. Sub-second; nothing runs inline. |
+| `work` | takes the singleton lock (`mkdir`), drains entries oldest-first ONE at a time, exits. A second worker refuses to start — that IS the concurrency bound. |
+| `status` | report-only census: what is pending, and what the log recorded as run, deduped, expired or abandoned. Never mutates. |
 
 Layout, under `$HIMMEL_STOP_QUEUE_DIR` (default `~/.himmel/stop-queue`, the same
 convention as the ci-queue / flow-run ledgers — deliberately NOT in the repo, so
@@ -5759,7 +5771,7 @@ Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end.sh`.
 
 ## Claude PostToolUse Hooks
 
-The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher.
+The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher. `session-run-hook.ts` and
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
 
@@ -6054,6 +6066,15 @@ clone has no marker and the gate is inert by default. The
 presence of `scripts/hooks/check-doc-guard.sh`) lacks the marker, prompting
 the contributor to create it.
 
+**rc contract:**
+- `0` — pass (marker absent, no new source files, or all additions paired
+  with a catalog touch).
+- `1` — violation: one or more new command/skill files have no corresponding
+  `docs/commands-catalog.md` update. The hook prints the offending paths and
+  blocks the commit/push.
+- `2` — cannot-evaluate (fail-closed): git, awk, or another required tool is
+  missing; the change set cannot be parsed. Blocks rather than silently passes.
+
 **Bypass:** `DOC_GUARD_OK=1` set in the shell that LAUNCHED the git command
 (`DOC_GUARD_OK=1 git commit …`). Per-call prefix works here because this is a
 pre-commit script (not a Claude hook), so the env var is visible to the child
@@ -6177,6 +6198,13 @@ all three call sites at once.
 - `is_merged_into_main [DIR]` — branch is merged via direct OR squash
   (cherry-pick equivalence via patch-id).
 - `is_behind_origin_main [DIR]` — `origin/main` has commits not in HEAD.
+
+Each returns 0 (true) / 1 (false). Internal errors return 2 — callers
+MUST treat 2 as fail-closed. The `if predicate` form silently collapses
+rc=1 and rc=2 into one branch and fails OPEN on errors; use the
+`guard_call` helper exported from `lib.sh` (or `pred_check` inside
+`guard-gh.sh`) for `if`-style consumption, or branch explicitly on `$?`
+when finer control is needed.
 
 ### himmel-gh dispatcher (`guard-gh.sh`)
 
