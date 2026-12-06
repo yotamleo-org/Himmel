@@ -132,9 +132,6 @@ never the project file. Outside a git repo there is no project file.
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
   hand, and through review like any other tracked file.
-- A project file that exists but cannot be read or parsed, including a
-  symlink whose target is gone or a directory, makes `load_policy` return
-  non-zero, so the gate refuses instead of guessing.
 
 ### Station profiles
 
@@ -284,8 +281,7 @@ and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
-`himmel-doctor` check C75 reports the keyring state (`C75-keyring`) and which
-secret names are still served from `.env` (`C75-secrets`), names only.
+Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 
 ### Wrapping a unit: `exec --require`
 
