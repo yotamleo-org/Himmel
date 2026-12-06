@@ -1350,7 +1350,7 @@ done
 
 mkf scripts/pa/cost.js 'export const c = 1;'
 mkf scripts/pb/cost.js 'export const c = 2;'
-mkf scripts/pb/uses-cost.test.js "import { c } from './cost.js';"
+mkf scripts/pb/uses-cost.test.js "import { c } from './cost';"
 mkf scripts/pa/same-cost.test.js "import { c } from './cost';"
 mkf scripts/pa/shared/cost.ts 'export const c = 3;'
 mkf scripts/pa/up-cost.test.ts "import { c } from './shared/cost.js';"
