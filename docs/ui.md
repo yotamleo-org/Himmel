@@ -31,9 +31,9 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Commit rules (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
 | Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | next Claude launch |
-| Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored. An empty-string cap or a non-object `.policy` shows 4, the cap the preflight applies | the next worker launch |
+| Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
-| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. The save runs the shape, repo and API roster checks and writes nothing when one refuses; a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
+| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
 | Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
 
 The Review gate card lists the reviewers in the order they run, says in plain words what `hard`, `best-effort` and `advisory`
@@ -116,12 +116,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 | Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
-```bash
-node scripts/himmelctl/bin.js ui              # prints ONE URL carrying the token
-node scripts/himmelctl/bin.js ui --port 0     # pick a free port
-node scripts/himmelctl/bin.js ui --agui latest   # URL of the newest session's run page
-node scripts/himmelctl/bin.js ui --agui <session-id>
-```
+`node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.
 
 - **Install hands off to the Configure page.** Run `himmelctl install` in your terminal
   first ([install.md](setup/install.md)); when it finishes it prints

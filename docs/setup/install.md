@@ -423,38 +423,13 @@ installer cannot run and you need the portable core anyway. If you end up here,
 that is a bug worth reporting, not a supported second path, and
 `/himmel-doctor` is the first thing to try instead.
 
-The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy these files
-from the himmel clone into your repo, **keeping the relative paths** (the hooks
-source their libraries relative to their own location):
+The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy every file
+named in the `PORTABLE_FILES` array of `scripts/adopt.sh` from the himmel clone
+into your repo, **keeping the relative paths** (the hooks source their libraries
+relative to their own location). That array is the installer's own list, so it
+carries every library the three hooks below load.
 
-```text
-scripts/hooks/auto-approve-safe-bash.sh
-scripts/hooks/block-edit-on-main.sh
-scripts/hooks/block-read-secrets.sh
-scripts/hooks/lib/guard-unwrap.sh
-scripts/hooks/lib/shell-tokenize.sh
-scripts/lib/guard-empty-expansion.sh
-scripts/lib/bash-ast.sh
-scripts/guardrails/lib.sh
-scripts/lib/py-armor.sh
-scripts/lib/prim.sh
-scripts/lib/canon-path.sh
-scripts/lib/project-mode.sh
-scripts/lib/forge.sh
-scripts/lib/forge-github.sh
-scripts/lib/forge-bitbucket.sh
-scripts/lib/coderabbit-trigger-ledger.sh
-scripts/lib/coderabbit-available.sh
-scripts/lib/branch-shipped.sh
-scripts/lib/worktree-inuse.sh
-scripts/lib/worktree-fresh-lock.sh
-scripts/clean-garden.sh
-scripts/worktree.sh
-scripts/clean.sh
-scripts/_new-worktree.sh
-```
-
-Make them executable, then wire the three hooks into your repo's
+Make the scripts executable, then wire the three hooks into your repo's
 `.claude/settings.json`:
 
 ```json
