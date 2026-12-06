@@ -2317,6 +2317,103 @@ else
 fi
 
 echo ""
+echo "Case 43: real Antigravity ACP shape (no cwd key) takes its workspace from conversation_summaries.db"
+
+SB="$TMP_ROOT/case43"
+HOME43="$SB/home"; REPO43="$SB/repo-clean"; SALUS43="$SB/salus-notes"
+mkdir -p "$HOME43" "$REPO43/.claude" "$SALUS43/.claude"
+BARE_HEX43="$(_sha256_str "antigravity")"
+
+write_agy_acp_transcript() {
+    local path="$1" reply="$2"
+    mkdir -p "$(dirname "$path")"
+    jq -cn '
+        {step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE",
+         created_at: "2026-06-20T06:00:00Z", content: "Fixture prompt."}' > "$path"
+    jq -cn '
+        {step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE",
+         created_at: "2026-06-20T06:02:00Z", model: "fixture-model",
+         tool_calls: [{name: "run_command", args: {CommandLine: "git status --short", WaitMsBeforeAsync: 100}}]}' >> "$path"
+    jq -cn --arg reply "$reply" '
+        {step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE",
+         created_at: "2026-06-20T06:05:00Z", model: "fixture-model", content: $reply}' >> "$path"
+}
+
+write_agy_summaries_db() {
+    local acp="$1" conv="$2" uris_json="$3"
+    mkdir -p "$acp"
+    python3 -I -c '
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id text, title text NOT NULL DEFAULT \"\", workspace_uris text NOT NULL)")
+con.execute("INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?, ?)", (sys.argv[2], sys.argv[3]))
+con.commit()
+con.close()
+' "$acp/conversation_summaries.db" "$conv" "$uris_json"
+}
+
+run_agy43() {
+    local dir="$1"
+    env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME43" bash "$BACKFILL" \
+        --source antigravity --all "${@:2}" \
+        --antigravity-dir "$dir" \
+        --state-file "$dir/../state.json" \
+        --vault-registry /dev/null 2>&1
+}
+
+printf '{"enabled":true,"vault_path":"%s"}\n' "$SB/vault-a" > "$REPO43/.claude/end-session-wiki.json"
+touch "$SALUS43/.salus"
+
+AGY43A="$SB/a/antigravity"
+ACP43A="$AGY43A/$BARE_HEX43/antigravity-acp"
+mkdir -p "$SB/vault-a"
+write_agy_acp_transcript "$ACP43A/brain/acp-conv-ok/.system_generated/logs/transcript_full.jsonl" "ACP workspace fixture reply."
+write_agy_summaries_db "$ACP43A" "acp-conv-ok" "[\"file://$REPO43\"]"
+rc43=0
+out43="$(run_agy43 "$AGY43A" --dry-run)" || rc43=$?
+if [ "$rc43" -eq 0 ]; then pass "acp(dry): exits 0"; else fail "acp(dry): exited $rc43" "$out43"; fi
+assert_contains "acp(dry): workspace from summaries db -> new=1" "backfill[antigravity]: new=1" "$out43"
+assert_contains "acp(dry): not scope-skipped" "scope-skip=0" "$out43"
+assert_contains "acp(dry): not a husk" "husk-skip=0" "$out43"
+rc43=0
+out43="$(run_agy43 "$AGY43A")" || rc43=$?
+NOTE43="$(cat "$SB"/vault-a/sessions/*/*/*.md 2>/dev/null || true)"
+assert_contains "acp(real): note written with reply text" "ACP workspace fixture reply." "$NOTE43"
+assert_contains "acp(real): session_id from brain dir" "session_id: acp-conv-ok" "$NOTE43"
+
+AGY43B="$SB/b/antigravity"
+ACP43B="$AGY43B/$BARE_HEX43/antigravity-acp"
+mkdir -p "$SB/vault-b"
+write_agy_acp_transcript "$ACP43B/brain/acp-conv-salus/.system_generated/logs/transcript_full.jsonl" "Private salus ACP text."
+write_agy_summaries_db "$ACP43B" "acp-conv-salus" "[\"file://$SALUS43\"]"
+rc43=0
+out43="$(run_agy43 "$AGY43B")" || rc43=$?
+assert_contains "acp(salus workspace): refused" "backfill[antigravity]: new=0" "$out43"
+assert_contains "acp(salus workspace): scope-skip=1" "scope-skip=1" "$out43"
+ALL43="$(cat "$SB"/vault-*/sessions/*/*/*.md 2>/dev/null || true)"
+assert_not_contains "acp(salus workspace): no note holds the text" "Private salus ACP text." "$ALL43"
+
+AGY43C="$SB/c/antigravity"
+ACP43C="$AGY43C/$BARE_HEX43/antigravity-acp"
+write_agy_acp_transcript "$ACP43C/brain/acp-conv-mixed/.system_generated/logs/transcript_full.jsonl" "Mixed ACP text."
+write_agy_summaries_db "$ACP43C" "acp-conv-mixed" "[\"file://$REPO43\", \"file://$SALUS43\"]"
+write_agy_acp_transcript "$ACP43C/brain/acp-conv-http/.system_generated/logs/transcript_full.jsonl" "Non-file URI ACP text."
+write_agy_summaries_db "$ACP43C" "acp-conv-http" "[\"https://example.invalid/x\"]"
+write_agy_acp_transcript "$ACP43C/brain/acp-conv-nomatch/.system_generated/logs/transcript_full.jsonl" "No row ACP text."
+rc43=0
+out43="$(run_agy43 "$AGY43C" --dry-run)" || rc43=$?
+assert_contains "acp(mixed/non-file/no-row): all fail closed" "backfill[antigravity]: new=0" "$out43"
+assert_contains "acp(mixed/non-file/no-row): scope-skip=3" "scope-skip=3" "$out43"
+
+AGY43D="$SB/d/antigravity"
+ACP43D="$AGY43D/$BARE_HEX43/antigravity-acp"
+write_agy_acp_transcript "$ACP43D/brain/acp-conv-nodb/.system_generated/logs/transcript_full.jsonl" "No db ACP text."
+rc43=0
+out43="$(run_agy43 "$AGY43D" --dry-run)" || rc43=$?
+assert_contains "acp(no summaries db): fails closed" "backfill[antigravity]: new=0" "$out43"
+assert_contains "acp(no summaries db): scope-skip=1" "scope-skip=1" "$out43"
+
+echo ""
 echo "===================================="
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 echo "===================================="

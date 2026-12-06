@@ -909,6 +909,71 @@ _cwd_is_opted_out() {
     return 1
 }
 
+_agy_summary_workspaces() {
+    local jl="$1" session_id="$2" acp_dir
+    acp_dir="${jl%%/brain/*}"
+    python3 -I -c '
+import json, os, sqlite3, stat, sys, tempfile, urllib.parse
+acp, cid, tmp_root = sys.argv[1], sys.argv[2], sys.argv[3]
+db = os.path.join(acp, "conversation_summaries.db")
+try:
+    st = os.lstat(db)
+except FileNotFoundError:
+    sys.exit(0)
+except OSError:
+    sys.exit(2)
+if not stat.S_ISREG(st.st_mode):
+    sys.exit(2)
+def copy(src, dst):
+    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as fin, open(dst, "wb") as fout:
+            while True:
+                b = fin.read(1 << 20)
+                if not b:
+                    break
+                fout.write(b)
+    finally:
+        os.close(fd)
+out = []
+try:
+    with tempfile.TemporaryDirectory(dir=tmp_root) as d:
+        copy(db, os.path.join(d, "s.db"))
+        try:
+            copy(db + "-wal", os.path.join(d, "s.db-wal"))
+        except FileNotFoundError:
+            pass
+        con = sqlite3.connect(os.path.join(d, "s.db"))
+        try:
+            rows = con.execute("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?", (cid,)).fetchall()
+        finally:
+            con.close()
+    for (raw,) in rows:
+        uris = json.loads(raw)
+        if not isinstance(uris, list):
+            sys.exit(2)
+        for u in uris:
+            if not isinstance(u, str):
+                sys.exit(2)
+            pu = urllib.parse.urlparse(u)
+            if pu.scheme != "file" or pu.netloc not in ("", "localhost"):
+                sys.exit(2)
+            p = urllib.parse.unquote(pu.path)
+            if not p.startswith("/") or "\x00" in p or "\n" in p or "\r" in p:
+                sys.exit(2)
+            out.append(p)
+except Exception:
+    sys.exit(2)
+seen = set()
+for p in out:
+    if p not in seen:
+        seen.add(p)
+        print(p)
+' "$acp_dir" "$session_id" "$TMP_VAULTSETS_DIR"
+}
+
 _extract_session_meta() {
     local harness="$1" orig_jl="$2" snap_jl="$3" after_brain
     META_SESSION_ID=""
@@ -1036,6 +1101,17 @@ _extract_session_meta() {
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
                 META_ALL_CWDS="__BAD_CWD__"
+            fi
+            if [ -n "$META_SESSION_ID" ]; then
+                local agy_ws="" agy_ws_rc=0
+                agy_ws="$(_agy_summary_workspaces "$orig_jl" "$META_SESSION_ID" 2>/dev/null)" || agy_ws_rc=$?
+                if [ "$agy_ws_rc" -ne 0 ]; then
+                    agy_ws="__BAD_CWD__"
+                fi
+                if [ -n "$agy_ws" ]; then
+                    META_ALL_CWDS="${META_ALL_CWDS:+$META_ALL_CWDS
+}$agy_ws"
+                fi
             fi
             ;;
     esac
