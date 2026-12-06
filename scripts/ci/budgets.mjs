@@ -4,7 +4,7 @@
 // Exit: 0 ok · 1 over budget or refused loosening · 2 cannot measure or malformed (2 wins).
 // nightly and issue exit 0 with findings; 2 only when they cannot run.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanRepoListing } from '../lanes/skill-cost.mjs';
@@ -234,8 +234,17 @@ function parseSeries(text) {
   return { anchor, samples };
 }
 
+const isLink = (path) => {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
 function insideTree(path) {
   const target = resolve(path);
+  if (isLink(target)) return true;
   const parent = dirname(target);
   const real = existsSync(target) ? realpathSync(target) : existsSync(parent) ? join(realpathSync(parent), basename(target)) : target;
   const root = realpathSync(ROOT);
@@ -248,7 +257,7 @@ function nightly(args) {
     return report([], ['usage: budgets.mjs nightly --series-in F --series-out F --date YYYY-MM-DD --sha <40 hex> [--gh BIN]']);
   }
   const { 'series-in': seriesIn, 'series-out': seriesOut, date, sha } = flags;
-  if (insideTree(seriesOut)) return report([], [`budget: --series-out ${seriesOut} is inside the work tree; the series is kept as an artifact, never in the repo`]);
+  if (insideTree(seriesOut)) return report([], [`budget: --series-out ${seriesOut} is inside the work tree or is a symlink; the series is kept as an artifact, never in the repo`]);
   const soft = readSoft();
   if (soft.errors.length > 0) return report([], soft.errors);
   const prior = existsSync(seriesIn) ? parseSeries(readFileSync(seriesIn, 'utf8')) : { anchor: null, samples: [] };

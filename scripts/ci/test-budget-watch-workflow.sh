@@ -27,7 +27,7 @@ step_of() {
 check_file() {
     local f="$1" list="$2" redwf="$3" ci="$4" s events perms step n
     [ -f "$f" ] || { echo "workflow-missing"; return; }
-    [ -r "$list" ] && [ -r "$redwf" ] && [ -r "$ci" ] || { echo "input-missing"; return; }
+    [ -f "$list" ] && [ -r "$list" ] && [ -f "$redwf" ] && [ -r "$redwf" ] && [ -f "$ci" ] && [ -r "$ci" ] || { echo "input-missing"; return; }
     s=$(strip_comments "$f")
     grep -qE '^name:[[:space:]]*budget-watch[[:space:]]*$' <<< "$s" || echo "name-not-budget-watch"
     events=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f && /^  [a-z_]+:/{sub(/:.*/,"");gsub(/ /,"");print}' <<< "$s" | sort | tr '\n' ' ') # pipefail-ok: small input
@@ -62,6 +62,7 @@ check_file() {
     # shellcheck disable=SC2016
     grep -qF 'ref: ${{ github.ref }}' <<< "$step" || echo "checkout-not-branch-tip"
     grep -qE 'GITHUB_SHA' <<< "$s" && echo "sha-from-trigger"
+    grep -qF 'git rev-parse HEAD' <<< "$s" || echo "sha-from-trigger"
     grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' <<< "$s" | grep -vE 'uses:[[:space:]]*\./' | grep -qvE 'uses:[[:space:]]*[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|$)' && echo "unpinned-action" # pipefail-ok: small input
     grep -qE 'uses:[[:space:]]*actions/checkout@' <<< "$s" || echo "no-checkout"
 }
@@ -103,6 +104,11 @@ mutate checkout-persists-credentials '/persist-credentials: false/d'
 mutate checkout-not-branch-tip '/ref: ${{ github.ref }}/d'
 # shellcheck disable=SC2016
 mutate sha-from-trigger 's#git rev-parse HEAD#printf %s "$GITHUB_SHA"#'
+# shellcheck disable=SC2016
+mutate sha-from-trigger 's#git rev-parse HEAD#printf %s ${{ github.sha }}#'
+mkdir "$tmp/dir-as-list"
+out=$(check_file "$WF" "$tmp/dir-as-list" "$RED_WF" "$CI_WF")
+if grep -qx input-missing <<< "$out"; then ok "control: input-missing detected (directory)"; else bad "control: input-missing NOT detected (directory)"; fi
 mutate artifact-retention 's#retention-days: 90#retention-days: 5#'
 mutate artifact-retention 's#actions/upload-artifact@[0-9a-f]\{40\}#actions/upload-artifact@0000000000000000000000000000000000000000#'
 mutate unpinned-action 's#actions/setup-node@[0-9a-f]\{40\}#actions/setup-node@v7#'

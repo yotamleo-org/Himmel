@@ -319,10 +319,13 @@ fresh n21; gsetup n21; SOUT="$R/series.tsv"; night
 verdict series-never-in-checkout "$([ "$rc" -eq 2 ] && [ ! -e "$R/series.tsv" ] && grep -qF 'series-out' "$G/err" && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
 fresh n22; gsetup n22; mkdir "$R/inside"; : > "$R/inside/real.tsv"; ln -s "$R/inside/real.tsv" "$G/link.tsv"; SOUT="$G/link.tsv"; night
-verdict series-symlink-into-checkout "$([ "$rc" -eq 2 ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+verdict series-symlink-into-checkout "$([ "$rc" -eq 2 ] && grep -qF 'series-out' "$G/err" && [ ! -s "$R/inside/real.tsv" ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+
+fresh n22b; gsetup n22b; ln -s "$R/inside-new.tsv" "$G/dangling.tsv"; SOUT="$G/dangling.tsv"; night
+verdict series-dangling-symlink-into-checkout "$([ "$rc" -eq 2 ] && grep -qF 'series-out' "$G/err" && [ ! -e "$R/inside-new.tsv" ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
 fresh n23; gsetup n23; rm -f "$SIN"; mkdir "$SIN"; night
-verdict series-unreadable-exits-2 "$([ "$rc" -eq 2 ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+verdict series-unreadable-exits-2 "$([ "$rc" -eq 2 ] && grep -qF 'budget:' "$G/err" && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
 echo "== the shipped files =="
 rc=0
