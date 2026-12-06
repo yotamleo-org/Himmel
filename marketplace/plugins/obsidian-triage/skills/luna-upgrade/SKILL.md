@@ -189,23 +189,7 @@ vaults gate vault writes through a PR lane; just tell the operator the upgrade
 left uncommitted changes to review. (`/himmel-doctor` C3 is the standing backstop
 that flags a dirty single-writer vault later.)
 
-## Exit codes (from the engine)
-
-- `0` — applied (or dry-run completed, or already current).
-- `1` — a partial upgrade: write failure or `_CLAUDE.md` conflict — stamp NOT
-  written, re-run after resolving.
-- `3` — needs reconcile: every other file was applied, but local edits were
-  withheld (no write failure) — stamp NOT written. Stdout carries one stable
-  `upgrade: NEEDS-RECONCILE — …` line. Reconcile each withheld file: take the
-  template copy, or re-run with `--keep <rel>` (repeatable) to
-  explicitly keep the vault's content — this records which template version
-  the decision was made against, so a later run that finds the template
-  unchanged for that file does not re-prompt, but a later run where the
-  template changes it again does. Then re-run. A run that also has a write
-  failure or `_CLAUDE.md` conflict is still `1`.
-- `2` — env/usage error (e.g. template not located, vault dir missing, unknown
-  flag, unreadable marketplace.json, missing python3/git/sha256sum). On "could
-  not locate the himmel template", set `HIMMEL_DIR` or pass `--template-dir`.
+## Exit codes: 0 applied, 1 partial, 2 env/usage, 3 needs reconcile (take the template copy, or re-run with `--keep <rel>`); the `templates/luna-second-brain/scripts/upgrade.sh` header lists them. On "could not locate the himmel template", set `HIMMEL_DIR` or pass `--template-dir`.
 
 ## Notes
 

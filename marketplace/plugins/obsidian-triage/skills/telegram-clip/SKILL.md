@@ -75,8 +75,7 @@ the operator supplies.
 ## Exit codes (from the CLI)
 
 - `0` — clip written, or skipped as already-filed, or `--dry-run` printed it.
-- `1` — bad usage (missing `--msg-id` / `--text`).
-- `2` — env unusable (vault missing / not an Obsidian vault, no `--sender`, a path-safety violation, or a write/read failure).
+- `1` / `2` — bad usage / env unusable; the `tools/telegram-clip.mjs` header lists them.
 
 ## Scope (MVP)
 

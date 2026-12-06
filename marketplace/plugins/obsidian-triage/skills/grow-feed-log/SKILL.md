@@ -180,16 +180,7 @@ entry written").
 - On a non-zero exit, surface stderr verbatim and stop — do NOT retry via a
   different path.
 
-## Exit codes (from the CLI)
-
-- `0` — appended, or skipped as already-logged / product-exists, or
-  `--dry-run` printed the would-be write.
-- `1` — bad usage (missing `--msg-id`, a bad `--mode`, a missing
-  mode-specific required flag, an unreadable `--note-file`/`--body-file`
-  path).
-- `2` — env unusable (vault missing / not an Obsidian vault, target file
-  missing, no `## Log` table / `## Products` section, no `--sender`, a
-  path-safety violation, or a write failure).
+## Exit codes: the `tools/grow-feed-log.mjs` header lists them (0 appended or skipped, 1 bad usage, 2 env unusable).
 
 ## Scope (MVP)
 

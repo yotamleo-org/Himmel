@@ -134,21 +134,9 @@ it is NOT advisory. Before any `--apply` against the real `~/Documents/luna`:
    `--apply` live. The operator's backup is the safety net, not a substitute for
    staging.
 
-### Reversibility — the generation-ledger + divergence guard (HARD GUARDRAIL)
+### Reversibility
 
-Every `--apply` appends to `<vault>/.synthesize-stubs.ledger.jsonl` one line per
-created page: the page path, its **sha256 at generation**, the contributing
-clip paths, and which clips it stamped. To undo a run:
-
-```bash
-node tools/synthesize-stubs.mjs <vault> --revert <vault>/.synthesize-stubs.ledger.jsonl
-```
-
-`--revert` deletes a generated stub and clears the `promoted_to:` it stamped
-**only when the page is byte-identical to generation**. A page whose hash has
-diverged (the operator opened, edited, or densified it) is **REFUSED** and left
-untouched — "delete to undo" is forbidden once a stub has been hand-edited. That
-refusal IS the Phase-2 rollback contract.
+Undo a run with `node tools/synthesize-stubs.mjs <vault> --revert <vault>/.synthesize-stubs.ledger.jsonl`; the ledger and the divergence refusal are in `tools/synthesize-stubs.mjs`.
 
 ### Daily timeline (after a live `--apply`)
 
