@@ -322,3 +322,4 @@ if [ -z "$out" ]; then ok "non-chief session stays silent even when the registry
 
 echo
 printf '%d ok, %d FAILED\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

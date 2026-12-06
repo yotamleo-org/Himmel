@@ -181,13 +181,18 @@ new_case red11
 # shellcheck disable=SC2031
 RULE11="$HOME/.claude/CLAUDE.md"
 printf '<!-- BEGIN HIMMEL:working-principles -->\n## Working principles\n- think first\n<!-- END HIMMEL:working-principles -->\n' > "$RULE11"
+BLOCK11=$(bash "$lib/unwire-user-claude-md.sh" --extract "$RULE11")
+check "RED11 control: the recorded block text is the real extracted block (the row can match the live block)" \
+  "$(printf '%s' "$BLOCK11" | grep -c 'BEGIN HIMMEL:working-principles')" "1"
 ( prov_begin --writer test-uninstall-provenance.sh -- seed-red11 >/dev/null
   prov_record create block "$RULE11" --scope user --class code \
-    --writer test-uninstall-provenance.sh --field file_created=false --pre-absent --post-json '"x"' >/dev/null
+    --writer test-uninstall-provenance.sh --field file_created=false --pre-absent --post-text "$BLOCK11" >/dev/null
   prov_end ok >/dev/null )
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED11 codex-8: file_created=false keeps the rule file (not deleted)" \
   "$([ -f "$RULE11" ] && echo yes || echo no)" "yes"
+check "RED11 codex-8: the ledger row was acted on (the himmel block is stripped, not skipped as user-modified)" \
+  "$(grep -c 'HIMMEL:working-principles' "$RULE11" 2>/dev/null)" "0"
 
 echo "==== RED12 (codex-9): a failed unit in the adopter-scripts loop halts iteration ===="
 new_case red12

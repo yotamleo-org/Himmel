@@ -392,7 +392,7 @@ check "RED53: refusing means deleting nothing — the backup survives" "$BACKUPS
 
 echo "==== RED54 (R5-codex1): --purge-state must refuse when a per-row jq check itself fails, not treat the row as backup-less ===="
 new_case red54
-PROJDIR54="$CASE_DIR/project"
+PROJDIR54="$CASE_DIR/cwd"
 mkdir -p "$PROJDIR54/scripts"
 DEST54="$PROJDIR54/scripts/clean.sh"
 printf '#!/bin/sh\necho original-user-script\n' > "$DEST54"
@@ -406,13 +406,26 @@ printf '#!/bin/sh\necho himmel-installed-script\n' > "$DEST54"
 rm -f "$SNAP54"
 BACKUPS54_BEFORE=$(find "$HIMMEL_PROVENANCE_DIR/provenance-backups" -type f 2>/dev/null | wc -l | tr -d ' ')
 check "RED54: setup actually created a backup (control is not vacuous)" "$([ "$BACKUPS54_BEFORE" -gt 0 ] && echo yes || echo no)" "yes"
+cp -p "$FAKE_JQ" "$FAKE_JQ.red54-orig"
+cat > "$FAKE_JQ" <<RED54_JQ_STUB_EOF
+#!/usr/bin/env bash
+if [ "\${RED54_FORCE_JQ_FAIL:-}" = "1" ]; then
+    for a in "\$@"; do
+        case "\$a" in *pu-json*) exit 5 ;; esac
+    done
+fi
+exec "$FAKE_JQ.red54-orig" "\$@"
+RED54_JQ_STUB_EOF
 export RED54_FORCE_JQ_FAIL=1
-run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings --purge-state >/dev/null
+out54=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings --purge-state 2>&1)
 rc54=$?
 unset RED54_FORCE_JQ_FAIL
+mv -f "$FAKE_JQ.red54-orig" "$FAKE_JQ"
 BACKUPS54_AFTER=$(find "$HIMMEL_PROVENANCE_DIR/provenance-backups" -type f 2>/dev/null | wc -l | tr -d ' ')
 REFUSED54=$([ "$rc54" -ne 0 ] && echo yes || echo no)
 check "RED54: --purge-state refuses (non-zero) when the per-row backup check itself fails" "$REFUSED54" "yes"
+check "RED54: the refusal names the per-row jq failure (not the held-backup path)" \
+  "$(printf '%s' "$out54" | grep -c 'unparsable provenance row')" "1"
 check "RED54: refusing means deleting nothing — the backup survives" "$BACKUPS54_AFTER" "$BACKUPS54_BEFORE"
 
 echo "==== RED55: a torn/unparsable ledger row's own backup must refuse --purge-state (backup-dir orphan scan); a healthy row alongside it still restores normally ===="

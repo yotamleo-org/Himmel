@@ -2,8 +2,9 @@
 # shellcheck disable=SC2034 # the suites that source this read what it assigns
 # scripts/lib/adopt-test-fixture.sh — the fixture scripts/test-adopt.sh and the
 # scripts/test-adopt-{features,hooks-chain,hooks-gates,provenance,wizard}.sh suites
-# all source: helpers, the throwaway $work dir,
-# the stubbed claude, the jira dist/.env backup + restore trap, the hermetic PATH
+# all source: helpers, the throwaway $work dir, a private git copy of the repo
+# (adopt.sh runs from the copy, so the live checkout's jira dist/node_modules are
+# never touched), the stubbed claude, the hermetic PATH
 # and the state the adopt.sh scenarios share (base_home, pchome, the pre-commit
 # stub in pcbin, native_free_path). Sourced by a suite that has already run
 # `set -euo pipefail`; it runs no scenario of its own.
@@ -26,9 +27,8 @@ dir_is_empty() {
   return 0
 }
 
-repo_root=$(git rev-parse --show-toplevel)
-adopt="$repo_root/scripts/adopt.sh"
-[ -f "$adopt" ] || { echo "FAIL: $adopt not found" >&2; exit 1; }
+live_repo_root=$(git rev-parse --show-toplevel)
+[ -f "$live_repo_root/scripts/adopt.sh" ] || { echo "FAIL: $live_repo_root/scripts/adopt.sh not found" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -37,34 +37,19 @@ norm() { jq -rn --arg v "$1" '$v'; }
 
 work=$(mktemp -d) || exit 1 # prim-ok: test fixture shared by the adopt suites, cleaned by the trap below
 export HIMMEL_PROVENANCE_DIR="$work/prov"
+cleanup() { rm -rf "$work"; }
+trap cleanup EXIT
 
+repo_root="$work/repo"; mkdir -p "$repo_root"
+( cd "$live_repo_root" && git ls-files -z --cached --others --exclude-standard ) \
+  | xargs -0 cp -P --parents -t "$repo_root" 2>/dev/null || true
+[ -f "$repo_root/scripts/adopt.sh" ] || fail "fixture: scripts/adopt.sh did not land in the private repo copy"
+git -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
+git -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
+adopt="$repo_root/scripts/adopt.sh"
 real_jira_dist="$repo_root/scripts/jira/dist"
 real_jira_node_modules="$repo_root/scripts/jira/node_modules"
-dist_backup=""
-node_modules_backup=""
-if [ -e "$real_jira_dist" ]; then
-  dist_backup="$work/dist-backup"
-  mv "$real_jira_dist" "$dist_backup"
-fi
-if [ -e "$real_jira_node_modules" ]; then
-  node_modules_backup="$work/node_modules-backup"
-  mv "$real_jira_node_modules" "$node_modules_backup"
-fi
-real_env="$repo_root/.env"
-env_backup=""
-env_mutated=0
-cleanup() {
-  rm -rf "$real_jira_dist" "$real_jira_node_modules"
-  if [ -n "$dist_backup" ]; then mv "$dist_backup" "$real_jira_dist"; fi
-  if [ -n "$node_modules_backup" ]; then mv "$node_modules_backup" "$real_jira_node_modules"; fi
-  if [ -n "$env_backup" ]; then
-    mv "$env_backup" "$real_env"
-  elif [ "$env_mutated" -eq 1 ]; then
-    rm -f "$real_env"
-  fi
-  rm -rf "$work"
-}
-trap cleanup EXIT
+rm -rf "$real_jira_dist" "$real_jira_node_modules"
 
 mkdir -p "$work/bin"
 cat > "$work/bin/claude" <<STUB
