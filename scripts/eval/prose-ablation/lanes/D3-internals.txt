@@ -16,5 +16,6 @@ docs/internals/review-rounds.md	2804	0
 docs/internals/ship-tail-model-free.md	801	0
 docs/internals/t3-provider-instances.md	9201	0
 docs/internals/token-economy-bench.md	2034	0
+docs/internals/vm-proof-station-changes.md	0	0
 docs/internals/worker-context-guard.md	15480	0
 docs/internals/worker-spawn-matrix.md	6995	0

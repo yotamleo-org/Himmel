@@ -694,6 +694,23 @@ check "skip vs broke: a crashed bank preflight records reason critic-broke" "$(g
 check "skip vs broke: a crashed bank preflight never records critic-skipped" "$(grep -c 'critic-skipped' "$BK_LEDGER" || true)" "0"
 check "skip vs broke: a crashed bank preflight writes an error attempt row" "$(grep -c '"kind":"attempt".*"status":"error"' "$BK_LEDGER" || true)" "1"
 
+AE_JSON="$tmp/critics-avail-effort.json"
+printf '%s' '{"panel":[{"slug":"qwen3coder","model":"qwen/qwen3-coder-480b-a35b-instruct","provider":"nvidia","tier":"free","effort":"high"},{"slug":"gptoss","model":"openai/gpt-oss-120b","provider":"nvidia","tier":"free"}]}' > "$AE_JSON"
+AE_LEDGER="$tmp/avail-effort-ledger.jsonl"; : > "$AE_LEDGER"
+CR_LEDGER="$AE_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
+    CRITICS_JSON="$AE_JSON" CRITIC_FIRST_PASS="$STUB" \
+    bash "$PANEL" <<< "$DIFF" > /dev/null 2> /dev/null || true
+ae_effort() {
+    python3 - "$AE_LEDGER" "$1" <<'PYEOF'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+av = [r for r in rows if r.get('kind') == 'avail' and r.get('model') == sys.argv[2] and r.get('status') == 'ok']
+print(av[0].get('effort', 'none') if av else 'norow')
+PYEOF
+}
+check "avail effort: a member whose row names an effort records it on its ok avail row" "$(ae_effort qwen3coder)" "high"
+check "avail effort: a member whose row names none records no effort" "$(ae_effort gptoss)" "none"
+
 LEDGER_CASE="$tmp/panel-ledger.jsonl"
 : > "$LEDGER_CASE"
 CR_LEDGER="$LEDGER_CASE" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \

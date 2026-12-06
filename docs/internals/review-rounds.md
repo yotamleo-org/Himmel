@@ -7,20 +7,7 @@ more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 
 ## The PR form
 
-```text
-grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
-```
-
-It grants only when all of these hold:
-
-- `verdicts/<qid>/` holds a signed record for `<new-head>` that names this PR
-  (and this branch, when the record carries one);
-- the PR is an open same-repo branch that has reached the cap and has `.head` state;
-- `<new-head>` is the PR's live head, read again under the lock;
-- the qid is unconsumed: no `*.verdicts` file names it, so one record buys one round;
-- a round past 3 has a reason: a judge NO-GO, a record named `operator`, or a
-  standing Critical or Important critic finding on the previous reviewed head.
-  A judge GO on a clean head refuses (exit 16).
+Usage and grant conditions are in the header of `scripts/handover/chief-kit/grant-round.sh`.
 
 ## The branch form: a capped branch with no PR yet
 

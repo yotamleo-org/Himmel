@@ -5,11 +5,15 @@
 # workflow-red.yml's `workflows:` trigger (test-workflow-red-workflow.sh pins the
 # lockstep).
 #
+# Docs check is listed for its own scheduled runs; when Pages calls it, its red
+# shows as a failed `docs-check / ...` job of the Pages run.
+#
 # Not listed: CI (main-sweep-red.yml owns main-red), fork-drift (opens its own
 # issue), codeowner-review-gate and PR Title Lint (pull_request only: no
 # non-PR run exists to track).
 CI (os:macos cadence)
 os-verify
+Docs check
 Pages
 Release
 timing-daily

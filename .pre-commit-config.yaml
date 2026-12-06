@@ -689,6 +689,16 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: tooling-catalog-drift
+        name: docs/tooling-catalog.md's generated blocks match their sources
+        language: system
+        # always_run: the wrapper reads the staged names itself, because a
+        # files: filter never sees a deleted catalog input.
+        entry: bash scripts/hooks/check-tooling-catalog-drift.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: doctor-check-ids
         name: himmel-doctor.sh check_cNN namespace stays collision-free
         language: system
