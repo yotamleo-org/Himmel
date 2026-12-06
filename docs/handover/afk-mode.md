@@ -86,25 +86,7 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 ## The 11 phases (+ step 0: queue lock)
 
-0. **Queue lock:** before Phase 1, run
-   `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0
-   (fresh acquire or an automatic stale takeover) proceeds straight to
-   Phase 1. **Capture the `release-token: <token>` line the acquire
-   prints and keep the token for Phase 11**: `release` (and `heartbeat`)
-   refuse without it, so a late or wrong-session release can never rm a
-   live lock. The token ALSO persists per session (under
-   `$XDG_RUNTIME_DIR/himmel-queue-lock/`, dir 0700 / file 0600), so a Phase
-   11 release with no token on argv reads it back and names the file on
-   stderr; an argv token still wins. **That persistence is conditional:**
-   it needs a per-session scope, which is `QUEUE_LOCK_SESSION_SCOPE` if you
-   set it, else `CLAUDE_CODE_SESSION_ID`. With neither set nothing is
-   written and nothing is recalled. That is deliberate, because the only
-   remaining candidate (the POSIX session id) is shared by every process in
-   one terminal and would let a sibling session recall your token. Under
-   Claude Code the scope is always present; outside it, set
-   `QUEUE_LOCK_SESSION_SCOPE` or expect no recovery file. Either way keep
-   capturing the printed token: the file is a safety net for a mid-run
-   autocompact eating the transcript line, not a replacement for carrying
+0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire or an automatic stale takeover) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; that file is a safety net for a mid-run autocompact, not a replacement for carrying
    the token forward. **rc=2** means the queue is owned by a LIVE session elsewhere
    right now (the exact 2026-07-10 00:51 double-fire shape). Do NOT
    proceed on this queue: load the coordination file, pick a different
@@ -114,28 +96,7 @@ For work that will need mid-flight decisions or will outlive one context window,
    or the machine it names is verifiably offline): a live double-acquire
    is the failure this step exists to prevent. Release the lock at wrap
    (Phase 11, with the captured token) or via `/stop`; an un-released lock
-   is covered by the TTL (default **6 h**, sized to cover the 3-4 h
-   overnight budget; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing
-   is an open operator question on the queue-lock design) so a crashed
-   session never strands the queue. **A live worker does not have to remember
-   to heartbeat.** A worker acquires here and releases at Phase
-   11 and calls nothing in between, so after one TTL its lock used to go
-   silently STALE and takeable. The lock now self-heartbeats from a
-   PostToolUse hook (`queue-lock.sh self-heartbeat`) that refreshes the
-   locks THIS session acquired, throttled by
-   `QUEUE_LOCK_SELF_HEARTBEAT_SECONDS` (default 300), and records the
-   session's transcript path in the lock. Operator: wire the self-heartbeat
-   hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites
-   `settings.json`; `--check` reports whether it is wired, `--off` removes
-   it); never from a worker. Even
-   un-refreshed, a lock whose holder's transcript on the SAME host was
-   written within the TTL is LIVE regardless of heartbeat age: `status`
-   reports FRESH and `acquire` refuses (`QUEUE_LOCK_TAKEOVER=1` still
-   forces). `heartbeat` and `release` now emit the same `AGING` warning
-   `status` always did (heartbeat age past half the TTL), so a worker that
-   outran its margin unseen finds out at its next refresh or at wrap.
-   Without the hook, a manual `queue-lock.sh heartbeat <handover-path>
-   <token>` on long sessions is still the lever.
+   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
 1. **Plan:** `lean-skills:writing-plans` on the active brief; commit to `<plans-root>/YYYY-MM-DD-<slug>.md` where `<plans-root>` resolves as:
    - `$HANDOVER_DIR/plans/` when `HANDOVER_DIR` is set (Mode B: plans live with handover state in `<state-repo>/handovers/plans/`).
    - `<repo>/docs/superpowers/plans/` otherwise (Mode A default, for backwards-compat;
@@ -480,16 +441,7 @@ This list grows as new mirrored artifacts appear; add a row when you create one.
 
 ## Morning review — one report, then drill into PRs
 
-A `/afk-shift` run ends by writing a **consolidated morning report**:
-one artifact, `overnight-report-YYYY-MM-DD.md`, generated by
-`scripts/afk/morning-report.sh` and placed under the handover root
-(resolved via `scripts/lib/handover-path.sh` / `handover_root_ensure`,
-which creates the Mode A inline dir on demand; a broken `HANDOVER_DIR`
-fails closed with exit 2 instead of falling back to a hardcoded
-`./handovers/`). One row per dispatched ticket (ticket, branch,
-PR link, status (`done` / `blocked` / `partial`), one-line outcome), with
-anything needing a human decision grouped in a "Decisions needed" block at
-the top and those tickets sorted first in the table.
+A `/afk-shift` run ends by writing a **consolidated morning report**: one artifact, `overnight-report-YYYY-MM-DD.md`, with one row per dispatched ticket and anything needing a human decision grouped first. `scripts/afk/morning-report.sh` states its row format, ordering, output path and exit codes in its header.
 
 The morning-review flow is therefore **read one report, then drill into
 PRs**, not per-ticket discovery across N branches/PRs/reports. Rationale
@@ -499,15 +451,7 @@ batched into a single entry point. Work the decisions block first, then
 review PRs in report order (`/pr-check`). Merging stays human; only the
 review *surface* is batched.
 
-**Standing operator actions.** The report is *regenerated* every
-run, so a one-off note elsewhere won't resurface. Durable manual actions,
-especially **single-session-only** ones (e.g. a history rewrite), go in
-`<handover-root>/operator-actions.md`; `morning-report.sh` appends them verbatim
-as a `## Standing operator actions` section to *every* report until you delete
-them. Use plain bullets (not headings, which would compete with the report's H2s);
-absent or blank ⇒ no section. The run-end command relies on the default path
-(`<dirname report>/operator-actions.md`), so no `--actions` flag is needed. With no
-overnight run, just read the file directly; it's plain markdown.
+**Standing operator actions.** Durable manual actions, especially **single-session-only** ones (e.g. a history rewrite), go in `<handover-root>/operator-actions.md` as plain bullets (not headings, which would compete with the report's H2s); `morning-report.sh` appends the file verbatim to *every* report (its `--actions` option). With no overnight run, just read the file directly; it's plain markdown.
 
 ## Budget (informational)
 

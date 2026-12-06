@@ -15,35 +15,7 @@ is the judge's session name (`HIMMEL-<ticket>-judge-<qid>` for a session,
 or the dispatching chief's own session name for an in-process judge subagent).
 The chief reads this path — never a message — to learn the verdict.
 
-A judge writes a merge-question verdict with
-`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> --model <id> --effort <level> [--judge <name>] [--branch <name>]`.
-It resolves the same `<root>/<user>/<bucket>/verdicts/<qid>/`
-that `go.sh --trust-reviewed` reads, writes the header, a `writer-session:`
-stamp and the `## Verdict` line itself, and appends the evidence file verbatim
-(so the evidence file carries the other sections below). The evidence file
-must be an absolute path under the judge scratch root `claude-<uid>/` (the disk temp root's, or the legacy one) reached without a symlink.
-Every new NO-GO evidence file must carry exactly one `class:` field: a value
-or comma set from `option-parsing, cwd-indirection, shell-parsing, tool-defaults,
-reader-allowlist, other`. A class set naming `other` also needs exactly one
-non-empty `class-reason:` line. Evidence must not carry its own `## Verdict`
-heading, bold verdict line, `prior:` or `flipped:` line (exit 2; `--prior`
-makes the writer compute them). A classless NO-GO is refused (exit 2);
-add the required class to the evidence and retry the writer. Keep the earlier
-class of a repeated finding rather than relabeling it to buy another round.
-`--pr <n>` is required: the writer records `pr: <n>` (and
-`branch: <name>` when `--branch` is given) as the two lines after the verdict
-line, so two PRs on one head are told apart. `go.sh --trust-reviewed` reads that
-line and refuses a GO that names another PR (`the verdict in <file> names PR
-#<a>, not PR #<b>.`). A verdict file with no `pr:` line (written before the
-field existed) is refused too, fail closed: the judge rewrites it with `--pr`.
-A NO-GO vetoes whatever PR it names, since it only narrows.
-A GO is refused once a NO-GO exists for that head.
-When `<judge-name>.md` already holds a NO-GO for another head,
-the new ruling lands in `<judge-name>-<head>.md` beside it, so the veto
-survives the PR returning to that head. A judge-ro call
-may use Write only for its one evidence file in a judge directory
-(`guard-judge-write-scope.sh`), and the Bash guards refuse the verdict line
-typed by hand, so the writer is its only path to a verdict.
+A judge writes a merge-question verdict with `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> --model <id> --effort <level> [--judge <name>] [--branch <name>]`. Its header states where it writes, the evidence file it accepts, the class a NO-GO must carry, the `pr:` line and every refusal. Keep the earlier class of a repeated finding rather than relabeling it to buy another round. A judge-ro call may use Write only for its one evidence file in a judge directory (`guard-judge-write-scope.sh`), and the Bash guards refuse the verdict line typed by hand, so the writer is its only path to a verdict.
 
 ---
 
