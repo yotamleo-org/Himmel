@@ -1734,25 +1734,18 @@ def pending_asks(repo):
     return out
 
 
-def recommendations():
-    """{(path, key): reason}: the asks whose latest `recommend` row says no. No row, or a latest yes, is recommended."""
-    out = {}
+def recommend_path(path, key):
+    return os.path.join(holds_root(), 'recommend.%s.%s' % (escape(path), key))
+
+
+def declined_reason(path, key):
+    """The reason the chief gave when it marked this ask not recommended, else None (no file, or a yes, is recommended)."""
     try:
-        with open(os.path.join(holds_root(), 'events.log'), 'rb') as fh:
-            size = fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, size - ASK_TAIL))
-            data = fh.read().decode('utf-8', 'replace')
-    except FileNotFoundError:
-        return out
-    for l in data.split('\n'):
-        c = l.split('\t')
-        if len(c) < 5 or c[1] != 'recommend':
-            continue
-        if c[4] == 'yes':
-            out.pop((c[2], c[3]), None)
-        elif c[4] == 'no' or c[4].startswith('no: '):
-            out[(c[2], c[3])] = c[4][4:]
-    return out
+        with open(recommend_path(path, key), encoding='utf-8') as f:
+            line = f.readline().rstrip('\n')
+    except OSError:
+        return None
+    return line[4:] if line.startswith('no: ') else None
 
 
 ASK_LIVE_SWEEP_SECS = 10
@@ -1813,13 +1806,12 @@ def op_asks(a):
     trust = load_trust() or []
     asks = pending_asks(repo)
     gone = asker_gone(repo, {k for k, _p, _h in asks}, parse_open_prs(a.open_prs))
-    declined = recommendations()
     for key, path, holder in asks:
         if key in gone:
             continue
-        if (path, key) in declined:
+        why = declined_reason(path, key)
+        if why is not None:
             if a.not_recommended:
-                why = declined[(path, key)]
                 print('\t'.join([key, path, holder, 'not recommended: bypass' + (' - ' + why if why else '')]))
             continue
         if a.not_recommended:
@@ -1850,7 +1842,18 @@ def op_recommend(a):
     if not any(k == a.key and p == rel for k, p, _h in pending_asks(repo)):
         sys.stderr.write('holds: %s asked for no pending trust-path file %s; check the key and path (holds.py asks lists them)\n' % (a.key, rel))
         return 1
-    log_event('recommend', rel, a.key, ('no: ' + reason) if a.no else 'yes')
+    verdict = ('no: ' + reason) if a.no else 'yes'
+    root = holds_root()
+    tmp = os.path.join(root, '%s%d.recommend' % (TMP_PREFIX, os.getpid()))
+    try:
+        os.makedirs(root, exist_ok=True)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(verdict + '\n')
+        os.replace(tmp, recommend_path(rel, a.key))
+    except OSError as e:
+        sys.stderr.write('holds: cannot write the recommendation: %s\n' % (e.strerror or e))
+        return 2
+    log_event('recommend', rel, a.key, verdict)
     return 0
 
 

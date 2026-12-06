@@ -1157,19 +1157,24 @@ now10017="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s\tdeny\tscripts/ci/rec-10017.sh\tPROJ-10017\tnobody\n' "$now10017" >> "$EVENTS"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 control: an ask with no recommend row still prints its paste-ready grant (default recommended)" "$RC:$(printf '%s' "$OUT" | cut -f1,5):$(printf '%s' "$OUT" | grep -c 'holds.py grant --key PROJ-10017')" "$(printf '0:PROJ-10017\thold-ask-chief:1')"
-printf '%s\trecommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tno: wrong file, ask the worker to narrow\n' "$now10017" >> "$EVENTS"
+run hp recommend --repo "$R10" --key PROJ-10017 --no --reason "wrong file, ask the worker to narrow" scripts/ci/rec-10017.sh
+same "10017 recommend --no on a pending ask exits 0" "$RC" 0
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 a not-recommended ask prints no paste-ready grant line" "$RC:$OUT" "0:"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
 same "10017 --not-recommended lists it as plain text with the word bypass and the reason" "$RC:$(printf '%s' "$OUT" | cut -f1,2,4)" "$(printf '0:PROJ-10017\tscripts/ci/rec-10017.sh\tnot recommended: bypass - wrong file, ask the worker to narrow')"
 same "10017 ... and that listing carries no command" "$(printf '%s' "$OUT" | grep -c 'python3\|holds.py grant')" 0
-printf '%s\trecommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tyes\n' "$now10017" >> "$EVENTS"
+yes -- "$(printf '%s\tgrant\tscripts/ci/other-10017.sh\tPROJ-10020\tfiller' "$now10017")" | head -n 4000 >> "$EVENTS"
+printf '%s\tdeny\tscripts/ci/rec-10017.sh\tPROJ-10017\tnobody\n' "$now10017" >> "$EVENTS"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 a not-recommended ask stays out after its recommend call is far back in events.log" "$RC:$OUT" "0:"
+run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 the latest recommend row wins: a later yes prints the grant again" "$RC:$(printf '%s' "$OUT" | cut -f1,5)" "$(printf '0:PROJ-10017\thold-ask-chief')"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
 same "10017 ... and --not-recommended lists nothing" "$RC:$OUT" "0:"
 run hp recommend --repo "$R10" --key PROJ-10017 --no --reason "operator bypass of the file hold" scripts/ci/rec-10017.sh
-same "10017 recommend --no logs one recommend row" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tno: operator bypass of the file hold')"
+same "10017 recommend --no logs one recommend row for the audit trail" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tno: operator bypass of the file hold')"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 ... and the ask drops out of the paste-ready list" "$RC:$OUT" "0:"
 run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
