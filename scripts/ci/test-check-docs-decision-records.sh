@@ -62,7 +62,7 @@ conf() {
   git -C "$1" config core.excludesFile /dev/null
 }
 
-put() { local f="$1"; mkdir -p "$T/${f%/*}"; printf '%b' "$2" > "$T/$f"; }
+put() { local f="$1"; case "$f" in */*) mkdir -p "$T/${f%/*}" ;; esac; printf '%b' "$2" > "$T/$f"; }
 app() { printf '%b' "$2" >> "$T/$1"; }
 
 T=$(mkt) || exit 2
