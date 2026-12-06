@@ -1796,10 +1796,17 @@ A detached or default-branch worktree is skipped, and the sweep appends nothing 
 thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
 branch's worktree: `bash scripts/cr/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
 or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the
-source is `t3:<threadId>`; the sweep never overrides a source whose newest row has actor `chief`.
+source is `t3:<threadId>`; the sweep never overrides a source whose newest row has actor `chief`. The writer appends
+nothing when the newest row for the source already holds the same model, whoever wrote it: to take over a sweep row
+that names the model you want, retire it first with `--void <source> --model <id> --actor chief --worktree <path>`, then
+stamp.
 
-**After a GO-key rotation** every earlier row stops verifying and the branch is held. The rows are not repaired: run the
-sweep again for the open threads, and re-stamp every other open branch with `--actor chief`. This is a same-uid
+**After a GO-key rotation** every earlier row stops verifying and the branch is held. A re-stamp does not clear that:
+each old row stays active and unverified until a signed void retires it. For each open branch, and each source and model
+its old rows name, void first, then stamp: `bash scripts/cr/set-impl-family.sh --void <source> --model <id> --actor chief
+--worktree <path>`, then the stamp. A void appended after the new stamp retires the new row too. Re-apply a chief
+override with its `--actor chief` stamp before the sweep runs on that thread, or the sweep, which no longer sees the old
+chief row, replaces it with a sweep row; threads with no override take the sweep. This is a same-uid
 ceiling: the key and the ledger are readable by the account that runs the chief, so the signature stops a stray edit,
 not a hostile one.
 

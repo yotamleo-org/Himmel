@@ -1073,11 +1073,14 @@ hasnt "D1: a settled thread prints none" "unstamped ts" "$OUT"
 check "D1: the sweep wrote no ledger row" "$d1_before" "$(cksum < "$d1_ledger")"
 check "D1: the thread list is read without --no-procs" 0 "$(grep -c -e '--no-procs' "$STUB/t3-list-calls")"
 d1_stamp ta "$D1/wt-a"
-OUT=$(HOME="$D1/home" sweep_env 2>/dev/null)
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: a fully stamped fleet exits 0" 0 "$RC"
 hasnt "D1: a fully stamped fleet prints no unstamped line" "DUTY unstamped" "$OUT"
 git -C "$D1/repo" worktree add -q --detach "$D1/wt-c"
+check "D1: the detached worktree was created" 0 "$?"
 printf '{"threads":[{"threadId":"tc","state":"waiting","worktreePath":"%s"},{"threadId":"td","state":"waiting","worktreePath":"%s"},{"threadId":"te","state":"waiting","worktreePath":"%s"}],"owned":[]}\n' "$D1/wt-c" "$D1/repo" "$D1/gone" > "$STUB/t3-list.out"
-OUT=$(HOME="$D1/home" sweep_env 2>/dev/null)
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: the excluded worktrees exit 0" 0 "$RC"
 hasnt "D1: a detached, default-branch or missing worktree cannot be stamped and prints no unstamped line" "DUTY unstamped" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"

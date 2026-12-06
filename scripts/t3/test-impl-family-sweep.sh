@@ -75,7 +75,7 @@ check "T5 repo A's same-named branch holds only its own row" "$(rows "$T/repoA" 
 check "T5 repo B's same-named branch holds only its own row" "$(rows "$T/repoB" | grep -F feat/same)" "feat/same google gemini-4-neon sweep t3:t5b"
 
 thread t6a claude-opus-5-5 "$T/repoA"; publish; sweep
-check "T6 a default-branch worktree appends nothing" "$(rows "$T/repoA" | grep -cF ' main ')" "0"
+check "T6 a default-branch worktree appends nothing" "$(rows "$T/repoA" | grep -c '^main ')" "0"
 check "T6 ... and prints nothing" "$OUT" ""
 thread t6b claude-opus-5-5 "$T/wtAgone"; publish
 rm -rf "$T/wtAgone"

@@ -630,7 +630,7 @@ if [ -n "$dispo" ]; then
     fi
 fi
 
-unst_json=$(timeout -k 2 60 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || unst_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+unst_json=$(timeout -k 2 15 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || unst_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
 unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
 while IFS=$'\t' read -r unst_id unst_wt; do
     [ -n "$unst_id" ] || continue
