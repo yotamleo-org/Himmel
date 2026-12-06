@@ -109,6 +109,8 @@
 #   3  refused: run from a chief-spawned worker (a judge included:
 #      "the judge is a worker") - a worker never writes its own GO
 #   3  refused: run from a chief relay - only the chief writes a GO
+#   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
+#      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
 #   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
 #   5  refused: --trust-reviewed <qid> has no GO verdict for <head>
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
@@ -360,6 +362,8 @@ case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | t
         echo "go: refusing - this is a chief relay (HIMMEL_CONSOLE_RELAY is set); only the chief writes a GO. Escalate the READY to your chief." >&2
         exit 3 ;;
 esac
+
+bash "$HERE/reply-readback.sh" gate || exit 3
 
 _go_quota_report() {
     local tok="" bucket="" why=""

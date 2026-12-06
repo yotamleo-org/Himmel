@@ -61,14 +61,7 @@ Do NOT use this as an always-on rule.
   `user_env`-resolved value. Repoint every consumer at once by
   editing that one JSON field, not by hardcoding a username elsewhere.
 
-## VM registry
-
-Defined in `scripts/lib/vms.json`. Known VMs:
-
-| VM name | OS | SSH port |
-|---|---|---|
-| `ubuntu_new` | Ubuntu | 2222 |
-| `win11_base_himmel` | Windows 11 | 2223 |
+## VM registry — `scripts/lib/vms.json` holds each VM's name, OS and SSH port.
 
 ## CLI — `vmsdk.py`
 
@@ -195,20 +188,7 @@ merge. Run manually on demand to dogfood the `/luna-upgrade` skill end-to-end.
 The `drive_claude` primitive keeps the invocation non-headless and billing-safe
 (root `CLAUDE.md`, Claude invocation billing).
 
-## Central SDK primitives
-
-Three reusable methods on the `VM` class in `scripts/lib/vmsdk.py` that
-the e2e harness uses internally:
-
-- **`sync_repo(local_root, dest)`** — stage a local checkout onto the guest
-  via a tar-over-ssh pipe (key auth, Git Bash on Windows); used to push the
-  current worktree to the VM for testing.
-- **`install_plugin(marketplace_dir, plugin)`** — register a marketplace and
-  install one plugin on the guest via `claude plugin install`; verifies
-  presence after install.
-- **`drive_claude(prompt, cwd)`** — drive an interactive `claude "<prompt>"`
-  session on the guest (positional prompt, not `-p`/`--print`, so it is
-  non-headless and billing-safe); returns `(rc, output)`.
+## Central SDK primitives — `sync_repo`, `install_plugin` and `drive_claude` on the `VM` class in `scripts/lib/vmsdk.py`, which the e2e harness uses; their docstrings state each step. `drive_claude` runs a positional-prompt (non-headless, billing-safe) session, never `-p`/`--print`.
   **Permissions policy:** the drive runs with
   `--dangerously-skip-permissions` *on purpose* — a VM is throwaway, isolated,
   and holds no operator data, and the non-interactive drive (`< /dev/null`) has

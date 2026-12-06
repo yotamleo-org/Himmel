@@ -20,6 +20,18 @@ check "a yes with a question mark is mixed" 0 "$(classify_rc 'yes?')"
 check "a yes with 'but' is mixed" 0 "$(classify_rc 'Yes, but only for High bugs')"
 check "a no that argues for it is mixed" 0 "$(classify_rc "no, we said ship it instead")"
 check "a yes with a contraction is mixed" 0 "$(classify_rc "yeah don't extend it")"
+check "2026-11-30 GX audit: 'Yes because ...' is mixed" 0 \
+    "$(classify_rc "Yes because it's effectively blocked the cost without nudge")"
+check "2026-11-30 GX audit: 'yes and <new request>' is mixed" 0 "$(classify_rc 'yes and explain more')"
+check "2026-11-30 GX audit: a number-led reply with a 'but' item is mixed" 0 \
+    "$(classify_rc "1 yes but didn't got the card 2. yes it was fine")"
+check "2026-11-30 GX audit: '2. yes 3. yes and explain more 4 yes?' is mixed" 0 \
+    "$(classify_rc '2. yes 3. yes and explain more 4 yes?')"
+check "a mixed item that is not first still marks the numbered reply" 0 "$(classify_rc '1 yes 2 yes but later')"
+check "a qualified yes above a numbered list is mixed (the preamble is not dropped)" 0 \
+    "$(classify_rc "$(printf 'Yes, but only for High bugs\n1. yes\n2. yes')")"
+check "control: '2. yes 3. yes 4 yes' is not mixed" 1 "$(classify_rc '2. yes 3. yes 4 yes')"
+check "control: a lone numbered '1 recommended' is not mixed" 1 "$(classify_rc '1 recommended')"
 check "control: 'yes' is not mixed" 1 "$(classify_rc 'yes')"
 check "control: 'yes merge it' is not mixed" 1 "$(classify_rc 'yes merge it')"
 check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"

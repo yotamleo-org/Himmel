@@ -527,6 +527,11 @@ clears. ciq=unknown = the probe failed, timed out or is missing; it neither
 sets nor clears the saturation state ($TICK_STATE_DIR/tick-ciq-last, default
 ~/.himmel/state). Not part of chief-wait's wake key.
 
+budget-watch=<n> follows cired= and is the count of open issues labelled budget-watch (the nightly doc-budget
+watch opens one while a budget row is over its limit). Absent at 0; unknown = the read failed or returned a
+non-count. It costs one more GraphQL-bucket gh call per tick (through the read router, bounded like cired=).
+--verbose prints budget-watch issues: <n|unknown> always. Advisory: not in chief-wait's wake key.
+
 ciguard=ok|OVER:<metric>[,<metric>]|unknown is the last ci-guardrail.sh read
 (TICK_CIGUARD_PROBE seam), shown always, from a cache a detached refresh fills,
 at most once per TICK_CIGUARD_MIN_SECS (default 600), bound
@@ -4007,7 +4012,7 @@ owed_spool_bad=""
 owed_stale_secs="${OWED_STALE_SECS:-14400}"
 case "$owed_stale_secs" in ''|*[!0-9]*) owed_stale_secs=14400 ;; esac
 owed_stale_secs=$((10#$owed_stale_secs))
-owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+owed_state=$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; ts_state_dir)
 owed_spool="$owed_state/owe-spool.jsonl"
 
 if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$owed_spool" ] || [[ "${pd_summary:-}" == *'# readiness-clock '* ]]; }; then
@@ -4016,8 +4021,8 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
     owed_chief=${console_doc##*/}
     owed_chief=${owed_chief%.md}
     if owed_events=$(printf '%s\n' "${pd_summary:-}" | sed -n 's/^# readiness-clock //p' | jq -s . | \
-        python3 -I "$HERE/owed-events.py" --bucket "${console_doc%/*}" --now "$tick_now" --stale-seconds "$owed_stale_secs" \
-            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root"); then
+        PROOF_WAKE_BUDGET="${TICK_PROOF_WAKE_BUDGET:-40}" python3 -I "$HERE/owed-events.py" --bucket "${console_doc%/*}" --now "$tick_now" --stale-seconds "$owed_stale_secs" \
+            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root" --repo "$pr_repo"); then
         owed_spool_bad=$(printf '%s' "$owed_events" | jq -r '.spool_bad | map(tostring) | join(",")')
         owed_summary=$(printf '%s' "$owed_events" | jq -r '.summary')
         owed_stale_n=$(printf '%s' "$owed_events" | jq '.stale_ids | length')
@@ -4033,6 +4038,17 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
         owed_summary='?'
         owed_event_actions='ACTION owed-events=unknown: reconcile unreadable owed/readiness inputs'
     fi
+fi
+
+proof_escaped="" proof_unwoken="" proof_dated=""
+if [ -n "$console_doc" ] && [ -s "${console_doc%/*}/owed.jsonl" ]; then
+    tick_now_s
+    proof_escaped=$(python3 -I "$HERE/proof_wake.py" escaped --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_escaped='?'  # swallow-ok: an unreadable ledger shows as ?, never as an all-clear
+    proof_unwoken=$(python3 -I "$HERE/proof_wake.py" unwoken --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_unwoken='?'  # swallow-ok: as above
+    proof_dated=$(python3 -I "$HERE/proof_wake.py" dated --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_dated='?'  # swallow-ok: as above
+    [ "$proof_escaped" != 0 ] || proof_escaped=""
+    [ "$proof_unwoken" != 0 ] || proof_unwoken=""
+    [ "$proof_dated" != 0/0 ] || proof_dated=""
 fi
 
 handoff_bytes=0
@@ -4962,6 +4978,11 @@ tick_deadline_off
 cired_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label ci-red --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || cired_out=""  # swallow-ok: a failed read leaves cired=unknown
 case "$cired_out" in ''|*[!0-9]*) ;; 1000) cired_summary='1000+' ;; *) cired_summary="$cired_out" ;; esac
 
+budget_watch_summary=unknown
+tick_deadline_off
+budget_watch_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label budget-watch --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || budget_watch_out=""  # swallow-ok: a failed read leaves budget-watch=unknown
+case "$budget_watch_out" in ''|*[!0-9]*) ;; *) budget_watch_summary="$budget_watch_out" ;; esac
+
 redmain_lines=""
 redmain_probe="${TICK_REDMAIN_PROBE:-$HERE/red-main-postmortem.sh}"
 if [ "$tick_fast" != 1 ] && [ -f "$redmain_probe" ]; then
@@ -5059,6 +5080,7 @@ if [ "$verbose" -eq 1 ]; then
     printf 'suite locks: %s\n' "$suites"
     printf 'open PRs: %s\n' "$prs"
     printf 'ci-red issues: %s\n' "$cired_summary"
+    printf 'budget-watch issues: %s\n' "$budget_watch_summary"
     printf 'unowned-prs: %s\n' "$unowned_prs"
     case "$dependabot" in
         '') ;;
@@ -5136,6 +5158,9 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$repair_summary" ] || printf 'repair: %s\n' "$repair_summary"
     [ -z "$dbot_summary" ] || printf 'dependabot autoland: %s\n' "$dbot_summary"
     [ -z "$owed_summary" ] || printf 'owed: %s\n' "$owed_summary"
+    [ -z "$proof_escaped" ] || printf 'proof-escaped: %s\n' "$proof_escaped"
+    [ -z "$proof_unwoken" ] || printf 'proof-unwoken: %s\n' "$proof_unwoken"
+    [ -z "$proof_dated" ] || printf 'proof-dated: %s\n' "$proof_dated"
     printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
     [ -z "$flakes_tail" ] || printf 'suite flakes: %s\n' "${flakes_tail# flakes=}"
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
@@ -5179,7 +5204,7 @@ else
             ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
             versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
-            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip) return ;;
+            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip|budget-watch=0) return ;;
         esac
         printf ' %s=%s' "$1" "$2"
     }
@@ -5249,6 +5274,9 @@ else
     compact_field close-cand "$close_cand"
     compact_field supply "$supply"
     compact_field owed "$owed_summary"
+    compact_field proof-escaped "$proof_escaped"
+    compact_field proof-unwoken "$proof_unwoken"
+    compact_field proof-dated "$proof_dated"
     compact_field chains "$chains_summary"
     compact_field residual-unversioned "$residual_unversioned"
     compact_field denials "$denials_summary"
@@ -5258,6 +5286,7 @@ else
     compact_field ciguard-age "$ciguard_age"
     compact_field deadline-over "$deadline_over"
     compact_field cired "$cired_summary"
+    compact_field budget-watch "$budget_watch_summary"
     compact_field plan-index "$plan_index_summary"
     compact_field or "$openrouter"
     compact_field fails "$fails_summary"

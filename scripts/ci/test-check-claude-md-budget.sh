@@ -37,7 +37,8 @@ echo "== Case B: over budget (ours) is refused =="
 { awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n\n" }'; printf '%s' "$section"; } > "$tmp/over.md"
 out_b=$(bash "$GUARD" "$tmp/over.md" 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then pass "over.md -> exit 1"; else fail "over.md -> expected 1 got $rc"; fi
-if grep -q 'over the 6144 B always-on budget' <<< "$out_b" && grep -q 'graphify.*section is excluded' <<< "$out_b"; then
+row_limit=$(awk -F'\t' '$1 == "claude-md.himmel-bytes" { print $2 }' "$REPO_ROOT/limits/soft.tsv" 2>/dev/null)
+if [ -n "$row_limit" ] && grep -q "over the ${row_limit} B always-on budget" <<< "$out_b" && grep -q 'claude-md.himmel-bytes' <<< "$out_b" && grep -q 'graphify.*section is excluded' <<< "$out_b"; then
     pass "over.md -> message names the budget and the exclusion"
 else
     fail "over.md -> message wrong: $out_b"
@@ -218,6 +219,80 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
 else
     echo "  SKIP  no uv-managed graphifyy venv — real-installer idempotence not exercised here"
 fi
+
+cm_file() { { awk -v n="$2" 'BEGIN { for (i = 0; i < n - 1; i++) printf "x"; printf "\n" }'; printf '%s' "$section"; } > "$1"; }
+soft_tree() {
+    mkdir -p "$1/scripts/ci" "$1/limits"
+    cp "$GUARD" "$1/scripts/ci/check-claude-md-budget.sh"
+    printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t%s\tbytes\tclaude-md:himmel\tTest row.\n' "$2" > "$1/limits/soft.tsv"
+}
+tree_guard() { local t="$1"; shift; env -u CLAUDE_MD_MAX_BYTES bash "$t/scripts/ci/check-claude-md-budget.sh" "$@" 2>&1; }
+gate_tree() {
+    soft_tree "$1" "$2"
+    mkdir -p "$1/scripts/guardrails"
+    cp "$REPO_ROOT/scripts/guardrails/lib.sh" "$1/scripts/guardrails/lib.sh"
+    git init -q "$1"
+    : > "$1/.himmel-dev"
+}
+
+echo "== Case J: the limit comes from limits/soft.tsv =="
+cm_file "$tmp/two-hundred.md" 200
+soft_tree "$tmp/j100" 100; out_j=$(tree_guard "$tmp/j100" "$tmp/two-hundred.md"); rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'over the 100 B always-on budget' <<< "$out_j"; then pass "row at 100 refuses a 200-byte file"; else fail "row at 100 -> rc=$rc $out_j"; fi
+soft_tree "$tmp/j300" 300; tree_guard "$tmp/j300" "$tmp/two-hundred.md" >/dev/null; rc=$?
+if [ "$rc" -eq 0 ]; then pass "row at 300 passes it, CLAUDE_MD_MAX_BYTES unset"; else fail "row at 300 -> rc=$rc"; fi
+
+echo "== Case J2: CLAUDE_MD_MAX_BYTES still wins =="
+CLAUDE_MD_MAX_BYTES=50 bash "$tmp/j300/scripts/ci/check-claude-md-budget.sh" "$tmp/two-hundred.md" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 1 ]; then pass "env 50 over a row at 300 -> refused"; else fail "env-wins -> rc=$rc"; fi
+
+echo "== Case J3: a missing file or row fails closed =="
+mkdir -p "$tmp/nosoft/scripts/ci"; cp "$GUARD" "$tmp/nosoft/scripts/ci/check-claude-md-budget.sh"
+tree_guard "$tmp/nosoft" "$tmp/under.md" >/dev/null; rc=$?
+if [ "$rc" -eq 2 ]; then pass "no limits/soft.tsv -> exit 2"; else fail "missing-soft-file -> rc=$rc"; fi
+soft_tree "$tmp/norow" 300; printf '# id\tlimit\tunit\tmeasure\treason\nother.row\t5\tbytes\tclaude-md:himmel\tTest row.\n' > "$tmp/norow/limits/soft.tsv"
+tree_guard "$tmp/norow" "$tmp/under.md" >/dev/null; rc=$?
+if [ "$rc" -eq 2 ]; then pass "no claude-md.himmel-bytes row -> exit 2"; else fail "missing-row -> rc=$rc"; fi
+
+echo "== Case K: gate mode reads the index, and only for a staged CLAUDE.md =="
+gate_tree "$tmp/kidx" 300
+cm_file "$tmp/kidx/CLAUDE.md" 200
+git -C "$tmp/kidx" add limits/soft.tsv CLAUDE.md
+printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t100\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx/limits/soft.tsv"
+(cd "$tmp/kidx" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "staged row 300 wins over a working copy at 100"; else fail "gate-reads-index -> rc=$rc"; fi
+gate_tree "$tmp/kidx2" 150
+cm_file "$tmp/kidx2/CLAUDE.md" 200
+git -C "$tmp/kidx2" add limits/soft.tsv CLAUDE.md
+printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t300\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx2/limits/soft.tsv"
+(cd "$tmp/kidx2" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 1 ]; then pass "staged row 150 refuses a 200-byte CLAUDE.md though the working copy says 300"; else fail "gate-reads-index (refusal) -> rc=$rc"; fi
+gate_tree "$tmp/kunrel" 300
+rm -rf "$tmp/kunrel/limits"
+printf 'hello\n' > "$tmp/kunrel/README.md"; git -C "$tmp/kunrel" add README.md
+(cd "$tmp/kunrel" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "CLAUDE.md not staged, no limits/ -> exit 0, nothing read"; else fail "unrelated-no-read -> rc=$rc"; fi
+
+echo "== Case L: --count prints the himmel bytes and reads no limit =="
+printf 'abc\n## graphify\nzzz\n## Next\nq\n' > "$tmp/count.md"
+out_l=$(tree_guard "$tmp/nosoft" --count "$tmp/count.md"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out_l" = "14" ]; then pass "--count -> 14, exit 0, no soft file needed"; else fail "count-mode -> rc=$rc out=$out_l"; fi
+
+echo "== Case M: the over message names the row on its own line =="
+if grep -qE '^.*limits/soft\.tsv.*claude-md\.himmel-bytes|^.*claude-md\.himmel-bytes.*limits/soft\.tsv' <<< "$out_j" \
+    && grep -q 'is 200 B of himmel content' <<< "$out_j" && grep -q 'over the 100 B always-on budget' <<< "$out_j"; then
+    pass "recipe line plus the two parsed phrases"
+else
+    fail "recipe-line -> $out_j"
+fi
+
+echo "== Case N: a retired row skips the byte count only =="
+soft_tree "$tmp/nret" 300; printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t-\tbytes\tclaude-md:himmel\tRetired.\n' > "$tmp/nret/limits/soft.tsv"
+tree_guard "$tmp/nret" "$tmp/over.md" >/dev/null; rc=$?
+if [ "$rc" -eq 0 ]; then pass "retired row, oversized file with one graphify section -> exit 0"; else fail "retired-row-skips-bytes -> rc=$rc"; fi
+{ awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n" }'; } > "$tmp/nograph.md"
+tree_guard "$tmp/nret" "$tmp/nograph.md" >/dev/null; rc=$?
+if [ "$rc" -eq 1 ]; then pass "retired row, no graphify section -> exit 1"; else fail "retired row, no section -> rc=$rc"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; else echo "$failures FAILURE(S)"; fi

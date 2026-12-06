@@ -299,11 +299,60 @@ export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: C
   await say(`✅ approved PR ${route.pr} at ${sha.slice(0, 7)} (review stage); the review may now run at this exact head.`);
 }
 
+const T3_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const T3_CHIEF_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const T3_SEND_SH = join(import.meta.dir, "../t3/t3-send.sh");
+const T3_SEND_KILL_MS = 60_000;
+export type T3Send = (threadId: string, text: string) => Promise<{ ok: boolean; detail: string }>;
+
+function t3ChiefPath(root: string, name: string): string | null {
+  return T3_CHIEF_NAME.test(name) && !name.includes("..") && consoleInboxPath(root, name) ? join(root, "consoles", `${name}.t3.json`) : null;
+}
+
+export async function readT3Chief(root: string, name: string): Promise<string | null> {
+  const file = t3ChiefPath(root, name);
+  if (!file) return null;
+  try {
+    const { thread } = JSON.parse(await readFile(file, "utf8"));
+    return typeof thread === "string" && T3_THREAD_ID.test(thread) ? thread : null;
+  } catch { return null; }
+}
+
+export async function registerT3Chief(root: string, name: string, thread: string): Promise<void> {
+  const file = t3ChiefPath(root, name);
+  if (!file) throw new Error(`not a chief name: ${name}`);
+  if (!T3_THREAD_ID.test(thread)) throw new Error(`not a T3 thread id: ${thread}`);
+  await mkdir(dirname(file), { recursive: true });
+  await atomicWrite(file, JSON.stringify({ thread }));
+}
+
+export async function unregisterT3Chief(root: string, name: string): Promise<void> {
+  const file = t3ChiefPath(root, name);
+  if (!file) throw new Error(`not a chief name: ${name}`);
+  await rm(file, { force: true });
+}
+
+export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SEND_KILL_MS): ReturnType<T3Send> => {
+  if (!T3_THREAD_ID.test(threadId)) return { ok: false, detail: "not a T3 thread id" };
+  try {
+    const p = Bun.spawn([BASH_BIN, T3_SEND_SH, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>(done => { timer = setTimeout(() => { killTree(p.pid, (s: string) => p.kill(s as any)); done(null); }, killMs); });
+    const out = await Promise.race([Promise.all([new Response(p.stderr).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer));
+    if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
+    const [err, code] = out;
+    if (code === 0) return { ok: true, detail: "" };
+    const shown = err.split("\n").map(l => l.trim()).filter(Boolean).join(" | ").slice(0, 300) || `t3-send exited ${code}`;
+    return { ok: false, detail: /WRITE_STATE: unknown/.test(err) && !shown.includes("WRITE_STATE: unknown") ? `${shown} | WRITE_STATE: unknown` : shown };
+  } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
+};
+
 export async function routeToConsole(
   root: string,
   msg: { from: number; chat_id: number; reply_to_message_id?: number; reply_to_text?: string },
   route: ConsoleRoute,
   reply: ConsoleReplyFn,
+  t3Send: T3Send = spawnT3Send,
 ): Promise<void> {
   const say = async (text: string, name?: string) => {
     try { await reply(msg.chat_id, text, name); }
@@ -318,6 +367,16 @@ export async function routeToConsole(
   let text = route.text;
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
+  const t3Thread = !named && name ? await readT3Chief(root, name) : null;
+  if (t3Thread) {
+    const t3Tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (msg.reply_to_text ? ` quote=${JSON.stringify(foldLine(msg.reply_to_text).replace(/\]/g, ")"))}` : "");
+    const bound = await bindAsk(root, msg, [name]);
+    const sent = await t3Send(t3Thread, `[telegram from=${msg.from} chat=${msg.chat_id}${t3Tag}${bound.tag}] ${foldLine(text)}`);
+    if (!sent.ok) { await say(`⚠️ T3 chief "${name}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`); return; }
+    try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
+    await say(`→ T3 chief ${name}`, name);
+    return;
+  }
   if (!named) {
     if (route.thread) { await say(`⚠️ no chief "${name}" has an armed inbox — nothing was sent.`); return; }
     const live = await armedConsoles(root);
@@ -2743,6 +2802,14 @@ async function checkReadPage(abs: string): Promise<{ signed: Awaited<ReturnType<
   catch { return { signed: null, draft: await isSpecOrPlanPage(abs) }; }
 }
 
+const READBACK_GATE = join(import.meta.dir, "../handover/chief-kit/reply-readback.sh");
+
+export async function readbackGate(): Promise<void> {
+  const p = Bun.spawn([BASH_BIN, READBACK_GATE, "gate"], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  const err = (await new Response(p.stderr).text()).trim();
+  if (await p.exited !== 0) throw new Error(`the read-back gate refused signing${err ? `: ${err}` : ""}`);
+}
+
 export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {
   return (await queueFileRouted(root, chat, path, caption, byRequest, sign, kind)).path;
 }
@@ -3298,8 +3365,15 @@ if (import.meta.main) {
     await registerConsole(args[0], args[1], args[2]);
   } else if (verb === "announce" && args.length === 1) {
     await announceConsole(args[0]);
+  } else if (verb === "t3-register" && args.length === 2) {
+    try { await registerT3Chief(defaultRoot(), args[0], args[1]); console.log(`registered T3 chief ${args[0]}`); }
+    catch (e) { console.error(`[chief-route] ${e instanceof Error ? e.message : e}`); process.exit(1); }
+  } else if (verb === "t3-unregister" && args.length === 1) {
+    try { await unregisterT3Chief(defaultRoot(), args[0]); console.log(`unregistered T3 chief ${args[0]}`); }
+    catch (e) { console.error(`[chief-route] ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
     try {
+      if (sign) await readbackGate();
       const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign, sendKind);
       console.log(`queued ${queued.path}`);
       if (queued.group) console.log(`sent to the ${queued.group} group`);
@@ -3383,7 +3457,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox> | t3-register <name> <T3 threadId> | t3-unregister <name>");
       process.exit(1);
     }
   }

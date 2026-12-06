@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
 import { readChainLogs } from "../eval/worker-digest/chain-incidents.mjs";
 import { rtkHistory } from "./rtk-history";
-export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null } = {}) =>
-  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null) });
+export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot, t3 }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null; t3?: unknown[] | null } = {}) =>
+  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null), t3 });
 // @ts-ignore plain ES module, no types
 import { projectModeTracker, projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 

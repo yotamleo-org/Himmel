@@ -3,9 +3,8 @@
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5.5 launch on a profile with sonnetAutocompact, today worker-impl and
-# worker-eval, pins 850000 instead, and a native-lane Opus 5 launch on a profile
-# with opusAutocompact, today every worker-* profile, pins 850000) - the window
+# Sonnet 5.5 or Opus 5 launch on a profile with sonnetAutocompact or
+# opusAutocompact pins that profile's own ceiling instead) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
 # need.
@@ -198,11 +197,9 @@
 # worker-docs exist to carry a different context setting, not a different roster
 # (the one difference: worker-docs keeps lean-skills on the native lane, where the
 # others drop it): a profile's sonnetAutocompact / sonnetContextGuard apply to the
-# native lane on a claude-sonnet-5 model only (worker-impl 850000 + compaction,
-# worker-eval 850000 + compaction, worker-docs 200000). A profile's opusAutocompact /
-# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only
-# (every worker-* profile 850000 + compaction). See the _comment
-# in plugin-profiles.json.
+# native lane on a claude-sonnet-5 model only. A profile's opusAutocompact /
+# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only.
+# See the _comment in plugin-profiles.json.
 # --profile composes with --lane claudex: the shim prepends
 # profile flags, then execs scripts/claude-codex via WORKER_SESSION_CLAUDE_BIN. The
 # backend and its guarded argument screen remain in the launch path.
@@ -1358,6 +1355,8 @@ CONTEXT_SOURCE="operator-ruling"
 SONNET_CEILING=0
 SONNET_SHARE=""
 OPUS_CEILING=0
+_sonnet_field=0
+_opus_field=0
 OPUS_SHARE=""
 GUARD_FROM_PROFILE=0
 if [ -n "$PROFILE" ]; then
@@ -1378,7 +1377,7 @@ if [ -n "$PROFILE" ]; then
         case "$MODEL" in
             claude-sonnet-5*)
                 if _sonnet_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"; _sonnet_field=1
                     [ "$_sonnet_ceiling" = "200000" ] || SONNET_CEILING=1
                     SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1389,7 +1388,7 @@ if [ -n "$PROFILE" ]; then
             claude-opus-5*)
                 if [ -z "${WORKER_SESSION_AUTOCOMPACT_AB:-}" ] \
                     && _opus_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"; _opus_field=1
                     [ "$_opus_ceiling" = "200000" ] || OPUS_CEILING=1
                     OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1398,6 +1397,18 @@ if [ -n "$PROFILE" ]; then
                     fi
                 fi ;;
         esac
+    fi
+    if [ "$_sonnet_field" = "1" ] || [ "$_opus_field" = "1" ]; then
+        if [ -r "$HERE/../../lanes/lib/context-defaults.sh" ] && . "$HERE/../../lanes/lib/context-defaults.sh" && ! context_defaults_enabled; then
+            if [ "$_sonnet_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; SONNET_CEILING=1
+                SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+            if [ "$_opus_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; OPUS_CEILING=1
+                OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+        fi
     fi
 fi
 export HEADED_ARM_CONTEXT_PROFILE="$PROFILE"

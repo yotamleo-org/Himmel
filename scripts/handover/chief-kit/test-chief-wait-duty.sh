@@ -55,7 +55,7 @@ printf 'TICK 03:00 hb=1m workers=N1:FREE livestate=ok procs=2 models=x ceiling=o
 unset CHIEF_WAIT_DUTY_TIMEOUT CHIEF_WAIT_DUTY_AUTORUN CHIEF_DUTY_AUTORUN CHIEF_WAIT_STREAM_SERVICE WORKERS_FROM HOUSEKEEPING_DIGEST_SECS
 export WORK STUB CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" CHIEF_WAIT_BUDGET="$STUB/budget-off.sh"
 export WAIT_SWEEP_CMD="$STUB/off.sh" WAIT_FOCUS_CMD="$STUB/off.sh" CHIEF_WAIT_DISPATCH="$STUB/off.sh"
-export CHIEF_WAIT_DUTY_CMD="$STUB/sweep.sh"
+export CHIEF_WAIT_DUTY_CMD="$STUB/sweep.sh" CHIEF_WAIT_PROOF_LAUNCH_CMD=""
 export CHIEF_WAIT_INTERVAL=2 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 
@@ -1239,6 +1239,69 @@ PY
     arm_ms="$(grep -o 'timeout: [0-9]*' "$HERE/../../../docs/handover/chief-sections/waiter.md" | head -n 1 | sed 's/timeout: //')"
     check 'RD9 the arm length has one value: the default is the stream supervisor arm' "$arm_py" "$arm_default"
     check 'RD9 the arm length has one value: the default is the waiter.md timeout' "$arm_ms" "$((${arm_default:-0} * 1000))"
+fi
+
+cat > "$STUB/pl.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WORK/pl-args"
+[ ! -e /proc/self/fd/9 ] || : > "$WORK/pl-fd9"
+printf '%s\n' "$$" > "$WORK/pl-pid"
+: > "$WORK/pl-ready"
+i=0; while [ ! -e "$WORK/pl-release" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+EOF
+PW="DUTY proof-wake $KP-9101 o4 :: woken proof rows, launched by proof-launch.sh :: next: x"
+pl_reset() { reset "$1"; : > "$WORK/pl-release"; sleep 0.3; rm -f "$WORK/pl-args" "$WORK/pl-fd9" "$WORK/pl-pid" "$WORK/pl-ready" "$WORK/pl-release"; }
+pl_calls() { local i=0; while [ "$i" -lt 100 ] && [ ! -e "$WORK/pl-ready" ]; do sleep 0.1; i=$((i + 1)); done; [ -e "$WORK/pl-ready" ] && wc -l < "$WORK/pl-args" | tr -d ' ' || echo 0; }
+
+if want PL1; then
+    pl_reset PL1; lists "$PW"
+    CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" after_sweep 1 'proof-wake line'
+    check '11532-waiter-starts-launcher-detached: one start' 1 "$(pl_calls)"
+    contains '11532-waiter-starts-launcher-detached: the bucket, doc and manifest are passed' "$(cat "$WORK/pl-args")" "--bucket $WORK --doc $chief --workers-from $manifest"
+    pid="$(cat "$WORK/pl-pid" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) fail '11532-waiter-starts-launcher-detached: the launcher published no pid' ;; *) pass '11532-waiter-starts-launcher-detached: the launcher published its pid' ;; esac
+    check '11532-waiter-starts-launcher-detached: the waiter exited while the launcher still runs' yes "$(kill -0 "${pid:-0}" 2>/dev/null && echo yes || echo no)"
+    check '11532-waiter-starts-launcher-detached: the launcher holds no lock fd 9' no "$([ -e "$WORK/pl-fd9" ] && echo yes || echo no)"
+    : > "$WORK/pl-release"
+fi
+
+if want PL4; then
+    pl_reset PL4; lists "$PW
+$C" "$PW
+$C"
+    CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" woke 2 enter
+    contains '11532-proof-wake-no-duty-wake: the control duty line wakes on the second sweep' "$OUT" "$NEW_C"
+    lacks '11532-proof-wake-no-duty-wake: the proof-wake line seen on both sweeps does not wake' "$OUT" 'proof-wake:'
+    contains '11532-proof-wake-no-duty-wake: the line is carried for the chief to read' "$OUT" "$PW"
+fi
+
+if want PL2; then
+    pl_reset PL2; lists ""
+    touch "$inbox.wait.proof-launch"
+    CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" after_sweep 1 'a stamp under 30 min'
+    sleep 1
+    check '11532-waiter-30-min-start: no start inside 30 minutes without a proof-wake line' 0 "$(count pl-args)"
+    pl_reset PL2b; lists ""
+    touch -d '31 minutes ago' "$inbox.wait.proof-launch"
+    CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" after_sweep 1 'a stamp over 30 min'
+    check '11532-waiter-30-min-start: a start once 30 minutes have passed' 1 "$(pl_calls)"
+fi
+
+if want PL3; then
+    pl_reset PL3; lists "$PW"
+    CHIEF_WAIT_PROOF_LAUNCH=0 CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" after_sweep 1 'launch off'
+    sleep 1
+    check '11532-waiter-launch-off: CHIEF_WAIT_PROOF_LAUNCH=0 starts nothing' 0 "$(count pl-args)"
+fi
+
+if want PL5; then
+    pl_reset PL5; lists "$PW"
+    pl_saved="$CHIEF_WAIT_PROOF_LAUNCH_CMD"; unset CHIEF_WAIT_PROOF_LAUNCH_CMD
+    after_sweep 1 'a stubbed tick and no launcher override'
+    export CHIEF_WAIT_PROOF_LAUNCH_CMD="$pl_saved"
+    sleep 1
+    check '11532-waiter-stub-tick-no-launcher: a stubbed CHIEF_WAIT_TICK starts no launcher' no "$([ -e "$inbox.wait.proof-launch" ] && echo yes || echo no)"
+    check '11532-waiter-stub-tick-no-launcher: no proof-launch.sh process was left behind' 0 "$(pgrep -fc "proof-launch.sh --bucket $WORK" || true)"
 fi
 
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi

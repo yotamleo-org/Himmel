@@ -564,6 +564,16 @@ contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$S
 contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" ' cired=unknown '
 contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
 not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
+bw_tick() { STUB_BUDGET_WATCH_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
+contains 'budget-watch= prints the open budget-watch issue count' "$(bw_tick 1)" ' budget-watch=1 '
+bw_zero="$(bw_tick 0)"
+contains 'a zero budget-watch count still prints a TICK line' "$bw_zero" 'TICK '
+not_contains 'budget-watch= is absent at zero' "$bw_zero" ' budget-watch='
+contains 'a failed budget-watch read prints budget-watch=unknown' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" 2>/dev/null)" ' budget-watch=unknown '
+contains 'a non-count budget-watch read prints budget-watch=unknown' "$(bw_tick 'oops')" ' budget-watch=unknown '
+not_contains "budget-watch= is not in chief-wait's wake key" "$cw_keys" ' budget-watch'
+contains 'verbose prints budget-watch issues: 0 at zero' "$(bw_tick 0 --verbose)" 'budget-watch issues: 0'
+contains 'verbose prints budget-watch issues: unknown on a failed read' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" --verbose 2>/dev/null)" 'budget-watch issues: unknown'
 
 mkdir -p "$W/repo/.github/workflows"
 printf '%s\n' 'jobs:' '  shell:' '    timeout-minutes: 120' '  summary:' '    timeout-minutes: 10' > "$W/repo/.github/workflows/macos-cadence.yml"

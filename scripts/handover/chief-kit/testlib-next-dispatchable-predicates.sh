@@ -2446,9 +2446,9 @@ printf 'v1.0.1\tfalse\t\n' > "$PD/m/HIMMEL.versions.tsv"
 )
 printf '# chief\n\n## Live state\n\npool-disposition: %s question decision 977\n' "$KP-9702" > "$PDB/chief.md"
 mkfleet "$PDB/fleet.json"
-bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9701" --text 'run the 11-16 replay' >/dev/null \
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9701" --text 'run the 11-16 replay' --metadata '{"due":"2026-11-16"}' >/dev/null \
     || fail "10257: could not seed the owed proof of 9701"
-bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9707" --text 'run the reader replay' >/dev/null \
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9707" --text 'run the reader replay' --metadata '{"due":"2026-11-16"}' >/dev/null \
     || fail "10257: could not seed the owed proof of 9707"
 mkdir -p "$PD/st/workers" "$PD/state"
 printf '{"ts":"t","event":"merge","key":"%s","pr":"5707","contract":"no","result":"noop"}\n' "$KP-9707" > "$PD/st/status-events.jsonl"
@@ -3105,7 +3105,7 @@ dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the 
 dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
 printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
 printf '{"schema":1,"workers":[]}\n' > "$DA/b/fleet.json"
-bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
+bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' --metadata '{"due":"2026-11-16"}' >/dev/null || fail "dn: could not seed the owed proof of 9810"
 dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
     NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
 dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }

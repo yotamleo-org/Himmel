@@ -9,14 +9,16 @@
 # Steps, in order; the first failure stops the run, names the step on stderr and
 # exits with the rc shown. A failure after pr-state proved the merge still re-renders
 # the board (its rc ignored), so a stopped wrap never leaves the board stale:
-#   1. pr-state   `gh pr view <n>` must be MERGED (rc 3 if not; rc 2 if no PR can
-#                 be found). <n> is --pr, else the newest `READY <n>` / `PR <n>`
+#   1. pr-state   the PR must be MERGED, read through close-facts.sh's pr_merged_commit (rc 3 if not or
+#                 unreadable; rc 2 if no PR can be found). <n> is --pr, else the newest `READY <n>` / `PR <n>`
 #                 in the worker doc. The sha recorded is mergeCommit.oid - never
 #                 the head a worker's own READY bullet names, which is the PR head.
 #   2. close      close-wrapped-worker.sh --fleet <manifest> <worker doc>, ALWAYS - the
 #                 manifest is never proof of a closed window. Its rc is
 #                 propagated: 1 plumbing/manifest, 3 lock held, 4 not WRAPPED,
-#                 5 session count, 6 subtree alive, 7 subagent alive. The one
+#                 5 session count, 6 subtree alive, 7 subagent alive, 11 an owed proof of the merge is not
+#                 settled (its PROOF-ESCAPED backstop could not wake it; the step line names exit 11) or the
+#                 transcript version needs a live probe (the generic message). The one
 #                 exception is a re-run: rc 5 whose message says "0 live
 #                 session(s)" (lock free and tail WRAPPED already proven) means
 #                 the window is gone, so the entry is retired with
@@ -110,10 +112,14 @@ fi
 [ -n "$PRIMARY" ] || fail primary "cannot resolve the primary checkout" 5
 if [ -n "${WM_JIRA:-}" ]; then jira=("$WM_JIRA"); else jira=(node "$PRIMARY/scripts/jira/dist/index.js"); fi
 
-view="$(cd "$PRIMARY" && GH_READ_QUIET=1 "$GH" pr view "$PR" --json state,mergeCommit 2>&1)" || fail pr-state "gh pr view $PR: $view" 3
-state="$(printf '%s' "$view" | jq -r '.state // empty' 2>/dev/null)"
-sha="$(printf '%s' "$view" | jq -r '.mergeCommit.oid // empty' 2>/dev/null)"
-{ [ "$state" = MERGED ] && [ -n "$sha" ]; } || fail pr-state "PR #$PR is '${state:-unreadable}', not MERGED" 3
+# shellcheck source=scripts/handover/chief-kit/close-facts.sh
+. "$HERE/close-facts.sh" || fail pr-state "cannot load close-facts.sh" 3
+merged="$(CLOSE_FACTS_GH="$GH" pr_merged_commit "$PRIMARY" "$PR")" || fail pr-state "cannot read PR #$PR (gh could not be read or timed out)" 3
+if [ -z "$merged" ]; then
+    state="$(cd "$PRIMARY" && GH_READ_QUIET=1 "$GH" pr view "$PR" --json state 2>/dev/null | jq -r '.state // empty' 2>/dev/null)"
+    fail pr-state "PR #$PR is '${state:-unreadable}', not MERGED" 3
+fi
+sha="${merged%% *}"
 sha8="${sha:0:8}"
 BOARD_ON_FAIL=1
 echo "wrap-merged: merged pr=$PR sha=$sha8"
@@ -133,7 +139,12 @@ if [ "$rc" -eq 5 ] && grep -Fq 'refusing - 0 live session(s)' "$errf"; then
     bash "$HERE/fleet-manifest.sh" remove "$FLEET" "$WORKER" "$label" >/dev/null \
         || fail close-wrapped-worker "window already closed but fleet-manifest.sh remove failed - run: fleet-manifest.sh remove $FLEET $label" 1
 else
+    unsettled=0
+    if [ "$rc" -eq 11 ] && grep -Fq 'owed proof state not settled' "$errf"; then unsettled=1; fi
     rm -f "$errf"
+    if [ "$unsettled" -eq 1 ]; then
+        fail close-wrapped-worker "close-wrapped-worker.sh exited 11: an owed proof of this merge is not settled and could not be woken; run it, rewake it, or rebuild it from the PR body (named above), then re-run" 11
+    fi
     [ "$rc" -eq 0 ] || fail close-wrapped-worker "close-wrapped-worker.sh exited $rc" "$rc"
 fi
 

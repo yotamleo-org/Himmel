@@ -87,6 +87,9 @@ of truth. Highlights:
   the branch (a PR-description line counts at no gate).
 - **PR mergeable + no force-push:** pre-push refuses pushes when the PR is
   CONFLICTING or when a force-push targets `main`.
+- **Session-start budgets:** `budgets` refuses a commit that grows what every session loads past its row in `limits/soft.tsv`.
+  If the growth is wanted, raise that row's limit in the same commit and write why in its reason column; the reviewer sees both.
+  `node scripts/ci/budgets.mjs measure` prints today's values; `limits/protected.tsv` lists every other limit and where it lives.
 
 ## Cross-platform conventions
 

@@ -2620,6 +2620,8 @@ gmk $KP-9813 "- the row is green" "A RED row that fails before the change."
 gmk $KP-9814 "- the row is green" "A RED row that fails before the change."
 gmk $KP-9815 "$DOD_9556" "$PROOF_9556" "Staging: none"
 gmk $KP-9816 "- the row is green" "A RED row that fails before the change."
+gmk $KP-9830 "- the row is green" "Run it on a fresh test VM."
+gmk $KP-9831 "- the row is green" "There is no VM for this; run it on the station."
 mkdir -p "$WORK/g-state" "$WORK/g-state-empty"
 for pair in 9813:7001 9815:7002 9816:7003; do
     printf '{"ts":"t","event":"merge","key":"HIMMEL-%s","pr":"%s","head":"h%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}" "${pair##*:}" >> "$WORK/g-state/status-events.jsonl"
@@ -2689,6 +2691,39 @@ pfmk g10 "w['keys']=['$KP-9815']"
 o="$(TICKET_STATUS_STATE_DIR="$WORK/g-state" GEN_BRIEFS_GH_CMD="$WORK/g-gh.sh" cgrun g10)"; rc=$?
 G10_NEEDS="$(cat "$HERE/fixtures/proof-staging-expected.txt")"
 [ "$rc" = 1 ] && has "G10 the refusal names exactly the needs next-dispatchable lists for the same inputs (shared expected list)" "$o" "needs staging before a proof leg: $KP-9815 $G10_NEEDS (operator, \"throwaway PR\"); stage each" || fail "G10 rc=$rc: $o"
+
+pfmk g11 "w['keys']=['$KP-9830']"
+o="$(cgrun g11)"; rc=$?
+[ "$rc" = 1 ] && has "11532-staged-vm-refused: a proof naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-staged-vm-refused rc=$rc: $o"
+pfmk g12 "w['keys']=['$KP-9831']"
+o="$(cgrun g12)"; rc=$?
+[ "$rc" = 0 ] && pass "11532-staged-vm-refused: no VM is no need, the brief is written" || fail "11532-staged-vm-refused negative rc=$rc: $o"
+[ -s "$(cg_brief g12)" ] && pass "11532-staged-vm-refused: and g12's brief file exists" || fail "11532-staged-vm-refused: g12 wrote no brief"
+[ ! -e "$(cg_brief g11)" ] && pass "11532-staged-vm-refused: and the refused g11 wrote no brief" || fail "11532-staged-vm-refused: g11 wrote a brief despite the refusal"
+
+pfmk g13 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'o11','text':'run the live check on the station'},{'id':'o12','text':'read the nightly log'}]"
+o="$(cgrun g13)"; rc=$?
+[ "$rc" = 0 ] && pass "11532-proof-rows-row-scoped: a VM-mentioning DoD does not refuse a runnable row" || fail "11532-proof-rows-row-scoped rc=$rc: $o"
+G13="$(cat "$(cg_brief g13)" 2>/dev/null)"
+has "11532-proof-rows-line-in-brief: the brief names the launched row ids" "$G13" "proof-rows: o11 o12"
+case "$G13" in
+    *"proof-rows: o11 o12"*"## Results"*) pass "11532-proof-rows-line-in-brief: and the line is above ## Results" ;;
+    *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
+esac
+has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
+case "$G13" in
+    *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;
+    *) pass "11532-proof-rows-contract-scoped: the whole-ticket execution scope is gone from the contract" ;;
+esac
+pfmk g14 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'o13','text':'run it on a fresh test VM'}]"
+o="$(cgrun g14)"; rc=$?
+[ "$rc" = 1 ] && has "11532-proof-rows-staged-refused: a row naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-proof-rows-staged-refused rc=$rc: $o"
+[ ! -e "$(cg_brief g14)" ] && pass "11532-proof-rows-staged-refused: and no brief is written" || fail "11532-proof-rows-staged-refused: a brief was written"
+pfmk g15 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'x1','text':'a row with a bad id'}]"
+o="$(cgrun g15)"; rc=$?
+[ "$rc" = 1 ] && has "11532-proof-rows-shape: a row id that is no o<n> is refused" "$o" "proof_rows" || fail "11532-proof-rows-shape rc=$rc: $o"
 
 test_generator_mixed_proof_staging_and_selected_text() {
     local id=test_generator_mixed_proof_staging_and_selected_text k o rc t

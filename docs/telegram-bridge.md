@@ -121,6 +121,34 @@ file, so a line is never lost across a re-start).
 - **A wrapped chief leaves its file behind**, so a line to one is acked but
   read by no one; check the chief is live before relying on it.
 
+### A chief that runs in a T3 Code thread
+
+A chief running in a T3 Code thread has no inbox file to arm. Register it once
+and your Telegram replies go straight into its thread:
+
+```bash
+bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
+bun scripts/telegram/chief-route.ts t3-unregister <chief name>
+```
+
+The name is the one the chief passes as `--chief <name>` when it replies; the thread id is a
+UUID (`t3 thread list --json` shows it). Registration writes
+`<bridge root>/consoles/<name>.t3.json`. After that, a reply to that chief's
+line, `/chief <name> <text>`, and a line sent to `telegram.default_chief: "<name>"`
+all deliver the same `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
+sent with `scripts/t3/t3-send.sh` (the local `t3` CLI, no URL or host of its own).
+
+- **Same gates:** operator-only typed messages, the stale check, and the code
+  screen run before delivery, exactly as for a Konsole chief.
+- **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
+  queued if the chief is busy). If the T3 server is down or the thread is gone you
+  get `⚠️ T3 chief "<name>" did not take the message (…)`, and an open ask stays open.
+- **Konsole wins:** a chief with an inbox file of the same name still gets its
+  line through the inbox, not T3.
+- **Not covered:** `/status`-style fleet verbs and `chief:<project>` aliases only
+  see Konsole chiefs. A registration never expires; unregister it when the thread
+  is retired.
+
 ## Slash chief requests and emergency lockdown
 
 These **slash forms only** carry the same authority as free `/chief` text:

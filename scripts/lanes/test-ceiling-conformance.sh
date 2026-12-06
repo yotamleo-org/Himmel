@@ -46,7 +46,8 @@ pgrep_x_stub() {
     chmod +x "$W/bin/pgrep"
 }
 
-run_primary() { CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$SUT"; }
+mkdir -p "$W/hroot"
+run_primary() { HANDOVER_DIR="$W/hroot" CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$SUT"; }
 
 mkcmdline 101 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-111-legN61-2026-09-13 work
 mkcmdline 102 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-222-legN62-2026-09-13 work
@@ -179,9 +180,21 @@ mkcmdline 120 claude --model claude-sonnet-5-5 --autocompact 850000 -n ACME-301-
 mkcmdline 121 claude --model claude-opus-5-5 --autocompact 450000 -n ACME-302-N2-2026-10-30-worker work
 mkcmdline 122 claude --model claude-sonnet-4-6 --autocompact 450000 -n ACME-303-N3-2026-10-30-worker work
 mkcmdline 123 claude --model claude-sonnet-5-5 --autocompact 300000 -n ACME-304-N4-2026-10-30-worker work
+mkcmdline 130 claude --model claude-sonnet-5-5 --autocompact 400000 -n ACME-311-N11-2026-12-06-worker work
+mkcmdline 131 claude --model claude-opus-5-5 --autocompact 400000 -n ACME-312-N12-2026-12-06-worker work
+pgrep_x_stub 130 131
+out_o1="$(run_primary)"
+contains 'Sonnet 5 and Opus 5 workers at 400000 are ok' "$out_o1" 'ceiling=ok'
 pgrep_x_stub 120
 out_o2="$(run_primary)"
-contains 'a claude-sonnet-5 worker at 850000 is ok' "$out_o2" 'ceiling=ok'
+contains 'a claude-sonnet-5 worker at 850000 is DRIFT while the defaults are on' "$out_o2" 'ceiling=DRIFT:ACME-301-N1-2026-10-30-worker'
+touch "$W/hroot/.context-defaults-off"
+out_o2off="$(run_primary)"
+contains 'a claude-sonnet-5 worker at 850000 is ok once the off switch restores it' "$out_o2off" 'ceiling=ok'
+pgrep_x_stub 130
+out_o2off4="$(run_primary)"
+contains 'a worker at 400000 stays ok with the off switch set' "$out_o2off4" 'ceiling=ok'
+rm -f "$W/hroot/.context-defaults-off"
 pgrep_x_stub 121 122 123
 out_o3="$(run_primary)"
 contains 'an Opus worker at 450000 is DRIFT' "$out_o3" 'ACME-302-N2-2026-10-30-worker'
@@ -196,10 +209,14 @@ mkcmdline 128 claude --model claude-opus-5-5 --autocompact 700000 -n ACME-309-N9
 mkcmdline 129 claude --model claude-opus-5-5 --autocompact 800000 -n ACME-310-N10-2026-11-08-worker work
 pgrep_x_stub 124
 out_o4="$(run_primary)"
-contains 'a claude-opus-5 worker at 850000 is ok' "$out_o4" 'ceiling=ok'
+contains 'a claude-opus-5 worker at 850000 is DRIFT while the defaults are on' "$out_o4" 'ceiling=DRIFT:ACME-305-N5-2026-11-07-worker'
+touch "$W/hroot/.context-defaults-off"
+out_o4off="$(run_primary)"
+contains 'a claude-opus-5 worker at 850000 is ok once the off switch restores it' "$out_o4off" 'ceiling=ok'
 pgrep_x_stub 125 126 127 128 129
 out_o5="$(run_primary)"
-contains 'Sonnet at 800000, Fable and an older Opus at 850000, and Opus at 700000 or the old 800000, are DRIFT' "$out_o5" 'ceiling=DRIFT:ACME-306-N6-2026-11-07-worker,ACME-307-N7-2026-11-07-worker,ACME-308-N8-2026-11-07-worker,ACME-309-N9-2026-11-07-worker,ACME-310-N10-2026-11-08-worker'
+contains 'Sonnet at 800000, Fable and an older Opus at 850000, and Opus at 700000 or the old 800000, are DRIFT even with the off switch set' "$out_o5" 'ceiling=DRIFT:ACME-306-N6-2026-11-07-worker,ACME-307-N7-2026-11-07-worker,ACME-308-N8-2026-11-07-worker,ACME-309-N9-2026-11-07-worker,ACME-310-N10-2026-11-08-worker'
+rm -f "$W/hroot/.context-defaults-off"
 
 pgrep_x_stub 108 999
 out_p="$(run_primary)"; rc_p=$?

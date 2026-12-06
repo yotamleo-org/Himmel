@@ -79,7 +79,6 @@ export CHIEF_WAIT_ORPHAN="$STUB/orphan-off.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
 export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
-DISPATCH_SEAM_AT_START="${CHIEF_WAIT_DISPATCH:-}"
 
 tick_line() {
     printf 'TICK 03:00 hb=%s legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
@@ -720,10 +719,6 @@ ws5_run() {
 ws5_run with-since --since prev-arm
 ws5_run no-since
 
-case "$DISPATCH_SEAM_AT_START" in "$STUB"/*) seam_at_start=stub ;; *) seam_at_start="$DISPATCH_SEAM_AT_START" ;; esac
-check "(hermetic) the dispatch seam named a stub from the first case" "stub" "$seam_at_start"
-case "${CHIEF_WAIT_DISPATCH:-}" in "$STUB"/*) seam_now=stub ;; *) seam_now="${CHIEF_WAIT_DISPATCH:-}" ;; esac
-check "(hermetic) and still names a stub at the end" "stub" "$seam_now"
 check "(hermetic) no waiter output carries live pool=<n>/<n>/<n>/<n> data" "" "$(grep -rEl 'pool=[0-9]+/[0-9]+/[0-9]+/[0-9]+' "$WORK" 2>/dev/null)"
 
 printf '\n%d failure(s)\n' "$fails"

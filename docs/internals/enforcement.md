@@ -4629,7 +4629,7 @@ a refused send appends no record and no ack. No Bash-matcher entry runs the hook
   session launched from a judge's shell keeps the judge's `LIVE` / `WRAPPED`
   exemption.
 - A marker that is not the first word passes.
-- Eight older refusal texts still tell a worker to "send READY to your chief"
+- Older refusal texts still tell a worker to "send READY to your chief"
   (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
   `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
   refusal text corrects it.
@@ -5636,10 +5636,9 @@ owns, so it has no `EXPECTED_SCRIPT_ORDER` row. The queue entry holds the reply 
 A `Stop` entry in `.claude/settings.json` right after the ask mirror's, through the same
 launcher. Like the idle guard it runs synchronously, never through the stop queue
 (`SYNC_DECISION_HOOKS` in `scripts/hooks/stop-queue.test.mjs`), because its block must
-reach Claude Code before the turn ends. Origin: a chief answered an operator's Telegram
-status ask only in its own session, and nothing reached the operator for ten minutes. A
-send receipt cannot show that miss, because the bridge acks every delivered line under
-the chief's name, so the hook reads the transcript.
+reach Claude Code before the turn ends. It catches a chief that answers an operator's
+Telegram ask only in its own session. A send receipt cannot show that miss, because the
+bridge acks every delivered line under the chief's name, so the hook reads the transcript.
 
 **Trigger.** The turn is read from the last 8 MiB of `transcript_path`. It starts after the
 last `stop_hook_summary` entry; only when the window holds none does it start at the last
@@ -5667,8 +5666,7 @@ and any subprocess past the shared 8 s deadline (every `jq` call, the payload re
 included, runs under it) all exit 0 with no stdout. It writes no file and makes no
 network or model call. Stop is not a `wire-hook-bash.mjs` event, so it has no
 `EXPECTED_SCRIPT_ORDER` row; Codex skips it (`CLAUDE_END_ONLY`). Spec:
-`scripts/hooks/test-stop-chief-telegram-reply.sh`, rows R1 to R15 plus R1b, R9b, R11b,
-R15b and R16.
+`scripts/hooks/test-stop-chief-telegram-reply.sh`.
 
 ### `chief-precompact-snapshot.sh` — snapshot a chief's Live state at compaction
 
@@ -6339,33 +6337,17 @@ silently defaulting to a far park, not a typed one); `smart`/`auto` keep the bar
 call (the guard exempts those sentinels by design).
 
 **Activation flag — `TELEGRAM_AUTO_ACTIONS` (default OFF, operator-only).** A per-op
-enable-list whose grammar **mirrors `HIMMEL_INITIATIVE`** (so users learn one
-convention): unset / `0`/`off`/`no` → no ops (inert; `/arm` is ordinary chat);
-`1`/`all`/`on`/`yes` → every NON-privileged op; else a comma-list of op names
-(case-insensitive, unknown tokens dropped, pure-typo → off). v1 shipped one op
-(`arm-resume`); v2 adds a second, `merge-public`; v3
-adds a third, `restart` (the bridge bouncing itself — see below) — each op is its own
-independent opt-in token (enabling one does NOT enable the other), and
-`merge-public` ships DISABLED by default like every op here — adding its name to the
-dispatch table only makes it *recognizable*, never enabled. **`merge-public` is
-`EXPLICIT_ONLY` (a privileged public squash-merge): the blanket `=1`/`=all`/`on`/`yes`
-aliases do NOT enable it — it requires being NAMED explicitly (`=merge-public` or
-`=arm-resume,merge-public`), so an operator already running `=1` for `arm-resume`
-cannot silently inherit the merge capability** (a review finding). The enable-all
-aliases turn on every *non-EXPLICIT_ONLY* known op. The dispatch-table keys
-(`OPS`/`KNOWN_OPS` in `auto-action.ts`) are the closed op allow-list, re-asserted in
-`auto-action.sh`; `EXPLICIT_ONLY_OPS` is the privileged subset the alias skips.
-
-**Where to set `TELEGRAM_AUTO_ACTIONS`** — the flag; `EXPLICIT_ONLY_OPS`
-above is a code-defined constant, not an operator setting. Either the bridge's own
-`~/.claude/channels/telegram/.env` (the file that already holds
-`TELEGRAM_BOT_TOKEN`) or the poller's launching env — a real process env var wins
-over the file. Restart the bridge to apply either way. Before a fix, the
-poller read this key from `process.env` ONLY while the docs pointed at the file,
-so a correctly-edited `.env` enabled nothing and `/mergepub` silently routed as
-chat. A configured value that parses to zero ops (e.g. `arm` instead of
-`arm-resume`) now logs a startup WARNING naming the unrecognised tokens, so
-"I enabled it and nothing happened" is no longer indistinguishable from "it's off".
+enable-list: unset, `0`/`off`/`no`/`false` or a value with no valid op name enables
+nothing, and `/arm` is then ordinary chat. The whole-value aliases
+`1`/`all`/`on`/`yes`/`true` enable only the ops outside `EXPLICIT_ONLY_OPS`;
+`EXPLICIT_ONLY_OPS` (`merge-public`, `launch-bypass-worker`, `cr-grant-delta` and the
+break-glass ops) must be NAMED, so an operator running `=1` for `arm-resume` cannot
+silently inherit a privileged op. The
+dispatch-table keys (`OPS`/`KNOWN_OPS` in `auto-action.ts`) are the closed op
+allow-list, re-asserted in `auto-action.sh`. Where the flag is set (the bridge's
+`.env` or the poller's env), its grammar and the startup warning for a value that
+enables nothing:
+[`scripts/telegram/README.md`](../../scripts/telegram/README.md#privileged-auto-commands-arm-mergepub-restart-default-off).
 
 **Guards (fail-closed):**
 - **Operator-identity** — an auto-command runs only when the SENDER is the allowlisted
@@ -6375,8 +6357,7 @@ chat. A configured value that parses to zero ops (e.g. `arm` instead of
   their `/arm` falls through to ordinary (powerless) chat. The chat is *also* already
   allowlisted upstream by `makeAllow` at ingest, so this is operator-identity on top of
   chat-allowlisting. The reply routes back to the originating chat (group → its own
-  `group_<id>` session). (Earlier DM-only restriction relaxed for hardcoded
-  operator-only groups; identity check keeps it safe if a third party ever joins.)
+  `group_<id>` session).
 - **Typed-only** — a media-caption or voice-transcript `/arm` (`caption: true`) is
   not eligible; only a genuinely typed `m.text` command is.
 - **Forward-refuse** — a forwarded `/arm` (any Telegram forward marker) is refused
@@ -6388,9 +6369,8 @@ chat. A configured value that parses to zero ops (e.g. `arm` instead of
 `bridgeRoot()/auto-action-audit.log`:
 `<iso-ts> chat=<id> user=<id> fwd=<0|1> op=<op> arg=<arg> resolved=<basename> time=<t> rc=<n> result=<armed|already-armed|ambiguous|refused-forwarded|no-match|error>`.
 For `merge-public` the SAME log/line shape is reused (`arg`=PR number, `time`=SHA,
-`resolved` empty) with additional `result` values: `merged` / `not-green` /
-`head-moved` / `no-open-pr`, else `error`. The `result=` label is computed by
-`poller.ts`'s **op-aware** `auditResult(op, rc)` (a codex-adv finding): because
+`resolved` empty); the labels are in the README's table. The `result=` label is computed by
+`poller.ts`'s **op-aware** `auditResult(op, rc)`: because
 `merge-public` relays `merge-public-on-green.sh`'s own rc space, rc=0 logs as
 `merged` (never arm-resume's `armed`) and 12/15/16 as `no-open-pr`/`head-moved`/
 `not-green`, so result-keyed forensic queries stay correct for the irreversible
@@ -6398,7 +6378,7 @@ merge outcome.
 
 **`restart` — the bridge bouncing ITSELF.** Commands: `/restart`
 (rung 1, poller only) and `/restart full` (rung 2, whole bridge). Anchored on the
-whole message like the other two, so a stray `/restart` mid-sentence is chat. It
+whole message like the other ops. It
 carries the SAME unconditional guards (operator-only sender, typed-not-forwarded,
 not a caption) but sits in the ORDINARY tier, **not** `EXPLICIT_ONLY_OPS`: it does
 no git write, touches no public repo, persists nothing in the scheduler, and its
@@ -6406,28 +6386,25 @@ worst case is a bridge that comes back up. The obvious abuse is a restart loop, 
 the sender is already pinned to the global operator; the supervisor's
 `POLLER_MAX_FAILS` breaker is the backstop.
 
-Unlike the other two ops it has NO script — it is executed in-process by
+Unlike the other ops it has NO script — it is executed in-process by
 `poller.ts` (`makeRestart`), because rung 1 must exit the caller. `dispatchAutoAction` refuses it
 (`SELF_EXECUTED_OPS`) so it can never be laundered into an `auto-action.sh` call.
-Rung 1 exits 0 and lets `supervisor.ts` respawn; rung 2 has no executor on any
-platform: it answers rc **20** and the operator restarts the bridge by hand.
+Rung 1 exits 0 and lets `supervisor.ts` respawn; rung 2 has no executor (rc **20**).
 
 The ack is APPENDED to `outbox.jsonl` before firing and is drained by the
 *respawned* poller on its next tick — this process never flushes it, because
-firing is what kills the transport. Audit labels are `restarting` (accepted +
-fired), `restart-unsupported` (rc 20, or a build with no restart dep wired) and
-`error` (a non-zero fire rc, which is reported rather than swallowed). An accepted
-restart whose fire FAILS therefore writes two lines: `restarting` then `error` —
-acceptance and outcome are separate events, since the process expects not to
-survive the first. Bootstrap caveat: enabling `restart` requires one manual
-restart, because the flag is read at poller startup.
+firing is what kills the transport. Acceptance and outcome are separate audit events,
+since the process expects not to survive the first: an accepted restart whose fire
+FAILS writes `restarting` then `error`. The labels and the first-enable bootstrap
+restart are in the README's
+[restart table](../../scripts/telegram/README.md#which-restart-do-you-want).
 
 **`merge-public` — the Telegram-authorized PUBLIC-repo merge.**
 Command: `/mergepub <pr> <sha12>` (`sha12` = the PR's head SHA, ≥12 hex chars, from
 the agent's PR-ready report). The 12-hex floor (48 bits, up from 7=28 bits) blunts
 a prefix-grinding attack: the agent may push public fix-commits, so a 7-hex prefix
 could be ground to a malicious commit sharing the operator-approved prefix and pass
-both the SHA gates and `--match-head-commit` (a gate-review finding). Anchored on
+both the SHA gates and `--match-head-commit`. Anchored on
 the whole message, same as `/arm` — a mid-text or malformed `/mergepub` falls
 through to chat, never auto. On a match the bridge shells the new sanctioned script
 `scripts/merge-public-on-green.sh <pr> <sha>` (stripped child env, no
@@ -6435,7 +6412,7 @@ through to chat, never auto. On a match the bridge shells the new sanctioned scr
 validates the PR is numeric and the SHA is 12-40 lowercase hex (anchored, rejecting
 multi-line values) before shelling out. This is the ONLY way a public squash-merge
 gets authorized — no allow-rule for this script or a public `gh pr merge` exists
-anywhere (and no `Bash(bash scripts/*)` prefix rule reaches it any more),
+anywhere (and no `Bash(bash scripts/*)` prefix rule reaches it),
 so an agent's run goes to the classifier, and the script self-refuses under that
 path anyway (see gate 7 below). The
 sanctioned script enforces 7 gates, mirroring `merge-on-green.sh`'s
@@ -6445,7 +6422,7 @@ structure but with the binding INVERTED (public-pinned, not private-only) — se
    `yotamleo/Himmel`) — never cwd-derived (the script runs from the bridge's
    checkout cwd).
 2. **PR OPEN + base = default branch**, re-verified FRESH immediately before
-   merging (the retarget-race lesson from the public propagation, ported verbatim).
+   merging (the retarget race).
 3. **Head identity** — the PR's `headRefOid` must prefix-match the
    operator-supplied SHA, checked BOTH up front and at the fresh pre-merge
    re-verify. Mismatch = refuse ("head moved"), never merge.
@@ -6470,8 +6447,8 @@ opposite ways — this script's pin NARROWS what a human-only,
 `CLAUDECODE`-self-refusing sanctioned script may touch, while merge-on-green's WIDENS a
 boundary an agent runs under.
 **Protection source.** The widened public-origin gate is satisfied by classic branch protection, by an effective ruleset, or by both, per `HIMMEL_PROTECTION_SOURCE` in `merge-on-green.sh`: `classic`, `ruleset`, `either` (default) or `both` (both must pass). Like `HIMMEL_PUBLIC_ORIGIN_NWO` it is a fixed literal in the script, never an env seam (`ruleset`/`either` are widening choices; an ambient variable must not steer a merge gate) — an adopter chooses by editing the line, and an unknown value refuses (exit 12, `unknown-protection-source=<value>`). Classic = `enforce_admins` on AND a non-empty required-status-checks list (unchanged). Ruleset = `rules/branches/<base>` carries at least one required status check AND every contributing ruleset (`rulesets/<id>`) is `enforcement: active` with an EMPTY `bypass_actors` — any bypass actor (admin `RepositoryRole`, `pull_request` or `always` mode) refuses, since it can merge past the required checks; an API error, null/non-array field or zero checks refuses too. `either` reads classic first and never touches the ruleset endpoints when classic passes. Both call sites (guard 2b and the fresh pre-merge re-read) share one function, and each success writes `PROTECTION-OK[-PREMERGE] source=classic|ruleset|classic+ruleset detail=…` to the audit log. With the live yotamleo-org/Himmel ruleset (`protect-main`, admin bypass `pull_request`) the ruleset path refuses and classic protection carries the merge; relaxing that bypass is an operator call.
-`merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: no GO, a GO path naming another PR or head, or a solo-mode refusal when `himmel.mergeMode` is set); if no automation identity can satisfy the required review, the merge is a human admin action; on this repo the operator relaxed `protect-main` on 2026-09-09.
-The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It used to fire on every merge and closed a ticket whose sibling work was still owed, which no "no other open PR" heuristic can detect, so it stays opt-in rather than heuristic. A PR carrying two ticket tags transitions only the first.
+`merge-on-green.sh` exits 18 (GitHub-blocked) when GitHub itself blocks the merge; the conditions, the one-DM no-retry rule and the human-admin fallback are in [`docs/configuration.md` §3.3](../configuration.md#33-merge--publish-gates). Exit 17 is the policy refusal, described below.
+The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It stays opt-in rather than heuristic because no "no other open PR" check can detect sibling work still owed. A PR carrying two ticket tags transitions only the first.
 It also exits 17 (`policy-refused phase=chief-go`) when `HIMMEL_CONSOLE_LEG` is set — exported by `chief-kit/headed-arm-worker.sh` into every chief-spawned worker — and `go_gate` (`scripts/lib/go-gate.sh`, shared with `block-unresolved-cr-merge.sh`'s chief-GO gate and with `go.sh`; see there) finds `<handover_root>/.locks/go/<pr>.<certified head sha>` missing or not carrying `head=<that sha>` (a broken/truncated `go-gate.sh` refuses too: `phase=chief-go-lib-missing` / `chief-go-symbol-missing`); the gate runs before the marker clear and before `--dry-run`, so a refused worker mutates nothing and a dry run reports the refusal, and the merge itself pins `--match-head-commit` to that same certified sha; a chief-spawned worker's merge must also pass `--go <that GO file>` (same directory and basename as the file `go_gate` verified, so another PR's or head's file or a missing path exits 17 with `phase=chief-go-flag`) and prints a `GO evidence:` line, so the merge command shows the review it relies on; only the chief writes it, via `chief-kit/go.sh` (which refuses under the marker), and `scripts/chokepoints.json` registers the marker so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. A `--judge` worker is the same `HIMMEL_CONSOLE_LEG=1` process, so it is blocked from writing its own `GO` by this exact same gate — Guard E needs no judge marker for that; the judge is a worker (design §3.2). A later change added a separate `HIMMEL_CONSOLE_JUDGE=1` marker for a different job, the write fence below.
 
 **Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` reinstalls such a cache (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`; the CI job `plugin-version-bump` runs the base tip's copy over the PR range. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
@@ -6484,15 +6461,14 @@ That is why merge-on-green deliberately does NOT
 reuse this script's `CR_PUBLIC_REPO`: an env-overridable constant costs nothing
 on a narrowing pin and would be a widening seam on the other. Supports
 `--dry-run` (every gate runs, no merge fires) for manual/terminal shakedown; the
-Telegram command grammar has no dry-run variant. The repo name itself carries
-no secret (himmel is a single public repo) — only the activation flag +
+Telegram command grammar has no dry-run variant. Only the activation flag and
 `allowFrom` are operator-personal, and those stay out of the repo (`.env` /
 `access.json`).
 
 **Still HARD-blocked (out of scope):** editing `access.json`/`settings.json`,
 `--force`/`--dedup-any` arms, merging PRs *except via the head-SHA-bound
-`merge-public` op*, ops other than `arm-resume`/`merge-public`/`restart` (the
-closed allow-list is `OPS`/`KNOWN_OPS` in `auto-action.ts` — this line tracks it).
+`merge-public` op*, and any op outside the closed allow-list (`OPS`/`KNOWN_OPS` in
+`auto-action.ts`).
 
 Tests: `scripts/telegram/{router,auto-action,poller}.test.ts` (bun) +
 `scripts/telegram/test-auto-action.sh` + `scripts/test-merge-public-on-green.sh`
@@ -6501,26 +6477,21 @@ Tests: `scripts/telegram/{router,auto-action,poller}.test.ts` (bun) +
 ## Claude invocation billing
 
 Subscription-authenticated `claude -p` / `--print` / `--bg` draws from the
-**same** 5-hour/weekly subscription usage budget as interactive sessions. Verified
-2026-10-13:
+**same** 5-hour/weekly subscription usage budget as interactive sessions:
 
-- Anthropic's Help Center says the previously announced headless/Agent SDK
-  billing change is paused and that the Agent SDK, `claude -p` and
-  third-party apps still draw from subscription limits; its 2026-10-07
-  update repeats that they still run on subscription limits.
-- New on 2026-10-07: Max and Team plans get monthly API credits (Max 5x
-  $100, Max 20x $200, Team up to $500 pooled; no rollover). They are spent
-  only through an API key from a linked Claude Console org, the credit page lists
-  Claude Code as not covered, and the credits do not change Claude or Claude
-  Code usage limits. The Help Center adds that the credits do cover
-  `claude -p` and the Agent SDK when you run them with an API key from the
-  linked org; `claude -p` signed in with the plan, and runs started by the
-  GitHub Action, an IDE extension or the desktop app, still draw the plan's
-  usage limits.
-- A graphmap-cadence audit measured the CLI path on 2026-08-11/12: `claude -p` drew from
-  the same subscription usage budget; a 48-chunk luna refresh exhausted it about 2.9 hours in and
-  chunks 27-48 failed. Invocation shape is therefore not the cost question;
-  pre-run usage budget state is.
+- Anthropic's Help Center says the Agent SDK, `claude -p` and third-party apps
+  still draw from subscription limits.
+- Max and Team plans also get monthly API credits. They are spent only through
+  an API key from a linked Claude Console org, the credit page lists Claude Code
+  as not covered, and the credits do not change Claude or Claude Code usage
+  limits. The Help Center adds that the credits do cover `claude -p` and the
+  Agent SDK when you run them with an API key from the linked org; `claude -p`
+  signed in with the plan, and runs started by the GitHub Action, an IDE
+  extension or the desktop app, still draw the plan's usage limits.
+- A measured run of the CLI path agrees: `claude -p` drew from the same
+  subscription usage budget, and a long unattended refresh exhausted it partway
+  through. Invocation shape is therefore not the cost question; pre-run usage
+  budget state is.
 
 Sources:
 https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan,
@@ -6535,29 +6506,24 @@ the result with `--output-format json` rather than sniffing prose and declare
 an explicit `--permission-mode` (never `bypassPermissions`). These are
 review-enforced conventions, not structural guarantees.
 
-Which headless shape fits which job (`claude -p` vs `claude --bg` vs headed)
-— env inheritance, permission-mode, confirm/dedup, fleet-UI visibility per
-mode: [`headless-modes.md`](headless-modes.md).
+Which headless shape (`claude -p`, `claude --bg` or headed) fits which job:
+[`headless-modes.md`](headless-modes.md).
 
-A billing review retired the `no-headless-claude` pre-commit gate and its
-`# headless-claude-ok:` marker: it verified marker presence only, never the
-preflight, JSON-output or permission-mode conventions, so it added friction
-at every call site without controlling spend. `usage-preflight.sh` is the
+No pre-commit gate checks these conventions; `usage-preflight.sh` is the
 drain control.
 
 **Re-measure recipe:** snapshot the `five_hour` and `seven_day` `utilization`
 values, run one known subscription-authenticated `claude -p` job, then snapshot
 both values again and compare the deltas.
 
-**API-key `claude -p` and the monthly API credit (measured 2026-10-13):**
+**API-key `claude -p` and the monthly API credit:**
 as the billing note above says, the credit covers `claude -p` run with an API
 key from the linked Claude Console org (https://support.claude.com/en/articles/17154008);
 the platform page's "Doesn't cover: Claude Code" row means interactive Claude
 Code. So the API credit lane (`claude -p` + `ANTHROPIC_API_KEY`)
 uses the covered surface; no switch
-to the SDK or the raw Messages API is needed. Measured 2026-10-13 (account B, Haiku, `total_cost_usd` 0.0032): Console >
-Billing promotional credit went from $199.91 to $199.90, so the spend landed
-on the credit.
+to the SDK or the raw Messages API is needed. A one-call measurement against the
+Console credit balance showed the spend landing on the credit.
 
 **Worker API-lane switch:** `scripts/api-lane/claude-api.sh` refuses with
 exit 2 (`claude-api: refused: api lane is OFF`) unless `HIMMEL_API_LANE=on` is
@@ -6583,19 +6549,14 @@ session's own transcript is `~/.claude/projects/<slugified-cwd>/<sessionId>.json
 but every subagent it dispatches writes to
 `~/.claude/projects/<slugified-cwd>/<parentSessionUUID>/subagents/agent-<agentId>.jsonl`.
 Any usage attribution that globs only `*/*.jsonl` therefore sees zero sidechain
-turns and is structurally blind to subagent spend — which the fleet token-cost
-measurement found to be 50.06% of a 4.40e9-token 24-hour window
-(`general-purpose` alone 49.85%). Recurse (`**/*.jsonl`), and deduplicate on
+turns and is structurally blind to subagent spend — which a fleet token-cost
+measurement found to be about half of a 24-hour window's tokens. Recurse (`**/*.jsonl`), and deduplicate on
 `requestId`: one streaming request emits ~1.83 JSONL lines carrying identical
 usage counters, so counting lines instead of requests inflates the total by
 ~83%.
 
 `scripts/lib/usage-preflight.sh` states when its fleet-size cap refuses (a caller declaring `CADENCE_USAGE_LAUNCH=1`) and when it only reports — detail:
 [lane-calibration.md § Launch vs. read](lane-calibration.md#fleet-size-cap--a-provisional-4-grounded-in-the-incident).
-
-Refs: `scripts/graphify/refresh-graph-map.sh`;
-`scripts/lib/usage-preflight.sh`;
-https://code.claude.com/docs/en/headless.md.
 
 ## Operator conventions — worked examples
 
