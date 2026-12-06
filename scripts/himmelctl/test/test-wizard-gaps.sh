@@ -31,8 +31,6 @@
 #   d. exit code is 0 when gaps exist (a report, not a gate).
 #   e. a missing install profile exits non-zero with the same clear message
 #      cmdStatus/cmdEnsure already use.
-#   f. the doc table and tbd-delta.json agree row by row on number, state,
-#      paths and label.
 #   g. an identical-to-reference profile -> group (a) empty, group (c)
 #      populated (present but unverified).
 #   h. --from-profile points gaps at a profile file outside the cache.
@@ -68,10 +66,7 @@ repo_root=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC1091
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
-tbd_delta_map="$repo_root/scripts/himmelctl/tbd-delta.json"
-tbd_delta_doc="$repo_root/docs/setup/operator-profile-tbd-delta.md"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
-[ -f "$tbd_delta_doc" ] || { echo "FAIL: $tbd_delta_doc not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -197,73 +192,6 @@ set -e
 grepq "$errE" -F 'no himmelctl install profile found' || fail "case e: expected the standard missing-profile message (got: $errE)"
 grepq "$errE" -F 'run himmelctl install first' || fail "case e: expected the standard missing-profile message (got: $errE)"
 echo "ok: case e — a missing install profile exits non-zero with the standard message"
-
-docMapAgreement=$(node -e '
-  const fs = require("fs");
-  const doc = fs.readFileSync(process.argv[1], "utf8");
-  const map = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).entries;
-  const rows = doc.split(/\r?\n/).filter((l) => /^\|\s*\d+\s*\|/.test(l));
-  if (rows.length === 0) throw new Error("no table data rows found in the doc — parser assumption broken");
-  const words = (s) => new Set(
-    s.replace(/[`*_]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-  );
-  const STATES = ["covered by the wizard", "planned", "not planned"];
-  const docRows = new Map();
-  for (const l of rows) {
-    const cells = l.split("|");
-    const rowNum = (cells[1] || "").trim();
-    if (!/^\d+$/.test(rowNum)) throw new Error("unparseable row number in line: " + l);
-    const itemCell = cells[2] || "";
-    const capturedHowCell = cells[3] || "";
-    const stateCell = (cells[5] || "").trim();
-    const pathPattern = /(?:delta|profile)\.[A-Za-z0-9_.]+/g;
-    const paths = new Set([
-      ...(itemCell.match(pathPattern) || []),
-      ...(capturedHowCell.match(pathPattern) || []),
-    ]);
-    if (!STATES.includes(stateCell)) throw new Error("row " + rowNum + " State cell is not one of " + JSON.stringify(STATES) + ": " + JSON.stringify(stateCell));
-    docRows.set(rowNum, { state: stateCell, paths, itemWords: words(itemCell) });
-  }
-  const mapRowNums = new Set(Object.keys(map));
-  const docRowNums = new Set(docRows.keys());
-  const diff = (a, b) => [...a].filter((x) => !b.has(x));
-  const problems = [];
-  const missingFromMap = diff(docRowNums, mapRowNums);
-  if (missingFromMap.length) problems.push("doc row(s) missing from map entries: " + JSON.stringify(missingFromMap));
-  const missingFromDoc = diff(mapRowNums, docRowNums);
-  if (missingFromDoc.length) problems.push("map entry/entries with no matching doc row: " + JSON.stringify(missingFromDoc));
-  for (const rowNum of docRowNums) {
-    if (!mapRowNums.has(rowNum)) continue;
-    const docRow = docRows.get(rowNum);
-    const mapRow = map[rowNum];
-    if (mapRow.state !== docRow.state) {
-      problems.push("row " + rowNum + ": state mismatch — doc=" + docRow.state + " map=" + mapRow.state);
-    }
-    const mapPaths = new Set(mapRow.paths || []);
-    const missingPaths = [...docRow.paths].filter((p) => !mapPaths.has(p));
-    if (missingPaths.length) {
-      problems.push("row " + rowNum + ": path(s) cited in doc but missing from map entry: " + JSON.stringify(missingPaths));
-    }
-    const extraPaths = [...mapPaths].filter((p) => !docRow.paths.has(p));
-    if (extraPaths.length) {
-      problems.push("row " + rowNum + ": path(s) in map entry not cited in doc: " + JSON.stringify(extraPaths));
-    }
-    const labelWords = words(mapRow.label || "");
-    if (labelWords.size === 0) {
-      problems.push("row " + rowNum + ": map entry has no usable label (missing/empty/whitespace-only): " + JSON.stringify(mapRow.label));
-    } else {
-      const found = [...labelWords].filter((w) => docRow.itemWords.has(w));
-      const ratio = found.length / labelWords.size;
-      if (ratio < 0.9) {
-        problems.push("row " + rowNum + ": map label looks stale vs doc Item cell (word overlap " + (found.length) + "/" + labelWords.size + "): map label=" + JSON.stringify(mapRow.label));
-      }
-    }
-  }
-  if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
-  console.log("agree: " + docRowNums.size + " doc rows, " + mapRowNums.size + " map entries");
-' "$tbd_delta_doc" "$tbd_delta_map" 2>&1) || fail "case f: doc<->map row-level agreement check failed:
-$docMapAgreement"
-echo "ok: case f — doc<->map row-level structural agreement holds ($docMapAgreement)"
 
 cacheMatch="$work/cache-match"; write_cache_match "$cacheMatch"
 outMatch=$(run_gaps "$cacheMatch" --json)

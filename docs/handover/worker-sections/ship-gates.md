@@ -6,6 +6,9 @@
    suite before review, using the VM route if it touches the host.
 3. Push after review clears. Clear the review marker after the first push, then open the PR with
    `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
+   The body's first heading is `## User summary`: plain sentences on who notices the change and what is
+   different for them, no file paths. `worker-pr-open.sh` and `ready-check.sh --only 7` refuse a body without it
+   and print the template.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
    `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's

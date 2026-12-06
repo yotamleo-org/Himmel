@@ -101,6 +101,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
+[PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable

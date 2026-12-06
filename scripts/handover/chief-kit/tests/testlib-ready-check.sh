@@ -138,7 +138,7 @@ case "$args" in
     *"--json commits"*)
         printf '%s' "${STUB_COMMITS:-[]}" ;;
     *"--json body"*)
-        [ -n "${STUB_BODY_NULL:-}" ] || printf '%b' "${STUB_BODY:-}${STUB_RED:-}" ;;
+        [ -n "${STUB_BODY_NULL:-}" ] || printf '%b' "${STUB_SUMMARY-}${STUB_BODY:-}${STUB_RED:-}" ;;
     *"--json title"*)
         [ -z "${STUB_GH_TITLE_SLEEP:-}" ] || sleep 40
         printf '%s' "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" ;;
@@ -229,7 +229,7 @@ success|shell-unit (ubuntu-latest)}" \
         jq -n --arg h "$STUB_HEAD" --arg m "${STUB_MSS:-CLEAN}" \
             --argjson rollup "${STUB_ROLLUP:-[]}" --argjson commits "${STUB_COMMITS:-[]}" \
             --arg merges "${STUB_MERGE_OIDS:-}" --argjson u "${STUB_UNRESOLVED:-0}" \
-            --arg body "$(printf '%b' "${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" \
+            --arg body "$(printf '%b' "${STUB_SUMMARY-}${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" \
             --argjson fork "${STUB_FORK_JSON:-false}" --arg resolved "${STUB_RESOLVED_BY:-}" '
             # author: STUB_AUTHOR (default yotamleo; app/<x> is a Bot), STUB_AUTHOR_TYPE, STUB_AUTHOR_ID; STUB_AUTHOR_EMPTY = a deleted account
             ((env.STUB_AUTHOR // "") | if . == "" then "yotamleo" else . end) as $a
@@ -423,6 +423,7 @@ export PATH
 GREEN_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"legacy-ci","state":"SUCCESS"}]'
 GREEN_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 GREEN_FILES="scripts/x/run.sh"
+DEFAULT_SUMMARY='## User summary\nOperators can read what this change does for them without opening the ticket.\n\n'
 GREEN_BODY='## Summary\nthing\n\n## Ticket coverage\n- ask one: done\n- ask two: done\n\n## Test plan\nx\n'
 GREEN_RED='\nRED then GREEN: the new row failed before the change and passes after it\n'
 JIRA_DB="$tmp/jira.db"
@@ -466,7 +467,7 @@ run() {
         STUB_RENAMES="${STUB_RENAMES:-}" STUB_RENAMES_FAIL="${STUB_RENAMES_FAIL:-}" \
         STUB_FILE_STATUS="${STUB_FILE_STATUS:-}" STUB_WF_DIR="${STUB_WF_DIR:-}" \
         STUB_RUNS_DIR="${STUB_RUNS_DIR:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_WF_PATCH_FILE="${STUB_WF_PATCH_FILE:-}" \
-        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
+        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_SUMMARY="${STUB_SUMMARY-$DEFAULT_SUMMARY}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="${RUN_JIRA_CMD-$tmp/bin/jira-stub}" STUB_JIRA_DB="$JIRA_DB" STUB_JIRA_DOWN="${STUB_JIRA_DOWN:-}" STUB_LINKS_DB="${STUB_LINKS_DB:-}" STUB_LINKS_FAIL="${STUB_LINKS_FAIL:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" GH_PR_SNAPSHOT_CACHE_DIR="$cache" \
         STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" \
@@ -492,7 +493,7 @@ run() {
 
 reset_stubs() {
     unset STUB_TRUST_LIST_FAIL STUB_DEFAULT_BRANCH_FAIL
-    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
+    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
     unset STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
     unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG STUB_SPEC_RC
@@ -504,7 +505,7 @@ test_primary="${test_primary%/.git}"
 run7() {
     (cd "$REPO" && env -u TICKET_ID_PATTERN \
         JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$REPO" STUB_NWO="$NWO" \
-        STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_HEAD="${STUB_HEAD:-$SHA}" \
+        STUB_SUMMARY="${STUB_SUMMARY-$DEFAULT_SUMMARY}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_HEAD="${STUB_HEAD:-$SHA}" \
         STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" STUB_LINKS_DB="${STUB_LINKS_DB:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" \

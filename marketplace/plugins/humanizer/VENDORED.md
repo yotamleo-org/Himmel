@@ -16,5 +16,5 @@ README here are himmel's own.
 
 Re-sync: re-copy `SKILL.md` and `LICENSE` at a new commit, re-add the
 frontmatter line and header, update the sha here, in the header, in
-`docs/third-party-licenses.md` and in
+`scripts/docs/licence-records.md` and in
 `scripts/lanes/tests/humanizer-plugin.test.mjs`.

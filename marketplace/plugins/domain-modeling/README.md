@@ -2,8 +2,7 @@
 
 One skill vendored from [`mattpocock/skills`](https://github.com/mattpocock/skills)
 at `49dd158d1076134a641b33efb035946536778336` (MIT, (c) 2026 Matt Pocock).
-Inventory and deviations: [`VENDORED.md`](VENDORED.md). Eval:
-`docs/tool-adoption/registry.md` (the glossary skill row).
+Inventory and deviations: [`VENDORED.md`](VENDORED.md).
 
 | Skill | Use |
 |---|---|

@@ -280,6 +280,8 @@ template_version: 3
 >    `--days` window; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
+>    **The PR body opens with a `## User summary`**: plain sentences on who notices the change and what is different
+>    for them, no file paths; the open and `ready-check.sh --only 7` refuse a body without it.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending
 >    `done` or `deferred → HIMMEL-<n>` (`->` also accepted), e.g.
 >    `- ask one: done` / `- ask two: deferred → HIMMEL-<n>`. A deferred key

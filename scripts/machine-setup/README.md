@@ -10,7 +10,7 @@ Automate a bare OS → full dev environment. Run **before** the himmel repo is a
 
 ```bash
 # 1. Download
-curl -fsSL "https://raw.githubusercontent.com/yotamleo/Himmel/main/scripts/machine-setup/ubuntu.sh" -o /tmp/ubuntu.sh
+curl -fsSL "https://raw.githubusercontent.com/yotamleo-org/Himmel/main/scripts/machine-setup/ubuntu.sh" -o /tmp/ubuntu.sh
 
 # 2. Run
 bash /tmp/ubuntu.sh --luna-remote "https://github.com/<you>/<your-vault>.git"
@@ -40,7 +40,7 @@ updater/jira CLI fallback). Requires **Homebrew** — installs `uv`/`bun` via it
 
 ```bash
 # 1. Download
-curl -fsSL "https://raw.githubusercontent.com/yotamleo/Himmel/main/scripts/machine-setup/macos.sh" -o /tmp/macos.sh
+curl -fsSL "https://raw.githubusercontent.com/yotamleo-org/Himmel/main/scripts/machine-setup/macos.sh" -o /tmp/macos.sh
 
 # 2. Run (from anywhere; honors CLAUDE_DIR / HIMMEL_PATH)
 bash /tmp/macos.sh
