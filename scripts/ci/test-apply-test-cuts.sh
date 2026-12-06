@@ -74,6 +74,7 @@ mkfix() {
   printf 'see test-same.sh for the check\n' > "$fx/scripts/foo/NOTES.md"
   printf '#!/usr/bin/env bash\necho "1 passed"\n' > "$TMP/outside/test-out.sh"
   ln -s "$TMP/outside" "$fx/scripts/out"
+  ln -s trusted "$fx/scripts/alias"
   cat > "$fx/scripts/foo/test-state.sh" <<'EOS'
 #!/usr/bin/env bash
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -88,6 +89,7 @@ check "state row two" 2 2
 echo "$pass passed"
 [ "${fail:-0}" -eq 0 ]
 EOS
+  sed 's/state row/second state row/' "$fx/scripts/foo/test-state.sh" > "$fx/scripts/foo/test-state2.sh"
   printf 'mystery() { echo "PASS: $1"; pass=$((pass + 1)); }\n' > "$fx/scripts/foo/lib.sh"
   cat > "$fx/scripts/foo/test-rows.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -318,6 +320,7 @@ if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT";
 echo "== CT8 findings of the first panel round"
 newfx ct8; fx="$FX"
 expect_refusal "the same test listed with and without occurrence 1 is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_sub\nscripts/foo/test_py.py\tTestMath.test_sub\t1\n' 'listed twice'
+expect_refusal "a suite reached through an in-tree symlink is refused, whatever its spelling" "$fx" 'scripts/alias/test-guard.sh\tWHOLE-FILE\n' 'through a symlink'
 expect_refusal "a suite behind a symlinked directory is refused" "$fx" 'scripts/out/test-out.sh\tWHOLE-FILE\n' 'outside the checkout'
 expect_refusal "a noncanonical spelling of a trust-path suite is refused" "$fx" './scripts/trusted/test-guard.sh\tWHOLE-FILE\n' 'clean repo-relative path'
 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ./scripts/ci/suite-tiers.tsv
@@ -334,9 +337,10 @@ rm "$fz/scripts/ci/suite-durations.tsv"
 ln -s "$TMP/outside/durations.tsv" "$fz/scripts/ci/suite-durations.tsv"
 git_fx "$fz" add -A
 git_fx "$fz" commit -q -m symlinked-list
-before_sha="$(sha256sum "$TMP/outside/durations.tsv")"
+before_sha="$(sha256sum "$TMP/outside/durations.tsv")" || fail "sha256sum is unavailable"
+after_sha=""
 tool "$fz" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply
-if [ "$RC" -eq 1 ] && grep -qF 'resolves outside the checkout' <<<"$OUT" && [ "$(sha256sum "$TMP/outside/durations.tsv")" = "$before_sha" ] && [ -e "$fz/scripts/foo/test-lone.sh" ]; then pass "a suite list that is a symlink out of the checkout is refused and left alone"; else fail "symlinked list rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && grep -qF 'resolves outside the checkout' <<<"$OUT" && after_sha="$(sha256sum "$TMP/outside/durations.tsv")" && [ -n "$before_sha" ] && [ "$after_sha" = "$before_sha" ] && [ -e "$fz/scripts/foo/test-lone.sh" ]; then pass "a suite list that is a symlink out of the checkout is refused and left alone"; else fail "symlinked list rc=$RC: $OUT"; fi
 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ../elsewhere.txt
 if [ "$RC" -eq 1 ] && grep -qF 'not a clean repo-relative path' <<<"$OUT" && clean "$fx"; then pass "a list path that leaves the checkout is refused"; else fail "outside list rc=$RC: $OUT"; fi
 expect_refusal "a .test.mjs sibling of a trust-path file is refused" "$fx" 'scripts/sib/guard.test.mjs\tWHOLE-FILE\n' 'sibling of the trust-path file'
@@ -347,8 +351,8 @@ expect_refusal "a basename shared with a surviving suite still finds a sibling-f
 tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestSkip.test_skipped\n')" --apply --verify-suite
 if [ "$RC" -eq 1 ] && grep -qF 'fell by 0' <<<"$OUT" && clean "$fx"; then pass "a skipped Python test is not a pass: cutting it fails the count and writes nothing"; else fail "skipped test rc=$RC: $OUT"; fi
 newfx ct8b; fx="$FX"
-tool "$fx" "$(cuts 'scripts/foo/test-state.sh\tstate row one\n')" --verify-suite
-if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that leaves state behind verifies, each run on its own scratch copy"; else fail "state suite rc=$RC: $OUT"; fi
+tool "$fx" "$(cuts 'scripts/foo/test-state.sh\tstate row one\nscripts/foo/test-state2.sh\tsecond state row one\n')" --verify-suite
+if [ "$RC" -eq 0 ] && [ "$(grep -cF 'verified green before and after' <<<"$OUT")" = 2 ]; then pass "two suites that leave the same state behind both verify, each run on its own scratch copy"; else fail "state suite rc=$RC: $OUT"; fi
 CUT_TOOL_MAX_SCAN_BYTES=10 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')"
 if [ "$RC" -eq 1 ] && grep -qF 'could not read' <<<"$OUT"; then pass "a file the reference scan cannot read refuses the deletion"; else fail "unscannable rc=$RC: $OUT"; fi
 rm -f "$fx/scripts/ci/suite-tiers.tsv"

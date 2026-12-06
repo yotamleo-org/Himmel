@@ -106,6 +106,8 @@ def check_inside(root, rel):
     real = os.path.realpath(os.path.join(root, rel))
     if real != base and not real.startswith(base + os.sep):
         raise Refusal(f"{rel}: resolves outside the checkout ({real})")
+    if os.path.relpath(real, base) != rel:
+        raise Refusal(f"{rel}: reaches its file through a symlink (the real path is {os.path.relpath(real, base)}); name the real path, which is what the trust checks read")
 
 
 class Tree:
@@ -1001,7 +1003,7 @@ SUMMARY = (
     re.compile(r"^(?:\S+\s+)?pass\s+(\d+)\s*$", re.I | re.M),
 )
 UNITTEST_RAN = re.compile(r"^Ran\s+(\d+)\s+tests?\b", re.M)
-UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)\s*\(([^)]*)\)\s*$", re.M)
+UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)\s*(?:\(([^)]*)\))?\s*$", re.M)
 UNITTEST_NOT_PASSED = re.compile(r"\b(?:skipped|expected failures)=(\d+)")
 PASS_LINE = re.compile(r"^\s*(?:ok\b|PASS\b|✓|\[PASS\])", re.M)
 
