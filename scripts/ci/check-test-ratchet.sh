@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# scripts/ci/check-test-ratchet.sh — the test-growth ratchet (decision 1957).
-#
-# A PR may not add a test file, or raise the timed suite seconds, without one
-# line naming the promise the test keeps. The line is `Promise: <what would
-# break, in one line>` and comes from either place:
-#   - a commit message in the PR range, on a line of its own (covers any growth);
-#   - the first 20 lines of each ADDED test file, as a comment (covers files only).
-# A rise in seconds with no new file needs the commit-message form.
-#
-# What counts as growth, so a move or a delete never trips it:
-#   - an added test file is `A` in `git diff -M`, or an `R` whose old path was not
-#     a test; an added file whose basename is also a deleted test's is a move and
-#     is skipped; a test renamed to a test path is not added at all;
-#   - the seconds are the sum of the data rows of scripts/ci/suite-durations.tsv
-#     at the range base and at HEAD (committed content). The table is only read.
-# Test file = test-*.sh, test_*.py, *_test.py, *.test.{ts,tsx,js,mjs,cjs},
-# *.spec.{ts,js}, outside any fixtures directory.
-#
 # Usage: check-test-ratchet.sh --range [--merge-ref] <base>
 #   Scans merge-base(<base>, HEAD)..HEAD (with --merge-ref, HEAD^1..HEAD for a CI
 #   merge-ref checkout).
