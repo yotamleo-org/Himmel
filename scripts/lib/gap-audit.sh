@@ -30,7 +30,7 @@ GAP_AUDIT_SKIPPED=""
 
 _ga_skip() { GAP_AUDIT_SKIPPED="${GAP_AUDIT_SKIPPED}${GAP_AUDIT_SKIPPED:+, }$1"; }
 
-_ga_add() { # _ga_add <area> <message> [remedy]
+_ga_add() {
     GAP_AUDIT_FINDINGS="${GAP_AUDIT_FINDINGS}      · $1: $2${3:+
           → $3}
 "
@@ -46,7 +46,6 @@ _ga_check_doctor() {
     else
         json="$(bash "$root/scripts/himmel-doctor.sh" --json --no-color --only C8,C33,C40,C49,C50,C56 2>/dev/null)"
     fi
-    # the doctor may exit non-zero precisely because it found WARN/FAIL rows: judge its output, not its rc
     [ -n "$json" ] || { _ga_skip "doctor rows (no output)"; return 0; }
     rows="$(printf '%s\n' "$json" | jq -r 'select(.sev == "WARN" or .sev == "FAIL") | "\(.id)\t\(.msg)\t\(.remedy)"' 2>/dev/null)" || { _ga_skip "doctor rows (unreadable output)"; return 0; }
     [ -n "$rows" ] || return 0
@@ -99,7 +98,7 @@ _ga_check_qmd() {
 
 _ga_check_semantic() {
     local out="${GAP_AUDIT_GRAPH_OUT:-$1/graphify-out}" now="$2" mt age role
-    [ -f "$out/graph.json" ] || return 0   # no graph on this machine: graphify is unused
+    [ -f "$out/graph.json" ] || return 0
     role="$(node "$_GA_GRAPH_CHOICES" role 2>/dev/null)" || role=""
     [ "$role" = publisher ] || return 0
     if [ ! -f "$out/semantic-manifest.json" ]; then

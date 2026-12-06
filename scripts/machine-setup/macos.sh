@@ -63,12 +63,9 @@ fail_nonfatal() {
   FAILURES+=("Step $STEP: $1")
 }
 
-# Homebrew verifies each bottle against its own checksum but cannot pin a
-# version, so the installed uv/bun must be at least the pinned patch release:
-# an older one carries the advisory that pin was raised for.
 # shellcheck source=installer-pins.sh
 . "$HIMMEL_PATH/scripts/machine-setup/installer-pins.sh"
-version_ge() {   # <have> <want>: dotted numeric compare, no GNU sort -V (bash 3.2 safe)
+version_ge() {
   local IFS=. i a b
   local -a have want
   read -r -a have <<< "$1"
@@ -81,7 +78,7 @@ version_ge() {   # <have> <want>: dotted numeric compare, no GNU sort -V (bash 3
   done
   return 0
 }
-require_min_version() {   # <tool> <have> <want>
+require_min_version() {
   if ! version_ge "$2" "$3"; then
     echo "  $1 $2 is older than the pinned $3 — run: brew upgrade $1" >&2
     return 1
@@ -122,12 +119,6 @@ step "Install uv + uvx via Homebrew (graphify hard dependency)"
 step "Install bun via Homebrew (qmd fork updater + jira CLI hard dependency)"
 {
   if [ "$HAVE_BREW" -eq 1 ]; then
-    # bun is NOT in homebrew-core (verified 2026-09 against
-    # github.com/oven-sh/homebrew-bun + bun.com/docs/installation) — the
-    # oven-sh/bun tap is still required. `brew tap` is idempotent (a no-op if
-    # already tapped); the fully-qualified formula name (tap/formula) works
-    # whether or not a bare `bun` name is already resolvable from some other
-    # tap, and is what upstream's own docs give as the install command.
     brew tap oven-sh/bun
     brew install oven-sh/bun/bun
     bun --version
@@ -140,8 +131,6 @@ step "Install bun via Homebrew (qmd fork updater + jira CLI hard dependency)"
 
 step "Wire the himmel statusline (the cap trigger)"
 {
-  # MUST run first: it creates settings.json from {} if absent, and the usage
-  # cache the auto-arm hook reads only exists once the statusline runs.
   bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
 } || fail_nonfatal "wire statusline"
 
@@ -185,26 +174,12 @@ step "Report scheduler-backend status"
 
 step "Seed operator leak denylist (private tooling — skipped if absent)"
 {
-  # Private-only helper (in PRIVATE_PATHS): present on the operator's mirror,
-  # absent on adopter clones → guarded skip. Idempotent.
   SEEDER="$HIMMEL_PATH/scripts/lib/seed-leak-denylist.sh"
   if [ -f "$SEEDER" ]; then bash "$SEEDER"; else echo "  skipped: $SEEDER not present (public/adopter clone)"; fi
 } || fail_nonfatal "seed leak denylist"
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
-  # Arming a cadence (drift-fix, upstream-watch,
-  # pull-cadence, ...) was previously reachable only by separately running
-  # himmelctl, so it never happened on a fresh machine unless the operator
-  # remembered to. ubuntu.sh already ends by delegating to this
-  # same wizard via `exec` -- deliberately NOT an exec here,
-  # since macos.sh (unlike those two) still wants to print its own summary
-  # below afterward. Bootstrap.sh short-circuits straight to `node bin.js
-  # install` when node is already on PATH (true here per this file's own
-  # assumptions), so this is the same wizard those installers hand off to,
-  # not a second implementation. Interactive; a non-interactive/no-TTY run
-  # refuses loudly (the wizard's own documented contract) rather than hang
-  # or silently no-op -- caught by fail_nonfatal like every other step here.
   HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
 } || fail_nonfatal "himmelctl install wizard hand-off"
 

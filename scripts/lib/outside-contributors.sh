@@ -54,22 +54,6 @@ outside_audit_passed() {
   [ "$(_oc_sha256 "$report")" = "$rsha" ]
 }
 
-# outside_pr_authorize <pr> <head> <full-rounds-used>
-#   rc 0 and prints `allowlist` or `approval:<message_id>` when an outside PR may
-#   be reviewed from its diff at <head>; else rc 1 and prints nothing. The author
-#   login, node id, head branch and head sha are read here, from ONE bounded
-#   `timeout -k 5 20 gh pr view`; the caller cannot name any of them. A timeout, a
-#   non-zero exit, junk output, a missing id or a forge head that differs from
-#   <head> is rc 1. Allowed when the author is listed and used < 3, or when
-#   $HOME/.himmel/outside-pr-approvals.jsonl holds a row naming <pr> and exactly
-#   <head> with stage "review" and, for an unlisted author, an audit pass at <head>.
-# outside_pr_merge_base <pr> <baseRefName>
-#   fetches origin's base branch (no FETCH_HEAD written) and prints its merge
-#   base with refs/himmel/outside/<pr>; any failure is rc 1 and prints nothing.
-# outside_branch_collides <name>
-#   rc 0 when a local branch's name equals <name> under ASCII case-folding
-#   (both sides folded), rc 1 when none does, rc 2 when git cannot list them.
-
 outside_pr_authorize() {
   local pr="${1:-}" head="${2:-}" used="${3:-}" anchor f login id branch oid mid ap="$HOME/.himmel/outside-pr-approvals.jsonl"
   local -a ghc
@@ -123,12 +107,6 @@ outside_branch_collides() {
   return 1
 }
 
-# author_class and outside_pr_of: the item 16 predicate, shared by ready-check.sh and
-# scripts/cr/pr-check-outside.sh. Both need ticket-id-internal.sh beside this file.
-
-# author_class <login>: prints ticket_id_author_class's rc (0 external, 1 internal,
-# 2 unknown) against this checkout's own list; the TICKET_ID_INTERNAL_AUTHORS_FILE
-# override is never honoured, and a missing lib reads 2.
 author_class() {
     (
         unset TICKET_ID_INTERNAL_AUTHORS_FILE
@@ -139,10 +117,6 @@ author_class() {
     echo "$?"
 }
 
-# outside_pr_of <snapshot>: prints yes for a fork, a deleted author, or a non-Bot
-# author whose class is not internal; no for a same-repo Bot (by type, never by
-# login text) or an internal author. rc 2 when the snapshot cannot say. Reads no
-# body, title, branch name or label.
 outside_pr_of() {
     local f fork bot login
     f=$(printf '%s' "$1" | jq -er '.[0] | select((.isCrossRepository | type) == "boolean" and (.authorIsBot | type) == "boolean")

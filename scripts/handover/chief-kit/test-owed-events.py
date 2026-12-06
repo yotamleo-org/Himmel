@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+KP = 'HIMMEL'
 
 
 class DueEvents(unittest.TestCase):
@@ -24,13 +25,13 @@ class DueEvents(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.b = Path(self.tmp.name)
-        self.now = 1794873600  # 2026-11-17 00:00 UTC, hand-checked by-date boundary
+        self.now = 1794873600
 
     def owe(self, *args):
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(self.b)], text=True).strip()
 
     def step(self, due):
-        return self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', 'HIMMEL-10210',
+        return self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', KP + '-10210',
                         '--text', 'run the accepted action' + ((' by ' + due) if due else ''))
 
     def run_events(self, readiness=(), now=None):
@@ -60,7 +61,7 @@ class DueEvents(unittest.TestCase):
         self.assertEqual((before['stale_ids'], before['pending']), ([], []))
         event = self.run_events()
         self.assertEqual((event['stale_ids'], event['pending']), ([past], [past]))
-        self.owe('close', '--id', past, '--key', 'HIMMEL-10210')
+        self.owe('close', '--id', past, '--key', KP + '-10210')
         later = self.run_events()
         self.assertEqual((later['stale_ids'], later['pending']), ([], []))
         self.assertEqual(len(self.rows()), 2)
@@ -74,7 +75,7 @@ class DueEvents(unittest.TestCase):
         self.assertTrue(all(not r['closed'] for r in self.rows()))
 
     def test_readiness_23h_24h_intervening_and_further_interval(self):
-        row = dict(version='v1', key='HIMMEL-10011', stamp='s1:1234567890123456', since='2026-11-16T00:00:00Z', age_s=23*3600)
+        row = dict(version='v1', key=KP + '-10011', stamp='s1:1234567890123456', since='2026-11-16T00:00:00Z', age_s=23*3600)
         self.assertEqual(self.run_events([row])['reminders'], [])
         row['age_s'] = 24*3600
         result = self.run_events([row])
@@ -90,7 +91,7 @@ class DueEvents(unittest.TestCase):
         self.assertEqual(result['operator_digest'], [])
 
     def owed_step(self, text, actor, due='2026-11-16'):
-        return self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', 'HIMMEL-10210', '--text', text,
+        return self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', KP + '-10210', '--text', text,
                         '--metadata', json.dumps({'actor': actor, 'action': 'next-step', 'due': due,
                                                   'capability': actor + ' capability', 'wake': 'when due'}))
 
@@ -105,28 +106,28 @@ class DueEvents(unittest.TestCase):
     def test_a_windowed_proof_row_wakes_its_proof_worker_on_its_date_and_not_before(self):
         due = '2026-11-20'
         day = 1795132800
-        row = self.owed_step('HIMMEL-10210 PR #9: the 5-day count: owed → proof by ' + due, 'proof', due)
-        self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', 'HIMMEL-10210', '--text', 'operator taps by ' + due,
+        row = self.owed_step(KP + '-10210 PR #9: the 5-day count: owed → proof by ' + due, 'proof', due)
+        self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', KP + '-10210', '--text', 'operator taps by ' + due,
                  '--metadata', json.dumps({'actor': 'operator', 'action': 'next-step', 'due': due}))
-        brief = self.b / 'proof-wakes' / ('HIMMEL-10210-' + row + '.md')
         before = self.run_events(now=day - 1)
-        self.assertEqual((before['proof_wakes'], before['pending'], brief.exists()), ([], [], False), 'the day before: no wake')
+        self.assertEqual((before['pending'], (self.b / 'proof-wakes').exists()), ([], False), 'the day before: no wake')
         result = self.run_events(now=day)
-        self.assertEqual((result['pending'], result['proof_wakes']), ([row], [str(brief)]), 'one wake on the window end date, none for the operator row')
-        text = brief.read_text()
-        for want in ('HIMMEL-10210', 'the 5-day count', due, 'read-only proof worker', 'owe.sh close', '--proof-result PASS|FAIL', '--proof-artifact', 'PROOF ' + row, row):
-            self.assertIn(want, text)
+        self.assertEqual(result['pending'], [row], '11532-no-proof-brief-written: one notice on the window end date, none for the operator row')
+        self.assertFalse((self.b / 'proof-wakes').exists(), '11532-no-proof-brief-written: and no brief file is written (the launcher builds it)')
+        self.assertNotIn('proof_wakes', result)
         self.assertEqual(len(self.rows()), 2, 'a wake writes no ledger row')
         next_day = self.run_events(now=day + 86400)
         self.assertEqual(next_day['pending'].count(row), 1, 'past due and windowed, the row is named once')
 
     def test_an_undated_or_closed_proof_row_never_wakes(self):
-        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', 'HIMMEL-10210', '--text', 'an undated proof')
+        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
+                 '--metadata', '{"due":"2026-12-31"}')
         closed = self.owed_step('a proof already run', 'proof', '2026-11-16')
-        self.owe('close', '--id', closed, '--key', 'HIMMEL-10210')
+        validation = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'validate it',
+                              '--metadata', json.dumps({'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending', 'owed_refs': [closed]}))
+        self.owe('close', '--id', closed, '--key', 'validated:' + validation)
         result = self.run_events()
-        self.assertEqual((result['proof_wakes'], result['pending']), ([], []))
-        self.assertEqual(len(self.rows()), 2)
+        self.assertEqual(result['pending'], [])
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')
@@ -166,7 +167,7 @@ class SpoolDrain(unittest.TestCase):
     def steps(self, bucket):
         return [r for r in self.ledger(bucket) if r['kind'] == 'step']
 
-    def put(self, lines, key='HIMMEL-10441', pr=5614, unread=False):
+    def put(self, lines, key=KP + '-10441', pr=5614, unread=False):
         args = ['python3', '-I', str(self.tool), 'spool', '--spool', str(self.spool), '--key', key, '--pr', str(pr),
                 '--repo', 'owner/repo'] + (['--unread'] if unread else [])
         return subprocess.run(args, input=''.join(line + '\n' for line in lines), text=True, capture_output=True)
@@ -192,12 +193,53 @@ class SpoolDrain(unittest.TestCase):
                                     bucket=os.path.realpath(bucket))) + '\n')
 
     def past_step(self, bucket):
-        return self.owe(bucket, 'add', '--chief', 'chief-a', '--kind', 'step', '--key', 'HIMMEL-10210',
+        return self.owe(bucket, 'add', '--chief', 'chief-a', '--kind', 'step', '--key', KP + '-10210',
                         '--text', 'run the accepted action by 2026-11-16')
 
     def two_lines(self):
         return ['proof\t2026-11-16\tthe live proof\tthe live proof: owed → proof by 2026-11-16',
                 'operator\t2026-11-20\trotate the key\trotate the key: owed -> operator by 2026-11-20']
+
+    def drain_fn(self, **kw):
+        spec = importlib.util.spec_from_file_location('owed_events', self.tool)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def owe(*args, metadata=None):
+            r = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(self.a)],
+                               input=json.dumps(metadata) if metadata is not None else None, text=True, capture_output=True)
+            if r.returncode:
+                raise ValueError(r.stderr)
+            return r.stdout.strip()
+        return mod.drain(owe, str(self.a), str(self.spool), 'HIMMEL', 'chief-a', str(self.root), **kw)
+
+    def test_11532_drain_key_pr_filter(self):
+        self.put(self.two_lines(), key=KP + '-10441', pr=5614)
+        self.put(self.two_lines(), key=KP + '-10441', pr=5615)
+        self.put(self.two_lines(), key=KP + '-10442', pr=5700)
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5615), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615)})
+        self.assertEqual(len(self.claims(self.a)), 2)
+        self.assertEqual(self.drain_fn(key=KP + '-10442'), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615), (KP + '-10442', 5700)})
+        self.assertEqual(self.drain_fn(), [])
+        self.assertEqual(len(self.steps(self.a)), 6)
+
+    def test_11532_drain_sets_source_pr(self):
+        self.put(self.two_lines())
+        self.put([], unread=True, pr=5620)
+        self.drain()
+        self.assertEqual(sorted((r['source_pr'], r['actor']) for r in self.steps(self.a)),
+                         [(5614, 'operator'), (5614, 'proof'), (5620, 'chief')])
+
+    def test_11532_pull_then_tick_one_row(self):
+        self.put(self.two_lines()[:1])
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5614, label='N1'), [])
+        self.drain()
+        rows = self.steps(self.a)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['source_pr'], rows[0]['source_label']), (5614, 'N1'))
+        self.assertEqual(len(self.claims(self.a)), 1)
 
     def test_the_drain_adds_spooled_rows_claims_them_and_projects_them_in_the_same_run(self):
         self.assertEqual(self.put(self.two_lines()).returncode, 0)
@@ -207,7 +249,7 @@ class SpoolDrain(unittest.TestCase):
         rows = self.steps(self.a)
         self.assertEqual([r['identity'] for r in rows], [r['identity'] for r in owed])
         self.assertEqual({r['chief'] for r in rows}, {'chief-a'})
-        self.assertEqual(rows[0]['text'], 'HIMMEL-10441 PR #5614: the live proof: owed → proof by 2026-11-16')
+        self.assertEqual(rows[0]['text'], KP + '-10441 PR #5614: the live proof: owed → proof by 2026-11-16')
         self.assertEqual((rows[0]['actor'], rows[0]['due'], rows[0]['action'], rows[0]['capability'], rows[0]['wake']),
                          ('proof', '2026-11-16', 'next-step', 'read-only proof worker', 'complete the accepted PR #5614 remainder'))
         self.assertEqual(sorted(c['identity'] for c in self.claims(self.a)), sorted(r['identity'] for r in owed))
@@ -223,7 +265,7 @@ class SpoolDrain(unittest.TestCase):
         rows = self.steps(self.a)
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]['due'], rows[0]['actor']), (str(merged - datetime.timedelta(days=1)), 'chief'))
-        self.assertTrue(rows[0]['text'].startswith('HIMMEL-10441 PR #5614: the owed lines of this partial merge could not be read'))
+        self.assertTrue(rows[0]['text'].startswith(KP + '-10441 PR #5614: the owed lines of this partial merge could not be read'))
         self.assertEqual(result['stale_step_ids'], [rows[0]['id']])
 
     def test_a_second_drain_adds_nothing_and_a_closed_row_stays_closed(self):
@@ -292,7 +334,7 @@ class SpoolDrain(unittest.TestCase):
         self.assertEqual(result['stale_step_ids'], [step])
 
     def test_a_row_of_another_project_is_not_drained(self):
-        self.put(self.two_lines(), key='SALUS-12')
+        self.put(self.two_lines(), key='SALUS' + '-12')
         self.drain()
         self.assertEqual((self.steps(self.a), self.claims()), ([], []))
 
@@ -313,6 +355,8 @@ class SpoolDrain(unittest.TestCase):
         kit = Path(self.tmp.name) / 'kit'
         kit.mkdir()
         shutil.copy(self.tool, kit / 'owed-events.py')
+        for name in ('proof_wake.py', 'proof_staging.py'):
+            shutil.copy(HERE / name, kit / name)
         record = Path(self.tmp.name) / 'adds.log'
         (kit / 'owe.sh').write_text(
             '#!/usr/bin/env bash\n'
@@ -374,7 +418,7 @@ class SpoolDrain(unittest.TestCase):
         def short(fd, data):
             real(fd, bytes(data)[:7])
             raise OSError(28, 'No space left on device')
-        argv = ['spool', '--spool', str(self.spool), '--key', 'HIMMEL-10441', '--pr', '5615', '--repo', 'owner/repo']
+        argv = ['spool', '--spool', str(self.spool), '--key', KP + '-10441', '--pr', '5615', '--repo', 'owner/repo']
         with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')), \
                 mock.patch.object(sys, 'stderr', io.StringIO()):
             rc = mod.main(argv)
@@ -432,7 +476,7 @@ class SpoolDrain(unittest.TestCase):
         def lock(fd):
             waiting.set()
             real_lock(fd)
-        argv = ['spool', '--spool', str(self.spool), '--key', 'HIMMEL-10441', '--pr', '5615', '--repo', 'owner/repo']
+        argv = ['spool', '--spool', str(self.spool), '--key', KP + '-10441', '--pr', '5615', '--repo', 'owner/repo']
         replacement = self.spool.with_name('replacement')
         replacement.write_bytes(self.spool.read_bytes())
         with open(self.spool, 'rb') as held, mock.patch.object(mod, 'spool_lock', lock), \
@@ -448,13 +492,103 @@ class SpoolDrain(unittest.TestCase):
         self.assertEqual([r['pr'] for r in self.spooled()], [5614, 5615])
 
     def test_a_ledger_already_holding_a_backfilled_identity_takes_only_the_claim(self):
-        self.owe(self.a, 'add', '--chief', 'chief', '--kind', 'step', '--key', 'HIMMEL-10441', '--identity', C1_IDENTITY,
-                 '--text', 'HIMMEL-10441 PR #5614: Proof of Part 1 on a fresh Linux test VM: owed → chief by 2026-11-27')
+        self.owe(self.a, 'add', '--chief', 'chief', '--kind', 'step', '--key', KP + '-10441', '--identity', C1_IDENTITY,
+                 '--text', KP + '-10441 PR #5614: Proof of Part 1 on a fresh Linux test VM: owed → chief by 2026-11-27')
         self.assertEqual(self.put([C1_LINE]).returncode, 0)
         self.assertEqual(self.spooled()[0]['identity'], C1_IDENTITY)
         self.drain()
         self.assertEqual(len(self.ledger(self.a)), 1)
         self.assertEqual([c['identity'] for c in self.claims(self.a)], [C1_IDENTITY])
+
+
+SINCE_SHA = 'd' * 40
+SINCE_TS = '2026-11-16T10:00:00Z'
+
+
+class ProofNotices(unittest.TestCase):
+    """The tick's proof notices over the real ledger and the real proof_wake readers; no brief file, no launch."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.b = Path(self.tmp.name)
+        self.now = 1794873600
+        jira = self.b / 'jira'
+        jira.write_text('#!/bin/sh\ncase "$1" in\n comment) printf "%s\\n" "$3" >> "$0.c.$2" ;;\n comments) cat "$0.c.$2" 2>/dev/null; exit 0 ;;\nesac\n')
+        jira.chmod(0o755)
+        self.jira = str(jira)
+
+    def owe(self, *args, now=None):
+        r = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(self.b)], text=True, capture_output=True,
+                           env={**os.environ, 'OWE_NOW_EPOCH': str(now or self.now), 'OWE_JIRA_CLI': self.jira})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def proof_row(self, text, due='2026-11-30', source_pr=9001):
+        meta = {'actor': 'proof', 'action': 'next-step', 'due': due, **({'source_pr': source_pr} if source_pr else {})}
+        return self.owe('add', '--chief', 'c', '--kind', 'step', '--key', KP + '-10210', '--text', text, '--metadata', json.dumps(meta))
+
+    def woken(self, wake, text='run the live proof', now=None):
+        rid = self.proof_row(text)
+        return self.owe('rewake', '--id', rid, '--wake', wake, '--reason', 'waits for the event', '--since-sha', SINCE_SHA,
+                        '--since-ts', SINCE_TS, now=now)
+
+    def run_events(self, now=None, repo=None):
+        cmd = ['python3', str(HERE / 'owed-events.py'), '--bucket', str(self.b), '--now', str(now or self.now)] + (['--repo', repo] if repo else [])
+        r = subprocess.run(cmd, input='[]', text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def notices(self, event):
+        return [r for r in json.loads(self.owe('list', '--all', '--json')) if r.get('event') == event]
+
+    def test_no_proof_brief_written(self):
+        rid = self.woken('now')
+        legacy = self.proof_row('a legacy row', due='2026-11-16', source_pr=None)
+        out = self.run_events()
+        self.assertIn(rid, out['pending'])
+        self.assertFalse((self.b / 'proof-wakes').exists())
+        self.assertNotIn('proof_wakes', out)
+        self.assertIn(legacy, out['pending'])
+
+    def test_step_due_skips_woken(self):
+        rid = self.woken('date:2026-11-20')
+        later = self.now + 10 * 86400
+        out = self.run_events(now=later)
+        self.assertEqual((rid in out['pending'], rid in out['stale_ids'], rid in out['stale_step_ids'], rid in out['invalid_ids']),
+                         (True, False, False, False), 'a woken row is a proof wake, not a stale step: expiry is its clock')
+        plain = self.proof_row('a plain source_pr row', due='2026-11-17')
+        self.assertIn(plain, self.run_events(now=later)['stale_step_ids'])
+
+    def test_expired_notice_once(self):
+        rid = self.woken('merged:' + KP + '-10210')
+        late = self.now + 20 * 86400
+        first = self.run_events(now=late)
+        second = self.run_events(now=late + 3600)
+        rows = self.notices('proof-wake-expired')
+        self.assertEqual(len(rows), 1, 'exactly one chief notice, however many ticks')
+        self.assertIn(rid, rows[0]['text'])
+        self.assertEqual(rows[0]['id'] in first['pending'], True)
+        self.assertEqual(self.run_events(now=self.now)['pending'], [], 'not expired yet: no notice')
+        self.assertEqual(len(self.notices('proof-wake-expired')), 1)
+        self.assertEqual(second['pending'].count(rows[0]['id']), 1)
+
+    def test_staged_notice_weekly(self):
+        vm = self.proof_row('run it on a fresh test VM')
+        self.proof_row('ask Goomal to run it on the Mac station')
+        self.run_events()
+        self.assertEqual(sorted(r['text'].split(': ')[0] for r in self.notices('proof-staged')), [KP + '-10210'] * 2)
+        self.assertEqual(len(self.notices('proof-staged')), 2)
+        digest = self.notices('operator-digest')
+        self.assertEqual(len(digest), 1, 'a Mac need also gets an operator-digest item, a VM need does not')
+        self.assertIn('Mac station', digest[0]['text'])
+        self.run_events(now=self.now + 3600)
+        self.assertEqual(len(self.notices('proof-staged')), 2, 'the same week: no new notice')
+        self.run_events(now=self.now + 8 * 86400)
+        self.assertEqual(len(self.notices('proof-staged')), 4, 'one notice per row per ISO week while the row is open')
+        self.owe('close', '--id', vm, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1', now=self.now)
+        self.run_events(now=self.now + 16 * 86400)
+        self.assertEqual(len(self.notices('proof-staged')), 5, 'only the still-open row is noticed')
 
 
 if __name__ == '__main__':

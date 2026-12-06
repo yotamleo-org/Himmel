@@ -25,8 +25,7 @@
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1
 
-# Runs inside with_lock's subshell, so CRON_TAB stays private to the locked section.
-_crmw_locked() { # <crontab-bin> <edit-fn>
+_crmw_locked() {
     local bin="$1" edit="$2" err new rc=0
     CRON_TAB=""
     if command -v "$bin" >/dev/null 2>&1; then
@@ -48,7 +47,7 @@ _crmw_locked() { # <crontab-bin> <edit-fn>
     return "$rc"
 }
 
-crontab_locked_rmw() { # <crontab-bin> <edit-fn>
+crontab_locked_rmw() {
     local lock="${HIMMEL_CRONTAB_LOCK:-}"
     [ "$#" -eq 2 ] || { echo "usage: crontab_locked_rmw <crontab-bin> <edit-fn>" >&2; return 2; }
     if [ -z "$lock" ]; then

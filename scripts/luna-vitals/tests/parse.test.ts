@@ -11,7 +11,7 @@ test("parses Obsidian inline fields against the note date", async () => {
   expect(rows).toEqual([
     { metric: "migraine", date: "2024-06-14", value: 3, source: "daily-2024-06-14.md" },
     { metric: "sleep_hours", date: "2024-06-14", value: 6.5, source: "daily-2024-06-14.md" },
-  ]); // `mood` ignored (not a tracked metric)
+  ]);
 });
 
 test("parses a vitals table, skipping blank cells", async () => {
@@ -21,7 +21,7 @@ test("parses a vitals table, skipping blank cells", async () => {
     { metric: "migraine", date: "2024-06-15", value: 1, source: "vitals-table.md" },
     { metric: "rhr_bpm", date: "2024-06-15", value: 58, source: "vitals-table.md" },
     { metric: "rhr_bpm", date: "2024-06-16", value: 60, source: "vitals-table.md" },
-  ]); // migraine blank on 06-16 skipped
+  ]);
 });
 
 test("parses dated bullets", () => {
@@ -47,8 +47,6 @@ test("a prose line with a pipe and the word date is not mistaken for a table hea
 });
 
 test("a `-`/`*` bullet line is not mistaken for a table header even with a `date` cell and >=2 cells", () => {
-  // Without the bullet guard this would be read as a header (date col 0) and the
-  // next line parsed as a data row → a spurious migraine=0 row. The guard rejects it.
   const rows = parseStructured("- x | date | migraine | extra\n| 2024-06-15 | 0 | 9\n", { source: "n.md", metrics: METRICS });
   expect(rows).toEqual([]);
 });

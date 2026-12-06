@@ -1,0 +1,22 @@
+{
+  "id": "real-6293",
+  "pr": 6293,
+  "merge_sha": "297224e7b4dc09c5635d9a8c6eb53377c0b631a0",
+  "base_sha": "c3bcf2e9d1f5bbc91f18bb1028d18f6a8c18f9d7",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "many-file",
+  "why_hard": "9 code file(s), 275 changed lines; the hidden scripts/docs/test-vendored-skill-links.sh must go from failing at the base to passing, checked by 1 named check(s)",
+  "tests": [
+    "scripts/docs/test-vendored-skill-links.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/docs/test-vendored-skill-links.sh"
+  ],
+  "scope": [
+    "marketplace/plugins/lean-skills/",
+    "marketplace/plugins/qmd/",
+    "scripts/docs/"
+  ]
+}

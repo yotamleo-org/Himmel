@@ -40,25 +40,6 @@ by a multi-vault test (two repos → two vaults, no cross-contamination).
 > no real `~/Documents/luna` (an `.obsidian/` marker) — that session is **skipped**
 > with a `vault unresolved` notice. Backfill never materializes a phantom vault.
 
-## All flags
-
-```
---all                    Process every project under ~/.claude/projects
---project <path>         Process the project for the given repo path (repeatable)
---dry-run                Print counts only; write nothing (no note, no ledger update)
---include-orphaned       Also import sessions whose cwd no longer exists on disk
---only <glob>            Only process projects matching glob (repo path)
---exclude <glob>         Exclude projects matching glob (repo path)
---reheal                 Recover existing HUSK notes in the vault (see below)
---recrystallize          Crystallize ANY uncrystallized note with a content-bearing
-                         transcript (not just husks) — see below
---limit <N>              Cap real crystallizations per --recrystallize run (0 = unbounded)
---projects-dir <dir>     Override transcripts root (default: ~/.claude/projects) — testing
---state-file <path>      Override ledger path (default: ~/.claude/luna-backfill-state.json)
---vault-registry <path>  Override vault registry (default: ~/.claude/luna-vaults.json)
---luna-vault-path <dir>  Override default vault path (sets LUNA_VAULT_PATH)
-```
-
 ## Recommended workflow
 
 1. **Dry-run first** — see how many sessions would be imported, split by

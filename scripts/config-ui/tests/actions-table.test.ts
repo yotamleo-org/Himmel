@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildTable, resolveAction, loadRegistries } from "../actions";
 
-// T4.0: the action table on its own, no server. Every path is a fixed fake root.
 const ctx = { root: "/R", cadenceRoot: "/C", himmelctl: "/H/bin.js", plugins: ["a@m", "b@m"], lanes: ["l1"] };
 const table = buildTable(ctx);
 const H = ["node", "/H/bin.js"];
@@ -74,28 +73,27 @@ const refused: [string, string, string | undefined][] = [
   ["__proto__", "graphmap", undefined],
   ["constructor", "graphmap", undefined],
   ["cadence.arm", "nightly", undefined],
-  ["plugin.disable", "handover@himmel", undefined], // floor, never a target
+  ["plugin.disable", "handover@himmel", undefined],
   ["plugin.enable", "c@m", undefined],
   ["plugin.enable", "-a@m", undefined],
   ["plugin.enable", "a @m", undefined],
   ["profile.set", "medium", undefined],
-  ["config.lanes", "l1", undefined], // value required
+  ["config.lanes", "l1", undefined],
   ["config.lanes", "l1", "maybe"],
   ["config.lanes", "l2", "on"],
-  ["config.initiative", "merge", "on"], // guard-class, never a target
-  ["cadence.arm", "graphmap", "on"], // value only for config.*
-  ["config.commitRules", "tracker", "on"], // each target has its own value set
+  ["config.initiative", "merge", "on"],
+  ["cadence.arm", "graphmap", "on"],
+  ["config.commitRules", "tracker", "on"],
   ["config.commitRules", "tracker", "github"],
   ["config.commitRules", "ticket-id-required", "jira"],
-  ["config.commitRules", "ticketIdPattern", "^X-1$"], // the pattern is typed in the terminal, never a UI target
+  ["config.commitRules", "ticketIdPattern", "^X-1$"],
   ["config.commitRules", "tracker", undefined],
   ["config.tracker", "team-mode", "maybe"],
   ["config.tracker", "team-mode", undefined],
   ["config.tracker", "tracker", "on"],
-  ["config.paths", "forge", "/x"], // forge is shown, never set here
+  ["config.paths", "forge", "/x"],
   ["config.paths", "handover-root", undefined],
 ];
-// A path value reaches an argv and a KEY=value line in himmel.conf: each of these would break out of one or the other.
 const PATH_MUTANTS: [string, unknown][] = [
   ["newline", "/a\nHIMMEL_INITIATIVE=merge"], ["carriage return", "/a\rb"], ["NUL", "/a\0b"], ["tab", "/a\tb"], ["DEL", "/a\x7fb"],
   ["single quote", "/a'b"], ["double quote", '/a"b'], ["backtick", "/a`b"], ["hash", "/a #b"], ["dollar", "/a$HOME"],
@@ -121,7 +119,6 @@ test("the table is frozen", () => {
   expect(Object.isFrozen(table.get("cadence.arm")!.targets)).toBe(true);
 });
 
-// D1: plugin and lane targets come from the git-tracked registries at HEAD.
 const scratch = mkdtempSync(join(tmpdir(), "cfgui-reg-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const git = (...a: string[]) => execFileSync("git", ["-C", scratch, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { stdio: "ignore" });

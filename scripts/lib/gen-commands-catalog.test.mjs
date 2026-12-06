@@ -7,7 +7,6 @@ import { makeTmpDir } from './test-tmpdir.mjs';
 
 import { frontmatterDescription, regenerateCatalog, loadGeneratedStaged } from './gen-commands-catalog.mjs';
 
-// The temp-repo git calls never read the operator's real home or config roots.
 const SANDBOX_HOME = makeTmpDir('gen-catalog-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
 
@@ -52,7 +51,7 @@ test('check mode: flags a legacy 2-col row even when its description already mat
 
 test('check mode: exempt rows (no matching command file) never flagged', () => {
   const catalog = '| /plugin-thing (some plugin) | Whatever paraphrase | |';
-  const generated = new Map(); // plugin-thing has no .claude/commands file
+  const generated = new Map();
   const { violations } = regenerateCatalog(catalog, generated, 'check');
   assert.deepEqual(violations, []);
 });
@@ -147,11 +146,8 @@ test('a hand-written Notes cell with an UNESCAPED pipe is flagged by check and s
   assert.equal(violations[0].name, 'foo');
   assert.equal(violations[0].have, '<unescaped pipe in row>');
 
-  // write must NOT silently drop everything after the unescaped pipe — it
-  // rejoins the full Notes text and re-escapes it into canonical form.
   const { text } = regenerateCatalog(catalog, generated, 'write');
   assert.equal(text, '| /foo | Does the thing. | uses cmd1 \\| cmd2 as fallback |');
-  // The re-escaped output round-trips clean.
   const { violations: afterWrite } = regenerateCatalog(text, generated, 'check');
   assert.deepEqual(afterWrite, []);
 });
@@ -202,8 +198,6 @@ test('a frontmatter description containing a literal | is escaped, not corrupted
   const generated = new Map([['foo', 'Runs a | b | c pipeline']]);
   const { text } = regenerateCatalog(catalog, generated, 'write');
   assert.equal(text, '| /foo | Runs a \\| b \\| c pipeline | old desc |');
-  // Round-trips: re-parsing the written row must read back the UNESCAPED
-  // description, and check mode must see no drift against it.
   const { violations } = regenerateCatalog(text, generated, 'check');
   assert.deepEqual(violations, []);
 });
@@ -217,16 +211,9 @@ test('a Notes cell containing a literal | round-trips through escape/unescape', 
 });
 
 test('a description containing a literal backslash-pipe doubles the backslash so CommonMark rendering does not swallow it (codex-1, CR round)', () => {
-  // frontmatter description is the 4 chars: a \ | b (one literal backslash
-  // directly before a literal pipe).
   const generated = new Map([['foo', 'a\\|b']]);
   const { text } = regenerateCatalog('| /foo | old |', generated, 'write');
-  // The stored cell must escape the backslash TOO (not just the pipe): a
-  // bare "\|" is itself a CommonMark escape sequence and would render as a
-  // lone "|", silently dropping the backslash. Doubling it first forces
-  // CommonMark's own escaping to reproduce "a\|b" when rendered.
   assert.equal(text, '| /foo | a\\\\\\|b | old |');
-  // Our own parser must still read the ORIGINAL description back (no drift).
   const { violations } = regenerateCatalog(text, generated, 'check');
   assert.deepEqual(violations, []);
 });
@@ -361,9 +348,6 @@ test('loadGeneratedStaged reads the STAGED command frontmatter, ignoring an unst
     mkdirSync(cmdDir, { recursive: true });
     writeFileSync(join(cmdDir, 'foo.md'), '---\ndescription: Staged desc\n---\nbody\n');
     execFileSync('git', ['add', '.'], { cwd: root });
-    // Dirty the working tree AFTER staging — loadGeneratedStaged must read
-    // the staged blob (`git show :<path>`), not this unstaged edit, mirroring
-    // check-doc-guard.sh's staged-vs-working convention.
     writeFileSync(join(cmdDir, 'foo.md'), '---\ndescription: Unstaged desc\n---\nbody\n');
     const generated = loadGeneratedStaged(root, '.claude/commands');
     assert.equal(generated.get('foo'), 'Staged desc');
@@ -383,8 +367,6 @@ test('write mode: a row missing the OPTIONAL trailing pipe is not silently trunc
   const catalog = '| /foo | Does the thing. | note';
   const generated = new Map([['foo', 'Does the thing.']]);
   const { text } = regenerateCatalog(catalog, generated, 'write');
-  // Must preserve the FULL Notes text ("note", not "not") and add the
-  // canonical trailing pipe.
   assert.equal(text, '| /foo | Does the thing. | note |');
 });
 
@@ -392,8 +374,6 @@ test('write mode: a row missing the trailing pipe whose Notes cell legitimately 
   const catalog = '| /foo | Does the thing. | note\\|';
   const generated = new Map([['foo', 'Does the thing.']]);
   const { text } = regenerateCatalog(catalog, generated, 'write');
-  // The escaped `\|` is real content (a literal trailing pipe), not the
-  // optional GFM delimiter — must round-trip intact, re-escaped.
   assert.equal(text, '| /foo | Does the thing. | note\\| |');
 });
 

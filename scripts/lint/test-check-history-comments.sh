@@ -59,8 +59,6 @@ if [ ! -f "$GATE" ]; then
     exit 1
 fi
 
-# mkdiff <path> <line>...: a one-hunk diff; a line starting with "+" is added,
-# "=" is a context (old) line.
 mkdiff() {
     local path="$1"; shift
     {
@@ -77,13 +75,13 @@ mkdiff() {
 run() { OUT="$(bash "$GATE" --diff "$T/d.diff" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 
-H='HIMMEL'; LU='LUNA'; SA='SALUS'; TAB="$(printf '\t')"
-expect_block() { # <label> <path> <added line>
+H='HIMMEL'; LU='LUNA'; SA='SALUS'; HL='himmel'; TAB="$(printf '\t')"
+expect_block() {
     mkdiff "$2" '+echo ok' "$3"
     run
     if [ "$RC" -eq 1 ] && has "$2:" && has "code-comments.md"; then pass "$1 refused"; else fail "$1 -> rc=$RC: $OUT"; fi
 }
-expect_allow() { # <label> <path> <diff line>...
+expect_allow() {
     local label="$1" path="$2"; shift 2
     mkdiff "$path" "$@"
     run
@@ -99,6 +97,17 @@ expect_block "judge qid"          scripts/a.sh "+# verdict j0042a said keep"
 
 echo "== 6. a ceiling marker is no exemption =="
 expect_block "marker line with ticket" scripts/a.sh "+# ${PT} prefix match only, upgrade tracked in ${H}-77"
+
+echo "== 6b. the lowercase key is refused, a version is not =="
+expect_block "lowercase key in a doc" docs/x.md "+git switch fix/${HL}-9101-thing"
+expect_block "lowercase key in a code comment" scripts/a.sh "+# ${HL}-42 added this"
+expect_allow "version in a doc" docs/x.md "+tarball ${HL}-1.2.3.tar.gz"
+expect_allow "name with no number" docs/x.md "+gpt-6-luna and ${HL}-linux"
+expect_allow "run id and cache name" docs/x.md "+T1-luna-1 and TA-luna-2 and yotamleo-${HL}-97.json"
+expect_allow "hash" docs/x.md "+key ${HL}-380d03577bfc6dc9"
+expect_block "lowercase key in parentheses" docs/x.md "+see (${HL}-42)"
+expect_block "lowercase key after a quote" docs/x.md "+say \"${HL}-42"
+expect_block "lowercase key at line start" docs/x.md "+${HL}-42 begins this"
 
 echo "== 7. unchanged old line =="
 expect_allow "context line" scripts/a.sh "=# ${H}-1234 old history" '+echo new'
@@ -131,7 +140,7 @@ expect_block "stderr write output" scripts/a.tsx "+process.stderr.write('${H}-12
 expect_block "Python print output" scripts/a.py "+print('${H}-123 ready')"
 expect_block "Python stderr output" scripts/a.py "+sys.stderr.write('${H}-123 failed')"
 expect_block "output marker" scripts/a.sh "+echo '${H}-123 ready' # ${PT} fixed text only, replace when localized"
-expect_allow "output fixture" scripts/fixtures/a.sh "+echo '${H}-123 fixture'"
+expect_block "output fixture" scripts/fixtures/a.sh "+echo '${H}-123 fixture'"
 expect_allow "output test file" scripts/test-a.sh "+echo '${H}-123 test'"
 expect_allow "output test directory" scripts/tests/a.py "+print('${H}-123 test')"
 expect_allow "output JS test file" src/a.test.ts "+console.error('${H}-123 test');"
@@ -152,9 +161,9 @@ if [ "$RC" -eq 1 ] && has "scripts/a.sh:2: ticket id:" && has "echo '${H}-123 fa
 echo "== 9. // comment =="
 expect_block "js comment" scripts/a.mjs "+// ${H}-5 workaround"
 
-echo "== 10. doc heading refused, fixtures path skipped =="
+echo "== 10. doc heading refused, fixtures path refused =="
 expect_block "markdown" docs/x.md "+# ${H}-1 heading"
-expect_allow "fixture"  scripts/fixtures/a.sh "+# ${H}-1 fixture comment"
+expect_block "fixture"  scripts/fixtures/a.sh "+# ${H}-1 fixture comment"
 
 echo "== 11. clean why-comment =="
 expect_allow "why comment" scripts/a.sh '+# macOS bash 3.2 has no mapfile, so read the list in a loop'
@@ -182,6 +191,10 @@ printf '# %s-1 old history\necho a\n# CR fix: added\n# round 2 of ours\n' "$H" >
 git -C "$R" add -A
 OUT="$(cd "$R" && bash "$GATE" --staged 2>&1)"; RC=$?
 if [ "$RC" -eq 1 ] && has "scripts/a.sh:4"; then pass "--staged in a merge: a history line our side adds is still blocked"; else fail "merge own line -> rc=$RC: $OUT"; fi
+printf '\n++ /dev/null\n%s-%s\n' "$H" 123 > "$R/evil.txt"
+git -C "$R" add evil.txt
+OUT="$(cd "$R" && bash "$GATE" --staged 2>&1)"; RC=$?
+if [ "$RC" = 1 ] && has 'evil.txt:3:'; then pass "header-like content keeps its path"; else fail "header-like content hid a key: $OUT"; fi
 
 echo "== 13. ci.yml lint step (extracted from the real workflow) =="
 CI_YML="$SELF_DIR/../../.github/workflows/ci.yml"
@@ -213,7 +226,6 @@ printf 'echo a\n# %s prefix only, upgrade tracked in %s-77\n' "$PT" "$H" > "$S/s
 git -C "$S" add -A; git -C "$S" commit -q -m marker
 step "$pr_base"
 if [ "$RC" -eq 1 ] && has "scripts/a.sh:2"; then pass "step: marker line citing a ticket is refused"; else fail "step marker -> rc=$RC: $OUT"; fi
-# (a) a base that holds the gate but not the rule list is a red job
 B="$T/boot"; mkdir -p "$B/scripts/lint" "$B/tmp"; git -C "$B" init -q
 git -C "$B" config user.email t@t; git -C "$B" config user.name t
 cp "$GATE" "$AWKF" "$B/scripts/lint/"
@@ -229,7 +241,6 @@ printf 'echo a\necho b\n# %s-1234 added this guard\n' "$H" > "$B/scripts/a.sh"
 git -C "$B" add -A; git -C "$B" commit -q -m ticket
 bstep "$boot_base"
 if [ "$RC" -ne 0 ] && has "ticket-ref-allow.tsv absent"; then pass "step: a base without the rule list is a red job for a ticket comment too"; else fail "step no-rule-list ticket -> rc=$RC: $OUT"; fi
-# (b) a PR cannot widen the rule list that judges it
 P="$T/widen"; mkdir -p "$P/scripts/lint" "$P/docs" "$P/tmp"; git -C "$P" init -q
 git -C "$P" config user.email t@t; git -C "$P" config user.name t
 cp "$GATE" "$AWKF" "$LIST" "$P/scripts/lint/"
@@ -354,18 +365,18 @@ expect_allow "key glued to a word" docs/x.md "+foo${H}-1"
 expect_block "key in parentheses" docs/x.md "+see (${H}-1)"
 expect_block "key at line end" docs/x.md "+ends with ${H}-1"
 expect_block "marker line carries a key" scripts/a.sh "+# ${PT} x, upgrade when ${H}-1234 lands"
-expect_allow "release history" docs/release/v1.md "+- shipped ${H}-1"
-expect_allow "fixture markdown" fixtures/x.md "+${H}-1 input"
+expect_block "release history" docs/release/v1.md "+- shipped ${H}-1"
+expect_block "fixture markdown" fixtures/x.md "+${H}-1 input"
 
 echo "== 27-28. a row's file and shape; other project keys =="
 KB=scripts/handover/chief-kit/known-checker-bugs.tsv
-expect_allow "data row a program reads" "$KB" "+${H}-7980${TAB}UNOWNED${TAB}${H}-7848${TAB}2026-10-28T22:31:00Z"
+expect_block "data row" "$KB" "+${H}-7980${TAB}UNOWNED${TAB}${H}-7848${TAB}2026-10-28T22:31:00Z"
 expect_block "same file, another line" "$KB" "+# note about ${H}-7980"
 FL=scripts/lib/flags.tsv
-expect_allow "flag row ticket columns" "$FL" "+demo_flag${TAB}on${TAB}feature${TAB}${H}-1${TAB}${H}-1${TAB}2026-11-28${TAB}text"
+expect_block "flag row ticket columns" "$FL" "+demo_flag${TAB}on${TAB}feature${TAB}${H}-1${TAB}${H}-1${TAB}2026-11-28${TAB}text"
 expect_block "same flags file, a comment" "$FL" "+# see ${H}-1"
 LW=scripts/ci/live-write-exempt.txt
-expect_allow "live-write exempt line names its quarantine ticket" "$LW" "+*/scripts/x/test-y.sh ${H}-1 quarantined"
+expect_block "live-write exempt line with a ticket column" "$LW" "+*/scripts/x/test-y.sh ${H}-1 quarantined"
 expect_block "same exempt file, a comment" "$LW" "+# see ${H}-1"
 expect_block "LUNA key in a doc" docs/x.md "+see ${LU}-12"
 expect_block "SALUS key in a doc" docs/x.md "+see ${SA}-3"
@@ -375,7 +386,7 @@ W="$T/swap"; mkdir -p "$W/scripts/lint"
 cp "$GATE" "$AWKF" "$W/scripts/lint/"
 awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "key" { $3 = "ZZZ-[0-9]+" } { print }' "$LIST" > "$W/scripts/lint/ticket-ref-allow.tsv"
 SWAPGATE="$W/scripts/lint/check-history-comments.sh"
-swap() { # <label> <expected rc> <path> <line>
+swap() {
     mkdiff "$3" "$4"
     OUT="$(bash "$SWAPGATE" --diff "$T/d.diff" 2>&1)"; RC=$?
     if [ "$RC" -eq "$2" ]; then pass "swapped list: $1"; else fail "swapped list $1 -> rc=$RC: $OUT"; fi
@@ -410,7 +421,7 @@ OUT="$(cd "$M2" && bash "$MG" --range "$miss_base" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "no classifier: --range exits 2"; else fail "no classifier --range -> rc=$RC: $OUT"; fi
 
 echo "== 31. --count-comments =="
-count() { # <label> <expected> <path> <line>...
+count() {
     local label="$1" want="$2" path="$3"; shift 3
     mkdiff "$path" "$@"
     OUT="$(bash "$GATE" --diff "$T/d.diff" --count-comments 2>&1)"; RC=$?
@@ -444,7 +455,7 @@ printf 'see %s-5\n' "$H" > "$OS/docs/a.md"; printf 'clean\n' > "$OS/docs/clean.m
 printf 'shipped %s-6\n' "$H" > "$OS/docs/release/v1.md"
 git -C "$OS" add -A; git -C "$OS" commit -q -m base
 OUT="$(bash "$ONESHOT" --root "$OS" 2>&1)"; RC=$?
-if [ "$RC" -eq 1 ] && has "HIT docs/a.md:1" && ! has "docs/release"; then pass "one-shot: a tracked key is a HIT, a history row is not"; else fail "one-shot -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "HIT docs/a.md:1" && has "HIT docs/release/v1.md:1"; then pass "one-shot: a tracked key is a HIT, a release doc too"; else fail "one-shot -> rc=$RC: $OUT"; fi
 printf 'docs/clean.md\n' > "$T/paths.txt"
 OUT="$(bash "$ONESHOT" --root "$OS" --paths "$T/paths.txt" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "one-shot: --paths excluding the file exits 0"; else fail "one-shot --paths -> rc=$RC: $OUT"; fi
@@ -465,7 +476,6 @@ fi
 
 echo "== 35. every one-shot call in this file carries --root =="
 SELF_FILE="${BASH_SOURCE[0]:-$0}"
-# the single quotes are deliberate: the pattern is the literal text of a call
 # shellcheck disable=SC2016
 CALLS="$(grep -c 'bash "\$ONESHOT"' "$SELF_FILE")"
 # shellcheck disable=SC2016
@@ -481,7 +491,7 @@ echo "== 37-39b. the surfaces the retired user-strings hook scanned =="
 expect_block "37 a key in a pre-commit name value" .pre-commit-config.yaml "+        name: guard that stops ${H}-1 from landing"
 expect_block "38 a key in a hook deny message" scripts/hooks/x.sh "+    echo \"refused, see ${H}-1\" >&2"
 expect_block "39b a key on a command description line" .claude/commands/x.md "+description: runs the ${H}-1 flow"
-live() { # <label> <awk edit, as a sed script> <path> <line> <expected rc>
+live() {
     local d="$T/live-$$-$RANDOM"
     mkdir -p "$d"
     cp "$GATE" "$LIST" "$d/"
@@ -548,7 +558,7 @@ if [ "$RC" -eq 1 ]; then pass "a key in a file that replaced a symlink is refuse
 
 echo "== 42. an added ceiling marker is refused =="
 PT="pony""tail:"; PTU="PONY""TAIL:"; PTM="Pony""Tail:"
-expect_marker() { # <label> <path> <added line>
+expect_marker() {
     mkdiff "$2" '+echo ok' "$3"
     run
     if [ "$RC" -eq 1 ] && has "$2:2: ${PT%:} marker:" && has "ceiling-add.sh" && has "code-comments.md"; then
@@ -565,16 +575,26 @@ expect_marker "marker in a JSDoc line" scripts/a.ts "+ * $PT x, y"
 expect_marker "marker in a JSON string" x.json "+  \"note\": \"$PT x, y\""
 expect_marker "marker in upper case" scripts/a.sh "+# $PTU x, y"
 expect_marker "marker in mixed case" scripts/a.sh "+# $PTM x, y"
-expect_allow "marker under a fixture path" scripts/fixtures/a.sh "+# $PT x, y"
-expect_allow "marker under testdata" scripts/cr/testdata/x.diff "+# $PT x, y"
+expect_allow "a marker under a fixture path" scripts/fixtures/a.sh "+# $PT x, y"
+expect_allow "a marker under testdata" scripts/cr/testdata/x.diff "+# $PT x, y"
+expect_allow "a review-round comment under a fixture path" scripts/fixtures/a.sh "+# round 3 fix"
+expect_allow "a CR-fix comment under testdata" scripts/cr/testdata/a.sh "+# CR fix: x"
+expect_block "a key under a fixture path stays refused" scripts/fixtures/a.sh "+echo ${H}-1"
+expect_block "a key in a comment under testdata stays refused" scripts/cr/testdata/a.sh "+# ${H}-1 x"
+expect_block "a review-round comment outside a fixture path" scripts/a.sh "+# round 3 fix"
 expect_allow "a deleted marker line" scripts/a.sh "-# $PT x, y" '+echo ok'
 expect_allow "a context marker line" scripts/a.sh "=# $PT x, y" '+echo ok'
 expect_allow "the word without a colon" scripts/a.sh "+# the pony""tail convention is retired"
 OUT="$(printf '%s\n' scripts/a.sh scripts/fixtures/a.sh CHANGELOG.md docs/x.md scripts/cr/testdata/x.diff \
     | LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=exempt 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'scripts/fixtures/a.sh\nCHANGELOG.md\nscripts/cr/testdata/x.diff')" ]; then
-    pass "exempt mode prints the paths under a whole-file row"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then
+    pass "exempt mode prints nothing: no whole-file row is left"
 else fail "exempt mode -> rc=$RC: $OUT"; fi
+OUT="$(printf '%s\n' scripts/a.sh scripts/fixtures/a.sh CHANGELOG.md docs/x.md scripts/cr/testdata/x.diff \
+    | LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=comment-exempt 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'scripts/fixtures/a.sh\nscripts/cr/testdata/x.diff')" ]; then
+    pass "comment-exempt mode prints the fixture and testdata paths"
+else fail "comment-exempt mode -> rc=$RC: $OUT"; fi
 
 echo "== 43. the test row: one test-path definition, shared with check-added-unwired.sh =="
 expect_allow "testlib- helper data" scripts/x/testlib-foo.sh "+mk ${H}-1"

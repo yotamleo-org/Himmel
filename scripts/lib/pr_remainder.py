@@ -35,10 +35,9 @@ REMAINING_RE = re.compile(r'^[ \t]*remaining:[ \t]*(.*\S)', re.I | re.M)
 HEADING_RE = re.compile(r'^(#{1,6})(?:[ \t]+\S|[ \t]*$)')
 COVERAGE_HEAD_RE = re.compile(r'^#{2}[ \t]+ticket coverage[ \t]*$', re.I)
 DEFERRED_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)', re.I)
-# ready-check.sh check 7: the key follows the arrow and ends the line, up to punctuation
 HANDOFF_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)[^A-Za-z0-9]*([A-Za-z][A-Za-z0-9]*-[0-9]+)[^A-Za-z0-9]*$', re.I)
 LIST_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]')
-MARK_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]+')  # the same marker grammar as LIST_RE, stripped once
+MARK_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]+')
 OWED_ANY_RE =re.compile(r'\bowed[ \t]*(?:→|->)', re.I)
 OWED_RE = re.compile(r'\bowed[ \t]*(?:→|->)[ \t]*(' + '|'.join(OWED_ACTORS) + r')[ \t]+by[ \t]+(\d{4}-\d{2}-\d{2})[^A-Za-z0-9]*$', re.I)
 CHIEF_ONLY_RE = re.compile(r'^(?:sign (?:the |a )?(?:spec|GO|release)|(?:chief )?signature|release operator step|station step (?:a |the )?worker is refused)[ .:;-]*$', re.I)
@@ -90,7 +89,6 @@ def pr_remainder_units(body, own_keys=()):
         if raw.startswith('#'):
             owed_open = False
         if heading:
-            # the coverage section runs to the next heading of level two or higher; a `###` inside it stays in scope
             if COVERAGE_HEAD_RE.match(line):
                 in_coverage = owed_open = True
             elif len(heading.group(1)) <= 2:
@@ -132,10 +130,10 @@ def pr_remainder_units(body, own_keys=()):
                              'ask': OWED_RE.sub('', text).rstrip(' \t:')} for due, who, text in owed]}
     if not remaining and not deferred and not owed and not owed_bad:
         return dict(kind='none', handed=[], text='', **extra)
-    if not remaining and not owed_bad and whole and owed:  # a deferred line that stays on this ticket is remaining work, and beats an owed step
-        due, who, line = min(nonproof or owed, key=lambda o: o[0])  # min keeps the first of equal dates
+    if not remaining and not owed_bad and whole and owed:
+        due, who, line = min(nonproof or owed, key=lambda o: o[0])
         return dict(kind='owed', handed=[who, due], text=re.sub(r'[\t\r\n]+', ' ', line), **extra)
-    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(deferred + owed_bad + [o[2] for o in owed])) if p))  # the answer line is tab-separated
+    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(deferred + owed_bad + [o[2] for o in owed])) if p))
     if not remaining and not owed_bad and whole:
         return dict(kind='handed-off', handed=handed, text=text, **extra)
     return dict(kind='remaining', handed=[], text=text, **extra)

@@ -1,0 +1,21 @@
+{
+  "id": "real-6168",
+  "pr": 6168,
+  "merge_sha": "1f8e6f3ac1bf4ef4eaa639d5b6b0454621dbb81b",
+  "base_sha": "7799fffd21403db7be88f1a41724ccac746f7017",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "spec-backed",
+  "why_hard": "2 code file(s), 66 changed lines; the hidden scripts/handover/chief-kit/test-station-sync.sh must go from failing at the base to passing, checked by 13 named check(s)",
+  "tests": [
+    "scripts/handover/chief-kit/test-station-sync.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/handover/chief-kit/test-station-sync.sh"
+  ],
+  "scope": [
+    "docs/internals/",
+    "scripts/handover/chief-kit/"
+  ]
+}

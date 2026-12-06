@@ -24,8 +24,6 @@
 # trigger actually repairs a drifted machine end-to-end.
 set -euo pipefail
 
-# grepq <text> [grep-args...] — see test-wizard-manifest-v2.sh's own header
-# for why this avoids `printf | grep -q` under `set -o pipefail`.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -44,10 +42,8 @@ node_bin=$(command -v node)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# install-plugins.sh now writes the install-provenance ledger; keep it in scratch, never the real ~/.himmel.
 export HIMMEL_PROVENANCE_DIR="$work/provenance"
 
-# winpath <path> — see test-wizard-manifest-v2.sh's own header.
 winpath() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
@@ -55,13 +51,10 @@ winpath() {
   esac
 }
 
-# ── case a: the real manifest.json still lints clean under manifest-lint ───
 outA=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$(winpath "$lint")" 2>&1) \
   || fail "case a: manifest.json should lint clean (got): $outA"
 echo "ok: case a — manifest.json lints clean"
 
-# ── case b: manifest.json carries an item checking himmel-ops@himmel's LIVE
-# value (not just presence), dispatched to the 'plugins' installer ─────────
 himmelOpsItem=$(jq -c '[.items[] | select(.probe.type == "settings-key" and .probe.key == "enabledPlugins.himmel-ops@himmel")] | .[0] // empty' "$manifest_path")
 [ -n "$himmelOpsItem" ] || fail "case b: manifest.json has no item probing enabledPlugins.himmel-ops@himmel — himmel-ops is not enforced by the installer (regression)"
 [ "$(echo "$himmelOpsItem" | jq -r '.probe.expect')" = "true" ] \
@@ -70,14 +63,10 @@ himmelOpsItem=$(jq -c '[.items[] | select(.probe.type == "settings-key" and .pro
   || fail "case b: the himmel-ops item's install.type must be 'plugins' (the dispatch that runs install-plugins.sh's force-enable step), got: $himmelOpsItem"
 echo "ok: case b — manifest.json has a himmel-ops item probing its live enabled value with install.type:plugins"
 
-# ── case c: settings-template.json (the reconciler's own
-# whitelist/floor) flags himmel-ops@himmel true ────────────────────────────
 [ "$(jq -r '.enabledPlugins["himmel-ops@himmel"] // "absent"' "$template_path")" = "true" ] \
-  || fail "case c: docs/setup/settings-template.json must flag \"himmel-ops@himmel\": true (the reconciler whitelist) — HIMMEL-2292 regression"
+  || fail "case c: docs/setup/settings-template.json must flag \"himmel-ops@himmel\": true (the reconciler whitelist) — regression"
 echo "ok: case c — settings-template.json (reconciler whitelist) flags himmel-ops@himmel true"
 
-# ── case d: probeSettingsKey's 'expect' actually distinguishes false from
-# true (not merely key presence) — runs the REAL probe function ───────────
 outD=$("$node_bin" -e "
 const { runProbe } = require(process.argv[1]);
 const fs = require('fs');
@@ -101,9 +90,6 @@ console.log(JSON.stringify({ off, on }));
   || fail "case d: enabledPlugins.himmel-ops@himmel:true must probe 'present', got: $outD"
 echo "ok: case d — probeSettingsKey's 'expect' distinguishes false (absent) from true (present)"
 
-# ── case e: install-plugins.sh's force-enable step actually repairs a
-# drifted machine end-to-end — the mechanism the manifest item's
-# install.type:plugins dispatch triggers ───────────────────────────────────
 STUB_DIR="$work/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'

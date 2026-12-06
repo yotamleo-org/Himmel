@@ -25,15 +25,12 @@ NOW=2026-10-25T12:00:00Z
 IN=2026-10-24T10:00:00Z
 OUT=2026-09-01T10:00:00Z
 
-# asst <input> <creation> <read> [model] [sidechain]: one assistant transcript line stamped $TS
 TS=2026-10-24T10:05:00.123Z
 asst() { printf '{"type":"assistant","isSidechain":%s,"timestamp":"%s","message":{"model":"%s","usage":{"input_tokens":%s,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":9}}}\n' "${5:-false}" "$TS" "${4:-claude-x}" "$1" "$2" "$3"; }
-# transcript <uuid> <title> <input> <creation> <read>: title row, a user row, then the first request, then a bigger one
 transcript() {
   { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n{"type":"user","message":{"content":"hi"}}\n' "$2" "$1"
     asst "$3" "$4" "$5"; asst 1 1 900000; } >"$PROJ/$1.jsonl"
 }
-# launch <name> <profile> <launched> [session_id]: one launch line
 launch() { printf 'headed-arm-worker: profile=%s lane=native model=m role=worker session=%s%s launched=%s\n' "$2" "$1" "${4:+ session_id=$4}" "$3" >>"$LOGS/$1.log"; }
 
 U1=aaaaaaaa-0000-4000-8000-000000000001
@@ -46,28 +43,20 @@ U7=aaaaaaaa-0000-4000-8000-000000000007
 U8=aaaaaaaa-0000-4000-8000-000000000008
 U9=aaaaaaaa-0000-4000-8000-000000000009
 
-# three worker-impl: one by id (10+20000+30000 = 50010), two by name (60000 and 52001): median 52001, max 60000
 transcript $U1 other-title 10 20000 30000;  launch worker-a worker-impl $IN $U1
 transcript $U2 worker-b 100 9900 50000;        launch worker-b worker-impl $IN
 transcript $U3 worker-c 2001 0 50000;          launch worker-c worker-impl $IN
-# the first assistant row is synthetic (zero usage) and a sidechain row: the real first request is 40000
 { printf '{"type":"custom-title","customTitle":"worker-d","sessionId":"%s"}\n' $U4
   asst 0 0 0 "<synthetic>"; asst 77777 0 0 claude-x true; asst 40000 0 0; } >"$PROJ/$U4.jsonl"; launch worker-d lane-impl $IN
-# n of 2 only
 transcript $U5 worker-e 1000 0 30000; launch worker-e lane-review $IN
 transcript $U6 worker-f 1000 0 31000; launch worker-f lane-review $IN
-# left out: profile=none, composed list, outside the window, disagreeing duplicate lines
 transcript $U7 worker-g 5 5 5;  launch worker-g none $IN
 transcript $U8 worker-h 5 5 5;  launch worker-h design,design-motion $IN
 transcript $U9 worker-i 5 5 5;  launch worker-i worker-impl $OUT
 transcript aaaaaaaa-0000-4000-8000-00000000000a worker-j 5 5 5; launch worker-j worker-impl $IN; launch worker-j judge $IN
-# a launch with no transcript
 launch worker-k worker-impl $IN
-# an older same-name transcript (first request before the launch), still modified inside the window: not counted
 TS=2026-10-20T08:00:00.000Z transcript aaaaaaaa-0000-4000-8000-00000000000c worker-m 888888 0 0; launch worker-m worker-impl $IN
-# a launch that recorded a session_id whose transcript is missing, beside an older same-name transcript: not borrowed
 transcript aaaaaaaa-0000-4000-8000-00000000000b worker-l 999999 0 0; launch worker-l worker-impl $IN aaaaaaaa-0000-4000-8000-0000000000ff
-# a launch dated after --now: outside the requested window, not counted
 TS=2026-10-26T10:05:00.000Z transcript aaaaaaaa-0000-4000-8000-00000000000d worker-n 777777 0 0; launch worker-n worker-impl 2026-10-26T10:00:00Z
 UA=aaaaaaaa-0000-4000-8000-0000000000a1
 transcript $UA not-the-launch-name 70000 0 0

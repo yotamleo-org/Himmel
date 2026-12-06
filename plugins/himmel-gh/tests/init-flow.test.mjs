@@ -173,10 +173,6 @@ import { fileURLToPath } from 'node:url';
 
 const INIT_CLI = pathResolve(fileURLToPath(new URL('.', import.meta.url)), '../lib/init-cli.mjs');
 
-// Without a stub the CLI spawns the runner's real `gh` (network, keyring), and
-// under CI load the 5000 ms default trips. A fake `gh` first on PATH makes
-// the spawn deterministic; the timeout is a loaded budget, not an idle one.
-// The stub is a POSIX sh script.
 const CLI_TEST_TIMEOUT_MS = 30000;
 
 describe('init-cli unhandled-throw contract', () => {
@@ -192,8 +188,6 @@ describe('init-cli unhandled-throw contract', () => {
         env,
         timeout: CLI_TEST_TIMEOUT_MS,
       });
-      // A timed-out or killed child leaves empty output, which would pass the
-      // assertions below vacuously — require a normal exit first.
       expect(r.error).toBeUndefined();
       expect(r.signal).toBeNull();
       expect(r.status).toBeGreaterThan(0);

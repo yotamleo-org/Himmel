@@ -12,7 +12,7 @@ export type RtkJoin = { state: "ok" | "absent" | "error"; byId: Map<string, { pa
 
 export type RtkCoverage = { state: "ok" | "absent" | "error"; sessions: Map<string, number> };
 
-const CHUNK = 500; // under SQLite's bound-variable limit
+const CHUNK = 500;
 
 export function rtkHistory(env: Env) {
   const file = join(env.HOME || homedir(), ".local", "share", "rtk", "history.db");
@@ -37,8 +37,6 @@ export function rtkHistory(env: Env) {
       return { state: "error", byId: new Map(), duplicates: 0 };
     } finally { db?.close(); }
   };
-  // The sessions rtk saw in a UTC day window (first..last, inclusive) and their Bash calls, so the page can say which have no digest.
-  // timestamp is ISO text, so a plain range compare on the day prefixes uses the index; "~" sorts after every time-of-day.
   const coverage = (first: string, last: string): RtkCoverage => {
     if (!existsSync(file)) return { state: "absent", sessions: new Map() };
     let db: Database | undefined;

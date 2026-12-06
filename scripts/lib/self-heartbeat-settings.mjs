@@ -50,8 +50,6 @@ class Unknown extends Error {
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new Unknown('layer-invalid-field');
 
-// Returns the file bytes, or null when the file is absent. Symlinks are followed; a dangling
-// link, a directory or another non-regular file is unreadable and therefore unknown.
 function readLayerBytes(path) {
   try {
     lstatSync(path);
@@ -86,8 +84,6 @@ const HB_ROUTED = new RegExp(
 );
 const isEmittedHeartbeat = (command) => HB_PLAIN.test(command) || HB_ROUTED.test(command);
 
-// Parses one layer and extracts only the consumed fields: disableAllHooks and the PostToolUse groups.
-// Every other property is ignored. Any consumed field of the wrong type is unknown.
 function parseLayer(text) {
   let doc;
   try {
@@ -171,7 +167,6 @@ export function readSelfHeartbeatEffectiveness(input = {}) {
     if (current) provenance.layers.push({ ...current, status: reason });
     return result('unknown', reason);
   }
-  // Highest-defined disableAllHooks wins: docs are ordered low -> high, so search from the top.
   const defined = docs.findLast((d) => d.disable !== undefined);
   if (defined && defined.disable === true) return result('ineffective', 'disable-all-hooks');
   if (docs.some((d) => d.native)) return result('effective', 'native-heartbeat-hook-wired');
@@ -212,7 +207,6 @@ let isMain = false;
 try {
   isMain = !!process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
 } catch {
-  // An importer may have no filesystem entry point, such as node --eval.
 }
 if (isMain) {
   await main();

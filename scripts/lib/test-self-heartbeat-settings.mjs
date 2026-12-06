@@ -15,8 +15,6 @@ const SUT = join(HERE, 'self-heartbeat-settings.mjs');
 const T = mkdtempSync(join(tmpdir(), 'self-heartbeat-settings-'));
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 
-// Canonical entry shape, as scripts/observability/wire-session-telemetry-hooks.mjs writes it:
-// PostToolUse, matcher null, a queue-lock.sh self-heartbeat command.
 const HB = 'bash "/repo/scripts/handover/queue-lock.sh" self-heartbeat';
 const wiredGroup = (extra = {}) => ({ ...extra, hooks: [{ type: 'command', command: HB }] });
 const wired = (matcherField = {}) => ({ hooks: { PostToolUse: [wiredGroup(matcherField)] } });
@@ -27,7 +25,6 @@ function dir() {
   mkdirSync(d);
   return d;
 }
-// Writes one layer file (body: object, string, or undefined for an absent file) and returns its descriptor.
 function layer(name, body, d = dir()) {
   const path = join(d, `${name}.json`);
   if (body !== undefined) writeFileSync(path, typeof body === 'string' ? body : JSON.stringify(body));

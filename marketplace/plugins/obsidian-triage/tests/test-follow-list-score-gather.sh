@@ -29,7 +29,6 @@ assert() {
 node --check "$CLI" 2>/dev/null && s=ok || s=fail
 assert "follow-list-score.mjs parses" ok "$s"
 
-# -- Test 1: bad usage -> exit 1 ---------------------------------------------
 echo "Test 1: bad usage"
 
 node "$CLI" >/dev/null 2>&1
@@ -44,7 +43,6 @@ node "$CLI" bogus-subcommand --vault "$tmpdir" >/dev/null 2>&1
 r=$?
 assert "unknown subcommand -> exit 1" 1 "$r"
 
-# -- shared fixture vault: list file + one clip for handle x ----------------
 vault="$tmpdir/vault"
 mkdir -p "$vault/.obsidian"
 mkdir -p "$vault/Clippings"
@@ -70,7 +68,6 @@ tags: []
 built repo github.com/x/bar today, definitely not a placeholder.
 EOF
 
-# -- Test 2: assemble/judge-prep stubs (not yet implemented, exit 0) --------
 echo "Test 2: assemble/judge-prep stubs"
 
 node "$CLI" assemble --vault "$vault" >/dev/null 2>&1
@@ -81,12 +78,8 @@ node "$CLI" judge-prep --vault "$vault" >/dev/null 2>&1
 r=$?
 assert "judge-prep -> exit 0 (stub)" 0 "$r"
 
-# -- Test 3: dry-run prints the roster, writes NO dossier -------------------
 echo "Test 3: gather --dry-run"
 
-# Even though the dry-run code path doesn't reach the network, fixture the
-# seams anyway so a wiring regression can never fall through to live
-# network/gh/python instead of failing loudly.
 echo '{}' > "$tmpdir/gh-empty.json"
 echo '{}' > "$tmpdir/account-empty.json"
 echo 'false' > "$tmpdir/scan-clean.json"
@@ -102,8 +95,6 @@ assert "dry-run prints roster handle 'x'" yes "$rr"
 [ -d "$vault/30-Resources/.follow-scores" ] && dd=exists || dd=absent
 assert "dry-run writes NO dossier dir" absent "$dd"
 
-# -- Test 4: real gather (stubbed network) writes a dossier per handle,     --
-# -- and end-to-end extraction+verification produces >=1 verified claim.    --
 echo "Test 4: gather (real write, stubbed network)"
 
 cat > "$tmpdir/gh-fixture.json" <<'EOF'
@@ -159,7 +150,6 @@ grep -q 'HAS_FOLLOWERS_CLAIM=true' <<<"$out5" && r=yes || r=no; assert "dossier.
 grep -q 'FOLLOWERS=5000' <<<"$out5" && r=yes || r=no; assert "dossier.account.followers populated from fetchAccount (fxtwitter fixture)" yes "$r"
 grep -q 'SCREEN_STATUS=ok' <<<"$out5" && r=yes || r=no; assert "dossier.screen_status==ok (screenDossier ran via FOLLOW_SCAN_FIXTURE)" yes "$r"
 
-# -- Test 5: re-run without --refetch skips the now-fresh dossier -----------
 echo "Test 5: skip-if-fresh (no --refetch)"
 
 out6="$(FOLLOW_GH_FIXTURE="$tmpdir/gh-fixture.json" \
@@ -169,9 +159,6 @@ out6="$(FOLLOW_GH_FIXTURE="$tmpdir/gh-fixture.json" \
 grep -qi 'skip' <<<"$out6" && r=yes || r=no
 assert "re-run without --refetch reports a skip for the fresh handle" yes "$r"
 
-# -- Test 6: an injection-suspect dossier SKIPS the                        --
-# -- LLM-backed web rung. A web fixture that WOULD verify a role claim is    --
-# -- honored on a clean scan, but ignored once the injection screen fires.   --
 echo "Test 6: injection-suspect skips the web rung (security-audit gap B)"
 
 vault2="$tmpdir/vault2"
@@ -200,8 +187,6 @@ cat > "$tmpdir/account-y.json" <<'EOF'
 }
 EOF
 
-# Web backend that corroborates the "founder of AcmeCorp" role claim. The
-# query is built as `X/Twitter account @<handle>: <claim text>` by follow-web.
 cat > "$tmpdir/web-y.json" <<'EOF'
 {
   "X/Twitter account @y: founder of AcmeCorp": {
@@ -223,7 +208,6 @@ console.log("SCREEN_STATUS=" + (d && d.screen_status));
 console.log("ROLE_STATUS=" + (role && role.status));
 EOF
 
-# 6a: clean scan -> web rung runs -> role claim verified.
 echo 'false' > "$tmpdir/scan-clean-y.json"
 FOLLOW_GH_FIXTURE="$tmpdir/gh-empty2.json" \
 FOLLOW_ACCOUNT_FIXTURE="$tmpdir/account-y.json" \
@@ -236,7 +220,6 @@ out_clean="$(FLS_VAULT="$vault2" node "$tmpdir/check-y.mjs" 2>&1)"
 grep -q 'INJECTION_SUSPECT=false' <<<"$out_clean" && r=yes || r=no; assert "6a clean: injection_suspect==false" yes "$r"
 grep -q 'ROLE_STATUS=verified' <<<"$out_clean" && r=yes || r=no; assert "6a clean: web rung ran -> role claim verified" yes "$r"
 
-# 6b: injection hit -> injection_suspect -> web rung SKIPPED -> role stays unverified.
 echo 'true' > "$tmpdir/scan-hit-y.json"
 FOLLOW_GH_FIXTURE="$tmpdir/gh-empty2.json" \
 FOLLOW_ACCOUNT_FIXTURE="$tmpdir/account-y.json" \
@@ -249,10 +232,6 @@ out_hit="$(FLS_VAULT="$vault2" node "$tmpdir/check-y.mjs" 2>&1)"
 grep -q 'INJECTION_SUSPECT=true' <<<"$out_hit" && r=yes || r=no; assert "6b hit: injection_suspect==true" yes "$r"
 grep -q 'ROLE_STATUS=unverified' <<<"$out_hit" && r=yes || r=no; assert "6b hit: web rung skipped -> role claim stays unverified (Gap B)" yes "$r"
 
-# 6c: fail-closed -- scanner CANNOT run (screen_error) must ALSO skip the web
-# rung, since the gate keys on injection_suspect (set true in both the hit and
-# the error path). Proves the fail-closed property end-to-end, not just in the
-# follow-screen unit test.
 printf '%s' '"error"' > "$tmpdir/scan-error-y.json"
 FOLLOW_GH_FIXTURE="$tmpdir/gh-empty2.json" \
 FOLLOW_ACCOUNT_FIXTURE="$tmpdir/account-y.json" \
@@ -266,7 +245,6 @@ grep -q 'INJECTION_SUSPECT=true' <<<"$out_err" && r=yes || r=no; assert "6c erro
 grep -q 'SCREEN_STATUS=screen_error' <<<"$out_err" && r=yes || r=no; assert "6c error: screen_status==screen_error" yes "$r"
 grep -q 'ROLE_STATUS=unverified' <<<"$out_err" && r=yes || r=no; assert "6c error: web rung skipped on scanner failure (fail-closed Gap B)" yes "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

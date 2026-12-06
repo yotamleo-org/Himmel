@@ -38,8 +38,6 @@ done
 command -v jq >/dev/null 2>&1 || { echo "check-dev-graph: jq not installed" >&2; exit 2; }
 [ -f "$GRAPH" ] || { echo "check-dev-graph: graph not found: $GRAPH" >&2; exit 2; }
 jq -e '.version == 1' "$GRAPH" >/dev/null 2>&1 || { echo "check-dev-graph: $GRAPH is not a version 1 graph" >&2; exit 2; }
-# Every query below assumes this shape; a jq error inside a $(...) would not count as a
-# failure, so a malformed entry must stop the run here instead of passing unseen.
 SHAPE='
   def str: type == "string";
   def src: (.sources == null or (.sources | type) == "array")
@@ -61,7 +59,6 @@ trap 'rm -rf "$TMP"' EXIT
 fails=0
 fail() { fails=$((fails + 1)); echo "FAIL $*" >&2; }
 
-# --- 1. integrity ----------------------------------------------------------
 for id in $(jq -r '[.nodes[].id, .edges[].id] | group_by(.) | map(select(length > 1) | .[0])[]' "$GRAPH"); do
   fail "$id: duplicate id"
 done
@@ -88,7 +85,6 @@ for row in $(jq -r '(.edges | map([.from, .to])) as $E | .walkthroughs[] | .id a
   fail "$w: consecutive steps ${rest%%:*} and ${rest#*:} are not joined by an edge"
 done
 
-# --- 2. anchors ------------------------------------------------------------
 : > "$TMP/files"
 jq -r '(.nodes[], .edges[]) | .id as $id | (.sources // [])[] | [$id, .file, (.anchor // "")] | @tsv' "$GRAPH" > "$TMP/sources"
 printf '' > "$TMP/resolved"
@@ -105,8 +101,6 @@ while IFS="$(printf '\t')" read -r id file anchor; do
   printf '%s\t%s:%s\t%s\n' "$id" "$file" "$line" "$anchor" >> "$TMP/resolved"
 done < "$TMP/sources"
 
-# --- 3. coverage -----------------------------------------------------------
-# codes_<table> <file>: the codes the file's table holds now, one per line.
 codes_exit() {
   awk '
     /^# Exit codes:/ { on = 1; next }
@@ -166,7 +160,6 @@ while IFS= read -r cf; do
   done
 done < "$TMP/covfiles"
 
-# --- 4. selection self-check -----------------------------------------------
 if [ ! -f "$SUITE" ]; then
   fail "suite $SUITE: not found (impacted-suites.sh could not select it)"
 else

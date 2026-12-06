@@ -16,7 +16,7 @@ fails=0
 passes=0
 fmode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }  # gnu-ok: BSD stat -f paired
 modes() { ( cd "$1" && find . -type f | sort | while read -r p; do printf "%s %s\n" "$p" "$(fmode "$p")"; done | paste -sd, - ); }
-check() { # name got want
+check() {
     if [ "$2" = "$3" ]; then passes=$((passes + 1)); echo "ok - $1"
     else fails=$((fails + 1)); echo "FAIL - $1: [$2] != [$3]"; fi
 }
@@ -47,14 +47,13 @@ n_begin() { "$node_bin" "$jsw" begin "$@" >/dev/null; }
 n_rec() { "$node_bin" "$jsw" record "$@"; }
 n_end() { "$node_bin" "$jsw" end "$@"; }
 
-# fixtures shared by both runs (identical paths => identical rows)
 printf 'one\n' > "$w/f1"
 printf 'old2\n' > "$w/f2.snap"; printf 'new2\n' > "$w/f2"; chmod 640 "$w/f2.snap"
 printf 'l1\nl2\n' > "$w/rc"
 dd if=/dev/zero of="$w/big.bin" bs=1024 count=1025 2>/dev/null
 mkdir -p "$w/proj"
 
-scenario() { # <begin-fn> <rec-fn> <end-fn>
+scenario() {
     "$1" --iid X1 --writer xw --target "$w/proj/../proj" --root "$repo" -- --flag 'a b' 'ü'
     export HIMMEL_PROVENANCE_IID=X1
     "$2" create file "$w/f1" --post-file "$w/f1" --scope project --class code --row r-f1 --writer xw
@@ -72,7 +71,6 @@ scenario() { # <begin-fn> <rec-fn> <end-fn>
     "$2" create file "$w/unicode ✓" --unit "$(printf 'a\177b\303\251\342\200\250"\\')" --post-file "$w/f1"
     "$2" create file relative.txt --post-file "$w/f1"
     "$2" replace file "$w/f2" --pre-file "$w/f2.snap" --backup --post-file "$w/f2"
-    # a >1 MiB file (snap:null,snap_skip) and a code block (post-text snap)
     "$2" create file "$w/big.bin" --pre-absent --post-file "$w/big.bin" --scope user --class code
     "$2" insert block "$w/rc" --unit user-claude-md --pre-absent --post-text $'BEGIN\nx\nEND' --scope user --class code
     "$3" failed step-9
@@ -89,8 +87,6 @@ norm() { sed "s#$1#PROV#g" "$1/provenance.jsonl"; }
 norm "$tmp/pb" > "$tmp/pb.rows"
 norm "$tmp/pn" > "$tmp/pn.rows"
 check "scenario wrote 16 rows (bash)" "$(wc -l < "$tmp/pb.rows" | tr -d ' ')" "16"
-# S2c: the byte-identity above only bites if the scenario really carries snap rows
-# (only class=code file/shim/block create|replace|insert rows: r-f1, f2, big.bin, the block)
 check "scenario rows carry snap: 3 paths + 1 too-large skip (bash)" \
     "$(jq -r 'select(has("snap")) | if .snap == null then .snap_skip else "path" end' "$tmp/pb.rows" | paste -sd, -)" \
     "path,path,too-large,path"
@@ -107,17 +103,14 @@ check "ledger mode (node) 0600" "$(fmode "$tmp/pn/provenance.jsonl")" "600"
 check "backups dir mode (node) 0700" "$(fmode "$tmp/pn/provenance-backups/X1")" "700"
 check "every row parses" "$(jq -c . "$tmp/pn.rows" >/dev/null 2>&1; echo $?)" "0"
 
-# a writer called with no session: implicit begin+row+end, iid normalised
-implicit() { # <rec-fn> <dir>
+implicit() {
     ( export HIMMEL_PROVENANCE_DIR="$2"; cd "$w" && "$1" create file "$w/f1" --post-file "$w/f1" --writer solo --scope project --class code )
 }
 implicit b_rec "$tmp/ib"; implicit n_rec "$tmp/in"
 iid_b=$(jq -r .iid "$tmp/ib/provenance.jsonl" | head -n1); iid_n=$(jq -r .iid "$tmp/in/provenance.jsonl" | head -n1)
 check "implicit session (bash) = begin,create,end" "$(jq -r .op "$tmp/ib/provenance.jsonl" | paste -sd, -)" "install-begin,create,install-end"
-# (S2c: a code-class row's .snap is an absolute path under the ledger dir, so normalise that too)
 check "implicit rows byte-identical modulo the iid + ledger dir" "$(sed "s#$iid_n#IID#g;s#$tmp/in#D#g" "$tmp/in/provenance.jsonl" | _prov_sha256)" "$(sed "s#$iid_b#IID#g;s#$tmp/ib#D#g" "$tmp/ib/provenance.jsonl" | _prov_sha256)"
 
-# ── node behaviour ───────────────────────────────────────────────────────
 export HIMMEL_PROVENANCE_DIR="$tmp/pu"
 "$node_bin" "$jsw" record bogus file x 2>"$tmp/err"; check "node: bad op → rc 2" "$?" "2"
 check "node: usage error names the tool" "$(grep -c '^provenance: ' "$tmp/err")" "1"
@@ -130,7 +123,6 @@ out=$(DRY_RUN=1 "$node_bin" "$jsw" record replace file "$w/f1" --backup --pre-fi
 check "node: dry-run prints DRY: record" "$out" "DRY: record replace file $w/f1"
 check "node: dry-run writes nothing" "$([ -e "$tmp/pu" ] && echo yes || echo no)" "no"
 
-# a child that only inherits the session must not close it; `end` on the CLI closes it
 HIMMEL_PROVENANCE_IID=Z9 "$node_bin" -e "require(process.argv[1]).provEnd('ok')" "$jsw"
 check "node: provEnd is a no-op for a non-owner" "$([ -e "$tmp/pu" ] && echo yes || echo no)" "no"
 HIMMEL_PROVENANCE_IID=Z9 "$node_bin" "$jsw" end ok
@@ -138,24 +130,20 @@ check "node: CLI end closes the exported session" "$(jq -c '[.op,.iid,.status]' 
 HIMMEL_PROVENANCE_IID=Z9 "$node_bin" "$jsw" begin --writer child
 check "node: begin inside an exported session is a no-op" "$(wc -l < "$tmp/pu/provenance.jsonl" | tr -d ' ')" "1"
 
-# torn last line
 rm -rf "$tmp/pu"; mkdir -p "$tmp/pu"; printf '{"t":"2026' > "$tmp/pu/provenance.jsonl"
 "$node_bin" "$jsw" record create file "$w/f1" --post-file "$w/f1"
 check "node: torn line stays its own line" "$(head -n1 "$tmp/pu/provenance.jsonl")" '{"t":"2026'
 check "node: rows after a torn line parse" "$(tail -n +2 "$tmp/pu/provenance.jsonl" | jq -c . >/dev/null 2>&1; echo $?)" "0"
 
-# no HOME and no override → rc 1
 ( unset HIMMEL_PROVENANCE_DIR HOME USERPROFILE; "$node_bin" "$jsw" record create file "$w/f1" 2>"$tmp/err2"; echo "rc=$?" > "$tmp/rc2" )
 check "node: no HOME → rc 1" "$(cat "$tmp/rc2")" "rc=1"
 
-# no jq on PATH: the pure-JS canonicaliser must still agree on ordinary values
 mkdir -p "$tmp/nodeonly"; ln -s "$node_bin" "$tmp/nodeonly/node"
 val='{"b":1,"a":[2,{"d":1,"c":null}],"s":"é\u007f\n"}'
 rm -rf "$tmp/pu"
 PATH="$tmp/nodeonly" "$tmp/nodeonly/node" "$jsw" record replace json-key "$w/s.json" --post-json "$val" --pre-json "$val" >/dev/null 2>&1
 check "node without jq: post.sha matches jq -cS" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .post.sha)" "$(printf '%s' "$val" | jq -cS . | tr -d '\n' | _prov_sha256)"
 
-# review fixes: the CLI begin prints the iid; one-document values; atomic backups; retryable end
 rm -rf "$tmp/pu"
 iid=$("$node_bin" "$jsw" begin --writer cli)
 check "node: CLI begin prints a generated iid" "$(printf '%s' "$iid" | grep -cE '^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$')" "1"
@@ -195,7 +183,6 @@ check "node: a failed provEnd throws, keeps the session, and the retry closes it
     "$(HIMMEL_PROVENANCE_DIR="$tmp/pu" "$node_bin" "$(winpath "$tmp/retry.js")" "$jsw" | paste -sd' ' -)" "threw=true open=E1 closed=unset"
 check "node: retry wrote install-end" "$(tail -n1 "$tmp/pu/provenance.jsonl" | jq -c '[.op,.iid,.status]')" '["install-end","E1","ok"]'
 
-# unwritable backup name is an I/O error (rc 1), not a spin; the root path survives
 rm -rf "$tmp/pu"
 long=$(printf '%0300d' 0)
 # shellcheck source=scripts/lib/timeout-bin.sh
@@ -210,13 +197,11 @@ rm -rf "$tmp/pu"
 "$node_bin" "$jsw" record register mcp / --unit m --post-json '"x"'
 check "node: path '/' is recorded as /" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "/"
 
-# a session id that is not one safe path segment never reaches the filesystem
 rm -rf "$tmp/pu"
 HIMMEL_PROVENANCE_IID='../evil' "$node_bin" "$jsw" record replace file "$w/f1" --pre-file "$w/f1" --backup --post-file "$w/f1" 2>/dev/null
 check "node: unsafe iid + --backup → rc 1" "$?" "1"
 check "node: unsafe iid wrote no backup outside the ledger dir" "$([ -e "$tmp/pu/evil" ] && echo yes || echo no)" "no"
 
-# a POSIX filename may contain a backslash; only Windows treats it as a separator
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: a backslash is a path separator here" ;;
     *)
@@ -226,8 +211,6 @@ case "$(uname -s)" in
         ;;
 esac
 
-# a Windows drive root keeps its slash and is not split into the bare "C:" (the drive's
-# cwd); fixture: a directory literally named "C:" (a real drive root needs Windows)
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: 'C:/' is a real drive root here" ;;
     *)
@@ -237,12 +220,10 @@ case "$(uname -s)" in
         ;;
 esac
 
-# a pre-existing group/world-readable ledger is tightened to 0600 by the next append
 rm -rf "$tmp/pu"; mkdir -p "$tmp/pu"; : > "$tmp/pu/provenance.jsonl"; chmod 644 "$tmp/pu/provenance.jsonl"
 "$node_bin" "$jsw" record register mcp - --unit m --post-json '"x"'
 check "node: existing 0644 ledger is tightened to 0600" "$(fmode "$tmp/pu/provenance.jsonl")" "600"
 
-# a symlink input records the TARGET's mode, like its sha and size (bash follows it too)
 rm -rf "$tmp/pu"; printf 'abc' > "$w/tgt"; chmod 640 "$w/tgt"; ln -s "$w/tgt" "$w/lnk"
 "$node_bin" "$jsw" record create file "$w/dst" --post-file "$w/lnk"
 check "node: symlink --post-file records the target's mode" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .post.mode)" "0640"
@@ -251,7 +232,6 @@ rm -rf "$tmp/sb" "$tmp/sn"
 ( export HIMMEL_PROVENANCE_DIR="$tmp/sn"; cd "$w" && n_rec create file "$w/dst" --post-file "$w/lnk" )
 check "bash-vs-node: symlink rows are byte-identical" "$(sed 's#"iid":"[^"]*"#"iid":"X"#' "$tmp/sn/provenance.jsonl" | _prov_sha256)" "$(sed 's#"iid":"[^"]*"#"iid":"X"#' "$tmp/sb/provenance.jsonl" | _prov_sha256)"
 
-# an existing but unreadable file is a provenance: diagnostic (rc 1), not a stack trace
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: chmod 000 does not block reads here" ;;
     *)
@@ -266,7 +246,6 @@ case "$(uname -s)" in
         ;;
 esac
 
-# a symlink at the ledger is refused before any chmod or append lands in its target
 rm -rf "$tmp/pu" "$w/victim" "$w/nowhere"; mkdir -p "$tmp/pu"
 printf 'keep\n' > "$w/victim"; chmod 644 "$w/victim"; ln -s "$w/victim" "$tmp/pu/provenance.jsonl"
 err=$("$node_bin" "$jsw" record register mcp - --unit m --post-json '"x"' 2>&1 >/dev/null); rc=$?
@@ -279,7 +258,6 @@ rm -f "$tmp/pu/provenance.jsonl"; ln -s "$w/nowhere" "$tmp/pu/provenance.jsonl"
 check "node: dangling symlink ledger → rc 1" "$rc" "1"
 check "node: dangling symlink ledger creates nothing through the link" "$([ -e "$w/nowhere" ] && echo yes || echo no)" "no"
 
-# a symlink at the backup dir (or its parent) is refused before anything is copied through it
 rm -rf "$tmp/pu" "$w/bkvictim"; mkdir -p "$tmp/pu/provenance-backups" "$w/bkvictim"
 printf 'pre\n' > "$w/pre.txt"; iid=20260921T000000Z-aaaaaa
 ln -s "$w/bkvictim" "$tmp/pu/provenance-backups/$iid"
@@ -292,17 +270,12 @@ HIMMEL_PROVENANCE_IID=$iid "$node_bin" "$jsw" record replace file "$w/pre.txt" -
 check "node: symlink provenance-backups parent → rc 1" "$rc" "1"
 check "node: nothing was copied through the symlink parent" "$(find "$w/bkvictim" -mindepth 1 | wc -l | tr -d ' ')" "0"
 
-# only "jq is absent" (ENOENT) selects the fallback canonicaliser. Any other spawn
-# error (a jq that is not executable) fails loudly and is retried on the next call -- never a
-# permanent silent switch to a canonicaliser that hashes 1.0 / 1E+2 differently from jq.
 mkdir -p "$tmp/badjq"; printf 'junk\n' > "$tmp/badjq/jq"; chmod 644 "$tmp/badjq/jq"
 rm -rf "$tmp/pu"
 PATH="$tmp/badjq:$tmp/nodeonly" "$tmp/nodeonly/node" "$jsw" record replace json-key "$w/s.json" --post-json '{"a":1.0}' --pre-json '{"a":1.0}' >/dev/null 2>"$tmp/err3"; rc=$?
 check "node: a jq that cannot be executed → rc 1, not the fallback" "$rc" "1"
 check "node: the diagnostic names jq and is a provenance: line" "$(head -n1 "$tmp/err3" | grep -c '^provenance: .*jq')" "1"
 check "node: nothing was appended after a jq execution failure" "$([ -e "$tmp/pu/provenance.jsonl" ] && echo ledger-written || echo none)" "none"
-# The expectations come from the INSTALLED jq (jq < 1.7 prints 1.0 as 1, so a hard-coded "[1.0]" would
-# fail there); a spy jq that logs each call proves jq -- not the fallback -- ran after the failure.
 mkdir -p "$tmp/spyjq"
 printf '#!/bin/sh\necho x >> "%s/jq.calls"\nexec "%s" "$@"\n' "$tmp" "$(command -v jq)" > "$tmp/spyjq/jq"; chmod +x "$tmp/spyjq/jq"
 rm -f "$tmp/jq.calls"
@@ -315,7 +288,6 @@ retry=$(PATH="$tmp/badjq:$tmp/nodeonly" "$node_bin" -e '
   console.log(bad + " " + p.jqCanon("[1.0]"));' "$jsw" 2>&1)
 check "node: an exec failure throws and the NEXT call gets jq's output (no permanent fallback)" "$retry" "threw:1 $want"
 check "node: the NEXT call actually ran jq" "$(grep -c x "$tmp/jq.calls" 2>/dev/null || true)" "1"
-# an explicit maxBuffer: jq output past spawnSync's 1 MiB default is still jq's output (not the fallback's)
 wantbig=$(printf '%s' '[1.0,"z"]' | jq -cS . | head -c 5)
 check "node: a >1 MiB value still canonicalises through jq" "$("$node_bin" -e '
   const t = "[1.0,\"" + "z".repeat(3 * 1024 * 1024) + "\"]";

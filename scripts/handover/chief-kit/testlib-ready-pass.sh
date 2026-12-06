@@ -11,6 +11,7 @@
 # green for head $READY_STUB_HEAD (export it before go.sh runs), and hands every
 # other call to the next gh on PATH, so a suite's own gh stub keeps working.
 # Prepend <dir> to PATH for the go.sh call only.
+KP=${KP:-HIMMEL}
 ready_pass_bin() {
     export GH_PR_SNAPSHOT_CACHE_DIR="$1/snapshot-cache"
     mkdir -p "$1" "$1/envroot" "$1/quota" || return 1
@@ -34,9 +35,10 @@ STUB
     cat > "$1/gh" <<'STUB'
 #!/usr/bin/env bash
 # READY_STUB_BODY / READY_STUB_TITLE (set, even to empty) replace the PR body and title a suite's GO is written for.
+DEFAULT_SUMMARY='## User summary\nOperators can read what this change does for them without opening the ticket.\n\n'
 DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
 [ -z "${READY_STUB_DEFAULT_BODY:-}" ] || DEFAULT_BODY="$READY_STUB_DEFAULT_BODY"
-k=HIMMEL
+k=@@KP@@
 DEFAULT_TITLE="fix(x): [$k-1] t (#1)"
 case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
@@ -53,9 +55,9 @@ case "$*" in
     *"--json statusCheckRollup"*) printf '%s' '[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'; exit 0 ;;
     *"--json commits"*)
         [ -z "${READY_STUB_COMMITS:-}" ] || { printf '%s' "$READY_STUB_COMMITS" | jq -c '[.[] | {messageHeadline, messageBody}]'; exit 0; }
-        printf '%s' '[{"messageHeadline":"fix(x): [HIMMEL-1] t (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
+        printf '%s' '[{"messageHeadline":"fix(x): [@@KP@@-1] t (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
         exit 0 ;;
-    *"--json body"*) printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}"; exit 0 ;;
+    *"--json body"*) printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}"; exit 0 ;;
     # owner-review reads (ready-check's owner-review line): the base read, the required-set reads and the gate script,
     # answered as an owner PR whose gate script prints the rule-a PASS. Any other owner-review read hits the sentinel.
     # the quota probe the required-set read runs first: a healthy budget, never a call to GitHub
@@ -71,11 +73,11 @@ case "$*" in
     'api repos/'*'/pulls/'*) printf '%s\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
     *':pullRequest(number:'*)
         jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
-            --arg body "$(printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}")" '
+            --arg body "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
             {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
                 body:$body,
-                commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [HIMMEL-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
+                commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [@@KP@@-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
                 statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS"}],pageInfo:{hasNextPage:false,endCursor:null}}}
             }}}}' \
@@ -100,6 +102,7 @@ done
 echo "ready-pass gh: no gh after $self on PATH for: $*" >&2
 exit 1
 STUB
+sed -i.kpbak "s/@@KP@@/$KP/g" "$1/gh"; rm -f "$1/gh".kpbak  # prim-ok: test fixture placeholder fill
     chmod +x "$1/gh"
 }
 
@@ -110,9 +113,6 @@ ready_pass_owner_review() {
 # shellcheck disable=SC2034  # read by the suites that source this fixture
 READY_PASS_OWNER_LINE='owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)'
 
-# ready_pass_ledger <repo> <sha>... - record an ok CR-ledger row per sha in
-# <repo>'s git-common-dir (what ready-check's check 4 reads), through the
-# ledger's single writer, ledger-append.sh (test-pr-check-run invariant 7).
 READY_PASS_APPEND="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../cr" && pwd)/ledger-append.sh"
 ready_pass_ledger() {
     local repo="$1" gd s
@@ -124,10 +124,6 @@ ready_pass_ledger() {
     done
 }
 
-# ready_pass_origin <repo> [<base>] - give <repo> a bare origin under its
-# git-common-dir whose main is <base> (default HEAD), as ready-check's check 19
-# fetches origin/main. A repo with no commit first gets an empty root commit as
-# HEAD, so commits the suite makes later share its history. No-op with an origin.
 ready_pass_origin() {
     local repo="$1" base="${2:-}" gd
     git -C "$repo" remote get-url origin >/dev/null 2>&1 && return 0
@@ -143,12 +139,8 @@ ready_pass_origin() {
     git -C "$repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
 }
 
-# ready_pass_repo <repo> [label] - print a real head commit for check 19, which
-# reads the impacted list of origin/main..<head>: an empty commit on origin's main
-# (0 impacted suites), built with commit-tree, so HEAD never moves past the base.
-# Gives <repo> an origin first (ready_pass_origin). A distinct label, a distinct head.
 ready_pass_repo() {
-    local repo="$1" label="${2:-head}" base key=HIMMEL  # the subject's key is data, so it is built here
+    local repo="$1" label="${2:-head}" base key=HIMMEL
     ready_pass_origin "$repo" || return 1
     base=$(git -C "$repo" rev-parse refs/remotes/origin/main) || return 1
     GIT_AUTHOR_DATE="@1 +0000" GIT_COMMITTER_DATE="@1 +0000" git -C "$repo" -c user.name=t -c user.email=t@example.com \

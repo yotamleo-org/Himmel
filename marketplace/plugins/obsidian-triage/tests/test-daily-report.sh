@@ -36,10 +36,10 @@ assert() {
         fail=$((fail+1))
     fi
 }
-has() { # desc file fixed-string
+has() {
     if grep -qF -- "$3" "$2"; then assert "$1" yes yes; else assert "$1" yes no; fi
 }
-lacks() { # desc file fixed-string
+lacks() {
     grep -qF -- "$3" "$2"
     case $? in
         1) assert "$1" absent absent ;;
@@ -80,7 +80,6 @@ tags:
 # Claude Code MOC
 EOF
 
-# Clip A — concept, tag matches the MOC → fold into it.
 cat > "$V/Clippings/_evidence/clip-a.md" <<EOF
 ---
 title: "Context budgets for agents"
@@ -105,7 +104,6 @@ https://x.com/someone/status/1
 Agents need explicit context budgets. Everything else follows from that.
 EOF
 
-# Clip B — a github repo → evaluate the tool.
 cat > "$V/Clippings/_evidence/clip-b.md" <<EOF
 ---
 title: "nvidia/openshell"
@@ -120,7 +118,6 @@ evidence_kind:
 A sandboxed shell for agents, with policy files.
 EOF
 
-# Clip C — a video with transcript metadata, no fold target.
 cat > "$V/Clippings/_evidence/clip-c.md" <<EOF
 ---
 title: "Talk on eval design"
@@ -140,7 +137,6 @@ media_transcript_source: auto-subs
 Eval design is the bottleneck for agent work. A long second sentence.
 EOF
 
-# Clip from another day — not a source for D.
 cat > "$V/Clippings/_evidence/clip-old.md" <<EOF
 ---
 title: "Old clip"
@@ -151,7 +147,6 @@ evidence_kind:
 old body
 EOF
 
-# Prior-day reports: one open, one done, one dismissed, one ticked earlier.
 cat > "$V/50-Journal/Daily/$PP.md" <<EOF
 # $PP
 

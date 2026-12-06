@@ -194,6 +194,13 @@ mk80() {
     tok80="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$doc80" 2>&1)")"
 }
 lock80() { HANDOVER_DIR="$root" bash "$QL" status "$doc80" >/dev/null 2>&1 && echo free || echo held; }
+reap80() {
+    local p c
+    for p in "$@"; do
+        for c in $(pgrep -P "$p" 2>/dev/null); do reap80 "$c"; done
+        kill -KILL "$p" 2>/dev/null || true
+    done
+}
 
 mk80 sleeper
 sleep 300 & sleeper80=$!
@@ -261,6 +268,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 TERM-ignoring descendant: wrap succeeds" "$rc" "0"
 check "80 TERM-ignoring descendant: stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
 kill -KILL "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
 
 mk80 argvchanged
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -273,7 +281,7 @@ check "80 changed descendant argv: names the reason" "$(printf '%s\n' "$out" | g
 check "80 changed descendant argv: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 emptycmd
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -285,7 +293,7 @@ check "80 empty descendant cmd: wrap refused (rc 5)" "$rc" "5"
 check "80 empty descendant cmd: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 mixed
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -296,7 +304,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 waiter plus foreign process: wrap refused (rc 5)" "$rc" "5"
 check "80 waiter plus foreign process: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 waiter plus foreign process: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 badtoken
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -306,7 +314,7 @@ rc=0; out="$(wrap80 "$doc80" "wrong-token")" || rc=$?
 check "80 wrong token: wrap refused" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" "refused"
 check "80 wrong token: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 wrong token: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+reap80 "$waiter80"; wait "$waiter80" 2>/dev/null
 
 mk80 lookalike
 sleep 300 & foreign80=$!
@@ -374,7 +382,7 @@ for i in $(seq 1 30); do
     printf '%s\n' '# worker' '## Results' "- 10:00 LIVE — $(printf 'x%.0s' $(seq 1 180))" > "$root/tester/cap82/DEMO-leg82-N$i.md"
     legs82="$legs82${legs82:+,}{\"label\":\"N$i\",\"doc\":\"$root/tester/cap82/DEMO-leg82-N$i.md\"}"
 done
-printf '{"schema":1,"legs":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
 for i in $(seq 1 20); do printf '%s\n' "- 11:$i LIVE — $(printf 'y%.0s' $(seq 1 200))" >> "$doc82A"; done
 go82="last GO: \`82:abc\` KEEP-82-GO$(printf ', prior 8:abcdef12%.0s' $(seq 1 150))"
 awk -v go="$go82" '/^last GO:/ { print go; next } /^queue:/ { print "queue: KEEP-82-MARKER"; next } /^decisions:/ { print "decisions: KEEP-82-DEC"; print "priority: KEEP-82-PRI"; next } { print }' "$doc82A" > "$doc82A.new" && mv "$doc82A.new" "$doc82A"
@@ -460,7 +468,7 @@ mk85() {
     local b="$1" d="$root/tester/$1"
     chief new --bucket "$b" >"$tmp/out85-$b"
     printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$d/DEMO-85-N1.md"
-    printf '{"schema":1,"legs":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
+    printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
 }
 mk85 cap85x
 mk85 cap85y
@@ -477,7 +485,7 @@ doc86A="$root/tester/carrysrc/DEMO-nextleg-${today}A-chief.md"
 doc86B="$root/tester/carrydst/DEMO-nextleg-${today}B-chief.md"
 pri86='priority: 6127 | 6137(K1) 6143(K7) | 6123 6125'
 dec86='decisions: OPERATOR 10-17 (BINDING): free slots fill only from the priority pool'
-epi86='epics: HIMMEL-6169=12'
+epi86='epics: ACME-6169=12'
 ver86='versions: v1.1.3'
 tpl86='tracker-plan: /fixture/plan'
 rel86='release: v1.1.3-4'
@@ -514,16 +522,16 @@ check "86 a PRIORITY-PRUNE bullet accepts an emptied priority: line" "$rc86" "0"
 chief new --bucket rmsrc >/dev/null
 doc86bA="$root/tester/rmsrc/DEMO-nextleg-${today}A-chief.md"
 doc86bB="$root/tester/rmdst/DEMO-nextleg-${today}B-chief.md"
-printf '%s\n' '- 07:12 residual-must HIMMEL-302 (security)' 'residual-must HIMMEL-303 (data loss)' \
-    '- 07:40 residual-must HIMMEL-302 (security)' '- 08:01 LIVE — said residual-must HIMMEL-304 in prose' \
+printf '%s\n' "- 07:12 residual-must $KP-302 (security)" "residual-must $KP-303 (data loss)" \
+    "- 07:40 residual-must $KP-302 (security)" "- 08:01 LIVE — said residual-must $KP-304 in prose" \
     'docs name a residual-must <KEY> line' >> "$doc86bA"
 rc86b=0
 chief next --bucket rmdst --doc "$doc86bA" >/dev/null 2>&1 || rc86b=$?
 check "86b next succeeds against a doc carrying residual-must lines" "$rc86b" "0"
 check "86b the timestamped residual-must bullet reaches the successor as a bare line" \
-    "$(grep -Fxc 'residual-must HIMMEL-302 (security)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-302 (security)" "$doc86bB" 2>/dev/null)" "1"
 check "86b the bare residual-must line reaches the successor" \
-    "$(grep -Fxc 'residual-must HIMMEL-303 (data loss)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-303 (data loss)" "$doc86bB" 2>/dev/null)" "1"
 check "86b a prose mention of residual-must is not carried" \
     "$(grep -c "$KP-304" "$doc86bB" 2>/dev/null)" "0"
 check "86b the successor lines are read by next-dispatchable's regex" \
@@ -864,12 +872,12 @@ for _b in rif9846 noledger9846; do
 done
 old9846="$(python3 -I -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=10))')"
 for _n in 906 907 908; do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rif9846/specs/decisions/verbatim-decision-$_n-x.txt"; done
-printf 'HIMMEL-9001\n' > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
+printf '%s-9001\n' "$KP" > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
 bash "$rif" record --bucket "$root/tester/rif9846" --id 906 --status in-force --date "$old9846" --line 'foxtrot older than 7 days, no topic' --path specs/decisions/verbatim-decision-906-x.txt >/dev/null
 _k9846=HIMMEL
 printf 'OPERATOR words of 907 on %s-9001.\n' "$_k9846" > "$root/tester/rif9846/specs/decisions/verbatim-decision-907-x.txt"
-bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed HIMMEL-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open HIMMEL-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed '"$_k9846"'-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open '"$_k9846"'-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null
@@ -988,33 +996,6 @@ token92="$(token_of "$out92")"
 doc92A="$root/tester/chief92/DEMO-nextleg-${today}A-chief.md"
 check "92 new names the chief doc *-chief" "$([ -f "$doc92A" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc92A" "$token92" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92b"
-stub_doc predecessor > "$root/tester/chief92b/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92b --name roadmap-console >/dev/null 2>&1
-doc92bB="$root/tester/chief92b/DEMO-nextleg-${today}B-roadmap-chief.md"
-check "92 next from a console-named predecessor arms a chief-named successor" "$([ -f "$doc92bB" ] && echo yes)" "yes"
-check "92 the successor's inbox carries the chief name" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-roadmap-chief.md" "$doc92bB" 2>/dev/null)" "2"
-check "92 the console-named predecessor's inbox still gets the handover marker" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-roadmap-console.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-roadmap-chief"
-mkdir -p "$root/tester/chief92c"
-stub_doc predecessor > "$root/tester/chief92c/DEMO-nextleg-${today}A-console.md"
-chief next --bucket chief92c >/dev/null 2>&1
-check "92 next with the default name finds a console-named predecessor" "$([ -f "$root/tester/chief92c/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92d"
-stub_doc predecessor > "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92d --doc "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md" >/dev/null 2>&1
-check "92 next --doc on a console-named doc names the successor *-chief" "$([ -f "$root/tester/chief92d/DEMO-nextleg-${today}B-roadmap-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92e"
-: > "$root/tester/chief92e/DEMO-nextleg-${today}A-console.md"
-out92e="$(chief new --bucket chief92e)"
-token92e="$(token_of "$out92e")"
-check "92 new skips a letter a console-named doc already holds" "$([ -f "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" "$token92e" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92f"
-stub_doc predecessor > "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md"
-: > "$root/tester/chief92f/DEMO-nextleg-${today}B-console.md"
-rc92f=0
-chief next --bucket chief92f --doc "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md" >/dev/null 2>&1 || rc92f=$?
-check "92 next refuses a successor letter a console-named doc already holds" "$rc92f:$([ -e "$root/tester/chief92f/DEMO-nextleg-${today}B-chief.md" ] && echo dup || echo none)" "1:none"
 
 root93="$tmp/root93"; mkdir -p "$root93/tester/b93"
 stub_doc old > "$root93/tester/b93/ACME-nextleg-2026-10-01AG-chief.md"

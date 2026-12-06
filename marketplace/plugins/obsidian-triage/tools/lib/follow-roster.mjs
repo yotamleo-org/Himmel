@@ -51,12 +51,11 @@ import { parse, fmList, fmScalar } from "./frontmatter.mjs";
 export function normalizeHandle(raw) {
   let h = String(raw ?? "").trim();
   h = h.replace(/^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\//i, "");
-  h = h.split(/[/?#]/)[0]; // drop path/query after handle
+  h = h.split(/[/?#]/)[0];
   h = h.replace(/^@/, "");
   return h.toLowerCase();
 }
 
-// Matches a follow-list bullet's handle link: [@handle](url-or-anything).
 const LIST_HANDLE_RE = /\[@([A-Za-z0-9_]+)\]/g;
 
 function parseListHandles(listPath) {

@@ -16,8 +16,11 @@ single-root resolver + `HANDOVER_DIR` bridge depend on it.
   `~/.claude/handover/registry.json` — change it via `/handover`, never by
   editing docs or the registry by hand.
 - Branch naming: `handover/<TICKET>-<slug>` (auto-commit + PR-open + flush).
-- Most scripts have a paired `test-*.sh` — run it after edits; add one
-  when you write a new script.
+- Most scripts have a paired `test-*.sh` — run it after edits. A new script
+  needs no paired suite: write a test only for a promise (one line: what would
+  break), failing-first for a bug fix, a guard row or a scan; the method is in
+  `docs/handover/worker-sections/shell-and-tests.md`. A new test file carries a
+  `Promise:` header line (the ratchet, `scripts/ci/check-test-ratchet.sh`).
 
 ## Reference
 - Full system + user-slug resolution:

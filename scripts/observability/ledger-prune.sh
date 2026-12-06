@@ -58,11 +58,6 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "ledger-prune.sh: unknown arg $1" >&2; exit 2 ;;
 esac; done
 
-# A bare digit-and-dot char class also accepted "0",
-# ".", and "1.2.3" — all pass a naive check but are not a meaningful positive
-# cutoff ("0" pruned every unpaired start regardless of age). Require a
-# strict decimal (digits, optionally one dot with trailing digits) that is
-# also > 0.
 if ! grep -qE '^[0-9]+(\.[0-9]+)?$' <<< "$cutoff_hours" || ! awk -v v="$cutoff_hours" 'BEGIN { exit !(v > 0) }'; then
   echo "ledger-prune.sh: --cutoff-hours must be a positive number (got '$cutoff_hours')" >&2
   exit 2
@@ -94,12 +89,6 @@ command -v python3 >/dev/null 2>&1 || { echo "ledger-prune.sh: python3 not found
 tmp="${ledger}.tmp.$$"
 
 if [ "$dry_run" -eq 0 ]; then
-  # A bare second-resolution timestamp
-  # collides on two prunes started within the same second, and `cp` has no
-  # -n — the second run's backup would silently overwrite the first run's
-  # true pre-prune backup with an already-once-pruned copy. Append this
-  # process's pid: unique across any concurrent invocation, timestamp still
-  # human-sortable.
   backup="${ledger}.bak-$(date -u +%Y%m%d-%H%M%S)-$$"
   cp "$ledger" "$backup" || { echo "ledger-prune.sh: backup to $backup failed — refusing to prune" >&2; exit 1; }
   echo "ledger-prune.sh: backed up to $backup"

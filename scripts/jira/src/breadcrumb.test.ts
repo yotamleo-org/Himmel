@@ -60,7 +60,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     const home = mkdtempSync(join(tmpdir(), 'bc-home-'));
     const repo = mkdtempSync(join(tmpdir(), 'bc-repo-'));
     tmps.push(home, repo);
-    // os.homedir() reads HOME (POSIX) / USERPROFILE (Windows); set both.
     process.env.HOME = home;
     process.env.USERPROFILE = home;
 
@@ -71,11 +70,11 @@ describe('writeJiraBreadcrumb (integration)', () => {
     git('checkout', '-q', '-b', 'feat/thing');
     process.chdir(repo);
 
-    writeJiraBreadcrumb('HIMMEL-618');
+    writeJiraBreadcrumb('ACME-618');
 
     const file = join(breadcrumbDir(home), 'demo-repo__feat-thing.log');
     const content = readFileSync(file, 'utf8');
-    expect(content).toMatch(/^\d+\tHIMMEL-618\n$/);
+    expect(content).toMatch(/^\d+\tACME-618\n$/);
   });
 
   it('is a no-op for an empty ticket', () => {
@@ -83,7 +82,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     tmps.push(home);
     process.env.HOME = home;
     process.env.USERPROFILE = home;
-    // Must not throw even with no git repo / empty ticket.
     expect(() => writeJiraBreadcrumb('')).not.toThrow();
   });
 });

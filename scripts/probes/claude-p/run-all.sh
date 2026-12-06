@@ -33,9 +33,6 @@ FAILED_PROBES=""
 for probe in 01-compact-via-resume.sh 01b-compact-via-continue.sh 02-dontask-allowlist.sh \
              03-bare-add-dir-skills.sh 03b-configdir-pack.sh 03c-cwd-pack.sh 03d-plugin-dir-pack.sh \
              04-wrapper-shape.sh 05-cross-cwd-resume.sh 07-dual-shell-allowlist.sh; do
-  # Re-check the bank between probes, not just once before the whole batch —
-  # a run starting just below the skip threshold could otherwise cross it
-  # partway through and keep issuing every remaining headless call unchecked.
   MIDBATCH_VERDICT="$(bash "$REPO_ROOT/scripts/lib/usage-preflight.sh" 2>"$OUT_DIR/midbatch-preflight.err")"
   MIDBATCH_RC=$?
   if [ "$MIDBATCH_RC" -ne 0 ]; then
@@ -49,13 +46,6 @@ for probe in 01-compact-via-resume.sh 01b-compact-via-continue.sh 02-dontask-all
   echo "=== $probe ===" | tee -a "$LOG"
   bash "$PROBE_DIR/$probe" 2>&1 | tee -a "$LOG"
   PROBE_RC=${PIPESTATUS[0]}
-  # Report, don't abort the batch — a probe's own nonzero exit can be either
-  # a genuine reliability abort (e.g. probe 1b's hijacked-session guards) or
-  # an expected measured negative baked into the CLI call itself; either way
-  # every remaining probe still has independent measurement value. Recording
-  # it here is what stops a reliability abort from being silently masked
-  # behind a plain "Done" (unlike this loop's own artifact/log-based results,
-  # which stay verified by artifact per common.sh's documented convention).
   if [ "$PROBE_RC" -ne 0 ]; then
     echo "NOTE: $probe exited rc=$PROBE_RC — see its section above for details" | tee -a "$LOG"
     FAILED_PROBES="$FAILED_PROBES $probe(rc=$PROBE_RC)"

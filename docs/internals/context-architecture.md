@@ -140,7 +140,7 @@ secrets-reads) + the per-layer example set:
 - **Worked escalation examples** (an instructional rule hardening into a
   structural gate) → [`enforcement.md`](enforcement.md#operator-conventions--worked-examples).
 - **The always-on enforcement surface** (hooks + gates) → [`enforcement.md`](enforcement.md).
-- **Research, comparisons and "decided not to adopt" records** (not shipped behaviour, so not in `docs/`; `check-docs-decision-records.sh` flags a new one) → the state repo at `handovers/<USER_SLUG>/himmel/specs/research/` and `specs/decisions/`, relative to the handover root and indexed by the qmd collection `luna`. Search it before re-adopting a tool you think was already evaluated.
+- **Research, comparisons and "decided not to adopt" records** (not shipped behaviour, so not in `docs/`; `check-docs-decision-records.sh` refuses a new or changed one at commit) → the state repo at `handovers/<USER_SLUG>/himmel/specs/research/` and `specs/decisions/`, relative to the handover root and indexed by the qmd collection `luna`. Search it before re-adopting a tool you think was already evaluated. A decision record that can be public goes in `docs/decisions/` instead.
 
 ## Maintenance — the surface re-accretes
 
@@ -160,11 +160,4 @@ rule is the escalation backlog: its second drift moves it to a hook, gate or
 classifier. For an enforced rule the file keeps a one-line pointer; the detail
 lives in the hook's own header.
 
-- `bash scripts/lint/list-enforced-rules.sh` prints the enforced-rule table
-  (name, event, matcher) generated from the project hook config
-  (`.claude/settings.json`), the plugin hook config
-  (`marketplace/plugins/himmel-ops/hooks/hooks.json`) and `.pre-commit-config.yaml`.
-- `bash scripts/lint/check-rule-tags.sh` fails on an untagged rule line or an
-  `[enforced: X]` token, anywhere outside a code fence and the `## graphify`
-  section, whose X is not a row of that table. The `check-rule-tags` pre-commit
-  hook runs it on every commit.
+- Tooling: `scripts/lint/list-enforced-rules.sh` prints the enforced-rule table and `scripts/lint/check-rule-tags.sh` (pre-commit `check-rule-tags`) checks the tags; see their headers.

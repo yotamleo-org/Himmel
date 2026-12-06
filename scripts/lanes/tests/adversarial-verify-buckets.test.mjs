@@ -23,8 +23,6 @@ const pipeline = (items, ...stages) => Promise.all(items.map(async (item, i) => 
 }));
 const parallel = thunks => Promise.all(thunks.map(t => t().catch(() => null)));
 
-// reviews: { <dimension key>: [finding] }; verdict(finding, callIndex) -> verdict;
-// judge(prompt, opts) -> { judgments: [{ key, bucket, rationale }] }
 async function exec({ reviews = {}, verdict = () => ({ refuted: false, reason: 'holds' }), judge = () => ({ judgments: [] }) }) {
   const calls = { judge: [], review: [], verify: [] };
   const seen = {};

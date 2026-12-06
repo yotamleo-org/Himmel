@@ -17,7 +17,6 @@ export type Card = {
 export type Rollup = { state: "ok"; cards: Card[] } | { state: "absent"; reason: string };
 
 const SPARK_WEEKS = 12;
-// series = the roll-up column the card plots; better = which direction of change is good; words = [better, worse, same].
 const CARDS = [
   { id: "velocity", title: "Velocity", metric: "merges per week", unit: "merges", series: "merges", better: 1, words: ["faster", "slower", "as fast"] },
   { id: "cost", title: "Cost", metric: "cost per ticket (Opus-eq)", unit: "eq", series: "cost_eq_per_ticket", better: -1, words: ["cheaper", "costlier", "as costly"] },
@@ -31,7 +30,7 @@ function rows(file: string): Row[] | null {
   try { text = readFileSync(file, "utf8"); } catch { return null; }
   const out: Row[] = [];
   for (const line of text.split("\n")) {
-    try { const r = JSON.parse(line); if (r && typeof r === "object" && typeof r.kind === "string" && typeof r.key === "string") out.push(r); } catch { /* a torn or foreign line */ }
+    try { const r = JSON.parse(line); if (r && typeof r === "object" && typeof r.kind === "string" && typeof r.key === "string") out.push(r); } catch { }
   }
   return out;
 }
@@ -39,7 +38,6 @@ function rows(file: string): Row[] | null {
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const byKey = (a: Row, b: Row) => (a.since ?? a.key) < (b.since ?? b.key) ? -1 : 1;
 
-// the newest row of a kind that carries the series (a running week is not compared: it would read as a drop)
 function newest(rs: Row[], kind: string, series: string, finished: boolean): Compared | null {
   const have = rs.filter((r) => r.kind === kind && isNum(r[series])).sort(byKey);
   const row = (finished ? have.filter((r) => !r.partial) : have).at(-1) ?? have.at(-1);

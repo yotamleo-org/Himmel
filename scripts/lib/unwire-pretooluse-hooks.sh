@@ -36,9 +36,6 @@ _unwire_list_pat() {
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
 _UNWIRE_SS_PAT='scripts/hooks/inject-initiative[.]sh'
-# The session-end hook is NOT in the trio helper: detect-hook-dup.sh and
-# install-engine.js call unwire_pretooluse_hooks to drop a duplicate, which must
-# never take the one SessionEnd entry. unwire_sessionend_hook is its own call.
 _UNWIRE_SE_PAT='scripts/hooks/end-session-wiki[.]sh'
 
 unwire_pretooluse_hooks() {
@@ -64,7 +61,6 @@ unwire_pretooluse_hooks() {
     echo "DRY: remove UNIVERSAL himmel hooks ($what + SessionStart inject-initiative) from $settings"
     return 0
   fi
-  # A `hooks` that is not an object is left as it is: `has` on it is a jq error, and a failed jq must not read as success.
   if printf '%s' "$base" | jq --arg pre "$pre_pat" --arg ss "$_UNWIRE_SS_PAT" '
     if (type == "object") and ((.hooks | type) == "object") then
       if (.hooks | has("PreToolUse")) then
@@ -87,10 +83,6 @@ unwire_pretooluse_hooks() {
   fi
 }
 
-# unwire_sessionend_hook <settings> [<dry_run>]: remove the himmel SessionEnd
-# entry, hand-wired or not, keep every other hook, and delete a SessionEnd
-# array that this leaves empty. It prints one row even when nothing was there,
-# because the uninstall dry-run preview counts one row per helper.
 unwire_sessionend_hook() {
   local settings="$1" dry_run="${2:-0}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
@@ -112,7 +104,6 @@ unwire_sessionend_hook() {
     return 0
   fi
   # shellcheck disable=SC2016  # a jq program: $se is a jq binding
-  # A `hooks` that is not an object (or a file that is not an object) is left as it is, never emptied.
   if printf '%s' "$base" | jq --arg se "$_UNWIRE_SE_PAT" '
     if (type == "object") and ((.hooks | type) == "object") and ((.hooks.SessionEnd | type) == "array") then
       .hooks.SessionEnd = (.hooks.SessionEnd
@@ -167,7 +158,6 @@ unwire_sessionstart_hook() {
   fi
 }
 
-# Allow both `source` and direct invocation (incl. --scope project --target).
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--sessionend" ]; then
     [ "$#" -ge 2 ] || { echo "usage: unwire-pretooluse-hooks.sh --sessionend <settings> [<dry_run>]" >&2; exit 2; }

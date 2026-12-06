@@ -67,9 +67,7 @@ STATE_DIR="${SNYK_SCAN_STATE_DIR:-${HOME:-}/.himmel/state/snyk-scan}"
 OS_CAP="${SNYK_SCAN_OS_CAP:-200}"
 CODE_CAP="${SNYK_SCAN_CODE_CAP:-50}"
 TRIAGE="${SNYK_SCAN_TRIAGE:-$SCRIPT_DIR/snyk-code-triage.tsv}"
-# directory names snyk must not walk: dependencies, test fixtures, other worktrees, generated graphs
 EXCLUDES="node_modules,fixtures,worktrees,graphify-out,.venv"
-# build files snyk --all-projects would run a tool for; a third-party tree (pinned fork or upstream HEAD) that has one is not scanned
 BUILD_RE='(^|/)(gradlew|mvnw|build\.gradle[^/]*|pom\.xml|build\.sbt|Package\.swift|mix\.exs)$'
 
 err() { printf 'ERR snyk-scan: %s\n' "$*" >&2; }
@@ -88,7 +86,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# preflight: sets PRE_MSG on failure. Never touches the token.
 preflight() {
     if ! command -v "$SNYK" >/dev/null 2>&1 && [ ! -x "$SNYK" ]; then
         PRE_MSG="snyk not found on PATH (install the Snyk CLI, then run: snyk auth)"
@@ -129,7 +126,6 @@ if [ -z "$out_dir" ]; then
     out_dir="$root/$scope/specs/security/snyk"
 fi
 
-# --- Code triage list: a malformed row stops the run before it spends any quota -----
 TRIAGE_SRC=/dev/null
 if [ -e "$TRIAGE" ]; then
     { [ -f "$TRIAGE" ] && [ -r "$TRIAGE" ]; } || { err "the triage list $TRIAGE is not a readable regular file"; exit 2; }
@@ -139,15 +135,13 @@ if [ -e "$TRIAGE" ]; then
     [ -z "$tri_bad" ] || { err "triage list $TRIAGE has a row without an id, a verdict (fixed, hardened or false-positive) or a reason, or an id that repeats an earlier row: $tri_bad"; exit 2; }
 fi
 
-# --- quota guard --------------------------------------------------------------
 usage_file="$STATE_DIR/usage-$month.tsv"
-used() { # <product>
+used() {
     [ -f "$usage_file" ] || { echo 0; return; }
     awk -F'\t' -v p="$1" '$2==p {s+=$3} END {print s+0}' "$usage_file"
 }
 EXCL_RE="(^|/)($(printf '%s' "$EXCLUDES" | tr ',' '|' | sed 's/\./\\./g'))/"
-# manifest dirs snyk --all-projects would count: tracked, outside the excluded dir names
-manifest_dirs() { # <tree>
+manifest_dirs() {
     git -C "$1" ls-files 2>/dev/null \
         | grep -E '(^|/)(package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|requirements\.txt|Pipfile|pyproject\.toml|poetry\.lock|go\.mod|Gemfile\.lock)$' \
         | grep -Ev "$EXCL_RE" \
@@ -160,13 +154,12 @@ if [ "$forks" -eq 0 ] && [ $((used_os + est_os)) -gt "$OS_CAP" ]; then
     exit 2
 fi
 
-# fail closed: a ledger that cannot be written would let every run bypass the cap
 if ! mkdir -p "$STATE_DIR" 2>/dev/null || [ ! -w "$STATE_DIR" ] || { [ -e "$usage_file" ] && [ ! -w "$usage_file" ]; }; then
     err "cannot write the usage ledger in $STATE_DIR; refusing to scan unmetered"
     exit 2
 fi
 usage_failed=0
-record_usage() { # <product> <tests>
+record_usage() {
     printf '%s\t%s\t%s\n' "$date" "$1" "$2" >> "$usage_file" \
         || { err "cannot append to the usage ledger $usage_file"; usage_failed=1; }
 }
@@ -176,25 +169,21 @@ record_usage() { # <product> <tests>
 tmp="$(tmpdir)" || { err "mktemp failed"; exit 2; }
 trap 'rm -rf "$tmp"' EXIT
 
-# a project result is an object with a vulnerabilities array and no error key; a per-project error entry or any other shape is a failed scan, never a clean one
 PROJ_JQ='def proj: type=="object" and ((.vulnerabilities | type) == "array") and (has("error") | not);
     if type=="array" then (if all(.[]; proj) then . else empty end) elif proj then [.] else empty end'
-# one row per distinct (project, vulnerability id, package@version)
 # shellcheck disable=SC2016  # jq program: $t is a jq variable
 ROWS_JQ='.[] | (.displayTargetFile // .path) as $t | (.vulnerabilities // [])
     | unique_by(.id + "@" + (.packageName // "") + "@" + (.version // ""))[]
     | [.severity, .id, ((.packageName // "?") + "@" + (.version // "?")), .title, $t] | @tsv'
-count() { # <rows> <severity>
+count() {
     printf '%s\n' "$1" | awk -F'\t' -v s="$2" '$1==s {n++} END {print n+0}'
 }
 
-# --- Forks ----------------------------------------------------------------------
 if [ "$forks" -eq 1 ]; then
     UV="${SNYK_SCAN_UV:-uv}"
     OSV_URL="${SNYK_SCAN_OSV_URL:-https://api.osv.dev}"
     SCAN_MSG="" SCAN_PROJECTS=0 SCAN_LOCKS=0
 
-    # name|repo-url|ref|up (also scan the upstream default branch) or - (the fork carries the delta)
     fork_table() {
         local qurl qref gref href cref
         qurl="$(sed -n 's/^_qmd_fork_repo().*:-\([^}]*\)}.*/\1/p' "$repo/scripts/lib/qmd-bin.sh" 2>/dev/null)"
@@ -212,7 +201,7 @@ if [ "$forks" -eq 1 ]; then
         printf 'claude-obsidian|https://github.com/AgriciDaniel/claude-obsidian|%s|up\n' "$cref"
     }
 
-    fetch_tree() { # <url> <ref> <dir>: shallow checkout of one ref
+    fetch_tree() {
         if mkdir -p "$3" && git -C "$3" init -q 2>/dev/null \
             && git -C "$3" fetch -q --depth 1 "$1" "$2" > "$tmp/git.err" 2>&1 < /dev/null \
             && git -C "$3" checkout -q FETCH_HEAD >> "$tmp/git.err" 2>&1 < /dev/null; then
@@ -222,8 +211,7 @@ if [ "$forks" -eq 1 ]; then
         return 1
     }
 
-    # osv.dev findings for one uv.lock, as the same rows snyk prints
-    uv_rows() { # <tree> <lock path>
+    uv_rows() {
         local d="$1" lock="$2" w="$tmp/osv" id
         command -v "$UV" >/dev/null 2>&1 || [ -x "$UV" ] || { SCAN_MSG="uv not found, cannot read $lock"; return 1; }
         rm -rf "$w"; mkdir -p "$w"
@@ -251,7 +239,6 @@ if [ "$forks" -eq 1 ]; then
                 || { SCAN_MSG="osv.dev advisory $id came back malformed or for another id"; return 1; }
         done < "$w/ids.txt"
         jq -s '.' "$w"/v-*.json > "$w/vulns.json" || { SCAN_MSG="cannot read the osv.dev advisories for $lock"; return 1; }
-        # prefer the GHSA id of an advisory group, keep its highest severity, drop Low like the snyk run does
         jq -rn --arg t "$lock" --rawfile p "$w/pairs.tsv" --slurpfile v "$w/vulns.json" '
             def rank: {"critical": 3, "high": 2, "medium": 1}[.];
             ($v[0] | map({(.id): .}) | add // {}) as $m
@@ -264,8 +251,7 @@ if [ "$forks" -eq 1 ]; then
             | group_by(.[1] + "|" + .[2]) | map(max_by(.[0] | rank))[] | @tsv'
     }
 
-    # Open Source scan of one checkout; rows to <rows file>. rc 1 = scan failed (SCAN_MSG), 3 = quota or unwritable ledger, stops the run
-    scan_tree() { # <dir> <rows file>
+    scan_tree() {
         local d="$1" rows="$2" rc est lock
         : > "$rows"; SCAN_MSG=""; SCAN_PROJECTS=0; SCAN_LOCKS=0
         est="$(manifest_dirs "$d")"
@@ -293,7 +279,6 @@ if [ "$forks" -eq 1 ]; then
         return 0
     }
 
-    # <dir>: print the first build file in the tree and return 0; 1 when there is none; 2 when the listing fails
     tree_build_file() {
         local d="$1" f
         git -C "$d" ls-files -z > "$tmp/bf.list" 2>/dev/null || return 2
@@ -303,7 +288,6 @@ if [ "$forks" -eq 1 ]; then
         return 1
     }
 
-    # <rows> <upstream rows> <none|scanned|error|skipped|off>: add a fixed-upstream column (yes, no, n/a, unknown)
     mark_fixed() {
         awk -F'\t' -v OFS='\t' -v st="$3" '
             FILENAME == ARGV[1] { p = $3; sub(/@[^@]*$/, "", p); up[$2 "\t" p] = 1; next }
@@ -402,7 +386,6 @@ if [ "$forks" -eq 1 ]; then
     exit 0
 fi
 
-# --- Open Source ----------------------------------------------------------------
 ( cd "$repo" && "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw" 2> "$tmp/os.err"
 os_rc=$?
 case "$os_rc" in
@@ -410,13 +393,11 @@ case "$os_rc" in
     3) printf '[]\n' > "$tmp/os.raw" ;;
     *) err "snyk test failed (rc $os_rc): $(head -c 300 "$tmp/os.err")$(head -c 300 "$tmp/os.raw")"; exit 2 ;;
 esac
-# a project result is an object with a vulnerabilities array and no error key; a per-project error entry or any other shape is a failed scan, never a clean one
 jq -e "$PROJ_JQ" "$tmp/os.raw" > "$tmp/os.json" 2>/dev/null \
     || { err "snyk test printed no usable project results (rc $os_rc)"; exit 2; }
 os_projects="$(jq 'length' "$tmp/os.json")"
 record_usage open_source "$os_projects"
 
-# --- Code -----------------------------------------------------------------------
 code_status="ok"
 used_code="$(used code)"
 if [ $((used_code + 1)) -gt "$CODE_CAP" ]; then
@@ -436,7 +417,6 @@ else
     esac
 fi
 
-# --- results --------------------------------------------------------------------
 head_sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
 mkdir -p "$out_dir" || { err "cannot create $out_dir"; exit 2; }
 jq -n --arg date "$date" --arg repo "$repo" --arg head "$head_sha" --arg code_status "$code_status" \
@@ -444,13 +424,11 @@ jq -n --arg date "$date" --arg repo "$repo" --arg head "$head_sha" --arg code_st
     '{date:$date, repo:$repo, head:$head, code_status:$code_status, open_source:$os[0], code:$code[0]}' \
     > "$out_dir/$date.json" || { err "cannot write $out_dir/$date.json"; exit 2; }
 
-# one row per distinct (project, vulnerability id, package@version)
 os_rows="$(jq -r "$ROWS_JQ" "$tmp/os.json")" \
     || { err "cannot read the Open Source findings from $tmp/os.json"; exit 2; }
 code_rows="$(jq -r '(.runs // [])[]? | .results[]? | select(.level == "error" or .level == "warning")
     | [(if .level == "error" then "high" else "medium" end), .ruleId, (.locations[0].physicalLocation.artifactLocation.uri // "?") + ":" + ((.locations[0].physicalLocation.region.startLine // 0) | tostring), (.message.text // ""), (.fingerprints.identity // "")] | @tsv' "$tmp/code.json")" \
     || { err "cannot read the Code findings from $tmp/code.json"; exit 2; }
-# state <TAB> severity, rule, file:line, message, finding id <TAB> verdict: a result with no id is untriaged
 code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/ && $2 != "fixed") v[$1] = $2; next }
     NF { st = ($5 != "" && ($5 in v)) ? "triaged" : "untriaged"; print st, $1, $2, $3, $4, $5, (st == "triaged" ? v[$5] : "") }' "$TRIAGE_SRC" -)" \
     || { err "cannot match the Code findings against the triage list"; exit 2; }
@@ -488,6 +466,5 @@ gate=$((os_crit + os_high + code_untri))
 
 echo "snyk-scan: $os_projects projects, open source critical=$os_crit high=$os_high; code $code_status high=$code_high untriaged=$code_untri ->$out_dir/$date.summary.md"
 [ "$gate" -eq 0 ] || exit 1
-# an incomplete scan is never a clean pass: a Code skip (not-enabled, quota, no files) is intended, an error is not
 if [ "$code_status" = error ] || [ "$usage_failed" -ne 0 ]; then exit 2; fi
 exit 0

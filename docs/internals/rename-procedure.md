@@ -16,14 +16,12 @@ that enforce it are `scripts/ci/check-rename-diff.sh` and
    the slice, and a `remove-at` version. The direction is the mode the gate
    reads (below). A name that is never renamed gets a `keep` row, so the gate
    can tell "kept on purpose" from "forgotten".
-2. **One shared reader.** Every reader accepts both names through the one
-   helper that already owns that vocabulary: `scripts/lib/env-alias.sh` /
-   `env-alias.mjs` / `env_alias.py` for variables, `status-marker.sh` /
-   `.mjs` / `.py` for status markers, `canonicalProfileName` for profile
-   ids, the bus normalize for roles. Never a private regex copy of the
-   vocabulary. A deny marker (a variable whose presence refuses something)
-   refuses when **either** spelling is set; the new name never wins over the
-   old one.
+2. **The new name only.** A reader reads the new name and nothing else:
+   there is no read-both helper, no legacy-names switch and no forwarder
+   script at an old path, so every caller moves to the new name in the same
+   PR. A vocabulary with one owner keeps it: `status-marker.sh` / `.mjs` /
+   `.py` for status markers, the bus normalize for roles. Never a private
+   regex copy of the vocabulary.
 3. **Writers, docs and tests switch in the same PR.** The PR that makes the
    new name live also moves every writer, every doc that shows the name, and
    every test that pins it. A doc is part of the interface: a command literal

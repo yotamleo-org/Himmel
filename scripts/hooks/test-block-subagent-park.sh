@@ -50,7 +50,7 @@ assert_contains() {
     fi
 }
 
-run_hook() {  # run_hook <name> <json> [env...] — writes out-<name>/err-<name>, echoes rc
+run_hook() {
     local name="$1" json="$2"; shift 2
     printf '%s' "$json" | env "$@" "$BASH_ABS" "$HOOK" \
         >"$TMP/out-$name" 2>"$TMP/err-$name"
@@ -88,13 +88,6 @@ assert_contains "5b. message names the 600000 ms timeout ceiling" "600000 ms" "$
 assert_contains "5c. message names scripts/quiet-run.sh for genuinely long work" "scripts/quiet-run.sh" "$DENY_TEXT"
 assert_contains "5d. message says BOUNDED polls, never unbounded" "BOUNDED" "$DENY_TEXT"
 
-# a MALFORMED agent_id must ALLOW, not deny.
-# The documented contract is an identifier string; `true`/`123`/`{}`/"" are
-# contract violations, and this hook fails OPEN on anything it cannot read
-# (missing jq, empty stdin) -- a malformed payload belongs in that bucket.
-# These also pin the opposite trap: the original `.agent_id // empty`
-# extraction swallowed `false` as absent, and a naive "any present value"
-# fix would have made all of these DENY. Only a non-empty STRING denies.
 for bad in 'true' '123' '{}' '""'; do
     RC_BAD=$(run_hook "subagent-malformed-id"         "{\"agent_id\":$bad,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"x\",\"run_in_background\":true}}")
     assert_rc "6. malformed agent_id ($bad) -> ALLOWED (fail-open, not a subagent signal)" 0 "$RC_BAD"

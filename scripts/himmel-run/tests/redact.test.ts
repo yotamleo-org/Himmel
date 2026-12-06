@@ -23,11 +23,9 @@ describe('redact', () => {
   });
 
   it('I22: input > 1 MB short-circuits regex and appends note', () => {
-    // Build a string just over 1 MB
     const big = 'a'.repeat(1_048_577);
     const out = redact(big, DEFAULT_REDACT_PATTERNS);
     expect(out).toContain('[himmel-run: input too large for regex redaction, skipped]');
-    // Original text is preserved (not redacted)
     expect(out.startsWith('a'.repeat(100))).toBe(true);
   });
 

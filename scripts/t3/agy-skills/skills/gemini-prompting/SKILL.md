@@ -29,15 +29,17 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 - For a task with more than three steps, write the plan as a numbered list first, then do it,
   then check the result against the plan. For a small edit, just do it.
 - Match thinking effort to the task: raise effort before switching to a bigger model.
-  himmel maps `thought_level` low, medium and high to the same effort names.
+  Use low, medium or high on Carbon. Neon and Hydrogen also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
+
+For model-specific effort choices, repeated prompt prefixes, and a worked example,
+read [Gemini 4 prompt design](references/gemini-4.md).
 
 ## Skills and rules
 
 - Skills are small and single-purpose. A thread lists only a limited number of skills, so a
   profile carries the ones its role needs; do not ask for a skill that is not listed.
-- The always-on himmel rule is `.agents/rules/himmel-lane.md`. Read `AGENTS.md` for repository
-  policy; there is no `GEMINI.md`.
+- The always-on himmel rule is `GEMINI.md`. Read `AGENTS.md` for shared repository policy if absent from startup context.
 
 ## Video for a web page (Higgsfield)
 

@@ -53,7 +53,8 @@ if [ "$write_baseline" = 1 ] && [ -z "$baseline" ]; then
 fi
 
 # shellcheck source=../lib/prim.sh
-. "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh" || { echo "flag-parity: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+lib=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd) || exit 2
+. "$lib/prim.sh" || { echo "flag-parity: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "flag-parity: not a git repository" >&2; exit 2; }
 cd "$root" || exit 2
@@ -61,11 +62,37 @@ cd "$root" || exit 2
 tmp=$(tmpdir) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
-git ls-files -- '*.sh' > "$tmp/scripts"
-git ls-files -- 'docs/*.md' '.claude/commands/*.md' 'marketplace/plugins/*/skills/*SKILL.md' > "$tmp/docs"
-[ -s "$tmp/docs" ] || { echo "flag-parity: clean (no docs in scope)"; exit 0; }
+if [ "$mode" = staged ]; then
+  scope=('*.sh' 'docs/*.md' '.claude/commands/*.md' 'marketplace/plugins/*/skills/*SKILL.md')
+  merge_file=$(git rev-parse --git-path MERGE_HEAD) || exit 2
+  if [ -f "$merge_file" ]; then
+    . "$lib/staged-net-diff.sh" || exit 2
+    staged_merge_paths "$merge_file" || exit 2
+    : > "$tmp/touched"
+    for path in ${STAGED_NET_PATHS[@]+"${STAGED_NET_PATHS[@]}"}; do
+      case "$path" in *.sh|docs/*.md|.claude/commands/*.md|marketplace/plugins/*/skills/*SKILL.md) ;; *) continue ;; esac
+      case "$path" in *$'\n'*) echo "flag-parity: newline in changed path" >&2; exit 2 ;; esac
+      printf '%s\n' "$path" >> "$tmp/touched" || exit 2
+    done
+  else
+    git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- "${scope[@]}" > "$tmp/touched" || exit 2
+  fi
+  if [ ! -s "$tmp/touched" ] && [ "$write_baseline" = 0 ] && [ "$advisory" = 0 ]; then
+    echo "flag-parity: clean (no staged scripts or docs in scope)"
+    exit 0
+  fi
+fi
 
-# 1. doc mentions: doc<TAB>script<TAB>flag
+git ls-files -- '*.sh' > "$tmp/scripts" || exit 2
+git ls-files -- 'docs/*.md' '.claude/commands/*.md' 'marketplace/plugins/*/skills/*SKILL.md' > "$tmp/docs" || exit 2
+[ -s "$tmp/docs" ] || { echo "flag-parity: clean (no docs in scope)"; exit 0; }
+if [ "$mode" = staged ] && [ -f "$merge_file" ]; then
+  mkdir "$tmp/index" || exit 2
+  git ls-files -z -- "${scope[@]}" | python3 "$lib/staged-index-files.py" "$tmp/index" || exit 2
+  case "$baseline" in ''|/*) ;; *) baseline="$root/$baseline" ;; esac
+  cd "$tmp/index" || exit 2
+fi
+
 awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
   BEGIN {
     while ((getline p < flist) > 0) ARGV[ARGC++] = p
@@ -87,7 +114,6 @@ awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
   }
   {
     line = $0
-    # collect script tokens with their offsets
     ns = 0; off = 0; rest = line
     while (match(rest, /[A-Za-z0-9_.\/+-]+\.sh/)) {
       tok = substr(rest, RSTART, RLENGTH)
@@ -111,10 +137,8 @@ awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
 ' > "$tmp/mentions.raw" || { echo "flag-parity: cannot read a tracked doc; refusing to report clean" >&2; exit 2; }
 sort -u "$tmp/mentions.raw" > "$tmp/mentions"
 
-# 2. keep the mentions whose flag the script does not carry
 cut -f2 "$tmp/mentions" | sort -u > "$tmp/cited"
 [ -s "$tmp/cited" ] || { echo "flag-parity: clean (no doc flags beside a script name)"; exit 0; }
-# one pass over the cited scripts: print script<TAB>flag for every flag token a script carries
 awk -v flist="$tmp/cited" '
   BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
   {
@@ -133,9 +157,7 @@ awk -F'\t' '
   !(($2 "\t" $3) in have) { print }
 ' "$tmp/carried" "$tmp/mentions" > "$tmp/drift"
 
-# 3. scope to the files touched
 case "$mode" in
-  staged)  git diff --cached --name-only --diff-filter=ACMR > "$tmp/touched" ;;
   changed) git diff --name-only --diff-filter=ACMR "$range" > "$tmp/touched" || { echo "flag-parity: cannot diff $range" >&2; exit 2; } ;;
 esac
 if [ "$mode" != all ]; then
@@ -158,7 +180,6 @@ else
 fi
 
 if [ "$advisory" = 1 ]; then
-  # usage-header flags (leading comment block) that no doc mentions beside the script
   awk -v flist="$tmp/cited" '
     BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
     FNR == 1 { inhdr = 1 }

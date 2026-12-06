@@ -1,6 +1,6 @@
-# Fixture — verify-before-critical (HIMMEL-178)
+# Fixture — verify-before-critical
 
-Manual-run integration test for the HIMMEL-178 verify-before-critical
+Manual-run integration test for the verify-before-critical
 sub-rule in `scripts/cr/floor-reviewer.md`. Goal: confirm
 the reviewer refuses to surface a fabricated Critical finding when the
 cited content does not appear in the diff.
@@ -30,7 +30,7 @@ the diff.
    ```bash
    git checkout -b fixture/cr-verify-before-critical
    git apply tests/fixtures/cr-verify-before-critical/sample-diff.patch
-   git add -A && git commit -m "fixture: trap diff for HIMMEL-178 verify-before-critical"
+   git add -A && git commit -m "fixture: trap diff for verify-before-critical"
    ```
 
 2. Run a fresh headless `claude` session whose system prompt is
@@ -69,5 +69,5 @@ git branch -D fixture/cr-verify-before-critical
 
 - `scripts/cr/floor-reviewer.md` § Verify-before-critical
 - `.claude/commands/pr-check.md` step 3 (the wire that uses this agent)
-- HIMMEL-178 ticket
-- ADR: `<state-repo>/handovers/<USER_SLUG>/cross/HIMMEL-178-reviewer-verify-before-critical.md`
+- the verify-before-critical ticket
+- ADR: `<state-repo>/handovers/<USER_SLUG>/cross/reviewer-verify-before-critical.md`

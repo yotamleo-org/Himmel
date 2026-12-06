@@ -18,11 +18,6 @@
 _session_name_ok() {
     [ -n "$1" ] || return 1
     case "$1" in
-        # */*|*..*: path traversal. *[[:space:]]*: whitespace. *[*?[]*:
-        # glob metacharacters — resolve_chief_doc's `find -name
-        # "${name}.md"` treats these as wildcards, not literal characters,
-        # so an unsanitized name can cross-match a DIFFERENT session's
-        # chief doc.
         */*|*..*|*[[:space:]]*|*[*?[]*) return 1 ;;
     esac
     return 0
@@ -57,8 +52,6 @@ _session_name_registry() {
     if [ -r "$stat_file" ]; then
         IFS= read -r stat < "$stat_file" 2>/dev/null || [ -n "$stat" ] || return 1
         case "$stat" in *')'*) ;; *) return 1 ;; esac
-        # The command name (field 2) can hold spaces and parentheses, so the
-        # fields are counted from after the LAST `)`: field 3 onward.
         rest=${stat##*)}
         local -a fields
         read -r -a fields <<<"$rest"

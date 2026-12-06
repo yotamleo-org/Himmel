@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Command } from 'commander';
 
-// Mock the network layer so the verb actions resolve without a real Jira.
 vi.mock('../client.js', () => ({
   request: vi.fn(),
   agileRequest: vi.fn(),
@@ -9,7 +8,6 @@ vi.mock('../client.js', () => ({
   severityField: () => undefined,
   resolveAccountId: vi.fn(async (x: string) => x),
 }));
-// Mock the breadcrumb writer so we can assert which verbs call it.
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { request } from '../client.js';
@@ -25,7 +23,7 @@ const mockBreadcrumb = writeJiraBreadcrumb as unknown as ReturnType<typeof vi.fn
 
 function freshProgram(register: (p: Command) => void): Command {
   const p = new Command();
-  p.exitOverride(); // throw instead of process.exit on parse errors
+  p.exitOverride();
   register(p);
   return p;
 }
@@ -46,9 +44,9 @@ describe('jira breadcrumb wiring', () => {
       return {};
     });
     const p = freshProgram(registerTransition);
-    await p.parseAsync(['node', 'jira', 'transition', 'HIMMEL-1', 'Done']);
+    await p.parseAsync(['node', 'jira', 'transition', 'ACME-1', 'Done']);
     expect(mockBreadcrumb).toHaveBeenCalledTimes(1);
-    expect(mockBreadcrumb).toHaveBeenCalledWith('HIMMEL-1');
+    expect(mockBreadcrumb).toHaveBeenCalledWith('ACME-1');
   });
 
   it('move (mutation) drops a breadcrumb for the source key', async () => {
@@ -56,41 +54,41 @@ describe('jira breadcrumb wiring', () => {
       if (method === 'GET' && path.startsWith('/project/')) return {};
       if (method === 'GET' && path.includes('fields=status')) return { fields: { status: { name: 'Done' } } };
       if (method === 'GET' && /\/issue\/[^/]+\?fields/.test(path))
-        return { key: 'HIMMEL-2', fields: { summary: 'S', issuetype: { name: 'Epic' }, description: null } };
+        return { key: 'ACME-2', fields: { summary: 'S', issuetype: { name: 'Epic' }, description: null } };
       if (method === 'GET' && path.endsWith('/comment')) return { comments: [] };
-      if (method === 'POST' && path === '/issue') return { key: 'LUNA-9' };
+      if (method === 'POST' && path === '/issue') return { key: 'GAMMA-9' };
       if (method === 'GET' && path.endsWith('/transitions')) return { transitions: [{ id: '31', name: 'Done' }] };
       return {};
     });
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     const p = freshProgram(registerMove);
-    await p.parseAsync(['node', 'jira', 'move', 'HIMMEL-2', '--to-project', 'LUNA']);
+    await p.parseAsync(['node', 'jira', 'move', 'ACME-2', '--to-project', 'LUNA']);
     vi.unstubAllEnvs();
-    expect(mockBreadcrumb).toHaveBeenCalledWith('HIMMEL-2');
+    expect(mockBreadcrumb).toHaveBeenCalledWith('ACME-2');
   });
 
   it('get (read) does NOT drop a breadcrumb', async () => {
     mockRequest.mockImplementation(async () => ({
-      key: 'HIMMEL-3',
+      key: 'ACME-3',
       fields: { summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
     }));
     const p = freshProgram(registerGet);
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-3']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-3']);
     expect(mockBreadcrumb).not.toHaveBeenCalled();
   });
 
   it('worklog list (read) does NOT drop a breadcrumb', async () => {
     mockRequest.mockImplementation(async () => ({ worklogs: [] }));
     const p = freshProgram(registerWorklog);
-    await p.parseAsync(['node', 'jira', 'worklog', 'list', 'HIMMEL-4']);
+    await p.parseAsync(['node', 'jira', 'worklog', 'list', 'ACME-4']);
     expect(mockBreadcrumb).not.toHaveBeenCalled();
   });
 
   it('comments (read) does NOT drop a breadcrumb', async () => {
     mockRequest.mockImplementation(async () => ({ comments: [] }));
     const p = freshProgram(registerComments);
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-5']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-5']);
     expect(mockBreadcrumb).not.toHaveBeenCalled();
   });
 });

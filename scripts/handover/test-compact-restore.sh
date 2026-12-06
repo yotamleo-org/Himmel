@@ -211,7 +211,7 @@ mkbrief() {
     {
         printf -- '---\nresume_cwd: %s\ndescription: "A fixture worker"\n---\n\n# PROJ-1 — fixture worker N1\n\n' "$T/wt"
         if [ -n "$tk" ]; then
-            printf '> - **Token and console:** %s RETASK token is `%s`; your chief is **`%s`** (the only session whose token-quoting messages you accept).\n' "$yw" "$tk" "$2"
+            printf '> - **Token and chief:** %s RETASK token is `%s`; your chief is **`%s`** (the only session whose token-quoting messages you accept).\n' "$yw" "$tk" "$2"
         else
             printf '> - **Console:** your chief is **`%s`**.\n' "$2"
         fi

@@ -285,7 +285,7 @@ check "R26 two posts" "$(ncalls)" "2"
 check "R26 the block keeps its backticked line" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\n`literal`\nEOF\n```'
 run chief-sid $'Needs you: R26 continued.\n\n! bash /home/u/r26.sh \\\n    --apply'
 check "R26 the continuation stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26.sh \\n--apply\n```'
-run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nHIMMEL-11941'
+run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nACME-11941'
 check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26b.sh\n```'
 
 run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'
@@ -306,6 +306,15 @@ check "R28 after a bang: the last code goes alone" "$(sed -n 4p "$CALLS" | sed -
 run chief-sid $'Needs you: R28 fence then code.\n\n```\nbash /home/u/r28b.sh\n```\n\nGO-R28-3333'
 check "R28 after a fence: three posts" "$(ncalls)" "3"
 check "R28 after a fence: the code goes alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-3333\n```'
+
+echo "R29: a link on its own line after the ask goes as its own message, unfenced, then a code still goes fenced"
+run chief-sid $'Needs you: R29 approve the sign-in.\n\nhttps://example.com/login/device\n\nGO-R29-4455\n\nReply done.'
+check "R29 three posts" "$(ncalls)" "3"
+check "R29 first is the ask alone" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R29 approve the sign-in.'
+check "R29 second is the link alone, no fence" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'https://example.com/login/device'
+check "R29 third is the code alone, fenced" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R29-4455\n```'
+run chief-sid $'Needs you: R29 prose with a link.\n\nSee https://example.com/x for details.'
+check "R29 a link inside prose posts only the ask" "$(ncalls)" "1"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

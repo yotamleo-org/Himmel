@@ -15,8 +15,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..', '..');
 const ASK = readFileSync(join(here, 'fixtures', 'answer-ask.txt'), 'utf8').trimEnd();
 const CODE = 'K7P2QX';
-const KEY = 'HIMMEL-1234';
-const OTHER = 'HIMMEL-1235';
+const KEY = 'ACME-1234';
+const OTHER = 'ACME-1235';
 const UPDATE = 900_000_200;
 const WORDS = 'no time before the cut, it waits for 1.1.4';
 const NOW = new Date('2026-11-26T12:00:00.000Z');
@@ -70,7 +70,7 @@ function tree(over: Over = {}) {
 
 let root: string;
 let env: Record<string, string>;
-const mirrorRoot = () => join(root, 'mirror', 'HIMMEL');
+const mirrorRoot = () => join(root, 'mirror', 'ACME');
 
 function ctxAt(release: string): Ctx {
   const { procRoot, hostNsPath } = tree();
@@ -92,7 +92,7 @@ const versionsTsv = (released: string[] = []): void => writeFileSync(`${mirrorRo
   ['v1.1.3', 'v1.1.4'].map((v) => `${v}\t${released.includes(v)}\t\tfalse`).join('\n') + '\n');
 
 const requestText = (over: Record<string, string> = {}): string =>
-  Object.entries({ kind: 'move-out', key: KEY, from: 'v1.1.3', chief: 'HIMMEL-chief', ...over }).map(([k, v]) => `${k}=${v}\n`).join('');
+  Object.entries({ kind: 'move-out', key: KEY, from: 'v1.1.3', chief: 'ACME-chief', ...over }).map(([k, v]) => `${k}=${v}\n`).join('');
 
 function requestFile(text = requestText(), dir = 'bypass-queue', name = 'a.answer.pending'): { request: string; requestSha256: string } {
   const d = join(temp('go-answer-bucket-'), dir);
@@ -146,7 +146,7 @@ beforeEach(() => {
   root = temp('go-answer-');
   env = { HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') };
   verifyCalls = [];
-  declare(ctxAt('v1.1.3'), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+  declare(ctxAt('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
   mirror({ [KEY]: ['v1.1.3'], [OTHER]: ['v1.1.3'] });
   versionsTsv();
 });
@@ -379,20 +379,20 @@ describe('go-answer: --check', () => {
 
   it('G8: a key the mirror does not hold in from, or also holding another open declared version, is refused', () => {
     mirror({ [KEY]: ['v1.1.4'] });
-    refused(/the mirror does not hold HIMMEL-1234 in v1\.1\.3/, checkArgs());
+    refused(/the mirror does not hold ACME-1234 in v1\.1\.3/, checkArgs());
     mirror({ [KEY]: ['v1.1.3', 'v1.1.4'] });
-    refused(/HIMMEL-1234 also holds the open declared version v1\.1\.4/, checkArgs());
-    refused(/HIMMEL-1234 also holds the open declared version v1\.1\.4/, writeArgs());
+    refused(/ACME-1234 also holds the open declared version v1\.1\.4/, checkArgs());
+    refused(/ACME-1234 also holds the open declared version v1\.1\.4/, writeArgs());
   });
 
   it('G8: a request with another line, a bad value or a missing line is refused', () => {
     refused(/the request line 'words=x' is not accepted/, checkArgs(requestFile(`${requestText()}words=x\n`)));
     refused(/the request line '' is not accepted/, checkArgs(requestFile(`${requestText()}\n`)));
-    refused(/the request line 'key=HIMMEL-1235' is not accepted/, checkArgs(requestFile(`${requestText()}key=HIMMEL-1235\n`)));
+    refused(/the request line 'key=ACME-1235' is not accepted/, checkArgs(requestFile(`${requestText()}key=ACME-1235\n`)));
     refused(/the request line 'kind=close' is not accepted/, checkArgs(requestFile(requestText({ kind: 'close' }))));
-    refused(/the request line 'key=HIMMEL-0' is not accepted/, checkArgs(requestFile(requestText({ key: 'HIMMEL-0' }))));
+    refused(/the request line 'key=ACME-0' is not accepted/, checkArgs(requestFile(requestText({ key: 'ACME-0' }))));
     refused(/the request line 'from=1\.1\.3' is not accepted/, checkArgs(requestFile(requestText({ from: '1.1.3' }))));
-    refused(/the request has no chief= line/, checkArgs(requestFile(requestText().replace('chief=HIMMEL-chief\n', ''))));
+    refused(/the request has no chief= line/, checkArgs(requestFile(requestText().replace('chief=ACME-chief\n', ''))));
   });
 
   it('G8: a request outside a bypass-queue dir, under another name, a link, or with another sha is refused', () => {

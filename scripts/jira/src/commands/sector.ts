@@ -3,12 +3,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { request } from '../client.js';
 
-// Sector is an opt-in single-select custom field. Its id is non-secret config:
-// `jira.sectorField` in ~/.himmel/config.json (the JIRA_SECTOR_FIELD env var
-// overrides it). Unset or `none` means the project does not use sectors, so
-// nothing requires or sends one. `jira sector setup` creates the field and
-// prints the config line; it never writes the file.
-
 /** The suggested default set, offered by `sector setup`; the live option list is the authority. */
 export const SECTORS = [
   'Fleet orchestration',
@@ -30,7 +24,7 @@ function configSectorField(): string {
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''; // no config file: sectors are off
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
     throw new Error(`${path} is unreadable: ${(e as Error).message}`);
   }
   let cfg: { jira?: { sectorField?: unknown } } | null;
@@ -67,9 +61,6 @@ export async function sectorOptions(req: typeof request = request): Promise<stri
       }
     }
   } catch {
-    // The context API needs Administer Jira. Without it the list is unknown, so
-    // return it empty and uncached: resolveSector passes the typed name through
-    // and Jira itself validates it.
     return [];
   }
   cache = { field, at: Date.now(), options: [...options] };
@@ -100,10 +91,8 @@ export function sectorHint(options: readonly string[]): string {
   );
 }
 
-// Case-insensitive match to the canonical option label; an unknown option is
-// refused here so a typo never reaches Jira (which would answer a bare 400).
 export function resolveSector(name: string, options: readonly string[]): string {
-  if (options.length === 0) return name.trim(); // option list unreadable: Jira validates
+  if (options.length === 0) return name.trim();
   const want = name.trim().toLowerCase();
   const hit = options.find((s) => s.toLowerCase() === want);
   if (!hit) {

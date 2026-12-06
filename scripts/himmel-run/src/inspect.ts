@@ -17,7 +17,6 @@ function readRange(file: string, start: number, end: number): string {
 }
 
 export async function inspect(tag: string, runId: string, rootOverride?: string): Promise<string> {
-  // B10: guard against path traversal via tag
   if (!tag || /[/\\]|^\.\.?$/.test(tag)) {
     throw new Error(`himmel-run: invalid tag "${tag}" (no path separators or '..' allowed)`);
   }

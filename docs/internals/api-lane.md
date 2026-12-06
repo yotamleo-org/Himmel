@@ -217,6 +217,22 @@ letters, optionally ending in `sub`:
   such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
   but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
   `sub-fallback`. Other kinds may still end their chains in `sub`.
+- **The grant is the operator's switch, and it is off until set** (decision 1958, item 8). With
+  `api_lane.judge_subscription_fallback_ok` unset or not `true`, a judge, critic or eval call never reaches the
+  subscription: a chain naming `sub` is refused, and with no chain a judge or eval call that fails or is refused
+  stays on its original exit code. With the switch on, the budgeted API accounts are still tried first, in the
+  chain's order, and the call stops at the first account that answers; the subscription runs only once every
+  named account has refused (or when the chain is `sub` alone, which tries no API account). A critic with no chain
+  never takes the subscription, even with the switch on.
+- **Limits of the grant check.** Its Node child runs under `env -i`, so a caller's `PATH`, `NODE_OPTIONS` and
+  variables do not reach it. The launcher's own shell is not isolated: bash imports exported functions
+  (`BASH_FUNC_*`, including ones named like a builtin such as `command`) and sources `BASH_ENV` before the first
+  line of the script, so a caller that controls the launcher's environment can change what the launcher does.
+  The grant guards against a misconfigured caller, not a hostile one that already holds that environment.
+- **A Node managed by nvm, asdf or mise cannot verify the grant.** The check uses only `/usr/local/bin/node`,
+  `/usr/bin/node` or `/opt/homebrew/bin/node`. A station whose only Node is a version-manager shim or lives under
+  the user's home fails closed: the grant reads as off, whatever the config says. Install a system Node to use
+  the switch.
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
@@ -441,7 +457,7 @@ secret, only role names and account letters:
 
 Limit: auto routes only from the himmel repo even for a mapped role, upgrade path: plan P1 widens it per repo once the launcher reads the egress matrix (`scripts/guardrails/egress-matrix.json`).
 
-Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a speed bump, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
+Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a soft block, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
 
 ### Caching recommendation for the graph pass
 
@@ -468,26 +484,13 @@ The measured per-run cost and cache read/write split for C is posted on the acco
 `scripts/api-lane/openai-api.mjs` sends one tool-free prompt to the OpenAI Responses API, billed to a named
 OpenAI account, under the same cap / reserve / settle ledger as the Anthropic lane. It keeps its own roster, so
 an OpenAI account and an Anthropic account never share a ledger. It is OFF unless the launching shell sets
-`HIMMEL_API_LANE=on`.
-
-```text
-node scripts/api-lane/openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json] \
-    [--effort none|low|medium|high|xhigh] [--append-system-prompt-file F]
-```
+`HIMMEL_API_LANE=on`. Its flags, environment variables and exit codes are in the header of that script.
 
 With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused).
 For GPT-6.2 Sol and Astra, the launcher sends the system-prompt file as a developer message before
 the user prompt so reusable instructions are eligible for prefix caching. It maps `--effort none`
 to `low`. Earlier models keep top-level `instructions` and receive effort as provided.
 [OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
-
-| Env | Meaning |
-|---|---|
-| `HIMMEL_API_LANE=on` | required |
-| `HIMMEL_OPENAI_ACCOUNT=A\|B\|C\|D` | the account to bill; `auto` is refused |
-| `HIMMEL_OPENAI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-openai/config.json` |
-| `HIMMEL_OPENAI_BASE_URL` | test seam, default `https://api.openai.com/v1` |
-| `HIMMEL_API_CALL_TIMEOUT_S` | the call is aborted at this age, default 3600 |
 
 ### Egress
 
@@ -535,16 +538,6 @@ Costs are whole micro-dollars, rounded up.
 refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
 most three decimal places.
 
-### Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | the response completed |
-| 1 | an HTTP error, a network error, or an incomplete response (an incomplete one is still settled and its text printed) |
-| 2 | a refusal before any request (the line starts `openai-api: refused:`) |
-| 6 | HTTP 401 or `invalid_api_key` (the account is marked key-rejected), or 429 `insufficient_quota` (marked exhausted) |
-| 124 | the call timed out; its cost is unknown and the reservation is marked unknown |
-
 ### Not in this lane yet
 
 There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch
@@ -557,21 +550,11 @@ record row. A caller names one account, and a failure shows only as the exit cod
 (`--effort` takes `minimal|low|medium|high` and is sent as the thinking level; a model the price table marks
 `effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
 reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
-a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
+a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`. Its flags and environment variables
+are in the header of that script; the batch runner's poll interval, `HIMMEL_GEMINI_POLL_MS`, is in the header of
+`scripts/api-lane/gemini-batch.mjs`.
 
-```text
-node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P \
-    [--output-format text|json] [--effort minimal|low|medium|high] [--append-system-prompt-file F]
-```
-
-| Env | Meaning |
-|---|---|
-| `HIMMEL_GEMINI_ACCOUNT=A\|B\|C\|D` | the account to bill; `auto` is refused |
-| `HIMMEL_GEMINI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-gemini/config.json` |
-| `HIMMEL_GEMINI_BASE_URL` | loopback-only test seam (`127.0.0.1`, `localhost`, `[::1]`; non-loopback hosts, credentials and query strings are refused), default `https://generativelanguage.googleapis.com/v1beta` |
-| `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
-
-Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
+Both Gemini launchers (`gemini-api.mjs` and the batch runner `gemini-batch.mjs`) require `--purpose inference` and at least one `--corpus`. Repeat
 `--corpus` for mixed inputs. Every declared corpus must be permitted for that
 sender. A salus-marked input file or working directory requires `--corpus salus`.
 With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.

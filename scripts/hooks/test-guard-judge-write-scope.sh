@@ -250,7 +250,7 @@ P_END
 IFS= read -r -d '' P2_CMD <<'P_END' || true
 cat > /tmp/claude-@UID@/j5322/evidence-Gj5322a.md <<'EOF'
 - gh pr view 5322 headRefOid = ce2f284579ecffd009f78d9513052a7039a503b6; git cat-file -t = commit.
-- PR worktree .claude/worktrees/fix+himmel-9914-guard-empty-expansion-escaped-dollar: git status --porcelain is empty and HEAD = ce2f2845 (full sha). The lib's sha256 there matches git show <head>:scripts/lib/guard-empty-expansion.sh (4536a17f...). The primary checkout's lib matches git show <merge-base>:... (cf763781...). The primary is clean under scripts/hooks and scripts/lib.
+- PR worktree .claude/worktrees/fix+acme-9914-guard-empty-expansion-escaped-dollar: git status --porcelain is empty and HEAD = ce2f2845 (full sha). The lib's sha256 there matches git show <head>:scripts/lib/guard-empty-expansion.sh (4536a17f...). The primary checkout's lib matches git show <merge-base>:... (cf763781...). The primary is clean under scripts/hooks and scripts/lib.
 EOF
 wc -l /tmp/claude-@UID@/j5322/evidence-Gj5322a.md
 P_END
@@ -470,12 +470,13 @@ esac
 echo "=== C: closure-writer edits only its key's editable paths, closure-critic writes only its key's verdict paths (closure-scope.json from the real closure-pack --writer)"
 ROUTE_TS="$REPO/scripts/telegram/chief-route.ts"
 SEAL_SH="$REPO/scripts/handover/chief-kit/critic-seal.sh"
-CK=HIMMEL-9711
+project=HIMMEL
+CK="$project-9711"
 mkdir -p "$T/state/specs/designs" "$T/state/specs/plans"
 SPECS=$(cd -P "$T/state/specs" && pwd -P)
 CA="$SPECS/designs/$CK-a.md"
 CPLAN="$SPECS/plans/$CK-a.md"
-OB="$SPECS/designs/HIMMEL-9712-b.md"
+OB="$SPECS/designs/$project-9712-b.md"
 CV="$CA.critic-spec-r6.md"
 CVP="$CA.critic-plan-r6.md"
 SCOPE="$SPECS/ledgers/spec-rounds/$CK/closure-scope.json"
@@ -490,7 +491,7 @@ seal_on() {
 route round-seed --all "$SPECS"
 printf -- '---\ntickets: %s\n---\n# A\n' "$CK" > "$CA"
 printf '# A plan\n' > "$CPLAN"
-printf -- '---\ntickets: HIMMEL-9712\n---\n# B\n' > "$OB"
+printf -- '---\ntickets: %s-9712\n---\n# B\n' "$project" > "$OB"
 for n in 1 2 3 4; do
     seal_on "$CA.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA"
     seal_on "$CA.critic-plan-r$n.md" "PLAN CLEAN" "" "$CPLAN"

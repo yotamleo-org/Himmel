@@ -51,7 +51,7 @@ case " $osid $like " in
 esac
 
 reboot_re='^(linux|linux-image|linux-modules|linux-cachyos|systemd|libc6|glibc|nvidia|nvidia-utils|nvidia-dkms|nvidia-open|mesa)[-a-z0-9.]*$'
-reboot_for() { # package names on stdin; yes if a reboot-class package is among them
+reboot_for() {
     local n r=no
     while read -r n; do [[ $n =~ $reboot_re ]] && r=yes; done
     echo "$r"

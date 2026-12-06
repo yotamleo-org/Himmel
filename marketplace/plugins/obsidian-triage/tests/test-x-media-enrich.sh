@@ -28,7 +28,6 @@ assert() {
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 
-# --- uv stub (bash + .bat). ASCII only. ------------------------------------
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -75,14 +74,10 @@ exit /b 9
 STUB
 
 export PATH="$tmp/bin:$PATH"
-# The old cookie switch is exported ON to prove it reaches nothing.
 export HIMMEL_MEDIA_COOKIES=on
 
 run_tool() { PYTHONUTF8=1 uv run --python 3.12 python "$TOOL" "$@"; }
 
-# --- ffmpeg stub (bash + .bat). Creates the output file (last arg); for the
-# audio probe (-map 0:a:0) reports "matches no streams" when X_TEST_NO_AUDIO is
-# set (else "has audio"). This is what steers the soundless-GIF screenshot path.
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -114,10 +109,6 @@ type nul > "%~1"
 exit /b 0
 STUB
 
-# --- yt-dlp + fxtwitter-cmd stubs ---
-# yt-dlp stub: X_TEST_YT_MODE=none (default: no track) | subs | short (both copy the
-# fixture VTT next to the -o template; the caller sets the duration it prints).
-# X_TEST_YT_AUTO_ONLY=1 serves a track only on the --write-auto-subs pass.
 cat > "$tmp/bin/yt-dlp" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${X_TEST_YT_LOG:-/dev/null}"
@@ -136,8 +127,6 @@ esac
 exit 0
 STUB
 chmod +x "$tmp/bin/yt-dlp"
-# fxtwitter seam (X_MEDIA_FXT_CMD): the tool runs "<cmd> <api-url>"; the stub counts
-# calls in X_TEST_FXT_COUNT and answers from X_TEST_FXT_JSON.
 cat > "$tmp/bin/fxt-stub" <<'STUB'
 #!/usr/bin/env bash
 echo x >> "${X_TEST_FXT_COUNT:-/dev/null}"
@@ -147,11 +136,6 @@ chmod +x "$tmp/bin/fxt-stub"
 export X_MEDIA_FXT_CMD="$tmp/bin/fxt-stub"
 export X_TEST_VTT="$SCRIPT_DIR/fixtures/x-subs/sample.en.vtt"
 
-# --- Scrapling adapter + stub curl -----------------------------
-# x-adapter replaces the Scrapling helper: it runs the current "gallery-dl"
-# fixture stub into a stage dir and reports the media it produced as items with
-# CDN URLs; the stub curl copies each from the stage. A stub failure maps to the
-# helper's statuses (404 -> removed, login -> login_wall, else error).
 export ADAPTER_STAGE="$tmp/stage"; mkdir -p "$ADAPTER_STAGE"
 cat > "$tmp/x-adapter.py" <<'PY'
 import json, os, re, sys
@@ -202,7 +186,6 @@ exit 0
 STUB
 chmod +x "$tmp/bin/curl"
 
-# gallery-dl stub factory: emits the named files into -D dest (bash + .bat).
 # shellcheck disable=SC2016
 emit_gallery_dl() {
   {
@@ -230,7 +213,6 @@ emit_gallery_dl() {
   } > "$tmp/bin/gallery-dl.bat"
 }
 
-# fail_gallery_dl MESSAGE: exit 1 printing MESSAGE, no media (bash + .bat).
 fail_gallery_dl() {
   local msg="$1"
   cat > "$tmp/bin/gallery-dl" <<STUB
@@ -246,7 +228,6 @@ exit /b 1
 STUB
 }
 
-# make_x_vault DIR ID BODYMEDIA: single X clip whose body carries BODYMEDIA.
 make_x_vault() {
   local dir="$1" id="$2" media="$3"
   mkdir -p "$dir/Clippings"
@@ -273,11 +254,9 @@ IMAGE_MEDIA='![Image](https://pbs.twimg.com/media/HJLs0KcaIAAdStu?format=jpg&nam
 
 export X_MEDIA_NO_SLEEP=1
 
-# --- Test 1: dry-run selection ---------------------------------------------
 echo "Test 1: dry-run selection predicate"
 V="$tmp/vault"
 mkdir -p "$V/Clippings"
-# (a) X video clip -> SELECTED
 cat > "$V/Clippings/a-video.md" <<EOF
 ---
 title: "a video"
@@ -289,7 +268,6 @@ $VIDEO_MEDIA
 
 ## Source
 EOF
-# (b) X image clip -> SELECTED
 cat > "$V/Clippings/b-image.md" <<EOF
 ---
 title: "b image"
@@ -301,7 +279,6 @@ $IMAGE_MEDIA
 
 ## Source
 EOF
-# (c) already media-enriched -> SKIPPED
 cat > "$V/Clippings/c-done.md" <<EOF
 ---
 title: "c done"
@@ -312,7 +289,6 @@ media_enriched_at: 2026-01-01
 # c done
 $VIDEO_MEDIA
 EOF
-# (d) non-X (instagram) -> SKIPPED
 cat > "$V/Clippings/d-ig.md" <<EOF
 ---
 title: "d ig"
@@ -322,7 +298,6 @@ type: instagram
 # d ig
 $VIDEO_MEDIA
 EOF
-# (e) X text-only (no twimg media) -> SKIPPED
 cat > "$V/Clippings/e-text.md" <<EOF
 ---
 title: "e text"
@@ -349,17 +324,14 @@ grep -q 'c-done.md' "$tmp/plan.out" && a=present || a=absent; assert "(c) alread
 grep -q 'd-ig.md' "$tmp/plan.out" && a=present || a=absent; assert "(d) instagram NOT planned" absent "$a"
 grep -q 'e-text.md' "$tmp/plan.out" && a=present || a=absent; assert "(e) text-only X NOT planned" absent "$a"
 
-# --- Test 2: dry-run byte-identity -----------------------------------------
 echo "Test 2: dry-run byte-identity"
 for f in a-video b-image c-done d-ig e-text; do
   after="$(sha256sum "$V/Clippings/$f.md" | cut -d' ' -f1)"
   assert "$f.md byte-identical after dry-run" "${before[$f]}" "$after"
 done
 
-# --- HOME + cookies for Tests 3+ -------------------------------------------
 HOME="$tmp/home"; mkdir -p "$HOME/.luna/cookies"; export HOME
 
-# --- Test 3: no Scrapling backend -> exit 2 naming the venv install --------
 echo "Test 3: no Scrapling backend"
 emit_gallery_dl 1.jpg
 X_SCRAPLING_PYTHON="" HOME="$tmp/no-venv-home" run_tool "$V" >"$tmp/no-scrapling.out" 2>"$tmp/no-scrapling.err"
@@ -369,7 +341,6 @@ assert "stderr names the scrapling venv install" ok "$a"
 grep -q "twitter.txt\|Cookie-Editor" "$tmp/no-scrapling.err" && a=named || a=absent
 assert "stderr no longer asks for a cookie file" absent "$a"
 
-# --- Test 4: image download -> slide write + outcome + pending-digest -------
 echo "Test 4: image download -> vault slides"
 emit_gallery_dl 1.jpg 2.jpg
 VI="$tmp/vault-img"; make_x_vault "$VI" 444 "$IMAGE_MEDIA"
@@ -377,7 +348,6 @@ run_tool "$VI" >"$tmp/img.out" 2>"$tmp/img.err"
 assert "image run exit 0" 0 "$?"
 grep -qF "Clippings/clip.md: 2 slides + 0 transcript" "$tmp/img.out" && a=ok || a=no
 assert "outcome line 2 slides + 0 transcript" ok "$a"
-# Media dir is namespaced <stem>-<status-id> (codex-adv collision fix): clip.md + status 444.
 n="$(grep -cF '![[Clippings/_media/clip-444/slide-' "$VI/Clippings/clip.md")"
 assert "2 slide embeds under ### Slides" 2 "$n"
 [ -f "$VI/Clippings/_media/clip-444/slide-02.jpg" ] && a=ok || a=no
@@ -387,7 +357,6 @@ assert "slides-pending-digest marker present" ok "$a"
 grep -q '^media_enriched_at:' "$VI/Clippings/clip.md" && a=ok || a=no
 assert "media_enriched_at stamped on success" ok "$a"
 
-# --- Test 5: video with audio -> transcript path ---------------------------
 echo "Test 5: video transcript path (audio present)"
 emit_gallery_dl video.mp4
 VV="$tmp/vault-vid"; make_x_vault "$VV" 555 "$VIDEO_MEDIA"
@@ -401,11 +370,10 @@ found="$(find "$VV" \( -name '*.mp4' -o -name '*.wav' -o -name '*.webm' \) 2>/de
 [ -z "$found" ] && a=ok || a=no
 assert "no .mp4/.wav/.webm under the vault" ok "$a"
 
-# --- Test 6: soundless GIF-like video -> first-frame screenshot slide -------
 echo "Test 6: soundless GIF -> video-frame screenshot slide (the hunt case)"
 emit_gallery_dl video.mp4
 VG="$tmp/vault-gif"; make_x_vault "$VG" 666 "$VIDEO_MEDIA"
-export X_TEST_NO_AUDIO=1   # must be EXPORTED to reach the uv/ffmpeg stub grandchildren
+export X_TEST_NO_AUDIO=1
 run_tool "$VG" >"$tmp/gif.out" 2>"$tmp/gif.err"
 assert "soundless run exit 0" 0 "$?"
 unset X_TEST_NO_AUDIO
@@ -421,7 +389,6 @@ found="$(find "$VG" \( -name '*.mp4' -o -name '*.wav' \) 2>/dev/null)"
 [ -z "$found" ] && a=ok || a=no
 assert "no video/wav under the vault (soundless path)" ok "$a"
 
-# --- Test 7: removed (404) -> permanent, releases x_media_pending -----------
 echo "Test 7: download error taxonomy (removed / permanent)"
 VR="$tmp/vault-removed"
 mkdir -p "$VR/Clippings"
@@ -447,7 +414,6 @@ assert "removed enriched_at set (permanent)" present "$a"
 grep -q '^x_media_pending:' "$VR/Clippings/clip.md" && a=present || a=absent
 assert "x_media_pending released on permanent failure" absent "$a"
 
-# --- Test 8: login_wall -> retryable, parks x_media_pending ----------------
 echo "Test 8: download error taxonomy (login wall / retryable)"
 VL="$tmp/vault-login"; make_x_vault "$VL" 888 "$VIDEO_MEDIA"
 fail_gallery_dl "login required"
@@ -460,7 +426,6 @@ assert "login enriched_at NOT set (retryable)" absent "$a"
 grep -q '^x_media_pending: true$' "$VL/Clippings/clip.md" && a=ok || a=no
 assert "x_media_pending parked on retryable failure" ok "$a"
 
-# --- Test 9: success clears a pre-existing x_media_pending -----------------
 echo "Test 9: x_media_pending cleared on verified success"
 emit_gallery_dl 1.jpg 2.jpg
 VPS="$tmp/vault-pending"
@@ -484,7 +449,6 @@ assert "success wrote media_enrichment_status: ok" ok "$a"
 grep -q '^x_media_pending:' "$VPS/Clippings/clip.md" && a=present || a=absent
 assert "x_media_pending cleared on verified success" absent "$a"
 
-# --- Test 10: idempotency -> re-run no-op, byte-identical ------------------
 echo "Test 10: re-run idempotency"
 sha1="$(sha256sum "$VI/Clippings/clip.md" | cut -d' ' -f1)"
 run_tool "$VI" >"$tmp/idem.out" 2>"$tmp/idem.err"
@@ -496,7 +460,6 @@ assert "re-run selects nothing (idempotent)" ok "$a"
 nslides="$(grep -c '^### Slides$' "$VI/Clippings/clip.md")"
 assert "exactly ONE ### Slides block (no dup)" 1 "$nslides"
 
-# --- Test 11: apply-digest (happy / usage-fail / G-3 violation) ------------
 echo "Test 11: apply-digest"
 AD="$tmp/vault-apply"; mkdir -p "$AD/Clippings"
 cat > "$AD/Clippings/clip.md" <<'EOF'
@@ -530,7 +493,6 @@ grep -qF "dots morphing into the number 7." "$AD/Clippings/clip.md" && a=ok || a
 assert "digest text written" ok "$a"
 fm_after="$(sed -n '/^---$/,/^---$/p' "$AD/Clippings/clip.md" | sha256sum | cut -d' ' -f1)"
 assert "frontmatter byte-identical after apply" "$fm_before" "$fm_after"
-# usage failure: missing pending marker -> exit 1, no write
 AN="$tmp/vault-apply-nomark"; mkdir -p "$AN/Clippings"
 cat > "$AN/Clippings/clip.md" <<'EOF'
 ---
@@ -551,7 +513,6 @@ echo "digest" > "$tmp/dg2.txt"
 run_tool --apply-digest "$AN/Clippings/clip.md" --digest-file "$tmp/dg2.txt" >"$tmp/apply2.out" 2>"$tmp/apply2.err"
 assert "absent-marker exit 1" 1 "$?"
 assert "absent-marker clip byte-identical" "$sha_b" "$(sha256sum "$AN/Clippings/clip.md" | cut -d' ' -f1)"
-# G-3 violation: a colliding pre-existing digest block -> non-zero, no write
 AG="$tmp/vault-apply-g3"; mkdir -p "$AG/Clippings"
 cat > "$AG/Clippings/clip.md" <<'EOF'
 ---
@@ -579,8 +540,6 @@ assert "scoped-G-3 violation non-zero exit" ok "$a"
 assert "scoped-G-3 clip byte-identical" "$sha_g" "$(sha256sum "$AG/Clippings/clip.md" | cut -d' ' -f1)"
 grep -q 'scoped-G-3' "$tmp/apply3.err" && a=ok || a=no
 assert "scoped-G-3 refusal message on stderr" ok "$a"
-# Provenance guard (codex-adv): a bare pending marker in attacker-controlled clip
-# prose (NO 'via x-media' provenance section) is refused, exit 1, no write.
 AP="$tmp/vault-apply-prov"; mkdir -p "$AP/Clippings"
 cat > "$AP/Clippings/clip.md" <<'EOF'
 ---
@@ -603,7 +562,6 @@ assert "forged-marker clip byte-identical (no write)" "$sha_p" "$(sha256sum "$AP
 grep -q 'provenance' "$tmp/applyp.err" && a=ok || a=no
 assert "provenance-guard refusal message on stderr" ok "$a"
 
-# --- Test 12: flag-screen (happy + idempotent) -----------------------------
 echo "Test 12: flag-screen injection re-screen writer"
 FS="$tmp/vault-flag"; mkdir -p "$FS/Clippings"
 cat > "$FS/Clippings/clip.md" <<'EOF'
@@ -635,7 +593,6 @@ assert "flag-screen re-run exit 0" 0 "$?"
 nflag="$(grep -c '^harvest_flag:' "$FS/Clippings/clip.md")"
 assert "exactly ONE harvest_flag key (no dup)" 1 "$nflag"
 
-# --- Test 13: --include-done backfill boundary -----------------------------
 echo "Test 13: --include-done backfill boundary (dry-run)"
 VD="$tmp/vault-done"
 mkdir -p "$VD/Clippings/_done/2026-05"
@@ -648,16 +605,12 @@ type: tweet
 # graduated
 $VIDEO_MEDIA
 EOF
-# default run: _done/ invisible
 run_tool "$VD" --dry-run >"$tmp/done-def.out" 2>"$tmp/done-def.err"
 grep -q 'graduated.md' "$tmp/done-def.out" && a=present || a=absent
 assert "default run does NOT plan _done/ clip" absent "$a"
-# --include-done: _done/ scanned
 run_tool "$VD" --include-done --dry-run >"$tmp/done-inc.out" 2>"$tmp/done-inc.err"
 grep -q 'graduated.md' "$tmp/done-inc.out" && a=ok || a=no
 assert "--include-done PLANS the _done/ clip" ok "$a"
-# Orthogonality (CR [codex-1]): --include-done must NOT pull in the _evidence
-# pool - that stays gated behind --include-evidence.
 mkdir -p "$VD/Clippings/_evidence"
 cat > "$VD/Clippings/_evidence/parked.md" <<EOF
 ---
@@ -675,10 +628,6 @@ run_tool "$VD" --include-evidence --dry-run >"$tmp/ev-only.out" 2>"$tmp/ev-only.
 grep -q '_evidence/parked.md' "$tmp/ev-only.out" && a=ok || a=no
 assert "--include-evidence PLANS the _evidence clip" ok "$a"
 
-# --- Test 13b: media-dir collision regression (codex-adv) -------------------
-# Two clips with the IDENTICAL basename in DIFFERENT pools but DIFFERENT status
-# ids must NOT share a media dir (stem-only would cross-wire their slides). The
-# <stem>-<status-id> namespace keeps them distinct.
 echo "Test 13b: same-basename clips in different pools get distinct media dirs"
 emit_gallery_dl 1.jpg 2.jpg
 VX="$tmp/vault-collide"
@@ -712,11 +661,6 @@ assert "inbox same.md -> _media/same-7001/" ok "$a"
 [ -d "$VX/Clippings/_media/same-7002" ] && a=ok || a=no
 assert "_done same.md -> _media/same-7002/ (distinct, no collision)" ok "$a"
 
-# --- Test 15: _splice_crawled preserves x-media provenance when splicing into
-# an EXISTING ## Crawled content section from an earlier fxtwitter pass
-# Before the fix, the existing-section branch started at the
-# first ### heading and dropped the <!-- media-enriched ... via x-media -->
-# comment, so --apply-digest's provenance guard refused every such clip.
 echo "Test 15: _splice_crawled preserves provenance into an EXISTING crawled section"
 emit_gallery_dl 1.jpg
 SP="$tmp/vault-splice"; mkdir -p "$SP/Clippings"
@@ -752,12 +696,6 @@ printf 'Slide 1: repaired splice digest.\n' > "$tmp/splice-digest.txt"
 run_tool --apply-digest "$SP/Clippings/clip.md" --digest-file "$tmp/splice-digest.txt" >"$tmp/splice-apply.out" 2>"$tmp/splice-apply.err"
 assert "apply-digest succeeds after splice provenance fix" 0 "$?"
 
-# --- Test 16: --repair-provenance mechanical one-time repair --
-# Backfill for clips already written by the pre-fix splice: a ### Slides block
-# + pending marker sit in a ## Crawled content section with NO x-media
-# provenance. When the referenced slide file is present on disk, repair
-# inserts the provenance comment before the Slides block and --apply-digest
-# then succeeds.
 echo "Test 16: --repair-provenance (mechanical one-time repair)"
 RP="$tmp/vault-repair"; mkdir -p "$RP/Clippings/_media/clip-3001"
 cat > "$RP/Clippings/clip.md" <<'EOF'
@@ -791,10 +729,6 @@ printf 'Slide 1: repaired digest text.\n' > "$tmp/repair-digest.txt"
 run_tool --apply-digest "$RP/Clippings/clip.md" --digest-file "$tmp/repair-digest.txt" >"$tmp/repair-apply.out" 2>"$tmp/repair-apply.err"
 assert "apply-digest succeeds after repair-provenance" 0 "$?"
 
-# --- Test 17: --repair-provenance anti-forgery
-# A ### Slides embed that references a file NOT actually present on disk must
-# be refused - stamping provenance would launder a forged/planted marker into
-# a valid one for --apply-digest.
 echo "Test 17: --repair-provenance anti-forgery (missing slide file)"
 RF="$tmp/vault-repair-forged"; mkdir -p "$RF/Clippings"
 cat > "$RF/Clippings/clip.md" <<'EOF'
@@ -824,13 +758,6 @@ assert "forged repair clip byte-identical (no write)" "$sha_rf" "$(sha256sum "$R
 grep -qi 'slide' "$tmp/repair-forged.err" && a=ok || a=no
 assert "anti-forgery refusal message on stderr" ok "$a"
 
-# --- Test 18: --repair-provenance path-traversal containment (codex-adv) ----
-# The Slides embed regex accepts any suffix after Clippings/_media/, so a
-# crafted ../ embed could resolve (following .. and symlinks) to a real file
-# OUTSIDE _media and satisfy the "slide exists" anti-forgery gate, laundering
-# forged provenance. The containment check must resolve each embed and require
-# it stays UNDER Clippings/_media/ - a traversal to a real out-of-_media file
-# is refused, exit 1, no write.
 echo "Test 18: --repair-provenance refuses path-traversal embed (codex-adv)"
 RT="$tmp/vault-repair-traversal"; mkdir -p "$RT/Clippings/_media"
 echo "a real file outside _media" > "$RT/secret.txt"
@@ -861,11 +788,6 @@ assert "traversal repair clip byte-identical (no write)" "$sha_rt" "$(sha256sum 
 grep -qF "<!-- media-enriched" "$RT/Clippings/clip.md" && a=no || a=ok
 assert "no x-media provenance stamped on traversal embed" ok "$a"
 
-# --- Test 19: untrusted crawled prose containing the literal "via x-media -->"
-# substring must NOT be mistaken for real provenance.
-# Before the anchored-regex fix, a bare substring match in _splice_crawled
-# suppressed the real provenance insert (permanently stranding the clip's
-# digest) and --apply-digest's own substring guard would also be fooled.
 echo "Test 19: untrusted prose substring 'via x-media -->' does not defeat anchored provenance detection (codex-adv)"
 emit_gallery_dl 1.jpg
 SB="$tmp/vault-substring"; mkdir -p "$SB/Clippings"
@@ -895,12 +817,6 @@ printf 'Slide 1: substring-defeat digest.\n' > "$tmp/substring-digest.txt"
 run_tool --apply-digest "$SB/Clippings/clip.md" --digest-file "$tmp/substring-digest.txt" >"$tmp/substring-apply.out" 2>"$tmp/substring-apply.err"
 assert "apply-digest succeeds with anchored provenance recognized" 0 "$?"
 
-# --- Test 20: --repair-provenance marker must be INSIDE the ### Slides block --
-# The applicability guard counts the pending marker as an anchored line within
-# the ### Slides block, NOT anywhere in the ## Crawled content section
-# (CodeRabbit). A marker planted elsewhere in the section (here, before the
-# Slides block) must NOT qualify the clip for repair - even though a real slide
-# file is present, so it is the marker guard (not the embed guard) that refuses.
 echo "Test 20: --repair-provenance refuses a pending marker outside the ### Slides block (CodeRabbit)"
 RM="$tmp/vault-repair-marker"; mkdir -p "$RM/Clippings/_media/clip-3004"
 echo "fake jpg bytes" > "$RM/Clippings/_media/clip-3004/slide-01.jpg"
@@ -931,11 +847,6 @@ assert "marker-outside repair clip byte-identical (no write)" "$sha_rm" "$(sha25
 grep -qF "<!-- media-enriched" "$RM/Clippings/clip.md" && a=no || a=ok
 assert "no x-media provenance stamped when marker is outside Slides" ok "$a"
 
-# --- Test 21: --repair-provenance marker in a LATER sibling ### subsection ----
-# slides_block is bounded to the ### Slides subsection (up to the next ##/###
-# heading), so a marker in a following ### subsection (e.g. ### Transcript) is
-# NOT counted as inside Slides (codex). A real slide is present, so it is the
-# marker guard - not the embed guard - that refuses.
 echo "Test 21: --repair-provenance refuses a marker in a later sibling ### subsection (codex)"
 RS="$tmp/vault-repair-sibling"; mkdir -p "$RS/Clippings/_media/clip-3005"
 echo "fake jpg bytes" > "$RS/Clippings/_media/clip-3005/slide-01.jpg"
@@ -966,12 +877,6 @@ assert "sibling-subsection repair clip byte-identical (no write)" "$sha_rs" "$(s
 grep -qF "<!-- media-enriched" "$RS/Clippings/clip.md" && a=no || a=ok
 assert "no x-media provenance stamped when marker is in a sibling subsection" ok "$a"
 
-# --- Test 22: --repair-provenance requires the EXACT ### Slides heading -------
-# `^### Slides\b` accepted decorated headings like `### Slides are attached` or
-# `### Slides<!-- x -->`; the anchored `^### Slides[ \t]*$` rejects them, so a
-# crafted heading (with a valid embed + marker) can't pass the repair gate
-# (CodeRabbit, Major/Security). Real slide present -> it's the heading match, not
-# the embed guard, that refuses.
 echo "Test 22: --repair-provenance rejects a decorated ### Slides heading (CodeRabbit)"
 RH="$tmp/vault-repair-heading"; mkdir -p "$RH/Clippings/_media/clip-3006"
 echo "fake jpg bytes" > "$RH/Clippings/_media/clip-3006/slide-01.jpg"
@@ -1000,7 +905,6 @@ assert "decorated-heading repair clip byte-identical (no write)" "$sha_rh" "$(sh
 grep -qF "<!-- media-enriched" "$RH/Clippings/clip.md" && a=no || a=ok
 assert "no x-media provenance stamped on decorated ### Slides heading" ok "$a"
 
-# --- Test 17: subtitles-first transcripts ----------------------
 echo "Test 17: VTT cleaner"
 run_tool --clean-vtt "$X_TEST_VTT" >"$tmp/clean.out" 2>"$tmp/clean.err"
 assert "--clean-vtt exit 0" 0 "$?"
@@ -1035,7 +939,7 @@ n="$(grep -o 'Ship it' "$tmp/ov.out" | wc -l | tr -d ' ')"
 assert "three-cue rolling chain keeps Ship it once" 1 "$n"
 
 echo "Test 18: probe selection (fxtwitter seam)"
-H2="$tmp/home2"; mkdir -p "$H2"   # NO cookie file: the subs path must not need one
+H2="$tmp/home2"; mkdir -p "$H2"
 FXV="$tmp/fxt-video.json"; FXN="$tmp/fxt-novideo.json"
 echo '{"code":200,"tweet":{"media":{"videos":[{"type":"video","duration":40.4}]}}}' > "$FXV"
 echo '{"code":200,"tweet":{"text":"plain words","media":{}}}' > "$FXN"
@@ -1194,7 +1098,6 @@ for pct in -5 101 nan; do
   assert "--min-sub-coverage $pct is rejected (exit 2)" 2 "$?"
 done
 
-# --- Test 14: doc-contract -------------------------------------------------
 echo "Test 14: /x-media-enrich runbook + catalog + README doc-contract"
 CMD="$SCRIPT_DIR/../commands/x-media-enrich.md"
 CATALOG="$SCRIPT_DIR/../../../../docs/commands-catalog.md"
@@ -1293,7 +1196,7 @@ X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=3 X_TEST_GDL_SLEEP=0 run_to
 grep -q '^media_enriched_at:' "$VP/Clippings/p1.md" && a=ok || a=no
 assert "a clip its probe finds is enriched before later probes spend the budget" ok "$a"
 
-echo "Test 27: HIMMEL-9889 - guard rows: an empty run exits 0 without the tool checks (holds at base); RED rows: a probe or wait that spends the budget starts no clip"
+echo "Test 27: guard rows: an empty run exits 0 without the tool checks (holds at base); RED rows: a probe or wait that spends the budget starts no clip"
 NF="$tmp/bin-noffmpeg"; mkdir -p "$NF"
 ln -s "$tmp/bin/uv" "$NF/uv"; ln -s "$(command -v python)" "$NF/python"; ln -s "$(command -v bash)" "$NF/bash"
 VE="$tmp/vault-empty"; mkdir -p "$VE/Clippings"
@@ -1413,7 +1316,7 @@ n="$(find "$HOME/.luna/x-media/9882" -name '*.m4s' 2>/dev/null | wc -l | tr -d '
 [ "$n" -gt 0 ] && a=ok || a=none
 assert "its fetched segments are kept for the next run" ok "$a"
 
-echo "Test 28: HIMMEL-10104 - a photo-only post keeps its images (control: a true no-video post stays no-video)"
+echo "Test 28: a photo-only post keeps its images (control: a true no-video post stays no-video)"
 export HIMMEL_X_MEDIA_PROBE_LOG="$tmp/probe-log.jsonl"; rm -f "$HIMMEL_X_MEDIA_PROBE_LOG"
 FXP="$tmp/fxt-photo.json"
 echo '{"code":200,"tweet":{"text":"SECRET-TWEET-TEXT","media":{"photos":[{"type":"photo"},{"type":"photo"}]}}}' > "$FXP"
@@ -1439,7 +1342,7 @@ assert "control: a post with no media is stamped no-video" ok "$a"
 grep -q '^media_enriched_at:' "$PT/Clippings/clip.md" && a=present || a=absent
 assert "control: a post with no media is not enriched" absent "$a"
 
-echo "Test 29: HIMMEL-10104 - --reprobe-no-video backfill (dry-run changes nothing; live re-stamps only the wrongly stamped)"
+echo "Test 29: --reprobe-no-video backfill (dry-run changes nothing; live re-stamps only the wrongly stamped)"
 cat > "$tmp/bin/fxt-by-id" <<'STUB'
 #!/usr/bin/env bash
 echo x >> "${X_TEST_FXT_COUNT:-/dev/null}"
@@ -1508,7 +1411,7 @@ X_MEDIA_FXT_CMD="$tmp/bin/fxt-by-id" X_TEST_FXT_DIR="$FXD" HOME="$H2" run_tool "
 grep -q 'PLAN Clippings/wrong.md' "$tmp/bf-plan.out" && a=ok || a=no
 assert "the re-stamped clip is now planned for the normal media fetch" ok "$a"
 
-echo "Test 30: HIMMEL-10105 - every probe and every stamp or skip decision leaves one append-only log line"
+echo "Test 30: every probe and every stamp or skip decision leaves one append-only log line"
 python3 -I - "$HIMMEL_X_MEDIA_PROBE_LOG" > "$tmp/log-check.out" 2>&1 <<'PY'
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]

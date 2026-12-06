@@ -36,7 +36,6 @@ else
 fi
 
 if command -v systemd-analyze >/dev/null 2>&1; then
-    # systemd-analyze --user needs a user runtime dir; a CI runner has no login session, so lend it one
     if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
         mkdir -m 700 "$tmp/run" && export XDG_RUNTIME_DIR="$tmp/run"
     fi

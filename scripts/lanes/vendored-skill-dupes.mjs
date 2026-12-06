@@ -37,16 +37,8 @@ import { isMain } from '../lib/is-main.mjs';
 
 const LOCAL = 'lean-skills@himmel';
 
-// himmel-authored skills with no upstream at all — never reported as an
-// overlap with ANY source, regardless of how a source's skill list is
-// computed. Excluded before attribution (not by a source's subtraction), so a
-// future re-vendor of superpowers/mattpocock (which only ever touches THEIR
-// trees) cannot silently sweep a local skill back in.
 const LOCAL_ONLY = ['context7-mcp'];
 
-// Which upstream plugin each vendored skill directory came from. Derived from
-// the tree itself rather than hardcoded, so a future re-vendor that adds or
-// drops a skill cannot leave this list quietly stale.
 const SOURCES = [
   { id: 'superpowers@claude-plugins-official', repo: 'obra/superpowers', skills: null },
   { id: 'mattpocock-skills@claude-plugins-official', repo: 'mattpocock/skills', skills: ['grilling'] },
@@ -64,13 +56,6 @@ function settingsLayers(home, cwd, configDir) {
       d = parent;
     }
   }
-  // Nearest layer wins, so apply from the filesystem root inward: reverse the
-  // cwd walk (which runs inward -> outward) and keep home settings outermost.
-  // Reverse the DIRECTORY order ONLY. Within one directory settings.local.json
-  // must still be applied AFTER settings.json: the
-  // previous flat `files.slice(1).reverse()` flipped that pair too, so a
-  // shared settings.json overwrote the sibling settings.local.json for the
-  // same enabledPlugins key -- backwards from this repo's own precedence rule.
   for (const d of dirs.reverse()) {
     files.push(join(d, '.claude', 'settings.json'), join(d, '.claude', 'settings.local.json'));
   }
@@ -112,8 +97,6 @@ export function findOverlap({ home, cwd, configDir, repoRoot }) {
   const out = [];
   for (const src of SOURCES) {
     if (enabled.get(src.id) !== true) continue;
-    // A null skill list means "every vendored skill except those another source
-    // claims" — superpowers is the bulk source, mattpocock contributes grilling.
     const claimed = SOURCES.filter((s) => s !== src && s.skills).flatMap((s) => s.skills);
     const shared = [...local].filter((s) => (src.skills ? src.skills.includes(s) : !claimed.includes(s))).sort();
     if (shared.length) out.push({ plugin: src.id, repo: src.repo, skills: shared });
@@ -123,11 +106,6 @@ export function findOverlap({ home, cwd, configDir, repoRoot }) {
 
 const thisFile = fileURLToPath(import.meta.url);
 if (isMain(import.meta.url)) {
-  // `!== undefined` (not `||`) on every seam: an explicit empty string must
-  // mean "skip this layer" (a test's deliberate no-cwd-walk hermetic seam),
-  // not "unset, fall back to the real value" — `||` treated them the same and
-  // silently walked the operator's REAL cwd/home ancestry into a fixture-only
-  // run, picking up their live ~/.claude overrides.
   const home = process.env.VENDORED_DUPES_HOME !== undefined ? process.env.VENDORED_DUPES_HOME : homedir();
   const cwd = process.env.VENDORED_DUPES_CWD !== undefined ? process.env.VENDORED_DUPES_CWD : process.cwd();
   const configDir = process.env.VENDORED_DUPES_CONFIG_DIR !== undefined ? process.env.VENDORED_DUPES_CONFIG_DIR

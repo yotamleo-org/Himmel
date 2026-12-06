@@ -1,0 +1,8 @@
+# interaction-x3-exclusions.txt - tree-invariant suites the interaction classifier's X3 edge skips.
+#
+# One row per suite: the suite path, a TAB, then the reason. Read only by
+# scripts/handover/chief-kit/current-base-interaction.sh, from the base's copy. CI selection never
+# reads this file: tree-invariant-suites.txt is the one registry and is not edited for tuning.
+# An excluded suite still enters the floor through a shared path (X1) or a one-hop reference (X2).
+
+scripts/lint/test-check-swallowed-errors.sh	per-file scanner whose regex matches every shell file under hooks, cr, handover and ci

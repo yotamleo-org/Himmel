@@ -48,44 +48,6 @@ usage() {
     sed -n '2,/^set -u$/p' "${BASH_SOURCE[0]}" | sed '$d'
 }
 
-# _wl_timeout <secs> <cmd...> -- run cmd under `timeout`, or `gtimeout`
-# (macOS coreutils). Neither is guaranteed on every box this runs on, so a
-# THIRD fallback (fork the probe, poll `kill -0` for up to <secs>, kill it
-# if still alive) keeps the hang bound even then; running it directly,
-# unbounded, would defeat the whole point of this script on such a box.
-#
-# `-k 1` on both timeout/gtimeout (and its manual equivalent -- a 1s grace
-# after TERM, then KILL -- in the fallback) matters because plain
-# `timeout $secs` only SENDS a TERM at $secs and then keeps waiting for the
-# child to actually exit; a probe that ignores TERM would block `timeout`
-# itself (and this whole loop) past $secs indefinitely. <secs> is clamped to
-# >=1: `remaining` can read 0 by the time this
-# function is called (real wall-clock time elapses between the loop's own
-# TTL check and here), and `timeout 0` DISABLES GNU timeout's bound
-# entirely rather than firing it immediately.
-#
-# bash 3.2-safe: no `wait -n` (bash 4.3+), just a plain poll loop.
-#
-# Third-tier group kill: without job control, a background
-# `"$@" &` shares THIS script's process group, so a group-kill would take
-# the watcher down with the probe. `setsid` (when on PATH) or `set -m`
-# scoped tightly around the spawn puts the probe in its own process group
-# instead, so `kill -TERM -- -"$cpid"` reaps the probe AND any children it
-# spawned before hanging -- falling back to the direct pid if the group
-# signal fails (e.g. `set -m` did not take, so cpid never became a pgid).
-# The KILL-escalation check is group-scoped too: if the probe itself dies
-# from TERM (no trap) while a child ignores it (SIG_IGN, e.g. surviving an
-# exec), `kill -0 "$cpid"` alone reports the probe gone and skips KILL
-# entirely, leaving that child running forever. `kill -0 -- -"$cpid"`
-# reports alive
-# if ANY group member still is; the direct-pid check stays as the fallback
-# for the same non-pgid case as the TERM line above.
-#
-# The `set -m`/`set +m` pair is scoped to restore the CALLER's prior monitor
-# state rather than unconditionally disabling it: a caller that already had
-# job control on (e.g. an
-# interactive shell sourcing this file) would otherwise have it silently
-# turned off by this function.
 _wl_timeout() {
     local secs="$1"; shift
     local _wl_monitor_was_on=0
@@ -144,10 +106,6 @@ if [ $# -lt 1 ]; then
     exit 2
 fi
 
-# Force SECONDS to start counting from THIS point, not wherever it already
-# was -- an inherited exported SECONDS (bash imports it from the environment
-# like any other shell var) would otherwise make a freshly started watcher
-# read as already partway through its TTL, expiring early.
 SECONDS=0
 iterations=0
 reason=""
@@ -164,20 +122,11 @@ while :; do
         reason=parent-gone
         break
     fi
-    # Bound the probe to --interval, not the (much larger, default 1h) TTL --
-    # a probe bounded to the remaining TTL could mask a parent's death for up
-    # to that whole remaining TTL, violating the acceptance criterion (case 1
-    # above) that a dead parent is noticed within about one interval. remaining is only
-    # consulted as a tighter ceiling near TTL expiry, never a looser one.
     remaining=$((TTL - SECONDS))
     probe_bound=$INTERVAL
     [ "$remaining" -lt "$probe_bound" ] && probe_bound=$remaining
     _wl_timeout "$probe_bound" "$@"
     iterations=$((iterations + 1))
-    # Re-check parent liveness IMMEDIATELY after the probe, before sleeping
-    # another full --interval -- without this, a parent dying mid-probe was
-    # only caught at the TOP of the next iteration, after both the probe's
-    # bound AND the following sleep had elapsed (~2 intervals, not "about one").
     if ! kill -0 "$PARENT_PID" 2>/dev/null; then
         reason=parent-gone
         break

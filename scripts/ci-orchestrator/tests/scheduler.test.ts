@@ -30,8 +30,6 @@ function job(over: Partial<JobAttrs> = {}): JobAttrs {
   };
 }
 
-// A controllable fake adapter: available()/poll() return fixed values, dispatch()
-// records nothing external (returns a synthetic runId).
 function fakeAdapter(
   name: LaneName,
   opts: { up?: boolean; cap?: number; native?: boolean; poll?: PollStatus } = {},
@@ -97,7 +95,7 @@ describe("tick — the scheduling pass", () => {
     const report = await tick(
       baseDeps({
         discover: () => [job({ id: "a" }), job({ id: "b" })],
-        adapters: [fakeAdapter("act-exec", { cap: 0 })], // up but no capacity
+        adapters: [fakeAdapter("act-exec", { cap: 0 })],
         ledgerPath: p,
       }),
     );
@@ -115,13 +113,13 @@ describe("tick — the scheduling pass", () => {
           job({ id: "lint", job: "lint", heavy: false, required: true }),
           job({ id: "node", job: "node-suites" }),
         ],
-        changedFiles: () => ["docs/readme.md"], // doc-only
+        changedFiles: () => ["docs/readme.md"],
         adapters: [fakeAdapter("act-exec")],
         ledgerPath: p,
       }),
     );
     expect(report.submitted).toContain("lint");
-    expect(report.submitted).not.toContain("node"); // code-matrix dropped on doc-only
+    expect(report.submitted).not.toContain("node");
   });
 
   test("reporter wiring: a DISPATCHED-lane terminal verdict posts to headSha exactly once", async () => {
@@ -129,7 +127,7 @@ describe("tick — the scheduling pass", () => {
     const reporter = spyReporter();
     await tick(
       baseDeps({
-        discover: () => [job({ id: "sec", required: true, heavy: true })], // → act-exec (dispatched)
+        discover: () => [job({ id: "sec", required: true, heavy: true })],
         adapters: [fakeAdapter("act-exec", { poll: "success" })],
         reporter,
         ledgerPath: p,
@@ -144,7 +142,6 @@ describe("tick — the scheduling pass", () => {
     const reporter = spyReporter();
     await tick(
       baseDeps({
-        // required light gate → self-hosted-runner (native)
         discover: () => [job({ id: "lint", job: "lint", required: true, heavy: false })],
         adapters: [fakeAdapter("self-hosted-runner", { native: true, poll: "success" })],
         reporter,
@@ -160,14 +157,14 @@ describe("tick — the scheduling pass", () => {
     const old = job({ id: "old", required: false, heavy: true, enqueuedAt: new Date(T0).toISOString() });
     let dispatchedAt = -1;
     for (let t = 0; t < 12; t++) {
-      const now = T0 + t * 30 * 60_000; // +30 min per tick
+      const now = T0 + t * 30 * 60_000;
       const fresh = job({ id: `req${t}`, required: true, heavy: true, enqueuedAt: new Date(now).toISOString() });
       const submittedOld = readState({}, p).has("old");
       const discovered = submittedOld ? [fresh] : [old, fresh];
       await tick(
         baseDeps({
           discover: () => discovered,
-          adapters: [fakeAdapter("act-exec", { cap: 1, poll: "success" })], // completes same tick → lane frees
+          adapters: [fakeAdapter("act-exec", { cap: 1, poll: "success" })],
           reporter,
           now: () => now,
           ledgerPath: p,
@@ -180,12 +177,10 @@ describe("tick — the scheduling pass", () => {
       }
     }
     expect(dispatchedAt).toBeGreaterThanOrEqual(0);
-    expect(dispatchedAt).toBeLessThan(12); // aging eventually wins — never starves
+    expect(dispatchedAt).toBeLessThan(12);
   });
 });
 
-// A dispatch whose promise the test resolves by hand, so the test controls what
-// happens "during the await".
 function gatedAdapter(name: LaneName): { adapter: LaneAdapter; started: Promise<void>; release: () => void } {
   let release!: () => void;
   let started!: () => void;
@@ -221,7 +216,7 @@ describe("tick — stale snapshot and lease expiry during dispatch", () => {
         ledgerPath: p,
       }),
     );
-    await gated.started; // j1 is mid-dispatch; j2 is still in the scheduler's queued snapshot
+    await gated.started;
     expect(grantClaim("j2", "local", 900_000, T0, {}, p).ok).toBe(true);
     appendEvent({ t: "verdict", ts: "t", jobId: "j2", conclusion: "success" }, {}, p);
     appendEvent({ t: "complete", ts: "t", jobId: "j2" }, {}, p);
@@ -246,7 +241,7 @@ describe("tick — stale snapshot and lease expiry during dispatch", () => {
       }),
     );
     await gated.started;
-    await vi.advanceTimersByTimeAsync(61_000); // the original lease would have lapsed
+    await vi.advanceTimersByTimeAsync(61_000);
     expect(grantClaim("j1", "local", 60_000, Date.now(), {}, p).ok).toBe(false);
     gated.release();
     await ticking;
@@ -270,10 +265,10 @@ describe("tick — stale snapshot and lease expiry during dispatch", () => {
     );
     const settled = ticking.catch((e: unknown) => e);
     await gated.started;
-    appendFileSync(p, "not json\n"); // the next readState inside the timer throws
+    appendFileSync(p, "not json\n");
     await vi.advanceTimersByTimeAsync(61_000);
     gated.release();
-    expect(await settled).toBeInstanceOf(SyntaxError); // surfaced by tick, not by the timer
+    expect(await settled).toBeInstanceOf(SyntaxError);
   });
 
   test("a dispatch that lost its claim does not append dispatch over another claimant's claim", async () => {

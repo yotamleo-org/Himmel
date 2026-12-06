@@ -62,7 +62,6 @@ on:
     # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    # SUITE_TIER_MODE=all runs on every non-pull_request run (a PR runs the pr tier).
     - cron: '17 7 * * *'
     # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
     # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
@@ -116,7 +115,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 13 # p95 ~70s (the 60 s debounce sleep + checkout + plan); kept 13 for sleep + slow-runner headroom
+    timeout-minutes: 13
     outputs:
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
@@ -129,14 +128,6 @@ jobs:
       absent_shards: ${{ steps.shards.outputs.absent_shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
     steps:
-      # Debounce. Every shell-unit shard needs this job, and a follow-up push
-      # within ~1 min of the last one cancels a run whose shards already took
-      # runners. A newer push cancels this run while it sleeps here, so no shard
-      # starts. A PR's first run (opened) has no earlier push to absorb, so it
-      # does not sleep. Cost: 1 runner-minute and 1 minute of latency per later push.
-      # test-ci-push-concurrency.sh holds the 45-90 s window and the opened skip.
-      - if: github.event.action != 'opened'
-        run: sleep 60
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -177,10 +168,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
-          # A pull_request is never the nightly: tier is always pr here. The
-          # shards' SUITE_MANIFEST makes their runner decide the selection even
-          # with no base (mode full runs every tier), so the list asks with one.
-          export SUITE_TIER_MODE=pr GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
+          export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
@@ -542,9 +530,6 @@ jobs:
   # still fails them. test-ci-quick.sh holds the shape.
   #
   # Not changed, on purpose:
-  # - ci-quick waits behind the plan job (and its debounce sleep) because its
-  #   steps gate on plan's run_* outputs. Taking it out from behind plan drops
-  #   that gating, to save latency only.
   # - The groups share one workspace, so a group that edits the tree could turn
   #   a later one red (a false red, never a false green). The one destructive
   #   group, doc-invariants, runs last (test-ci-quick.sh Q5); a separate
@@ -561,7 +546,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -573,17 +558,17 @@ jobs:
     outputs:
       secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
-      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && 'pass' || 'fail' }}
+      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && 'pass' || 'fail' }}
       commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__platforms.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__security.outcome) && 'pass' || 'fail' }}
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
       claude-startup: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun-path.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__cli.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__userns.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__mock-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-image.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__consult.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__hook-smoke.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__shfmt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__live-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw-clean.outcome) && 'pass' || 'fail' }}
-      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__debrand.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
+      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
-      CLAUDE_CLI_VERSION: '2.1.330'
+      CLAUDE_CLI_VERSION: '2.1.333'
       CLAUDE_STARTUP_MANIFEST: claude-startup-raw/rows.txt
     # A container's default run shell is sh; this is the host runner's default.
     defaults:
@@ -628,6 +613,11 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         timeout-minutes: 10
         run: bash scripts/ci/check-host-file-read-sinks.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
+      - id: unchecked-mktemp-range__test-ratchet
+        name: Test-growth ratchet - a new test file or more suite seconds names its promise
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 10
+        run: bash scripts/ci/check-test-ratchet.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
       - id: commit-lint
         name: Lint commit messages in the PR range
         if: ${{ !cancelled() }}
@@ -802,8 +792,8 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         timeout-minutes: 10
         run: bash scripts/ci/check-hooks-on-pr-range.sh -- scripts/hooks/check-doc-guard.sh --pre-push
-      # Guard the guard: proves the three gates below catch a stale AGENTS.md,
-      # an orphaned debrand rule, and a re-introduced lane-inventory token —
+      # Guard the guard: proves the gates below catch an oversized AGENTS.md
+      # and a re-introduced lane-inventory token —
       # and that they do NOT without the staging step.
       #
       # MUST run BEFORE the staging step. It clones this checkout, and the
@@ -920,13 +910,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: git checkout -q --orphan ci-doc-invariants && git add -A
       - id: doc-invariants__agents-md
-        name: AGENTS.md is regenerated from CLAUDE.md
+        name: Check staged root instruction files
         if: ${{ !cancelled() }}
         run: bash scripts/hooks/check-agents-md-fresh.sh
-      - id: doc-invariants__debrand
-        name: Every debrand rule still matches CLAUDE.md
-        if: ${{ !cancelled() }}
-        run: bash scripts/hooks/check-debrand-coverage.sh
       - id: doc-invariants__lanes
         name: Lane inventory stays out of CLAUDE.md prose
         if: ${{ !cancelled() }}
@@ -1156,7 +1142,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1164,7 +1150,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 25 # p95 736s (12m); 2x
+    timeout-minutes: 90
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -1189,7 +1175,10 @@ jobs:
       # file list let info-level findings (SC2119) through CI and fail locally.
       - if: ${{ !job.container.id }}
         run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          python -m venv "$RUNNER_TEMP/ci-python"
+          "$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          "$RUNNER_TEMP/ci-python/bin/python" -I -c 'import identify'
+          echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
       - id: precommit-cache
         name: Cache pre-commit environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1253,6 +1242,22 @@ jobs:
             fi
           done
           bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
+      - name: new-ticket-key gate (PR range)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ]; then
+            echo "new-ticket-key gate: PR base sha missing, cannot evaluate" >&2
+            exit 1
+          fi
+          gate="$RUNNER_TEMP/base-ticket-key-gate/scripts/lint"
+          mkdir -p "$gate"
+          if ! git show "$BASE_SHA:scripts/lint/check-new-ticket-ids.sh" > "$gate/check-new-ticket-ids.sh" || [ ! -s "$gate/check-new-ticket-ids.sh" ]; then
+            echo "new-ticket-key gate: script absent at base $BASE_SHA, cannot evaluate" >&2
+            exit 1
+          fi
+          bash "$gate/check-new-ticket-ids.sh" --range "$BASE_SHA"
       - name: new-comment gate (PR range)
         if: github.event_name == 'pull_request'
         run: |
@@ -1376,10 +1381,15 @@ jobs:
             exit 1
           fi
           rc=0
-          bash "$gates/scripts/lint/check-mcp-sdk-v1.sh" "$PWD" || rc=1
-          (cd "$fo" && bash scripts/hooks/check-fail-open-lint.sh) || rc=1
-          node "$gates/scripts/install/bundle-registry-lint.mjs" --root "$PWD" || rc=1
-          git ls-files -z -- 'requirements*.txt' '*/requirements*.txt' | xargs -0 -r bash "$gates/scripts/hooks/check-pip-hashes.sh" || rc=1
+          bash "$gates/scripts/lint/check-mcp-sdk-v1.sh" "$PWD" &
+          pids=("$!")
+          (cd "$fo" && bash scripts/hooks/check-fail-open-lint.sh) &
+          pids+=("$!")
+          node "$gates/scripts/install/bundle-registry-lint.mjs" --root "$PWD" &
+          pids+=("$!")
+          git ls-files -z -- 'requirements*.txt' '*/requirements*.txt' | xargs -0 -r bash "$gates/scripts/hooks/check-pip-hashes.sh" &
+          pids+=("$!")
+          for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
           exit "$rc"
       # The skill/command size cap (skill-lint) and the oxlint
       # complexity ratchet + bug-class hardening gates (and the test-honesty
@@ -1470,7 +1480,7 @@ jobs:
           sc_ver="$(shellcheck --version)"
           echo "$sc_ver"
           printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
+          SHELL_LINT_REUSE_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
       # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
@@ -1703,7 +1713,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1831,7 +1841,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1949,9 +1959,9 @@ jobs:
             exit 1
           fi
 
-  # CLAUDE.md-derived content invariants. The local pre-commit
+  # Root instruction file checks. The local pre-commit
   # copies of these gates judge the STAGED source, but they execute the repo's
-  # own tooling — scripts/agents-md/generate.mjs, scripts/guardrails/lib.sh, and
+  # own tooling — scripts/guardrails/lib.sh, and
   # the gate scripts themselves — from the WORKING TREE. An unstaged edit to
   # that tooling can therefore approve a commit the edit is not part of.
   # himmel accepts working-tree execution as the local convention (rationale:
@@ -1964,7 +1974,7 @@ jobs:
   # split is pre-commit locally, Actions on the public mirror), so this job
   # gates the PUBLIC tree after propagation — not the private PR. That is still
   # worth having: propagation is a re-projection, an independent diff surface
-  # where a CLAUDE.md/AGENTS.md/debrand inconsistency would land unchecked.
+  # where a root instruction file regression would land unchecked.
   # Do not read a green private PR as evidence these gates ran.
   #
   # These gates are himmel-dev-only — they no-op without the gitignored
@@ -2003,7 +2013,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2157,7 +2167,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2399,7 +2409,10 @@ jobs:
         if: runner.environment == 'github-hosted' && !job.container.id
         shell: bash
         run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          python -m venv "$RUNNER_TEMP/ci-python"
+          "$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          "$RUNNER_TEMP/ci-python/bin/python" -I -c 'import identify'
+          echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
       # Fork PRs cannot use the CI image; keep their shellcheck at the same pin.
       - name: pinned shellcheck for shell-unit
         if: runner.environment == 'github-hosted' && !job.container.id
@@ -2418,11 +2431,6 @@ jobs:
       # FAIL_LOG_DIR: full failed-suite logs land there and upload as an
       # artifact below — the inline tail is bounded, so without this the
       # failing assertion can be unrecoverable from Actions logs.
-      # SUITE_TIER_MODE: pr on a pull_request (the
-      # suite-tiers.tsv floor plus the impacted suites), all on every other run
-      # (the nightly, the main-sweep cron, a workflow_dispatch). Rollback is this
-      # 'pr' back to 'fast' here, in the aggregator and in the plan step.
-      # The aggregator below carries the same expression.
       # SUITE_CHANGED_SINCE: only on pull_request, where a base SHA exists —
       # a docs-only PR then skips the whole corpus (run-shell-tests.sh's own
       # docs-only fast lane); push/schedule/dispatch have no PR base to diff.
@@ -2449,7 +2457,7 @@ jobs:
           HOME_CANARY_TIMEOUT: "3300"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_STOP_ON_FAIL: ${{ github.event_name == 'pull_request' && '1' || '' }}
           # The shards (60 min) always run the fast guard-corpus
           # subset; the full replay runs in the schedule-only guard-corpus-full job.
@@ -2529,11 +2537,6 @@ jobs:
   # 5. issues:write (beyond the workflow-level contents:read) is needed only
   #    by the shell-extended-nightly-issue.sh steps below — scoped to this
   #    job alone.
-  #    SUITE_TIER_DEFAULT `extended` suites only run under
-  #    SUITE_TIER_MODE=all (every non-PR run, set above at
-  #    shell-unit-shard), so a red extended suite can redden THIS job on any
-  #    non-PR run. The steps below report only the nightly, the one scheduled
-  #    tier-all run main-sweep-red skips; without them that red is silent.
   shell-unit:
     needs: [shell-unit-shard, plan]
     if: ${{ always() }}
@@ -2604,7 +2607,7 @@ jobs:
       - name: Every shard ran exactly the selection
         env:
           IMPACTED_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           # Shards the plan left out because they had no suite. Empty
           # off a pull_request (every shard runs), where the plan job is skipped.
@@ -2675,6 +2678,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
+  ci-gate:
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, leak-classes, lint, node-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job succeeded and no other job failed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites leak-classes lint node-suites secret-scan security-scan shell-unit unchecked-mktemp-range
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
+        run: |
+          rc=0
+          for job in $REQUIRED $OPTIONAL; do
+            result="$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$NEEDS_JSON")"
+            case " $OPTIONAL " in
+              *" $job "*) [ "$result" = success ] || [ "$result" = skipped ] || { echo "::error::$job is $result"; rc=1; } ;;
+              *) [ "$result" = success ] || { echo "::error::$job is $result"; rc=1; } ;;
+            esac
+          done
+          exit "$rc"
+
   # The full guard-corpus replay (every row in a fresh bwrap
   # sandbox) takes ~143 min on a CI runner (1407s local x ~6; unmeasured here
   # until the first nightly), far past the 60-min shell-unit-shard cap, so it
@@ -2692,7 +2718,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

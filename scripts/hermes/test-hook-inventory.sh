@@ -37,8 +37,6 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 echo "== himmel_agent hook inventory =="
 
-# wire <case-name> <config> [extra args...] — run the same `set` invocation the
-# installer uses; a non-zero exit is a hard failure, never a skipped case.
 wire() {
     local name="$1" cfg="$2"; shift 2
     printf 'profile: himmel_agent\n' > "$cfg"
@@ -136,17 +134,6 @@ print("PASS: hermes hook inventory matches expected list")
 PY
 inv_rc=$?
 
-# --- C) registry conformance -----------------------------------
-# The hook matcher is fullmatch-ed against the tool name, and pre_tool_call is
-# the ONLY blocking event: a registered tool the matcher does not cover never
-# reaches parity_guard.py at all. test-parity-guard.sh proves the guard DENIES
-# correctly when invoked; this proves the matcher DELIVERS. The registry is read
-# statically from the installed hermes source (never imported — importing it
-# would initialise tools that hold live credentials); when no install is present
-# the fixture controls below still run, and the installed scan is reported SKIP.
-# The live-install read is OPT-IN: a station's own ~/.hermes can run
-# ahead of the guard's classification (it did, with manage_catalog), so a local run
-# never reads it unless HERMES_AGENT_SRC names it; CI and fixtures stay hermetic.
 REGISTRY_SRC="${HERMES_AGENT_SRC:-}"
 
 mkdir -p "$tmpdir/fixture-good/tools" "$tmpdir/fixture-new/tools" "$tmpdir/fixture-catalog/tools"
@@ -167,24 +154,17 @@ registry.register(
 )
 registry.register(toolset="new", name='zz_single_quoted_late_name')
 EOF
-# manage_catalog: a tool the live hermes ships that the guard once
-# left unclassified.
 cat > "$tmpdir/fixture-catalog/tools/cat.py" <<'EOF'
 registry.register(
     name="manage_catalog",
     toolset="connectors",
 )
 EOF
-# A subpackage tool the scan must reach, and a computed name it cannot resolve.
 mkdir -p "$tmpdir/fixture-computed/tools/sub"
 cat > "$tmpdir/fixture-computed/tools/sub/c.py" <<'EOF'
 registry.register(name="zz_in_a_subpackage", toolset="sub")
 registry.register(name=PREFIX + "_computed", toolset="sub")
 EOF
-# A tool file that does not parse: the AST cannot read it, so the scan falls
-# back to a regex. Registrations sit in every shape the fallback must reach
-# (name= not first, name= after a nested call, name as the first positional),
-# plus a name= in a call that is NOT a registration, which must stay uncollected.
 mkdir -p "$tmpdir/fixture-broken/tools"
 cat > "$tmpdir/fixture-broken/tools/broken.py" <<'EOF'
 registry.register(toolset="x", name="zz_broken_kw_late")

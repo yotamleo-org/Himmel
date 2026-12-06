@@ -34,17 +34,10 @@ set -euo pipefail
 
 unset CLAUDE_CONFIG_DIR
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 manifest_path="$repo_root/scripts/install/manifest.json"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
@@ -62,26 +55,16 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# write_cache <path> <role> <scope> <vault-mode> <vault-path> <handover-mode>
-#             <handover-path> <plugin-set>: a minimal valid Draft-A profile
-#             (same shape test-wizard-derive.sh's write_cache writes).
 write_cache() {
   cat > "$1" <<JSON
 {"role":"$2","tier":"standard","scope":"$3","vault":{"mode":"$4","path":"$5"},"handover":{"mode":"$6","path":"$7"},"pluginSet":"$8","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 }
 
-# snapshot_dir <dir>: sorted "relpath sha256" pairs, for a before/after
-# byte-identity check that doesn't depend on tar's metadata quirks.
 snapshot_dir() {
   ( cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do $_SHA256_CMD -- "$f"; done )
 }
 
-# ── shared fixture repo root (HIMMELCTL_REPO_ROOT) ──────────────────────────
-# A real copy of manifest.json plus the handful of repoRoot-relative files
-# the chosen probe set reads: jira/bitbucket dist builds (file-exists),
-# doc-guard-map.sh (file-exists, REPO_ROOT_FILE_EXISTS_IDS), .env (settings-
-# key, jira-env-keys, always repoRoot-relative per both scopes).
 fixtureRepo="$work/repo"
 mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" \
   "$fixtureRepo/scripts/bitbucket/dist" "$fixtureRepo/scripts/lib"
@@ -96,7 +79,6 @@ JIRA_API_TOKEN=tok123
 JIRA_PROJECT_KEY=HIMMEL
 ENV
 
-# ── case a: --help / status --help both list the status subcommand ────────
 outHelp1=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help.himmelctl-cache")" \
   HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/help.himmelctl-cache/luna-config.json")" \
   "$node_bin" "$wizard" --help)
@@ -107,13 +89,9 @@ outHelp2=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help.himmelctl-cache")" \
 grepq "$outHelp2" 'status' || fail "case a: 'status --help' should list the status subcommand (got: $outHelp2)"
 echo "ok: case a — --help / status --help list the status subcommand"
 
-# ── shared target + cache for cases b/e/f/g (one target, sequential runs) ──
 targetBE="$work/target-be"
 mkdir -p "$targetBE/.claude" "$targetBE/scripts/guardrails"
 : > "$targetBE/scripts/guardrails/lib.sh"
-# Deliberately NO .pre-commit-config.yaml: the known-missing enabled item
-# for case b. settings.json carries wiring-statusline + claude-plugins-
-# pluginSet green, but no hooks.PreToolUse markers (wiring-pretooluse red).
 cat > "$targetBE/.claude/settings.json" <<'JSON'
 {"statusLine":{"command":"bash foo.sh"},"enabledPlugins":{"foo@bar":true}}
 JSON
@@ -125,7 +103,6 @@ runStatusBE() {
       "$node_bin" "$wizard" status "$@" )
 }
 
-# ── case b: known-missing enabled item -> red, exit 0, plain detail ────────
 set +e
 outB=$(runStatusBE --json); rcB=$?
 set -e
@@ -136,15 +113,9 @@ echo "$outB" | jq -e '.items[] | select(.id=="pre-commit-hooks") | .detail | con
   || fail "case b: pre-commit-hooks detail should plainly name all missing hook types (got: $outB)"
 echo "ok: case b — known-missing enabled item (pre-commit-hooks) reads red, exit 0, names all hook types"
 
-# status is documented read-only. targetBE/cacheBE had NO prior
-# state.json entry before this run (a fresh target: the derive/migrate
-# comparison must happen purely in memory), so state.json must still be
-# ABSENT after a full status run with a valid install-profile cache, not
-# merely on the already-covered "no cache at all" early-exit (case d below).
-[ ! -f "$cacheBE/state.json" ] || fail "case b: status must NOT create state.json even on a full run with a valid cache (got: $(cat "$cacheBE/state.json")) [HIMMEL-2463]"
+[ ! -f "$cacheBE/state.json" ] || fail "case b: status must NOT create state.json even on a full run with a valid cache (got: $(cat "$cacheBE/state.json"))"
 echo "ok: case b — status leaves state.json absent even after deriving a full report"
 
-# ── case f: no-prompt guard, stdin closed must not hang or error ──────────
 set +e
 ( cd "$targetBE" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheBE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheBE")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
       "$node_bin" "$wizard" status < /dev/null ) >/dev/null; rcF=$?
@@ -152,7 +123,6 @@ set -e
 [ "$rcF" -eq 0 ] || fail "case f: status with closed stdin should exit 0, not hang/error (got rc=$rcF)"
 echo "ok: case f — closed stdin does not hang or error"
 
-# ── case e: --json determinism ──────────────────────────────────────────────
 outE1=$(runStatusBE --json)
 outE2=$(runStatusBE --json)
 [ "$outE1" = "$outE2" ] || fail "case e: two consecutive --json runs should be byte-identical"
@@ -166,17 +136,12 @@ idsSorted=$(echo "$outE1" | jq -c '[.items[].id] | sort')
 [ "$idsActual" = "$idsSorted" ] || fail "case e: items should be sorted by id (got: $idsActual, sorted: $idsSorted)"
 echo "ok: case e — --json byte-identical across runs, summary.red consistent, items sorted by id"
 
-# ── case g: purity, beyond the one sanctioned first-derive write ─────────
-# The runs above already exercised this target/cache pair repeatedly, so a
-# state.json entry for it already exists (sanctioned first write already
-# happened). Snapshot now, run once more, and confirm nothing changed.
 snapBefore=$(snapshot_dir "$work")
 runStatusBE --json >/dev/null
 snapAfter=$(snapshot_dir "$work")
 [ "$snapBefore" = "$snapAfter" ] || fail "case g: a run against an already-derived target should leave the fixture tree byte-identical"
 echo "ok: case g — purity: a run against an already-derived target performs zero writes"
 
-# ── case c: --items scoping + unknown id ───────────────────────────────────
 targetC="$work/target-c"; mkdir -p "$targetC/.claude" "$targetC/scripts/guardrails"
 : > "$targetC/scripts/guardrails/lib.sh"
 cat > "$targetC/.claude/settings.json" <<'JSON'
@@ -210,7 +175,6 @@ set -e
 grepq "$errC2" -F 'requires at least one non-empty id' || fail "case c: the empty-items error should name the requirement (got: $errC2)"
 echo "ok: case c — --items with only commas/whitespace exits 2"
 
-# ── case d: missing install-profile cache -> exit 2, no state.json ────────
 targetD="$work/target-d"; mkdir -p "$targetD"
 cacheD="$work/cache-d-empty"; mkdir -p "$cacheD"
 
@@ -225,10 +189,6 @@ grepq "$errD" -F 'run himmelctl install first' || fail "case d: expected the 'ru
 [ ! -f "$cacheD/state.json" ] || fail "case d: state.json must NOT be created when the install-profile cache is missing"
 echo "ok: case d — missing install-profile cache exits 2 with the exact message, no state.json created"
 
-# ── case h: a legacy `scope: project` record whose target is
-# himmel's OWN checkout reads as user scope. The fixture repo stands in for
-# himmel's checkout (cwd == HIMMELCTL_REPO_ROOT). Its tracked
-# .claude/settings.json carries no enabledPlugins/statusLine by design.
 cacheH="$work/cache-h"; mkdir -p "$cacheH"
 write_cache "$cacheH/install-profile.json" adopter project none "" inline "" lean
 homeH="$work/home-h"; mkdir -p "$homeH/.claude"
@@ -237,12 +197,10 @@ runStatusH() {
   ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
       "$node_bin" "$wizard" status --json --items claude-plugins-pluginSet,himmel-ops-plugin,wiring-statusline )
 }
-# h2 (RED control): user-scope wiring absent -> the three stay red.
 outH2=$(runStatusH)
 redH2=$(echo "$outH2" | jq -c --argjson ids "$nine144_ids" '[.items[] | select(.severity=="red") | .id] | sort == ($ids | sort)')
 [ "$redH2" = "true" ] || fail "case h2: with no user-scope wiring the three items must stay red (got: $outH2)"
 echo "ok: case h2 — RED control: legacy project record, user wiring absent -> still red"
-# h1: user-scope wiring present -> not red.
 cat > "$homeH/.claude/settings.json" <<'JSON'
 {"statusLine":{"type":"command","command":"bash foo.sh"},"enabledPlugins":{"himmel-ops@himmel":true}}
 JSON
@@ -251,8 +209,6 @@ redH1=$(echo "$outH1" | jq -c '[.items[] | select(.severity=="red") | .id]')
 [ "$redH1" = "[]" ] || fail "case h1: legacy project record on himmel's own checkout + user-scope wiring present must not read red (red: $redH1; got: $outH1)"
 grepq "$(cat "$cacheH/install-profile.json")" -F '"scope":"project"' || fail "case h1: the recorded profile file must be left untouched"
 echo "ok: case h1 — legacy project record on himmel's own checkout reads as user scope"
-# h3: the project-scope items (here the two scopes:["project"] dist builds) are
-# still judged against the checkout under the legacy record: green, not n/a.
 outH3=$(cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
   "$node_bin" "$wizard" status --json --items jira-cli-dist-build,bitbucket-cli-build)
 greenH3=$(echo "$outH3" | jq -c '[.items[] | select(.severity=="green") | .id] | sort')

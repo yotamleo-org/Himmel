@@ -14,10 +14,6 @@ fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
 WS="$(mktemp -d)"; trap 'rm -rf "$WS"' EXIT
 
-# make_stub <bindir> [sleep_seconds] -- a graphify stub that records every
-# invocation (args + PID) to $CALL_LOG and optionally sleeps before
-# succeeding, so a test can grab a deterministic window while the lock is
-# held.
 make_stub() {
   local dir="$1" sleep_s="${2:-0}"
   mkdir -p "$dir"
@@ -31,7 +27,6 @@ STUB
   chmod +x "$dir/graphify"
 }
 
-# --- T1: lock held -> SKIP, loudly, non-zero, graphify never invoked -------
 echo "T1: lock held -> skip (loud, non-zero, no graphify invocation)"
 CORPUS1="$WS/c1"; mkdir -p "$CORPUS1"
 OUT1="$CORPUS1/graphify-out"
@@ -53,7 +48,6 @@ echo "$out1" | grep -q "SKIPPED" && pass "T1 stderr is a loud SKIPPED, not silen
   && pass "T1 the held lock's owner token is untouched" \
   || fail "T1 the held lock's owner token was disturbed"
 
-# --- T2: lock free -> runs graphify, then releases the lock ----------------
 echo "T2: lock free -> runs, then releases"
 CORPUS2="$WS/c2"; mkdir -p "$CORPUS2"
 OUT2="$CORPUS2/graphify-out"
@@ -69,8 +63,6 @@ grep -qF -- "update $CORPUS2 --force" "$WS/call.log" 2>/dev/null \
 [ -d "$OUT2/.promote.lock" ] && fail "T2 the lock directory was left behind after success" \
   || pass "T2 the lock directory is gone after a successful run"
 
-# --- T3: while held, the stamp is a numeric epoch; and a takeover mid-run --
-# is respected -- the wrapper never deletes a lock it no longer owns. -------
 echo "T3: acquired stamp is numeric while held; owner-tokened release respects a takeover"
 CORPUS3="$WS/c3"; mkdir -p "$CORPUS3"
 OUT3="$CORPUS3/graphify-out"
@@ -97,9 +89,6 @@ case "$stamp" in
   *)           pass "T3 'acquired' stamp is a numeric epoch while held" ;;
 esac
 
-# Simulate a takeover: another refresh reclaimed this same lock while we're
-# still "inside" the promote (mirrors refresh-graph-map.sh's stale-takeover
-# window). The owner file now names a DIFFERENT token.
 printf 'someone-elses-token\n' > "$OUT3/.promote.lock/owner"
 
 wait "$PID3"; rc3=$?
@@ -111,12 +100,8 @@ grep -q "taken over" "$WS/t3.err" && pass "T3 the takeover is called out loudly 
   && pass "T3 the successor's lock was NOT deleted (owner-tokened release)" \
   || fail "T3 the wrapper deleted a lock it no longer owned"
 
-# --- T5: GRAPHIFY_OUT override -- the lock follows the SAME out dir graphify
-# itself will write to (relative name joins under corpus-root; absolute path
-# is used as-is), not a hardcoded <corpus-root>/graphify-out. -----------------
 echo "T5: GRAPHIFY_OUT override -- lock follows the resolved out dir"
 
-# 5a: relative name -> joined under corpus-root.
 CORPUS5A="$WS/c5a"; mkdir -p "$CORPUS5A"
 OUT5A="$CORPUS5A/graphify-out-feature"
 BIN5A="$WS/bin5a"; make_stub "$BIN5A"
@@ -128,9 +113,6 @@ out5a=$( PATH="$BIN5A:$PATH" GRAPHIFY_OUT="graphify-out-feature" bash "$SCRIPT" 
 [ -d "$CORPUS5A/graphify-out" ] && fail "T5a wrote the DEFAULT graphify-out despite the override (ignored the env var)" \
   || pass "T5a did not touch the default graphify-out dir"
 
-# 5b: relative name, lock held -> skip, and the DEFAULT dir's (unrelated,
-# never-contended) lock must be left completely alone -- proves the lock
-# tracks the override, not a hardcoded path.
 CORPUS5B="$WS/c5b"; mkdir -p "$CORPUS5B/graphify-out-feature/.promote.lock"
 printf 'holder\n' > "$CORPUS5B/graphify-out-feature/.promote.lock/owner"
 date -u +%s > "$CORPUS5B/graphify-out-feature/.promote.lock/acquired"
@@ -142,7 +124,6 @@ out5b=$( PATH="$BIN5B:$PATH" GRAPHIFY_OUT="graphify-out-feature" bash "$SCRIPT" 
 [ -s "$WS/call.log" ] && fail "T5b graphify was invoked despite the overridden dir's held lock" \
   || pass "T5b graphify was never invoked (T5b)"
 
-# 5c: absolute path -> used as-is, NOT joined under corpus-root.
 CORPUS5C="$WS/c5c"; mkdir -p "$CORPUS5C"
 SHARED_OUT="$WS/shared-graphify-out"
 BIN5C="$WS/bin5c"; make_stub "$BIN5C"
@@ -156,17 +137,10 @@ out5c=$( PATH="$BIN5C:$PATH" GRAPHIFY_OUT="$SHARED_OUT" bash "$SCRIPT" "$CORPUS5
 [ -d "$CORPUS5C$SHARED_OUT" ] && fail "T5c joined the absolute override under corpus-root instead of using it as-is" \
   || pass "T5c did not mistakenly join the absolute path under corpus-root"
 
-# --- T4: usage error ---------------------------------------------------------
 echo "T4: no corpus-root argument -> usage error"
 out4=$( bash "$SCRIPT" 2>&1 ); rc4=$?
 [ "$rc4" -eq 1 ] && pass "T4 missing corpus-root exits 1" || fail "T4 should exit 1 (got $rc4): $out4"
 
-# --- T6: uncreatable OUT_DIR (a real fs failure) -> distinct FAILURE, NEVER
-# exit 4 -- a swallowed `mkdir -p` used to fall through
-# into the lock mkdir, whose failure (parent missing) was misread as "lock
-# held" and reported hourly, forever, as a benign skip. GRAPHIFY_OUT points
-# under a path component that exists as a FILE: mkdir -p under it fails
-# portably (Windows Git Bash included) without needing permission tricks.
 echo "T6: uncreatable OUT_DIR -> distinct FAILURE, never exit 4"
 CORPUS6="$WS/c6"; mkdir -p "$CORPUS6"
 BLOCKER="$WS/blocker-file"
@@ -187,15 +161,6 @@ echo "$out6" | grep -qF "GRAPHIFY_OUT" && pass "T6 message names the GRAPHIFY_OU
 [ -s "$WS/call.log" ] && fail "T6 graphify was invoked despite the uncreatable OUT_DIR (bypass!)" \
   || pass "T6 graphify was never invoked"
 
-# --- T7: the mandatory "acquired" stamp write itself fails (a real fs error,
-# e.g. a bad mount, a stray directory left by something else) -> the lock is
-# RELEASED (no stampless lock left for refresh-graph-map.sh's crashed-holder
-# grace window to take over mid-write) and the script FAILS LOUDLY with exit
-# 3 (not 4, not 0). Made to fail portably (Windows Git Bash included, no
-# permission tricks) by shadowing `mkdir` on PATH: our stub intercepts the
-# SAME `mkdir "$PROMOTE_LOCK"` call ast-update.sh itself makes to acquire the
-# lock and, right after it really succeeds, pre-creates "acquired" as a
-# directory INSIDE it -- deterministic, no timing race against the script.
 echo "T7: acquired-stamp write fails -> FAILED (exit 3), lock released, no bypass"
 CORPUS7="$WS/c7"; mkdir -p "$CORPUS7"
 OUT7="$CORPUS7/graphify-out"
@@ -231,10 +196,6 @@ echo "$out7" | grep -q "filesystem failure" && pass "T7 message says this is a r
 [ -s "$WS/call.log" ] && fail "T7 graphify was invoked despite the stamp-write failure (bypass!)" \
   || pass "T7 graphify was never invoked"
 
-# --- T8: graphify itself exits 4 -> the wrapper must NEVER surface its own
-# reserved exit 4 (benign lock-skip) for a REAL graphify failure (exit-code
-# collision) -- stub graphify to exit 4, assert the wrapper
-# does not exit 4 and its message does not read as a benign skip.
 echo "T8: graphify itself exits 4 -> not reported as this script's benign skip (exit 4)"
 CORPUS8="$WS/c8"; mkdir -p "$CORPUS8"
 OUT8="$CORPUS8/graphify-out"
@@ -261,16 +222,6 @@ echo "$out8" | grep -qF "graphify update exited 4" && pass "T8 message names gra
 [ -d "$OUT8/.promote.lock" ] && fail "T8 the lock directory was left behind after a graphify failure" \
   || pass "T8 the lock directory is released even after a graphify failure"
 
-# --- T9: TOCTOU on the lock mkdir -- the first mkdir fails
-# because another holder has the lock, but that holder releases it before
-# classification would run; the retry must observe the lock is now free and
-# acquire it, NOT report exit 3 (real filesystem failure). Shadow `mkdir` on
-# PATH (same technique as T7): on the FIRST call for .promote.lock, pre-
-# create the lock dir (simulating a concurrent holder), let the real mkdir
-# attempt fail against it, then remove the dir (simulating that holder's
-# release) before returning the failure -- exactly the window the fix closes.
-# The second call (the wrapper's retry) hits an unshadowed path below and
-# succeeds for real.
 echo "T9: lock held then released before classification -> retry acquires, NOT exit 3"
 CORPUS9="$WS/c9"; mkdir -p "$CORPUS9"
 OUT9="$CORPUS9/graphify-out"
@@ -310,12 +261,6 @@ grep -qF -- "update $CORPUS9 --force" "$WS/call.log" 2>/dev/null \
 [ -d "$OUT9/.promote.lock" ] && fail "T9 the lock directory was left behind after a successful retry+run" \
   || pass "T9 the lock directory is gone after a successful retry+run"
 
-# --- T10: nonexistent CORPUS_ROOT -> FAILED (exit 3), loud, no bypass, no
-# stray directory created -- a typoed
-# or missing corpus root would be silently accepted (mkdir -p happily
-# creates the whole OUT_DIR tree under it), so graphify ran hourly against an
-# empty directory while the real corpus's graph went stale unalerted. Must
-# fail LOUDLY before creating anything, never fall through to graphify.
 echo "T10: nonexistent CORPUS_ROOT -> FAILED (exit 3), no graphify invocation, nothing created"
 CORPUS10="$WS/does-not-exist-c10"
 
@@ -332,16 +277,9 @@ echo "$out10" | grep -qF "$CORPUS10" && pass "T10 message names the missing CORP
 [ -e "$CORPUS10" ] && fail "T10 a stray path was created at the bogus corpus root" \
   || pass "T10 no stray directory was created at the bogus corpus root"
 
-# --- T11: a NON-DIRECTORY on the lock path is a permanent
-# filesystem conflict, not contention. mkdir fails EEXIST forever, `-d` stays
-# false, and OUT_DIR itself remains perfectly writable -- so the writability
-# probe that classifies the retry-exhausted case would call this "contention"
-# and skip every hour, permanently, under the BENIGN exit code. That is exactly
-# the false-benign class exit 3 exists for, and being name-specific it is
-# invisible to any probe of a sibling path. ---
 echo "T11: a regular file on the lock path -> FAILED (exit 3), never the benign skip"
 CORPUS11="$WS/c11"; mkdir -p "$CORPUS11/graphify-out"
-: > "$CORPUS11/graphify-out/.promote.lock"          # a FILE where the lock dir belongs
+: > "$CORPUS11/graphify-out/.promote.lock"
 
 BIN11="$WS/bin11"; make_stub "$BIN11"
 : > "$WS/call.log"
@@ -356,14 +294,6 @@ echo "$out11" | grep -qF "NOT a directory" && pass "T11 message names the confli
 [ -f "$CORPUS11/graphify-out/.promote.lock" ] && pass "T11 left the conflicting file alone (operator removes it)" \
   || fail "T11 must not delete the conflicting path itself"
 
-# --- T12: a SYMLINK on the lock path. Both variants defeat
-# a classifier that does not look at the link itself: one pointing at a real
-# directory satisfies `-d` and reads as "held by a semantic refresh", while a
-# DANGLING one fails `-e` (which follows the link) and then passes the sibling
-# writability probe as "contention". Both would skip forever under the benign
-# exit 4 on an hourly worker. Skipped, loudly, where symlinks cannot be created --
-# unprivileged Windows without Developer Mode -- mirroring T35's probe/skip
-# pattern in test-refresh-graph-map.sh rather than failing for the wrong reason. ---
 echo "T12: a symlink on the lock path -> FAILED (exit 3), never the benign skip"
 SYMPROBE="$WS/symprobe"; mkdir -p "$SYMPROBE/target"
 if ln -s "$SYMPROBE/target" "$SYMPROBE/link" 2>/dev/null && [ -L "$SYMPROBE/link" ]; then
@@ -391,10 +321,6 @@ else
   pass "T12 SKIPPED (this environment cannot create symlinks -- unprivileged Windows without Developer Mode; the classifier is still guarded on POSIX CI)"
 fi
 
-# --- T13: the structural worker must refuse the same source
-# directories the semantic worker does. Before this, GRAPHIFY_OUT=docs made the two
-# workers disagree -- refresh-graph-map.sh refused while this one wrote graph
-# artifacts straight into <corpus>/docs. ---
 echo "T13: an overridden GRAPHIFY_OUT pointing at source content -> FAILED (exit 3)"
 CORPUS13="$WS/c13"; mkdir -p "$CORPUS13/docs"
 printf 'real source content\n' > "$CORPUS13/docs/handbook.md"
@@ -408,11 +334,6 @@ out13=$( PATH="$BIN13:$PATH" GRAPHIFY_OUT="docs" bash "$SCRIPT" "$CORPUS13" 2>&1
 [ -f "$CORPUS13/docs/handbook.md" ] && pass "T13 the refused directory's contents are untouched" \
   || fail "T13 must not modify the directory it refuses"
 
-# --- T14: a RELATIVE GRAPHIFY_OUT must be a single
-# directory name, exactly as refresh-graph-map.sh requires. `foo/bar` was
-# accepted here and refused there, so the two cadence workers would sit on
-# different directories with the semantic one failing forever; `../out`
-# resolves outside the corpus root altogether. ---
 echo "T14: a multi-segment / dot-dot relative GRAPHIFY_OUT -> FAILED (exit 3)"
 BIN14="$WS/bin14"; make_stub "$BIN14"
 for bad in "foo/bar" "../out"; do
@@ -424,16 +345,12 @@ for bad in "foo/bar" "../out"; do
   [ -s "$WS/call.log" ] && fail "T14 '$bad' invoked graphify anyway (bypass!)" \
     || pass "T14 '$bad' never invoked graphify"
 done
-# The single-name form still works -- the rule must not swallow the legitimate case.
 CORPUS14OK="$WS/c14-ok"; mkdir -p "$CORPUS14OK"
 out14=$( PATH="$BIN14:$PATH" GRAPHIFY_OUT="graphify-out-feature" bash "$SCRIPT" "$CORPUS14OK" 2>&1 ); rc14=$?
 [ "$rc14" -eq 0 ] && [ -d "$CORPUS14OK/graphify-out-feature" ] \
   && pass "T14 a single-name relative override still works" \
   || fail "T14 the single-name form must still be accepted (rc=$rc14): $out14"
 
-# --- T15: graphify runs with GRAPHIFY_NO_AUTO_REFRESH=1 -------
-# An unattended hourly graphify run otherwise auto-refreshes the user's
-# ~/.claude / ~/.codex / ~/.hermes skill dirs on a version mismatch.
 echo "T15: graphify is invoked with GRAPHIFY_NO_AUTO_REFRESH=1"
 CORPUS15="$WS/c15"; mkdir -p "$CORPUS15"
 BIN15="$WS/bin15"; make_stub "$BIN15"
@@ -443,11 +360,6 @@ out15=$( unset GRAPHIFY_NO_AUTO_REFRESH; PATH="$BIN15:$PATH" bash "$SCRIPT" "$CO
   && pass "T15 graphify saw GRAPHIFY_NO_AUTO_REFRESH=1" \
   || fail "T15 graphify did not see GRAPHIFY_NO_AUTO_REFRESH=1 (rc=$rc15): $(cat "$WS/env.log") $out15"
 
-# --- T16: a semantic node survives an AST topology rebuild ----------------
-# Fixture shape copied from the live himmel graph.json (2026-10-16): a
-# semantic node, and a semantic edge from the file's AST page node, both
-# attached to marketplace/plugins/i-have-adhd/README.md. The stub's `update`
-# rewrites graph.json AST-only, as a topology rebuild does.
 echo "T16: semantic nodes/edges on a rebuilt file survive graphify update; the guard decision is logged"
 CORPUS16="$WS/c16"; OUT16="$CORPUS16/graphify-out"; mkdir -p "$OUT16"
 cat > "$OUT16/graph.json" <<'JSON'
@@ -487,7 +399,6 @@ ids16=$(python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(" ".joi
 echo "$out16" | grep -q "restored 2 semantic node" && pass "T16 the restore is announced on stderr" || fail "T16 stderr: $out16"
 [ ! -e "$OUT16/.graph.pre-ast.json" ] && pass "T16 no snapshot left behind" || fail "T16 snapshot left: $(ls -A "$OUT16")"
 
-# --- T17: an existing graph that cannot be snapshotted aborts before the rebuild
 echo "T17: unreadable graph.json -> FAILED (exit 5), graphify never invoked"
 CORPUS17="$WS/c17"; OUT17="$CORPUS17/graphify-out"; mkdir -p "$OUT17"
 printf '{"nodes":[],"links":[]}' > "$OUT17/graph.json"; chmod 000 "$OUT17/graph.json"
@@ -500,7 +411,6 @@ else
   [ -s "$WS/call.log" ] && fail "T17 graphify ran without a snapshot" || pass "T17 graphify never invoked"
 fi
 
-# --- T18: graphify fails after rewriting graph.json -> the prior graph comes back
 echo "T18: failed rebuild that clobbered graph.json -> exit 5, original graph restored"
 CORPUS18="$WS/c18"; OUT18="$CORPUS18/graphify-out"; mkdir -p "$OUT18"
 printf '{"nodes":[{"id":"keep"}],"links":[]}' > "$OUT18/graph.json"
@@ -516,7 +426,6 @@ out18=$( PATH="$BIN18:$PATH" bash "$SCRIPT" "$CORPUS18" 2>&1 ); rc18=$?
 grep -q '"keep"' "$OUT18/graph.json" && pass "T18 original graph.json restored" || fail "T18 graph.json: $(cat "$OUT18/graph.json")"
 [ ! -e "$OUT18/.graph.pre-ast.json" ] && pass "T18 no snapshot left behind" || fail "T18 snapshot left"
 
-# --- T19: a rebuild the restore cannot repair keeps the snapshot
 echo "T19: rebuild succeeds but restore fails -> exit 5, pre-rebuild graph kept"
 CORPUS19="$WS/c19"; OUT19="$CORPUS19/graphify-out"; mkdir -p "$OUT19"
 printf '{"nodes":[{"id":"keep19"}],"links":[]}' > "$OUT19/graph.json"
@@ -532,7 +441,6 @@ out19=$( PATH="$BIN19:$PATH" bash "$SCRIPT" "$CORPUS19" 2>&1 ); rc19=$?
 grep -q '"keep19"' "$OUT19/graph.pre-ast.kept.json" 2>/dev/null && pass "T19 pre-rebuild graph kept" || fail "T19 nothing kept: $(ls -A "$OUT19")"
 echo "$out19" | grep -q "graph.pre-ast.kept.json" && pass "T19 stderr names the kept file" || fail "T19 stderr: $out19"
 
-# --- T20: the hourly rebuild keeps the shell sourcing edges
 echo "T20: graphify update rewrites graph.json -> the harden re-adds the sources edge"
 CORPUS20="$WS/c20"; OUT20="$CORPUS20/graphify-out"; mkdir -p "$CORPUS20/a"
 cat > "$CORPUS20/a/caller.sh" <<'SH'
@@ -560,7 +468,6 @@ python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));sys.exit(0 if any(e["
   && pass "T20 the rebuilt graph holds the caller to lib sources edge" || fail "T20 no sources edge after the tick: $(cat "$OUT20/graph.json" 2>&1)"
 [ ! -e "$OUT20/.promote.lock" ] && pass "T20 the lock is released" || fail "T20 lock left behind"
 
-# --- T21: a harden that fails (graph.json is not JSON) does not fail the tick
 echo "T21: harden failure -> WARN, the tick still exits 0"
 CORPUS21="$WS/c21"; OUT21="$CORPUS21/graphify-out"; mkdir -p "$CORPUS21"
 BIN21="$WS/bin21"; mkdir -p "$BIN21"
@@ -576,9 +483,6 @@ out21=$( PATH="$BIN21:$PATH" bash "$SCRIPT" "$CORPUS21" 2>&1 ); rc21=$?
 echo "$out21" | grep -q "WARN harden-graph.py failed" && pass "T21 the failure is a WARN on stderr" || fail "T21 no WARN: $out21"
 [ ! -e "$OUT21/.promote.lock" ] && pass "T21 the lock is released" || fail "T21 lock left behind"
 
-# --- T22: a live worker keeps a heartbeat in the lock so a
-# refresh does not judge a long AST run stale; a killed worker's heartbeat
-# stops, and a clean exit leaves no heartbeat process behind.
 echo "T22: heartbeat advances while the worker runs and stops when it dies"
 CORPUS22="$WS/c22"; mkdir -p "$CORPUS22"
 OUT22="$CORPUS22/graphify-out"

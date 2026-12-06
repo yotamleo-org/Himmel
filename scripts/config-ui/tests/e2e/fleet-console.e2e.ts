@@ -5,7 +5,7 @@ import { test, expect } from "@playwright/test";
 import { aguiBuilt, bootAgui, type AguiHarness } from "./agui-fixtures";
 
 let h: AguiHarness;
-const noDist = !aguiBuilt(); // the Fleet tests need the bundle; the Health page bar test is the console's and does not
+const noDist = !aguiBuilt();
 const NO_DIST = "agui-web/dist is not built: cd scripts/config-ui/agui-web && bun install && bun run build";
 test.afterEach(async () => { await h?.stop(); });
 
@@ -26,15 +26,14 @@ for (const scheme of ["dark", "light"] as const) {
       h = await bootAgui("", { fleet: true });
       await page.goto(h.url);
       await expect(page.locator(".fleet-row").first()).toBeVisible();
-      await page.waitForTimeout(1000); // the first poll and its render have landed
+      await page.waitForTimeout(1000);
       expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
       expect(logged).toEqual([]);
     });
   }
 }
 
-// The AG-UI rail is the console rail (links only); the filters are a bar in the page and the chiefs are group headers.
-const RAIL_STRAYS = "input, [role=group][aria-label=Filters], nav[aria-label='Supervisor sessions'], details:not(#top *)"; // the identity header's Build details fold is the one details the rail has
+const RAIL_STRAYS = "input, [role=group][aria-label=Filters], nav[aria-label='Supervisor sessions'], details:not(#top *)";
 test("the AG-UI rail holds no filter input and no session tree; the page holds the filter bar and no supervisor sessions nav", async ({ page }) => {
   test.skip(noDist, NO_DIST);
   h = await bootAgui("", { fleet: true });
@@ -47,7 +46,6 @@ test("the AG-UI rail holds no filter input and no session tree; the page holds t
   await expect(page.locator("main.fleet").getByRole("group", { name: "Filters" }).locator("input[type=search]")).toBeVisible();
 });
 
-// The check above still bites: a details fold in the rail body is caught; the identity header's own fold is not.
 test("a stray details element in the rail body fails the rail check, the header's Build details fold does not", async ({ page }) => {
   test.skip(noDist, NO_DIST);
   h = await bootAgui("", { fleet: true });
@@ -80,10 +78,9 @@ test("a live chief's group header counts its running and waiting-for-GO sessions
   await expect(other.locator(".fleet-chief-counts, a.chief-page")).toHaveCount(0);
   await link.click();
   await expect(group.locator("a.chief-page")).toHaveAttribute("aria-current", "page");
-  await expect(group).toHaveJSProperty("open", true); // the link follows; it never toggles the group
+  await expect(group).toHaveJSProperty("open", true);
 });
 
-// One rail, two documents: the AG-UI Fleet page and the console's Board page list the same page ids.
 test("the AG-UI Fleet rail lists the same page ids as the console rail on Board", async ({ page }) => {
   test.skip(noDist, NO_DIST);
   h = await bootAgui("", { fleet: true });
@@ -101,10 +98,9 @@ test("the AG-UI Fleet rail lists the same page ids as the console rail on Board"
   await expect.poll(() => ids(fleetPage)).toBe(consoleIds);
 });
 
-// The console's Health page keeps its project picker in the page bar, never the rail; at 760 px the bar folds to "Filters (n on)".
 test("the Health page bar folds to Filters (n on) at 760px and the rail holds no picker", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
-  const { origin, hash } = new URL(h.url); // /agui/#t=<token>: the console is the same server's /, the token in the same fragment
+  const { origin, hash } = new URL(h.url);
   await page.setViewportSize({ width: 760, height: 800 });
   await page.goto(`${origin}/${hash}&page=health`);
   const fold = page.locator("#pagebar .pb-fold");

@@ -43,7 +43,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# live_chief <repo>: newest held *-chief / *-console queue lock's session name ("" if none).
 live_chief() {
     local line slug age st best="" best_age=-1
     while IFS= read -r line; do
@@ -60,7 +59,6 @@ live_chief() {
     printf '%s' "$best"
 }
 
-# cmd_notify <message>: Telegram + chief inbox; 0 when either delivered.
 cmd_notify() {
     local msg="${1:-}" repo chief root inbox ok=1 tg tg_rc=0
     [ -n "$msg" ] || { echo "ERR cache-health: notify needs a message" >&2; return 64; }
@@ -77,7 +75,6 @@ cmd_notify() {
     root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
     if [ -n "$chief" ]; then
         inbox="$root/consoles/$chief.md"
-        # A test on the station never writes a real bridge inbox; only exit 77 refuses.
         guard_rc=0
         bash "$SCRIPT_DIR/../lib/test-run-guard" check cache-health-inbox "$inbox" || guard_rc=$?
         if [ "$guard_rc" = 77 ]; then

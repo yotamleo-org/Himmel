@@ -43,7 +43,6 @@ export function validateGolden(golden: Golden[]): string | null {
 
 const norm = (p: string) => p.toLowerCase();
 
-// 1-indexed rank of the first expected doc, 0 when none is ranked.
 export function firstHit(g: Golden, ranked: string[]): number {
   const want = new Set(g.expect.map(norm));
   const i = ranked.findIndex((p) => want.has(norm(p)));
@@ -78,7 +77,6 @@ export function score(golden: Golden[], runs: Run[]): Row[] {
   return rows;
 }
 
-// Per-query reciprocal rank and hit flags, per mode (0 when absent or no run row).
 export type Perq = { rr: number; hit1: number; hit5: number };
 export function perQuery(golden: Golden[], runs: Run[]): Map<string, Map<string, Perq>> {
   const byKey = new Map<string, Run>();
@@ -100,7 +98,6 @@ export function perQuery(golden: Golden[], runs: Run[]): Map<string, Map<string,
   return out;
 }
 
-// mulberry32: a seeded PRNG, so a CI is identical on every run of the same data.
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -112,7 +109,6 @@ function prng(seed: number): () => number {
   };
 }
 
-// Percentile bootstrap CI of the mean (queries resampled with replacement).
 export function bootstrapCI(xs: number[], level = 0.95, reps = 2000, seed = 1): { lo: number; hi: number } {
   const n = xs.length;
   if (n === 0) return { lo: 0, hi: 0 };
@@ -184,8 +180,6 @@ if (import.meta.main) {
     console.error("score: runs file is empty; nothing was measured");
     process.exit(2);
   }
-  // One erroring query is a measured refusal; a mode where all of them errored
-  // is a broken run (model, SDK or index), and scoring it would read as zero.
   const broken = [...new Set(runs.map((r) => r.mode))].filter((m) => runs.every((r) => r.mode !== m || r.error));
   if (broken.length) {
     console.error(`score: every query errored in mode(s) ${broken.join(",")}; refusing to score a broken run`);

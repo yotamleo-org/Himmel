@@ -53,12 +53,6 @@ fi
 
 VAULT="${1:-.}"
 STAMP="${2:-$VAULT/Clippings/_synthesis/.cadence-last-synth}"
-# The stamp records when the GATE ran, not when the worker finished. A synthesis
-# session takes 8-39 minutes, and a clip triaged inside that window is older
-# than a completion-time stamp but was never part of what the session read --
-# so a completion-time stamp would skip it on the next gate. The gate writes
-# this pending file at check time and --stamp PROMOTES it (a same-directory
-# `mv`, which preserves mtime), so the reference is always the check instant.
 PENDING="$STAMP.pending"
 
 emit() { printf '%s\n' "$1"; exit 0; }
@@ -68,10 +62,8 @@ _stamp_dir() {
     [ "$_dir" = "$STAMP" ] || mkdir -p "$_dir" 2>/dev/null
 }
 
-# Same-directory `mv` preserves the pending mark's mtime.
 promote_pending_mark() { [ -f "$PENDING" ] && mv -f "$PENDING" "$STAMP" 2>/dev/null; }
 
-# Recorded at gate time, so the reference is the check instant, not worker end.
 write_pending_mark() { date -u +%Y-%m-%dT%H:%M:%SZ > "$PENDING" 2>/dev/null || true; }
 
 if [ "$STAMP_MODE" -eq 1 ]; then
@@ -79,30 +71,11 @@ if [ "$STAMP_MODE" -eq 1 ]; then
     if promote_pending_mark; then
         echo "synth-input-check: stamped $STAMP (at the gate instant, not worker end)" >&2
     else
-        # NO fallback to `now`. Without a pending mark there is no evidence of
-        # WHEN this worker's gate ran, and stamping completion time would advance
-        # the reference past every clip triaged during the session — the exact
-        # window the pending mark exists to close, reintroduced on the degraded
-        # path. Leaving the reference where it is costs at most one redundant
-        # session next night; advancing it blind drops clips no session read.
-        # Never fatal either way: a worker that just succeeded is not failed over
-        # a stamp.
         echo "synth-input-check: no pending gate mark — reference left unchanged (next run re-checks against the previous stamp / newest synthesis page)" >&2
     fi
     exit 0
 fi
 
-# Record the gate instant NOW — before the candidate scan, not on the way out
-# through `emit NEW`. `find -newer` is STRICTLY newer, so anything sharing the
-# mark's filesystem timestamp tick is excluded; marking afterwards made that
-# exclusion window the whole scan (~1,300 files, seconds), while marking first
-# narrows it to a single tick. Unconditional, so every path — including the two
-# fail-open NEWs above the scan — leaves a mark, with no per-call-site rule to
-# forget. A NONE night writes one too, which is harmless: --stamp only ever runs
-# after a worker, and a worker only runs after NEW.
-# (Residual, accepted: a clip triaged inside that one tick is still excluded.
-# It is not lost — this gate is a TRIGGER, not a filter, and /synthesize-clips
-# reads the whole inbox — so the next night with any new input picks it up.)
 _stamp_dir
 write_pending_mark
 
@@ -113,8 +86,6 @@ command -v find >/dev/null 2>&1 || {
 
 CLIPS="$VAULT/Clippings"
 if [ ! -d "$CLIPS" ]; then
-    # No inbox at all is a definite answer, not an unknown: there is nothing
-    # for a synthesis session to read, so spending one cannot produce a page.
     echo "synth-input-check: no $CLIPS — nothing to synthesize" >&2
     emit NONE
 fi
@@ -125,14 +96,7 @@ if [ -f "$STAMP" ]; then
     REF="$STAMP"
     REF_KIND="last completed worker"
 else
-    # Newest synthesis page. `ls -t` over one small directory; a glob that
-    # matches nothing expands to the literal pattern, which `ls` reports as
-    # missing on stderr — hence the redirect, and the -f guard below.
     # shellcheck disable=SC2012  # a newline in a synthesis filename would make
-    # this line yield a path the -f guard then rejects, which lands on "no
-    # reference" -> NEW: the same fail-open answer the rest of this script
-    # gives for anything it cannot determine. `find -printf` is not portable
-    # and sorting find output by mtime costs more than the failure mode.
     _newest=$(ls -t "$CLIPS/_synthesis"/*.md 2>/dev/null | head -1)
     if [ -n "$_newest" ] && [ -f "$_newest" ]; then
         REF="$_newest"
@@ -140,10 +104,6 @@ else
     fi
 fi
 
-# find's exit status is CHECKED, not swallowed. A suppressed failure yields an
-# empty candidate list, which reads identically to "nothing new" and emits NONE
-# — silently inverting this script's fail-open contract into an indefinite
-# suppression of synthesis. An error here is an UNKNOWN, and unknown means NEW.
 _find_rc=0
 if [ -n "$REF" ]; then
     _candidates=$(find "$CLIPS" -maxdepth 1 -type f -name '*.md' -newer "$REF" 2>/dev/null) || _find_rc=$?
@@ -156,28 +116,6 @@ if [ "$_find_rc" -ne 0 ]; then
     emit NEW
 fi
 
-# Stop at the FIRST match: this is a boolean question and the inbox holds
-# ~1,300 files. One awk per candidate, not one big argument list, so a long
-# inbox cannot blow the command line.
-#
-# The match is scoped to the YAML FRONTMATTER, not the whole file: a plain
-# `grep triaged_at:` also fires on a clip whose BODY happens to quote the
-# string — and this vault clips articles about its own pipeline, so that is a
-# realistic false NEW, not a hypothetical one.
-#
-# The opening fence must be LINE 1. Accepting a `---` anywhere as an opener
-# reintroduced the same bug one layer down: a clip with no frontmatter, whose
-# body has a horizontal rule followed by a line starting `triaged_at:`, would
-# read as triaged. Frontmatter is line-1-or-nothing, so anchor it there.
-# The status is set ONLY in END. A bare `exit` in a rule runs END, and an
-# `exit <n>` there overrides whatever the rule asked for — so `exit 0` in the
-# match rule would be silently rewritten to END's status. Flag, then decide once.
-# Returns 0 = triaged, 1 = not triaged, 2 = COULD NOT INSPECT. The caller must
-# treat 2 as fail-open (NEW): swallowing an unreadable clip as "not triaged" is
-# the same contract inversion the find-rc check above closes — an inspection
-# failure is an unknown, and unknown means NEW.
-# awk's own fatal-error status is 2 in gawk/mawk/BSD awk, and a missing awk
-# gives 127; anything above 1 is therefore "did not answer", not "answered no".
 TRIAGED=0 NOT_TRIAGED=1 COULD_NOT_INSPECT=2
 is_triaged() {
     [ -r "$1" ] || return "$COULD_NOT_INSPECT"

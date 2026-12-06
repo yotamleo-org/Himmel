@@ -26,11 +26,6 @@ if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then
     exit 2
 fi
 trap 'rm -rf "$TMP" 2>/dev/null || true' EXIT
-# restore-to-head.sh checks containment by comparing "$PWD/<arg>"
-# with `git rev-parse --show-toplevel`, which git reports canonicalised. On
-# macOS mktemp hands back /var/... (a symlink to /private/var/...), so a
-# logical fixture path never matches and every case exits 2; resolve it once,
-# up front, so the fixture is spelled the way git spells it.
 TMP="$(cd "$TMP" && pwd -P)" || { echo "test-restore-to-head: cannot resolve $TMP" >&2; exit 2; }
 # shellcheck source=../lib/host-caps.sh
 . "$HERE/../lib/host-caps.sh"
@@ -61,10 +56,6 @@ mkdir -p "$PRIMARY" "$BACKUPS"
     git worktree add -q -b work "$WT" main
 ) || { echo "test-restore-to-head: repo setup failed" >&2; exit 2; }
 
-# --- (h) documented RED control: the deny pattern matches a WORKER's command
-# line, not this script's own internal call. Assert the actual checkout
-# invocation is present as EXECUTABLE code (not merely mentioned in a
-# comment, which the header itself does for documentation purposes).
 if [ -f "$SUT" ]; then
     if grep -v '^[[:space:]]*#' "$SUT" | grep -q 'checkout HEAD -- '; then
         pass "(h) script carries the internal checkout call as executable code, not just a comment"
@@ -75,12 +66,6 @@ else
     fail "(h) $SUT does not exist yet"
 fi
 
-# The rest of the suite drives restore-to-head.sh from inside $WT,
-# and its containment check needs `git rev-parse --show-toplevel` to spell that
-# directory the way `cd`/$PWD does. Git Bash reports C:/Users/... where $PWD is
-# /tmp/... (/c/Users/...), so every path is refused as "resolves outside this
-# worktree" (rc=2) before any case's real assertion runs. Probed by measuring the
-# two spellings, not by uname: a host where they agree runs the whole suite.
 if [ "$(cd "$WT" && git rev-parse --show-toplevel 2>/dev/null)" != "$(cd "$WT" && pwd)" ]; then
     host_skip "restore-to-head.sh containment check needs git's --show-toplevel and \$PWD to spell the worktree alike; this host's git reports a different path form (cases a-z not run)"
     echo "---"
@@ -98,7 +83,6 @@ reset_wt() { (cd "$WT" && git checkout -q main -- . 2>/dev/null; git clean -qfd 
 
 recover_staged() {
     local path="$1" run_dir="${2%/*}" recipe
-    # Literal Markdown fences, not shell command substitutions.
     # shellcheck disable=SC2016
     recipe=$(bash "$SUT" --help | sed -n '/^```bash$/,/^```$/p' | sed '1d;$d')
     [ -n "$recipe" ] || return 1
@@ -108,7 +92,6 @@ recover_staged() {
     (cd "$WT" && bash -c "$recipe")
 }
 
-# --- (a) dirty one tracked file -> restored, recoverable via saved copy
 printf 'dirty\n' > "$WT/tracked.txt"
 out=$(run tracked.txt); rc=$?
 stat_out=$(cd "$WT" && git diff --stat -- tracked.txt)
@@ -125,7 +108,6 @@ else
 fi
 reset_wt
 
-# --- (b) two paths in one call -> both restored, one saved copy each
 printf 'dirty1\n' > "$WT/tracked.txt"
 printf 'dirty2\n' > "$WT/tracked2.txt"
 out=$(run tracked.txt tracked2.txt); rc=$?
@@ -138,7 +120,6 @@ else
 fi
 reset_wt
 
-# --- (c) a glob argument is refused, tree untouched
 printf 'dirty\n' > "$WT/tracked.txt"
 run '*.sh' >/dev/null 2>&1; rc=$?
 stat_out=$(cd "$WT" && git diff --stat -- tracked.txt)
@@ -155,7 +136,6 @@ else
 fi
 reset_wt
 
-# --- (d) a path outside the current worktree is refused, tree untouched
 printf 'dirty\n' > "$PRIMARY/tracked.txt"
 run "$PRIMARY/tracked.txt" >/dev/null 2>&1; rc=$?
 stat_out=$(cd "$PRIMARY" && git diff --stat -- tracked.txt)
@@ -166,7 +146,6 @@ else
 fi
 (cd "$PRIMARY" && git checkout -q -- tracked.txt)
 
-# --- (e) an untracked path is refused, message names it untracked
 printf 'new\n' > "$WT/untracked.txt"
 out=$(run untracked.txt 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && grep -qi 'untracked' <<<"$out"; then
@@ -181,7 +160,6 @@ else
 fi
 rm -f "$WT/untracked.txt"
 
-# --- (f) a clean tracked file is a no-op, says so, no saved copy written
 before_count=$(find "$BACKUPS" -name '*.worktree' 2>/dev/null | wc -l | tr -d ' ')
 out=$(run tracked.txt); rc=$?
 after_count=$(find "$BACKUPS" -name '*.worktree' 2>/dev/null | wc -l | tr -d ' ')
@@ -191,7 +169,6 @@ else
     fail "(f) rc=$rc before=$before_count after=$after_count out='$out'"
 fi
 
-# --- (g) no arguments -> usage, rc != 0
 out=$(run 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && grep -qi 'usage' <<<"$out"; then
     pass "(g) no arguments prints usage and exits non-zero"
@@ -199,11 +176,6 @@ else
     fail "(g) rc=$rc out='$out' (expected usage + non-zero)"
 fi
 
-# --- (i) backup write failure must NOT be followed by a discard (codex-1).
-# TMPDIR points at a plain FILE, not a directory, so creating the backup dir
-# under it fails deterministically (ENOTDIR) regardless of user or platform
-# permission semantics (chmod 555 is unreliable as root / under Git Bash --
-# round-3 codex-5).
 RO="$TMP/ro-file"
 : > "$RO"
 printf 'dirty\n' > "$WT/tracked.txt"
@@ -216,9 +188,6 @@ else
 fi
 reset_wt
 
-# --- (j) same basename in different directories -> distinct, non-colliding
-# backups (codex-2). Numeric per-run backup names make collision structurally
-# impossible regardless of the paths' basenames.
 printf 'dirty-sub\n' > "$WT/sub/a.sh"
 printf 'dirty-other\n' > "$WT/other/a.sh"
 out=$(run sub/a.sh other/a.sh); rc=$?
@@ -236,8 +205,6 @@ else
 fi
 reset_wt
 
-# --- (k) binary file content is recoverable byte-for-byte via the saved copy
-# (codex-3). A plain copy needs no reconstruction step at all -- the point.
 printf '\000\001\002bindirty\n' > "$WT/bin.dat"
 out=$(run bin.dat); rc=$?
 wt_path=$(printf '%s\n' "$out" | grep -o '/[^ ]*\.worktree' | head -1)
@@ -248,7 +215,6 @@ else
 fi
 reset_wt
 
-# --- (l) a staged-only change (index != HEAD) is restored to HEAD, not left at index (codex-4)
 (cd "$WT" && printf 'staged-only\n' > tracked.txt && git add tracked.txt)
 out=$(run tracked.txt); rc=$?
 content=$(cat "$WT/tracked.txt")
@@ -260,7 +226,6 @@ fi
 reset_wt
 (cd "$WT" && git reset -q --hard main)
 
-# --- (m) invocation from a subdirectory resolves paths correctly (codex-5)
 printf 'dirty-from-sub\n' > "$WT/sub/a.sh"
 out=$(cd "$WT/sub" && TMPDIR="$BACKUPS" bash "$SUT" a.sh 2>&1); rc=$?
 content=$(cat "$WT/sub/a.sh")
@@ -271,7 +236,6 @@ else
 fi
 reset_wt
 
-# --- (n) a magic pathspec argument cannot bypass the directory refusal (round-2 codex-3)
 printf 'dirty-sub-a\n' > "$WT/sub/a.sh"
 printf 'dirty-sub-b\n' > "$WT/sub/b.sh"
 run ':(top)sub' >/dev/null 2>&1; rc=$?
@@ -284,7 +248,6 @@ else
 fi
 reset_wt
 
-# --- (o) an unborn repository (no HEAD yet) is refused, not silently a no-op (round-2 codex-4)
 UNBORN="$TMP/unborn"
 mkdir -p "$UNBORN"
 (cd "$UNBORN" && git init -q -b main . && git config user.email t@t.t && git config user.name t && git config commit.gpgsign false && printf 'x\n' > f.txt && git add f.txt)
@@ -295,7 +258,6 @@ else
     fail "(o) rc=$rc out='$out' (expected refusal naming the missing HEAD)"
 fi
 
-# --- (p) staged content that differs from the worktree is backed up too, not silently discarded (round-2 codex-2)
 (cd "$WT" && printf 'staged-mid\n' > tracked.txt && git add tracked.txt && printf 'worktree-final\n' > tracked.txt)
 out=$(run tracked.txt 2>&1); rc=$?
 content=$(cat "$WT/tracked.txt")
@@ -308,8 +270,6 @@ fi
 reset_wt
 (cd "$WT" && git reset -q --hard main)
 
-# --- (q) index differs from HEAD even though the worktree already matches HEAD
-# is still detected and restored, not silently skipped as a no-op (round-3 codex-1)
 (cd "$WT" && printf 'staged-then-reverted\n' > tracked.txt && git add tracked.txt && printf 'base\n' > tracked.txt)
 out=$(run tracked.txt 2>&1); rc=$?
 final_idx_diff=$(cd "$WT" && git diff --cached --stat HEAD -- tracked.txt)
@@ -322,8 +282,6 @@ fi
 reset_wt
 (cd "$WT" && git reset -q --hard main)
 
-# --- (r) backup run directory is private (mktemp, not a predictable shared
-# /tmp path another local user could pre-create or symlink) (round-3 codex-2)
 printf 'dirty\n' > "$WT/tracked.txt"
 out=$(run tracked.txt); rc=$?
 wt_path=$(printf '%s\n' "$out" | grep -o '/[^ ]*\.worktree' | head -1)
@@ -336,11 +294,6 @@ else
 fi
 reset_wt
 
-# --- (s) a configured external diff driver's arbitrary human-readable output
-# must never leak into the saved backup (round-4 codex-1). The backup is now
-# a plain `cp -p` of the worktree file, which never invokes a diff driver at
-# all, so the saved copy must be the raw discarded content, byte for byte --
-# never the driver's stand-in text.
 (cd "$WT" && git config diff.faketool.command 'echo NOT-A-REAL-PATCH >&2; echo NOT-A-REAL-PATCH')
 printf 'tracked.txt diff=faketool\n' > "$WT/.gitattributes"
 printf 'dirty-ext-diff\n' > "$WT/tracked.txt"
@@ -355,10 +308,6 @@ fi
 rm -f "$WT/.gitattributes"
 reset_wt
 
-# --- (t) an index-only mode change (e.g. a staged chmod +x with no content
-# change) is captured via its `git ls-files -s` mode line, not silently lost
-# by a content-only backup -- a unified diff cannot carry a mode bit at all
-# (round-5 codex-4).
 (cd "$WT" && chmod +x sub/a.sh && git add sub/a.sh)
 out=$(run sub/a.sh 2>&1); rc=$?
 idx_path=$(printf '%s\n' "$out" | grep -o '/[^ ]*\.index' | head -1)
@@ -372,7 +321,6 @@ fi
 reset_wt
 (cd "$WT" && git reset -q --hard main)
 
-# --- (u) a retargeted tracked symlink is backed up as the link, not its referent.
 (cd "$WT" && ln -s tracked.txt link && git add link && git commit -qm 'tracked symlink fixture')
 ln -sfn tracked2.txt "$WT/link"
 out=$(run link 2>&1); rc=$?
@@ -383,7 +331,6 @@ else
     fail "(u) rc=$rc wt_path='$wt_path' (expected HEAD link restored and backup symlink targeting tracked2.txt)"
 fi
 
-# --- (u2) recovering a regular file over a HEAD symlink must not overwrite its target.
 rm "$WT/link"
 printf 'recover-regular\n' > "$WT/link"
 out=$(run link 2>&1); rc=$?
@@ -402,7 +349,6 @@ else
     fail "(u2) rc=$rc target='$(cat "$WT/tracked.txt")' (expected regular file recovery with target untouched)"
 fi
 
-# --- (u3) recovering staged regular bytes over a HEAD symlink must not overwrite its target.
 rm "$WT/link"
 printf 'recover-staged\n' > "$WT/link"
 (cd "$WT" && git add link)
@@ -420,7 +366,6 @@ fi
 reset_wt
 (cd "$WT" && git reset -q --hard main)
 
-# --- (u4) staged executable mode and bytes must survive the documented recovery.
 printf 'recover-executable\n' > "$WT/sub/a.sh"
 (cd "$WT" && git add sub/a.sh && git update-index --chmod=+x sub/a.sh)
 out=$(run sub/a.sh 2>&1); rc=$?
@@ -437,7 +382,6 @@ else
 fi
 reset_wt
 
-# --- (u5) a staged symlink must not become a regular file of target-text bytes.
 rm "$WT/tracked2.txt"
 ln -s tracked3.txt "$WT/tracked2.txt"
 (cd "$WT" && git add tracked2.txt)
@@ -456,7 +400,6 @@ else
 fi
 reset_wt
 
-# --- (v) an unstaged deletion is recorded, then the file is restored from HEAD.
 DELETED_BACKUPS="$TMP/deleted-backups"
 mkdir -p "$DELETED_BACKUPS"
 rm "$WT/tracked.txt"
@@ -471,7 +414,6 @@ else
 fi
 reset_wt
 
-# --- (w) a failed second checkout must not discard the third path.
 FAULT_BIN="$TMP/fault-bin"
 mkdir -p "$FAULT_BIN"
 REAL_GIT=$(command -v git)
@@ -504,7 +446,6 @@ else
 fi
 reset_wt
 
-# --- (x) a run directory exists, but MANIFEST creation fails before restore.
 cat > "$FAULT_BIN/mktemp" <<'EOF'
 #!/usr/bin/env bash
 mkdir -p "$FAULT_RUN/MANIFEST" || exit 1
@@ -523,7 +464,6 @@ else
 fi
 reset_wt
 
-# --- (y) fail append only AFTER successful MANIFEST creation, for both row types.
 cat > "$FAULT_BIN/mktemp" <<'EOF'
 #!/usr/bin/env bash
 mkdir -p "$FAULT_RUN" || exit 1
@@ -557,7 +497,6 @@ for row in deleted present; do
     reset_wt
 done
 
-# --- (z) execute the usage's recovery commands, not a test-owned substitute.
 printf 'recover-dirty\n' > "$WT/tracked.txt"
 rm "$WT/tracked2.txt"
 ln -s "$WT/tracked3.txt" "$WT/tracked2.txt"
@@ -583,18 +522,12 @@ else
 fi
 reset_wt
 
-# --- (aa..ad) containment across SPELLINGS of one directory.
-# The fixture root above is canonicalised on purpose, so it never exercises the
-# macOS /var -> /private/var class: bash keeps the LOGICAL $PWD after a `cd`
-# through a symlink while git reports the physical toplevel. LINK is that
-# symlink; the four cases drive the script from inside it.
 if host_symlinks_real 2>/dev/null; then
     LINK="$TMP/link"
     ln -s "$TMP" "$LINK"
-    EVIL="$TMP/wt-evil"   # shares the string prefix "$WT" - a boundary control
+    EVIL="$TMP/wt-evil"
     (cd "$PRIMARY" && git worktree add -q -b evil "$EVIL" main) || { echo "test-restore-to-head: evil worktree setup failed" >&2; exit 2; }
 
-    # --- (aa) a relative path, invoked from a symlink-spelled cwd, is INSIDE and restored
     printf 'dirty-link\n' > "$WT/tracked.txt"
     out=$(cd "$LINK/wt" && TMPDIR="$BACKUPS" bash "$SUT" tracked.txt 2>&1); rc=$?
     content=$(cat "$WT/tracked.txt")
@@ -605,7 +538,6 @@ if host_symlinks_real 2>/dev/null; then
     fi
     reset_wt
 
-    # --- (ab) an absolute path spelled through the symlink is inside and restored
     printf 'dirty-link-abs\n' > "$WT/tracked.txt"
     out=$(cd "$WT" && TMPDIR="$BACKUPS" bash "$SUT" "$LINK/wt/tracked.txt" 2>&1); rc=$?
     content=$(cat "$WT/tracked.txt")
@@ -616,8 +548,6 @@ if host_symlinks_real 2>/dev/null; then
     fi
     reset_wt
 
-    # --- (ac) controls: a sibling sharing the prefix string, and a ../ escape, stay
-    # refused and untouched - in a physical and in a symlink-spelled cwd
     printf 'dirty-evil\n' > "$EVIL/tracked.txt"
     ac_ok=1; ac_detail=""
     for cwd in "$WT" "$LINK/wt"; do
@@ -636,7 +566,6 @@ if host_symlinks_real 2>/dev/null; then
     fi
     (cd "$EVIL" && git checkout -q main -- .)
 
-    # --- (ad) a ../ that stays INSIDE is normalised, not refused
     printf 'dirty-dotdot\n' > "$WT/tracked.txt"
     out=$(cd "$WT/sub" && TMPDIR="$BACKUPS" bash "$SUT" ../tracked.txt 2>&1); rc=$?
     content=$(cat "$WT/tracked.txt")
@@ -647,8 +576,6 @@ if host_symlinks_real 2>/dev/null; then
     fi
     reset_wt
 
-    # --- (ae) an in-repo DIRECTORY symlink pointing outside the worktree: the
-    # ancestor is made physical, so `linkdir/file` lands outside and is refused
     OUT="$TMP/outside"
     mkdir -p "$OUT"
     printf 'outside\n' > "$OUT/file"
@@ -664,8 +591,6 @@ if host_symlinks_real 2>/dev/null; then
     rm -f "$WT/linkdir"
     reset_wt
 
-    # --- (af) a TRACKED SYMLINK leaf is restored as a link (leaf never resolved),
-    # from a symlink-spelled cwd
     LREPO="$TMP/lrepo"
     mkdir -p "$LREPO"
     (

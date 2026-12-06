@@ -30,12 +30,11 @@ stop_server() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; SERVER_P
 trap 'stop_server; rm -rf "$WORK"' EXIT
 
 PASS=0; FAIL=0
-check() { # check <label> <expected> <actual>
+check() {
   if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "PASS $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1 (expected '$2', got '$3')"; fi
 }
 field() { node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));const v=process.argv[1].split(".").reduce((o,k)=>o==null?o:o[k],j);console.log(typeof v==="object"?JSON.stringify(v):String(v))' "$1"; }
 
-# state_up <name> <config-json|ok>: a fresh HOME and credit dir, the server up; sets BASE TOKEN CREDIT ENVV
 state_up() {
   local dir="$WORK/$1"; mkdir -p "$dir/home" "$dir/credit" "$dir/project"
   CREDIT="$dir/credit"
@@ -53,13 +52,12 @@ state_up() {
   BASE="${url%%/#t=*}"; BASE="${BASE%%/agui*}"; TOKEN="${url##*#t=}"
 }
 api_get() { curl -s -H "x-himmel-token: $TOKEN" "$BASE/api/api-roles"; }
-routed() { # a failed CLI prints cli-failed, so an empty answer is only ever a real empty answer
+routed() {
   local out
   out="$(node "$REPO/scripts/lib/api-roles.mjs" accounts "$1" 2>/dev/null)" || { printf 'cli-failed'; return 0; }
   printf '%s' "$out"
 }
 
-# 1. absent: no roles.json
 state_up absent ok
 check "absent: role map state" absent "$(api_get | field roleMap.state)"
 check "absent: judge routing is the 525 default (no accounts)" "" "$(routed judge)"
@@ -67,7 +65,6 @@ PAGE="$(curl -s -H "x-himmel-token: $TOKEN" "$BASE/setup.js")"
 check "absent: the served page carries the Multi accounts section" yes "$(grep -q '<h3>Multi accounts</h3>' <<<"$PAGE" && echo yes || echo no)"
 stop_server
 
-# 2. valid after a UI save
 state_up valid ok
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "x-himmel-token: $TOKEN" -H 'content-type: application/json' -H "origin: $BASE" -d '{"judge":["B"],"graphify":["A","B"]}' "$BASE/api/api-roles")"
 check "valid: the save answers 200" 200 "$code"
@@ -76,28 +73,24 @@ check "valid: auto routing reads the saved graphify accounts" "A,B" "$(routed gr
 check "valid: roles.json is mode 600" 600 "$(stat -c %a "$CREDIT/roles.json")" # gnu-ok: runs only on the Linux test VM
 stop_server
 
-# 3. partial: a hand-written map with one unknown account
 state_up partial ok
 printf '{"version":1,"roles":{"judge":["D"],"graphify":["A"]}}' > "$CREDIT/roles.json"
 check "partial: role map state" partial "$(api_get | field roleMap.state)"
 check "partial: auto routing still reads the valid entry" "A" "$(routed graphify)"
 stop_server
 
-# 4. invalid: a truncated file
 state_up invalid ok
 printf '{"version":1,"roles":{"judge"' > "$CREDIT/roles.json"
 check "invalid: role map state" invalid "$(api_get | field roleMap.state)"
 check "invalid: the whole file is ignored" "" "$(routed judge)"
 stop_server
 
-# 5. graphify mapped to C, which has no configured account
 state_up c-only ok
 printf '{"version":1,"roles":{"graphify":["C"]}}' > "$CREDIT/roles.json"
 check "no C row: the route warns no-configured-account:graphify" '["no-configured-account:graphify"]' "$(api_get | field warnings)"
 check "no C row: account C reads not configured" "not configured" "$(api_get | field rows.2.tag)"
 stop_server
 
-# 6. broken account config
 state_up broken-config '{"version":1,"accounts":'
 check "broken config.json: the route reports the account config unreadable" unreadable "$(api_get | field accounts)"
 stop_server

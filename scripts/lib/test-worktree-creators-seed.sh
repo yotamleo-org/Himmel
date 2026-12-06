@@ -17,6 +17,7 @@ seeded scripts/telegram/spawn-claudex.ts
 seeded scripts/eval/lane-quality/run.sh
 seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
+no-session scripts/cr/impacted-suites.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
@@ -26,15 +27,9 @@ no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
 remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
-text-only scripts/ci/run-shell-tests.sh
 text-only scripts/handover/merge-on-green.sh
-text-only scripts/himmelctl/bin.js
-text-only scripts/hooks/block-write-into-main-checkout.sh
-text-only scripts/hooks/check-hookspath.sh
 text-only scripts/hooks/check-worktree-isolation.sh
-text-only scripts/hooks/install-main-ref-transaction.sh
 text-only scripts/lib/shared-branch-lock.sh
-text-only scripts/telegram/spawn-common.ts
 fixture scripts/telegram/fixture-repo.ts
 '
 

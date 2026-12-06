@@ -29,7 +29,6 @@ if [ -f "$token_file" ]; then
   esac
 fi
 
-# Same host rule as scripts/lib/qmd-key-probe.sh: a bearer token never goes to a remote host.
 loopback_url() {
   local url="$1" hostport host oct dots n o1 o2 o3
   case "$url" in http://* | https://*) ;; *) return 1 ;; esac

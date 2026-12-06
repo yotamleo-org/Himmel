@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# Tests for pointers.sh and the repo-wide CLAUDE.md/AGENTS.md drift check.
+# Check the directory-local instruction pointers.
 # Fixture rows use a throwaway git repo; the last rows check the
-# REAL repo, so an unregenerated AGENTS.md anywhere fails CI. Bash 3.2-safe.
+# real repo for missing or stale pointers. Bash 3.2-safe.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PTR="$SCRIPT_DIR/pointers.sh"
-GEN="$SCRIPT_DIR/generate.mjs"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
-expect() { # <want-rc> <desc> <cmd...>
+expect() {
   local want="$1" desc="$2"; shift 2
   "$@" >/dev/null 2>&1; local rc=$?
   if [ "$rc" -eq "$want" ]; then ok "$desc (rc=$rc)"; else bad "$desc (rc=$rc, want $want)"; fi
@@ -62,9 +61,7 @@ POINTERS_ROOT="$L" bash "$PTR" --write >/dev/null 2>&1
 if [ "$(cat "$L/templates/luna-second-brain/AGENTS.md")" = "pointer plus the Antigravity addendum" ]; then ok "write never clobbers the luna template's AGENTS.md"; else bad "write never clobbers the luna template's AGENTS.md"; fi
 unset POINTERS_ROOT
 
-# ---- the real repo ---------------------------------------------------------
 expect 0 "real repo: every non-root CLAUDE.md has a fresh AGENTS.md pointer" bash "$PTR" --check
-expect 0 "real repo: root AGENTS.md is fresh vs CLAUDE.md" node "$GEN" --check
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

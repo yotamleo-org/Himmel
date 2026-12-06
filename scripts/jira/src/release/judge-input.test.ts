@@ -68,8 +68,8 @@ describe('judgeOperatorRows', () => {
   });
 
   it('a row naming a ticket the why names is returned', () => {
-    const r = row(4, { keys: ['SALUS-12'] });
-    expect(pick([r], [ask('K-1', { why: 'follows SALUS-12' })])).toContain(r.id);
+    const r = row(4, { keys: ['BETA-12'] });
+    expect(pick([r], [ask('K-1', { why: 'follows BETA-12' })])).toContain(r.id);
   });
 
   it('a row naming a ticket the evidence names is returned', () => {

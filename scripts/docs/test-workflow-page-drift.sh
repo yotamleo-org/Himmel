@@ -63,8 +63,6 @@ command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 required" >&2; exit 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/workflow-page-drift.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# check <case> <root> [page]: prints one problem per line, nothing when clean.
-# FLAGS greps the real tree ($ROOT); every other case reads <root> only.
 check() {
   python3 -I - "$1" "$2" "$DATA_REL" "${3:-$2/$PAGE_REL}" "$ROOT" <<'PY' || echo "checker crashed"
 import html, json, os, re, subprocess, sys
@@ -154,7 +152,7 @@ FACTS = [
      ["Each hook that matches the tool sees the call; any one that says no stops it"],
      ["run in order", "the first one that says no", "Every hook sees the call", "Every hook checks the call"]),
     ("worktree: ceiling, then merged PR", "scripts/_new-worktree.sh",
-     ["(feat|fix|chore|docs|refactor|test)/", "HIMMEL_WORKTREE_CEILING",
+     ["(feat|fix|chore|docs|refactor|test)/", 'worktree-ceiling.sh" check',
       "uniqueness-vs-merged-PR check skipped (forge unreachable)",
       'BASE_REF="origin/$DEFAULT_BRANCH"'],
      ["(feat, fix, chore, docs, refactor, test)", "Skipped with a warning when the forge cannot be reached",
@@ -162,7 +160,6 @@ FACTS = [
      []),
     ("launch refuses only an exhausted bank", "scripts/handover/chief-kit/headed-arm-worker.sh",
      ['if [ "$preflight_token" = SKIPPED-BANK ]',
-      "Any other verdict (PROCEED, BANK-STALE, BANK-UNKNOWN) falls through.",
       "lane bank exhausted (park and retry later", "fleet-size cap reached",
       "claude-opus-*", "claude-fable-*"],
      ["the usage check says the budget is spent", "A stale or unknown bank reading does not stop the launch", "(opus, fable)"],
@@ -266,8 +263,6 @@ run_case "2. FLAGS: every switch and exit code the page names is in the code" fl
 run_case "3. ORDER: chains the page shows in order follow the code's order" order
 run_case "4. FACTS: every stated behaviour matches the code" facts
 
-# --- 5. CONTROL: a temp copy of the page, its data file and the cited files;
-# each mutation must make its case fail.
 C="$TMP/copy"
 copy_ok=1
 for f in $DATA_REL $PAGE_REL scripts/_new-worktree.sh scripts/handover/chief/chief.sh \
@@ -280,7 +275,6 @@ if [ "$copy_ok" -ne 1 ]; then
   bad "5. CONTROL: temp copy" "could not copy the page, data file or cited files into $C"
 else
   cp "$C/$PAGE_REL" "$TMP/page.html"
-  # the page names checks in words, so plant a script name where it shows a branch name
   mut "$TMP/page.html" "<code>feat/login</code>" "<code>new-worktree-gate.sh</code>"
   r=$(check names "$ROOT" "$TMP/page.html")
   if grep -qF "page names script new-worktree-gate.sh" <<< "$r"; then ok "5a. CONTROL: a script the tree lacks fails case 1"; else bad "5a. CONTROL: a script the tree lacks fails case 1" "got: ${r:-nothing}"; fi
@@ -291,7 +285,7 @@ else
   else
     python3 -I -c 'import sys
 p=sys.argv[1]; s=open(p,encoding="utf-8").read().split("\n")
-i=next(i for i,l in enumerate(s) if "worktree ceiling reached" in l)
+i=next(i for i,l in enumerate(s) if "then wt_ceiling_check; fi" in l)
 moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s))' "$C/scripts/_new-worktree.sh"
     r=$(check order "$C")
     if grep -qF "row merged comes after row ceiling" <<< "$r"; then ok "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3"; else bad "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3" "got: ${r:-nothing}"; fi
@@ -304,8 +298,6 @@ fi
 
 run_case "6. SOURCES: each new step and move cites a line that holds its text, or says why it has none" sources
 
-# --- 7. CONTROL: a fresh temp copy of the model and its cited files per mutation;
-# prints the id of the mutated step or move, nothing when the model cites none.
 S="$TMP/sources"
 mut_source() {
   python3 -I - "$ROOT" "$S" "$1" "$2" <<'PY'
@@ -338,7 +330,7 @@ if target:
     print(target["id"])
 PY
 }
-control_source() { # <name> <step|move> <mode> <what the failure says>
+control_source() {
   local id r
   id=$(mut_source "$2" "$3")
   r=$(check sources "$S" "$ROOT/$PAGE_REL")

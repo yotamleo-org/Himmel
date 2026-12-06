@@ -40,7 +40,6 @@ function walk(dir, out = []) {
   return out;
 }
 
-// Files the scan covers: the hooks plus the scripts/lib/*.sh they source.
 export function scannedFiles(root) {
   const hooksDir = path.join(root, 'scripts', 'hooks');
   const rel = (p) => path.relative(root, p).split(path.sep).join('/');
@@ -58,7 +57,6 @@ export function scannedFiles(root) {
   return [...files].sort();
 }
 
-// name -> sorted list of scanned files that mention it
 export function scanFlags(root) {
   const found = new Map();
   for (const f of scannedFiles(root)) {
@@ -81,7 +79,6 @@ export function lint(root) {
     return [`cannot read ${REGISTRY_REL}: ${e.message}`];
   }
   const flags = Array.isArray(registry.flags) ? registry.flags : [];
-  // A missing hooks dir scans nothing and would pass vacuously.
   if (scannedFiles(root).length === 0) {
     return [`scripts/hooks/ holds no hook files under ${root}: nothing to lint, refusing to pass vacuously`];
   }

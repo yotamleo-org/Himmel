@@ -38,7 +38,7 @@ const put = (p: string, text: string | Uint8Array) => { mkdirSync(dirname(p), { 
 
 type Fx = { root: string; spec: string; plan: string; head: string };
 const ROUTE = join(import.meta.dir, "../../telegram/chief-route.ts");
-const KEY = "HIMMEL-1";
+const KEY = "ACME-1";
 function fixture(opts: { spec?: number; plan?: number; blocking?: boolean } = {}): Fx {
   const root = tmp("critic-policy-");
   const spec = join(root, `specs/design/${KEY}-subject.md`);

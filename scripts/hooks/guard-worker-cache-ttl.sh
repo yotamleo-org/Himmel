@@ -43,8 +43,6 @@
 set -uo pipefail
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
-# A release manager's STANDBY is the only hold its preface allows (docs/handover/rm-preface.md):
-# the chief's REQ message wakes it, so the cache-TTL refusal does not apply.
 [ "${HIMMEL_RELEASE_MANAGER:-0}" != "1" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -84,7 +82,6 @@ for lockdir in "$root"/.locks/queue/*.lock; do
     [ -f "$lockdir/owner.json" ] || continue
     doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
     [ -n "$doc" ] || continue
-    # queue-lock.sh's _ql_token_digest hashes the slash-normalized path.
     doc="${doc//\\//}"
     digest="$(digest_of "$session_id|$doc")"
     [ -n "$digest" ] || exit 0
@@ -95,8 +92,6 @@ for lockdir in "$root"/.locks/queue/*.lock; do
 done
 [ -n "$worker_doc" ] || exit 0
 
-# Running = started and never ended. A malformed transcript line is skipped
-# (fromjson?), so one bad row cannot hide the rest.
 running="$(jq -R -r '
     fromjson? // empty
     | ( (.toolUseResult? | objects | (.backgroundTaskId // .taskId) | strings | "S " + .),
@@ -117,12 +112,6 @@ running="$(jq -R -r '
 case "$running" in ''|*[!0-9]*) exit 0 ;; esac
 [ "$running" -eq 0 ] || exit 0
 
-# A READY, FINDING or BLOCKED report within the last 4 tool calls means the
-# worker is waiting on the chief's reply, not idle: about half of all firings
-# followed one. A marker is an append-results.sh bullet or a SendMessage to a
-# chief or console session (the same name suffixes the lock loop above skips)
-# that OPENS with it; a plain-text mention, a message to a peer or another
-# marker (LIVE, JUDGE-REQUEST) does not count. Count 0 falls through to the refusal.
 reported="$(jq -R -r '
     fromjson? // empty
     | select(.type == "assistant")
@@ -142,12 +131,6 @@ bound="${HIMMEL_WORKER_SESSION_CACHE_KEEPALIVE_SECS:-3000}"
 case "$bound" in ''|*[!0-9]*) bound=3000 ;; esac
 if [ "${#bound}" -gt 5 ] || [ "$bound" -lt 60 ] || [ "$bound" -gt 3300 ]; then bound=3000; fi
 
-# The printed check-ci command must run from the session's cwd. In a himmel
-# checkout root the relative form stays (the gate guards demand it); anywhere else
-# (an adopted repo, or a subdirectory of the checkout) it names the himmel
-# anchor's absolute copy: $HIMMEL_REPO,
-# else the primary checkout this hook lives in. No cwd in the payload or no
-# resolvable anchor keeps the relative form.
 check_ci="scripts/check-ci.sh"
 # shellcheck source=../lib/git-clean.sh
 if [ -n "$session_cwd" ] && [ -d "$session_cwd" ] && { [ -r "$HERE/../lib/git-clean.sh" ] && . "$HERE/../lib/git-clean.sh"; } 2>/dev/null; then

@@ -7,7 +7,6 @@ import { apiRolesDraft, renderConfigure, rolesPreview } from "../public/setup.js
 const secrets = ["JIRA_API_TOKEN", "TELEGRAM_BOT_TOKEN"].map((name) => ({ name, collect: "file", status: "set", feature: "core" }));
 const setup = { secrets, account: { status: "not-set", create: "ui" }, commit: { tracker: "jira", ticketIdRequired: true }, choices: { paths: [], forge: { value: "github" } } };
 const ROLES = ["graphify", "judge"];
-// the rows carry extra fields on purpose: nothing but account, configured, cap, tag and reason may reach the page
 const row = (account: string, configured: boolean, tag: string, extra: Record<string, unknown> = {}) => ({ account, configured, cap_usd: configured ? "40.000000" : null, tag, organization_id: "org-LEAK", key_id: "key-LEAK", ...extra });
 const ROWS = [row("A", true, "room"), row("B", true, "stale reading"), row("C", false, "not configured")];
 const data = (state: string, roles: Record<string, string[]>, errors: string[] = [], over: Record<string, unknown> = {}) =>

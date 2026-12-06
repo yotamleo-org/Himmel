@@ -45,7 +45,6 @@ test("edges count each from→to pair; rows carry unacked, undelivered and unbou
   expect(by[FLEET.worker.name].bus).toEqual({ unacked: 1, undelivered: 2, unbound: true });
   expect(by[FLEET.console.name].bus).toEqual({ unacked: 0, undelivered: 1, unbound: true });
   expect(by[FLEET.idle.name].bus).toEqual({ unacked: 0, undelivered: 0, unbound: false });
-  // metadata only: no body or summary text reaches the fleet
   expect(JSON.stringify(b.edges)).not.toMatch(/GO 1|just words|READY|summary/);
 });
 
@@ -55,7 +54,6 @@ test("an ack from the recipient clears the unacked count", async () => {
   const b = await fleet(port);
   expect(b.edges.find((e: any) => e.from === FLEET.console.name).unacked).toBe(0);
   expect(b.sessions.find((s: any) => s.name === FLEET.worker.name).bus.unacked).toBe(0);
-  // the acked message was seen by its recipient, so it is no longer undelivered (M2 still is)
   expect(b.sessions.find((s: any) => s.name === FLEET.worker.name).bus.undelivered).toBe(1);
 });
 

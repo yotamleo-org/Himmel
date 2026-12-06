@@ -108,7 +108,6 @@ test("serves: [] refuses every req with a signed refused, and answers every capa
   await w.step("alpha");
   expect(w.alpha.jobs()).toMatchObject([{ state: "REFUSED", refused: "not-served" }]);
   expect(w.alpha.chain("jobs.jsonl").find(r => r.kind === "capacity")).toMatchObject({ state: "not-served", capacity: "none" });
-  // And alpha now refuses to ask again while that answer is fresh.
 });
 
 test("cancel and halt are handled even when nothing is served any more", async () => {

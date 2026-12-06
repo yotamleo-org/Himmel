@@ -16,8 +16,6 @@
 
 const fs = require('node:fs');
 
-// EOT. Terminates stdout so the caller's `$( )` capture has no trailing
-// newline to strip; the caller removes it again before validating.
 const SENTINEL = String.fromCharCode(4);
 
 let raw = '';
@@ -26,10 +24,6 @@ process.stdin.on('end', () => {
   const payload = JSON.parse(raw);
   const input = payload.tool_input || {};
   let content = '';
-  // ENOENT = the index does not exist yet (a legitimate new file). Anything
-  // else (EACCES, EISDIR, EIO) means we cannot know the current content, so
-  // fail CLOSED — exit non-zero and let the caller deny as undecidable rather
-  // than simulating against a phantom empty file.
   try {
     content = fs.readFileSync(input.file_path, 'utf8');
   } catch (e) {
@@ -41,10 +35,6 @@ process.stdin.on('end', () => {
     const oldStr = e.old_string;
     const newStr = e.new_string;
     if (!content.includes(oldStr)) process.exit(3);
-    // Literal splice, NOT String.replace(str, str): the latter expands `$&`,
-    // `$$`, "$`" and `$'` in the REPLACEMENT, so a new_string carrying any of
-    // them would simulate content the Edit tool never produces -> a false
-    // allow or deny. split/join is already literal; match it here.
     if (e.replace_all) {
       content = content.split(oldStr).join(newStr);
     } else {

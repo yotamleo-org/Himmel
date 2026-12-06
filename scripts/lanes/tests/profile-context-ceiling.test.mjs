@@ -18,7 +18,6 @@ const registry = () => ({
     design: { enable: [], contextBudget: 50000, contextMode: '1m', autocompact: 400000 },
   },
 });
-// the arming gate lints every brief (description + Prior art line).
 const BRIEF_HEAD = '---\ndescription: hermetic fixture\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n';
 function fixture(t, reg = registry()) {
   const dir = mkdtempSync(join(tmpdir(), 'profile-ceiling-'));
@@ -31,12 +30,11 @@ function fixture(t, reg = registry()) {
     PLUGIN_PROFILES_REGISTRY: join(dir, 'registry.json'), HANDOVER_DIR: join(dir, 'handovers'),
     WORKER_SESSION_REPO: dir, HEADED_ARM_REPO: dir, HIMMELCTL_CACHE_DIR: join(dir, 'cache'),
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
-    // The fixture dir is no git work tree; the launch guard would refuse it.
     UNGUARDED_LAUNCH_OK: '1' } };
 }
 function launch(f, profile, extra = {}) {
   return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),
-    '--dry-run', '--profile', profile, 'HIMMEL-4021-fixture', join(f.dir, 'brief.md'),
+    '--dry-run', '--profile', profile, 'ACME-4021-fixture', join(f.dir, 'brief.md'),
     join(f.dir, 'signal'), '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
   { cwd: f.dir, env: { ...f.env, ...extra }, encoding: 'utf8', timeout: 20000 });
 }
@@ -48,7 +46,6 @@ test('context resolver keeps legacy defaults without widening settings JSON', ()
   assert.equal(typeof PP.contextForProfile, 'function');
   assert.deepEqual(PP.contextForProfile(r, 'worker-impl'), { contextMode: 'standard', autocompact: 200000 });
   assert.deepEqual(PP.contextForProfile(r, 'operator'), { contextMode: 'standard', autocompact: 200000 });
-  // No context field leaks into the settings; the only addition is the default Artifact deny.
   assert.deepEqual(PP.resolveProfile(r, 'worker-impl'), { enabledPlugins: { 'qmd@himmel': true }, permissions: { deny: ['Artifact'] } });
 });
 test('composed profile ceiling takes the explicitly declared 1m member', () => {
@@ -95,29 +92,47 @@ for (const [field, value] of [['opusAutocompact', 850001], ['opusAutocompact', 1
     assert.ok(PP.validateRegistry(r).some((e) => e.includes(field)), 'invalid Opus field was accepted');
   });
 }
-const OPUS = (guard) => ({ opusAutocompact: 850000, opusContextGuard: guard, opusContextShare: 87 });
-test('the shipped registry sets 850k per profile: impl and eval compact, docs stays at 200k', () => {
+const OPUS = (guard) => ({ opusAutocompact: 400000, opusContextGuard: guard, opusContextShare: 70 });
+const OFF = { defaultsOff: { opusAutocompact: 850000, opusContextShare: 87, sonnetAutocompact: 850000, sonnetContextShare: 73 } };
+test('the shipped registry sets 400k per profile (O-v1.1.3-1451): impl and eval compact, the off-switch values ride along', () => {
   const real = PP.loadRegistry();
   assert.deepEqual(PP.validateRegistry(real), []);
   const ctx = (name) => PP.contextForProfile(real, name);
-  assert.deepEqual(ctx('worker-impl'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 850000, sonnetContextGuard: 'compact', sonnetContextShare: 73, ...OPUS('compact') });
-  assert.deepEqual(ctx('worker-eval'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 850000, sonnetContextGuard: 'compact', sonnetContextShare: 73, ...OPUS('compact') });
-  assert.deepEqual(ctx('worker-docs'), { contextMode: 'standard', autocompact: 200000, ...OPUS('compact') });
+  assert.deepEqual(ctx('worker-impl'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
+  assert.deepEqual(ctx('worker-eval'), { contextMode: 'standard', autocompact: 200000, sonnetAutocompact: 400000, sonnetContextGuard: 'compact', sonnetContextShare: 70, ...OPUS('compact'), ...OFF });
+  assert.deepEqual(ctx('worker-docs'), { contextMode: 'standard', autocompact: 200000, ...OPUS('compact'), ...OFF });
+  assert.deepEqual(ctx('design'), { contextMode: '1m', autocompact: 1000000 });
 });
+test('a profile with no ceiling above 200000 carries no off-switch block', () => {
+  assert.equal(PP.contextForProfile(PP.loadRegistry(), 'worker-docs,lane-review').defaultsOff !== undefined, true);
+  assert.equal('defaultsOff' in PP.contextForProfile(PP.loadRegistry(), 'lane-review'), false);
+});
+for (const [field, value] of [['opusAutocompact', 850001], ['sonnetAutocompact', 199999], ['opusContextShare', 0], ['sonnetContextShare', 87.5]]) {
+  test(`contextDefaultsOff.${field} = ${value} is refused`, () => {
+    const r = structuredClone(PP.loadRegistry());
+    r.contextDefaultsOff[field] = value;
+    assert.ok(PP.validateRegistry(r).some((e) => e.includes(`contextDefaultsOff.${field}`)));
+  });
+}
 test('decision 751: every worker profile carries the Opus numbers, and no other profile does', () => {
   const real = PP.loadRegistry();
   const carrying = Object.entries(real.profiles).filter(([, spec]) => spec?.opusAutocompact !== undefined).map(([name]) => name).sort();
   assert.deepEqual(carrying, ['maintainer-hooks', 'worker-bus','worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
   for (const name of carrying) {
-    assert.equal(real.profiles[name].opusAutocompact, 850000, name);
-    assert.equal(real.profiles[name].opusContextShare, 87, name);
+    assert.equal(real.profiles[name].opusAutocompact, 400000, name);
+    assert.equal(real.profiles[name].opusContextShare, 70, name);
+  }
+  for (const name of ['worker-impl', 'maintainer-hooks', 'worker-eval']) {
+    assert.equal(real.profiles[name].sonnetAutocompact, 400000, name);
+    assert.equal(real.profiles[name].sonnetContextShare, 70, name);
   }
 });
-test('share 87 of the 850000 ceiling is exactly 740000 on the 1M window, as the guard rounds it', () => {
+test('share 70 of the 400000 ceiling is exactly 280000 on the 1M window, as the guard rounds it', () => {
   const window = 1000000;
-  const thresholdPct = (share) => Math.floor((share * 850000 + window - 1) / window);
-  assert.equal(thresholdPct(87) * window / 100, 740000);
-  assert.equal(thresholdPct(88) * window / 100, 750000);
+  const thresholdPct = (share, ceiling) => Math.floor((share * ceiling + window - 1) / window);
+  assert.equal(thresholdPct(70, 400000) * window / 100, 280000);
+  assert.equal(thresholdPct(87, 850000) * window / 100, 740000, 'the off-switch Opus value still denies at 740000');
+  assert.equal(thresholdPct(73, 850000) * window / 100, 630000, 'the off-switch Sonnet value still denies at 630000');
 });
 test('worker launcher reads standard ceiling from the profile', (t) => {
   const result = launch(fixture(t), 'worker-impl');
@@ -165,12 +180,11 @@ for (const extra of [
 ]) {
   test(`direct console ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
     const f = fixture(t);
-    // Dry-run validates these binaries but never executes them.
     f.env.KONSOLE_CMD = BASH_BIN;
     f.env.PGREP_CMD = BASH_BIN;
     const launchConsole = (env) => spawnSync(BASH_BIN,
       [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-        'HIMMEL-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+        'ACME-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
         '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
       { cwd: f.dir, env, encoding: 'utf8', timeout: 20000 });
     const baseline = launchConsole(f.env);
@@ -194,7 +208,7 @@ test('headed console launcher validates the profile before rendering argv', (t) 
   const r = registry(); r.profiles.chief.autocompact = '200000';
   const f = fixture(t, r);
   const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-    'HIMMEL-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
+    'ACME-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
     '99999999999', join(f.dir, 'launch.log')], { cwd: f.dir, env: f.env, encoding: 'utf8' });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /autocompact/);

@@ -8,7 +8,7 @@
 #                merge-on-green.sh, go.sh, merge-forward-check.sh) or on a path in ci-trust-paths.txt or
 #                ci-trust-paths-core.txt, or in a file one of those sources or execs by a literal
 #                path (one level down): a flag never wraps a safety rail
-#   malformed / duplicate   a registry row that is not 7 columns, has a default other than
+#   malformed / duplicate   a registry row that is not 5 columns, has a default other than
 #                on|off, a kind other than feature|content, a bad date, or repeats a name
 #
 # Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
@@ -45,7 +45,6 @@ REG="$ROOT/scripts/lib/flags.tsv"
 SCRATCH="$(tmpdir)" || { echo "check-flags: cannot allocate scratch (fail-closed)" >&2; exit 2; }
 trap 'rm -rf "$SCRATCH"' EXIT
 findings=0
-# real_date YYYY-MM-DD: month 01-12 and a day that month has (leap years counted)
 real_date() {
   local y="${1%%-*}" m d max
   m=$((10#${1:5:2})); d=$((10#${1:8:2}))
@@ -58,7 +57,6 @@ real_date() {
   [ "$d" -le "$max" ]
 }
 finding() { printf 'FAIL %s\n' "$1"; findings=$((findings + 1)); }
-# day_num YYYY-MM-DD: a day count (days from civil), so two dates subtract to the days between them
 day_num() {
   local y m d
   y=$((10#${1:0:4})); m=$((10#${1:5:2})); d=$((10#${1:8:2}))
@@ -66,7 +64,6 @@ day_num() {
   echo $((365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d))
 }
 
-# --- registry ---
 NAMES="$SCRATCH/names"; : > "$NAMES"
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
@@ -74,15 +71,12 @@ while IFS= read -r line || [ -n "$line" ]; do
   ncols="$(printf '%s' "$line" | awk -F'\t' '{print NF}')"
   default="$(printf '%s' "$line" | cut -f2)"
   kind="$(printf '%s' "$line" | cut -f3)"
-  owner="$(printf '%s' "$line" | cut -f4)"
-  removal="$(printf '%s' "$line" | cut -f5)"
-  expires="$(printf '%s' "$line" | cut -f6)"
-  if [ "$ncols" -ne 7 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
+  expires="$(printf '%s' "$line" | cut -f4)"
+  if [ "$ncols" -ne 5 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
      || { [ "$default" != on ] && [ "$default" != off ]; } \
      || { [ "$kind" != feature ] && [ "$kind" != content ]; } \
-     || [ -z "$owner" ] || [ -z "$removal" ] \
      || ! printf '%s' "$expires" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || ! real_date "$expires"; then
-    finding "malformed: ${name:-?} (want 7 tab-separated columns: name, default on|off, kind feature|content, owner, removal, expires YYYY-MM-DD, description)"
+    finding "malformed: ${name:-?} (want 5 tab-separated columns: name, default on|off, kind feature|content, expires YYYY-MM-DD, description)"
     continue
   fi
   if grep -qxF "$name" "$NAMES"; then finding "duplicate: $name"; continue; fi
@@ -92,7 +86,6 @@ while IFS= read -r line || [ -n "$line" ]; do
   if [ "$left" -ge 0 ] && [ "$left" -le 3 ]; then printf 'WARN flag %s expires %s (in %d days)\n' "$name" "$expires" "$left"; fi
 done < "$REG"
 
-# --- code reads ---
 FILES="$SCRATCH/files"
 if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   git -C "$ROOT" ls-files -z -co --exclude-standard
@@ -107,14 +100,13 @@ fi | while IFS= read -r -d '' f; do
   | grep -Ev '^scripts/lib/flags\.(sh|py|mjs|tsv)$|^scripts/ci/(check-flags|test-check-flags)\.sh$|^scripts/lib/test-flags\.sh$|\.md$|(^|/)test-[^/]*$|\.test\.[a-z]+$|(^|/)(fixtures|tests|test|node_modules)/' > "$FILES"
 [ ! -e "$SCRATCH/newline-name" ] || { echo "check-flags: a file name holds a newline and cannot be scanned (fail-closed)" >&2; exit 2; }
 
-READS="$SCRATCH/reads"; : > "$READS"   # <name>\t<file>
+READS="$SCRATCH/reads"; : > "$READS"
 if [ -s "$FILES" ]; then
   PATS="$SCRATCH/patterns"; RAW="$SCRATCH/raw"
   printf '%s\n' \
     'himmel_flag[[:space:]]+["'"'"']?[a-z][a-z0-9_]*' \
     'himmel_?[fF]lag\([[:space:]]*["'"'"'][a-z][a-z0-9_]*' \
     'HIMMEL_FLAG_[A-Z][A-Z0-9_]*' > "$PATS"
-  # grep exits 1 for "no match" (fine) and 2 for an error (unreadable file): only 2 fails the scan
   # shellcheck disable=SC2016  # the sh -c body is literal; $0 and "$@" expand in the child
   tr '\n' '\0' < "$FILES" | (cd "$ROOT" && xargs -0 sh -c 'grep -IHoE -f "$0" -- "$@"; [ "$?" -le 1 ]' "$PATS") > "$RAW" \
     || { echo "check-flags: the source scan failed (an unreadable file?) (fail-closed)" >&2; exit 2; }
@@ -146,10 +138,6 @@ while IFS="$(printf '\t')" read -r name file; do
   fi
 done < "$READS"
 
-# one level down: a file a gate sources or execs by a literal path is checked as that gate.
-# A settings.json permission row (`"Bash(bash scripts/x.sh:*)"`) names a script without running it, so it is no reach.
-# The path is read after `.`, source, bash, sh, exec or python3 (options skipped): a bare relative path
-# resolves against the gate's directory, `scripts/...` against the root, and `"$VAR/x"` against both.
 norm_path() {
   local IFS=/ p o=""
   for p in $1; do
@@ -161,7 +149,6 @@ norm_path() {
 while IFS= read -r gate; do
   [ -r "$ROOT/$gate" ] || continue
   gdir="$(dirname "$gate")"
-  # a settings.json `"Bash(...)"` permission row (one per line) names a script without running it
   grep -vE '^[[:space:]]*"Bash\(' "$ROOT/$gate" 2>/dev/null \
     | grep -oE '(^|[;&|({[:space:]])((\.|source|bash|sh|exec|python3)([[:space:]]+-[A-Za-z]+)*[[:space:]]+)+"?(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)?[A-Za-z0-9_./-]+' \
     | sed -E 's/.*[[:space:]]"?//' | sort -u | while IFS= read -r ref; do

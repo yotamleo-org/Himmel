@@ -4,9 +4,9 @@
  },
  "cap": 3,
  "keys": {
-  "HIMMEL-8020": {
+  "@@KP@@-8020": {
    "error": "ledger row 2 does not verify",
-   "key": "HIMMEL-8020"
+   "key": "@@KP@@-8020"
   }
  }
 }

@@ -36,7 +36,6 @@ git clone -q "$ORIGIN" "$REPO" 2>/dev/null
 git -C "$REPO" config user.email "test@test.local"
 git -C "$REPO" config user.name "Test"
 git -C "$REPO" checkout -q -b main
-# selector: names _new-worktree.sh
 cp -R "$SCRIPT_DIR" "$REPO/scripts"
 git -C "$REPO" add scripts
 git -C "$REPO" commit -q -m "init"
@@ -46,7 +45,6 @@ git -C "$REPO" remote set-head origin main
 OUT="$TMPBASE/out"
 ERR="$TMPBASE/err"
 rc=0
-# run <args...> — run from the fixture repo, record rc in $rc.
 run() {
     rc=0
     ( cd "$REPO" && "$@" ) >"$OUT" 2>"$ERR" || rc=$?
@@ -81,8 +79,6 @@ run bash "$CG" --dry-run
 if [ "$rc" -eq 0 ] && grep -q 'deprecated' "$ERR" && grep -q 'worktree.sh prune' "$ERR"; then _pass "clean-garden.sh --dry-run still prunes and names worktree.sh prune on stderr"
 else _fail "clean-garden.sh --dry-run still prunes and names worktree.sh prune on stderr" "rc=$rc $(cat "$ERR")"; fi
 
-# --health reaches the health path (read-only monitor), via the verb and the forwarder.
-# Seed one stuck worktree in the sweep-health state file.
 git -C "$REPO" worktree add -q "$TMPBASE/wt-stuck" -b feat/stuck >/dev/null 2>&1
 mkdir -p "$REPO/.git/sweep-health"
 printf '%s\t%s\t%s\t%s\n' "$TMPBASE/wt-stuck" "$(( $(date +%s) - 100 ))" 9 "uncommitted changes" > "$REPO/.git/sweep-health/stuck.tsv"
@@ -146,7 +142,24 @@ run env FORGE=github GH_CMD="$GH_STUB" bash "$WT" prune --dry-run
 if grep -q 'pulls?state' "$GH_LOG"; then _pass "worktree.sh prune still walks the PR list"
 else _fail "worktree.sh prune still walks the PR list" "rc=$rc gh=[$(cat "$GH_LOG")] $(cat "$ERR")"; fi
 
-# No verb and no branch is a usage error (rc 2): prune only ever runs behind `prune`.
+DEDUPE_LOG="$TMPBASE/dedupe-calls"
+DEDUPE="$REPO/scripts/setup/dedupe-plugin-installs.sh"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$DEDUPE_LOG" > "$DEDUPE"
+: > "$DEDUPE_LOG"
+run bash "$WT" new fix/verb-dedupe --no-prune --no-fetch --no-install
+rm -rf "$(wt_dir fix/verb-dedupe)/.claude"
+run env FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged --dry-run
+if [ "$rc" -eq 0 ] && [ -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune --dry-run does not run the plugin dedupe"
+else _fail "worktree.sh prune --dry-run does not run the plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+run env -u HIMMEL_INSTALLED_PLUGINS_JSON FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune in a scratch repo skips the real-home plugin dedupe"
+else _fail "worktree.sh prune in a scratch repo skips the real-home plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+run bash "$WT" new fix/verb-dedupe2 --no-prune --no-fetch --no-install
+rm -rf "$(wt_dir fix/verb-dedupe2)/.claude"
+run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$TMPBASE/installed_plugins.json" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe2 --only-allow-unmerged
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe2)" ] && [ "$(cat "$DEDUPE_LOG")" = "--prune-gone --apply" ]; then _pass "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply"
+else _fail "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+
 for noverb in --no-install --dry-run --verbose ''; do
     run bash "$WT" "$noverb"
     if [ "$rc" -eq 2 ] && ! grep -q 'clean-garden:' "$OUT" "$ERR"; then _pass "worktree.sh '$noverb' (no verb, no branch) exits 2 without pruning"

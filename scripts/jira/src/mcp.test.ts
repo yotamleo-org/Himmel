@@ -78,9 +78,9 @@ describe('MCP tool registration', () => {
 
 describe('argv mapping: one fixed CLI verb per tool', () => {
   it('get', () => {
-    expect(argvOf('get', { key: 'HIMMEL-1' })).toEqual(['get', 'HIMMEL-1']);
-    expect(argvOf('get', { key: 'HIMMEL-1', json: true, short: true })).toEqual(['get', 'HIMMEL-1', '--json', '--short']);
-    expect(argvOf('get', { key: 'HIMMEL-1', json: false })).toEqual(['get', 'HIMMEL-1']);
+    expect(argvOf('get', { key: 'ACME-1' })).toEqual(['get', 'ACME-1']);
+    expect(argvOf('get', { key: 'ACME-1', json: true, short: true })).toEqual(['get', 'ACME-1', '--json', '--short']);
+    expect(argvOf('get', { key: 'ACME-1', json: false })).toEqual(['get', 'ACME-1']);
   });
 
   it('create with placement, in spec order', () => {
@@ -124,58 +124,58 @@ describe('argv mapping: one fixed CLI verb per tool', () => {
   });
 
   it('transition', () => {
-    expect(argvOf('transition', { key: 'HIMMEL-1', status: 'Done' })).toEqual(['transition', 'HIMMEL-1', 'Done']);
+    expect(argvOf('transition', { key: 'ACME-1', status: 'Done' })).toEqual(['transition', 'ACME-1', 'Done']);
   });
 
   it('transition noVersion becomes --no-version', () => {
-    expect(argvOf('transition', { key: 'HIMMEL-1', status: 'Done', noVersion: true })).toEqual(['transition', 'HIMMEL-1', 'Done', '--no-version']);
-    expect(argvOf('transition', { key: 'HIMMEL-1', status: 'Done', noVersion: false })).toEqual(['transition', 'HIMMEL-1', 'Done']);
+    expect(argvOf('transition', { key: 'ACME-1', status: 'Done', noVersion: true })).toEqual(['transition', 'ACME-1', 'Done', '--no-version']);
+    expect(argvOf('transition', { key: 'ACME-1', status: 'Done', noVersion: false })).toEqual(['transition', 'ACME-1', 'Done']);
   });
 
   it('transitions', () => {
-    expect(argvOf('transitions', { key: 'HIMMEL-1' })).toEqual(['transitions', 'HIMMEL-1']);
+    expect(argvOf('transitions', { key: 'ACME-1' })).toEqual(['transitions', 'ACME-1']);
   });
 
   it('comment with text puts -- before the key and the text', () => {
-    expect(argvOf('comment', { key: 'HIMMEL-1', text: 'hi' })).toEqual(['comment', '--', 'HIMMEL-1', 'hi']);
-    expect(argvOf('comment', { key: 'HIMMEL-1', text: '--json' })).toEqual(['comment', '--', 'HIMMEL-1', '--json']);
+    expect(argvOf('comment', { key: 'ACME-1', text: 'hi' })).toEqual(['comment', '--', 'ACME-1', 'hi']);
+    expect(argvOf('comment', { key: 'ACME-1', text: '--json' })).toEqual(['comment', '--', 'ACME-1', '--json']);
   });
 
   it('comment with a file or ADF file keeps the flags before the --', () => {
-    expect(argvOf('comment', { key: 'HIMMEL-1', commentFile: '/c.md', attach: ['a.png'] })).toEqual([
-      'comment', '--comment-file', '/c.md', '--attach', 'a.png', '--', 'HIMMEL-1',
+    expect(argvOf('comment', { key: 'ACME-1', commentFile: '/c.md', attach: ['a.png'] })).toEqual([
+      'comment', '--comment-file', '/c.md', '--attach', 'a.png', '--', 'ACME-1',
     ]);
-    expect(argvOf('comment', { key: 'HIMMEL-1', adfFile: '/c.json' })).toEqual(['comment', '--adf-file', '/c.json', '--', 'HIMMEL-1']);
+    expect(argvOf('comment', { key: 'ACME-1', adfFile: '/c.json' })).toEqual(['comment', '--adf-file', '/c.json', '--', 'ACME-1']);
   });
 
   it('comment with an empty-string text is still text', () => {
-    expect(argvOf('comment', { key: 'HIMMEL-1', text: '' })).toEqual(['comment', '--', 'HIMMEL-1', '']);
+    expect(argvOf('comment', { key: 'ACME-1', text: '' })).toEqual(['comment', '--', 'ACME-1', '']);
   });
 
   it('comment with no text, file or ADF throws before anything runs', async () => {
     const { deps, runCli } = fakeRunner();
-    await expect(tool('comment').handler({ key: 'HIMMEL-1' }, deps)).rejects.toThrow(/comment requires text or commentFile or adfFile/);
+    await expect(tool('comment').handler({ key: 'ACME-1' }, deps)).rejects.toThrow(/comment requires text or commentFile or adfFile/);
     expect(runCli).not.toHaveBeenCalled();
   });
 
   it('attach puts -- before the key and the paths', () => {
-    expect(argvOf('attach', { key: 'HIMMEL-1', paths: ['x.txt', '-y.txt'] })).toEqual(['attach', '--', 'HIMMEL-1', 'x.txt', '-y.txt']);
+    expect(argvOf('attach', { key: 'ACME-1', paths: ['x.txt', '-y.txt'] })).toEqual(['attach', '--', 'ACME-1', 'x.txt', '-y.txt']);
   });
 
   it('edit', () => {
-    expect(argvOf('edit', { key: 'HIMMEL-1' })).toEqual(['edit', 'HIMMEL-1']);
-    expect(argvOf('edit', { key: 'HIMMEL-1', priority: 'High', severity: 's', title: 'New', parent: 'H-2', labels: 'a,b', sector: 'Ship loop' })).toEqual([
-      'edit', 'HIMMEL-1', '--priority', 'High', '--severity', 's', '--title', 'New', '--parent', 'H-2', '--labels', 'a,b', '--sector', 'Ship loop',
+    expect(argvOf('edit', { key: 'ACME-1' })).toEqual(['edit', 'ACME-1']);
+    expect(argvOf('edit', { key: 'ACME-1', priority: 'High', severity: 's', title: 'New', parent: 'H-2', labels: 'a,b', sector: 'Ship loop' })).toEqual([
+      'edit', 'ACME-1', '--priority', 'High', '--severity', 's', '--title', 'New', '--parent', 'H-2', '--labels', 'a,b', '--sector', 'Ship loop',
     ]);
   });
 
   it('edit desc is an alias of --description', () => {
-    expect(argvOf('edit', { key: 'HIMMEL-1', desc: 'd' })).toEqual(['edit', 'HIMMEL-1', '--description', 'd']);
-    expect(argvOf('edit', { key: 'HIMMEL-1', description: 'd2', desc: 'd' })).toEqual(['edit', 'HIMMEL-1', '--description', 'd2']);
+    expect(argvOf('edit', { key: 'ACME-1', desc: 'd' })).toEqual(['edit', 'ACME-1', '--description', 'd']);
+    expect(argvOf('edit', { key: 'ACME-1', description: 'd2', desc: 'd' })).toEqual(['edit', 'ACME-1', '--description', 'd2']);
   });
 
   it('edit descFile wins over desc', () => {
-    expect(argvOf('edit', { key: 'HIMMEL-1', descFile: '/d.md', desc: 'd' })).toEqual(['edit', 'HIMMEL-1', '--desc-file', '/d.md']);
+    expect(argvOf('edit', { key: 'ACME-1', descFile: '/d.md', desc: 'd' })).toEqual(['edit', 'ACME-1', '--desc-file', '/d.md']);
   });
 
   it('projects', () => {
@@ -191,25 +191,25 @@ describe('argv mapping: one fixed CLI verb per tool', () => {
   });
 
   it('roadmap-set', () => {
-    expect(argvOf('roadmap-set', { key: 'HIMMEL-1', readiness: '4', effort: 'S', noRoi: true })).toEqual([
-      'roadmap', 'set', 'HIMMEL-1', '--readiness', '4', '--effort', 'S', '--no-roi',
+    expect(argvOf('roadmap-set', { key: 'ACME-1', readiness: '4', effort: 'S', noRoi: true })).toEqual([
+      'roadmap', 'set', 'ACME-1', '--readiness', '4', '--effort', 'S', '--no-roi',
     ]);
     expect(argvOf('roadmap-set', {
-      key: 'HIMMEL-1', theme: 't', goals: 'G1', impact: '3', alignment: '0.5', guard: true, auditDate: '2026-11-09',
+      key: 'ACME-1', theme: 't', goals: 'G1', impact: '3', alignment: '0.5', guard: true, auditDate: '2026-11-09',
       auditEvidence: 'http://e', closeCandidate: 'no',
     })).toEqual([
-      'roadmap', 'set', 'HIMMEL-1', '--theme', 't', '--goals', 'G1', '--impact', '3', '--alignment', '0.5', '--guard',
+      'roadmap', 'set', 'ACME-1', '--theme', 't', '--goals', 'G1', '--impact', '3', '--alignment', '0.5', '--guard',
       '--audit-date', '2026-11-09', '--audit-evidence', 'http://e', '--close-candidate', 'no',
     ]);
   });
 
   it('roadmap-get', () => {
-    expect(argvOf('roadmap-get', { key: 'HIMMEL-1' })).toEqual(['roadmap', 'get', 'HIMMEL-1']);
+    expect(argvOf('roadmap-get', { key: 'ACME-1' })).toEqual(['roadmap', 'get', 'ACME-1']);
   });
 
   it('rank', () => {
-    expect(argvOf('rank', { key: 'HIMMEL-2', after: 'HIMMEL-1' })).toEqual(['rank', 'HIMMEL-2', '--after', 'HIMMEL-1']);
-    expect(argvOf('rank', { key: 'HIMMEL-2', before: 'HIMMEL-3' })).toEqual(['rank', 'HIMMEL-2', '--before', 'HIMMEL-3']);
+    expect(argvOf('rank', { key: 'ACME-2', after: 'ACME-1' })).toEqual(['rank', 'ACME-2', '--after', 'ACME-1']);
+    expect(argvOf('rank', { key: 'ACME-2', before: 'ACME-3' })).toEqual(['rank', 'ACME-2', '--before', 'ACME-3']);
   });
 });
 
@@ -280,11 +280,11 @@ describe('argv mapping: release subs', () => {
 
 describe('handler: runs the injected runner once with that argv', () => {
   it('calls the runner exactly once with the tool argv and returns stdout', async () => {
-    const { deps, runCli } = fakeRunner({ stdout: 'Created HIMMEL-9\n' });
-    const out = await tool('transition').handler({ key: 'HIMMEL-1', status: 'Done' }, deps);
+    const { deps, runCli } = fakeRunner({ stdout: 'Created ACME-9\n' });
+    const out = await tool('transition').handler({ key: 'ACME-1', status: 'Done' }, deps);
     expect(runCli).toHaveBeenCalledTimes(1);
-    expect(runCli).toHaveBeenCalledWith(['transition', 'HIMMEL-1', 'Done']);
-    expect(out).toBe('Created HIMMEL-9');
+    expect(runCli).toHaveBeenCalledWith(['transition', 'ACME-1', 'Done']);
+    expect(out).toBe('Created ACME-9');
   });
 
   it.each(TOOL_NAMES)('tool %s runs exactly its own argv', async (name) => {
@@ -308,16 +308,16 @@ describe('handler: runs the injected runner once with that argv', () => {
   });
 
   it('exit 0 returns stdout plus the stderr warnings', async () => {
-    const { deps } = fakeRunner({ stdout: 'Created HIMMEL-2\n', stderr: 'jira: warning: --sector ignored (no Sector field is configured)\n' });
+    const { deps } = fakeRunner({ stdout: 'Created ACME-2\n', stderr: 'jira: warning: --sector ignored (no Sector field is configured)\n' });
     const out = await tool('create').handler({ type: 'Task', title: 'T', sector: 'Ship loop' }, deps);
-    expect(out).toBe('Created HIMMEL-2\njira: warning: --sector ignored (no Sector field is configured)');
+    expect(out).toBe('Created ACME-2\njira: warning: --sector ignored (no Sector field is configured)');
   });
 
   it('a partial stderr on exit 1 is forwarded verbatim', async () => {
-    const partial = 'jira: HIMMEL-5 created, but the INTAKE request failed: lease held\nFAIL: nothing else was written';
-    const { deps } = fakeRunner({ code: 1, stdout: 'Created HIMMEL-5\n', stderr: `${partial}\n` });
+    const partial = 'jira: ACME-5 created, but the INTAKE request failed: lease held\nFAIL: nothing else was written';
+    const { deps } = fakeRunner({ code: 1, stdout: 'Created ACME-5\n', stderr: `${partial}\n` });
     const err = await tool('create').handler({ type: 'Task', title: 'T' }, deps).then(() => null, (e: Error) => e);
-    expect(err?.message).toBe(`${partial}\nCreated HIMMEL-5`);
+    expect(err?.message).toBe(`${partial}\nCreated ACME-5`);
   });
 
   it('a runner that itself rejects (the CLI is not built) rejects the handler', async () => {
@@ -352,11 +352,11 @@ describe('MCP server wiring', () => {
   });
 
   it('tools/call runs the CLI and returns its text', async () => {
-    const { deps, runCli } = fakeRunner({ stdout: 'HIMMEL-1 → Done\n' });
-    const r = await call(deps, 'transition', { key: 'HIMMEL-1', status: 'Done' });
+    const { deps, runCli } = fakeRunner({ stdout: 'ACME-1 → Done\n' });
+    const r = await call(deps, 'transition', { key: 'ACME-1', status: 'Done' });
     expect(r.isError).toBeUndefined();
-    expect(r.content[0].text).toBe('HIMMEL-1 → Done');
-    expect(runCli).toHaveBeenCalledWith(['transition', 'HIMMEL-1', 'Done']);
+    expect(r.content[0].text).toBe('ACME-1 → Done');
+    expect(runCli).toHaveBeenCalledWith(['transition', 'ACME-1', 'Done']);
   });
 
   it('tools/call of a failing tool returns isError with the CLI text', async () => {

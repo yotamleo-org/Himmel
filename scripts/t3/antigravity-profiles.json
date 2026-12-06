@@ -1,5 +1,6 @@
 {
   "laneMcpServers": ["t3-code", "graphify"],
+  "deniedRoles": ["signer", "maintainer-hooks", "chief", "chief-relay", "t3-relay", "release-manager", "operator", "user", "console-judge"],
   "profiles": {
     "design": {
       "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
@@ -83,6 +84,15 @@
           "license": "none declared; Remotion itself is under the Remotion License"
         }
       ]
+    },
+    "worker": {
+      "fromProfiles": ["worker-impl"],
+      "skillAllow": [
+        "handover", "pr-check", "stuck-playbook", "qmd",
+        "executing-plans", "test-driven-development", "systematic-debugging",
+        "verification-before-completion", "receiving-code-review", "requesting-code-review"
+      ],
+      "mcpServers": {}
     }
   }
 }

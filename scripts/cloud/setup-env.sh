@@ -52,7 +52,7 @@
 set -uo pipefail
 
 DRY=0
-PLUGINS=""   # comma list; empty = no plugin step
+PLUGINS=""
 LEAN_PLUGINS="himmel-ops,lean-skills"
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -70,8 +70,6 @@ ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 failed=0
 TMO=timeout   # gnu-ok: runs only on the Ubuntu 24.04 cloud VM (GNU coreutils, apt)
 
-# A test on the station never rebuilds the real graph or the real qmd index; only exit 77 refuses. The cloud VM
-# is a VM, so the guard lets it through. A missing or crashing guard lets the setup run, as in the other doors.
 if [ "$DRY" -eq 0 ]; then
   door_rc=0
   PATH="$PATH:/usr/local/bin:/usr/bin:/bin" bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-run-guard" check --tool qmd setup-env "$ROOT/graphify-out" >&2 || door_rc=$?
@@ -81,7 +79,6 @@ fi
 have() { command -v "$1" >/dev/null 2>&1; }
 plan() { echo "step=$1 action=$2${3:+ $3}"; }
 
-# run_step <name> <action> <detail> -- <cmd...>: dry-run prints, otherwise runs.
 run_step() {
   local name="$1" action="$2" detail="$3"; shift 4
   plan "$name" "$action" "$detail"
@@ -89,8 +86,6 @@ run_step() {
   "$@" || { echo "setup-env: step $name FAILED" >&2; failed=$((failed + 1)); }
 }
 
-# soft_step: run_step for an optional step — a failure warns but never fails the
-# run (a non-zero setup script stops the cloud session from starting).
 soft_step() {
   local name="$1" action="$2" detail="$3"; shift 4
   plan "$name" "$action" "$detail"
@@ -98,9 +93,6 @@ soft_step() {
   "$@" || echo "setup-env: step $name FAILED (non-fatal, session still starts)" >&2
 }
 
-# build_step: soft_step for the slow npm builds. Output goes to a
-# log, and a failure prints `step=<name> FAILED <reason>` plus the log tail, so a
-# dead build is never silent in the setup log.
 LOG_D="${TMPDIR:-/tmp}/himmel-setup-logs"
 build_step() {
   local name="$1" action="$2" detail="$3"; shift 4
@@ -115,26 +107,22 @@ build_step() {
   tail -n 20 "$log" >&2
 }
 
-apt_install() { # apt_install <pkg>: plain install first, refresh only on failure
+apt_install() {
   $TMO 120 apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=60 "$1" \
     || { $TMO 120 apt-get update -o Acquire::Retries=3 -o DPkg::Lock::Timeout=60 \
          && $TMO 120 apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=60 "$1"; }
 }
 
-# 1-2. apt packages. `at` ships without a running atd here; the suites only need the binary.
 for pkg in shellcheck at; do
   if have "$pkg"; then plan "$pkg" skip "present"; else run_step "$pkg" install "apt" -- apt_install "$pkg"; fi
 done
 
-# 3. pre-commit (scripts/test-template-nostash-hooks.sh hard-SKIPs without it).
 if have pre-commit; then
   plan pre-commit skip "present"
 else
   run_step pre-commit install "pip" -- $TMO 120 python3 -m pip install --disable-pip-version-check --break-system-packages pre-commit
 fi
 
-# 3a. gitleaks: the pre-push secret scan needs the binary and the image lacks it.
-# Same pin and checksum as the CI secret scan (.github/workflows/ci.yml).
 GL_VER=8.30.1
 GL_SHA=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 gitleaks_install() {
@@ -153,21 +141,13 @@ else
   soft_step gitleaks install "v$GL_VER (release tarball, sha256-pinned)" -- gitleaks_install
 fi
 
-# 3b. git gate hooks: a fresh clone has none, so the pre-commit,
-# commit-msg (ticket ID, attestation trailers) and pre-push gates never fire in
-# the cloud. A bare `pre-commit install` installs only the first type, so all
-# three are named. No --install-hooks: that would clone every hook repo inside
-# the ~5 min cached setup; pre-commit fetches them on first use. Acts on $ROOT,
-# so the session re-runs this script from its own clone (the setup-time clone
-# is throwaway). Non-fatal.
 hooks_path=""
 if have git && [ -e "$ROOT/.git" ]; then hooks_path="$(git -C "$ROOT" config --get core.hooksPath 2>/dev/null || true)"; fi
 if [ ! -e "$ROOT/.git" ]; then
   plan git-hooks skip "not a git work tree"
 elif [ -n "$hooks_path" ]; then
-  # git runs hooks from core.hooksPath, not .git/hooks, and `pre-commit install` refuses while it is set
   plan git-hooks skip "core.hooksPath set ($hooks_path): hooks owned elsewhere, not installing"
-elif [ -x "$ROOT/.git/hooks/pre-commit" ] && [ -x "$ROOT/.git/hooks/commit-msg" ] && [ -x "$ROOT/.git/hooks/pre-push" ]; then  # -x: git ignores a non-executable hook
+elif [ -x "$ROOT/.git/hooks/pre-commit" ] && [ -x "$ROOT/.git/hooks/commit-msg" ] && [ -x "$ROOT/.git/hooks/pre-push" ]; then
   plan git-hooks skip "installed"
 elif have pre-commit || [ "$DRY" -eq 1 ]; then
   # shellcheck disable=SC2016  # $1 is the sh -c positional arg
@@ -176,7 +156,6 @@ else
   plan git-hooks skip "pre-commit absent"
 fi
 
-# 4. plugin cloud profile: install exactly $PLUGINS. Non-fatal.
 if [ -n "$PLUGINS" ]; then
   if have claude || [ "$DRY" -eq 1 ]; then
     soft_step plugins-marketplace add "$ROOT/marketplace" -- $TMO 120 claude plugin marketplace add "$ROOT/marketplace"
@@ -196,10 +175,6 @@ if [ -n "$PLUGINS" ]; then
   fi
 fi
 
-# 5-6. The slow npm builds run LAST and soft: a cloud setup died
-# silently inside the jira build and took the plugins with it. A failure prints
-# its reason and log tail and never stops the session.
-# 5. Jira CLI dist: deps + tsc, offline-capable after install, no secret.
 JIRA_DIR="$ROOT/scripts/jira"
 if [ -f "$JIRA_DIR/dist/index.js" ]; then
   plan jira-dist skip "built"
@@ -208,7 +183,6 @@ else
   build_step jira-dist build "npm ci + tsc" -- sh -c 'cd "$1" && "$2" 150 npm ci --no-audit --no-fund && "$2" 60 npm run build' sh "$JIRA_DIR" "$TMO"
 fi
 
-# 6. obsidian-triage tool deps (js-yaml + playwright) the marketplace suites import.
 OT="$ROOT/marketplace/plugins/obsidian-triage/tools"
 if [ -d "$OT/node_modules" ]; then
   plan obsidian-deps skip "present"
@@ -218,19 +192,11 @@ else
   plan obsidian-deps skip "no ensure-deps.sh in this tree"
 fi
 
-# 7-8. graphify, AST-only. Pinned to the version
-# scripts/lib/graphify-bin.sh carries, with no backend extra: `graphify update`
-# parses code locally and calls no model, so no repo content leaves the VM. The
-# graph lands in $ROOT/graphify-out (the setup clone, frozen with the cache); a
-# session queries it with --graph or rebuilds its own clone the same way.
 GV=""; GREF=""
 while IFS= read -r line; do
   if [ -z "$GV" ] && [[ "$line" =~ GRAPHIFY_VERSION:-([0-9][0-9A-Za-z.+-]*)\} ]]; then GV="${BASH_REMATCH[1]}"; fi
   if [ -z "$GREF" ] && [[ "$line" =~ GRAPHIFY_FORK_REF:-([0-9a-f]{40})\} ]]; then GREF="${BASH_REMATCH[1]}"; fi
 done < "$ROOT/scripts/lib/graphify-bin.sh" 2>/dev/null
-# A cached image can ship graphify at another version than the pin (0.9.77 against
-# 0.9.80): a parsed version that differs from the pin is reinstalled;
-# one that cannot be parsed counts as present.
 GCUR=""
 if have graphify; then
   GCUR="$("$TMO" 20 graphify --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+(\.[0-9]+)+(\+himmel\.[0-9]+)?' | head -n 1)"
@@ -252,13 +218,6 @@ else
   plan graphify-graph skip "graphify absent"
 fi
 
-# 9-10. qmd over THIS repo only: the pinned fork via
-# scripts/lib/qmd-bin.sh (bun is preinstalled), then one collection, `himmel`,
-# on $ROOT. Never a vault: luna and handover state stay on the station. BM25
-# only: no `qmd pull` (~2 GB of models) and no embed, which do not fit the
-# ~5 min cached setup, so `qmd search -c himmel` works and vector search does not.
-# Use the shared resolver: bun's installed JS may exist without a global shim
-# on PATH. The same bounded route is used by the session probe.
 cloud_qmd() { QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-180}" "$BASH" "$ROOT/scripts/lib/qmd-bounded.sh" "$@"; }
 qmd_index() {
   if [[ $'\n'"$qmd_cols" == *$'\n'"himmel "* ]]; then
@@ -279,7 +238,6 @@ else
 fi
 qmd_cols="$(QMD_TIMEOUT_SECS=30 cloud_qmd collection list 2>/dev/null)"
 if [[ $'\n'"$qmd_cols" == *$'\n'"himmel "* ]]; then
-  # rebuilt, not skipped: the cached collection may index an older clone or path
   build_step qmd-index refresh "$ROOT --name himmel (BM25 only, no embed)" -- qmd_index
 else
   build_step qmd-index add "$ROOT --name himmel (BM25 only, no embed)" -- qmd_index
@@ -287,8 +245,5 @@ fi
 
 if [ "$failed" -ne 0 ]; then echo "setup-env: $failed step(s) failed" >&2; exit 1; fi
 
-# 11. Stamp the hash of this script, only after every step passed, so a
-# session's `check-env.sh` can tell a stale cached snapshot from the repo's
-# current script and an unfinished setup leaves no stamp.
 soft_step env-stamp record "scripts/cloud/check-env.sh --stamp" -- bash "$ROOT/scripts/cloud/check-env.sh" --stamp
 echo "setup-env: done (dry-run=$DRY)" >&2

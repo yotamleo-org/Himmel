@@ -1,4 +1,4 @@
-# HIMMEL-4758 (HIMMEL-4748 spec section 1): project-mode resolver answers, one
+# Project-mode resolver answers, one
 # case per line, read by BOTH resolvers so they cannot drift apart:
 # scripts/lib/test-project-mode.sh (project-mode.sh) and
 # scripts/lib/project-mode.test.mjs (project-mode.mjs). Both ALSO walk every

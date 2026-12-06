@@ -216,26 +216,7 @@ gathering, per the rule below.>
 >            --head <worktree>/scripts/hooks/<hook>.sh \
 >            --corpus corpus.jsonl --repo <repo>
 >
->    `gen` emits hook-input fixtures as JSONL and NEVER executes them; `diff`
->    pipes each row to a hook copy on stdin only (no exec mode), in a scratch
->    HOME/HANDOVER_DIR with a throwaway git repo on `main` standing in for the
->    primary (rows name it as `@PRIMARY@`). A row may carry any `tool_name`
->    with its own `tool_input` object, so a Write/Edit/NotebookEdit guard is
->    testable: copy the suite's existing row as a JSONL line, never author one.
->    A row may also set `"cwd": "worktree"` (a scratch worktree on a feature
->    branch, named `@WORKTREE@`) and carry `permission_mode` / `session_id`.
->    `diff` reads each side's verdict from the exit code AND the JSON on stdout
->    (deny / ask / pass / approve), so a lost JSON-only deny, a deny downgraded
->    to ask, and an approver hook newly approving a row all count as a
->    regression. It also counts OVER-DENY rows (allow-expected benign twins a
->    side denied; reported, never an exit code). It exits **0** when clean,
->    **1** on a regression, **2** on a setup error or empty corpus, **3** when
->    inconclusive (an odd return code, a timeout kill, or deny seeds with no
->    base-deny control), and **4** when VACUOUS (deny-expected rows and
->    neither side denied any, so the hook fails open, usually a missing data
->    dependency; a `VACUOUS:` line prints) — so a non-1 exit is NOT
->    automatically clean. Each side is materialised as a tree (`scripts/` data
->    files such as `chokepoints.json` included).
+>    `gen` and `diff` state their fixture rows, isolation, verdict reading and exit codes in their headers. A non-1 exit is NOT automatically clean: 3 is inconclusive and 4 is VACUOUS (a `VACUOUS:` line prints). A Write/Edit/NotebookEdit guard is testable: copy the suite's existing row as a JSONL line, never author one.
 > 2. **Route 2 — a class route 1 cannot reach (the operator writes it).** Put
 >    each such class in your verdict under `## Route-2 classes`, one line each,
 >    in exactly this shape:
@@ -312,8 +293,9 @@ gathering, per the rule below.>
 > the cited ticket's body and the diff, and answer: is every ask of the cited
 > ticket(s) done in the diff or deferred to an open ticket? A `done` line the
 > diff does not support, an ask with no line, or a `deferred` line whose key is
-> missing or already Done is a NO-GO line in your verdict. The chief puts the
-> ticket body and the PR body in `## Evidence`.
+> missing or already Done is a NO-GO line in your verdict. Also read the PR body's
+> `## User summary`. When a user could not understand it without the ticket, add a
+> NO-GO line. The chief puts the ticket body and the PR body in `## Evidence`.
 
 > **Docs review (PR-review judges, docs PRs).** When the PR changes a docs
 > page, run the `docs-reviewer` skill at the `JUDGE-REQUEST` head (the head

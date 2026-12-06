@@ -17,7 +17,7 @@ FAIL=0
 _pass() { printf 'PASS  %s\n' "$1"; PASS=$(( PASS + 1 )); }
 _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 
-T="${TMPDIR:-/tmp}"; T="${T%/}/test-dpi-$$"   # no '//' (macOS TMPDIR ends in /): the stub logs a normalised $PWD
+T="${TMPDIR:-${HOME:-.}/himmel_tmp}"; mkdir -p "$T"; T="${T%/}/test-dpi-$$"
 mkdir -p "$T/wt-a" "$T/wt-b"
 # shellcheck disable=SC2064
 trap "rm -rf '$T'" EXIT
@@ -319,7 +319,6 @@ HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone --apply 
 NAME="--prune-gone --apply removes the gone backslash path, keeps the live one and exits 0"
 if [ "$rc8" -eq 0 ] && [ "$(jq -r '[.plugins["bs@himmel"][].projectPath] | join(",")' "$T/ip8.json")" = "$T/bs\\live" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip8.json")]"; fi
 
-# A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
 case "$1 $2" in

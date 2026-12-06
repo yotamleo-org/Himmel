@@ -174,9 +174,9 @@ render time.
 - **Small context by construction.** A local CLI instead of an always-loaded
   MCP server, an output-summarizing proxy for noisy commands, and a hard byte
   budget on the always-on instruction file, because every call pays for an
-  instruction file that grows without limit. The budget is the `MAX_BYTES`
-  default in `scripts/ci/check-claude-md-budget.sh`, which a pre-commit gate
-  runs.
+  instruction file that grows without limit. The budget is the
+  `claude-md.himmel-bytes` row of `limits/soft.tsv`, which
+  `scripts/ci/check-claude-md-budget.sh` and a pre-commit gate read.
 - **Linux and macOS.** Linux is checked on every PR and macOS on a scheduled
   run, with each change attesting the platform it was tested on. Windows is
   not supported; the README's

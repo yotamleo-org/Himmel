@@ -6,8 +6,6 @@ export function appendRecord(ledgerPath, obj) {
 }
 
 export function readRecords(ledgerPath) {
-  // Read directly and treat a missing file as empty — no existsSync precheck
-  // (that was a TOCTOU race: the file could vanish between the stat and the read).
   let raw;
   try {
     raw = readFileSync(ledgerPath, 'utf8');

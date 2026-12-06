@@ -22,13 +22,11 @@ TEMPLATE="$DOCS/handover/worker-brief-template.md"
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-# joined <file> <ERE> — lines joined so a wrapped sentence is one sentence
 has() {
     [ -r "$1" ] || return 1
     tr '\n' ' ' < "$1" | LC_ALL=C grep -qiE "$2"
 }
 
-# 1. default-if-no-ruling grammar
 if has "$PREFACE" 'default-if-no-ruling \(<N> min\)'; then
     pass "preface names the default-if-no-ruling grammar"
 else
@@ -50,9 +48,6 @@ if has "$TEMPLATE" 'default-if-no-ruling \(<N> min\)' && has "$TEMPLATE" 'NARROW
 else
     fail "brief template offers the narrowing-only default line"
 fi
-# control: the template must not offer an expanding default. The matcher gets a
-# positive control (a planted expanding default must match) and the template
-# must be readable, so a grep error or missing file cannot read as "no match".
 EXPAND_RE='default-if-no-ruling[^.]*(expand|widen|grant)[^.]*(allowed|permitted|ok)'
 planted="$(mktemp)" || exit 1
 trap 'rm -f "$planted"' EXIT
@@ -67,7 +62,6 @@ else
     pass "brief template offers no expanding default"
 fi
 
-# 2. same-head fixup push
 if has "$CLAUDEX" 'ONE push attempt per head'; then
     pass "claudex preface scopes the one-push rule per head"
 else
@@ -89,7 +83,6 @@ else
     fail "claudex preface still forbids retrying a refused push"
 fi
 
-# 3. a pending CI is not an external blocker (claudex lane)
 if has "$CLAUDEX" 'pending or queued CI is never an external blocker'; then
     pass "claudex preface: a pending CI is never an external blocker"
 else

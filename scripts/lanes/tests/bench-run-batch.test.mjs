@@ -24,8 +24,6 @@ function makeTask(tasksDir, id, promptText) {
   writeFileSync(join(dir, 'prompt.md'), promptText);
 }
 
-// A codex-bank cache fixture as the probe would write it;
-// bank-status reads only this file for the codex bank.
 function codexBankCacheFile(bankDir, usedPct) {
   const path = join(bankDir, `codex-bank-${usedPct}.json`);
   writeFileSync(path, JSON.stringify({
@@ -73,7 +71,6 @@ test('dispatch-luna: a run-id that fails --retry-cap times lands error-harness-f
   const stateDir = makeTmpDir('bench-run-batch-retry-state-');
   const configDir = makeTmpDir('bench-run-batch-retry-config-');
   writeFileSync(join(configDir, 'TA-luna-1'), 'always-fail');
-  // TB-luna-1 has no config file -> the fake launcher always succeeds for it.
 
   const env = baseEnv({
     BENCH_SCRATCH_ROOT: scratchRoot,
@@ -92,9 +89,8 @@ test('dispatch-luna: a run-id that fails --retry-cap times lands error-harness-f
 
   const okManifest = JSON.parse(readFileSync(join(runsDir, 'TB-luna-1.json'), 'utf8'));
   assert.equal(okManifest.exit_code, 0);
-  assert.equal(okManifest.verdict, null); // verify.sh scoring is a later phase (P5.5), not dispatch time
+  assert.equal(okManifest.verdict, null);
 
-  // The retry cap was honored: exactly 2 attempts were made for TA, not more.
   const attempts = readFileSync(join(stateDir, 'TA-luna-1.attempts'), 'utf8').trim();
   assert.equal(attempts, '2');
 });
@@ -113,15 +109,12 @@ test('dispatch-luna: resumes by run-id — an already-complete manifest is never
     FAKE_LAUNCHER_CONFIG_DIR: configDir,
   });
 
-  // First pass: dispatches and completes TR-luna-1.
   execFileSync(BASH_BIN, [
     RUN_BATCH, 'dispatch-luna', '--tasks-dir', tasksDir, '--runs-dir', runsDir,
     '--reps', '1', '--cells', 'luna', '--retry-cap', '2',
   ], { encoding: 'utf8', env });
   assert.equal(readFileSync(join(stateDir, 'TR-luna-1.attempts'), 'utf8').trim(), '1');
 
-  // Second pass over the SAME runs-dir must skip the already-complete run-id
-  // entirely — the attempt counter must not move.
   execFileSync(BASH_BIN, [
     RUN_BATCH, 'dispatch-luna', '--tasks-dir', tasksDir, '--runs-dir', runsDir,
     '--reps', '1', '--cells', 'luna', '--retry-cap', '2',
@@ -136,15 +129,13 @@ test('dispatch-luna: the bank check runs before the first paid attempt', () => {
   const scratchRoot = makeTmpDir('bench-run-batch-bank-scratch-');
   const stateDir = makeTmpDir('bench-run-batch-bank-state-');
   const configDir = makeTmpDir('bench-run-batch-bank-config-');
-  // makeTmpDir is used here too, not a bare join(): writeFileSync into a directory that was
-  // never created is an ENOENT, not a fixture.
-  const bankCache = codexBankCacheFile(makeTmpDir('bench-bank-breach-'), 95); // codex weekly 95% >= 80% refuse threshold
+  const bankCache = codexBankCacheFile(makeTmpDir('bench-bank-breach-'), 95);
 
   const env = baseEnv({
     BENCH_SCRATCH_ROOT: scratchRoot,
     FAKE_LAUNCHER_STATE_DIR: stateDir,
     FAKE_LAUNCHER_CONFIG_DIR: configDir,
-    CODEX_USAGE_CACHE: bankCache, // usage-status.ts test hook (bank-status.test.mjs uses the same one)
+    CODEX_USAGE_CACHE: bankCache,
   });
 
   assert.throws(() => execFileSync(BASH_BIN, [
@@ -157,13 +148,6 @@ test('dispatch-luna: the bank check runs before the first paid attempt', () => {
 });
 
 test('dispatch-luna: a mid-batch bank breach aborts, and a healthy re-run completes the rest without re-dispatching completed runs', () => {
-  // Restores the abort-then-resume coverage the pre-"fail closed" bank
-  // breach test carried (dropped when that test was replaced): an aborted
-  // batch leaves completed runs intact, and re-running with a healthy bank
-  // completes the REMAINING runs without re-dispatching the already-
-  // completed ones. The old single-invocation shape (bank breached from the
-  // start, --bank-check-every 3) is unreachable now the check fires before
-  // the FIRST paid attempt, so the breach is staged between invocations.
   const tasksDir = makeTmpDir('bench-run-batch-abort-tasks-');
   makeTask(tasksDir, 'R1', 'do R1\n');
   makeTask(tasksDir, 'R2', 'do R2\n');
@@ -187,20 +171,16 @@ test('dispatch-luna: a mid-batch bank breach aborts, and a healthy re-run comple
     ...(tasks ? ['--tasks', tasks] : []),
   ], { encoding: 'utf8', env: { ...env, CODEX_USAGE_CACHE: bankCache } });
 
-  // Pass 1 (healthy bank): complete R1 only.
   dispatch(healthyCache, 'R1');
   assert.equal(readFileSync(join(stateDir, 'R1-luna-1.attempts'), 'utf8').trim(), '1');
 
-  // Pass 2 (breached bank): R1 must be skipped untouched; the batch aborts
-  // before R2's first paid attempt, leaving R1 intact and resumable.
   assert.throws(() => dispatch(breachedCache, null));
   assert.equal(readFileSync(join(stateDir, 'R1-luna-1.attempts'), 'utf8').trim(), '1');
   assert.ok(!existsSync(join(stateDir, 'R2-luna-1.attempts')), 'the abort must fire before R2 is dispatched');
   assert.ok(!existsSync(join(runsDir, 'R2-luna-1.json')), 'no manifest for a run that never dispatched');
   const r1 = JSON.parse(readFileSync(join(runsDir, 'R1-luna-1.json'), 'utf8'));
-  assert.equal(r1.exit_code, 0); // the completed run survived the abort
+  assert.equal(r1.exit_code, 0);
 
-  // Pass 3 (healthy again): completes R2 WITHOUT re-dispatching R1.
   dispatch(healthyCache, null);
   assert.equal(readFileSync(join(stateDir, 'R1-luna-1.attempts'), 'utf8').trim(), '1');
   assert.equal(readFileSync(join(stateDir, 'R2-luna-1.attempts'), 'utf8').trim(), '1');
@@ -212,15 +192,6 @@ test('ingest-haiku writes a manifest for a manually-executed haiku run', () => {
   makeTask(tasksDir, 'TH', 'haiku task\n');
   const runsDir = makeTmpDir('bench-run-batch-ingest-runs-');
 
-  // Deliberately NOT a POSIX-absolute-looking value (no leading '/'): Git
-  // Bash auto-rewrites an argv value shaped like /tmp/x into a Windows path
-  // before run-batch.sh ever sees it (the same argv-mangling
-  // scripts/lib/proc-tree.sh works around for `tasklist`/`taskkill` via
-  // MSYS_NO_PATHCONV — not usable HERE because it would equally suppress the
-  // conversion run-batch.sh's OWN script-path argument needs). What's under
-  // test is only that the supplied value round-trips verbatim into the
-  // manifest, so a non-path-shaped placeholder sidesteps the mangling
-  // entirely rather than fighting it.
   execFileSync(BASH_BIN, [
     RUN_BATCH, 'ingest-haiku', '--tasks-dir', tasksDir, '--runs-dir', runsDir,
     '--run-id', 'TH-haiku-1', '--task', 'TH', '--rep', '1',
@@ -244,5 +215,5 @@ test('emit-manual-queue lists pending haiku run-ids with their literal prompt te
   ], { encoding: 'utf8' });
   assert.match(out, /TQ-haiku-1/);
   assert.match(out, /THE LITERAL PROMPT TEXT/);
-  assert.doesNotMatch(out, /TQ-luna-1/); // only the haiku cell — luna is scriptable, not queued
+  assert.doesNotMatch(out, /TQ-luna-1/);
 });

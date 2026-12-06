@@ -117,10 +117,6 @@
 # reads are --local, so a value in ~/.gitconfig is no more this repo's state
 # here than it is above (case 14 / case 24).
 cr_app_state() {
-    # Precedence is cr_app_configured's, unchanged and deliberately so: the
-    # explicit opt-out is read BEFORE the marker, so it names the state even
-    # over a broken marker. An operator who set CR_PROFILE=none is not waiting
-    # to hear about a typo in a marker their own setting already overrides.
     [ "${CR_PROFILE:-}" = "none" ] && { printf 'disabled\n'; return 0; }
 
     case "${CR_APP:-}" in
@@ -129,16 +125,6 @@ cr_app_state() {
     esac
 
     local dir="${1:-$PWD}" val common cfg
-    # resolve the PRIMARY scope explicitly rather than trusting
-    # plain `--local` to keep merging it. `git rev-parse --git-common-dir`
-    # names the one config file every linked worktree of a repo shares (the
-    # primary's `.git/config`, even under `extensions.worktreeConfig`, which
-    # only changes where NEW per-worktree writes land — reads still merge the
-    # shared file). It prints a path relative to `$dir` from the primary/a
-    # plain clone (".git") and an absolute one from a linked worktree; both
-    # shapes are handled below. A read that can't resolve a common dir at all
-    # (not a repo) falls back to the plain `--local` read, which already fails
-    # the same way case 12/25 pin.
     common=$(cd "$dir" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null) || common=""
     if [ -n "$common" ]; then
         case "$common" in
@@ -157,13 +143,6 @@ cr_app_state() {
         false) printf 'disabled\n'; return 0 ;;
     esac
 
-    # --bool yielded nothing: the key is either unset or unparseable. Only this
-    # second, non---bool read tells them apart. stdout is discarded — its
-    # SUCCESS is the whole signal — and stderr with it, so a caller capturing
-    # our stdout never also catches git's "bad boolean config value" complaint.
-    # Same common-dir-first resolution as the --bool read above, for the same
-    # reason (a broken marker set on the primary must read as `broken` from a
-    # linked worktree too, not silently fall through to `not-configured`).
     if [ -n "$common" ] && ( git config --file "$cfg" --get himmel.coderabbit ) >/dev/null 2>&1; then
         printf 'broken\n'
     elif ( cd "$dir" 2>/dev/null && git config --local --get himmel.coderabbit ) >/dev/null 2>&1; then
@@ -174,13 +153,6 @@ cr_app_state() {
     return 0
 }
 
-# cr_app_configured is now the yes/no VIEW of cr_app_state — one probe, one
-# place the git config is read, exactly as this file's header argues. Its
-# contract is unchanged and pinned by cases 1-15 + the case-26 negative
-# controls: rc 0 only for `armed`, rc 1 for every other state, silent on both.
-# (The old `|| val=""` note about set -e no longer applies here — there is no
-# assignment left to propagate a nonzero status — but it still guards the read
-# inside cr_app_state above, for the same reason it always did.)
 cr_app_configured() {
     [ "$(cr_app_state "${1:-$PWD}")" = "armed" ]
 }

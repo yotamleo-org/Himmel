@@ -39,7 +39,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# mk_sandbox -- sets global w: a sandbox with a slow holder suite and a quick one.
 mk_sandbox() {
   w=$(mktemp -d "${TMPDIR:-/tmp}/lock-orphan.XXXXXX") || exit 1
   sandboxes+=("$w")
@@ -49,8 +48,6 @@ mk_sandbox() {
   chmod +x "$w/slow/test-slow.sh" "$w/fast/test-fast.sh"
 }
 
-# run_runner <w> <suite-dir> [ENV=val...] -- the runner under the sandbox's own
-# lock path; output to $w/<basename suite-dir>.out.
 run_runner() {
   local w="$1" sd="$2"
   shift 2
@@ -58,7 +55,6 @@ run_runner() {
     HIMMEL_SUITE_SEMAPHORE_DIR="$w/tmp/sem" "$@" bash "$RUNNER" "$w/$sd"
 }
 
-# wait_lock <w> -- wait (<=10s) for the lock owner file to exist.
 wait_lock() {
   local n=0
   while [ ! -f "$1/tmp/suite.lock/owner" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
@@ -69,7 +65,6 @@ owner_pid() { sed -n 's/^pid=//p' "$1/tmp/suite.lock/owner"; }
 
 echo "== Case 1: an orphaned owner (parent dead) is reaped and the lock taken =="
 mk_sandbox
-# The `bash -c` shell is the owner's PARENT; it exits once the runner has branded the lock (so the recorded ppid is that shell), orphaning the runner.
 bash -c '"$@" > "$0/holder.out" 2>&1 & n=0; while [ ! -f "$0/tmp/suite.lock/owner" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done' "$w" \
   env HOME="$w/home" TMPDIR="$w/tmp" SUITE_LOCK_DIR="$w/tmp/suite.lock" \
   HIMMEL_SUITE_SEMAPHORE_DIR="$w/tmp/sem" bash "$RUNNER" "$w/slow"
@@ -80,14 +75,12 @@ elif ! wait_lock "$w"; then
 else
   hp=$(owner_pid "$w")
   bgpids+=("$hp")
-  # The suite must be running before the reap, or there is no child to assert on.
   n=0; while [ ! -s "$w/suite.pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
   start=$(date +%s)
   run_runner "$w" fast SUITE_LOCK_WAIT=25 SUITE_LOCK_WAIT_INTERVAL=1 > "$w/waiter.out" 2>&1
   wrc=$?
   el=$(( $(date +%s) - start ))
   sp=$(cat "$w/suite.pid" 2>/dev/null)
-  # The owner's child suite must be gone too, or the waiter would run beside it.
   if [ "$wrc" -eq 0 ] && ! kill -0 "$hp" 2>/dev/null && [ -n "$sp" ] && ! kill -0 "$sp" 2>/dev/null && grep -q "ORPHAN-REAP" "$w/waiter.out"; then
     pass "waiter took the lock in ${el}s; orphan pid $hp and its suite $sp gone"
   else
@@ -126,8 +119,6 @@ echo "== Case 4: a recycled pid is never signalled =="
 mk_sandbox
 sleep 40 & sp=$!
 bgpids+=("$sp")
-# Orphan-shaped lock (recorded parent dead, current parent differs) pointing at
-# an UNRELATED live process. Variant a: identity recorded but mismatching.
 mkdir -p "$w/tmp/suite.lock"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=x\nidentity=posix:not-this-process\nppid=999998\n' \
   "$sp" "${HOSTNAME:-$(hostname)}" "$(date +%s)" > "$w/tmp/suite.lock/owner"
@@ -138,7 +129,6 @@ if kill -0 "$sp" 2>/dev/null && ! grep -q "ORPHAN-REAP" "$w/waiter.out"; then
 else
   fail "unrelated pid signalled or flagged (rc=$wrc)"; cat "$w/waiter.out"
 fi
-# Variant b: no recorded identity -> nothing proves it is the owner -> wait.
 rm -rf "$w/tmp/suite.lock"
 mkdir -p "$w/tmp/suite.lock"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=x\nidentity=\nppid=999998\n' \

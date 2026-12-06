@@ -74,9 +74,6 @@ describe('MAPPINGS table', () => {
   });
 
   test('required fixtures are present, readable, and valid JSON', () => {
-    // Explicit required set (not derived from the directory listing itself —
-    // deriving the set from the same listing used to check it is a tautology
-    // that can never fail). This is the current __fixtures__/ inventory.
     const REQUIRED_FIXTURES = [
       'daily-heart-rate-variability', 'daily-oxygen-saturation', 'daily-resting-heart-rate',
       'exercise', 'heart-rate', 'heart-rate-variability', 'height', 'oxygen-saturation',

@@ -27,14 +27,13 @@ bash_json()  { jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}';
 file_json()  { jq -nc --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:{file_path:$p,content:"x"}}'; }
 cwd_json()   { jq -nc --arg c "$1" --arg d "$2" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}'; }
 
-# run <json> [ENV=val ...] -> sets RC and OUT
 run() {
     local json="$1"; shift
     OUT="$(printf '%s' "$json" | env -u BUS_STORE_GUARD_OK "$@" bash "$HOOK" 2>/dev/null)"
     RC=$?
 }
 
-deny()  { # deny <label> <json> [ENV=val ...]
+deny()  {
     local label="$1" json="$2"; shift 2
     run "$json" "$@"
     local reason
@@ -44,7 +43,7 @@ deny()  { # deny <label> <json> [ENV=val ...]
         *) bad "$label - expected deny (rc=$RC) got: $OUT" ;;
     esac
 }
-allow() { # allow <label> <json> [ENV=val ...]  — allow must be rc 0 AND silent
+allow() {
     local label="$1" json="$2"; shift 2
     run "$json" "$@"
     if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "$label"; else
@@ -98,13 +97,10 @@ deny "7888 Darwin: a symlink alias to Himmel/BUS with no bus in its name" "$(fil
 case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || allow "7888 control (case-sensitive host): the same alias without the seam" "$(file_json Write "$SCR/AlBus/peers/x.json")" ;; esac
 deny "7888 lexical form resolved: alias/L2/../peers (L2 inside the store points elsewhere)" "$(file_json Write "$SCR/alias/L2/../peers/x.json")"
 allow "7888 control: alias/L2/../../notes.txt" "$(file_json Write "$SCR/alias/L2/../../notes.txt")"
-# BSD/macOS readlink has no -m. The shim refuses it and runs the real
-# readlink otherwise; the alias must still resolve (the guard never skips it).
 mkdir -p "$SCR/bsd-bin" && printf '#!/bin/sh\ncase "$1" in -m) echo "readlink: illegal option -- m" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$(command -v readlink)" > "$SCR/bsd-bin/readlink" && chmod +x "$SCR/bsd-bin/readlink" || exit 1
 deny "7120 no readlink -m: Write through a symlink alias" "$(file_json Write "$SCR/alias/peers/x.json")" PATH="$SCR/bsd-bin:$PATH"
 deny "7120 no readlink -m: Edit through a .. segment to the alias" "$(file_json Edit "$SCR/state/../alias/peers/x.json")" PATH="$SCR/bsd-bin:$PATH"
 allow "7120 no readlink -m: Write to a real non-bus path" "$(file_json Write "$SCR/other.txt")" PATH="$SCR/bsd-bin:$PATH"
-# A path or cwd the resolver cannot resolve (a symlink loop, an empty path) denies; it never reads as "resolves nowhere".
 { mkdir -p "$SCR/loop" && ln -s l2 "$SCR/loop/l1" && ln -s l1 "$SCR/loop/l2"; } || { echo "FAIL: cannot build the symlink-loop fixtures" >&2; exit 1; }
 deny "7120 symlink loop in a Write path (fail-closed)" "$(file_json Write "$SCR/loop/l1/x")" PATH="$SCR/bsd-bin:$PATH"
 deny "7120 symlink loop in the Bash cwd (fail-closed)" "$(cwd_json 'cat bus/x' "$SCR/loop/l1")" PATH="$SCR/bsd-bin:$PATH"
@@ -275,7 +271,7 @@ deny  "a path-qualified cat may run its heredoc (text reader)" "$(bash_json $'./
 deny  "a path-qualified bus status runs a file the same call wrote (text reader)" \
     "$(bash_json $'tee ./bus <<\'EOF\'\nbus register x\nEOF\n./bus status')"
 
-echo "== HIMMEL-8776: a glob under a himmel/ dir that cannot hold the bus store passes =="
+echo "== a glob under a himmel/ dir that cannot hold the bus store passes =="
 mkdir -p "$SCR/repos/himmel/pkg/node_modules/playwright-core" "$SCR/alt/himmel/bus/peers" "$SCR/home/.himmel/x" \
     "$SCR/home/.local/state/himmel/bus" "$SCR/home/code/himmel/pkg" "$SCR/repos2" \
     || { echo "FAIL: cannot build the glob fixtures" >&2; exit 1; }
@@ -304,7 +300,6 @@ mkdir -p "$SCR/hm/himmel/pkg" "$SCR/co3/himmel" "$SCR/dollar/\$x/himmel/pkg" \
     || { echo "FAIL: cannot build the NO-GO fixtures" >&2; exit 1; }
 ln -s "$SCR/nowhere-bus" "$SCR/co3/himmel/bus" || { echo "FAIL: cannot build the dangling bus link" >&2; exit 1; }
 deny  "8776 a .. after the glob climbs out of the checkout" "$(bash_json "ls $SCR/repos/himmel/pk?/../../../alt/hi?mel/bus/peers")"
-# bash 3.2 brace-expands inside a nested "$( "…" )", so the command is built first.
 brace_cmd="ls $SCR/repos/himmel/{pkg,x}/node_modules"
 deny  "8776 a brace component can carry a slash or .." "$(bash_json "$brace_cmd")"
 deny  "8776 a variable component can carry a slash or .." "$(bash_json "ls $SCR/repos/himmel/\$x/pkg")"
@@ -320,7 +315,7 @@ deny  "8776 gate: a .. in the prefix denies even when it resolves to a checkout"
 deny  "8776 gate: a \$ in the prefix denies even when a dir of that name is a checkout" "$(bash_json "ls $SCR/dollar/\$x/himmel/*")"
 deny  "8776 gate: a bus link that dangles still denies" "$(bash_json "ls $SCR/co3/himmel/*")"
 
-echo "== HIMMEL-9628: words in data pass, a bus CLI run still denies =="
+echo "== words in data pass, a bus CLI run still denies =="
 allow "9628 grep -l with a pattern naming bus register" "$(bash_json 'grep -l "bus register failed" /tmp/x/*.launch.out')"
 allow "9628 rg with a pattern naming bus rebind" "$(bash_json "rg 'bus rebind' scripts")"
 allow "9628 sed -i on a comment line naming bus register" "$(bash_json "sed -i 's/# bus register is the launcher/# the launcher registers/' /tmp/f.sh")" # gnu-ok: the sed command is payload text the guard reads, never run
@@ -348,7 +343,7 @@ deny  "9628 control: a heredoc body written by cat that a data command is then p
     "$(bash_json $'cat > /tmp/x.sh <<\'EOF\'\nbus register x\nEOF\nsed -n 1p /tmp/x.sh')"
 deny  "9628 control: an echoed bus register piped to python" "$(bash_json 'echo "bus register x" | python3 -')"
 
-echo "== HIMMEL-9915: the mandated search routes are data, a pager or wrapped run still denies =="
+echo "== the mandated search routes are data, a pager or wrapped run still denies =="
 WT="$(cd "$HOOKS/../.." && pwd)"
 allow "9915 git grep for bus register piped to head" \
     "$(cwd_json "git grep -n -E 'bus register|exit 18' -- scripts/handover/chief-kit/headed-arm-worker.sh | head" "$WT")"
@@ -375,22 +370,20 @@ deny  "9915 control: rtk proxy of git grep -O with a quoted variable pager" \
     "$(cwd_json "rtk proxy git grep -O\"\$v\" -e 'bus register x' f" "$WT")"
 
 echo "== model failures: the text reader decides =="
-# A heredoc body naming bus register is allowed by the model and denied by the
-# text reader, so a deny here proves the call fell back.
 HDOC=$'cat > /tmp/notes.md <<\'EOF\'\nbus register x\nEOF'
 STUBS="$(mktemp -d "${TMPDIR:-/tmp}/busstore-stubs.XXXXXX")" || exit 1
 REAL_JQ="$(command -v jq)"
-stub_path() { # stub_path <name> -> a dir of real cat/tr/readlink, plus jq and shfmt per <name>
+stub_path() {
     local d="$STUBS/$1" t
     mkdir -p "$d"
     for t in cat tr readlink; do ln -s "$(command -v "$t")" "$d/$t"; done
     printf '%s\n' "$d"
 }
-stub_run() { # stub_run <dir> <json>
+stub_run() {
     OUT="$(printf '%s' "$2" | env -i PATH="$1" "$BASH" "$HOOK" 2>/dev/null)"
     RC=$?
 }
-verb_denied() { # true only for rc 2 with the identity-verb reason
+verb_denied() {
     [ "$RC" = 2 ] || return 1
     case "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)" in
         "bus store-deny: bus register|bind|rebind is the launcher's, not a session's."*) return 0 ;;
@@ -426,7 +419,6 @@ if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "no shfmt, bus status -> allow, silen
 rm -rf "$NOSHFMT"
 
 echo "== a command model that runs past its bound denies =="
-# a stub timeout stands in for the slow model
 mkdir -p "$SCR/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$SCR/slow-model/timeout" && chmod +x "$SCR/slow-model/timeout"
 run "$(bash_json 'bus send chief /tmp/register.txt')" XDG_STATE_HOME="$SCR/state" PATH="$SCR/slow-model:$PATH"
 if [ "$RC" = 2 ] && [[ $OUT == *"timed out"* ]]; then ok "a timed-out command model denies a command that names bus and a verb"; else bad "timed-out model: rc=$RC out=$OUT"; fi

@@ -74,7 +74,7 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
    6 h with no reply.
 
 No CI check requires a reviewer eval sweep: the critic-eval merge gate was
-removed (decisions 1251 and 1252, `scripts/eval/review-panel/README.md`). A
+removed (decisions 1251 and 1252). A
 paid sweep runs only on an operator decision, and its go code authorises the
 flag for that one launch.
 

@@ -2,8 +2,9 @@
 
 > The method every himmel community-tool eval runs through (token
 > optimizers, memory layers, PreToolUse hooks, MCP servers, skills).
-> Part of the tool-adoption framework: this rubric decides; the registry
-> (`registry.md`) records the decision so it
+> Part of the tool-adoption framework: this rubric decides; the tool-adoption
+> registry, kept in the handover state repo at
+> `specs/archive/himmel-docs/docs/tool-adoption/registry.md`, records the decision so it
 > isn't re-litigated. Onboarding a model **lane** instead of a tool (claudex,
 > a future frontier model)? See the sibling
 > [`lane-adoption-playbook.md`](lane-adoption-playbook.md).
@@ -84,10 +85,9 @@ hook is the whole session's trust boundary.
 
 Every eval ends in exactly one of these, **each recorded as an ADR**
 (decision + why + date) so a future session doesn't re-open a settled
-question. The registry row (`registry.md`) lives in this repo
-and is the index that stops re-evaluation; the full write-up (method,
-evidence) lives in the handover state repo at `specs/adr/adr-<tool>.md`,
-never in himmel `docs/`.
+question. The registry row is the index that stops re-evaluation; it and the full
+write-up (method, evidence, at `specs/adr/adr-<tool>.md`) live in the handover
+state repo, never in himmel `docs/`.
 
 - **ADOPT** — install it, wire it into the default path. Requires a
   passed measurement (§4) or a tier-1 trivially-reversible call. The ADR
@@ -134,7 +134,8 @@ items **already in use** — our own skills/tools running every session,
 with no "without" baseline to capture — the accepted protocol is
 **measure-during**: 0-token-cost live telemetry captured as a side-effect
 while real work runs, analysed later (record format + emit
-lib: [`telemetry.md`](telemetry.md)). The verdict is
+lib: `scripts/lib/telemetry.sh`; the analysis guidance is at
+`specs/archive/himmel-docs/docs/tool-adoption/telemetry.md` in the handover state repo). The verdict is
 still outcome-per-session, just earned retroactively from real workdays
 instead of an A/B.
 

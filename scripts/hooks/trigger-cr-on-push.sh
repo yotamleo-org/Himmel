@@ -54,7 +54,6 @@
 # hook, and the forge seam at once.
 set -euo pipefail
 
-# ─── helpers ────────────────────────────────────────────────────────────────
 warn() { echo "trigger-cr-on-push: $*" >&2; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,21 +64,14 @@ if ! { [ -r "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" ] && . "$SCRIPT_DI
     exit 0
 fi
 
-# Read stdin once (small payload — safe to buffer).
 payload=""
 if ! payload=$(cat); then
     warn "WARNING: could not read stdin; fail-open"
     exit 0
 fi
 
-# Fast-path: pure-bash substring check before any jq / network — same
-# reasoning as trigger-cr-on-pr-create.sh's `create` token (see its header):
-# match the single token `push`, immune to whitespace variants like
-# `git  push` / `git push  origin`, at the cost of a few unrelated commands
-# (`docker push`, `git push` in a comment) reaching the anchored regex below,
-# which correctly rejects them.
 case "$payload" in
-    *push*) ;;  # might be real — fall through to the slow path
+    *push*) ;;
     *) exit 0 ;;
 esac
 
@@ -93,41 +85,12 @@ if [ -z "$cmd" ]; then
     exit 0
 fi
 
-# Strip carriage returns at the CAPTURE boundary, BEFORE any
-# shape-matching below. A CRLF-encoded command reaches this hook with a CR
-# glued to the end of every line, and jq on this platform can emit that CR
-# TWICE for text that already carried one - so a continuation arrives as
-# backslash-CR-CR-LF, which the single-CR substitution below never matched:
-# the continuation went unjoined and the re-review nudge silently never fired
-# on a perfectly ordinary multi-line push. Enumerating those variants at the
-# use site is the exact widening game this hook comment warns against;
-# normalising once here is the structural version of the same lesson. (Same
-# class as the pin-dir fence in #2005, where a trailing CR disabled
-# continuation detection entirely and left scripts unscanned.)
 cmd=${cmd//$'\r'/}
 
-# Undo bash's own line-continuation elision (a backslash immediately
-# followed by a newline joins two lines into one logical command) before
-# matching. Without this, a `git`/`push` split across a continuation --
-# e.g. `git \` + newline + `  push origin main`, an ordinary shape for a
-# long invocation -- silently never fires: `[[:space:]]+` between the two
-# tokens can't cross the literal backslash byte, which is not whitespace.
-# trigger-cr-on-pr-create.sh's header already lived through two rounds of
-# widening a whitespace character class one gap at a time with no end in
-# sight; the fix there was to stop matching whitespace shapes and match a
-# single token instead. Same lesson here, applied structurally: normalize
-# the one construct bash itself elides, rather than adding a `\\` alternate
-# into the character class (the next gap — a continuation elsewhere in the
-# command - would just reopen the same class of bug). Line endings are
-# already normalised at the capture boundary above, so this only has to undo
-# the bare-LF continuation bash itself elides.
 cmd=${cmd//\\$'\n'/ }
 # shellcheck disable=SC2016  # literal $ inside the character class
 if _rtk_out=$(printf '%s\n' "$cmd" | sed -E 's/(^|[;&|`$(])([[:space:]]*)rtk[[:space:]]+(proxy[[:space:]]+)?/\1\2/g'); then cmd=$_rtk_out; fi
 
-# Anchored: `git push` only at a command position — same rationale and same
-# POSIX bracket classes (no `\s`/`\b` — BSD grep would silently never match)
-# as trigger-cr-on-pr-create.sh's `gh pr create` matcher.
 # shellcheck disable=SC2016  # literal $ inside the character class — intentional
 if ! echo "$cmd" | grep -qE '(^|[;&|`$(])[[:space:]]*git[[:space:]]+push([[:space:]]|$)'; then
     exit 0
@@ -138,10 +101,6 @@ if ! command -v gh >/dev/null 2>&1; then
     exit 0
 fi
 
-# Ask GitHub, not the local tool_response, whether this push actually landed
-# on an open PR (see header). No PR for the current branch, or gh failing for
-# any other reason (auth, network, closed/merged PR excluded below), is a
-# quiet no-op — pushing before a PR exists is the common case, not an error.
 pr_json=$(gh pr view --json number,url,headRefOid,state 2>/dev/null || true)
 if [ -z "$pr_json" ]; then
     exit 0
@@ -167,10 +126,6 @@ if [ -z "$repo_path" ] || [ "$repo_path" = "$pr_url" ]; then
     exit 0
 fi
 
-# scan_existing=0 (see scripts/lib/coderabbit-trigger-ledger.sh header): the per-PR
-# comment scan cannot tell which head an old comment targeted, so it must not
-# gate a new-head trigger here — the ledger's per-SHA check above already
-# owns that decision.
 cr_trigger_post_review "$head_sha" "$num" "$repo_path" 0
 
 exit 0

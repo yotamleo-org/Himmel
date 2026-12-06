@@ -1,0 +1,18 @@
+# kind	class	when (a kind missing from this table is p0; CI_RED:go applies when a GO file exists at that head)
+CI_RED	p1	CI failed at the head
+CI_RED:go	p0	CI failed at a head that already has a GO file
+GREEN_CLEAR	p1	CI green and no unresolved thread
+THREADS_OPEN	p1	a new unresolved review thread
+CR_FINDINGS	p1	every new unresolved thread is CodeRabbit's
+CONFLICT	p0	the PR no longer merges cleanly
+NEW_HUMAN_COMMENT	p0	a comment or review by a person, not in the own-comment ledger
+AUTO_ARMED	p1	GitHub auto-merge was armed
+MERGED	p1	the PR merged
+CLOSED	ride	the PR closed unmerged
+REFUSED	p0	the station merge runner refused this head
+SKIPPED	p1	the station merge runner skipped: auto-merge is armed
+JUDGE_VERDICT	p1	a judge verdict for the current head
+POLLER_UP	ride	the poller recovered
+POLL_THROTTLED	ride	the poller dropped to a 120 s cadence
+AUTO_COMMENT_UNLEDGERED	ride	a station comment marker with no ledger row
+T3_FAIL	p1	a worker thread failed or exited early

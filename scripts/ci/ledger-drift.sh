@@ -73,8 +73,6 @@ case "$threshold" in ''|*[!0-9.]*|.|*.*.*) usage ;; esac
 tmp=$(tmpdir) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
-# Lines on stdout, which the workflow copies to its step summary. Returns 2, with
-# a line saying so, when a list it needs cannot be read.
 no_row_report() {
   local list="$tracked"
   if [ -z "$list" ]; then
@@ -140,11 +138,6 @@ if [ -z "$logs" ]; then
   done
 fi
 
-# Per log, a suite's seconds (the last line wins, a rerun overwrites); across
-# logs, the mean — what the ledger's own refresh does. Only the shell-unit-shard
-# job's lines count: the same log carries other jobs' output. A suite that passed
-# on retry prints [FLAKE] instead of [PASS] and is counted the same; a quarantined
-# suite that still fails prints [QUARANTINE] (seconds summed over every attempt; a log from an older runner carries the last attempt's only), also counted.
 LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$ledger" '
   BEGIN {
     while ((getline line < ledger) > 0) {
@@ -170,7 +163,6 @@ LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$le
   END {
     if (m == 0) { print "ledger-drift: no [PASS]/[FAIL] suite timings from shell-unit-shard in the logs" > "/dev/stderr"; exit 2 }
     for (k in seen) { split(k, p, SUBSEP); sum[p[2]] += seen[k]; cnt[p[2]]++ }
-    # the pack: cost desc (zero-padded so a string sort orders it), path asc
     n = 0
     for (i = 1; i <= m; i++) {
       path = order[i]
@@ -178,7 +170,6 @@ LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$le
       if (c < 1) c = 1
       key[++n] = sprintf("%010d\t%s", 1000000000 - c, path)
     }
-    # insertion sort: ~1000 rows, and no gawk-only asort
     for (i = 2; i <= n; i++) { v = key[i]; j = i - 1; while (j >= 1 && key[j] > v) { key[j + 1] = key[j]; j-- }; key[j + 1] = v }
     for (b = 0; b < shards; b++) { plan[b] = 0; real[b] = 0 }
     total = 0; longest = 0

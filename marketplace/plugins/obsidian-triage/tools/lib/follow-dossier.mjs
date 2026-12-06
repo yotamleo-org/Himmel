@@ -28,9 +28,6 @@ function clipAuthorHandle(lines, close) {
   return null;
 }
 
-// Parses the inline YAML flow map `tweet_stats: { replies: 25, likes: 1148, ... }`
-// (already stripped of the `tweet_stats:` key by fmScalar) into a plain
-// object. Returns null when absent.
 function parseStatsMap(raw) {
   const inner = raw.trim().replace(/^\{/, "").replace(/\}$/, "").trim();
   if (!inner) return null;
@@ -44,8 +41,6 @@ function parseStatsMap(raw) {
   return Object.keys(stats).length ? stats : null;
 }
 
-// Median gap (in days) between sorted date_clipped values; null if fewer
-// than 2 parseable dates.
 function computeCadenceDays(dateStrings) {
   const parsed = dateStrings
     .map((d) => Date.parse(d))
@@ -104,9 +99,6 @@ export function buildCorpusEvidence(vaultRoot, handle) {
 }
 
 // Sample-tweet bodies carry shortened `https://t.co/...` links that hide the
-// real github/course/product URLs from claim extraction. This surfaces them
-// so the CLI can resolve each to its final destination and feed the resolved
-// URL back into `follow-verify.extractClaims` as extra claim-source text.
 const SHORT_LINK_RE = /https?:\/\/t\.co\/[A-Za-z0-9]+/gi;
 
 /** Returns the t.co shortened URLs found in `text`. Pure — no network. */

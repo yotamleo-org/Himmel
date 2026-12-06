@@ -19,8 +19,10 @@
 # never blocks it: every caller reads the header whatever the exit code.
 #
 # Row text shows only in a Claude session (scripts/lib/session-lane.sh
-# session_lane_claude_only), checked before the ledger is read; a Codex build
-# lane gets the --ids lines instead of the withheld line. --ids prints
+# session_lane_claude_only), checked before the ledger is read; a verified
+# non-Claude build or T3 provider lane (session_lane_ids_fallback_ok: codex,
+# antigravity/agy, copilot, cursor, grok) gets the --ids lines instead of the
+# withheld line. --ids prints
 # the same header and then `<id>\t<file>\t<anchor>\t<ticket>` lines with no
 # ceiling, trigger or note text, so it skips that gate and lists every open row.
 # Ledger path and row state: ledger-lib.sh.
@@ -36,10 +38,9 @@ say() {
     exit 0
 }
 
-codex_build_lane() {
-    [ "$(session_lane_signal)" = "CODEX_THREAD_ID set" ] || return 1
-    _session_lane_walk_chain
-    [ "$SESSION_LANE_AGENT" = codex ]
+non_claude_ids_lane() {
+    declare -F session_lane_ids_fallback_ok >/dev/null 2>&1 || return 1
+    session_lane_ids_fallback_ok
 }
 
 IDS=0 ALL=0 RANGE="" REPO="" HAVE_FILES=0 MODE="" FROM=1
@@ -71,7 +72,7 @@ if [ "$IDS" -eq 0 ]; then
     { [ -r "$HERE/../lib/session-lane.sh" ] && . "$HERE/../lib/session-lane.sh"; } 2>/dev/null \
         || say "withheld (non-Claude session: cannot load session-lane.sh)"
     if ! why=$(session_lane_claude_only); then
-        codex_build_lane || say "withheld (non-Claude session: ${why:-unknown})"
+        non_claude_ids_lane || say "withheld (non-Claude session: ${why:-unknown})"
         IDS=1
     fi
 fi

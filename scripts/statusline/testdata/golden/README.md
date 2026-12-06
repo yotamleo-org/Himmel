@@ -1,4 +1,4 @@
-# Legacy statusline fixtures (HIMMEL-718 native-line parity)
+# Legacy statusline fixtures (native-line parity)
 
 Representative Claude Code statusline stdin payloads used to prove the forked
 `claude-hud` renderer reproduces the legacy bash bar

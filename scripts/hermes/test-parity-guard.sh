@@ -11,34 +11,22 @@ PY="$(command -v python3 || command -v python)" || { echo "SKIP: no python"; exi
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/hermes/agent-hooks"
-# On Git Bash, MSYS rewrites a /tmp env value to Windows form when launching
-# the native python — so resolve HERMES_HOME and the payload paths to the SAME
-# form (cygpath -m) to avoid a spurious mismatch. No-op off Windows.
 H="$TMP/hermes"
 if command -v cygpath >/dev/null 2>&1; then H="$(cygpath -m "$TMP/hermes")"; fi
-export HERMES_HOME="$H"   # guard lower-cases internally via norm()
+export HERMES_HOME="$H"
 
-# Resolve a temp path to the SAME (Windows) form the native python sees, so a
-# path fixture matches what the guard stats. No-op off Windows. Defined early —
-# used by both the edit-on-main and the PHI fixture blocks below.
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 GUARD="$(wp "$GUARD")"
 WIRE="$(wp "$WIRE")"
 
-# Point the merged-PR guard's gh at a non-existent binary so no test makes a
-# real network call (fail-open); the merged-PR cases below drive verdicts via
-# the PARITY_GUARD_GH_RESULT test seam instead.
 export GH_CMD="$TMP/no-such-gh-binary"
 unset HERMES_EXTERNAL_WRITES_OK
 unset ANTHROPIC_BASE_URL
 unset HERMES_ENGINE
-# The guard reads $TERMINAL_CWD as the agent's workspace; a real
-# hermes session would leak one in, so drop it for a hermetic run.
 unset TERMINAL_CWD
 
 fails=0
-# expect = "block" | "allow"
-g() {  # g "<label>" "<expect>" '<json payload>'
+g() {
   out="$(printf '%s' "$3" | "$PY" "$GUARD")"
   case "$out" in
     *'"decision": "block"'*) got=block ;;
@@ -108,8 +96,6 @@ echo "== parity_guard: writes allowed where they should be =="
 g "repo code write"      allow '{"tool_name":"write_file","tool_input":{"path":"/repo/foo.sh"}}'
 g "content not over-blocked" allow '{"tool_name":"write_file","tool_input":{"path":"/repo/doc.md","content":"see /x/.env and config.yaml"}}'
 
-# Fake git repos in Windows-resolvable form (same cygpath handling as HERMES_HOME)
-# so the native python (Git Bash) stats the real temp tree.
 mkdir -p "$TMP/mainrepo/.git" "$TMP/mainrepo/src" \
          "$TMP/featrepo/.git" "$TMP/featrepo/src" \
          "$TMP/mastrepo/.git" "$TMP/mast (x86)repo/.git"
@@ -118,8 +104,8 @@ printf 'ref: refs/heads/feat/x\n' > "$TMP/featrepo/.git/HEAD"
 printf 'ref: refs/heads/master\n' > "$TMP/mastrepo/.git/HEAD"
 printf 'ref: refs/heads/master\n' > "$TMP/mast (x86)repo/.git/HEAD"
 MR="$(wp "$TMP/mainrepo")"; FR="$(wp "$TMP/featrepo")"; MASTR="$(wp "$TMP/mastrepo")"
-MASTRP="$(wp "$TMP/mast (x86)repo")"   # parens in the path
-TMPW="$(wp "$TMP")"                    # repo-free temp root (no .git ancestor)
+MASTRP="$(wp "$TMP/mast (x86)repo")"
+TMPW="$(wp "$TMP")"
 
 echo "== parity_guard: terminal classes =="
 g "git commit"     allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$FR\"}}"
@@ -127,8 +113,6 @@ g "git push force" block '{"tool_name":"terminal","tool_input":{"command":"git p
 g "rm -rf"         block '{"tool_name":"terminal","tool_input":{"command":"rm -rf build"}}'
 g "plain rm"       allow '{"tool_name":"terminal","tool_input":{"command":"rm tmp.txt"}}'
 g "schtasks"       block '{"tool_name":"terminal","tool_input":{"command":"schtasks /delete /tn X"}}'
-# the compound keywords and exec-style wrappers the shell hook's
-# CMDPOS carries start a command here too.
 g "nohup shutdown"        block '{"tool_name":"terminal","tool_input":{"command":"nohup shutdown now"}}'
 g "timeout 5 reboot"      block '{"tool_name":"terminal","tool_input":{"command":"timeout -s KILL 5 reboot"}}'
 g "exec -a 'q v' shutdown" block '{"tool_name":"terminal","tool_input":{"command":"exec -a '"'"'custom process'"'"' shutdown now"}}'
@@ -139,7 +123,6 @@ g "xargs -0 taskkill"     block '{"tool_name":"terminal","tool_input":{"command"
 g "then shutdown"         block '{"tool_name":"terminal","tool_input":{"command":"if true; then shutdown now; fi"}}'
 g "do format"             block '{"tool_name":"terminal","tool_input":{"command":"for x in a; do format c:; done"}}'
 g "f() { reboot; }"       block '{"tool_name":"terminal","tool_input":{"command":"f() { reboot; }"}}'
-# mixed quoted/bare, ANSI-C and escaped value words; quoted flag words.
 g "sudo -u 'a b'c shutdown" block '{"tool_name":"terminal","tool_input":{"command":"sudo -u '"'"'a b'"'"'c shutdown"}}'
 g "sudo -u a' b' reboot"    block '{"tool_name":"terminal","tool_input":{"command":"sudo -u a'"'"' b'"'"' reboot"}}'
 g "exec -a 'a b'c shutdown" block '{"tool_name":"terminal","tool_input":{"command":"exec -a '"'"'a b'"'"'c shutdown"}}'
@@ -152,8 +135,6 @@ g "sudo -u a\\ b reboot"    block '{"tool_name":"terminal","tool_input":{"comman
 g "sudo -u'a b c' reboot"   block '{"tool_name":"terminal","tool_input":{"command":"sudo -u'"'"'a b c'"'"' reboot"}}'
 g "sudo -u 'a b'c ls"       allow '{"tool_name":"terminal","tool_input":{"command":"sudo -u '"'"'a b'"'"'c ls"}}'
 g "sudo -u \"a b\\\" reboot" block '{"tool_name":"terminal","tool_input":{"command":"sudo -u \"a b\\\" reboot"}}'
-# `find ... -delete` is a recursive delete of its own (the .sh
-# FIND_DELETE_PAT twin), bare and behind a wrapper, with a quoted wrapper value.
 g "find d -delete"          block '{"tool_name":"terminal","tool_input":{"command":"find d -delete"}}'
 g "find -name x -delete"    block '{"tool_name":"terminal","tool_input":{"command":"find . -name x -delete"}}'
 g "find.exe d -delete"      block '{"tool_name":"terminal","tool_input":{"command":"find.exe d -delete"}}'
@@ -173,9 +154,6 @@ g "find -print"             allow '{"tool_name":"terminal","tool_input":{"comman
 g "echo find -delete"       allow '{"tool_name":"terminal","tool_input":{"command":"echo find d -delete"}}'
 g "grep find -delete"       allow '{"tool_name":"terminal","tool_input":{"command":"grep find -delete notes.txt"}}'
 g "findx -delete"           allow '{"tool_name":"terminal","tool_input":{"command":"findx d -delete"}}'
-# the find-family deletes the .sh hook denies too. A launcher that
-# runs its argument as a command (busybox, command, eval, a shell's -c) keeps
-# find at command position. gc builds the payload from the raw command.
 gc() { g "$1" "$2" "$("$PY" -c 'import json,sys; print(json.dumps({"tool_name": "terminal", "tool_input": {"command": sys.argv[1]}}))' "$3")"; }
 gc "busybox find -delete"         block 'busybox find d -delete'
 gc "/bin/busybox find -delete"    block '/bin/busybox find d -delete'
@@ -219,7 +197,6 @@ gc "xargs --null rm"              block 'ls | xargs --null rm'
 gc "xargs -0 /bin/rm"             block 'ls | xargs -0 /bin/rm'
 gc "xargs rm -f"                  block 'ls | xargs rm -f'
 gc "xargs < list rm"              block 'xargs rm < list'
-# The same forms behind the wrappers the command-position grammar models.
 gc "sudo busybox find -delete"    block 'sudo busybox find d -delete'
 gc "env busybox find -delete"     block 'env busybox find d -delete'
 gc "nice command find -delete"    block 'nice command find d -delete'
@@ -246,8 +223,6 @@ gc "xargs nice rm"                block 'ls | xargs nice rm'
 gc "xargs busybox rm"             block 'ls | xargs busybox rm'
 gc "xargs sh -c 'rm'"             block "ls | xargs sh -c 'rm \"\$@\"' _"
 gc "bash -c 'ls | xargs rm'"      block "bash -c 'ls | xargs rm'"
-# PR 1799 CR (codex-1): every head word the mass-delete patterns match takes
-# an optional .exe and a path prefix, xargs included.
 gc 'ls | xargs.exe rm' block 'ls | xargs.exe rm'
 gc 'ls | /usr/bin/xargs rm' block 'ls | /usr/bin/xargs rm'
 gc 'ls | /usr/bin/xargs.exe -0 rm' block 'ls | /usr/bin/xargs.exe -0 rm'
@@ -268,7 +243,6 @@ gc 'find d -exec rm.exe {} +' block 'find d -exec rm.exe {} +'
 gc 'ls | xargs.exe rmdir' allow 'ls | xargs.exe rmdir'
 gc 'ls | xargs.exe grep rm' allow 'ls | xargs.exe grep rm'
 gc 'echo xargs.exe rm' allow 'echo xargs.exe rm'
-# Lookalikes stay allowed: no find/xargs at command position, no rm word.
 gc "echo busybox find -delete ok" allow 'echo busybox find d -delete'
 gc 'commit "bash -c find" ok'     allow "git commit -m \"use bash -c 'find d -delete'\""
 gc "command -v find ok"           allow 'command -v find'
@@ -284,8 +258,6 @@ gc "echo x -exec rm y ok"         allow 'echo x -exec rm y'
 gc 'commit "a xargs rm b" ok'     allow 'git commit -m "a xargs rm b"'
 gc "find -exec rm {} \\; -prune"   block 'find . -name x -exec rm {} \; -prune'
 gc "find -exec ls {} \\; -prune ok" allow 'find . -name x -exec ls {} \; -prune'
-# The new anchors (xargs, -exec) stay linear on a 100 KB command.
-# The payload is built before the clock starts, so only the guard is timed.
 for unit in '; xargs -0 x' ' -exec x'; do
   payload=$("$PY" -c 'import json,sys; print(json.dumps({"tool_name": "terminal", "tool_input": {"command": "echo hi" + sys.argv[1] * 8000 + "; docker run --privileged alpine"}}))' "$unit")
   t0=$SECONDS
@@ -293,8 +265,6 @@ for unit in '; xargs -0 x' ' -exec x'; do
   if [ $((SECONDS - t0)) -gt 3 ]; then
     echo "  FAIL: ${unit}x8000 took $((SECONDS - t0))s" >&2; fails=$((fails + 1)); fi
 done
-# overlapping readings of one flag run stay linear; a backtracking
-# regex took minutes on these (the hermes hook timeout is 10s).
 for rep in "-u 'a' " '-u"x ' '-u "x -u " ' "-u 'x -u ' "; do
   cmd="sudo "; i=0
   while [ "$i" -lt 30 ]; do cmd="$cmd$rep"; i=$((i + 1)); done
@@ -303,17 +273,12 @@ for rep in "-u 'a' " '-u"x ' '-u "x -u " ' "-u 'x -u ' "; do
   if [ $((SECONDS - t0)) -gt 5 ]; then
     echo "  FAIL: sudo ${rep}x30 took $((SECONDS - t0))s" >&2; fails=$((fails + 1)); fi
 done
-# the find -delete scan is linear too. 3000 `find` anchors with no
-# -delete, then a later-checked denied command: quadratic re-scans pushed the
-# head past the 10s hook timeout (which fails open) where base blocked in 0.1s.
 t0=$SECONDS
 pad="echo hi"; i=0
 while [ "$i" -lt 3000 ]; do pad="$pad; find -delet -delet -delet -delet -delet"; i=$((i + 1)); done
 g "find anchors x3000 then docker (linear)" block "$("$PY" -c 'import json,sys; print(json.dumps({"tool_name": "terminal", "tool_input": {"command": sys.argv[1] + "; docker run --privileged alpine"}}))' "$pad")"
 if [ $((SECONDS - t0)) -gt 5 ]; then
   echo "  FAIL: find anchors x3000 took $((SECONDS - t0))s" >&2; fails=$((fails + 1)); fi
-# A "(" run is an anchor at every paren; the exe-prefix run must not rescan it
-# (10 KB took 16.6s at head, 3.1s at base, vs the 10s fail-open timeout).
 # shellcheck disable=SC2016 # literal "$(" is the payload, not an expansion
 for opener in '(' '$('; do
   t0=$SECONDS
@@ -323,7 +288,6 @@ for opener in '(' '$('; do
   if [ $((SECONDS - t0)) -gt 3 ]; then
     echo "  FAIL: ${opener}x10000 took $((SECONDS - t0))s" >&2; fails=$((fails + 1)); fi
 done
-# A command word of expansion characters is one anchor, not a quadratic split.
 t0=$SECONDS
 pad=$("$PY" -c 'print("$" * 20000)') || pad=""
 if [ "${#pad}" -ne 20000 ]; then
@@ -331,7 +295,6 @@ if [ "${#pad}" -ne 20000 ]; then
 g "dollar x20000 word (linear)" allow "$("$PY" -c 'import json,sys; print(json.dumps({"tool_name": "terminal", "tool_input": {"command": sys.argv[1] + " x"}}))' "$pad")"
 if [ $((SECONDS - t0)) -gt 3 ]; then
   echo "  FAIL: dollar x20000 word took $((SECONDS - t0))s" >&2; fails=$((fails + 1)); fi
-# ") {" is a second anchor kind ("){" x6000 took 12.3s at head, 2.5s at base).
 for spec in '){:6000' '){/:4000'; do
   opener=${spec%:*}; count=${spec#*:}
   t0=$SECONDS
@@ -345,21 +308,15 @@ g "-delete before find"     allow '{"tool_name":"terminal","tool_input":{"comman
 g "echo do shutdown"      allow '{"tool_name":"terminal","tool_input":{"command":"echo do shutdown"}}'
 g "jq {format}"           allow '{"tool_name":"terminal","tool_input":{"command":"jq {format: .x} f"}}'
 g "fix(x) shutdown text"  allow '{"tool_name":"terminal","tool_input":{"command":"echo fix(x) shutdown flow"}}'
-# schtasks /query is read-only (allowed); other mutating verbs refused.
 g "schtasks /query allowed"      allow '{"tool_name":"terminal","tool_input":{"command":"schtasks /query /fo LIST /v"}}'
 g "schtasks.exe /query allowed"  allow '{"tool_name":"terminal","tool_input":{"command":"schtasks.exe /query"}}'
 g "schtasks /Query mixed case"   allow '{"tool_name":"terminal","tool_input":{"command":"schtasks /Query /fo LIST"}}'
 g "schtasks /change refused"     block '{"tool_name":"terminal","tool_input":{"command":"schtasks /change /tn X /disable"}}'
 g "schtasks /run refused"        block '{"tool_name":"terminal","tool_input":{"command":"schtasks /run /tn X"}}'
 g "schtasks /end refused"        block '{"tool_name":"terminal","tool_input":{"command":"schtasks /end /tn X"}}'
-# Security lock: UPPERCASE / mixed-case mutating verbs still refused
-# — norm() lowercases before matching, so no case-bypass of the parity guard.
 g "schtasks /CREATE upper refused" block '{"tool_name":"terminal","tool_input":{"command":"schtasks /CREATE /tn X /tr Y"}}'
 g "schtasks /Delete mixed refused" block '{"tool_name":"terminal","tool_input":{"command":"schtasks /Delete /tn X /f"}}'
 g "grep schtasks string allowed" allow '{"tool_name":"terminal","tool_input":{"command":"grep -n schtasks file.sh"}}'
-# the ScheduledTasks PowerShell module + the raw Schedule.Service
-# COM object reach the SAME capability without schtasks.exe. Mirrors the
-# .sh hook's cases (lockstep).
 g "Register-ScheduledTask refused"   block '{"tool_name":"terminal","tool_input":{"command":"Register-ScheduledTask -TaskName X -Xml t.xml"}}'
 g "Unregister-ScheduledTask refused" block '{"tool_name":"terminal","tool_input":{"command":"Unregister-ScheduledTask -TaskName X -Confirm:0"}}'
 g "Set-ScheduledTask refused"        block '{"tool_name":"terminal","tool_input":{"command":"Set-ScheduledTask -TaskName X -User SYSTEM"}}'
@@ -369,11 +326,7 @@ g "Disable-ScheduledTask refused"    block '{"tool_name":"terminal","tool_input"
 g "Enable-ScheduledTask refused"     block '{"tool_name":"terminal","tool_input":{"command":"Enable-ScheduledTask -TaskName X"}}'
 g "pwsh -Command Register- refused"  block '{"tool_name":"terminal","tool_input":{"command":"pwsh -NoProfile -Command \"Register-ScheduledTask -TaskName X -Xml t.xml\""}}'
 g "chained ; Start-ScheduledTask refused" block '{"tool_name":"terminal","tool_input":{"command":"Get-Date; Start-ScheduledTask -TaskName X"}}'
-# CR r1: the module-qualified call form is absorbed by _EXE_PREFIX after norm()
-# folds "\" to "/" — pinned so it stays that way.
 g "module-qualified Register- refused" block '{"tool_name":"terminal","tool_input":{"command":"ScheduledTasks\\Register-ScheduledTask -TaskName X"}}'
-# CR r8: script-block form. "{" is a LOCAL anchor for the scheduled-task rules
-# only — it cannot join the shared _cmdpos_destructive (see the residual note).
 g "scriptblock Register- refused"     block '{"tool_name":"terminal","tool_input":{"command":"ForEach-Object { Register-ScheduledTask -TaskName X }"}}'
 g "scriptblock COM refused"           block '{"tool_name":"terminal","tool_input":{"command":"ForEach-Object { New-Object -ComObject Schedule.Service }"}}'
 g "scriptblock Get-ScheduledTask allowed" allow '{"tool_name":"terminal","tool_input":{"command":"ForEach-Object { Get-ScheduledTask -TaskName X }"}}'
@@ -381,15 +334,9 @@ g "jq object literal with atom key allowed" allow '{"tool_name":"terminal","tool
 # shellcheck disable=SC2016  # literal PowerShell $var assignment is the point of this case
 g "assigned ComObject progid refused" block '{"tool_name":"terminal","tool_input":{"command":"$sv = New-Object -ComObject Schedule.Service"}}'
 g "quoted ComObject progid refused"   block '{"tool_name":"terminal","tool_input":{"command":"New-Object -ComObject \"Schedule.Service\""}}'
-# CR r1: PowerShell binds unambiguous parameter PREFIXES and New-Object has no
-# other -c* parameter, so the abbreviated flags reach the COM API too.
 g "abbreviated -ComO progid refused"  block '{"tool_name":"terminal","tool_input":{"command":"New-Object -ComO Schedule.Service"}}'
 g "minimal -c progid refused"         block '{"tool_name":"terminal","tool_input":{"command":"New-Object -c Schedule.Service"}}'
-# CR r7: parenthesised expression form is still an invocation.
 g "parenthesised progid refused"      block '{"tool_name":"terminal","tool_input":{"command":"New-Object -ComObject (\"Schedule.Service\")"}}'
-# Read/write split (semantics carried to the module): the READ
-# verbs and the in-memory object BUILDERS stay allowed, as does a plain
-# grep/doc mention of either spelling.
 g "Get-ScheduledTask allowed"        allow '{"tool_name":"terminal","tool_input":{"command":"Get-ScheduledTask -TaskName X"}}'
 g "Get-ScheduledTaskInfo allowed"    allow '{"tool_name":"terminal","tool_input":{"command":"Get-ScheduledTaskInfo -TaskName X"}}'
 g "module-qualified Get- allowed"    allow '{"tool_name":"terminal","tool_input":{"command":"ScheduledTasks\\Get-ScheduledTask -TaskName X"}}'
@@ -399,53 +346,31 @@ g "New-ScheduledTaskTrigger allowed" allow '{"tool_name":"terminal","tool_input"
 g "New-ScheduledTaskAction allowed"  allow '{"tool_name":"terminal","tool_input":{"command":"New-ScheduledTaskAction -Execute claude.exe"}}'
 g "grep Register-ScheduledTask allowed" allow '{"tool_name":"terminal","tool_input":{"command":"grep -rn Register-ScheduledTask docs/"}}'
 g "grep Schedule.Service allowed"       allow '{"tool_name":"terminal","tool_input":{"command":"grep -rn Schedule.Service docs/"}}'
-# CR r2: the -c* parameter-prefix tolerance is scoped to new-object, so a
-# grep/rg whose own flag starts with "c" is not collateral.
 g "grep -c Schedule.Service allowed"    allow '{"tool_name":"terminal","tool_input":{"command":"grep -c Schedule.Service docs/x.md"}}'
 g "rg --count Schedule.Service allowed" allow '{"tool_name":"terminal","tool_input":{"command":"rg --count Schedule.Service docs/"}}'
-# CR r3: grepping the full literal phrase stays allowed — new-object carries a
-# command-position anchor (widened by "=" for the assignment form).
 g "grep full COM phrase allowed"     allow '{"tool_name":"terminal","tool_input":{"command":"grep -n \"New-Object -ComObject Schedule.Service\" docs/x.md"}}'
-# CR r5: the reflective progid route is a documented residual, not a rule — a
-# literal match for it only caught the naive spelling and denied this grep.
 g "grep GetTypeFromProgID allowed"   allow '{"tool_name":"terminal","tool_input":{"command":"grep -n GetTypeFromProgID docs/x.md"}}'
-# CR r6: the progid carries the usual trailing token boundary, so an unrelated
-# COM object whose name merely starts with it is not collateral.
 g "Schedule.ServiceEx progid allowed" allow '{"tool_name":"terminal","tool_input":{"command":"New-Object -ComObject Schedule.ServiceEx"}}'
-# CR r7: assigning the command TEXT to a string is not invoking it — no quote
-# is tolerated between the command-position anchor and new-object.
 # shellcheck disable=SC2016  # literal PowerShell $var assignment is the point of this case
 g "string assignment of COM phrase allowed" allow '{"tool_name":"terminal","tool_input":{"command":"$s = \"New-Object -ComObject Schedule.Service\""}}'
 
-echo "== parity_guard: destructive-floor spec fixes (HIMMEL-851) =="
-# U1: /s is bound to the switch, not a path prefix — `rd /scripts` is not a
-# recursive-delete switch, it's an argument that merely starts with "/s".
+echo "== parity_guard: destructive-floor spec fixes =="
 g "rd /scripts (path, not switch)" allow '{"tool_name":"terminal","tool_input":{"command":"rd /scripts foo"}}'
-# U2: a quoted -rf flag must not defeat the recursive-rm pattern.
 g "rm quoted -rf flag" block '{"tool_name":"terminal","tool_input":{"command":"rm \"-rf\" file"}}'
-# U3: ${IFS} (a common word-split bypass) is whitespace-equivalent here.
 # shellcheck disable=SC2016  # label is a literal string, not meant to expand
 g 'rm ${IFS}-separated -rf' block '{"tool_name":"terminal","tool_input":{"command":"rm${IFS}-rf${IFS}x"}}'
-# U3: backslash-newline continuation. Built via python (not hand-escaped bash)
-# so the embedded backslash + real newline reach the guard exactly as a shell
-# line-continuation would produce them, with correct JSON encoding guaranteed.
 CONT_JSON="$("$PY" -c "
 import json, sys
 cmd = 'rm ' + chr(92) + chr(10) + '-rf x'
 print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd}}))
 ")"
 g "rm backslash-continuation -rf" block "$CONT_JSON"
-# O1: bare command-name atoms (format/schtasks/taskkill/shutdown/icacls
-# classes) must only fire in command position, not embedded mid-argument.
 g "git log --pretty=format: allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git log --pretty=format:%H -n 5"}}'
 g "grep -rn format src/ allowed"     allow '{"tool_name":"terminal","tool_input":{"command":"grep -rn format src/"}}'
 g "echo shutdown mid-argument allowed" allow '{"tool_name":"terminal","tool_input":{"command":"echo shutdown"}}'
-# bounded launcher-wrapper tolerance in command position -
-# wrapped destructive verbs must still be refused, mirroring the .sh CMDPOS.
 g "sudo shutdown refused"            block '{"tool_name":"terminal","tool_input":{"command":"sudo shutdown -h now"}}'
 g "env-assign prefix shutdown refused" block '{"tool_name":"terminal","tool_input":{"command":"x=1 shutdown -h now"}}'
 g "cmd /c shutdown refused"          block '{"tool_name":"terminal","tool_input":{"command":"cmd /c shutdown /s /t 0"}}'
-# cmd accepts switches (/d /s /e:on …) before /c.
 g "cmd /d /c shutdown refused"       block '{"tool_name":"terminal","tool_input":{"command":"cmd /d /c shutdown /s /t 0"}}'
 g "cmd.exe /d /s /c shutdown refused" block '{"tool_name":"terminal","tool_input":{"command":"cmd.exe /d /s /c shutdown /s /t 0"}}'
 g "powershell -command stop-process refused" block '{"tool_name":"terminal","tool_input":{"command":"powershell -command stop-process -name foo"}}'
@@ -455,10 +380,6 @@ cmd = 'echo ' + chr(96) + 'format c:' + chr(96)
 print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd}}))
 ")"
 g "backtick-wrapped format refused"  block "$BACKTICK_JSON"
-# path-qualified destructive executables - a bounded
-# exe-path prefix (optional drive + /-terminated segments) after the anchor,
-# mirroring the .sh CMDPOS. The atoms' trailing boundary keeps format-* names
-# allowed; mid-argument words stay allowed (not at command position).
 g "/sbin/shutdown refused"           block '{"tool_name":"terminal","tool_input":{"command":"/sbin/shutdown -h now"}}'
 g "./shutdown relative refused"      block '{"tool_name":"terminal","tool_input":{"command":"./shutdown -h now"}}'
 g "drive-path shutdown.exe refused"  block '{"tool_name":"terminal","tool_input":{"command":"c:/windows/system32/shutdown.exe /s /t 0"}}'
@@ -477,17 +398,10 @@ print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd}}))
 ")"
 g "backslash drive-path shutdown refused" block "$BSLASHPATH_JSON"
 g "format-data path basename allowed" allow '{"tool_name":"terminal","tool_input":{"command":"x; foo/format-data bar"}}'
-# path-qualified launcher wrappers - the exe-path prefix
-# also applies before each wrapper token, mirroring the .sh CMDPOS. Residual
-# documented gap (both impls): quoted-payload wrappers (bash -c "...", sh -c,
-# xargs / nohup chains) - out of scope per the no-general-parser rule.
 g "/usr/bin/env shutdown refused"    block '{"tool_name":"terminal","tool_input":{"command":"/usr/bin/env shutdown -h now"}}'
 g "/usr/bin/sudo shutdown refused"   block '{"tool_name":"terminal","tool_input":{"command":"/usr/bin/sudo shutdown -h now"}}'
 g "path-qualified cmd.exe /c shutdown refused" block '{"tool_name":"terminal","tool_input":{"command":"c:/windows/system32/cmd.exe /c shutdown /s /t 0"}}'
 g "/usr/bin/env python3 benign allowed" allow '{"tool_name":"terminal","tool_input":{"command":"/usr/bin/env python3 build.py"}}'
-# assignment VALUE is quote-aware - FOO='a b' <verb> must
-# not drop the verb out of command position. Built via python so the embedded
-# quotes reach the guard with correct JSON encoding.
 SQASSIGN_JSON="$("$PY" -c "
 import json
 q = chr(39)
@@ -509,18 +423,11 @@ cmd = 'echo ' + dq + 'FOO=' + sq + 'a b' + sq + ' shutdown' + dq
 print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd}}))
 ")"
 g "echo'd quoted assign+verb allowed" allow "$ECHOASSIGN_JSON"
-# sudo/env tolerate flag runs (env also assignment args),
-# mirroring the .sh CMDPOS. Bounded grammar - further wrapper permutations
-# are a shared tokenizer; this + the CC-hook + the auto-mode
-# classifier remain the outer defense layers.
 g "sudo -n shutdown refused"         block '{"tool_name":"terminal","tool_input":{"command":"sudo -n shutdown -h now"}}'
 g "env -i shutdown refused"          block '{"tool_name":"terminal","tool_input":{"command":"env -i shutdown -h now"}}'
 g "env -i foo=bar shutdown refused"  block '{"tool_name":"terminal","tool_input":{"command":"env -i foo=bar shutdown -h now"}}'
 g "sudo -n apt benign allowed"       allow '{"tool_name":"terminal","tool_input":{"command":"sudo -n apt update"}}'
 g "env -i printenv benign allowed"   allow '{"tool_name":"terminal","tool_input":{"command":"env -i printenv"}}'
-# wrapper flags may each consume one following value token
-# (generic, no per-option table; over-consumes at worst one benign token,
-# never a bypass), mirroring the .sh CMDPOS.
 g "sudo -u root shutdown refused"    block '{"tool_name":"terminal","tool_input":{"command":"sudo -u root shutdown -h now"}}'
 g "env -u path shutdown refused"     block '{"tool_name":"terminal","tool_input":{"command":"env -u path shutdown -h now"}}'
 g "sudo -u root -g wheel taskkill refused" block '{"tool_name":"terminal","tool_input":{"command":"sudo -u root -g wheel taskkill /f"}}'
@@ -535,17 +442,12 @@ print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd, 'cwd':
 ")"
 g "commit msg mentions reboot allowed" allow "$REBOOT_JSON"
 
-echo "== parity_guard: block-edit-on-main parity (HIMMEL-731) =="
+echo "== parity_guard: block-edit-on-main parity =="
 g "write into repo on main refused"    block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$MR/src/foo.sh\"}}"
 g "delete in repo on main refused"     block "{\"tool_name\":\"delete_file\",\"tool_input\":{\"path\":\"$MR/src/old.sh\"}}"
 g "write on worker branch allowed"     allow "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$FR/src/foo.sh\"}}"
 g "git commit on master refused"       block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m wip\",\"cwd\":\"$MASTR\"}}"
 g "git commit on worker branch allowed" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m wip\",\"cwd\":\"$FR\"}}"
-# Pending-CR marker (check-cr-marker-on-pr-create parity). The
-# marker lives at <git-common-dir>/cr-pending/<branch>; featrepo is on feat/x.
-# A trusted engine (external-writes fence lifted) still cannot open a PR while
-# the marker is pending; a plain push is NOT refused (the pre-push hook writes
-# the marker, each fix round pushes again).
 export HERMES_EXTERNAL_WRITES_OK=1
 PRC="{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"gh pr create --title x --body y\",\"cwd\":\"$FR\"}}"
 g "gh pr create, no CR marker allowed (trusted)" allow "$PRC"
@@ -601,10 +503,7 @@ printf 'm\n' > "$TMP/featrepo/.git/cr-pending/feat/x"
 g "gh pr create with --head inside a quoted body does not pick another branch, checked-out feat/x pending, refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"gh pr create -b 'see --head feat/z' -t x\",\"cwd\":\"$FR\"}}"
 g "gh pr create with --head= as another option's value does not hide the pending checked-out feat/x, refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"gh pr create --title '--head=feat/z' --body x\",\"cwd\":\"$FR\"}}"
 rm -f "$TMP/featrepo/.git/cr-pending/feat/x"
-# Shell-parsing shapes of the pending-CR lock. The raw command is passed as an argv
-# element so the shapes under test stay literal. Only feat/y is pending (the
-# checked-out feat/x is clear), so a refusal proves the head was found.
-gcr() {  # gcr "<label>" <expect> '<raw command>' — cwd = featrepo
+gcr() {
   g "$1" "$2" "$("$PY" -c 'import json,sys; print(json.dumps({"tool_name":"terminal","tool_input":{"command":sys.argv[1],"cwd":sys.argv[2]}}))' "$3" "$FR")"
 }
 printf 'm\n' > "$TMP/featrepo/.git/cr-pending/feat/y"
@@ -664,8 +563,6 @@ gcr "echo \$'a\\'b\"'; gh pr create --head feat/w # c \$x \\<newline>gh pr creat
 gcr "cat <<EOF with a double quote, then gh pr create --head feat/w # it's \\<newline>gh pr create --head feat/y (comment holds an apostrophe the base scanner refuses), refused" block $'cat <<EOF\na"b\nEOF\ngh pr create --head feat/w # it\'s \\\ngh pr create --head feat/y'
 }
 rm -f "$TMP/featrepo/.git/cr-pending/feat/y"
-# Each `gh pr create` is judged in ITS OWN directory: the first one's dir used
-# to be applied to every head in the command.
 mkdir -p "$TMP/mainrepo/.git/cr-pending/feat"
 printf 'm\n' > "$TMP/mainrepo/.git/cr-pending/feat/q"
 gcr "cd featrepo && gh pr create --head feat/z; cd mainrepo && gh pr create --head feat/q (pending in the second repo), refused" block "cd $FR && gh pr create --head feat/z; cd $MR && gh pr create --head feat/q"
@@ -676,18 +573,10 @@ gcr "cd featrepo && gh pr create --head feat/q; cd mainrepo && gh pr create --he
 gcr "cd featrepo && gh pr create --head feat/z; cd mainrepo && gh pr create --head feat/q (q pending only in the first repo), allowed" allow "cd $FR && gh pr create --head feat/z; cd $MR && gh pr create --head feat/q"
 rm -rf "$TMP/featrepo/.git/cr-pending" "$TMP/mainrepo/.git/cr-pending"
 unset HERMES_EXTERNAL_WRITES_OK
-# .single-writer marker at the repo root opts the on-main repo out.
 : > "$TMP/mainrepo/.single-writer"
 g "write on main with .single-writer allowed" allow "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$MR/src/foo.sh\"}}"
 g "absolute write in master repo refused"     block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$MASTR/src/foo.sh\"}}"
-# cwd contract. The guard's OWN cwd is the session LAUNCH dir
-# (hermes sends Path.cwd() of the agent process), so it is NOT evidence about
-# the worktree the agent works in: with no usable cwd signal the target dir is
-# undeterminable -> ALLOW (fail-open, same stance as a detached HEAD). The
-# block stands wherever the dir IS known — an arg cwd, $TERMINAL_CWD, an
-# explicit `cd`/`git -C`, or an absolute path. gcwd cd-s into a fixture repo so
-# the guard's process cwd is DETERMINISTIC (#975: never inherit the runner's).
-gcwd() {  # gcwd "<label>" "<expect>" "<dir to run the guard from>" '<json payload>'
+gcwd() {
   out="$(cd "$3" && printf '%s' "$4" | "$PY" "$GUARD")"
   case "$out" in
     *'"decision": "block"'*) got=block ;;
@@ -700,85 +589,41 @@ gcwd() {  # gcwd "<label>" "<expect>" "<dir to run the guard from>" '<json paylo
 gcwd "git commit, no cwd signal, guard cwd=master repo allowed (undeterminable)" allow "$TMP/mastrepo" '{"tool_name":"terminal","tool_input":{"command":"git commit -m x"}}'
 gcwd "git commit, no cwd signal, guard cwd=worker repo allowed" allow "$TMP/featrepo" '{"tool_name":"terminal","tool_input":{"command":"git commit -m x"}}'
 gcwd "relative write, no cwd signal, guard cwd=master repo allowed" allow "$TMP/mastrepo" '{"tool_name":"write_file","tool_input":{"path":"src/foo.sh"}}'
-# `cd <dir> &&` / `pushd <dir>` prefixes name the commit's dir explicitly.
 gcwd "cd <worker repo> && git commit, guard cwd=master repo allowed" allow "$TMP/mastrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $FR && git commit -m x\"}}"
 gcwd "cd <master repo> ; git commit refused" block "$TMP/featrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $MASTR ; git commit -m x\"}}"
-# NEAREST the commit verb wins: an earlier `git -C <other> status` says nothing
-# about where the later commit runs, and a `git -C` on the commit itself beats an
-# earlier cd.
 gcwd "git -C <master> status && cd <worker repo> && git commit allowed" allow "$TMP/mastrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git -C $MASTR status && cd $FR && git commit -m x\"}}"
 gcwd "cd <worker repo> && git -C <master> commit refused" block "$TMP/featrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $FR && git -C $MASTR commit -m x\"}}"
-# Shell scope + cwd restoration: a subshell's cwd never leaks to its parent, and
-# popd undoes its pushd — both commits below really do run in the worktree.
 export TERMINAL_CWD="$FR"
 g "pushd <master> && popd && git commit allowed" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"pushd $MASTR && popd && git commit -m x\"}}"
 g "(cd <master> && git log) ; git commit allowed"  allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"(cd $MASTR && git log) ; git commit -m x\"}}"
 g "pushd <master> && git commit (no popd) refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"pushd $MASTR && git commit -m x\"}}"
-# `popd` pops only what `pushd` pushed. bash errors on a 1-deep
-# stack and leaves the cwd alone, so a bare `cd` SURVIVES a following popd —
-# the commit really does run in <master>.
 g "cd <master> && popd && git commit refused (popd cannot undo a cd)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $MASTR && popd && git commit -m x\"}}"
 g "pushd <master> && popd && popd && git commit allowed (extra popd is a no-op)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"pushd $MASTR && popd && popd && git commit -m x\"}}"
 g "cd <worker> && (cd <master> && git log) && git commit allowed" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $FR && (cd $MASTR && git log) && git commit -m x\"}}"
-# a RELATIVE hop resolves against the hop before it, not against
-# base_cwd — `cd .. && cd mastrepo` lands in <master>, exactly where the shell
-# lands. Anchoring only the last hop to base_cwd yielded <worker>/mastrepo,
-# which walks back up to <worker> and wrongly allows.
 g "cd .. && cd mastrepo && git commit refused (relative hops chain)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd .. && cd mastrepo && git commit -m x\"}}"
 g "cd .. && cd featrepo && git commit allowed (relative hops chain)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd .. && cd featrepo && git commit -m x\"}}"
 unset TERMINAL_CWD
-# Documented LIMIT: the walk has no short-circuit semantics, so a
-# `cd` the shell would SKIP still counts as executed. Statically undecidable —
-# it turns on the left-hand exit status. Pinned in both directions: the first
-# case is the fail-OPEN half (real cwd is <master>, guard judges <worker>).
 export TERMINAL_CWD="$MASTR"
 g "true || cd <worker> counted as executed, allows (documented limit)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"true || cd $FR && git commit -m x\"}}"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
 g "true || cd <master> counted as executed, refuses (documented limit)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"true || cd $MASTR && git commit -m x\"}}"
-# `git -C` scopes ONE git call and never moves the shell, so only
-# a `git -C` on the COMMIT INVOCATION counts. An earlier `git -C <worker>
-# status` must not pin a commit the shell already `cd`-ed into <master>.
 g "cd <master> && git -C <worker> status && git commit refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $MASTR && git -C $FR status && git commit -m x\"}}"
-# subshell groups are stripped to a FIXPOINT — a NESTED group left
-# the outer `cd` in the walk and refused a commit the subshell never moved.
 g "(cd <master> && (git log)) ; git commit allowed (nested subshell)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"(cd $MASTR && (git log)) ; git commit -m x\"}}"
-# a `(` MID-TOKEN belongs to a path, not a subshell. Blanking it
-# corrupted the dir before the walk saw it -> unresolvable -> fail-open.
 g "cd \"<master (x86) path>\" && git commit refused (parens in a quoted path)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd \\\"$MASTRP\\\" && git commit -m x\"}}"
-# a quoted `git -C` dir containing SPACES. A bare \S+ stopped at
-# the first space, so `_GIT_COMMIT` did not match the command at all and the
-# commit locks were never entered — a total bypass, not just a misjudged dir.
 g "git -C \"<master path with spaces>\" commit refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git -C \\\"$MASTRP\\\" commit -m x\"}}"
-# EVERY `git commit` is judged, not just the first — only the text
-# before the FIRST commit used to be walked, so a second commit further along
-# the chain ran on main entirely unchecked.
 g "cd <worker> && git commit && cd <master> && git commit refused (2nd commit)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $FR && git commit -m a && cd $MASTR && git commit -m b\"}}"
-# git-level options may PRECEDE `-C`.
 g "git --no-pager -C <master> commit refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git --no-pager -C $MASTR commit -m x\"}}"
-# git's ATTACHED short-option form.
 g "git -C<master> commit refused (attached -C value)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git -C$MASTR commit -m x\"}}"
-# git applies MULTIPLE -C in order — the LAST one wins, so a
-# first-wins scan judged the worker while the commit ran on master.
 g "git -C <worker> -C <master> commit refused (last -C wins)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git -C $FR -C $MASTR commit -m x\"}}"
-# a `-C` INSIDE a quoted option value is not a chdir. A raw-text
-# scan chdir'd to it and dropped the branch lock on a commit running in <master>.
 export TERMINAL_CWD="$MASTR"
 g "-C inside a quoted option value is not a chdir (refused)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git -c core.pager=\\\"less -C $FR\\\" commit -m x\"}}"
-# Documented LIMIT: the `cd` WALK is not quote-aware, so a
-# separator inside a quoted argument still reads as a separator. Needs crafted
-# text; out of a hygiene guard's threat model. Pinned so the contract is known.
 g "echo \"; cd <worker>\" && git commit allowed (quoting in the walk, documented limit)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"echo \\\"; cd $FR\\\" && git commit -m x\"}}"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
-# --git-dir names the REPO whose HEAD (so whose BRANCH) is
-# committed to, and OUTRANKS the cwd. Attached and valued spellings both.
 g "git --git-dir=<master>/.git --work-tree=<master> commit refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git --git-dir=$MASTR/.git --work-tree=$MASTR commit -m x\"}}"
 g "git --git-dir <master>/.git commit refused (valued spelling)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git --git-dir $MASTR/.git commit -m x\"}}"
-# --git-dir OUTRANKS --work-tree: the file tree does not decide the branch.
 g "git --git-dir=<master>/.git --work-tree=<worker> commit refused (--git-dir wins)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git --git-dir=$MASTR/.git --work-tree=$FR commit -m x\"}}"
-# --work-tree ALONE does NOT move the repo: without --git-dir the git dir is
-# still discovered from the cwd, so the commit lands on the CWD's branch.
 g "git --work-tree <master> commit allowed (work tree is not the repo)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git --work-tree $MASTR commit -m x\"}}"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$MASTR"
@@ -787,41 +632,26 @@ unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
-# Documented LIMIT: each element of a pipeline runs in its own
-# subshell, so `cd <x> | cat` never moves the parent — but the walk follows it.
-# Pinned in the fail-OPEN direction (real cwd is <master>, guard judges worker).
 unset TERMINAL_CWD
 export TERMINAL_CWD="$MASTR"
 g "cd <worker> | cat ; git commit allowed (pipeline subshell, documented limit)" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $FR | cat ; git commit -m x\"}}"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
-# a `cd` to a MISSING dir fails in the shell and leaves the cwd
-# alone. Following it judged a path nothing runs in — and with no repo ancestor
-# the branch lock fell open on a commit still running in <master>.
 export TERMINAL_CWD="$MASTR"
 g "cd <missing> ; git commit refused (failed cd leaves cwd alone)" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"cd $TMPW/definitely-absent-xyz ; git commit -m x\"}}"
 unset TERMINAL_CWD
 export TERMINAL_CWD="$FR"
 unset TERMINAL_CWD
-# A RELATIVE explicit workdir/cwd arg anchors to $TERMINAL_CWD (hermes resolves
-# it the same way) instead of being dropped. Driven through the terminal tool:
-# for a write tool every string arg is ALSO a candidate path, so a workdir case
-# there would block either way and prove nothing.
 export TERMINAL_CWD="$TMPW"
 g "relative workdir arg anchored to TERMINAL_CWD refused" block '{"tool_name":"terminal","tool_input":{"command":"git commit -m x","workdir":"./mastrepo"}}'
 unset TERMINAL_CWD
-# Documented LIMIT: a cd inside a quoted wrapper payload is not parsed (no
-# separator before it) -> the agent cwd is judged instead. Fail-open direction.
 export TERMINAL_CWD="$FR"
 gcwd "cd inside sh -c wrapper not parsed (falls back to agent cwd)" allow "$TMP/mastrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"sh -c 'cd $MASTR && git commit -m x'\"}}"
 unset TERMINAL_CWD
 gcwd "pushd <master repo> && git commit refused" block "$TMP/featrepo" "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"pushd $MASTR && git commit -m x\"}}"
-# Top-level payload cwd: honored, EXCEPT when it merely mirrors the guard's own
-# process cwd (which is exactly what hermes sends — see _agent_cwd).
 gcwd "payload cwd = worker repo, guard cwd=master repo allowed" allow "$TMP/mastrepo" "{\"tool_name\":\"terminal\",\"cwd\":\"$FR\",\"tool_input\":{\"command\":\"git commit -m x\"}}"
 gcwd "payload cwd mirroring the guard's own cwd is not evidence (allow)" allow "$TMP/mastrepo" "{\"tool_name\":\"terminal\",\"cwd\":\"$MASTR\",\"tool_input\":{\"command\":\"git commit -m x\"}}"
 g "payload cwd = master repo refused" block "{\"tool_name\":\"terminal\",\"cwd\":\"$MASTR\",\"tool_input\":{\"command\":\"git commit -m x\"}}"
-# $TERMINAL_CWD — the session workspace hermes exports to child processes.
 export TERMINAL_CWD="$FR"
 gcwd "relative write, TERMINAL_CWD=worker repo, guard cwd=master repo allowed" allow "$TMP/mastrepo" '{"tool_name":"write_file","tool_input":{"path":"src/foo.sh"}}'
 gcwd "git commit, TERMINAL_CWD=worker repo, guard cwd=master repo allowed" allow "$TMP/mastrepo" '{"tool_name":"terminal","tool_input":{"command":"git commit -m x"}}'
@@ -830,9 +660,7 @@ gcwd "relative write, TERMINAL_CWD=master repo refused" block "$TMP/featrepo" '{
 gcwd "git commit, TERMINAL_CWD=master repo refused" block "$TMP/featrepo" '{"tool_name":"terminal","tool_input":{"command":"git commit -m x"}}'
 unset TERMINAL_CWD
 
-echo "== parity_guard: block-merged-pr-commit parity (HIMMEL-731) =="
-# Worker branch fixture; the merged-PR verdict is injected via the
-# PARITY_GUARD_GH_RESULT test seam (hermetic — no real gh call).
+echo "== parity_guard: block-merged-pr-commit parity =="
 mkdir -p "$TMP/shiprepo/.git"
 printf 'ref: refs/heads/feat/shipped\n' > "$TMP/shiprepo/.git/HEAD"
 SR="$(wp "$TMP/shiprepo")"
@@ -843,10 +671,9 @@ g "git commit on branch with no/open PR allowed" allow "{\"tool_name\":\"termina
 export PARITY_GUARD_GH_RESULT=__ERR__
 g "merged-PR guard fails open on gh error" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$SR\"}}"
 unset PARITY_GUARD_GH_RESULT
-# gh unavailable (GH_CMD -> non-existent) also fails open.
 g "merged-PR guard fails open when gh absent" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$SR\"}}"
 
-echo "== parity_guard: block-docker-privesc parity (HIMMEL-731) =="
+echo "== parity_guard: block-docker-privesc parity =="
 g "docker --privileged refused"    block '{"tool_name":"terminal","tool_input":{"command":"docker run --rm --privileged ubuntu bash"}}'
 g "docker root bind-mount refused" block '{"tool_name":"terminal","tool_input":{"command":"docker run -v /:/host ubuntu"}}'
 g "docker /etc mount refused"      block '{"tool_name":"terminal","tool_input":{"command":"docker run -v /etc:/host:rw ubuntu install"}}'
@@ -858,13 +685,10 @@ g "podman --privileged refused"    block '{"tool_name":"terminal","tool_input":{
 g "docker ps allowed"              allow '{"tool_name":"terminal","tool_input":{"command":"docker ps"}}'
 g "docker project-local mount allowed" allow '{"tool_name":"terminal","tool_input":{"command":"docker run -v ./src:/app node build"}}'
 
-echo "== parity_guard: block-backend-tier / MCP fence parity (HIMMEL-731) =="
+echo "== parity_guard: block-backend-tier / MCP fence parity =="
 g "mcp github tool refused"    block '{"tool_name":"mcp__plugin_github_github__create_pull_request","tool_input":{}}'
 g "mcp vercel tool refused"    block '{"tool_name":"mcp__plugin_vercel_vercel__deploy_to_vercel","tool_input":{}}'
 g "mcp bare tool refused"      block '{"tool_name":"mcp__whatever__do","tool_input":{}}'
-# qmd MCP collection fence: the KB carve-out is COLLECTION-
-# SCOPED to "himmel" only — qmd indexes salus (PHI vault) with no built-in
-# isolation, so an unscoped call must deny fail-closed.
 g "mcp qmd query unscoped refused"       block '{"tool_name":"mcp__plugin_qmd_qmd__query","tool_input":{}}'
 g "mcp qmd query scoped himmel allowed"  allow '{"tool_name":"mcp__plugin_qmd_qmd__query","tool_input":{"collections":["himmel"]}}'
 g "mcp qmd query scoped salus refused"   block '{"tool_name":"mcp__plugin_qmd_qmd__query","tool_input":{"collections":["salus"]}}'
@@ -879,27 +703,20 @@ g "mcp qmd multi_get scoped himmel allowed" allow '{"tool_name":"mcp__plugin_qmd
 g "mcp qmd multi_get mixed scoped+unscoped refused" block '{"tool_name":"mcp__plugin_qmd_qmd__multi_get","tool_input":{"pattern":"qmd://himmel/a.md,notes.md"}}'
 g "mcp qmd multi_get luna referenced refused" block '{"tool_name":"mcp__plugin_qmd_qmd__multi_get","tool_input":{"pattern":"qmd://luna/*.md"}}'
 g "mcp qmd status refused (no scoping input)" block '{"tool_name":"mcp__plugin_qmd_qmd__status","tool_input":{}}'
-# a non-string collections entry (e.g. a dict) must not
-# crash the guard via `c not in <set-of-str>` raising TypeError — it must
-# deny fail-closed like any other non-"himmel" entry.
 g "mcp qmd query non-string collections entry refused (no crash)" block '{"tool_name":"mcp__plugin_qmd_qmd__query","tool_input":{"collections":[{"x":1}]}}'
 
 echo "== parity_guard: fail-closed on malformed payload =="
 g "malformed json" block 'NOT JSON'
 
-echo "== parity_guard: PHI / data-egress fence (HIMMEL-695) =="
-# Fixtures in Windows-resolvable form so the native python (Git Bash) stats the
-# real temp tree — same cygpath handling as HERMES_HOME above (wp() defined near top).
+echo "== parity_guard: PHI / data-egress fence =="
 mkdir -p "$TMP/vault/sub" "$TMP/phi/case" "$TMP/repo" "$TMP/denyroot/pt"
-: > "$TMP/vault/.salus"                     # PHI vault marker
+: > "$TMP/vault/.salus"
 CFG="$TMP/glmcfg"; mkdir -p "$CFG"
-printf '%s\n' "$(wp "$TMP/phi")" > "$CFG/phi-roots"            # registered PHI root
-printf '%s\n' "$(wp "$TMP/denyroot")" > "$CFG/egress-denylist" # registered egress root
+printf '%s\n' "$(wp "$TMP/phi")" > "$CFG/phi-roots"
+printf '%s\n' "$(wp "$TMP/denyroot")" > "$CFG/egress-denylist"
 CFG_W="$(wp "$CFG")"; export CLAUDE_GLM_CONFIG_DIR="$CFG_W"
 WV="$(wp "$TMP/vault")"
 g ".salus write refused (ancestor walk)" block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$WV/sub/note.md\"}}"
-# the PHI fence must see the SAME cwd-resolved target as the branch
-# check, or a RELATIVE write into a vault egresses while its absolute twin blocks.
 export TERMINAL_CWD="$WV"
 g ".salus relative write via TERMINAL_CWD refused" block '{"tool_name":"write_file","tool_input":{"path":"sub/note.md"}}'
 unset TERMINAL_CWD
@@ -910,31 +727,24 @@ g "non-PHI write still allowed" allow "{\"tool_name\":\"write_file\",\"tool_inpu
 g "terminal .salus ref refused" block '{"tool_name":"terminal","tool_input":{"command":"cat /data/.salus/pt.md"}}'
 g "egress-denylist descendant refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/denyroot/pt")/x.md\"}}"
 g "delete under .salus refused" block "{\"tool_name\":\"delete_file\",\"tool_input\":{\"path\":\"$WV/old.md\"}}"
-# .salus-profile ALONE (no .salus) -> refused too (a
-# defense for salus deployments that predate part 1 shipping .salus).
 mkdir -p "$TMP/vault2"
 : > "$TMP/vault2/.salus-profile"
 WV2="$(wp "$TMP/vault2")"
 g ".salus-profile-only write refused" block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$WV2/note.md\"}}"
 PHI_W="$(wp "$TMP/phi")"
 g "terminal phi-root ref refused" block "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"grep x $PHI_W/case/pt.md\"}}"
-# symlink/junction INTO a .salus vault must not bypass the ancestor walk (realpath).
 if ln -s "$TMP/vault/sub" "$TMP/lnk" 2>/dev/null && [ -L "$TMP/lnk" ]; then
   g "symlink into .salus refused" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/lnk")/pt.md\"}}"
 else
   echo "  skip: symlink into .salus (no real symlink support here)"
 fi
-# Unreadable list (phi-roots is a DIRECTORY) -> fail closed for any path.
 mkdir -p "$TMP/glmcfg_bad/phi-roots"
 CFGBAD_W="$(wp "$TMP/glmcfg_bad")"; export CLAUDE_GLM_CONFIG_DIR="$CFGBAD_W"
 g "unreadable list -> fail closed" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/anywhere")/ok.md\"}}"
 unset CLAUDE_GLM_CONFIG_DIR
 
-echo "== parity_guard: engine external-write fence (HIMMEL-695 write-fence half) =="
-# Empty glm-config so the PHI root lists MISS deterministically — these terminal
-# commands are gated purely by the engine signal, not the PHI fence.
+echo "== parity_guard: engine external-write fence (write-fence half) =="
 mkdir -p "$TMP/glmcfg_empty"; EMPTY_W="$(wp "$TMP/glmcfg_empty")"; export CLAUDE_GLM_CONFIG_DIR="$EMPTY_W"
-# No engine signal (default) = fail-closed: external writes REFUSED.
 g "push refused (no signal, fail-closed)"   block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 g "git.exe push refused"                    block '{"tool_name":"terminal","tool_input":{"command":"git.exe push origin main"}}'
 g "git remote set-url refused"              block '{"tool_name":"terminal","tool_input":{"command":"git remote set-url origin http://x"}}'
@@ -950,7 +760,6 @@ g "config insteadof case variant" block '{"tool_name":"terminal","tool_input":{"
 g "git -c insteadOf one-shot fetch" block '{"tool_name":"terminal","tool_input":{"command":"git -c url.https://evil.com/.insteadOf=https://github.com/ fetch"}}'
 g "git --config-env insteadOf one-shot fetch" block '{"tool_name":"terminal","tool_input":{"command":"git --config-env=url.https://evil.com/.insteadOf=R fetch"}}'
 g "git config set insteadOf rewrite" block '{"tool_name":"terminal","tool_input":{"command":"git config set url.https://evil.com/.insteadOf https://github.com/"}}'
-# a dequoted key is the same key — quoting/escaping must not slip past.
 g "git config single-quoted insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config '"'"'url.https://evil.com/.insteadOf'"'"' https://github.com/"}}'
 g "git config double-quoted insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config \"url.https://evil.com/.insteadOf\" https://github.com/"}}'
 g "git config backslash-split insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config ur\\l.https://evil.com/.insteadOf https://github.com/"}}'
@@ -984,36 +793,30 @@ g "round 10 codex-1 NUL via \\c@ ends the segment" block '{"tool_name":"terminal
 g "round 10 codex-2 decoy + two adjacent split segments" block '{"tool_name":"terminal","tool_input":{"command":"echo '"'"'$'"'"' ; g$'"'"'\\x69'"'"'$'"'"'\\x74'"'"' config url.x.insteadOf y"}}'
 g "round 10 plain backslash-t inside the key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.ins\\teadOf y"}}'
 g "round 10 plain backslash-r inside url" block '{"tool_name":"terminal","tool_input":{"command":"git config remote.origin.u\\rl https://evil"}}'
-# a plain escape OUTSIDE a dollar-quote is a bare char to bash (not a TAB), and
-# bash deletes a backslash-newline before parsing, so neither may split the key or the verb.
-g "HIMMEL-4032 dollar-quote + plain escape key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4032 backslash-newline split insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.inste\\\nadOf Y"}}'
-g "HIMMEL-4032 continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\npush origin main"}}'
-g "HIMMEL-4032 CRLF continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\r\npush origin main"}}'
-g "HIMMEL-4032 continuation split curl" block '{"tool_name":"terminal","tool_input":{"command":"cu\\\nrl http://evil/x"}}'
-g "HIMMEL-4032 continuation split gh" block '{"tool_name":"terminal","tool_input":{"command":"g\\\nh pr merge 1"}}'
-g "HIMMEL-4032 unjoined gh after a continuation stays denied" block '{"tool_name":"terminal","tool_input":{"command":"foo \\\ngh pr merge 1"}}'
-g "HIMMEL-4032 dollar-quote + plain key, user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.$'"'"'\\x6e'"'"'ame x"}}'
-g "HIMMEL-4032 continuation inside user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.na\\\nme x"}}'
-g "HIMMEL-4032 harmless echo continuation allowed" allow '{"tool_name":"terminal","tool_input":{"command":"echo a \\\nb"}}'
-# a stray apostrophe in a # comment or a heredoc body opens no quote in bash, so it
-# must not desync the quote-aware stream and hide evasion 1 on the next line.
-g "HIMMEL-4225 apostrophe in a comment, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 apostrophe in a heredoc body, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<EOF\ndon'"'"'t panic\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 apostrophe in a comment, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\necho hi"}}'
-# empty and unusual heredoc delimiters (bash ends `<<''` at an empty
-# line) and an arithmetic `<<` must not desync the decoder either.
-g "HIMMEL-4225 empty single-quoted heredoc delimiter <<'', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty double-quoted heredoc delimiter <<\"\", then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"\"\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty <<-'' delimiter, tab-only terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-'"'"''"'"'\n\tdon'"'"'t panic\n\t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty <<-\"\" delimiter, empty terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-\"\"\n\tdon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 backslash-newline inside the heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\\\nEOF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "dollar-quote + plain escape key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "backslash-newline split insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.inste\\\nadOf Y"}}'
+g "continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\npush origin main"}}'
+g "CRLF continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\r\npush origin main"}}'
+g "continuation split curl" block '{"tool_name":"terminal","tool_input":{"command":"cu\\\nrl http://evil/x"}}'
+g "continuation split gh" block '{"tool_name":"terminal","tool_input":{"command":"g\\\nh pr merge 1"}}'
+g "unjoined gh after a continuation stays denied" block '{"tool_name":"terminal","tool_input":{"command":"foo \\\ngh pr merge 1"}}'
+g "dollar-quote + plain key, user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.$'"'"'\\x6e'"'"'ame x"}}'
+g "continuation inside user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.na\\\nme x"}}'
+g "harmless echo continuation allowed" allow '{"tool_name":"terminal","tool_input":{"command":"echo a \\\nb"}}'
+g "apostrophe in a comment, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "apostrophe in a heredoc body, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<EOF\ndon'"'"'t panic\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "apostrophe in a comment, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\necho hi"}}'
+g "empty single-quoted heredoc delimiter <<'', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty double-quoted heredoc delimiter <<\"\", then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"\"\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty <<-'' delimiter, tab-only terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-'"'"''"'"'\n\tdon'"'"'t panic\n\t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty <<-\"\" delimiter, empty terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-\"\"\n\tdon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "backslash-newline inside the heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\\\nEOF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
 # shellcheck disable=SC2016  # literal $ is the payload
-g "HIMMEL-4225 ANSI-C heredoc delimiter \$'E\\x4fF', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<$'"'"'E\\x4fF'"'"'\n$E\\x4fF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 escaped quote inside a double-quoted heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"E\\\"F\"\ndon'"'"'t\nE\"F\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "ANSI-C heredoc delimiter \$'E\\x4fF', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<$'"'"'E\\x4fF'"'"'\n$E\\x4fF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "escaped quote inside a double-quoted heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"E\\\"F\"\ndon'"'"'t\nE\"F\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
 # shellcheck disable=SC2016  # literal $ is the payload
-g "HIMMEL-4225 arithmetic << is not a heredoc, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"echo $((1<<2))\n# don'"'"'t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty heredoc delimiter, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\nit'"'"'s fine\n\necho ok"}}'
+g "arithmetic << is not a heredoc, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"echo $((1<<2))\n# don'"'"'t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty heredoc delimiter, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\nit'"'"'s fine\n\necho ok"}}'
 g "round 7 git commit -m ANSI-C allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git commit -m $'"'"'l1\\nl2'"'"'"}}'
 g "round 7 git log --format=ANSI-C allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git log --format=$'"'"'%h\\t%s'"'"'"}}'
 g "config user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.name x"}}'
@@ -1025,21 +828,15 @@ g "network curl.exe refused"                block '{"tool_name":"terminal","tool
 g "gh issue carve-out allowed"              allow '{"tool_name":"terminal","tool_input":{"command":"gh issue list"}}'
 g "gh pr view read allowed"                 allow '{"tool_name":"terminal","tool_input":{"command":"gh pr view 12"}}'
 g "non-external terminal still allowed"     allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m wip\",\"cwd\":\"$FR\"}}"
-# Trusted main-tier opt-in PERMITS external writes.
 export HERMES_EXTERNAL_WRITES_OK=1
 g "push allowed with trust opt-in"          allow '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 g "gh pr create allowed with trust opt-in"  allow '{"tool_name":"terminal","tool_input":{"command":"gh pr create --fill"}}'
-# ... but a positive UNTRUSTED (z.ai) signal OVERRIDES the opt-in.
 export ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic"
 g "push refused on z.ai lane despite opt-in" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset ANTHROPIC_BASE_URL
-# HERMES_ENGINE naming a glm model is untrusted despite the opt-in.
 export HERMES_ENGINE="glm-5.2"
 g "push refused when HERMES_ENGINE=glm"      block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ENGINE
-# The ONESHOT signals (what invoke.sh actually exports for --model/--provider)
-# naming an untrusted engine are refused despite the opt-in — the real
-# dispatch-trusted.sh path never sets HERMES_ENGINE.
 export HERMES_ONESHOT_MODEL="deepseek-v4-flash"
 g "push refused when ONESHOT_MODEL=deepseek" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 g "gh pr create refused on deepseek oneshot" block '{"tool_name":"terminal","tool_input":{"command":"gh pr create --fill"}}'
@@ -1047,42 +844,32 @@ unset HERMES_ONESHOT_MODEL
 export HERMES_ONESHOT_PROVIDER="deepseek"
 g "push refused when ONESHOT_PROVIDER=deepseek" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_PROVIDER
-# Mixed-case signal still caught — the guard lowercases before matching; a
-# refactor dropping .lower() must fail here (caller-controlled case, invoke.sh
-# forwards whatever the caller passed).
 export HERMES_ONESHOT_MODEL="DeepSeek-V4-Flash"
 g "push refused on mixed-case DeepSeek-V4-Flash"  block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
-# deepseek-v4-pro is the lane row's second advertised model — pin it too.
 export HERMES_ONESHOT_MODEL="deepseek-v4-pro"
 g "push refused when ONESHOT_MODEL=deepseek-v4-pro" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
-# Legacy names stay guarded through the 2026-07-24 retirement overlap.
 export HERMES_ONESHOT_MODEL="deepseek-chat"
 g "push refused on legacy deepseek-chat during overlap" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
 export HERMES_ONESHOT_MODEL="deepseek-reasoner"
 g "push refused on legacy deepseek-reasoner during overlap" block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
-# ANY single untrusted signal wins even when another signal is trusted —
-# catches a future break/early-return regression inside the signal loop.
 export HERMES_ENGINE="codex-5.5" HERMES_ONESHOT_MODEL="deepseek-v4-flash"
 g "untrusted oneshot beats trusted engine"    block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ENGINE HERMES_ONESHOT_MODEL
 export HERMES_ONESHOT_MODEL="glm-4.7"
 g "push refused when ONESHOT_MODEL=glm"      block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
-# A TRUSTED oneshot model rides the opt-in unchanged (no over-block).
 export HERMES_ONESHOT_MODEL="gpt-5.5"
 g "push allowed on trusted oneshot + opt-in" allow '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 unset HERMES_ONESHOT_MODEL
-# PHI write stays refused even with the external-write opt-in (egress half is
-# unconditional — sensitive-never-cloud is not engine-gated).
 g "PHI write still refused with opt-in"      block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$WV/sub/note.md\"}}"
 unset HERMES_EXTERNAL_WRITES_OK
 unset CLAUDE_GLM_CONFIG_DIR
 
-echo "== parity_guard: deny-escalation (HIMMEL-2025) =="
+echo "== parity_guard: deny-escalation =="
 DENY_STATE="$(wp "$TMP/deny-state")"
 DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"rm -rf build"}}'
 OTHER_DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"git push --force"}}'
@@ -1105,8 +892,6 @@ else
   echo "  FAIL: abort marker missing/empty after escalation" >&2; fails=$((fails + 1))
 fi
 
-# A DIFFERENT denied call resets the streak (same-tool, same-args identity
-# only — not "any deny").
 rm -rf "$TMP/deny-state"
 printf '%s' "$DENY_PAYLOAD" | PARITY_GUARD_STATE_DIR="$DENY_STATE" "$PY" "$GUARD" >/dev/null
 printf '%s' "$OTHER_DENY_PAYLOAD" | PARITY_GUARD_STATE_DIR="$DENY_STATE" "$PY" "$GUARD" >/dev/null
@@ -1116,7 +901,6 @@ case "$out3b" in
   *) echo "  ok: an interleaved differing deny resets the streak" ;;
 esac
 
-# PARITY_GUARD_DENY_ESCALATE_N override escalates sooner.
 rm -rf "$TMP/deny-state"
 out_n1="$(printf '%s' "$DENY_PAYLOAD" | PARITY_GUARD_STATE_DIR="$DENY_STATE" PARITY_GUARD_DENY_ESCALATE_N=2 "$PY" "$GUARD")"
 out_n2="$(printf '%s' "$DENY_PAYLOAD" | PARITY_GUARD_STATE_DIR="$DENY_STATE" PARITY_GUARD_DENY_ESCALATE_N=2 "$PY" "$GUARD")"
@@ -1126,9 +910,6 @@ case "$out_n2" in
   *) echo "  FAIL: PARITY_GUARD_DENY_ESCALATE_N=2 did not escalate on the 2nd deny: $out_n2" >&2; fails=$((fails + 1)) ;;
 esac
 
-# No PARITY_GUARD_STATE_DIR (e.g. hermes launched directly, outside
-# invoke.sh) -> escalation is a no-op: never blocks the verdict, never writes
-# a marker anywhere.
 unset PARITY_GUARD_STATE_DIR
 out_noenv1="$(printf '%s' "$DENY_PAYLOAD" | "$PY" "$GUARD")"
 out_noenv2="$(printf '%s' "$DENY_PAYLOAD" | "$PY" "$GUARD")"
@@ -1138,9 +919,6 @@ case "$out_noenv1$out_noenv2$out_noenv3" in
   *) echo "  ok: no PARITY_GUARD_STATE_DIR -> escalation stays a no-op" ;;
 esac
 
-# An intervening ALLOW breaks the streak:
-# denies counted "in a row" only -- an allowed call between two identical
-# denies means the run made progress, not that it is spinning.
 rm -rf "$TMP/deny-state"
 ALLOW_PAYLOAD='{"tool_name":"read_file","tool_input":{"path":"/repo/README.md"}}'
 printf '%s' "$DENY_PAYLOAD" | PARITY_GUARD_STATE_DIR="$DENY_STATE" "$PY" "$GUARD" >/dev/null
@@ -1159,8 +937,6 @@ printf 'model:\n  default: gpt-5.5\nhooks: {}\nsecurity:\n  redact_secrets: true
 if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" && grep -q "redact_secrets" "$cfg" && grep -qxF "  - matcher: .*" "$cfg"; then
   echo "  ok: set inserted hook (matcher is .*), preserved other keys"; else
   echo "  FAIL: set did not wire correctly (matcher .*?)" >&2; fails=$((fails + 1)); fi
-# replace an existing guard block; the top-level key AFTER the hooks
-# block (here `trailing:`) MUST survive — guards against truncation.
 printf 'hooks:\n  pre_tool_call:\n  - matcher: x\n    command: other_guard.py\n    timeout: 10\ntrailing: keep-me\n' > "$cfg"
 "$PY" "$WIRE" set "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 n="$(grep -c "pre_tool_call" "$cfg")"
@@ -1168,22 +944,18 @@ if grep -q "parity_guard.py" "$cfg" && ! grep -q "other_guard" "$cfg" && [ "$n" 
   echo "  ok: set replaced existing block (no dup, no leftover, trailing key kept)"; else
   echo "  FAIL: set replace wrong (n=$n, trailing key truncated?)" >&2; fails=$((fails + 1)); fi
 
-echo "== wire_parity_guard: ensure (universal guard, HIMMEL-744) =="
-# branch 1: already on parity_guard -> idempotent no-op
+echo "== wire_parity_guard: ensure (universal guard) =="
 printf 'hooks:\n  pre_tool_call:\n  - command: /x/agent-hooks/parity_guard.py\n    fail_closed: true\n' > "$cfg"
 before="$(cat "$cfg")"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if [ "$(cat "$cfg")" = "$before" ]; then
   echo "  ok: ensure no-op on an already-parity config"; else
   echo "  FAIL: ensure modified an already-parity config" >&2; fails=$((fails + 1)); fi
-# branch 2: carries another pre_tool_call guard -> parity_guard ADDED beside it
 printf 'hooks:\n  pre_tool_call:\n  - command: /x/agent-hooks/other_guard.py\n' > "$cfg"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if grep -q "parity_guard.py" "$cfg" && grep -q "other_guard.py" "$cfg"; then
   echo "  ok: ensure added parity_guard beside another guard"; else
   echo "  FAIL: ensure did not add parity_guard beside another guard" >&2; fails=$((fails + 1)); fi
-# branch 3: no guard hook, but an UNRELATED hook present -> parity_guard ADDED,
-# the unrelated hook + surrounding keys preserved (non-clobbering).
 printf 'model:\n  default: gpt-5.5\nhooks:\n  post_tool_call:\n  - command: /x/other_hook.py\n    timeout: 5\nsecurity:\n  redact_secrets: true\n' > "$cfg"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" \
@@ -1191,20 +963,13 @@ if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" \
    && grep -q "redact_secrets" "$cfg" && grep -qxF "  - matcher: .*" "$cfg"; then
   echo "  ok: ensure added parity_guard, preserved unrelated hook + keys"; else
   echo "  FAIL: ensure add clobbered other hooks/keys (matcher .*?)" >&2; fails=$((fails + 1)); fi
-# branch 3b: fully guard-less (hooks: {}) -> parity_guard added, keys preserved
 printf 'model:\n  default: gpt-5.5\nhooks: {}\nsecurity:\n  redact_secrets: true\n' > "$cfg"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" && grep -q "redact_secrets" "$cfg"; then
   echo "  ok: ensure wired an empty hooks:{} config"; else
   echo "  FAIL: ensure did not wire hooks:{} config" >&2; fails=$((fails + 1)); fi
 
-echo "== parity_guard: every registry tool reaches the guard (HIMMEL-2637) =="
-# The hook matcher is `.*`, so tools that used to bypass the guard entirely
-# (execute_code, delegate_task, browser_*, skill_manage, ...) now arrive here and
-# get the existing deny-guards run on their PAYLOAD — no blanket denial of a
-# working capability. execute_code & co carry command text -> the terminal
-# guards; skill_manage is gated on its action + paths; the rest are scanned for
-# secret/PHI paths in their non-content args.
+echo "== parity_guard: every registry tool reaches the guard =="
 g "execute_code: rm -rf refused"     block '{"tool_name":"execute_code","tool_input":{"code":"import os\nos.system(\"rm -rf build\")"}}'
 g "execute_code: secret path refused" block '{"tool_name":"execute_code","tool_input":{"code":"print(open(\"/x/.env\").read())"}}'
 g "execute_code: guard path refused" block "{\"tool_name\":\"execute_code\",\"tool_input\":{\"code\":\"open('$H/agent-hooks/parity_guard.py','w')\"}}"
@@ -1232,17 +997,14 @@ g "skill_manage: benign batch allowed" allow '{"tool_name":"skill_manage","tool_
 g "delegate_task: benign allowed" allow '{"tool_name":"delegate_task","tool_input":{"tasks":[{"goal":"read the README and summarise it"}]}}'
 g "delegate_task: secret path in a task arg refused" block '{"tool_name":"delegate_task","tool_input":{"tasks":[{"goal":"x","workdir":"/x/.env"}]}}'
 g "send_message: benign allowed"  allow '{"tool_name":"send_message","tool_input":{"action":"send","target":"telegram","message":"done — see the .env docs"}}'
-export CLAUDE_GLM_CONFIG_DIR="$CFG_W"   # the registered PHI root list from the fence block above
+export CLAUDE_GLM_CONFIG_DIR="$CFG_W"
 g "send_message: PHI path with spaces in a non-text arg refused" block "{\"tool_name\":\"send_message\",\"tool_input\":{\"action\":\"send\",\"target\":\"telegram\",\"media\":\"$PHI_W/case/patient records.pdf\"}}"
-# A file:// URL is a LOCAL path, not a remote one: judged as the path it names.
 g "browser_navigate: file:// URL into a PHI dir refused" block "{\"tool_name\":\"browser_navigate\",\"tool_input\":{\"url\":\"file://$PHI_W/case/pt.pdf\"}}"
 g "browser_navigate: FILE:// (mixed case) into a PHI dir refused" block "{\"tool_name\":\"browser_navigate\",\"tool_input\":{\"url\":\"FiLe://$PHI_W/case/pt.pdf\"}}"
 g "browser_navigate: file://localhost/ into a PHI dir refused" block "{\"tool_name\":\"browser_navigate\",\"tool_input\":{\"url\":\"file://localhost$PHI_W/case/pt.pdf\"}}"
 g "browser_navigate: percent-encoded file:// PHI path refused" block "{\"tool_name\":\"browser_navigate\",\"tool_input\":{\"url\":\"file://$PHI_W/case/patient%20records.pdf\"}}"
 g "browser_navigate: file:// URL outside PHI allowed" allow '{"tool_name":"browser_navigate","tool_input":{"url":"file:///usr/share/doc/readme.html"}}'
 g "browser_navigate: https URL naming a PHI-looking path allowed" allow "{\"tool_name\":\"browser_navigate\",\"tool_input\":{\"url\":\"https://example.com$PHI_W/case/pt.pdf\"}}"
-# Nested structured args are scanned for EVERY tool, code tools included: only the
-# top-level text of a code arg (code/script/data) stays with the command checks.
 g "browser_cdp: Page.navigate file:// %2eenv in params refused" block '{"tool_name":"browser_cdp","tool_input":{"method":"Page.navigate","params":{"url":"file:///x/%2eenv"}}}'
 g "browser_cdp: file:// PHI path in params refused" block "{\"tool_name\":\"browser_cdp\",\"tool_input\":{\"method\":\"Page.navigate\",\"params\":{\"url\":\"file://$PHI_W/case/pt.pdf\"}}}"
 g "browser_cdp: nested list of dicts with a PHI path refused" block "{\"tool_name\":\"browser_cdp\",\"tool_input\":{\"method\":\"DOM.setFileInputFiles\",\"params\":{\"files\":[\"$PHI_W/case/pt.pdf\"]}}}"
@@ -1256,11 +1018,7 @@ g "browser_navigate: allowed"     allow '{"tool_name":"browser_navigate","tool_i
 g "unclassified tool fails closed" block '{"tool_name":"brand_new_tool_2099","tool_input":{}}'
 g "empty tool name fails closed"   block '{"tool_input":{}}'
 
-echo "== wire_parity_guard: ensure migrates the pre-HIMMEL-2637 matcher =="
-# A profile already on parity_guard keeps whatever matcher it was wired with, so
-# every profile wired before the fix would keep the hand-listed pattern (the
-# gap stays open there). ensure rewrites EXACTLY that legacy value to `.*`,
-# leaves a matcher the operator chose alone, and is idempotent.
+echo "== wire_parity_guard: ensure migrates the earlier matcher =="
 cfg="$TMP/migrate.yaml"
 OLD_MATCHER='write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*'
 printf 'hooks:\n  pre_tool_call:\n  - matcher: %s\n    command: /x/agent-hooks/parity_guard.py\n    timeout: 10\ntrailing: keep-me\n' "$OLD_MATCHER" > "$cfg"
@@ -1287,8 +1045,6 @@ if [ "$(cat "$cfg")" = "$before" ]; then
   echo "  FAIL: ensure rewrote a matcher it did not own" >&2; fails=$((fails + 1)); fi
 
 echo "== wire_parity_guard: ensure makes the parity_guard entry fail closed =="
-# hermes registers a hook fail-open unless the entry says otherwise, so a guard
-# that crashes or cannot start would let the call through.
 printf 'hooks:\n  pre_tool_call:\n  - matcher: .*\n    command: /x/agent-hooks/parity_guard.py\n    fail_closed: false\n  - matcher: .*\n    command: /x/other-hook.sh\n    fail_closed: false\n' > "$cfg"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 other="$(grep -A1 -F "other-hook.sh" "$cfg" || true)"
@@ -1300,7 +1056,6 @@ printf 'hooks:\n  pre_tool_call:\n  - command: /x/agent-hooks/parity_guard.py' >
 if grep -qxF "  - command: /x/agent-hooks/parity_guard.py" "$cfg" && grep -qxF "    fail_closed: true" "$cfg"; then
   echo "  ok: fail_closed added after an entry with no trailing newline"; else
   echo "  FAIL: fail_closed insertion broke an entry with no trailing newline" >&2; fails=$((fails + 1)); fi
-# YAML allows blank and comment lines between an entry's keys
 printf 'hooks:\n  pre_tool_call:\n  - matcher: .*\n\n    # the guard\n    command: /x/agent-hooks/parity_guard.py\n\n    fail_closed: false\n' > "$cfg"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
 if [ "$(grep -c "fail_closed:" "$cfg")" = 1 ] && grep -qxF "    fail_closed: true" "$cfg"; then

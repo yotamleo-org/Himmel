@@ -21,7 +21,9 @@ command -v git >/dev/null 2>&1 || { echo "SKIP: git not on PATH"; exit 0; }
 command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
 REAL_GIT="$(command -v git)"
-SHIM="$(mktemp -d "${TMPDIR:-/tmp}/himmel-4391-gitshim.XXXXXX")" || exit 1
+SHIM_BASE="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+mkdir -p "$SHIM_BASE" || exit 1
+SHIM="$(mktemp -d "${SHIM_BASE%/}/acme-4391-gitshim.XXXXXX")" || exit 1
 OUT="$SHIM/out"; ERR="$SHIM/err"
 trap 'rm -rf "$SHIM"' EXIT
 
@@ -42,14 +44,13 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# _source_lib <failing-subcommand|""> -> sets RC; stdout in $OUT, stderr in $ERR
 _source_lib() {
     FAKE_GIT_FAIL="$1" REAL_GIT="$REAL_GIT" PATH="$SHIM:$PATH" \
         bash -c '. "$1"; echo REACHED-END-OF-LIB' "$HERE/probe" "$LIB" >"$OUT" 2>"$ERR"
     RC=$?
 }
 
-echo "== lib-test-write-fence.sh fixture setup (HIMMEL-4391) =="
+echo "== lib-test-write-fence.sh fixture setup =="
 
 _source_lib ""
 if [ "$RC" = 0 ] && grep -q REACHED-END-OF-LIB "$OUT"; then

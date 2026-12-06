@@ -17,7 +17,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 [ -f "$SCRIPT" ] || { bad "macos-breakage.sh does not exist at $SCRIPT"; echo "$fails failed" >&2; exit 1; }
 if bash -n "$SCRIPT"; then ok "syntax (bash -n)"; else bad "syntax"; fi
 
-# --- diff: suites red now that were green on the previous run ---------------
 echo '{"run_id":1,"head_sha":"aaa","failed":["s/a.sh","s/b.sh"]}' > "$TMP/prev.json"
 echo '{"run_id":2,"head_sha":"bbb","failed":["s/b.sh","s/d.sh","s/c.sh"]}' > "$TMP/cur.json"
 got="$(bash "$SCRIPT" diff "$TMP/prev.json" "$TMP/cur.json" | tr '\n' ' ')"
@@ -32,16 +31,12 @@ got="$(bash "$SCRIPT" diff "$TMP/no-such.json" "$TMP/cur.json")"
 if [ -z "$got" ]; then ok "diff against a missing previous record is a baseline (no breakages)"
 else bad "baseline diff gave '$got' (want empty)"; fi
 
-# --- suites-from-logs: decode FAIL_LOG_DIR's injective escape ---------------
 mkdir -p "$TMP/logs"
 : > "$TMP/logs/scripts_sci_stest-macos-breakage.sh.log"
 : > "$TMP/logs/scripts_shandover_stest-arm-resume.sh.log"
-# fixture logs as run-shell-tests' own self-tests name them
 : > "$TMP/logs/test-127-3.sh.log"
 : > "$TMP/logs/test-slowpoke.sh.log"
-# run from a subdirectory: the tracked lookup must not depend on the caller's cwd
 sfl() ( cd "$ROOT/scripts/ci" && bash "$SCRIPT" suites-from-logs "$@" )
-# No completion sentinel = a killed shard's partial log set -> no report, distinct rc 3
 got="$(sfl "$TMP/logs" 2>"$TMP/sfl-nosent.err")"; rc=$?
 if [ "$rc" = 3 ] && [ -z "$got" ] && grep -q 'run-complete' "$TMP/sfl-nosent.err"; then
   ok "suites-from-logs without the completion sentinel emits nothing and exits 3"
@@ -65,7 +60,6 @@ got="$(sfl "$TMP/emptylogs" 2>&1)"; rc=$?
 if [ "$rc" = 0 ] && [ -z "$got" ]; then ok "a sentinel-only dir (complete, all green) is an empty, quiet, rc 0 report"
 else bad "sentinel-only dir: rc=$rc out='$got'"; fi
 
-# --- record: union the shard lists, diff against the previous record --------
 mkdir -p "$TMP/art/macos-failed-suites-shard1" "$TMP/art/macos-failed-suites-shard2"
 printf 's/b.sh\ns/c.sh\n' > "$TMP/art/macos-failed-suites-shard1/failed.txt"
 printf 's/d.sh\ns/b.sh\n' > "$TMP/art/macos-failed-suites-shard2/failed.txt"
@@ -104,7 +98,6 @@ if jq -e '.infra_suspect == false' "$TMP/rec-full.json" >/dev/null; then
   ok "a red run where every expected shard reported is a suite red, not infra"
 else bad "infra_suspect wrongly set when 2 of 2 shards reported"; fi
 
-# --- gh-facing: previous-record lookup + per-week read-back -----------------
 mkdir -p "$TMP/fake"
 cat > "$TMP/fake/gh" <<'GH'
 #!/usr/bin/env bash
@@ -134,7 +127,6 @@ esac
 GH
 chmod +x "$TMP/fake/gh"
 mkdir -p "$TMP/recs"
-# 30 has no record (cancelled run), 20 and 10 do; 40 is the current run.
 echo '[{"databaseId":40,"headSha":"h40"},{"databaseId":30,"headSha":"h30"},{"databaseId":20,"headSha":"h20"},{"databaseId":10,"headSha":"h10"}]' > "$TMP/runs.json"
 echo '{"run_id":20,"head_sha":"h20","run_at":"2026-09-29T06:17:00Z","failed":["s/x.sh"],"new_breakages":["s/x.sh"],"prev_run_id":10,"prev_head_sha":"h10","infra_suspect":false}' > "$TMP/recs/20.json"
 echo '{"run_id":10,"head_sha":"h10","run_at":"2026-09-28T06:17:00Z","failed":[],"new_breakages":[],"prev_run_id":null,"prev_head_sha":null,"infra_suspect":false}' > "$TMP/recs/10.json"
@@ -157,27 +149,23 @@ rep="$(PATH="$TMP/fake:$PATH" FAKE_RUNS="$TMP/runs.json" FAKE_DIR="$TMP/recs" \
 if grep -q 'h20' <<< "$rep" && grep -q 'h40' <<< "$rep" && grep -q 's/y.sh' <<< "$rep"; then
   ok "report lists each recorded run with its head sha and new breakages"
 else bad "report per-run rows missing: $rep"; fi
-# 2026-09-28 and 2026-09-29 are ISO week 40 (0 + 1 new); 2026-10-06 is week 41 (1 new).
 if grep -Eq '2026-W40[[:space:]]+runs=2[[:space:]]+new_breakages=1' <<< "$rep" \
    && grep -Eq '2026-W41[[:space:]]+runs=1[[:space:]]+new_breakages=1' <<< "$rep"; then
   ok "report totals runs and new breakages per ISO week"
 else bad "report week totals wrong: $rep"; fi
 
-# a lookup failure must NOT read as "no earlier record" (fail closed, rc 2).
 PATH="$TMP/fake:$PATH" FAKE_API_FAIL=1 FAKE_RUNS="$TMP/runs.json" FAKE_DIR="$TMP/recs" \
   bash "$SCRIPT" prev-record --repo o/r --run-id 40 --dest "$TMP/prev-err.json" >/dev/null 2>&1
 rc=$?
 if [ "$rc" = 2 ]; then ok "prev-record fails closed (rc 2) when the artifact lookup errors"
 else bad "prev-record rc=$rc on a lookup failure (want 2, not the baseline rc 1)"; fi
 
-# fewer shard reports than expected is infra_suspect even when the shards said success.
 mkdir -p "$TMP/fd1"; echo "s/a.sh" > "$TMP/fd1/failed.txt"
 bash "$SCRIPT" record --run-id 5 --head-sha h5 --run-at 2026-09-30T00:00:00Z --shards-result success \
   --failed-dir "$TMP/fd1" --shards-expected 8 --out "$TMP/rec5.json" >/dev/null
 if jq -e '.infra_suspect == true' "$TMP/rec5.json" >/dev/null; then ok "1 of 8 reports on a success run is infra_suspect"
 else bad "incomplete report set not flagged infra_suspect"; fi
 
-# A TMPDIR containing spaces must not split report's record list
 SPTMP="$TMP/tmp with space"; mkdir -p "$SPTMP"
 rep="$(TMPDIR="$SPTMP" PATH="$TMP/fake:$PATH" FAKE_RUNS="$TMP/runs.json" FAKE_DIR="$TMP/recs" \
        bash "$SCRIPT" report --repo o/r --limit 10 2>&1)"
@@ -189,8 +177,7 @@ TMPDIR="$SPTMP" PATH="$TMP/fake:$PATH" FAKE_RUNS="$TMP/runs.json" FAKE_DIR="$TMP
 if jq -e '.run_id == 20' "$TMP/prev-sp.json" >/dev/null 2>&1; then ok "prev-record works with a TMPDIR containing spaces"
 else bad "prev-record under a spaced TMPDIR"; fi
 
-# option without a value must fail fast, not spin (shift 2 fails on 1 arg).
-tmo="$(command -v timeout || command -v gtimeout || true)"  # absent on stock macOS: then a regression hangs instead of failing
+tmo="$(command -v timeout || command -v gtimeout || true)"
 # shellcheck disable=SC2086 # $tmo is empty or one command name
 if ${tmo:+$tmo 10} bash "$SCRIPT" record --run-id >/dev/null 2>&1; then bad "record with a value-less option succeeded"
 else rc=$?; if [ "$rc" = 2 ]; then ok "a value-less option is refused (rc 2), no infinite loop"; else bad "value-less option rc=$rc (124 = hung)"; fi; fi

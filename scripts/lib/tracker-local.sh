@@ -15,7 +15,6 @@
 
 _TRACKER_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# _tracker_local_store — print the store dir (not created). rc 2 when unresolved.
 _tracker_local_store() {
     local root slug common bucket
     if [ -n "${TRACKER_STORE:-}" ]; then
@@ -41,7 +40,6 @@ _tracker_local_store() {
     printf '%s/%s/%s/tracker\n' "$root" "$slug" "$bucket"
 }
 
-# _tracker_local_prefix — validated id prefix.
 _tracker_local_prefix() {
     local p
     p=$(git config --get himmel.trackerPrefix 2>/dev/null) || p=""
@@ -73,22 +71,16 @@ _tracker_local_pid_alive() {
     kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
 }
 
-# _tracker_local_lock <store> — acquire. rc 1 (message names the owner) when it
-# stays held past TRACKER_LOCK_TRIES attempts.
 _tracker_local_lock() {
     local lock="$1/.lock" tries="${TRACKER_LOCK_TRIES:-200}" owner again
     while :; do
         # prim-ok: held across the mint until _tracker_local_unlock, bounded by TRACKER_LOCK_TRIES with a dead-owner reclaim; with_lock scopes a lock to one command.
         if mkdir "$lock" 2>/dev/null; then
-            # $BASHPID is the real process inside a $(...) mint; $$ (bash 3.2 has
-            # no BASHPID) names the parent shell, which can outlive the minter
             printf '%s\n' "${BASHPID:-$$}" > "$lock/owner"
             return 0
         fi
         owner=$(cat "$lock/owner" 2>/dev/null)
         if [ -n "$owner" ] && ! _tracker_local_pid_alive "$owner"; then
-            # reclaim under a second mutex so two reclaimers cannot remove a lock
-            # the first one has just re-taken
             # prim-ok: reclaim mutex taken inside the lock loop above; a failed take just retries, so it neither blocks nor needs a held critical section.
             if mkdir "$1/.lock.reclaim" 2>/dev/null; then
                 again=$(cat "$lock/owner" 2>/dev/null)
@@ -108,7 +100,6 @@ _tracker_local_lock() {
 
 _tracker_local_unlock() { rm -rf "$1/.lock"; }
 
-# _tracker_local_field <file> <key> — one front-matter value.
 _tracker_local_field() {
     awk -v k="$2" '
         /^---$/ { n++; if (n == 2) exit; next }
@@ -131,10 +122,8 @@ _tracker_local_field() {
     ' "$1"
 }
 
-# _tracker_local_id_new <type> <title> [body-file]
 _tracker_local_id_new() {
     local type="$1" title store prefix n id file
-    # double-quoted scalar (YAML-valid for ": " and " #"); readers unquote it
     title=$(printf '%s' "$2" | tr '\n\r\t' '   ' | tr -d '\000-\010\013\014\016-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')
     case "$type" in
         ''|[!A-Za-z]*|*[!A-Za-z0-9\ _-]*)
@@ -152,12 +141,9 @@ _tracker_local_id_new() {
     _tracker_local_lock "$store" || return 1
     n=$(cat "$store/next-id" 2>/dev/null)
     case "$n" in ''|*[!0-9]*) n=1 ;; *) n=$((10#$n)) ;; esac
-    # never reuse an id whose item exists (a lost or malformed next-id, or a crash
-    # between the item write and the advance)
     while [ -e "$store/$prefix-$n.md" ]; do n=$((n + 1)); done
     id="$prefix-$n"
     file="$store/$id.md"
-    # steps chained with && so a failed body read returns here (never exits the caller)
     if ! {
         printf -- '---\nid: %s\ntitle: "%s"\ntype: %s\nstatus: To Do\nfix_version:\nepic:\ncreated: %s\nlinks:\n---\n\n' \
             "$id" "$title" "$type" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$file" &&
@@ -169,7 +155,6 @@ _tracker_local_id_new() {
         return 1
     fi
     if ! { printf '%s\n' "$((n + 1))" > "$store/next-id.tmp" && mv "$store/next-id.tmp" "$store/next-id"; }; then
-        # an id that was not advanced would be minted again over this item
         rm -f "$file" "$store/next-id.tmp"
         _tracker_local_unlock "$store"
         echo "tracker(local): cannot advance $store/next-id" >&2
@@ -181,7 +166,6 @@ _tracker_local_id_new() {
 
 _tracker_local_id_pattern() { project_mode_id_pattern; }
 
-# _tracker_local_item <id> — print the item file path; rc 2 bad id, rc 3 absent.
 _tracker_local_item() {
     local store
     _tracker_local_id_ok "$1" || { echo "tracker(local): '$1' is not an item id" >&2; return 2; }
@@ -202,8 +186,6 @@ _tracker_local_title() {
     _tracker_local_field "$f" title
 }
 
-# Item edits are read-modify-write on one file, so they take the same store lock
-# as minting: two concurrent edits cannot share <file>.tmp or lose an append.
 _tracker_local_transition() {
     local f cur back=0 store rc=0
     [ "${3:-}" = --allow-back ] && back=1
@@ -248,8 +230,6 @@ _tracker_local_link() {
     return $rc
 }
 
-# _tracker_local_sector <id> <name> — set the `sector:` line (tracker.sh has validated the name), replacing
-# one that is there, else inserted above `links:` so the links list stays the last key.
 _tracker_local_sector() {
     local f store rc=0 v
     f=$(_tracker_local_item "$1") || return $?
@@ -266,8 +246,6 @@ _tracker_local_sector() {
     return $rc
 }
 
-# _tracker_local_query [field=value ...] — every item whose front matter matches
-# all filters, as <id> TAB <status> TAB <title>, in id order.
 _tracker_local_query() {
     local store f a want got keep
     store=$(_tracker_local_store) || return 2

@@ -18,8 +18,6 @@ function tryJq(stdout: string, expr: string): string | null {
   } catch {
     return null;
   }
-  // I3: distinguish ENOENT (one-time warning) from expression errors (per-call warning)
-  // I8: add timeout to avoid hang on stuck jq
   try {
     const out = execFileSync('jq', ['-r', expr], {
       input: stdout,
@@ -78,14 +76,12 @@ export function extractSummary(input: ExtractInput): string {
     }
   }
 
-  // tabular check BEFORE last-line so "N rows" wins for consistent tabular output
   const rows = tabularRows(stdout);
   if (rows) return `${rows} rows`;
 
   const last = lastNonEmptyLine(stdout);
   if (last) return last;
 
-  // B13: only return 'OK' when exit is 0; non-zero with no output gets descriptive message
   if (!stdout.trim() && exitCode === 0) return 'OK';
 
   const firstErr = stderr.split('\n').map((l) => l.trim()).find(Boolean);

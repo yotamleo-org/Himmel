@@ -80,8 +80,6 @@ if [ "$phase" = cut ]; then
     for p in $ids; do case "$valid" in *" $p "*) keep="$keep $p" ;; esac; done
     ids="$keep"
 fi
-# A resume must ask the same question: same model, effort and reps, and the same text the child
-# reads (cull.py inputs-sha). Checks may change; rescore.
 isha="$(python3 "$CULL" inputs-sha)" || exit 2
 python3 -c 'import json,os,sys
 path = sys.argv[1]
@@ -99,12 +97,10 @@ esac
 . "$HERE/../../lib/prim.sh" || exit 2
 scratch="$(tmpdir)" || exit 2
 trap 'rm -rf "$scratch"' EXIT
-arm_dir() { # $1 arm -> its built tree, built once per sweep
+arm_dir() {
     [ -d "$scratch/$1/repo" ] || python3 "$CULL" build --arm "$1" --dest "$scratch/$1" >/dev/null || return 1
     printf '%s\n' "$scratch/$1"
 }
-# Spent = the scored runs plus every errored call that reported usage (errored-spend.log). Under a
-# ceiling, a call that reports no usage (a reply without it, killed by --timeout, unparseable) stops the sweep.
 spent() { python3 -c 'import json,sys,glob,os
 s = sum(json.load(open(p)).get("cost_eq") or 0 for p in glob.glob(sys.argv[1]+"/*/*/*.summary.json"))
 e = os.path.join(sys.argv[1], "errored-spend.log")
@@ -137,7 +133,6 @@ for p in $ids; do
                     exit 3
                 fi
             fi
-            # steering-cull probe, bank-preflighted per probe, explicit permission mode, budget-capped
             # launch-profile-ok: the eval measures the bare steering text, so the child gets no profile and no tools
             (cd "$d/repo" && timeout "$tmo" "$CLAUDE_BIN" -p "$prompt" --model "$model" --tools "" \
                 --setting-sources project --effort "$effort" --permission-mode dontAsk --strict-mcp-config \

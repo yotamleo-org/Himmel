@@ -30,7 +30,7 @@ mkdir -p "$HOME" "$HANDOVER_DIR" "$HOLDS_MIRROR"
 unset HIMMEL_FILL_ORDER
 
 mkkey() {
-    printf -- '---\nkey: "HIMMEL-%s"\nstatus: "%s"\nstatusCategory: "%s"\n---\n\n# HIMMEL-%s: %s\n' "$1" "$2" "$2" "$1" "$3" > "$HOLDS_MIRROR/HIMMEL-$1.md"
+    printf -- '---\nkey: "ACME-%s"\nstatus: "%s"\nstatusCategory: "%s"\n---\n\n# ACME-%s: %s\n' "$1" "$2" "$2" "$1" "$3" > "$HOLDS_MIRROR/ACME-$1.md"
 }
 mkkey 1 Done "title one"
 for n in 2 3 4 5 6 7 8; do mkkey "$n" "To Do" "title $n"; done
@@ -46,12 +46,12 @@ printf 'cost first, then the rest\n' > "$WORK/words.txt"
 printf 'yes, go\n' > "$WORK/yes.txt"
 : > "$WORK/empty.txt"
 cand() { printf '%s\n' "$2" > "$WORK/$1.json"; }
-OV='{"kind":"emergency","title":"Stop the burn","opened":"2026-12-02","buckets":[{"id":"a","title":"Cuts","waves":[["HIMMEL-1","HIMMEL-2","HIMMEL-3"],["HIMMEL-4"]]},{"id":"h","title":"Held","hold":"operator","waves":[["HIMMEL-5"]]}]}'
-cand c1 "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"HIMMEL-6\"]]}]},\"overlay\":$OV}"
-cand c2 "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"HIMMEL-6\",\"HIMMEL-7\"]]}]},\"overlay\":$OV}"
-cand c2e "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan edited\",\"waves\":[[\"HIMMEL-6\",\"HIMMEL-7\"]]}]},\"overlay\":$OV}"
-cand c3 '{"plan":{"buckets":[{"id":"a","title":"A","waves":[["HIMMEL-1"]]},{"id":"b","title":"B","waves":[["HIMMEL-2"]]},{"id":"h","title":"Held","hold":["bucket:a","bucket:b"],"waves":[["HIMMEL-3"]]}]},"overlay":null}'
-cand cend '{"plan":{"buckets":[{"id":"p","title":"Plan","waves":[["HIMMEL-6","HIMMEL-7","HIMMEL-3"]]}]},"overlay":null}'
+OV='{"kind":"emergency","title":"Stop the burn","opened":"2026-12-02","buckets":[{"id":"a","title":"Cuts","waves":[["ACME-1","ACME-2","ACME-3"],["ACME-4"]]},{"id":"h","title":"Held","hold":"operator","waves":[["ACME-5"]]}]}'
+cand c1 "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"ACME-6\"]]}]},\"overlay\":$OV}"
+cand c2 "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"ACME-6\",\"ACME-7\"]]}]},\"overlay\":$OV}"
+cand c2e "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan edited\",\"waves\":[[\"ACME-6\",\"ACME-7\"]]}]},\"overlay\":$OV}"
+cand c3 '{"plan":{"buckets":[{"id":"a","title":"A","waves":[["ACME-1"]]},{"id":"b","title":"B","waves":[["ACME-2"]]},{"id":"h","title":"Held","hold":["bucket:a","bucket:b"],"waves":[["ACME-3"]]}]},"overlay":null}'
+cand cend '{"plan":{"buckets":[{"id":"p","title":"Plan","waves":[["ACME-6","ACME-7","ACME-3"]]}]},"overlay":null}'
 
 propose() { bash "$SUT" propose --from "$WORK/$1.json" 2>"$WORK/propose.err"; }
 code_of() { propose "$1" | sed -n 's/^confirm=//p' | head -n 1; }
@@ -95,7 +95,7 @@ printf '%s' "$code1" | grep -qE '^[0-9a-f]{12}$' && pass "propose: the code is 1
 check "propose: writes nothing" "no" "$([ -e "$REC" ] && echo yes || echo no)"
 has "propose: the read-back names the overlay" "$out1" 'overlay: emergency "Stop the burn"'
 has "propose: the read-back names a held bucket and its wake" "$out1" "held (waits on operator)"
-has "propose: --keys text carries a mirror title" "$out1" "HIMMEL-2 title 2"
+has "propose: --keys text carries a mirror title" "$out1" "ACME-2 title 2"
 apply c1 "$code1" 1901; check "apply-genesis: exits 0" "0" "$?"
 check "apply-genesis: one line landed" "1" "$(nlines)"
 check "apply-genesis: rev 1" "1" "$(jline 1 rev)"
@@ -103,7 +103,7 @@ check "apply-genesis: prev is empty" "" "$(jline 1 prev)"
 check "apply-genesis: the commit is taken and the tree is clean after it" "1:" "$(git -C "$SR" rev-list --count HEAD 2>/dev/null):$(git -C "$SR" status --porcelain)"
 check "apply-genesis: the record is the committed file" "specs/priority/fill-order.jsonl" "$(git -C "$SR" show --name-only --format= HEAD)"
 
-printf '# chief\n\n## Live state\n\nlegs: none\n\n## Results\n' > "$WORK/doc.md"
+printf '# chief\n\n## Live state\n\nworkers: none\n\n## Results\n' > "$WORK/doc.md"
 code2="$(code_of c2)"
 apply c2 "$code2" 1902 --doc "$WORK/doc.md" --by "chief-x"; check "apply-ok: exits 0" "0" "$?"
 check "apply-ok: two lines" "2" "$(nlines)"
@@ -150,7 +150,7 @@ inv() {
 }
 B() { printf '{"id":"%s","title":"%s","waves":%s%s}' "$1" "$1" "$2" "${3:+,$3}"; }
 wv() { local out="" k; for k in "$@"; do out="$out${out:+,}\"$k\""; done; printf '[[%s]]' "$out"; }
-K2=HIMMEL-2; K3=HIMMEL-3; K4=HIMMEL-4; K999=HIMMEL-999
+K2=ACME-2; K3=ACME-3; K4=ACME-4; K999=ACME-999
 P() { printf '{"plan":{"buckets":[%s]},"overlay":null}' "$1"; }
 inv "a duplicate key" "$(P "$(B a "$(wv "$K2" "$K2")")")" "duplicate key $K2"
 inv "a key in two buckets" "$(P "$(B a "$(wv "$K2")"),$(B b "$(wv "$K2")")")"
@@ -164,7 +164,7 @@ inv "a wake bucket with no key" "$(P "$(B a "$(wv "$K2")" '"hold":"bucket:e"'),$
 inv "a key missing from the mirror in a wake-named bucket" "$(P "$(B a "$(wv "$K2")" '"hold":"bucket:b"'),$(B b "$(wv "$K999")")")" "$K999 is not in the mirror"
 inv "two overlays" "{\"plan\":{\"buckets\":[]},\"overlay\":[{\"kind\":\"pivot\",\"title\":\"t\",\"opened\":\"2026-12-02\",\"buckets\":[]},{\"kind\":\"pivot\",\"title\":\"u\",\"opened\":\"2026-12-02\",\"buckets\":[]}]}"
 inv "an overlay kind that is none of the three" "{\"plan\":{\"buckets\":[]},\"overlay\":{\"kind\":\"party\",\"title\":\"t\",\"opened\":\"2026-12-02\",\"buckets\":[]}}"
-inv "a key that is no ticket key" "$(P "$(B a '[["himmel-2"]]')")"
+inv "a key that is no ticket key" "$(P "$(B a '[["acme-2"]]')")"
 inv "a key outside the candidate's two members" '{"plan":{"buckets":[]},"overlay":null,"extra":1}'
 inv "a candidate that is no JSON" 'not json'
 inv "a bucket id that is no string" '{"plan":{"buckets":[{"id":["x"],"title":"t","waves":[]}]},"overlay":null}'
@@ -180,18 +180,18 @@ mkkey 2 Done "title 2"
 sh2="$(bash "$SUT" show --keys 2>&1)"
 lacks "show: both wakes fired, so the bucket is no longer held" "$sh2" "held ("
 mkkey 2 "To Do" "title 2"
-has "show --keys: a done key is marked" "$sh1" "HIMMEL-1 title one (done)"
+has "show --keys: a done key is marked" "$sh1" "ACME-1 title one (done)"
 
 export HIMMEL_FILL_ORDER="$SR/specs/priority/end.jsonl"
 apply c2 "$(code_of c2)" 1910; check "overlay-end: the fixture record landed" "0" "$?"
-cand c2m "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"HIMMEL-6\",\"HIMMEL-7\"]]}]},\"overlay\":$(printf '%s' "$OV" | sed 's/"HIMMEL-2","HIMMEL-3"/"HIMMEL-3","HIMMEL-2"/')}"
-has "propose: a reorder inside a bucket is listed as a change" "$(propose c2m)" "change place in the order: HIMMEL-3, HIMMEL-2"
+cand c2m "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"ACME-6\",\"ACME-7\"]]}]},\"overlay\":$(printf '%s' "$OV" | sed 's/"ACME-2","ACME-3"/"ACME-3","ACME-2"/')}"
+has "propose: a reorder inside a bucket is listed as a change" "$(propose c2m)" "change place in the order: ACME-3, ACME-2"
 oe="$(propose cend)"; check "overlay-end: propose exits 0" "0" "$?"
-has "overlay-end: a key the plan names lands in that bucket" "$oe" "HIMMEL-3 lands in plan bucket p"
-has "overlay-end: a key no plan bucket names lands at today's version rank" "$oe" "HIMMEL-2 lands at today's version rank"
-has "overlay-end: another unfinished key lands at today's version rank" "$oe" "HIMMEL-4 lands at today's version rank"
-lacks "overlay-end: a done key has no landing line" "$oe" "HIMMEL-1 lands"
-has "overlay-end: a key whose hold is released is marked" "$oe" "HIMMEL-5 held, now released"
+has "overlay-end: a key the plan names lands in that bucket" "$oe" "ACME-3 lands in plan bucket p"
+has "overlay-end: a key no plan bucket names lands at today's version rank" "$oe" "ACME-2 lands at today's version rank"
+has "overlay-end: another unfinished key lands at today's version rank" "$oe" "ACME-4 lands at today's version rank"
+lacks "overlay-end: a done key has no landing line" "$oe" "ACME-1 lands"
+has "overlay-end: a key whose hold is released is marked" "$oe" "ACME-5 held, now released"
 has "overlay-end: the overlay's end is named" "$oe" "overlay ends"
 export HIMMEL_FILL_ORDER="$REC"
 

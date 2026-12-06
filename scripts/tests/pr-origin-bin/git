@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Serve hosted Git test URLs from the fixture repository, without network I/O.
+set -u
+if [ "${1:-}" = -C ] && [ "${3:-}" = ls-remote ]; then
+    cwd=$2
+    shift 3
+    if [ "$#" -ne 5 ] || [ "$1 $2 $3 $4" != '--exit-code --refs -- origin' ]; then
+        echo "unexpected ls-remote arguments in PR fixture" >&2
+        exit 2
+    fi
+    case "$("$PR_FIXTURE_GIT" -C "$cwd" remote get-url origin)" in
+        https://github.com/*|git@github.com:*)
+            exec "$PR_FIXTURE_GIT" ls-remote --exit-code --refs -- "$PR_FIXTURE_REMOTE" "$5" ;;
+    esac
+    exec "$PR_FIXTURE_GIT" -C "$cwd" ls-remote "$@"
+fi
+exec "$PR_FIXTURE_GIT" "$@"

@@ -45,8 +45,6 @@ done
 [ -n "$branch" ] || { echo "handover-bridge.sh: --branch required" >&2; exit 2; }
 [ -n "$notes" ] || [ -n "$bugs" ] || { echo "handover-bridge.sh: at least one of --notes/--bugs required" >&2; exit 2; }
 
-# Same resolution ledger-append.sh uses; honouring CR_LEDGER is what makes
-# this script testable (tests never touch the real ledger).
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

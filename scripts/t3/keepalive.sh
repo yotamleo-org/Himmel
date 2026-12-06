@@ -3,7 +3,7 @@
 #
 # Usage: keepalive.sh [--wake-file <path>] [--max-seconds N]
 # Run as ONE background task (run_in_background): T3 keeps a thread's process alive while
-# background work runs (the pin lasts at most 4 h, so the default max is 12600 s).
+# background work runs. The default max is 7000 s, under the 2 h (7200000 ms) cap on a background Bash command.
 # Exits 0 either way so the agent gets a turn and re-arms:
 #   wake file appears  -> prints "WOKEN <utc>" and the file contents, removes the file;
 #   max-seconds passes -> prints "KEEPALIVE-EXPIRED <utc> re-arm".
@@ -15,7 +15,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WAKE_FILE="${XDG_RUNTIME_DIR:-/tmp}/himmel-t3/cochief.wake"
-MAX=12600
+MAX=7000
 POLL="${T3_KEEPALIVE_POLL-20}"
 EVERY="${T3_KEEPALIVE_CHECK_EVERY-15}"
 die() { echo "keepalive: $2" >&2; exit "$1"; }

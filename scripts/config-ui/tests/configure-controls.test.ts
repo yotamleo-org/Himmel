@@ -42,7 +42,6 @@ test("Tracker tile says the test project is unset and gives the command that set
   }
 });
 
-// Removing the shared buttons would expose shell text again, or lose the exact command to copy.
 test("Configure commands are compact copy buttons, not raw command blocks", () => {
   const html = cfg("scope");
   expect(html).toContain('data-act="copy"');
@@ -157,7 +156,6 @@ test("timeout and tier rows name real config, operator-policy and launching-shel
   expect(html).toContain("not critics.json");
 });
 
-// ---- the scope tile folds into categories, explains each setting, and hides internal names ----
 const feedRow = (id: string, action: string, target: string, detail: string) => ({
   id, source: "item", health: "ok", installed: { state: "present", detail }, fires: { state: "unverified" }, fix: { remedy: "" },
   control: { class: "toggle", action, target, consent: "plain" },
@@ -182,7 +180,6 @@ const scopeState = {
 };
 const tileHtml = (tile: string, data = scopeSetup) => renderConfigure(scopeFeed, { tile, setup: data, state: scopeState, msgs: {} });
 const scope = () => tileHtml("scope");
-// What a reader can see: the text outside the copy buttons plus every attribute a tooltip or screen reader shows.
 const seen = (html: string) => [visible(html), ...[...html.matchAll(/\s(?:title|aria-label|placeholder)="([^"]*)"/g)].map((m) => m[1])].join("\n");
 const cats = (html: string) => html.split('<details class="cat"').slice(1);
 

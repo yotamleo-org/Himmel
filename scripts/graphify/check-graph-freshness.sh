@@ -92,12 +92,6 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$OUT" ] || usage
 
-# built_at_commit is UNTRUSTED graph.json content (codex CR): must look
-# like a literal commit SHA (hex, 7-40 chars) before it ever reaches git,
-# or a value like "HEAD" (a ref, not the actual built commit) or "--all"
-# (a git OPTION, not a revision — `git log --all` silently swallows it)
-# would resolve to an unrelated, often-fresher timestamp and falsely mark
-# a stale graph as fresh. Prints nothing for anything else.
 built_at_commit() {
   python3 -c 'import json,re,sys
 try:
@@ -118,10 +112,6 @@ case "$MAX_AGE_DAYS" in
   ''|*[!0-9]*) echo "check-graph-freshness: --max-age-days must be a non-negative integer, got: $MAX_AGE_DAYS" >&2; exit 1 ;;
 esac
 
-# Remediation embedded in every non-OK message: the refresh invocation shape
-# (mirrors refresh-graph-map.sh's own usage). No --backend: the runner's own
-# default (claude-cli) is the one we want a copy-paste of this
-# hint to use — naming a backend here is how it went stale in the first place.
 REMEDIATION="Rebuild with: bash $REFRESH --name <N> --corpus-root <path> --maps-dir <vault>/60-Maps --title \"<Title>\" --slug <slug>"
 _cgf_choices="$HERE/../himmelctl/lib/graph-choices.js"
 _cgf_own="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _cgf_own=""
@@ -131,42 +121,21 @@ if [ -n "$_cgf_own" ] && [ "$_cgf_of_out" = "$_cgf_own" ] && [ "$(node "$_cgf_ch
   REMEDIATION="Refresh: ${_cgf_remedy:-the himmel graph comes from us with each update (bash scripts/himmel-update.sh)}"
 fi
 
-# python3 is required (manifest.json parse + cross-platform mtime). `stat -c %Y`
-# is GNU-only and `stat -f %m` is BSD-only, so mtime goes through python3.
 command -v python3 >/dev/null 2>&1 || {
   echo "graph-freshness: FAIL python3 not found (needed to parse manifest.json + read mtime)." >&2
   echo "  $REMEDIATION" >&2; exit 2
 }
 
-# FAIL: print a one-line reason + the remediation, exit 2.
 fail() {
   echo "graph-freshness: FAIL $1" >&2
   echo "  $REMEDIATION" >&2
   exit 2
 }
 
-# --- 1. out dir ---
 [ -d "$OUT" ] || fail "out dir not found: $OUT"
 
-# --- 2. manifest.json present + parseable (flat object of filename -> {...}) ---
 MANIFEST="$OUT/manifest.json"
 [ -f "$MANIFEST" ] || fail "manifest.json missing at $MANIFEST."
-# Emit one manifest key per line.
-#
-# UTF-8 IS LOAD-BEARING, BOTH WAYS. The manifest keys are
-# corpus-relative FILENAMES, and a real vault has filenames outside the Windows
-# default codepage (Hebrew, emoji). Two separate crashes came from that:
-#   * `open()` without encoding= decodes the manifest as cp1252 on Windows -> UnicodeDecodeError
-#   * `print(k)` encodes to a cp1252 stdout                                -> UnicodeEncodeError
-# Either killed python, which the shell then reported as "manifest unparseable"
-# — so the guard failed CLOSED on a perfectly good graph and sent the operator
-# into a ~45min/$3 rebuild for nothing. Same class the salus vault_health.py
-# already handles with PYTHONUTF8=1.
-#
-# Exit codes are DISTINCT on purpose: a crash and a corrupt manifest are
-# different facts and must not share one message (they did, and that is what
-# made the bug hard to see).
-#   0 = ok   1 = genuinely not a non-empty JSON object   3 = internal/encoding error
 KEYS_RC=0
 KEYS="$(python3 - "$MANIFEST" <<'PYEOF'
 import json, sys
@@ -198,36 +167,18 @@ case "$KEYS_RC" in
   *) fail "manifest.json at $MANIFEST could not be READ (rc=$KEYS_RC; see stderr above) — this is an internal/encoding error, NOT proof the manifest is corrupt. The graph may be fine." ;;
 esac
 
-# --- 3. corpus resolution + orphan check ---
 if [ -n "$CORPUS_ROOT" ]; then
-  # operator asserted the corpus root; only require it to exist.
   [ -d "$CORPUS_ROOT" ] || fail "--corpus-root not found: $CORPUS_ROOT."
   CORPUS_RESOLVED="$CORPUS_ROOT"
 else
   MARKER="$OUT/.graphify_root"
   [ -f "$MARKER" ] || fail "corpus orphaned: no --corpus-root given and no .graphify_root marker in $OUT (cannot locate the corpus this graph was built from)."
-  # first non-blank line of the marker = corpus-root path
   MARKER_ROOT="$(grep -m1 -v '^[[:space:]]*$' "$MARKER" 2>/dev/null || true)"
   [ -n "$MARKER_ROOT" ] || fail "corpus orphaned: .graphify_root marker in $OUT is empty (cannot locate the corpus)."
-  # absolute (POSIX /c/... or drive C:\...) as-is; else relative to the out dir's parent
   case "$MARKER_ROOT" in
     /*|[A-Za-z]:*) CORPUS_RESOLVED="$MARKER_ROOT" ;;
     *)             CORPUS_RESOLVED="$OUT/../$MARKER_ROOT" ;;
   esac
-  # Count how many manifest-named files exist under the resolved corpus root,
-  # out of how many are checkable, and orphan only on a MAJORITY miss
-  # rather than requiring just one hit. Keys are UNTRUSTED (a
-  # corrupt/crafted manifest could carry absolute or ..-traversal paths that
-  # "verify" via files OUTSIDE the root — codex CR): only plain relative keys
-  # may join the path; others are skipped (not counted either way).
-  #
-  # Strip a trailing CR from each key: python3 on
-  # Windows writes text-mode stdout, translating each print()'s "\n" to
-  # "\r\n"; bash's `$(...)` command substitution here strips only the very
-  # LAST trailing newline, so every key but the last keeps a literal
-  # trailing \r glued onto its filename. `$CORPUS_RESOLVED/$key` then never
-  # matches a real file for ~all keys, and the checker reported "0 exist"
-  # while the overwhelming majority genuinely did.
   total=0
   exist=0
   while IFS= read -r key; do
@@ -239,8 +190,6 @@ else
     total=$((total + 1))
     [ -e "$CORPUS_RESOLVED/$key" ] && exist=$((exist + 1))
   done <<< "$KEYS"
-  # Orphan threshold: >50% of checkable manifest paths missing. total=0 (no
-  # checkable keys at all) has nothing to verify against -> orphaned too.
   RATIO_PCT=0
   [ "$total" -gt 0 ] && RATIO_PCT=$(( exist * 100 / total ))
   echo "graph-freshness: corpus check: $exist/$total manifest paths exist under $CORPUS_RESOLVED (${RATIO_PCT}%)." >&2
@@ -249,18 +198,6 @@ else
   fi
 fi
 
-# --- 3b. semantic refresh: the last merge row, and files stuck across runs ---
-# The semantic layer is judged on its own, apart from the AST age in step 4: the
-# hourly AST rebuild keeps graph.json fresh while the semantic layer can lag for
-# weeks. SEMANTIC-STALE when the last merge row is older than SEM_MAX_AGE_H (the
-# daily semantic cadence, 24h, plus 24h grace for one missed fire), has no ts, or
-# carries more than SEM_MAX_FAILED content failures, SEM_MAX_REFUSED refusals,
-# SEM_MAX_UNSTAMPED unstamped content files, or a content file unstamped for more
-# than SEM_MAX_OLDEST_D days. A failed or refused path is non-content, and
-# counted apart, when a directory above it holds VENDORED.md or one of its
-# directories is a template or fixture directory: semantic-merge.py's
-# noncontent(), which also keeps such files out of the corpus, so a new one is
-# never unstamped and only older run rows still name them.
 SEM_MAX_AGE_H=48 SEM_MAX_FAILED=10 SEM_MAX_REFUSED=10 SEM_MAX_UNSTAMPED=50 SEM_MAX_OLDEST_D=7
 STUCK_MSG="" SEM_STALE_MSG=""
 SEMANTIC_RUNS="$OUT/semantic-runs.jsonl"
@@ -376,29 +313,17 @@ PYEOF
   fi
 fi
 
-# --- 4. age check: build identity (built_at_commit) preferred over mtime ---
-# graph.json is git-tracked while manifest.json/.graphify_root
-# are not, so a checkout/restore can give an OLD graph a FRESH mtime while
-# corpus verification (step 3) still passes on retained metadata — mtime
-# alone then stays silent on genuinely stale structure. When graph.json
-# embeds a built_at_commit and the resolved corpus is a git repo that knows
-# that commit, age is measured from THAT commit's committer date instead —
-# a checkout cannot forge a commit date. Falls back to file mtime when the
-# identity signal is unavailable (no graph.json, no built_at_commit, corpus
-# isn't a git repo, or the commit is unknown to it, e.g. a shallow clone).
 AGE_FILE="$OUT/graph.json"
 [ -f "$AGE_FILE" ] || AGE_FILE="$MANIFEST"
 
 AGE_EPOCH=""
 if [ -f "$OUT/graph.json" ]; then
-  # built_at_commit() rejects anything but a literal SHA before it is used.
   BUILT_COMMIT="$(built_at_commit "$OUT/graph.json")"
   if [ -n "$BUILT_COMMIT" ]; then
     AGE_EPOCH="$(git -C "$CORPUS_RESOLVED" log -1 --format=%ct "$BUILT_COMMIT" -- 2>/dev/null || true)"
   fi
 fi
 
-# verdict = STALE when real-valued age (days) > max-age-days; floor days for display.
 if [ -n "$AGE_EPOCH" ]; then
   AGE_OUT="$(python3 -c 'import sys,time
 age=(time.time()-float(sys.argv[1]))/86400.0

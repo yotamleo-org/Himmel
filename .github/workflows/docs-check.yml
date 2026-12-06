@@ -1,0 +1,78 @@
+name: Docs check
+
+# Runs the docs suites, the tests that compare a docs page to the code, before
+# the site publishes. Pages calls this workflow as its `docs-check` job and its
+# deploy needs it, so a page that disagrees with the code holds the site at its
+# last good version. It also runs on its own schedule (30 minutes before Pages)
+# so a red opens its own `wf:docs-check` issue (workflow-red-list.txt).
+#
+# One job per suite: the red-issue report lists failed jobs, so the job name
+# carries the page the suite checks ("<n> pages" when it checks several).
+# The jobs run in the same pinned CI image as the sweep's shell-unit shards and
+# take no secret, no input and no `if:`: a skipped or soft step would pass a red.
+# Static suite: scripts/ci/test-docs-check-workflow.sh.
+on:
+  workflow_call:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  suite:
+    name: suite (${{ matrix.page }}, ${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: docs/himmel-bus.md }
+          - { name: test-check-taught-search-forms.sh, path: scripts/ci/test-check-taught-search-forms.sh, page: 2 pages }
+          - { name: test-adoption-trail.sh, path: scripts/docs/test-adoption-trail.sh, page: 7 pages }
+          - { name: test-check-diagram-paths.sh, path: scripts/docs/test-check-diagram-paths.sh, page: 2 pages }
+          - { name: test-check-doc-terms.sh, path: scripts/docs/test-check-doc-terms.sh, page: docs/setup/profiles/README.md }
+          - { name: test-check-llms-links.sh, path: scripts/docs/test-check-llms-links.sh, page: 7 pages }
+          - { name: test-dev-graph.sh, path: scripts/docs/test-dev-graph.sh, page: 2 pages }
+          - { name: test-docs-dropped-terms.sh, path: scripts/docs/test-docs-dropped-terms.sh, page: 23 pages }
+          - { name: test-footprint-page.sh, path: scripts/docs/test-footprint-page.sh, page: 2 pages }
+          - { name: test-how-a-change-ships.sh, path: scripts/docs/test-how-a-change-ships.sh, page: 2 pages }
+          - { name: test-install-profiles-page.sh, path: scripts/docs/test-install-profiles-page.sh, page: docs/setup/profiles/README.md }
+          - { name: test-luna-page.sh, path: scripts/docs/test-luna-page.sh, page: docs/luna/README.md }
+          - { name: test-readme-hygiene.sh, path: scripts/docs/test-readme-hygiene.sh, page: docs/assets/flows.svg }
+          - { name: test-second-model-review-page.sh, path: scripts/docs/test-second-model-review-page.sh, page: docs/guide/second-model-review.md }
+          - { name: test-site-guides.sh, path: scripts/docs/test-site-guides.sh, page: 7 pages }
+          - { name: test-team-page.sh, path: scripts/docs/test-team-page.sh, page: docs/team.md }
+          - { name: test-troubleshooting-page.sh, path: scripts/docs/test-troubleshooting-page.sh, page: docs/troubleshooting.md }
+          - { name: test-ui-doc-actions.sh, path: scripts/docs/test-ui-doc-actions.sh, page: 12 pages }
+          - { name: test-workflow-page-drift.sh, path: scripts/docs/test-workflow-page-drift.sh, page: 3 pages }
+          - { name: test-one-rule-per-gate-docs.sh, path: scripts/handover/test-one-rule-per-gate-docs.sh, page: 4 pages }
+          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/glossary.md }
+          - { name: test-t13b-daemon-prose.sh, path: scripts/parity/test-t13b-daemon-prose.sh, page: docs/internals/lane-parity.md } # t13b-ok: a suite file name, not a service
+          - { name: test-remote-setup-guide.sh, path: scripts/remote-setup/test-remote-setup-guide.sh, page: docs/setup/remote-setup.md }
+          - { name: test-message-classes-doc.sh, path: scripts/telegram/test-message-classes-doc.sh, page: 3 pages }
+          - { name: test-documented-commands.sh, path: scripts/testing/test-documented-commands.sh, page: docs/internals/enforcement.md }
+    container:
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001 --privileged
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the suite
+        env:
+          SUITE: ${{ matrix.path }}
+        run: bash "$SUITE"

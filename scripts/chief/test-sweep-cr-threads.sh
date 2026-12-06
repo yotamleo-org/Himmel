@@ -18,7 +18,6 @@ fi
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT
 
-# ── stub 1: clean sweep, PRs 101 (0 unresolved) and 102 (2 unresolved) ──────
 GH_STUB1="$TMP_ROOT/gh-stub-clean.sh"
 cat > "$GH_STUB1" <<'STUB'
 #!/usr/bin/env bash
@@ -43,9 +42,6 @@ else
     fail "clean sweep" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err1")'"
 fi
 
-# ── stub 2: the wrong-slug shape — GraphQL errors + null PR ─────
-# This is the exact regression: a query against the wrong repo returns a
-# NOT_FOUND error and a null pullRequest, NOT a zero thread count.
 GH_STUB2="$TMP_ROOT/gh-stub-wrongslug.sh"
 cat > "$GH_STUB2" <<'STUB'
 #!/usr/bin/env bash
@@ -70,7 +66,6 @@ else
     fail "NOT_FOUND shape" "rc=$rc out='$out' err='$err'"
 fi
 
-# ── stub 3: raw gh api graphql command failure (network/auth) ──────────────
 GH_STUB3="$TMP_ROOT/gh-stub-cmdfail.sh"
 cat > "$GH_STUB3" <<'STUB'
 #!/usr/bin/env bash
@@ -94,7 +89,6 @@ else
     fail "gh command failure" "rc=$rc out='$out' err='$err'"
 fi
 
-# ── stub 4: explicit PR numbers as args, bypassing `pr list` ───────────────
 GH_STUB4="$TMP_ROOT/gh-stub-args.sh"
 cat > "$GH_STUB4" <<'STUB'
 #!/usr/bin/env bash
@@ -117,7 +111,6 @@ else
     fail "explicit PR arg" "rc=$rc out='$out' err='$(cat "$TMP_ROOT/err4")'"
 fi
 
-# ── stub 5: repo slug resolution itself fails -> abort before any PR query ──
 GH_STUB5="$TMP_ROOT/gh-stub-noslug.sh"
 cat > "$GH_STUB5" <<'STUB'
 #!/usr/bin/env bash

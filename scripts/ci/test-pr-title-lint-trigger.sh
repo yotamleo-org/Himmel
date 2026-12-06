@@ -21,9 +21,6 @@ ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 strip() { sed 's/[[:space:]][[:space:]]*#.*$//' "$1"; }
 
-# F2: the title-lint step must no longer live in ci.yml's required
-# commit-lint job -- a step there only runs on ci.yml's own trigger, which
-# has no `edited` type.
 ci_stripped="$(strip "$CI_YML")"
 if grep -q 'Lint the PR title' <<< "$ci_stripped"; then
   bad "ci.yml's commit-lint job still contains the PR-title-lint step (must move to its own workflow)"
@@ -41,9 +38,6 @@ fi
 
 body="$(strip "$TITLE_YML")"
 
-# F2: must trigger on `edited` (plus the usual opened/synchronize/reopened),
-# so a bad->good retitle via `gh pr edit --title` re-runs the check without
-# a new push.
 types_line="$(awk '/^  pull_request:/ {f=1; next} f && /types:/ {print; exit} f && /^  [a-z_]+:/ {exit}' "$TITLE_YML")"
 case "$types_line" in
   *edited*) ok "pr-title-lint triggers on the pull_request 'edited' type" ;;
@@ -56,9 +50,6 @@ for t in opened synchronize reopened; do
   esac
 done
 
-# F2: its own concurrency group, scoped to the PR number and distinct from
-# ci.yml's ci-pr-<N> group, so a retitle never cancels (or is cancelled by)
-# the required CI matrix through a shared group.
 title_group="$(sed -n 's/^  group:[[:space:]]*//p' <<< "$body")"
 case "$title_group" in
   *'github.event.pull_request.number'*) ok "pr-title-lint's concurrency group is scoped to the PR number" ;;
@@ -70,11 +61,6 @@ else
   bad "pr-title-lint's concurrency group string also appears in ci.yml (not distinct); got: $title_group"
 fi
 
-# A superseded run must be replaced while still pending, never
-# cancelled mid-run (a CANCELLED context). The required job's only job-level
-# `if:` skips the owner's own PRs, whose title worker-pr-open.sh checks at open and
-# merge-on-green.sh re-checks right before the squash; any other skip reports
-# success and masks a red title.
 if grep -Eq '^[[:space:]]*cancel-in-progress:[[:space:]]*false' <<< "$body"; then
   ok "pr-title-lint concurrency has cancel-in-progress: false"
 else
@@ -88,11 +74,6 @@ else
   bad "pr-title-lint's job-level if: must be exactly the owner-only skip (a wider skip masks a red title); got: ${job_ifs:-none}"
 fi
 
-# F1: the PR author must be threaded into TICKET_ID_AUTHOR AND
-# TICKET_ID_TRUSTED_AUTHOR so the dependabot[bot] exemption
-# (scripts/hooks/check-commit-msg.sh) fires for a title the same way it
-# already fires for a commit (check-commit-range.sh:86 threads the commit's
-# own author the same way).
 # shellcheck disable=SC2016 # literal YAML text, not meant to expand
 case "$body" in
   *'TICKET_ID_AUTHOR: ${{ github.event.pull_request.user.login }}'*)
@@ -106,9 +87,6 @@ case "$body" in
   *) bad "pr-title-lint does not thread TICKET_ID_TRUSTED_AUTHOR from the PR author login" ;;
 esac
 
-# Security property carried over from the original ci.yml step: the title is
-# attacker-controlled text, so it must reach the script via env:, never by
-# inline ${{ }} interpolation into the run: shell.
 if grep -Eq '^[[:space:]]*run:.*\$\{\{[[:space:]]*github\.event\.pull_request\.title' "$TITLE_YML"; then
   bad "pr-title-lint interpolates the PR title directly into run: (script-injection risk)"
 else

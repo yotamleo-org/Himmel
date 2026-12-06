@@ -94,3 +94,10 @@ chats/*/_assets/
 
 # Judge/leg scratch dirs (probe scripts, extracted repo trees) — never vault content.
 handovers/**/verdicts/*/scratch/
+
+# Bulk raw station copies (a mirror of Jira state, logs) written under a handover
+# bucket by recovery/audit legs. Gitleaks scans every file on each sync and one
+# false positive refuses the commit, stalling github-sync. Keep curated summaries
+# (RESULT.md, README.md, DISPOSITIONS.md) beside the copy; only a directory named
+# exactly station-copy is ignored, so an ordinary note stays visible.
+**/station-copy/

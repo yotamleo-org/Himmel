@@ -129,12 +129,12 @@ next step does exactly what the message says.
 ## 2. Create a worktree
 
 ```
-/worktree docs/himmel-289-daily-loop
+/worktree docs/daily-loop
 ```
 
 `/worktree` runs `scripts/worktree.sh <branch>`, which creates
-`.claude/worktrees/docs+himmel-289-daily-loop/` without pruning and checks out a new
-branch `docs/himmel-289-daily-loop`. Branch names must be `type/slug`
+`.claude/worktrees/docs+daily-loop/` without pruning and checks out a new
+branch `docs/daily-loop`. Branch names must be `type/slug`
 (for example `feat/foo`, `docs/bar`).
 
 You now have an isolated copy of the repo. Claude's file operations in
@@ -142,7 +142,7 @@ this session target the worktree path, not the primary checkout, so the
 `block-edit-on-main` hook no longer fires.
 
 To prune old merged-PR worktrees at the same time, use `/clean_garden
-docs/himmel-289-daily-loop` (runs prune then create). To only prune
+docs/daily-loop` (runs prune then create). To only prune
 without creating a new one, use `/clean`.
 
 ---
@@ -251,18 +251,16 @@ never in a reactive amend. If you forget, add a **new commit** that only
 adds the trailer (amending is hard-blocked in auto-mode). Details:
 [docs/internals/stuck-playbook.md](internals/stuck-playbook.md).
 
-Recognised platform tokens: `linux windows macos ubuntu debian fedora
-arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
-
-Recognised security-review tokens: `manual claude-code-security-review
-pr-review-toolkit ad-hoc`.
+The accepted platform and security-review values are the two patterns at the
+top of [`scripts/lib/attest-trailers.sh`](../scripts/lib/attest-trailers.sh)
+(`ATTEST_PLATFORM_RE`, `ATTEST_SEC_TOKEN_RE`).
 
 ---
 
 ## 5. Push
 
 ```
-git push -u origin docs/himmel-289-daily-loop
+git push -u origin docs/daily-loop
 ```
 
 Several **pre-push gates** run in sequence:
@@ -286,11 +284,11 @@ themselves (docs-only fast-path). The important gate is
 ### The review-owed marker flow
 
 On push, `check-cr-before-push.sh` writes a marker file at
-`.git/cr-pending/docs/himmel-289-daily-loop`. It does NOT run a review;
+`.git/cr-pending/docs/daily-loop`. It does NOT run a review;
 it flags that a review is owed. You see:
 
 ```
-→ code-review: docs-audit marker written for docs/himmel-289-daily-loop (HEAD=abc1234). Run /pr-check (docs-audit lane: one code-reviewer with the docs charter) before opening the PR — docs are never zero-CR.
+→ code-review: docs-audit marker written for docs/daily-loop (HEAD=abc1234). Run /pr-check (docs-audit lane: one code-reviewer with the docs charter) before opening the PR — docs are never zero-CR.
 ```
 
 (Our toy change edits `docs/contributing.md`, a reviewable doc, so it gets a
@@ -341,7 +339,7 @@ While the marker exists, `gh pr create` is blocked by the
 `check-cr-marker-on-pr-create` PreToolUse hook:
 
 ```
-Automated review pending for docs/himmel-289-daily-loop (HEAD=abc1234). Run /pr-check (or /pr-review-toolkit:review-pr) first. After review passes, marker auto-clears.
+Automated review pending for docs/daily-loop (HEAD=abc1234). Run /pr-check (or /pr-review-toolkit:review-pr) first. After review passes, marker auto-clears.
 ```
 
 You cannot open a PR until the marker is cleared by a passing review.
@@ -357,16 +355,11 @@ gh pr create --title "docs: [PROJ-289] toy change for daily-loop walkthrough" \
   --body "Toy change per daily-loop walkthrough."
 ```
 
-The `protect-main` ruleset (read with `gh api repos/:owner/:repo/rules/branches/main`)
-requires a pull request with **0** approving reviews, all review threads
-resolved, and squash as the only merge method, plus these status checks:
-`bun-suites`, `codeowner-review-gate`, `commit-lint`, `doc-invariants`,
-`guardrail-matrices`, `lanes-and-trust-suites`, `leak-classes`, `lint`,
-`node-suites` (bitbucket, ci-orchestrator, himmel-run, jira), `secret-scan`,
-`security-scan`, `shell-unit`, `pr-title-lint`, `unchecked-mktemp-range`,
-`claude-startup` and `git-env-scrub`. A PR needs no approving review there, so
-wait for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks
-settle.
+The `protect-main` ruleset requires a pull request, resolved review threads,
+squash as the only merge method and a set of status checks. The ruleset holds
+the live values (the approving-review count and the check list), so read it with
+`gh api repos/:owner/:repo/rules/branches/main` rather than from this page. Wait
+for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 ---
 
@@ -398,26 +391,13 @@ an unavailable CodeRabbit never makes you wait.
 ### Reviewer modes
 
 Every reviewer, a row of `scripts/cr/critics.json`, has a **mode** in
-config, `hard`, `best-effort` or `advisory`, in any combination. The merge gate holds each
-one to its mode at the PR's head. Full table: `docs/configuration.md`
-[Reviewer modes](configuration.md#reviewer-modes).
-
-| Mode | It posted findings at this head | It is unavailable at this head |
-|---|---|---|
-| `hard` | each finding fixed or dispositioned, then it must pass | **hold**: the merge waits until it reviews, one `ALERT` per head |
-| `best-effort` | each finding fixed or explained, exactly as for hard | **relaxed**: a NOTE, and the head carries on |
-| `advisory` | open findings print a NOTE until the row's `precision` reaches `advisory_precision_floor`; from then on the row is held as hard | **relaxed**: a NOTE (held as hard once promoted) |
-
-- *Unavailable* means the lane is configured but could not review this head:
-  it errored, ran out of credit, or is rate limited.
-- *Absent* means the lane cannot run on this machine (the claude API lane is
-  off, no key, the CodeRabbit app is not armed). An absent reviewer leaves the
-  set, unless its row says `"required": true`: then it is unavailable.
-- *Not selected* means the tier excluded that critic for this PR. It leaves
-  the set too.
-- A set with no hard reviewer left is a config error and the gate refuses,
-  unless the config says `"review": "no_code_review"`, which makes CI alone
-  decide.
+config: `hard`, `best-effort` or `advisory`. The merge gate holds each one to its
+mode at the PR's head. A `hard` reviewer must pass, and one that is unavailable
+holds the merge. A `best-effort` reviewer holds it only on a posted, open
+finding. An `advisory` reviewer's findings print a NOTE until its measured
+precision reaches `advisory_precision_floor`. The full table, the reviewer states
+(unavailable, absent, not selected) and the config error for a set with no hard
+reviewer: [Reviewer modes](configuration.md#reviewer-modes).
 
 **As shipped:** `codex` hard and required, `coderabbit` best-effort. Claude
 has no row of its own: it steps in as the `claude_floor` critic when codex is
@@ -453,11 +433,7 @@ cancels the rest of the run, and the run reads failed. The cost is that heavy
 runner minutes are spent before review: a head a reviewer then sends back has
 already paid for them.
 
-The review gate still blocks the merge (step 8); it no longer delays the start
-of CI. The `ci:go` label and the `CI_GO_GATE` repository variable (the earlier
-opt-in that held the heavy jobs until the review gate passed) are retired:
-the workflow ignores both, a label event starts no run, and `CI_GO_GATE` should
-stay off or unset.
+The review gate blocks the merge (step 8), not the start of CI.
 
 ---
 
@@ -518,7 +494,7 @@ the `ticket` step in `HIMMEL_INITIATIVE` does it for you.
 
 `/clean` runs `scripts/clean.sh`, the prune verb of `scripts/worktree.sh`. It identifies
 worktrees whose branch has a merged PR and removes them. The worktree at
-`.claude/worktrees/docs+himmel-289-daily-loop/` disappears.
+`.claude/worktrees/docs+daily-loop/` disappears.
 
 ---
 
@@ -542,12 +518,8 @@ folder, where `/handover-resume` reads it. `/handover-resume-armed` is a differe
 command: it recovers an interrupted session. `/handover repos` browses the
 registry.
 
-In your own project, the install copies the resume and storage-setup scripts, so
-`/handover-setup` and `/handover-resume` run. Only a himmel checkout has been shown
-running the commands that create an item or write a note (`new-*`, end-session).
-The scripts that open, merge and flush a handover branch's PR (`pr-open.sh`,
-`pr-merge.sh`, `flush.sh`) are not copied. A fresh project has no item for
-`/handover` to write into.
+What an adopted project of your own gets of `/handover` is in
+[getting-started.md](getting-started.md#your-first-loop).
 
 Full handover internals:
 [docs/internals/handover-system.md](internals/handover-system.md).
@@ -558,9 +530,9 @@ Full handover internals:
 
 ```
 # find or file the ticket       # 0. start from a ticket
-/worktree docs/<slug>           # 1. create worktree
-# edit files                    # 2. make the change
-git add …                       # 3. stage
+/worktree docs/<slug>           # 2. create worktree (1 was the main-guard refusal)
+# edit files                    # 3. make the change
+git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (commit-msg gate fires)
 git push -u origin <branch>     # 5. push (pre-push gates fire)
 /pr-check                       # 6. if marker was written: run review
@@ -576,15 +548,9 @@ gh pr create …                  # 7. open PR
 
 ## Hook and gate reference
 
-| Hook / gate | Stage | What it does |
-|---|---|---|
-| `block-edit-on-main` | PreToolUse (Edit/Write) | Blocks edits in primary worktree while on main |
-| `check-cr-marker-on-pr-create` | PreToolUse (Bash) | Blocks `gh pr create` while a review-owed marker exists |
-| `conventional-commit-msg` | commit-msg | Validates conventional shape and required ticket traceability in this repo |
-| `code-review-before-push` | pre-push | Writes review-owed marker for every non-handover change (`full` or `docs-audit` lane) |
-| `platforms-tested` | pre-push | Requires `Platforms tested:` trailer on shell/script diffs |
-| `security-reviewed` | pre-push | Requires `Security reviewed:` trailer on non-docs code |
-| `no-push-to-main` | pre-push | Blocks direct pushes to main |
+The hooks this walkthrough hit are each explained at the step where they fire.
+The live inventory is the `PreToolUse` arrays of `.claude/settings.json` and the
+gate ids in `.pre-commit-config.yaml` (the commit-msg and pre-push stages).
 
 Full enforcement detail: [docs/internals/enforcement.md](internals/enforcement.md).
 Recovery when stuck: [docs/internals/stuck-playbook.md](internals/stuck-playbook.md).

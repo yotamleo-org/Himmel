@@ -15,12 +15,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REG="${RENAME_ALIASES_FILE:-$HERE/rename-aliases.tsv}"
 [ -f "$REG" ] || { echo "FAIL: registry missing: $REG" >&2; exit 1; }
 
-# The R1 seed rows, '|' separated: old|new|kind|direction|slice|remove-at.
-# kind prose|env|env-prefix|marker|do-not-rename; direction warn|fail for prose,
-# restrict|permit|value|cap for env and env-prefix (the env-alias.sh function that
-# resolves OLD against NEW: env_alias_restrict, env_alias_permit, alias_env,
-# alias_env_cap),
-# old-to-new for a marker, keep for do-not-rename. A prefix ends in '_'.
 SEED='console|chief|prose|fail|V5|never
 leg|worker|prose|fail|V4a|never
 supervisor session|chief|prose|fail|D|never
@@ -62,31 +56,36 @@ check() {
   fi
 }
 
-# rows: the registry's data lines (no comment, blank line or header) with their line number.
+retired() {
+    case "$1" in *'|X') ;; *) printf '%s' "$2"; return ;; esac
+    _r_old=${1%%|*}
+    _r_rest=${1#*|}; _r_rest=${_r_rest#*|}
+    _r_kind=${_r_rest%%|*}
+    _r_rest=${_r_rest#*|}; _r_rest=${_r_rest#*|}
+    _r_slice=${_r_rest%%|*}
+    case "$_r_slice|$_r_kind" in 'W|path'|'W|env') printf '%s' "$2"; return ;; esac
+    case "$_r_kind|$_r_old" in identifier\|*.sh|identifier\|*.ts|identifier\|*.mjs|identifier\|*.js|identifier\|*.py) printf '%s' "$2" ;; esac
+}
 ROWS="$(awk -F'\t' '/^[[:space:]]*(#|$)/ || $1 == "old" { next } { print NR "\t" $0 }' "$REG")"
 
-# --- every row has six columns ---
 BAD="$(printf '%s\n' "$ROWS" | awk -F'\t' 'NF != 7 { print $1 }' | tr '\n' ' ')"
 check "every row has six columns (bad lines: $BAD)" "" "$BAD"
 
-# --- no old name twice: first match wins, a second row is dead ---
 DUP="$(printf '%s\n' "$ROWS" | awk -F'\t' '{ n[$2]++ } END { for (k in n) if (n[k] > 1) print k }' | sort | tr '\n' ' ')"
 check "no old name listed twice ($DUP)" "" "$DUP"
 
-# --- each seed row is present, byte for byte ---
 n=0
 while IFS= read -r want; do
   n=$((n + 1))
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "seed row '$old'" "$tabbed" "$got"
+  check "seed row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $SEED
 EOF
 check "seed table was read (not vacuous)" "yes" "$([ "$n" -ge 28 ] && echo yes || echo no)"
 
-# --- slice V3: every old name of the overnight family names its afk successor ---
 V3_ROWS='IL_OVERNIGHT_ALL|IL_AFK_ALL|identifier|old-to-new|V3|X
 OVERNIGHT|AFK|identifier|old-to-new|V3|X
 OVERNIGHT_DOC|AFK_DOC|identifier|old-to-new|V3|X
@@ -101,14 +100,13 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V3 row '$old'" "$tabbed" "$got"
+  check "V3 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V3_ROWS
 EOF
 LEFT="$(printf '%s\n' "$ROWS" | awk -F'\t' 'toupper($2) ~ /OVERNIGHT/ && $6 != "V3" && $4 != "directory" { print $2 }' | tr '\n' ' ')"
 check "no overnight name left outside slice V3 ($LEFT)" "" "$LEFT"
 
-# --- slice V1a: every old name of the lift family names its usage successor ---
 V1A_ROWS='BANK_LIFT_BIN|USAGE_LIFT_BIN|identifier|old-to-new|V1|X
 BANK_LIFT_FILE|USAGE_LIFT_FILE|identifier|old-to-new|V1|X
 BANK_LIFT_REASON|USAGE_LIFT_REASON|identifier|old-to-new|V1|X
@@ -121,14 +119,13 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1a row '$old'" "$tabbed" "$got"
+  check "V1a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1A_ROWS
 EOF
 LEFT="$(printf '%s\n' "$ROWS" | awk -F'\t' 'toupper($2) ~ /BANK[-_]LIFT/ && $6 != "V1" { print $2 }' | tr '\n' ' ')"
 check "no lift name left outside slice V1 ($LEFT)" "" "$LEFT"
 
-# --- slice V1b: every old usage env name the code reads both ways names its successor ---
 V1B_ROWS='CLAUDEX_BANK_OK|CLAUDEX_USAGE_OK|env|permit|V1|X
 CLAUDEX_BANK_REFUSE_PCT|CLAUDEX_USAGE_REFUSE_PCT|env|cap|V1|X
 CLAUDEX_BANK_WARN_PCT|CLAUDEX_USAGE_WARN_PCT|env|cap|V1|X
@@ -159,12 +156,11 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1b row '$old'" "$tabbed" "$got"
+  check "V1b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1B_ROWS
 EOF
 
-# --- slice V3: the old command and doc are removed, the new file stays ---
 ROOT="$HERE/../.."
 gone_stub() {
   local old="$1" new="$2"
@@ -174,7 +170,6 @@ gone_stub() {
 gone_stub .claude/commands/overnight-shift.md .claude/commands/afk-shift.md
 gone_stub docs/handover/overnight-mode.md docs/handover/afk-mode.md
 
-# --- slice V1c: the usage scripts; every bank-* forwarder is removed ---
 V1C_ROWS='bank-attribution.sh|usage-attribution.sh|identifier|old-to-new|V1|X
 bank-monitor.sh|usage-monitor.sh|identifier|old-to-new|V1|X
 bank-preflight.sh|usage-preflight.sh|identifier|old-to-new|V1|X
@@ -184,7 +179,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V1c row '$old'" "$tabbed" "$got"
+  check "V1c row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V1C_ROWS
 EOF
@@ -193,7 +188,6 @@ EOF
 . "$HERE/fixture-tempdir.sh"
 FT=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$FT"' EXIT
-# Every V1 old path is removed; their registry rows stay and the new file is the only one.
 for pair in scripts/lib/bank-preflight.sh:scripts/lib/usage-preflight.sh \
             scripts/lib/bank-lift.sh:scripts/lib/usage-lift.sh \
             scripts/lib/bank-attribution.sh:scripts/lib/usage-attribution.sh \
@@ -204,27 +198,24 @@ for pair in scripts/lib/bank-preflight.sh:scripts/lib/usage-preflight.sh \
   check "${pair%%:*} is gone" "no" "$([ -e "$ROOT/${pair%%:*}" ] && echo yes || echo no)"
 done
 
-# --- slice V2a: the review marker clearer, its old path a forwarder ---
 V2A_ROWS='CLEAR_CR_MARKER_BUDGET_WAIT|CLEAR_REVIEW_MARKER_BUDGET_WAIT|env|value|V2|X
 clear-cr-marker.sh|clear-review-marker.sh|identifier|old-to-new|V2|X'
 while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2a row '$old'" "$tabbed" "$got"
+  check "V2a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V2A_ROWS
 EOF
 check "scripts/cr/clear-review-marker.sh exists" "yes" "$([ -f "$ROOT/scripts/cr/clear-review-marker.sh" ] && echo yes || echo no)"
 check "scripts/cr/clear-cr-marker.sh is gone" "no" "$([ -e "$ROOT/scripts/cr/clear-cr-marker.sh" ] && echo yes || echo no)"
 
-# --- slice V2b: the CodeRabbit and review libs, each old path removed ---
 V2B_ROWS='cr-available.sh|coderabbit-available.sh|identifier|old-to-new|V2|X
 cr-body-findings.sh|coderabbit-body-findings.sh|identifier|old-to-new|V2|X
 cr-ledger-evidence.sh|review-ledger-evidence.sh|identifier|old-to-new|V2|X
 cr-merge-gate.sh|review-merge-gate.sh|identifier|old-to-new|V2|X
 cr-signal.sh|coderabbit-signal.sh|identifier|old-to-new|V2|X'
-# These three aliases are removed; their registry rows stay and the new file is the only one.
 V2B_GONE_ROWS='cr-default-base.sh|review-default-base.sh|identifier|old-to-new|V2|X
 cr-high-risk-diff.sh|review-high-risk-diff.sh|identifier|old-to-new|V2|X
 cr-trigger-ledger.sh|coderabbit-trigger-ledger.sh|identifier|old-to-new|V2|X'
@@ -232,7 +223,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2b row '$old'" "$tabbed" "$got"
+  check "V2b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
   new="$(printf '%s' "$want" | cut -d'|' -f2)"
   check "scripts/lib/$new exists" "yes" "$([ -f "$ROOT/scripts/lib/$new" ] && echo yes || echo no)"
 done <<EOF
@@ -242,7 +233,7 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2b row '$old'" "$tabbed" "$got"
+  check "V2b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
   new="$(printf '%s' "$want" | cut -d'|' -f2)"
   check "scripts/lib/$new exists" "yes" "$([ -f "$ROOT/scripts/lib/$new" ] && echo yes || echo no)"
   check "scripts/lib/$old is gone" "no" "$([ -e "$ROOT/scripts/lib/$old" ] && echo yes || echo no)"
@@ -250,13 +241,12 @@ done <<EOF
 $V2B_ROWS
 EOF
 
-# --- slice V2c: the sweep gate's refusal reason, read in both spellings ---
 V2C_ROWS='missing-class-sweep|missing-variant-sweep|marker|old-to-new|V2|X'
 while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V2c row '$old'" "$tabbed" "$got"
+  check "V2c row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V2C_ROWS
 EOF
@@ -270,24 +260,21 @@ print(" ".join(r[2] for r in friction.DOC_RULES if re.search(r[0], sys.argv[2]))
   check "friction reads $spelling as missing-variant-sweep" "missing-variant-sweep" "$got"
 done
 
-# --- slice V5a: the chief script and its context lib, /chief the canonical command ---
 V5A_ROWS='console.sh|chief.sh|identifier|old-to-new|V5|X'
 while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5a row '$old'" "$tabbed" "$got"
+  check "V5a row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5A_ROWS
 EOF
-# The old lib path is gone: no forwarder file, no registry row.
 check "scripts/lib/chief-context.sh exists" "yes" "$([ -f "$ROOT/scripts/lib/chief-context.sh" ] && echo yes || echo no)"
 check "scripts/lib/console-context.sh is gone" "no" "$([ -e "$ROOT/scripts/lib/console-context.sh" ] && echo yes || echo no)"
 check "the registry has no console-context.sh row" "0" "$(printf '%s\n' "$ROWS" | awk -F'\t' '$2 == "console-context.sh"' | wc -l | tr -d ' ')"
 check "the supervisor-session command alias is gone" no "$([ -e "$ROOT/.claude/commands/supervisor-session.md" ] && echo yes || echo no)"
 check "the console command alias is gone" no "$([ -e "$ROOT/.claude/commands/console.md" ] && echo yes || echo no)"
 
-# --- slice V4b: the worker scripts, each old name a registry row ---
 V4B_ROWS='close-wrapped-leg.sh|close-wrapped-worker.sh|identifier|old-to-new|V4b|X
 headed-arm-leg.sh|headed-arm-worker.sh|identifier|old-to-new|V4b|X
 leg-digest-step.sh|worker-digest-step.sh|identifier|old-to-new|V4b|X
@@ -302,11 +289,10 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4b row '$old'" "$tabbed" "$got"
+  check "V4b row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4B_ROWS
 EOF
-# The V4b and V5 script forwarders are removed; their registry rows stay.
 for gone in scripts/handover/chief/console.sh \
   scripts/handover/chief-kit/headed-arm-leg.sh \
   scripts/handover/chief-kit/leg-digest-step.sh scripts/handover/chief-kit/leg-doc-lock.sh \
@@ -316,7 +302,6 @@ for gone in scripts/handover/chief/console.sh \
   scripts/lib/cr-default-base.sh scripts/lib/cr-high-risk-diff.sh scripts/lib/cr-trigger-ledger.sh; do
   check "$gone is gone" "no" "$([ -e "$ROOT/$gone" ] && echo yes || echo no)"
 done
-# Removal release X: the forwarders with no live caller are deleted; their registry rows stay.
 for gone in scripts/handover/chief-kit/close-wrapped-legs.sh scripts/handover/chief-kit/console-budget.sh \
   scripts/handover/chief-kit/leg-budget.sh scripts/handover/leg-resume-brief.sh \
   scripts/lib/initiative-legs.sh scripts/eval/console-load-inventory.py scripts/telegram/console-route.ts \
@@ -329,7 +314,6 @@ check "the plugin console command alias is gone" no "$([ -e "$ROOT/marketplace/p
 check ".claude/commands/chief.md runs chief.sh" "yes" "$(grep -qxF -- "bash scripts/handover/chief/chief.sh \$ARGUMENTS" "$ROOT/.claude/commands/chief.md" && [ -f "$ROOT/scripts/handover/chief/chief.sh" ] && echo yes || echo no)"
 check "himmel-ops chief command dispatches with arguments" "yes" "$(grep -qxF -- "    bash \"\$REPO/scripts/handover/chief/chief.sh\" \$ARGUMENTS" "$ROOT/marketplace/plugins/himmel-ops/commands/chief.md" && echo yes || echo no)"
 
-# --- slice V5b-1: the chief launcher, waiter and budget env names, each old name still read ---
 V5B1_ROWS='CONSOLE_ARM_FOREGROUND|CHIEF_ARM_FOREGROUND|identifier|old-to-new|V5|X
 CONSOLE_BUCKET|CHIEF_BUCKET|identifier|old-to-new|V5|X
 CONSOLE_BUS_CLI|CHIEF_BUS_CLI|identifier|old-to-new|V5|X
@@ -383,13 +367,11 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5b-1 row '$old'" "$tabbed" "$got"
+  check "V5b-1 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5B1_ROWS
 EOF
 
-# --- slice V5b-2: the hook-side env names and test locals, each old env name still read;
-# three retired or foreign names are kept ---
 V5B2_ROWS='CONSOLE_DISPATCH_LOG|CHIEF_DISPATCH_LOG|env|value|W|X
 CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES|CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES|env|value|W|X
 CONSOLE_FG_LIST|CHIEF_FG_LIST|env|value|W|X
@@ -404,13 +386,11 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V5b-2 row '$old'" "$tabbed" "$got"
+  check "V5b-2 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V5B2_ROWS
 EOF
 
-# --- slice V4a-1: the worker-session env names the launcher and its named readers
-# take, each old name still read ---
 V4A1_ROWS='HIMMEL_LEG_AUTOCOMPACT|HIMMEL_WORKER_SESSION_AUTOCOMPACT|env|value|W|X
 HIMMEL_LEG_CONTEXT_MODE|HIMMEL_WORKER_SESSION_CONTEXT_MODE|env|value|W|X
 HIMMEL_LEG_CONTEXT_SHARE|HIMMEL_WORKER_SESSION_CONTEXT_SHARE|env|value|W|X
@@ -428,13 +408,11 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4a-1 row '$old'" "$tabbed" "$got"
+  check "V4a-1 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4A1_ROWS
 EOF
 
-# --- slice V4a-2: the remaining worker-session env names, script-local and test-local,
-# each old name registered with its new one (read both where it crosses a process) ---
 V4A2_ROWS='HEADED_ARM_LEG_CLAUDE_BIN|HEADED_ARM_WORKER_CLAUDE_BIN|env|value|W|X
 HEADED_ARM_LEG_CLAUDEX_BIN|HEADED_ARM_WORKER_CLAUDEX_BIN|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_DEEPSEEK_BIN|HEADED_ARM_WORKER_DEEPSEEK_BIN|identifier|old-to-new|V4a|X
@@ -538,12 +516,11 @@ while IFS= read -r want; do
   tabbed="$(printf '%s' "$want" | tr '|' '\t')"
   old="${want%%|*}"
   got="$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o { sub(/^[0-9]+\t/, ""); print; exit }')"
-  check "V4a-2 row '$old'" "$tabbed" "$got"
+  check "V4a-2 row \'$old\'" "$(retired "$want" "$tabbed")" "$got"
 done <<EOF
 $V4A2_ROWS
 EOF
 
-# --- slice V5d: the old judge agent ids are gone ---
 for old in console-judge console-judge-ro; do
   check "the registry has no '$old' row" "0" "$(printf '%s\n' "$ROWS" | awk -F'\t' -v o="$old" '$2 == o' | wc -l | tr -d ' ')"
 done
@@ -579,7 +556,6 @@ for gone in scripts/handover/console-kit scripts/handover/chief-kit/console-wait
   check "$gone is gone" "no" "$([ -e "$ROOT/$gone" ] && echo yes || echo no)"
 done
 
-# --- an exact seed name sits above every prefix row that would swallow it ---
 ORDER="$(printf '%s\n' "$ROWS" | awk -F'\t' '
   { line[NR] = $1; old[NR] = $2; kind[NR] = $4; n = NR }
   END {
@@ -595,18 +571,16 @@ ORDER="$(printf '%s\n' "$ROWS" | awk -F'\t' '
   }' | tr '\n' ' ')"
 check "exact names above the prefixes that swallow them ($ORDER)" "" "$ORDER"
 
-# --- the dispatched-lane security marker prefix stays out of the rename ---
 check "HIMMEL_WORKER is do-not-rename" "do-not-rename keep" "$(awk -F'\t' '$1 == "HIMMEL_WORKER" { print $3 " " $4 }' "$REG")"
 check "HIMMEL_CONSOLE_ is do-not-rename" "do-not-rename keep" "$(awk -F'\t' '$1 == "HIMMEL_CONSOLE_" { print $3 " " $4 }' "$REG")"
 
-# Missing required arguments keep these parser probes before any external action.
 reject_old_flag() {
   local script="$1" old="$2" want_rc="$3" out rc accepted
   local runner=(bash)
   case "$script" in *.py) runner=(python3 -I) ;; *.mjs) runner=(node) ;; esac
   shift 3
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-    env HIMMEL_LEGACY_NAMES=1 "${runner[@]}" "$ROOT/$script" "$@" 2>&1)"
+    env "${runner[@]}" "$ROOT/$script" "$@" 2>&1)"
   rc=$?
   check "$script rejects $old with its usage status" "$want_rc" "$rc"
   accepted=no
@@ -630,18 +604,15 @@ reject_old_flag scripts/lanes/srt-poc/push-wrapper.sh --leg-branch 20 --leg-bran
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --leg 2 record --digest "$FT/missing.json" --leg N1
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --console 2 record --digest "$FT/missing.json" --console unused
 
-# The last filename aliases must not dispatch even with compatibility enabled.
-# Empty argv keeps the waiter and PR publisher before any external action;
-# the UI and plugin read only the private handover root / explicit initiative.
 mkdir -p "$FT/forwarders/root"
 while IFS='|' read -r old new want_rc want_output; do
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/forwarders" -- \
-    env HIMMEL_LEGACY_NAMES=1 HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
+    env HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
     bash "$ROOT/$old" 2>&1)"
   rc=$?
-  check "$old never dispatches with legacy names on" 127 "$rc"
+  check "$old never dispatches" 127 "$rc"
   out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/forwarders" -- \
-    env HIMMEL_LEGACY_NAMES=1 HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
+    env HANDOVER_DIR="$FT/forwarders/root" HIMMEL_REPO="$ROOT" HIMMEL_INITIATIVE=prcheck,pr \
     bash "$ROOT/$new" 2>&1)"
   rc=$?
   check "$new retains its canonical status" "$want_rc" "$rc"
@@ -655,9 +626,6 @@ scripts/lanes/leg-burn.sh|scripts/lanes/worker-burn.sh|2|usage: worker-burn.sh
 scripts/lanes/leg-pr-open.sh|scripts/lanes/worker-pr-open.sh|1|Usage: worker-pr-open.sh
 FORWARDERS
 
-# Valid required arguments distinguish refusal from a silently re-accepted flag.
-# --lock-only prevents probes/rendering, and the real lock status reads only
-# this scratch doc/root. The mutant changes only the removed parser arm.
 mkdir -p "$FT/action-zero/root"
 az_doc="$FT/action-zero/root/chief.md"
 printf '# chief\n\n## Live state\nlegs: none\n' > "$az_doc"
@@ -673,7 +641,7 @@ check "action-zero silent-alias mutant was built" 0 "$?"
 action_zero_rejects() {
   local script="$1"
   bash "$HERE/clean-sandbox.sh" --scratch "$FT/action-zero/sandbox" -- \
-    env HIMMEL_LEGACY_NAMES=1 bash "$script" --doc "$az_doc" --root "$FT/action-zero/root" \
+    env bash "$script" --doc "$az_doc" --root "$FT/action-zero/root" \
     --repo "$ROOT" --lock-only --render-legs >"$FT/action-zero/out" 2>&1
   az_probe_rc=$?
   [ "$az_probe_rc" -eq 2 ]
@@ -686,7 +654,7 @@ check "the silent-alias mutant succeeds rather than failing to start" 0 "${az_pr
 case "$(<"$FT/action-zero/out")" in *"== LOCK (this document)"*free*) reached=yes ;; *) reached=no ;; esac
 check "the silent-alias mutant reaches the real lock reader" yes "$reached"
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/action-zero/sandbox" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/action-zero.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/action-zero.sh" \
   --doc "$az_doc" --root "$FT/action-zero/root" --repo "$ROOT" --lock-only --render-workers 2>&1)"
 rc=$?
 check "action-zero accepts canonical --render-workers with valid doc/root" 0 "$rc"
@@ -694,9 +662,8 @@ case "$out" in *"== LOCK (this document)"*free*) canonical=yes ;; *) canonical=n
 check "action-zero canonical lock-only control reaches the real lock reader" yes "$canonical"
 check "action-zero parser probes leave the scratch doc unchanged" "$(printf '# chief\n\n## Live state\nlegs: none')" "$(<"$az_doc")"
 
-# A full argv must not turn the removed option into the session name.
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
   --dry-run --no-profile --console test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" 2>&1)"
 rc=$?
 check "headed-arm rejects --console with a full launch argv" 2 "$rc"
@@ -706,7 +673,7 @@ case "$out" in *"would exec:"*) launched=yes ;; *) launched=no ;; esac
 check "headed-arm never forwards the removed flag as a session name" no "$launched"
 check "headed-arm refusal leaves the signal and log untouched" yes "$([ ! -e "$FT/signal" ] && [ ! -e "$FT/launch.log" ] && echo yes || echo no)"
 out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env HIMMEL_LEGACY_NAMES=1 bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
+  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
   --dry-run --no-profile --chief test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" claude-sonnet-5-5 2>&1)"
 rc=$?
 check "headed-arm still accepts --chief with a full launch argv" 0 "$rc"
@@ -715,10 +682,8 @@ check "headed-arm canonical launch keeps positional arguments aligned" yes "$ali
 case "$out" in *"HIMMEL_CONSOLE_NAME=test-chief "*) routed=yes ;; *) routed=no ;; esac
 check "headed-arm canonical chief retains the bus wire identity" yes "$routed"
 
-# The old Telegram auto-action op names are plain unknown tokens: they enable nothing,
-# and the renamed op still enables itself (negative control).
 if command -v bun >/dev/null 2>&1; then
-  ops="$(env HIMMEL_LEGACY_NAMES=1 AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '
+  ops="$(env AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '
     const { parseEnabledOps, KNOWN_OPS } = await import(process.env.AUTO_ACTION_TS);
     const on = (v) => [...parseEnabledOps(v, KNOWN_OPS)].join(",");
     console.log(["launch-leg", "launch-bypass-leg", "relaunch-console", "launch-worker", "relaunch-chief"].map(on).join("|"));

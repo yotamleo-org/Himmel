@@ -42,14 +42,10 @@ git clone -q "$REMOTE" "$CLONE" 2>/dev/null
     for b in stale-a has-pr unapproved release/1.0 other-stale gh-down; do
         git push -q origin "main:refs/heads/$b"
     done
-    # origin is written as a github.com URL (what the PR lookup parses); insteadOf
-    # sends the actual push to the mocked bare remote
     git remote set-url origin https://github.com/fixture/repo.git
     git config "url.$REMOTE.insteadOf" https://github.com/fixture/repo.git
 )
 
-# gh stub: `gh pr list --head <b> ...` reports one open PR for has-pr only,
-# and fails outright for gh-down (the fail-closed row).
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 head=""
@@ -66,13 +62,11 @@ if [ "$head" = "has-pr" ]; then echo 1; else echo 0; fi
 EOF
 chmod +x "$BIN/gh"
 
-# approval records: <ref><TAB><branch>
 printf 'msg-5004\tstale-a\nmsg-5004\thas-pr\nmsg-5004\tmain\nmsg-5004\trelease/1.0\nmsg-5004\tgh-down\n# msg-9999\tother-stale\nmsg-6001\tother-stale\n' > "$APPROVALS"
 
 remote_has() { git -C "$REMOTE" show-ref --verify --quiet "refs/heads/$1"; }
 
 run() {
-    # run <branch> <ref>; sets RC and OUT
     OUT="$(cd "$CLONE" && PATH="$BIN:$PATH" HIMMEL_BRANCH_APPROVALS="$APPROVALS" \
         HIMMEL_BRANCH_DELETE_LOG="$LOG" HIMMEL_DELETE_REMOTE="${REMOTE_OVERRIDE:-origin}" \
         GH_REPO=other/repo bash "$SUT" "$@" 2>&1)"
@@ -103,17 +97,13 @@ expect_refused "refuses when the PR lookup fails (fail closed)" gh-down msg-5004
 git -C "$CLONE" remote add plain "$REMOTE"
 expect_refused "refuses when the remote's repository cannot be resolved (fail closed)" stale-a msg-5004 plain
 
-# fetch URL names github.com/fixture/repo (the stub accepts that repo) but the
-# push URL is the mocked remote: the lookup must follow the push URL
 git -C "$CLONE" remote add split https://github.com/fixture/repo.git
 git -C "$CLONE" remote set-url --push split "$REMOTE"
 expect_refused "refuses when the push URL differs from the fetch URL" stale-a msg-5004 split
 
-# a non-github.com host must not be looked up against github.com
 git -C "$CLONE" remote add ghe https://ghe.example.com/fixture/repo.git
 expect_refused "refuses a remote on a host other than github.com" stale-a msg-5004 ghe
 
-# git push reaches every push URL, so a remote with two is never checked
 git -C "$CLONE" remote add multi https://github.com/fixture/repo.git
 git -C "$CLONE" remote set-url --push multi https://github.com/fixture/repo.git
 git -C "$CLONE" remote set-url --add --push multi https://github.com/fixture/repo.git

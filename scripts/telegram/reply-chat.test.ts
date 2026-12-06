@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
-import { rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
+import { registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
 import { dispatchChiefInbox, dispatchClip, dispatchReplyChat, replyGroupOf, type ClipRun } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
@@ -51,7 +51,7 @@ async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) 
 
 test("a reply to a held line reaches the chief that sent it, word for word, with no run", async () => {
   const r = bridge();
-  await rememberSent(r, NEEDS, 500, { console: NAME, kind: "hold-ask-operator", text: "HIMMEL-11176 held: pick A or B" });
+  await rememberSent(r, NEEDS, 500, { console: NAME, kind: "hold-ask-operator", text: "ACME-11176 held: pick A or B" });
   const { ran } = await deliver(r, msg("take B\nand keep the tests", { reply_to_message_id: 500, reply_to_bot: true }));
   expect(inbox(r, NAME)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
   expect(inbox(r, NAME)).toContain("] take B ⏎ and keep the tests\n");
@@ -62,7 +62,7 @@ test("a reply to a held line reaches the chief that sent it, word for word, with
 test("a line with no console goes to default_chief, never to the newest chief", async () => {
   const r = bridge();
   await deliver(r, msg("what is blocking the release?"));
-  expect(inbox(r, OTHER)).toContain("] what is blocking the release?\n");
+  expect(inbox(r, OTHER)).toContain("] what is blocking the release?");
   expect(inbox(r, NAME)).toBe("");
   const none = bridge();
   const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
@@ -123,19 +123,19 @@ async function bothPaths(text: string) {
   ];
 }
 
-const WORK_ORDER = "Wave order for today:\n1. HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands\n2. kill the stuck worker, PID 414524\n3. file the audit tickets per decision 1375, then HIMMEL-11941";
+const WORK_ORDER = "Wave order for today:\n1. ACME-11998 and ACME-12009 first, after PR 6431 lands\n2. kill the stuck worker, PID 414524\n3. file the audit tickets per decision 1375, then ACME-11941";
 
 test("a work order with ticket keys, PR numbers, a labelled PID and a decision number reaches the chief whole", async () => {
   for (const x of await bothPaths(WORK_ORDER)) {
     expect(x.inbox, x.path).toContain("PID 414524");
-    expect(x.inbox, x.path).toContain("HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands");
+    expect(x.inbox, x.path).toContain("ACME-11998 and ACME-12009 first, after PR 6431 lands");
     expect(x.inbox, x.path).toContain("decision 1375");
     expect(x.replies, x.path).not.toContain("held");
   }
 });
 
 test("a label word, a hash or a ticket key right before six digits marks them as a number, not a code", async () => {
-  for (const text of ["pid 414524 is stuck", "PR 414524 is open", "see #414524", "decision 414524 stands", "HIMMEL-414524 is open"]) {
+  for (const text of ["pid 414524 is stuck", "PR 414524 is open", "see #414524", "decision 414524 stands", "ACME-414524 is open"]) {
     for (const x of await bothPaths(text)) {
       expect(x.inbox, `${x.path}: ${text}`).toContain(`] ${text}\n`);
       expect(x.replies, `${x.path}: ${text}`).not.toContain("held");
@@ -144,8 +144,8 @@ test("a label word, a hash or a ticket key right before six digits marks them as
 });
 
 test("an unlabelled six-digit run is redacted, the rest is delivered, and the notice shows only the last two digits", async () => {
-  for (const x of await bothPaths("kill 414524 then ship it, HIMMEL-11998 is next")) {
-    expect(x.inbox, x.path).toContain("] [number held] then ship it, HIMMEL-11998 is next\n");
+  for (const x of await bothPaths("kill 414524 then ship it, ACME-11998 is next")) {
+    expect(x.inbox, x.path).toContain("] [number held] then ship it, ACME-11998 is next\n");
     expect(x.inbox, x.path).not.toContain("414524");
     expect(x.replies, x.path).toContain("••••24");
     expect(x.replies, x.path).not.toContain("4145");
@@ -212,10 +212,10 @@ test("a chat listed without mode reply, or a config chat that is not state reply
 
 test("the flush writes a sent record with kind, console, ticket, PR and the first 1 KB of text", async () => {
   const r = bridge();
-  await replyViaOutbox(r, NEEDS, `PR 6237 not merged for HIMMEL-11176 ${"x".repeat(3000)}`, NAME, undefined, undefined, undefined, undefined, true, undefined, "merge-blocked");
+  await replyViaOutbox(r, NEEDS, `PR 6237 not merged for ACME-11176 ${"x".repeat(3000)}`, NAME, undefined, undefined, undefined, undefined, true, undefined, "merge-blocked");
   await flushOutboxes(r, async () => 4242);
   const rec = await sentRecord(r, NEEDS, 4242);
-  expect(rec).toMatchObject({ message_id: 4242, chat: NEEDS, kind: "merge-blocked", console: NAME, ticket: "HIMMEL-11176", pr: 6237 });
+  expect(rec).toMatchObject({ message_id: 4242, chat: NEEDS, kind: "merge-blocked", console: NAME, ticket: "ACME-11176", pr: 6237 });
   expect(Buffer.byteLength(rec!.text, "utf8")).toBeLessThanOrEqual(1024);
   expect(existsSync(join(r, "consoles", "replies", `${NEEDS}_4242.json`))).toBe(true);
 });
@@ -259,4 +259,92 @@ test("dispatchClip holds a line that is only a code and saves a code inside othe
   await dispatchClip(deps, msg("see file", { chat_id: OP, document_path: "/x/a.pdf", document_name: "approve abcdefgh K7QF 123456.pdf" }), null, clip);
   expect(clips).toHaveLength(2);
   expect(clips[1]).toBe("see file\nattachment: /x/a.pdf (approve abcdefgh [number held].pdf)");
+});
+
+const T3_ID = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+const T3_NAME = "chief-neon";
+
+function t3Stub(r: string, fail: boolean | "send" = false): string {
+  const dir = join(r, "t3stub");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "list.json"), JSON.stringify([{ threadId: T3_ID, title: "Chief Neon", status: "idle", settled: false, latestRunId: "run-1" }]));
+  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
+  return dir;
+}
+async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {
+  const dir = t3Stub(r, fail);
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
+  const saved = keys.map((k) => process.env[k]);
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
+  try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
+}
+const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
+
+test("a reply to a T3 chief's line reaches its T3 thread through t3-send.sh, with no Konsole inbox", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, kind: "chief-ask", text: "ACME-12396 Needs you: pick A or B" });
+  const { replies, ran } = await withT3(r, false, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(t3Sent(r)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
+  expect(t3Sent(r)).toContain("] take B");
+  expect(readFileSync(join(r, "t3stub", "ids"), "utf8").trim()).toBe(T3_ID);
+  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+  expect(ran).toEqual([]);
+});
+
+test("default_chief naming a T3 chief delivers there", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await withT3(r, false, () => deliver(r, msg("what is blocking the release?"), ROUTES(T3_NAME)));
+  expect(t3Sent(r)).toContain("] what is blocking the release?");
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+});
+
+test("/chief <t3 chief> <text> in the chief inbox chat delivers to the T3 thread", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  const { replies } = await withT3(r, false, () => viaChiefInbox(r, msg(`/chief ${T3_NAME} status?`)));
+  expect(t3Sent(r)).toContain("] status?");
+  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+});
+
+test("the guards still hold on the T3 path: a non-operator, a stale line and a code are never sent to T3", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const reply = { reply_to_message_id: 500, reply_to_bot: true };
+  const cases: [string, ReturnType<typeof msg>, string?][] = [
+    ["non-operator", msg("take B", { from: 999, ...reply })],
+    ["forwarded", msg("take B", { forwarded: true, ...reply })],
+    ["stale", msg("take B", { ts: Math.floor(Date.now() / 1000) - 3600, ...reply }), "stale"],
+    ["code", msg("K7QF 123 456", reply), "held"],
+  ];
+  for (const [label, m, note] of cases) {
+    const { replies } = await withT3(r, false, () => deliver(r, m));
+    expect(t3Sent(r), label).toBe("");
+    if (note) expect(replies.join("\n"), label).toContain(note);
+  }
+  const masked = await withT3(r, false, () => deliver(r, msg("ship it with 123456 then", reply)));
+  expect(t3Sent(r)).toContain("[number held]");
+  expect(t3Sent(r)).not.toContain("123456");
+  expect(masked.replies.join("\n")).toContain("held");
+});
+
+test("an unreachable T3 server gives the operator a clean notice and sends nothing", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const { replies } = await withT3(r, true, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(t3Sent(r)).toBe("");
+  expect(replies.join("\n")).toContain(`T3 chief "${T3_NAME}" did not take the message`);
+  expect(replies.join("\n")).not.toContain("→ T3 chief");
+});
+
+test("a T3 send that fails with a long diagnostic still tells the operator the write state is unknown", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const { replies } = await withT3(r, "send", () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(replies.join("\n")).toContain("may have arrived");
 });

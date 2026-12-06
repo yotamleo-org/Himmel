@@ -53,13 +53,13 @@ else
 fi
 export JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}"
 
-log() { # <message>
+log() {
     local line
     line="$(date -u +%Y-%m-%dT%H:%M:%SZ) known-bugs-sync $CHECKER: $1"
     printf '%s\n' "$line"
     [ -z "$LOG" ] || printf '%s\n' "$line" >> "$LOG"
 }
-epoch() { # <time>; an empty time is no time. GNU date -d first, then BSD date -j -f (fraction dropped, Z read as +0000)
+epoch() {
     [ -n "$1" ] || return 1
     date -d "$1" +%s 2>/dev/null && return 0 # gnu-ok: tried first, BSD falls through
     local t="${1%Z}"
@@ -72,10 +72,8 @@ iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-
 links=$("${JIRA[@]}" links "$CHECKER" 2>/dev/null) || { echo "known-bugs-sync: jira links $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
 hist=$("${JIRA[@]}" history "$CHECKER" --json 2>/dev/null) || { echo "known-bugs-sync: jira history $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
 
-# the other end of every Relates link
 jira_keys=$(printf '%s\n' "$links" | awk -F'\t' -v c="$CHECKER" '
     $2 == "Relates" { for (i = 3; i <= 4; i++) { sub(/^(inward|outward)=/, "", $i); if ($i != c) print $i } }')
-# the last Link event per key: key<TAB>added|removed<TAB>created
 events=$(printf '%s' "$hist" | jq -r '
     [.[] | .created as $c | .items[]? | select((.field | ascii_downcase) == "link")
      | (.toString // .fromString // "") as $t | select($t | test("relates to"))
@@ -88,7 +86,6 @@ event_of() { printf '%s\n' "$events" | awk -F'\t' -v k="$1" '$1 == k { print $2 
 tmp="$TSV.sync.$$"
 trap 'rm -f "$tmp"' EXIT
 : > "$tmp" || { echo "known-bugs-sync: cannot stage $tmp" >&2; exit 1; }
-# a staging write that fails stops the sync before anything is published
 emit() { printf '%s\n' "$1" >> "$tmp" || { echo "known-bugs-sync: cannot write $tmp" >&2; exit 1; }; }
 file_keys=""
 if [ -f "$TSV" ]; then
@@ -109,7 +106,7 @@ if [ -f "$TSV" ]; then
             continue
         fi
         "${JIRA[@]}" link "$CHECKER" "$key" --type Relates >/dev/null 2>&1 || { echo "known-bugs-sync: jira link $CHECKER $key failed" >&2; exit 1; }
-        jira_keys="$jira_keys"$'\n'"$key" # later rows of the same key see the link
+        jira_keys="$jira_keys"$'\n'"$key"
         log "$key linked in Jira: the file row's edit at $edited is newer than the Jira side"
         emit "$line"
     done < "$TSV"

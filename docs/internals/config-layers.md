@@ -132,9 +132,6 @@ never the project file. Outside a git repo there is no project file.
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
   hand, and through review like any other tracked file.
-- A project file that exists but cannot be read or parsed, including a
-  symlink whose target is gone or a directory, makes `load_policy` return
-  non-zero, so the gate refuses instead of guessing.
 
 ### Station profiles
 
@@ -284,8 +281,7 @@ and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
-`himmel-doctor` check C75 reports the keyring state (`C75-keyring`) and which
-secret names are still served from `.env` (`C75-secrets`), names only.
+Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 
 ### Wrapping a unit: `exec --require`
 
@@ -409,6 +405,16 @@ number); a legacy `.env` line still applies, with the `DEPRECATED` notice, until
 means 4. The project file cannot set it (it has no strict side). The config UI
 shows the cap read-only and names the file to edit; no tool writes it.
 
+The worktree limits are not gate policy and read the process environment:
+`.policy.HIMMEL_WORKTREE_CEILING` (default 100) and
+`.policy.HIMMEL_WORKTREE_ALARM` (default 70) in `config.json`, then the
+variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
+is the one reader and counts the repo's live worktrees under both
+`.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
+(`_new-worktree.sh`, `dispatch-lane.sh`, `spawn-claudex.ts`, `series-next.sh`,
+`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+count. The config UI shows both values read-only beside the fleet cap.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
@@ -434,7 +440,7 @@ works, remove its legacy `.env` line to clear C74's warning.
 Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
 `block-himmel-config-writes.sh`: direct file tools, patches and
 Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a speed bump, not a
+`himmelctl config set` operations remain allowed. This is a soft block, not a
 sandbox: Bash path assembly and symlink aliases retain the guard's documented
 text-matching ceiling. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
@@ -533,8 +539,8 @@ now is state, so it stays in the fleet manifest.
 ## Feature flags
 
 A feature flag ships new behaviour dark and lets one run turn it on. The registry
-is `scripts/lib/flags.tsv`: one row per flag (`name default kind owner removal
-expires description`). A flag is read only through `scripts/lib/flags.sh`
+is `scripts/lib/flags.tsv`: one row per flag (`name default kind expires
+description`). A flag is read only through `scripts/lib/flags.sh`
 (`himmel_flag <name>`, rc 0 on, 1 off, 2 unknown), `flags.py` or `flags.mjs`.
 
 Resolution order, first hit wins: the process env `HIMMEL_FLAG_<NAME>` (`1` or `0`),
@@ -546,7 +552,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **No guard behind a flag.** A flag never wraps a safety rail: not under
   `scripts/hooks/`, not in a gate script, not on a `ci-trust-paths.txt` path.
 - **14-day expiry.** `expires` is 14 days from birth; once it passes, CI goes red on
-  main too. The removal sub-task named in the row deletes the flag and its branches.
+  main too. Deleting the row and its branches removes the flag.
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 

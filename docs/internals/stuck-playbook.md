@@ -379,7 +379,7 @@ The text as recorded — both `...` are elisions in the record (the
 full message was not preserved), and the worktree path is the worker's own:
 
 ```text
-This session is isolated in the worktree .../fix+himmel-3279-durable-launch-context, but this command runs rtk with a git command among its operands: what runs it, and from which directory or root, cannot be read here ... Refusing to run it
+This session is isolated in the worktree .../fix+<key>-durable-launch-context, but this command runs rtk with a git command among its operands: what runs it, and from which directory or root, cannot be read here ... Refusing to run it
 ```
 
 String-match on `runs rtk with a git command among its operands`. `git grep`

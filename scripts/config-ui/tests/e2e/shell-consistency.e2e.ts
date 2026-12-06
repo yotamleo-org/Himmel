@@ -20,7 +20,6 @@ test.afterEach(async () => {
 type Shell = { pages: { page: string | null; text: string; external: boolean }[]; current: string | null; rail: Box; pagesBox: Box };
 type Box = { x: number; y: number; width: number; height: number };
 
-// The rail as the reader sees it, minus what legitimately differs between pages: the current mark, the status dots and the Shift badge.
 const readShell = (page: Page): Promise<Shell> => page.evaluate(() => {
   const box = (el: Element | null): Box => { const r = el!.getBoundingClientRect(); return { x: r.x, y: r.y + scrollY, width: r.width, height: r.height }; };
   const links = [...document.querySelectorAll("aside.rail nav.pages a")];
@@ -39,7 +38,6 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   const shot = async (name: string) => { const d = process.env.E2E_SHOTS; if (d) { mkdirSync(d, { recursive: true }); await page.screenshot({ path: join(d, `shell-${name}.png`), fullPage: true, animations: "disabled" }); } };
 
   const seen: Record<string, Shell> = {};
-  // the identity header: the version line, the Build details fold and the host · scope line
   const identity = async (name: string, current: string) => {
     await expect(page.locator("aside.rail nav.pages a[aria-current=page]"), `${name}: the rail marks ${current}`).toHaveAttribute("data-page", current);
     await expect(page.locator("aside.rail #top .ver"), `${name}: the version line`).toHaveText(`himmel ${HIMMEL_ID.version} · ${HIMMEL_ID.describe}`);
@@ -53,7 +51,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await identity("shift", "shift");
   await page.locator("aside.rail nav.pages a[data-page=report]").click();
   await identity("report", "report");
-  await page.locator("aside.rail nav.pages a[data-page=fleet]").click(); // the AG-UI app: a different document
+  await page.locator("aside.rail nav.pages a[data-page=fleet]").click();
   await expect(page.locator("main.fleet")).toBeVisible();
   await identity("fleet", "fleet");
   await page.locator("a.chief-page").first().click();
@@ -64,7 +62,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await back.click();
   await expect(page).not.toHaveURL(/console=/);
   await expect(page.locator("main.fleet")).toBeVisible();
-  await page.goBack(); // the browser's Back from the Fleet main view returns to the chief page the click left, and Forward again does the reverse
+  await page.goBack();
   await expect(page).toHaveURL(/console=/);
   await page.goBack();
   await expect(page).not.toHaveURL(/console=/);
@@ -83,8 +81,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   }
 });
 
-// The AG-UI page reads the shared report cache (GET /api/feed): it never draws a rail-less or header-less page when that read fails or has no identity.
-const aguiOnly = async (feed: object | null) => { // null: the stub's report fails, the feed answers 502
+const aguiOnly = async (feed: object | null) => {
   h = await bootAgui("", { fleet: true, feed });
   return h.url;
 };
@@ -92,7 +89,7 @@ const RAIL = ["shift", "report", "fleet", "health", "docs"];
 
 test("a failed report still draws the AG-UI rail and an identity header with no data", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
-  process.env.E2E_FEED_DELAY_MS = "1500"; // the report fails after a delay, so the page sees it running (202) first
+  process.env.E2E_FEED_DELAY_MS = "1500";
   let feedAsks = 0;
   page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/feed") feedAsks++; });
   await page.goto(await aguiOnly(null));
@@ -112,13 +109,12 @@ test("a report with no himmel identity still draws the AG-UI rail, the unknown-v
   expect((await readShell(page)).pages.map((p) => p.page)).toEqual(expect.arrayContaining(RAIL));
 });
 
-// ps lines of a running stub report: one per probe in flight. Only this checkout's stub counts, so another e2e run on the host cannot inflate it.
 const STUB = join(__dirname, "e2e-stub.js");
 const probes = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((l) => /^node\b/.test(l) && l.includes(`${STUB} report`)).length;
 
 test("the config chief and the AG-UI page opened together share one report probe, and a reload inside the cache starts none", async ({ page, context }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
-  process.env.E2E_FEED_DELAY_MS = "3000"; // a held report, so overlapping probes would be seen
+  process.env.E2E_FEED_DELAY_MS = "3000";
   const agui = await aguiOnly(buildFeed());
   const { origin, hash } = new URL(agui);
   const token = new URLSearchParams(hash.slice(1)).get("t")!;
@@ -132,7 +128,7 @@ test("the config chief and the AG-UI page opened together share one report probe
     await expect(page.locator("aside.rail #top .ver")).toHaveText(ver, { timeout: 20_000 });
     expect(peak, "the held report was seen running, once").toBe(1);
     peak = 0;
-    await other.reload(); // the report is cached for 30 s: no new probe
+    await other.reload();
     await expect(other.locator("aside.rail #top .ver")).toHaveText(ver);
     await other.waitForTimeout(1_500);
     expect(peak, "a reload inside the cache starts no probe").toBe(0);

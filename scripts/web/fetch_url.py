@@ -65,7 +65,7 @@ class Posts(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.posts = []
-        self.stack = []  # (tag, role) for open non-void tags inside the current article
+        self.stack = []
         self.depth = 0
         self.skip = 0
         self.cur = None

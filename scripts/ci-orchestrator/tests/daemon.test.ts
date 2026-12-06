@@ -8,7 +8,7 @@ describe("runDaemon loop", () => {
     const n = await runDaemon({
       tickFn: async () => {
         ticks += 1;
-        if (ticks === 3) markerPresent = true; // the 3rd tick drops the stop-marker
+        if (ticks === 3) markerPresent = true;
       },
       intervalMs: 0,
       stopMarkerPath: "/stop",
@@ -16,7 +16,7 @@ describe("runDaemon loop", () => {
       existsFn: () => markerPresent,
       maxTicks: 100,
     });
-    expect(n).toBe(3); // exits promptly after the marker appears, no extra tick
+    expect(n).toBe(3);
   });
 
   test("stop-marker present from the start → zero ticks", async () => {
@@ -48,6 +48,6 @@ describe("runDaemon loop", () => {
       existsFn: () => ticks >= 2,
       onError: (e) => errors.push(e),
     });
-    expect(errors).toHaveLength(2); // loop survived both failing ticks
+    expect(errors).toHaveLength(2);
   });
 });

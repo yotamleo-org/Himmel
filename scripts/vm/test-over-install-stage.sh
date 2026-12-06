@@ -25,16 +25,15 @@ trap 'rm -rf "$WORK"' EXIT
 FAILED=0
 pass() { echo "PASS $1"; }
 fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
-expect_rc() { # <label> <want> <got>
+expect_rc() {
   if [ "$2" = "$3" ]; then pass "$1 (rc=$3)"; else fail_case "$1 (want rc=$2, got rc=$3)"; fi
 }
-expect_has() { # <label> <needle> <haystack>
+expect_has() {
   if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail_case "$1 (missing: $2)"; fi
 }
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP jq not installed"; exit 0; }
 
-# --- settings hook helpers -----------------------------------------------------
 # shellcheck source=over-install-guest.sh
 . "$GUEST"
 
@@ -46,18 +45,15 @@ if [ "$N" -ge 1 ]; then pass "hook commands are listed from the real capture ($N
 OUT="$(settings_dup_hooks "$REAL")"
 if [ -z "$OUT" ]; then pass "real over-install settings hold every hook once"; else fail_case "real over-install settings hold every hook once ($OUT)"; fi
 
-# RED control: duplicate the first hook entry of the first event, as the guest does.
 jq '(.hooks | to_entries[0]) as $e | .hooks[$e.key] += [$e.value[0]]' "$REAL" > "$WORK/dup.json"
 OUT="$(settings_dup_hooks "$WORK/dup.json")"
 if [ -n "$OUT" ]; then pass "RED control: a duplicated hook entry is detected"; else fail_case "RED control: a duplicated hook entry is detected"; fi
 expect_has "...with its count" "2 " "$OUT"
 
-# A hook present on two events is two entries of one command: that is a duplicate too.
 jq '.hooks.Extra = [.hooks[][0]]' "$REAL" > "$WORK/dup2.json"
 OUT="$(settings_dup_hooks "$WORK/dup2.json")"
 if [ -n "$OUT" ]; then pass "a command repeated across events is detected"; else fail_case "a command repeated across events is detected"; fi
 
-# The over-install hook set must equal a fresh install's: a dropped or an extra hook shows up.
 OUT="$(settings_hook_set_diff "$REAL" "$REAL")"
 if [ -z "$OUT" ]; then pass "identical hook sets have no diff"; else fail_case "identical hook sets have no diff ($OUT)"; fi
 if jq '.hooks[(.hooks | keys[0])] |= .[1:]' "$REAL" > "$WORK/drop.json" && [ -s "$WORK/drop.json" ]; then pass "drop fixture built"; else fail_case "drop fixture built"; fi
@@ -72,7 +68,6 @@ expect_has "...and its new registration as an actual-only line" "> " "$OUT"
 OUT="$(settings_hook_set_diff "$REAL" "$WORK/dup.json")"
 expect_has "a duplicated entry shows as an actual-only line" "> " "$OUT"
 
-# --- status summary line -----------------------------------------------------------
 if [ "$(status_red_count $'7 green\n0 red, 1 degraded, 7 green, 40 n/a')" = 0 ]; then rc=0; else rc=1; fi
 expect_rc "status red count reads 0" 0 "$rc"
 if [ "$(status_red_count $'3 red, 1 degraded, 7 green, 40 n/a')" = 3 ]; then rc=0; else rc=1; fi
@@ -80,7 +75,6 @@ expect_rc "status red count reads 3" 0 "$rc"
 if [ -z "$(status_red_count 'himmelctl: crashed')" ]; then rc=0; else rc=1; fi
 expect_rc "a capture with no summary line yields no count (never 'no errors')" 0 "$rc"
 
-# --- guest input refusal (exit 2 before anything is installed) ---------------------
 mkdir -p "$WORK/home"
 run_guest() { env -i PATH="$PATH" HOME="$WORK/home" "$@" bash "$GUEST" "$WORK/gw" >"$WORK/g.out" 2>&1; }
 run_guest OVERINSTALL_CAND_TGZ="$WORK/none.tgz"
@@ -90,10 +84,7 @@ run_guest OVERINSTALL_BASE_TGZ="$WORK/t.tgz" OVERINSTALL_CAND_TGZ="$WORK/t.tgz" 
 expect_rc "an unknown RED control refuses" 2 $?
 if [ ! -e "$WORK/gw" ]; then pass "...before anything is written"; else fail_case "...before anything is written"; fi
 
-# --- host driver ---------------------------------------------------------------
 BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/hhome"
-# ssh fake: records argv; the guest script call prints FAKE_GUEST_OUT and exits
-# FAKE_GUEST_RC; every other call (connect probe, tree staging) succeeds empty.
 cat > "$BIN/ssh" <<'EOS'
 #!/usr/bin/env bash
 { printf '%s\n' "$@"; echo ----; } >> "${FAKE_NET_LOG:?}"
@@ -103,7 +94,6 @@ case "$*" in
 esac
 exit 0
 EOS
-# git fake: a ref resolves unless it is `nope`; `archive` prints a few bytes, not the repo.
 cat > "$BIN/git" <<'EOS'
 #!/usr/bin/env bash
 case "$*" in
@@ -114,7 +104,7 @@ esac
 exit 0
 EOS
 chmod +x "$BIN/ssh" "$BIN/git"
-run_driver() { # <fake-rc> <fake-out> args...
+run_driver() {
   local frc="$1" fout="$2"; shift 2
   : > "$WORK/net.log"
   env -i PATH="$BIN:$PATH" HOME="$WORK/hhome" FAKE_NET_LOG="$WORK/net.log" FAKE_GUEST_RC="$frc" FAKE_GUEST_OUT="$fout" \
@@ -129,7 +119,6 @@ for up in base.tgz cand.tgz over-install-guest.sh; do
   expect_has "driver uploads $up" "cat > /tmp/himmel-over-install-vm/$up" "$(cat "$WORK/net.log")"
 done
 
-# An identity path with a space reaches ssh as one argument.
 mkdir -p "$WORK/key dir"
 run_driver 0 'RESULT: 0 failure(s)' user@localhost 2299 "$WORK/key dir/id"
 expect_rc "driver passes with a space in the identity path" 0 "$DRV_RC"
@@ -138,7 +127,6 @@ if grep -qxF "$WORK/key dir/id" "$WORK/net.log"; then pass "...the identity path
 run_driver 1 'RESULT: 1 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver fails when the guest stage fails" 1 "$DRV_RC"
 
-# RED control: --expect-red asks the guest to duplicate a hook; the stage must fail on it.
 run_driver 1 'FAIL settings hooks appear once each (5 hook commands; duplicated: 2 x)' --expect-red user@localhost 2299 "$WORK/key"
 expect_rc "--expect-red passes when the stage fails on the duplicated hook" 0 "$DRV_RC"
 expect_has "--expect-red asks the guest for the dup-hook control" "OVERINSTALL_RED='dup-hook'" "$(cat "$WORK/net.log")"
@@ -147,20 +135,16 @@ expect_rc "--expect-red FAILS when the duplicate does not fail the stage" 1 "$DR
 run_driver 1 'FAIL second install is a no-op' --expect-red user@localhost 2299 "$WORK/key"
 expect_rc "--expect-red FAILS when the stage failed for another reason" 1 "$DRV_RC"
 
-# Refs are checked before any ssh.
 : > "$WORK/net.log"
 env -i PATH="$BIN:$PATH" HOME="$WORK/hhome" FAKE_NET_LOG="$WORK/net.log" OVERINSTALL_BASE_REF=nope \
   bash "$DRIVER" user@localhost 2299 "$WORK/key" >/dev/null 2>&1; rc=$?
 expect_rc "driver refuses an unresolvable base ref" 2 "$rc"
 if [ ! -s "$WORK/net.log" ]; then pass "...before any ssh"; else fail_case "...before any ssh"; fi
 
-# --- opt-in wiring in the symmetry entry point -----------------------------------
-# Run the gate block itself against a stub driver: the stage must run only when the symmetry
-# pass was green AND the opt-in is set, and its exit status must become the script's.
 sed -n '/^if \[ "\$rc" -eq 0 \] && \[ "\${HIMMEL_VM_E2E_OVERINSTALL/,/^fi$/p' "$SYMM" > "$WORK/gate.sh"
 mkdir -p "$WORK/fakerepo/scripts/vm"
 printf '%s\n' '#!/usr/bin/env bash' 'echo ran >> "$STUB_LOG"' 'exit "${STUB_RC:-0}"' > "$WORK/fakerepo/scripts/vm/over-install-e2e.sh"
-run_gate() { # <label> <incoming rc> <opt-in value or -> <stub rc> <want stage ran: 0|1> <want rc>
+run_gate() {
   : > "$WORK/stub.log"
   local optin=() got_ran got_rc
   [ "$3" = - ] || optin=(HIMMEL_VM_E2E_OVERINSTALL="$3")

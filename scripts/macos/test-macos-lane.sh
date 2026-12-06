@@ -24,12 +24,11 @@ LOG="$W/calls.log"
 for t in docker ssh rsync; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$STUB_LOG"\nexit "${STUB_RC:-0}"\n' "$t" > "$W/$t"
 done
-# timeout stub: log the seconds, run the rest.
 # shellcheck disable=SC2016  # $1, $@ and $STUB_LOG must reach the stub literally
 printf '#!/usr/bin/env bash\necho "timeout $1" >> "$STUB_LOG"\nshift\nexec "$@"\n' > "$W/timeout"
 chmod +x "$W/docker" "$W/ssh" "$W/rsync" "$W/timeout"
 
-run() { # run <args...> ; sets OUT, RC, and rewrites LOG
+run() {
   : > "$LOG"
   OUT=$(env -i PATH="$PATH" STUB_LOG="$LOG" STUB_RC="${STUB_RC:-0}" \
     HIMMEL_MACOS_LANE_OK="${OK-1}" HIMMEL_MACOS_LANE_DIR="$W/lane" \
@@ -40,7 +39,6 @@ run() { # run <args...> ; sets OUT, RC, and rewrites LOG
   CALLS=$(cat "$LOG")
 }
 
-# 1. opt-in gate: refuses without HIMMEL_MACOS_LANE_OK=1, runs nothing
 OK="" run start
 eq "gate: refuses without opt-in (rc 2)" 2 "$RC"
 eq "gate: nothing executed" "" "$CALLS"
@@ -55,7 +53,6 @@ SPACE_OUT=$(env -i PATH="$PATH" STUB_LOG="$LOG" HIMMEL_MACOS_LANE_OK=1 \
 eq "lane dir with whitespace refused" 1 "$?"
 contains "whitespace refusal names the cause" "$SPACE_OUT" "whitespace"
 
-# 2. start: refuses without a persistent disk, then builds the docker plan
 run start
 eq "start: no disk -> fails" 1 "$RC"
 lacks "start: no disk -> docker not called" "$CALLS" "docker "
@@ -70,14 +67,12 @@ contains "start: bounded by timeout" "$CALLS" "timeout 120"
 contains "start: default image is the one that exists on Docker Hub" "$CALLS" "sickcodes/docker-osx:latest"
 lacks "start: no naked-auto tag (gone from Docker Hub)" "$CALLS" "naked-auto"
 
-# 3. ssh never reads the operator config or real HOME
 run run-suites scripts/test-a.sh
 contains "ssh: ignores operator config" "$CALLS" "-F /dev/null"
 contains "ssh: lane-private known_hosts" "$CALLS" "UserKnownHostsFile=$W/lane/known_hosts"
 contains "ssh: lane-private key" "$CALLS" "-i $W/lane/id_ed25519"
 lacks "ssh: no operator ~/.ssh" "$CALLS" "$HOME/.ssh"
 
-# 4. sync-worktree / run-suites / fetch-results / stop plans
 mkdir -p "$W/wt"
 run sync-worktree "$W/wt"
 contains "sync: rsync with delete" "$CALLS" "--delete"
@@ -113,7 +108,6 @@ contains "stop: docker rm -f" "$CALLS" "docker rm -f himmel-macos-lane"
 STUB_RC=1 run stop
 eq "stop: failed removal propagates" 1 "$RC"
 
-# 5. wait-ssh gives up after the boot budget
 STUB_RC=1 run wait-ssh
 eq "wait-ssh: bounded failure" 1 "$RC"
 

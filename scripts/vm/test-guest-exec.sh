@@ -13,7 +13,6 @@ SCRIPT="$REPO_ROOT/scripts/vm/guest-exec.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-guest-exec.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
-# the stub prints each argument on its own line and exits with $STUB_RC
 cat > "$WORK/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 printf 'ARG:%s\n' "$@"
@@ -23,7 +22,7 @@ chmod +x "$WORK/bin/uv"
 
 FAILED=0
 CASES=0
-check() { # label, then the condition as a command
+check() {
     local label="$1"; shift
     CASES=$((CASES + 1))
     if "$@"; then echo "PASS $label"; else echo "FAIL $label"; FAILED=$((FAILED + 1)); fi

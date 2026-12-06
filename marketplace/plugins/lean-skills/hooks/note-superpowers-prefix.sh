@@ -31,14 +31,8 @@ trap 'exit 0' ERR
 payload=$(cat 2>/dev/null || true)
 [ -z "$payload" ] && exit 0
 
-# First "skill" key = tool_input.skill (tool_input precedes tool_response in the
-# PostToolUse payload); grep -o so a later "skill" key cannot win the way a
-# greedy sed would.
 skill=$(printf '%s' "$payload" | grep -o '"skill"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*:[[:space:]]*"\([^"]*\)"$/\1/')
 
-# lean-skills:<name> or a bare <name>. Anything else (another plugin's
-# `x:<name>`, `..`, `/`) fails the charset and stays silent — that also keeps
-# the directory lookup below inside skills/.
 name=${skill#lean-skills:}
 case "$name" in
   "" | *[!A-Za-z0-9_-]*) exit 0 ;;

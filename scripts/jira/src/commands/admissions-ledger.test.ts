@@ -24,50 +24,50 @@ describe('admissions ledger', () => {
 
   it('defaults to admissions-ledger.jsonl under HANDOVER_DIR', () => {
     process.env['HANDOVER_DIR'] = dir;
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' });
-    expect(readFileSync(join(dir, 'admissions-ledger.jsonl'), 'utf8')).toContain('HIMMEL-1');
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' });
+    expect(readFileSync(join(dir, 'admissions-ledger.jsonl'), 'utf8')).toContain('ACME-1');
   });
 
   it('refuses a ledger outside the temp dir under vitest', () => {
     process.env['HIMMEL_ADMISSIONS_LEDGER'] = '/srv/handovers/admissions-ledger.jsonl';
-    expect(() => appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' })).toThrow(/outside the temp dir/);
+    expect(() => appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' })).toThrow(/outside the temp dir/);
     process.env['HIMMEL_ADMISSIONS_LEDGER'] = join(tmpdir(), '..', 'srv', 'admissions-ledger.jsonl');
-    expect(() => appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' })).toThrow(/outside the temp dir/);
+    expect(() => appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' })).toThrow(/outside the temp dir/);
     process.env['HIMMEL_ADMISSIONS_LEDGER'] = tmpdir() + '-sibling/admissions-ledger.jsonl';
-    expect(() => appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' })).toThrow(/outside the temp dir/);
+    expect(() => appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' })).toThrow(/outside the temp dir/);
   });
 
   it('HIMMEL_ADMISSIONS_LEDGER overrides the path', () => {
     process.env['HANDOVER_DIR'] = dir;
     process.env['HIMMEL_ADMISSIONS_LEDGER'] = join(dir, 'x.jsonl');
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' });
-    expect(readFileSync(join(dir, 'x.jsonl'), 'utf8')).toContain('HIMMEL-1');
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' });
+    expect(readFileSync(join(dir, 'x.jsonl'), 'utf8')).toContain('ACME-1');
   });
 
   it('throws on append and on read when HANDOVER_DIR is set to a missing directory', () => {
     process.env['HANDOVER_DIR'] = join(dir, 'missing');
-    expect(() => appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' })).toThrow(/HANDOVER_DIR/);
+    expect(() => appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' })).toThrow(/HANDOVER_DIR/);
     expect(() => readAdmissions()).toThrow(/HANDOVER_DIR/);
   });
 
   it('appends one JSON row per line and reads them back in order', () => {
     process.env['HANDOVER_DIR'] = dir;
     process.env['HIMMEL_CONSOLE_NAME'] = 'the-chief';
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' });
-    const second = appendAdmission({ version: 'v1.1.4', key: 'HIMMEL-2', kind: 'override', reason: 'why' });
-    expect(second).toMatchObject({ key: 'HIMMEL-2', kind: 'override', reason: 'why', actor: 'the-chief' });
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' });
+    const second = appendAdmission({ version: 'v1.1.4', key: 'ACME-2', kind: 'override', reason: 'why' });
+    expect(second).toMatchObject({ key: 'ACME-2', kind: 'override', reason: 'why', actor: 'the-chief' });
     expect(readFileSync(join(dir, 'admissions-ledger.jsonl'), 'utf8').trim().split('\n')).toHaveLength(2);
-    expect(readAdmissions().map((r) => r.key)).toEqual(['HIMMEL-1', 'HIMMEL-2']);
+    expect(readAdmissions().map((r) => r.key)).toEqual(['ACME-1', 'ACME-2']);
     expect(readAdmissions()[0]).toMatchObject({ gate: 'critical', version: 'v1.1.3' });
   });
 
   it('a row that is not an admission stops the strict read, and the tolerant read skips it with any unparsable line', () => {
     process.env['HANDOVER_DIR'] = dir;
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' });
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' });
     appendFileSync(join(dir, 'admissions-ledger.jsonl'), 'not json\nnull\n[1]\n{"version":3}\n');
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-2', gate: 'critical' });
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-2', gate: 'critical' });
     expect(() => readAdmissions()).toThrow();
-    expect(readAdmissionsTolerant().map((r) => r.key)).toEqual(['HIMMEL-1', 'HIMMEL-2']);
+    expect(readAdmissionsTolerant().map((r) => r.key)).toEqual(['ACME-1', 'ACME-2']);
     expect(readAdmissionsTolerant('v1.1.4')).toEqual([]);
   });
 
@@ -81,9 +81,9 @@ describe('admissions ledger', () => {
 
   it('filters the read by version', () => {
     process.env['HANDOVER_DIR'] = dir;
-    appendAdmission({ version: 'v1.1.3', key: 'HIMMEL-1', gate: 'critical' });
-    appendAdmission({ version: 'v1.1.4', key: 'HIMMEL-2', gate: 'regression' });
-    expect(readAdmissions('v1.1.4').map((r) => r.key)).toEqual(['HIMMEL-2']);
+    appendAdmission({ version: 'v1.1.3', key: 'ACME-1', gate: 'critical' });
+    appendAdmission({ version: 'v1.1.4', key: 'ACME-2', gate: 'regression' });
+    expect(readAdmissions('v1.1.4').map((r) => r.key)).toEqual(['ACME-2']);
   });
 
   it('assertAdmissionsWritable passes on a writable ledger and writes no row', () => {

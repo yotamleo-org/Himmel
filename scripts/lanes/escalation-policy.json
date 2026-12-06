@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "callers": {
+    "dispatcher": ["chief", "dispatcher"],
+    "readOnly": ["judge", "critic", "read-only"],
+    "worker": ["worker"]
+  },
+  "rules": [
+    { "id": "A-worker-self-escalation", "tier": "A", "when": { "callerClass": "worker" },
+      "reason": "a worker never escalates itself; only the chief or a parent dispatcher steps a thread" },
+    { "id": "A-readonly-role", "tier": "A", "when": { "callerClass": "readOnly" },
+      "reason": "judge, critic and read-only sessions get no write escalation and no t3-send.sh fallback" },
+    { "id": "A-unknown-caller", "tier": "A", "when": { "callerClass": "unknown" },
+      "reason": "the caller is not a chief or dispatcher, so custody is unproven" },
+    { "id": "A-harness-incomplete", "tier": "A", "when": { "harnessComplete": false },
+      "reason": "the harness registry file is missing or does not say complete: true, so the PreToolUse hooks are unproven" },
+    { "id": "A-restricted-corpus", "tier": "A",
+      "when": { "anyTag": ["salus-phi", "voice-audio", "gmail", "adopter-repo"] },
+      "reason": "a restricted corpus is never reached by an automatic step" },
+    { "id": "A-secret-read", "tier": "A", "when": { "anyTag": ["secret-read"] },
+      "reason": "secret reads are a hard deny" },
+    { "id": "A-guard-path", "tier": "A", "when": { "anyTag": ["block-edit-on-main", "no-push-to-main"] },
+      "reason": "a branch-protection guard is never widened automatically" },
+    { "id": "A-go-verdict", "tier": "A", "when": { "anyTag": ["go-verdict"] },
+      "reason": "GO and verdict integrity is never escalated automatically" },
+    { "id": "A-ci-trust-paths", "tier": "A", "when": { "anyTag": ["ci-trust-paths"] },
+      "reason": "a CI trust path needs a judge or operator ruling" },
+    { "id": "A-external-blast", "tier": "A", "when": { "anyTag": ["external-blast"] },
+      "reason": "push, PR mutation, Jira write and destructive git have an outside blast radius" },
+
+    { "id": "C-write-state-unknown", "tier": "C", "when": { "writeState": ["unknown"] },
+      "reason": "WRITE_STATE is unknown: ask, and never retry a write over a second transport" },
+    { "id": "C-cross-project", "tier": "C", "when": { "anyTag": ["cross-project"] },
+      "reason": "the request touches another project" },
+    { "id": "C-step-cap-spent", "tier": "C",
+      "when": { "triggerIn": ["model-ladder", "mode-step-up", "mcp-fallback"], "stepsAtLeast": 1 },
+      "reason": "the one automatic step on this thread is spent; the next step is the chief's or the operator's call" },
+    { "id": "C-fallback-write-unproven", "tier": "C",
+      "when": { "trigger": "mcp-fallback", "writeStateNot": ["none"] },
+      "reason": "the local t3-send.sh fallback needs WRITE_STATE: none proven" },
+
+    { "id": "B-model-ladder", "tier": "B",
+      "when": { "trigger": "model-ladder", "stepNamed": true, "harnessComplete": true },
+      "reason": "one step along the model and effort ladder" },
+    { "id": "B-mode-step-up", "tier": "B",
+      "when": { "trigger": "mode-step-up", "toIn": ["auto", "full-access"], "stepNamed": true, "harnessComplete": true },
+      "reason": "one runtime-mode step up to auto or full-access on a non-restricted worktree" },
+    { "id": "B-mcp-send-fallback", "tier": "B",
+      "when": { "trigger": "mcp-fallback", "writeState": ["none"], "toIn": ["t3-send.sh"], "stepNamed": true, "harnessComplete": true },
+      "reason": "MCP is unreachable and no write happened: fall back to local t3-send.sh" },
+
+    { "id": "C-unclassified", "tier": "C", "when": {},
+      "reason": "no rule classifies this refusal" }
+  ]
+}

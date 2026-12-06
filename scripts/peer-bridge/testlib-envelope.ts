@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "./config";
 import { buildEnvelope, encodeCanonical, type Envelope, type Kind } from "./envelope";
-import { keygen, sign, STATION_KEY, type KeyInfo } from "./sign";
+import { keygen, sign, STATION_KEY, STATION_PQ_KEY, type KeyInfo } from "./sign";
 
 export const BOT_US = "ours_bot", BOT_THEM = "example_bot";
 export const OUR_BOT_ID = "111000111", PEER_BOT_ID = "555000111";
@@ -11,12 +11,12 @@ export const ENV_CHAT = -1001234567890;
 export const NOW_S = 1_730_973_600;
 export const HEX16 = "0123456789abcdef", SHA40 = "a".repeat(40), H64 = "b".repeat(64);
 
-export type Station = { name: string; dir: string; keyPath: string; key: KeyInfo };
+export type Station = { name: string; dir: string; keyPath: string; pqKeyPath: string; key: KeyInfo };
 export function mkStation(name: string): Station {
   const dir = fs.mkdtempSync(join(tmpdir(), `peer-station-${name}-`));
   fs.chmodSync(dir, 0o700);
   const key = keygen(dir);
-  return { name, dir, keyPath: join(dir, STATION_KEY), key };
+  return { name, dir, keyPath: join(dir, STATION_KEY), pqKeyPath: join(dir, STATION_PQ_KEY), key };
 }
 export function keyWithShape(re: RegExp): Station {
   for (let i = 0; i < 2000; i++) {
@@ -30,7 +30,7 @@ export const dropStation =(s: Station) => fs.rmSync(s.dir, { recursive: true, fo
 
 export const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-export function envConfig(keys: { id: string; pub: string; addedAt?: string }[], over: Record<string, unknown> = {}): Pick<Config, "peers" | "maxTextChars" | "self"> {
+export function envConfig(keys: { id: string; pub: string; pqPub: string; addedAt?: string }[], over: Record<string, unknown> = {}): Pick<Config, "peers" | "maxTextChars" | "self"> {
   return {
     maxTextChars: 4000,
     self: { stationName: "yotam" },
@@ -63,9 +63,9 @@ export const KIND_SAMPLES: [string, Kind, Record<string, unknown>][] = [
 ];
 
 export function envLines(env: Envelope, st: Station, opts: { kid?: string; to?: string } = {}): string[] {
-  const line2 = `#env:v1 k=${opts.kid ?? st.key.id} id=${env.msg}`;
+  const line2 = `#env:v2 k=${opts.kid ?? st.key.id} id=${env.msg}`;
   const line3 = encodeCanonical(env);
-  return [`/peer@${opts.to ?? BOT_US}`, line2, line3, `sig=${sign(line2, line3, st.keyPath)}`];
+  return [`/peer@${opts.to ?? BOT_US}`, line2, line3, `sig=${sign(line2, line3, st.keyPath, st.pqKeyPath)}`];
 }
 
 let uid = 9000, mid = 7000;

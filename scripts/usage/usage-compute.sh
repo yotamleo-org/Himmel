@@ -58,7 +58,6 @@ GH=""
 BUDGET=240
 MAXWIN=0
 
-# one shared check: a value-taking flag must be followed by a non-empty value
 need_val() { [ -n "${2:-}" ] || die "$1 needs a non-empty value"; }
 
 while [ $# -gt 0 ]; do
@@ -80,8 +79,6 @@ done
 [[ "$BUDGET" =~ ^[0-9]+$ ]] || die "--budget-seconds must be a whole number of seconds (0 = no bound): $BUDGET"
 [[ "$MAXWIN" =~ ^[0-9]+$ ]] || die "--max-windows must be a whole number (0 = no limit): $MAXWIN"
 
-# The gh join needs an explicit repo (never inferred from the cwd) and a gh
-# that is ONE executable path (a path with a space is fine; arguments are not).
 if [ -n "$GH" ] && [ -z "$REPO" ]; then die "--gh needs --repo"; fi
 if [ -n "$REPO" ]; then
   [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be OWNER/NAME: $REPO"
@@ -89,8 +86,6 @@ if [ -n "$REPO" ]; then
   command -v "$GH" >/dev/null 2>&1 || die "gh not found or not executable (one path, no arguments): $GH"
 fi
 
-# An explicit input that is missing or unreadable fails closed before anything
-# is written; a default may be absent (noted, treated as empty).
 if [ "$PROJECTS_SET" = 1 ]; then
   if [ ! -d "$PROJECTS" ] || [ ! -r "$PROJECTS" ]; then die "--projects is not a readable directory: $PROJECTS"; fi
 elif [ ! -d "$PROJECTS" ]; then
@@ -104,7 +99,6 @@ else
   [ -f "$LEDGER" ] || echo "usage-compute: note: default CR ledger absent ($LEDGER); no CR data" >&2
 fi
 
-# Ticket selector -> {prefix, lo, hi} or {list} or {} (all).
 SEL='{}'
 if [ -n "$RANGE" ] && [ -n "$TICKETS" ]; then die "--range and --tickets are exclusive"; fi
 if [ -n "$RANGE" ]; then
@@ -114,7 +108,6 @@ if [ -n "$RANGE" ]; then
   fi
   SEL="$(jq -nc --arg p "${BASH_REMATCH[1]}" --argjson lo "${BASH_REMATCH[2]}" --argjson hi "${BASH_REMATCH[4]}" '{prefix:$p,lo:$lo,hi:$hi}')"
 elif [ -n "$TICKETS" ]; then
-  # every comma-separated entry must be a KEY-n (a trailing comma is an empty entry)
   if ! jq -ne --arg l "$TICKETS" '($l | split(",") | length > 0 and all(.[]; test("^[A-Z][A-Z0-9]*-[0-9]+$")))' >/dev/null; then
     die "--tickets must be comma-separated KEY-n entries: $TICKETS"
   fi
@@ -125,8 +118,6 @@ fi
 . "$HERE/../lib/resolve-node.sh" || exit 1
 NODE="$(resolve_node)" || die "node is required for the phase-cost pass and was not found (PATH, well-known locations, nvm, fnm)"
 
-# The transcript pass can run for minutes on a first run: idle cpu and io priority, never a hard requirement
-# (ionice is Linux-only).
 renice -n 19 -p $$ >/dev/null 2>&1 || true
 if command -v ionice >/dev/null 2>&1; then ionice -c3 -p $$ >/dev/null 2>&1 || true; fi
 
@@ -135,8 +126,6 @@ trap 'rm -rf "$WORK"' EXIT
 [ -n "$PROJECTS" ] || { PROJECTS="$WORK/noprojects"; mkdir "$PROJECTS"; }
 PROJECTS="$(cd "$PROJECTS" && pwd)" || die "cannot enter $PROJECTS"
 
-# Serialize the whole compute-then-append (mkdir is atomic), so an older
-# snapshot can never publish after a newer one. --print touches no store.
 if [ "$PRINT" != 1 ]; then
   mkdir -p "$STORE"
   LOCK="$STORE/.lock"; n=0
@@ -156,13 +145,11 @@ if [ "$PRINT" != 1 ]; then
   echo "$$" > "$LOCK/pid"
   trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
 fi
-# a signal exits through the EXIT trap, so the lock never outlives the run
 trap 'exit 130' INT TERM HUP
 
 : > "$WORK/ledger.jsonl"
 [ ! -f "$LEDGER" ] || cp "$LEDGER" "$WORK/ledger.jsonl" || die "cannot read ledger: $LEDGER"
 
-# --- 2. join: sessions + CR ledger -> base records ---------------
 # shellcheck disable=SC2016  # jq's own $vars
 BASE_PROGRAM='
 def tk($s): ($s // "" | ascii_upcase | [match("[A-Z][A-Z0-9]*-[0-9]+"; "g").string][0]);
@@ -175,7 +162,6 @@ def selected($k):
 def zero: {turns:0,input:0,cache_read:0,cache_create:0,output:0,sub_turns:0,sub_input:0,sub_cache_read:0,sub_cache_create:0,sub_output:0};
 def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
 
-# sessions: parse the table, merge each "(subagents)" row into its session
 ( [ $table | split("\n")[]
     | select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not))
     | .[2:-2] | split(" | ")
@@ -193,7 +179,6 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
         | ({name: $name, kind: $kind, ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
 
-# CR ledger: findings (dedup head+id, amends applied), rounds, est tokens
 | ( [ $ledger[] ] ) as $L
 | ( reduce ($L[] | select(.kind == "finding")) as $f ({};
       ($f.head + "|" + $f.finding_id) as $key
@@ -220,9 +205,6 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
           cr: {rounds: ($crt[$t].rounds // 0), findings: $fc, est_tokens: ($crt[$t].est_tokens // 0)} } ]
 '
 
-# --- 3. PR/CI join (opt-in via --repo) ---------------------------------------
-# gh JSON for one call, or die: auth, network, rate limit, a wrong repo and a
-# bad --gh all land here, and nothing has been appended yet.
 gh_json() {
   local out
   if ! out="$("$GH" "$@" 2>"$WORK/gh.err")"; then
@@ -231,8 +213,6 @@ gh_json() {
   printf '%s' "$out"
 }
 
-# Sets PRJ and CIJ for ticket $1. Unknown never becomes a value: any failure or
-# unexpected shape dies, so a stored record is either complete or absent.
 # shellcheck disable=SC2016  # jq's own $vars
 join_ticket() {
   local t="$1" prs mine branches b runs all="[]" n
@@ -254,8 +234,6 @@ join_ticket() {
     [ "$n" -lt 100 ] || die "gh run list hit its 100-row limit for $t on $b; refusing a truncated join"
     all="$(jq -c --argjson r "$runs" '. + $r' <<<"$all")"
   done <<<"$branches"
-  # secs counts completed runs only; startedAt excludes queue wait, createdAt is the
-  # recorded fallback when any completed run lacks it (ci.basis says which)
   CIJ="$(jq -c 'unique_by(.databaseId) | [.[] | select(.status == "completed")] as $c
     | (if ($c | length) == 0 then "none" elif all($c[]; .startedAt != null) then "startedAt" else "createdAt" end) as $b
     | [$c[] | (.updatedAt | fromdateiso8601) - ((if $b == "startedAt" then .startedAt else .createdAt end) | fromdateiso8601)] as $d
@@ -264,7 +242,6 @@ join_ticket() {
   CIJ="$(jq -c --argjson n "$(jq 'unique_by(.databaseId) | length' <<<"$all")" '.runs = $n' <<<"$CIJ")"
 }
 
-# --- assemble final records + digest ----------------------------------------
 build_tickets() {
   jq -r '[.units[].rows[]] | join("\n")' "$1" > "$WORK/bank.md"
   jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" \
@@ -290,11 +267,6 @@ build_tickets() {
     "$WORK/recs2.jsonl" > "$WORK/records.jsonl" || die "cannot attach the record digests"
 }
 
-# --- 4. phase-cost rows ------------------------------------------------------
-# One row per (day, session, phase), priced per call from scripts/lanes/lib/model-prices.tsv
-# (a model with no row is usd null / mark unpriced, never another model's rate). Incremental.
-# phase_rule v1 is the cost-page audit: the phase is the last tool before the call [derived];
-# a judge, critic, release-mgr or chief session has one whole-session phase [counted].
 PRICES_TSV="$HERE/../lanes/lib/model-prices.tsv"
 [ -r "$PRICES_TSV" ] || die "price table not readable: $PRICES_TSV"
 
@@ -331,7 +303,6 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows
 | ( $rows | map({ key: "\(.day)|\(.session)|\(.phase)", value: . }) | from_entries ) as $now
 | $em[0] as $prev
-# a key emitted before and gone now (a class change moved it, or a corrected message left it empty) is closed with a zero row
 | ( $prev | to_entries | map(select(($now[.key]) == null) | (.value | fromjson) | select(.calls != 0)
       | .calls = 0 | .in = 0 | .out = 0 | .cache_read = 0 | .cc_5m = 0 | .cc_1h = 0 | .usd = (if .usd == null then null else 0 end)) ) as $closed
 | ( ($rows + $closed) | map(select(($prev["\(.day)|\(.session)|\(.phase)"]) != tojson)) ) as $changed
@@ -429,7 +400,7 @@ if [ -f "$RLEDGER" ]; then
 fi
 { cat "$RLAUNCH"/*.log 2>/dev/null || true; } | jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
   | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
-      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
+      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
   | reduce .[] as $r ({}; .[$r.sid] = $r)' > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
 : > "$WORK/pins.tsv"
 for p in "$RAGENTS"/*.md; do
@@ -477,10 +448,11 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
     + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
     + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
 ( $launch[$session] ) as $l
+| ( if $l != null and $l.launched != null then $l.launched[0:10] else ((if $first == "" then null else $first end) // $top.ts // "")[0:10] end ) as $sday
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
 | ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
-| ( if $lr != null then mk(($top.ts // "")[0:10]; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
-    else mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
+| ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
+    else mk($sday; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
   ( $calls[] as $c
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
@@ -491,7 +463,7 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
       else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end )'
 
 route_unit() {
-  local u="$1" top base c id agent meta eff atype
+  local u="$1" top base c id agent meta eff atype first
   top="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .files[] | select(.sub | not) | .rel' "$WORK/wunits.json" | head -n 1)"
   [ -n "$top" ] && [ -f "$PROJECTS/$top" ] || return 0
   base="$PROJECTS/${top%.jsonl}/subagents"
@@ -513,7 +485,8 @@ route_unit() {
     fi
     jq -c --argjson e "$eff" --arg t "$atype" '. + { eff: $e, meta_type: $t }' <<<"$c" >> "$WORK/rcalls2.jsonl"
   done < <(jq -c '.[]' "$WORK/rcalls.json")
-  jq -nc --arg session "$u" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
+  first="$(grep -a -m 1 -o '"timestamp":"[^"]*"' "$PROJECTS/$top" | head -n 1 | cut -d'"' -f4 || true)"
+  jq -nc --arg session "$u" --arg first "$first" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
     --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
     '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | $calls as $calls | '"$ROUTE_ROWS_JQ" >> "$WORK/rrows-raw.jsonl" \
     || die "cannot build the route-call rows of $u"
@@ -631,7 +604,6 @@ build_window() {
     fi
     tail -c +"$((off + 1))" "$f" | head -c "$((size - off))" > "$WORK/chunk"
     consumed=$((size - off))
-    # a last line with no newline is still being written: leave it for the next run
     if [ -n "$(tail -c 1 "$WORK/chunk")" ]; then consumed=$((consumed - $(tail -n 1 "$WORK/chunk" | wc -c | tr -d ' '))); fi
     [ "$consumed" -gt 0 ] || continue
     stem="$(basename "$f" .jsonl)"; par=""; atype=""

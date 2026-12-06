@@ -50,11 +50,9 @@ if [ -z "$REAL_PS" ] || [ -z "$REAL_RM" ] || [ -z "$REAL_MKDIR" ]; then
   exit 1
 fi
 
-echo "== Case 1: a slow identity probe leaves no unbranded gap (HIMMEL-3799) =="
+echo "== Case 1: a slow identity probe leaves no unbranded gap =="
 w=$(mktemp -d "${TMPDIR:-/tmp}/lock-brand-gap.XXXXXX") || exit 1; sandboxes+=("$w")
 mkdir -p "$w/shim" "$w/sb" "$w/home" "$w/tmp"
-# Delay ONLY the first identity probe (`ps ... -o lstart=`), by longer than
-# the loser's ~1s husk spin.
 cat > "$w/shim/ps" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
@@ -62,9 +60,6 @@ case "\$*" in
 esac
 exec "$REAL_PS" "\$@"
 EOF
-# Slow the FIRST `rm` of a lock owner file (stands in for Windows fork+exec
-# cost in the loser's husk drop), so F's late brand lands inside that drop
-# and is deleted by it -- the double hold this ticket closes.
 cat > "$w/shim/rm" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
@@ -86,15 +81,11 @@ run() {
     bash "$RUNNER" "$w/sb"
 }
 run HOLDNAME=F > "$w/F.out" 2>&1 & fp=$!
-# B starts the instant F's lock dir exists (at base: unbranded, F stuck in
-# the probe; fixed: F is past the probe, so the brand is already there).
 n=0
 while [ ! -d "$lock" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 run HOLDNAME=B > "$w/B.out" 2>&1 & bp=$!
 wait "$fp"; frc=$?
 wait "$bp"; brc=$?
-# Both runs must have completed their suite (start AND end logged, rc 0); a
-# run that never executed would otherwise read as "no overlap".
 dbl=$(awk '$1=="start"{s[$3]=$2} $1=="end"{e[$3]=$2}
   END {if (!(("F" in s) && ("B" in s) && ("F" in e) && ("B" in e))) print 2;
         else if (s["B"] < e["F"] && s["F"] < e["B"]) print 1; else print 0}' "$w/hold.log")
@@ -108,13 +99,12 @@ else
   cat "$w/hold.log" "$w/B.out"
 fi
 
-echo "== Case 2: _suite_sem_reclaim refuses at once on a non-contention guard failure (HIMMEL-3791) =="
+echo "== Case 2: _suite_sem_reclaim refuses at once on a non-contention guard failure =="
 if [ "$(id -u)" = 0 ]; then
   echo "  SKIP  running as root: chmod cannot make a directory unwritable"
 else
   s=$(mktemp -d "${TMPDIR:-/tmp}/lock-brand-gap.XXXXXX") || exit 1; sandboxes+=("$s")
   mkdir -p "$s/sem/slot-1"
-  # A dead owner: the slot is stale, so a waiter goes for the reclaim guard.
   printf 'pid=999999\nidentity=\nlabel=x\nstarted=1\n' > "$s/sem/slot-1/owner"
   chmod a-w "$s/sem"
   start=$(date +%s)
@@ -131,17 +121,13 @@ else
   chmod -R u+w "$s"
 fi
 
-echo "== Case 3: _suite_lock_reclaim refuses at once on a non-contention guard failure (HIMMEL-3791) =="
+echo "== Case 3: _suite_lock_reclaim refuses at once on a non-contention guard failure =="
 if [ "$(id -u)" = 0 ]; then
   echo "  SKIP  running as root: chmod cannot make a directory unwritable"
 else
   r=$(mktemp -d "${TMPDIR:-/tmp}/lock-brand-gap.XXXXXX") || exit 1; sandboxes+=("$r")
   mkdir -p "$r/sb" "$r/home" "$r/tmp" "$r/lockparent/suite.lock"
   printf '#!/usr/bin/env bash\ntrue\n' > "$r/sb/test-noop.sh"
-  # An empty unbranded husk in an unwritable parent: the husk path reaches
-  # the reclaim guard and its mkdir fails with EACCES, not contention.
-  # (Only the lock's parent is unwritable; TMPDIR stays writable so the runner
-  # reaches the lock instead of dying earlier on an unrelated mktemp.)
   chmod a-w "$r/lockparent"
   start=$(date +%s)
   out=$(env HOME="$r/home" TMPDIR="$r/tmp" SUITE_LOCK_DIR="$r/lockparent/suite.lock" \
@@ -158,12 +144,10 @@ else
   chmod -R u+w "$r"
 fi
 
-echo "== Case 4: a guard-mkdir failure whose guard is then absent is retried once, not refused (HIMMEL-3791) =="
+echo "== Case 4: a guard-mkdir failure whose guard is then absent is retried once, not refused =="
 m=$(mktemp -d "${TMPDIR:-/tmp}/lock-brand-gap.XXXXXX") || exit 1; sandboxes+=("$m")
 mkdir -p "$m/shim" "$m/sb" "$m/home" "$m/tmp/suite.lock"
 printf '#!/usr/bin/env bash\ntrue\n' > "$m/sb/test-noop.sh"
-# Fail the FIRST `.reclaim` mkdir WITHOUT creating it: the shape of another
-# reclaimer releasing the guard between our mkdir and our existence check.
 cat > "$m/shim/mkdir" <<EOF
 #!/usr/bin/env bash
 case "\$*" in

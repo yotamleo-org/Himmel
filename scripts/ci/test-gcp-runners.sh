@@ -77,17 +77,12 @@ export GCLOUD="$T/gcloud" GH="$T/gh" STUB_LOG="$T/log" STUB_INSTANCES="$T/instan
 run() { : > "$STUB_LOG"; bash "$SUT" "$@" > "$T/out" 2>&1; echo $?; }
 creates() { grep -c 'instances create' "$STUB_LOG"; }
 
-# 1. up refuses N above 1 (the 8-vCPU CPUS pin minus the proxy's 1 vCPU leaves room for one
-#    e2-standard-4) and N that is not a positive integer; nothing is created.
 : > "$STUB_INSTANCES"
 for n in 2 3 5 0 abc; do
     rc="$(run up "$n")"
     if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ]; then ok "up $n is refused"; else bad "up $n: rc=$rc creates=$(creates)"; fi
 done
 
-# 1b. the quota arithmetic behind the cap: the measured CPUS usage with only the proxy up is 1.0
-#     (the e2-micro counts as a whole vCPU), so the runners get 8 - 1 = 7 vCPUs. The cap fits
-#     in that and one more VM does not; a 2nd runner is refused before any JIT request or create.
 cap="$(sed -n 's/^MAX_N=\([0-9]*\).*/\1/p' "$SUT")"
 vcpus="$(sed -n 's/^MACHINE=.*:-e2-standard-\([0-9]*\)}".*/\1/p' "$SUT")"
 if [ -n "$cap" ] && [ -n "$vcpus" ] && [ $((1 + cap * vcpus)) -le 8 ] && [ $((1 + (cap + 1) * vcpus)) -gt 8 ]; then ok "MAX_N=$cap x $vcpus vCPU plus the 1-vCPU proxy fits the 8-vCPU pin, one more VM does not"; else bad "quota arithmetic: cap='$cap' vcpus='$vcpus'"; fi
@@ -96,11 +91,9 @@ rc="$(run up 2)"
 if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ] && ! grep -q 'generate-jitconfig' "$STUB_LOG"; then ok "a 2nd runner is refused before any JIT request or create"; else bad "2nd runner: rc=$rc creates=$(creates)"; fi
 : > "$STUB_INSTANCES"
 
-# 2. up 1 is allowed; up with no N defaults to 1.
 rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up 1 creates 1"; else bad "up 1: rc=$rc creates=$(creates)"; fi
 rc="$(run up)";   if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up defaults to 1"; else bad "up default: rc=$rc creates=$(creates)"; fi
 
-# 3. every create carries the safety flags; every gcloud call is impersonated.
 rc="$(run up 1)"
 for f in '--provisioning-model=SPOT' '--max-run-duration=75m' '--instance-termination-action=DELETE' \
          '--labels=himmel-ci-runner=gcp' '--impersonate-service-account=himmel-ci-runner@himmel-ci.iam.gserviceaccount.com' \
@@ -112,8 +105,6 @@ total="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 imp="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- '--impersonate-service-account=himmel-ci-runner@himmel-ci.iam.gserviceaccount.com')"
 if [ "$total" -gt 0 ] && [ "$total" -eq "$imp" ]; then ok "all $total gcloud calls impersonate the runner SA"; else bad "impersonated $imp of $total gcloud calls"; fi
 
-# 4. each VM gets its own JIT config through a metadata file, never argv; the
-#    startup script runs it behind the runner-side fork guard, then powers off.
 if grep '^GCLOUD ' "$STUB_LOG" | grep -q 'JITCFG-abc123'; then bad "JIT config leaked into a gcloud argv"; else ok "JIT config is not in any gcloud argv"; fi
 if grep -q '^FILE jit-config <<' "$STUB_LOG" && grep -q 'JITCFG-abc123' "$STUB_LOG"; then ok "JIT config is passed as a metadata file"; else bad "JIT config metadata file missing"; fi
 if ! grep -q 'registration-token' "$STUB_LOG"; then ok "no shared registration token is requested"; else bad "registration token still requested"; fi
@@ -122,15 +113,12 @@ if grep 'generate-jitconfig' "$STUB_LOG" | grep -qF 'labels[]=gcp' && grep 'gene
 # shellcheck disable=SC2016  # the literal startup-script line, not an expansion
 if grep -q '^FILE startup-script <<' "$STUB_LOG" && grep -q '^export ACTIONS_RUNNER_INPUT_JITCONFIG="$jit"' "$STUB_LOG" && ! grep -q -- '--jitconfig' "$STUB_LOG"; then ok "startup script hands the JIT config to run.sh through the environment, never argv"; else bad "startup script passes the JIT config on argv or not at all"; fi
 
-# 4a. the subnet only lets tcp:3128 out: the proxy env is a metadata file, set before apt, kept in the runner .env.
 if grep -q '^FILE proxy-env <<' "$STUB_LOG" && grep -q '^HTTPS_PROXY=http://[0-9.]*:3128$' "$STUB_LOG" && grep -q '^NO_PROXY=169.254.169.254' "$STUB_LOG"; then ok "proxy env is passed as the proxy-env metadata file"; else bad "proxy-env metadata file missing"; fi
 # shellcheck disable=SC2016  # the literal startup-script text, not an expansion
 if grep -q 'md proxy-env' "$STUB_LOG" && grep -q 'apt.conf.d/95ci-proxy' "$STUB_LOG" && grep -q '"\$proxy_env" > /opt/runner/.env || exit 1$' "$STUB_LOG" && grep -q '^chown runner:runner /opt/runner/.env || exit 1$' "$STUB_LOG"; then ok "startup script wires the proxy into apt and the runner .env"; else bad "startup script does not wire the proxy"; fi
 pe="$(grep -n 'md proxy-env' "$STUB_LOG" | head -1 | cut -d: -f1)"; au="$(grep -n 'apt-get update' "$STUB_LOG" | head -1 | cut -d: -f1)"
 if [ -n "$pe" ] && [ -n "$au" ] && [ "$pe" -lt "$au" ]; then ok "the proxy is set before the first apt call"; else bad "proxy set after apt (pe=$pe au=$au)"; fi
 
-# 4c. the JIT config does not outlive its read: removed from instance metadata once the runner is online,
-#     and the runner uid is walled off from the metadata server.
 n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-config')"
 if [ "$n" -eq 1 ]; then ok "jit-config is removed from each VM's metadata"; else bad "remove-metadata calls: $n of 1"; fi
 last_create="$(grep -n 'instances create' "$STUB_LOG" | tail -1 | cut -d: -f1)"; first_rm="$(grep -n 'instances remove-metadata' "$STUB_LOG" | head -1 | cut -d: -f1)"
@@ -144,10 +132,8 @@ bun_want="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
 if grep -q "^BUN_VERSION=$bun_want\$" "$STUB_LOG" && grep -q '^BUN_SHA256=[0-9a-f]\{64\}$' "$STUB_LOG" && grep -q 'sha256sum -c' "$STUB_LOG" && grep -q 'install -D -m 755 -o runner -g runner .* /home/runner/.bun/bin/bun' "$STUB_LOG"; then ok "startup script bakes the pinned bun (sha256-checked) at the path setup-bun expects"; else bad "bun is not baked into the runner image"; fi
 if grep -q '^python3 -m pip install --break-system-packages --ignore-installed .*pre-commit==' "$STUB_LOG"; then ok "pre-commit pip install ignores the apt-owned packaging (no uninstall)"; else bad "pip install can try to uninstall a debian package"; fi
 
-# 4b. the per-VM JIT config files are removed when up exits.
 if [ -z "$(ls -A "$TMPDIR")" ]; then ok "up leaves no JIT config on disk"; else bad "up left files in TMPDIR: $(ls "$TMPDIR")"; fi
 
-# 4d. a runner that never comes online still loses its jit-config at the deadline.
 export STUB_ONLINE=none GCP_RUNNERS_ONLINE_WAIT=1 GCP_RUNNERS_ONLINE_POLL=1
 : > "$STUB_INSTANCES"
 rc="$(run up 1)"
@@ -155,20 +141,17 @@ n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-confi
 if [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]; then ok "jit-config is removed even when the runner never comes online"; else bad "never-online: rc=$rc removals=$n"; fi
 unset STUB_ONLINE GCP_RUNNERS_ONLINE_WAIT GCP_RUNNERS_ONLINE_POLL
 
-# 5. up tops the pool back to N: an empty pool means one create, a full pool none.
 : > "$STUB_INSTANCES"
 rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up 1 with an empty pool creates 1"; else bad "top-up: rc=$rc creates=$(creates)"; fi
 printf 'a\n' > "$STUB_INSTANCES"
 rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 0 ]; then ok "up 1 with 1 live VM creates 0"; else bad "full pool: rc=$rc creates=$(creates)"; fi
 
-# 6. down deletes every pool VM, creates none, deregisters the offline gcp runner.
 printf 'vm-a\nvm-b\n' > "$STUB_INSTANCES"
 rc="$(run down)"
 if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 0 ]; then ok "down exits 0 and creates nothing"; else bad "down: rc=$rc creates=$(creates)"; fi
 if grep 'instances delete' "$STUB_LOG" | grep -q 'vm-a' && grep 'instances delete' "$STUB_LOG" | grep -q 'vm-b'; then ok "down deletes every pool VM"; else bad "down did not delete vm-a and vm-b"; fi
 if grep -q 'GH api -X DELETE repos/yotamleo/Himmel/actions/runners/4242' "$STUB_LOG"; then ok "down deregisters the offline gcp runner"; else bad "down did not deregister the offline runner"; fi
 
-# 6b. a failed pool listing is an error, never an empty pool; a failed delete fails down.
 export STUB_FAIL=list
 rc="$(run up 1)"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ]; then ok "up refuses to create when pool discovery fails"; else bad "discovery failure: rc=$rc creates=$(creates)"; fi
 export STUB_FAIL=delete
@@ -176,7 +159,6 @@ printf 'vm-a\n' > "$STUB_INSTANCES"
 rc="$(run down)"; if [ "$rc" -ne 0 ] && ! grep -q 'pool deleted' "$T/out"; then ok "down fails when a delete fails"; else bad "down after failed delete: rc=$rc"; fi
 unset STUB_FAIL
 
-# 6c. watch tops up after a VM disappears and stops, running down, once CI_GCP is off.
 printf 'a\n' > "$STUB_INSTANCES"; echo on > "$STUB_VAR"; : > "$STUB_LOG"
 bash "$SUT" watch 1 --interval 1 > "$T/watch.out" 2>&1 &
 wpid=$!
@@ -198,7 +180,6 @@ for n in 2 5; do
     rc="$(run watch "$n")"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ]; then ok "watch $n is refused"; else bad "watch $n: rc=$rc"; fi
 done
 
-# 6d. a second up while another holds the lock creates nothing.
 : > "$STUB_INSTANCES"
 if [ "$(uname -s)" = Linux ]; then
     ( flock 9; sleep 3 ) 9> "$GCP_RUNNERS_LOCK" &
@@ -211,11 +192,9 @@ else
     ok "flock lock cases skipped: not Linux"
 fi
 
-# 6f. flock is Linux-only: up refuses on any other platform before it creates anything.
 : > "$STUB_INSTANCES"
 rc="$(GCP_RUNNERS_UNAME=Darwin run up 1)"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ] && grep -q 'Linux' "$T/out"; then ok "up refuses off Linux"; else bad "non-Linux up: rc=$rc creates=$(creates)"; fi
 
-# 6g. a failure part-way through `up` still strips jit-config from every VM already created.
 export STUB_FAIL=create
 rc="$(run up 1)"
 n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-config')"
@@ -226,17 +205,12 @@ n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-confi
 if [ "$rc" -ne 0 ] && [ "$n" -eq 0 ] && [ "$(creates)" -eq 0 ]; then ok "a failed JIT request creates no VM and removes nothing"; else bad "jit fail: rc=$rc removals=$n creates=$(creates)"; fi
 unset STUB_FAIL
 
-# 6g2. a create that failed and left no instance (quota, stockout) gets no remove-metadata or delete,
-#      its minted runner registration is deleted, and the error names the instance.
-#      The stub error is the real gcloud text from the live GCP runner drill.
 export STUB_FAIL=create STUB_GONE=1
 rc="$(run up 1)"
 if [ "$rc" -ne 0 ] && ! grep -q 'instances remove-metadata' "$STUB_LOG" && ! grep -q 'instances delete' "$STUB_LOG" && grep -q 'instances create failed for himmel-ci-' "$T/out"; then ok "a create that left no instance makes no remove-metadata or delete call"; else bad "gone create: rc=$rc"; fi
 if grep -q 'GH api -X DELETE repos/yotamleo/Himmel/actions/runners/4242' "$STUB_LOG"; then ok "the runner minted for a failed create is deleted"; else bad "orphan runner not deleted"; fi
 unset STUB_FAIL STUB_GONE
 
-# 6g2b. a describe that fails for any reason but not-found is uncertain: the VM is treated as
-#       possibly live (jit-config stripped) and its runner registration is kept.
 export STUB_FAIL=create STUB_GONE=err
 rc="$(run up 1)"
 if [ "$rc" -ne 0 ] && grep -q 'instances remove-metadata' "$STUB_LOG" && ! grep -q 'GH api -X DELETE' "$STUB_LOG"; then ok "an uncertain describe keeps the jit-config cleanup and the runner"; else bad "uncertain describe: rc=$rc"; fi
@@ -246,7 +220,6 @@ rc="$(run up 1)"
 if [ "$rc" -ne 0 ] && grep -q 'instances remove-metadata' "$STUB_LOG" && ! grep -q 'GH api -X DELETE' "$STUB_LOG"; then ok "a not-found for a different resource is treated as uncertain"; else bad "other not-found: rc=$rc"; fi
 unset STUB_FAIL STUB_GONE
 
-# 6g2c. a quota reading that is not a plain decimal fails closed.
 for q in ".	1.0" "8.0	1..0"; do
     export STUB_QUOTA="$q"
     rc="$(run up 1)"
@@ -254,8 +227,6 @@ for q in ".	1.0" "8.0	1..0"; do
 done
 unset STUB_QUOTA
 
-# 6g3. the regional CPUS quota is read before any JIT request or create; too little headroom
-#      (limit capped at 8 vCPU) creates nothing; an unreadable quota fails closed.
 : > "$STUB_INSTANCES"
 for q in "8.0	7.0" "8.0	5.0" "16.0	6.0"; do
     export STUB_QUOTA="$q"
@@ -275,22 +246,17 @@ export STUB_FAIL=quota
 rc="$(run up 1)"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ]; then ok "an unreadable quota refuses to create"; else bad "quota read fail: rc=$rc"; fi
 unset STUB_FAIL
 
-# 6h. a jit-config that cannot be removed gets its VM deleted and fails `up`.
 export STUB_FAIL=rmmeta
 rc="$(run up 1)"
 if [ "$rc" -ne 0 ] && grep -q 'instances delete himmel-ci-' "$STUB_LOG" && ! grep -q 'created 1 VM' "$T/out"; then ok "an undroppable jit-config deletes the VM and fails up"; else bad "rmmeta fail: rc=$rc"; fi
 unset STUB_FAIL
 
-# 6i. bash 3.2 under set -u: the empty-array expansions are guarded on the executable lines.
 # shellcheck disable=SC2016  # the literal script text, not an expansion
 if grep -qF 'pending=(${left[@]+"${left[@]}"})' "$SUT" && ! grep -qF 'pending=("${left[@]}")' "$SUT"; then ok "drop_jit guards the empty left[] expansion"; else bad "drop_jit expands left[] unguarded"; fi
 
-# 6j. startup script hardening, pinned on the executable lines.
 SS="$ROOT/scripts/ci/gcp-runner-startup.sh"
 if grep -q '^chown root:root /usr/local/lib/himmel/job-started-hook.sh || exit 1$' "$SS" && grep -q '^chmod 755 /usr/local/lib/himmel/job-started-hook.sh || exit 1$' "$SS"; then ok "fork guard hook chown/chmod fail closed"; else bad "hook chown/chmod can fail silently"; fi
 if grep -q '^systemctl enable --now atd' "$SS" && ! grep '^systemctl enable --now atd' "$SS" | grep -q '|| true' && grep -q '^systemctl is-active --quiet atd || exit 1$' "$SS"; then ok "a failed atd start fails the startup"; else bad "atd start failure is swallowed"; fi
-# Fixture: the checksum line of the pinned release's notes, copied from the real
-# `gh api repos/actions/runner/releases/latest --jq .body` (v2.338.2).
 fixture='- actions-runner-linux-x64-2.338.2.tar.gz <!-- BEGIN SHA linux-x64 -->baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40<!-- END SHA linux-x64 -->'
 fix_sha="$(sed -n 's/.*BEGIN SHA linux-x64 -->\([0-9a-f]\{64\}\)<!--.*/\1/p' <<< "$fixture")"
 pin_ver="$(sed -n 's/^RUNNER_VERSION=\([0-9.]*\)$/\1/p' "$SS")"; pin_sha="$(sed -n 's/^RUNNER_SHA256=\([0-9a-f]\{64\}\)$/\1/p' "$SS")"
@@ -299,14 +265,12 @@ if ! grep -q 'releases/latest' "$SS"; then ok "startup script no longer resolves
 ck="$(grep -n 'sha256sum -c' "$SS" | head -1 | cut -d: -f1)"; tx="$(grep -n 'tar -xz' "$SS" | head -1 | cut -d: -f1)"
 if [ -n "$ck" ] && [ -n "$tx" ] && [ "$ck" -lt "$tx" ] && grep 'sha256sum -c' "$SS" | grep -q '|| exit 1$'; then ok "the tarball checksum is verified, fail closed, before extract"; else bad "checksum check missing or after extract (ck=$ck tx=$tx)"; fi
 
-# 6e. up and watch refuse while the dedicated subnet is missing, naming gcp-net.sh.
 export STUB_FAIL=subnet
 : > "$STUB_INSTANCES"
 rc="$(run up 1)"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ] && grep -q 'gcp-net.sh' "$T/out"; then ok "up refuses without the dedicated subnet"; else bad "no-subnet up: rc=$rc creates=$(creates)"; fi
 rc="$(run watch 1 --interval 1)"; if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ]; then ok "watch refuses without the dedicated subnet"; else bad "no-subnet watch: rc=$rc"; fi
 unset STUB_FAIL
 
-# 7. unknown subcommand is refused.
 rc="$(run frobnicate)"; if [ "$rc" -ne 0 ]; then ok "unknown subcommand is refused"; else bad "unknown subcommand accepted"; fi
 
 if [ "$fails" -eq 0 ]; then echo "PASS: $0"; exit 0; fi

@@ -1,80 +1,25 @@
 'use strict';
-// scripts/himmelctl/lib/install-engine.js: planInstall()/runInstall()
-// the install-descriptor engine `ensure` (A5) drives to
-// converge red/degraded manifest items. This engine NEVER re-implements
-// wiring/plugin-install/settings-merge logic. Every dispatch shells out to
-// an EXISTING primitive script (adopt.sh, setup.sh, the wire-*.sh/
-// unwire-*.sh libs, install-plugins.sh, qmd-bin.sh's qmd_install,
-// guardrail-block.mjs's own `install` verb), mirroring
-// the doctrine test-wizard-noinstall-guard.sh already enforces on bin.js
-// itself. Keeping this dispatch table in its OWN file (not bin.js) keeps
-// that guard's bin.js-only script-literal scan meaningful. ensure's actual
-// primitive invocations live here, covered by this file's own test suite.
-//
-// planInstall(items, ctx) never spawns and never WRITES to the filesystem:
-// it only orders `items` (already filtered to reds/degradeds-with-a-
-// runnable-install-descriptor by the caller) and decides coalescing. It is
-// NOT otherwise side-effect-free, though: building a linux `dep` entry may
-// READ the primary checkout's .env (resolveSudoPassword, never written to)
-// and, at most once per call, print a one-line advisory to stderr when no
-// HIMMELCTL_SUDO_PASSWORD is configured (see buildEntry's own header).
-// runInstall(plan, opts) is the ONLY place that calls spawnSync.
-// `dryRun:true` returns before any spawn, so a --dry-run run is provably
-// zero-exec (proven by a spawn spy in the test suite).
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const { parseDotEnv, scopeConfigPathToCtx } = require('./probes.js');
-// The ESM resolver helper, loaded synchronously (require of an ES module needs Node 20.19 / 22.12+).
-// An older Node cannot load it: the .env read is then the only source, as before.
 function resolveSecrets(root, names) {
   try { return require('../../lib/resolve-secrets.mjs').resolveSecrets(root, names); } catch (_e) { return {}; }
 }
 const lunaConfig = require('./luna-config.js');
-// the SAME bash resolver scripts/hooks/run-hook-with-bash.js's
-// own launcher uses to pick a real, usable Git Bash on Windows (never bare
-// 'bash', which can silently resolve to the WSL launcher or a 0-byte
-// WindowsApps alias there), reused here (mirrors deps-engine.js's own
-// require of it) rather than re-deriving a second bash-selection policy.
 const { resolveBash: resolveHookBash } = require('../../hooks/run-hook-with-bash.js');
 
-// install.types planInstall/runInstall know how to dispatch. `config` is
-// deliberately absent. Config-type items are hint-only pre-sub-ticket-D; the
-// caller (ensure, A5) must exclude them from the item list handed to
-// planInstall in the first place, never rely on this engine to skip them.
-// 'observability' added. Its own switch case in buildEntry dispatches to
-// install-stack.sh, opt-in only.
 const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability'];
 
-// The closed `target` vocabulary each target-bearing install type dispatches
-// on, the SINGLE source of truth buildEntry()'s switch (and unwireCommand()'s
-// 'wire' branch) actually branch on, exported so manifest-lint.mjs can reject
-// a typo (e.g. "statuslien") that would otherwise lint clean and silently
-// dispatch the WRONG primitive: 'statusline' is its OWN explicit branch below;
-// every other wire target (today, only
-// 'pretooluse-hooks') falls through to the pretooluse-hooks primitive, and
-// every non-'jira-cli' build target to bitbucket. Keep in lockstep with those
-// branches. A value authored here without a matching dispatch site (or vice
-// versa) is a bug.
-// 'observability'/'stack' added. buildEntry's own
-// 'observability' case (below) is its ONLY dispatch site; 'wire'/'build'
-// above are untouched.
 const INSTALL_TARGETS = {
   wire: ['statusline', 'pretooluse-hooks'],
   build: ['jira-cli', 'bitbucket-cli'],
   observability: ['stack', 'grafana'],
 };
 
-// adopt/setup items COLLAPSE to ONE invocation. Each converges the WHOLE
-// core bundle in one shot (adopt.sh/setup.sh are monolithic installers), so
-// planning two adopt-type items still yields exactly one `adopt.sh` entry.
 const COALESCE_TYPES = new Set(['adopt', 'setup']);
-// adopt-type items whose whole job is covered by `adopt.sh
-// --only-hooks`. A plan whose adopt group holds ONLY these runs the hooks-only
-// mode instead of the monolithic adopt (settings wiring, plugins,
-// marketplaces). A hooks repair must not re-adopt the user scope.
 const ADOPT_ONLY_HOOKS_ITEMS = new Set(['pre-commit-hooks']);
 
 function depToolName(item, ctx) {
@@ -82,18 +27,8 @@ function depToolName(item, ctx) {
   return probe.cmd || probe.posix;
 }
 
-// Resolve HIMMELCTL_SUDO_PASSWORD: process.env wins, else the primary
-// checkout's .env (mirrors scripts/lib/load-dotenv.sh's own precedence:
-// a live env value always wins over the file, and reuses probes.js's
-// parseDotEnv rather than writing a third .env parser). Returns null,
-// uniformly, whether the var is genuinely unset OR present-but-empty (an
-// empty string is never treated as "configured"). Callers must never
-// reveal WHICH of those two cases applies, only "not configured".
-// SECURITY: never logged, never returned to a caller that might print it,
-// only consumed to build a spawnSync `input` string (stdin), never argv.
 function resolveSudoPassword(repoRoot) {
   if (process.env.HIMMELCTL_SUDO_PASSWORD) return process.env.HIMMELCTL_SUDO_PASSWORD;
-  // The one resolver next (credentials directory, keyring); the .env read below is the last fallback.
   const served = resolveSecrets(repoRoot, ['HIMMELCTL_SUDO_PASSWORD']).HIMMELCTL_SUDO_PASSWORD;
   if (served) return served;
   try {
@@ -101,21 +36,10 @@ function resolveSudoPassword(repoRoot) {
     const parsed = parseDotEnv(raw);
     if (parsed.HIMMELCTL_SUDO_PASSWORD) return parsed.HIMMELCTL_SUDO_PASSWORD;
   } catch (_e) {
-    // .env absent/unreadable -> no password available; fall through to null.
   }
   return null;
 }
 
-// Build one plan entry's {cmd,args} for a given manifest item + its install
-// descriptor. `ctx` = { repoRoot, scope, profile, targetPath, platform? }.
-// `ctx.platform` overrides process.platform when present, the ONLY way
-// this file's platform-branched logic (darwin/linux) is testable
-// deterministically from a single host.
-// `diagnosticState` (optional, shared across every buildEntry() call within
-// ONE planInstall() run, see planInstall()'s own header) tracks whether
-// the "no HIMMELCTL_SUDO_PASSWORD configured" diagnostic has already
-// printed this run, so it prints AT MOST once regardless of how many linux
-// dep items need sudo without a password.
 function buildEntry(item, ctx, diagnosticState) {
   const install = item.install;
   const platform = (ctx && ctx.platform) || process.platform;
@@ -130,76 +54,28 @@ function buildEntry(item, ctx, diagnosticState) {
       if (install.target === 'statusline') {
         return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-statusline.sh'), settings, ctx.repoRoot] };
       }
-      // 'pretooluse-hooks' (the other authored wire target). prefix mirrors
-      // adopt.sh's own convention: $CLAUDE_PROJECT_DIR for project scope, the
-      // himmel clone's abs path for user scope.
       const prefix = ctx.scope === 'user' ? ctx.repoRoot : '$CLAUDE_PROJECT_DIR';
       return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), settings, prefix] };
     }
     case 'plugins':
-      // install-plugins.sh stays the tested, parameterized orchestrator
-      // (scope/--template/lean-floor reconcile). This engine
-      // never re-implements or collapses it.
       return {
         cmd: 'bash',
         args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : [])],
         ...(ctx.scope === 'user' ? { watchEnabledPlugins: userEnabledPluginsWatch(ctx.env) } : {}),
       };
     case 'qmd': {
-      // the resolver path is passed as a bash POSITIONAL arg ($1),
-      // never interpolated into the -c script text. A checkout path
-      // carrying a space or apostrophe (e.g. "C:/Users/John O'Brien/...") // leak-allow: home-path doc example
-      // would otherwise break the quoting. spawnSync's argv is never
-      // shell-re-parsed, so a positional arg is safe regardless of content.
-      // qmd_install only installs the BINARY.
-      // The qmd-index probe stays RED until BOTH the himmel and luna
-      // collections are registered, so this same flow invokes the existing
-      // qmd_register_collection() (scripts/lib/qmd-bin.sh: $1 = path, $2 =
-      // name) for each, right after qmd_install. The two collection paths
-      // ride the SAME positional-arg channel ($2 himmel = ctx.repoRoot, $3
-      // luna = ctx.vaultPath), never interpolated into the -c text, for the
-      // same quoting-safety reason as $1. Chained with && so a registration
-      // failure propagates as a nonzero exit (runInstall classifies it
-      // failed[]) rather than being swallowed. A red qmd-index must not
-      // false-green on a binary-only install.
       const resolverPath = path.join(scriptsDir, 'lib', 'qmd-bin.sh');
       const himmelPath = ctx.repoRoot;
       const lunaPath = ctx.vaultPath || '';
-      // qmd-himmel-collection is register-only (the core path adopt.sh's
-      // wire_qmd_core takes): it never installs qmd, never touches the luna or
-      // skills collections, and needs no vault. qmd_register_collection skips
-      // an already-registered himmel, so on luna/all, where qmd-index above
-      // registers it too, it is registered once.
       if (item.id === 'qmd-himmel-collection') {
         return { cmd: 'bash', args: ['-c', '. "$1" && has_qmd && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
       }
-      // a no-vault adopter has ctx.vaultPath
-      // === '' (bin.js's vaultPath stays '' when vault.mode='none', and
-      // expandHome('') === '', so ctx.vaultPath is legitimately EMPTY). The
-      // qmd-index probe (manifest.json) requires BOTH the himmel AND luna
-      // collections, and qmd-binary/qmd-index are profiles:["luna","all"], so
-      // they ARE desired+red under --profile luna/all even with NO vault
-      // configured. Without this guard the flow below would run
-      // `qmd_register_collection "" luna`, registering an empty/wrong dir
-      // AFTER consent/state persistence, and qmd-index STILL could never go
-      // green (the luna collection has no real path). Return a hint-only
-      // unrunnable entry (the same hint-only shape as the other unrunnable entries)
-      // so ensure surfaces the real fix (configure a vault via 'himmelctl
-      // install', then re-run) instead of a corrupt registration. Do NOT
-      // register only `himmel` and call it converged: the probe needs BOTH
-      // collections, so a one-collection "converged" would be the exact
-      // false-green this PR has been fighting.
       if (!lunaPath) {
         return { unrunnable: "no luna vault path configured — configure one via 'himmelctl install', then re-run" };
       }
       return { cmd: 'bash', args: ['-c', '. "$1" && qmd_install && qmd_register_collection "$2" himmel && qmd_register_collection "$3" luna && bash "$4"', 'himmel-qmd', resolverPath, himmelPath, lunaPath, path.join(scriptsDir, 'skill-index', 'ensure-skill-index.sh')] };
     }
     case 'build': {
-      // Same positional-arg fix as 'qmd' above, for the build dir.
-      // an explicit if/else, NOT `bun … || (npm …)`. The `||` form
-      // masks a bun install/build FAILURE by falling through to npm. With the
-      // branch, a failing bun path propagates its failure; npm runs only when
-      // bun is genuinely absent.
       const dir = install.target === 'jira-cli' ? path.join(scriptsDir, 'jira') : path.join(scriptsDir, 'bitbucket');
       return {
         cmd: 'bash',
@@ -207,15 +83,7 @@ function buildEntry(item, ctx, diagnosticState) {
       };
     }
     case 'observability': {
-      // install-stack.sh runs the exporter only, as a systemd user unit /
-      // launchd agent, and ONLY when the
-      // operator opted in (observability.enabled in ~/.himmel/config.json).
-      // Every profile desires this item, and `ensure` must never enable a
-      // service unasked.
       if (install.target === 'grafana') {
-        // Prometheus + Grafana as systemd user units (Linux only so
-        // far), opt-in via observability.grafana. `ensure` never downloads and
-        // starts servers unasked.
         if (platform !== 'linux') {
           return { unrunnable: 'the Prometheus + Grafana user units are Linux-only so far (macOS is not supported yet)' };
         }
@@ -245,33 +113,8 @@ function buildEntry(item, ctx, diagnosticState) {
       const tool = depToolName(item, ctx);
       const pkg = platform === 'darwin' && tool === 'npm' ? 'node' : tool;
       if (platform === 'darwin') {
-        // `pkg` as a positional arg, not interpolated into the -c string.
         return { cmd: 'bash', args: ['-c', 'brew install "$1"', 'himmel-dep', pkg] };
       }
-      // Linux: prefer a configured HIMMELCTL_SUDO_PASSWORD, passed to sudo
-      // on STDIN ONLY, never argv (ps-visible), never a log line, never a
-      // DRY: print, never a failed[] reason. `-S` reads the password from
-      // stdin; `-p ''` suppresses sudo's own prompt text so nothing sudo
-      // itself writes could echo a hint about the value. `env
-      // DEBIAN_FRONTEND=noninteractive` (not a bare env-var-prefix, which
-      // sudo would treat as PART of the command line rather than the
-      // command's environment) keeps apt/debconf from prompting even once
-      // authenticated.
-      // the credential is
-      // resolved at EXEC time (runHardenedSpawn, the single spawnSync site),
-      // NOT here at plan time. This returned entry must NEVER hold the live
-      // secret. Any present or future code that logs, serializes, returns, or
-      // prints a plan would leak it (a round-17 finding already caught a test
-      // that JSON.stringify'd this plan and would have printed the REAL
-      // HIMMELCTL_SUDO_PASSWORD on a Linux runner; pinning ctx.platform in
-      // those tests treated the symptom, not the shape). The plan keeps ONLY
-      // the BOOLEAN "is a password configured?" (resolveSudoPassword called
-      // here for the boolean, value discarded) to choose the `sudo -S -p ''`
-      // form below vs. the fail-fast `sudo -n` form; when the password form is
-      // chosen the entry carries a NON-SECRET marker (needsSudoPassword) +
-      // repoRoot (non-secret: a checkout path; threaded here so the exec path
-      // can resolve the real credential immediately before the spawn), never
-      // the value, under any key.
       const passwordConfigured = !!resolveSudoPassword(ctx.repoRoot);
       if (passwordConfigured) {
         return {
@@ -281,13 +124,6 @@ function buildEntry(item, ctx, diagnosticState) {
           repoRoot: ctx.repoRoot,
         };
       }
-      // No password configured (unset OR empty, see resolveSudoPassword's
-      // own header; never distinguish the two) -> the fail-fast form, so
-      // an adopter without the var gets a clean immediate failure instead
-      // of a hang. Surfaced via a ONE-PER-RUN diagnostic (diagnosticState,
-      // shared across every buildEntry() call planInstall() makes) rather
-      // than silently emitting the doomed-without-a-cached-credential form
-      // with no explanation, never prints the value (there isn't one).
       if (diagnosticState && !diagnosticState.sudoWarned) {
         diagnosticState.sudoWarned = true;
         console.error(
@@ -295,8 +131,6 @@ function buildEntry(item, ctx, diagnosticState) {
           + "Set it in the primary checkout's .env for unattended apt installs.",
         );
       }
-      // consistency): `pkg` as a positional arg, not interpolated into the
-      // -c string, same fix as the brew branch above.
       return { cmd: 'bash', args: ['-c', 'sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y "$1"', 'himmel-dep', pkg] };
     }
     default:
@@ -304,17 +138,6 @@ function buildEntry(item, ctx, diagnosticState) {
   }
 }
 
-// Scope-appropriate settings.json path, mirrors bin.js's own
-// settingsPathForScope(), parameterized by an explicit targetPath rather
-// than reading process.cwd() (same design principle as status-report.js).
-// CR correction: a prior review suggested switching to bare os.homedir().
-// REJECTED. That would break the hermetic test convention this codebase
-// already relies on (probes.js:103's resolveConfigFile, bin.js's own
-// settingsPathForScope) AND could make a user-scope test write to the
-// operator's REAL ~/.claude/settings.json when HOME isn't overridden.
-// Instead `env` is threaded through explicitly (mirrors probes.js:103's
-// `(ctx.env && ctx.env.HOME) || os.homedir()` exactly) so callers pass
-// process.env and tests inject a scratch HOME via ctx.env.
 function settingsPath(scope, targetPath, env) {
   if (scope === 'user') return path.join((env && env.HOME) || os.homedir(), '.claude', 'settings.json');
   if (scope === 'local') return path.join(targetPath, '.claude', 'settings.local.json');
@@ -326,39 +149,12 @@ function wireSettingsPath(target, ctx) {
   return settingsPath(ctx.scope, ctx.targetPath, ctx.env);
 }
 
-// planInstall(items, ctx) -> [{id, type, cmd, args, deps, coalesceKey?}]
-// `items` = manifest items already filtered by the caller to those needing
-// convergence (red/degraded, with a runnable install descriptor). Ordered by
-// deps[] (DFS post-order over the GIVEN item set only: a dep outside that
-// set is treated as already-satisfied, since ensure only hands this function
-// items that still need converging). A cycle throws (defense-in-depth;
-// manifest-lint.mjs's own DFS cycle detector already rejects a cyclic
-// manifest, so this should never fire against a lint-clean manifest).
-//
-// coalescing (adopt/setup collapse to ONE invocation) now happens
-// BEFORE topological ordering, not after. Items sharing a COALESCE_TYPE are
-// grouped into ONE graph node up front, and that node's dep edges are the
-// UNION of every member item's deps (minus any dep that points at another
-// member of the SAME group, which would otherwise be a self-loop post-merge).
-// Coalescing-after-ordering (the shipped-then-buggy approach) used only the
-// FIRST occurrence's deps for the merged node's graph position, so a
-// prerequisite reachable only through the SECOND occurrence could sort
-// AFTER the coalesced action instead of before it. Each plan entry also now
-// carries `deps` (the OTHER PLAN ENTRIES' ids this one depends on) so
-// runInstall() can skip a dependent after its prerequisite fails.
 function planInstall(items, ctx) {
   const byId = new Map(items.map((it) => [it.id, it]));
-  // Shared across every buildEntry() call THIS run makes (see buildEntry's
-  // own header), so the "no HIMMELCTL_SUDO_PASSWORD configured" diagnostic
-  // prints at most once per planInstall() invocation, not once per linux
-  // dep item.
   const diagnosticState = { sudoWarned: false };
 
-  // groupIdForItem: item.id -> its graph node id. A coalesce-type item's
-  // node id is shared across every item of that type (`__coalesce__<type>`);
-  // every other item is its own singleton node (keyed by its own id).
   const groupIdForItem = new Map();
-  const itemsInGroup = new Map(); // groupId -> [item, ...] (first-seen order)
+  const itemsInGroup = new Map();
   for (const item of items) {
     const install = item.install;
     if (!install || RUNNABLE_INSTALL_TYPES.indexOf(install.type) === -1) continue;
@@ -368,30 +164,25 @@ function planInstall(items, ctx) {
     itemsInGroup.get(groupId).push(item);
   }
 
-  // The plan entry emitted for a group carries the FIRST member's id (same
-  // convention the shipped code already used for buildEntry). This is also
-  // what a dependent entry's `deps` array references.
   const groupRepresentativeId = new Map();
   for (const [groupId, groupItems] of itemsInGroup) {
     groupRepresentativeId.set(groupId, groupItems[0].id);
   }
 
-  // Union of deps per group, translated to GROUP ids.
   const groupDeps = new Map();
   for (const [groupId, groupItems] of itemsInGroup) {
     const deps = new Set();
     for (const item of groupItems) {
       for (const dep of item.deps || []) {
-        if (!byId.has(dep)) continue; // outside the given item set, already satisfied
+        if (!byId.has(dep)) continue;
         const depGroup = groupIdForItem.get(dep);
-        if (!depGroup || depGroup === groupId) continue; // no install descriptor, or same-group self-ref
+        if (!depGroup || depGroup === groupId) continue;
         deps.add(depGroup);
       }
     }
     groupDeps.set(groupId, [...deps]);
   }
 
-  // Topological order over GROUPS (not raw items).
   const WHITE = 0;
   const GRAY = 1;
   const BLACK = 2;
@@ -408,9 +199,6 @@ function planInstall(items, ctx) {
     color.set(groupId, BLACK);
     orderedGroups.push(groupId);
   }
-  // Visit in the ORIGINAL items order (stable: matches the shipped
-  // per-item DFS's own traversal order for non-coalesced items), deduped
-  // via groupIdForItem so each group is visited exactly once.
   const seenGroups = new Set();
   for (const item of items) {
     const groupId = groupIdForItem.get(item.id);
@@ -436,21 +224,6 @@ function planInstall(items, ctx) {
   return plan;
 }
 
-// reverseDependencyOrder(items) -> items reordered so a DEPENDENT item (one
-// whose deps[] includes another item in the SAME set) is unwound BEFORE the
-// item it depends on, the inverse of planInstall's install-time
-// topological order. (toward-disabled dispatch, ensure A5b): tearing
-// down must happen in reverse build order. If B was wired ON TOP OF A (B
-// deps on A), B must be unwired first, or the unwind can leave a dangling
-// reference / undo things in an order the original wiring never assumed.
-// A simple DFS post-order (same shape as manifest-lint.mjs's own dep-cycle
-// detector and planInstall's pre-coalescing traversal) over `items`' OWN
-// `deps` field (not `.install`-derived: this works for ANY item carrying
-// deps, independent of whether it has a runnable install descriptor),
-// reversed. Ignores a dep that points outside the given item set (same
-// convention planInstall uses: an out-of-set dep is treated as already
-// resolved/irrelevant to this ordering). A cycle throws (defense-in-depth;
-// manifest-lint.mjs's own cycle detector already rejects a cyclic manifest).
 function reverseDependencyOrder(items) {
   const byId = new Map(items.map((it) => [it.id, it]));
   const WHITE = 0;
@@ -477,13 +250,6 @@ function reverseDependencyOrder(items) {
   return ordered.reverse();
 }
 
-// installs legitimately take minutes (npm/bun install+build,
-// apt-get, winget, ...), a MUCH larger default than probes.js's
-// spawnProbeSync's own 10s probe timeout, but a wedged installer must
-// still not hang an unattended `ensure` forever. Read fresh on every call
-// (not cached at module load) so a test can inject a tiny value via the
-// env var without needing to reload this module. An invalid/non-positive
-// override falls back to the default rather than disabling the timeout.
 const DEFAULT_INSTALL_TIMEOUT_SECS = 900;
 function installTimeoutMs() {
   const raw = process.env.INSTALL_TIMEOUT_SECS;
@@ -491,63 +257,7 @@ function installTimeoutMs() {
   return (Number.isFinite(secs) && secs > 0 ? secs : DEFAULT_INSTALL_TIMEOUT_SECS) * 1000;
 }
 
-// runHardenedSpawn(entry) -> {ok:true} | {ok:false, reason}
-// The SINGLE hardened spawnSync call every himmelctl-driven primitive goes
-// through: installs (runInstall, below) AND unwinds (runUnwire, below)
-// alike. `entry` = {cmd, args, input?, needsSudoPassword?, repoRoot?}, the
-// SAME shape buildEntry() and unwireCommand() both produce. Extracted (CR
-// fix: a cross-model review caught that bin.js's toward-disabled unwire
-// dispatch had its OWN raw
-// spawnSync call that got NEITHER of the hardenings below when they first
-// landed on the install path, exactly the drift a shared implementation
-// prevents) so install and unwire can never fall out of hardening sync
-// again: fix it ONCE, here, and both call sites get it.
-//
-// A spawn launch failure, a nonzero exit, OR a signal-terminated primitive
-// (r.signal set: killed, not a clean exit; r.status is null in that case,
-// so it must be checked explicitly rather than falling through to the
-// r.status!==0 nonzero-exit branch, which would silently classify a signal
-// kill as success) all count as failed (fail-closed, never silent).
-//
-// an entry carrying `input` (the linux sudo-with-password dep form)
-// has that string piped to the child's stdin. See the spawnOpts branch
-// below. SECURITY: `entry.input` (when present) holds a raw credential,
-// never returned to the caller, never logged.
-//
-// every spawnSync call carries a timeout (installTimeoutMs,
-// default 900s, overridable via INSTALL_TIMEOUT_SECS, see its own header)
-// + killSignal:'SIGKILL', so a wedged primitive (install OR unwire) can't
-// hang an unattended `ensure` forever. A timed-out entry fails with a
-// "timed out after Ns" reason. See the ETIMEDOUT branch below. On timeout
-// the WHOLE process tree is killed, not just the direct child. See
-// childEnv/isWin/the ETIMEDOUT branch's own comments for how.
-//
-// every spawned child gets an EXPLICIT env:
-// process.env with HIMMELCTL_SUDO_PASSWORD deleted, never the default
-// (spawnSync inherits process.env verbatim when `env` is omitted). Putting
-// the password on stdin (above) is necessary but NOT sufficient: an
-// inherited env var is readable from /proc/<pid>/environ by any same-uid
-// process for the child's whole lifetime, AND is inherited by every
-// grandchild the primitive spawns (apt hooks, postinst scripts, ...), none
-// of which need it, since `sudo -S` only ever reads the password from
-// stdin. Applied to EVERY entry, not only input-bearing ones (defense in
-// depth: an unwire primitive never carries `input` at all today, but gets
-// the SAME scrub for free by going through this one function).
-//
 function runHardenedSpawn(entry) {
-  // resolve the sudo credential HERE, at the
-  // single hardened spawnSync site (immediately before the spawn), never at
-  // plan time (see buildEntry's 'dep' case, which emits only the NON-SECRET
-  // marker `needsSudoPassword` + `repoRoot`). The live credential lives ONLY
-  // in this stack frame's local `entry` COPY (the caller's plan object is
-  // never mutated, so a plan logged/serialized after the run still carries no
-  // secret), then feeds the child's stdin exactly as before via
-  // spawnOpts.input. resolveSudoPassword is pure (reads process.env + the
-  // .env file) and
-  // already returned truthy for this entry at plan time, so the same value
-  // resolves here deterministically. The resolution happens BEFORE childEnv
-  // is built and scrubbed below, so the password reaches stdin but never the
-  // child's env.
   if (entry.needsSudoPassword) {
     const password = resolveSudoPassword(entry.repoRoot);
     entry = Object.assign({}, entry, { input: `${password}\n` });
@@ -561,34 +271,12 @@ function runHardenedSpawn(entry) {
   }
   const timeoutMs = installTimeoutMs();
   const childEnv = Object.assign({}, process.env);
-  // Windows env var names are case-insensitive
-  // an exact-case `delete childEnv.HIMMELCTL_SUDO_PASSWORD` only removes a
-  // key spelled EXACTLY that way. Object.assign copies process.env's own
-  // keys with whatever casing the underlying environment block actually
-  // carries, so a differently-cased HIMMELCTL_SUDO_PASSWORD would survive
-  // the exact-case delete and leak into the child's env. Scrub every key
-  // that matches case-insensitively instead (a no-op extra check on POSIX,
-  // where case differences are genuinely different variables, so this can
-  // never over-delete an unrelated var there either).
   for (const key of Object.keys(childEnv)) {
     if (key.toUpperCase() === 'HIMMELCTL_SUDO_PASSWORD') delete childEnv[key];
   }
   return runHardenedSpawnPosix(entry, timeoutMs, childEnv);
 }
 
-// runHardenedSpawnPosix(entry, timeoutMs, childEnv) -> {ok:true} | {ok:false, reason}
-// an entry carrying `input` (the linux sudo-with-password dep form,
-// see buildEntry's 'dep' case) needs its stdin PIPED so the password can
-// be written to it, instead of 'inherit' (which connects the child
-// directly to the parent's own stdin/terminal and provides no way to feed
-// it programmatically). Every other entry keeps the exact shipped
-// { stdio: 'inherit' } behavior unchanged (only `input`/`stdio` differ;
-// `timeout`/`killSignal`/`env` apply to BOTH forms). `detached:true` makes
-// entry.cmd the leader of its OWN new process group, required so a
-// timeout's group-kill (below) can target ONLY the primitive's tree, never
-// our own process group (without the detach, entry.cmd would share OUR
-// process group, and a negative-pid kill would take our own process down
-// with it).
 function runHardenedSpawnPosix(entry, timeoutMs, childEnv) {
   const spawnOpts = Object.assign(
     entry.input !== undefined
@@ -597,38 +285,11 @@ function runHardenedSpawnPosix(entry, timeoutMs, childEnv) {
     { timeout: timeoutMs, killSignal: 'SIGKILL', env: childEnv, detached: true },
   );
   const r = spawnSync(entry.cmd, entry.args, spawnOpts);
-  // a timed-out spawnSync sets r.error.code==='ETIMEDOUT' (Node also
-  // SIGKILLs the child, so r.signal is typically ALSO set), checked FIRST,
-  // before the generic r.error branch, so a wedged primitive fails with a
-  // CLEAR "timed out after Ns" reason instead of a raw "spawnSync <cmd>
-  // ETIMEDOUT" error message.
   if (r.error && r.error.code === 'ETIMEDOUT') {
-    // spawnSync's OWN timeout kill only reaches entry.cmd itself
-    // (e.g. bash). A grandchild it spawned (apt-get, a postinst hook, ...)
-    // can survive and keep running/hung in the background. detached:true
-    // (above) made entry.cmd the leader of its OWN process group (pgid ===
-    // its own pid). process.kill(-pid, 'SIGKILL') signals every process in
-    // THAT group. Best-effort: r.pid may be unset if the spawn itself never
-    // succeeded (shouldn't happen for a genuine ETIMEDOUT, which implies
-    // the child DID start), and the target may already be gone (ESRCH).
-    // Either way, swallow and still report the timeout below.
-    //
-    // the LIMIT of this mechanism,
-    // stated explicitly: a process-group kill is NOT escape-proof. It
-    // reaches exactly the processes still in THIS group, so any descendant
-    // that deliberately left it (setsid()/setpgid() into a new session or
-    // group, or a double-fork daemonization) survives, and so does a
-    // descendant re-parented to init while sitting in another group. This
-    // There is no escape-proof primitive here, so this path is best-effort
-    // BY DESIGN and cannot promise the tree is gone, only that everything
-    // still in the group was signalled. The timeout is still reported as a
-    // failure either way (fail-closed), so an escaped straggler degrades
-    // cleanup, never the correctness of the result we return.
     if (r.pid) {
       try {
         process.kill(-r.pid, 'SIGKILL');
       } catch (_e) {
-        // already gone, or never had any descendants: nothing to clean up.
       }
     }
     return { ok: false, reason: `timed out after ${Math.round(timeoutMs / 1000)}s` };
@@ -639,9 +300,6 @@ function runHardenedSpawnPosix(entry, timeoutMs, childEnv) {
   return { ok: true };
 }
 
-// User-scope enabledPlugins writes are logged with their writer, so a plugin
-// that flips on and off names whoever flipped it. The watch spec travels on
-// the plan entry; runInstall diffs the file around the spawn.
 function userEnabledPluginsWatch(env) {
   const home = (env && env.HOME) || os.homedir();
   const configDir = (env && env.CLAUDE_CONFIG_DIR) || path.join(home, '.claude');
@@ -671,33 +329,14 @@ function logEnabledPluginsWrites(entry, before) {
   }
   for (const line of lines) console.log(`himmelctl: ${line}`);
   if (lines.length === 0) return;
-  // best-effort: a log that cannot be written must never fail the install
   try {
     fs.mkdirSync(path.dirname(entry.watchEnabledPlugins.log), { recursive: true });
     const stamp = new Date().toISOString();
     fs.appendFileSync(entry.watchEnabledPlugins.log, lines.map((l) => `${stamp} ${l}\n`).join(''));
   } catch (_e) {
-    // see above
   }
 }
 
-// runInstall(plan, {dryRun}) -> {ran:[{id,type}], failed:[{id,type,reason}]}
-// dryRun:true returns BEFORE any spawnSync. A --dry-run plan is provably
-// zero-exec. A plan entry that couldn't be built into a runnable command
-// (buildEntry's `unrunnable` case, e.g. an unmapped dep) lands in
-// failed[] without ever spawning. Every actually-spawned entry goes through
-// runHardenedSpawn() (see its own header for the full hardening list:
-// timeout+tree-kill, env-scrubbed credential, signal/ETIMEDOUT
-// classification); ran[]/failed[] never carry `entry.input` (SECURITY: a
-// raw credential, when present: both arrays only ever hold {id,
-// type[, reason]}), never logged.
-//
-// an entry whose `deps` (set by planInstall, see its own header)
-// include an id that's ALREADY in failed[] (this run, so far) is SKIPPED
-// rather than run. A dependent must not execute after its prerequisite
-// failed. The skip itself lands in failed[] too (with a reason naming the
-// failed prerequisite) and its own id joins failedIds, so a chain of
-// dependents skips transitively.
 function runInstall(plan, { dryRun } = {}) {
   const ran = [];
   const failed = [];
@@ -728,10 +367,6 @@ function runInstall(plan, { dryRun } = {}) {
   return { ran, failed };
 }
 
-// unwireCommand(item, ctx) -> {cmd, args} | {unrunnable}
-// The toward-disabled counterpart to buildEntry(), for a `removable:per-item`
-// item's `unwire` descriptor (A5b). Only the 'wire' unwire type is authored
-// in this phase (wiring-statusline/wiring-pretooluse).
 function unwireCommand(item, ctx) {
   const unwire = item.unwire;
   if (!unwire || unwire.type !== 'wire') return { unrunnable: 'no runnable unwire descriptor' };
@@ -743,19 +378,6 @@ function unwireCommand(item, ctx) {
   return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'unwire-pretooluse-hooks.sh'), settings] };
 }
 
-// runUnwire(spec) -> {ok:true} | {ok:false, reason}
-// The toward-disabled counterpart to runInstall. bin.js's
-// toward-disabled dispatch used to call spawnSync directly with a bare
-// {stdio:'inherit'}, getting NEITHER the env-scrub NOR the timeout that
-// runInstall's own spawns already had (a cross-model review caught this
-// drift after ~10). Now routes through the SAME
-// runHardenedSpawn() as every install, so the two paths can never diverge
-// again. Takes a single unwireCommand() spec (the toward-disabled dispatch
-// in bin.js calls this once per item inside its own reverse-dependency-order
-// loop, not a batch like runInstall's plan[]). The caller (bin.js) owns
-// the `spec.unrunnable` check and the --dry-run short-circuit (printing its
-// own "DRY: unwire <id>" line), exactly as before; this function is only
-// ever called on the real, non-dry-run execution path.
 function runUnwire(spec) {
   return runHardenedSpawn(spec);
 }

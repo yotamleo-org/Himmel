@@ -53,11 +53,6 @@ case "$min" in ''|*[!0-9]*) min=30 ;; esac
 # shellcheck source=../../lanes/lib/claude-sessions.sh
 . "$REPO/scripts/lanes/lib/claude-sessions.sh"
 
-# pid=name pairs for every live claude session; names sanitized so they can
-# neither break the pair encoding nor forge an output field.
-#
-# A failed or empty census cannot tell a session-owned wrapper from an orphan:
-# known=0 then reads every unresolved owner as `?`, never `orphan`.
 known=1
 census="$(claude_sessions 2>/dev/null)" || known=0
 [ -n "$census" ] || known=0
@@ -70,7 +65,6 @@ $1 ~ /^#/ || $1 == "" { next }
     printf "%s%s=%s", (n++ ? "," : ""), $1, name
 }')"
 
-# -ww: a COLUMNS in the environment would otherwise cut every argv the wrapper match reads
 ps_out="$(ps -ww -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out="$(ps -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out=""
 if [ -z "$ps_out" ]; then
     [ "$list" -eq 1 ] || printf 'orphans=?\n'
@@ -96,13 +90,6 @@ BEGIN {
     pid = $1; ppid[pid] = $2; age[pid] = mins($3)
     a = $0
     for (i = 0; i < 3; i++) sub(/^[ \t]*[^ \t]+[ \t]+/, "", a)
-    # Anchored on the wrapper shape so a command that merely MENTIONS a
-    # snapshot path (a grep for this very thing) is not counted. The chief
-    # own waiter (the whole eval is one bash .../chief-wait.sh call, with
-    # plain-word args, no shell operators, ending the command) is intentional, not an orphan
-    # a command that merely mentions the name still is. The real
-    # shell-tool shape double-quotes the path and args and ends with
-    # `< /dev/null && pwd -P >| /tmp/claude-<id>-cwd`.
     if (a ~ /^[^ ]*(bash|zsh|sh) -c (source|\.) [^ ]*shell-snapshots\/snapshot-(bash|zsh)-/ && a !~ /&& eval [\047"]bash [\047"]?([^ ]*\/)?chief-wait\.sh[\047"]?( [A-Za-z0-9_.\/=:" +-]*)?[\047"]?( < \/dev\/null)?( && pwd -P >[|] \/tmp\/claude-[A-Za-z0-9]+-cwd)?$/) wrap[++nw] = pid
 }
 END {

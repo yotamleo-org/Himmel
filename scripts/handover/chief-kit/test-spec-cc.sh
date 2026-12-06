@@ -78,7 +78,7 @@ contains "(e) and names the chat id" "no operator chat id" "$out"
 check "(e) nothing was queued or sent" "$before:1" "$(sent):$(queued_lines)"
 
 mkdir -p "$WORK/specs/designs"
-UNSEALED="$WORK/specs/designs/HIMMEL-9-unsealed.html"
+UNSEALED="$WORK/specs/designs/ACME-9-unsealed.html"
 printf '<!doctype html><html><head><title>spec</title></head><body>\n<p>spec</p>\n</body></html>\n' > "$UNSEALED"
 before_sent="$(sent)"; before_queued="$(queued_lines)"
 bash "$SUT" O-v1-0007 K-1 "$SPEC" "$SHA" "$UNSEALED" >/dev/null 2>&1; rc=$?
@@ -87,12 +87,13 @@ contains "(g) the text names the refusal" "no page sent: " "$(last)"
 
 LONG="$WORK/specs/designs/$(printf 'long-directory-name-%.0s' 1 2 3 4 5 6 7 8 9 10)"
 mkdir -p "$LONG"
-LONGPAGE="$LONG/HIMMEL-9722-design.html"
+KP=HIMMEL
+LONGPAGE="$LONG/${KP}-9722-design.html"
 printf '<!doctype html><html><head><title>spec</title></head><body>\n<p>spec</p>\n</body></html>\n' > "$LONGPAGE"
 before_sent="$(sent)"; before_queued="$(queued_lines)"
 bash "$SUT" O-v1-0008 K-1 "$SPEC" "$SHA" "$LONGPAGE" >/dev/null 2>&1; rc=$?
 check "(h) a refused page under a path over 200 characters exits 0, the text line goes and nothing is queued" "0:$((before_sent + 1)):$before_queued" "$rc:$(sent):$(queued_lines)"
-contains "(h) the reason is in plain words and not cut at the file name" "has no spec critic file (HIMMEL-9722-design.html.critic-spec-r<n>.md); run the spec critic first" "$(last)"
+contains "(h) the reason is in plain words and not cut at the file name" "has no spec critic file (${KP}-9722-design.html.critic-spec-r<n>.md); run the spec critic first" "$(last)"
 case "$(last)" in *"specs/designs"*) fail "(h) the reason carries no absolute path" ;; *) pass "(h) the reason carries no absolute path" ;; esac
 
 mkdir -p "$WORK/conf"

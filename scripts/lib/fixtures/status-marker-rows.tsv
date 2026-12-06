@@ -1,4 +1,4 @@
-# HIMMEL-6635 (HIMMEL-5689 slice R1): results-bullet marker parse, read by ALL
+# Slice R1: results-bullet marker parse, read by ALL
 # THREE twins so they cannot drift apart: scripts/lib/test-status-marker.sh
 # (status-marker.sh), scripts/lib/status-marker.test.mjs (status-marker.mjs) and
 # scripts/lib/test-status_marker.py (status_marker.py).
@@ -12,8 +12,8 @@
 #   want  the canonical marker the parse prints, or - when the line carries none
 #
 # The vocabulary and the line shape follow scripts/lib/worker-tail-status.sh. The
-# one addition is PARKED-USAGE, the new spelling of PARKED-BANK (HIMMEL-5689
-# slice V1): both are accepted and both parse to PARKED-USAGE.
+# one addition is PARKED-USAGE, the new spelling of PARKED-BANK
+# (slice V1): both are accepted and both parse to PARKED-USAGE.
 - 23:47 PARKED-BANK — committed, waiting for RESUME	PARKED-USAGE
 - 23:47 PARKED-USAGE — committed, waiting for RESUME	PARKED-USAGE
 - PARKED-BANK	PARKED-USAGE

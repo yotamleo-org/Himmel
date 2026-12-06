@@ -108,6 +108,10 @@ if [ "$rc" = 1 ] && [[ "$out" == *"with space.md"* ]]; then ok "12 a doc filenam
 rm docs/a.md
 out=$(bash "$lint" 2>&1); rc=$?
 [ "$rc" = 2 ] && ok "13 a tracked doc missing from disk refuses to report clean" || bad "13 missing doc (rc=$rc: $out)"
+git commit -qm tracked-docs || exit 2
+echo more >> README.txt && git add README.txt || exit 2
+out=$(bash "$lint" --staged 2>&1); rc=$?
+[ "$rc" = 0 ] && ok "an unrelated staged edit avoids opening the missing doc" || bad "unrelated staged edit (rc=$rc: $out)"
 
 cd "$repo_root" || exit 1
 out=$(bash "$lint" --baseline scripts/lint/flag-parity-baseline.tsv 2>&1); rc=$?

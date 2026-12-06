@@ -3,7 +3,7 @@ import { utcDay } from "./ids";
 export const PAIR_OFFER_TTL_MS = 30 * 60_000;
 export const MAX_OFFERS_PER_DAY = 5;
 
-export type CardOffer = { kind: "card-offer"; peer: string; offer: string; station: string; key: string; chat_id: number; message_id: number; ts: number; exp: number };
+export type CardOffer = { kind: "card-offer"; peer: string; offer: string; station: string; key: string; pqKey: string; chat_id: number; message_id: number; ts: number; exp: number };
 export type OfferState = "APPROVED" | "REJECTED" | "EXPIRED" | "REFUSED";
 export type OfferResult = { kind: "offer-result"; offer: string; state: OfferState; rule?: string; by?: string; ts: number };
 export type PairRec = CardOffer | OfferResult;

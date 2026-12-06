@@ -390,7 +390,6 @@ if [ -n "$why_ticket" ]; then
     nd_pred_tmp=$(tmpdir) || nd_temp_failure
 fi
 export ND_PRED_TMP="$nd_pred_tmp"
-# an outer kill reaches the run's own process group through timeout, which relays the signal
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
 [ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only
@@ -433,7 +432,6 @@ if why_key:
 top = int(os.environ['ND_TOP']); mirror = os.environ['ND_MIRROR']
 repo = os.environ['ND_REPO']
 sys.path.insert(0, os.path.join(repo, 'scripts', 'lib'))
-from env_alias import legacy_names_on
 from fleet_runtime import owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
 worker_state = WorkerStates()  # one run: each doc's worker state is asked once, and each directory's manifests are read once for all of them
 
@@ -483,14 +481,11 @@ def ghrun(argv, **kw):
 
 
 def manifest_workers(m):
-    """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
-    A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
+    """The manifest's `workers` array. A manifest with no `workers` array is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
-    return w or []
+    if not isinstance(w, list):
+        raise ValueError('fleet manifest has no workers array')
+    return w
 
 excl = set(filter(None, os.environ.get('NEXT_DISPATCH_EXCLUDE_LABELS',
     'operator-decision,operator,operator-present,operator-gated,blocked,decision,windows-parked,design-deferred,placeholder,held').split(',')))
@@ -1714,7 +1709,7 @@ resume_only = os.environ.get('ND_RESUME_ONLY') == '1'
 def sibling_shape_refused(parsed):
     if not isinstance(parsed, dict):
         return True
-    return any(k in parsed and not isinstance(parsed[k], list) for k in ('workers', 'legs'))
+    return not isinstance(parsed.get('workers'), list)
 
 def own_rows_refused(rows):
     return not isinstance(rows, list) or any(not isinstance(r, dict) or ('doc' in r and not isinstance(r['doc'], str)) or isinstance(r.get('label'), (list, dict)) for r in rows)
@@ -2153,6 +2148,55 @@ def apply_owed_scope(issues, actions, worker_keys, pr_keys):
         i.update(files=files, reads=reads, src='owed next step ' + ','.join(s['id'] for s in steps),
                  no_scope=bool(code) and not files, nowrite=not code, owed_next=steps)
 
+PROOF_VERDICT_RE = re.compile(r'^PROOF VERDICT (KEEP|CLOSE|unknown)\b', re.I)
+proof_hide_secs = int(re.fullmatch(r'\d+', os.environ.get('NEXT_DISPATCH_PROOF_HIDE_SECS') or '') and os.environ['NEXT_DISPATCH_PROOF_HIDE_SECS'] or 86400)
+
+def stamp_epoch(stamp):
+    m = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?', stamp.strip())
+    if not m:
+        return None
+    zone = (m.group(2) or 'Z').replace('Z', '+00:00')
+    zone = zone if ':' in zone else zone[:3] + ':' + zone[3:]
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + zone).timestamp()
+    except ValueError:
+        return None
+
+def newest_cite_epoch(key):
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
+                       capture_output=True, text=True, timeout=60, check=True)
+    times = [int(t) for t in r.stdout.split()]
+    return max(times) if times else 0
+
+def proof_verdict_hold(i):
+    blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
+    for n in range(len(blocks) - 1, -1, -1):
+        heading, _, text = blocks[n].partition('\n')
+        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), '')
+        m = PROOF_VERDICT_RE.match(first)
+        if not m:
+            continue
+        verdict = m.group(1).upper() if m.group(1).upper() != 'UNKNOWN' else 'unknown'
+        at = stamp_epoch(heading.partition(' — ')[2])
+        if verdict == 'CLOSE' or n != len(blocks) - 1 or at is None or now_s - at >= proof_hide_secs:
+            return None
+        try:
+            if newest_cite_epoch(i['key']) > at:
+                return None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return verdict, at
+    return None
+
+def apply_proof_verdict_hold(issues, worker_keys, pr_keys):
+    for key, i in issues.items():
+        if not i.get('proof_only') or i.get('owed_wait') or i.get('owed_next') or key in worker_keys or key in pr_keys:
+            continue
+        hold = proof_verdict_hold(i)
+        if hold:
+            due = datetime.datetime.fromtimestamp(hold[1] + proof_hide_secs, datetime.timezone.utc).strftime('%Y-%m-%d')
+            i['owed_wait'] = {'id': 'proof-verdict-' + hold[0], 'actor': 'chief', 'due': due}
+
 def read_owed_actions():
     bucket = os.path.dirname(os.environ.get('ND_DOC') or os.environ.get('ND_WORKERS_FROM') or '')
     if not bucket or not os.path.lexists(os.path.join(bucket, 'owed.jsonl')):
@@ -2331,6 +2375,7 @@ if why_key:
         apply_owed_scope({why_key: issue}, read_owed_actions(), set(), set())
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         unknown('owed next-step state unreadable: ' + str(e))
+    apply_proof_verdict_hold({why_key: issue}, set(), set())
     core_spec_pass([issue])
     lines, rc = why_ticket(issues[why_key])
     print('\n'.join(lines))
@@ -2484,6 +2529,7 @@ if owed_bucket and os.path.lexists(os.path.join(owed_bucket, 'owed.jsonl')):
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print('# next-dispatchable: owed next-step state unreadable: ' + str(exc), file=sys.stderr)
         sys.exit(3)
+apply_proof_verdict_hold(issues, worker_keys, pr_keys)
 
 for label, doc, lines, wkeys, mine, parse_ok, parse_err in live_workers:
     if not parse_ok:

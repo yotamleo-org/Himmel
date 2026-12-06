@@ -240,27 +240,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     unread because the next wake will not repeat it. A FAIL waits for your next wake
     exit, at most until the arm-end flush (110 minutes into the arm).
 
-    **`WAKE cadence <workflow> run=<id> <RED|SKIP|MISSED> <run url> cause: <why>`**: the
-    tick reads the last *scheduled* run of every workflow with a `schedule:` trigger (about every 30 min,
-    cached; `CI_CADENCE_INTERVAL_SEC`) and prints them as `cadence=<name>:<state>:<age>:<run id>[:flag],...`.
-    The waiter wakes once per run id that is RED (failure or timed_out), SKIP (concluded skipped) or
-    MISSED (no scheduled run inside 1.5 periods), with the run link and the first failing job and step.
-    The first sample is a baseline, so a run that already finished never wakes you, and a re-armed
+    **`WAKE cadence <workflow> run=<id> <RED|SKIP|MISSED> <run url> cause: <why>`**: the tick's `cadence=<name>:<state>:<age>:<run id>[:flag],...` field flags a scheduled workflow run that is RED, SKIP or MISSED (`chief-wait.sh` header). It wakes once per run id with the run link and the first failing job and step; the first sample is a baseline, so a run that already finished never wakes you, and a re-armed
     waiter replays nothing (`<inbox>.wait.cadence`). `cadence=?` (gh unreadable) wakes nothing. A red
     here is yours to triage: open the link, fix or ticket it, never leave it for the next wake.
 
-    **`WAKE review <date> <reasons>`** (decision 593): the tick prints the daily failure
-    review as `review=<date>:<age>:<failures>:<new>:<new5+>:<filed>[:STALE]` (`none` is left off
-    the line). The waiter wakes once per review day when the router filed a ticket or a new class has 5 or
-    more failures, and once per last-review date when the review is STALE (no
-    review for 26 h). A class with a single failure never wakes you (`<inbox>.wait.review`).
+    **`WAKE review <date> <reasons>`** (decision 593): the tick's `review=<date>:<age>:<failures>:<new>:<new5+>:<filed>[:STALE]` field wakes once per review day when the router filed a ticket or a new class has 5 or more failures, and once per last-review date when STALE (`chief-wait.sh` header). A class with a single failure never wakes you.
 
-    **`WAKE rm-intake INTAKE=<n> since=<h>h capacity=UNDERFILLED:<m>`**: with `--doc` whose
-    `release:` line names a release, the tick's `INTAKE=<n>` (versionless work outside the pool) has stood
-    above 0 for more than 6 h (`CHIEF_WAIT_INTAKE_ARM_HOURS`) while the fleet is UNDERFILLED. The next line
-    names the `rm-run` command: file each INTAKE key, then run the pass; the waiter launches nothing. The
-    clock is `<inbox>.wait.intake` and resets when INTAKE returns to 0. One wake per 6 h
-    (`CHIEF_WAIT_INTAKE_REWAKE_MIN`), none while the release manager lease is held or unreadable.
+    **`WAKE rm-intake INTAKE=<n> since=<h>h capacity=UNDERFILLED:<m>`**: the tick's `INTAKE=<n>` (versionless work outside the pool) stood above 0 for more than 6 h while the fleet is UNDERFILLED (`chief-wait.sh` header). The next line names the `rm-run` command: file each INTAKE key, then run the pass; the waiter launches nothing.
 
     **`WAKE rm-refused <KEY>@<ruling> — fix: <reason>`** and **`WAKE rm-refused-digest <n> new: <KEY>@<ruling>,...`**:
     with `--doc` and the tick's `rm-refused=` field on the line, the waiter reads the tick's
@@ -678,35 +664,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
 
     It repeats until one of these is true.
 
-    **A manifest row that reads no doc wakes you once per path.** A row whose doc does
-    not exist wakes `WAKE worker-doc-missing <label> <path>`; a row naming a `-RESUME`
-    brief with no marker bullet, while the original doc beside it holds a newer one, wakes
-    `WAKE worker-doc-missing <label> <path> writes=<original>`: that worker writes the
-    original, so its markers never reach the tick. `fleet-manifest.sh remove` the row and
-    `add` the doc the worker writes; `chief.sh next` re-points such a row when it carries the manifest.
+    **A manifest row that reads no doc wakes you once per path** (`WAKE worker-doc-missing <label> <path> [writes=<original>]`; the two cases are in the `chief-wait.sh` header). `fleet-manifest.sh remove` the row and `add` the doc the worker writes; `chief.sh next` re-points such a row when it carries the manifest.
 
-    **A ready-mismatch ALERT wakes you.** The tick's `ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>,ALERT`
-    wakes `WAKE ready-mismatch <value>` plus the tick line when ALERT appears and again
-    when the flagged or NO-GO count rises (`<inbox>.wait.readymismatch`; cleared when
-    ALERT leaves). `tick.sh --ready-mismatch --ready-dir <doc dir>` lists the rows.
+    **A ready-mismatch ALERT wakes you** (`WAKE ready-mismatch <value>` plus the tick line, on entering ALERT and when the flagged or NO-GO count rises; `chief-wait.sh` header). `tick.sh --ready-mismatch --ready-dir <doc dir>` lists the rows.
 
-    **A GO'd PR whose worker went silent merges without it**: with `--doc` and `--workers-from`, a READY worker that has had a GO file and no doc write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes (default 45), and no live process unless its last bullet names its resume brief (`RESUME written: <…-RESUME.md>`) with no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED newer than its READY, is merged by `silent-go-merge.sh` through ready-check at the GO head and `merge-on-green.sh --go`; you wake as `WAKE silent-go` with one `SILENT-WORKER-MERGE`, `-MERGE-FAILED` or `-HELD reason=<why>` line; the operator was already paged with it and your doc carries it as a bullet.
+    **A GO'd PR whose worker went silent merges without it**: with `--doc` and `--workers-from`, a READY worker that has had a GO file and no doc write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes (default 45), and no live process unless its last bullet names its resume brief (`RESUME written: <…-RESUME.md>`) with no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED newer than its READY, is merged. An explicitly parked worker has a `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` status, optionally followed by a matching `WRAPPED — PR-OPEN-PARKED pr=<number> head=<sha>` with no intervening or newer status. It is eligible after `CHIEF_WAIT_PARKED_SILENT_MIN` minutes (default 1) only when its matching process has exited and its queue lock is no longer held. Unparked workers retain the 45-minute bound even if they exited. Either is merged by `silent-go-merge.sh` through ready-check at the GO head and `merge-on-green.sh --go`; you wake as `WAKE silent-go` with one `SILENT-WORKER-MERGE`, `-MERGE-FAILED` or `-HELD reason=<why>` line; the operator was already paged with it and your doc carries it as a bullet.
 
-    **A watched outside PR that moved wakes you once.** A worker waiting on an outside event
-    does not keep a window open: it writes `LIVE — HOLD-OUTSIDE pr=<n> owes: <what>` and WRAPs
-    (the tick flags an idle window left on that bullet as `holdout=<label>:<pr>` and prints the
-    command). You record the PR in the fleet manifest and close the window:
-    `bash scripts/handover/chief-kit/fleet-manifest.sh watch <manifest> add <pr> --head <sha> --comments <n> --reviews <n>`
-    (the values the worker last saw, plus `--state open|closed|merged`; `--repo owner/name` for a repository
-    other than the waiter's cwd; a value left off is a silent baseline). With `--workers-from`, the waiter then reads each row every
-    `CHIEF_WAIT_PR_WATCH_SEC` (default 120) over REST only (`gh api` on the pull request and its
-    reviews: no GraphQL, no model turn) and wakes `WAKE pr-watch <pr> [repo=<owner/name>] head <old7>→<new7> comments
-    <o>→<n> reviews <o>→<n> state <o>→<n>` (only what moved) when the head, the comment count (issue
-    and review comments), the review count or the state (open, closed, merged: a merge or a close
-    moves none of the others) differs from the row. A row is keyed by PR number and `--repo`, so the
-    same number in two repositories is two rows. It writes the new values back first, so the
-    same change never wakes twice; no change is silent, a failed read is silent and retried next
-    interval. The rows live in the manifest, so a successor's waiter on the inherited manifest
+    **A watched outside PR that moved wakes you once.** A worker waiting on an outside event does not keep a window open: it writes `LIVE — HOLD-OUTSIDE pr=<n> owes: <what>` and WRAPs (the tick flags an idle window left on that bullet as `holdout=<label>:<pr>` and prints the command). You record the PR in the fleet manifest and close the window: `bash scripts/handover/chief-kit/fleet-manifest.sh watch <manifest> add <pr> --head <sha> --comments <n> --reviews <n>` (the values the worker last saw, plus `--state open|closed|merged`; `--repo owner/name` for a repository other than the waiter's cwd; a value left off is a silent baseline; a row is keyed by PR number and `--repo`). With `--workers-from` the waiter polls each row over REST every `CHIEF_WAIT_PR_WATCH_SEC` (default 120) and wakes `WAKE pr-watch <pr> [repo=<owner/name>] <detail>` for what moved (`chief-wait.sh` header). The rows live in the manifest, so a successor's waiter on the inherited manifest
     watches them with no re-arm. Read the PR, relaunch the worker from its resume brief or act, and
     `fleet-manifest.sh watch <manifest> remove <pr> [--repo owner/name]` when the event is over (the
     `--repo` the wake line names as `repo=`; a row watched without one is removed without one).
@@ -738,10 +702,7 @@ recorded included. An ask on settings or `.github/`
     `TICK_HOLD_MIN` minutes, default 20): read its newest bullet and answer it. It
     does not repeat while the hold stands.
 
-    **Each T3 relay event wakes you once, except `BOUND` and `UNBOUND` with the digest on, which only join the housekeeping digest.** With `--workers-from`, the waiter runs
-    `relay-bind.sh scan` once per `CHIEF_WAIT_T3_RELAY_SEC` (default 120) and prints
-    `WAKE t3-relay <kind> <id|list|stem|label>` plus the tick line (with the digest off, `BOUND` and `UNBOUND` print `WAKE t3-relay <kind> <id> <label>`). `<id>` is a threadId, `list`
-    is literal, `stem` is the old owner's chief doc stem, `label` is an ask row's label (kinds `ask-ready` and `ask-resolve`). The kind decides your action:
+    **Each T3 relay event wakes you once, except `BOUND` and `UNBOUND` with the digest on, which only join the housekeeping digest.** With `--workers-from` the waiter runs `relay-bind.sh scan` and prints `WAKE t3-relay <kind> <id|list|stem|label>` plus the tick line (scan cadence and seams in the `chief-wait.sh` header). `<id>` is a threadId, `list` is literal, `stem` is the old owner's chief doc stem, `label` is an ask row's label (kinds `ask-ready` and `ask-resolve`). The kind decides your action:
     - `ask-thread-pr <id>`: an ask thread now has a linked PR. Read the thread's `T3ASK-` doc and the PR, and answer through `t3-send.sh <id> <msg-file>`.
     - `bind-gave-up <id>`: the send of the doc path to the thread failed three times, so the row's notice is `failed`. Send the doc path by hand with `t3-send.sh <id> <msg-file>`.
     - `bind-refused <id>`: the binder refused the thread, with reason `gitleaks` (a scan hit) or `exists` (its `T3ASK-` doc is already there), and unbound it. Tell the operator which; never copy the thread text.
@@ -754,12 +715,7 @@ recorded included. An ask on settings or `.github/`
     `WAKE t3-relay UNBOUND <id> <label>`). A scan that finds another live chief owning binding (rc 5) is silent.
     Design: `running-a-chief.md`, "Chief threads in T3 Code".
 
-    **An idle T3 thread that names a ticket and sits outside your manifests wakes you once per run.** With `--doc`, the last step of each sampled pass runs
-    `scripts/t3/waiting-threads.sh --doc <your doc>` and prints `WAKE t3-waiting <TICKET> <threadId> run=<latestRunId> since=<updatedAt>` plus the tick line, never in handover mode and never with a title.
-    It names a T3 work thread whose last run has ended and whose title names a not-Done ticket of this project, when no fleet manifest watches it (no `t3_thread` binding, no tombstone, no `lane: t3` row of your own on that ticket)
-    and nobody retired that run. A run must be idle 15 minutes first (`CHIEF_WAIT_T3_WAITING_MIN_IDLE`, 900 s, counted from the earlier of its `updatedAt` and this inbox's first sighting of it).
-    It wakes once per (thread, run) per inbox, so a successor's own inbox wakes on every thread still waiting. It runs only where the bucket directory's name equals the checkout's project name (case-insensitive):
-    a bucket named differently from the checkout gets no wake, only the digest line `t3-waiting off bucket=<b> project=<p>`, once per inbox. Your action:
+    **An idle T3 thread that names a ticket and sits outside your manifests wakes you once per run.** With `--doc`, the last step of each sampled pass runs `scripts/t3/waiting-threads.sh --doc <your doc>` and prints `WAKE t3-waiting <TICKET> <threadId> run=<latestRunId> since=<updatedAt>` plus the tick line, never in handover mode and never with a title. The run must be idle `CHIEF_WAIT_T3_WAITING_MIN_IDLE` seconds (default 900) and it wakes once per (thread, run) per inbox, so a successor's own inbox wakes on every thread still waiting; the `chief-wait.sh` header has the conditions and the `t3-waiting off bucket=<b> project=<p>` digest line, given when the bucket name differs from the project. Your action:
     1. List the threads naming the ticket: `bash <repo>/scripts/t3/waiting-threads.sh --doc <your doc> --siblings <TICKET>`.
     2. Read the last ten messages of the woken thread and of each sibling: `t3 thread show <id> --messages 10`.
     3. Read the predecessor chief doc's bullets that name the ticket.
@@ -769,6 +725,10 @@ recorded included. An ask on settings or `.github/`
 
     `WAKE t3-waiting unread rc=<n>` means the helper failed on three passes in a row (a list, a manifest or the retired file could not be read, or it timed out): run the helper by hand to see which. It wakes once per streak.
     The digest line `t3-waiting off bucket=<b> project=<p>` is look-only: the bucket and the checkout names differ, so no thread wakes you.
+
+    **A T3 failure wave wakes you once** (`WAKE t3-failed` for one failure, `WAKE t3-failed-batch` for two or more; the wave timing, repeat suppression and the `CHIEF_WAIT_T3_FAIL` helper seam are in the `chief-wait.sh` header).
+    One failure prints `WAKE t3-failed <TICKET> <threadId> run=<runId> class=<c> code=<c> [reset=<ts>]`. Two or more print one `WAKE t3-failed-batch count=<N> classes=<csv> threads=<TICKET@threadId,...>`. Both carry ids and enum values only, never a reply or error body.
+    A (thread, run) pair wakes at most once per inbox. A new run on the same thread with the same class and code inside `CHIEF_WAIT_T3_REPEAT_SUPPRESS_SEC` (3600, `0` off) wakes nothing and is reported as `repeats_suppressed=<k>` on the next wake. A `runtime_request` and a `usage_limit` whose reset is `-` are never suppressed. `HIMMEL_T3_FAIL_WAVE_OFF=1` wakes each failure alone at once with no repeat suppression. Your action: read each named thread (`t3 thread show <id> --messages 10`) and decide whether to resume it, wait for the reset, or report the outage.
 
     `WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>` names an unsettled fleet thread over its context limit. Check the named thread before sending more work. The reminder repeats after 900 seconds by default. A provider-thread change starts a fresh reminder interval. If the read times out or fails, `WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>` reports the failed read. The handover-root `.context-defaults-off` switch disables these wakes.
 
@@ -857,6 +817,7 @@ recorded included. An ask on settings or `.github/`
 - `judge-stale`: a standing READY at the PR's head with no GO file, while a judge-pending marker for that PR and head (written by `gen-judge-brief.py --dispatch-json`) has had no verdict for 60 min or more; `auto-go.sh` refuses that head until the verdict lands. Its `next:` re-dispatches the marker's spec, or the chief gives the GO by hand. A younger open marker lists `judge-running` instead, which never wakes.
 - `dispatch-owed`: an operator-directed To Do ticket the dispatcher lists `LOCAL`, `CLOUD`, `DESIGN` or `SERIES`.
 - `owed-stale`: an `owed.jsonl` row open for `OWED_STALE_SECS` (default 14400) or more.
+- `proof-wake <KEY> <ids>`: woken proof rows whose wake fired (staged rows left out). Printed only: after a sweep that prints one, and every 30 minutes, the waiter starts `proof-launch.sh` detached (`setsid nohup`, at most one start in 5 minutes after a line), which arms the proof worker; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off, and `CHIEF_WAIT_PROOF_LAUNCH_CMD` names another launcher (empty: off).
 - `silent-owed`: a `SILENT-ACT <worker> live-silent` bullet in the chief doc with no `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it. The row quotes the worker's last words and the bullet that clears it; `chief.sh next` refuses while one is listed.
 - `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` keeps warning while no open ticket names the guard and rule.
 
@@ -864,4 +825,4 @@ An input the sweep cannot read prints `DUTY? <source> unread` and the kinds that
 
 Two acts are done by the sweep itself, each reserved in a file before it happens so a kill never repeats one. (1) A cancelled first-attempt `CI` run that masks a green run at the same head gets one `gh run rerun <id> --failed` and prints `DUTY-RAN ci-masked <pr>@<head7> rerun <id> rc=<rc>`; never for a failure, an attempt 2 or more (listed `cancelled x<n>`), a run already tried, within 60 min of a `cancel-runs.sh` stamp, more than 2 per sweep or 10 per hour. `CHIEF_DUTY_AUTORUN=0` turns it off, and the waiter's own sweep runs that way unless `CHIEF_WAIT_DUTY_AUTORUN=1`, so it sends no rerun by default: the item reads `held: autorun off` and the chief runs its `gh run rerun` command. (2) For an owed judge it writes `<state>/chief-duty-judge/<pr>-<head7>.json` once, a spec `gen-judge-brief.py` accepts in its dispatch mode; the chief runs the generator on it, which marks the judge pending, and launches the judge. The sweep never writes a GO, a verdict, a message or a Jira row.
 
-A waiter armed with `--doc` and `--workers-from` runs the sweep after each successful sample, bounded by `CHIEF_WAIT_DUTY_TIMEOUT` (default 60 s); a sweep that hangs or fails never fails the sample, and each wake then says `chief-duty sweep failing rc=<rc> since <time>`. A wake ends with the last list as a `chief-duty <n> as of <time>` block when the list holds a `DUTY` or `DUTY-RAN` line or a source unread for 15 minutes, with the `owed-stale` lines folded into one count line (the tick already wakes on stale owed rows), and `chief-duty off: <reason>` when one of those two arguments is missing. The block prints only the rows that are new or changed since the last wake that showed them (an age such as `2d` is no change) and one `chief-duty: <n> duty rows unchanged, see <file>` line for the rest. An underfilled or pool-unresolved wake prints its candidate list on first sight and on a change only, else one pointer line. The two lists share a per-wake cap of `CHIEF_WAIT_WAKE_CAP` bytes (default 6144, at most half for the candidate list); rows past it become one pointer line to the full file. The `TICK` line a wake prints is held to two thirds of that cap (4096 bytes by default) the same way: a closed worker (`workers=` reads `WRAPPED`, no live session) that an earlier wake already showed leaves `workers=`, `tails=` and `acts=` (an emptied `workers=` or `tails=` reads `none`, an emptied `acts=` is dropped); a line still over the cap loses every closed worker no wake has shown yet, and then its largest fields, and ends with one `tick: over the <cap>-byte TICK cap, left out ...; full line in <inbox>.wait.tick` pointer line, the file holding the whole line. A live worker is never left out as closed; only that size cut can remove a whole field, and the pointer line then names it. A wake that does not print the TICK line shows no closed worker, so the next one still does. A TICK line queued for the look-only digest is capped the same way, on one line, and it names what was left out but carries no file pointer, so no queued entry can point at a line a later entry replaced. The waiter's own wake rules read the whole line, never the printed one. `WAKE chief-duty <n> new=<kind>:<id>` fires when no other rule woke and an item you have not seen stayed listed on two samples and is past its kind's age (`go-owed` 30 min, `answer-owed` 20 min, others at once; `guard-refusal`, printed once, on its first sample). `dispatch-owed`, `judge-running`, `owed-stale`, an unread source, a `ci-masked` rerun already sent and one held for a drain never wake; an item that only leaves never wakes. The rules are in the `chief-wait.sh` header and the `chief-duty` row of `wake-rules.tsv`.
+A waiter armed with `--doc` and `--workers-from` runs the sweep after each successful sample, bounded by `CHIEF_WAIT_DUTY_TIMEOUT` (default 60 s); a sweep that hangs or fails never fails the sample, and each wake then says `chief-duty sweep failing rc=<rc> since <time>`. A wake ends with the last list as a `chief-duty <n> as of <time>` block when the list holds a `DUTY` or `DUTY-RAN` line or a source unread for 15 minutes, with the `owed-stale` lines folded into one count line (the tick already wakes on stale owed rows), and `chief-duty off: <reason>` when one of those two arguments is missing. The block prints only the rows that are new or changed since the last wake that showed them (an age such as `2d` is no change) and one `chief-duty: <n> duty rows unchanged, see <file>` line for the rest. An underfilled or pool-unresolved wake prints its candidate list on first sight and on a change only, else one pointer line. The two lists share a per-wake cap of `CHIEF_WAIT_WAKE_CAP` bytes (default 6144, at most half for the candidate list); rows past it become one pointer line to the full file. The `TICK` line a wake prints is held to two thirds of that cap (4096 bytes by default) the same way: a closed worker (`workers=` reads `WRAPPED`, no live session) that an earlier wake already showed leaves `workers=`, `tails=` and `acts=` (an emptied `workers=` or `tails=` reads `none`, an emptied `acts=` is dropped); a line still over the cap loses every closed worker no wake has shown yet, and then its largest fields, and ends with one `tick: over the <cap>-byte TICK cap, left out ...; full line in <inbox>.wait.tick` pointer line, the file holding the whole line. A live worker is never left out as closed; only that size cut can remove a whole field, and the pointer line then names it. A wake that does not print the TICK line shows no closed worker, so the next one still does. A TICK line queued for the look-only digest is capped the same way, on one line, and it names what was left out but carries no file pointer, so no queued entry can point at a line a later entry replaced. The waiter's own wake rules read the whole line, never the printed one. `WAKE chief-duty <n> new=<kind>:<id>` fires when no other rule woke and an item you have not seen stayed listed on two samples and is past its kind's age (`go-owed` 30 min, `answer-owed` 20 min, others at once; `guard-refusal`, printed once, on its first sample). `dispatch-owed`, `judge-running`, `owed-stale`, `proof-wake`, an unread source, a `ci-masked` rerun already sent and one held for a drain never wake; an item that only leaves never wakes. The rules are in the `chief-wait.sh` header and the `chief-duty` row of `wake-rules.tsv`.

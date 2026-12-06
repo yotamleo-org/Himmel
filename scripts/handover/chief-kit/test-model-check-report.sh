@@ -37,8 +37,6 @@ out="$(run /usr/bin/true)"; rc=$?
 check 'a wrong jar sha is refused (exit 2)' "$rc" 2
 contains 'a wrong jar names the sha256 failure' "$out" 'sha256'
 check 'neither prerequisite failure executes the statechart runner' "$(test -e "$WORK/called" && printf yes || printf no)" no
-# Exercise the exact embedded production formatter, without optional external runtimes.
-# A greedy multiline rule match must not move a later bug heading into the opening sentence.
 python3 -I - "$SUT" "$WORK" <<'PY'
 import pathlib, subprocess, sys
 sut, work = map(pathlib.Path, sys.argv[1:])
@@ -79,8 +77,6 @@ raise SystemExit(bool(fails))
 PY
 rc=$?
 [ "$rc" -eq 0 ] || fails=$((fails + 1))
-# Isolate optional runtimes/network, while exercising the real wrapper and a real fixture git repo.
-# Counterfactual copies change one guard each; no tracked file or external compiler is modified/run.
 python3 -I - "$SUT" "$WORK" <<'PY'
 import hashlib, json, os, pathlib, re, shlex, shutil, subprocess, sys
 sut, work = map(pathlib.Path, sys.argv[1:])
@@ -293,7 +289,6 @@ raise SystemExit(bool(fails))
 PY
 rc=$?
 [ "$rc" -eq 0 ] || fails=$((fails + 1))
-# The vendored compiler tree in this checkout must hash to the pin the wrapper and the doc both name.
 python3 -I - "$SUT" "$HERE/../../../docs/internals/model-check.md" "$HERE/../../../marketplace/plugins/pstack/skills/statechart/scripts" <<'PY'
 import hashlib, pathlib, re, sys
 sut, doc, root = map(pathlib.Path, sys.argv[1:])

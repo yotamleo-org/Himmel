@@ -34,7 +34,6 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 usage() { echo "bulk-call: $*" >&2; exit 2; }
 seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 
-# Read, Glob and Grep are the whole grant: no Agent/Task tool, so the child cannot spawn, and no write or shell
 BULK_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="0.05"
 CLASS_MAX=8192
@@ -42,7 +41,6 @@ PATHS_MAX=40
 . "$REPO/scripts/lib/himmel-tmp.sh" || { echo "bulk-call: cannot load himmel-tmp.sh" >&2; exit 2; }
 ROOT="$(himmel_judge_scratch_root)" || { echo "bulk-call: no disk temp root: scripts/lib/himmel-tmp.sh refused it (RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run again" >&2; exit 2; }
 
-# a pid and every descendant of it, deepest first, so a cancel reaches claude and anything it left running
 # shellcheck disable=SC2329 # called from kill_tree
 tree_pids() {
   local kid
@@ -50,14 +48,11 @@ tree_pids() {
   echo "$1"
 }
 
-# TERM the whole tree, wait (bounded) for the call to stop and settle its reservation, then KILL whatever
-# ignored it. A fixed short grace let the KILL land on claude-api.sh mid-settle on a loaded box.
 # shellcheck disable=SC2329 # invoked from the TERM trap string below
 kill_tree() {
   local pids p i=0 live=1
   pids="$(tree_pids "$1")"
   for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-  # the call's own pid is this shell's child and stays a zombie until the wait below, so it is not polled
   while [ "$live" -eq 1 ] && [ "$i" -lt 100 ]; do
     live=0
     for p in $pids; do [ "$p" = "$1" ] || ! kill -0 "$p" 2>/dev/null || live=1; done
@@ -66,21 +61,17 @@ kill_tree() {
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
 
-# cancel is trusted dispatch too: a worker cannot stop a call its chief launched
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
   { echo "bulk-call: refusing - a chief worker or relay does not launch or cancel API calls on its own authority; ask your chief" >&2; exit 4; }
 
 if [ "${1:-}" = "--cancel" ]; then
   [ "$#" -eq 2 ] || usage "--cancel needs exactly one task id"
   seg_ok "$2" || usage "task id must be a path segment"
-  # the running bridge holds this lock for its whole life, so a free lock means no run and the pid file is stale
-  # (a reused pid is never signalled)
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
   if flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   P="$(cat "$ROOT/bulk-$2/pid" 2>/dev/null)"
   case "$P" in ''|*[!0-9]*) echo "bulk-call: task $2 has no pid yet" >&2; exit 3 ;; esac
-  # the pid file can lag a restart: only the process that really holds the lock (fd 9) is signalled
   [ "$(readlink "/proc/$P/fd/9" 2>/dev/null)" = "$ROOT/bulk-$2.lock" ] || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
   kill -TERM "$P" || { echo "bulk-call: cannot signal task $2" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
@@ -136,10 +127,8 @@ while IFS= read -r p || [ -n "$p" ]; do
 done < "$PFILE"
 [ "$NPATHS" -gt 0 ] && [ "$NPATHS" -le "$PATHS_MAX" ] || usage "--paths-file must list 1 to $PATHS_MAX files"
 
-# one task id = one owned work dir; a live run on the same id is refused, a finished one is started clean
 WORK="$ROOT/bulk-$TASK"
 (umask 077; mkdir -p "$ROOT") 2>/dev/null
-# checked before the chmod, which would follow a planted symlink and change its target
 [ -d "$ROOT" ] && [ ! -L "$ROOT" ] && [ -O "$ROOT" ] || usage "$ROOT must be a real directory owned by this user"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
 exec 9>"$ROOT/bulk-$TASK.lock" || usage "cannot open the task lock"
@@ -153,8 +142,6 @@ ART="$WORK/bulk-$TASK.json"
 JOB="bulk-$TASK-$(date +%s)-$$"
 case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(date +%s)-$$" ;; esac
 
-# The fixed instruction goes first and is the same for every bulk call, so the prefix caches; the class text and
-# the paths come last.
 if [ "$PROVIDER" = anthropic ]; then
   TOOLS_LINE="You have Read, Glob and Grep only. Never run or change anything."
   READ_LINE="Read each listed file. Report a site only when you can point at the line; do not guess and do not read files that are not listed."
@@ -191,8 +178,6 @@ if [ "$KIND" = batch ]; then
   done < "$PFILE"
 fi
 
-# claude-api.sh holds the reservation and settles or keeps it unknown; this bridge never touches the ledger, so a
-# killed call keeps its full reservation. cwd is an empty scratch dir (the sandbox leaves stubs in a call's cwd).
 CANCELLED=0 CALL=""
 trap 'CANCELLED=1; kill_tree "$CALL"' TERM INT
 RC=0
@@ -219,10 +204,8 @@ esac
   fi
 ) &
 CALL=$!
-# published only once the TERM trap is installed, so a cancel can never hit a bridge that has no handler yet
 echo "$$" > "$WORK/pid"
 wait "$CALL" || RC=$?
-# a trapped signal ends the first wait early; reap the killed call before reading its files
 [ "$CANCELLED" -eq 0 ] || wait "$CALL" 2>/dev/null
 
 if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
@@ -269,11 +252,8 @@ elif [ "$RC" -ne 0 ]; then
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
-# A non-zero exit can still leave a JSON result (claude stopped on its own budget): its cost goes into the
-# artifact, but the status stays ERROR and no site is kept.
 if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; }; then
   if node "$REPO/scripts/api-lane/bulk-result.mjs" parse "$RAW" "$PFILE" "$SITES" >"$PARSED" 2>/dev/null; then
-    # the parser's own fields, read back with node so no value is ever evaluated by the shell
     pf() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];process.stdout.write(v==null?"":String(v))' "$PARSED" "$1"; }
     PSTATUS="$(pf status)"; COST="$(pf cost_usd)"
     if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(pf reason)"
@@ -289,7 +269,6 @@ node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "
   "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" ||
   usage "cannot write the artifact"
 rm -f "$WORK/pid"
-# the writer can downgrade OK to ERROR; the exit code follows the artifact, not the pre-write status
 STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null)" || STATUS=ERROR
 printf '%s\n' "$ART"
 [ "$STATUS" = OK ] || exit 3

@@ -15,7 +15,7 @@ unset HIMMEL_VM_MODE_CONFIG
 
 cfg() { printf '%s\n' "$1" > "$T/home/.himmel/config.json"; }
 run() { HOME="$T/home" bash "$LIB" "$@" 2>&1; }
-check() { # <name> <expected output> <expected rc> <args...>
+check() {
     local name="$1" want="$2" want_rc="$3" out rc
     shift 3
     out="$(run "$@")"; rc=$?
@@ -23,7 +23,7 @@ check() { # <name> <expected output> <expected rc> <args...>
     else fail "$name: got rc=$rc '$out', want rc=$want_rc '$want'"; fi
 }
 
-check_mode_err() { # <name>: mode prints none on stdout and exits 2 on a resolver error
+check_mode_err() {
     local out rc
     out="$(HOME="$T/home" bash "$LIB" mode 2>/dev/null)"; rc=$?
     if [ "$out" = none ] && [ "$rc" = 2 ]; then pass "$1"; else fail "$1: got rc=$rc '$out', want rc=2 'none'"; fi
@@ -137,7 +137,7 @@ done
 cfg '{"vm":{"mode":"remote","remote":{"ssh":"ops@h","identity":null}}}'
 check "identity null -> the default" "$(printf 'ops@h\t22\t%s' "$T/home/.ssh/id_ed25519")" 0 target
 
-echo "== HIMMEL-4636: one vm.remote character rule, no trimming (the JS validator uses the same class)"
+echo "== one vm.remote character rule, no trimming (the JS validator uses the same class)"
 bs=$'\\'
 tilde='~'
 jcfg_ssh() { cfg "$(printf '{"vm":{"mode":"remote","remote":{"ssh":"%s"}}}' "$1")"; }
@@ -155,15 +155,15 @@ done
 jcfg_ssh " ops@h"
 check "leading space ssh -> fix-config, not stripped" "$bad_route" 2 route
 
-echo "== HIMMEL-4636: a quote in an identity is one error for ssh and rsync -e"
+echo "== a quote in an identity is one error for ssh and rsync -e"
 for ident in "${bs}\"/keys/k${bs}\"" "'/keys/k'" "/keys/k'" "$tilde/${bs}\".ssh${bs}\"/k"; do
     jcfg_ident "$ident"
     check "quoted identity $ident -> fix-config" "$bad_route" 2 route
 done
 
-echo "== HIMMEL-4636: HOME is validated before the default identity or ~ expands from it"
+echo "== HOME is validated before the default identity or ~ expands from it"
 printf '{"vm":{"mode":"local"}}\n' > "$T/none.json"
-home_route() { # <name> <HOME value>: a bad HOME is a resolver error (rc 2) whatever the config says
+home_route() {
     local name="$1" out rc
     out="$(env HOME="$2" HIMMEL_VM_MODE_CONFIG="$T/none.json" bash "$LIB" route 2>&1)"; rc=$?
     case "$out" in "fix-config: HOME is not an absolute, existing directory"*) ok=1 ;; *) ok=0 ;; esac

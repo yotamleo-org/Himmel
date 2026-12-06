@@ -14,9 +14,9 @@ W_CC = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_CREATE", "1.25"))
 W_IN = float(os.environ.get("WORKER_SESSION_BURN_W_INPUT", "1"))
 W_OUT = float(os.environ.get("WORKER_SESSION_BURN_W_OUTPUT", "5"))
 
-SUMMARY_OUT = 10000   # tokens the summariser writes
-HANDOVER_OUT = 15000  # ceremony output of a hand-off
-REBRIEF = 20000       # tokens a fresh session reads to resume
+SUMMARY_OUT = 10000
+HANDOVER_OUT = 15000
+REBRIEF = 20000
 
 
 def cost(inp, cr, cc, out, wcr):

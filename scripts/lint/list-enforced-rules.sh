@@ -41,7 +41,6 @@ done
 [ -f "$PLUGIN_HOOKS" ] || { echo "list-enforced-rules: no such file: $PLUGIN_HOOKS" >&2; exit 2; }
 [ -f "$PRECOMMIT" ] || { echo "list-enforced-rules: no such file: $PRECOMMIT" >&2; exit 2; }
 
-# name<TAB>event<TAB>matcher, in config order, first sighting of a (name,event,matcher) kept.
 hook_rows_of() {
     jq -r --arg re "$2" '
         (.hooks // {}) | to_entries[] | .key as $ev

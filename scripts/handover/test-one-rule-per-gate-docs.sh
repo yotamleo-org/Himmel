@@ -5,6 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${ROOT:-$HERE/../..}"
 PREFACE="$ROOT/docs/handover/worker-preface.md"
+NATIVE="$ROOT/docs/handover/worker-preface-native.md"
 CHECK_CI="$ROOT/.claude/commands/check-ci.md"
 PLAYBOOK="$ROOT/docs/internals/stuck-playbook.md"
 GATES="$ROOT/docs/internals/validation-gates.md"
@@ -38,11 +39,13 @@ lacks 'D1 preface: no foreground blocking wait' "$preface" 'one foreground block
 lacks 'D1 preface: no "never a background job"' "$preface" 'never a background job'
 lacks 'D1 preface: check-ci is not run foreground' "$preface" 'one foreground `scripts/check-ci.sh'
 lacks 'D1 preface: no "never a background poll"' "$preface" 'never a background poll'
-talk="$(section "$PREFACE" '^## Who you are talking to')"
-has 'D1 preface: a wait is armed with run_in_background' "$talk" 'run_in_background'
-has 'D1 preface: the wait rule names the keepalive section' "$talk" 'worker-sections/cache-keepalive.md'
-ship="$(section "$PREFACE" '^## Shipping')"
-has 'D1 preface Shipping: check-ci is armed in the background' "$ship" 'run_in_background'
+native="$(cat "$NATIVE")"
+lacks 'D1 native block: no "never a background job"' "$native" 'never a background job'
+lacks 'D1 native block: no "never a background poll"' "$native" 'never a background poll'
+lacks 'D1 native block: nothing is run in the foreground, in any spelling' "$native" 'foreground'
+has 'D1 native block: a wait is armed with run_in_background' "$native" 'run_in_background'
+has 'D1 native block: the wait rule names the keepalive section' "$native" 'worker-sections/cache-keepalive.md'
+has 'D1 native block: check-ci is armed in the background' "$native" "Arm \`check-ci.sh\` with \`run_in_background\`"
 checkci="$(cat "$CHECK_CI")"
 lacks 'D1 check-ci: run mode is not foreground-only' "$checkci" 'run **one foreground** Bash command'
 # shellcheck disable=SC2016 # the needle is a literal Markdown code span, not an expansion

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2329
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$LIBDIR/lane-grants.sh"
@@ -177,6 +178,12 @@ accept 'pr long flags' gh-pr-create 'gh pr create --head feat/x --title a --body
 accept 'pr joined pieces' gh-pr-create "gh pr create -H feat/x -t 'a b'c"
 accept 'pr single-quoted dollar and backtick' gh-pr-create "gh pr create -H feat/x -t 'x: y' -b 'a \` and \$HOME !'"
 accept 'pr empty body' gh-pr-create "gh pr create -H feat/x -t a -b ''"
+GH_REPO=other/project refuse 'a foreign inherited repository blocks the PR grant' 'gh pr create -H feat/x'
+GH_REPO=foreign.example/acme/fixture refuse 'a different host with the same repository name is foreign' 'gh pr create -H feat/x'
+GH_HOST=foreign.example GH_REPO=acme/fixture refuse 'an unqualified override uses the inherited host' 'gh pr create -H feat/x'
+GH_REPO=Acme/Fixture accept 'matching inherited repository' gh-pr-create 'gh pr create -H feat/x'
+GH_REPO=github.com/acme/fixture accept 'matching qualified repository' gh-pr-create 'gh pr create -H feat/x'
+HIMMEL_HOLD_KEY=TASK-1 HIMMEL_HOLD_DOC=brief.md refuse 'hold-tracked sessions use the PR wrapper' 'gh pr create -H feat/x'
 for f in -g --globoff; do
     accept "curl $f" net-read "curl -q $f https://example.com/a"
 done
@@ -191,7 +198,7 @@ for f in -q --quiet; do
 done
 accept 'net open default: arbitrary host, no host key' net-read "curl -q -g 'https://some-other.host.example:8443/p?q=1#f'"
 
-echo "== fetch host lists (HIMMEL-11410) =="
+echo "== fetch host lists =="
 hosts_cfg() { write_cfg "{\"lane_grants\":{\"codex\":[\"net-read\"]},\"lane_grants_hosts\":{\"codex\":$1}}"; }
 h_refuse() { refuse "$1 $2" "curl -q -g 'https://$2/a'"; }
 h_accept() { accept "$1 $2" net-read "curl -q -g 'https://$2/a'"; }
@@ -340,7 +347,7 @@ REC2="$T/record-host"; : > "$REC2"
 if [ ! -s "$REC2" ]; then ok; else bad "H-order: the host check ran before the grant"; fi
 all_on
 
-echo "== antigravity push and PR grants and the report state (HIMMEL-12195) =="
+echo "== antigravity push and PR grants and the report state =="
 AGY_PR='gh pr create --head feat/x --title T'
 agy_refuse() { refuse_payload "$1" "$(payload "$2" "$WT" antigravity)"; }
 write_cfg "{\"lane_grants_origin\":\"$PIN\"}"
@@ -397,6 +404,37 @@ if command -v timeout >/dev/null 2>&1; then
     rm -f "$CFG"
 else
     echo "  SKIP both FIFO rows: no timeout on this host"
+fi
+
+echo "== multiline PR body and deny guidance =="
+all_on
+accept 'pr multiline single-quoted body' gh-pr-create $'gh pr create -H feat/x -t \'fix: title\' -b \'## What\n\nLine two\n\' --base main'
+accept 'pr multiline double-quoted body' gh-pr-create $'gh pr create -H feat/x -t "fix: title" -b "line 1\nline 2" -d'
+refuse 'pr multiline title refused' $'gh pr create -H feat/x -t \'line 1\nline 2\' -b body'
+refuse 'pr multiline head refused' $'gh pr create -H \'feat/x\ny\' -t a -b b'
+refuse 'pr multiline base refused' $'gh pr create -H feat/x -t a -b b -B \'main\nx\''
+refuse 'pr unquoted newline refused' $'gh pr create -H feat/x\n-t a -b b'
+refuse 'pr CR inside body refused' $'gh pr create -H feat/x -t a -b \'line 1\r\nline 2\''
+refuse 'push quoted newline refused' $'git push origin \'feat/x\ny\''
+refuse 'curl quoted newline refused' $'curl -q -g \'https://example.com/a\nb\''
+
+hint_push=$(lane_deny_guidance push "$(payload 'git push')" 'git push')
+case "$hint_push" in *'git push -u origin feat/x'*) ok ;; *) bad "push guidance names branch ($hint_push)" ;; esac
+hint_main=$(lane_deny_guidance push "$(payload 'git push' "$PRIMARY")" 'git push')
+case "$hint_main" in *'git push -u origin'*) bad "push guidance on main must not suggest push ($hint_main)" ;; *'no push is granted'*) ok ;; *) bad "push guidance on main ($hint_main)" ;; esac
+hint_pr=$(lane_deny_guidance gh "$(payload 'gh pr create --fill')" 'gh pr create --fill')
+case "$hint_pr" in *'worker-pr-open.sh'*'gh pr create -H feat/x'*) ok ;; *) bad "pr guidance names helper and shape ($hint_pr)" ;; esac
+hint_merge=$(lane_deny_guidance gh "$(payload 'gh pr merge 1')" 'gh pr merge 1')
+case "$hint_merge" in *'gh pr create -H'*) bad "merge guidance must not suggest create ($hint_merge)" ;; *'report READY'*) ok ;; *) bad "merge guidance ($hint_merge)" ;; esac
+write_cfg "{\"lane_grants\":{\"codex\":$ALL},\"lane_grants_origin\":\"$PIN\"}"
+hint_agy=$(lane_deny_guidance push "$(payload 'git push origin feat/x' "$WT" antigravity)" 'git push origin feat/x')
+case "$hint_agy" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "agy guidance must not name *_OK ($hint_agy)" ;; *'lane_grants.antigravity'*) ok ;; *) bad "agy guidance ($hint_agy)" ;; esac
+
+pr_text="gh pr create --title '--body' --draft -b 'release notes' -H feat/x"
+if [ "$(lane_pr_scan_text "$pr_text")" = "gh pr create --title '--body' --draft -b '' -H feat/x" ]; then
+    ok
+else
+    bad "only the body value is removed from the independently checked PR command"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

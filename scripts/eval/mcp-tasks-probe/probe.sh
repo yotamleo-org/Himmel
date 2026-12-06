@@ -49,14 +49,14 @@ summarize() {
   ' "$log"
 }
 
-write_config() { # <dir> : MCP config naming the probe server and its log
+write_config() {
   jq -n --arg s "$HERE/server.mjs" --arg l "$1/server.log" \
     '{mcpServers: {probe: {command: "node", args: [$s], env: {MCP_PROBE_LOG: $l, MCP_PROBE_ELICIT_TIMEOUT_MS: "30000"}}}}' > "$1/mcp.json"
 }
 
 bg_ids() { claude agents --json 2>/dev/null | jq -r --arg d "$PWD" '.[] | select(.cwd == $d) | .id'; }
 
-stop_bg() { # <ids present before the launch> : a --bg session outlives the launcher, so stop each one the launch added from this directory
+stop_bg() {
   bg_ids | while IFS= read -r id; do
     printf '%s\n' "$1" | grep -Fxq -- "$id" || claude stop "$id" > /dev/null 2>&1
   done
@@ -91,7 +91,6 @@ handshake() {
   local dir="$1"
   mkdir -p "$dir" || return 2
   : > "$dir/server.log"
-  # a project .mcp.json waits for interactive approval, so register at user scope on the VM and remove after
   claude mcp remove himmel-mcp-probe -s user > /dev/null 2>&1
   claude mcp add himmel-mcp-probe -s user -e "MCP_PROBE_LOG=$dir/server.log" -- node "$HERE/server.mjs" > "$dir/client.out" 2>&1
   timeout 60 claude mcp list >> "$dir/client.out" 2>&1 # gnu-ok: handshake and run execute on the Linux test VM only

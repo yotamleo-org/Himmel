@@ -46,7 +46,7 @@ Configure ▸ Tracker.
 | Is this project working right now? (the strip) | the doctor feed's fail/warn rows plus firing Prometheus alerts | feed still running → `No data`; no Prometheus → `alerts not checked` and `monitoring tier not running` (it never raises the verdict) |
 | Checks: What is broken · Every item checked | two tabs: feed rows with health `fail` or `warn`, worst first, plus firing alerts, each with ONE fix action (below); and all rows grouped by bundle with a result each, a bundle with a problem open | feed still running |
 | Scheduled jobs (shared) | feed rows with `source: cadence`; the tile reads `a of n armed` | no cadence rows declared |
-| Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `bank-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
+| Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `usage-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
 | Search & graph | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
 
 **Project picker and Shared.** The page bar at the top of the Health page carries a picker (the rail holds the same links on every page; at 760 px the bar folds behind "Filters (n on)"): the project this UI runs in
@@ -87,7 +87,7 @@ shapes the Markdown: `##` and `###` headings become small headings, the H1 is dr
 list items, other lines become paragraphs, and a "Written <date>" footer is added.
 
 The **Usage windows** card is fed by `GET /api/bank` (token-gated,
-GET only), which reads the two caches `bank-preflight` reads and never spawns a
+GET only), which reads the two caches `usage-preflight` reads and never spawns a
 probe: the Claude usage cache (`$CADENCE_USAGE_CACHE`, else `$CLAUDE_USAGE_CACHE`,
 default `/tmp/claude/statusline-usage-cache.json`, stale after
 `$CADENCE_USAGE_MAX_AGE`, default 600 s) and the Codex usage cache
@@ -115,8 +115,7 @@ session view with tool-call ids. Deny-hook rates use Bash calls as their
 explicit denominator. The comparison table shows calls per 100 calls,
 error/denial/recovery rates per lane and deltas relative to native.
 A "Tools by launch profile" table lists, per profile, each tool's calls,
-failure rate, listing cost and a keep or move-to-on-demand suggestion
-(`docs/tool-adoption/per-profile-tool-evals.md`). Listing cost is an unbilled
+failure rate, listing cost and a keep or move-to-on-demand suggestion. Listing cost is an unbilled
 estimate computed in the route: the installed plugin skills (characters over 4)
 summed over each profile's enabled plugins, cached in memory for ten minutes,
 never a `claude` run. It covers the Skill listing only; MCP tool schemas read

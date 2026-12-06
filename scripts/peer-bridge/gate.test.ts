@@ -310,7 +310,8 @@ test("an id taken back out of the envelope window is no longer a duplicate, and 
 });
 
 const CARD_PUB = Buffer.alloc(32, 5).toString("base64");
-const CARD_TEXT = `/peer@${OUR_NAME}\n#pair station=example key=${CARD_PUB}`;
+const CARD_PQ = Buffer.alloc(1312, 6).toString("base64");
+const CARD_TEXT = `/peer@${OUR_NAME}\n#pair station=example key=${CARD_PUB} pq=${CARD_PQ}`;
 const cardUpd = (over: Record<string, unknown> = {}, text = CARD_TEXT) => rootUpd(over, text);
 
 test("admitCard admits the peer bot's fresh two-line card in the configured supergroup", () => {
@@ -318,7 +319,7 @@ test("admitCard admits the peer bot's fresh two-line card in the configured supe
   expect(G.looksLikeCard(u)).toBe(true);
   const r = G.admitCard(u, cfg(), fresh());
   expect(r.ok).toBe(true);
-  if (r.ok) expect(r.rec).toEqual({ kind: "peer-card", untrusted: true, peer: "example", from_id: PEER_ID, chat_id: CHAT, message_id: u.message.message_id, ts: NOW / 1000, station: "example", key: CARD_PUB } as any);
+  if (r.ok) expect(r.rec).toEqual({ kind: "peer-card", untrusted: true, peer: "example", from_id: PEER_ID, chat_id: CHAT, message_id: u.message.message_id, ts: NOW / 1000, station: "example", key: CARD_PUB, pqKey: CARD_PQ } as any);
 });
 
 test("admitCard refuses every other sender, chat and shape, and logs only the text's sha", () => {

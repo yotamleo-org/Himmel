@@ -27,7 +27,7 @@ DEFAULTS = {"cuda": ("float16", "large-v3-turbo"), "cpu": ("int8", "base")}
 CUDA_LOCK_MARKER = "HIMMEL_WHISPER_CUDA_LOCK"
 HEBREW_MODEL = "ivrit-ai/whisper-large-v3-turbo-ct2"
 ROUTE_MIN_PROB = 0.8
-USED = {}  # the model name that actually loaded, for the X_TRANSCRIBE_MODEL_FILE side channel
+USED = {}
 
 
 def cuda_visible():
@@ -81,8 +81,6 @@ def reexec_with_cuda_lock():
                 "--with-requirements", os.path.join(HERE, "requirements-whisper.txt"),
                 "--with-requirements", os.path.join(HERE, "requirements-whisper-cuda.txt"),
                 "python"]
-        # Prove the CUDA environment installs before committing to it, so only an
-        # environment failure (never a bad wav) falls back to CPU.
         probe = subprocess.run(base + ["-c", "import nvidia.cublas.lib, nvidia.cudnn.lib"],
                                env=env, stdout=subprocess.DEVNULL)
         if probe.returncode == 0:
@@ -128,7 +126,7 @@ def run_model(wav, model_arg):
     pinned = bool(model_arg or os.environ.get("HIMMEL_WHISPER_MODEL"))
     device, compute, name = select_runtime(model_arg)
     if needs_cuda_lock(device):
-        reexec_with_cuda_lock()  # returns only when the cuda environment is unusable
+        reexec_with_cuda_lock()
         device, compute, name = select_runtime(model_arg)
     model, device = load_model(device, compute, name, model_arg)
     if device == "cuda":
@@ -139,7 +137,7 @@ def run_model(wav, model_arg):
                 language, prob, _ = model.detect_language(decode_audio(wav))
                 target = route_model(device, language, prob, pinned)
                 if target != name:
-                    model = None  # free turbo's VRAM before the Hebrew model loads
+                    model = None
                     model = load_model(device, compute, target)[0]
             segments, _info = model.transcribe(wav, language=language)
             return list(segments)
@@ -159,12 +157,10 @@ def main():
     segments = run_model(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     text = " ".join(seg.text.strip() for seg in segments).strip()
     sys.stdout.write(text + "\n")
-    # Optional side channel: last segment end, seconds.
     meta = os.environ.get("X_TRANSCRIBE_META_FILE")
     if meta and segments:
         with open(meta, "w") as f:
             f.write(str(max(seg.end for seg in segments)))
-    # Optional side channel: the model that actually transcribed.
     model_file = os.environ.get("X_TRANSCRIBE_MODEL_FILE")
     if model_file and USED.get("model"):
         with open(model_file, "w") as f:

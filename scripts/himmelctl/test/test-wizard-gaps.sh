@@ -31,8 +31,6 @@
 #   d. exit code is 0 when gaps exist (a report, not a gate).
 #   e. a missing install profile exits non-zero with the same clear message
 #      cmdStatus/cmdEnsure already use.
-#   f. the doc table and tbd-delta.json agree row by row on number, state,
-#      paths and label.
 #   g. an identical-to-reference profile -> group (a) empty, group (c)
 #      populated (present but unverified).
 #   h. --from-profile points gaps at a profile file outside the cache.
@@ -66,19 +64,12 @@ set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC1091
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
-tbd_delta_map="$repo_root/scripts/himmelctl/tbd-delta.json"
-tbd_delta_doc="$repo_root/docs/setup/operator-profile-tbd-delta.md"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
-[ -f "$tbd_delta_doc" ] || { echo "FAIL: $tbd_delta_doc not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline (see sibling suites' identical helper for why: under `set -o
-# pipefail`, printf/echo into `grep -q` can report a SUCCESSFUL early match
-# as a failed pipeline).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 node_bin=$(command -v node)
@@ -87,11 +78,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-gaps.XXXXXX") || fail "mktemp -d failed
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# write_cache_off <cache_dir>: a v2 profile with every comparable field
-# "off/none" relative to the operator reference: devOverlay/alwaysOn false,
-# vault=none, handover=inline, no lanes, no cadences/bridge/luna/secretsWalk
-# sections at all (absence reads as "off" the same way presence-vs-absence
-# already does everywhere else in this schema).
 write_cache_off() {
   mkdir -p "$1"
   cat > "$1/install-profile.json" <<'JSON'
@@ -110,19 +96,11 @@ write_cache_off() {
 JSON
 }
 
-# write_cache_match <cache_dir>: byte-identical to the real operator
-# reference profile, so every comparable field is "on" both sides (group c:
-# present but unverified; group a must be empty).
 write_cache_match() {
   mkdir -p "$1"
   cp "$repo_root/docs/setup/profiles/operator.install-profile.json" "$1/install-profile.json"
 }
 
-# write_cache_missing_alwaysOn <cache_dir>: same as write_cache_off, EXCEPT
-# the `alwaysOn` key is entirely ABSENT (not present-and-false), an older
-# profile written before this question existed. Used by case k
-# CR finding 2) to prove a missing field is reported as "not recorded",
-# never as an off-by-choice gap.
 write_cache_missing_alwaysOn() {
   mkdir -p "$1"
   cat > "$1/install-profile.json" <<'JSON'
@@ -140,11 +118,6 @@ write_cache_missing_alwaysOn() {
 JSON
 }
 
-# write_cache_missing_cadence <cache_dir>: a `cadences` object that's
-# PRESENT but omits the "pipeline" id entirely (armed in the operator
-# reference) while explicitly answering "qmd" off, the round-2 twin of
-# write_cache_missing_alwaysOn, for the cadence loop in diffProfiles. Used by
-# case m.
 write_cache_missing_cadence() {
   mkdir -p "$1"
   cat > "$1/install-profile.json" <<'JSON'
@@ -164,13 +137,6 @@ write_cache_missing_cadence() {
 JSON
 }
 
-# write_cache_legacy_contributor <cache_dir>: a legacy v1 (no schemaVersion)
-# profile with role: contributor and lanes:[] and NO lanesMeaningful key at
-# all. The OLD lanes question was adopter-only, so a contributor cache never
-# answered it; loadProfile's !isV2 role==='adopter' gate (bin.js ~1645)
-# exempts exactly this shape from the "lanes:[] needs lanesMeaningful" refusal
-# that would otherwise fire. Used by case n to prove
-# the lane loop treats this as never-asked, not as an empty choice.
 write_cache_legacy_contributor() {
   mkdir -p "$1"
   cat > "$1/install-profile.json" <<'JSON'
@@ -189,13 +155,11 @@ home="$work/home"; mkdir -p "$home"
 homeWin=$(winpath "$home")
 
 run_gaps() {
-  # cache dir first arg, remaining args passed through to `gaps`.
   local _cache="$1"; shift
   HIMMELCTL_CACHE_DIR="$(winpath "$_cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_cache/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
     "$node_bin" "$wizard" gaps "$@"
 }
 
-# ── case a/b: an all-off profile -> group (a) choice + group (b) state ─────
 cacheAB="$work/cache-ab"; write_cache_off "$cacheAB"
 set +e
 outAB=$(run_gaps "$cacheAB" 2>&1); rcAB=$?
@@ -207,7 +171,6 @@ grepq "$outAB" -F 'Armed cadences beyond the pipeline family (graphmap, qmd, dri
 grepq "$outAB" -E 'HIMMEL-[0-9]' && fail "case b: the text report must not print internal ticket keys (got: $outAB)"
 echo "ok: case a/b — an all-off profile surfaces group (a) as a labelled choice and group (b) by label, no ticket key; exit 0"
 
-# ── case c/d: --json is parseable, has the expected shape, exit 0 ─────────
 outJSON=$(run_gaps "$cacheAB" --json)
 node -e '
   const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -221,7 +184,6 @@ node -e '
 ' <<< "$outJSON" || fail "case c: --json output failed shape assertions (got: $outJSON)"
 echo "ok: case c/d — --json is parseable, has the expected {choices,referenceOnly,unverified} shape, every referenceOnly row carries a state and no ticket key"
 
-# ── case e: a missing install profile exits non-zero with a clear message ──
 cacheEmpty="$work/cache-empty"; mkdir -p "$cacheEmpty"
 set +e
 errE=$(run_gaps "$cacheEmpty" 2>&1); rcE=$?
@@ -231,75 +193,6 @@ grepq "$errE" -F 'no himmelctl install profile found' || fail "case e: expected 
 grepq "$errE" -F 'run himmelctl install first' || fail "case e: expected the standard missing-profile message (got: $errE)"
 echo "ok: case e — a missing install profile exits non-zero with the standard message"
 
-# ── case f: the doc table and the map agree row by row ──────────────────────
-docMapAgreement=$(node -e '
-  const fs = require("fs");
-  const doc = fs.readFileSync(process.argv[1], "utf8");
-  const map = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).entries;
-  const rows = doc.split(/\r?\n/).filter((l) => /^\|\s*\d+\s*\|/.test(l));
-  if (rows.length === 0) throw new Error("no table data rows found in the doc — parser assumption broken");
-  const words = (s) => new Set(
-    s.replace(/[`*_]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-  );
-  const STATES = ["covered by the wizard", "planned", "not planned"];
-  const docRows = new Map();
-  for (const l of rows) {
-    const cells = l.split("|");
-    const rowNum = (cells[1] || "").trim();
-    if (!/^\d+$/.test(rowNum)) throw new Error("unparseable row number in line: " + l);
-    const itemCell = cells[2] || "";
-    const capturedHowCell = cells[3] || "";
-    const stateCell = (cells[5] || "").trim();
-    const pathPattern = /(?:delta|profile)\.[A-Za-z0-9_.]+/g;
-    const paths = new Set([
-      ...(itemCell.match(pathPattern) || []),
-      ...(capturedHowCell.match(pathPattern) || []),
-    ]);
-    if (!STATES.includes(stateCell)) throw new Error("row " + rowNum + " State cell is not one of " + JSON.stringify(STATES) + ": " + JSON.stringify(stateCell));
-    docRows.set(rowNum, { state: stateCell, paths, itemWords: words(itemCell) });
-  }
-  const mapRowNums = new Set(Object.keys(map));
-  const docRowNums = new Set(docRows.keys());
-  const diff = (a, b) => [...a].filter((x) => !b.has(x));
-  const problems = [];
-  const missingFromMap = diff(docRowNums, mapRowNums);
-  if (missingFromMap.length) problems.push("doc row(s) missing from map entries: " + JSON.stringify(missingFromMap));
-  const missingFromDoc = diff(mapRowNums, docRowNums);
-  if (missingFromDoc.length) problems.push("map entry/entries with no matching doc row: " + JSON.stringify(missingFromDoc));
-  for (const rowNum of docRowNums) {
-    if (!mapRowNums.has(rowNum)) continue;
-    const docRow = docRows.get(rowNum);
-    const mapRow = map[rowNum];
-    if (mapRow.state !== docRow.state) {
-      problems.push("row " + rowNum + ": state mismatch — doc=" + docRow.state + " map=" + mapRow.state);
-    }
-    const mapPaths = new Set(mapRow.paths || []);
-    const missingPaths = [...docRow.paths].filter((p) => !mapPaths.has(p));
-    if (missingPaths.length) {
-      problems.push("row " + rowNum + ": path(s) cited in doc but missing from map entry: " + JSON.stringify(missingPaths));
-    }
-    const extraPaths = [...mapPaths].filter((p) => !docRow.paths.has(p));
-    if (extraPaths.length) {
-      problems.push("row " + rowNum + ": path(s) in map entry not cited in doc: " + JSON.stringify(extraPaths));
-    }
-    const labelWords = words(mapRow.label || "");
-    if (labelWords.size === 0) {
-      problems.push("row " + rowNum + ": map entry has no usable label (missing/empty/whitespace-only): " + JSON.stringify(mapRow.label));
-    } else {
-      const found = [...labelWords].filter((w) => docRow.itemWords.has(w));
-      const ratio = found.length / labelWords.size;
-      if (ratio < 0.9) {
-        problems.push("row " + rowNum + ": map label looks stale vs doc Item cell (word overlap " + (found.length) + "/" + labelWords.size + "): map label=" + JSON.stringify(mapRow.label));
-      }
-    }
-  }
-  if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
-  console.log("agree: " + docRowNums.size + " doc rows, " + mapRowNums.size + " map entries");
-' "$tbd_delta_doc" "$tbd_delta_map" 2>&1) || fail "case f: doc<->map row-level agreement check failed:
-$docMapAgreement"
-echo "ok: case f — doc<->map row-level structural agreement holds ($docMapAgreement)"
-
-# ── case g: an identical-to-reference profile -> no choices, has unverified
 cacheMatch="$work/cache-match"; write_cache_match "$cacheMatch"
 outMatch=$(run_gaps "$cacheMatch" --json)
 node -e '
@@ -309,10 +202,9 @@ node -e '
 ' <<< "$outMatch" || fail "case g: identical-profile assertions failed (got: $outMatch)"
 echo "ok: case g — an identical-to-reference profile has zero choices and non-empty unverified entries"
 
-# ── case h: --from-profile points gaps at a profile outside the cache dir ──
 standaloneProfile="$work/standalone.json"
 cp "$repo_root/docs/setup/profiles/operator.install-profile.json" "$standaloneProfile"
-cacheUnused="$work/cache-unused"; mkdir -p "$cacheUnused"  # deliberately no install-profile.json here
+cacheUnused="$work/cache-unused"; mkdir -p "$cacheUnused"
 set +e
 outH=$(HIMMELCTL_CACHE_DIR="$(winpath "$cacheUnused")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheUnused/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
   "$node_bin" "$wizard" gaps --from-profile "$(winpath "$standaloneProfile")" 2>&1); rcH=$?
@@ -320,7 +212,6 @@ set -e
 [ "$rcH" -eq 0 ] || fail "case h: --from-profile should let gaps run without a cache profile (got rc=$rcH): $outH"
 echo "ok: case h — --from-profile points gaps at a profile outside the cache dir"
 
-# ── case i: --preset rejects a traversal name ───────────────────────────────
 set +e
 errI=$(run_gaps "$cacheAB" --preset '../evil' 2>&1); rcI=$?
 set -e
@@ -328,14 +219,11 @@ set -e
 grepq "$errI" -i 'preset' || fail "case i: expected an error naming --preset (got: $errI)"
 echo "ok: case i — --preset rejects a path-traversal name"
 
-# ── case j: gaps is listed in the USAGE banner ──────────────────────────────
 outHelp=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/help-cache/luna-config.json")" HOME="$home" USERPROFILE="$homeWin" \
   "$node_bin" "$wizard" --help)
 grepq "$outHelp" 'gaps' || fail "case j: bare --help should list the gaps subcommand (got: $outHelp)"
 echo "ok: case j — gaps is listed in the USAGE banner"
 
-# ── case k: 2. A field MISSING from this profile
-# (not merely off) is reported as "not recorded", never as a choice ────────
 cacheK="$work/cache-k"; write_cache_missing_alwaysOn "$cacheK"
 outKjson=$(run_gaps "$cacheK" --json)
 node -e '
@@ -350,9 +238,6 @@ outKtext=$(run_gaps "$cacheK")
 grepq "$outKtext" -i 'not recorded' || fail "case k: expected a not-recorded section in console output (got: $outKtext)"
 echo "ok: case k — a profile missing a field entirely is reported as not recorded, never as a choice"
 
-# ── case l: 3. A non-operator --preset omits the
-# operator-machine TBD-delta rows (group b) rather than presenting them as
-# gaps against that preset ──────────────────────────────────────────────────
 repoStubL="$work/repo-stub-l"
 mkdir -p "$repoStubL/docs/setup/profiles"
 cp "$repo_root/docs/setup/profiles/operator.install-profile.json" "$repoStubL/docs/setup/profiles/custom.install-profile.json"
@@ -370,9 +255,6 @@ grepq "$outLtext" 'Armed cadences beyond the pipeline family' && fail "case l: a
 grepq "$outLtext" -i 'omitted' || fail "case l: expected an omission note explaining why group (b) is empty (got: $outLtext)"
 echo "ok: case l — a non-operator --preset omits the operator-machine TBD rows instead of presenting them as its own"
 
-# ── case m: 2 finding 4. A cadence id armed in the
-# reference but genuinely ABSENT from this profile's own `cadences` object
-# is reported as notRecorded, never as a choice ─────────────────────────────
 cacheM="$work/cache-m"; write_cache_missing_cadence "$cacheM"
 outMjson=$(run_gaps "$cacheM" --json)
 node -e '
@@ -387,9 +269,6 @@ node -e '
 ' <<< "$outMjson" || fail "case m: --json missing-cadence assertions failed (got: $outMjson)"
 echo "ok: case m — a cadence armed in the reference but absent from this profile is reported as not recorded, never as a choice"
 
-# ── case n: 3. A legacy v1 contributor profile
-# (lanes:[], no lanesMeaningful) never answered the lanes question; a
-# reference lane absent from it is reported as notRecorded, never a choice ──
 cacheN="$work/cache-n"; write_cache_legacy_contributor "$cacheN"
 outNjson=$(run_gaps "$cacheN" --json)
 node -e '
@@ -401,8 +280,6 @@ node -e '
 ' <<< "$outNjson" || fail "case n: --json never-asked-lanes assertions failed (got: $outNjson)"
 echo "ok: case n — a legacy contributor profile that never answered lanes reports reference lanes as not recorded, never as a choice"
 
-# ── case o: the other direction. An EXPLICIT empty lane selection
-# (lanes:[], lanesMeaningful:true) is a real answer and stays a choice ──────
 outOjson=$(run_gaps "$cacheAB" --json)
 node -e '
   const data = JSON.parse(require("fs").readFileSync(0, "utf8"));

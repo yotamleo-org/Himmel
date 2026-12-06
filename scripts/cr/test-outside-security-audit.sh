@@ -108,14 +108,12 @@ git clone -q "$O" "$P"
 for k in diff.evil.command diff.evil.textconv filter.evil.clean filter.evil.smudge; do git -C "$P" config "$k" "touch $CANARY"; done
 GCD="$P/.git"; LEDGER="$GCD/cr-critic-scores.jsonl"
 
-# newpr '<shell run in the work tree>': commits it on a branch off main and serves it as PR 7; sets H.
 newpr() {
     (cd "$W" && git checkout -q -B prwork main && eval "$1" && git -c advice.addEmbeddedRepo=false add -A && git commit -q --allow-empty -m "pr $RANDOM") || { fail "fixture: $1"; return 1; }
     H=$(git -C "$W" rev-parse HEAD)
     git -C "$W" push -q -f origin HEAD:refs/pull/7/head
 }
 reset() { rm -f "$LEDGER" "$LOG"/* "$CANARY"; rm -rf "$GCD/outside-audits"; git -C "$P" update-ref -d refs/himmel/outside/7 2>/dev/null; return 0; }
-# audit [VAR=value ...]: runs the anchor's copy from the primary; sets out, err, rc.
 audit() {
     out=$(cd "$P" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="${STUB_OID:-$H}" STUB_CR_STATUSES="${STUB_CR_STATUSES:-$CR_OK}" "$@" \
         bash "$AUDIT" --pr 7 --head "$H" 2>"$tmp/err"); rc=$?

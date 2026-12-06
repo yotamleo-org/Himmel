@@ -7,4 +7,4 @@ try {
   const u = JSON.parse(readFileSync(process.argv[2], 'utf8')).usage;
   const n = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens];
   if (n.every((v) => Number.isInteger(v) && v >= 0)) console.log(n.join(' '));
-} catch { /* no usage: the record carries null */ }
+} catch { }

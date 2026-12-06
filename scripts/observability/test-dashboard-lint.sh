@@ -32,7 +32,6 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/dashboard-lint.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# lint <dashboard.json> — prints one line per violation, exits 1 on any.
 lint() {
     node - "$1" "$EXPORTER" "$DS_YAML" <<'NODE'
 const fs = require("fs");
@@ -108,9 +107,8 @@ else
     out="$(lint "$DASH")"; rc=$?
     if [ "$rc" -eq 0 ]; then pass "himmel-health.json lints clean"; else fail "himmel-health.json lints clean" "$out"; fi
 
-    # Positive controls: each check must be able to fail.
     echo "== positive controls (broken copies must be rejected)"
-    control() { # control <name> <expected-substring> <node mutation of d>
+    control() {
         local name="$1" want="$2" mut="$3" f="$TMP/$1.json" out rc
         node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const all=[];(function w(l){for(const p of l||[]){all.push(p);w(p.panels);}})(d.panels);const withExpr=all.find(p=>(p.targets||[]).length);'"$mut"';fs.writeFileSync(process.argv[2],JSON.stringify(d));' "$DASH" "$f"
         out="$(lint "$f")"; rc=$?
@@ -133,9 +131,6 @@ if [ -f "$PROV_DASH_DIR/himmel-dashboards.yaml.tmpl" ] && grep -qF '@HIMMEL_DASH
 else
     fail "provider template carries the @HIMMEL_DASHBOARDS_DIR@ token" "missing or untokenised: $PROV_DASH_DIR/himmel-dashboards.yaml.tmpl"
 fi
-# active_yaml <dir> — prints each *.yaml/*.yml in <dir>; exits 2 if <dir> is
-# not a readable, searchable directory, so a failed scan never reads as "none
-# found".
 active_yaml() {
     local f
     [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] || return 2
@@ -144,7 +139,6 @@ active_yaml() {
 }
 active="$(active_yaml "$PROV_DASH_DIR")"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$active" ]; then pass "no active provider yaml under provisioning/dashboards/"; else fail "no active provider yaml under provisioning/dashboards/" "rc=$rc $active"; fi
-# Positive controls: an active provider is found, a missing dir is an error.
 mkdir "$TMP/prov" && : > "$TMP/prov/himmel-dashboards.yaml"
 active="$(active_yaml "$TMP/prov")"; rc=$?
 if [ "$rc" -eq 0 ] && [ -n "$active" ]; then pass "detects an active provider yaml"; else fail "detects an active provider yaml" "rc=$rc"; fi

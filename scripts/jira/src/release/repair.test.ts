@@ -8,8 +8,6 @@ import type { EventRow, IssueSnap, OperatorRow, RequestRow, RulingRow } from './
 import type { VersionWriteRow } from './version-writes.js';
 import { classify, offerFor, type Classification, type RepairInput } from './repair.js';
 
-// The classifier is pure; every world below goes through the real reduce() so the leak lines are the reducer's.
-
 const MAC = Buffer.alloc(32, 7);
 function chain<T>(rows: object[]) {
   let head = GENESIS;
@@ -36,7 +34,6 @@ const decision = (id: string, keys: string[], op: string, from_v: string | null,
 const spec = (id: string, keys: string[], ts: string): OperatorRow =>
   ({ id, kind: 'spec', ts, decision: 'd', keys, verbatim: 'v' });
 
-// auth 'rm' = the release manager's ruling; an O- id = an operator ruling under that record.
 function ruling(id: string, key: string, kind: 'add' | 'remove' | 'move' | 'keep', from_v: string | null, to_v: string | null,
   auth: string, ts = at(0)): RulingRow {
   return {
@@ -72,7 +69,7 @@ interface World {
 
 function build(w: World) {
   const versions = w.versions ?? V2;
-  const decl = { project: 'HIMMEL', release: 'R1', versions, current: versions[0]!, mode: 'observe' as const, decision: '1', ts: at(0) };
+  const decl = { project: 'ACME', release: 'R1', versions, current: versions[0]!, mode: 'observe' as const, decision: '1', ts: at(0) };
   const operator = chain<OperatorRow>(w.operator ?? []);
   const rulings = chain<RulingRow>(w.rulings ?? []);
   const state = reduce({
@@ -88,12 +85,11 @@ function build(w: World) {
   return { state, input, out: classify(input) };
 }
 
-// ticket keys used as object keys below, named once so the map literals stay plain
-const K3084 = 'HIMMEL-3084';
-const K6691 = 'HIMMEL-6691';
-const K7044 = 'HIMMEL-7044';
-const K7804 = 'HIMMEL-7804';
-const K8231 = 'HIMMEL-8231';
+const K3084 = 'ACME-3084';
+const K6691 = 'ACME-6691';
+const K7044 = 'ACME-7044';
+const K7804 = 'ACME-7804';
+const K8231 = 'ACME-8231';
 
 const FIX = fileURLToPath(new URL('./fixtures/repair/', import.meta.url));
 interface Fixture { key: string; journal: VersionWriteRow[]; changelog: Array<{ id: string; created: string; items: Array<{ field: string }> }> }
@@ -111,14 +107,12 @@ function one(out: Classification[], key: string): Classification {
 }
 const requests = (out: Classification[]) => out.filter((c) => c.action.kind === 'request');
 
-// A bound machine write: an open K-1 on v1.1.4 with no ruling, journalled as create-residual, entry 100 the newest.
 const machineWrite = (over: World = {}): World => ({
   issues: [issue('K-1', ['v1.1.4'])], journal: [jr('K-1', 'create-residual', [], ['v1.1.4'], '100')],
   entries: { 'K-1': { id: '100', ts: at(5) } }, ...over,
 });
 
-// The Done-and-ruled-later shape: Done in v1.1.3, an operator ruled it into v1.1.4.
-const O7804 = decision('O-R1-0001', ['HIMMEL-7804'], 'add', null, 'v1.1.4', '2026-10-27T05:00:00.000Z');
+const O7804 = decision('O-R1-0001', ['ACME-7804'], 'add', null, 'v1.1.4', '2026-10-27T05:00:00.000Z');
 const doneRuledLater = (key: string, over: World = {}): World => ({
   issues: [done(key, ['v1.1.3'])], operator: [{ ...O7804, keys: [key] }],
   rulings: [ruling('R-1', key, 'add', null, 'v1.1.4', 'O-R1-0001', '2026-10-27T05:30:00.000Z')], ...over,
@@ -200,18 +194,18 @@ describe('test-version-repair', () => {
   });
 
   it('lanes count each key once', () => {
-    const w = build(doneRuledLater('HIMMEL-7804', { entries: { [K7804]: fixture('HIMMEL-7804').newest } }));
-    expect(w.state.leaks).toEqual({ unauthorized: ['HIMMEL-7804@v1.1.3'], ruled_in_non_member: ['HIMMEL-7804@v1.1.4'] });
+    const w = build(doneRuledLater('ACME-7804', { entries: { [K7804]: fixture('ACME-7804').newest } }));
+    expect(w.state.leaks).toEqual({ unauthorized: ['ACME-7804@v1.1.3'], ruled_in_non_member: ['ACME-7804@v1.1.4'] });
     expect(w.out).toHaveLength(1);
-    expect(one(w.out, 'HIMMEL-7804')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
+    expect(one(w.out, 'ACME-7804')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
   });
 
   it('every mismatch sits in one lane, anything else only in lane 2', () => {
     const w = build({
       issues: [issue('K-1', ['v1.1.4']), done('K-2', ['v1.1.3']), issue('K-3', ['v1.1.3']), issue('K-4', ['v1.1.3']), issue('K-5', ['v1.1.3'])],
       rulings: [
-        ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm'), // agrees: no leak
-        ruling('R-4', 'K-4', 'add', null, 'v1.1.3', 'rm', at(0)), // pending below
+        ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm'),
+        ruling('R-4', 'K-4', 'add', null, 'v1.1.3', 'rm', at(0)),
         { ...ruling('R-5', 'K-5', 'add', null, 'v1.1.3', 'rm'), phase: 'intent' as const },
       ],
       events: [{ ts: '2026-11-02T13:00:00.000Z', kind: 'ruled', key: 'K-4', from: null, to: 'v1.1.3' }],
@@ -223,7 +217,6 @@ describe('test-version-repair', () => {
     expect(mismatch).toEqual(new Set(['K-1', 'K-2']));
     expect(one(w.out, 'K-1').lane).not.toBe('in-flight');
     expect(one(w.out, 'K-2')).toMatchObject({ lane: 'fold', action: { kind: 'fold', pr: 55 } });
-    // K-4 reads stale (an event newer than the sync) and K-5 pending: lane 2 only, no output. K-3 agrees and is absent.
     expect(one(w.out, 'K-4')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
     expect(one(w.out, 'K-5')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
     expect(keys).not.toContain('K-3');
@@ -255,7 +248,6 @@ describe('test-version-repair', () => {
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
   });
 
-  // K-3 is ruled into v1.1.4, was on v1.1.4, then merge-stamp replaced its set with v1.1.3 and added a released v1.0.0 back.
   const stripped = (auth: string, over: World = {}): World => ({
     issues: [issue('K-3', ['v1.1.3', 'v1.0.0'])],
     operator: auth === 'rm' ? [] : [decision(auth, ['K-3'], 'add', null, 'v1.1.4', at(1))],
@@ -294,11 +286,11 @@ describe('test-version-repair', () => {
     expect(a).toMatchObject({ kind: 'request', verb: 'REVERSION', from: 'v1.1.3', to: 'v1.1.4' });
     expect(a.kind === 'request' && a.why.length > 0 && !a.why.includes('\n')).toBe(true);
     const gone = build({
-      issues: [issue('HIMMEL-8231', [])], rulings: [ruling('R-1', 'HIMMEL-8231', 'add', null, 'v1.1.4', 'rm', '2026-10-30T10:00:00.000Z')],
-      journal: [jr('HIMMEL-8231', 'displace-residual', ['v1.1.4'], [], '85466', '2026-11-01T21:13:42.360Z')],
-      entries: { [K8231]: fixture('HIMMEL-8231').newest },
+      issues: [issue('ACME-8231', [])], rulings: [ruling('R-1', 'ACME-8231', 'add', null, 'v1.1.4', 'rm', '2026-10-30T10:00:00.000Z')],
+      journal: [jr('ACME-8231', 'displace-residual', ['v1.1.4'], [], '85466', '2026-11-01T21:13:42.360Z')],
+      entries: { [K8231]: fixture('ACME-8231').newest },
     });
-    expect(one(gone.out, 'HIMMEL-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'request', verb: 'REVERSION', from: null, to: 'v1.1.4', entry: '85466' } });
+    expect(one(gone.out, 'ACME-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'request', verb: 'REVERSION', from: null, to: 'v1.1.4', entry: '85466' } });
   });
 
   it('two declared versions in the row\'s to file no REVERSION', () => {
@@ -346,8 +338,8 @@ describe('test-version-repair', () => {
   });
 
   it('no fold when version is not decl.current', () => {
-    const w = build({ issues: [done('HIMMEL-6691', ['v1.1.4'])], entries: { [K6691]: fixture('HIMMEL-6691').newest }, prs: { [K6691]: 12 } });
-    expect(one(w.out, 'HIMMEL-6691')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
+    const w = build({ issues: [done('ACME-6691', ['v1.1.4'])], entries: { [K6691]: fixture('ACME-6691').newest }, prs: { [K6691]: 12 } });
+    expect(one(w.out, 'ACME-6691')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
   });
 
   it('unauthorized member offers keep', () => {
@@ -356,28 +348,25 @@ describe('test-version-repair', () => {
   });
 
   it('open ruled-in non-member offers add', () => {
-    const w = build({ issues: [issue('HIMMEL-8231', [])], rulings: [ruling('R-1', 'HIMMEL-8231', 'add', null, 'v1.1.4', 'O-R1-0003')], operator: [decision('O-R1-0003', ['HIMMEL-8231'], 'add', null, 'v1.1.4', at(1))] });
-    const c = one(w.out, 'HIMMEL-8231');
+    const w = build({ issues: [issue('ACME-8231', [])], rulings: [ruling('R-1', 'ACME-8231', 'add', null, 'v1.1.4', 'O-R1-0003')], operator: [decision('O-R1-0003', ['ACME-8231'], 'add', null, 'v1.1.4', at(1))] });
+    const c = one(w.out, 'ACME-8231');
     expect(c).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
     expect(offerFor(c, w.input)).toEqual({ op: 'add', from: null, to: 'v1.1.4' });
   });
 
   it('Done key with both mismatches offers move and says it overrules', () => {
-    const w = build(doneRuledLater('HIMMEL-7804', { entries: { [K7804]: fixture('HIMMEL-7804').newest } }));
-    const o = offerFor(one(w.out, 'HIMMEL-7804'), w.input);
+    const w = build(doneRuledLater('ACME-7804', { entries: { [K7804]: fixture('ACME-7804').newest } }));
+    const o = offerFor(one(w.out, 'ACME-7804'), w.input);
     expect(o).toMatchObject({ op: 'move', verb: 'INTAKE', from: 'v1.1.4', to: 'v1.1.3' });
     expect(o.note).toContain('overrules');
     expect(o.note).toContain('v1.1.4');
   });
 
   it('other shapes offer a new record', () => {
-    // a Done ruled-in non-member on no other version
     const a = build({ issues: [done('K-1', [])], rulings: [ruling('R-1', 'K-1', 'add', null, 'v1.1.4', 'rm')] });
     expect(offerFor(one(a.out, 'K-1'), a.input).op).toBeNull();
-    // an open key with both mismatches
     const b = build({ issues: [issue('K-2', ['v1.1.3'])], rulings: [ruling('R-2', 'K-2', 'add', null, 'v1.1.4', 'rm')] });
     expect(offerFor(one(b.out, 'K-2'), b.input).op).toBeNull();
-    // a Done key whose Done version is later than its ruled one
     const c = build({ issues: [done('K-3', ['v1.1.4'])], rulings: [ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm')] });
     expect(offerFor(one(c.out, 'K-3'), c.input).op).toBeNull();
   });
@@ -439,13 +428,13 @@ describe('test-version-repair', () => {
   });
 
   it('no fold outside current for 6691', () => {
-    const w = build({ issues: [done('HIMMEL-6691', ['v1.1.4'])], prs: { [K6691]: 5 } });
-    expect(one(w.out, 'HIMMEL-6691').lane).not.toBe('fold');
+    const w = build({ issues: [done('ACME-6691', ['v1.1.4'])], prs: { [K6691]: 5 } });
+    expect(one(w.out, 'ACME-6691').lane).not.toBe('fold');
   });
 
   it('no fold with a ruling elsewhere for 7804', () => {
-    const w = build(doneRuledLater('HIMMEL-7804', { prs: { [K7804]: 4039 } }));
-    expect(one(w.out, 'HIMMEL-7804').lane).not.toBe('fold');
+    const w = build(doneRuledLater('ACME-7804', { prs: { [K7804]: 4039 } }));
+    expect(one(w.out, 'ACME-7804').lane).not.toBe('fold');
   });
 
   it('no fold with an out ruling on current', () => {
@@ -472,36 +461,35 @@ describe('test-version-repair', () => {
   });
 
   const displaced8231 = (auth: string): World => ({
-    issues: [issue('HIMMEL-8231', [])],
-    operator: auth === 'rm' ? [] : [decision(auth, ['HIMMEL-8231'], 'add', null, 'v1.1.4', '2026-10-30T09:00:00.000Z')],
-    rulings: [ruling('R-1', 'HIMMEL-8231', 'add', null, 'v1.1.4', auth, '2026-10-30T10:00:00.000Z')],
-    journal: fixture('HIMMEL-8231').journal, entries: { [K8231]: fixture('HIMMEL-8231').newest },
+    issues: [issue('ACME-8231', [])],
+    operator: auth === 'rm' ? [] : [decision(auth, ['ACME-8231'], 'add', null, 'v1.1.4', '2026-10-30T09:00:00.000Z')],
+    rulings: [ruling('R-1', 'ACME-8231', 'add', null, 'v1.1.4', auth, '2026-10-30T10:00:00.000Z')],
+    journal: fixture('ACME-8231').journal, entries: { [K8231]: fixture('ACME-8231').newest },
   });
 
   it('ruled-displaced on 8231 with a synthesized row', () => {
     const w = build(displaced8231('O-R1-0004'));
-    expect(one(w.out, 'HIMMEL-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'held', cls: 'ruled-displaced' } });
-    expect(offerFor(one(w.out, 'HIMMEL-8231'), w.input)).toEqual({ op: 'add', from: null, to: 'v1.1.4' });
+    expect(one(w.out, 'ACME-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'held', cls: 'ruled-displaced' } });
+    expect(offerFor(one(w.out, 'ACME-8231'), w.input)).toEqual({ op: 'add', from: null, to: 'v1.1.4' });
   });
 
   it('RM-ruled displacement files REVERSION', () => {
     const w = build(displaced8231('rm'));
-    expect(one(w.out, 'HIMMEL-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'request', verb: 'REVERSION', from: null, to: 'v1.1.4', entry: '85466' } });
+    expect(one(w.out, 'ACME-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'request', verb: 'REVERSION', from: null, to: 'v1.1.4', entry: '85466' } });
   });
 
-  // The same shape with a merge-stamp row that stripped v1.1.4: the strip was right, a Done key is never in a future version.
   const stamped = (auth: string): World => {
-    const f = fixture('HIMMEL-7804').newest;
-    return doneRuledLater('HIMMEL-7804', {
-      journal: [jr('HIMMEL-7804', 'merge-stamp', ['v1.1.4'], ['v1.1.3'], f.id, '2026-10-27T07:49:33.000Z')], entries: { [K7804]: f },
-      rulings: [ruling('R-1', 'HIMMEL-7804', 'add', null, 'v1.1.4', auth, '2026-10-27T05:30:00.000Z')],
+    const f = fixture('ACME-7804').newest;
+    return doneRuledLater('ACME-7804', {
+      journal: [jr('ACME-7804', 'merge-stamp', ['v1.1.4'], ['v1.1.3'], f.id, '2026-10-27T07:49:33.000Z')], entries: { [K7804]: f },
+      rulings: [ruling('R-1', 'ACME-7804', 'add', null, 'v1.1.4', auth, '2026-10-27T05:30:00.000Z')],
       operator: auth === 'rm' ? [] : [{ ...O7804, id: auth }],
     });
   };
 
   it('Done key stripped by merge-stamp takes the move offer', () => {
     const w = build(stamped('O-R1-0001'));
-    const c = one(w.out, 'HIMMEL-7804');
+    const c = one(w.out, 'ACME-7804');
     expect(requests(w.out)).toEqual([]);
     expect(c).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
     expect(offerFor(c, w.input)).toMatchObject({ op: 'move', verb: 'INTAKE', from: 'v1.1.4', to: 'v1.1.3', note: expect.stringContaining('overrules') });
@@ -510,7 +498,7 @@ describe('test-version-repair', () => {
   it('an RM-ruled Done key files no REVERSION', () => {
     const w = build(stamped('rm'));
     expect(requests(w.out)).toEqual([]);
-    expect(one(w.out, 'HIMMEL-7804')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
+    expect(one(w.out, 'ACME-7804')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
   });
 
   it('Won\'t Do, Duplicate and Other on a version go to closed-undelivered', () => {
@@ -608,8 +596,6 @@ describe('test-version-repair', () => {
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
   });
 
-  // Carry-forward from the S4 review: a request the engine withdrew for lack of an entry (reason entry-moved) names no
-  // (key, entry), so it neither dedupes nor counts as a newer request; the refile names the entry.
   it('an entry-less withdrawal refiles with the entry named', () => {
     const entryLess = req('Q-1', 'K-1', 'withdrawn:repair', { reason: 'entry-moved', evidence: { rule: 'version-repair' } });
     const w = build(machineWrite({ requests: [entryLess] }));
@@ -618,28 +604,24 @@ describe('test-version-repair', () => {
     expect(one(build(machineWrite({ requests: [nonString] })).out, 'K-1').lane).toBe('bound');
   });
 
-  // Carry-forward: hold() skips a request withdrawn between claim() and hold(); the classifier reads only the latest row per
-  // request, so that request is an ordinary withdrawn one and needs no row of its own.
   it('a request withdrawn between claim and hold needs no row', () => {
     const w = build(machineWrite({ requests: [req('Q-1', 'K-1', 'withdrawn:console', { reason: 'chief withdrew it' })] }));
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'already-asked', action: { kind: 'held', cls: 'rm-unresolved' } });
   });
 
-  // Each row of the spec's case table feeds its entry. Excluded: the two "Outside the repair" and "no version" rows (no
-  // reducer verdict, so no lane) and the --chief-override row (S1 clears it before the repair sees it).
   describe('case table', () => {
     interface Row { name: string; world: World; key: string; lane: string | null; action?: string }
-    const f7044 = fixture('HIMMEL-7044').newest;
+    const f7044 = fixture('ACME-7044').newest;
     const rows: Row[] = [
-      { name: 'HIMMEL-6499 moved and back, both signed', key: 'K-1', lane: null,
+      { name: 'ACME-6499 moved and back, both signed', key: 'K-1', lane: null,
         world: { issues: [issue('K-1', ['v1.1.4'])], operator: [decision('O-R1-0007', ['K-1'], 'add', null, 'v1.1.4', at(1))], rulings: [ruling('R-1', 'K-1', 'add', null, 'v1.1.4', 'O-R1-0007')] } },
       { name: 'O-0071 member agrees', key: 'K-1', lane: null,
         world: { issues: [issue('K-1', ['v1.1.4'])], operator: [decision('O-R1-0071', ['K-1'], 'add', null, 'v1.1.4', at(1))], rulings: [ruling('R-1', 'K-1', 'add', null, 'v1.1.4', 'O-R1-0071')] } },
-      { name: 'ruled in then displaced, today: unbound', key: 'HIMMEL-7535', lane: 'held', action: 'held:unbound',
-        world: { issues: [issue('HIMMEL-7535', [])], operator: [decision('O-R1-0071', ['HIMMEL-7535'], 'add', null, 'v1.1.4', at(1))], rulings: [ruling('R-1', 'HIMMEL-7535', 'add', null, 'v1.1.4', 'O-R1-0071')] } },
-      { name: 'ruled in then displaced, after the journal: ruled-displaced', key: 'HIMMEL-8231', lane: 'bound-ruled', action: 'held:ruled-displaced', world: displaced8231('O-R1-0004') },
-      { name: 'HIMMEL-3084 hand edit outside the declared versions', key: 'HIMMEL-3084', lane: null,
-        world: { issues: [issue('HIMMEL-3084', ['v1.1.1'])], journal: fixture('HIMMEL-3084').journal, entries: { [K3084]: fixture('HIMMEL-3084').newest } } },
+      { name: 'ruled in then displaced, today: unbound', key: 'ACME-7535', lane: 'held', action: 'held:unbound',
+        world: { issues: [issue('ACME-7535', [])], operator: [decision('O-R1-0071', ['ACME-7535'], 'add', null, 'v1.1.4', at(1))], rulings: [ruling('R-1', 'ACME-7535', 'add', null, 'v1.1.4', 'O-R1-0071')] } },
+      { name: 'ruled in then displaced, after the journal: ruled-displaced', key: 'ACME-8231', lane: 'bound-ruled', action: 'held:ruled-displaced', world: displaced8231('O-R1-0004') },
+      { name: 'ACME-3084 hand edit outside the declared versions', key: 'ACME-3084', lane: null,
+        world: { issues: [issue('ACME-3084', ['v1.1.1'])], journal: fixture('ACME-3084').journal, entries: { [K3084]: fixture('ACME-3084').newest } } },
       { name: 'gate row, Done: fold', key: 'K-1', lane: 'fold', action: 'fold',
         world: { issues: [done('K-1', ['v1.1.3'])], admissions: [{ ts: at(1), version: 'v1.1.3', key: 'K-1', gate: 'critical', actor: 'a' }], prs: { 'K-1': 3 } } },
       { name: 'gate row, Won\'t Do', key: 'K-1', lane: 'closed-undelivered', action: 'held:closed-undelivered',
@@ -652,19 +634,19 @@ describe('test-version-repair', () => {
         world: { issues: [done('K-1', ['v1.1.4'], 'Won\'t Do')] } },
       { name: '175 of 176 under O-0156: ruling agrees', key: 'K-1', lane: null,
         world: { issues: [issue('K-1', ['v1.1.4'])], operator: [decision('O-R1-0156', ['K-1'], 'add', null, 'v1.1.4', at(1))], rulings: [ruling('R-1', 'K-1', 'add', null, 'v1.1.4', 'O-R1-0156')] } },
-      { name: 'HIMMEL-8398 signed, no ruling yet', key: 'HIMMEL-8398', lane: 'operator-record', action: 'unfiled',
-        world: { issues: [issue('HIMMEL-8398', ['v1.1.4'])], operator: [decision('O-R1-0156', ['HIMMEL-8398'], 'add', null, 'v1.1.4', at(1))] } },
+      { name: 'ACME-8398 signed, no ruling yet', key: 'ACME-8398', lane: 'operator-record', action: 'unfiled',
+        world: { issues: [issue('ACME-8398', ['v1.1.4'])], operator: [decision('O-R1-0156', ['ACME-8398'], 'add', null, 'v1.1.4', at(1))] } },
       { name: '13 v1.1.4 open outside that record', key: 'K-1', lane: 'held', action: 'held:unbound', world: { issues: [issue('K-1', ['v1.1.4'])] } },
       { name: 'new residual with a machine-chosen version', key: 'K-1', lane: 'bound', action: 'request', world: machineWrite() },
-      { name: 'HIMMEL-6691 held in v1.1.4, closed by hand', key: 'HIMMEL-6691', lane: 'held', action: 'held:unbound',
-        world: { issues: [done('HIMMEL-6691', ['v1.1.4'])], prs: { [K6691]: 1 } } },
-      { name: 'HIMMEL-7804 Done in v1.1.3, ruled into v1.1.4', key: 'HIMMEL-7804', lane: 'held', action: 'held:unbound', world: doneRuledLater('HIMMEL-7804', { prs: { [K7804]: 4039 } }) },
-      { name: 'HIMMEL-7044 same shape', key: 'HIMMEL-7044', lane: 'held', action: 'held:unbound',
-        world: doneRuledLater('HIMMEL-7044', { entries: { [K7044]: f7044 } }) },
+      { name: 'ACME-6691 held in v1.1.4, closed by hand', key: 'ACME-6691', lane: 'held', action: 'held:unbound',
+        world: { issues: [done('ACME-6691', ['v1.1.4'])], prs: { [K6691]: 1 } } },
+      { name: 'ACME-7804 Done in v1.1.3, ruled into v1.1.4', key: 'ACME-7804', lane: 'held', action: 'held:unbound', world: doneRuledLater('ACME-7804', { prs: { [K7804]: 4039 } }) },
+      { name: 'ACME-7044 same shape', key: 'ACME-7044', lane: 'held', action: 'held:unbound',
+        world: doneRuledLater('ACME-7044', { entries: { [K7044]: f7044 } }) },
       { name: '10-14 sweep: no version, no ruling', key: 'K-1', lane: null, world: { issues: [issue('K-1', [])] } },
       { name: '1652 open with no version', key: 'K-1', lane: null, world: { issues: [issue('K-1', [])], entries: { 'K-1': { id: '9', ts: at(1) } } } },
-      { name: '5 High signed, no ruling cites them', key: 'HIMMEL-8667', lane: 'operator-record', action: 'unfiled',
-        world: { issues: [issue('HIMMEL-8667', ['v1.1.4'])], operator: [decision('O-R1-0150', ['HIMMEL-8667'], 'add', null, 'v1.1.4', at(1))] } },
+      { name: '5 High signed, no ruling cites them', key: 'ACME-8667', lane: 'operator-record', action: 'unfiled',
+        world: { issues: [issue('ACME-8667', ['v1.1.4'])], operator: [decision('O-R1-0150', ['ACME-8667'], 'add', null, 'v1.1.4', at(1))] } },
       { name: 'UI move of a machine-placed ticket', key: 'K-1', lane: 'held', action: 'held:unbound', world: machineWrite({ entries: { 'K-1': { id: '101', ts: at(9) } } }) },
       { name: 'UI move with a request pending', key: 'K-1', lane: 'in-flight', action: 'none', world: machineWrite({ entries: { 'K-1': { id: '101', ts: at(9) } }, requests: [req('Q-1', 'K-1', 'open')] }) },
       { name: 'rm-hold answered by a record that agrees', key: 'K-1', lane: 'operator-record', action: 'withdraw-held',

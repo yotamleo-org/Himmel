@@ -10,7 +10,6 @@ pass=0; fail=0
 ok()  { pass=$((pass + 1)); echo "PASS: $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL: $1"; }
 
-# One whitespace-normalized instruction per scripts/**/*.sh entry.
 instrs=$(python3 -I -c '
 import re, yaml
 d = yaml.safe_load(open(".coderabbit.yaml"))
@@ -19,7 +18,6 @@ for e in d["reviews"]["path_instructions"]:
         print(re.sub(r"\s+", " ", e["instructions"]))
 ') || { echo "FAIL: yaml extraction errored"; exit 1; }
 
-# expect_one <label> <fixed-string> — exactly one entry contains the string.
 expect_one() {
   local n
   n=$(grep -cF -- "$2" <<<"$instrs")

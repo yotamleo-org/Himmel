@@ -113,11 +113,6 @@ function parseArgs(argv) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Account-source (Task 0 spike decision, read at runtime — never the
-// state-repo findings note).
-// ---------------------------------------------------------------------------
-
 function loadAccountSource() {
   const path = join(TOOLS_DIR, "follow-account-source.json");
   return JSON.parse(readFileSync(path, "utf8"));
@@ -166,20 +161,12 @@ export async function fetchAccount(handle, accountSource, { fetchFn } = {}) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Real dependency impls + hermetic fixture seams.
-// ---------------------------------------------------------------------------
-
-// Reads a FOLLOW_*_FIXTURE env var: its value is either a path to a file
-// containing the fixture JSON, or the JSON itself inline. Returns the raw
-// text, or null when the env var is unset/empty.
 function readFixtureEnv(name) {
   const raw = process.env[name];
   if (raw == null || raw === "") return null;
   try {
     if (existsSync(raw)) return readFileSync(raw, "utf8");
   } catch {
-    // not a valid path -- fall through to treating it as inline JSON
   }
   return raw;
 }
@@ -237,10 +224,6 @@ function makeFetchFn() {
   };
 }
 
-// No fixture seam is defined for headFn (not one of the three named
-// FOLLOW_* fixtures) -- real course-claim verification isn't exercised by
-// this task's tests. Implemented synchronously (spawnSync curl) to match
-// verifyClaims' sync headFn(url)->number contract.
 function makeHeadFn() {
   return (url) => {
     const res = spawnSync("curl", ["-s", "-I", "--max-time", "10", url], {
@@ -254,10 +237,6 @@ function makeHeadFn() {
   };
 }
 
-// Resolves a shortened t.co URL to its final destination. Fixture seam
-// (FOLLOW_URL_FIXTURE = JSON map shortUrl->finalUrl) for hermetic tests;
-// otherwise a real curl redirect-follow (matches makeHeadFn's spawnSync
-// style). Returns the final URL, or null on failure / unknown short link.
 function makeUrlFn() {
   const fixtureRaw = readFixtureEnv("FOLLOW_URL_FIXTURE");
   if (fixtureRaw != null) {
@@ -278,11 +257,8 @@ function makeUrlFn() {
 
 function makeScanFn() {
   const fixtureRaw = readFixtureEnv("FOLLOW_SCAN_FIXTURE");
-  if (fixtureRaw == null) return undefined; // let screenDossier use its real defaultScanFn
+  if (fixtureRaw == null) return undefined;
   const parsed = JSON.parse(fixtureRaw);
-  // The string "error" simulates a scanner that can't run: screenDossier's
-  // fail-closed catch flags injection_suspect + screen_status="screen_error".
-  // Lets a hermetic test prove the fail-closed path skips the web rung too.
   if (parsed === "error") {
     return () => {
       throw new Error("follow-scan fixture: forced scanner error");
@@ -290,10 +266,6 @@ function makeScanFn() {
   }
   return () => !!parsed;
 }
-
-// ---------------------------------------------------------------------------
-// gather subcommand
-// ---------------------------------------------------------------------------
 
 function listPathFor(vaultRoot) {
   return join(vaultRoot, "30-Resources", "ai-x-follow-list.md");
@@ -308,9 +280,6 @@ async function processHandle(vaultRoot, handle, rosterInfo, accountSource, deps)
   const account = await fetchAccount(handle, accountSource, { fetchFn: deps.fetchFn });
   dossier.account = { ...dossier.account, ...account, cadence_days: corpus.cadence_days };
 
-  // Surface github/course/product URLs hidden behind t.co shorteners in the
-  // sample tweets: resolve each and feed the final URLs to extractClaims as
-  // extra claim-source strings (extractClaims stays pure — just more text).
   const sampleTexts = corpus.sample_tweets.map((t) => t.text);
   const resolvedUrls = sampleTexts
     .flatMap((t) => extractShortLinks(t))
@@ -326,8 +295,6 @@ async function processHandle(vaultRoot, handle, rosterInfo, accountSource, deps)
     ...repoEvidence,
     source: gh.login ? "github" : null,
   };
-  // Opt-in advisory scan preserves GitHub headroom for claim verification.
-  // Findings ride in the dossier; they never set injection_suspect.
   dossier.repos.security_scan = deps.repoScanGhFn
     ? (repoEvidence.scan_candidates || []).map((full) => scanRepo(full, { ghFn: deps.repoScanGhFn }))
     : [];
@@ -338,21 +305,8 @@ async function processHandle(vaultRoot, handle, rosterInfo, accountSource, deps)
     accountSource,
   });
 
-  // Injection screen BEFORE any LLM-backed web backend.
-  // screenDossier concatenates the untrusted bio / repo-descriptions / tweet
-  // text that claim.text is derived from and flags injection_suspect
-  // (fail-closed). It runs here — not after the web rung — so a suspect
-  // account's untrusted-derived claim text never reaches the LLM-backed web
-  // backends (agy/hermes), which would otherwise judge it before it was ever
-  // screened.
   screenDossier(dossier, deps.scanFn ? { scanFn: deps.scanFn } : {});
 
-  // Web rung: upgrade the non-github claims verifyClaims left `unverified`
-  // (course/role/product/url) against the open web. Skipped entirely for an
-  // injection-suspect dossier — we never feed a flagged
-  // account's claims to an LLM-backed backend. Dark unless a backend is wired
-  // (deps.webFn null -> no-op); the chain tries free/local sources before the
-  // metered firecrawl last resort. Shared webFn budget-caps the run.
   if (!dossier.injection_suspect) {
     dossier.claims = await verifyWebClaims(dossier, { webFn: deps.webFn });
   }
@@ -411,10 +365,6 @@ async function runGather(args) {
   process.exit(0);
 }
 
-// ---------------------------------------------------------------------------
-// judge-prep subcommand (Task 6, the pluggable LLM judge seam)
-// ---------------------------------------------------------------------------
-
 function dossierScoresDir(vaultRoot) {
   return join(vaultRoot, "30-Resources", ".follow-scores");
 }
@@ -429,8 +379,6 @@ function runJudgePrep(args) {
   const scoresDir = dossierScoresDir(vaultRoot);
   const queuePath = join(scoresDir, "_judge-queue.jsonl");
 
-  // No dossiers gathered yet -- nothing to prep. Don't create the dir as a
-  // side effect of a no-op run.
   if (!existsSync(scoresDir)) {
     console.log(`follow-list-score judge-prep: 0 dossiers found (no .follow-scores dir yet) under ${vaultRoot}`);
     process.exit(0);
@@ -447,7 +395,7 @@ function runJudgePrep(args) {
     try {
       dossier = JSON.parse(readFileSync(join(scoresDir, file), "utf8"));
     } catch {
-      continue; // skip unreadable/malformed dossier files
+      continue;
     }
     lines.push(
       JSON.stringify({
@@ -464,10 +412,6 @@ function runJudgePrep(args) {
   process.exit(0);
 }
 
-// ---------------------------------------------------------------------------
-// assemble subcommand (Task 7: deterministic tiering + overrides + write-back)
-// ---------------------------------------------------------------------------
-
 function loadOverrides() {
   const path = join(TOOLS_DIR, "follow-overrides.json");
   return JSON.parse(readFileSync(path, "utf8"));
@@ -481,8 +425,6 @@ function runAssemble(args) {
   const vaultRoot = args.vault;
   const scoresDir = dossierScoresDir(vaultRoot);
 
-  // No dossiers gathered yet -- nothing to assemble. Don't touch the list
-  // or scorecard files on a no-op run (mirrors judge-prep's guard).
   if (!existsSync(scoresDir)) {
     console.log(`follow-list-score assemble: 0 dossiers found (no .follow-scores dir yet) under ${vaultRoot}`);
     process.exit(0);
@@ -499,7 +441,7 @@ function runAssemble(args) {
     try {
       judgment = JSON.parse(readFileSync(join(scoresDir, file), "utf8"));
     } catch {
-      continue; // skip unreadable/malformed judgment files
+      continue;
     }
     judgments.push(judgment);
     const dossier = readDossier(vaultRoot, judgment.handle);
@@ -524,10 +466,6 @@ function runAssemble(args) {
   process.exit(0);
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 async function main() {
   const args = parseArgs(process.argv);
   if (!existsSync(args.vault)) {
@@ -551,8 +489,6 @@ async function main() {
   }
 }
 
-// Run unless imported as a module (tests import fetchAccount directly).
-// import.meta.main is bun-only; fall back to argv[1] basename match for node.
 const _argv1 = (process.argv[1] || "").replace(/\\/g, "/");
 const _isMain = import.meta.main === true || _argv1.endsWith("follow-list-score.mjs");
 

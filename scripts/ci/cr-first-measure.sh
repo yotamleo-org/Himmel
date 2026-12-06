@@ -43,8 +43,6 @@ done
 case "$LIMIT" in ''|*[!0-9]*) usage ;; esac
 
 die() { echo "cr-first-measure: $*" >&2; exit 1; }
-# The jobs endpoint answers 502 now and then over a 50-PR sweep: 3 tries. The
-# reply is buffered so a failed --paginate never leaves half its pages behind.
 ghr() { local i r; for i in 1 2 3; do r="$(gh "$@")" && { printf '%s\n' "$r"; return 0; }; sleep $((i * 5)); done; return 1; }
 
 # shellcheck disable=SC2016 # $-names here are jq variables, not shell

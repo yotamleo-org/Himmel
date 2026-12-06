@@ -63,10 +63,6 @@
 # `timeout`-imposed 124/137) fail.
 set -uo pipefail
 
-# An operator's shell (or an --automerge-armed launcher) must never decide a
-# result here. CR_PROFILE stays on the list because `CR_PROFILE=none`
-# skips the CodeRabbit pass outright, which would make every conserve/run
-# assertion below pass for the wrong reason.
 unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL SKIP_CR CR_PROFILE
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,8 +72,6 @@ CLEAR="$SCRIPT_DIR/clear-review-marker.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
 
-# Every fixture dir is recorded in FIXTURE_LIST (a file, so a record made inside a
-# subshell survives) and removed by the one EXIT trap.
 FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
 _d=''
 trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
@@ -91,18 +85,6 @@ tracked_fixture_dir() {
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/timeout-bin.sh"
 
-# ---------------------------------------------------------------------------
-# Fixture helpers -- the scripts/cr/test-clear-cr-marker.sh pattern (its
-# helper block, roughly lines 28-175), reused rather than reinvented.
-# clear-review-marker.sh has NO env seams for the ledger/gh (gate integrity), so
-# each case builds a REAL temp git repo, copies the script into it, and
-# writes the ledger/marker at the fixed paths under the temp repo's own
-# .git. `tmp`/`sha` are set as plain variables (not echoed for `read`) since
-# a spaced TMPDIR would corrupt a whitespace-split read on Windows Git Bash.
-# ---------------------------------------------------------------------------
-
-# make_repo -- a temp git repo with one commit on branch `feat/x`, pushed to a
-# real bare `origin`, with a copy of clear-review-marker.sh under scripts/cr/.
 make_repo() {
     tmp=$(tracked_fixture_dir) || return 1
     (
@@ -124,14 +106,11 @@ make_repo() {
     mkdir -p "$tmp/scripts/cr" "$tmp/scripts/lib"
     cp "$CLEAR" "$tmp/scripts/cr/clear-review-marker.sh" || { rm -rf "$tmp"; return 1; }
     cp "$(dirname "$CLEAR")/ledger-amend-auth.js" "$tmp/scripts/cr/ledger-amend-auth.js" || { rm -rf "$tmp"; return 1; }
-    # Every chokepoint fails closed without its seam-guard lib.
     cp "$(dirname "$CLEAR")/../lib/chokepoint-seam-guard.sh" "$tmp/scripts/lib/chokepoint-seam-guard.sh" || { rm -rf "$tmp"; return 1; }
     cp "$(dirname "$CLEAR")/../chokepoints.json" "$tmp/scripts/chokepoints.json" || { rm -rf "$tmp"; return 1; }
     cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$tmp/scripts/cr/anchor-handoff.sh" || { rm -rf "$tmp"; return 1; }
 }
 
-# write_marker <tmp> <sha> [lane] [endpoint] [base] -- the 7-field
-# bound format.
 write_marker() {
     local tmp="$1" sha="$2" lane="${3:-full}" endpoint="${4:-.git/test-origin.git}" base="${5:-}"
     if [ -z "$base" ]; then
@@ -141,7 +120,6 @@ write_marker() {
     printf '2026-07-16T10:00:00+02:00 | %s | %s | origin | refs/heads/feat/x | %s | %s\n' "$sha" "$lane" "$endpoint" "$base" > "$tmp/.git/cr-pending/feat/x"
 }
 
-# write_ledger <tmp> [jsonl-lines...] -- truncates then writes.
 write_ledger() {
     local tmp="$1"; shift
     : > "$tmp/.git/cr-critic-scores.jsonl"
@@ -149,18 +127,10 @@ write_ledger() {
     for l in "$@"; do printf '%s\n' "$l" >> "$tmp/.git/cr-critic-scores.jsonl"; done
 }
 
-# avail_bad <sha> -- a lane that RAN and FAILED: status=unavailable, never ok.
 avail_bad() { printf '{"kind":"avail","head":"%s","model":"coderabbit","status":"unavailable"}' "$1"; }
 
 marker_path() { printf '%s/.git/cr-pending/feat/x' "$1"; }
 
-# ---------------------------------------------------------------------------
-# Real cases
-# ---------------------------------------------------------------------------
-
-# Invariant 1 -- fail-closed on attempted-but-failed lanes. A lane that RAN and
-# failed records `unavailable`, never `ok`. As the sole evidence at HEAD the
-# gate must stay CLOSED (exit 14) and never fall through to a reviewless clear.
 case_inv1() {
     local tmp sha rc=0 out mp
     if ! make_repo; then
@@ -186,8 +156,6 @@ case_inv1() {
     return 0
 }
 
-# Invariant 3 -- zero responders refuses. No critic responded is a MISSING
-# signal, not a clean one. A present-but-empty ledger at HEAD => exit 14.
 case_inv3() {
     local tmp sha rc=0 out mp
     if ! make_repo; then
@@ -213,19 +181,6 @@ case_inv3() {
     return 0
 }
 
-# ---------------------------------------------------------------------------
-# Invariant 5 -- marker-clear authority stays with clear-review-marker.sh
-# (structural). A bare removal of the marker is byte-identical to
-# self-declaring the review clean, which is why the chokepoint exists.
-#
-# Scope, stated honestly because a structural scan that overclaims is worse
-# than one that does not run: this flags any line in a non-test scripts/cr
-# script that names cr-pending next to a DESTRUCTIVE verb -- rm, unlink, shred,
-# `find -delete`, `mv`, or `>`/`:>` truncation. It is a chokepoint tripwire,
-# not a dataflow proof: a removal that reaches the path through a variable
-# assigned elsewhere, or through a helper in another directory, is out of its
-# reach. Widening it further costs more than the guard is worth; what matters
-# is that the PASS line below claims only what was actually checked.
 INV5_DESTRUCTIVE='rm|unlink|shred|-delete|mv'
 case_inv5() {
     local f base violation=0 hit
@@ -249,43 +204,13 @@ case_inv5() {
     return 0
 }
 
-# ---------------------------------------------------------------------------
-# Invariant 7 -- ledger single-writer (structural).
-# EXACTLY ONE file in the repo appends to the CR critic ledger, and it is
-# scripts/cr/ledger-append.sh. Every other script that names the ledger reads
-# it, or shells out to ledger-append.sh; a second appender would fork the
-# record schema and silently corrupt every consumer (cr-scores, cr-tune,
-# known-findings, and clear-cr-marker's gate evidence).
-#
-# Two-stage scan, so an unrelated ledger elsewhere in the tree cannot be
-# mistaken for this one: a file is a CANDIDATE only if it can resolve the CR
-# ledger path at all (names cr-critic-scores.jsonl, CR_LEDGER or PANEL_LEDGER);
-# only candidates are then scanned for append sites (fs.appendFileSync, or a
-# `>>` redirect aimed at the ledger path or at a variable resolved from it).
-#
-# Scope, stated honestly: this is a chokepoint tripwire, not a dataflow proof.
-# An append reaching the ledger through a path handed in from another directory
-# under a name this scan does not know is out of its reach.
-#
-# The set of appending FILES is what is asserted -- never the line numbers,
-# which drift on the next edit of ledger-append.sh and would produce a spurious
-# red. NON-VACUITY is asserted alongside it: a scan that matched nothing at all
-# would otherwise read as "single writer confirmed" while proving nothing.
-#
-# The exclusion below is deliberately narrow -- ONLY test suites, which write
-# throwaway FIXTURE ledgers by design (this file's own write_ledger is one).
-# Do not widen it: every pattern added here is a hole in the guard.
-# ---------------------------------------------------------------------------
 INV7_OWNER='scripts/cr/ledger-append.sh'
 INV7_RESOLVES='cr-critic-scores\.jsonl|CR_LEDGER|PANEL_LEDGER'
 INV7_APPEND='appendFileSync|>>[[:space:]]*"?\$\{?(CR_LEDGER|PANEL_LEDGER|LEDGER|ledger|led)([^[:alnum:]_]|$)|>>[[:space:]]*[^|&]*cr-critic-scores\.jsonl'
-# Test suites only: a throwaway fixture ledger is by design not the real one.
 inv7_exempt() {
     case "$1" in
         scripts/cr/test-*.sh|scripts/handover/test-*.sh|scripts/handover/chief-kit/test-*.sh|*.test.mjs) return 0 ;;
-        # One exact lib suite: it writes fixture security-audit rows, malformed ones included.
         scripts/lib/test-outside-contributors.sh) return 0 ;;
-        # One exact chief-kit lib: the shared ready-check suite setup, whose seed helpers write the parts' fixture ledgers.
         scripts/handover/chief-kit/tests/testlib-ready-check.sh) return 0 ;;
     esac
     return 1
@@ -360,26 +285,12 @@ if [ "${1:-}" = "--run-case" ]; then
     exit $?
 fi
 
-# ---------------------------------------------------------------------------
-# Parent mode: re-exec each case under a per-case timeout so a hang FAILS
-# loudly instead of running unbounded. Overridable, validated.
-# ---------------------------------------------------------------------------
 CASE_TIMEOUT="${CASE_TIMEOUT_SECS:-120}"
-# Zero is rejected alongside the non-numeric shapes on purpose: GNU `timeout 0`
-# means "no timeout", so accepting it would silently remove the per-case bound
-# this suite was built to have from the start. The zero test is
-# arithmetic, not a glob, so `0`, `00` and `000` are all caught.
 if case "$CASE_TIMEOUT" in ''|*[!0-9]*) true ;; *) [ "$CASE_TIMEOUT" -eq 0 ] ;; esac; then
     echo "test-pr-check-run: CASE_TIMEOUT_SECS must be a positive integer (got '${CASE_TIMEOUT_SECS:-}') -- using default 120" >&2
     CASE_TIMEOUT=120
 fi
 
-# The scripts every case drives must be present. Without this a rename turns
-# the whole suite into a quiet green -- exactly the vacuous pass the retired
-# stub cases used to hide behind.
-# Only one script is under test now that invariant 4 is gone (its subject,
-# scripts/cr/coderabbit-gate.sh, is deleted), so this is a plain test, not a
-# one-element loop (SC2066).
 if [ ! -f "$CLEAR" ]; then
     echo "test-pr-check-run: missing script under test: $CLEAR" >&2
     exit 1
@@ -387,7 +298,7 @@ fi
 
 CASES=(inv1 inv3 inv5 inv7 inv7x)
 
-echo "== /pr-check orchestration invariants (HIMMEL-1944, retargeted by HIMMEL-2226) =="
+echo "== /pr-check orchestration invariants =="
 
 PASSED=0
 FAIL=0

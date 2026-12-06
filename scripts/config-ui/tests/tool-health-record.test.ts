@@ -18,7 +18,6 @@ const fail = (n: number, cls: string, count: number, ids: string[] = [], at = `$
 const WIRED = { "block-read-secrets": ["Bash", "PowerShell", "Read", "Grep"], "read-clamp": ["Bash", "Read", "Grep"] };
 const CLEAN = { skip: { state: "ok", rows: [] }, run: { state: "ok", rows: [] } };
 const SECRETS = "denied/block-read-secrets";
-// Fixture Q: Bash 4, Read 3, Grep 2, PowerShell 1 calls (10); three secrets refusals, one read-clamp.
 const qEvals = (day = DAY) => [evalOn(day, 1, [tool(day, "Bash", 4, { [SECRETS]: 1 }), tool(day, "Read", 3, { [SECRETS]: 1, "denied/read-clamp": 1 }), tool(day, "Grep", 2), tool(day, "PowerShell", 1, { [SECRETS]: 1 })])];
 const qFails = () => [fail(1, SECRETS, 3), fail(1, "denied/read-clamp", 1)];
 const day = (rollup: any, d = DAY) => buildRecord(rollup, { day: d });
@@ -32,10 +31,8 @@ test("daily-record-shares-counts-and-suppresses-partial-learning", () => {
   expect(rec.metrics["tool.Bash.calls"]).toBe(4);
   expect(rec.cases["guard:block-read-secrets"]).toMatchObject({ denials: 3, eligible_calls: 10, reason_rule: 0, reason_before_logging: 0, reason_not_joinable: 3, reason_not_established: 0 });
   expect(rec.cases["tool:Read"]).toMatchObject({ calls: 3, failures: 2, denials: 2 });
-  // Cases and metrics hold numbers, booleans or null only, never text.
   for (const v of Object.values(rec.cases).flatMap((c: any) => Object.values(c))) expect(["number", "boolean", "object"]).toContain(typeof v);
   for (const v of Object.values(rec.metrics)) expect(v === null || typeof v === "number").toBe(true);
-  // The day lives in meta; the config holds neither the date nor a count, so two days share one series.
   expect(rec.meta.day).toBe(DAY);
   expect(JSON.stringify(rec.config)).not.toContain("2026-");
   const other = day(roll(qEvals("2026-10-27"), [fail(1, SECRETS, 3, [], "2026-10-27T10:30:00Z"), fail(1, "denied/read-clamp", 1, [], "2026-10-27T10:30:00Z")], {}, "2026-10-27"), "2026-10-27");
@@ -52,7 +49,6 @@ test("a record with a missing source or denominator is partial and its unknowns 
   expect(noChain.status).toBe("partial");
   expect(noChain.cases["guard:block-read-secrets"].reason_rule).toBeNull();
   expect(noChain.meta.audit.missing_sources).toContain("hook-chain log");
-  // A chain row whose provenance cannot be shown is unverified, which also makes the record partial.
   const legacy = { skip: { state: "ok", rows: [{ ts: `${DAY}T10:00:00.000Z`, action: "deny", member: "x.sh", reason: "ETIMEDOUT", sessionId: "s", callId: "toolu_1", invocation: "000000000001", occurrence: 0 }] }, run: { state: "ok", rows: [] } };
   expect(day(roll(qEvals(), qFails(), { chain: legacy })).status).toBe("partial");
 });
@@ -66,12 +62,10 @@ test("a permission prompt is not a guard and gets no guard case or metric", () =
 });
 
 test("a guard with refusals and no denominator makes the day partial even when the wiring and the call total are known", () => {
-  // The wiring names read-clamp only, so block-read-secrets refused 3 calls over an unknown number of eligible ones.
   const rec = day(roll(qEvals(), qFails(), { eligible: { "read-clamp": ["Bash", "Read", "Grep"] } }));
   expect(rec.cases["guard:block-read-secrets"].eligible_calls).toBeNull();
   expect(rec.status).toBe("partial");
   expect(rec.meta.audit.missing_sources).toContain("guard denominators");
-  // A refusal outside the wired tools voids the rate but not the denominator, so the day stays ok.
   const outside = day(roll(qEvals(), qFails(), { eligible: { "block-read-secrets": ["Bash"], "read-clamp": ["Bash", "Read", "Grep"] } }));
   expect(outside.cases["guard:block-read-secrets"].eligible_calls).toBe(4);
   expect(outside.cases["guard:block-read-secrets"].outside_eligible).toBeGreaterThan(0);
@@ -103,18 +97,15 @@ test("the reason split is carried, and rows plus residuals equal refused", () =>
 test("a pooled rate sums the counts before dividing: 1/10 and 9/30 pool to 10/40 = 25%, not the 20% mean of the daily rates", () => {
   expect(poolRate([[1, 10], [9, 30]])).toBe(0.25);
   expect(poolRate([[1, 10], [9, 30]])).not.toBe((1 / 10 + 9 / 30) / 2);
-  // Denominator 0 or unknown gives null, and one unknown day makes the whole pool unknown.
   expect(poolRate([[0, 0]])).toBeNull();
   expect(poolRate([[1, 10], [2, null]])).toBeNull();
   expect(poolRate([])).toBeNull();
-  // The same sum over two daily records of one series.
   const d1 = day(roll([evalOn("2026-10-27", 1, [tool("2026-10-27", "Read", 10, { "denied/read-clamp": 1 })])], [fail(1, "denied/read-clamp", 1, [], "2026-10-27T10:30:00Z")], {}, "2026-10-27"), "2026-10-27");
   const d2 = day(roll([evalOn(DAY, 2, [tool(DAY, "Read", 30, { "denied/read-clamp": 9 })])], [fail(2, "denied/read-clamp", 9)]));
   expect(poolRecords([d1, d2], "guard:read-clamp", "denials", "eligible_calls")).toBe(0.25);
-  expect(poolRecords([d1, { ...d2, status: "partial" }], "guard:read-clamp", "denials", "eligible_calls")).toBe(0.1); // a partial day does not enter the pool
+  expect(poolRecords([d1, { ...d2, status: "partial" }], "guard:read-clamp", "denials", "eligible_calls")).toBe(0.1);
 });
 
-// ---- the command: temp HOME, temp ledgers, temp chain logs; the real station is never read or written.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,7 +135,6 @@ test("the command prints a day's record without writing, refuses a day that has 
     const today = cli(env, "--day", new Date().toISOString().slice(0, 10), "--dry-run");
     expect(today.status).toBe(2);
     expect(today.stderr).toContain("has not finished");
-    // A day that does not exist is refused, not read as another day.
     const fake = cli(env, "--day", "2026-02-30", "--dry-run");
     expect(fake.status).toBe(2);
     expect(fake.stderr).toContain("real YYYY-MM-DD date");

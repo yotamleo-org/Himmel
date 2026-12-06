@@ -237,7 +237,7 @@ case_harness_smoke() {
     assert_eq "harness-smoke stand-in records argv" "install --frozen-lockfile" "$(cat "$d/calls.log")"
     out=$("$d/scripts/lint/landmines/node_modules/.bin/oxlint" --version 2>&1)
     case "$out" in
-        *1.95.0*) pass "harness-smoke temp install runs the real oxlint" ;;
+        *1.96.0*) pass "harness-smoke temp install runs the real oxlint" ;;
         *) fail "harness-smoke temp install runs the real oxlint ($out)" ;;
     esac
     assert_eq "harness-smoke temp marker is the temp lock sha" \
@@ -332,7 +332,30 @@ case_i6_surface() {
         if in_lines "$p" "$HS_OUT"; then fail "i6-surface off: $p"; else pass "i6-surface off: $p"; fi
     done
     hs "$REPO" --list a/x.test.ts src/fleet.ts nope.test.ts
+    assert_eq "i6-surface --list PATH exits 0" 0 "$HS_RC"
     assert_eq "i6-surface --list PATH intersects" "a/x.test.ts" "$HS_OUT"
+    hs "$REPO" --list
+    assert_eq "i6-surface full --list exits 0" 0 "$HS_RC"
+    local all_files="$HS_OUT"
+    hs "$REPO" --list .pre-commit-config.yaml a/x.test.ts
+    assert_eq "hook config change exits 0" 0 "$HS_RC"
+    assert_eq "hook config change selects the whole surface" "$all_files" "$HS_OUT"
+    hs "$REPO" --list scripts/lint/landmines/.oxlintrc.json
+    assert_eq "rule config change exits 0" 0 "$HS_RC"
+    assert_eq "rule config change selects the whole surface" "$all_files" "$HS_OUT"
+    git -C "$REPO" commit -qm "seed vendored" || { fail "seed vendored commit"; return; }
+    git -C "$REPO" rm -q v/VENDORED.md || { fail "rm vendored marker"; return; }
+    hs "$REPO" --list
+    assert_eq "deleted VENDORED.md unfiltered --list exits 0" 0 "$HS_RC"
+    local unvendored_all="$HS_OUT"
+    hs "$REPO" --list a/x.test.ts
+    assert_eq "deleted VENDORED.md --list exits 0" 0 "$HS_RC"
+    assert_eq "deleted VENDORED.md selects the complete surface" "$unvendored_all" "$HS_OUT"
+    if in_lines "v/x.test.ts" "$HS_OUT"; then
+        pass "deleted VENDORED.md includes newly unvendored tests"
+    else
+        fail "deleted VENDORED.md includes newly unvendored tests"
+    fi
 }
 
 case_surface_row_missing() {
@@ -732,9 +755,9 @@ case_i3_version_mismatch() {
         assert_eq "i3-version-mismatch-$dep exits 1" 1 "$GATE_RC"
         assert_has "i3-version-mismatch-$dep prints a version-mismatch line" "version mismatch: $dep" "$GATE_OUT"
     done <<'EOF'
-oxlint 1.95.0 1.95.1
+oxlint 1.96.0 1.96.1
 @interfere/landmines 0.1.1 0.1.2
-@babel/parser 8.1.3 8.1.4
+@babel/parser 8.1.5 8.1.6
 EOF
 }
 
@@ -753,7 +776,7 @@ case_package_shape_gate() {
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate extra dependency exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate extra dependency is refused at the shape line" "lint package.json shape" "$GATE_OUT"
-    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.95.0";'
+    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.96.0";'
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate inexact pin exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate inexact pin is refused at the shape line" "lint package.json shape" "$GATE_OUT"
@@ -1161,7 +1184,7 @@ case_i3_step_order() {
     mk_repo || { fail "i3-version-mismatch-no-directives (no temp repo)"; return; }
     link_install "$REPO"
     node_recorder
-    sed 's/"1.95.0"/"1.95.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
+    sed 's/"1.96.0"/"1.96.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
     mv "$REPO/pkg.tmp" "$REPO/scripts/lint/landmines/package.json"
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
     assert_eq "i3-version-mismatch-no-directives exits 1" 1 "$GATE_RC"

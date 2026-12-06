@@ -23,25 +23,16 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# node is launched by absolute path so a stub-only PATH (which node detection
-# scans) can be hermetic without making node itself unlaunchable.
 node_bin=$(command -v node)
 
 # shellcheck source=lib/hermetic-path.sh
@@ -55,19 +46,8 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# run from a THROWAWAY directory, never the himmel checkout this
-# suite lives in. `install` resolves a project-scope target to $PWD, so a case
-# answering scope=project from the checkout root aimed the installer at the
-# repo itself -- which bin.js's himmel-clone guard now refuses outright. The cd
-# also closes the older hermeticity hole that same fact created: a non-dry-run
-# project install here spawned adopt.sh against the live checkout.
 preflight_cwd="$work/suite-cwd"; mkdir -p "$preflight_cwd"; cd "$preflight_cwd"
 
-# build_path <stub_dir> <present_tools...> -- <absent_tools...>
-# Hard-link/copy the named present tools off the CURRENT (real) PATH into
-# <stub_dir>, then echo a PATH with the stub prepended and the named absent
-# tools scrubbed from the real PATH. Mirrors test-adopt.sh's
-# link-then-scrub-then-prepend pattern.
 build_path() {
   local _stub="$1"; shift
   local _present=() _absent=() _stage=0 _t
@@ -85,10 +65,8 @@ build_path() {
   printf '%s:%s' "$_stub" "$_scrubbed"
 }
 
-# ── Case 1: non-interactive, missing jq -> message + exit non-zero, no prompt ──
 stub1="$work/case1"; mkdir -p "$stub1"
 c1path=$(build_path "$stub1" bash git python3 npm -- jq)
-# jq must actually be unresolvable on the stub PATH.
 PATH="$c1path" command -v jq >/dev/null 2>&1 \
   && fail "case1 sanity: jq should be absent on the stub PATH"
 h1="$work/h1"; mkdir -p "$h1"
@@ -104,7 +82,6 @@ if grepq "$out" 'Install missing tools now'; then
 fi
 echo "ok: case1 non-interactive missing jq -> message + exit non-zero, no prompt"
 
-# ── Case 2: all hard-gate tools present -> install --dry-run reaches preflight OK ─
 stub2="$work/case2"; mkdir -p "$stub2"
 c2path=$(build_path "$stub2" bash git jq python3 npm -- )
 h2="$work/h2"; mkdir -p "$h2"
@@ -117,15 +94,11 @@ grepq "$out" 'preflight OK' \
   || fail "case2: expected 'preflight OK' (got: $out)"
 echo "ok: case2 all hard-gate tools present -> install --dry-run reaches preflight OK"
 
-# ── Case 3: interactive missing-tool -> one pkg-mgr call + recheck passes ───────
 stub3="$work/case3"; mkdir -p "$stub3"
 log3="$work/case3-pkgmgr.log"
-# The wizard invokes a platform-specific package manager; stub whichever one it
-# will reach so the same case is hermetic on darwin/linux.
 case "$(uname -s)" in
   Darwin|Linux)
     if [ "$(uname -s)" = "Darwin" ]; then pkgmgr='brew'; else pkgmgr='sudo'; fi
-    # The posix stub fabricates each named missing tool so the re-check finds it.
     cat > "$stub3/$pkgmgr" <<STUB
 #!/usr/bin/env bash
 echo "called: \$*" >> "$log3"
@@ -165,16 +138,6 @@ grepq "$out" 'preflight OK' \
   || fail "case3: recheck should reach preflight OK (got: $out)"
 echo "ok: case3 interactive -> exactly 1 $pkgmgr call + recheck passes -> preflight OK"
 
-# ── Case 4: interactive, closed stdin at the install confirm -> no hang ────
-# CR r1 FIX 8 made the confirm EOF-safe so a closed stdin declines instead of
-# looping forever. This case REGRESSION-GUARDS that fix: if the EOF-safe helper
-# ever regresses, the wizard would hang on the confirm and wedge CI. So the
-# invocation runs under a bounded watchdog (mirroring scripts/check-plugin-dift.sh's
-# probe-timeout pattern): `timeout` when present, else a bash-native setsid
-# group-kill fallback. Git-Bash's `timeout` does not reap grandchildren; the
-# wizard spawns none at a closed-stdin confirm, but the setsid fallback
-# (process-group kill) is correct if it ever does. bash 3.2-safe (plain `wait`,
-# no `wait -n`). A hang fails this case instead of wedging CI.
 stub4="$work/case4"; mkdir -p "$stub4"
 c4path=$(build_path "$stub4" bash git python3 npm -- jq)
 h4="$work/h4"; mkdir -p "$h4"
@@ -206,8 +169,6 @@ else
   wait "$c4_wdog" 2>/dev/null
 fi
 set -e
-# timeout(1) exits 124 on its own budget; a signal-killed child (the setsid
-# fallback) leaves rc>=128. Either means the confirm HANGS -> fail, not wedge CI.
 if [ "$rc" -eq 124 ] || [ "$rc" -ge 128 ]; then
   fail "case4: closed-stdin confirm HANGS (regression of the EOF-safe helper) — watchdog killed it at ${c4_budget}s (rc=$rc, out: $(cat "$c4_out" 2>/dev/null))"
 fi
@@ -217,7 +178,6 @@ grepq "$out" 'Install missing tools now' \
   || fail "case4: expected the install-confirm prompt to be shown (got: $out)"
 echo "ok: case4 interactive missing-tool, closed stdin at the confirm -> declines safely (no hang, ${c4_budget}s watchdog), exit non-zero"
 
-# ── Case 5: two subcommands -> hard error rc=2, nothing runs ───────────────
 stub5="$work/case5"; mkdir -p "$stub5"
 c5path=$(build_path "$stub5" bash git jq python3 npm -- )
 h5="$work/h5"; mkdir -p "$h5"

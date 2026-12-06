@@ -22,19 +22,12 @@ export function bitbucketCli(env = process.env, cwd = process.cwd()) {
           return argv;
         }
       } catch {
-        // Not valid JSON — fall through to the space-split form.
       }
     }
     return raw.split(/\s+/);
   }
   let root = '';
   try {
-    // Use --git-common-dir, NOT --show-toplevel: from a worktree the latter
-    // gives the worktree root, which lacks the untracked (gitignored) dist/.
-    // --git-common-dir points at the PRIMARY checkout's .git, whose parent is
-    // the primary repo root where dist/ is built (exact parallel to _bb_cmd in
-    // scripts/lib/forge-bitbucket.sh). The path may be relative — resolve it
-    // against cwd before taking the parent.
     const r = spawnSync('git', ['rev-parse', '--git-common-dir'], {
       cwd,
       encoding: 'utf8',
@@ -49,10 +42,6 @@ export function bitbucketCli(env = process.env, cwd = process.cwd()) {
   return ['node', join(root, 'scripts', 'bitbucket', 'dist', 'index.js')];
 }
 
-// spawnForge(argv, args, opts) — run a forge CLI (argv = bitbucketCli()) with
-// the given args, returning { stdout, stderr, exitCode } the same async shape
-// the github exec helpers use. Mirrors the spawn/close/error handling in
-// repo-context-cli.mjs and init-flow.mjs.
 import { spawn } from 'node:child_process';
 import { buildErrorStderr } from '../init-flow.mjs';
 

@@ -44,7 +44,6 @@ command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 required" >&2; exit 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/footprint-page.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# check <case> <page> <manifest>: prints one violation per line; empty output = clean.
 check() {
   python3 -I - "$1" "$2" "$3" "$UPDATING" <<'PY'
 import os, re, sys
@@ -133,7 +132,6 @@ run "2 COMPLETE: every manifest row is on the page or left out with a reason" co
 run "3 CLASS: each Uninstall cell agrees with the manifest class" class
 run "4 UNDO: the page links to updating.md#undo and the anchor exists" undo
 
-# 5. CONTROL
 cp "$MANIFEST" "$TMP/manifest.tsv"
 printf 'made-up-row\tcode\tnowhere\tfile\t-\t{HOME}/.made-up\t6\ta row the page does not show\tnone\n' >>"$TMP/manifest.tsv"
 if [ -n "$(check complete "$PAGE" "$TMP/manifest.tsv")" ]; then ok "5a CONTROL: a manifest row added without a page change fails case 2"; else bad "5a CONTROL: an added manifest row passed case 2"; fi

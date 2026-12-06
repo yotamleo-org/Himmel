@@ -65,25 +65,11 @@ esac
 if [ "${1:-}" = "--dotenv-root" ] && [ -z "$_dotenv_root" ]; then
   echo "usage: check-user-slug.sh [--dotenv-root <dir>]" >&2; exit 2
 fi
-# A bare call takes 0 args and --dotenv-root <dir> takes exactly 2;
-# anything left over past those is a malformed invocation that the
-# case above let through silently rather than rejecting.
 if [ "$#" -gt 2 ] || { [ -z "${1:-}" ] && [ "$#" -gt 0 ]; }; then
   echo "usage: check-user-slug.sh [--dotenv-root <dir>]" >&2; exit 2
 fi
 
 _here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# rc=4 for a sourced lib that did not load: this script
-# runs under `set -uo pipefail`, deliberately NOT `-e`, so an unchecked
-# `. "$lib"` that fails (missing file, unreadable, a syntax error in the lib)
-# would silently fall through with user_slug_verify left undefined; the `if`
-# around it then just fails and execution reaches the advisory path below,
-# reporting a BROKEN PROBE as a confidently "confirmed unresolved" slug — the
-# exact false confidence this whole ticket exists to remove. rc=4 is neither
-# 0 (resolved), 2 (usage error) nor 3 (genuinely advised): setup.sh already
-# treats any rc outside {0,3} as an unverified probe (its own
-# "expected 0 or 3" WARNING), and himmelctl's userSlugState()/buildSummary
-# render a distinct "could NOT be verified" row for exactly that case.
 _user_slug_lib="$_here/../lib/user-slug.sh"
 # shellcheck source=../lib/user-slug.sh
 # shellcheck disable=SC1091
@@ -92,9 +78,6 @@ if ! . "$_user_slug_lib" || ! declare -F user_slug_verify >/dev/null 2>&1; then
   exit 4
 fi
 
-# The .env bridge (see the header). Only ever FILLS an unset/empty USER_SLUG —
-# a value already in the environment is the operator's explicit intent and
-# outranks a file, which is load_dotenv's own non-clobbering rule.
 if [ -n "$_dotenv_root" ] && [ -z "${USER_SLUG:-}" ]; then
   _load_dotenv_lib="$_here/../lib/load-dotenv.sh"
   # shellcheck source=../lib/load-dotenv.sh
@@ -103,25 +86,10 @@ if [ -n "$_dotenv_root" ] && [ -z "${USER_SLUG:-}" ]; then
     echo "user-slug: could not load $_load_dotenv_lib — the --dotenv-root probe itself did not run (this is NOT a resolved-or-advised outcome)" >&2
     exit 4
   fi
-  # rc=4 for the CALL failing, not just the sourcing:
-  # the two `.` source lines were guarded but left this call's own status
-  # unchecked, and this script runs `set -uo pipefail`, deliberately NOT `-e`,
-  # so a failing load_dotenv would fall through with USER_SLUG left empty —
-  # the resolver then legitimately finds nothing and exits 3, reporting a
-  # BROKEN PROBE as a confidently "confirmed unresolved" slug, same defect
-  # class as a failing source. Checked (scripts/lib/load-dotenv.sh):
-  # load_dotenv returns 0 for every benign case, including no .env file at
-  # the given root at all (it `return 0`s explicitly there, and its only other
-  # exit path is a `while read` loop whose bash-defined exit status is 0 both
-  # when the key isn't in the file and when it is) — so a plain status check
-  # cannot false-positive on "no .env" and needs no extra filtering.
   if ! load_dotenv --root "$_dotenv_root" USER_SLUG; then
     echo "user-slug: load_dotenv failed for --root $_dotenv_root — the --dotenv-root probe itself did not run (this is NOT a resolved-or-advised outcome)" >&2
     exit 4
   fi
-  # Placeholder rejection: compare against .env.example's own value for the
-  # key rather than hardcoding it here, so the example file stays the single
-  # source of truth (the same posture fill-env.sh takes).
   if [ -n "${USER_SLUG:-}" ] && [ -f "$_dotenv_root/.env.example" ]; then
     _example_slug=$(sed -n 's/^USER_SLUG=//p' "$_dotenv_root/.env.example" | head -1)
     if [ -n "$_example_slug" ] && [ "$USER_SLUG" = "$_example_slug" ]; then

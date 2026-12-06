@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
 
-// Match the Jira CLI: own install, primary checkout, then HIMMEL_REPO.
 function envFilePath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const own = join(here, '..', '..', '..', '.env');
@@ -18,7 +17,6 @@ function envFilePath(): string {
     ).trim();
     candidates.push(join(dirname(common), '.env'));
   } catch {
-    // An install outside git can still use HIMMEL_REPO.
   }
   if (process.env.HIMMEL_REPO) candidates.push(join(process.env.HIMMEL_REPO, '.env'));
   return candidates.find((c) => existsSync(c)) ?? own;
@@ -28,7 +26,6 @@ const DOTENV_KEYS = new Set([
   'BITBUCKET_EMAIL', 'BITBUCKET_API_TOKEN', 'BITBUCKET_WORKSPACE', 'BITBUCKET_REPO_SLUG',
 ]);
 
-// Order: environment, credentials directory, keyring (the one resolver), then this file's own .env read.
 function loadEnv(): void {
   const envPath = envFilePath();
   const missing = [...DOTENV_KEYS].filter((k) => !process.env[k]);
@@ -43,9 +40,6 @@ function loadEnv(): void {
   }
 }
 
-// CRLF-safe Basic auth (same defensive parsing as the Jira CLI):
-// a CRLF-sourced env file leaves a trailing \r in the value, which corrupts
-// the base64 Basic header and returns 401 with no hint. Strip + warn once.
 export function normalizeEnv(): void {
   for (const key of ['BITBUCKET_EMAIL', 'BITBUCKET_API_TOKEN', 'BITBUCKET_WORKSPACE', 'BITBUCKET_REPO_SLUG']) {
     const raw = process.env[key];

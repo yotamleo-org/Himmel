@@ -69,7 +69,6 @@ def python_launches(text):
                 and node.func.attr in ("Popen", "run", "call", "check_call", "check_output")):
             continue
         args = node.args[0] if node.args else None
-        # Require the prefix at the call site, never infer it from a mutable argv.
         while isinstance(args, ast.BinOp) and isinstance(args.op, ast.Add):
             args = args.left
         if isinstance(args, (ast.List, ast.Tuple)) and args.elts:
@@ -141,22 +140,13 @@ def code_positions(line):
 
 def shell_launches(text):
     errors = []
-    # Require the owned runner path at the call site, never a mutable binding.
     command = 'bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh"'
-    # Fail closed: any reference to a hook-like variable, and any variable run
-    # directly by bash/sh/dash/zsh/ksh/env/python/exec/source/dot, is a launch
-    # unless it sits after a wrapper's `--` or is one of the listed non-launch
-    # uses. Other launch verbs (eval, command, timeout, nohup, xargs, a bare
-    # "$T") are caught only when the variable is hook-named.
     name = r'[A-Za-z_0-9]*hook[A-Za-z_0-9]*'
     reference = re.compile(r'\$\{?' + name, re.I)
-    # An operand is a run of escapes, bare characters and quoted strings; the
-    # first `$` reached inside one is the variable (or substitution) it runs.
     piece = r'(?:\\.|"(?:[^"\\$]|\\.)*"|\'[^\']*\'|[^\s\\"\'$`;|&()])'
     runs_variable = re.compile(
         r'(?P<verb>\b(?:bash|sh|dash|zsh|ksh|env|python3?|exec|source)|(?<![\w$.])\.)'
         r'(?=\s+(?:' + piece + r'+\s+)*' + piece + r'*(?:"(?:[^"\\$]|\\.)*)?(?P<ref>\$))')
-    # The one shared lib the owned suites source, by its exact path expression.
     lib_source = '. "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"'
     ref = r'["\']?\$\{?' + name
     non_launch = re.compile(
@@ -166,14 +156,10 @@ def shell_launches(text):
     wrapper = re.compile(re.escape(command) + r'[^;|&]*?\s+--\s')
     for number, line in logical_lines(text):
         wrappers = list(wrapper.finditer(line))
-        # Only the exact runner path expression is exempt; anything else before
-        # the `--` (a command substitution, say) runs on the host.
         owned = [(w.start(), w.start() + len(command)) for w in wrappers]
         owned += [(m.start(), m.end()) for m in re.finditer(re.escape(lib_source), line)]
         allowed = list(non_launch.finditer(line))
         positions = {m.start() for m in reference.finditer(line)}
-        # A verb inside quotes is payload data, so it runs nothing; hook-named
-        # references above are still scanned wherever they sit.
         code = code_positions(line)
         positions |= {m.start("ref") for m in runs_variable.finditer(line)
                       if code[m.start("verb")]}
@@ -185,10 +171,6 @@ def shell_launches(text):
             covering = [w for w in wrappers if w.end() <= position]
             if covering:
                 between = line[covering[-1].end():position]
-                # A wrapper protects only its own simple command, never a later
-                # one, and never a substitution the host shell expands first.
-                # Quoting is not parsed, so any parenthesis or backtick between the
-                # delimiter and the reference refuses it.
                 if not re.search(r'[;|&`(]', between):
                     continue
             errors.append((number, "hook reference outside a sandbox-run.sh wrapper"))
@@ -215,7 +197,6 @@ def main(root):
             print("FAIL %s:%s: %s" % (relative, line, reason))
             failures += 1
     warned = set(FOLLOW_UPS)
-    # Discover additional fixture/corpus owners, not just the curated inventory.
     for base in (root / "scripts", root / "marketplace"):
         if not base.is_dir():
             continue

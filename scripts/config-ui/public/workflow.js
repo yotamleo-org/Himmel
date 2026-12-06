@@ -13,8 +13,6 @@ const LEAD = { then: "flow", next: "flow", when: "dec", "goes back if": "loop", 
 const STATE = { done: "done", "in progress": "prog", "not started": "none" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// the route's page state: the tab, an open phase, a step to show, a walk and its position. A step's phase comes from
-// the model when the page draws. `search` is location.search: a ?phase= link from the docs lands on the Workflow tab.
 export function parseWorkflowRoute(hash, search) {
   const ui = { tab: "workflow", phase: null, step: null, walk: null, at: 0 };
   const deep = /^#s-(.+)$/.exec(hash || "");
@@ -47,7 +45,6 @@ function index(model) {
 const stepLink = (ix, id) => `<a class="wf-to" href="#/workflow?step=${esc(id)}">${ix.num.get(id)} · ${esc(ix.node.get(id).step.name)}</a>`;
 const badge = (s) => (s.badge ? `<span class="wf-badge">${esc(s.badge)}</span>` : "");
 
-// one glyph on a phase's line: a step dot (dashed when planned), a check bar, a way back, or what the phase hands on
 function glyph(ix, item, planned) {
   if (item.step) {
     const s = ix.node.get(item.step).step;
@@ -60,7 +57,6 @@ function glyph(ix, item, planned) {
   return `<span class="wf-art">${esc(item.artifact)}</span>`;
 }
 
-// numbers in words: minutes as "under 1 min", "22 min", "1 h 08", "5 d 4 h"; rounds as "3 rounds"
 export function fmtValue(v, unit) {
   if (v === null || v === undefined) return "no data yet";
   if (unit === "rounds") return `${v} round${v === 1 ? "" : "s"}`;
@@ -77,7 +73,6 @@ function windowLabel(stats) {
 }
 const statRow = (stats, id) => (stats && stats.phases ? stats.phases.find((p) => p.id === id) : null);
 
-// the one number on a phase of the story map, with what it counts
 function measure(stage, stats) {
   if (!stage.measure) return { v: "no source yet", none: true, cap: stage.noSource || "" };
   if (!stats) return { v: "loading…", none: true, cap: "" };
@@ -105,14 +100,12 @@ function storyMap(model, ix, stats, open) {
       + `<div class="wf-met"><span class="wf-win">${esc(windowLabel(stats))}</span><span class="wf-v${met.none ? " wf-none" : ""}">${esc(met.v)}</span>${met.cap ? `<span class="wf-cap">${esc(met.cap)}</span>` : ""}</div>`
       + `<ol class="wf-steps">${st.map.map((x) => {
         const s = ix.node.get(x.step).step;
-        // the dot is inside the label's own link, so a narrow column cannot strand it on a line above the label
         return `<li><a class="wf-mstep" href="#/workflow?step=${esc(x.step)}">${glyph(ix, { step: x.step }, planned)} ${esc(s.name)}${badge(s)}</a>${x.tag ? `<span class="wf-tag${x.planned ? " wf-pl" : ""}">${esc(x.tag)}</span>` : ""}</li>`;
       }).join("")}</ol>`
       + `<a class="wf-to wf-open" href="#/workflow?phase=${esc(st.id)}">Open the drill-in ›</a></li>`;
   }).join("")}</ol>`;
 }
 
-// what each mark on the story map's lines means, the always-on note, and what the numbers are (Frame 1 of the approved design)
 const KEY = [
   ['wf-g wf-s', "a step (worker or check)"], ['wf-g wf-s chief', "a step (chief)"], ['wf-g wf-s you', "a step (you)"],
   ['wf-g wf-j', "the judge, only on a trust path"],
@@ -195,8 +188,6 @@ function workflowTab(model, ix, ui, stats) {
     + model.stages.map((st) => panel(model, ix, st, stats, open, hl)).join("");
 }
 
-// the "Answers:" callout under a panel title, and the charts of Frame 3: strokes and text take currentColor (the page's own
-// ink), so no colour is written here. A line through `vals`, scaled 0..max over the box (x0..x1, y0 top .. y1 base).
 const answers = (what) => `<p class="wf-purpose"><b>Answers:</b> ${what}</p>`;
 function linePoints(vals, x0, x1, y0, y1) {
   const max = Math.max(...vals, 1);
@@ -214,7 +205,6 @@ function trendChart(name, vals, days) {
     + pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="2"/><text x="${p[0]}" y="80" text-anchor="middle">${Number(days[i].slice(8, 10))}</text>`).join("")
     + `<text x="2" y="17">${max}</text><text x="2" y="66">0</text></svg>`;
 }
-// one phase's spread: a bar per bucket (share of the phase's changes, or branch count for Review), the slow tail drawn apart
 function histChart(p) {
   const total = p.hist.reduce((s, b) => s + b.n, 0) || 1, rounds = p.unit === "rounds";
   const vals = p.hist.map((b) => (rounds ? b.n : Math.round((b.n / total) * 1000) / 10)), max = Math.max(...vals, 1);
@@ -231,10 +221,8 @@ const histCaption = (p) => p.unit === "rounds"
   ? `<b>${esc(p.name)}</b>: branches by their highest round, n ${p.n}. Red: 3 or more rounds.`
   : `<b>${esc(p.name)}</b>: % of ${p.n} changes by time. Red: from the bucket holding the 8-in-10 line (${esc(fmtValue(p.p80, p.unit))}), or from the second bucket when that line is under 10 min.`;
 
-// what each phase's entered-per-day count counts (Review counts branches by the last write of their round file, not tickets)
 const ENTERS = { build: "tickets that went live", review: "branches, by the day their review round was last written", check: "tickets whose first CI run started", merge: "tickets that merged" };
 
-// what the build can say about the ways back out of a phase: Review's 3-or-more-rounds share is recorded; the rest is not
 function waysBack(p, stats) {
   const unrec = { start: "no source yet", plan: "designs redrawn: no source yet", assign: "dropped tickets, refused starts: not recorded", build: "refused commits: not recorded", check: "a required check red, judge NO-GO: not counted", merge: "refused merges: not recorded" };
   if (p.id !== "review") return unrec[p.id] || "not recorded";
@@ -249,8 +237,6 @@ function evalTab(model, stats) {
   if (stats.error) return intro + `<div class="nodata" role="alert">The phase numbers were not read: ${esc(stats.error)}</div>`;
   const day = (iso) => { const d = new Date(iso); return `${d.getUTCDate()} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getUTCMonth()]}`; };
   const n = (s) => Object.fromEntries(model.stages.map((x) => [x.id, x.n]))[s];
-  // a phase with no source has no per-day counts; one that read nothing has seven zeros, which would draw a flat line for "unknown":
-  // both the sparkline and the Trends chart are drawn only for a phase with counts
   const counted = (p) => p.perDay.length === 7 && (p.state !== "nodata" || p.perDay.some((v) => v > 0));
   const cells = (p) => p.state === "nosource" ? Array(4).fill(`<span class="wf-v wf-none">${esc("no source yet")}</span>`)
     : [p.unit === "rounds" ? `${p.n} branches` : String(p.n), fmtValue(p.median, p.unit), fmtValue(p.p80, p.unit)].map(esc).concat(counted(p) ? sparkline(p.name, p.perDay) : esc("no data yet"));
@@ -269,7 +255,6 @@ function evalTab(model, stats) {
       + `</div>` : `<p class="sub">Distributions and Trends are not drawn: no phase read any change in this window.</p>`)
     + `<section class="box"><h2>Cost per ticket</h2>${answers("what does one ticket cost, and how much of it is spent before the build starts? It is for estimating later tickets from tickets like them.")}<p class="wf-cost"><span class="wf-v wf-none">${esc(stats.cost.say)}</span> What one ticket costs, and how much of it is spent before the build starts, is not joined to the ticket yet.</p></section>`
     + `<section class="box"><h2>Review: merged or not, by rounds</h2>${answers("do the branches that need many review rounds still get merged? It is for judging whether extra rounds are fixing changes or stalling them.")}<div class="wf-wrapx"><table class="wf-rev"><thead><tr><th>Branches</th><th>Merged</th><th>Not merged</th><th>Open</th><th>Closed unmerged</th><th>No PR opened</th><th>All</th></tr></thead><tbody>`
-    // phase-stats counts merged and not merged only: how the not-merged ones split is not recorded
     + [["3 or more rounds", r.threeUp], ["under 3 rounds", r.under]].map(([label, x]) => `<tr><th>${label}</th><td>${x.merged}</td><td>${x.notMerged}</td>${"<td>not recorded</td>".repeat(3)}<td>${x.merged + x.notMerged}</td></tr>`).join("")
     + `</tbody></table></div></section>`
     + `<section class="box"><h2>Outliers</h2>${answers("which changes took much longer than most, and in which phase? It is for the chief, deciding what to look into.")}${stats.outliers.length ? `<div class="wf-wrapx"><table class="wf-out"><thead><tr><th>Change</th><th>Phase</th><th>Time or rounds</th><th>vs the 8-in-10 line</th></tr></thead><tbody>`
@@ -277,8 +262,6 @@ function evalTab(model, stats) {
       + `</tbody></table></div><p class="sub">A ticket that was parked and resumed counts its wait, so the longest rows are often a pause, not slow work. An 8-in-10 line under 1 minute counts as 1 minute here.</p>` : `<p class="sub">No change was far outside its phase's 8-in-10 line.</p>`}</section>`;
 }
 
-// model: the parsed workflow model, null while loading, or { error }; ui: parseWorkflowRoute's answer;
-// stats: GET /api/phase-stats, null while loading, or { error }.
 export function renderWorkflow(model, ui, stats) {
   const tab = ui && ui.tab === "eval" ? "eval" : "workflow";
   if (!model) return pg(HEAD + tabs(tab) + `<p class="sub">loading…</p>`);

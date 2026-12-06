@@ -104,8 +104,21 @@ _ts_gh() { GH_READ_NO_MAIN_FALLBACK=1 gh_read "$@"; }
 ts_state_dir() { printf '%s' "${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"; }
 
 ts_scan_gate() {
-    local who="$1" bucket line rc tok
+    local who="$1" bucket line rc tok memo="" win
     shift
+    case "${TS_GATE_MEMO_SECONDS:-}" in
+        "" | *[!0-9]*) ;;
+        *)
+            win=${TS_GATE_MEMO_SECONDS#"${TS_GATE_MEMO_SECONDS%%[!0]*}"}
+            case "$win" in
+                "" | ???????*) ;;
+                *) memo="$who $*" ;;
+            esac
+            ;;
+    esac
+    if [ -n "$memo" ]; then
+        if [ "${TS_GATE_MEMO_KEY:-}" = "$memo" ] && [ "$SECONDS" -lt "${TS_GATE_MEMO_UNTIL:-0}" ]; then return 0; fi
+    fi
     if ! declare -F ghq_scan_token >/dev/null 2>&1; then
         # shellcheck source=/dev/null
         . "$_TS_LIB_DIR/gh-quota.sh"
@@ -118,6 +131,10 @@ ts_scan_gate() {
         printf '%s\n' "$line" >&2
         return 75
     done
+    if [ -n "$memo" ]; then
+        TS_GATE_MEMO_KEY=$memo
+        TS_GATE_MEMO_UNTIL=$((SECONDS + win))
+    fi
     return 0
 }
 
@@ -177,7 +194,6 @@ ts_jira() {
     esac
 }
 
-# ts_read_jira <KEY> — TS_J_STATUS, TS_J_TYPE; rc 1 = unreadable or either empty.
 ts_read_jira() {
     local json row
     TS_J_STATUS=""; TS_J_TYPE=""
@@ -194,9 +210,6 @@ ts_read_jira() {
     [ -n "$TS_J_STATUS" ] && [ -n "$TS_J_TYPE" ]
 }
 
-# ts_read_prs <KEY> — the open PRs whose title's first [KEY] is <KEY>:
-# TS_PRS = "<pr>\t<head>\t<base>\t<reviewDecision>" lines, TS_HEADS = "<pr>:<head>,...".
-# rc 1 = unreadable (TS_STAGE gh) or the list hit its limit (TS_STAGE pr-limit).
 ts_read_prs() {
     local limit="${TICKET_STATUS_PR_LIMIT:-50}" json n rows num title head base rd k
     TS_PRS=""
@@ -204,6 +217,9 @@ ts_read_prs() {
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         limit=300
         json=$(cat "$TS_SNAPSHOT_DIR/prs.json" 2>/dev/null) || { TS_STAGE=gh; return 1; }
+    elif [ -n "${TS_OPEN_PRS_JSON:-}" ]; then
+        limit=300
+        json=$TS_OPEN_PRS_JSON
     else
         json=$(_ts_gh pr list --state open --search "$1 in:title" --limit "$limit" \
             --json number,title,headRefOid,baseRefName,reviewDecision 2>/dev/null) || { TS_STAGE=gh; return 1; }
@@ -223,10 +239,45 @@ ts_read_prs() {
     return 0
 }
 
-# ts_required_set <base> — check-ci's effective required set, read through the
-# same rules + classic-protection endpoints. rc 1 = unreadable (a 403 included), or main's core
-# bucket is under the scan floor: the classic read is main's, and a refused read token retries on main.
-ts_required_set() {
+_ts_memo_run() {
+    local f out rc t
+    if [ -z "${TS_MEMO_DIR:-}" ] || [ ! -d "$TS_MEMO_DIR" ]; then "$@"; return; fi
+    f="$TS_MEMO_DIR/$(printf '%s\037' "$@" | cksum | tr ' ' _)"
+    if [ -f "$f.ok" ]; then cat "$f.out"; return 0; fi
+    out=$("$@") && rc=0 || rc=$?
+    if [ "$rc" -eq 0 ] && t=$(mktemp "$f.out.XXXXXX" 2>/dev/null); then
+        printf '%s\n' "$out" > "$t" && mv "$t" "$f.out" && : > "$f.ok"
+    fi
+    printf '%s\n' "$out"
+    return "$rc"
+}
+
+ts_required_set() { _ts_memo_run _ts_required_set_live "$@"; }
+ts_pr_class() { _ts_memo_run _ts_pr_class_live "$@"; }
+ts_unresolved_threads() { _ts_memo_run _ts_unresolved_threads_live "$@"; }
+
+ts_prefetch_prs() {
+    local num head base bases="" rows running=0 limit="${TS_PREFETCH_JOBS:-12}"
+    rows=$(cat)
+    [ -n "$rows" ] || return 0
+    case "$limit" in ''|*[!0-9]*|0) limit=12 ;; esac
+    TS_MEMO_DIR=$(tmpdir 2>/dev/null) || { TS_MEMO_DIR=""; return 0; }
+    while IFS=$'\t' read -r num head base; do
+        [ -n "$num" ] || continue
+        case "$bases" in *$'\n'"$base"$'\n'*) continue ;; esac
+        bases="$bases"$'\n'"$base"$'\n'
+        ts_required_set "$base" >/dev/null 2>&1
+    done <<<"$rows"
+    while IFS=$'\t' read -r num head base; do
+        [ -n "$num" ] || continue
+        { ts_pr_class "$num" "$head" "$base"; ts_unresolved_threads "$num"; } >/dev/null 2>&1 &
+        running=$((running + 1))
+        if [ "$running" -ge "$limit" ]; then wait; running=0; fi
+    done <<<"$rows"
+    wait
+}
+
+_ts_required_set_live() {
     local rules classic line
     declare -F ghq_scan_gate >/dev/null 2>&1 || . "$_TS_LIB_DIR/gh-quota.sh"
     if ! line=$(HIMMEL_QUOTA_DIR="${HIMMEL_QUOTA_DIR:-$(ts_state_dir)/quota}" ghq_scan_gate main core ticket-status); then
@@ -258,7 +309,6 @@ _ts_repo_key() {
     printf '%s@%s@%s' "$h" "$o" "$r"
 }
 
-# _ts_snap_required_set <base> — ts_required_set, read once per base per snapshot.
 _ts_snap_required_set() {
     local f="$TS_SNAPSHOT_DIR/req-${1//\//_}" ttl="${TICKET_STATUS_REQSET_TTL:-300}" kept at now repo
     case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
@@ -282,10 +332,7 @@ _ts_snap_required_set() {
     cat "$f"
 }
 
-# ts_pr_class <pr> <head> <base> — red | pending | green | none (no required
-# check started), judged on the REQUIRED checks only, so an optional red never
-# pins D1. Prints "!<stage>" and returns 1 when an input is unreadable.
-ts_pr_class() {
+_ts_pr_class_live() {
     local reqs out rows prows="" st
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         reqs=$(_ts_snap_required_set "$3") || { echo "!required-set"; return 1; }
@@ -316,7 +363,6 @@ ts_pr_class() {
     if grep -q '^fail' <<<"$st"; then echo red; return 0; fi
     if ! grep -qv '^missing' <<<"$st"; then echo none; return 0; fi
     if grep -q '^missing\|^pending' <<<"$st"; then echo pending; return 0; fi
-    # "seen" on a name-only requirement still covers a running check.
     if awk -F'\t' 'NR == FNR { if ($2 == "") n[$1] = 1; next } $1 == "pending" && ($2 in n) { f = 1 } END { exit !f }' \
         <(printf '%s\n' "$reqs") <(printf '%s\n' "$rows"); then
         echo pending
@@ -325,9 +371,7 @@ ts_pr_class() {
     fi
 }
 
-# ts_unresolved_threads <pr> — the unresolved review-thread count; rc 1 =
-# unreadable, a further page included (a partial count could miss one).
-ts_unresolved_threads() {
+_ts_unresolved_threads_live() {
     local out n
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         awk -F'\t' -v n="$1" '$1 == n { print $2; f = 1; exit } END { exit !f }' "$TS_SNAPSHOT_DIR/threads.tsv" 2>/dev/null
@@ -344,7 +388,6 @@ ts_unresolved_threads() {
 
 ts_record_path() { printf '%s/workers/%s.json' "$(ts_state_dir)" "$1"; }
 
-# ts_record_read <KEY> — TS_REC (the record, "{}" when absent); rc 1 = it does not parse.
 ts_record_read() {
     local p
     p=$(ts_record_path "$1")
@@ -360,7 +403,6 @@ ts_record_write() {
     printf '%s\n' "$2" | atomic_write "$p" 2>/dev/null
 }
 
-# ts_marker_newest <doc> — the newest Results marker in a worker doc.
 ts_marker_newest() {
     local line newest="" bullets rc dir=.
     local succession_re='^- [0-9]{1,2}:[0-9]{2} SUCCESSION([^A-Za-z0-9-]|$)'
@@ -397,8 +439,6 @@ ts_now() {
     esac
 }
 
-# _ts_date_ok <YYYY-MM-DD> — rc 0 when it is a real calendar day: parsed, formatted back, and equal to the input.
-# Run on the bare date, before any time of day is added, because the ISO parse alone rolls 2026-02-30 over on BSD.
 _ts_date_ok() {
     local e
     [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
@@ -419,7 +459,6 @@ _ts_await_secs() {
     return 1
 }
 
-# ts_await_env_bad — the name of each TICKET_STATUS_AWAIT_* variable that is set and unusable (never its value).
 ts_await_env_bad() {
     _ts_await_secs TICKET_STATUS_AWAIT_MAX 1209600 1209600 || echo TICKET_STATUS_AWAIT_MAX
     _ts_await_secs TICKET_STATUS_AWAIT_TTL_CHIEF 86400 1000000000 || echo TICKET_STATUS_AWAIT_TTL_CHIEF
@@ -429,9 +468,6 @@ ts_await_env_bad() {
     return 0
 }
 
-# ts_await_due <since ISO> <chief|operator|resume|<other owner>> [<YYYY-MM-DD>] — the ISO time a wait ends: the date's
-# 23:59:59Z, else since plus the owner's TTL, never past since plus TICKET_STATUS_AWAIT_MAX (default 14 d).
-# rc 1 and nothing printed when since does not parse or the date is not a real day.
 ts_await_due() {
     local since=$1 who=$2 day=${3:-} se due max ttl
     se=$(_ts_epoch_of_iso "$since") || return 1
@@ -453,16 +489,16 @@ ts_await_due() {
     TZ=UTC LC_ALL=C date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC LC_ALL=C date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
 }
 
-# ts_worker_state <doc> — live | idle | IDLE-HELD | parked | wrapped | unknown, from the
-# doc's newest marker and its queue lock. Only an end marker is positive end
-# evidence: a free lock with no end marker (a hand-off, a cloud or
-# other-station worker) is unknown, which still counts as an owner. A managed attempt that is
-# pending, committed or unknown is unknown too, never live and never free. A terminal receipt
-# (refused or complete) ends ownership only when the lock is free, the newest marker is absent or
-# an end marker and no live named session works the doc; otherwise the lock and the markers decide.
 ts_worker_state() {
+    local cached=""
+    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then
+        cached=$(TS_C_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_C_DOC"] { s = $2 } END { print s }' "$TS_STATE_CACHE_FILE" 2>/dev/null)
+        if [ -n "$cached" ]; then printf '%s\n' "$cached"; return 0; fi
+    fi
     _ts_worker_state "$1" ${2+"$2"}
     echo "$TS_WORKER_STATE"
+    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then printf '%s\t%s\n' "$1" "$TS_WORKER_STATE" >> "$TS_STATE_CACHE_FILE" 2>/dev/null; fi
+    return 0
 }
 
 ts_worker_ownership() {
@@ -470,10 +506,55 @@ ts_worker_ownership() {
     if [ "$TS_ABANDONED" = yes ]; then echo abandoned; else echo "$TS_WORKER_STATE"; fi
 }
 
+ts_preload_dispositions() {
+    local out
+    TS_DISP_FILE=""
+    out=$(python3 -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from fleet_runtime import WorkerStates
+states = WorkerStates()
+valid = ("pending", "committed", "unknown", "launched", "refused", "complete", "legacy")
+for doc in sys.stdin.read().split("\n"):
+    if not doc or "\t" in doc:
+        continue
+    phase = states.batched(doc)
+    if phase in valid:
+        print(doc + "\t" + json.dumps(phase))
+' "$_TS_LIB_DIR" 2>/dev/null) || return 0
+    [ -n "$out" ] || return 0
+    TS_DISP_FILE=$(mktemp -t ts-disp.XXXXXX) || { TS_DISP_FILE=""; return 0; }
+    printf '%s\n' "$out" > "$TS_DISP_FILE"
+}
+
+ts_preload_live_sessions() {
+    local p comm st kv docs=""
+    TS_LIVE_DOCS="" TS_LIVE_DOCS_LOADED=""
+    [ -d /proc/self ] || return 0
+    for p in /proc/[0-9]*; do
+        IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 0; continue; }
+        [ "$comm" = claude ] || continue
+        IFS= read -r st 2>/dev/null < "$p/stat" || { [ ! -d "$p" ] || return 0; continue; }
+        st=${st##*) }
+        case "${st%% *}" in Z|X) continue ;; esac
+        { while IFS= read -r -d '' kv; do
+            case "$kv" in WORKER_SESSION_DOC=*) docs="$docs${kv#WORKER_SESSION_DOC=}"$'\n' ;; esac
+        done; } 2>/dev/null < "$p/environ" || { [ ! -d "$p" ] || return 0; }
+    done
+    TS_LIVE_DOCS=$'\n'"$docs"
+    TS_LIVE_DOCS_LOADED=yes
+}
+
 _ts_no_live_session_on() {
     local dir resolved p comm st kv
     [ -d /proc/self ] || return 1
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
+        case "$TS_LIVE_DOCS" in *$'\n'"$1"$'\n'*) return 1 ;; esac
+    fi
     dir=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) && resolved="$dir/${1##*/}" || resolved=$1
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
+        case "$TS_LIVE_DOCS" in *$'\n'"$resolved"$'\n'*) return 1 ;; esac
+    fi
     for p in /proc/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 1; continue; }
         [ "$comm" = claude ] || continue
@@ -492,24 +573,22 @@ _ts_derive_worker_state() {
     [ "$TS_DOC_GONE" != yes ] || TS_WORKER_STATE=wrapped
 }
 
-# _ts_worker_state <doc> [<disposition>] — ts_worker_state without the subshell: sets
-# TS_WORKER_STATE and TS_LOCK_HELD (yes | no | "" when the lock was not read) and TS_LOCK_DEAD
-# (yes: the lock answered rc 12 with status STALE-DEAD; no: rc 12 with any other status; "" otherwise).
-# A caller that has already read the doc's disposition (fleet_runtime.py WorkerStates, one read for a whole run)
-# passes it as the JSON word `disposition` prints; only such a word is taken, anything else is read here.
 _ts_worker_state() {
     local marker out rc hb hb_epoch age=0 warn
     TS_LOCK_HELD="" TS_LOCK_DEAD="" TS_OPEN_EVIDENCE="" TS_ABANDONED="" TS_DOC_GONE=""
     [ -n "$1" ] || { TS_WORKER_STATE=unknown; return 0; }
-    local attempt_protected terminal="" marker_unread="" doc_absent=""
-    case "${2-}" in
-        '"pending"'|'"committed"'|'"unknown"'|'"launched"'|'"refused"'|'"complete"'|'"legacy"') attempt_protected=$2 ;;
+    local attempt_protected terminal="" marker_unread="" doc_absent="" preloaded=""
+    if [ -z "${2:-}" ] && [ -n "${TS_DISP_FILE:-}" ]; then
+        preloaded=$(TS_DISP_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_DISP_DOC"] { print $2; exit }' "$TS_DISP_FILE" 2>/dev/null)
+    fi
+    case "${2:-$preloaded}" in
+        '"pending"'|'"committed"'|'"unknown"'|'"launched"'|'"refused"'|'"complete"'|'"legacy"') attempt_protected=${2:-$preloaded} ;;
         *) attempt_protected=$(python3 -I "$_TS_LIB_DIR/fleet_runtime.py" disposition --doc="$1") || attempt_protected='"unknown"' ;;
     esac
     case "$attempt_protected" in
         '"pending"'|'"committed"'|'"unknown"') TS_WORKER_STATE=unknown; return 0 ;;
         '"launched"') TS_OPEN_EVIDENCE=yes ;;
-        '"refused"'|'"complete"') terminal=yes ;; # an ended attempt's receipt: it ends ownership only when the lock and the markers agree
+        '"refused"'|'"complete"') terminal=yes ;;
     esac
     marker=$(ts_marker_newest "$1") && rc=0 || rc=$?
     case "$rc" in 0) ;; 2) doc_absent=yes ;; *) marker_unread=yes ;; esac
@@ -529,8 +608,6 @@ _ts_worker_state() {
         if grep -q '^status: STALE-DEAD' <<<"$out"; then TS_LOCK_DEAD=yes; else TS_LOCK_DEAD=no; fi
     fi
     if [ -n "$doc_absent" ] && [ "$TS_LOCK_HELD" = no ] && [ "$attempt_protected" != '"launched"' ]; then TS_DOC_GONE=yes; fi
-    # A terminal receipt with a free lock and no marker at all is the failed or finished launch with nothing after it.
-    # A held lock, or any marker that is not an end marker (it is later than the receipt or was never wrapped), decides below.
     if [ -n "$terminal" ] && [ "$TS_LOCK_HELD" = no ] && [ -z "$marker" ] && [ -z "$marker_unread" ]; then TS_WORKER_STATE=wrapped; return 0; fi
     if status_marker_is_parked "$marker"; then TS_WORKER_STATE=parked; return 0; fi
     if [ "$TS_LOCK_HELD" = no ]; then
@@ -553,20 +630,10 @@ _ts_worker_state() {
     esac
 }
 
-# ts_merge_rows [<log>] — the status-events log (stdin without a file) minus every pre-merge row whose PR did
-# not merge; see merge-rows-effective.py. Every reader of the merge rows reads this.
 ts_merge_rows() {
     GH_READ_NO_MAIN_FALLBACK=1 python3 -I "$_TS_LIB_DIR/merge-rows-effective.py" "$@"
 }
 
-# ts_owner_rows — stdin: ts_merge_rows output. Prints the rows ts_owner reads, one per line, fields split by US (\037):
-#   hold  KEY event ts owner until reason    a hold or hold-release row that moved
-#   merge KEY remainder owed owed_due ts     the key's newest contract-carrying merge row, when its contract is no
-#   park  KEY rule since                     the key's park start for D6n and for D5c: the first row of the rule at or after
-#                                            its newest anchor (a moved row that is not a hold, a contract-carrying merge row,
-#                                            or an event=live row that is neither skip nor disabled); with no anchor, the first
-#                                            row of the rule in the key's log
-# Every value from the log is re-checked on the way out: a field that fails its pattern is empty.
 ts_owner_rows() {
     jq -Rrs 'def ok($re): if type == "string" and test($re) then . else "" end;
         def tsre: "\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z";
@@ -587,21 +654,10 @@ ts_owner_rows() {
             | ["park", $g[0].key, $r, ($f.ts | ok(tsre))] | join("\u001f"))' 2>/dev/null # swallow-ok: unreadable rows are no rows, so no wait is named
 }
 
-# ts_park_since_rows <log> — key<TAB>rule<TAB>since for each key's D6n and D5c park start, from one pass over ts_merge_rows.
 ts_park_since_rows() {
     ts_merge_rows "$1" 2>/dev/null | ts_owner_rows | awk -F'\037' '$1 == "park" && $4 != "" { print $2 "\t" $3 "\t" $4 }' # swallow-ok: an unreadable log has no park start
 }
 
-# ts_owner <KEY> — who owns the ticket's next step; run after ts_derive <KEY> on the same key. Prints one line and
-# sets TS_OWNER_ANS to it:
-#   worker<TAB><state>                                       a worker owns it (HELD-STALE and a never-seen lock included)
-#   awaiting<TAB>who<TAB>since<TAB>due<TAB>source<TAB>what   a named wait; source is hold, owed, d6n or resume
-#   none                                                     nobody does
-# No worker: TS_WORKER_STATE none or wrapped, or IDLE-HELD or parked over a lock proven dead (TS_LOCK_DEAD=yes). With no
-# worker the newest of the hold (only with TS_OWNER_HELD=yes), the owed merge row and the park start (D6n for rule D6n,
-# D5c for rule D5c when the newest merge row's remainder is remaining) is the wait; on a tie hold, then owed, then park.
-# TS_OWNER_HOLD_VALID is yes or no after a call with TS_OWNER_HELD=yes. The rows come from the TS_OWNER_ROWS file
-# (ts_owner_rows output, pre-read once) when it is set, else from the log.
 ts_owner() {
     local key=$1 rows hold merge log tw who since due src what
     local h_ev="" h_since="" h_who="" h_until="" h_reason="" m_rem="" o_who="" o_due="" o_ts="" p_rule="" p_src="" p_since=""
@@ -687,9 +743,6 @@ ts_owner() {
     printf '%s\n' "$TS_OWNER_ANS"
 }
 
-# ts_partial_merge <KEY> — rc 0 when the key's latest merge row that carries a contract is completes=no
-# (a funnel row written under event merge by an older worker-jira-status.sh has none).
-# rc 0 = partial, 1 = none, 2 = the filter failed (not read as "none").
 ts_partial_merge() {
     local log rc=0
     log="$(ts_state_dir)/status-events.jsonl"
@@ -699,12 +752,6 @@ ts_partial_merge() {
     [ "$rc" -eq 0 ] && [ "$TS_ML_CONTRACT" = no ]
 }
 
-# _ts_merge_last <log> <KEY> — the key's latest merge row that carries a contract: TS_ML_CONTRACT, TS_ML_RESULT, TS_ML_PR,
-# TS_ML_REPO and, for a row whose remainder is owed, TS_ML_OWED and TS_ML_OWED_DUE (who and the due date, as written).
-# rc 0 = found, 1 = none, 2 = the filter failed (not read as "none"). The filter (merge-rows-effective.py, which may
-# ask GitHub) and the jq over its rows run once per state of the log, not once per key and question: the answer is
-# kept as one `key<TAB>contract<TAB>result` line per row, and a log that grew or moved since is read again
-# (the traced drift pass spent 31 s on whole-log reads). A call inside `$( )` keeps no cache.
 _TS_MI="" _TS_MI_SIG=""
 _ts_merge_last() {
     local sig line rows
@@ -726,8 +773,6 @@ _ts_merge_last() {
     TS_ML_OWED_DUE=$(cut -f7 <<<"$line")
 }
 
-# ts_has_merge_row <KEY> — rc 0 when the key has any merge row that carries a contract
-# (merge-on-green.sh and pr-merge.sh write one per merge). rc 1 = none, 2 = the filter failed.
 ts_has_merge_row() {
     local log rc=0
     log="$(ts_state_dir)/status-events.jsonl"
@@ -736,11 +781,6 @@ ts_has_merge_row() {
     return "$rc"
 }
 
-# ts_merged_no_row <KEY> — rc 0 when a PR whose title's first [KEY] is <KEY> merged and no merge row
-# records it (the caller has checked ts_has_merge_row): TS_MERGED_PR = its number. The funnel logs
-# the find as stage=merged-no-row, and a logged find answers without a gh call, so the sweep's
-# snapshot (open PRs only) needs no merged-PR read. rc 0 = found, 1 = none (or a snapshot
-# derive with nothing logged), 2 = the merged list is unreadable (no-write + miss, never a move).
 ts_merged_no_row() {
     local log json rows num title k
     TS_MERGED_PR=""
@@ -763,9 +803,6 @@ ts_merged_no_row() {
     return 1
 }
 
-# ts_done_pending <KEY> — the key's latest merge row with a contract is completes=yes and its
-# Done did not land (result neither moved nor noop).
-# rc 0 = pending, 1 = none, 2 = the log is unreadable.
 ts_done_pending() {
     local log rc=0
     log="$(ts_state_dir)/status-events.jsonl"
@@ -786,18 +823,10 @@ _ts_remainder_owner() {
     return 1
 }
 
-# ts_owed_lines — stdin: a PR body. Prints who<TAB>due<TAB>ask<TAB>text for each `<ask>: owed -> chief|operator by YYYY-MM-DD`
-# list line under `## Ticket coverage` before the next heading (`→` or `->`); text is the line without its list mark, ask the
-# text before the owed clause, the date as written.
 ts_owed_lines() {
     python3 -I "$_TS_LIB_DIR/pr_remainder.py" --owed-lines
 }
 
-# ts_owed_chief_paths <reader> <KEY> — stdin: a PR body. Runs the reader (pr_remainder.py, the caller's anchor copy) with
-# --units and prints paths<TAB>text for each owed-to-chief line it lists (chief-owed=) that names a relative repo path:
-# a file with a code or doc extension (tick.sh, scripts/lib/x.py, ./x.sh) or a directory of two or more parts ending in
-# `/` (scripts/lib/), with or without a leading ./ or ../. An absolute or home path (/etc/x.json, ~/.codex/config.toml) is not a repo path.
-# rc 0 = one or more, 1 = none, 3 = the reader failed or gave no chief-owed field.
 ts_owed_chief_paths() {
     local ans owed text paths found=1
     local re='(^|[[:space:]`'"'"'"(,;[])(\.\.?/)*(([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(sh|bash|py|mjs|cjs|js|ts|tsx|json|jsonl|tsv|yml|yaml|md|toml)|([A-Za-z0-9_][A-Za-z0-9_.-]*/){2,})([[:space:]`'"'"'"),;:.]|$)'
@@ -815,7 +844,6 @@ ts_owed_chief_paths() {
     return "$found"
 }
 
-# The broader chief-only policy preserves the path reader's established API.
 ts_owed_chief_steps() {
     local body paths invalid rc=0
     body=$(cat) || return 3
@@ -826,17 +854,30 @@ ts_owed_chief_steps() {
     printf '%s\n' "$invalid"
 }
 
-# _ts_d5d <KEY> <merged PR> [repo] [owed who] [owed due] — rc 0 when the merged PR's remainder names its owner, in
-# TS_D5D_OWNER.
+ts_preload_d5d() {
+    local log
+    TS_D5D_FILE=""
+    log="$(ts_state_dir)/status-events.jsonl"
+    [ -r "$log" ] || return 0
+    TS_D5D_FILE=$(mktemp -t ts-d5d.XXXXXX) || { TS_D5D_FILE=""; return 0; }
+    if ! jq -Rr 'fromjson? | select(.rule == "D5d" and (.key | type) == "string" and (.merged_pr | type) == "string") | (.owner // empty) as $o | [.key, .merged_pr, ($o | tostring)] | @tsv' "$log" > "$TS_D5D_FILE" 2>/dev/null; then
+        rm -f "$TS_D5D_FILE"
+        TS_D5D_FILE=""
+    fi
+}
+
 _ts_d5d() {
     local key=$1 mpr=$2 repo=${3:-} owho=${4:-} odue=${5:-} log body ans kind rest owner
     TS_D5D_OWNER=""
     case "$mpr" in ''|*[!0-9]*) return 1 ;; esac
     log="$(ts_state_dir)/status-events.jsonl"
-    if [ -r "$log" ]; then
+    owner=""
+    if [ -n "${TS_D5D_FILE:-}" ]; then
+        owner=$(TS_D5D_KEY=$key TS_D5D_PR=$mpr awk -F'\t' '$1 == ENVIRON["TS_D5D_KEY"] && $2 == ENVIRON["TS_D5D_PR"] { o = $3 } END { print o }' "$TS_D5D_FILE" 2>/dev/null)
+    elif [ -r "$log" ]; then
         owner=$(jq -Rr --arg k "$key" --arg p "$mpr" 'fromjson? | select(.key == $k and .rule == "D5d" and .merged_pr == $p) | .owner // empty' "$log" 2>/dev/null | tail -n 1)  # swallow-ok: an unreadable log is no logged answer
-        if [ -n "$owner" ]; then TS_D5D_OWNER=$owner TS_MERGED_PR=$mpr; return 0; fi
     fi
+    if [ -n "$owner" ]; then TS_D5D_OWNER=$owner TS_MERGED_PR=$mpr; return 0; fi
     case "$owho" in
         chief|operator|proof) if _ts_date_ok "$odue"; then TS_D5D_OWNER="$owho by $odue" TS_MERGED_PR=$mpr; return 0; fi ;;
     esac
@@ -856,9 +897,6 @@ _ts_d5d() {
     TS_D5D_OWNER=$owner TS_MERGED_PR=$mpr
 }
 
-# _ts_brief_completes_no <doc> — rc 0 when the owner's brief (the doc, else the record's resume_brief) says
-# `> **Completes ticket:** no` above `## Results`. Same read as merge-on-green.sh; a missing or unreadable
-# brief or flag line is rc 1, never read as "no".
 _ts_brief_completes_no() {
     local brief=$1 flag
     [ -r "$brief" ] || brief=$(jq -r '.resume_brief // ""' <<<"$TS_REC")
@@ -901,8 +939,6 @@ ts_derive() {
     case "$TS_GONE" in ''|*[!0-9]*) TS_GONE=0 ;; esac
     if [ -n "$doc" ]; then
         _ts_derive_worker_state "$doc"
-        # A held lock is seen and resets the count; only a sweep counts a gone lock,
-        # and only for a lock this station saw held, so a cloud worker never reaches D6.
         if [ "$TS_LOCK_HELD" = yes ]; then
             TS_LOCK_SEEN=true; TS_GONE=0
         elif [ "$TS_LOCK_HELD" = no ] && [ "$TS_LOCK_SEEN" = true ]; then
@@ -939,7 +975,6 @@ ts_derive() {
             latch=$(jq -r --arg n "$num" '.prs[$n].red_latch // false' <<<"$TS_REC")
             [ "$class" = red ] && latch=true
             [ "$class" = green ] && latch=false
-            # A PR the record closed and GitHub shows open again starts clean.
             [ "$(jq -r --arg n "$num" '.prs[$n].open' <<<"$TS_REC")" != false ] || [ "$class" = red ] || latch=false
             if [ "$latch" = true ]; then s="In Progress"; rule=D1
             elif [ "$rd" = CHANGES_REQUESTED ] || [ "$threads" -gt 0 ]; then s="In Review"; rule=D2
@@ -993,12 +1028,6 @@ _ts_derive_merged() {
     fi
 }
 
-# ts_worker_comment <KEY> <status> <move> — the WORKER comment shows the owner,
-# its state, the open PRs and the status. Reads TS_REC (the record) and the TS_
-# outputs of the last derive; sets TS_CID and TS_CHASH. An unchanged class
-# (owner, state, PR heads, status) writes nothing; a changed one edits the
-# stored comment in place, and a 404 or a missing id posts one new comment.
-# rc 1 = the Jira write failed (TS_CID, TS_CHASH unchanged, so the next event retries).
 ts_worker_comment() {
     local key=$1 status=$2 move=$3 worker heads hash cid body out rc=1
     TS_CID=$(jq -r '.comment_id // ""' <<<"$TS_REC")
@@ -1017,7 +1046,6 @@ ts_worker_comment() {
         case "$out" in *"HTTP 404:"*) [ "$rc" -eq 0 ] || TS_CID="" ;; esac
     fi
     if [ -z "$TS_CID" ]; then
-        # The id is the last stdout line; stderr carries the success line.
         out=$(ts_jira comment "$key" --comment-file "$body" --print-id 2>/dev/null) && rc=0
         [ "$rc" -ne 0 ] || TS_CID=$(printf '%s\n' "$out" | tail -n 1 | tr -cd '0-9')
     fi

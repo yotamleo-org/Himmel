@@ -18,8 +18,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-apt-install.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# Stub apt-get: logs argv; an install fails (or hangs, STUB_HANG=1) while the
-# sources file still names the primary mirror, succeeds once it names the alt.
 cat > "$TMP/apt-get" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_LOG"
@@ -39,15 +37,12 @@ esac
 STUB
 chmod +x "$TMP/apt-get"
 
-# run_case <name> [VAR=val...] -- sets $out, $rc, $log, $src
 run_case() {
   local name="$1"; shift
   local d="$TMP/$name"
   mkdir -p "$d/archives"
   local stub_src="$d/ubuntu.sources" alt="alt.example"
   if [ "${FIXTURE:-}" = real ]; then
-    # ubuntu-24.04 runner shape: cloud-init comment header with a URL, then a
-    # deb822 stanza whose URIs: points at a mirror list (azure first).
     printf '%s\n' '## Ubuntu distribution repository' '## See http://help.ubuntu.com/community/UpgradeNotes' \
       'Types: deb' "URIs: mirror+file:$d/apt-mirrors.txt" 'Suites: noble noble-updates' \
       'Components: main universe' > "$d/ubuntu.sources"
@@ -75,7 +70,6 @@ if [ ! -f "$HELPER" ]; then
   exit 1
 fi
 
-# 1. cache hit: installs from cached debs only, no download, no mirror switch.
 mkdir -p "$TMP/c1/archives"; touch "$TMP/c1/archives/ffmpeg_1.deb"
 echo "deb http://primary.example/ubuntu noble main" > "$TMP/c1/ubuntu.sources"; : > "$TMP/c1/log"
 out="$(env APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c1/archives" \
@@ -85,24 +79,20 @@ out="$(env APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c1/archives" \
 [ "$rc" -eq 0 ] && grep -q -- '--no-download' "$TMP/c1/log" && [ "$(wc -l < "$TMP/c1/log")" -eq 1 ] \
   && ok "cache hit installs with --no-download in one call" || bad "cache hit (rc=$rc log=$(cat "$TMP/c1/log"))"
 
-# 2. no cache, primary healthy: plain install, no mirror rewrite.
 run_case c2 STUB_PRIMARY_OK=1
 [ "$rc" -eq 0 ] && ! grep -q -- '--no-download' <<<"$log" && grep -q primary.example <<<"$src" \
   && ok "cache miss + healthy primary: plain install, mirror untouched" || bad "healthy primary (rc=$rc)"
 [ ! -e "$TMP/c2/archives/partial" ] \
   && ok "partial/ is removed on exit so the cache save can read the directory" || bad "partial/ left behind"
 
-# 3. primary fails fast: switches to the alt mirror, refreshes, installs.
 run_case c3
 [ "$rc" -eq 0 ] && grep -q alt.example <<<"$src" && grep -q '^update' <<<"$log" \
   && ok "failing primary falls back to the alternate mirror" || bad "fallback (rc=$rc src=$src)"
 
-# 4. primary hangs: the bounded timeout trips and the alt mirror is used.
 run_case c4 STUB_HANG=1
 [ "$rc" -eq 0 ] && grep -q alt.example <<<"$src" \
   && ok "hanging primary is cut by the timeout, alternate mirror used" || bad "hang (rc=$rc)"
 
-# 5. everything fails: non-zero, one line naming the mirror and the packages.
 run_case c5 STUB_ALL_FAIL=1
 n="$(grep -c 'apt-install: FAILED' <<<"$out")"
 failed_line="$(grep 'apt-install: FAILED' <<<"$out")"
@@ -110,9 +100,6 @@ failed_line="$(grep 'apt-install: FAILED' <<<"$out")"
   && grep -q 'ffmpeg at' <<<"$failed_line" \
   && ok "total failure prints one line naming mirror and packages" || bad "final failure (rc=$rc n=$n out=$out)"
 
-# 6. real runner sources: the comment header names
-#    help.ubuntu.com and the stanza is mirror+file:, so the primary is the first
-#    mirror in the list and the fallback must rewrite that list, not the comments.
 FIXTURE=real STUB_BAD=azure.example run_case c6a
 first_mirror="$(head -n 1 <<<"$mirrors")"
 [ "$rc" -eq 0 ] && grep -q 'alt.example' <<<"$first_mirror" && ! grep -q 'azure.example' <<<"$mirrors" \
@@ -124,7 +111,6 @@ failed_line="$(grep 'apt-install: FAILED' <<<"$out")"
 [ "$rc" -ne 0 ] && grep -q 'mirrors=azure.example,alt.example ' <<<"$failed_line" \
   && ok "real-runner failure line names the listed mirror, not a comment URL" || bad "real-runner failure line ($failed_line)"
 
-# 7. default alternate is genuinely different from the primary.
 FIXTURE=real FIXTURE_ALT='' STUB_BAD=azure.example STUB_ALL_FAIL=1 run_case c7a
 grep -q 'mirrors=azure.example,archive.ubuntu.com ' <<<"$out" \
   && ok "default alternate is archive.ubuntu.com" || bad "default alt ($out)"
@@ -136,16 +122,11 @@ out="$(env APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c7b/archives" APT
 grep -q 'mirrors=archive.ubuntu.com,us.archive.ubuntu.com ' <<<"$out" \
   && ok "primary archive.ubuntu.com gets a different default alternate" || bad "distinct default alt ($out)"
 
-# 8. the timeout is behavioural: a hung install is killed, not waited out.
 SECONDS=0
 run_case c8 STUB_HANG=1 STUB_HANG_SECS=8 APT_T_PLAIN=1
 [ "$rc" -eq 0 ] && [ ! -e "$TMP/c8/log.survived" ] && [ "$SECONDS" -lt 6 ] \
   && ok "hung install is killed by the timeout (not waited out)" || bad "timeout (rc=$rc elapsed=${SECONDS}s survived=$([ -e "$TMP/c8/log.survived" ] && echo yes || echo no))"
 
-# 9. BSD sed (the macos-cadence runner) reads `sed -i EXPR file` as suffix EXPR and
-#    script FILE: 'extra characters at the end of h command'. The rewrite must not
-#    edit in place at all (the -i argument shape differs, and a fixed suffix would
-#    clobber an operator's own .bak), so the shim rejects every -i form.
 mkdir -p "$TMP/bsdsed" "$TMP/c9"
 REAL_SED="$(command -v sed)"
 cat > "$TMP/bsdsed/sed" <<STUB
@@ -160,7 +141,6 @@ run_case c9 PATH="$TMP/bsdsed:$PATH"
   && [ "$(cat "$TMP/c9/ubuntu.sources.bak" 2>/dev/null)" = operator-backup ] \
   && ok "mirror rewrite avoids in-place sed and leaves an existing .bak untouched" || bad "BSD sed rewrite (rc=$rc src=$src out=$out)"
 
-# 10. BSD sed takes `\?` literally (a GNU BRE extension), so a host parse written with
 #     it keeps `http://` on the host and the rewrite never matches (macos-cadence log:
 #     'http://primary.example failed or stalled'). The shim turns `\?` into a literal `?`.
 mkdir -p "$TMP/bsdre" "$TMP/c10"

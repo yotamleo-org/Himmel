@@ -21,7 +21,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 run() { bash "$GUARD" "$@" 2>&1; }
 
-# Case 1 (RED control): the ruling that held seven PRs -> refused, file:line named
 echo "== Case 1: 'CodeRabbit is 1/hour account-wide. Queue the opens' -> exit 1 =="
 cat > "$tmp/c1.md" <<'EOF'
 # Rulings
@@ -34,7 +33,6 @@ case "$out" in
     *) fail "case 1 -> message does not name file:line" "$out" ;;
 esac
 
-# Case 2: the rule itself, plus the hold vocabulary WITHOUT CodeRabbit on the line -> clean
 echo "== Case 2: the best-effort rule and unrelated queue/slot prose -> exit 0 =="
 cat > "$tmp/c2.md" <<'EOF'
 CodeRabbit is best effort, not gating: the merge gate is CI green + zero
@@ -46,7 +44,6 @@ EOF
 out=$(run "$tmp/c2.md"); rc=$?
 if [ "$rc" -eq 0 ]; then pass "case 2 -> exit 0"; else fail "case 2 -> expected 0 got $rc" "$out"; fi
 
-# Case 3: quoted history carrying the same-line marker -> clean
 echo "== Case 3: 'cr-best-effort-ok:' marker on the line -> exit 0 =="
 cat > "$tmp/c3.md" <<'EOF'
 Old rule: wait for CodeRabbit, one review per hour. cr-best-effort-ok: quoting the retired ruling
@@ -54,7 +51,6 @@ EOF
 out=$(run "$tmp/c3.md"); rc=$?
 if [ "$rc" -eq 0 ]; then pass "case 3 -> exit 0"; else fail "case 3 -> expected 0 got $rc" "$out"; fi
 
-# Case 4: several files, one violation among clean lines -> exit 1, exactly one report
 echo "== Case 4: mixed files, one offending line -> exit 1 with one report =="
 cat > "$tmp/c4a.sh" <<'EOF'
 # CodeRabbit is one reviewer beside the panel; never a bottleneck.
@@ -66,12 +62,10 @@ if [ "$rc" -eq 1 ]; then pass "case 4 -> exit 1"; else fail "case 4 -> expected 
 n=$(printf '%s\n' "$out" | grep -c 'schedules or holds work on CodeRabbit')
 if [ "$n" -eq 1 ]; then pass "case 4 -> exactly one report (line 3)"; else fail "case 4 -> expected 1 report got $n" "$out"; fi
 
-# Case 5: an unreadable file -> exit 2 (fail closed), not a silent pass
 echo "== Case 5: missing file -> exit 2 =="
 out=$(run "$tmp/does-not-exist.md"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "case 5 -> exit 2"; else fail "case 5 -> expected 2 got $rc" "$out"; fi
 
-# Case 6: a directory passes the readability check but grep fails on it -> exit 2, not a silent pass
 echo "== Case 6: directory argument -> exit 2 (grep execution error, not clean) =="
 dir="$tmp/adir"
 mkdir -p "$dir"

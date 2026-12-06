@@ -42,26 +42,18 @@ fi
 RESUME_TIME="$1"
 HANDOVER_PATH="$2"
 
-# Validate RESUME_TIME shape: HH:MM (24h).
 if ! [[ "$RESUME_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
     echo "ERROR: RESUME_TIME must be HH:MM (24h), got: $RESUME_TIME" >&2
     exit 2
 fi
 
-# Validate HANDOVER_PATH exists - the scheduled task is useless if the
-# resume file does not exist when the relaunch fires.
 if [ ! -f "$HANDOVER_PATH" ]; then
     echo "ERROR: handover file not found: $HANDOVER_PATH" >&2
     exit 2
 fi
 
-# Self-contained resume prompt. Single line so it survives `at` (heredoc)
-# and the crontab fallback. Avoid backticks and $() so the operator's
-# shell does not pre-interpolate anything before scheduling.
-# the pointer clause names § Launch preamble (docs/handover/afk-mode.md) — single line, quoting-safe charset; test section 1719 pins both.
 RESUME_PROMPT="load $HANDOVER_PATH overnight mode. Apply the Launch preamble standing instructions in docs/handover/afk-mode.md before Phase 1."
 
-# Platform detection. Prefer OSTYPE (set by bash); fall back to uname.
 detect_platform() {
     case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
         linux*|Linux*)   echo "linux" ;;
@@ -72,9 +64,6 @@ detect_platform() {
 
 platform=$(detect_platform)
 
-# the emitted claude command runs under the role-matched plugin
-# profile (role-profile.sh on the handover doc), never the full plugin set.
-# Fails closed: an unresolvable profile emits nothing.
 SR_LANES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lanes" && pwd)"
 SR_PROFILE=$(bash "$SR_LANES/role-profile.sh" "$HANDOVER_PATH" 2>/dev/null) || SR_PROFILE=user
 SR_SETTINGS=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE") || {
@@ -84,9 +73,6 @@ SR_SETTINGS=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE") || {
 
 case "$platform" in
     linux|macos)
-        # Prefer `at` (one-shot, exactly the semantics we want). Falls back
-        # to crontab if `at` is unavailable - but crontab is recurring, so
-        # we add a self-deleting wrapper to keep one-shot semantics.
             # launch-guard-ok: deferred to follow-up g
         if command -v at >/dev/null 2>&1; then
             cat <<EOF
@@ -100,9 +86,6 @@ CMD
 #   atrm <job-id>          # remove
 EOF
         else
-            # Crontab fallback. Compute today's date components so the entry
-            # fires once on the next occurrence then we manually clean up.
-            # Operator gets a warning so they know it's NOT auto-self-deleting.
             hh="${RESUME_TIME%:*}"
             # launch-guard-ok: deferred to follow-up g
             mm="${RESUME_TIME#*:}"

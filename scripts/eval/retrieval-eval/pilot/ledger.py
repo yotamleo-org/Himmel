@@ -38,7 +38,6 @@ CLI_CAP = {"answer": 0.25, "check": 0.10, "judge": 0.05}
 JUDGE_SLOTS, S_PROBES_AFTER_FIRST, S_LISTS, MAX_S_QUERIES = 15, 4, 40, 12
 PAUSE_DAYS, PAUSE_CHECK_S = 7, 1800
 EPS = 1e-9
-# The design's historical-rate proxy table (section 6), per item, at b = .004.
 PROXY = {"p1p2": 0.210, "p1s": 0.004, "answers": 7.804, "s_adaptive": 0.480, "s_probes": 0.020, "judge": 0.450, "s_lists": 0.160}
 HARD_REASONS = {"pre_g6", "g5_failed", "g6_failed", "first_four_failure", "lock_changed", "forbidden_read", "egress",
                 "secret_output", "overrun", "unsettled", "unknown_spend", "integrity", "skip_ceiling",

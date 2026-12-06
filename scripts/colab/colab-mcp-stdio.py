@@ -3,8 +3,11 @@
 
 import argparse
 import base64
+import contextlib
 import copy
 import datetime
+import fcntl
+import http.client
 import json
 import os
 import re
@@ -136,6 +139,25 @@ def _load_state_entries(state_file):
         return [e for e in (entries or []) if isinstance(e, dict)]
     except (OSError, ValueError):
         return []
+
+
+@contextlib.contextmanager
+def _journal_lock(state_file):
+    parent = os.path.dirname(os.path.abspath(state_file))
+    os.makedirs(parent, exist_ok=True)
+    with open(state_file + ".lock", "a", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_fh, fcntl.LOCK_UN)
+
+
+def _update_state_entries(state_file, mutate):
+    if not state_file:
+        return
+    with _journal_lock(state_file):
+        _save_state_entries(state_file, mutate(_load_state_entries(state_file)))
 
 
 def _save_state_entries(state_file, entries):
@@ -378,6 +400,9 @@ class ColabMcpClient:
             except ValueError as exc:
                 safe_parse = redact_secrets(exc, token=token)
                 raise ColabMcpError(f"Invalid JSON from Colab MCP: {safe_parse}") from None
+            except (OSError, http.client.HTTPException) as exc:
+                safe_reason = redact_secrets(f"{type(exc).__name__}: {exc}", token=token)
+                raise ColabMcpError(f"Transport error reading Colab MCP response: {safe_reason}") from None
         raise ColabMcpError("Authentication retry exhausted")
 
     def request(self, method, params=None, req_id=None, on_notification=None):
@@ -522,6 +547,10 @@ def _normalize_shape(shape):
     return f"SHAPE_{up}"
 
 
+def _quote_jupyter_path(rel):
+    return "/".join(urllib.parse.quote(seg, safe="") for seg in rel.split("/"))
+
+
 def _normalize_runtime_resource_name(rid):
     if not rid:
         return rid
@@ -618,45 +647,35 @@ class ColabRuntimeSession:
         return {"name": _normalize_runtime_resource_name(runtime_id), "allowMissing": True}
 
     def _record_state(self, status, runtime_name=None):
-        if not self.state_file:
-            return
-        entries = [
-            e
-            for e in _load_state_entries(self.state_file)
-            if e.get("request_id") != self.request_id
-        ]
-        if status != "deleted":
-            entries.append(
-                {
-                    "pid": os.getpid(),
-                    "request_id": self.request_id,
-                    "runtime_name": runtime_name or self.runtime_id or "",
-                    "accelerator": self.accelerator,
-                    "status": status,
-                    "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                }
-            )
-        _save_state_entries(self.state_file, entries)
+        def mutate(entries):
+            entries = [e for e in entries if e.get("request_id") != self.request_id]
+            if status != "deleted":
+                entries.append(
+                    {
+                        "pid": os.getpid(),
+                        "request_id": self.request_id,
+                        "runtime_name": runtime_name or self.runtime_id or "",
+                        "accelerator": self.accelerator,
+                        "status": status,
+                        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    }
+                )
+            return entries
+
+        _update_state_entries(self.state_file, mutate)
 
     def reconcile_orphaned_runtimes(self):
         """Delete runtimes left behind by crashed or interrupted prior runs."""
-        if not self.state_file:
+        if not self.state_file or not os.path.isfile(self.state_file):
             return []
-        entries = _load_state_entries(self.state_file)
-        if not entries:
-            return []
-        still_live = []
-        dead_entries = []
-        for entry in entries:
-            if _pid_is_alive(entry.get("pid")):
-                still_live.append(entry)
-            else:
-                dead_entries.append(entry)
+        with _journal_lock(self.state_file):
+            entries = _load_state_entries(self.state_file)
+        dead_entries = [e for e in entries if not _pid_is_alive(e.get("pid"))]
         if not dead_entries:
             return []
 
         reclaimed = []
-        kept = list(still_live)
+        reaped = []
         for entry in dead_entries:
             rname = entry.get("runtime_name")
             if not rname:
@@ -665,15 +684,19 @@ class ColabRuntimeSession:
                     f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
                     "not reaped, check the Colab account by hand\n"
                 )
-                kept.append(entry)
                 continue
             try:
                 self.client.call_tool("delete_runtime", self._build_delete_arguments(rname))
-                reclaimed.append(rname)
             except ColabMcpError:
-                kept.append(entry)
+                continue
+            reclaimed.append(rname)
+            reaped.append(entry)
 
-        _save_state_entries(self.state_file, kept)
+        if reaped:
+            _update_state_entries(
+                self.state_file,
+                lambda current: [e for e in current if not any(e == r for r in reaped)],
+            )
         return reclaimed
 
     def _install_signal_handlers(self):
@@ -681,7 +704,8 @@ class ColabRuntimeSession:
             return
 
         def _handle_sig(signum, _frame):
-            self.close()
+            if self._closed:
+                return
             raise SystemExit(128 + signum)
 
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -703,11 +727,11 @@ class ColabRuntimeSession:
         self.client.ensure_initialized()
         self._discover_tool_schemas()
         self._install_signal_handlers()
-        if self.reconcile_on_enter:
-            self.reconcile_orphaned_runtimes()
 
         last_err = None
         try:
+            if self.reconcile_on_enter:
+                self.reconcile_orphaned_runtimes()
             for idx, accel in enumerate(self.accelerators):
                 self.accelerator = accel
                 spec_req_id = self.request_id if idx == 0 else str(uuid.uuid4())
@@ -826,7 +850,7 @@ class ColabRuntimeSession:
 
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
         """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
-        rel = remote_rel_path.lstrip("/")
+        rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
         base_url, proxy_tok = self._get_proxy_connection()
         parts = rel.split("/")
         for depth in range(1, len(parts)):
@@ -910,7 +934,7 @@ class ColabRuntimeSession:
 
     def download_bytes(self, remote_rel_path, timeout_s=600):
         """Download raw bytes from /<remote_rel_path> on the Colab runtime."""
-        rel = remote_rel_path.lstrip("/")
+        rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
         base_url, proxy_tok = self._get_proxy_connection()
         req = urllib.request.Request(
             f"{base_url}/files/{rel}",
@@ -1071,18 +1095,20 @@ def delete_all_runtimes(client, state_file=None):
     client.ensure_initialized()
     session = ColabRuntimeSession(client, state_file=state_file, reconcile_on_enter=False)
     session._discover_tool_schemas()
-    active = session.list_runtimes()
-    deleted = []
-    for rec in active:
-        rid = extract_runtime_identifier(rec)
-        if rid:
-            client.call_tool("delete_runtime", session._build_delete_arguments(rid))
-            deleted.append(rid)
-    remaining = session.list_runtimes()
-    if remaining:
-        raise ColabRuntimeLeakError(f"Failed to clear all runtimes; {len(remaining)} still active")
-    if session.state_file:
-        _save_state_entries(session.state_file, [])
+    guard = _journal_lock(session.state_file) if session.state_file else contextlib.nullcontext()
+    with guard:
+        active = session.list_runtimes()
+        deleted = []
+        for rec in active:
+            rid = extract_runtime_identifier(rec)
+            if rid:
+                client.call_tool("delete_runtime", session._build_delete_arguments(rid))
+                deleted.append(rid)
+        remaining = session.list_runtimes()
+        if remaining:
+            raise ColabRuntimeLeakError(f"Failed to clear all runtimes; {len(remaining)} still active")
+        if session.state_file:
+            _save_state_entries(session.state_file, [])
     return {"deleted": deleted, "active_remaining": 0}
 
 

@@ -6,7 +6,7 @@ path `.agents/skills/test-audit/SKILL.md` (sha256 of the upstream file
 `01c421239797a8950fe1287f293d2e05f127e69ac457d1b9cdf9b296ac77eacd`),
 fetched 2026-09-24. License: MIT, (c) 2026 OpenClaw Foundation (`LICENSE`
 at that commit; full text in
-[`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-test-audit-mit-openclaw-foundation)).
+[`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-test-audit-mit-openclaw-foundation)).
 [`CAMPAIGN.md`](CAMPAIGN.md) is copied **verbatim** from the same commit;
 its Telegram/`extensions/` examples are upstream's own campaign, kept as
 worked examples.

@@ -39,7 +39,7 @@ unset HIMMEL_BUCKET_DIR
 
 add() { (cd "$fx" && bash "$ADD" "$@"); }
 
-id1=$(add add --file a.sh --anchor do_a --ceiling "$SECRET" --trigger "a glob test fails" --ticket HIMMEL-1); rc=$?
+id1=$(add add --file a.sh --anchor do_a --ceiling "$SECRET" --trigger "a glob test fails" --ticket ACME-1); rc=$?
 eq "add exits 0" "$rc" 0
 eq "add prints the first id" "$id1" C-0001
 head1=$(head -n 1 "$HIMMEL_CEILINGS_LEDGER")
@@ -104,8 +104,8 @@ printf 'file\tanchor\tceiling\ttrigger\tticket\tstate\tnote\na.sh\tdo_a\t%s\tt\t
 out=$(add import --pr 78 "$work/long.tsv"); eq "a 1200-character migration row imports" "$?" 0
 
 mkdir -p "$work/bin"
-for n in claude codex copilot agy hermes other; do cp "$(command -v bash)" "$work/bin/$n"; done
-clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID -u CODEX_PROXY_BASE_URL)
+for n in claude codex copilot agy cursor grok hermes t3code other; do cp "$(command -v bash)" "$work/bin/$n"; done
+clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID -u CODEX_PROXY_BASE_URL -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
 under() {
     local stub=$1
     shift
@@ -149,7 +149,7 @@ has "a 5002-file range prints the real rows" "$out" "C-0001 a.sh [do_a] ceiling:
 lacks "a 5002-file range is never reported as none" "$out" "none for"
 out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature); rc=$?
 eq "a 5002-file range with --ids: exit 0" "$rc" 0
-has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 mkdir -p "$work/noawk"
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *past*) cat >/dev/null; exit 1 ;; esac; done\nexec "$REAL_AWK" "$@"\n' > "$work/noawk/awk"
 chmod +x "$work/noawk/awk"
@@ -180,30 +180,73 @@ has "CLAUDE_PID an ancestor shows rows" "$out" "C-0001 a.sh"
 sleep 60 & sleeper=$!
 out=$(under claude CLAUDECODE=1 CLAUDE_PID="$sleeper" -- "${range[@]}")
 has "CLAUDE_PID not an ancestor is withheld" "$out" "CLAUDE_PID is not an ancestor"
-rm -f "$work/orphan.out" "$work/orphan.done"
-(cd "$fx" && "${clean_env[@]}" CLAUDECODE=1 "$work/bin/other" -c '( sleep 1; bash "$0" "$@" > "'"$work"'/orphan.out" 2>&1; : > "'"$work"'/orphan.done" ) & exit 0' "$LOOKUP" "${range[@]}")
+rm -f "$work/orphan.out" "$work/orphan-codex.out" "$work/orphan.done"
+(cd "$fx" && "${clean_env[@]}" CLAUDECODE=1 "$work/bin/other" -c '( sleep 1; bash "$0" "$@" > "'"$work"'/orphan.out" 2>&1; env -u CLAUDECODE CODEX_THREAD_ID=t1 bash "$0" "$@" > "'"$work"'/orphan-codex.out" 2>&1; : > "'"$work"'/orphan.done" ) & exit 0' "$LOOKUP" "${range[@]}")
 for _ in $(seq 1 100); do [ -f "$work/orphan.done" ] && break; sleep 0.1; done
 out=$(cat "$work/orphan.out" 2>/dev/null)
 has "a chain with neither name is withheld" "$out" "no claude process in the process chain"
 
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 -- "${range[@]}")
 has "a Codex build lane (CODEX_THREAD_ID, codex ancestor) gets the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
-has "a Codex build lane gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a Codex build lane gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "a Codex build lane gets no ceiling text" "$out" "$SECRET"
 lacks "a Codex build lane gets no trigger text" "$out" "a glob test fails"
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 -- -- a.sh)
-has "a Codex build lane reads the rows for one touched file" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a Codex build lane reads the rows for one touched file" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "a Codex build lane gets no row of an untouched file" "$out" "C-0002"
-out=$(under other -u CLAUDECODE CODEX_THREAD_ID=t1 -- "${range[@]}")
+out=$(cat "$work/orphan-codex.out" 2>/dev/null)
 has "CODEX_THREAD_ID with no codex ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)"
 lacks "CODEX_THREAD_ID with no codex ancestor shows no row" "$out" "C-0001"
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 -- "${range[@]}")
 has "a codex chain behind the codex proxy is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
 lacks "a codex chain behind the codex proxy shows no row" "$out" "C-0001"
 
+out=$(under agy -u CLAUDECODE ANTIGRAVITY_AGENT=1 -- "${range[@]}")
+has "Antigravity T3 (ANTIGRAVITY_AGENT, agy ancestor) gets the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
+has "Antigravity T3 gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
+lacks "Antigravity T3 gets no ceiling text" "$out" "$SECRET"
+lacks "Antigravity T3 gets no trigger text" "$out" "a glob test fails"
+
+for agent in codex agy copilot cursor grok; do
+    out=$(under "$agent" -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
+    has "T3 $agent provider gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
+    lacks "T3 $agent provider gets no ceiling text" "$out" "$SECRET"
+done
+
+out=$(cd "$fx" && "${clean_env[@]}" -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node "$work/bin/t3code" -c '"$0" -c "bash \"\$0\" \"\$@\"; rc=\$?; exit \$rc" "$@"; rc=$?; exit $rc' "$work/bin/other" "$LOOKUP" "${range[@]}")
+has "T3 ACP provider under t3code ancestor gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
+lacks "T3 ACP provider under t3code gets no ceiling text" "$out" "$SECRET"
+
+under_orphan() {
+    local outf="$work/orphan-t3.out" donef="$work/orphan-t3.done"
+    local envs=()
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
+    shift
+    rm -f "$outf" "$donef"
+    (cd "$fx" && "${clean_env[@]}" ${envs[@]+"${envs[@]}"} "$work/bin/other" -c '( sleep 0.2; bash "$0" "$@" > "'"$outf"'" 2>&1; : > "'"$donef"'" ) & exit 0' "$LOOKUP" "$@")
+    for _ in $(seq 1 100); do [ -f "$donef" ] && break; sleep 0.05; done
+    cat "$outf" 2>/dev/null
+}
+
+out=$(under_orphan -u CLAUDECODE ANTIGRAVITY_AGENT=1 -- "${range[@]}")
+has "ANTIGRAVITY_AGENT with no agy ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
+lacks "ANTIGRAVITY_AGENT with no agy ancestor shows no row" "$out" "C-0001"
+
+out=$(under_orphan -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
+has "T3_ACP_MCP_NODE with no T3/provider ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
+lacks "T3_ACP_MCP_NODE with no T3/provider ancestor shows no row" "$out" "C-0001"
+
+out=$(under hermes -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
+has "hermes with T3_ACP_MCP_NODE is still withheld" "$out" "CEILINGS: withheld (non-Claude session:"
+lacks "hermes with T3_ACP_MCP_NODE shows no row" "$out" "C-0001"
+
+out=$(under claude -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
+has "claude with CLAUDECODE unset and T3_ACP_MCP_NODE is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
+lacks "claude with CLAUDECODE unset shows no row" "$out" "C-0001"
+
 out=$(under other ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- --ids "${range[@]}")
 has "--ids under a claudex env prints the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
-has "--ids prints id, file, anchor and ticket tab-separated" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "--ids prints id, file, anchor and ticket tab-separated" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 has "--ids keeps an anchor holding ] [ in one field" "$out" "$(printf 'C-0002\tb.sh\t] [weird\t')"
 lacks "--ids prints no ceiling text" "$out" "$SECRET"
 lacks "--ids prints no trigger text" "$out" "a glob test fails"

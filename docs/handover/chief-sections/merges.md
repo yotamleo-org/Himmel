@@ -227,60 +227,15 @@ sees one commit at a time); the gates check that every plugin the cut touches
 is raised above `main`, not that every plugin changed since the last tag is in
 the cut, so the cut's author lists them.
 
-To cut a pre-release tag yourself, run
-`bash scripts/handover/chief-kit/cut-tag.sh <version> <sha>` (`--dry-run`
-first to see the plan) — it creates the tag through the GitHub API, never
-`git tag`, so it needs no operator `!` step. It refuses unless `<sha>` is an
-ancestor of `origin/main`, every check-run at `<sha>` is green, the commit's
-`CI` workflow run exists and completed green (never a vacuous pass on a
-Pages-only commit whose `CI` run hasn't started), the tag
-doesn't already exist, and `<version>` is the next `N` in sequence for its
-own `v<X>.<Y>.<Z>-pre.` series — the series is derived from `<version>`
-itself, not hardcoded to any one release line, so `v0.3.0-pre.9` and a future
-`v0.4.0-pre.1` are each checked against their own prior tags — (or carries
-`--version-override <reason>`).
+To cut a pre-release tag yourself, run `bash scripts/handover/chief-kit/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
 
-To drain the hosted CI queue on an operator order, run
-`bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the
-flag, or add `--keep-sha <sha>`) — a dry run that prints the count; add `--live`
-to cancel. It cancels every non-completed run on the `origin` repo (not
-overridable: a `--repo` that differs from origin refuses, as does an origin on
-any host but github.com) except those on the
-kept heads, and prints `cancelled=<n> failed=<n> kept=<list>`. A keep is
-required; `--all` is the explicit way to keep nothing. A keep that cannot be
-resolved refuses before anything is cancelled. Runs on `main`, and any run not
-from a `pull_request` or `pull_request_target` (push, tag, schedule,
-workflow_dispatch), are protected
-and reported as `protected=<n>`; only `--include-protected` cancels them. At
-most `--max-cancels` (default 100, up to 500) runs are cancelled per call, and
-each cancel writes one stderr line with run, branch, sha, event and rc.
-Cancels are paced at 10 per minute and 30 per 10 minutes (failed attempts
-count): past a limit the verb waits and says so on stderr (`pacing - waiting
-<n>s`), so a drain of 100 runs takes about half an hour; a dry run never waits.
-The cancel times persist in the git common dir (`cancel-runs-pace`), so a
-re-run after a tool timeout keeps the limits (a state file that cannot be
-written stops a live run, exit 2, before the cancel it could not record). Two
-drains running at once do not see each other's cancels live, so run one drain
-at a time. A
-listing that fills `CANCEL_RUNS_LIMIT` (500), or the cancel cap, exits 1 after
-cancelling what it could: re-run until it exits 0. It refuses (exit 3) in a worker
+To drain the hosted CI queue on an operator order, run `bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the flag, or add `--keep-sha <sha>`): a dry run that prints the count; add `--live` to cancel. A keep is required (`--all` keeps nothing); protected runs, the per-call cap, the pacing (a 100-run drain takes about half an hour) and the exit codes are in its header. Run one drain at a time: two at once do not see each other's cancels live. It refuses (exit 3) in a worker
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as
 Interfere With Workloads.
 
 ## Outside-PR full review (ready-check item 16)
 
-On an outside PR (`ready-check.sh --outside <pr>` prints `outside-pr: yes`: a
-fork, a deleted author, or an author not on the internal-author list),
-`ready-check.sh` also runs item 16. It needs every record at the exact head: a
-`full` round-scope row (16b), a green `lint` run of `CI` (16c), no change to the
-lint surface in `scripts/ci/outside-lint-surface.txt` (16d), every thread
-resolved by a maintainer (16e), a clean recorded impacted run (16f), and a blast
-row when the diff touches the blast scope (16g). An author not in
-`~/.himmel/outside-contributors.json` (login and id) also needs no CodeRabbit
-failure or error status (16h; a running, missing or rate-limited one is a note) and a passed outside security audit (16i); a listed author prints
-`[SKIP] 16h/16i`. No `CR_*` env widens 16e or 16h. The operator's GitHub
-code-owner approval comes **last**, after item 16 passes at that head; until
-then `codeowner-review-gate` is red and item 2 FAILs, as expected.
+On an outside PR (`ready-check.sh --outside <pr>` prints `outside-pr: yes`) `ready-check.sh` also runs item 16, checks 16b to 16i (its header lists them). An author not in `~/.himmel/outside-contributors.json` also needs 16h and 16i; a listed one prints `[SKIP] 16h/16i`. The operator's GitHub code-owner approval comes **last**, after item 16 passes at that head; until then `codeowner-review-gate` is red and item 2 FAILs, as expected.
 
 **An unlisted outside author's PR walks a staged path** at its exact head `H` (a new head restarts it; a listed
 author starts at 3): 1. CodeRabbit `success` and CI green but the code-owner gate; 2. from the primary,

@@ -20,8 +20,8 @@
 # shellcheck disable=SC2016  # literal $VAR text IS the assertion — never expand
 set -u
 
-HERE="$(cd "$(dirname "$0")" && pwd)"          # scripts/parity
-SCRIPTS="$(cd "$HERE/.." && pwd)"              # scripts/
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPTS="$(cd "$HERE/.." && pwd)"
 BASH_TWIN="$SCRIPTS/claude-codex"
 LANES_JSON="$SCRIPTS/lanes/lanes.json"
 
@@ -33,7 +33,7 @@ for f in "$BASH_TWIN" "$LANES_JSON"; do
   fi
 done
 
-check() {  # check <desc> <file> <ERE>
+check() {
   if grep -qE "$3" "$2" 2>/dev/null; then
     echo "ok: $1"
   else
@@ -42,17 +42,11 @@ check() {  # check <desc> <file> <ERE>
   fi
 }
 
-# 1. bash: MAX_CONTEXT_TOKENS exported from the VARIABLE, not a literal.
 check 'claude-codex exports CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CODEX_CONTEXT_WINDOW"' \
   "$BASH_TWIN" '^export CLAUDE_CODE_MAX_CONTEXT_TOKENS="\$CODEX_CONTEXT_WINDOW"'
-# 3. the launcher still feeds AUTO_COMPACT_WINDOW from the SAME variable.
 check 'claude-codex exports CLAUDE_CODE_AUTO_COMPACT_WINDOW="$CODEX_CONTEXT_WINDOW"' \
   "$BASH_TWIN" '^export CLAUDE_CODE_AUTO_COMPACT_WINDOW="\$CODEX_CONTEXT_WINDOW"'
 
-# 5. The per-dispatch effort default is `xhigh` (decision 223: gpt-6.1-sol at
-#    xhigh; `low` stays the first lever for mechanical chunks), in the launcher
-#    and in the lanes.json prose that documents it. Still overridable: the bash
-#    default stays the `${VAR:-x}` form.
 check 'claude-codex defaults CLAUDE_CODE_EFFORT_LEVEL to xhigh (overridable)' \
   "$BASH_TWIN" '^export CLAUDE_CODE_EFFORT_LEVEL="\$\{CLAUDE_CODE_EFFORT_LEVEL:-xhigh\}"'
 last_effort_export=$(grep -E '^export CLAUDE_CODE_EFFORT_LEVEL=' "$BASH_TWIN" | tail -n 1)

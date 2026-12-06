@@ -62,34 +62,25 @@ if ! command -v node >/dev/null 2>&1; then
     exit 2
 fi
 
-# Absolute path, then normalize to the key form Claude persists.
 abs=$(cd "$dir" && pwd)
 if [ -z "$abs" ]; then
-    # cd succeeded the -d check but pwd came back empty (dir vanished mid-run);
-    # never write an empty trust key.
     echo "ensure-workspace-trust: could not resolve absolute path for: $dir" >&2
     exit 2
 fi
 if command -v cygpath >/dev/null 2>&1; then
-    key=$(cygpath -m "$abs")   # /c/Users/... -> C:/Users/...
+    key=$(cygpath -m "$abs")
 else
     key="$abs"
 fi
 
 config="${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json}"
 
-# Jitter the read-modify-write so two launches within ~1s rarely read the same
-# old file (the compare-and-retry below handles it when they do, at the cost of
-# an attempt). Default 500ms cap; 0 disables (test seam).
 jitter_ms="${TRUST_WRITE_JITTER_MS:-500}"
 if [ "$jitter_ms" -gt 0 ] 2>/dev/null; then
-    ms=$(( RANDOM % (jitter_ms + 1) ))          # 0..jitter_ms milliseconds
+    ms=$(( RANDOM % (jitter_ms + 1) ))
     sleep "$(printf '%d.%03d' "$(( ms / 1000 ))" "$(( ms % 1000 ))")" 2>/dev/null || true
 fi
 
-# node does the read-modify-write: tolerant of a missing file (fresh create),
-# strict on a present-but-unparseable file (refuse to clobber), atomic via
-# write-to-temp + rename. Key/config passed by env to avoid all shell quoting.
 WT_KEY="$key" WT_CONFIG="$config" node -e '
 const fs = require("fs");
 const p = process.env.WT_CONFIG, key = process.env.WT_KEY;

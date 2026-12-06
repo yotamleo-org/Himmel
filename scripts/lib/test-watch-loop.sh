@@ -36,14 +36,6 @@ FAILED=0
 pass() { printf 'PASS %s\n' "$1"; PASSED=$((PASSED + 1)); }
 fail() { printf 'FAIL %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
-# `kill -0 <pid>` succeeds for a ZOMBIE too --
-# the pid slot stays allocated until something reaps it -- so a grandchild
-# liveness assertion built on kill -0 alone can read an already-dead pid as
-# still alive. `ps -o stat=` distinguishes a zombie (leading Z) from a live
-# process without /proc, so it works on bash 3.2 / macOS as well as Linux.
-#
-# An EMPTY ps read proves nothing (ps can fail on a loaded box, or race the
-# pid's exit): only kill -0 failing means the pid is gone.
 _alive() {
     local st
     st="$(ps -o stat= -p "$1" 2>/dev/null)"
@@ -56,18 +48,12 @@ _alive() {
 
 TMP="$(mktemp -d)"
 
-# Per-case watcher (W*) and parent (P*) pids; all reaped by the trap.
 W1="" P1="" W2="" P2="" W3="" P3="" P5="" W6="" P6="" P7="" GC7="" P8="" GC8=""
 cleanup() {
     local _p _still_alive=0
     for _p in "$W1" "$P1" "$W2" "$P2" "$W3" "$P3" "$P5" "$W6" "$P6" "$P7" "$GC7" "$P8" "$GC8"; do
         [ -n "$_p" ] && kill "$_p" 2>/dev/null
     done
-    # plain TERM never reaped GC8, which traps
-    # and ignores it on purpose (case 8's fixture) -- escalate to KILL for
-    # anything still alive after a grace period, same as the fallback tier
-    # under test. skip the grace sleep when
-    # nothing is left to escalate against.
     for _p in "$W1" "$P1" "$W2" "$P2" "$W3" "$P3" "$P5" "$W6" "$P6" "$P7" "$GC7" "$P8" "$GC8"; do
         [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && _still_alive=1
     done
@@ -82,7 +68,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# --- Liveness probe: sees a live pid alive, even when ps answers nothing -----
 echo "== probe: _alive reads this shell alive, with and without a ps answer =="
 if _alive "$$"; then pass "_alive sees this shell alive"; else fail "_alive does not see this shell alive"; fi
 mkdir -p "$TMP/nops"
@@ -91,7 +76,6 @@ chmod +x "$TMP/nops/ps"
 if PATH="$TMP/nops:$PATH" _alive "$$"; then pass "_alive reads an empty ps answer for a live pid as alive"
 else fail "_alive reads an empty ps answer for a live pid as dead"; fi
 
-# --- Case 1: killing the parent stops the loop within one interval ----------
 echo "== case 1: loop exits on its own after its parent pid is killed =="
 sleep 30 &
 P1=$!
@@ -101,8 +85,6 @@ bash "$WATCH_LOOP" --parent-pid "$P1" --interval 1 --ttl 30 \
     -- sh -c "printf 'tick\n' >> '$MARK1'" > "$LOG1" 2>&1 &
 W1=$!
 
-# Wait for at least one iteration to land, prove the loop was still serving
-# the LIVE parent at that moment (no exit reason yet), then kill the parent.
 i=0
 while [ ! -s "$MARK1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
 if [ -s "$MARK1" ]; then
@@ -133,10 +115,6 @@ if grep -q 'watch-loop: exiting (parent-gone)' "$LOG1"; then
 else
     fail "no parent-gone reason line: $(cat "$LOG1")"
 fi
-# One 1s interval plus wake-up slack. The failure mode this guards against
-# is the loop serving a dead owner until the 30s TTL -- so anything well
-# under the TTL still distinguishes them, and 5s leaves room for a loaded
-# box without letting the bug through.
 if [ "$elapsed1" -le 5 ]; then
     pass "loop self-terminated within ~one interval of the parent dying (${elapsed1}s)"
 else
@@ -144,7 +122,6 @@ else
 fi
 W1="" P1=""
 
-# --- Case 2: TTL-bounded loop exits at its TTL ------------------------------
 echo "== case 2: loop exits at its TTL =="
 sleep 30 &
 P2=$!
@@ -174,7 +151,6 @@ else
     fail "ttl loop never ran its probe"
 fi
 
-# --- Case 3: --max-iterations is honoured -----------------------------------
 echo "== case 3: --max-iterations stops the loop after exactly N runs =="
 sleep 30 &
 P3=$!
@@ -205,7 +181,6 @@ else
     fail "loop took ${elapsed3}s for 3 iterations (interval 1s -- runaway?)"
 fi
 
-# --- Case 4: usage contract -- --parent-pid is required ---------------------
 echo "== case 4: missing --parent-pid is a usage error =="
 LOG4="$TMP/log4"
 bash "$WATCH_LOOP" --interval 1 --ttl 5 -- true > "$LOG4" 2>&1
@@ -216,10 +191,6 @@ else
     fail "missing --parent-pid gave rc=$rc4 (expected 2): $(cat "$LOG4")"
 fi
 
-# --- Case 5: a hung probe cannot block the loop past its TTL:
-#             without _wl_timeout, the FIRST `"$@"` call below
-#             (sleep 30) would block the loop for 30s before it ever
-#             re-checked the 2s TTL, defeating self-termination.
 if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
     echo "== case 5: a hung probe is bounded by the TTL, never blocks the loop indefinitely =="
     sleep 30 &
@@ -238,22 +209,12 @@ if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; th
     else
         fail "hung-probe case rc=$rc5 log: $(cat "$LOG5")"
     fi
-    # The probe is bounded to --interval (never the TTL -- see case 6), so
-    # the loop can be blocked by at most one extra interval beyond its own
-    # TTL check -- never indefinitely.
     if [ "$elapsed5" -le 8 ]; then
         pass "hung probe did not block the loop past ~2x its TTL (${elapsed5}s, TTL 2s)"
     else
         fail "hung probe blocked the loop for ${elapsed5}s (TTL 2s) -- probe-level timeout regression?"
     fi
 
-    # --- Case 6: a parent dying MID-PROBE is still noticed within about one
-    #             interval, not the (much larger) TTL:
-    #             bounding the probe by the remaining TTL
-    #             instead of --interval would let a hung probe mask a dead
-    #             parent for up to that whole remaining TTL, which breaks the
-    #             "noticed within about one interval" acceptance criterion
-    #             case 1 above establishes.
     echo "== case 6: parent dies mid-(hung)-probe -> still noticed within ~one interval, not the TTL =="
     sleep 30 &
     P6=$!
@@ -285,14 +246,6 @@ else
     pass "case 6 -> (skipped: no timeout/gtimeout on this host)"
 fi
 
-# --- Case 7: the no-timeout/gtimeout fallback kills the probe's WHOLE
-#             process tree, not just its direct pid -- a
-#             scratch PATH hides timeout/gtimeout (and setsid, so the
-#             set-m sub-branch is exercised) with only the tools the probe
-#             itself needs symlinked in. At base, the fallback tier only
-#             does `kill "$cpid"` on the probe's direct pid, so a
-#             background CHILD the probe spawned before hanging survives
-#             as an orphan.
 echo "== case 7: no-timeout/gtimeout fallback kills the probe's whole process group =="
 BIN7="$TMP/bin7"
 mkdir -p "$BIN7"
@@ -329,15 +282,6 @@ else
     pass "probe's background child was reaped along with the probe (no-timeout fallback)"
 fi
 
-# --- Case 8: the no-timeout/gtimeout fallback's KILL escalation is
-#             group-scoped, not direct-pid-scoped.
-#             At base, the escalation only sends KILL
-#             when `kill -0 "$cpid"` (the probe's OWN pid) still succeeds;
-#             if the probe dies from the TERM (no trap of its own) while a
-#             grandchild ignores TERM (SIG_IGN surviving an exec, so not
-#             just a shell trap) and stays in the same process group, the
-#             escalation check sees the probe gone and skips KILL, leaving
-#             that grandchild running forever.
 echo "== case 8: no-timeout fallback KILL escalation reaps a TERM-ignoring child even after the probe itself has already died =="
 BIN8="$TMP/bin8"
 mkdir -p "$BIN8"

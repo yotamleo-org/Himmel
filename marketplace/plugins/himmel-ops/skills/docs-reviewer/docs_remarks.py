@@ -105,8 +105,6 @@ def harvest(a):
         print("harvest: give --remarks-file and/or --author", file=sys.stderr)
         return 2
     _, rows = read_rows(a.rules)
-    # One row per occurrence: the same words from another source are a repeat,
-    # which SKILL.md counts as a remark made more than once.
     seen = {(flat(r[4]), flat(r[5])) for r in rows if len(r) == 6}
     nums = [int(r[0][1:]) for r in rows if re.fullmatch(r"M[0-9]+", r[0])]
     nxt = max(nums, default=0) + 1
@@ -170,7 +168,6 @@ def scope(a):
         n = 2 if status[0] in "RC" else 1
         paths = fields[i + 1:i + 1 + n]
         i += 1 + n
-        # A rename or copy is in scope when either side is a docs page.
         if any(is_docs_page(p) for p in paths):
             pages.append(f"- {status[0]} {' → '.join(paths)}")
     states = [r[1] for r in rows if len(r) > 1]

@@ -46,13 +46,12 @@ git -C "$REPO" commit -q --allow-empty -m "init"
 git -C "$REPO" push -q origin HEAD:main
 git -C "$REPO" remote set-head origin main
 
-new_wt() { # $1 branch ; prints the worktree path
+new_wt() {
     ( cd "$REPO" && bash "$NEW_WT" "$1" --no-install ) >"$TMPBASE/out.txt" 2>"$TMPBASE/err.txt" \
         || { cat "$TMPBASE/out.txt" "$TMPBASE/err.txt" >&2; return 1; }
     printf '%s\n' "$REPO/.claude/worktrees/${1//\//+}"
 }
 
-# 1. A fresh worktree carries atlassian=false in its own settings.local.json.
 WT1="$(new_wt fix/nwna-one)"
 NAME="a new worktree's settings.local.json sets $ATL false"
 got="$(jq -r --arg a "$ATL" '.enabledPlugins[$a] | tostring' "$WT1/.claude/settings.local.json" 2>/dev/null || echo '(missing)')"

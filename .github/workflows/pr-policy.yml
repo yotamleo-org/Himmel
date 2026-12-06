@@ -1,0 +1,70 @@
+name: pr-policy-gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-policy-gate-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  pr-policy-gate:
+    name: pr-policy-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Export the checkers from the base tip
+        env:
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/policy-base"
+          mkdir -p "$RUNNER_TEMP/base-tools"
+          git archive refs/remotes/origin/policy-base scripts/lib scripts/hooks scripts/ci/codeowner-review-gate.mjs scripts/check-plugin-drift.sh | tar -x -C "$RUNNER_TEMP/base-tools"
+      - name: Lint the PR title
+        if: github.event.pull_request.user.login != 'yotamleo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TICKET_ID_REQUIRED: '1'
+          JIRA_PROJECT_KEY: HIMMEL
+          TICKET_ID_AUTHOR: ${{ github.event.pull_request.user.login }}
+          TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          title="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .title)"
+          bash "$RUNNER_TEMP/base-tools/scripts/lib/check-pr-title.sh" "$title"
+      - name: The PR body opens with a plain-language user summary
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          python3 -I "$RUNNER_TEMP/base-tools/scripts/lib/pr_user_summary.py" "$RUNNER_TEMP/pr-body.md"
+      - name: Evaluate code-owner review
+        if: github.event.pull_request.user.login != 'yotamleo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          node "$RUNNER_TEMP/base-tools/scripts/ci/codeowner-review-gate.mjs" \
+            --repo "$REPO" --pr-number "$PR_NUMBER" --base-sha "$(git rev-parse refs/remotes/origin/policy-base)"
+      - name: Every plugin file changed in the PR range bumped its version
+        run: bash "$RUNNER_TEMP/base-tools/scripts/check-plugin-drift.sh" --bump-required refs/remotes/origin/policy-base

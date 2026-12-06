@@ -5,6 +5,7 @@ REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 W="$HERE/chief-load-row.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-load-row.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+KP=HIMMEL
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 unset CLAUDE_CODE_SESSION_ID
@@ -89,13 +90,13 @@ fx() {
     asst 00:00:10 a2 Bash '{"command":"bash /k/chief-wait.sh --doc d"}' tw1
     nf 00:01:00 b1 tw1
     asst 00:01:05 a3 Bash '{"command":"tail -n 5 /tmp/x/tasks/b1.output"}' r1
-    res 00:01:06 r1 $'1:WAKE tick changed=tasks\nDUTY go-owed HIMMEL-1 pr 5'
+    res 00:01:06 r1 $'1:WAKE tick changed=tasks\nDUTY go-owed '"$KP"$'-1 pr 5'
     asst 00:01:10 a4 Bash '{"command":"grep -n WAKE /tmp/x/tasks/b1.output"}' r2
     res 00:01:11 r2 '1:WAKE tick changed=tasks'
     usr 00:02:00 "$(jq -Rs . <<<'<task-notification><task-id>m1</task-id><summary>Monitor event: "waiter"</summary><event>WAKE tick changed=usage</event></task-notification>')"
     nf 00:03:00 b2 tw1
     asst 00:03:05 a5 Bash '{"command":"grep -n WAKE /tmp/x/tasks/b2.output"}' r3
-    res 00:03:06 r3 $'1:WAKE chief-duty dispatch-owed\n2:DUTY go-owed HIMMEL-2 pr 6'
+    res 00:03:06 r3 $'1:WAKE chief-duty dispatch-owed\n2:DUTY go-owed '"$KP"$'-2 pr 6'
     peer 00:04:00 "READY 100 $sha GREEN"
     asst 00:04:30 a6 SendMessage "{\"to\":\"w\",\"message\":\"GO 100 $sha token\"}"
     peer 00:06:00 "MERGED #100 → abc"

@@ -42,8 +42,6 @@ test('hermes-critics lane keys off the resolved install', () => {
   assert.ok(resolveLanes(REG, ctx({ installed: { hermes: true } })).some((l) => l.id === 'hermes-critics'));
   assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'hermes-critics'));
 });
-// These four rows used probe kind "installed" with tools buildCtx
-// never populates, so they could NEVER resolve; they key off PATH now.
 test('free-bank CLI lanes (copilot/agy/ollama) resolve via PATH', () => {
   const onPath = resolveLanes(REG, ctx({ paths: ['copilot', 'agy', 'ollama'] })).map((l) => l.id);
   for (const id of ['copilot-cli', 'antigravity-t3', 'ollama-local', 'ollama-cloud']) {
@@ -66,9 +64,9 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   assert.equal(models['gemini-4-carbon'].model_class, 'deep');
   assert.equal(models['gemini-4-hydrogen'].model_class, 'standard');
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
-    assert.equal(models[id].model_class, 'none', `${id} remains unranked`);
+    assert.equal(models[id], undefined, `${id} is retired from consumer Antigravity/T3`);
   }
-  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'];
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
@@ -92,13 +90,17 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   ]);
 });
 test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instance from antigravity-profiles.sh --list', () => {
-  assert.ok(resolveLanes(REG, ctx({ paths: ['agy'] })).some((l) => l.id === 'antigravity-t3-design'), 'resolves with agy on PATH');
-  assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'antigravity-t3-design'), 'does not resolve without agy');
-  const row = REG.lanes.find((l) => l.id === 'antigravity-t3-design');
-  assert.equal(row.class, 't3-thread');
-  for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
-    assert.equal(row[key], undefined, `the designer row carries no ${key}`);
+  for (const laneId of ['antigravity-t3-design', 'antigravity-t3-creative']) {
+    assert.ok(resolveLanes(REG, ctx({ paths: ['agy'] })).some((l) => l.id === laneId), `${laneId} resolves with agy on PATH`);
+    assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === laneId), `${laneId} does not resolve without agy`);
+    const row = REG.lanes.find((l) => l.id === laneId);
+    assert.equal(row.class, 't3-thread');
+    for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
+      assert.equal(row[key], undefined, `${laneId} carries no ${key}`);
+    }
   }
+  const row = REG.lanes.find((l) => l.id === 'antigravity-t3-design');
+  const creativeRow = REG.lanes.find((l) => l.id === 'antigravity-t3-creative');
   const bin = makeTmpDir('lanes-ln1-bin-');
   writeFileSync(join(bin, 'agy'), '#!/bin/sh\n');
   chmodSync(join(bin, 'agy'), 0o755);
@@ -109,15 +111,19 @@ test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instan
   const line = text.split('\n').find((l) => l.startsWith(`- ${row.label} `));
   assert.ok(line, 'the designer row renders in /lanes text');
   assert.ok(line.includes('[t3 instance: antigravity_design]'), line);
+  const creativeLine = text.split('\n').find((l) => l.startsWith(`- ${creativeRow.label} `));
+  assert.ok(creativeLine && creativeLine.includes('[t3 instance: antigravity_creative]'), creativeLine);
   const home = makeTmpDir('lanes-ln1-home-');
   const listed = spawnSync(BASH_BIN, [join(TEST_DIR, '..', '..', 't3', 'antigravity-profiles.sh'), '--list'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: home },
   });
   assert.equal(listed.status, 0, listed.stderr);
-  const m = /^antigravity_(.+)$/.exec(row.t3Instance ?? '');
-  assert.ok(m, `t3Instance is antigravity_<p>: ${row.t3Instance}`);
-  assert.ok(listed.stdout.split('\n').includes(m[1]), `--list prints ${m[1]}`);
+  for (const r of [row, creativeRow]) {
+    const m = /^antigravity_(.+)$/.exec(r.t3Instance ?? '');
+    assert.ok(m, `t3Instance is antigravity_<p>: ${r.t3Instance}`);
+    assert.ok(listed.stdout.split('\n').includes(m[1]), `--list prints ${m[1]}`);
+  }
 });
 test('buildCtx pathHas does a real PATH lookup (follow-through)', () => {
   const bin = makeTmpDir('lanes-bin-');
@@ -187,9 +193,6 @@ test('buildCtx reads every config key of the shared key list from himmel.conf, n
 test('buildCtx installed.hermes accepts only a real interpreter, matching resolve-hermes-py.sh', () => {
   const repo = makeTmpDir('lanes-repo-');
   const home = makeTmpDir('lanes-hermes-');
-  // installed.hermes must mean "invoke.sh will find an interpreter". The shell
-  // resolver tests `[ -x ]`, so anything it would reject must be rejected here
-  // too -- otherwise the lane resolves and dispatch exits 3 after provisioning.
   const dir = join(home, 'a-directory');
   mkdirSync(dir);
   assert.equal(buildCtx(repo, { HOME: home, HERMES_PY: dir, HERMES_HOME: home }).installed.hermes, false,
@@ -210,8 +213,6 @@ test('buildCtx installed.hermes accepts only a real interpreter, matching resolv
   assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, false,
     'no HERMES_PY and no venv under HERMES_HOME means the lane is unavailable');
 
-  // Pins the round-10 removal: a hermes/hermes-agent shim on PATH must NOT make
-  // the lane resolve, because resolve-hermes-py.sh never reads PATH.
   const bin = makeTmpDir('lanes-shim-');
   for (const nm of ['hermes', 'hermes-agent']) {
     writeFileSync(join(bin, nm), 'shim');
@@ -295,10 +296,6 @@ test('profile allowlist scope leaves lanes outside the wizard-owned subset on th
   );
 });
 
-// The persisted profileAllowlistScope is a FIXED install-time
-// snapshot; a wizard-managed lane added or renamed in the registry afterwards
-// is outside it. The registry's own `profileManaged` marker keeps such a lane
-// constrained on a `lanes: none` install (empty allowlist).
 const noneInstall = (lanes) => ({
   profileAllowlist: [],
   profileAllowlistScope: ['codex-exec', 'hermes-oneshot'],
@@ -307,7 +304,7 @@ const noneInstall = (lanes) => ({
 const suppressedIds = (registry) => resolveLaneInventory(registry, ctx())
   .filter((row) => row.suppressedByProfile).map((row) => row.lane.id);
 
-test('HIMMEL-1448 (a): a NEW profile-managed lane added after install stays suppressed', () => {
+test('(a): a NEW profile-managed lane added after install stays suppressed', () => {
   const registry = noneInstall([
     { id: 'codex-exec', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
     { id: 'brand-new-lane', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
@@ -315,13 +312,13 @@ test('HIMMEL-1448 (a): a NEW profile-managed lane added after install stays supp
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), []);
   assert.deepEqual(suppressedIds(registry), ['codex-exec', 'brand-new-lane']);
 });
-test('HIMMEL-1448 (b): a RENAMED profile-managed lane stays suppressed', () => {
+test('(b): a RENAMED profile-managed lane stays suppressed', () => {
   const registry = noneInstall([
     { id: 'codex-exec-v2', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
   ]);
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), []);
 });
-test('HIMMEL-1448 (c): an allowlisted profile-managed lane stays routable', () => {
+test('(c): an allowlisted profile-managed lane stays routable', () => {
   const registry = {
     ...noneInstall([
       { id: 'codex-exec', class: 'impl', profileManaged: true, probe: { kind: 'always' } },
@@ -331,7 +328,7 @@ test('HIMMEL-1448 (c): an allowlisted profile-managed lane stays routable', () =
   };
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), ['codex-exec']);
 });
-test('HIMMEL-1448 (d): an unmarked lane outside the scope is unaffected', () => {
+test('(d): an unmarked lane outside the scope is unaffected', () => {
   const registry = noneInstall([
     { id: 'unmarked', class: 'impl', probe: { kind: 'always' } },
     { id: 'explicit-false', class: 'impl', profileManaged: false, probe: { kind: 'always' } },
@@ -348,8 +345,6 @@ test('a malformed marker fails CLOSED; unmarked Claude tiers are never constrain
   assert.deepEqual(resolveLanes(registry, ctx()).map((l) => l.id), ['tier']);
 });
 test('every lane the wizard offers carries the profileManaged marker in lanes.json', () => {
-  // Derived from the wizard's own table, so a new V1_LANES entry whose
-  // lanes.json row lacks the marker turns this RED.
   const { V1_LANES } = createRequire(import.meta.url)('../../himmelctl/lib/adopter-profile.js');
   assert.ok(V1_LANES.length > 0);
   for (const id of V1_LANES.map((l) => l.registryId)) {
@@ -362,9 +357,6 @@ test('a lanes.local.json patch cannot clear the registry profileManaged marker',
   assert.equal(merged.lanes[0].profileManaged, true);
   assert.deepEqual(resolveLanes(merged, ctx()).map((l) => l.id), []);
 });
-// The claude-tier exemption must not run before the marker check.
-// A local patch may set `class` (only `profileManaged` is stripped), so a marked
-// lane patched to claude-tier would otherwise escape the allowlist.
 const markedRegistryLane = () => {
   const { V1_LANES } = createRequire(import.meta.url)('../../himmelctl/lib/adopter-profile.js');
   return REG.lanes.find((l) => l.id === V1_LANES[0].registryId);
@@ -421,8 +413,6 @@ test('/lanes text distinguishes suppressed-by-profile while --json stays effecti
   assert.deepEqual(json.map((lane) => lane.id), ['core']);
 });
 
-// A registry-declared dormant lane must show as dormant in the
-// /lanes text (not silently listed as if it were routable).
 test('/lanes text flags a dormant lane with its reason and opt-in env', () => {
   const dir = makeTmpDir('lanes-dormant-');
   const file = join(dir, 'registry.json');
@@ -440,8 +430,6 @@ test('/lanes text flags a dormant lane with its reason and opt-in env', () => {
   assert.match(text, /\[DORMANT: test dormancy reason — opt in: SLEEPER_LANE_OK=1\]/);
 });
 
-// claudex is a live implementation lane: the registry gives it no dormant
-// object and /lanes renders it without a DORMANT annotation.
 test('the real registry claudex lane is live and /lanes text shows no DORMANT for it', () => {
   const claudex = REG.lanes.find((l) => l.id === 'claudex');
   assert.ok(claudex, 'claudex lane present in the real registry');
@@ -453,24 +441,12 @@ test('the real registry claudex lane is live and /lanes text shows no DORMANT fo
   assert.doesNotMatch(line, /DORMANT/);
 });
 
-// Every registry-declared dormant impl lane must actually render.
 test('every real registry dormant impl lane shows DORMANT in /lanes text', () => {
-  // The resolver drops a lane whose probe fails BEFORE rendering, so a dormant lane
-  // keyed on a machine-state probe is absent on a bare machine and this assertion
-  // would be env-dependent. Force every dormant lane's probe inputs so the test
-  // proves the RENDERER annotates dormancy, not that this box satisfies the probes.
-  // LANES_REGISTRY pins the child to the tracked lanes.json: without it resolve.mjs
-  // layers lanes.local.json over REG and an operator override could re-break this.
   const dormantLanes = REG.lanes.filter((l) => l.class === 'impl' && l.dormant);
   assert.deepEqual(dormantLanes.map((l) => l.id).sort(), ['codex-exec', 'hermes-oneshot', 'openrouter-claude']);
   const forcedEnv = { LANES_REGISTRY: join(TEST_DIR, '..', 'lanes.json') };
   const resolvedPathDirs = new Set();
   const skippedPathProbes = [];
-  // Resolve the REAL CLI location via the OS (where/which) - no synthetic stubs
-  // that would drift from how the probe and the dispatcher actually resolve
-  // binaries on this platform. Shared below by the re-check, so both
-  // agree on what "on PATH" means instead of the assertion inventing a second
-  // mechanism.
   const resolveCliDir = (cli) => {
     const isWin = process.platform === 'win32';
     const probe = isWin ? ['where', cli] : ['which', cli];
@@ -488,8 +464,6 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
         if (l.probe.name) forcedEnv[l.probe.name] = 'test-forced';
         break;
       case 'installed':
-        // buildCtx only models installed.hermes; HERMES_PY pointing at this running
-        // node binary passes hermesInstalled's isExe check on every platform.
         if (l.probe.tool === 'hermes') forcedEnv.HERMES_PY = process.execPath;
         else throw new Error(`unhandled installed-probe tool '${l.probe.tool}' - extend this fixture`);
         break;
@@ -498,8 +472,6 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
           const dir = resolveCliDir(l.probe.cli);
           if (dir) resolvedPathDirs.add(dir);
           else {
-            // CLI genuinely absent on this machine: the lane cannot be force-rendered
-            // here. Record it so the gap is reported below, not silent.
             skippedPathProbes.push(`${l.id} (cli '${l.probe.cli}' not on this machine)`);
           }
         }
@@ -519,13 +491,6 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
   }
   const text = execFileSync(process.execPath, [RESOLVER], { encoding: 'utf8', env: { ...process.env, ...forcedEnv } });
   assert.ok(dormantLanes.length > 0, 'expected at least one dormant impl lane in the real registry');
-  // A path-probed lane's CLI (codex-exec's `codex`) can be genuinely absent
-  // here - a CLI like codex may simply not be installed on a given box or CI
-  // runner. It is not hardcoded to one
-  // platform: derive both branches - CLI present (must render DORMANT) and CLI
-  // absent (must appear in the loud skip list, and ONLY there) - from a fresh
-  // probe right here, so the suite is correct on whichever host runs it instead
-  // of only the one it happened to be written on.
   for (const l of dormantLanes) {
     if (l.probe?.kind !== 'path' || !l.probe.cli) continue;
     const reallyAbsent = !resolveCliDir(l.probe.cli);
@@ -533,26 +498,15 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
     assert.equal(flaggedAbsent, reallyAbsent,
       `lane '${l.id}': loud-skip flag (${flaggedAbsent}) disagrees with a fresh probe of '${l.probe.cli}' (absent=${reallyAbsent})`);
   }
-  // A skipped lane is a real coverage gap, and it has to stay visible on a GREEN
-  // run: the earlier assertion made it loud only by FAILING, and the
-  // reconciliation above only speaks when the flag and a fresh probe disagree.
-  // CI runs this suite as a bare `node --test` (.github/workflows/ci.yml), and
-  // node's default reporter passes a test file's stderr through (spec on node
-  // 24, tap on older ones - either way the line shows), so the gap is reported
-  // on the host where nobody is watching. The
-  // `dot` reporter in CLAUDE.md's local invocation prints only dots and
-  // failures: it shows neither these lines nor t.diagnostic(). That is a
-  // property of that reporter, not of this report.
   for (const skipped of skippedPathProbes) {
     process.stderr.write(`lanes/resolve: DORMANT render NOT exercised for ${skipped}\n`);
   }
   for (const lane of dormantLanes) {
-    if (skippedPathProbes.some((s) => s.startsWith(`${lane.id} `))) continue; // CLI genuinely absent here - can't force-render
+    if (skippedPathProbes.some((s) => s.startsWith(`${lane.id} `))) continue;
     assert.match(text, new RegExp(`\\[DORMANT: .*opt in: ${lane.dormant.optInEnv}=1\\]`), `lane '${lane.id}' missing DORMANT annotation`);
   }
 });
 
-// Codex startup-health annotation for /lanes.
 test('formatCodexHealth: healthy (rc 0) / no-codex (rc 2) / spawn-fail (rc -1) render nothing', () => {
   assert.equal(formatCodexHealth(0, ''), '');
   assert.equal(formatCodexHealth(2, ''), '');
@@ -572,15 +526,14 @@ test('formatCodexHealth: rc 1 but no WARN lines (defensive) → nothing', () => 
   assert.equal(formatCodexHealth(1, 'unexpected noise\n'), '');
 });
 
-// contextWindow formatting for the /lanes line.
 test('fmtCtx: compacts M / k, drops non-positive + non-numeric', () => {
   assert.equal(fmtCtx(1000000), '1M');
   assert.equal(fmtCtx(272000), '272k');
   assert.equal(fmtCtx(200000), '200k');
-  assert.equal(fmtCtx(1234), '1234');   // not a clean k/M multiple → verbatim
+  assert.equal(fmtCtx(1234), '1234');
   assert.equal(fmtCtx(0), '');
   assert.equal(fmtCtx(-5), '');
-  assert.equal(fmtCtx(undefined), '');  // absent contextWindow renders nothing
+  assert.equal(fmtCtx(undefined), '');
   assert.equal(fmtCtx(NaN), '');
 });
 test('context annotations derive from structured window + overflow (no prose drift)', () => {
@@ -614,12 +567,10 @@ test('every structured context in the registry is valid and carries no legacy de
     assert.ok(['hard-limit', 'compact-continue'].includes(l.context.overflow),
       `${l.id} context.overflow must be explicit`);
   }
-  // Haiku 5.5 has a 1M window (Haiku 4.5 was 200k).
   assert.deepEqual(REG.lanes.find((l) => l.id === 'haiku').context, { windowTokens: 1000000, overflow: 'hard-limit' });
   for (const id of ['claudex', 'codex', 'codex-exec', 'hermes-oneshot']) {
     const { tiers, ...window } = REG.lanes.find((l) => l.id === id).context;
     assert.deepEqual(window, { windowTokens: 900000, overflow: 'compact-continue' });
-    // tiers are the dispatcher --context-tier enum: only the lanes that take the flag declare them.
     assert.equal(tiers !== undefined, ['claudex', 'codex-exec'].includes(id), `${id} tiers declaration`);
   }
 });
@@ -655,7 +606,6 @@ test('every quota access path has an explicit type and window structure', () => 
   }
 });
 
-// Unknown per-lane overlay keys must not fail silently.
 test('unknownOverlayKeys: reports drop as unknown', () => {
   const base = { lanes: [{ id: 'glm', probe: { kind: 'env', name: 'ZAI_API_KEY' } }] };
   const local = { lanes: [{ id: 'glm', drop: true }] };
@@ -682,8 +632,6 @@ test('unknownOverlayKeys: derives known keys from base lane data', () => {
   const local = { lanes: [{ id: 'custom', novelField: 'local value' }] };
   assert.deepEqual(unknownOverlayKeys(base, local), []);
 });
-// mergeLocalOverlay(): the true per-lane lanes.local.json overlay
-// `himmelctl config` writes through set-lane-override.mjs.
 test('mergeLocalOverlay: no local overrides -> base returned unchanged (same lane objects)', () => {
   const base = { lanes: [{ id: 'a', label: 'A', probe: { kind: 'always' } }] };
   const merged = mergeLocalOverlay(base, { lanes: [] });
@@ -696,9 +644,9 @@ test('mergeLocalOverlay: a local entry shallow-merges onto the matching base id 
   ] };
   const local = { lanes: [{ id: 'a', probe: { kind: 'never' } }] };
   const merged = mergeLocalOverlay(base, local);
-  assert.deepEqual(merged.lanes.map((l) => l.id), ['a', 'b']); // base order preserved
-  assert.deepEqual(merged.lanes[0], { id: 'a', label: 'A', probe: { kind: 'never' } }); // label survives, probe overridden
-  assert.deepEqual(merged.lanes[1], base.lanes[1]); // untouched lane unchanged
+  assert.deepEqual(merged.lanes.map((l) => l.id), ['a', 'b']);
+  assert.deepEqual(merged.lanes[0], { id: 'a', label: 'A', probe: { kind: 'never' } });
+  assert.deepEqual(merged.lanes[1], base.lanes[1]);
 });
 test('mergeLocalOverlay: drop stays an inert merged field and does not remove the lane', () => {
   const base = { lanes: [{ id: 'glm', probe: { kind: 'always' } }] };
@@ -737,13 +685,6 @@ test('mergeLocalOverlay: unknown top-level local keys cannot shadow the base reg
   assert.ok(!Object.prototype.hasOwnProperty.call(merged, 'typoedPolicy'));
 });
 
-// loadRegistry() must find lanes.local.json under the
-// himmelctl cache dir when a read-only install prefix couldn't take the
-// in-tree overlay write. No in-tree scripts/lanes/lanes.local.json exists in
-// this checkout, so a bare, un-pinned LANES_REGISTRY run against the real
-// lanes.json base that still surfaces a lane ONLY the cache-dir overlay
-// declares proves that file was the one merged in — regardless of which
-// real lanes this machine's own probes happen to resolve.
 test('loadRegistry: finds the lanes.local.json overlay under HIMMELCTL_CACHE_DIR', () => {
   const cacheDir = makeTmpDir('lanes-cache-overlay-');
   writeFileSync(join(cacheDir, 'lanes.local.json'), JSON.stringify({
@@ -806,8 +747,6 @@ test('applyLaneOverride: force-on extends the scoped profile allowlist before re
   assert.deepEqual(resolveLanes(mergeLocalOverlay(base, next), ctx()).map((l) => l.id), ['selected', 'declined']);
 });
 test('applyLaneOverride: force-on extends a LEGACY scope-less allowlist too', () => {
-  // No profileAllowlistScope: legacy global semantics — the allowlist
-  // constrains every lane, so the force-on consent must extend it as well.
   const base = {
     lanes: [
       { id: 'selected', class: 'impl', probe: { kind: 'always' } },
@@ -840,7 +779,6 @@ test('mergeLocalOverlay: never applied against the REAL lanes.json base + a synt
   assert.ok(ids.includes('sonnet'), 'every other always-on lane still resolves');
 });
 
-// The machine-local lane overlay is ONE policy shared by every worktree of a clone. An install at the primary checkout must constrain /lanes inside a linked worktree.
 function makeClonePair() {
   const root = makeTmpDir('lanes-shared-overlay-');
   const primary = join(root, 'primary');

@@ -31,7 +31,6 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 T="$(printf '\t')"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-# asst <id> <ts> <content-blocks>: one assistant record
 asst() { printf '{"type":"assistant","timestamp":"%s","message":{"id":"%s","model":"claude-sonnet-5-5","content":[%s]}}\n' "$2" "$1" "$3"; }
 bash_tu() { printf '{"type":"tool_use","id":"tu-%s","name":"Bash","input":{"command":"%s"}}' "$1" "$2"; }
 send_tu() { printf '{"type":"tool_use","id":"tu-%s","name":"SendMessage","input":{"to":"chief","message":"%s"}}' "$1" "$2"; }

@@ -18,20 +18,15 @@ DOC=scripts/hooks/check-doc-guard.sh
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
-expect() { # <label> <want-rc> <got-rc> <output>
+expect() {
   if [ "$3" -eq "$2" ]; then pass "$1"; else fail "$1: want rc$2, got rc$3: $4"; fi
 }
 
-# mkpr <dir> <first-msg> [<second-msg>] — base repo (docs catalog present, one
-# unattested script already on main), a main commit after the fork, a PR branch
-# with one or two commits, then a detached merge commit (the CI checkout).
-# PR_FILES: space-separated paths the FIRST commit adds; PR_SECOND: path the
-# second commit adds (default: a docs file).
 mkpr() {
   local d="$1" m1="$2" m2="${3:-}" f
   [ -n "$d" ] && [ -d "$d" ] || { echo "FAIL: fixture directory missing ('$d')"; exit 1; }
   (
-    set -e   # a failed fixture step aborts the subshell, never a misleading verdict
+    set -e
     fixture_enter_git_init_dir "$d" || exit 1
     git init -q -b main
     git config user.email t@e; git config user.name t
@@ -56,9 +51,6 @@ mkpr() {
     git checkout -q --detach HEAD
   ) || { echo "FAIL: fixture setup for $d"; exit 1; }
 }
-# GITHUB_EVENT_NAME is scrubbed: the Actions runner exports pull_request, which
-# turns an unresolved range into rc2. Rows that want the PR-event
-# behaviour set it themselves.
 run() { ( cd "$1" && shift && env -u GITHUB_EVENT_NAME bash "$W" "$@" 2>&1 ); }
 mk() { local t; t="$(fixture_mktemp_dir)" || exit 1; echo "$t"; }
 
@@ -76,60 +68,57 @@ attest_args() {
 }
 if [ "$form" = new ]; then pass "form=new: the wrapper takes --attest"; else fail "form=new: the wrapper takes --attest (form=old)"; fi
 
-# --- the defect: today's hook, run bare on the detached merge ref, passes ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 out="$( cd "$t" && PLATFORMS_TESTED_NO_FETCH=1 bash "$REPO_ROOT/$PLAT" 2>&1 )"; rc=$?
 expect "RED control: bare hook on a detached merge ref passes vacuously" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- missing trailers in the first commit: both attestation hooks fail ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "no Platforms tested -> rc1" 1 "$rc" "$out"
 out="$(run "$t" $(attest_args security))"; rc=$?
 expect "no Security reviewed -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-# --- trailers in the first commit: both pass ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 attested$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 attested$TRAIL"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "first commit attested -> platforms rc0" 0 "$rc" "$out"
 out="$(run "$t" $(attest_args security))"; rc=$?
 expect "first commit attested -> security rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 first" "fix: HIMMEL-1 second$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 first" "fix: ACME-1 second$TRAIL"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "trailer only in second commit -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 skip
+t="$(mk)"; mkpr "$t" "feat: ACME-1 skip
 
 [skip platforms-check]"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "first-commit [skip platforms-check], no trailer -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 first
+t="$(mk)"; mkpr "$t" "feat: ACME-1 first
 
 Platforms tested: linux
-$BAD" "fix: HIMMEL-1 second
+$BAD" "fix: ACME-1 second
 
 $GOOD"
 out="$(run "$t" $(attest_args security))"; rc=$?
 expect "split verdict (security): bad token first, good later -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 first
+t="$(mk)"; mkpr "$t" "feat: ACME-1 first
 
 Platforms tested: yes
-$GOOD" "fix: HIMMEL-1 second
+$GOOD" "fix: ACME-1 second
 
 Platforms tested: linux"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "split verdict (platforms): yes first, linux later -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; PR_SECOND_EMPTY=1 mkpr "$t" "feat: HIMMEL-1 no trailer" "chore: HIMMEL-1 attest
+t="$(mk)"; PR_SECOND_EMPTY=1 mkpr "$t" "feat: ACME-1 no trailer" "chore: ACME-1 attest
 
 Platforms tested: linux
 $GOOD"
@@ -139,7 +128,7 @@ out="$(run "$t" $(attest_args security))"; rc=$?
 expect "named fix (security): an empty follow-up commit with the line -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 first
+t="$(mk)"; mkpr "$t" "feat: ACME-1 first
 
 Platforms tested: linux
 $BAD"
@@ -147,7 +136,7 @@ out="$(run "$t" $(attest_args security))"; rc=$?
 expect "malformed-only security line -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x
+t="$(mk)"; mkpr "$t" "feat: ACME-1 x
 
 Platforms tested: linux
 $BAD"
@@ -157,13 +146,13 @@ $BAD"
   main="$(git rev-parse 'HEAD^1')"; pr="$(git rev-parse 'HEAD^2')"
   fork="$(git rev-parse "$pr~1")"
   git checkout -q --detach "$fork"
-  echo s > side.txt; git add side.txt; git commit -q -m "chore: HIMMEL-1 side"
+  echo s > side.txt; git add side.txt; git commit -q -m "chore: ACME-1 side"
   s="$(git rev-parse HEAD)"
   git checkout -q --detach "$pr"
   git merge -q --no-ff -m "Merge side
 
 $GOOD" "$s"
-  echo three > scripts/three.sh; git add scripts/three.sh; git commit -q -m "fix: HIMMEL-1 bare"
+  echo three > scripts/three.sh; git add scripts/three.sh; git commit -q -m "fix: ACME-1 bare"
   c3="$(git rev-parse HEAD)"
   mg="$(git commit-tree "$(git rev-parse "$c3^{tree}")" -p "$main" -p "$c3" -m "merge ref")"
   git checkout -q --detach "$mg"
@@ -174,7 +163,7 @@ out="$(run "$t" $(attest_args security))"; rc=$?
 expect "incident shape (GOOD only on a merge) -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 x$TRAIL"
 orphan="$(git -C "$t" commit-tree "$(git -C "$t" rev-parse 'HEAD^{tree}')" -m "unrelated root")"
 git -C "$t" checkout -q --detach 'HEAD^2'
 out="$(run "$t" $(attest_args platforms --base "$orphan"))"; rc=$?
@@ -182,24 +171,20 @@ expect "helper cannot evaluate (no merge base) -> rc2" 2 "$rc" "$out"
 case "$out" in *"ATTEST ERROR"*) pass "helper failure names ATTEST ERROR" ;; *) fail "helper failure names ATTEST ERROR: $out" ;; esac
 rm -rf "$t"
 
-# --- a PR-body attestation (the hooks' gh fallback) does not count ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 b="$(mk)"
 printf '#!/bin/sh\necho "Platforms tested: linux"\necho "Security reviewed: manual"\n' > "$b/gh"; chmod +x "$b/gh"
 out="$( cd "$t" && PATH="$b:$PATH" bash "$W" $(attest_args platforms) 2>&1 )"; rc=$?
 expect "PR-body attestation ignored -> rc1" 1 "$rc" "$out"
 rm -rf "$t" "$b"
 
-# --- a docs-only PR needs no trailer, and main's own unattested script is
-# not the PR's (merge-ref first parent, not the stale fork point) ---
-t="$(mk)"; PR_FILES=docs/readme.md mkpr "$t" "docs: HIMMEL-1 words"
+t="$(mk)"; PR_FILES=docs/readme.md mkpr "$t" "docs: ACME-1 words"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "docs-only PR -> platforms rc0" 0 "$rc" "$out"
 out="$(run "$t" $(attest_args security))"; rc=$?
 expect "docs-only PR -> security rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- a bot PR author is exempt ---
 t="$(mk)"; mkpr "$t" "chore(deps): bump x"
 out="$( cd "$t" && TICKET_ID_TRUSTED_AUTHOR='dependabot[bot]' bash "$W" $(attest_args security) 2>&1 )"; rc=$?
 expect "dependabot author exempt -> rc0" 0 "$rc" "$out"
@@ -207,47 +192,40 @@ out="$( cd "$t" && TICKET_ID_TRUSTED_AUTHOR='someone' bash "$W" $(attest_args se
 expect "other author not exempt -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-# --- doc-guard: an added command without its catalog entry fails ---
-t="$(mk)"; PR_FILES=".claude/commands/new.md" mkpr "$t" "feat: HIMMEL-1 add command"
+t="$(mk)"; PR_FILES=".claude/commands/new.md" mkpr "$t" "feat: ACME-1 add command"
 out="$(run "$t" -- $DOC --pre-push)"; rc=$?
 expect "command added, catalog untouched -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
-t="$(mk)"; PR_FILES=".claude/commands/new.md docs/commands-catalog.md" mkpr "$t" "feat: HIMMEL-1 add command"
+t="$(mk)"; PR_FILES=".claude/commands/new.md docs/commands-catalog.md" mkpr "$t" "feat: ACME-1 add command"
 out="$(run "$t" -- $DOC --pre-push)"; rc=$?
 expect "command added with catalog update -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- no PR range (cron / dispatch): nothing to check, rc0 ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 git -C "$t" checkout -q --detach 'HEAD^1'
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "no range -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- an explicit --base on a plain (non-merge) HEAD ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 git -C "$t" checkout -q --detach 'HEAD^2'
 out="$(run "$t" $(attest_args platforms --base 'HEAD^'))"; rc=$?
 expect "--base on a plain HEAD -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-# --- bad hook path is refused ---
 out="$(run "$REPO_ROOT" -- scripts/ci/check-no-secrets.sh)"; rc=$?
 expect "non-hook path refused -> rc2" 2 "$rc" "$out"
 
-# --- --base with no value is a usage error, not an endless loop ---
 out="$(timeout 10 bash "$W" --base 2>&1)"; rc=$?
 expect "--base without a value -> rc2" 2 "$rc" "$out"
 
-# --- an explicit base that does not resolve is an error, not a silent pass ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 git -C "$t" checkout -q --detach 'HEAD^2'
 out="$(run "$t" $(attest_args platforms --base deadbeefdeadbeef))"; rc=$?
 expect "unresolvable --base -> rc2" 2 "$rc" "$out"
 rm -rf "$t"
 
-# --- a merge-only PR range is still checked (an evil merge adds a script) ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 x$TRAIL"
 (
   set -e
   cd "$t"
@@ -265,8 +243,7 @@ out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "merge-only range, unattested script -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-# --- an unattested first merge cannot hide behind a later attested commit ---
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 x$TRAIL"
 (
   set -e
   cd "$t"
@@ -277,7 +254,7 @@ t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
   m1="$(git commit-tree "$tree1" -p "$main" -p "$old" -m "merge first")"
   git checkout -q --detach "$m1"
   echo note > docs-note.md; git add docs-note.md
-  git commit -q -m "feat: HIMMEL-1 later$TRAIL"
+  git commit -q -m "feat: ACME-1 later$TRAIL"
   c="$(git rev-parse HEAD)"
   m="$(git commit-tree "$(git write-tree)" -p "$main" -p "$c" -m "merge")"
   git checkout -q --detach "$m"
@@ -288,7 +265,7 @@ out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "unattested first merge, attested later commit -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 x$TRAIL"
 (
   trap "exit 1" ERR
   cd "$t"
@@ -299,7 +276,7 @@ t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 x$TRAIL"
   m1="$(git commit-tree "$tree1" -p "$main" -p "$old" -m "merge first$TRAIL")"
   git checkout -q --detach "$m1"
   echo note > docs-note.md; git add docs-note.md
-  git commit -q -m "feat: HIMMEL-1 later"
+  git commit -q -m "feat: ACME-1 later"
   c="$(git rev-parse HEAD)"
   m="$(git commit-tree "$(git write-tree)" -p "$main" -p "$c" -m "merge")"
   git checkout -q --detach "$m"
@@ -310,10 +287,7 @@ out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "trailer only on a first merge, later commit bare -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
-# --- A pull_request run that cannot resolve its range fails closed ---
-# A shallow (depth-1) clone of the merge ref is what actions/checkout makes when
-# fetch-depth: 0 is dropped: HEAD^2 is cut off, so there is no range to read.
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 sh="$(mk)"; rmdir "$sh"
 git clone -q --depth 1 "file://$t" "$sh" 2>/dev/null || fail "shallow clone fixture"
 out="$( cd "$sh" && GITHUB_EVENT_NAME=pull_request bash "$W" $(attest_args platforms) 2>&1 )"; rc=$?
@@ -322,8 +296,7 @@ out="$( cd "$sh" && env -u GITHUB_EVENT_NAME bash "$W" $(attest_args platforms) 
 expect "push (no PR event), shallow merge ref -> still rc0" 0 "$rc" "$out"
 rm -rf "$t" "$sh"
 
-# an empty range on a pull_request is unresolved, not "nothing to check"
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 no trailers"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 git -C "$t" checkout -q --detach 'HEAD^2'
 out="$( cd "$t" && GITHUB_EVENT_NAME=pull_request bash "$W" $(attest_args platforms --base HEAD) 2>&1 )"; rc=$?
 expect "pull_request, empty range -> rc2" 2 "$rc" "$out"
@@ -331,11 +304,7 @@ out="$( cd "$t" && env -u GITHUB_EVENT_NAME bash "$W" $(attest_args platforms --
 expect "push (no PR event), empty range -> still rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- A backdated commit cannot become the "first" commit ---
-# pr: A (unattested, real first) and a side branch C (attested, committer date
-# 2000) merged by M. Default rev-list order is by commit date, so --reverse
-# yields C first; --topo-order yields A.
-t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 base"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 base"
 (
   set -e
   cd "$t"
@@ -343,11 +312,11 @@ t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 base"
   fork="$(git rev-parse "$pr~1")"
   git checkout -q --detach "$fork"
   mkdir -p scripts; echo a > scripts/a.sh; git add scripts/a.sh
-  git commit -q -m "feat: HIMMEL-1 A unattested"
+  git commit -q -m "feat: ACME-1 A unattested"
   a="$(git rev-parse HEAD)"
   git checkout -q --detach "$fork"
   echo c > c.txt; git add c.txt
-  GIT_COMMITTER_DATE="2000-01-01T00:00:00" git commit -q -m "feat: HIMMEL-1 C backdated$TRAIL"
+  GIT_COMMITTER_DATE="2000-01-01T00:00:00" git commit -q -m "feat: ACME-1 C backdated$TRAIL"
   c="$(git rev-parse HEAD)"
   git checkout -q --detach "$a"
   git merge -q --no-ff -m "Merge C" "$c"
@@ -356,16 +325,12 @@ t="$(mk)"; mkpr "$t" "feat: HIMMEL-1 base"
   mg="$(git commit-tree "$(git rev-parse "$m^{tree}")" -p "$main" -p "$m" -m "merge ref")"
   git checkout -q --detach "$mg"
 )
-# a separate statement: as the left side of `||` the subshell's set -e is off
 setup_rc=$?
 [ "$setup_rc" -eq 0 ] || fail "backdated fixture setup"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "backdated attested commit counts (no first commit) -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
-# --- Ci.yml keeps full history on the jobs that walk the range ---
-# job_has_full_fetch <workflow> <job>: the job's block carries an uncommented
-# `fetch-depth: 0`.
 job_has_full_fetch() {
   awk -v job="$2" '
     $0 ~ "^  " job ":[[:space:]]*$" { inj=1; next }
@@ -374,11 +339,9 @@ job_has_full_fetch() {
     END { exit !found }' "$1"
 }
 CI="$REPO_ROOT/.github/workflows/ci.yml"
-# commit-lint and doc-invariants run as step groups of ci-quick
 job=ci-quick
 job_has_full_fetch "$CI" "$job"; rc=$?
 expect "ci.yml $job pins fetch-depth: 0" 0 "$rc" "$job"
-# the fixture is the real job block with its fetch-depth line removed
 fx="$(mk)/ci.yml"
 grep -v -E "^[[:space:]]*fetch-depth:[[:space:]]*0[[:space:]]*(#.*)?$" "$CI" > "$fx"
 job_has_full_fetch "$fx" "$job"; rc=$?

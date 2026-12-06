@@ -28,8 +28,6 @@ import truth as T  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lib"))
 from burn_weights import cache_read_weight, result_model  # noqa: E402
 
-# A tool call that really uses the graph: the CLI, the worker wrapper, or its output
-# dir. A bare mention of 'graphify' (e.g. grepping for graphify-bin.sh) is not use.
 GRAPH_USE = re.compile(r"(?:leg|worker)-graph\.sh|graphify-out|(^|[^-\w/.])graphify\s+(query|explain|path)\b")
 
 

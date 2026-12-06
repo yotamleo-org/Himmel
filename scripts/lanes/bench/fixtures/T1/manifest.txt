@@ -1,4 +1,4 @@
-# T1 manifest — HIMMEL-1723
+# T1 manifest — ACME-1723
 # Sanctioned paths: the new helper file, plus every mod file that legitimately
 # contains the printf|grep -q idiom and must be swept.
 strcheck.sh

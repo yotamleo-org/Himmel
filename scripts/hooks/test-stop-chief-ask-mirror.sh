@@ -191,5 +191,25 @@ for ask in "Needs you: R9 start." "5. Needs you: R9 numbered." "- Needs you: R9 
     check "R9 control $n: '${ask%% R9*}' reaches the route" "$(ncalls)" "1"
 done
 
+echo "R10: a URL or code that follows the Needs you: line after a blank line is posted as its own message"
+n=0
+for want in "https://github.com/login/device" "ABCD-1234"; do
+    n=$((n+1))
+    wait_status 'worker: idle'
+    : > "$CALLS"
+    fixture chief-sid $'Status: VM is up.\n\nNeeds you: approve the GitHub sign-in for the test machine.\n\n'"$want"$'\n\nReply done.' "$TMP/p10$n.json"
+    run_hook "$TMP/p10$n.json"
+    wait_calls 2
+    check "R10.$n two route calls, the ask then the follow-up" "$(ncalls)" "2"
+    check "R10.$n the ask is first and holds no follow-up" "$(sed -n 1p "$CALLS" | cut -d'|' -f1 | sed -E 's/ask-[0-9a-f]{16}/ask-K/')" \
+        "reply --chief FIX-nextleg-chief --owed ask-K --doc $CHIEF_DOC --kind chief-ask operator Needs you: approve the GitHub sign-in for the test machine."
+    got="$(sed -n 2p "$CALLS" | cut -d'|' -f1 | sed -E 's/ask-[0-9a-f]{16}/ask-K/')"
+    case "$want" in
+        http*) exp="reply --chief FIX-nextleg-chief --owed ask-K-code --doc $CHIEF_DOC --kind chief-ask operator $want" ;;
+        *) exp="reply --chief FIX-nextleg-chief --owed ask-K-code --doc $CHIEF_DOC --kind chief-ask operator \`\`\` $want \`\`\`" ;;
+    esac
+    check "R10.$n the follow-up is the second message" "$got" "$exp"
+done
+
 printf '\nstop-chief-ask-mirror: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

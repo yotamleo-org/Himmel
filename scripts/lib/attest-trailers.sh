@@ -27,9 +27,6 @@ ATTEST_SECURITY_RE="^[[:space:]]*Security reviewed:[[:space:]]*${ATTEST_SEC_TOKE
 # shellcheck disable=SC2034  # read by the sourcing hook (check-security-reviewed.sh), not here
 ATTEST_SEC_TRAILER_RE='^[[:space:]]*Security reviewed:'
 
-# attest_files <kind>: a newline-separated file list on stdin, the files of that
-# class on stdout. platforms = shell/script files (Markdown and text under
-# scripts/ are never scripts); security = anything outside docs.
 attest_files() {
     local list step
     list=$(cat)
@@ -54,8 +51,6 @@ _attest_grep() {
     return 0
 }
 
-# attest_needs: a file list on stdin, the needed kinds (one per line) on stdout; rc 2 when the
-# list cannot be classified.
 attest_needs() {
     local list k out
     list=$(cat)
@@ -75,9 +70,6 @@ attest_re() {
     esac
 }
 
-# attest_found <kind>: commit messages on stdin; rc 0 when a conforming trailer line
-# of that kind is present. A here-string, never a pipe into `grep -q` (the early exit of
-# grep -q SIGPIPEs the writer past the pipe buffer).
 attest_found() {
     local re msgs
     re=$(attest_re "${1:-}") || return 2
@@ -92,8 +84,6 @@ attest_found_line() {
     grep -m1 -iE "$re" <<<"$msgs" | sed 's/^[[:space:]]*//'
 }
 
-# attest_sec_near_miss <value>: rc 0 when the lower-cased trailer value starts with an
-# accepted token but fails the token-end anchor (`manually` is not `manual`).
 attest_sec_near_miss() {
     case "${1:-}" in
         manual*|claude-code-security-review*|pr-review-toolkit*|ad-hoc*) return 0 ;;

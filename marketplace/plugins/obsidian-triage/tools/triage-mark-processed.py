@@ -70,11 +70,7 @@ def skip7(reason, code=4):
 def skip8(reason):
     return Stop(5, f"SKIP phase-8-move: {reason}")
 
-
-# ── file + frontmatter helpers ──────────────────────────────────────────────
-
 def read_text(path):
-    # surrogateescape keeps any non-UTF-8 byte intact across a rewrite.
     return Path(path).read_bytes().decode("utf-8", "surrogateescape")
 
 
@@ -196,16 +192,12 @@ def quote(s):
 def nlink_of(path):
     return os.stat(path).st_nlink
 
-
-# ── links ───────────────────────────────────────────────────────────────────
-
 def six_forms(ident):
     base = f"[[Clippings/{ident}"
     return [base + "]]", base + "|", base + "#", base + ".md]]", base + ".md|", base + ".md#"]
 
 
 def walk_error(e):
-    # An unreadable directory hides links: 0 found would clear the debt marker.
     raise skip8(f"cannot read {e.filename} ({e.strerror}); will resume next run (evidence_pending set)")
 
 
@@ -240,9 +232,6 @@ def rewrite_links(vault, members, new):
         else:
             raise skip8(f"{f} kept changing during the link rewrite; will resume next run (evidence_pending set)")
 
-
-# ── the move (ln, then unlink; never overwrite) ─────────────────────────────
-
 def move(clip, dest):
     """Returns None on success, else ALIAS-STUCK / COLLISION / MOVE-FAILED.
     link() is atomic and fails when the destination exists, so the check and
@@ -252,9 +241,8 @@ def move(clip, dest):
     check (its exit status varies by coreutils version)."""
     if os.path.lexists(dest) and os.path.exists(dest) and os.path.samefile(clip, dest):
         if os.path.abspath(clip) == os.path.abspath(dest):
-            return None  # single name, already at the destination
+            return None
         if nlink_of(clip) >= 2 and not os.path.islink(dest):
-            # An interrupted ln+unlink: both names on one inode. Drop the source.
             try:
                 os.unlink(clip)
             except OSError:
@@ -262,8 +250,6 @@ def move(clip, dest):
             if os.path.lexists(clip) or not os.path.isfile(dest):
                 return "ALIAS-STUCK"
             return None
-        # Same inode via a symlink: unlinking the clip would delete its only
-        # real entry. Refuse.
         return "ALIAS-STUCK"
     try:
         os.link(clip, dest)
@@ -286,9 +272,6 @@ MOVE_REASONS = {
     "COLLISION": "_evidence/{b} already holds a different clip; needs an operator rename",
     "MOVE-FAILED": "move to _evidence/{b} failed; will resume next run (evidence_pending set)",
 }
-
-
-# ── phases ──────────────────────────────────────────────────────────────────
 
 def evidence_kind(plugin_dir, fm):
     url = fm_scalar(fm, "harvest_url_canonical") or fm_scalar(fm, "source") or ""
@@ -331,9 +314,6 @@ def phase8(vault, clip, dry_run, tools_dir):
     if in_evidence and origin is None:
         raise skip8("evidence_origin missing; needs a manual Phase 8")
 
-    # Step 1: evidence_kind + evidence_origin in ONE edit (idempotent). The
-    # origin is checkpointed even when evidence_kind is already present: a
-    # moved clip without it can never be resumed.
     need_kind = not fm_has(fm, "evidence_kind")
     if (need_kind or origin is None) and not dry_run:
         add = []
@@ -351,8 +331,6 @@ def phase8(vault, clip, dry_run, tools_dir):
                 raise skip8("evidence_origin did not round-trip byte for byte; will resume next run (evidence_pending set)")
             origin = cur_id
 
-    # The <OLD> identifier set: the recorded origin is authoritative; the
-    # current inbox id joins it only while the clip is still in the inbox.
     members = []
     if origin is not None:
         members.append(origin)
@@ -361,8 +339,6 @@ def phase8(vault, clip, dry_run, tools_dir):
     if new in members:
         raise skip8(f"<OLD> set contains the destination {new}; needs a manual Phase 8")
 
-    # Ambiguity guard: [[Clippings/foo.md]] is both foo.md.md's plain link and
-    # foo's .md form. Refuse only when the colliding sibling really exists.
     for m in members:
         a = m.endswith(".md") and os.path.exists(os.path.join(clippings, m[:-3] + ".md"))
         b = os.path.exists(os.path.join(clippings, m + ".md.md"))
@@ -383,7 +359,6 @@ def phase8(vault, clip, dry_run, tools_dir):
     if left:
         raise skip8(f"{left} links pending; will resume next run (evidence_pending set)")
 
-    # Commit point: the clip owes nothing once the verify is clean.
     write_text(dest, drop_keys(read_text(dest), ("evidence_pending", "evidence_origin")))
     return 0, f"OK moved → _evidence/{basename}, {links} links rewritten"
 
@@ -403,13 +378,10 @@ def phase7(clip, expect_sha, today, summary_basis, dry_run):
     add = ["processed: true", f"triaged_at: {today}", "evidence_pending: true"]
     if summary_basis:
         add.append(f"summary_basis: {summary_basis}")
-    # Replace, never duplicate, a prior value of a key this phase owns.
     owned = ("processed", "triaged_at", "evidence_pending", "summary_basis")
     new_text = insert_before_close(drop_keys(text, owned), add)
     if not yaml_ok(new_text):
         raise skip7("proposed frontmatter would be invalid YAML; aborting")
-    # Re-check immediately before the write: the guard must hold at the
-    # moment of mutation, not only at the top of the call.
     if hashlib.sha256(Path(clip).read_bytes()).hexdigest() != expect_sha:
         raise skip7("user-edit detected mid-pass (stale read), skipping to avoid clobbering manual edits", code=3)
     write_text(clip, new_text)
@@ -447,9 +419,6 @@ def main(argv):
         print("SKIP phase-7-mark: PyYAML is not importable; the parse-before-write check cannot run (pip install pyyaml)")
         return 4
 
-    # Parallel workers own disjoint clips but share every note that links to
-    # one, other clips included: every read-modify-replace this run makes
-    # holds one exclusive lock on the Clippings/ directory itself.
     lock = os.open(clippings, os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)

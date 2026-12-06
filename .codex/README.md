@@ -54,20 +54,6 @@ full compat matrix.
   propagated). This keeps the guardrails single-sourced: they run verbatim under
   Claude Code, which never invokes the adapter.
 
-## Tests
-- `scripts/hooks/test-codex-run-hook.sh` — the `run-hook.sh` wrapper. It
-  asserts: `CLAUDE_PROJECT_DIR` derived+exported, stdin forwarded, a normal
-  non-block outcome proceeds cleanly, an **exit-2 block translated to a JSON
-  `deny`** (stderr → reason), and fail-closed JSON denies for wrapper/adapter
-  precondition failures.
-- `scripts/hooks/test-codex-sessionstart-hooks.sh` — asserts the three advisory
-  SessionStart hooks are wired through the wrapper, the
-  strict schema holds, and `inject-initiative` fires end-to-end through the
-  adapter as `additionalContext` JSON (gate ON) / no-op (gate OFF).
-- `scripts/hooks/test-codex-hook-root-resolution.sh` — asserts every command in
-  `hooks.json` finds its launcher from the git root (a nested folder, a linked
-  worktree) under each installed shell, and fails closed when it cannot.
-
 ## Setup modes
 - **Sandboxed project hooks (recommended):** use the tracked `.codex/hooks.json`
   as-is. Every entry passes `--sandbox`, which `run-hook.sh` accepts and

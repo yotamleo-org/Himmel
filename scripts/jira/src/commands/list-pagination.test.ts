@@ -1,11 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { searchAllIssues } from './list.js';
 
-// Jira Cloud's /search/jql SILENTLY clamps maxResults to 100,
-// asking for 999 returns exactly 100, with no error and nothing to say more
-// exist. Every count taken through this CLI was therefore quietly truncated:
-// a consolidation pass read "100 open tickets" when the real figure was 389.
-
 const issue = (key: string) => ({
   key,
   fields: {
@@ -30,7 +25,6 @@ describe('searchAllIssues', () => {
 
     expect(out).toHaveLength(250);
     expect(req).toHaveBeenCalledTimes(3);
-    // never asks the server for more than it will give
     for (const call of req.mock.calls) {
       const m = /maxResults=(\d+)/.exec(call[1] as string);
       expect(Number(m?.[1])).toBeLessThanOrEqual(100);
@@ -46,7 +40,6 @@ describe('searchAllIssues', () => {
     await searchAllIssues('x', '150', req as never);
 
     expect(req.mock.calls[0][1]).not.toContain('nextPageToken');
-    // cursor must be URL-encoded. A raw token with / or + would corrupt the query
     expect(req.mock.calls[1][1]).toContain(`nextPageToken=${encodeURIComponent('tok en/+1')}`);
   });
 
@@ -75,7 +68,6 @@ describe('searchAllIssues', () => {
   });
 
   it('terminates on an empty page even if a token is returned', async () => {
-    // Without the empty-page guard this spins forever.
     const req = vi.fn().mockResolvedValue({ issues: [], total: 0, nextPageToken: 'loop' });
     const out = await searchAllIssues('x', '1000', req as never);
     expect(out).toHaveLength(0);
@@ -83,9 +75,6 @@ describe('searchAllIssues', () => {
   });
 
   it('throws on a repeated nextPageToken with non-empty pages', async () => {
-    // The empty-page guard cannot catch a cursor that does not
-    // advance. A non-empty page repeating the same token would loop forever,
-    // pushing duplicates until `target`. Fail loud instead.
     const req = vi
       .fn()
       .mockResolvedValueOnce({ issues: pageOf(100, 0), total: 500, nextPageToken: 't1' })
@@ -94,7 +83,6 @@ describe('searchAllIssues', () => {
     await expect(searchAllIssues('x', '1000', req as never)).rejects.toThrow(
       /pagination loop detected/,
     );
-    // consumed t1 once, then refused to re-request it
     expect(req).toHaveBeenCalledTimes(2);
   });
 

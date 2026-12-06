@@ -125,8 +125,6 @@ case "${1:-}" in
         ;;
 esac
 
-# Self-scrub: this gate's own git calls (repo discovery, ls-files, diff
-# --cached, show) must not follow an inherited redirect.
 for _v in $SCRUB_VARS; do
     if [ "$MODE" = staged ] && [ "$_v" = GIT_INDEX_FILE ]; then continue; fi
     unset "$_v"
@@ -145,7 +143,6 @@ cd "$REPO_ROOT"
 
 BASELINE_FILE="${BASELINE_ARG:-$REPO_ROOT/scripts/guardrails/git-env-baseline.txt}"
 
-# Baseline entries (comments and blanks dropped), one per array element.
 BASE_ENTRIES=()
 if [ "$EMIT_BASELINE" -ne 1 ] && [ -r "$BASELINE_FILE" ]; then
     while IFS= read -r _b || [ -n "$_b" ]; do
@@ -199,9 +196,6 @@ scannable() {
     return 1
 }
 
-# ---- shell detector (awk, one pass per file) ----
-# Prints one line: R <first-unscrubbed-line|0> <exempt> <exempt-noreason>
-#                    <sourced-lib> <sourced-lib-noreason>
 read -r -d '' SH_AWK <<'AWK' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 
@@ -402,8 +396,6 @@ END {
 }
 AWK
 
-# ---- JS detector (awk: tokenizer + per-call span) ----
-# Prints `H <line> <kind>` (kind = unscrubbed | noreason), one per hit line.
 read -r -d '' JS_AWK <<'AWK' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function addtok(type, val, ln, own) { nt++; TT[nt] = type; TV[nt] = val; TL[nt] = ln; TOWN[nt] = own }
@@ -552,8 +544,6 @@ BEGIN { nsv = split(scrub, SV, " "); for (i = 1; i <= nsv; i++) ISSV[SV[i]] = 1;
 END { tokenize(); detect() }
 AWK
 
-# ---- py detector (awk, file-level) ----
-# Prints `R <first|0> <exempt> <exempt-noreason>`.
 read -r -d '' FL_AWK <<'AWK' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function has_name(code, nm,   re) {
@@ -584,17 +574,11 @@ BEGIN { nsv = split(scrub, SV, " "); first = 0; exempt = 0; exempt_nr = 0 }
 END { print "R " first " " exempt " " exempt_nr " 0 0" }
 AWK
 
-# HITS accumulates human-readable "file[:line]: message" for the report.
-# BASELINE_KEYS accumulates the matching machine keys, in the same order.
 HITS=()
 BASELINE_KEYS=()
-# USED_BASELINE: baseline keys that grandfathered a real hit this run — what
-# is left over in the baseline is stale.
 USED_BASELINE=()
 FULL_SCAN=0
 
-# File-level result handling shared by shell and py.
-# $1 file, $2 awk R line, $3 key prefix, $4 has_shebang (shell only), $5 hint
 file_level_verdict() {
     local f="$1" res="$2" prefix="$3" has_shebang="$4" first exempt exempt_nr srclib srclib_nr _r
     read -r _r first exempt exempt_nr srclib srclib_nr <<<"$res"
@@ -699,7 +683,6 @@ scan_one() {
 if [ "$MODE" = staged ]; then
     tmp_list=$(mktemp "${TMPDIR:-/tmp}/git-env-scrub-list.XXXXXX") || exit 2
     trap 'rm -f "$tmp_list"' EXIT
-    # ACMR, not ACM: a rename INTO a trust path must be scanned too.
     git diff --cached --name-only --diff-filter=ACMR > "$tmp_list"
     while IFS= read -r f || [ -n "$f" ]; do
         [ -z "$f" ] && continue
@@ -735,15 +718,11 @@ else
                     scan_one "$f" "$f"
                 done < <(find "$p" -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o -name '*.cjs' -o -name '*.ts' -o -name '*.py' \) | sort)
             else
-                # A renamed/moved fixture must FAIL loud, not silently scan
-                # nothing and report clean.
                 echo "check-git-env-scrub: --tree path does not exist: $p" >&2
                 exit 2
             fi
         done
     else
-        # Captured with its own exit status, and floored at >0 files so an
-        # empty listing can never read as "clean".
         tree_list=$(git ls-files 'scripts/handover' 'scripts/lanes' 'scripts/hooks' 'scripts/cr' 'scripts/lib/go-gate.sh') || {
             echo "check-git-env-scrub: git ls-files failed while listing trust paths" >&2
             exit 2
@@ -771,8 +750,6 @@ if [ "$EMIT_BASELINE" -eq 1 ]; then
     exit 0
 fi
 
-# Stale baseline entries: in the full real-tree scan (and, for the files it
-# names, --files) an entry that grandfathered no hit is dead. USED_BASELINE has multiplicity.
 STALE=()
 if { [ "$FULL_SCAN" -eq 1 ] || [ "$FILES_MODE" -eq 1 ]; } && [ "${#BASE_ENTRIES[@]}" -gt 0 ]; then
     declare -a stale_pool=()
@@ -781,8 +758,6 @@ if { [ "$FULL_SCAN" -eq 1 ] || [ "$FILES_MODE" -eq 1 ]; } && [ "${#BASE_ENTRIES[
     fi
     for bline in "${BASE_ENTRIES[@]}"; do
         if [ "$FILES_MODE" -eq 1 ]; then
-            # --files sees only the named files: judge an entry only when its
-            # file was named or no longer exists on disk (deleted or renamed).
             bpath="${bline#*:}"
             case "$bline" in JS:*) bpath="${bpath%:*}" ;; esac
             relevant=0

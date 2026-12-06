@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The guard's exit code is the only thing the post door reads: stub the one spawn it makes.
 const guard = vi.hoisted(() => ({ status: 0 as number | null, calls: [] as string[][] }));
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();

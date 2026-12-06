@@ -26,48 +26,39 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-# A minimal graphify section every valid fixture carries (content is
-# irrelevant to the gate — the section is excluded from the count).
 section=$'## graphify\n\nupstream text, not ours.\n'
 
-# Case A: a file comfortably under the budget (ours tiny + a section) → exit 0
 echo "== Case A: under budget =="
 printf '# tiny\n\n%s' "$section" > "$tmp/under.md"
 bash "$GUARD" "$tmp/under.md"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "under.md -> exit 0"; else fail "under.md -> expected 0 got $rc"; fi
 
-# Case B: over-budget HIMMEL content is refused, and the message names the
-# overage and the exclusion. 20000 'x' outside the section vs the 6144 default.
 echo "== Case B: over budget (ours) is refused =="
 { awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n\n" }'; printf '%s' "$section"; } > "$tmp/over.md"
 out_b=$(bash "$GUARD" "$tmp/over.md" 2>&1); rc=$?
 if [ "$rc" -eq 1 ]; then pass "over.md -> exit 1"; else fail "over.md -> expected 1 got $rc"; fi
-if grep -q 'over the 6144 B always-on budget' <<< "$out_b" && grep -q 'graphify.*section is excluded' <<< "$out_b"; then
+row_limit=$(awk -F'\t' '$1 == "claude-md.himmel-bytes" { print $2 }' "$REPO_ROOT/limits/soft.tsv" 2>/dev/null)
+if [ -n "$row_limit" ] && grep -q "over the ${row_limit} B always-on budget" <<< "$out_b" && grep -q 'claude-md.himmel-bytes' <<< "$out_b" && grep -q 'graphify.*section is excluded' <<< "$out_b"; then
     pass "over.md -> message names the budget and the exclusion"
 else
     fail "over.md -> message wrong: $out_b"
 fi
 
-# Case B2: a HUGE graphify section does NOT count against the budget.
 echo "== Case B2: upstream section bytes are free =="
 { printf '# tiny\n\n## graphify\n\n'; awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n" }'; } > "$tmp/bigsection.md"
 bash "$GUARD" "$tmp/bigsection.md"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "20 KB inside the section -> exit 0"; else fail "bigsection.md -> expected 0 got $rc"; fi
 
-# Case C: CLAUDE_MD_MAX_BYTES overrides the limit (both directions).
 echo "== Case C: env override =="
 CLAUDE_MD_MAX_BYTES=3 bash "$GUARD" "$tmp/under.md" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 1 ]; then pass "limit 3 -> under.md now refused"; else fail "limit 3 -> expected 1 got $rc"; fi
 CLAUDE_MD_MAX_BYTES=99999 bash "$GUARD" "$tmp/over.md"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "limit 99999 -> over.md now accepted"; else fail "limit 99999 -> expected 0 got $rc"; fi
 
-# Case D: a non-numeric limit is a config error, not a silent pass.
 echo "== Case D: bad limit fails closed =="
 CLAUDE_MD_MAX_BYTES=lots bash "$GUARD" "$tmp/under.md" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "CLAUDE_MD_MAX_BYTES=lots -> exit 2"; else fail "bad limit -> expected 2 got $rc"; fi
 
-# Case E: duplicate graphify sections are refused (the installer replaces only
-# the LAST one, so duplicates never self-heal).
 echo "== Case E: duplicate sections refused =="
 printf '# tiny\n\n%s\n%s' "$section" "$section" > "$tmp/dup.md"
 out_e=$(bash "$GUARD" "$tmp/dup.md" 2>&1); rc=$?
@@ -78,7 +69,6 @@ else
     fail "dup.md -> message wrong: $out_e"
 fi
 
-# Case E2: no graphify section at all is refused with the reinstall hint.
 echo "== Case E2: missing section refused =="
 printf '# rules\n' > "$tmp/none.md"
 out_e2=$(bash "$GUARD" "$tmp/none.md" 2>&1); rc=$?
@@ -88,9 +78,6 @@ if grep -q 'graphify install --platform claude' <<< "$out_e2"; then
 else
     fail "none.md -> no reinstall hint: $out_e2"
 fi
-# ' -- then ' in a pasted shell line ends option parsing for `graphify install`
-# and turns the re-price command into junk positional argv;
-# the hint must not contain that sequence.
 if grep -q -- ' -- then ' <<< "$out_e2"; then
     fail "none.md -> reinstall hint has the unrunnable ' -- then ' copy-paste trap"
 else
@@ -102,12 +89,10 @@ else
     fail "none.md -> no re-price hint: $out_e2"
 fi
 
-# Case F: a missing file fails closed rather than passing vacuously.
 echo "== Case F: missing file fails closed =="
 bash "$GUARD" "$tmp/nope.md" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "missing file -> exit 2"; else fail "missing file -> expected 2 got $rc"; fi
 
-# Case G: the REAL committed CLAUDE.md passes.
 echo "== Case G: repo CLAUDE.md is within budget =="
 bash "$GUARD" "$REPO_ROOT/CLAUDE.md"; rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -116,10 +101,6 @@ else
     fail "repo CLAUDE.md -> expected 0 got $rc"
 fi
 
-# Case G2: the always-loaded subagent rule keeps the independent-review
-# exception (reviewing a diff you did not author is not self-verification).
-# Without it the condensed rule forbids the fresh-context verifier the rule
-# exists to allow.
 echo "== Case G2: subagent rule keeps the independent-review exception =="
 subagent_rule=$(awk '/^### Subagent policy/ { on = 1; next } /^### / { on = 0 } on' "$REPO_ROOT/CLAUDE.md")
 if grep -q 'did not author' <<< "$subagent_rule"; then
@@ -177,22 +158,15 @@ else
     pass "CLAUDE.md sends no sentence to graph query"
 fi
 
-# Case H (venv-gated): the REAL installer over the committed file changes no
-# himmel-owned byte (everything outside the upstream-owned `## graphify`
-# section) and is idempotent. The section's own wording moves with the graphify
-# version, so it is NOT compared.
 echo "== Case H: real claude_install is idempotent over the repo file =="
 py=""
 tool_dir="$(uv tool dir 2>/dev/null | tr -d '\r')"
 for cand in "$tool_dir/graphifyy/Scripts/python.exe" "$tool_dir/graphifyy/bin/python"; do
   [ -n "$tool_dir" ] && [ -x "$cand" ] && { py="$cand"; break; }
 done
-# install_into <src> <dir>: run the real installer over a copy of <src> in
-# <dir>/CLAUDE.md.
 install_into() {
     mkdir -p "$2"
     cp "$1" "$2/CLAUDE.md"
-    # a crashed installer must not read as "unchanged"
     if ! "$py" - "$2" <<'PY' >/dev/null
 import sys, pathlib
 from graphify import install
@@ -202,9 +176,6 @@ PY
         return 1
     fi
 }
-# outside_section <file>: the file minus its `## graphify` section (heading to
-# the next `## ` heading or EOF) — the section is upstream-owned and its
-# wording changes with the graphify version, so only the rest is compared.
 outside_section() {
     awk '/^## graphify$/ { skip = 1; next } /^## / { skip = 0 } !skip' "$1"
 }
@@ -216,7 +187,6 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
     else
         fail "claude_install CHANGED himmel-owned text outside the graphify section"
     fi
-    # idempotence: a second install over the first one's output changes nothing
     if install_into "$tmp/proj/CLAUDE.md" "$tmp/proj3" && cmp -s "$tmp/proj/CLAUDE.md" "$tmp/proj3/CLAUDE.md"; then
         pass "claude_install is idempotent (second install -> byte-identical)"
     else
@@ -227,12 +197,7 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
     bash "$GUARD" "$tmp/proj/CLAUDE.md" >/dev/null 2>&1; rc=$?
     if [ "$rc" -eq 0 ]; then pass "gate green after install"; else fail "gate -> expected 0 got $rc"; fi
 
-    # Case H2: the compare keeps its teeth. (a) a stock-text variant of the
-    # section (installer wording from another graphify version) must still
-    # pass; (b) drift in himmel-owned text outside the section must be seen;
-    # (c) a duplicated section is still refused by the gate (cases E/E2).
     echo "== Case H2: stock variants pass, himmel-text drift still fails =="
-    # reword every bullet inside the section: a stand-in for another version's stock text
     sed '/^## graphify$/,$ s/^- .*$/- ALT STOCK WORDING./' "$REPO_ROOT/CLAUDE.md" > "$tmp/variant.md"
     if cmp -s "$REPO_ROOT/CLAUDE.md" "$tmp/variant.md"; then
         fail "H2a fixture did not mutate the section (no bullets under the heading?)"
@@ -243,7 +208,6 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
         fail "H2a: a stock-text variant of the section was rejected"
     fi
     sed 's/^## WORKFLOWS$/## WORKFLOWS-DRIFT/' "$REPO_ROOT/CLAUDE.md" > "$tmp/drifted.md"
-    # cmp: 0 equal, 1 differ, 2 trouble — only 1 proves the drift was seen
     cmp -s <(outside_section "$REPO_ROOT/CLAUDE.md") <(outside_section "$tmp/drifted.md"); cmp_rc=$?
     if [ "$cmp_rc" -eq 0 ]; then
         fail "H2b: drift outside the section compared equal — the compare has no teeth"
@@ -255,6 +219,80 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
 else
     echo "  SKIP  no uv-managed graphifyy venv — real-installer idempotence not exercised here"
 fi
+
+cm_file() { { awk -v n="$2" 'BEGIN { for (i = 0; i < n - 1; i++) printf "x"; printf "\n" }'; printf '%s' "$section"; } > "$1"; }
+soft_tree() {
+    mkdir -p "$1/scripts/ci" "$1/limits"
+    cp "$GUARD" "$1/scripts/ci/check-claude-md-budget.sh"
+    printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t%s\tbytes\tclaude-md:himmel\tTest row.\n' "$2" > "$1/limits/soft.tsv"
+}
+tree_guard() { local t="$1"; shift; env -u CLAUDE_MD_MAX_BYTES bash "$t/scripts/ci/check-claude-md-budget.sh" "$@" 2>&1; }
+gate_tree() {
+    soft_tree "$1" "$2"
+    mkdir -p "$1/scripts/guardrails"
+    cp "$REPO_ROOT/scripts/guardrails/lib.sh" "$1/scripts/guardrails/lib.sh"
+    git init -q "$1"
+    : > "$1/.himmel-dev"
+}
+
+echo "== Case J: the limit comes from limits/soft.tsv =="
+cm_file "$tmp/two-hundred.md" 200
+soft_tree "$tmp/j100" 100; out_j=$(tree_guard "$tmp/j100" "$tmp/two-hundred.md"); rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'over the 100 B always-on budget' <<< "$out_j"; then pass "row at 100 refuses a 200-byte file"; else fail "row at 100 -> rc=$rc $out_j"; fi
+soft_tree "$tmp/j300" 300; tree_guard "$tmp/j300" "$tmp/two-hundred.md" >/dev/null; rc=$?
+if [ "$rc" -eq 0 ]; then pass "row at 300 passes it, CLAUDE_MD_MAX_BYTES unset"; else fail "row at 300 -> rc=$rc"; fi
+
+echo "== Case J2: CLAUDE_MD_MAX_BYTES still wins =="
+CLAUDE_MD_MAX_BYTES=50 bash "$tmp/j300/scripts/ci/check-claude-md-budget.sh" "$tmp/two-hundred.md" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 1 ]; then pass "env 50 over a row at 300 -> refused"; else fail "env-wins -> rc=$rc"; fi
+
+echo "== Case J3: a missing file or row fails closed =="
+mkdir -p "$tmp/nosoft/scripts/ci"; cp "$GUARD" "$tmp/nosoft/scripts/ci/check-claude-md-budget.sh"
+tree_guard "$tmp/nosoft" "$tmp/under.md" >/dev/null; rc=$?
+if [ "$rc" -eq 2 ]; then pass "no limits/soft.tsv -> exit 2"; else fail "missing-soft-file -> rc=$rc"; fi
+soft_tree "$tmp/norow" 300; printf '# id\tlimit\tunit\tmeasure\treason\nother.row\t5\tbytes\tclaude-md:himmel\tTest row.\n' > "$tmp/norow/limits/soft.tsv"
+tree_guard "$tmp/norow" "$tmp/under.md" >/dev/null; rc=$?
+if [ "$rc" -eq 2 ]; then pass "no claude-md.himmel-bytes row -> exit 2"; else fail "missing-row -> rc=$rc"; fi
+
+echo "== Case K: gate mode reads the index, and only for a staged CLAUDE.md =="
+gate_tree "$tmp/kidx" 300
+cm_file "$tmp/kidx/CLAUDE.md" 200
+git -C "$tmp/kidx" add limits/soft.tsv CLAUDE.md
+printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t100\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx/limits/soft.tsv"
+(cd "$tmp/kidx" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "staged row 300 wins over a working copy at 100"; else fail "gate-reads-index -> rc=$rc"; fi
+gate_tree "$tmp/kidx2" 150
+cm_file "$tmp/kidx2/CLAUDE.md" 200
+git -C "$tmp/kidx2" add limits/soft.tsv CLAUDE.md
+printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t300\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx2/limits/soft.tsv"
+(cd "$tmp/kidx2" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 1 ]; then pass "staged row 150 refuses a 200-byte CLAUDE.md though the working copy says 300"; else fail "gate-reads-index (refusal) -> rc=$rc"; fi
+gate_tree "$tmp/kunrel" 300
+rm -rf "$tmp/kunrel/limits"
+printf 'hello\n' > "$tmp/kunrel/README.md"; git -C "$tmp/kunrel" add README.md
+(cd "$tmp/kunrel" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "CLAUDE.md not staged, no limits/ -> exit 0, nothing read"; else fail "unrelated-no-read -> rc=$rc"; fi
+
+echo "== Case L: --count prints the himmel bytes and reads no limit =="
+printf 'abc\n## graphify\nzzz\n## Next\nq\n' > "$tmp/count.md"
+out_l=$(tree_guard "$tmp/nosoft" --count "$tmp/count.md"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out_l" = "14" ]; then pass "--count -> 14, exit 0, no soft file needed"; else fail "count-mode -> rc=$rc out=$out_l"; fi
+
+echo "== Case M: the over message names the row on its own line =="
+if grep -qE '^.*limits/soft\.tsv.*claude-md\.himmel-bytes|^.*claude-md\.himmel-bytes.*limits/soft\.tsv' <<< "$out_j" \
+    && grep -q 'is 200 B of himmel content' <<< "$out_j" && grep -q 'over the 100 B always-on budget' <<< "$out_j"; then
+    pass "recipe line plus the two parsed phrases"
+else
+    fail "recipe-line -> $out_j"
+fi
+
+echo "== Case N: a retired row skips the byte count only =="
+soft_tree "$tmp/nret" 300; printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t-\tbytes\tclaude-md:himmel\tRetired.\n' > "$tmp/nret/limits/soft.tsv"
+tree_guard "$tmp/nret" "$tmp/over.md" >/dev/null; rc=$?
+if [ "$rc" -eq 0 ]; then pass "retired row, oversized file with one graphify section -> exit 0"; else fail "retired-row-skips-bytes -> rc=$rc"; fi
+{ awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n" }'; } > "$tmp/nograph.md"
+tree_guard "$tmp/nret" "$tmp/nograph.md" >/dev/null; rc=$?
+if [ "$rc" -eq 1 ]; then pass "retired row, no graphify section -> exit 1"; else fail "retired row, no section -> rc=$rc"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; else echo "$failures FAILURE(S)"; fi

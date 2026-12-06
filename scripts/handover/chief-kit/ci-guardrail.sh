@@ -80,7 +80,6 @@ NOW_ISO="$(jq -rn --argjson n "$NOW" '$n | todate')"
 
 WORK="$(tmpdir)" || unknown
 trap 'rm -rf "$WORK"' EXIT
-# a replay without its own --state-dir must not read or move the live alerted set
 [ -z "$RUNS" ] || [ "$STATE_GIVEN" = 1 ] || STATE_DIR="$WORK/state"
 mkdir -p "$STATE_DIR" 2>/dev/null || true  # swallow-ok: an unwritable state dir only costs the once-per-crossing memory
 
@@ -141,7 +140,6 @@ if [ -n "$JOBS" ]; then cp "$JOBS" "$WORK/data/jobs.json"; else echo '[]' > "$WO
 report2="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 2 2>/dev/null)" || unknown  # swallow-ok: a failed report reads unknown
 report24="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 24 2>/dev/null)" || unknown  # swallow-ok: a failed report reads unknown
 
-# row <report> <label>: "<count>\t<where>\t<status>\t<line>" from the guardrail table.
 row() {
   printf '%s\n' "$1" | awk -F'|' -v l="$2" '
     { k = $2; gsub(/^ +| +$/, "", k) }
@@ -154,12 +152,11 @@ row() {
 }
 
 rows=""
-add_row() { # <metric> <report> <label> <gate|info>
+add_row() {
   local r
   r="$(row "$2" "$3")"
   [ -n "$r" ] || unknown
   if [ "$4" = gate ]; then
-    # a row that parses but is not "<count> <where> OK|OVER <line>" must not read as below the line
     printf '%s\n' "$r" | awk -F'\t' '$1 ~ /^[0-9]+$/ && ($3 == "OK" || $3 == "OVER") && $4 ~ /^[0-9]+$/ { ok = 1 } END { exit !ok }' || unknown
   else
     printf '%s\n' "$r" | awk -F'\t' '$1 ~ /^[0-9]+$/ { ok = 1 } END { exit !ok }' || unknown
@@ -187,7 +184,6 @@ alerted="$(cat "$state" 2>/dev/null)" || alerted=""  # swallow-ok: no state file
 over="" ; alerts="" ; keep="" ; infos=""
 while IFS=$'\t' read -r metric count where status line; do
   [ -n "$metric" ] || continue
-  # a tab is IFS whitespace, so an empty "where" is carried as "-"
   [ "$where" != - ] || where=""
   if [ "$status" = info ]; then
     infos="$infos""INFO $metric=$count${where:+ ($where)}"$'\n'

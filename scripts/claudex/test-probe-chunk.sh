@@ -14,7 +14,6 @@ CONCAT_N=5
 fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
-# check <name> <cmd...> — pass when the command succeeds.
 check() { local n="$1"; shift; if "$@"; then pass "$n"; else fail "$n"; fi; }
 size_is() { [[ "$(wc -c < "$1")" -eq "$2" ]]; } # read-sink-ok: test-local fixture path
 head_eq() { head -c "$1" "$TMP/ref" | cmp -s - "$2"; } # read-sink-ok: byte count, not a path
@@ -28,7 +27,6 @@ trap 'rm -rf "$TMP"' EXIT
 [[ -f "$CHUNK" ]] || { fail "probe-chunk.sh exists"; echo "FAIL: $fails" >&2; exit 1; }
 
 cd "$REPO" || exit 1
-# Reference stream, written once to a file (no head on a live pipe: SIGPIPE).
 git ls-files -z docs scripts '*.md' | LC_ALL=C sort -z | xargs -0 cat 2>/dev/null > "$TMP/ref" || true
 total=$(wc -c < "$TMP/ref")
 last=$(( (total - 1) / 100000 ))

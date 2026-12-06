@@ -9,11 +9,9 @@ import { expandPrefix } from '../lib/thread-prefix.mjs';
 const REPLY_CLI = join(import.meta.dirname, '..', 'lib', 'thread-reply-cli.mjs');
 const RESOLVE_CLI = join(import.meta.dirname, '..', 'lib', 'thread-resolve-action-cli.mjs');
 
-let dir; // env root
-let cacheRoot; // <dir>/himmel-cli
+let dir;
+let cacheRoot;
 
-// Pre-populate a thread cache the spawned CLI will read, and return the
-// generated 6-char prefix for the given thread id.
 function seedCache(owner, repo, number, nodes) {
   const data = writeThreadCache(cacheRoot, owner, repo, number, nodes);
   return Object.keys(data.threads);
@@ -32,8 +30,6 @@ beforeEach(() => {
 describe('expandPrefix (shared helper)', () => {
   it('returns ok + id for a unique prefix', () => {
     const [prefix] = seedCache('o', 'r', 1, [{ id: 'PRRT_a', path: 'a', line: 1, isResolved: false }]);
-    // writeThreadCache wrote under cacheRoot; readThreadCache (inside expandPrefix)
-    // uses osCacheRoot, so point the env at the same root for this in-process call.
     const saved = process.env.XDG_CACHE_HOME;
     process.env.XDG_CACHE_HOME = dir;
     try {
@@ -58,8 +54,6 @@ describe('expandPrefix (shared helper)', () => {
   });
 
   it('returns ambiguous when a short prefix matches multiple threads', () => {
-    // 40 threads > 16 hex digits → by pigeonhole, two 6-char prefixes share a
-    // leading hex digit; querying that single digit is ambiguous.
     const nodes = Array.from({ length: 40 }, (_, i) => ({
       id: `T${i}`,
       path: 'a',
@@ -84,7 +78,6 @@ describe('expandPrefix (shared helper)', () => {
   });
 });
 
-// no-cache exit path runs everywhere (it returns before any forge mutate).
 describe('thread-reply-cli / thread-resolve-action-cli — no-cache', () => {
   it('reply CLI exits 1 with no-cache when the prefix cache is absent', () => {
     const res = spawnSync(
@@ -107,9 +100,6 @@ describe('thread-reply-cli / thread-resolve-action-cli — no-cache', () => {
   });
 });
 
-// Bitbucket forge route: stub bitbucket CLI via env. The JSON-array
-// BITBUCKET_CLI is parsed as exact argv, so a space in process.execPath
-// never reaches the (space-splitting) legacy path.
 describe('thread mutate CLIs — bitbucket forge route', () => {
   let stub;
   function writeBbStub(body) {
@@ -155,8 +145,6 @@ describe('thread mutate CLIs — bitbucket forge route', () => {
     expect(res.stdout).toMatch(/resolved: ok/);
   });
 
-  // A stub that appends each argv (joined by |) to a log, so a row can assert
-  // the call order. failReply makes `pr reply` fail.
   function writeLoggingBbStub({ failReply = false } = {}) {
     const log = join(dir, 'bb.log');
     writeBbStub(
@@ -220,9 +208,6 @@ describe('thread mutate CLIs — bitbucket forge route', () => {
   });
 });
 
-// GitHub route with a fake `gh` first on PATH that logs each argv. A resolve
-// must carry a reason, post it as a thread reply, and resolve only after the
-// reply lands. The fake is a shell script.
 describe('thread-resolve-action-cli — mandatory reason (github route)', () => {
   let log;
   function writeFakeGh({ failReply = false, prNumber = 9, prOwner = 'o', prRepo = 'r' } = {}) {
@@ -272,7 +257,7 @@ describe('thread-resolve-action-cli — mandatory reason (github route)', () => 
 
   it.each([
     ['fixed 0d4ad5b8', 'Fixed at 0d4ad5b8.'],
-    ['followup HIMMEL-6394', 'Follow-up: HIMMEL-6394.'],
+    ['followup ACME-6394', 'Follow-up: ACME-6394.'],
     ['rejected the guard already covers it', 'Rejected: the guard already covers it.'],
   ])('reason %j posts reply %j, then resolves', (reason, body) => {
     const res = run(['--reason', reason], writeFakeGh());
@@ -285,7 +270,6 @@ describe('thread-resolve-action-cli — mandatory reason (github route)', () => 
     expect(c[1]).toContain(`body=${body}`);
     expect(c[1]).toContain('threadId=PRRT_x');
     expect(c[2]).toMatch(/resolve-thread\.gql/);
-    // After the resolve, the ci:go release check reads the PR head; nothing else.
     expect(c.length).toBeGreaterThanOrEqual(4);
     expect(c.slice(3).every((l) => /^pr view 9 --repo o\/r --json headRefOid/.test(l))).toBe(true);
   });

@@ -153,17 +153,9 @@ INDEX_NAME=""
 QMD_BIN=""
 QMD_JS=""
 REQUIRE_COLLECTIONS=""
-# Same path convention qmd-reindex.sh uses for its
-# own index default, so the stamp lands next to the index data without a
-# separate env var to keep in sync on a station that never overrides either.
 QMD_INDEX_PATH_DEFAULT="${QMD_INDEX_PATH:-$HOME/.cache/qmd/index.sqlite}"
 QMD_REFRESH_STAMP="${QMD_REFRESH_STAMP:-$(dirname "$QMD_INDEX_PATH_DEFAULT")/refresh-stamp}"
 
-# Anchored on the END of the comment header (the `set -euo` line, then dropped)
-# rather than on the last exit code's number: the old `/^#   6 /` form ended the
-# range at the code's FIRST line, so any code documented in more than one line
-# printed truncated mid-sentence, and every new code needed the anchor bumped by
-# hand — a doc that silently stops documenting.
 usage() {
     sed -n '/^# Usage:/,/^set -euo /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 }
@@ -173,12 +165,6 @@ while [ $# -gt 0 ]; do
         --max-age-hours)
             [ $# -ge 2 ] || { echo "ERR qmd-staleness: --max-age-hours needs a value." >&2; exit 1; }
             MAX_AGE_HOURS="$2"; shift 2 ;;
-        # An EXPLICITLY EMPTY operand is rejected on all three flags, not just a
-        # missing one. `--qmd-bin ""` would otherwise fall through to PATH
-        # resolution — a caller that passed the flag to PIN qmd ends up
-        # unpinned, silently (the qmd-reindex.sh lesson); and
-        # `--require-collections ""` would skip the very check it was asked to
-        # perform. A flag that was passed must never be a no-op.
         --qmd-bin)
             [ $# -ge 2 ] || { echo "ERR qmd-staleness: --qmd-bin needs a value." >&2; exit 1; }
             [ -n "$2" ] || { echo "ERR qmd-staleness: --qmd-bin needs a non-empty path." >&2; exit 1; }
@@ -201,20 +187,12 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# A non-numeric or negative budget is a usage error, not a silently-defaulted
-# one: a caller that passed --max-age-hours meant to set a budget, and quietly
-# substituting 36 would enforce a threshold they did not choose.
 case "$MAX_AGE_HOURS" in
     ''|*[!0-9]*)
         echo "ERR qmd-staleness: --max-age-hours must be a non-negative integer (got '$MAX_AGE_HOURS')." >&2
         exit 1 ;;
 esac
 
-# Same discipline for the required-collection set, and for the same reason: a
-# list this parser cannot read is a list it cannot ENFORCE, and quietly dropping
-# an unreadable entry would leave the operator believing a collection is being
-# checked when it is not. An empty entry (a stray or trailing comma) is exactly
-# that shape, so it is a usage error rather than a silent skip.
 if [ -n "$REQUIRE_COLLECTIONS" ]; then
     case "$REQUIRE_COLLECTIONS" in
         ,*|*,|*,,*|*[!A-Za-z0-9._,-]*)
@@ -226,14 +204,6 @@ if [ -n "$REQUIRE_COLLECTIONS" ]; then
     esac
 fi
 
-# --- named index -------------------------------------------------------------
-# salus is a separate qmd index (salus.yml / salus.sqlite, local models), so the
-# default index's `qmd status` says nothing about it, and its Updated: proxy
-# cannot see a note qmd never indexed. So the named check is FILE-based: the
-# collection paths come from NAME.yml, the reference time is the refresh stamp
-# qmd-reindex.sh --index NAME writes (else the sqlite mtime), and the verdict is
-# "refresh older than the budget AND notes newer than it". Counts and mtimes
-# only: salus is PHI, so no note name or content is ever read or printed.
 QS_CFG_DIR="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}"
 QS_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
 
@@ -295,9 +265,6 @@ if [ -n "$INDEX_NAME" ]; then
     exit "$named_rc"
 fi
 
-# A default run also checks salus when it has its own index config, and folds
-# that verdict into the exit code AFTER the default verdict: the default rc wins
-# when it is non-zero (its banner already printed), else the salus rc.
 if [ -f "$QS_CFG_DIR/salus.yml" ]; then
     SALUS_RC=0; SALUS_OUT=$(named_index_check salus 2>&1) || SALUS_RC=$?
     # shellcheck disable=SC2329,SC2317  # runs via the EXIT trap below
@@ -313,21 +280,10 @@ if [ -f "$QS_CFG_DIR/salus.yml" ]; then
     trap salus_report EXIT
 fi
 
-# Resolve qmd through the SHARED resolver, never a bare `command -v qmd`:
-# on Git Bash inside a Claude Code session the bare lookup finds
-# the broken plugin-cache stub that shadows the bun shim, and every call then
-# dies with `Module not found ".../dist/cli/qmd.js"`.
 # shellcheck source=../lib/qmd-bin.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-bin.sh"
 
-# --qmd-js is the SCRIPT ARG for --qmd-bin, meaningless without it — and worse
-# than meaningless if allowed through: the resolution below OVERWRITES QMD_JS
-# with whatever the resolver returns (or blanks it), so a caller who passed
-# --qmd-js alone would have it silently discarded and the guard would run a
-# different qmd than the one they named. Same "a flag that was passed must never
-# be a no-op" rule the empty-operand checks enforce, and the same usage error
-# qmd-reindex.sh raises for this combination.
 if [ -n "$QMD_JS" ] && [ -z "$QMD_BIN" ]; then
     echo "ERR qmd-staleness: --qmd-js requires --qmd-bin (the invocation is '<qmd-bin> <qmd-js> …')" >&2
     exit 1
@@ -347,14 +303,6 @@ if [ -z "$QMD_BIN" ]; then
     unset _resolved
 fi
 
-# "qmd is not on this station" and "qmd is here but broken" must not share an
-# exit code — the caller's reaction to them is opposite (silence vs alarm), and
-# with both on rc 2 the hook's deliberate silence for adopters without qmd also
-# silenced a corrupt index, a locked sqlite file, and a wedged process. So the
-# NOT-USABLE cases are established HERE, before any invocation: an absent or
-# non-executable path is rc 2, and everything past this point is a real qmd that
-# failed to answer (rc 7). Same discipline as qmd-reindex.sh, which rejects a
-# non-executable --qmd-bin for the same reason.
 if [ ! -f "$QMD_BIN" ] || [ ! -x "$QMD_BIN" ]; then
     {
         echo "ERR qmd-staleness: qmd path '$QMD_BIN' is not an executable file."
@@ -388,25 +336,6 @@ if [ "$QMD_RC" -ne 0 ]; then
     exit 7
 fi
 
-# --- parse the Documents block ---------------------------------------------
-# Anchored on `^<space>Field:` so the per-collection "(updated 1d ago)" suffixes
-# further down the report — lowercase, inline, parenthesised — cannot be
-# mistaken for the top-level Updated: line.
-# SCOPED TO THE Documents BLOCK, not the whole report. A report-wide search
-# reads any same-named field from an unrelated section: if a future qmd grows
-# e.g. a `Models` block with its own `Updated:` while the Documents block loses
-# one, an unscoped lookup silently returns THAT value and reports a verdict
-# instead of failing closed on rc 6 — the one outcome this parser must never
-# produce. The block ends at the next unindented (top-level) heading.
-# HERE-STRING, not `printf … | awk`. This awk calls `exit` on the first match,
-# which closes its stdin early and SIGPIPEs the producer; under the
-# `set -o pipefail` in force here that surfaces as pipeline status 141, and
-# because the caller writes `TOTAL_RAW=$(field 'Total')`, `set -e` would then
-# ABORT the guard outright — a parser that dies rather than reports. The report
-# is ~1KB so it fits the pipe buffer and this never fires today, but it is the
-# same latent pipefail/SIGPIPE trap age_hours() avoids, and a
-# standard the codebase applies to itself unevenly is one that stops being
-# applied. A here-string has no pipeline to fail.
 field() {
     awk -v key="$1" '
         /^[^[:space:]]/ { inblk = ($0 ~ /^Documents([[:space:]]|$)/) ? 1 : 0; next }
@@ -421,9 +350,6 @@ VECTORS_RAW=$(field 'Vectors')
 UPDATED_RAW=$(field 'Updated')
 PENDING_RAW=$(field 'Pending')
 
-# Fail CLOSED. Total/Vectors/Updated are the block's required fields; if any is
-# missing the report is not the one this parser understands, and the honest
-# answer is "I cannot read this", not "looks fine".
 if [ -z "$TOTAL_RAW" ] || [ -z "$VECTORS_RAW" ] || [ -z "$UPDATED_RAW" ]; then
     {
         echo "ERR qmd-staleness: could not read the Documents block of 'qmd status'."
@@ -433,76 +359,17 @@ if [ -z "$TOTAL_RAW" ] || [ -z "$VECTORS_RAW" ] || [ -z "$UPDATED_RAW" ]; then
     exit 6
 fi
 
-# --- age -> hours -----------------------------------------------------------
-# Accepts the relative forms qmd emits: "just now", "45m ago", "2h ago",
-# "1d ago", "3w ago". Anything else is a parse failure, not a zero.
 age_hours() {
     local raw="$1" num unit
-    # EXACT match, not a substring. `*"just now"*` accepted any string that
-    # merely CONTAINED the phrase, so a reworded field like "unexpected just now
-    # garbage" was converted to 0 hours and reported a confident all-clear —
-    # measured. That is the one outcome this parser exists to prevent, and it
-    # was the single branch that skipped the strict `<n><unit> ago` validation
-    # every other form must pass. Format drift now fails closed here too.
     case "$raw" in
         'just now') echo 0; return 0 ;;
     esac
-    # Validate the WHOLE string before converting anything. The old form picked
-    # the first number found ANYWHERE and the first alpha run after it, so
-    # unexpected surrounding text could still yield a confident number. Demand
-    # the exact `<n><unit> ago` shape and reject everything else, so anything
-    # this parser was not written against fails closed (rc 6) instead of being
-    # partially understood.
-    # Native bash regex, NOT `printf … | grep -Eq`. Under the `set -o pipefail`
-    # in force here, a matching grep -q exits early, the producer takes SIGPIPE,
-    # and the PIPELINE reports 141 — so a successful match can read as a
-    # failure, which in this function means a perfectly readable age is rejected
-    # and the guard exits 6. Today's inputs are short enough to fit the pipe
-    # buffer, so it is latent rather than live; it is still the exact
-    # pipefail/SIGPIPE trap the sibling suites carry warnings about, sitting in the
-    # one function whose job is to not misread the age. The pattern goes in a
-    # variable because bash 3.2 (macOS) treats a QUOTED =~ operand as a literal.
     local age_re='^[0-9]+[[:space:]]*[a-zA-Z]+[[:space:]]+ago$'
     [[ $raw =~ $age_re ]] || return 1
     num=$(expr "$raw" : '[^0-9]*\([0-9][0-9]*\)' 2>/dev/null || true)
-    # Capture the WHOLE alphabetic run, not one letter. A single-letter capture
-    # read "1mo ago" as unit `m` = MINUTES -> 1/60 -> 0 hours -> "fresh", so a
-    # months-old index passed as healthy AND skipped the fail-closed rc 6 path,
-    # because `m` is a recognised unit. That is the worst outcome this guard can
-    # produce: silence on exactly the staleness it exists to catch.
     unit=$(expr "$raw" : '[^0-9]*[0-9][0-9]*[[:space:]]*\([a-zA-Z][a-zA-Z]*\)' 2>/dev/null || true)
     [ -n "$num" ] && [ -n "$unit" ] || return 1
-    # Force base 10 BEFORE any arithmetic. `$(( 09 * 24 ))` is an octal literal
-    # to bash and dies with "value too great for base", which took the
-    # multiplying units (d/w/mo/y) down on any zero-padded age: measured, `09d
-    # ago` printed a raw bash error to stderr and then reported "could not parse
-    # the index age" — a misdiagnosis, since the age parsed fine and it was the
-    # ARITHMETIC that failed. It failed closed (rc 6), so nothing was ever
-    # certified fresh on this path, but a guard whose diagnostics point at the
-    # wrong thing costs whoever reads them. Same octal class already seen in
-    # this repo on critic-panel.sh. `h` never hit it because that branch echoes
-    # the digits instead of multiplying them.
     num=$((10#$num))
-    # Exact matches only. An unrecognised unit returns 1 -> rc 6 ("I cannot read
-    # this") rather than being coerced into the nearest branch — an unknown unit
-    # is not evidence of freshness.
-    #
-    # UNITS COARSER THAN AN HOUR RESOLVE TO THEIR UPPER BOUND, NOT THEIR FLOOR.
-    # qmd's formatter FLOORS (src/cli/qmd.ts formatTimeAgo:
-    # `days = Math.floor(hours / 24)`), so "1d ago" denotes the whole interval
-    # [24h, 48h) — an index aged 47h59m prints exactly the same string as one
-    # aged 24h01m. Reading that as 24 made the default 36h budget behave like a
-    # ~48h one: a two-day-old index reported FRESH, silently, which is the
-    # precise failure class this guard exists to catch. So a floored label is
-    # certified only when its WORST case fits the budget. `Nd` -> N*24+23 is
-    # that worst case (the largest whole-hour age the label can represent).
-    #
-    # Hours are deliberately NOT widened. qmd floors there too, so "36h" really
-    # means [36h, 37h) — but the budget is itself expressed in whole hours, so
-    # that slop is the comparison's own granularity rather than a lost order of
-    # magnitude, and widening it would make `--max-age-hours 36` trip on an
-    # index reported at exactly 36h. Seconds and minutes floor to 0 hours and
-    # cannot mask anything a whole-hour budget could catch.
     case "$unit" in
         s|S|sec|secs|second|seconds)            echo 0 ;;
         m|M|min|mins|minute|minutes)            echo $(( num / 60 )) ;;
@@ -515,22 +382,11 @@ age_hours() {
     esac
 }
 
-# portable ISO-8601Z -> epoch: GNU `date -d` first, then BSD `date -j -f`
-# (same fallback shape as himmel-doctor.sh's _c33_epoch). TZ=UTC
-# so BSD date -- which has no %Z in this format and would otherwise assume the
-# local zone -- reads the literal "Z" as UTC too. Echoes nothing (rc=1) on an
-# unparsable timestamp; the caller treats that as a mismatch, not a match.
 _qs_iso_to_epoch() {
     TZ=UTC date -d "$1" +%s 2>/dev/null \
         || TZ=UTC date -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null  # gnu-ok: GNU date -d is paired with the BSD date -j fallback on this same line
 }
 
-# --- refresh stamp, preferred over the MAX(mtime) proxy above --
-# A durable timestamp is a DIRECT measurement of "when was this index last
-# verified refreshed/received", not a proxy for it — so it wins when present
-# and readable. Same strict-format discipline as the rest of this script:
-# anything not exactly `<ISO-8601Z> <epoch>` is treated as absent, not
-# partially trusted, and falls back to the proxy below.
 AGE_HOURS=""
 AGE_SOURCE="proxy"
 if [ -r "$QMD_REFRESH_STAMP" ]; then
@@ -540,28 +396,11 @@ if [ -r "$QMD_REFRESH_STAMP" ]; then
         stamp_iso="${stamp_line%% *}"
         stamp_epoch="${stamp_line##* }"
         now_epoch=$(date -u +%s)
-        # A leading zero makes bash treat the epoch as
-        # octal -- silently wrong for digits 0-7 (e.g. 01234567), a hard
-        # "value too great for base" shell error for 8/9. force base-10 so
-        # any all-digit epoch parses as the decimal value it plainly is.
         stamp_epoch_dec=$(( 10#$stamp_epoch ))
-        # The regex above validates the ISO date and the epoch's
-        # SHAPE independently -- it never checks the epoch actually names the
-        # ISO date it is paired with. The refresh writer (qmd-reindex.sh)
-        # derives iso+epoch from the same `date` invocation, so they always agree;
-        # a hand-edited or foreign-written stamp might not.
-        # Cross-validate within a 1-hour tolerance (clock skew / truncation
-        # slop, not a wrong-epoch cover); an unparsable ISO date is treated as
-        # a mismatch, same as a wrong epoch, not partially trusted. Kept tight
-        # (not ~1 day) so a mismatched epoch can't understate age enough to
-        # clear a caller's freshness budget.
         iso_epoch=$(_qs_iso_to_epoch "$stamp_iso") || iso_epoch=""
         skew=$(( stamp_epoch_dec - iso_epoch ))
         [ "$skew" -ge 0 ] || skew=$(( -skew ))
         if [ -n "$iso_epoch" ] && [ "$skew" -le 3600 ]; then
-            # Age from the OLDER of the two agreeing epochs:
-            # within tolerance they can still differ by up to an hour, and
-            # using the newer one would understate age by that much.
             older_epoch=$stamp_epoch_dec
             [ "$iso_epoch" -lt "$older_epoch" ] && older_epoch=$iso_epoch
             AGE_HOURS=$(( (now_epoch - older_epoch) / 3600 ))
@@ -581,10 +420,6 @@ if [ "$AGE_SOURCE" != "stamp" ]; then
     fi
 fi
 
-# --- pending ----------------------------------------------------------------
-# ABSENCE means zero — but only now, after the block above was positively
-# identified. A `Pending:` line that IS present and yet carries no leading
-# integer is a rewording, and gets the same fail-closed treatment as the rest.
 PENDING=0
 if [ -n "$PENDING_RAW" ]; then
     PENDING=$(expr "$PENDING_RAW" : '[[:space:]]*\([0-9][0-9]*\)' 2>/dev/null || true)
@@ -597,25 +432,6 @@ if [ -n "$PENDING_RAW" ]; then
     fi
 fi
 
-# --- required collections ---------------------------------------------------
-# OPT-IN, because the required set is a per-station policy this script cannot
-# infer: each station carries the collections its operator registered.
-# Absent the flag, nothing here runs.
-#
-# WHY IT EXISTS: freshness and completeness are properties of the documents that
-# ARE indexed, so a station missing an ENTIRE collection scores perfectly on
-# both — which is precisely the shape measured on win2 (index fresh, `salus`
-# absent outright). Without this check the guard returned rc 0 for the incident
-# its own header cites, i.e. it promised more than it delivered.
-#
-# The rows are anchored on the `<name> (qmd://<name>/)` shape inside the
-# Collections block, the same block-scoped discipline field() uses. A required
-# set that cannot be checked FAILS CLOSED on rc 6: "I could not see the
-# collection list" is not "the collection is there".
-# Here-string for the same reason as field() above. This awk has no early
-# `exit` so it cannot SIGPIPE today, but the two readers of $STATUS_OUT should
-# not differ in a way a later edit has to rediscover — adding an `exit` here
-# would silently reintroduce the abort.
 collections() {
     awk '
         /^[^[:space:]]/ { inblk = ($0 ~ /^Collections([[:space:]]|$)/) ? 1 : 0; next }
@@ -640,9 +456,6 @@ if [ -n "$REQUIRE_COLLECTIONS" ]; then
     fi
     while IFS= read -r _want; do
         [ -n "$_want" ] || continue
-        # Here-string, not `printf | grep -q`: under pipefail an early-exiting
-        # grep -q SIGPIPEs the producer and the whole pipeline reads as a MISS,
-        # which here would invent an absent collection.
         if ! grep -qxF -- "$_want" <<<"$FOUND_COLLECTIONS"; then
             MISSING_COLLECTIONS="${MISSING_COLLECTIONS:+$MISSING_COLLECTIONS, }$_want"
         fi
@@ -652,12 +465,6 @@ EOF
     unset _want
 fi
 
-# --- verdict ----------------------------------------------------------------
-# Explicit `if` rather than `[ … ] && VAR=1` throughout the verdict section: under
-# `set -e` a bare AND-list whose test fails is the classic errexit leak, and the
-# failure mode here would be the worst possible one — the guard exiting 1 instead
-# of printing its warning.
-# The model this machine embeds with (it may be remote), shown so nobody infers it.
 EMBED_MODEL="$(bash "$(dirname "${BASH_SOURCE[0]}")/qmd-embed-model.sh" show 2>/dev/null || true)"
 STALE=0
 if [ "$AGE_HOURS" -gt "$MAX_AGE_HOURS" ]; then STALE=1; fi
@@ -668,21 +475,14 @@ if [ -n "$MISSING_COLLECTIONS" ]; then MISSING=1; fi
 
 if [ "$STALE" -eq 0 ] && [ "$INCOMPLETE" -eq 0 ] && [ "$MISSING" -eq 0 ]; then
     if [ "$AGE_SOURCE" = "stamp" ]; then
-        # A direct measurement, not the MAX(mtime) proxy -- report the stamp's
-        # own age rather than $UPDATED_RAW, which is a different field.
         AGE_DESC="refresh stamp ${AGE_HOURS}h old"
     else
-        # "newest doc edited ${UPDATED_RAW}" rather than "index fresh
-        # (${UPDATED_RAW})": the all-clear must not assert more than the proxy
-        # supports. Within budget is the strongest honest statement it can make.
         AGE_DESC="newest indexed doc edited ${UPDATED_RAW}"
     fi
     [ "$QUIET" -eq 1 ] || echo "OK qmd-staleness: ${AGE_DESC} (within ${MAX_AGE_HOURS}h), complete (${TOTAL_RAW}, ${VECTORS_RAW}) (source: ${AGE_SOURCE}), embed-model=${EMBED_MODEL:-unknown}."
     exit 0
 fi
 
-# The notice goes to STDERR and is banner-framed on purpose: its whole reason to
-# exist is being impossible to scroll past in a session transcript.
 {
     echo "=============================================================================="
     if [ "$STALE" -eq 1 ] && [ "$INCOMPLETE" -eq 1 ]; then
@@ -695,10 +495,6 @@ fi
     if [ "$STALE" -eq 1 ]; then
         echo "  age source: ${AGE_SOURCE}"
     fi
-    # Named on its OWN line, never folded into the stale/incomplete sentence: a
-    # missing collection is a different failure with a different fix (register
-    # and ship it), and it is the one condition a fresh, complete index still
-    # hides.
     if [ "$MISSING" -eq 1 ]; then
         echo "  qmd is MISSING required collection(s): ${MISSING_COLLECTIONS}"
     fi
@@ -710,12 +506,6 @@ fi
         echo "  this station, then have the host ship an index that covers them."
     fi
     if [ "$STALE" -eq 1 ]; then
-        # State the OBSERVATION and both of its readings. `Updated:` is
-        # MAX(source-file mtime) over indexed documents, so this number cannot
-        # tell "the index stopped updating" from "nobody edited anything" — and
-        # a banner that asserts the first every time the second is true is a
-        # banner the reader stops seeing (a refresh stamp, when present,
-        # settles it).
         echo "  The newest document this index knows about was edited ${UPDATED_RAW}."
         echo "  That means EITHER the index stopped being refreshed, OR the corpus"
         echo "  has simply been quiet. qmd cannot distinguish the two: the figure is"
@@ -733,10 +523,6 @@ fi
     echo "=============================================================================="
 } >&2
 
-# A missing collection outranks stale/incomplete: those degrade an index that
-# still covers the corpus, this one means part of the corpus is not there at
-# all. The banner above already named every condition, so nothing is lost by
-# the single-value exit code reporting the most severe.
 if [ "$MISSING" -eq 1 ]; then exit 8; fi
 if [ "$STALE" -eq 1 ] && [ "$INCOMPLETE" -eq 1 ]; then exit 5; fi
 if [ "$STALE" -eq 1 ]; then exit 3; fi

@@ -37,10 +37,6 @@ fail=0
 assert_pass() { pass=$((pass + 1)); echo "  PASS: $1"; }
 assert_fail() { fail=$((fail + 1)); echo "  FAIL: $1"; }
 
-# grepq — a `grep -q` test with NO pipeline. printf-into-`grep -q` is a trap
-# under pipefail: grep exits on first match, the producer takes SIGPIPE, and the
-# PIPELINE reports failure on a SUCCESSFUL match. A here-string is not a
-# pipeline. (Same guard as test-himmel-update-chain.sh.)
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 assert_contains() {
@@ -60,8 +56,6 @@ assert_eq() {
     else assert_fail "$desc — expected '$expected', got '$actual'"; fi
 }
 
-# A claude stub that appends every `plugin marketplace update <name>` call to a
-# log, and fails for the names listed in FAIL_NAMES (space-separated).
 make_claude_stub() {
     local path="$1" log="$2" fail_names="${3:-}"
     cat >"$path" <<EOF
@@ -81,7 +75,7 @@ EOF
     chmod +x "$path"
 }
 
-run_case() {  # run_case <fixture-json-path> <claude-bin> [args...]
+run_case() {
     local fixture="$1" claude_bin="$2"; shift 2
     DRIFT_KNOWN_MARKETPLACES="$fixture" \
     HIMMEL_UPDATE_CLAUDE_BIN="$claude_bin" \
@@ -108,8 +102,6 @@ CALLS1="$(cat "$LOG1")"
 assert_contains "openai-codex (autoUpdate absent) IS updated" "openai-codex" "$CALLS1"
 assert_contains "claude-video (autoUpdate false) IS updated" "claude-video" "$CALLS1"
 assert_not_contains "obsidian-skills (autoUpdate true) is NOT updated" "obsidian-skills" "$CALLS1"
-# The `himmel` fixture row carries autoUpdate:FALSE on purpose — the tier filter
-# alone would select it, so this asserts the explicit name skip, not the filter.
 assert_not_contains "himmel is NOT updated even with autoUpdate false" "himmel" "$CALLS1"
 
 echo ""
@@ -128,7 +120,6 @@ OUT3="$(run_case "$FIX3" "$STUB3")"; RC3=$?
 CALLS3="$(cat "$LOG3")"
 assert_contains "row before the failure was attempted" "aaa-first" "$CALLS3"
 assert_contains "the failing row was attempted" "bbb-broken" "$CALLS3"
-# THE point of the ticket: a mid-sweep failure must not abort the sweep.
 assert_contains "row AFTER the failure was still attempted" "ccc-last" "$CALLS3"
 assert_eq "rc 1 when a row failed" "1" "$RC3"
 assert_contains "the failed row is named in the report" "FAILED:.*bbb-broken" "$OUT3"
@@ -164,7 +155,6 @@ printf '{ this is not json' >"$FIX6"
 LOG6="$TMP/log6"; : >"$LOG6"
 STUB6="$TMP/claude6.sh"; make_claude_stub "$STUB6" "$LOG6"
 OUT6="$(run_case "$FIX6" "$STUB6")"; RC6=$?
-# rc 2, never 0: a parse failure returning "no rows" would read as a clean run.
 assert_eq "malformed registry exits 2 (never a clean 0)" "2" "$RC6"
 assert_eq "no claude call on a malformed registry" "" "$(cat "$LOG6")"
 assert_contains "a parse failure refuses to report a clean run" "refusing to report a clean run" "$OUT6"
@@ -174,32 +164,21 @@ OUT6b="$(run_case "$TMP/does-not-exist.json" "$STUB6")"; RC6b=$?
 assert_eq "missing registry exits 2" "2" "$RC6b"
 assert_contains "missing registry names the path it looked at" "does-not-exist.json" "$OUT6b"
 
-# Valid JSON of the WRONG SHAPE is malformed, not empty — the one case where
-# "zero rows" would silently read as a clean run.
 FIX6c="$TMP/mkts6c.json"
 printf '["not", "an", "object"]' >"$FIX6c"
 OUT6c="$(run_case "$FIX6c" "$STUB6")"; RC6c=$?
 assert_eq "valid JSON of the wrong shape exits 2, not a clean 0" "2" "$RC6c"
 assert_not_contains "wrong-shape registry never says 'nothing to update'" "nothing to update" "$OUT6c"
 
-# A malformed ENTRY is malformed for the same reason as a malformed doc —
-# skipping it would report a clean run for the very row it corrupted.
 FIX6d="$TMP/mkts6d.json"
 printf '{ "good": { "source": { "source": "github" } }, "broken": "not-an-object" }' >"$FIX6d"
 LOG6d="$TMP/log6d"; : >"$LOG6d"
-# make_claude_stub is <path> <log> [fail-names] — NOT <path> <exit-code> <log>
-# (the same-named helper in test-himmel-update-axis-b.sh takes that other shape).
-# Passing `0` as the log made this assert vacuous: the stub logged to a file
-# named "0" and $LOG6d stayed empty whether or not the CLI was invoked, so the
-# mutation check passed for the wrong reason.
 STUB6d="$TMP/claude6d.sh"; make_claude_stub "$STUB6d" "$LOG6d"
 OUT6d="$(run_case "$FIX6d" "$STUB6d")"; RC6d=$?
 assert_eq "a malformed ENTRY exits 2, not a partial clean run" "2" "$RC6d"
 assert_eq "no marketplace is updated when an entry is malformed" "" "$(cat "$LOG6d")"
 assert_contains "a malformed entry refuses to report a clean run" "refusing to report a clean run" "$OUT6d"
 
-# A quoted boolean is truthy in Python — it would silently mark the row
-# auto-updating and drop it from the sweep while the run reported success.
 FIX6e="$TMP/mkts6e.json"
 printf '{ "good": { "source": { "source": "github" }, "autoUpdate": "false" } }' >"$FIX6e"
 LOG6e="$TMP/log6e"; : >"$LOG6e"

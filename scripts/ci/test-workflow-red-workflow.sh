@@ -33,7 +33,6 @@ fi
 s="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$WF")"
 has() { grep -Eq -- "$1" <<< "$s"; }
 
-# The trigger list == the data file, name for name.
 trig="$(sed -n 's/^[[:space:]]*workflows: \[\(.*\)\][[:space:]]*$/\1/p' <<< "$s" | head -n 1 | tr ',' '\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' | sort)"
 listed="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$LIST" | sort)"
 if [ -n "$trig" ] && [ "$trig" = "$listed" ]; then
@@ -42,7 +41,6 @@ else
   bad "trigger list differs from workflow-red-list.txt; trigger: $trig; list: $listed"
 fi
 
-# Every listed name is a real workflow, and CI is not one of them.
 while IFS= read -r name; do
   [ -n "$name" ] || continue
   if grep -Eqx "name: \"?$(printf '%s' "$name" | sed 's/[][()\.*^$+?|{}]/\\&/g')\"?" "$WFDIR"/*.yml; then

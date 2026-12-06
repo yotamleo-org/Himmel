@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # sourced-lib: only ever sourced by the test-ready-check parts; the parts run in the environment their caller gives them
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154
+# shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
 
+KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/ready-check.sh"
 
@@ -16,9 +17,8 @@ notcontains() { grepq "$2" -F -e "$3" && { echo "FAIL - $1: output contains [$3]
 
 PR=77
 NWO=acme/repo
+kpl=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
-# ── a throwaway git repo, since check 4 resolves the ledger via
-# `git rev-parse --git-common-dir` from the caller's cwd ──────────────────
 REPO="$tmp/repo"
 mkdir -p "$REPO"
 git -C "$REPO" init -q
@@ -26,14 +26,12 @@ git -C "$REPO" config user.email t@example.com
 git -C "$REPO" config user.name tester
 git -C "$REPO" commit -q --allow-empty -m "chore: init"
 LEDGER="$REPO/.git/cr-critic-scores.jsonl"
-# check 19 fetches origin/main and reads the range from it to a real head commit
 git init -q --bare "$tmp/repo-origin.git"
 git -C "$REPO" remote add origin "$tmp/repo-origin.git"
 git -C "$REPO" push -q origin HEAD:refs/heads/main
-git -C "$REPO" commit -q --allow-empty -m "feat(x): [HIMMEL-1] the PR head"
+git -C "$REPO" commit -q --allow-empty -m "feat(x): [$KP-1] the PR head"
 SHA=$(git -C "$REPO" rev-parse HEAD)
 
-# ── gh PATH stub ─────────────────────────────────────────────────────────
 mkdir -p "$tmp/bin"
 GH_LOG="$tmp/gh.log"
 gh_log() { cat "$GH_LOG"; }
@@ -116,7 +114,7 @@ if [ -n "${STUB_OR_GQL:-}" ]; then
             printf '%s' "$args" | grep -o 'p[0-9]*:pullRequest' | sed 's/^p//; s/:pullRequest$//' | jq -R -s --arg h "${STUB_HEAD:-}" '
                 split("\n") | map(select(length > 0)) | map({key:("p"+.), value:{number:(.|tonumber),headRefOid:$h,headRefName:"b",title:"t",mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,
                 author:{__typename:"User",login:"yotamleo",id:"U_stub"},body:"",
-                commits:{nodes:[{commit:{oid:$h,messageHeadline:"feat(x): [HIMMEL-1] t",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
+                commits:{nodes:[{commit:{oid:$h,messageHeadline:"feat(x): [@@KP@@-1] t",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
                 statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"codeowner-review-gate",status:"COMPLETED",conclusion:"SKIPPED"}],pageInfo:{hasNextPage:false,endCursor:null}}}}}) | from_entries | {data:{repository:.}}'
             exit 0 ;;
@@ -140,12 +138,12 @@ case "$args" in
     *"--json commits"*)
         printf '%s' "${STUB_COMMITS:-[]}" ;;
     *"--json body"*)
-        [ -n "${STUB_BODY_NULL:-}" ] || printf '%b' "${STUB_BODY:-}${STUB_RED:-}" ;;
+        [ -n "${STUB_BODY_NULL:-}" ] || printf '%b' "${STUB_SUMMARY-}${STUB_BODY:-}${STUB_RED:-}" ;;
     *"--json title"*)
         [ -z "${STUB_GH_TITLE_SLEEP:-}" ] || sleep 40
-        printf '%s' "${STUB_PR_TITLE:-feat(x): [HIMMEL-100] thing}" ;;
+        printf '%s' "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" ;;
     *"--json headRefName"*)
-        printf '%s' "${STUB_PR_BRANCH-feat/himmel-100-thing}" ;;
+        printf '%s' "${STUB_PR_BRANCH-feat/@@kpl@@-100-thing}" ;;
     *"--json author"*)
         if [ -n "${STUB_AUTHOR_EMPTY:-}" ]; then echo; else printf '%s\n' "${STUB_AUTHOR:-yotamleo}"; fi ;;
     *"contents/scripts/ci/ci-trust-paths.txt"*)
@@ -231,7 +229,7 @@ success|shell-unit (ubuntu-latest)}" \
         jq -n --arg h "$STUB_HEAD" --arg m "${STUB_MSS:-CLEAN}" \
             --argjson rollup "${STUB_ROLLUP:-[]}" --argjson commits "${STUB_COMMITS:-[]}" \
             --arg merges "${STUB_MERGE_OIDS:-}" --argjson u "${STUB_UNRESOLVED:-0}" \
-            --arg body "$(printf '%b' "${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [HIMMEL-100] thing}" \
+            --arg body "$(printf '%b' "${STUB_SUMMARY-}${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" \
             --argjson fork "${STUB_FORK_JSON:-false}" --arg resolved "${STUB_RESOLVED_BY:-}" '
             # author: STUB_AUTHOR (default yotamleo; app/<x> is a Bot), STUB_AUTHOR_TYPE, STUB_AUTHOR_ID; STUB_AUTHOR_EMPTY = a deleted account
             ((env.STUB_AUTHOR // "") | if . == "" then "yotamleo" else . end) as $a
@@ -302,10 +300,9 @@ success|shell-unit (ubuntu-latest)}" \
         exit 1 ;;
 esac
 STUB
+sed -i.kpbak -e "s/@@KP@@/$KP/g" -e "s/@@kpl@@/$kpl/g" "$tmp/bin/gh"; rm -f "$tmp/bin/gh".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bin/gh"
 
-# ── jira stub (JIRA_CMD): `get KEY [--json]` reads STUB_JIRA_DB lines
-# "KEY<TAB>Status<TAB>Labels<TAB>Description<TAB>Type"; an absent key is the real CLI's HTTP 404, STUB_JIRA_DOWN=1 is an outage ────
 cat > "$tmp/bin/jira-stub" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = "release" ]; then
@@ -381,7 +378,6 @@ printf '%s\tTask\t%s\tsummary\n' "$2" "$st"
 [ -z "$lb" ] || printf 'Labels: %s\n' "$lb"
 STUB
 chmod +x "$tmp/bin/jira-stub"
-# a `timeout` and `gtimeout` that refuse --version: scripts/lib/timeout-bin.sh then resolves none
 mkdir -p "$tmp/no-timeout"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/no-timeout/timeout"
 cp "$tmp/no-timeout/timeout" "$tmp/no-timeout/gtimeout"
@@ -390,24 +386,18 @@ chmod +x "$tmp/no-timeout/timeout" "$tmp/no-timeout/gtimeout"
 . "$HERE/../../lib/timeout-bin.sh"
 # shellcheck disable=SC2153  # set by the lib sourced above
 BO_TIMEOUT_BIN="$_TIMEOUT_BIN"
-# ── trust-path fixtures: the REAL trust list, served as the default branch's; an
-# anchor repo (carrying the real go-gate.sh) whose origin is at the same commit,
-# so a trust-path hit passes trust_path_check's anchor-is-current test offline ──
 TRUST_LIST_FILE="$HERE/../../ci/ci-trust-paths.txt"
 TP_ANCHOR="$tmp/tp-anchor"
 git init -q --bare "$tmp/tp-origin.git"
 git init -q "$TP_ANCHOR"
 mkdir -p "$TP_ANCHOR/scripts/lib"
 cp "$HERE/../../lib/go-gate.sh" "$TP_ANCHOR/scripts/lib/go-gate.sh"
-# item 17 runs the merge's remainder reader from the anchor, never from the checkout under review
 cp "$HERE/../../lib/pr_remainder.py" "$TP_ANCHOR/scripts/lib/pr_remainder.py"
 cp "$HERE/../../lib/ticket-status.sh" "$HERE/../../lib/required-checks.sh" "$HERE/../../lib/prim.sh" "$HERE/../../lib/status-marker.sh" "$TP_ANCHOR/scripts/lib/"
 mkdir -p "$TP_ANCHOR/scripts/eval/conflicts" "$TP_ANCHOR/scripts/eval/judge-accuracy" "$TP_ANCHOR/scripts/eval/lib"
 cp "$HERE/../../eval/conflicts/conflicts.py" "$TP_ANCHOR/scripts/eval/conflicts/"
 cp "$HERE/../../eval/judge-accuracy/judge_accuracy.py" "$TP_ANCHOR/scripts/eval/judge-accuracy/"
 cp "$HERE/../../eval/lib/eval_runs.py" "$HERE/../../eval/lib/wilson.py" "$TP_ANCHOR/scripts/eval/lib/"
-# check 19 runs the anchor's impacted-suites.sh: here a stub printing STUB_IMPACTED
-# (default none); the check-19 rows bring an anchor with the real one
 mkdir -p "$TP_ANCHOR/scripts/cr"
 # shellcheck disable=SC2016  # the stub's own $vars stay literal
 printf '%s\n' '#!/usr/bin/env bash' \
@@ -430,15 +420,14 @@ export GH_LOG
 PATH="$tmp/bin:$PATH"
 export PATH
 
-# ── shared green defaults ───────────────────────────────────────────────
 GREEN_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"legacy-ci","state":"SUCCESS"}]'
-GREEN_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
+GREEN_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 GREEN_FILES="scripts/x/run.sh"
+DEFAULT_SUMMARY='## User summary\nOperators can read what this change does for them without opening the ticket.\n\n'
 GREEN_BODY='## Summary\nthing\n\n## Ticket coverage\n- ask one: done\n- ask two: done\n\n## Test plan\nx\n'
-# (check 13) every stubbed body ends with a RED-then-GREEN line unless a row sets STUB_RED to blank
 GREEN_RED='\nRED then GREEN: the new row failed before the change and passes after it\n'
 JIRA_DB="$tmp/jira.db"
-printf 'HIMMEL-50\tTo Do\nHIMMEL-51\tDone\nHIMMEL-52\tClosed\nHIMMEL-53\tWon'"'"'t Do\nHIMMEL-54\tBLANK\nHIMMEL-55\tMALFORMED\nHIMMEL-100\tTo Do\tresidual\nHIMMEL-200\tTo Do\nHIMMEL-201\tTo Do\tresidual, class-x\nHIMMEL-202\tTo Do\tresidual-depth-1\nHIMMEL-203\tTo Do\t\tLabels: residual\n' > "$JIRA_DB"
+printf ''"$KP"'-50\tTo Do\n'"$KP"'-51\tDone\n'"$KP"'-52\tClosed\n'"$KP"'-53\tWon'"'"'t Do\n'"$KP"'-54\tBLANK\n'"$KP"'-55\tMALFORMED\n'"$KP"'-100\tTo Do\tresidual\n'"$KP"'-200\tTo Do\n'"$KP"'-201\tTo Do\tresidual, class-x\n'"$KP"'-202\tTo Do\tresidual-depth-1\n'"$KP"'-203\tTo Do\t\tLabels: residual\n' > "$JIRA_DB"
 
 seed_ledger_ok() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"b","head":"%s","model":"codex","status":"ok"}\n' "$SHA" > "$LEDGER"
@@ -447,7 +436,6 @@ seed_ledger_missing() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"b","head":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef","model":"codex","status":"ok"}\n' > "$LEDGER"
 }
 
-# seed_deferral <KEY> [head]: a CR finding at head (default $SHA) deferred to KEY, the row check 7 matches against the body
 seed_deferral() {
     printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-%s","severity":"sug","verdict":"deferred","deferred_to":"%s","fu_class":"polish","reason":"out of scope","artifact":"diff","perspective":"off"}\n' "${SEED_BRANCH:-b}" "${2:-$SHA}" "$1" "$1" >> "$LEDGER"
 }
@@ -456,7 +444,6 @@ RUN_FLAGS="--observe"
 run() {
     local cache="${RUN_CACHE:-}"
     [ -n "$cache" ] || cache=$(mktemp -d "$tmp/cache.XXXXXX") || return 1  # prim-ok: the suite scratch dir, removed by its EXIT trap
-    # RUN_MODE=outside runs `--outside <pr>`, RUN_MODE=only7 runs `--only 7 <pr>`
     # shellcheck disable=SC2086  # RUN_FLAGS is a fixed word list the suite sets
     case "${RUN_MODE:-}" in
         outside) set -- --outside "$PR" ;;
@@ -480,7 +467,7 @@ run() {
         STUB_RENAMES="${STUB_RENAMES:-}" STUB_RENAMES_FAIL="${STUB_RENAMES_FAIL:-}" \
         STUB_FILE_STATUS="${STUB_FILE_STATUS:-}" STUB_WF_DIR="${STUB_WF_DIR:-}" \
         STUB_RUNS_DIR="${STUB_RUNS_DIR:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_WF_PATCH_FILE="${STUB_WF_PATCH_FILE:-}" \
-        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/himmel-100-thing}" \
+        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_SUMMARY="${STUB_SUMMARY-$DEFAULT_SUMMARY}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="${RUN_JIRA_CMD-$tmp/bin/jira-stub}" STUB_JIRA_DB="$JIRA_DB" STUB_JIRA_DOWN="${STUB_JIRA_DOWN:-}" STUB_LINKS_DB="${STUB_LINKS_DB:-}" STUB_LINKS_FAIL="${STUB_LINKS_FAIL:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" GH_PR_SNAPSHOT_CACHE_DIR="$cache" \
         STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" \
@@ -506,7 +493,7 @@ run() {
 
 reset_stubs() {
     unset STUB_TRUST_LIST_FAIL STUB_DEFAULT_BRANCH_FAIL
-    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
+    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
     unset STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
     unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG STUB_SPEC_RC
@@ -515,13 +502,11 @@ reset_stubs() {
 
 test_primary="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"
 test_primary="${test_primary%/.git}"
-# --- 7b. `--only 7 <pr>` runs just the coverage check, so a worker
-# lints its own PR body before READY with item 7's exact logic (no second copy).
 run7() {
     (cd "$REPO" && env -u TICKET_ID_PATTERN \
         JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$REPO" STUB_NWO="$NWO" \
-        STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_HEAD="${STUB_HEAD:-$SHA}" \
-        STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/himmel-100-thing}" \
+        STUB_SUMMARY="${STUB_SUMMARY-$DEFAULT_SUMMARY}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_HEAD="${STUB_HEAD:-$SHA}" \
+        STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" STUB_LINKS_DB="${STUB_LINKS_DB:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" \
         bash "$SCRIPT" --only 7 "$PR")
@@ -530,7 +515,6 @@ run7() {
 O_NOW=$(python3 -I -c 'import time; print(int(time.time()))')
 o_day() { python3 -I -c 'import sys, time; print(time.strftime("%Y-%m-%d", time.gmtime(int(sys.argv[1]) + int(sys.argv[2]) * 86400)))' "${2:-$O_NOW}" "$1"; }
 
-# seed_descendant <reviewed head> [branch]: the avail row clear-review-marker writes for a tip it cleared as a trivial descendant of a reviewed head
 seed_descendant() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "${2:-${SEED_BRANCH:-b}}" "$SHA" "$1" >> "$LEDGER"
 }
@@ -538,7 +522,7 @@ seed_descendant() {
 BO_COV='## Ticket coverage\n- ask one: done\n\n'
 BO_GOOD="${BO_COV}bug-origin: #12 test-gap — two scripts each correct alone\n"
 jira_db_bug_rows() {
-printf 'HIMMEL-900\tTo Do\t\t\tBug\nHIMMEL-901\tTo Do\t\t\tTask\nHIMMEL-902\tTo Do\t\tREADY-CHECK FAIL COVERAGE-LINT FAIL\tBug\n' >> "$JIRA_DB"
+printf ''"$KP"'-900\tTo Do\t\t\tBug\n'"$KP"'-901\tTo Do\t\t\tTask\n'"$KP"'-902\tTo Do\t\tREADY-CHECK FAIL COVERAGE-LINT FAIL\tBug\n' >> "$JIRA_DB"
 }
 
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"

@@ -54,31 +54,21 @@ WORKER_TITLE = re.compile(r"^[A-Z][A-Z0-9]*-\d+-[NP]\d+[a-z]*-")
 TOKEN = re.compile(r"\b[A-Z][A-Z0-9]{0,8}-N\d+[a-z]?-[0-9a-f]{6,10}\b")
 DENIED = re.compile(r"PreToolUse:\S+ hook error|Permission for this action was denied|"
                     r"doesn't want to proceed|permission to use \S+ has been denied", re.I)
-# the worker asking for its own token or ruling; asking the chief to re-send a GO
-# that did not quote the token is the chief's miss, not the worker's
 ASK = re.compile(r"\b(remind me (of|what)|what (is|was) my (token|nonce|ruling)|"
                  r"(lost|forgot|cannot find|can't find) (the|my) (token|nonce|ruling)|"
                  r"repeat (the|your) ruling)\b", re.I)
 READ_CMD = {"cat", "head", "sed", "nl", "less", "bat"}
-# a background task's output or a log grows on its own: reading it again is polling
 GROWING = re.compile(r"\.(output|log)$|/tasks/|/quiet-run-")
-# a Bash call that writes a file: a redirect to a path (not an fd dup or
-# /dev/null), sed -i, tee, mv/cp, or an interpreter fed a heredoc
 BASH_WRITE = re.compile(r"(?<![0-9&])>>?\s*(?!&|/dev/null)[^\s|;&]|\bsed\s+(-[a-zA-Z]*\s+)*-i|\btee\b|"
                         r"(?:^|[;&|]\s*)(?:mv|cp)\s|\b(?:python3?|perl|node)\b[^|;&]*<<")
 GIT_RESET = re.compile(r"\bgit\s+(pull|merge|rebase|checkout|reset|switch|am|cherry-pick|restore)\b")
-# invoked at a command position, never a name inside a grep or pgrep pattern
 MUTATE = re.compile(
     r"(?:^|[;&|(]\s*)(?:git(?:\s+-C\s+\S+)?\s+(?:commit|push|tag)\b|"
     r"gh\s+(?:pr\s+(?:create|comment|edit|merge|ready|close)|issue\s+(?:create|comment))\b|"
     r"(?:bash\s+)?\S*(?:append-results\.sh|queue-lock\.sh\s+(?:acquire|release)|write-verdicts\.sh\s+\w|"
     r"ledger-append\.sh|merge-on-green\.sh|(?:worker|leg)-pr-open\.sh|clear-review-marker\.sh|clear-cr-marker\.sh)|"
     r"node\s+\S*jira/dist/index\.js\s+(?:create|comment|transition|update|edit|link))", re.M)
-# a call that ran past its timeout went to the background: not known to be done
 BACKGROUNDED = re.compile(r"^Command (?:did not complete|running in background)|moved to the background")
-# a call that carries its own payload repeats work whenever it repeats; any other
-# state-changing call (push, clear-cr-marker, write-verdicts --from-file) acts on
-# current state, so it is a redo only when no file write or commit came between
 PAYLOAD = re.compile(r"\bgit\s+commit\b.*\s-m\s|append-results\.sh\s+\S+\s+\S|\s--body\s|\s--comment\s")
 DROP_KEYS = ("description", "timeout", "run_in_background", "dangerouslyDisableSandbox")
 
@@ -162,8 +152,6 @@ def load(path):
             continue
         typ = row.get("type")
         if typ != "assistant":
-            # a chief message can arrive as a hook attachment or a queued
-            # command, not only as a user row: every token shown counts as seen
             pending_seen.append(" ".join(TOKEN.findall(line)))
         if typ == "system" and row.get("subtype") == "compact_boundary":
             meta = row.get("compactMetadata") or {}
@@ -203,7 +191,6 @@ def load(path):
             pending_seen = []
             by_id[mid] = t
             turns.append(t)
-        # one row per content block: the last row's usage is the message's
         u = msg.get("usage")
         if isinstance(u, dict):
             t.update({"in": u.get("input_tokens") or 0, "cr": u.get("cache_read_input_tokens") or 0,
@@ -217,8 +204,6 @@ def load(path):
             elif b.get("type") == "tool_use":
                 c = {"name": b.get("name"), "id": b.get("id"), "input": b.get("input") or {}, "error": False, "denied": False}
                 t["calls"].append(c)
-                # what the worker says: messages and Results bullets, never file
-                # content (a test fixture carries made-up tokens)
                 cmd = c["input"].get("command") or "" if isinstance(c["input"], dict) else ""
                 if c["name"] == "SendMessage" or "append-results.sh" in cmd:
                     t["wrote"].append(json.dumps(c["input"], ensure_ascii=False))
@@ -233,9 +218,9 @@ def load(path):
 
 def score(turns, lo, hi, evidence):
     """Defects in turns[lo:hi], judged against turns[:lo]."""
-    reads = {}            # path -> {span: "pre" | "win"} while that read is current
+    reads = {}
     denied, done, judge_prompts, seen_tokens = set(), {}, [], set()
-    since_write = 0       # file writes so far (for payload-free redo)
+    since_write = 0
     hits = {k: 0 for k in CLASSES}
     ev = []
 
@@ -251,7 +236,6 @@ def score(turns, lo, hi, evidence):
         if live:
             for w in t["wrote"]:
                 for tok in set(TOKEN.findall(w)) - seen_tokens:
-                    # a cut-off quote (a summary ending in an ellipsis) is not a misquote
                     if not any(s.startswith(tok) for s in seen_tokens):
                         hit("nonce", i, "unseen token " + tok)
                     seen_tokens.add(tok)
@@ -262,11 +246,8 @@ def score(turns, lo, hi, evidence):
             name, inp = c["name"], c["input"] if isinstance(c["input"], dict) else {}
             key = call_key(name, inp)
             cmd = inp.get("command") or "" if name == "Bash" else ""
-            # reads
             rpaths = read_spans(name, inp, t["cwd"])
-            # done = a result came back and it was not an error
             ok = c.get("result") is not None and not c["error"]
-            # writes invalidate reads, before this call's own reads count
             if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 p = inp.get("file_path") or inp.get("notebook_path")
                 if p:
@@ -284,19 +265,15 @@ def score(turns, lo, hi, evidence):
                 if GROWING.search(p):
                     continue
                 got = reads.setdefault(p, {})
-                # once per path, and only the same span (or the whole file)
-                # read before the window
                 if live and "pre" in (got.get(span), got.get("all")):
                     hit("reread", i, p)
                     for s in got:
                         got[s] = "win"
                 got[span] = "win" if live else "pre"
-            # denied repeats
             if c["denied"]:
                 if live and key in denied:
                     hit("denied_repeat", i, key.replace("\x00", " "))
                 denied.add(key)
-            # redo of a state-changing call
             mut = (name == "Bash" and MUTATE.search(cmd)) or name in ("SendMessage", "Write")
             if mut:
                 prev = done.get(key)
@@ -307,15 +284,11 @@ def score(turns, lo, hi, evidence):
                     done[key] = since_write
             if name == "Bash" and (BASH_WRITE.search(cmd) or (MUTATE.search(cmd) and re.search(r"\bgit\s+commit\b", cmd))):
                 since_write += 1
-            # asks for a token or ruling again
             if name == "SendMessage" and live and ASK.search(str(inp.get("message") or "")):
                 hit("nonce", i, "ask: " + str(inp.get("message"))[:160])
-            # judge re-dispatch
             if name == "Agent":
                 desc = "%s %s" % (inp.get("subagent_type") or "", inp.get("description") or "")
                 if "judge" in desc.lower():
-                    # eval batches share one prompt template: only the same
-                    # description with a near-identical prompt is a re-ask
                     w, d = words(str(inp.get("prompt") or "")), desc.strip().lower()
                     if live and any(pd == d and jaccard(w, p) >= 0.8 for pd, p in judge_prompts):
                         hit("verdict", i, "judge re-asked: " + (inp.get("description") or ""))
@@ -359,7 +332,6 @@ def simulate(turns, bounds, ceiling, resume_tokens, post_median, priced=None):
     growth = [max(0, turns[i]["ctx"] - turns[i - 1]["ctx"]) for i in range(1, len(turns)) if i not in first]
     g_med = statistics.median(growth) if growth else 0
     s0 = turns[0]["ctx"] + resume_tokens
-    # a simulated compaction writes a summary the size of this transcript's own
     summaries = [b["summary_chars"] / 4.0 for b in bounds if b["summary_chars"]]
     summary_tokens = statistics.median(summaries) if summaries else 2500
     res = {}
@@ -385,7 +357,6 @@ def simulate(turns, bounds, ceiling, resume_tokens, post_median, priced=None):
             peak = max(peak, x)
             if not charge:
                 continue
-            # the restart already paid to create its context: never twice
             miss = t["cc"] > 0.5 * t["ctx"] and i not in first and not restarted
             cc = x if miss else min(g_med if i in first or restarted else t["cc"], x)
             cost += t["in"] * ab.W_IN + t["out"] * ab.W_OUT + cc * ab.W_CC + max(0, x - cc - t["in"]) * ab.W_CR
@@ -607,7 +578,6 @@ def main():
         model = model_of(turns)
         workers.setdefault(title, {"profile": prof, "model": model, "transcripts": 0})
         workers[title]["transcripts"] += 1
-        # a resumed transcript repeats its parent's turns: price each turn once
         fresh = [t for t in turns if t["id"] not in seen_turn]
         seen_turn.update(t["id"] for t in turns)
         if a.simulate and fresh:
@@ -621,8 +591,6 @@ def main():
         for k, b in enumerate(bounds):
             lo = b["turn"]
             hi = min(lo + N, starts[k + 1] if k + 1 < len(starts) else len(turns))
-            # a resumed transcript repeats a boundary its parent holds and may
-            # run further past it: score the copy with the longest post window
             prev = comps.get(b["uuid"])
             if hi <= lo or (prev is not None and prev["post_turns"] >= hi - lo):
                 continue
@@ -684,7 +652,6 @@ def summarize(comps, workers, N):
                "with_any_defect": sum(1 for c in cs if any(c["defects"].values())),
                "paired_post": {k: sum(c["defects"][k] for c in paired) for k in CLASSES},
                "paired_control": {k: sum(c["control"][k] for c in paired) for k in CLASSES}}
-        # a post window can be clipped short of N: compare rates, not counts
         pt = sum(c["post_turns"] for c in paired)
         ct = sum(c["control_turns"] for c in paired)
         row["paired_post_turns"], row["paired_control_turns"] = pt, ct

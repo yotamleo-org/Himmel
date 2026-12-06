@@ -24,9 +24,6 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-base.XXXXXX") || {
 }
 trap 'rm -rf "$TMP"' EXIT
 
-# ---------------------------------------------------------------------------
-# Hermetic shields — copied verbatim from test-arm-resume-tier.sh.
-# ---------------------------------------------------------------------------
 export SKILL_TELEMETRY_DIR="$TMP/telemetry-default"
 unset SKILL_TELEMETRY_DISABLE 2>/dev/null || true
 unset ARM_NAME_TEMPLATE 2>/dev/null || true
@@ -36,15 +33,11 @@ export WORKER_BRIDGE_ROOT="$TMP/worker-bridge-shield"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 export ARM_TEMP_CWD_OK=1
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
-# ---------------------------------------------------------------------------
-# Helpers — same idiom as test-arm-resume-tier.sh
-# ---------------------------------------------------------------------------
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
     if [ "$actual" = "$expected" ]; then
@@ -71,9 +64,6 @@ assert_not_contains() {
 
 FAILED=0
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
@@ -96,8 +86,6 @@ future_time() {
     printf '%s' "$_value"
 }
 
-# make_handover [fence-line] — a minimal valid handover; fence-line, if
-# given, is written verbatim as a 'fence: ...' frontmatter key.
 make_handover() {
     local fence="${1:-}"
     local path="$HANDOVER_DIR/handover-$RANDOM.md"
@@ -112,9 +100,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# ---------------------------------------------------------------------------
-# Scheduler stub — identical to test-arm-resume-tier.sh's SCHED_STUB_T17.
-# ---------------------------------------------------------------------------
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 cat > "$SCHED_STUB/schtasks" <<EOF
@@ -158,23 +143,12 @@ cat > "$SCHED_STUB/powershell" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
-# macOS routes to _crontab_schedule and Windows to the .bat
-# branch; both REFUSE (rc=2) when `claude` does not resolve on PATH at arm
-# time, and the nightly macOS/Windows runners have no claude installed. A stub
-# keeps every dry-run arm below independent of the host's claude.
 cat > "$SCHED_STUB/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
 chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/claude" "$SCHED_STUB/powershell"
 
-# ---------------------------------------------------------------------------
-# gh stub — base-status.sh (the REAL production script, called by
-# arm-resume.sh's SCRIPT_DIR-relative path) honors GH_CMD, so this drives it
-# without copying arm-resume.sh or base-status.sh anywhere.
-# ---------------------------------------------------------------------------
-# gh_stub <default-branch> <merged-prs-json> <comments-json-by-pr...>
-# comments args are "NUM:json" pairs, e.g. "77:{\"comments\":[...]}"
 make_gh_stub() {
     local path="$1" default_branch="$2" prs_json="$3"; shift 3
     {
@@ -199,11 +173,6 @@ run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
 
-# ---------------------------------------------------------------------------
-# (a) no fence: key at all -> base-status.sh never invoked (a gh call would
-#     hit the "unhandled" stub and exit 99, which would surface as a WARN,
-#     not a silent pass — so a clean rc=0 here IS the proof it was skipped).
-# ---------------------------------------------------------------------------
 GH_NOFENCE="$GH_STUB_DIR/gh-nofence"
 cat > "$GH_NOFENCE" <<'EOF'
 #!/usr/bin/env bash
@@ -217,10 +186,6 @@ rc=$?
 assert_rc "a: no fence: key -> arm proceeds, base-status never called" 0 "$rc"
 assert_not_contains "a: no WARN about base-status" "base-status.sh" "$out"
 
-# ---------------------------------------------------------------------------
-# (b) fence declared, merged PR touching it, NO after-report comment yet
-#     -> PENDING -> refused, rc=21.
-# ---------------------------------------------------------------------------
 GH_PENDING="$GH_STUB_DIR/gh-pending"
 make_gh_stub "$GH_PENDING" main \
     '[{"number":501,"headRefOid":"sha501","files":[{"path":"scripts/hooks/foo.sh"}]}]' \
@@ -235,9 +200,6 @@ assert_contains "b: refusal names the escape hatch" "--provisional-base-ok" "$ou
 assert_contains "b: refusal states the rule" "a worker is not armed on a fence whose merged PRs have a pending or red after-report" "$out"
 assert_not_contains "b: refusal cites no ruling number" "ruling" "$out"
 
-# ---------------------------------------------------------------------------
-# (c) same fixture, --provisional-base-ok -> WARNS, arms anyway (rc=0).
-# ---------------------------------------------------------------------------
 HO_C=$(make_handover "scripts/hooks")
 out=$(GH_CMD="$GH_PENDING" run_arm --time "$(future_time)" --handover "$HO_C" --dry-run --provisional-base-ok 2>&1)
 rc=$?
@@ -247,10 +209,6 @@ assert_contains "c: warning tells the worker to hold fence conclusions" "hold fe
 assert_not_contains "c: warning cites no ruling number" "ruling" "$out"
 assert_contains "c: warning shows the PENDING line" "PENDING PR 501" "$out"
 
-# ---------------------------------------------------------------------------
-# (d) a RED after-report (FAIL > 0) -> refused, rc=21, without
-#     --provisional-base-ok.
-# ---------------------------------------------------------------------------
 GH_RED="$GH_STUB_DIR/gh-red"
 make_gh_stub "$GH_RED" main \
     '[{"number":502,"headRefOid":"sha502","files":[{"path":"scripts/hooks/bar.sh"}]}]' \
@@ -261,9 +219,6 @@ rc=$?
 assert_rc "d: red after-report -> refused" 21 "$rc"
 assert_contains "d: refusal shows the RED line" "RED PR 502" "$out"
 
-# ---------------------------------------------------------------------------
-# (e) a CLEAN after-report (no pending/red PRs) -> arm proceeds silently.
-# ---------------------------------------------------------------------------
 GH_CLEAN="$GH_STUB_DIR/gh-clean"
 make_gh_stub "$GH_CLEAN" main \
     '[{"number":503,"headRefOid":"sha503","files":[{"path":"scripts/hooks/baz.sh"}]}]' \
@@ -275,12 +230,6 @@ assert_rc "e: clean fence -> arm proceeds" 0 "$rc"
 assert_not_contains "e: no refusal text" "refusing to arm" "$out"
 assert_not_contains "e: no provisional warning" "PROVISIONAL base" "$out"
 
-# ---------------------------------------------------------------------------
-# (f) when base-status.sh ITSELF cannot
-#     certify the fence (a gh query error — not a clean/pending/red read),
-#     that refuses exactly like a certified-dirty fence, never a silent
-#     unchecked proceed. --provisional-base-ok covers this case too.
-# ---------------------------------------------------------------------------
 GH_QUERYFAIL="$GH_STUB_DIR/gh-queryfail"
 cat > "$GH_QUERYFAIL" <<'EOF'
 #!/usr/bin/env bash
@@ -302,12 +251,6 @@ rc=$?
 assert_rc "g: --provisional-base-ok also covers a query error" 0 "$rc"
 assert_contains "g: warns loudly on the query error" "WARN arm-resume: arming on a PROVISIONAL base" "$out"
 
-# ---------------------------------------------------------------------------
-# (h) base-status.sh must run FROM
-#     the resolved work repo (RESUME_CWD / resume_cwd:), not the launching
-#     session's own cwd — a cross-repo handover would otherwise certify the
-#     WRONG repo's fence. The gh stub itself asserts its cwd.
-# ---------------------------------------------------------------------------
 GH_CWDCHECK="$GH_STUB_DIR/gh-cwdcheck"
 WORK_REPO_NORM=$(cd "$WORK_REPO" && pwd -P)
 cat > "$GH_CWDCHECK" <<EOF

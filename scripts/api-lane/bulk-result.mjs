@@ -19,7 +19,6 @@ function parse(rawFile, pathsFile, sitesOut) {
   const cost = r && typeof r.total_cost_usd === 'number' && Number.isFinite(r.total_cost_usd) && r.total_cost_usd >= 0
     ? r.total_cost_usd.toFixed(6) : null;
   if (!r || r.type !== 'result') return out('ERROR', 'the result is not a terminal result object', { cost_usd: cost });
-  // a refused tool means the child answered on less than it asked to read, whatever else the result says
   const denials = Array.isArray(r.permission_denials) ? r.permission_denials : [];
   if (denials.length > 0) {
     const names = [...new Set(denials.map((d) => String(d?.tool_name ?? 'unknown')))].join(',');
@@ -36,7 +35,6 @@ function parse(rawFile, pathsFile, sitesOut) {
   const asked = new Set(readFileSync(pathsFile, 'utf8').split('\n').filter(Boolean));
   const sites = [];
   for (const s of body.sites) {
-    // a site outside the asked paths is a child that read what it was not given: fail closed, keep nothing
     if (!s || typeof s.file !== 'string' || !asked.has(s.file)) return out('INVALID', 'a site names a file that was not asked about', { cost_usd: cost });
     if (!Number.isInteger(s.line) || s.line < 1) return out('INVALID', 'a site has no positive integer line', { cost_usd: cost });
     sites.push({ file: s.file, line: s.line, why: cut(typeof s.why === 'string' ? s.why : '', WHY_MAX) });

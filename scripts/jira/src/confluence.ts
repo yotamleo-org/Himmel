@@ -17,15 +17,10 @@ registerSearch(program);
 registerComment(program);
 registerAttachments(program);
 
-// Machine-readable command introspection (mirrors index.ts). Emits one verb
-// path per line so block-backend-tier.sh can map Confluence MCP methods to CLI
-// verbs. Top-level verbs emit bare (search, spaces, …); page verbs emit
-// space-joined (page get, …). The routing hook's _CONFLUENCE_VERB_METHOD_MAP
-// must use these exact strings.
 if (process.argv.includes('--list-commands')) {
   const walk = (cmd: Command, prefix: string): void => {
     for (const c of cmd.commands) {
-      if (c.name() === 'help') continue; // commander auto-adds help, don't emit it
+      if (c.name() === 'help') continue;
       const name = `${prefix}${c.name()}`;
       if (c.commands.length) walk(c, `${name} `);
       else console.log(name);

@@ -31,14 +31,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Each case builds its own minimal sandbox inline (only the suites that case
-# needs), so the fixtures stay local to the assertion that reads them.
-# --------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------
-# Case 17 -- resume rotation, the cursor file's own path. 17a-17j are in the -rotation and -rotation-guards siblings.
-# --------------------------------------------------------------------------
 echo "== Case 17 (cursor path): symlink refusal and key encoding (17k-17m) =="
 sb17=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-rotate.XXXXXX") || {
   echo "FAIL: Case 17 sandbox: mktemp -d failed"
@@ -47,20 +39,6 @@ sb17=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-rotate.XXXXXX") || {
 order17="$sb17/order.log"
 mk_rotate_sandbox "$sb17" "$order17"
 
-# 17k — a symlinked cursor path must be refused outright, not followed for
-# either read or write. A plain
-# redirect FOLLOWS symlinks, and the default cursor path is entirely
-# predictable ($HOME/.himmel/himmel-shell-suite-<slug>.cursor), so a symlink
-# planted (or created by accident) there would make a budget-truncated run
-# overwrite whatever it targets with a suite name -- real data loss from a
-# code path that has no business writing anywhere but its own cursor. Point
-# SUITE_ROTATE_STATE at a symlink targeting a decoy file with known contents;
-# the assertion that actually distinguishes pre- from post-FIX-9 is that the
-# decoy's CONTENTS are unchanged, not merely that the decoy still exists
-# (existence survives even a corrupting write, since a write only overwrites,
-# never removes). Uses the SAME "attempt it, skip if the host can't" guard as
-# test-suite-concurrency.sh's own symlinked-lock-path case, for the same
-# reason: symlink creation needs a privilege this box may not have.
 echo "== Case 17k: symlinked cursor path is refused, not followed (FIX 9) =="
 decoy17k="$sb17/decoy.txt"
 link17k="$sb17/symlink.cursor"
@@ -92,23 +70,6 @@ fi
 
 rm -rf "$sb17"
 
-# --------------------------------------------------------------------------
-# Case 17l/17m -- rotation-cursor key no longer collides across scan roots.
-# The cursor key used to be the
-# SAME lossy slug the lock uses: "/" folds to "__" before the rest collapses
-# to "-", so a scan root "a/b" and a literal scan root "a__b" slug to the
-# IDENTICAL key. That collision is benign for the lock (it only
-# over-serialises two runs) but destructive for the cursor (a completed run
-# over one root would clear or overwrite the other root's resume point).
-#
-# rootA17lm and rootB17lm are built to collide under the OLD encoding:
-# ".../roots/a/b" folds its one real "/" between "a" and "b" to "__", giving
-# "...roots__a__b"; ".../roots/a__b" already contains that literal "__" and
-# folds to the SAME "...roots__a__b". Both cases below use the runner's own
-# default cursor-path derivation (SUITE_ROTATE_STATE is left unset, HOME
-# points at a sandbox) so the assertions exercise the real key derivation,
-# not a hand-computed path.
-# --------------------------------------------------------------------------
 echo "== Case 17l/17m: rotation-cursor key no longer collides across scan roots =="
 sb17lm=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-rotate-key.XXXXXX") || {
   echo "FAIL: Case 17l/17m sandbox: mktemp -d failed"
@@ -120,10 +81,6 @@ rootA17lm="$sb17lm/roots/a/b"
 rootB17lm="$sb17lm/roots/a__b"
 mkdir -p "$rootA17lm" "$rootB17lm"
 for r in "$rootA17lm" "$rootB17lm"; do
-  # Same asymmetric-sleep shape as the main Case 17 fixture above, and for
-  # the same reason: a RST_ROTATE_SLEEP suite against a RST_ROTATE_BUDGET
-  # budget guarantees the budget is spent before the check ahead of the
-  # second suite, so which suite runs is deterministic rather than a race.
   cat > "$r/test-x.sh" <<SHEOF
 #!/usr/bin/env bash
 sleep $RST_ROTATE_SLEEP
@@ -137,13 +94,8 @@ SHEOF
   chmod +x "$r/test-y.sh"
 done
 
-# 17l — distinct roots produce distinct cursor files.
 echo "== Case 17l: distinct (colliding-slug) roots get distinct cursor files =="
 
-# Seed root B's cursor first via a truncating run over root B alone, so
-# afterwards exactly one *.cursor file exists under $home17lm/.himmel --
-# the runner derives and writes this path itself; SUITE_ROTATE_STATE is
-# never set here.
 out17l_b=$(env -u SUITE_ROTATE_STATE HOME="$home17lm" SUITE_RUN_BUDGET="$RST_ROTATE_BUDGET" bash "$RUNNER" "$rootB17lm" 2>&1)
 rc17l_b=$?
 if [ "$rc17l_b" -eq 1 ]; then
@@ -166,9 +118,6 @@ else
 fi
 cursorB_before17m=$(cat "$cursorB17lm" 2>/dev/null)
 
-# Same truncating shape over root A. Under the OLD lossy encoding this
-# write would land on the SAME file as root B's (the collision this case
-# exists to disprove); under the fix it must land on a distinct file.
 out17l_a=$(env -u SUITE_ROTATE_STATE HOME="$home17lm" SUITE_RUN_BUDGET="$RST_ROTATE_BUDGET" bash "$RUNNER" "$rootA17lm" 2>&1)
 rc17l_a=$?
 if [ "$rc17l_a" -eq 1 ]; then
@@ -192,7 +141,6 @@ fi
 echo "  root A cursor file: $cursorA17lm"
 echo "  root B cursor file: $cursorB17lm"
 
-# 17m — completing root A leaves root B's cursor byte-identical.
 echo "== Case 17m: completing root A leaves root B's cursor untouched =="
 out17m=$(env -u SUITE_ROTATE_STATE HOME="$home17lm" SUITE_RUN_BUDGET=600 bash "$RUNNER" "$rootA17lm" 2>&1)
 rc17m=$?

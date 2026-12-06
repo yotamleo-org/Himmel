@@ -58,8 +58,6 @@ if [ -z "$diff_file" ]; then
 fi
 [ -r "$diff_file" ] || { echo "residue-scan: diff unreadable, skipped."; exit 0; }
 
-# Two passes over the same diff: pass 1 gathers removed-line text, pass 2
-# classifies added lines. POSIX awk only (mawk/gawk/BSD).
 awk '
 function is_test(p) {
     return (p ~ /(^|\/)test-[^\/]*$/ || p ~ /\.(test|spec)\.[a-z]+$/ || p ~ /(^|\/)(tests|__tests__)\//)
@@ -71,7 +69,6 @@ function skip_path(p) {
 function has_marker(s) {
     return (s ~ /(gone|removed|no longer|dropped|retired|legacy|stale|not name|renamed)/)
 }
-# A quoted needle (>= 4 chars) of this line that a removed line also contains.
 function needle_removed(line,    rest, q, n) {
     rest = line
     while (match(rest, /"[^"]+"/)) {

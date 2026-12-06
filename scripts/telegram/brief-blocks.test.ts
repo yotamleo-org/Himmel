@@ -40,8 +40,6 @@ test("composeBashShapeWarning names the deny-fast behavior, not a hang", () => {
   expect(w).toContain("/sess/glm-a-1/outbox.jsonl");
 });
 
-// --- composeWaiterBlock (the worker-14 waiter protocol) ------
-
 test("composeWaiterBlock names the live-clock liveness check, over a repeated log line", () => {
   const w = composeWaiterBlock();
   expect(w).toMatch(/mtime/i);
@@ -66,8 +64,6 @@ test("composeWaiterBlock states the >60-minute foreground rule", () => {
   expect(w).toMatch(/60 minutes/);
   expect(w).toMatch(/foreground/i);
 });
-
-// --- composeWriteSetBlock (single-writer declaration) ----
 
 test("composeWriteSetBlock lists every declared path", () => {
   const block = composeWriteSetBlock(["scripts/telegram/brief-blocks.ts", "scripts/telegram/compose-brief.ts"]);

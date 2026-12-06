@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 sha=0123456789abcdef0123456789abcdef01234567
 
-expect() { # <label> <want-rc> <file>
+expect() {
   bash "$GUARD" "$3" >"$tmp/out" 2>&1; rc=$?
   if [ "$rc" -eq "$2" ]; then pass "$1 -> exit $2"; else fail "$1 -> expected $2 got $rc"; fi
 }

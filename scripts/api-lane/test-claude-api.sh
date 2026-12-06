@@ -5,7 +5,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - macOS lacks flock and /proc, which bulk-call.sh needs; tracked by HIMMEL-7252 (the shift-spend readers need neither and still run)"
+  echo "SKIP - macOS lacks flock and /proc, which bulk-call.sh needs (the shift-spend readers need neither and still run)"
   exec node --test "$REPO/scripts/api-lane/shift-spend.test.mjs"
 fi
 PARTS=3
