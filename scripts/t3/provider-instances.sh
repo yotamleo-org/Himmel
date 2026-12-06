@@ -57,6 +57,7 @@ RESOLVER="${T3_PI_RESOLVER:-$HERE/../lanes/profile-settings.sh}"
 EMPTY_OK=",${T3_PI_EMPTY_OK:-operator},"
 MODE=dry-run
 FILE=""
+ONLY=""
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
@@ -64,7 +65,11 @@ while [ $# -gt 0 ]; do
         --dry-run) MODE=dry-run; shift ;;
         --apply) MODE=apply; shift ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply] --settings-file <path> (got '$1')" ;;
+        --only)
+            [ $# -ge 2 ] || die 2 "--only needs an instance id"
+            case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
+            ONLY="$ONLY $2"; shift 2 ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply] [--only <id>]... --settings-file <path> (got '$1')" ;;
     esac
 done
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
@@ -76,8 +81,8 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$FILE" >/dev/null 2>&1 \
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
-DENIED_ROLE="^($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$"
-DENIED_ID="^(codex|antigravity|agy)_($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$"
+DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+DENIED_ID="^(codex|antigravity|agy)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 
 if [ -n "${T3_PI_PROFILES:-}" ]; then
     PROFILES="$(printf '%s' "$T3_PI_PROFILES" | tr ',' '\n')"
@@ -112,8 +117,10 @@ for p in $AGY_LIST; do
     agy_out="$(T3CODE_HOME="$AGY_X" bash "$AGY_SCRIPT" --check --profile "$p" 2>"$WORK/agy.err")"; agy_rc=$?
     agy_first="${agy_out%%$'\n'*}"
     if [ "$agy_rc" = 0 ] && [ "$agy_out" = "OK antigravity_$p" ]; then
-        AGY_ADD="$(printf '%s' "$AGY_ADD" | jq --arg i "antigravity_$p" --arg n "Antigravity ($p)" \
-            '.[$i] = {"driver":"antigravity","displayName":$n,"enabled":true}')" || die 2 "jq failed"
+        agy_env='[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]'
+        [ "$p" != chief ] || agy_env='[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]'
+        AGY_ADD="$(printf '%s' "$AGY_ADD" | jq --arg i "antigravity_$p" --arg n "Antigravity ($p)" --argjson env "$agy_env" \
+            '.[$i] = {"driver":"antigravity","displayName":$n,"enabled":true,"environment":$env}')" || die 2 "jq failed"
     elif [ "$agy_rc" = 1 ] && case "$agy_first" in "NOT OK antigravity_$p"|"NOT OK antigravity_$p;"*) true ;; *) false ;; esac; then
         if [ "$agy_have" = true ]; then
             echo "provider-instances: antigravity_$p: home is stale, run --apply" >&2
@@ -128,17 +135,33 @@ for p in $AGY_LIST; do
         die 2 "antigravity_$p: the check ended rc=$agy_rc with neither OK nor NOT OK; nothing written"
     fi
 done
+if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
+    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map({name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
+    echo "provider-instances: antigravity_chief exists and is not edited (its environment is not the chief pair)" >&2
+fi
 
 # shellcheck disable=SC2016
-BYPASS_JQ='[ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
+BYPASS_JQ='def agy_env_bad($id):
+    if . == null then empty
+    elif type != "array" then "environment"
+    elif (all(.[]; type == "object" and ((keys - ["name", "sensitive", "value"]) | length == 0)
+          and (.name | type == "string") and (.value | type == "string")
+          and ((has("sensitive") | not) or (.sensitive | type == "boolean"))) | not) then "environment"
+    elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
+    elif (map({name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
+    else "environment" end;
+  [ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
         | select(test("_OK$|BYPASS"; "i") or (. as $n | any($flags[0].flags[]; .name == $n))
-            or (. == "ARMAUTOMERGE" and ($id != "claudeAgent_chief" or $v.driver != "claudeAgent"))) )
+            or (. == "ARMAUTOMERGE" and (($id != "claudeAgent_chief" or $v.driver != "claudeAgent") and ($id != "antigravity_chief" or $v.driver != "antigravity")))
+            or (. == "HIMMEL_CONSOLE_LEG" and $v.driver != "antigravity")) )
       , ( ($v.launchArgs, $c.launchArgs) | select(. != null) | if type != "string" then "malformed launchArgs"
           else select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|--yolo|sandbox_mode[^a-z]*danger-full-access|approval_policy[^a-z]*never"; "i")) | "launchArgs" end )
       , ( select($v.driver == "antigravity" or ($id | test("^(antigravity|agy)_"; "i")))
-          | ($v, $c) | keys[] | select(. == "launchArgs" or . == "env" or . == "environment") ) )
+          | ( ($c | keys[] | select(. == "launchArgs" or . == "env" or . == "environment"))
+            , ($v | keys[] | select(. == "launchArgs" or . == "env"))
+            , ($v | select(has("environment")) | if $v.driver == "antigravity" then ($v.environment | agy_env_bad($id)) else "environment" end) ) ) )
   | "\($id): \(.)" ] | .[]'
 BAD_INPUT="$(jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
 case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
@@ -212,6 +235,11 @@ NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
+NEW="$(printf '%s' "$NEW" | jq '
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and .value.driver == "antigravity" and .key != "antigravity_chief" and ((.value.environment // []) | length == 0)) | .key) as $id (.;
+    .providerInstances[$id].environment = [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}])')" \
+    || die 2 "antigravity environment merge failed"
 
 RELAY='[]'
 CFG="$HOME/.himmel/config.json"
@@ -258,6 +286,17 @@ NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
       | if ($env | type) != "array" then $env
         else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \
     || die 2 "backstop merge failed"
+
+if [ -n "$ONLY" ]; then
+    ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
+    for oid in $ONLY; do
+        printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
+            || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
+    done
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" '
+      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id] else . end)' "$FILE")" \
+        || die 2 "--only merge failed"
+fi
 
 BAD="$(printf '%s' "$NEW" | jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then

@@ -401,7 +401,7 @@ agy_run() { env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash 
 fresh_as
 out="$(agy_run STUB_RC=0)"; rc=$?
 expect_eq "R1 an ok home is registered: rc 0" "$rc" 0
-expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true}'
+expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]}'
 expect_eq "R1 the check ran under the settings file's T3 home, not the ambient one" "$(cat "$T/stub.home" 2>/dev/null)" "$T/t3"
 expect_eq "R1 the Claude entries are still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$AS")" true
 
@@ -449,9 +449,9 @@ expect_ok "F27 an OK line naming another id: settings byte-identical" cmp -s "$A
 
 AG='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":false,"config":{"x":1}},"antigravity_design":{"driver":"antigravity","displayName":"mine","enabled":false,"config":{"y":2}}}}'
 for want in 0 1; do
-    fresh_as "$AG"; jq -S '.providerInstances | {antigravity, antigravity_design}' "$AS" > "$T/ag.before"
+    fresh_as "$AG"; jq -S '.providerInstances | {antigravity, antigravity_design} | with_entries(.value |= del(.environment))' "$AS" > "$T/ag.before"
     out="$(agy_run STUB_RC=$want)"
-    jq -S '.providerInstances | {antigravity, antigravity_design}' "$AS" > "$T/ag.after"
+    jq -S '.providerInstances | {antigravity, antigravity_design} | with_entries(.value |= del(.environment))' "$AS" > "$T/ag.after"
     expect_ok "R3 existing antigravity entries byte-identical (check rc $want)" cmp -s "$T/ag.before" "$T/ag.after"
 done
 expect_ok "R3 an existing entry on a not-ready home: the stale line" grep -q 'antigravity_design: home is stale, run --apply' <<<"$out"
@@ -544,7 +544,7 @@ for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay relea
         expect_eq "existing denied $id is not modified or advertised as a relay: rc" "$rc" 0
         expect_fail "denied $id is not suggested" grep -qx "$id" <<<"$out"
         expect_eq "denied $id gets no relay copy" "$(jq -r --arg id "${id}_relay" '.providerInstances | has($id)' "$AS")" false
-        expect_eq "denied $id original row is retained" "$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")" "$original"
+        expect_eq "denied $id original row is retained" "$(jq -c --arg id "$id" '.providerInstances[$id] | del(.environment)' "$AS")" "$original"
     done
     fresh_as
     agy_run STUB_PROFILE="$role" >/dev/null; rc=$?
