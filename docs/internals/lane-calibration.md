@@ -919,8 +919,8 @@ inheritance remains **UNMEASURED**: no real session was launched for this audit.
 A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
 resolves them **once**, and only for the **native lane on a Sonnet 5.5 model** (the `claude-sonnet-5-5` family):
-`worker-impl` and `worker-eval` get 850000 with the compaction guard and share 73, a deny
-at 630000 tokens (operator decisions 843 and 844), `worker-docs` stays 200000. Every
+`worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
+at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
 other lane, an older Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
 no guard, and Opus takes its own fields below. The wrapper hands the value to `headed-arm.sh` in `HEADED_ARM_SONNET_AUTOCOMPACT`
 (same PID pairing as the A/B marker); the renderer never re-derives it from a model string
@@ -935,13 +935,30 @@ successor path does not apply these fields: `arm-resume.sh --tier worker` pins
 Three Opus-only fields take the same path for the **native lane on an Opus 5.5 model**
 (matched by id prefix, like the Sonnet fields; operator decision 751): `opusAutocompact`
 (200000 to 850000), `opusContextGuard` and `opusContextShare`. Every `worker-*` profile
-sets 850000 and share 87, a deny at 740000 tokens (`worker-context-guard.md`), with the
+sets 400000 and share 70, a deny at 280000 tokens (`worker-context-guard.md`), with the
 compaction guard (operator decisions 843 and 844). The wrapper hands the value over in
 `HEADED_ARM_OPUS_AUTOCOMPACT`. Another lane, an older Opus, the bare `opus` alias, Fable,
 and the `lane-*`, `design-*`, chief and judge profiles keep today's values.
 `WORKER_SESSION_CONTEXT=1m` drops the ceiling and guard together, so launch Opus workers
 without it. A requested A/B arm skips the Opus fields and runs at its own ceiling. An
 `arm-resume.sh --tier worker` Opus successor still runs at 200000.
+
+**Tuning these numbers locally.** To try a ceiling without a PR, put the fields in
+`${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json` (never committed; absent means the committed values):
+
+```json
+{ "profiles": { "worker-impl": { "sonnetAutocompact": 300000, "opusContextShare": 60 } },
+  "t3RoleLimits": { "claude_worker": 300000 } }
+```
+
+Per profile it takes only `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
+`sonnetContextShare`, `opusContextShare`, `sonnetContextGuard` and `opusContextGuard`; at the top level only
+`t3RoleLimits`. The merged registry meets the same bounds as `plugin-profiles.json`. A symlink, bad JSON, an
+out-of-range value or any other key (`enable`, `denyTools`, hooks) makes `plugin-profiles.mjs` exit 2 and the
+launch refuse, so a typo never silently falls back. `node scripts/lanes/plugin-profiles.mjs --t3-role-limits`
+prints the effective per-role limits; a reader of the T3 limits goes through it, because reading the JSON file
+directly skips the local file. `.context-defaults-off` still wins: it resolves the
+pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
 
 | Measured from JSONL, 2026-11-07 (price: estimate, cache read at 0.1 of input) | Opus at 200000 | Sonnet at 450000 |
 |---|---|---|
@@ -1087,7 +1104,7 @@ measured** — do not assume a `standard` worker makes its children compact earl
 | lane | default mode | override |
 |---|---|---|
 | chief arm (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker arm | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 850000; Opus 5.5 `worker-*` on the native lane: `standard` / 850000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| headed worker / worker arm | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
 | subagent of either | inherits the parent | none — set it on the parent's arm |
 
 Given that, the chief-side mitigation is a lean parent (the
