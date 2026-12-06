@@ -2757,6 +2757,40 @@ test('operator opt-in allows judge, critic and eval to use sub only after both A
   }
 });
 
+test('with the station grant a judge, critic or eval chain walks the API accounts first and never reaches sub while one answers', () => {
+  for (const kind of ['judge', 'critic', 'eval']) {
+    const first = fixture();
+    stationGrant(first.dir);
+    native(first, 10);
+    const a = chain(first, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+    assert.equal(a.status, 0, `${kind} first: ${a.stderr}`);
+    assert.deepEqual(keysUsed(first), ['AAAA'], kind);
+    assert.equal(fbCalls(first), 0, kind);
+    assert.doesNotMatch(a.stdout, /from-sub/, kind);
+    const second = fixture();
+    stationGrant(second.dir);
+    native(second, 10);
+    const b = chain(second, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(b.status, 0, `${kind} second: ${b.stderr}`);
+    assert.deepEqual(keysUsed(second), ['AAAA', 'BBBB'], kind);
+    assert.equal(fbCalls(second), 0, kind);
+  }
+});
+
+test('with the station grant a judge, critic or eval chain of sub alone runs on the subscription with no API account tried', () => {
+  for (const kind of ['judge', 'critic', 'eval']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const r = chain(f, 'sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(keysUsed(f), [], kind);
+    assert.equal(fbCalls(f), 1, kind);
+    assert.match(r.stdout, /from-sub/, kind);
+  }
+});
+
 test('operator opt-in does not let a mixed chain reach sub on a local refusal', () => {
   for (const missing of ['A', 'B']) {
     const f = fixture();

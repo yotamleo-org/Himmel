@@ -175,6 +175,34 @@ nightly CI run files or refreshes an issue when the extended tier goes red
 
 ---
 
+## Applying test cuts — `apply-test-cuts.py`
+
+A test cut is applied from a list by `scripts/ci/apply-test-cuts.py`, never by hand. The
+list is tab-separated: `suite<TAB>WHOLE-FILE`, or `suite<TAB>row label or test title[<TAB>occurrence]`.
+A line number is never a target. The run is a dry run unless `--apply` is given, and it prints
+every file it would delete, every row or test it would remove, every list entry it would
+drop, every surviving place that still names a deleted suite (the list must be empty), and the
+helpers that look unused afterwards (listed only, never deleted).
+
+- Every cut (whole file, row or test) refuses a trust-path suite, whether by pattern, by sibling
+  or by the tier table's `trust-path` mark. Whole-file cuts also refuse the paired suite of a wired
+  hook, and any file not named like a test.
+- A shell row is cut only when it is one complete line with a label that appears once, holds no
+  command or substitution, and calls a helper the suite defines that only compares and reports.
+- JS/TS tests are matched through `@babel/parser` (the pinned install in `scripts/lint/landmines`,
+  or `CUT_TOOL_PARSER_DIR`) and Python tests through `ast`, by exact title and occurrence. A call
+  through a binding the file defines itself, a title under a suite whose own title is not a plain
+  string, a cut that would join the statements around it, and a same-name Python test cut
+  without all its twins are refused.
+- A plan report is never written over a checkout file, a file edited after the plan read it is
+  never overwritten, and an apply that cannot write every target writes none.
+- `--verify-suite` runs each trimmed suite on a scratch copy before and after: green both times,
+  pass count down by exactly the rows cut, or nothing is written.
+
+Suite: `scripts/ci/test-apply-test-cuts.sh`.
+
+---
+
 ## Standing test-history table
 
 GitHub keeps CI run history for a short while. `python3 scripts/measurements/standing-table.py`
