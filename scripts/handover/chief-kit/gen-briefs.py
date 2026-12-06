@@ -567,6 +567,16 @@ def check_staging(worker, repo):
         except OSError:
             txt = ''
             unread.append('mirror file absent')
+        if worker.get('proof_rows'):
+            staging = ','.join(proof_staging.STAGING_RE.findall(proof_staging.description_of(txt)))
+            seen = set()
+            for row in worker['proof_rows']:
+                for need in proof_staging.needs_for_row(row['text'], staging):
+                    if need[0] not in seen:
+                        seen.add(need[0])
+                        found.append((key,) + need)
+            found += [(key, 'unknown', 'chief', why) for why in unread]
+            continue
         answers = []
         for pr in partial_merge_prs([key], unread):
             a = pr_units(pr, repo, [key])
@@ -587,6 +597,13 @@ def check_staging(worker, repo):
 def validate(worker, i, repo):
     if 'staged' in worker and worker.get('kind') != 'proof':
         die('worker %s: staged applies to kind proof only' % worker.get('label', '?'))
+    if 'proof_rows' in worker:
+        rows = worker['proof_rows']
+        if worker.get('kind') != 'proof':
+            die('worker %s: proof_rows applies to kind proof only' % worker.get('label', '?'))
+        if not (isinstance(rows, list) and rows and all(isinstance(r, dict) and isinstance(r.get('id'), str) and re.fullmatch(r'o[1-9][0-9]*', r['id'])
+                                                         and isinstance(r.get('text'), str) and r['text'].strip() for r in rows)):
+            die('worker %s: proof_rows must be a non-empty list of {"id": "o<n>", "text": <the row text>}' % worker.get('label', '?'))
     if 'staged' in worker and not isinstance(worker['staged'], bool):
         die('worker %s: staged must be the JSON boolean true or false, not a %s' % (worker.get('label', '?'), type(worker['staged']).__name__))
     if worker.get('kind') == 'rm':
@@ -2687,12 +2704,19 @@ template_version: 3
            abline=('\n> **Context:** ab-%s — operator-ruling: the operator sanctioned this A/B arm\n' % l['ab_arm']) if l.get('ab_arm') else '')
     if l.get('kind') == 'proof':
         vals = dict(doc=kw['doc'], keys=', '.join(keys), extra=kw['extra'], envline=kw['envline'])
-        kw['proofline'] = '\n> **Proof leg:** %s\n%s' % (vals['keys'], proof_bindings(keys))
+        woken = l.get('proof_rows')
+        kw['proofline'] = '\n> **Proof leg:** %s\n%s%s' % (vals['keys'], proof_bindings(keys), ('proof-rows: %s\n> **Woken rows, the whole scope of this leg:** %s\n' % (
+            ' '.join(r['id'] for r in woken), '; '.join('%s: %s' % (r['id'], ' '.join(str(r['text']).split())) for r in woken))) if woken else '')
         if l['label'] in _STAGING:
             kw['proofline'] += ('\n> **Staging needed before launch:** the chief set staged: true for: %s\n'
                                 '> Before step 2, check each is in place (a credential or token on the guest, a GO file at its path, a launch with the named flag). '
                                 'One that is not is a FINDING to the chief; do not work around it.\n') % '; '.join(staging_text(n) for n in _STAGING[l['label']])
-        contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], PROOF_CONTRACT) + '\n'
+        template = PROOF_CONTRACT
+        if woken:
+            template = template.replace('Run each Proof step and each DoD row as written, read-only.',
+                                        'Run only the woken rows named above as written, read-only; the ticket\'s other DoD and Proof lines are not this leg\'s scope.')
+            template = template.replace('one row per DoD and Proof line:', 'one row per woken row, named by its `o<n>` id:')
+        contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], template) + '\n'
         scope = PROOF_SCOPE.format(writes=kw['scope_line'], others=others, also=also) + '\n'
     else:
         kw['proofline'] = ''

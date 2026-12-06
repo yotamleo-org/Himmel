@@ -36,8 +36,11 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent.parent / 'lib'
-WAKE_KINDS = ('date',)
+WAKE_KINDS = ('date', 'merged', 'merges', 'run', 'load')
 ALL_KINDS = ('now', 'date', 'merged', 'merges', 'run', 'load')
+ARG_FORMS = {'date': (r'\d{4}-\d{2}-\d{2}', 'a YYYY-MM-DD date'), 'merged': (r'[A-Za-z][A-Za-z0-9]*-[0-9]+', 'a ticket key'),
+             'merges': (r'[1-9][0-9]*', 'a count of 1 or more'), 'load': (r'[1-9][0-9]*', 'a load level of 1 or more'),
+             'run': (r'[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml', 'a workflow file name under .github/workflows/')}
 WINDOW_DAYS = 14
 MAX_ATTEMPT = 3
 COPIED = ('kind', 'key', 'text', 'actor', 'action', 'wake', 'source_label', 'source_pr', 'capability', 'chief')
@@ -86,9 +89,13 @@ def validate_wake(wake):
             return 'proof_wake since needs a 40-hex sha and a UTC ISO time'
         if not isinstance(wake.get('expires'), str) or not DAY.match(wake['expires']):
             return 'proof_wake expires is a YYYY-MM-DD date'
-    if kind == 'date' and not (isinstance(wake.get('arg'), str) and DAY.match(wake['arg'])):
-        return 'proof_wake date arg is a YYYY-MM-DD date'
+    if kind != 'now' and not arg_ok(kind, wake.get('arg')):
+        return 'proof_wake %s arg is %s' % (kind, ARG_FORMS[kind][1])
     return None
+
+
+def arg_ok(kind, arg):
+    return isinstance(arg, str) and re.fullmatch(ARG_FORMS[kind][0], arg) is not None
 
 
 def _owner(row, label):
@@ -140,15 +147,30 @@ class GhUnreadable(Exception):
     pass
 
 
-def bounded(cmd, timeout, stdin=None, env=None):
+_SPENT = [0.0]
+
+
+def bounded(cmd, timeout, stdin=None, env=None, cwd=None):
+    """Run cmd for at most timeout seconds; PROOF_WAKE_BUDGET caps the seconds all such reads of one process may spend together."""
+    try:
+        left = max(0.0, float(os.environ['PROOF_WAKE_BUDGET']) - _SPENT[0])
+    except (KeyError, ValueError):
+        left = None
+    if left is not None:
+        if left <= 0:
+            raise GhUnreadable('the read budget of this pass is spent: %s' % ' '.join(cmd[:4]))
+        timeout = min(timeout, left)
+    began = time.monotonic()
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True, env=env)
+                            stderr=subprocess.PIPE, text=True, start_new_session=True, env=env, cwd=cwd)
     try:
         out, _ = proc.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
         raise GhUnreadable('timed out after %ss: %s' % (timeout, ' '.join(cmd[:4]))) from None
+    finally:
+        _SPENT[0] += time.monotonic() - began
     return proc.returncode, out
 
 
@@ -368,6 +390,170 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
     return (12 if any(l.startswith('BLOCKING') for l in out) else 0), out
 
 
+class ReadFailed(Exception):
+    pass
+
+
+def valid_wake(row):
+    wake = row.get('proof_wake')
+    return wake if isinstance(wake, dict) and validate_wake(wake) is None else None
+
+
+def staged_needs(row):
+    return [(name, who) for name, who, _ in load_staging().needs_for_row(row.get('text', ''), '') if who in ('operator', 'vm', 'mac')]
+
+
+def open_proof_rows(rows):
+    replaced = replaced_ids(rows)
+    return [r for r in rows if is_proof_row(r) and not r.get('closed') and r['id'] not in replaced]
+
+
+def launchable(row):
+    return valid_wake(row) is not None or row.get('source_pr') is not None
+
+
+# git-env-ok: every GIT_* name is dropped from the environment the child git gets
+GIT_CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+
+def git_out(repo, *args):
+    rc, out = bounded([os.environ.get('PROOF_WAKE_GIT', 'git'), '-C', repo, *args], gh_bound(), env=GIT_CLEAN_ENV)
+    return rc, out
+
+
+def first_parent_subjects(repo, since_sha):
+    try:
+        rc, out = git_out(repo, 'log', '--first-parent', '--format=%s', since_sha + '..origin/main')
+    except (OSError, GhUnreadable) as exc:
+        raise ReadFailed(str(exc)) from None
+    if rc != 0:
+        raise ReadFailed('git could not read %s..origin/main in %s' % (since_sha[:12], repo))
+    return out.split('\n')
+
+
+def run_fired(repo, workflow, since):
+    gh = os.environ.get('PROOF_WAKE_GH') or str(LIB / 'gh-read.sh')
+    try:
+        rc, out = bounded([gh, 'run', 'list', '--workflow', workflow, '--branch', 'main', '--status', 'completed', '--created',
+                           '>=' + since['ts'], '--json', 'createdAt,headSha,conclusion'], gh_bound(), env={**os.environ, 'GH_READ_QUIET': '1'}, cwd=repo)
+        runs = json.loads(out) if rc == 0 else None
+    except (OSError, GhUnreadable, ValueError) as exc:
+        raise ReadFailed(str(exc)) from None
+    if not isinstance(runs, list):
+        raise ReadFailed('gh could not list the runs of %s' % workflow)
+    for run in runs:
+        head = run.get('headSha') if isinstance(run, dict) else None
+        if not (isinstance(head, str) and SHA40.match(head)):
+            continue
+        try:
+            rc = git_out(repo, 'merge-base', '--is-ancestor', since['sha'], head)[0]
+        except (OSError, GhUnreadable) as exc:
+            raise ReadFailed(str(exc)) from None
+        if rc == 0:
+            return True
+    return False
+
+
+def load_level():
+    seam = os.environ.get('PROOF_WAKE_LOADAVG')
+    try:
+        return float(seam) if seam else os.getloadavg()[0]
+    except (ValueError, OSError) as exc:
+        raise ReadFailed('the load average could not be read: %s' % exc) from None
+
+
+def wake_fired(wake, repo, today):
+    kind, arg = wake['kind'], wake.get('arg', '')
+    if kind == 'now':
+        return True
+    if kind == 'date':
+        try:
+            return today >= parse_day(arg)
+        except ValueError:
+            raise ReadFailed('the wake date %r is not a calendar day' % arg) from None
+    if kind == 'load':
+        return load_level() >= int(arg)
+    if not repo:
+        return False
+    if kind == 'merged':
+        return any('[%s]' % arg in subject for subject in first_parent_subjects(repo, wake['since']['sha']))
+    if kind == 'merges':
+        return sum(1 for subject in first_parent_subjects(repo, wake['since']['sha']) if re.search(r'\(#[0-9]+\)\s*$', subject)) >= int(arg)
+    return run_fired(repo, arg, wake['since'])
+
+
+def row_fired(row, repo, today):
+    wake = valid_wake(row)
+    if wake:
+        return wake_fired(wake, repo, today)
+    due = row.get('due', '')
+    try:
+        return row.get('source_pr') is not None and DAY.match(str(due)) is not None and today >= parse_day(due)
+    except ValueError:
+        raise ReadFailed('the due date %r is not a calendar day' % due) from None
+
+
+def today_of(now):
+    return datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
+
+
+def fired(rows, repo, now):
+    """The launchable open proof rows whose wake fired, grouped by key, and the readers that failed: ([group], [(id, why)])."""
+    today = today_of(now)
+    by_key, failed = {}, []
+    for row in open_proof_rows(rows):
+        if not row.get('key') or not launchable(row):
+            continue
+        try:
+            if not row_fired(row, repo, today):
+                continue
+        except ReadFailed as exc:
+            failed.append((row['id'], str(exc)))
+            continue
+        wake = valid_wake(row)
+        by_key.setdefault(row['key'], []).append({'id': row['id'], 'text': row.get('text', ''), 'kind': wake['kind'] if wake else 'date',
+                                                  'staged': bool(staged_needs(row))})
+    return [{'key': k, 'kind': ','.join(sorted({r['kind'] for r in v})), 'rows': v} for k, v in sorted(by_key.items())], failed
+
+
+def expired(rows, now, fired_ids=()):
+    """Open rows holding a wake that ran out of its window, was never fired and so far gave no launch."""
+    today = today_of(now)
+    out = []
+    for row in open_proof_rows(rows):
+        wake = valid_wake(row)
+        if wake and wake['kind'] != 'now' and today > parse_day(wake['expires']) and row['id'] not in fired_ids:
+            out.append(row)
+    return out
+
+
+def staged(rows):
+    """[(row, need, who)] for each open proof row a staging need holds back from the launcher."""
+    return [(row, name, who) for row in open_proof_rows(rows) for name, who in staged_needs(row)[:1]]
+
+
+def settled_closes(closes, now):
+    return [ref for ref, c in closes.items() if now - int(c.get('epoch', 0)) <= 86400 and not str(c.get('key', '')).startswith(('rewake:', 'validated:'))]
+
+
+def unwoken(adds, closes, now):
+    replaced = replaced_ids(adds)
+    return sum(1 for r in adds if is_proof_row(r) and r['id'] not in closes and r['id'] not in replaced and r.get('source_pr') is not None
+               and now - int(r.get('epoch', now)) > 86400 and valid_wake(r) is None and not staged_needs(r))
+
+
+def escaped(adds, now):
+    return sum(1 for r in adds if (valid_wake(r) or {}).get('kind') == 'now' and valid_wake(r)['reason'].startswith('escaped the wrap gate')
+               and now - int(r.get('epoch', 0)) <= 86400)
+
+
+def dated(adds, closes, now):
+    sourced = {r['id']: r for r in adds if is_proof_row(r) and r.get('source_pr') is not None}
+    woken = [r for r in sourced.values() if r.get('rewake_of') and valid_wake(r) and now - int(r.get('epoch', 0)) <= 86400]
+    ran = [ref for ref in settled_closes(closes, now) if ref in sourced]
+    return '%d/%d' % (sum(1 for r in woken if valid_wake(r)['kind'] == 'date'), len(woken) + len(ran))
+
+
 def read_ledger(path):
     adds, closes = [], {}
     with open(path, encoding='utf-8') as stream:
@@ -390,6 +576,8 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
         raise Refused(2, "rewake kind '%s' is not allowed yet (allowed: now, %s)" % (kind, ', '.join(WAKE_KINDS)))
     if kind == 'now' and (sep or arg):
         raise Refused(2, 'rewake now takes no arg')
+    if kind != 'now' and not arg_ok(kind, arg):
+        raise Refused(2, "rewake %s needs %s as its arg, not '%s'" % (kind, ARG_FORMS[kind][1], arg))
     if kind == 'date':
         try:
             wake_day = parse_day(arg)
@@ -443,12 +631,15 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
         due = str(today)
     else:
         expires = parse_day(origin_ts[:10]) + datetime.timedelta(days=WINDOW_DAYS)
-        if wake_day <= today:
-            raise Refused(2, 'rewake date %s is in the past or today (today is %s)' % (arg, today))
-        if wake_day > expires:
-            raise Refused(2, 'rewake date %s is beyond the wake window (it ends %s, 14 days after the first wake)' % (arg, expires))
+        if kind == 'date':
+            if wake_day <= today:
+                raise Refused(2, 'rewake date %s is in the past or today (today is %s)' % (arg, today))
+            if wake_day > expires:
+                raise Refused(2, 'rewake date %s is beyond the wake window (it ends %s, 14 days after the first wake)' % (arg, expires))
+        elif expires < today:
+            raise Refused(2, 'rewake %s: the wake window ended %s, 14 days after the first wake' % (kind, expires))
         new_wake.update(arg=arg, expires=str(expires))
-        due = arg
+        due = arg if kind == 'date' else str(expires)
     if since:
         new_wake['since'] = since
     problem = validate_wake(new_wake)
@@ -489,6 +680,14 @@ def main(argv=None):
     pl.add_argument('--chief', default='')
     pl.add_argument('--rebuild-from-body', action='store_true')
     pl.add_argument('--repo', default='')
+    fr = sub.add_parser('fired')
+    fr.add_argument('--bucket', required=True)
+    fr.add_argument('--repo', default='')
+    fr.add_argument('--now', type=int)
+    for verb in ('unwoken', 'escaped', 'dated'):
+        cn = sub.add_parser(verb)
+        cn.add_argument('--bucket', required=True)
+        cn.add_argument('--now', type=int)
     rw = sub.add_parser('rewake-plan')
     rw.add_argument('--ledger', required=True)
     rw.add_argument('--id', required=True)
@@ -533,6 +732,28 @@ def main(argv=None):
             return 13
         if ids:
             print('\n'.join(ids))
+        return 0
+    if opt.verb == 'fired':
+        try:
+            groups, failed = fired(json.loads(make_owe(opt.bucket)('list', '--all', '--json')), opt.repo,
+                                   opt.now if opt.now is not None else now_epoch())
+        except (ValueError, OSError) as exc:
+            print('proof_wake fired: %s' % exc, file=sys.stderr)
+            return 13
+        for row_id, why in failed:
+            print('read-failed %s: %s' % (row_id, why), file=sys.stderr)
+        print(json.dumps(groups))
+        return 0
+    if opt.verb in ('unwoken', 'escaped', 'dated'):
+        now = opt.now if opt.now is not None else now_epoch()
+        try:
+            adds, closes = read_ledger(os.path.join(opt.bucket, 'owed.jsonl'))
+        except FileNotFoundError:
+            adds, closes = [], {}
+        except (OSError, ValueError, KeyError) as exc:
+            print('proof_wake %s: %s' % (opt.verb, exc), file=sys.stderr)
+            return 13
+        print({'unwoken': lambda: unwoken(adds, closes, now), 'escaped': lambda: escaped(adds, now), 'dated': lambda: dated(adds, closes, now)}[opt.verb]())
         return 0
     try:
         adds, closes = read_ledger(opt.ledger)

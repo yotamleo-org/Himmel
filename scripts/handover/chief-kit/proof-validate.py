@@ -430,6 +430,9 @@ def decision(opt):
         metadata['source_id'] = row['id']
         metadata['action'] = 'next-step' if not close else 'version-reconciliation'
         metadata['decision_hash'] = decision_hash
+        replaced = [r for r in rows if r['id'] in row.get('owed_refs', []) and r.get('source_pr') is not None]
+        if not close and replaced:
+            metadata['source_pr'] = min(replaced, key=lambda r: int(r['id'][1:]))['source_pr']
         owe(['add', '--bucket', opt.bucket, '--chief', row['chief'], '--kind', 'step', '--key', row['key'],
              '--text', nxt['text'], '--identity', digest([row['identity'], decision_hash, metadata['action']]),
              '--metadata-stdin'], json.dumps(metadata))
@@ -498,6 +501,9 @@ def record(opt):
                 if r.get('key') and r.get('original_requirements_digest'):
                     frozen.setdefault(r['key'], set()).add(r['original_requirements_digest'])
             source = ''.join('requirements-sha256 %s=%s\n' % (k, next(iter(v))) for k, v in sorted(frozen.items()) if len(v) == 1)
+            scoped = {ref for r in stored for ref in r.get('scoped_rows', [])}
+            if scoped:
+                source += 'proof-rows: %s\n' % ' '.join(sorted(scoped, key=lambda ref: int(ref[1:])))
     result_lines = []
     in_results = False
     for line in source.splitlines():
@@ -535,6 +541,9 @@ def record(opt):
         paths = re.findall(r'[^\s`<>]*specs/audits/[^\s`<>]+\.md', source)
         paths = list(dict.fromkeys(paths))
     prior = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json'])) if not opt.dry_run else []
+    launched = re.search(r'^proof-rows: (o[1-9][0-9]*(?:[ ,]+o[1-9][0-9]*)*)[ \t]*$',
+                         re.split(r'^## (?:Results|Chief Rulings|Console Rulings)\b', source, maxsplit=1, flags=re.M)[0], re.M)
+    bound = set(re.findall(r'o[1-9][0-9]*', launched[1])) if launched else None
     for key in keys:
         unbound = [p for p in paths if not any(k in Path(p).name for k in keys)]
         attributed = [p for p in paths if key in Path(p).name]
@@ -548,7 +557,10 @@ def record(opt):
             meta = {'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending',
                     'source_doc': str(Path(doc).resolve()) if doc else '', 'source_label': origin,
                     'evidence_path': path, 'binding': 'unknown', 'issues': issues,
-                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)]}
+                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)
+                                  and (bound is None or r['id'] in bound)]}
+            if bound is not None:
+                meta['scoped_rows'] = sorted(bound, key=lambda ref: int(ref[1:]))
             artifact = ''
             try:
                 raw = regular_bytes(path) if path else None
@@ -604,7 +616,7 @@ def record(opt):
                     meta[field] = values[-1]
             identity = digest(['validate-proof', key, meta.get('evidence_hash') or
                                ['unreadable', meta['source_doc'] or origin, path, meta['recommendation']], meta.get('requirements_digest'),
-                               meta.get('original_requirements_digest')])
+                               meta.get('original_requirements_digest')] + ([meta['scoped_rows']] if 'scoped_rows' in meta else []))
             observations.append((identity, meta))
         identity, meta = observations[0]
         if len(observations) > 1:

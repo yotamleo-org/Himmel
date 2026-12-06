@@ -44,7 +44,8 @@
 # other close of a proof row exits 2, outcome metadata on it included (only the validate-proof row takes an
 # outcome), and so does a `rewake:` key on any row (only `rewake` writes one). Any other row takes the PROOF flags
 # too and then writes the same comment. OWE_JIRA_CLI replaces the Jira CLI.
-# `add` of a proof row needs a due until the launcher exists, and refuses a caller-supplied proof_wake.
+# `add` of a proof row with neither a due nor a wake gets a `now` wake (the launcher runs it) and a due of today; a
+# caller-supplied proof_wake is refused.
 # `rewake` replaces an open proof row with a successor that carries the wake (proof_wake.py rewake-plan decides),
 # one add and one close under one lock, and prints the successor's id. A replay prints the same id and finishes a
 # half rewake; a row already settled another way, or already holding another successor, exits 1.
@@ -184,7 +185,7 @@ case "$CMD" in
                 elif $e.key == "rewake_of" then ($e.value | type == "string" and test("^o[1-9][0-9]*$"))
                 elif $e.key == "due" then ($e.value | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
                 elif (["issues","proof_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string"))
-                elif $e.key == "owed_refs" then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
+                elif (["owed_refs","scoped_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
                 elif $e.key == "evidence_records" then ($e.value | type == "array" and all(.[];
                   type == "object" and (keys - ["path","sha256"] | length) == 0 and (.path | type == "string")
                   and (if has("sha256") then (.sha256 | type == "string" and test("^[0-9a-f]{64}$")) else true end)))
@@ -206,7 +207,10 @@ case "$CMD" in
         answer="$(printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row)"; prc=$?
         case "$prc:$answer" in
             0:proof) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
-                   || { echo "owe: a proof row needs a due until the launcher exists: --metadata '{\"due\":\"YYYY-MM-DD\"}'" >&2; exit 2; } ;;
+                   || ! printf '%s' "$KEY" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' \
+                   || METADATA="$(printf '%s' "$METADATA" | jq -c --argjson e "$NOW" '. + {due: ($e | todate | .[0:10]),
+                       proof_wake: {kind: "now", reason: "a proof row written with no due or wake runs now", attempt: 1, origin_ts: ($e | todate)}}')" \
+                   || { echo "owe: cannot give the proof row its now wake" >&2; exit 4; } ;;
             1:not-proof) ;;
             *) echo "owe: cannot decide whether this is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
         esac

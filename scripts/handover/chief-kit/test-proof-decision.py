@@ -598,6 +598,46 @@ class ChiefDecision(unittest.TestCase):
         closes = {row['ref']: row['key'] for row in self.rows() if row['op'] == 'close'}
         self.assertEqual(closes[by_hand], 'validated:' + record['id'])
 
+    def sourced_step(self, text, pr=9001):
+        return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
+            '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848', '--text', text,
+            '--metadata', json.dumps({'actor': 'proof', 'action': 'next-step', 'due': '2026-11-20', 'source_pr': pr})], text=True,
+            env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
+
+    def test_11532_validation_binds_launched_rows_only(self):
+        (self.b / 'owed.jsonl').unlink()
+        launched, sibling = self.sourced_step('the row the code-launched proof ran'), self.sourced_step('a staged sibling of the same key')
+        text = self.doc.read_text().replace('## Results', 'proof-rows: %s\n## Results' % launched, 1)
+        self.doc.write_text(text)
+        self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
+        record = self.rows()[-1]
+        self.assertEqual(record['owed_refs'], [launched], 'the brief names the rows it launched for, and only those are bound')
+        self.change_decision(identity=record['identity'])
+        r = self.decide('--settle', action_id=record['id'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        closed = self.closed_refs()
+        self.assertIn(launched, closed)
+        self.assertNotIn(sibling, closed, 'a staged sibling stays open after a CLOSE')
+
+    def test_11532_hand_launched_leg_keeps_the_key_wide_binding(self):
+        (self.b / 'owed.jsonl').unlink()
+        a, b = self.sourced_step('one'), self.sourced_step('two')
+        self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
+        self.assertEqual(self.rows()[-1]['owed_refs'], [a, b])
+
+    def test_11532_keep_step_carries_source_pr(self):
+        (self.b / 'owed.jsonl').unlink()
+        old = self.sourced_step('run the live proof', pr=9042)
+        self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
+        record = self.rows()[-1]
+        self.assertEqual(record['owed_refs'], [old])
+        self.change_decision(identity=record['identity'], verdict='KEEP', next={'actor': 'proof', 'capability': 'read-only proof worker',
+            'text': 'Read the observation once its window closes', 'due': '2026-11-25', 'wake': 'observation window closed'})
+        r = self.decide('--settle', status='To Do', action_id=record['id'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        nxt = [x for x in self.rows() if x.get('source_id') == record['id']]
+        self.assertEqual([(x['actor'], x['source_pr']) for x in nxt], [('proof', 9042)], 'the KEEP step is made by this build, so it launches')
+
     def test_close_with_a_mixed_code_and_proof_remainder_discharges_only_the_proof_part(self):
         (self.b / 'owed.jsonl').unlink()
         code = self.step('Implement the missing accepted case', 'worker')

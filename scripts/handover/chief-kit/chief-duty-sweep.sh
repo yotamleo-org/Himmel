@@ -24,6 +24,8 @@
 #                  wakes; either replaces judge-owed and go-owed for that PR
 #   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
 #   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
+#   proof-wake     a woken proof row whose wake fired (proof_wake.py fired), staged rows left out: the line names the key
+#                  and its row ids and is printed only; proof-launch.sh launches them and chief-wait.sh never wakes on it
 #   stalled-pr     an open, non-draft PR whose head sha and whose owner's last Results bullet have both been
 #                  unchanged for CHIEF_DUTY_STALL_SECS (default 3600), with owner, last marker, age and the
 #                  one thing it waits on (a ruling, a judge or GO, CI, an operator ask, a launcher state)
@@ -751,12 +753,19 @@ if [ -s "$bucket/owed.jsonl" ]; then
             case "$okey" in [A-Za-z]*-[0-9]*) okey_arg="$(q "$okey")" ;; *) okey_arg="<KEY>" ;; esac
             case "$proof_ids" in
                 *" $oid "*)
-                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: run it: bash %s/owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s; or name what it waits on: bash %s/owe.sh rewake --bucket %s --id %s --wake date:<YYYY-MM-DD> --reason <why it cannot run now> --since-sha <merge sha> --since-ts <merge time>' \
+                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: run it: bash %s/owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s; or name what it waits on: bash %s/owe.sh rewake --bucket %s --id %s --wake date:<YYYY-MM-DD>|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n> --reason <why it cannot run now> --since-sha <merge sha> --since-ts <merge time>' \
                         "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid" "$okey_arg" "$okey_arg" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
                 *)
                     add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
             esac
         done <<< "$rows"
+        if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
+            while IFS=$'\t' read -r pkey pids; do
+                [ -n "$pkey" ] || continue
+                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows, launched by proof-launch.sh (chief-wait.sh starts it every 30 min); run by hand: bash %s/proof-launch.sh --bucket %s --doc %s --workers-from %s' \
+                    "$pkey" "$pids" "$(q "$kit")" "$(q "$bucket")" "$(q "${doc:-<chief doc>}")" "$(q "$from")")"
+            done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
+        fi
     else
         unread "owed"
     fi
