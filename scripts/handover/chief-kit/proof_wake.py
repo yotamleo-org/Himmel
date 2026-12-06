@@ -695,7 +695,6 @@ def one_line(text):
 
 
 def window_end(row):
-    """The one day the row's text (or else its due) names as the end of its window, or None."""
     named = set(BY_DAY.findall(row.get('text', '')))
     for day in (named if len(named) == 1 else [row.get('due', '')]):
         try:
@@ -706,7 +705,6 @@ def window_end(row):
 
 
 def sweep_disposition(row, today):
-    """(disposition, arg, reason) of one legacy open proof row. Never an event wake; ticket state is never read."""
     if not str(row.get('key') or '').strip():
         return 'unparsed', '', 'the row has no ticket key'
     if valid_wake(row):
@@ -792,7 +790,6 @@ def origin_main(repo):
 
 
 def sweep_apply(bucket, repo, rows, now):
-    """One owe.sh rewake per now or wake row; a row that changed, settled or is refused is skipped, never fatal. (lines, failed)."""
     todo = [r for r in rows if r['disposition'] in ('now', 'wake')]
     since = ['--since-sha', origin_main(repo), '--since-ts', iso(now)] if any(r['disposition'] == 'wake' for r in todo) else []
     lines, done, skipped, failed = [], 0, 0, 0
