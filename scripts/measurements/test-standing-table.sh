@@ -18,6 +18,7 @@
 #   S5b a request that ends before the recorded window starts is refused too
 #   S5c a run still unresolved is read again even when --since is past its day
 #   S5d collect without --repo-dir is refused
+#   S5e a second attempt of an already-read run is read again
 #   S6  table: per-suite counts, tier, seconds, always_green, local red runs
 #   S7  regret: fix PRs after a cut that touch the files it was about; a feature
 #       PR, a fix before the cut and a fix of an unnamed file are not listed;
@@ -154,6 +155,25 @@ if [ "$rc" -eq 2 ] && grepq "$out" 'repo-dir'; then
   ok "S5d: collect refuses to run without --repo-dir"
 else
   bad "S5d: rc=$rc" "$out"
+fi
+
+mkdir -p "$TMP/fx-rerun"
+python3 -I -c "
+import json, sys
+h = json.load(open(sys.argv[1]))
+for r in h['runs']['pull_request']:
+    if r['id'] == 5:
+        r['attempt'] = 2
+h['jobs']['5'][0]['attempt'] = 2
+h['logs']['105'] = 'Failed suites:\n  scripts/foo/test-x.sh (rc=1)\nDisposition: red\n'
+json.dump(h, open(sys.argv[2], 'w'))" "$FX/history.json" "$TMP/fx-rerun/history.json"
+st collect --state "$TMP/state-s5e" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" > /dev/null 2>&1; rc=$?
+out=$(st collect --state "$TMP/state-s5e" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$TMP/fx-rerun" 2>&1); rc2=$?
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && grepq "$out" 'events_total=7 ' \
+  && [ "$(n_out "$TMP/state-s5e" scripts/foo/test-x.sh rerun)" = 1 ]; then
+  ok "S5e: attempt 2 of an already-read run is read again and its new red suite is recorded"
+else
+  bad "S5e: rc=$rc rc2=$rc2" "$out"
 fi
 
 LEDGER="$TMP/suite-runs.jsonl"

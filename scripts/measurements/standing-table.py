@@ -4,8 +4,8 @@
 GitHub keeps run history for a short while; this keeps the red events of ci.yml in a
 state directory so the record grows past that window. Python standard library only.
 
-  standing-table.py collect  --state DIR --since D --until D [--repo OWNER/NAME] [--repo-dir R]
-                             [--fixture DIR] [--call-cap N] [--allow-gap]
+  standing-table.py collect  --state DIR --since D --until D --repo-dir R (--repo OWNER/NAME | --fixture DIR)
+                             [--call-cap N] [--allow-gap]
   standing-table.py table    --state DIR [--repo-dir R] [--ledger FILE] [--out FILE]
   standing-table.py regret   --cuts FILE (--fixes FILE | --repo OWNER/NAME) [--repo-dir R] [--bug-keys FILE]
   standing-table.py local-reds [--ledger FILE] [--days N] [--now ISO] [--repo-dir R]
@@ -25,6 +25,10 @@ local-reds  reads the local suite ledger (suite-ledger.sh writes it on every loc
 An event is (PR, head sha, suite). Outcome order: flake, rerun, infra, then by the next push of
 the PR: catch-candidate (a non-test file of the PR changed), test-only, main-red, no-next-push,
 compare-failed. Main sweeps with failing suites are main-red-sweep.
+
+Limits: runs are found by their creation date, so a rerun of a run older than the read window is not seen, and a
+PR whose next push comes more than 21 days after its red run keeps no-next-push. Run collect daily with --since
+about 7 days back; a day already read costs list calls only.
 """
 import argparse
 import collections

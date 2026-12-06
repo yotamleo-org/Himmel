@@ -182,8 +182,9 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
 
 - `collect --state DIR --since D --until D --repo OWNER/NAME --repo-dir .` reads the window,
   fetches only runs not seen before, sorts each red event (catch candidate, test-only, rerun,
-  flake, main red, no next push) and merges it in. Run it daily with overlapping dates; a
-  `--since` past the recorded window is refused.
+  flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
+  day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
+  a run older than the read window, and a next push more than 21 days late, are not seen.
 - `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
   it was never a catch candidate in the recorded window.
 - `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a
