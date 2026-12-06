@@ -94,7 +94,7 @@ mkrepo "$T/repoC"; wt "$T/repoC" feat/t9 "$T/wtC9"
 mkdir "$T/repoC/.git/cr-critic-scores.jsonl"
 thread t9 claude-opus-5-5 "$T/wtC9"; publish; sweep
 check "T9 a lineage ledger that cannot be read prints STAMP-FAILED and stamps nothing" "$OUT" "STAMP-FAILED t9 13"
-check "T9 ... the unreadable ledger is untouched" "$(find "$T/repoC/.git/cr-critic-scores.jsonl" -mindepth 1 | wc -l | tr -d ' ')" "0"
+if [ -d "$T/repoC/.git/cr-critic-scores.jsonl" ] && [ -z "$(ls -A "$T/repoC/.git/cr-critic-scores.jsonl")" ]; then ok "T9 ... the unreadable ledger is untouched"; else bad "T9 ... the unreadable ledger is untouched"; fi
 
 T3_SEND_BIN="$T/missing" sweep
 check "a thread list that cannot be read exits 2" "$RC" "2"
