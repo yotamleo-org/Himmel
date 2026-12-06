@@ -55,9 +55,9 @@ hermes config set model.default <provider/model>
 ```
 
 The `model:` block in `config.yaml` is `{default, provider, base_url}`, with an
-ordered `fallback_providers:` list for resilience. himmel's live chain and
-fallback policy are in [Provider routes](#provider-routes-wired-2026-06-12)
-below. For himmel's **automated review paid-escalation** lane (`codex` / `gpt-6.2-sol`), log in to
+ordered `fallback_providers:` list for resilience. himmel's live route is in
+[Provider routes](#provider-routes) below; the main tier runs with no fallback
+(see the Profiles section). For himmel's **automated review paid-escalation** lane (`codex` / `gpt-6.2-sol`), log in to
 Codex once:
 
 ```bash
@@ -317,40 +317,33 @@ its tailoring is the `himmel_agent` **profile** at
 `<install-root>/profiles/`, a sibling directory, which is what makes
 discarding orphaned upstream commits safe.
 
-## Provider routes (wired 2026-06-12)
+## Provider routes
 
-> **SUPERSEDED: since 2026-06-24 the live route is Codex via the
-> `openai-codex` provider, today `gpt-6.1-sol`** (the impl profiles; the CR critic pins its
-> own model, `gpt-6.2-sol`, independently; see the tier table above), not the
-> NVIDIA/OpenRouter chain documented below. The Nemotron block is kept for history; a full re-doc of
-> the current routing is tracked. Verify the live model with
-> `hermes profile list` (Model column) or `hermes model`.
+The live route is Codex via the `openai-codex` provider, today `gpt-6.1-sol` for
+the impl profiles; the CR critic pins its own model, `gpt-6.2-sol`,
+independently (see the tier table above). Verify the live model with
+`hermes profile list` (Model column) or `hermes model`.
 
-### Context-window budgeting for multi-model lanes (2026-07-07)
+### Context-window budgeting for multi-model lanes
 
 Do **not** assume a model slug's marketing maximum applies on every backend.
 Hermes budgets against the **provider-enforced** context window, and that value
-can differ for the same slug across providers. Upstream issue
+can differ for the same slug across providers: upstream issue
 [`NousResearch/hermes-agent#27918`](https://github.com/NousResearch/hermes-agent/issues/27918)
-closed the Codex/GPT-5.5 "should be 1M" report as **not a bug**: live
-`openai-codex` reports and enforces `gpt-5.5` at `272000` tokens, while direct
-OpenAI API `gpt-5.5` can resolve around `1050000`. Pinning Codex to 1M would
-over-budget prompts that the Codex backend rejects.
+closed a "Codex should be 1M" report as **not a bug**. Pinning a larger window
+than the backend accepts would over-budget prompts that it rejects.
 
 Operational rule: every lane that can be triggered as its own model/provider
 must carry its own verified maximum context window, not inherit the parent
 lane's expectation.
 
-- `himmel_agent` main tier: `openai-codex` + `gpt-5.5` was a **272K Codex
-  window** when measured on 2026-07-07. This is expected even though the
-  direct OpenAI API slug is larger.
 - Hermes `/model` and delegation switches recalculate context for the new
   provider/model. A top-level `model.context_length` override applies to that
   profile's active model; it is not a generic guarantee for aliases or sibling
   external launchers. For custom endpoints that need explicit per-model windows,
   prefer `custom_providers[].models.<model>.context_length` in Hermes config.
 
-Verification snippets (zero/near-zero inference):
+Verification snippet (zero/near-zero inference):
 
 ```bash
 hermes --profile himmel_agent profile show himmel_agent
@@ -358,8 +351,6 @@ hermes --profile himmel_agent profile show himmel_agent
 from agent.model_metadata import get_model_context_length
 print(get_model_context_length('gpt-6.1-sol', provider='openai-codex',
     base_url='https://chatgpt.com/backend-api/codex', api_key=''))
-print(get_model_context_length('glm-5.2[1m]', provider='custom',
-    base_url='https://api.z.ai/api/anthropic', api_key=''))
 PY
 ```
 
@@ -367,45 +358,6 @@ If a context number changes, update this runbook and any lane launcher/config
 that budgets or summarizes context. Do not "fix" a lower provider-enforced
 window by hardcoding a larger one unless a live request proves the larger window
 is accepted on that exact backend.
-
-Routing policy per the ticket: free routes first, fail-open down the
-chain with a visible note. API-key routes only.
-
-The live `config.yaml` block:
-
-```yaml
-model:
-  default: nvidia/nemotron-3-ultra-550b-a55b
-  provider: nvidia
-  base_url: https://integrate.api.nvidia.com/v1
-providers: {}
-fallback_providers:
-- provider: openrouter
-  model: nvidia/nemotron-3-ultra-550b-a55b:free
-```
-
-| # | Route | Provider name | Model | Key (env name in hermes `.env`) | Why this position |
-|---|-------|---------------|-------|--------------------------------|-------------------|
-| 1 (primary) | NVIDIA NIM | `nvidia` (built-in; aliases `nim`, `nemotron`) | `nvidia/nemotron-3-ultra-550b-a55b` | `NVIDIA_API_KEY` | Free NIM credits; current Nemotron Ultra flagship. NIM model ids ARE vendor-prefixed; `hermes doctor`'s "vendor-prefixed slug" warning is a false-positive heuristic here. |
-| 2 | OpenRouter | `openrouter` (built-in) | `nvidia/nemotron-3-ultra-550b-a55b:free` | `OPENROUTER_API_KEY` | Same model via a different aggregator, so the NIM quota/outage fallback keeps behavior comparable. |
-
-Not wired, with reasons (recorded so a rebuild doesn't "fix" them):
-
-- **DeepSeek:** planned but no `DEEPSEEK_API_KEY` on the
-  machine yet. Add `- provider: deepseek` + model when a key lands.
-- **Ollama local:** Ollama is not installed on this machine (PATH stub
-  only). If installed later: provider `custom` with
-  `base_url: http://localhost:11434/v1`, no key.
-
-`providers: {}` stays empty on purpose: both routes are built-in
-provider names, so endpoint + key-env resolution comes from hermes's
-internal registry; a `providers:` entry is only needed for custom
-endpoints or per-provider timeout overrides.
-
-Fallback semantics (hermes docs `fallback-providers.md`): entries tried
-in list order on 429-after-retries / 5xx-after-retries / immediate
-401/403/404; fallback is per-turn, so the primary is retried on each new
-user message.
 
 ## Alibaba (Model Studio) free lane — activation + wiring (2026-07-06)
 

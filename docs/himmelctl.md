@@ -13,23 +13,29 @@ the ones those pages only mention in passing.
 
 ## Verbs at a glance
 
-| Verb | Mutates? | One line |
+`bin.js --help` gives the one-line purpose of every verb. This table says which
+ones change something.
+
+| Verb | Mutates? | More |
 |---|---|---|
-| `install` | yes | Wizard (or `--scope` / `--from-profile`) that wires himmel into a project or your user scope |
-| `status` | no | Severity diff of installed items against the desired manifest |
-| `ensure` | yes | Converge the install toward the manifest; converge-only unless `--prune` |
-| `update` | yes | Update this checkout and its dependency chain (same engine as `/himmel-ops:himmel-update`) |
-| `uninstall` | yes | Offboard himmel; code only unless `--purge-state` |
-| `scope` | yes (`set`) | Read or switch the install scope |
-| `profile` | yes (`lean`/`full`/`enable`/`disable`) | Inspect or toggle the plugin profile (same engine as `/profile`) |
-| `config` | yes (`set`) | Toggle capabilities: initiative auto-ship steps, lanes, opt-in hooks |
-| `deps` | `ensure`/`upgrade` only | Check, install or bump the declared toolchain |
-| `gaps` | no | What this setup lacks relative to a reference install profile |
-| `trust` | yes | Wire or unwire the trust shadow ledger's hook entries |
-| `approve` / `deny` | yes | Answer an AFK request from an SSH shell: `approve <id>`, `approve status <id>`, `deny <id>`. See [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
-| `report` | no | Read-only JSON config feed that the config UI renders; secrets show presence, never values. See [ui.md](ui.md) |
-| `ui` | yes (unless `--read-only`) | Config UI on 127.0.0.1 (needs bun); the page can write your config by default, and `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
-| `--version [--all]` | no | Version, describe string, commit; `--all` adds per-component currency |
+| `install` | yes | |
+| `status` | no | |
+| `ensure` | yes | |
+| `update` | yes | |
+| `uninstall` | yes | |
+| `scope` | yes (`set`) | |
+| `profile` | yes (`lean`/`full`/`enable`/`disable`) | |
+| `config` | yes (`set`) | |
+| `deps` | `ensure`/`upgrade` only | |
+| `gaps` | no | |
+| `trust` | yes | |
+| `projects` | no | |
+| `bypass` | yes (`on`/`off`/`restart`) | `status` is read-only |
+| `bridge enable` | yes | |
+| `approve` / `deny` | yes | [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
+| `report` | no | Secrets show presence, never values. See [ui.md](ui.md) |
+| `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
+| `--version [--all]` | no | |
 
 Shared flags: `--dry-run` / `-n` prints the plan and changes nothing,
 `--json` gives machine-readable output on `status`, `report` (which requires
@@ -125,13 +131,18 @@ The accepted value depends on the path:
 |---|---|---|
 | `initiative.<step>` | `on` / `off` | Initiative auto-ship steps (`HIMMEL_INITIATIVE` steps) |
 | `lanes.<id>` | `on` / `off` | Delegation lanes |
+| `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
-| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only, written to `~/.himmel/himmel.conf` |
-| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only, written to `~/.himmel/himmel.conf` |
-| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing; set-only, written to `~/.himmel/himmel.conf` |
-| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH`; set-only, written to `~/.himmel/himmel.conf` |
-| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; set-only, written to `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file already sets it) and read back to confirm |
-| `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; written to `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file already sets it); `config get` prints `on` or `off` |
+| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only |
+| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing; set-only |
+| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH`; set-only |
+| `himmel.repo` | an existing absolute directory | `HIMMEL_REPO`; set-only |
+| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; set-only, and read back to confirm |
+
+Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
+`~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the
+key.
 
 `hooks.improveOnSubmit` is a launching-shell env var, not settable here, and
 `config get` does not report hook state (exit 2).
@@ -213,19 +224,17 @@ node/npm/bun) with installed against available. It is read-only.
 | 1 | At least one component is behind |
 | 3 | Nothing is behind, but at least one is unknown |
 
-## Install-time flags
+## Other flags
+
+The `install` flags (`--scope`, `--default-scope`, `--from-profile`,
+`--contribute`, `--with-codex`, `--with-hermes`, `--lanes`) are in the
+`options:` block of `bin.js --help`; [setup/install.md](setup/install.md) walks
+through `--scope` and `--from-profile`.
+`--purge-state`, `--prune` and `--with-models` are described under the verbs
+above. The rest:
 
 | Flag | Applies to | Effect |
 |---|---|---|
-| `--scope <project\|user>` | `install` | Non-interactive install from the shipped adopter profile |
-| `--default-scope <s>` | `install` | Default answer to the scope question (still confirmable) |
-| `--from-profile <path>` | `install` | Run non-interactively from a saved install-profile file |
-| `--contribute` | `install` | Layer the contributor dev setup on top |
-| `--with-codex` / `--with-hermes` | `install` | Additionally select that lane (opt-in) |
-| `--lanes <csv>` | `install` | v1 accepts only `none` |
-| `--purge-state` | `uninstall` | Also remove operator state |
-| `--prune` | `ensure` | Opt in to the disable phase |
-| `--with-models` | `deps upgrade` | Pull qmd's embedding and rerank models |
 | `--no-network` | `ensure` | Run only items whose manifest entry declares a no-network path (local file wiring); refuse the rest |
 | `--write-tracked` | `ensure` | Allow writing a settings file that git tracks; without it `ensure` refuses before any item runs, naming the items and the file |
 | `--allow-agent-session` | `ui` | Override the refusal to start the config UI inside a Claude session |
