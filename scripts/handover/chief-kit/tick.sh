@@ -3724,10 +3724,10 @@ sys.path.insert(0, lib)
 from pr_remainder import coverage_done
 blocks = {}
 for line in open(rows, errors='replace'):
-    m = re.match(r'# disposition ([A-Z][A-Z0-9]*-\d+) blocker ([^;\n]+)', line)
+    m = re.match(r'# disposition ([A-Z][A-Z0-9_]*-\d+) blocker ([^;\n]+)', line)
     if not m:
         continue
-    for b, status in re.findall(r'([A-Z][A-Z0-9]*-\d+) \(([^)]*)\)', m[2]):
+    for b, status in re.findall(r'(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*-\d+) \(([^)]*)\)', m[2]):
         if status.split(',')[0] == 'To Do':
             blocks.setdefault(b, []).append(m[1])
 for b in list(blocks)[:20]:
