@@ -8,7 +8,7 @@
 #      tags, and never pull_request, pull_request_target or push;
 #   2. exactly one job with fail-fast false, whose name carries the matrix page,
 #      so the red-issue report names the page of a failed suite;
-#   3. the matrix is 25 rows of exactly name, path, page: unique, existing
+#   3. the matrix is 25 rows of exactly name, dir, page: unique, existing
 #      scripts/**/test-*.sh paths that the shell-unit sweep runs
 #      (SUITE_TIER_MODE=all run-shell-tests.sh --list, selection variables
 #      cleared), each name the path's basename, each page an existing docs file
@@ -55,7 +55,7 @@ LIST_OUT="$(swept_list)"
 ci_ref() { grep -oE 'ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}' "$CI_WF" | sort -u; } # env-literal-ok: the CI image's own GHCR path, pinned by digest
 
 matrix_problem() {
-    local s="$1" rows line body item k v keys name path page count=0 seen=" " problem=0
+    local s="$1" rows line body item k v keys name path dir page count=0 seen=" " problem=0
     rows=$(awk '
         /^        include:[[:space:]]*$/ { f = 1; next }
         f && /^          - \{.*\}[[:space:]]*$/ { print; next }
@@ -64,16 +64,17 @@ matrix_problem() {
         [ -n "$line" ] || continue
         count=$((count + 1))
         body="${line#*\{}"; body="${body%\}*}"
-        keys=""; name=""; path=""; page=""
+        keys=""; name=""; dir=""; page=""
         IFS=',' read -ra items <<< "$body"
         for item in "${items[@]}"; do
             k="${item%%:*}"; v="${item#*:}"
             k="${k#"${k%%[![:space:]]*}"}"; k="${k%"${k##*[![:space:]]}"}"
             v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
             keys="$keys $k"
-            case "$k" in name) name="$v" ;; path) path="$v" ;; page) page="$v" ;; esac
+            case "$k" in name) name="$v" ;; dir) dir="$v" ;; page) page="$v" ;; esac
         done
-        [ "$(tr ' ' '\n' <<< "$keys" | sort | tr '\n' ' ')" = " name page path " ] || problem=1
+        [ "$(tr ' ' '\n' <<< "$keys" | sort | tr '\n' ' ')" = " dir name page " ] || problem=1
+        path="$dir/$name"
         [[ "$path" =~ ^scripts/([^/]+/)*test-[^/]+\.sh$ ]] || problem=1
         [ -f "$ROOT/$path" ] || problem=1
         case "$seen" in *" $path "*) problem=1 ;; esac
@@ -137,7 +138,7 @@ check_file() {
     [ "$runs" -eq 1 ] || echo "run-line"
     grep -qE '^        run: bash "\$SUITE"[[:space:]]*$' <<< "$s" || echo "run-line"
     rstep=$(step_of '(^|\n)        run:' <<< "$s")
-    grep -qE '^          SUITE:[[:space:]]*\$\{\{ matrix\.path \}\}[[:space:]]*$' <<< "$rstep" || echo "run-line"
+    grep -qE '^          SUITE:[[:space:]]*\$\{\{ matrix\.dir \}\}/\$\{\{ matrix\.name \}\}[[:space:]]*$' <<< "$rstep" || echo "run-line"
 }
 
 check_bump() {
@@ -166,7 +167,7 @@ if [ -f "$WF" ]; then
         out=$(check_file "$tmp/m.yml")
         if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected ($2)"; fi
     }
-    row='          - { name: test-team-page.sh, path: scripts/docs/test-team-page.sh, page: docs/team.md }'
+    row='          - { name: test-team-page.sh, dir: scripts/docs, page: docs/team.md }'
     skip_path=$(awk '/^SKIP_LIST="/{f=1;next} f && /^"/{exit} f && NF{print}' "$ROOT/scripts/ci/run-shell-tests.sh" | while IFS= read -r p; do [ -f "$ROOT/$p" ] && { echo "$p"; break; }; done) # pipefail-ok: small input
 
     mutate bad-trigger "/^  workflow_call:/d"
@@ -187,20 +188,20 @@ if [ -f "$WF" ]; then
     mutate fail-fast "s#fail-fast: false#fail-fast: true#"
 
     mutate matrix-rows "s#^\\(${row//\#/\\#}\\)\$#\\1\n\\1#"
-    mutate matrix-rows "s#path: scripts/docs/test-team-page.sh#path: scripts/docs/test-no-such.sh#"
+    mutate matrix-rows "s#name: test-team-page.sh, dir: scripts/docs#name: test-team-page.sh, dir: scripts/no-such-dir#"
     mutate matrix-rows "s#page: docs/team.md#page: docs/no-such.md#"
     mutate matrix-rows "/test-team-page.sh/d"
     mutate matrix-rows "s#name: test-team-page.sh#name: other.sh#"
     mutate matrix-rows "s#^\\(          - { name: test-team-page.sh.*\\) }\$#\\1, uses: x }#"
     if [ -n "$skip_path" ]; then
-        mutate suite-not-swept "s#name: test-team-page.sh, path: scripts/docs/test-team-page.sh#name: $(basename "$skip_path"), path: $skip_path#"
+        mutate suite-not-swept "s#name: test-team-page.sh, dir: scripts/docs#name: $(basename "$skip_path"), dir: $(dirname "$skip_path")#"
     else
         bad "control: no SKIP_LIST suite found to plant"
     fi
 
     mutate bad-permissions "s#^  contents: read#  contents: read\n  issues: write#"
     mutate bad-permissions 's#^        run: bash "\$SUITE"#        run: echo ${{ toJSON(secrets) }}#'
-    mutate bad-permissions 's#^          SUITE: \${{ matrix.path }}#          SUITE: ${{ matrix.path }}\n          SECRET_X: ${{ secrets.X }}#'
+    mutate bad-permissions 's#^          SUITE: \${{ matrix.dir }}/\${{ matrix.name }}#&\n          SECRET_X: ${{ secrets.X }}#'
 
     mutate image-drift "s#\\(himmel-ci@sha256:\\)[0-9a-f]\\{64\\}#\\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#"
     mutate container-shape "s# --privileged##"
