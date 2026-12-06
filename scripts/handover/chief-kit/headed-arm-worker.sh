@@ -3,9 +3,8 @@
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5.5 launch on a profile with sonnetAutocompact, today worker-impl and
-# worker-eval, pins 400000 instead, and a native-lane Opus 5 launch on a profile
-# with opusAutocompact, today every worker-* profile, pins 400000) - the window
+# launch on a profile with sonnetAutocompact or opusAutocompact pins that
+# profile's own ceiling instead) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
 # need.
@@ -198,11 +197,9 @@
 # worker-docs exist to carry a different context setting, not a different roster
 # (the one difference: worker-docs keeps lean-skills on the native lane, where the
 # others drop it): a profile's sonnetAutocompact / sonnetContextGuard apply to the
-# native lane on a claude-sonnet-5 model only (worker-impl 400000 + compaction,
-# worker-eval 400000 + compaction, worker-docs 200000). A profile's opusAutocompact /
-# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only
-# (every worker-* profile 400000 + compaction). See the _comment
-# in plugin-profiles.json.
+# native lane on a claude-sonnet-5 model only. A profile's opusAutocompact /
+# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only.
+# See the _comment in plugin-profiles.json.
 # --profile composes with --lane claudex: the shim prepends
 # profile flags, then execs scripts/claude-codex via WORKER_SESSION_CLAUDE_BIN. The
 # backend and its guarded argument screen remain in the launch path.
