@@ -280,11 +280,11 @@ fresh n11; gsetup n11; anchor_soft 100 "$REASON"; soft_default 120 "$REASON" > "
 ok=0
 [ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(kinds)" = "loosened claude-md.himmel-bytes" ] \
     && created | grep -qF 'limit 100 -> 120' && created | grep -qF 'claude-md.himmel-bytes' \
-    && head -1 "$SOUT" | grep -qxF "# anchor $ANC" && ok=1
-verdict nightly-loosened-persists "$ok" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT") log=$(cat "$G/log")"
+    && head -1 "$SOUT" | grep -qxF "# anchor $ANC" && ok=1 # read-sink-ok: SOUT is a series file this suite just wrote in its own temp dir
+verdict nightly-loosened-persists "$ok" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT") log=$(cat "$G/log")" # read-sink-ok: SOUT is a series file this suite just wrote in its own temp dir
 
 fresh n12; gsetup n12; anchor_soft 100 "$REASON"; soft_default 120 'A new reason for the larger limit.' > "$R/limits/soft.tsv"; write_cm "$R/CLAUDE.md" 90; night
-verdict nightly-loosened-clears-on-new-reason "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT")"
+verdict nightly-loosened-clears-on-new-reason "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT")" # read-sink-ok: SOUT is a series file this suite just wrote in its own temp dir
 
 fresh n13; gsetup n13; anchor_soft 300 "$REASON"; soft_default | grep -v '^doc.worker-preface' > "$R/limits/soft.tsv"; night
 verdict nightly-row-removed "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "loosened doc.worker-preface" ] && grep -qF 'set its limit to -' <<< "$out" && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) out=$out"
@@ -294,7 +294,7 @@ n_loose=$(kinds | grep -c '^loosened ')
 verdict nightly-soft-file-missing-opens-issue "$([ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$n_loose" -eq 4 ] && [ "$(calls '^issue create ')" -eq 1 ] && echo 1 || echo 0)" "rc=$rc irc=$irc loosened=$n_loose log=$(cat "$G/log")"
 
 fresh n15; gsetup n15; night
-verdict nightly-no-anchor "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && grep -qF 'no anchor' <<< "$out" && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc out=$out head=$(head -1 "$SOUT")"
+verdict nightly-no-anchor "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && grep -qF 'no anchor' <<< "$out" && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc out=$out head=$(head -1 "$SOUT")" # read-sink-ok: SOUT is a series file this suite just wrote in its own temp dir
 
 fresh n16; gsetup n16; rm -f "$R/docs/handover/worker-preface.md"; night
 verdict nightly-unmeasurable-exits-2 "$([ "$rc" -eq 2 ] && [ "$(writes)" -eq 0 ] && grep -qF 'worker-preface' "$G/err" && echo 1 || echo 0)" "rc=$rc writes=$(writes) err=$(cat "$G/err")"
@@ -310,7 +310,7 @@ for d in 0 1 30 59 60 61 62 70; do ser claude-md.himmel-bytes 100 300 "$d"; done
 night
 ok=0
 [ "$rc" -eq 0 ] && grep -q "^$(dago 60)	" "$SOUT" && ! grep -q "^$(dago 61)	" "$SOUT" && ! grep -q "^$(dago 70)	" "$SOUT" && grep -q "^$(dago 59)	" "$SOUT" && ok=1
-verdict series-trim "$ok" "rc=$rc series=$(cat "$SOUT")"
+verdict series-trim "$ok" "rc=$rc series=$(cat "$SOUT")" # read-sink-ok: SOUT is a series file this suite just wrote in its own temp dir
 
 fresh n20; gsetup n20; night; cp "$SOUT" "$SIN"; night
 verdict series-same-day-replaced "$([ "$(grep -c "^$TODAY	" "$SOUT")" -eq 4 ] && echo 1 || echo 0)" "rows=$(grep -c "^$TODAY	" "$SOUT")"
