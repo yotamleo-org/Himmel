@@ -50,6 +50,14 @@
       "remedy": "CADENCE_POWERSHELL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "CHIEF_CTL_ROLE_OK",
+      "hooks": [
+        "scripts/hooks/guard-chief-ctl-role.sh"
+      ],
+      "bypasses": "Proves the chief role for chief-ctl authority verbs, chief-target.sh register and retire, and chief.sh new|next (scripts/hooks/guard-chief-ctl-role.sh).",
+      "remedy": "CHIEF_CTL_ROLE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "CHIEF_DISPATCH_DISABLE",
       "hooks": [
         "scripts/hooks/guard-chief-dispatch.sh"
