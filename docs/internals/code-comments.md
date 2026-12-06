@@ -53,9 +53,11 @@ file name for a tree-wide name scan to count:
   row, then the added comment lines as `path:line: text`. A raised row whose key matches
   no file at the tip or the base is refused by its key.
 
-What the classifier keeps, because a line-based check can recognise it: the leading
-comment block of a file before its first code line (purpose, usage, exit codes); a
-license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
+What the classifier keeps, because a line-based check can recognise it: the first three
+comment lines of a file before its first code line (a one-line purpose and a usage line;
+the fourth and later leading lines count like body comments, a blank line inside the
+block does not reset the budget, and a shebang, a kept line below or a `/** */` block
+does not use it up); a license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
 `oxlint`, `prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, the leak-gate
 markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
 `old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
@@ -83,7 +85,9 @@ apart from the listed deviations; a tree we modified freely (telegram-himmel,
 
 `bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
 the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a
-file. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
+file. The baseline carries no row for a leading block past three lines: such a file is held to the count
+of the base's version, so it cannot gain a line, and the sweeps that trim those blocks never
+write a row. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
 merge, and in the PR that renames a file so the row moves with the file. The sweep itself is the `/no-comments` skill
 (`.claude/skills/no-comments/SKILL.md`).
 

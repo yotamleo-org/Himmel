@@ -100,16 +100,7 @@ Check an idle worker for a tool lockout between calls; this is **not** a
 free/reclaimable lock. The existing `workers` wake key alerts
 once on transition (after its normal debounce), not as the idle age grows.
 
-`focus=<state>` and `sdrift=<n>:<sig8>` are conditional too: both come from the
-`focus-state` file `focus-refresh.sh` writes beside your doc, so the tick makes no
-gh or Jira call for them. `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the
-FOCUS page is not current (re-run `focus-refresh.sh --doc <this file>`); `sdrift=` is
-the drift line of the last good refresh, `<n>` rows of status drift
-(`focus-drift.txt` beside your doc lists them). `focus=ok` and `sdrift=0:…` are left
-off the compact line, `--verbose` shows both, and both are absent with no state
-file or when `--status` reads `focus=skip` (no `focus-version:` and no `release:`
-line, or `focus-version: none`). `chief-wait.sh` does not wake on them; it wakes on
-a FAILED refresh, or one DIRTY for 10 minutes, by its own `--status` read.
+`focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows. `chief-wait.sh` does not wake on the tick fields; it wakes on a FAILED refresh, or one DIRTY for 10 minutes, by its own `--status` read.
 
 `busedge=MISSING:<label>[,...]` is conditional too: a held worker (lock FRESH or
 STALE) whose himmel-bus peer record is missing or names another chief (never
@@ -165,32 +156,13 @@ repeats as `WAKE handover-budget repeat ...` every `CHIEF_WAIT_BUDGET_REPEAT_MIN
 (default 30), so a wake absorbed mid-turn is not lost. When the doc's title resolves to no
 transcript the waiter says so once on stderr. Run it by hand in an ordinary Bash call.
 
-**Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints
-`worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` from the
-worker's own transcript, with the `cost-eq` of the PR body's `worker-burn:` line (exit 0 OK,
-4 SOFT, 3 HARD, 2 unmeasurable, which never prints `verdict=OK`). The defaults are
-`WORKER_COST_SOFT_K=2000` and `WORKER_COST_HARD_K=4700` (operator decision 470, "new
-price, 2000/4700"): the earlier flat-price 3000 and 7000 scaled by the 0.678 per-model to
-flat price ratio of the whole worker ledger. That ratio is an aggregate approximation: one
-worker's model mix can still cross a limit it did not before (60M Haiku cache reads cost
-6000k at both prices). On that ledger (n=3294, 2026-11-03) today's rows hit 926 soft and 114
-hard; these limits hit 957 and 118. They are not percentiles of the new prices. A worker at `SOFT` sends the
+**Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its header). A worker at `SOFT` sends the
 chief a `FINDING` quoting the line; at `HARD` it `WRAP`s with a resume brief. On the chief
 side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
 request: ask the worker to hand off.
 
-**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. When a worker
-waits on CI that never starts (a CONFLICTING PR gets no pull_request CI) or a PR
-sits for hours, run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand: one
-`STALL <pr> <class> <worker> <detail>` line per stuck PR (conflict, no-ci, ci-slow,
-idle). Add `--notify` to send the owning worker the action once per (pr, class,
-head). The tick also carries `stall=<pr>:<class>,...` (absent when nothing is
-stuck; the probe result, a failure included, is cached `TICK_STALL_TTL_MIN`
-minutes, default 5; a failed probe reads the last cached value, else `stall=?`),
-and the waiter wakes once per new `conflict` or `no-ci` token and keeps its saved
-set on `?`: run the command above for the detail. `ci-slow` and `idle` show on
-the tick line but never wake.
+**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes and `--notify` in its header). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `ci-slow` and `idle` never wake: run the command for the detail.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with
@@ -226,23 +198,7 @@ which adds the label `chief-miss` and records the kind on the ticket. From a chi
 (`HIMMEL_CONSOLE=1`) a `jira create --type Bug` without that label is refused unless it
 carries `--not-chief-miss`; the operator counts your misses with the label.
 
-**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run
-`<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is
-the only real limit, so only one metric can read OVER. It prints `ciguard=ok`,
-`ciguard=OVER:<metric>[,<metric>]` or `ciguard=unknown`, then one
-`ALERT <metric>=<count>><line> (<where>)` line per new crossing: `concurrent-jobs`
-(500 or more jobs running + queued now; the printed line is 499, the highest value still
-ok). Then one `INFO <metric>=<count> (<where>)` line per information row: `gh-refusal`
-(runs that ended `startup_failure` in the last 2 h), `runs-h` (our old 150 per hour
-reference), `runs-day` (1500), `cancels-10m` (30), `reruns-h` (10), and `branch-day` (10 CI
-runs on one non-main branch). Those never read OVER, never print an ALERT and never hold
-anything: the run counts are our own old lines, and `startup_failure` also covers our own
-broken workflow definitions (ten Main Red Fix Dispatch runs on 11-09), so it is not proof
-that GitHub refused. A metric alerts once and re-arms on the first read at or below its
-line; `unknown` (low REST budget, a failed fetch) changes nothing. `concurrent-jobs` counts
-queued jobs by status and is a lower bound: it covers the jobs of runs still open plus any
-queued job the report can see. `--runs FILE --jobs FILE --now ISO` replays a saved runs
-and jobs list.
+**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is the only real limit, so only `concurrent-jobs` can read OVER; every other row is INFO and never alerts or holds anything. Its header lists the `ciguard=` / `ALERT` / `INFO` lines, the re-arm rule and the `--runs` / `--jobs` / `--now` replay.
 
 The tick runs it once per tick and carries `ciguard=ok|OVER:<metric>[,<metric>]|unknown` on
 the TICK line, with one `ACTION ci-guardrail <metric>=<count>><line> (<where>)` line per new
@@ -254,21 +210,6 @@ It never holds a dispatch or a rerun on a run count,
 however large, or on `startup_failure` runs; an old reading that a run count was OVER is
 not a reason to wait. The waiter's wake key does not carry `ciguard`.
 
-**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once (owners = the tick's
-live workers, 30 s bound) and carries `vmismatch=<n|?>` on the TICK line: `n` is the count of RESET rows
-(a started ticket in a later version than the active one, a released ticket not Done, a started
-ticket with no version, no worker or open PR holding it), `0` is clean, `?` is no count, an
-UNKNOWN row (a gh read failed) or a zero count from a scan that skipped files, and the field is absent when this machine has no Jira mirror.
-The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`).
-On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
+**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once and carries `vmismatch=<n|?>` on the TICK line (`tick.sh` header; the RESET classes are in the audit's header). The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`). On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
 
-**24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers
-from `<kit>/`; none writes Jira, a status, a version, a launch, a ledger or a doc, each prints JSON
-lines on stdout, and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list):
-`trust-owner-sample.sh` prints one row per started ticket with its owner kind (worker, t3, cloud, peer,
-chief-go or UNOWNED) and the mirror age; `trust-slot-sample.sh [--since ISO]` prints one row per sample
-with cap, live, free, the listed tickets and which of them started, were refused or stayed silent;
-`trust-refusal-sample.sh [--since ISO]` prints one row per refusal (launch, merge or command) with its
-reason tag and a verdict of real, false or unsorted, a refusal seen in two sources counted once;
-`trust-reach-sample.sh [--since ISO]` prints one row per item that reached the operator with its class
-(a kind with no class is UNCLASSIFIED) and the operator's own messages by time only.
+**24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers from `<kit>/`: `trust-owner-sample.sh`, `trust-slot-sample.sh [--since ISO]`, `trust-refusal-sample.sh [--since ISO]` and `trust-reach-sample.sh [--since ISO]`. None writes Jira, a status, a version, a launch, a ledger or a doc; each prints JSON lines on stdout (row fields in its header), and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list).

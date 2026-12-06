@@ -516,42 +516,47 @@ cat > "$n_t/skips-fixture.jsonl" <<'EOF'
 {"action":"skip","member":"/x/scripts/hooks/test/fixtures/slow.sh","reason":"ETIMEDOUT"}
 EOF
 out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-fixture.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if ! grepq "$out" 'WARN C22-chain-skips' && grepq "$out" 'C22-chain-skips'; then pass "C22 fixture-only -> no WARN"; else fail "C22 fixture-only -> $(printf '%s' "$out" | grep C22)"; fi
+if ! grepq "$out" 'WARN C22-hook-chain-timeouts' && grepq "$out" 'C22-hook-chain-timeouts'; then pass "C22 fixture-only -> no WARN"; else fail "C22 fixture-only -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: fixtures + a real member -> WARN names only the real member =="
 cp "$n_t/skips-fixture.jsonl" "$n_t/skips-mixed.jsonl"
 printf '%s\n' '{"action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' >> "$n_t/skips-mixed.jsonl"
 printf '%s\n' '{"action":"skip","member":"/home/test/himmel/scripts/hooks/real-guard.sh","reason":"ETIMEDOUT"}' >> "$n_t/skips-mixed.jsonl"
 out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-mixed.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-chain-skips.*block-read-secrets.sh' && grepq "$out" 'WARN C22-chain-skips.*real-guard.sh' && ! grepq "$out" -E 'WARN C22-chain-skips.*(hang|hog|flood)'; then pass "C22 mixed -> real member only"; else fail "C22 mixed -> $(printf '%s' "$out" | grep C22)"; fi
+if grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh' && grepq "$out" 'WARN C22-hook-chain-timeouts.*real-guard.sh' && ! grepq "$out" -E 'WARN C22-hook-chain-timeouts.*(hang|hog|flood)'; then pass "C22 mixed -> real member only"; else fail "C22 mixed -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: old-only log -> OK naming the window and the all-time count =="
 printf '%s\n' '{"ts":"2020-01-01T00:00:00.000Z","action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' \
     '{"ts":"2020-01-02T00:00:00.000Z","action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' > "$n_t/skips-old.jsonl"
 out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'OK  *C22-chain-skips.*24 h.*2 older' && ! grepq "$out" 'WARN C22-chain-skips'; then pass "C22 old-only -> OK"; else fail "C22 old-only -> $(printf '%s' "$out" | grep C22)"; fi
+if grepq "$out" 'OK  *C22-hook-chain-timeouts.*24 h.*2 older' && ! grepq "$out" 'WARN C22-hook-chain-timeouts'; then pass "C22 old-only -> OK"; else fail "C22 old-only -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: a recent starved row -> WARN; an old row beside it is not counted =="
 now_iso="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 cat "$n_t/skips-old.jsonl" > "$n_t/skips-recent.jsonl"
 printf '{"ts":"%s","action":"skip","member":"recent-guard.sh","reason":"ETIMEDOUT"}\n' "$now_iso" >> "$n_t/skips-recent.jsonl"
 out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-recent.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-chain-skips.*recent-guard.sh' && ! grepq "$out" 'WARN C22-chain-skips.*block-read-secrets.sh'; then pass "C22 recent -> WARN (recent row only)"; else fail "C22 recent -> $(printf '%s' "$out" | grep C22)"; fi
+if grepq "$out" 'WARN C22-hook-chain-timeouts.*recent-guard.sh' && ! grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh'; then pass "C22 recent -> WARN (recent row only)"; else fail "C22 recent -> $(printf '%s' "$out" | grep C22)"; fi
+
+echo "== C22: deny rows and skip rows are labelled apart; the old id is gone =="
+printf '%s\n' "{\"ts\":\"$now_iso\",\"action\":\"deny\",\"member\":\"sec-guard.sh\",\"reason\":\"ETIMEDOUT\"}" "{\"ts\":\"$now_iso\",\"action\":\"skip\",\"member\":\"lint-hook.sh\",\"reason\":\"ETIMEDOUT\"}" > "$n_t/skips-split.jsonl"
+out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-split.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
+if grepq "$out" -E 'WARN C22-hook-chain-timeouts.*fail-closed security deny.*1x deny sec-guard.sh' && grepq "$out" -E 'non-security skip.*1x skip lint-hook.sh' && ! grepq "$out" 'C22-chain-skips'; then pass "C22 deny and skip labelled apart"; else fail "C22 split -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: default log path follows a moved ledgers.json default_path =="
 mkdir -p "$n_t/home/moved"
 cp "$n_t/skips-recent.jsonl" "$n_t/home/moved/skips.jsonl"
 jq '(.ledgers[] | select(.id == "hook-chain-skips") | .default_path) = "~/moved/skips.jsonl"' "$REPO_ROOT/scripts/observability/ledgers.json" > "$n_t/ledgers-moved.json"
 out="$(env -u HIMMEL_DOCTOR_CHAIN_SKIPS_LOG PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_LEDGERS_JSON="$n_t/ledgers-moved.json" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-chain-skips.*recent-guard.sh'; then pass "C22 follows the registry path"; else fail "C22 registry path -> $(printf '%s' "$out" | grep C22)"; fi
+if grepq "$out" 'WARN C22-hook-chain-timeouts.*recent-guard.sh'; then pass "C22 follows the registry path"; else fail "C22 registry path -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: window is env-overridable =="
 out="$(HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H=999999 PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-chain-skips.*block-read-secrets.sh'; then pass "C22 wide window -> old rows count again"; else fail "C22 wide window -> $(printf '%s' "$out" | grep C22)"; fi
+if grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh'; then pass "C22 wide window -> old rows count again"; else fail "C22 wide window -> $(printf '%s' "$out" | grep C22)"; fi
 
 echo "== C22: a leading-zero window (08) is decimal, not invalid octal =="
 out="$(HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H=08 PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'OK  *C22-chain-skips.* 8 h.*2 older' && ! grepq "$out" -F 'value too great'; then pass "C22 window 08 -> 8 h"; else fail "C22 window 08 -> $(printf '%s' "$out" | grep -E 'C22|value too great')"; fi
+if grepq "$out" 'OK  *C22-hook-chain-timeouts.* 8 h.*2 older' && ! grepq "$out" -F 'value too great'; then pass "C22 window 08 -> 8 h"; else fail "C22 window 08 -> $(printf '%s' "$out" | grep -E 'C22|value too great')"; fi
 
 echo "== C19: observability not desired on this host -> INFO, no WARN =="
 printf '%s\n' '{"items":[{"id":"observability-stack","desired":true,"severity":"n/a"},{"id":"observability-grafana","desired":false,"severity":"n/a"}]}' > "$n_t/status-na.json"
@@ -696,19 +701,19 @@ done
 
 echo "== C52-graphify-ollama: unaccepted backend -> WARN naming the variable, remedy lists claude-api, not a claude-cli OK =="
 out="$(C52_BACKEND=bogus c52_run "$c52_t/ok")"
-if grepq "$out" 'WARN C52-graphify-ollama' && grepq "$out" -F "GRAPH_CADENCE_SEMANTIC_BACKEND='bogus'" && grepq "$out" -F 'claude-cli, claude-api or ollama' && ! grepq "$out" 'OK   C52-graphify-ollama'; then pass "C52 unaccepted backend -> WARN"; else fail "C52 bogus -> $(printf '%s' "$out" | grep -A1 C52)"; fi
+if grepq "$out" 'WARN C52-graphify-ollama' && grepq "$out" -F "GRAPH_CADENCE_SEMANTIC_BACKEND='bogus'" && grepq "$out" -F 'claude-cli or claude-api' && ! grepq "$out" 'OK   C52-graphify-ollama'; then pass "C52 unaccepted backend -> WARN"; else fail "C52 bogus -> $(printf '%s' "$out" | grep -A1 C52)"; fi
 
-echo "== C52-graphify-ollama: no graphifyy venv -> OK (skipped) =="
-out="$(c52_run "$c52_t/absent")"
-if grepq "$out" 'OK   C52-graphify-ollama' && ! grepq "$out" 'WARN C52-graphify-ollama'; then pass "C52 absent venv -> OK"; else fail "C52 absent -> $(printf '%s' "$out" | grep -A1 C52)"; fi
+echo "== C52-graphify-ollama: claude-cli and claude-api confirm Graphify is NOT on local Ollama =="
+for c52_b in claude-cli claude-api; do
+    out="$(C52_BACKEND=$c52_b c52_run "$c52_t/ok")"
+    if grepq "$out" 'OK   C52-graphify-ollama' && grepq "$out" -F 'NOT using local Ollama'; then pass "C52 $c52_b -> OK not-ollama"; else fail "C52 $c52_b not-ollama -> $(printf '%s' "$out" | grep -A1 C52)"; fi
+done
 
-echo "== C52-graphify-ollama: venv cannot import openai -> WARN + update remedy =="
-out="$(c52_run "$c52_t/missing")"
-if grepq "$out" 'WARN C52-graphify-ollama' && grepq "$out" -F 'bash scripts/himmel-update.sh --only graphify'; then pass "C52 missing extra -> WARN with remedy"; else fail "C52 missing -> $(printf '%s' "$out" | grep -A1 C52)"; fi
-
-echo "== C52-graphify-ollama: venv imports openai -> OK =="
-out="$(c52_run "$c52_t/ok")"
-if grepq "$out" 'OK   C52-graphify-ollama' && ! grepq "$out" 'WARN C52-graphify-ollama'; then pass "C52 extra present -> OK"; else fail "C52 present -> $(printf '%s' "$out" | grep -A1 C52)"; fi
+echo "== C52-graphify-ollama: backend=ollama -> WARN with unset/switch remedy, whatever the venv holds =="
+for c52_v in ok missing absent; do
+    out="$(c52_run "$c52_t/$c52_v")"
+    if grepq "$out" 'WARN C52-graphify-ollama' && grepq "$out" -F 'local Ollama' && grepq "$out" -F 'unset GRAPH_CADENCE_SEMANTIC_BACKEND' && grepq "$out" -F 'claude-api' && grepq "$out" -F 'claude-cli' && ! grepq "$out" 'OK   C52-graphify-ollama'; then pass "C52 ollama (venv $c52_v) -> WARN"; else fail "C52 ollama venv $c52_v -> $(printf '%s' "$out" | grep -A1 C52)"; fi
+done
 rm -rf "$c52_t"
 
 c53_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c53.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
@@ -843,41 +848,41 @@ c59_write() {
 }
 c59_run() { CLAUDE_DIR="$c59_t/home/claude" HOME="$c59_t/home" bash "$DOC" --only C59 --no-color 2>&1; }
 
-echo "== C59-codex-bank-cache: cache older than the TTL -> WARN naming the refresh command (RED) =="
+echo "== C59-codex-quota-cache: cache older than the TTL -> WARN naming the refresh command (RED) =="
 c59_write 172800
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-bank.json" c59_run)"
-if grepq "$out" -F 'WARN C59-codex-bank-cache' && grepq "$out" -F 'codex-usage-probe.ts'; then pass "C59 stale -> WARN"; else fail "C59 stale -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'WARN C59-codex-quota-cache' && grepq "$out" -F 'codex-usage-probe.ts'; then pass "C59 stale -> WARN"; else fail "C59 stale -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 
-echo "== C59-codex-bank-cache: fresh cache -> OK =="
+echo "== C59-codex-quota-cache: fresh cache -> OK =="
 c59_write 60
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-bank.json" c59_run)"
-if grepq "$out" -F 'OK   C59-codex-bank-cache'; then pass "C59 fresh -> OK"; else fail "C59 fresh -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'OK   C59-codex-quota-cache'; then pass "C59 fresh -> OK"; else fail "C59 fresh -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 
-echo "== C59-codex-bank-cache: a leading-zero TTL is read as decimal, not octal =="
+echo "== C59-codex-quota-cache: a leading-zero TTL is read as decimal, not octal =="
 c59_write 60
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-bank.json" CODEX_USAGE_CACHE_TTL_SECONDS=0099999 c59_run)"
-if grepq "$out" -F 'OK   C59-codex-bank-cache' && ! grepq "$out" -F 'value too great'; then pass "C59 TTL 0099999 -> decimal"; else fail "C59 TTL 0099999 -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'OK   C59-codex-quota-cache' && ! grepq "$out" -F 'value too great'; then pass "C59 TTL 0099999 -> decimal"; else fail "C59 TTL 0099999 -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 
-echo "== C59-codex-bank-cache: the retired cache and TTL names are ignored =="
+echo "== C59-codex-quota-cache: the retired cache and TTL names are ignored =="
 c59_write 172800
 mv "$c59_t/codex-bank.json" "$c59_t/codex-usage.json"
 c59_write 60
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-usage.json" c59_run)"
-if grepq "$out" -F 'WARN C59-codex-bank-cache'; then pass "C59 reads CODEX_USAGE_CACHE"; else fail "C59 CODEX_USAGE_CACHE -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'WARN C59-codex-quota-cache'; then pass "C59 reads CODEX_USAGE_CACHE"; else fail "C59 CODEX_USAGE_CACHE -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 out="$(CODEX_USAGE_CACHE='' CODEX_BANK_CACHE="$c59_t/codex-bank.json" c59_run)"
-if grepq "$out" -F 'no codex bank cache at'; then pass "C59 ignores the retired CODEX_BANK_CACHE"; else fail "C59 read the retired CODEX_BANK_CACHE -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'no codex quota cache at'; then pass "C59 ignores the retired CODEX_BANK_CACHE"; else fail "C59 read the retired CODEX_BANK_CACHE -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-usage.json" CODEX_USAGE_CACHE_TTL_SECONDS=999999 c59_run)"
-if grepq "$out" -F 'OK   C59-codex-bank-cache'; then pass "C59 reads CODEX_USAGE_CACHE_TTL_SECONDS"; else fail "C59 CODEX_USAGE_CACHE_TTL_SECONDS -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'OK   C59-codex-quota-cache'; then pass "C59 reads CODEX_USAGE_CACHE_TTL_SECONDS"; else fail "C59 CODEX_USAGE_CACHE_TTL_SECONDS -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 for c59_new in 0 -5 junk; do
   out="$(CODEX_USAGE_CACHE="$c59_t/codex-usage.json" CODEX_USAGE_CACHE_TTL_SECONDS="$c59_new" CODEX_BANK_CACHE_TTL_SECONDS=999999 c59_run)"
-  if grepq "$out" -F 'WARN C59-codex-bank-cache'; then pass "C59 new TTL '$c59_new' falls back to the 6 h default, not the retired TTL"; else fail "C59 new TTL '$c59_new' -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+  if grepq "$out" -F 'WARN C59-codex-quota-cache'; then pass "C59 new TTL '$c59_new' falls back to the 6 h default, not the retired TTL"; else fail "C59 new TTL '$c59_new' -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 done
 rm -f "$c59_t/codex-usage.json"
 
-echo "== C59-codex-bank-cache: no cache file -> INFO, not a WARN =="
+echo "== C59-codex-quota-cache: no cache file -> INFO, not a WARN =="
 rm -f "$c59_t/codex-bank.json"
 out="$(c59_run)"
-if grepq "$out" -F 'INFO C59-codex-bank-cache' && ! grepq "$out" -F 'WARN C59-codex-bank-cache'; then pass "C59 missing -> INFO"; else fail "C59 missing -> $(printf '%s' "$out" | grep -A1 C59)"; fi
+if grepq "$out" -F 'INFO C59-codex-quota-cache' && ! grepq "$out" -F 'WARN C59-codex-quota-cache'; then pass "C59 missing -> INFO"; else fail "C59 missing -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 rm -rf "$c59_t"
 
 c60_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c60.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
