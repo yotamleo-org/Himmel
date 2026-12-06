@@ -106,11 +106,12 @@ Send your bot a message from your phone to see it work.
 
 ### If you see FIX
 
-Every `FIX:` line names the one thing to do: do it, then run the same command again. Two
+Every `FIX:` line names the one thing to do: do it, then run the same command again. Three
 lines leave out one hint:
 
 | The line says | What to do |
 |---|---|
+| `the token was revoked` | Get a new token from @BotFather, run the command again and paste the new token at the prompt: pressing Enter would reuse the revoked one. |
 | `the allowlist could not be written` | Check that the `~/.claude/channels/telegram` folder is writable, then run the command again and press Enter at the token prompt. |
 | `no Start press arrived in time` | Run the command again, press Enter at the token prompt (the token is saved), and press Start right after the link appears. |
 
