@@ -370,7 +370,7 @@ report() {
 }
 
 judge() {
-  local f=$1 kind=$2 loc=$3 rd=$4 scan=0 bo no
+  local f=$1 kind=$2 loc=$3 rd=$4 scan=0 bo no res
   DDR_PATH=$f DDR_IND=0 DDR_NAME=0 DDR_PROSE=0 DDR_WHOLE=0 DDR_HTML=0 DDR_ALLOW=""
   if [ "$loc" = 1 ]; then
     allow_rules "$f"
@@ -387,15 +387,16 @@ judge() {
     [ -r "$rd" ] || die2 "cannot read $f"
     if [ "$kind" = chg ]; then
       git cat-file -e "$sha:$f" >/dev/null 2>&1 || die2 "cannot read the base copy of $f"
-      bo=$(git cat-file blob "$sha:$f" | DDR_TAG=B DDR_WHOLE=0 awk "$PROG")
-      no=$(DDR_TAG=N awk "$PROG" < "$rd")
-      report "$f" "$(printf '%s\n%s\n' "$bo" "$no" | awk -F'\t' "$CMP")"
+      bo=$(git cat-file blob "$sha:$f" | DDR_TAG=B DDR_WHOLE=0 awk "$PROG") || die2 "scanner failed on the base copy of $f"
+      no=$(DDR_TAG=N awk "$PROG" < "$rd") || die2 "scanner failed on $f"
+      res=$(printf '%s\n%s\n' "$bo" "$no" | awk -F'\t' "$CMP") || die2 "comparison failed on $f"
+      report "$f" "$res"
     else
-      no=$(DDR_TAG=N awk "$PROG" < "$rd")
+      no=$(DDR_TAG=N awk "$PROG" < "$rd") || die2 "scanner failed on $f"
       report "$f" "$no"
     fi
   else
-    no=$(DDR_TAG=N awk "$PROG" < /dev/null)
+    no=$(DDR_TAG=N awk "$PROG" < /dev/null) || die2 "scanner failed on $f"
     report "$f" "$no"
   fi
 }

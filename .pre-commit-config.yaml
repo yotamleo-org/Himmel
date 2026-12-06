@@ -128,6 +128,7 @@ repos:
         entry: bash scripts/ci/check-docs-decision-records.sh
         language: system
         files: ^(docs/|scripts/(.*/)?[Rr][Ee][Aa][Dd][Mm][Ee]\.([Mm][Dd]|[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn])$)
+        types_or: [file, symlink]
         pass_filenames: false
 
       - id: template-version
