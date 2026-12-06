@@ -10,8 +10,10 @@
 #   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
 #   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
 #              A path token contains `/` or `.`; a bare word on the line is prose, not a path.
-#              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body, or when
-#              LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 (a command that tells whether the Jira statusCategory is Done).
+#              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body and
+#              scripts/lib/pr_remainder.py reads no remainder in it (a `Remaining:` or `deferred ->` line makes it a partial merge),
+#              or when the Jira statusCategory is Done: LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 when set, else the built Jira CLI
+#              (LAUNCH_PREFLIGHT_JIRA_CLI, default <primary checkout>/scripts/jira/dist/index.js) reads it. An unreadable Jira is not Done.
 #   ROUTE      policy alignment: scripts/lanes/route.mjs verify (routing-table.json) disagrees with --model/--effort for the brief's kind
 #              (needs --model); the refusal prints the table's configured route. Nothing is rerouted on its own.
 #   BANK       a Codex launch (--instance maps to codex-t3) while the Codex weekly bank is at or above the funded threshold (USED percent).
@@ -27,8 +29,8 @@
 #   not printed and makes the command exit 2.
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
-#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
-# Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh (Depends on).
+#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_JIRA_CLI, LAUNCH_PREFLIGHT_REMAINDER (pr_remainder.py), LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
+# Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh and python3 (Depends on).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -37,6 +39,7 @@ LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
+REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh"
 FAILS=""
@@ -84,12 +87,38 @@ fetch_main() {
     with_lock "$lock" fetch_if_stale "$repo" "$stamp"
 }
 
+jira_done() {
+    local cli="${LAUNCH_PREFLIGHT_JIRA_CLI:-}" common json
+    if [ -z "$cli" ]; then
+        common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+        cli="$(dirname "$common")/scripts/jira/dist/index.js"
+    fi
+    [ -e "$cli" ] || return 1
+    case "$cli" in
+        *.js) json="$(node "$cli" get "$1" --json 2>/dev/null)" || return 1 ;;
+        *) json="$("$cli" get "$1" --json 2>/dev/null)" || return 1 ;;
+    esac
+    printf '%s' "$json" | jq -e '.fields.status.statusCategory.key == "done"' >/dev/null 2>&1
+}
+
 ticket_landed() {
-    local key="$1" repo="$2" prs found
-    if [ -n "${LAUNCH_PREFLIGHT_JIRA_DONE:-}" ] && "$LAUNCH_PREFLIGHT_JIRA_DONE" "$key" >/dev/null 2>&1; then return 0; fi
+    local key="$1" repo="$2" prs cands pr body ans
+    if [ -n "${LAUNCH_PREFLIGHT_JIRA_DONE:-}" ]; then
+        "$LAUNCH_PREFLIGHT_JIRA_DONE" "$key" >/dev/null 2>&1 && return 0
+    else
+        jira_done "$key" && return 0
+    fi
     prs="$(cd "$repo" && "$GH" pr list --state merged --base main --limit 100 --search "$key in:title" --json number,title,body 2>/dev/null)" || return 2
-    found="$(printf '%s' "$prs" | jq --arg k "[$key]" '[.[] | select((.title | contains($k)) and ((.body // "") | test("(^|\n)[[:space:]]*completes-ticket:[[:space:]]*yes[[:space:]]*(\r|\n|$)"; "i")))] | length' 2>/dev/null)" || return 2
-    [ "${found:-0}" -gt 0 ]
+    cands="$(printf '%s' "$prs" | jq -c --arg k "[$key]" '.[] | select((.title | contains($k)) and ((.body // "") | test("(^|\n)[[:space:]]*completes-ticket:[[:space:]]*yes[[:space:]]*(\r|\n|$)"; "i")))' 2>/dev/null)" || return 2
+    while IFS= read -r pr; do
+        [ -n "$pr" ] || continue
+        body="$(printf '%s' "$pr" | jq -r '.body // ""' 2>/dev/null)" || continue
+        ans="$(printf '%s' "$body" | python3 -I "$REMAINDER" "$key" 2>/dev/null)" || continue
+        [ "$ans" = none ] && return 0
+    done <<EOF
+$cands
+EOF
+    return 1
 }
 
 check_prereqs() {
@@ -118,7 +147,7 @@ EOF
         ticket_landed "$key" "$repo" || rc=$?
         case "$rc" in
             0) ;;
-            1) refuse P "PREREQ Depends on $key has no merged PR titled [$key] with completes-ticket: yes" ;;
+            1) refuse P "PREREQ Depends on $key has no merged PR titled [$key] with completes-ticket: yes and no remainder" ;;
             *) echo "PREFLIGHT WARN PREREQ could not read merged PRs for $key" >&2 ;;
         esac
     done

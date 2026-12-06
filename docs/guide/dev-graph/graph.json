@@ -191,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 144,
+        "line": 145,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -3552,7 +3552,8 @@
         "20": "e.verify.fail",
         "21": "e.verify.fail",
         "22": "e.verify.fail",
-        "23": "e.verify.fail"
+        "23": "e.verify.fail",
+        "24": "e.verify.fail"
       },
       "unmapped": {
         "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",

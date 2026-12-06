@@ -109,19 +109,36 @@ const openMembers = (project: string, name: string) =>
 
 const inKeys = (keys: string[]) => `key in (${keys.join(',')})`;
 
-async function searchKeys(keys: string[], tail = '', labels = false): ReturnType<typeof searchAllIssues> {
+const KEY_BATCH_SIZE = 50;
+const httpStatus = (e: unknown) => /^HTTP (\d{3})\b/.exec(e instanceof Error ? e.message : '')?.[1];
+
+async function searchBatch(keys: string[], tail: string, labels: boolean): ReturnType<typeof searchAllIssues> {
   try {
     return await searchAllIssues(`${inKeys(keys)}${tail}`, SEARCH_LIMIT, request, labels);
   } catch (e) {
-    if (!/^HTTP 400\b/.test(e instanceof Error ? e.message : '')) throw e;
+    const status = httpStatus(e);
+    if (status === '414' && keys.length > 1) {
+      const mid = keys.length >> 1;
+      return [...(await searchBatch(keys.slice(0, mid), tail, labels)), ...(await searchBatch(keys.slice(mid), tail, labels))];
+    }
+    if (status !== '400') throw e;
   }
   const found: Awaited<ReturnType<typeof searchAllIssues>> = [];
   for (const k of keys) {
     try {
       found.push(...(await searchAllIssues(`key = ${k}${tail}`, SEARCH_LIMIT, request, labels)));
     } catch (e) {
-      if (!/^HTTP 400\b/.test(e instanceof Error ? e.message : '')) throw e;
+      if (httpStatus(e) !== '400') throw e;
     }
+  }
+  return found;
+}
+
+export async function searchKeys(keys: string[], tail = '', labels = false): ReturnType<typeof searchAllIssues> {
+  const unique = [...new Set(keys)];
+  const found: Awaited<ReturnType<typeof searchAllIssues>> = [];
+  for (let i = 0; i < unique.length; i += KEY_BATCH_SIZE) {
+    found.push(...(await searchBatch(unique.slice(i, i + KEY_BATCH_SIZE), tail, labels)));
   }
   return found;
 }

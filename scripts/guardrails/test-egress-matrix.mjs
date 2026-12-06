@@ -172,7 +172,7 @@ for (const c of corpora) for (const u of purposes) {
   assert(rule && rule.hard === true, `gemini deny for ${c} x ${u} must come from the hard rule`);
 }
 
-const unregisteredPurposes = ["batch", "eval", "training", "fine-tuning", "unknown-purpose", ""];
+const unregisteredPurposes = ["batch", "eval", "fine-tuning", "unknown-purpose", ""];
 for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api", "google-colab"]) {
   const { effective, rule } = evaluate("himmel-code", p, "inference");
   assert(providers.includes(p) && effective === "allow" &&
@@ -199,6 +199,7 @@ for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api", "goog
     }
   }
   for (const u of [...purposes.filter(u => u !== "inference"), ...unregisteredPurposes]) {
+    if (p === "google-colab" && u === "training") continue;
     const denied = evaluate("himmel-code", p, u);
     assert(denied.effective === "deny" && denied.rule?.verdict === "deny" &&
       denied.rule.corpus === "himmel-code" && denied.rule.provider === p && denied.rule.purpose === "*" &&
@@ -1164,6 +1165,100 @@ for (const p of providers) {
       try { chmodSync(p, 0o600); } catch {}
     }
     rmSync(ws, { recursive: true, force: true });
+  }
+}
+
+{
+  const isCell = (r) => r.corpus === "himmel-code" && r.provider === "google-colab" && r.purpose === "training";
+  const infIdx = m.rules.findIndex(r => r.corpus === "himmel-code" && r.provider === "google-colab" && r.purpose === "inference");
+  const fbIdx = m.rules.findIndex(r => r.corpus === "himmel-code" && r.provider === "google-colab" && r.purpose === "*");
+  const cellIdx = m.rules.findIndex(isCell);
+  const cellRules = m.rules.filter(isCell);
+
+  assert(purposes.includes("training"), "D1945-a: training must be a registered purpose");
+  assert(cellRules.length === 1 && cellRules[0].verdict === "allow" && cellRules[0].grant === undefined &&
+    cellRules[0].hard === undefined && String(cellRules[0].why || "").includes("1945"),
+    "D1945-a: exactly one himmel-code x google-colab x training plain allow row citing 1945");
+  assert(infIdx >= 0 && cellIdx === infIdx + 1 && cellIdx === fbIdx - 1,
+    "D1945-a: the training row must sit between the inference allow and the colab fallback deny");
+  assert((m.providers["google-colab"]?.note || "").includes("1945"),
+    "D1945-a: google-colab provider note must cite 1945");
+
+  const base = structuredClone(m);
+  base.rules = base.rules.filter(r => !isCell(r));
+  base.purposes = base.purposes.filter(u => u !== "training");
+  const cellSpace = [];
+  for (const c of [...corpora, "unknown-corpus"]) {
+    for (const p of [...providers, "unknown-provider"]) {
+      for (const u of new Set([...purposes, "training", "fine-tuning", "batch", "eval", "unknown-purpose", ""])) cellSpace.push([c, p, u]);
+    }
+  }
+  const changedCells = (a, b) => cellSpace
+    .filter(([c, p, u]) => ev.evaluate(a, c, p, u).verdict !== ev.evaluate(b, c, p, u).verdict)
+    .map(([c, p, u]) => `${c} x ${p} x ${u}`);
+  const changed = changedCells(base, m);
+  assert(JSON.stringify(changed) === JSON.stringify(["himmel-code x google-colab x training"]),
+    `D1945-b: exactly one cell may change, got ${JSON.stringify(changed)}`);
+  assert(ev.evaluate(base, "himmel-code", "google-colab", "training").verdict === "deny" &&
+    ev.evaluate(m, "himmel-code", "google-colab", "training").verdict === "allow",
+    "D1945-b: the changed cell must go deny -> allow");
+
+  const baseFb = base.rules.findIndex(r => r.corpus === "himmel-code" && r.provider === "google-colab" && r.purpose === "*");
+  const baseInf = base.rules.findIndex(r => r.corpus === "himmel-code" && r.provider === "google-colab" && r.purpose === "inference");
+  const widened = (patch, at) => {
+    const w = structuredClone(base);
+    w.rules.splice(at, 0, { corpus: "himmel-code", provider: "google-colab", purpose: "training", verdict: "allow", why: "synthetic", ...patch });
+    return w;
+  };
+  assert(changedCells(base, widened({ corpus: "*" }, baseFb)).length > 1,
+    "D1945-b self-test: a corpus wildcard widening must change more than one cell");
+  assert(changedCells(base, widened({ purpose: "*" }, baseInf)).length > 1,
+    "D1945-b self-test: a purpose wildcard widening above the inference allow must change more than one cell");
+
+  for (const c of corpora.filter(c => c !== "himmel-code")) {
+    const r = ev.evaluate(m, c, "google-colab", "training");
+    assert(r.verdict === "deny", `D1945-c: ${c} x google-colab x training must stay deny, got ${r.verdict}`);
+    if (c === "salus" || c === "voice-audio") {
+      assert(evaluate(c, "google-colab", "training").rule?.hard === true,
+        `D1945-c: ${c} x google-colab x training deny must stay hard`);
+    }
+  }
+  for (const u of ["fine-tuning", "extraction", "unknown-purpose"]) {
+    assert(evaluate("himmel-code", "google-colab", u).rule === m.rules[fbIdx],
+      `D1945-c: himmel-code x google-colab x ${u} must hit the colab fallback deny`);
+    assert(ev.evaluate(m, "himmel-code", "google-colab", u).verdict === "deny",
+      `D1945-c: himmel-code x google-colab x ${u} must deny`);
+  }
+  for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api"]) {
+    const hit = evaluate("himmel-code", p, "training");
+    assert(hit.effective === "deny" && hit.rule?.provider === p && hit.rule.purpose === "*" &&
+      ev.evaluate(m, "himmel-code", p, "training").verdict === "deny",
+      `D1945-c: himmel-code x ${p} x training must deny via its own fallback row`);
+  }
+
+  const dEvalPath = join(dirname(fileURLToPath(import.meta.url)), "egress-matrix-eval.mjs");
+  const dWs = mkdtempSync(join(tmpdir(), "egress-d1945-"));
+  try {
+    const mkHome = (tag, cfg) => {
+      const h = join(dWs, tag);
+      mkdirSync(join(h, ".himmel"), { recursive: true });
+      if (cfg) writeFileSync(join(h, ".himmel", "config.json"), JSON.stringify(cfg));
+      return h;
+    };
+    const emptyHome = mkHome("empty", null);
+    const grantHome = mkHome("grant", { egress: { google_private_corpora_ok: true } });
+    for (const h of [emptyHome, grantHome]) {
+      assert(ev.evaluateOnStation?.(m, "himmel-code", "google-colab", "training", h)?.verdict === "allow",
+        `D1945-d: evaluateOnStation must allow himmel-code x google-colab x training in ${h === emptyHome ? "the empty" : "the granting"} home`);
+    }
+    const cli = spawnSync(process.execPath, [dEvalPath, "himmel-code", "google-colab", "training"], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: emptyHome, HIMMEL_CONFIG_DIR: join(emptyHome, ".himmel") },
+    });
+    assert(cli.status === 0 && cli.stdout.split("\t")[0] === "allow",
+      `D1945-d: CLI must exit 0 and print allow first, got status=${cli.status} out=${JSON.stringify(cli.stdout)}`);
+  } finally {
+    rmSync(dWs, { recursive: true, force: true });
   }
 }
 

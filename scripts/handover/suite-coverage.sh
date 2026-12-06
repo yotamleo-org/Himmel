@@ -93,10 +93,11 @@ if [ -z "$cap_arms" ] || [ -z "$default_cap" ] || [[ "$cap_arms" == *'!ERR'* ]];
 fi
 cap() {
   local line pats n pat rest s="${1#./}"
+  REPLY=""
   while IFS= read -r line; do
     pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
     if [ "$pats" = '*' ]; then
-      if [ "$n" = D ]; then printf '%s' "$default_cap"; else printf '%s' "$n"; fi
+      if [ "$n" = D ]; then REPLY="$default_cap"; else REPLY="$n"; fi
       return 0
     fi
     rest="$pats|"
@@ -105,7 +106,7 @@ cap() {
       # shellcheck disable=SC2053 # $pat is a glob on purpose; [[ == ]] matches it without evaluating anything
       if [[ "$s" == $pat ]]; then
         case "$n" in ''|*[!0-9]*) return 1 ;; esac
-        printf '%s' "$n"; return 0
+        REPLY="$n"; return 0
       fi
     done
   done <<< "$cap_arms"
@@ -116,31 +117,60 @@ entry_for() {
   local line path
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    path="${line%%#*}"; path="$(printf '%s' "$path" | awk '{print $1}')"
-    case "$2" in "$path"|*"/$path") printf '%s\n' "$line"; return 0 ;; esac
+    read -r path _ <<< "${line%%#*}"
+    case "$2" in "$path"|*"/$path") REPLY="$line"; return 0 ;; esac
   done <<< "$1"
+  REPLY=""
   return 1
 }
 
+case "$runner" in */*) runner_dir="${runner%/*}" ;; *) runner_dir="." ;; esac
+tsv_rows=""
+if [ -r "$runner_dir/suite-reasons.tsv" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do tsv_rows="$tsv_rows$line"$'\n'; done < "$runner_dir/suite-reasons.tsv"
+fi
+tsv_skip_reason() {
+  local line rest
+  REPLY=""
+  while IFS= read -r line; do
+    [ "${line%%$'\t'*}" = skip ] || continue
+    case "$line" in *$'\t'*) rest="${line#*$'\t'}" ;; *) continue ;; esac
+    [ "${rest%%$'\t'*}" = "$1" ] || continue
+    case "$rest" in *$'\t'*) rest="${rest#*$'\t'}"; REPLY="${rest%%$'\t'*}" ;; esac
+    return 0
+  done <<< "$tsv_rows"
+  return 1
+}
+
+wrapper_re='test-[A-Za-z0-9._-]*\.sh'
 rc=0
 for s in "${suites[@]}"; do
   s="${s#./}"
-  if line="$(entry_for "$skip_list" "$s")"; then
+  if entry_for "$skip_list" "$s"; then
+    line="$REPLY"
     reason="${line#*#}"
-    entry_path="$(printf '%s' "${line%%#*}" | awk '{print $1}')"
-    if [ -r "$(dirname -- "$runner")/suite-reasons.tsv" ] && tsv_reason="$(awk -F'\t' -v p="$entry_path" '$1 == "skip" && $2 == p { print $3; f = 1; exit } END { exit !f }' "$(dirname -- "$runner")/suite-reasons.tsv")"; then
-      reason=" $tsv_reason"
+    read -r entry_path _ <<< "${line%%#*}"
+    if tsv_skip_reason "$entry_path"; then
+      reason=" $REPLY"
     fi
     if [[ "$entry_path" == scripts/testing/* ]]; then
       echo "$s: runs in PR CI (ci-quick claude-startup group)"
-    elif grep -q 'superseded by' <<< "$reason"; then
-      wrappers="$(grep -o 'test-[A-Za-z0-9._-]*\.sh' <<< "$reason" | grep -vxF "$(basename "$s")" | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g')"
-      lost=""
-      for w in $(tr -d ',' <<< "$wrappers"); do
-        wp="$(dirname "$s")/$w"
-        if [ ! -f "$root/$wp" ]; then lost="${lost:+$lost, }$w (missing)"
-        elif entry_for "$skip_list" "$wp" >/dev/null; then lost="${lost:+$lost, }$w (in SKIP_LIST)"; fi
+    elif [[ "$reason" == *'superseded by'* ]]; then
+      case "$s" in */*) wdir="${s%/*}" ;; *) wdir="." ;; esac
+      wrappers=""; seen=$'\n'; rest="$reason"
+      while [[ "$rest" =~ $wrapper_re ]]; do
+        w="${BASH_REMATCH[0]}"; rest="${rest#*"$w"}"
+        [ "$w" = "${s##*/}" ] && continue
+        case "$seen" in *$'\n'"$w"$'\n'*) continue ;; esac
+        seen="$seen$w"$'\n'; wrappers="${wrappers:+$wrappers, }$w"
       done
+      lost=""
+      while IFS= read -r w; do
+        [ -n "$w" ] || continue
+        wp="$wdir/$w"
+        if [ ! -f "$root/$wp" ]; then lost="${lost:+$lost, }$w (missing)"
+        elif entry_for "$skip_list" "$wp"; then lost="${lost:+$lost, }$w (in SKIP_LIST)"; fi
+      done <<< "$seen"
       if [ -z "$wrappers" ]; then
         echo "$s: not run in CI (SKIP_LIST) — uncovered; its reason names no wrapper, so none can be confirmed — never write \"CI verifies\" for it"
       elif [ -n "$lost" ]; then
@@ -151,13 +181,15 @@ for s in "${suites[@]}"; do
     else
       echo "$s: not run in CI (SKIP_LIST) — uncovered; never write \"CI verifies\" for it —${reason}"
     fi
-  elif [ "$default_runner" -eq 1 ] && { [ ! -f "$root/$s" ] || [[ "$(basename "$s")" != test-*.sh ]]; }; then
+  elif [ "$default_runner" -eq 1 ] && { [ ! -f "$root/$s" ] || [[ "${s##*/}" != test-*.sh ]]; }; then
     echo "$s: unknown — not an existing test-*.sh suite in this repo; coverage cannot be stated"
     rc=3
   else
-    c="$(cap "$s")"
+    cap "$s"; c="$REPLY"
     case "$c" in ''|*[!0-9]*) echo "suite-coverage.sh: could not evaluate the runner's cap for $s" >&2; exit 2 ;; esac
-    if line="$(entry_for "$tier_list" "$s")" && [ "$(awk '{print $2}' <<< "$line")" = extended ]; then
+    tier=""
+    if entry_for "$tier_list" "$s"; then read -r _ tier _ <<< "$REPLY"; fi
+    if [ "$tier" = extended ]; then
       echo "$s: nightly only (extended tier, cap ${c}s) — not in per-PR CI"
     else
       echo "$s: runs in PR CI (cap ${c}s)"

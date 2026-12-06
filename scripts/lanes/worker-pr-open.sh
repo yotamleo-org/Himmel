@@ -20,7 +20,8 @@
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, or when opening (not updating) a PR before /pr-check finished: a
+# body file, on a body whose first heading is not a passing `## User summary`
+# (scripts/lib/pr_user_summary.py, open and update alike), or when opening (not updating) a PR before /pr-check finished: a
 # cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
 # the marker hold: its CI, the chief's judge and the signed GO stand in).
@@ -198,7 +199,13 @@ if [ -n "$title_key" ]; then
 fi
 
 body_contract_check() {
-    local cov_lines ans partial=no
+    local cov_lines ans partial=no us_out us_rc=0
+    us_out=$(printf '%s\n' "$body" | python3 -I "$HERE/../lib/pr_user_summary.py" -) || us_rc=$?
+    case "$us_rc" in
+        0) ;;
+        1) printf 'ERR worker-pr-open: %s\n' "$us_out" >&2; return 1 ;;
+        *) echo "ERR worker-pr-open: cannot run the user-summary check (exit $us_rc)" >&2; return 1 ;;
+    esac
     cov_lines=$(printf '%s\n' "${body//$'\r'/}" | awk '
         /^##[ \t]+[Tt]icket [Cc]overage[ \t]*$/ { f = 1; next }
         f && /^#/ { exit }

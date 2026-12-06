@@ -1,107 +1,6 @@
-# Third-Party License Audit
+# Licence records
 
-Pre-tag blocker for `v1.0.0-pre` (himmel targets MIT).
-Covers every tracked `package.json` in the repo (`git ls-files "*package.json"
-| grep -v node_modules`, `node_modules` excluded): 22 manifests, 30 unique
-npm deps including devDependencies. **Scope: direct dependencies only**
-(the ticket's own measured surface). The transitive tree (e.g. everything
-`@modelcontextprotocol/server` or `playwright` pulls in) was NOT walked or
-audited; a permissive direct dependency can still depend on a copyleft
-transitive, so this scope limitation is a real gap, not a cleared risk, and a
-future pass should run `license-checker` (or equivalent) over the full
-resolved tree if that risk needs closing before release.
-"Compatible" = a permissive, no-copyleft-obligation license: MIT/BSD-2/BSD-3/
-Apache-2.0/ISC/0BSD/Unlicense, or another license that is verified
-case-by-case to be equally or more permissive (the one instance, `left-pad`'s
-WTFPL, is called out explicitly below rather than silently folded in).
-
-## Verdict
-
-**All 30 npm deps are MIT-compatible. Zero FLAGs.** One informational note
-(left-pad/WTFPL, test-fixture-only, never installed or shipped; see below).
-
-## SBOM
-
-| Dep | Version declared → **locked** | License | Manifest(s) | Runtime/Dev | Verdict |
-|---|---|---|---|---|---|
-| `@modelcontextprotocol/server` | `2.4.0` (exact) → **2.4.0** | Apache-2.0 | marketplace/plugins/luna-correlate, marketplace/plugins/telegram-himmel, marketplace/plugins/himmel-bus, scripts/jira | runtime | COMPATIBLE |
-| `@modelcontextprotocol/client` | `2.4.0` (exact) → **2.4.0** | Apache-2.0 | marketplace/plugins/himmel-bus | dev | COMPATIBLE |
-| `zod` | `^4.6.7` → **4.6.7** | MIT | marketplace/plugins/himmel-bus | runtime | COMPATIBLE |
-| `commander` | `^15.1.0` → **15.1.0**; `9.4.1` (T6 fixture, exact, no lockfile) | MIT | scripts/bitbucket, scripts/himmel-run, scripts/jira, scripts/lanes/bench/fixtures/T6/.../tools/codegen/scripts | runtime | COMPATIBLE |
-| `@coderabbitai/bitbucket` | `^1.1.4` → **1.1.4** | Apache-2.0 | scripts/bitbucket | runtime | COMPATIBLE |
-| `env-paths` | `^4.0.0` → **4.0.0** | MIT | scripts/himmel-run | runtime | COMPATIBLE |
-| `proper-lockfile` | `^4.1.2` → **4.1.2** | MIT | scripts/himmel-run | runtime | COMPATIBLE |
-| `grammy` | `^1.46.0` → **1.46.0** | MIT | marketplace/plugins/telegram-himmel | runtime | COMPATIBLE |
-| `js-yaml` | `5.5.0` → **5.5.0** | MIT | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
-| `playwright` | `1.65.2` → **1.65.2** | Apache-2.0 | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
-| `@ag-ui/client` | `1.0.4` → **1.0.4** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
-| `react` / `react-dom` | `19.3.1` → **19.3.1** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
-| `@playwright/test` | `1.65.1` → **1.65.1** | Apache-2.0 | scripts/config-ui/tests/e2e | dev | COMPATIBLE |
-| `fast-check` | `4.5.3` → **4.5.3** | MIT | marketplace/plugins/pstack/skills/statechart/scripts | dev | COMPATIBLE |
-| `license-checker` | `25.0.1` → **25.0.1** | BSD-3-Clause | scripts/hooks/license-scanner | dev | COMPATIBLE |
-| `astro` | `7.4.12` → **7.4.12** | MIT | site | dev | COMPATIBLE |
-| `@astrojs/starlight` | `0.43.1` → **0.43.1** | MIT | site | dev | COMPATIBLE |
-| `@astrojs/markdown-remark` | `7.3.9` → **7.3.9** | MIT | site | dev | COMPATIBLE |
-| `pele` | `1.13.0` → **1.13.0** | MIT | site | dev | COMPATIBLE |
-| `left-pad` | `1.1.0` (exact, T6 fixture only, no lockfile) | WTFPL | scripts/lanes/bench/fixtures/T6/input (+3 workspace packages) | runtime (fixture) | COMPATIBLE — see note |
-| `chalk` | `4.1.2` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/input | runtime (fixture) | COMPATIBLE |
-| `react` | `18.2.0` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/.../examples/demo-app | runtime (fixture) | COMPATIBLE |
-| `lodash` | `4.18.1` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/.../packages/core | runtime (fixture) | COMPATIBLE |
-| `@types/node` | `^26.6.4` → **26.6.6**; `^26.6.5` → **26.6.5** (claude-hud) | MIT | marketplace/plugins/claude-hud, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
-| `typescript` | `^7.0.2` → **7.0.2** | Apache-2.0 | marketplace/plugins/claude-hud, marketplace/plugins/luna-correlate, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
-| `vitest` | `^5.1.0` → **5.1.0** | MIT | plugins/himmel-gh, plugins/himmel-jira, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
-| `c8` | `^11.0.0` → **11.0.0** | ISC | marketplace/plugins/claude-hud | dev | COMPATIBLE |
-| `bun-types` | `^1.4.4` → **1.4.4** | MIT | marketplace/plugins/luna-correlate | dev | COMPATIBLE |
-| `@types/bun` | `latest` → **1.4.4** | MIT | scripts/luna-vitals | dev | COMPATIBLE |
-| `@types/proper-lockfile` | `^4.1.4` → **4.1.4** | MIT | scripts/himmel-run | dev | COMPATIBLE |
-
-**Methodology:** every non-fixture manifest here has a committed lockfile
-(`package-lock.json` or `bun.lock`). The **locked** column is the exact
-version pinned in that manifest's own lockfile (read directly from it, e.g.
-`.packages['node_modules/<dep>'].version` in `package-lock.json`), which is
-what a clean `npm ci` / `bun install` actually installs: the deterministic,
-release-accurate answer, not a registry snapshot or local `node_modules`
-state (both of which were independently found stale or drifted from the
-lockfile in several spots during this audit). The T6 benchmark-fixture
-packages are synthetic prompt data, never installed (see the fixture note
-below), and keep their exact declared pin; only the fixture root carries a
-`package-lock.json`, which records no licence. A licence comes from the
-lockfile's `license` field where `package-lock.json` records one, else from
-the installed package's own `package.json` (a `bun.lock` records none). The
-fixture rows' licences come from an `npm view <dep>@<version> license` check.
-
-### Note on `left-pad` / WTFPL
-
-`left-pad@1.1.0` only appears in `scripts/lanes/bench/fixtures/T6/`, a
-synthetic benchmark fixture (`prompt.md` in that dir: "bump left-pad from
-1.1.0 to 1.3.0") used to test the lanes tooling's ability to edit a monorepo.
-It is never installed (no `node_modules/left-pad` anywhere in the repo) and
-never shipped. WTFPL is a public-domain-equivalent license (no attribution,
-no copyleft, more permissive than MIT) but isn't one of the named compatible
-license classes, so it's called out here rather than silently folded into
-COMPATIBLE. No action needed: it's fixture data, not a real dependency.
-
-## Bundled-artifact exposure
-
-`scripts/jira/dist/` (the Jira/Confluence CLI build output) is **untracked**
-today: `npm run build` (`tsc`) output, not committed, not distributed. `tsc`
-transpiles only `jira-cli`'s own TypeScript; it does not bundle or inline
-`node_modules`, so `dist/` itself contains no third-party dependency code and
-triggers no attribution obligation as-is (it still requires `node_modules` at
-runtime to actually run). Attribution only becomes a live question if a
-FUTURE change bundles the CLI (e.g. an esbuild/pkg step that inlines
-`node_modules` into a standalone distributable). At that point the audit
-would need to cover the **full resolved transitive tree** of whatever gets
-inlined, not just the two direct runtime deps. Today those direct runtime
-deps are `@modelcontextprotocol/server` (Apache-2.0) and `commander` (MIT), both
-permissive (a bundled Apache-2.0 dep must carry its NOTICE, if it ships one), but that list is a starting point for a
-future bundling audit, not a substitute for one; see the transitive-tree gap
-noted above. `@types/node`, `typescript`, `vitest` are devDependencies used
-only for type-checking, compiling, and testing. The CLI's runtime source
-never `import`s them, so a bundler that follows actual reachable imports
-from the entry point (rather than being told to include them explicitly)
-would not pull them in; being a devDependency doesn't by itself guarantee
-exclusion from a bundle, correct usage does.
+Licence texts and attribution tables kept for compliance and read by `scripts/docs/generate-credits.mjs`. The audit record that held them moved out of the repo; the shipped notices are in `THIRD-PARTY-NOTICES.md` and `LICENSE`.
 
 ## Docs-site transitive: `sharp` prebuilt binaries (LGPL-3.0-or-later, accepted)
 
@@ -183,8 +82,7 @@ from `cursor/plugins` (pstack) at pinned commit
 `99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
 `pstack/skills/unslop/SKILL.md`. No `node_modules`/npm involvement: a
 single vendored markdown file, MIT-licensed. Decision record:
-`specs/adr/adr-unslop-skill.md` in the handover state repo (registry row:
-[`tool-adoption/registry.md`](tool-adoption/registry.md)).
+`specs/adr/adr-unslop-skill.md` in the handover state repo.
 
 MIT License text as it appeared at that commit
 (`pstack/LICENSE`, unchanged between the two pins), reproduced here per the license's own attribution
@@ -240,8 +138,8 @@ per-file hashes in `marketplace/plugins/pstack/VENDORED.md` record the pin and
 deviations. The separate `unslop`, `no-comments` and `comment-sicko` copies
 above remain at `99743e9c`. Never
 sourced from the `michael-denyer/pstack-claude` fork. Opt-in, off in every worker
-profile (registry row: [`tool-adoption/registry.md`](tool-adoption/registry.md)).
-The [principles digest](tool-adoption/pstack-principles-digest.md) restates
+profile.
+The [principles digest](../../docs/tool-adoption/pstack-principles-digest.md) restates
 principles in our wording and vendors no files.
 
 MIT License text as it appeared at that commit (`pstack/LICENSE`), reproduced
@@ -277,8 +175,7 @@ Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
 `a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
 pin and its one deviation (an added `disable-model-invocation: true`
-frontmatter line). Opt-in, off in every profile (eval:
-[`tool-adoption/humanizer.md`](tool-adoption/humanizer.md)).
+frontmatter line). Opt-in, off in every profile.
 
 MIT License text as it appeared at that commit (`LICENSE`), reproduced here
 per the license's own attribution requirement:
@@ -314,7 +211,7 @@ skill (`domain-modeling`) sourced from `mattpocock/skills` at pinned commit
 `49dd158d1076134a641b33efb035946536778336`, path
 `skills/engineering/domain-modeling/`. The `SKILL.md` header names the pin and
 its deviations (output retargeted at `docs/glossary.md`). On in the `design`
-profile only (eval: [`tool-adoption/registry.md`](tool-adoption/registry.md)).
+profile only.
 
 MIT License text as it appeared at that commit (`LICENSE`), reproduced here
 per the license's own attribution requirement:
@@ -380,30 +277,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Non-npm sweep (marketplace/plugins + scripts)
-
-- Every `marketplace/plugins/*` plugin with a `LICENSE` file declares MIT
-  (`claude-hud`: fork, upstream copyright by Jarrod Watts, preserved per
-  convention; `domain-modeling`, `humanizer`, `i-have-adhd`, `pstack`, `qmd`
-  and `lean-skills` (two files, `LICENSE.mattpocock-skills` and
-  `LICENSE.superpowers`): upstream MIT; `handover`, `himmel-ops`,
-  `obsidian-triage`: himmel's own MIT) or Apache-2.0 (`telegram-himmel`, which
-  also carries a `NOTICE` file). All compatible with an MIT-top-level project.
-  `luna-correlate` has no separate `LICENSE` (first-party, no fork lineage;
-  inherits the repo root license), and neither do `graphify`, `himmel-bus`,
-  `himmel-guard` and `shadcn-mcp`.
-- `rg`-style sweep for `copyright` / `SPDX-License` headers and
-  vendored/copied-snippet markers across `marketplace/plugins/` and
-  `scripts/` (excluding `node_modules`, `dist/`) found no third-party
-  license headers outside the plugin `LICENSE`/`NOTICE` files above. The
-  "vendored" hits that turned up (e.g. `scripts/hooks/wire-plugin-hook-bash.mjs`,
-  `scripts/lib/wire-statusline.sh`) are internal cross-copies of himmel's own
-  files (byte-identical duplicates shipped inside a plugin so it's
-  self-contained), not third-party code, no separate attribution needed.
 
 ## Credits metadata
 
-[Credits](credits.md) is generated from the marketplace manifest, fork adapter
+[Credits](../../docs/credits.md) is generated from the marketplace manifest, fork adapter
 registry and this table. This is the supplement for attribution fields those
 registries do not carry, not a second inventory: `plugin:` and `fork:` keys
 must name a live registry entry; `skill:` rows list the standalone vendored

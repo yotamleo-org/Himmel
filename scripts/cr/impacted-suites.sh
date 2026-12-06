@@ -99,6 +99,14 @@
 #       listing CI selects from), --selector-miss and --paths-file keep it. A suite
 #       names a file it drives on a `# selector: names <basename>...` line, which
 #       always matches, as does a `# shellcheck source=` directive.
+#   impacted-suites.sh --direct-match <commit> --candidates <file> --targets <file>
+#       Print `candidate<TAB>target` for each candidate path (one per line in the
+#       file) whose content at <commit> names a target path under the selector's
+#       direct rule (basename, bare stem, source or `.` line, shellcheck source=).
+#       No closure and no widening; a candidate never pairs with itself.
+#       --strict narrows it to explicit references: a code target by a `/<name>`
+#       path, a source or `.` line or a `# shellcheck source=` directive; a data or
+#       doc target only by `<parent>/<name>`; a match after a `#` on its line is ignored.
 #   impacted-suites.sh --plan <base>..<head>
 #       Which impacted suites run on this machine and which are left to CI.
 #       One line per suite: `LOCAL <path> (<reason>)`, `LOCAL-FAST <path>` or
@@ -458,6 +466,7 @@ record=0
 rec_branch=""
 rec_head=""
 lister_mode=0
+dm_commit="" dm_cand="" dm_targets="" dm_strict=0
 fast_local_mode=0
 fast_local_gate_mode=0
 fl_gate_source=""
@@ -490,6 +499,16 @@ while [ "$#" -gt 0 ]; do
         --lock-dir)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --lock-dir requires a path" >&2; exit 2; }
             fl_lock_dir="$2"; shift 2 ;;
+        --direct-match)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --direct-match requires a commit" >&2; exit 2; }
+            dm_commit="$2"; shift 2 ;;
+        --candidates)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --candidates requires a file" >&2; exit 2; }
+            dm_cand="$2"; shift 2 ;;
+        --targets)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --targets requires a file" >&2; exit 2; }
+            dm_targets="$2"; shift 2 ;;
+        --strict) dm_strict=1; shift ;;
         --record) record=1; shift ;;
         --branch)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --branch requires a name" >&2; exit 2; }
@@ -543,6 +562,17 @@ elif [ "$fast_local_mode" -eq 1 ]; then
     fi
 elif [ -n "$fl_state_dir$fl_lock_dir" ]; then
     echo "impacted-suites.sh: state and lock paths require --fast-local" >&2; exit 2
+fi
+
+if [ -n "$dm_commit$dm_cand$dm_targets" ]; then
+    if [ -z "$dm_commit" ] || [ ! -r "$dm_cand" ] || [ ! -r "$dm_targets" ] || [ -n "$range" ] ||
+       [ "$check$plan$record$selector_miss$lister_mode$runner_check_mode$shell_only$fast_local_mode$fast_local_gate_mode" != 000000000 ] ||
+       [ -n "$paths_file$runner_path$run_path$red_file$from_file$rec_branch$rec_head" ]; then
+        echo "impacted-suites.sh: --direct-match <commit> --candidates <file> --targets <file> is its own mode" >&2; exit 2
+    fi
+    range="${dm_commit}..${dm_commit}"
+elif [ "$dm_strict" -eq 1 ]; then
+    echo "impacted-suites.sh: --strict belongs to --direct-match" >&2; exit 2
 fi
 
 if [ "$lister_mode" -eq 1 ]; then
@@ -726,9 +756,32 @@ grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing suites"
 generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|plugin\.json|\.gitignore|LICENSE)$'
 
+ere_escape() {
+    local s="$1" i n="${#1}" c
+    REPLY=
+    for ((i = 0; i < n; i++)); do
+        c="${s:i:1}"
+        case "$c" in
+            '.'|'['|$'\\'|'*'|'^'|'$'|'+'|'?'|'('|')'|'{'|'}'|'|') REPLY="$REPLY\\$c" ;;
+            *) REPLY="$REPLY$c" ;;
+        esac
+    done
+}
+load_set() {
+    local rc=0
+    [ -r "$1" ] || io_fail "opening a membership list"
+    IFS= read -r -d '' REPLY < "$1" || rc=$?
+    [ "$rc" -le 1 ] || io_fail "reading a membership list"
+    case "$REPLY" in ''|*$'\n') ;; *) REPLY="$REPLY"$'\n' ;; esac
+    REPLY=$'\n'"$REPLY"
+}
+load_set "$suites"
+suites_set=$REPLY
+
 needle_ere() {
     local esc
-    esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
+    ere_escape "$1"
+    esc=$REPLY
     case "$1" in
         /*) printf '%s($|[^A-Za-z0-9_-])' "$esc" ;;
         *) printf '(^|[^A-Za-z0-9_.-])%s($|[^A-Za-z0-9_-])' "$esc" ;;
@@ -736,7 +789,8 @@ needle_ere() {
 }
 needle_tail_ere() {
     local esc
-    esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
+    ere_escape "$1"
+    esc=$REPLY
     printf '%s($|[^A-Za-z0-9_-])' "$esc"
 }
 add_needle() {
@@ -747,7 +801,8 @@ add_stem_needle() {
     local st="${1##*/}" esc
     case "$st" in *.sh) st="${st%.sh}" ;; *) return 0 ;; esac
     case "$st" in *[-_]*) ;; *) return 0 ;; esac
-    esc=$(printf '%s' "$st" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a stem needle"
+    ere_escape "$st"
+    esc=$REPLY
     printf '(^|[^A-Za-z0-9_.-])%s($|[^A-Za-z0-9_.-])\n' "$esc" >> "$pats" || io_fail "writing a stem needle"
     printf '%s\n' "$st" >> "$lits" || io_fail "writing a stem needle literal"
 }
@@ -820,6 +875,52 @@ bare_source_ere() {
     { printf '%s(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?' "$src_lead"; needle_tail_ere "$name"; printf '\n'; } || return 1
     { printf 'shellcheck[[:space:]]+source=([^[:space:]]*/)?'; needle_tail_ere "$name"; printf '\n'; } || return 1
 }
+
+strict_needles() {
+    local f="$1" name="${1##*/}" parent esc pesc
+    ere_escape "$name"
+    esc=$REPLY
+    case "$name" in
+        *.sh|*.bash|*.mjs|*.js|*.ts|*.cjs|*.py)
+            printf '^[^#]*/%s($|[^A-Za-z0-9_-])\n' "$esc"
+            printf '^[[:space:]]*(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?%s($|[^A-Za-z0-9_-])\n' "$esc"
+            printf '^[[:space:]]*#[[:space:]]*shellcheck[[:space:]]+source=([^[:space:]]*/)?%s($|[^A-Za-z0-9_-])\n' "$esc" ;;
+        *)
+            [ "${f#*/}" != "$f" ] || return 0
+            parent="${f%/*}"; parent="${parent##*/}"
+            ere_escape "$parent"
+            pesc=$REPLY
+            printf '^[^#]*(^|[^A-Za-z0-9_.-])%s/%s($|[^A-Za-z0-9_-])\n' "$pesc" "$esc" ;;
+    esac
+}
+
+if [ -n "$dm_commit" ]; then
+    : > "$work/dm.specs" || io_fail "creating the candidate pathspecs"
+    while IFS= read -r dm_c; do
+        [ -z "$dm_c" ] || printf ':(literal)%s\0' "$dm_c" >> "$work/dm.specs" || io_fail "writing a candidate pathspec"
+    done < "$dm_cand"  # read-sink-ok: the --candidates path list of this mode, read as literal pathspecs; a path that matches is printed as a hit, nothing else is
+    if [ -s "$work/dm.specs" ]; then
+        while IFS= read -r dm_t; do
+            [ -n "$dm_t" ] || continue
+            : > "$pats"
+            : > "$lits"
+            if [ "$dm_strict" -eq 1 ]; then
+                strict_needles "$dm_t" >> "$pats" || io_fail "writing a strict needle"
+                [ -s "$pats" ] || continue
+            else
+                add_needle "$(file_literal "$dm_t")"
+                add_stem_needle "$dm_t"
+                bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
+            fi
+            dm_rc=0
+            # shellcheck disable=SC2016  # the child shell expands its own arguments
+            xargs -0 -n 400 bash -c 'git grep -l -z -E -f "$0" "$1" -- "${@:2}"; r=$?; [ "$r" -le 1 ] || exit 255' "$pats" "$head_sha" < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
+            [ "$dm_rc" -eq 0 ] || io_fail "the direct-match grep"
+            LC_ALL=C tr '\0' '\n' < "$work/dm.hits" | sed "s|^${head_sha}:||" | awk -v t="$dm_t" 'NF && $0 != t { printf "%s\t%s\n", $0, t }'
+        done < "$dm_targets"  # read-sink-ok: the --targets path list of this mode, used as grep needles and echoed as the target column of each hit
+    fi
+    exit 0
+fi
 
 varsrc="$work/varsrc"
 : > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"
@@ -1006,15 +1107,30 @@ git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a
 [ "$grep_rc" -le 1 ] || io_fail "listing importers"
 LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
 awk -v pre="${head_sha}:" '
-    function emit(module, n, parts) {
+    function emit(module, tag,    n, parts) {
         n = split(module, parts, "/")
         module = parts[n]
         if (module ~ /^[A-Za-z0-9_.-]+$/ && module != "." && module != "..")
-            print module "|" importer
+            print tag module "|" importer
+    }
+    function resolve(spec, dir,    n, i, parts, out, k, stack) {
+        n = split(dir "/" spec, parts, "/")
+        k = 0
+        for (i = 1; i <= n; i++) {
+            if (parts[i] == "" || parts[i] == ".") continue
+            if (parts[i] == "..") { if (k == 0) return ""; k--; continue }
+            stack[++k] = parts[i]
+        }
+        out = ""
+        for (i = 1; i <= k; i++) out = out "/" stack[i]
+        sub(/\.(js|mjs|cjs|ts|mts|cts|jsx|tsx)$/, "", out)
+        return out
     }
     {
         i = index($0, "\001")
         importer = substr($0, length(pre) + 1, i - 1 - length(pre))
+        idir = importer
+        if (!sub(/\/[^\/]*$/, "", idir)) idir = ""
         $0 = substr($0, i + 1)
     }
     /^[[:space:]]*(#|\/\/|\/\*|\*)/ { next }
@@ -1033,7 +1149,9 @@ awk -v pre="${head_sha}:" '
         text = $0
         while (match(text, /["\047][^"\047]+["\047]/)) {
             module = substr(text, RSTART + 1, RLENGTH - 2)
-            if (module ~ /\//) emit(module)
+            if (module ~ /^\.\.?(\/|$)/ && substr(text, 1, RSTART - 1) ~ /(from|import|require)[[:space:]]*\(?[[:space:]]*$/ && (full = resolve(module, idir)) != "")
+                { print full "|" importer; emit(module, "~") }
+            else if (module ~ /\//) emit(module)
             text = substr(text, RSTART + RLENGTH)
         }
     }
@@ -1059,17 +1177,21 @@ seen="$work/seen"
 front="$work/front"
 : > "$seen"
 : > "$front"
+seen_set=$'\n'
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     if [[ $f =~ $suite_re ]]; then
-        if grep -Fxq -- "$f" "$suites"; then printf '%s\n' "$f" >> "$found" || io_fail "recording a changed suite"; fi
+        case "$suites_set" in
+            *$'\n'"$f"$'\n'*) printf '%s\n' "$f" >> "$found" || io_fail "recording a changed suite" ;;
+        esac
     fi
     name="${f##*/}"
     add_needle "$(file_literal "$f")"
     add_stem_needle "$f"
     bare_source_ere "$f" "$lits" >> "$pats" || io_fail "writing a bare source needle"
     printf '%s\n' "$f" >> "$seen" || io_fail "seeding the source closure"
+    seen_set="$seen_set$f"$'\n'
     printf '%s\n' "$f" >> "$front" || io_fail "seeding the source closure"
     case "$f" in
         .claude/commands/*.md|marketplace/plugins/*/commands/*.md)
@@ -1337,6 +1459,31 @@ while [ -s "$front" ]; do
         case "$name" in
             *.py|*.js|*.mjs|*.cjs|*.ts) printf '%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing an extensionless import key" ;;
         esac
+        printf '/%s\n' "$f" >> "$work/importkeys" || io_fail "writing a full-path import key"
+        case "$name" in
+            *.js|*.mjs|*.cjs|*.ts|*.mts|*.cts|*.jsx|*.tsx) ;;
+            *)
+                if ! short_bare_name "$f"; then printf '~%s\n' "$name" >> "$work/importkeys" || io_fail "writing a relative import key"; fi
+                case "$name" in *.py) printf '~%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing a relative extensionless import key" ;; esac ;;
+        esac
+        case "$name" in
+            *.js|*.mjs|*.cjs|*.ts|*.mts|*.cts|*.jsx|*.tsx)
+                printf '/%s\n' "${f%.*}" >> "$work/importkeys" || io_fail "writing a full-path extensionless import key"
+                case "/$f" in
+                    */src/*)
+                        src_root="/$f"; src_root="${src_root%%/src/*}"; src_rest="${f#"${src_root#/}"}"; src_rest="${src_rest#/}"
+                        src_rest="${src_rest#src/}"; src_rest="${src_rest%.*}"
+                        for built in dist build lib; do
+                            printf '%s/%s/%s\n' "$src_root" "$built" "$src_rest" >> "$work/importkeys" || io_fail "writing a built-output import key"
+                            case "/$src_rest" in
+                                */index) src_dir="${src_rest%index}"; src_dir="${src_dir%/}"; printf '%s/%s%s\n' "$src_root" "$built" "${src_dir:+/$src_dir}" >> "$work/importkeys" || io_fail "writing a built-output directory key" ;;
+                            esac
+                        done ;;
+                esac
+                case "${name%.*}" in
+                    index) if [ "${f#*/}" != "$f" ]; then printf '/%s\n' "${f%/*}" >> "$work/importkeys" || io_fail "writing a directory import key"; fi ;;
+                esac ;;
+        esac
         if [ "$name" = __init__.py ]; then
             parent="${f%/*}"
             printf '%s\n' "${parent##*/}" >> "$work/importkeys" || io_fail "writing a package import key"
@@ -1385,8 +1532,9 @@ while [ -s "$front" ]; do
     : > "$work/next"
     while IFS= read -r hit; do
         [ -n "$hit" ] || continue
-        if grep -Fxq -- "$hit" "$seen"; then continue; fi
+        case "$seen_set" in *$'\n'"$hit"$'\n'*) continue ;; esac
         printf '%s\n' "$hit" >> "$seen" || io_fail "growing the source closure"
+        seen_set="$seen_set$hit"$'\n'
         printf '%s\n' "$hit" >> "$work/next" || io_fail "growing the source closure"
         add_needle "$(file_literal "$hit")"
         add_stem_needle "$hit"
@@ -1415,15 +1563,17 @@ while IFS= read -r f; do
             echo "impacted-suites: content-rule grep failed (rc=$cgrep_rc) on ${f} — cannot tell which suites are impacted" >&2
             exit 2
         fi
-        if [ "$cgrep_rc" -eq 0 ] && grep -Fxq -- "$rule_suite" "$suites"; then
-            printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a content-rule suite"
+        if [ "$cgrep_rc" -eq 0 ]; then
+            case "$suites_set" in
+                *$'\n'"$rule_suite"$'\n'*) printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a content-rule suite" ;;
+            esac
         fi
     done < "$work/content-rules"
 done < "$work/changed"
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    : > "$work/vetoed" || io_fail "resetting the veto list"
+    vetoed=$'\n'
     while read -r glob rule_suite; do
         case "$glob" in !*) ;; *) continue ;; esac
         glob="${glob#!}"
@@ -1431,7 +1581,7 @@ while IFS= read -r f; do
         case "$glob" in */*) ;; *) subject="${f##*/}" ;; esac
         # shellcheck disable=SC2254
         case "$subject" in
-            $glob) printf '%s\n' "$rule_suite" >> "$work/vetoed" || io_fail "recording a veto" ;;
+            $glob) vetoed="$vetoed$rule_suite"$'\n' ;;
         esac
     done < "$work/scan-roots"
     while read -r glob rule_suite; do
@@ -1439,9 +1589,13 @@ while IFS= read -r f; do
         case "$glob" in !*) continue ;; esac
         # shellcheck disable=SC2254
         case "$f" in
-            $glob) if grep -Fxq -- "$rule_suite" "$suites" && ! grep -Fxq -- "$rule_suite" "$work/vetoed"; then
-                       printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a scan-root suite"
-                   fi ;;
+            $glob) case "$suites_set" in
+                       *$'\n'"$rule_suite"$'\n'*)
+                           case "$vetoed" in
+                               *$'\n'"$rule_suite"$'\n'*) ;;
+                               *) printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a scan-root suite" ;;
+                           esac ;;
+                   esac ;;
         esac
     done < "$work/scan-roots"
 done < "$work/changed"
@@ -1449,14 +1603,17 @@ done < "$work/changed"
 while IFS="$(printf '\t')" read -r ti_suite ti_re; do
     ti_rc=0
     grep -Eq -- "$ti_re" "$work/changed" || ti_rc=$?
-    if [ "$ti_rc" -eq 0 ] && grep -Fxq -- "$ti_suite" "$suites"; then
-        printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite"
+    if [ "$ti_rc" -eq 0 ]; then
+        case "$suites_set" in
+            *$'\n'"$ti_suite"$'\n'*) printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite" ;;
+        esac
     fi
 done < "$work/tree-invariants"
 
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
-if grep -Fxq -- "$closure_suite" "$suites"; then
+case "$suites_set" in *$'\n'"$closure_suite"$'\n'*) closure_listed=1 ;; *) closure_listed=0 ;; esac
+if [ "$closure_listed" -eq 1 ]; then
     if [ ! -s "$work/guarded" ]; then
         printf '%s\n' "$closure_suite" >> "$found" || io_fail "recording the closure suite"
     else
@@ -1510,10 +1667,9 @@ if [ -s "$2" ]; then
             exit 2
         fi
         LC_ALL=C tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
-        while IFS= read -r ts; do
-            [ -n "$ts" ] || continue
-            if grep -Fxq -- "$ts" "$work/tree"; then printf '%s\n' "$ts" >> "$found" || io_fail "recording a tree-scan suite"; fi
-        done < "$work/treescan.paths"
+        LC_ALL=C grep -vx '' "$work/treescan.paths" | LC_ALL=C grep -Fxf "$work/tree" >> "$found"
+        ts_st=("${PIPESTATUS[@]}")
+        { [ "${ts_st[0]}" -le 1 ] && [ "${ts_st[1]}" -le 1 ]; } || io_fail "recording the tree-scan suites"
     done
 fi
 
@@ -1542,14 +1698,17 @@ dropped_comment_only=$(sort -u "$work/dropped" | wc -l | tr -d ' ') || io_fail "
 }
 
 if [ -n "$paths_file" ]; then
+    load_set "$work/tree"
+    tree_set=$REPLY
     while IFS= read -r query || [ -n "$query" ]; do
         [ -n "$query" ] || continue
         case "$query" in *$'\t'*) echo "impacted-suites.sh: batch paths cannot contain tabs" >&2; exit 2 ;; esac
         printf '%s\n' "$query" > "$work/query" || io_fail "writing a batch query"
         : > "$work/query.shape" || io_fail "resetting a batch shape"
-        if ! grep -Fxq -- "$query" "$work/tree"; then
-            printf '%s\n' "$query" > "$work/query.shape" || io_fail "writing a batch shape"
-        fi
+        case "$tree_set" in
+            *$'\n'"$query"$'\n'*) ;;
+            *) printf '%s\n' "$query" > "$work/query.shape" || io_fail "writing a batch shape" ;;
+        esac
         select_changed "$work/query" "$work/query.shape"
         if [ -s "$impacted" ]; then
             while IFS= read -r suite; do
@@ -1574,16 +1733,20 @@ fi
 
 if [ "$selector_miss" -eq 1 ]; then
     miss=0
+    load_set "$impacted"
+    impacted_set=$REPLY
     while IFS= read -r red || [ -n "$red" ]; do
         red="${red%$'\r'}"
         [ -n "$red" ] || continue
-        if ! grep -Fxq -- "$red" "$impacted"; then
-            miss=1
-            while IFS= read -r f; do
-                [ -n "$f" ] || continue
-                printf 'selector-miss: %s %s\n' "$red" "$f"
-            done < "$work/changed"
-        fi
+        case "$impacted_set" in
+            *$'\n'"$red"$'\n'*) ;;
+            *)
+                miss=1
+                while IFS= read -r f; do
+                    [ -n "$f" ] || continue
+                    printf 'selector-miss: %s %s\n' "$red" "$f"
+                done < "$work/changed" ;;
+        esac
     done < "$red_file"
     exit "$miss"
 fi

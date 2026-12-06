@@ -117,6 +117,9 @@ body="$(cat "$GO" 2>/dev/null || true)"
 contains "write: pr= field" "$body" "pr=77"
 contains "write: head= field" "$body" "head=$SHA"
 contains "write: by= is the chief session name" "$body" "by=chief-x"
+contains "write: contract= carries the --contract value, inside the mac" "$body" "contract=yes"
+grepq "$body" -Ex 'mac=[0-9a-f]{64}' \
+  && echo "ok - write: mac= is 64 hex" || { echo "FAIL - write: mac= is not 64 hex: [$body]"; fails=$((fails+1)); }
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 

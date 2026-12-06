@@ -745,7 +745,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
 
 Pass **`--profile worker-impl`** on a native-lane worker: it narrows
 the worker's plugin set, appends the standing rules from
-[`worker-preface.md`](worker-preface.md) to its system prompt (which is why the v3
+[`worker-preface.md`](worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP
@@ -1313,7 +1313,7 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-Relay cost eval (`scripts/eval/relay-cost/README.md`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
+Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
 **Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
 line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor

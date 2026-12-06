@@ -13,19 +13,7 @@ Semantics.)*
 
 ## Semantics
 
-- **Evaluation:** first-match-wins over `rules`, `*` wildcards, then
-  `default` (which is `deny` — fail-closed).
-- **Verdicts:** `allow` · `allow+log` (must append a ledger line) ·
-  `conditional` (allow only while the rule's `condition` holds; a row carrying
-  `grant` is permitted only when the station switch it names is set, resolved
-  to `allow+log` or `deny` by `evaluateOnStation` while `evaluate()` and the
-  CLI keep returning `conditional`, and its ledger line omits the path and
-  carries no content) · `deny` ·
-  `pending-operator` (**evaluates as deny**; a named operator decision flips
-  the cell via a one-line PR on the JSON).
-- **Reference implementation:** the `evaluate()` function in
-  [`scripts/guardrails/test-egress-matrix.mjs`](../../scripts/guardrails/test-egress-matrix.mjs)
-  — consumers in other languages copy those semantics.
+See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference evaluator `evaluate()` in `scripts/guardrails/test-egress-matrix.mjs`, station grants in `evaluateOnStation` of `scripts/guardrails/egress-matrix-eval.mjs`.
 - **Load-bearing nuance:** embedding, rerank, and vision-embedding send FULL
   content (text or images) to the provider. An "embedding lane" is content
   egress, not metadata egress, and is gated accordingly.
@@ -72,7 +60,8 @@ Semantics.)*
   callers evaluate those operations with purpose `inference`. They are not
   new purpose IDs, and the evaluator does not translate literal `batch` or
   `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
-  fine-tuning are not inference and stay closed on all four routes.
+  fine-tuning are not inference and stay closed on all four routes, except the
+  single Decision 1945 cell `himmel-code × google-colab × training` (below).
   Each allow is followed by a same-provider, `himmel-code`-only fallback deny
   before the existing public-code wildcard. Every other or unknown purpose
   is therefore denied for these four IDs; the global wildcard is unchanged.
@@ -93,6 +82,16 @@ Semantics.)*
   remote-file cleanup and live receipts remain separate work; these matrix
   cells do not provision keys, start sessions or prove that a launcher enforces
   the policy.
+- **Provider policy — Colab classifier training (Decision 1945, 2026-12-05).**
+  `training` is a registered purpose, and one plain `allow` cell,
+  `himmel-code × google-colab × training`, sits between the decision 1865
+  inference allow and the `himmel-code × google-colab × *` fallback deny. The
+  CR review ledger corpus is `himmel-code` (public repo rulings only). The
+  change is exactly one cell, deny to allow; every other corpus, provider and
+  purpose, including fine-tuning and extraction on Colab, keeps its verdict.
+  The matrix grants the route only: the CR exporter must still enforce the
+  per-claim secret scan and the published-commit check before any claim leaves
+  the machine.
 - **Provider policy — Google private corpora behind a station opt-in (decision
   1866, 2026-12-01).** Fifteen exact triples carry `"verdict": "conditional"`
   and `"grant": "egress.google_private_corpora_ok"`: `salus × inference` on
@@ -264,39 +263,7 @@ corpus roots.
 
 ### `.graphify-backend` file-declared backend
 
-`graphify update` (and other LLM-free subcommands) take no `--backend` on the
-CLI, so a non-himmel corpus needs a declared provider from elsewhere to
-satisfy the fence's no-backend policy. `GRAPHIFY_DECLARED_BACKEND`
-covers this, but it is launching-shell-only by design — a per-call `VAR=x`
-prefix or an in-session `export` never reaches the PreToolUse hook process —
-so an in-session or headless `graphify update` run could never satisfy it
-without a session restart. A `.graphify-backend` file in the **exact same
-directory** as the `.graphify-corpus` marker (not any other ancestor
-directory) is a second, per-run way to supply the same declaration:
-single-line, trimmed, non-empty, safe-charset (`[A-Za-z0-9._-]+`) backend
-name; empty, multiline, unreadable, or invalid content is a fail-closed
-**deny**, same as an invalid `.graphify-corpus` marker. Precedence:
-`GRAPHIFY_DECLARED_BACKEND` wins when set; the file is consulted only when the
-env var is unset. Scoped identically to the env var (LLM-free subcommand +
-non-himmel corpus only). The file's value flows through the same matrix eval
-as a real `--backend` token — not a bypass — and any declared-backend
-substitution (env or file) **always** leaves a ledger line on every
-allow-family verdict — even a plain `allow` matrix cell on a real
-(non-marker) root — carrying a `declared_backend_source` field (`"env"` or
-`"file"`) so audits can tell the two paths apart and no declaration-reached
-run goes unrecorded. **All-dirs-must-agree:**
-when one invocation carries multiple marker-derived targets, every
-`.graphify-corpus` marker directory is consulted (not only the
-rank-winning target's — equal-rank argument ordering must not pick which
-declaration gets read): each dir must carry a valid `.graphify-backend` and
-all files must declare the same value; a missing, unreadable, or invalid
-file in any dir, or two differing values, is a fail-closed **deny**
-regardless of argument order. **Staged-only:** file declarations are honored
-only when *every* classified target in the invocation is a marker-declared
-staged copy — any target that classifies via a real configured root disables
-the file path outright (a staged copy's declaration must not vouch for a
-real vault path listed beside it); mixed staged+real invocations need
-`--backend` or the launching-shell env var.
+See the `.graphify-backend file-declared backend` note in the header of `scripts/guardrails/graphify-fence.sh`.
 
 ## Direct-eval mode (`--eval`)
 

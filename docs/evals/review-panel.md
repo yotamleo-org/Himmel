@@ -5,7 +5,7 @@
 > counts each finding once and states its own cut. The sections after it are a
 > fixed cut (`--until 2026-10-06T20:00:00Z`) and re-run byte-for-byte with the
 > command at the end. The controlled complement — seeded defects with a hidden key, which
-> measures recall — is [`scripts/eval/review-panel/`](../../scripts/eval/review-panel/README.md).
+> measures recall — is [`scripts/eval/review-panel/`](../../scripts/eval/review-panel/).
 > This page measures what that one cannot: how the panel behaves
 > on real PRs, and why its findings get thrown out.
 

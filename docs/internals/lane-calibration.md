@@ -795,6 +795,12 @@ GPT-6 selections. [OpenAI model selection](https://developers.openai.com/api/doc
 [GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
 · [GPT-6 and GPT-6.1 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra#prompting-best-practices)
 
+#### Scope-Creep Refusal Rule
+
+A critic candidate that asks the author for a new abstraction, configurability, generality or a contrived edge case outside the PR's scope is never implemented on that branch. It is `disproved` as `scope-creep: no concrete fault` unless it names a real fault, in which case it is `deferred`; a finding that the PR itself adds unneeded generality is adjudicated on its merits.
+
+Never run a Codex critic over a Gemini 4 Neon author (or any author) outside /pr-check's round cap (`review-round.sh`: three full rounds, then one delta, then the size breaker). Gemini Neon implements every finding it is handed, so an uncapped Sol critic loop is unbounded diff growth.
+
 ### claudex effort — the launcher defaults to `xhigh` (decision 223), `low` first for mechanical chunks
 
 The `claudex` launcher (`scripts/claude-codex`, documented in
@@ -1292,16 +1298,7 @@ matching GO file (merge approval), with a 30-minute timeout, re-issued rather th
 required because a merge is irreversible. See also `docs/internals/retask-channel.md` for the token
 discipline governing the GO itself. No other wait qualifies.
 
-**Measuring the split.** `scripts/lanes/bench/scorecard/fleet-scorecard.sh`
-compares claudex and native workers on real fleet work. It prints one row per
-worker in two halves: output quality (judge verdicts, CR findings, rounds to
-clean, pushes after READY, main reds, 7-day escapes) and fleet management
-(launch to LIVE and READY, chief interventions, protocol misses, stalls,
-denials, cost-eq per merged PR). A per-lane table gives totals and medians.
-Run it as `fleet-scorecard.sh --manifest <chief>.fleet.json [--manifest …]
---since <ISO time> --prs <gh pr list --state all --json …>`. It reads local
-ledgers only and writes to stdout or a local `--out` path. Any source it
-cannot read prints `n/a (<reason>)`, never 0.
+**Measuring the split.** Details: see the header of `scripts/lanes/bench/scorecard/fleet-scorecard.sh`.
 
 ## Every launch path applies a role-matched plugin profile
 

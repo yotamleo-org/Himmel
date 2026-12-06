@@ -15,6 +15,10 @@ if [[ "$title" == *$'\n'* || "$title" == *$'\r'* || ! "$title" =~ [^[:space:]] ]
     exit 1
 fi
 bash "$here/../lib/check-pr-title.sh" "$title" || exit $?
+summary_rc=0
+python3 -I "$here/../lib/pr_user_summary.py" "$2" || summary_rc=$?
+[ "$summary_rc" -le 1 ] || { echo 'cannot run the user-summary check' >&2; exit 2; }
+[ "$summary_rc" -eq 0 ] || exit 1
 . "$here/../lib/review-default-base.sh" || exit 2
 base=$(cr_default_base_ref) || { echo 'Cannot resolve the local origin default branch' >&2; exit 2; }
 needs=$(git diff --no-renames --name-only "$base...HEAD" | bash "$here/../lib/attest-trailers.sh" needs) || exit 2

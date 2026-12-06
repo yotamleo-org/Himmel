@@ -4,7 +4,9 @@ import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { readAdmissions } from './admissions-ledger.js';
-import { parseFrozen } from './version-freeze.js';
+import { parseFrozen, probes, type OwedRow } from './version-freeze.js';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { earliestUnreleased, fetchVersions, projectFromKey, setFixVersion } from './versions.js';
 import { admits } from '../release/admits.js';
 import { fileCloseIntake, mergedPrOf, requestLine } from '../release/close-placement.js';
@@ -31,6 +33,39 @@ export class TransitionNotFound extends Error {
   }
 }
 
+export class OpenProofRefused extends Error {}
+
+function openProofRows(key: string): string | undefined {
+  let bucket: string;
+  try {
+    bucket = probes.bucket();
+  } catch {
+    return undefined;
+  }
+  const ledger = join(bucket, 'owed.jsonl');
+  try {
+    statSync(ledger);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    return `the owed ledger is unreadable (${(e as Error).message.split('\n')[0]}), so open proof rows cannot be ruled out`;
+  }
+  let rows: OwedRow[];
+  try {
+    rows = probes.owedOpen(bucket);
+  } catch (e) {
+    return `the owed ledger is unreadable (${(e as Error).message.split('\n')[0]}), so open proof rows cannot be ruled out`;
+  }
+  const open = rows.filter((r) => r.kind === 'proof' && r.action !== 'notify' && r.key === key);
+  if (open.length === 0) return undefined;
+  return `open proof owed: ${open.map((r) => `${r.id} "${(r.text ?? '').replace(/\s+/g, ' ').trim()}"`).join('; ')}`;
+}
+
+function refuseOpenProof(key: string, target: string, exempt: boolean): void {
+  if (exempt || target.toLowerCase() !== 'done') return;
+  const owed = openProofRows(key);
+  if (owed) throw new OpenProofRefused(`${key} stays open: ${owed}. Close each with its PROOF result, or bind the decision with --proof.`);
+}
+
 export interface TransitionResult {
   name: string;
   /** Set when a Done close was left unstamped on purpose (a ruled-out frozen key): the caller fails with exit 3. */
@@ -52,7 +87,7 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean },
+  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
@@ -61,6 +96,7 @@ export async function transitionIssue(
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
   const match = findTransition(transitions, status) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
   if (!match) throw new TransitionNotFound(status, transitions.map((t) => t.name));
+  refuseOpenProof(key, match.name, already || Boolean(options.proofBound));
   const drop = isDropClose(match);
   if ((options.ruling !== undefined || options.dryRun) && !drop) throw new KeepUsage(DROP_ONLY);
   let cleared: string | undefined;
@@ -258,8 +294,13 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun });
+        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, proofBound: Boolean(options.proof) });
       } catch (e) {
+        if (e instanceof OpenProofRefused) {
+          console.error(e.message);
+          process.exitCode = 4;
+          return;
+        }
         if (e instanceof KeepRecordRefused || e instanceof KeepUsage) {
           console.error(e.message);
           process.exitCode = e instanceof KeepUsage ? 2 : 4;

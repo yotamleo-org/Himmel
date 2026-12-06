@@ -89,10 +89,10 @@ jobs:
             echo "- ci.yml pins: \`$old\`"
             echo "- rebuilt: \`$NEW\`"
             echo
-            echo "Open a PR that runs:"
+            echo "Open a PR that bumps ci.yml and docs-check.yml by running:"
             echo
             echo '```'
-            echo "sed -i 's#$old#$NEW#g' .github/workflows/ci.yml"
+            echo "sed -i 's#$old#$NEW#g' .github/workflows/ci.yml .github/workflows/docs-check.yml"
             echo '```'
           } > "$RUNNER_TEMP/bump.md"
           n="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
