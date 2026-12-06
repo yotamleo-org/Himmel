@@ -1,6 +1,6 @@
 {
   "_schema": "known-findings v1. One entry per recurring CR finding CLASS. `kind`: fix = a real defect class with a canonical fix; rebuttal = a false-premise class with a canonical rebuttal (critics are told not to re-raise it unless the code regressed); checklist = a judgment class the self-review asks about. `detector` runs in scripts/cr/known-findings.sh --diff (deterministic, no LLM): added-line-regex = POSIX-ERE over ADDED lines of files matching `globs`; no-test-change = non-test sources under `globs` changed and no test-*.sh/*.test.* file did; removed-flag-in-docs = a `--flag` token deleted from source still appears in a doc that also names that source file; md-fence-no-lang = an added ``` fence with no language in a .md; hook-header-no-fail-direction = a NEW scripts/hooks/*.sh whose header never states fail-open/fail-closed; files under a testdata/ dir are fixture data and never scanned. `learning_match` is the regex --refresh uses to attribute CodeRabbit learnings-export rows (sums their Usage into evidence.learnings_uses). `evidence.ledger` is rewritten by --refresh from the CR ledger (findings whose file matches `globs`, verdicts resolved through amends). `rung` (required) is the TOP rung of the correction ladder the class has reached, highest first: design = the defect cannot be written (structure removes it); gate = a hook / pre-commit / CI check blocks it; advisory = a deterministic detector or lint advisory reports it but nothing blocks; prompt = only critic-prompt / reviewer-instruction text holds it; human = judgment with no automation. A class with a `detector` and no gate is advisory; no detector but `prompt: true` is prompt. Promote a class up the ladder when `known-findings.sh --ladder` queues it (real recurrences: agreed, confirmed or fixed). Optional `match` = a case-insensitive JS regex over the ledger finding text; --ladder attributes a finding to a class only when its file hits `globs` AND its text hits `match`, and skips a class with no `match`. Optional `platform: \"windows\"` = never proposed. A `rebuttal` class is never proposed above prompt (retire instead). Keep the gate-vs-advisory rationale in `coverage`. A missing or unknown rung exits 2 in --list, --ladder and --refresh. Hand-edit everything else; keep ids stable (they are cited in PR comments).",
-  "refreshed_at": "2026-12-05",
+  "refreshed_at": "2026-12-06",
   "classes": [
     {
       "id": "errexit-false-positive",
@@ -139,14 +139,14 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 8,
         "ledger": {
-          "findings": 75,
+          "findings": 76,
           "agreed": 35,
           "disproved": 10,
-          "deferred": 25,
+          "deferred": 26,
           "other": 3,
           "unadjudicated": 2,
           "models": {
-            "codex": 70,
+            "codex": 71,
             "console": 1,
             "coderabbit": 4
           },
@@ -179,14 +179,14 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 6,
         "ledger": {
-          "findings": 223,
-          "agreed": 118,
+          "findings": 224,
+          "agreed": 119,
           "disproved": 21,
           "deferred": 55,
           "other": 0,
           "unadjudicated": 29,
           "models": {
-            "codex": 209,
+            "codex": 210,
             "coderabbit": 7,
             "claude": 5,
             "claude-floor": 2
@@ -221,8 +221,8 @@
         "learnings_uses": 18,
         "cr_app_finding_comments_since_2026-08-10": 20,
         "ledger": {
-          "findings": 318,
-          "agreed": 166,
+          "findings": 319,
+          "agreed": 167,
           "disproved": 24,
           "deferred": 118,
           "other": 0,
@@ -234,7 +234,7 @@
             "coverage-deferral": 2,
             "worker-scope": 1,
             "": 1,
-            "coderabbit": 33,
+            "coderabbit": 34,
             "worker": 6,
             "claude-floor": 1
           },
@@ -311,19 +311,19 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 16,
         "ledger": {
-          "findings": 27041,
-          "agreed": 14688,
-          "disproved": 3666,
-          "deferred": 7809,
+          "findings": 27543,
+          "agreed": 15021,
+          "disproved": 3754,
+          "deferred": 7902,
           "other": 150,
-          "unadjudicated": 728,
+          "unadjudicated": 716,
           "models": {
-            "codex": 20624,
-            "coderabbit": 4193,
+            "codex": 21057,
+            "coderabbit": 4257,
             "": 56,
-            "claude": 1056,
+            "claude": 1058,
             "console": 2,
-            "coderabbit-outside": 523,
+            "coderabbit-outside": 526,
             "console-judge": 3,
             "gpt-6.1-sol": 4,
             "opus-judge": 2,
@@ -402,18 +402,18 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 21,
         "ledger": {
-          "findings": 28650,
-          "agreed": 15522,
-          "disproved": 3852,
-          "deferred": 8380,
+          "findings": 29170,
+          "agreed": 15866,
+          "disproved": 3947,
+          "deferred": 8475,
           "other": 154,
-          "unadjudicated": 742,
+          "unadjudicated": 728,
           "models": {
-            "codex": 21765,
-            "coderabbit": 4473,
+            "codex": 22216,
+            "coderabbit": 4537,
             "": 71,
-            "claude": 1121,
-            "coderabbit-outside": 569,
+            "claude": 1123,
+            "coderabbit-outside": 572,
             "console": 2,
             "console-judge": 3,
             "gpt-6.1-sol": 5,
@@ -494,17 +494,17 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 16,
-          "agreed": 10,
+          "findings": 17,
+          "agreed": 11,
           "disproved": 4,
           "deferred": 2,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 15,
+            "codex": 16,
             "claude": 1
           },
-          "disproved_pct": 25
+          "disproved_pct": 24
         },
         "learnings_rows": 0
       }
@@ -580,17 +580,17 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 44,
-          "agreed": 19,
+          "findings": 47,
+          "agreed": 22,
           "disproved": 6,
           "deferred": 16,
           "other": 0,
           "unadjudicated": 3,
           "models": {
-            "codex": 40,
+            "codex": 43,
             "claude": 4
           },
-          "disproved_pct": 15
+          "disproved_pct": 14
         },
         "learnings_rows": 0,
         "sightings": [
@@ -656,20 +656,20 @@
         "learnings_uses": 1,
         "cr_app_finding_comments_since_2026-08-10": 10,
         "ledger": {
-          "findings": 77,
+          "findings": 79,
           "agreed": 39,
-          "disproved": 12,
+          "disproved": 13,
           "deferred": 22,
           "other": 0,
-          "unadjudicated": 4,
+          "unadjudicated": 5,
           "models": {
-            "codex": 69,
+            "codex": 71,
             "coderabbit-outside": 1,
             "claude": 4,
             "coderabbit": 2,
             "claude-floor": 1
           },
-          "disproved_pct": 16
+          "disproved_pct": 18
         },
         "learnings_rows": 6
       }
@@ -697,17 +697,17 @@
         "learnings_uses": 3,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 375,
-          "agreed": 209,
-          "disproved": 46,
+          "findings": 380,
+          "agreed": 213,
+          "disproved": 47,
           "deferred": 111,
           "other": 0,
           "unadjudicated": 9,
           "models": {
-            "codex": 272,
+            "codex": 275,
             "claude": 12,
             "coderabbit-outside": 6,
-            "coderabbit": 81,
+            "coderabbit": 83,
             "coverage-deferral": 4
           },
           "disproved_pct": 13
@@ -737,16 +737,16 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 0,
         "ledger": {
-          "findings": 1,
-          "agreed": 0,
+          "findings": 2,
+          "agreed": 1,
           "disproved": 0,
           "deferred": 0,
           "other": 0,
           "unadjudicated": 1,
           "models": {
-            "codex": 1
+            "codex": 2
           },
-          "disproved_pct": null
+          "disproved_pct": 0
         },
         "learnings_rows": 1
       }
@@ -856,14 +856,14 @@
         "learnings_uses": 2,
         "cr_app_finding_comments_since_2026-08-10": 3,
         "ledger": {
-          "findings": 166,
-          "agreed": 95,
+          "findings": 169,
+          "agreed": 98,
           "disproved": 24,
           "deferred": 41,
           "other": 2,
           "unadjudicated": 4,
           "models": {
-            "codex": 141,
+            "codex": 144,
             "claude": 16,
             "coderabbit": 6,
             "coderabbit-outside": 1,
@@ -898,14 +898,14 @@
         "learnings_uses": 0,
         "cr_app_finding_comments_since_2026-08-10": 2,
         "ledger": {
-          "findings": 196,
-          "agreed": 114,
+          "findings": 198,
+          "agreed": 117,
           "disproved": 18,
           "deferred": 53,
           "other": 1,
-          "unadjudicated": 10,
+          "unadjudicated": 9,
           "models": {
-            "codex": 164,
+            "codex": 166,
             "claude": 23,
             "coderabbit": 5,
             "worker": 1,
@@ -973,14 +973,14 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 374,
-          "agreed": 252,
-          "disproved": 47,
+          "findings": 376,
+          "agreed": 253,
+          "disproved": 48,
           "deferred": 71,
           "other": 1,
           "unadjudicated": 3,
           "models": {
-            "codex": 353,
+            "codex": 355,
             "coderabbit": 13,
             "claude": 6,
             "coderabbit-outside": 1,
@@ -1087,15 +1087,15 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 244,
-          "agreed": 132,
+          "findings": 245,
+          "agreed": 133,
           "disproved": 42,
-          "deferred": 67,
+          "deferred": 68,
           "other": 0,
-          "unadjudicated": 3,
+          "unadjudicated": 2,
           "models": {
             "codex": 210,
-            "coderabbit": 11,
+            "coderabbit": 12,
             "console": 1,
             "n3083-leg": 1,
             "coderabbit-outside": 3,
@@ -1165,14 +1165,14 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 573,
-          "agreed": 319,
-          "disproved": 84,
-          "deferred": 142,
+          "findings": 585,
+          "agreed": 327,
+          "disproved": 86,
+          "deferred": 143,
           "other": 0,
-          "unadjudicated": 28,
+          "unadjudicated": 29,
           "models": {
-            "codex": 512,
+            "codex": 524,
             "claude": 47,
             "self": 2,
             "coderabbit": 5,
@@ -1207,15 +1207,15 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 1058,
-          "agreed": 524,
-          "disproved": 156,
-          "deferred": 312,
+          "findings": 1062,
+          "agreed": 526,
+          "disproved": 158,
+          "deferred": 313,
           "other": 3,
-          "unadjudicated": 63,
+          "unadjudicated": 62,
           "models": {
-            "codex": 962,
-            "coderabbit": 39,
+            "codex": 965,
+            "coderabbit": 40,
             "console": 1,
             "claude": 31,
             "n3083-leg": 1,
@@ -1254,14 +1254,14 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 1126,
-          "agreed": 604,
-          "disproved": 157,
-          "deferred": 315,
+          "findings": 1148,
+          "agreed": 615,
+          "disproved": 161,
+          "deferred": 322,
           "other": 1,
           "unadjudicated": 49,
           "models": {
-            "codex": 1077,
+            "codex": 1099,
             "claude": 30,
             "coderabbit-outside": 1,
             "coderabbit": 1,
@@ -1295,14 +1295,14 @@
       "prompt": true,
       "evidence": {
         "ledger": {
-          "findings": 70,
+          "findings": 71,
           "agreed": 42,
           "disproved": 8,
-          "deferred": 11,
+          "deferred": 12,
           "other": 0,
           "unadjudicated": 9,
           "models": {
-            "codex": 61,
+            "codex": 62,
             "coderabbit": 2,
             "claude": 7
           },
@@ -1397,17 +1397,17 @@
       "prompt": false,
       "evidence": {
         "ledger": {
-          "findings": 19,
-          "agreed": 9,
+          "findings": 20,
+          "agreed": 10,
           "disproved": 5,
           "deferred": 5,
           "other": 0,
           "unadjudicated": 0,
           "models": {
-            "codex": 15,
+            "codex": 16,
             "coderabbit-outside": 4
           },
-          "disproved_pct": 26
+          "disproved_pct": 25
         },
         "learnings_uses": 0,
         "learnings_rows": 0
