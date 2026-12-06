@@ -390,6 +390,25 @@ check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the g
     "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
 
+cat > "$tmp/stub-arm-sig.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --role ] && shift 2
+[ -e "$3" ] && echo "sig-present" >> "$5" || echo "sig-absent" >> "$5"
+STUB
+chmod +x "$tmp/stub-arm-sig.sh"
+out21="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+    CHIEF_HEADED_ARM="$tmp/stub-arm-sig.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
+    bash "$C" new --bucket armnew --arm ) )"
+token21="$(token_of "$out21")"
+doc21="$root/tester/armnew/DEMO-nextleg-${today}A-chief.md"
+log21="$tmp/work/tester-armnew-${root_digest}/launch-DEMO-nextleg-${today}A-chief.log"
+check "21 new --arm creates the signal file before the arm runs" "$(grep -c '^sig-present$' "$log21" 2>/dev/null)" "1"
+check "21 new writes the printed token as a Results bullet" \
+    "$(sed -n '/^## Results/,$p' "$doc21" | grep -cF "release-token: \`$token21\`")" "1"
+HANDOVER_DIR="$root" bash "$QL" release "$doc21" "$token21" >/dev/null 2>&1
+chief new --bucket armnewdry --dry-run >/dev/null
+check "21 new --dry-run writes no doc and no token bullet" "$([ -e "$root/tester/armnewdry" ] && echo yes || echo no)" "no"
+
 leak_free() {
     local matches
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"

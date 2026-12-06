@@ -73,7 +73,7 @@ FNR == 1 {
     st = 0
     prologue = 1
     prev = ""
-    primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^/]*|tests\/.*|fixtures\/.*)$/
+    primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
 }
 {

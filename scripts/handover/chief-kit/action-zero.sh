@@ -355,7 +355,17 @@ if [ "$acquire" -eq 1 ]; then
         fi
         [ -z "$tok" ] || carry_late_rows
     else
-        echo "NOT ACQUIRED — the lock is not free: find its holder, do not take it over"
+        tok="$(awk '/^8\. \*\*The queue lock/ { s = 1; next }
+            s == 1 && /^   ```text$/ { s = 2; next }
+            s == 2 { sub(/^   /, ""); if ($0 != "" && $0 !~ /^none yet/) print; exit }' "$doc" 2>/dev/null)"
+        if [ -n "$tok" ] && adopt_out="$(env HANDOVER_DIR="$root" bash "$ql" adopt "$doc" "$tok" 2>&1)"; then
+            printf '%s\n' "$adopt_out"
+            echo "lock adopted with the token in the doc"
+            carry_late_rows
+        else
+            [ -z "${adopt_out:-}" ] || printf '%s\n' "$adopt_out"
+            echo "NOT ACQUIRED — the lock is not free: find its holder, do not take it over"
+        fi
     fi
 fi
 exit "$render_rc"

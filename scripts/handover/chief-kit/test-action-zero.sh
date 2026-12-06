@@ -186,6 +186,27 @@ check "--acquire writes the token into the doc" "1" "$(grep -cx "   $ttok" "$TDO
 check "--acquire leaves no none-yet placeholder" "0" "$(grep -c 'none yet — acquire your own' "$TDOC")"
 check "--acquire says the token was recorded" "1" "$(printf '%s\n' "$tout" | grep -c '^token recorded in the doc$')"
 
+ADOC="$ROOT/DEMO-adopt-chief.md"
+# shellcheck disable=SC2016 # literal backticks
+printf '# chief\n\n8. **The queue lock on THIS document.** Its release token is:\n\n   ```text\n   none yet — acquire your own at ACTION ZERO and record it here\n   ```\n' > "$ADOC"
+# shellcheck disable=SC2016 # literal backticks
+atok="$(env HANDOVER_DIR="$ROOT" QUEUE_LOCK_ON_BEHALF=1 bash "$HERE/../queue-lock.sh" acquire "$ADOC" 2>/dev/null | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
+aout0="$(QUEUE_LOCK_SESSION_SCOPE=az-adopt bash "$AZ" --doc "$ADOC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "a held lock whose doc has no token is not adopted" "1" "$(printf '%s\n' "$aout0" | grep -c 'NOT ACQUIRED')"
+# shellcheck disable=SC2016 # literal backticks
+printf '# chief\n\n8. **The queue lock on THIS document.** Its release token is:\n\n   ```text\n   wrong-token-value\n   ```\n' > "$ADOC"
+aout1="$(QUEUE_LOCK_SESSION_SCOPE=az-adopt bash "$AZ" --doc "$ADOC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "a wrong token in the doc is not adopted" "1" "$(printf '%s\n' "$aout1" | grep -c 'NOT ACQUIRED')"
+check "a wrong token adopts nothing" "0" "$(printf '%s\n' "$aout1" | grep -c 'lock adopted')"
+# shellcheck disable=SC2016 # literal backticks
+printf '# chief\n\n8. **The queue lock on THIS document.** Its release token is:\n\n   ```text\n   %s\n   ```\n' "$atok" > "$ADOC"
+aout3="$(env -u CLAUDE_CODE_SESSION_ID -u QUEUE_LOCK_SESSION_SCOPE bash "$AZ" --doc "$ADOC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "the right token without a session scope is not adopted" "1" "$(printf '%s\n' "$aout3" | grep -c 'NOT ACQUIRED')"
+aout2="$(QUEUE_LOCK_SESSION_SCOPE=az-adopt bash "$AZ" --doc "$ADOC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "the token in the doc adopts an on-behalf lock" "1" "$(printf '%s\n' "$aout2" | grep -c '^lock adopted with the token in the doc$')"
+check "adopt reports its registration" "1" "$(printf '%s\n' "$aout2" | grep -c 'queue-lock: adopted')"
+check "an adopted lock is not reported NOT ACQUIRED" "0" "$(printf '%s\n' "$aout2" | grep -c 'NOT ACQUIRED')"
+
 CPRED="$ROOT/DEMO-nextleg-2026-11-25A-chief.md"; CSUCC="$ROOT/DEMO-nextleg-2026-11-25B-chief.md"
 printf '# chief\n\n## Live state\nworkers: none\n' > "$CSUCC"
 for n in 31 32 33; do : > "$ROOT/DEMO-$n-N$n-worker.md"; done

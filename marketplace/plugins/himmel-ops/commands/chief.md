@@ -112,9 +112,10 @@ esac
   `--project`, start the session there, or override just the naming with
   `--bucket`/`--prefix`.
 
-Record the printed `release-token: ` line — now backticked around the token
-itself — in the chief's first Results bullet verbatim:
-releasing the lock at wrap requires it.
+`new` prints the `release-token: ` line and writes the same token into the
+doc's first Results bullet itself; the new session's action-zero `--acquire`
+adopts the lock with it. Releasing the lock at wrap requires the token.
 
-Linux/macOS only — `--arm` launches through konsole. The Windows station arms
-through `scripts/handover/arm-resume.sh`'s schtasks backend instead.
+`--arm` launches through konsole on Linux and the `konsole-macos.sh` shim on
+macOS; the Windows station arms through `scripts/handover/arm-resume.sh`'s
+schtasks backend. `new --arm` starts the session at once.

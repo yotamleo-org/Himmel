@@ -39,9 +39,13 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   opens in this himmel checkout, also under `--arm`. `--bucket`/`--prefix`
   still override it.
 
-Record the printed `release-token: ` line — now backticked around the token
-itself, so trailing punctuation never trips the secret scanner — in the chief's first Results bullet verbatim:
-releasing the lock at wrap requires it.
+`new` prints the `release-token: ` line (backticked around the token, so
+trailing punctuation never trips the secret scanner) and writes the same token
+into the doc's first Results bullet itself; the new session's action-zero
+`--acquire` adopts the lock with it. Releasing the lock at wrap requires the
+token.
 
-Linux/macOS only — `--arm` launches through konsole on Linux; on macOS it opens
-a terminal with `open -a` through the `konsole-macos.sh` shim and needs no Konsole.
+`--arm` launches through konsole on Linux and the `konsole-macos.sh` shim on
+macOS (an `open -a` terminal, no Konsole needed); the Windows station arms
+through its scheduled-task backend. `new --arm` starts
+the session at once.

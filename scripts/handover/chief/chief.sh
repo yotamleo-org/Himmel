@@ -1300,6 +1300,8 @@ $(declared_release_line)" \
         MODEL "$model" \
         PROJECT "$project_doc_value"
     doc_budget_report "$doc"
+    bash "$kit/append-results.sh" "$doc" "release-token: \`$release_token\` (queue lock taken by /chief new for this session; action-zero adopts it)" >/dev/null \
+        || err "WARNING could not record the release token in $doc's Results"
 
     console_metadata "$inbox"
     printf '%s\n' "$lock_out"
@@ -1307,6 +1309,7 @@ $(declared_release_line)" \
     echo "launch: $launch_line"
 
     if [ "$ARM" -eq 1 ]; then
+        mkdir -p "$(dirname "$fill_signal")" && : > "$fill_signal"
         do_arm "$session" "$doc" "$fill_signal" "$log"
     fi
 }
