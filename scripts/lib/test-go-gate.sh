@@ -1280,7 +1280,7 @@ mut 's/\${x% (deleted)}/${x}/'
 
 for f in "$GO_SCRIPT" "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC"; do
     for fn in agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok; do
-        grep -E '^[[:space:]]*unset -f ' "$f" | grep -q -- "$fn" || fail "agy-purge: $(basename "$f") has no unset -f list naming $fn"
+        grep -q -- "$fn" <<<"$(grep -E '^[[:space:]]*unset -f ' "$f")" || fail "agy-purge: $(basename "$f") has no unset -f list naming $fn"
     done
 done
 for s in chief-kit/auto-go.sh chief-kit/go-batch.sh merge-fork-pr.sh chief-kit/cancel-runs.sh chief-kit/worker-token.sh chief-kit/grant-round.sh chief-kit/size-override.sh chief-kit/current-base-interaction.sh; do

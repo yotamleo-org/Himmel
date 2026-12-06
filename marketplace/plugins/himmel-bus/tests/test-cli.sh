@@ -381,11 +381,11 @@ if [ "$rc" -ne 0 ] && [ ! -e "$(peer_file neon-x)" ]; then pass "agy-chief outsi
 
 for bad in neon-register NEON-Bind; do
   out=$(chief_chain "\"$BUS\" agy-chief $bad; echo rc=\$?")
-  if printf '%s' "$out" | grep -q 'rc=[1-9]' && [ ! -e "$(peer_file "$bad")" ]; then pass "agy-chief refuses the name $bad"; else fail "agy-chief name $bad (out: $out)"; fi
+  if grep -q 'rc=[1-9]' <<<"$out" && [ ! -e "$(peer_file "$bad")" ]; then pass "agy-chief refuses the name $bad"; else fail "agy-chief name $bad (out: $out)"; fi
 done
 
 out=$(chief_chain "\"$BUS\" agy-chief neon-2; echo rc1=\$?; \"$BUS\" agy-chief neon-2b; echo rc2=\$?")
-if printf '%s' "$out" | grep -q 'rc1=0' && printf '%s' "$out" | grep -q 'rc2=[1-9]' && [ ! -e "$(peer_file neon-2b)" ]; then pass "agy-chief registers once; a second one from the same tree is refused"; else fail "agy-chief once per tree (out: $out)"; fi
+if grep -q 'rc1=0' <<<"$out" && grep -q 'rc2=[1-9]' <<<"$out" && [ ! -e "$(peer_file neon-2b)" ]; then pass "agy-chief registers once; a second one from the same tree is refused"; else fail "agy-chief once per tree (out: $out)"; fi
 rec=$(lib "console.log(JSON.stringify((await identity.loadPeers(root))['neon-2']))")
 case "$rec" in *'"harness":"agy"'*) pass "agy-chief records harness agy on the peer" ;; *) fail "harness stamp: $rec" ;; esac
 case "$rec" in *'"role":"chief"'*'"pid":'*|*'"pid":'*'"role":"chief"'*) pass "agy-chief registers role chief and binds the agy pid" ;; *) fail "chief role and pid: $rec" ;; esac
@@ -401,7 +401,7 @@ i=0
 for pred in predLive wkNotChief predClaude predDone; do
   i=$((i + 1))
   out=$(chief_chain "\"$BUS\" agy-chief neon-p$i --predecessor $pred; echo rc=\$?")
-  if printf '%s' "$out" | grep -q 'rc=[1-9]' && [ ! -e "$(peer_file "neon-p$i")" ]; then pass "agy-chief --predecessor $pred is refused"; else fail "agy-chief --predecessor $pred (out: $out)"; fi
+  if grep -q 'rc=[1-9]' <<<"$out" && [ ! -e "$(peer_file "neon-p$i")" ]; then pass "agy-chief --predecessor $pred is refused"; else fail "agy-chief --predecessor $pred (out: $out)"; fi
 done
 
 chief_hold "\"$BUS\" agy-chief neon-3 --predecessor predDead; echo rc=\$? > \"$AGYT/pred-rc\""
