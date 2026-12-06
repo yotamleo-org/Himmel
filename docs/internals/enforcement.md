@@ -6378,7 +6378,7 @@ merge outcome.
 
 **`restart` — the bridge bouncing ITSELF.** Commands: `/restart`
 (rung 1, poller only) and `/restart full` (rung 2, whole bridge). Anchored on the
-whole message like the other two. It
+whole message like the other ops. It
 carries the SAME unconditional guards (operator-only sender, typed-not-forwarded,
 not a caption) but sits in the ORDINARY tier, **not** `EXPLICIT_ONLY_OPS`: it does
 no git write, touches no public repo, persists nothing in the scheduler, and its
@@ -6386,7 +6386,7 @@ worst case is a bridge that comes back up. The obvious abuse is a restart loop, 
 the sender is already pinned to the global operator; the supervisor's
 `POLLER_MAX_FAILS` breaker is the backstop.
 
-Unlike the other two ops it has NO script — it is executed in-process by
+Unlike the other ops it has NO script — it is executed in-process by
 `poller.ts` (`makeRestart`), because rung 1 must exit the caller. `dispatchAutoAction` refuses it
 (`SELF_EXECUTED_OPS`) so it can never be laundered into an `auto-action.sh` call.
 Rung 1 exits 0 and lets `supervisor.ts` respawn; rung 2 has no executor (rc **20**).
