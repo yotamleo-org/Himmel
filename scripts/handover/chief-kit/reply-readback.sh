@@ -30,7 +30,7 @@ usage() {
 classify() {
     local t item first
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
-    first="$(printf '%s\n' "$t" | awk '{ print $1 }')"
+    first="$(printf '%s\n' "$t" | awk 'NF { print $1; exit }')"
     printf '%s\n' "$first" | grep -Eq '^[0-9]{1,2}[.):]?$' || { classify_one "$t"; return; }
     while IFS= read -r item; do
         classify_one "$item" && return 0

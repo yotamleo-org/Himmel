@@ -28,6 +28,8 @@ check "2026-11-30 GX audit: a number-led reply with a 'but' item is mixed" 0 \
 check "2026-11-30 GX audit: '2. yes 3. yes and explain more 4 yes?' is mixed" 0 \
     "$(classify_rc '2. yes 3. yes and explain more 4 yes?')"
 check "a mixed item that is not first still marks the numbered reply" 0 "$(classify_rc '1 yes 2 yes but later')"
+check "a qualified yes above a numbered list is mixed (the preamble is not dropped)" 0 \
+    "$(classify_rc "$(printf 'Yes, but only for High bugs\n1. yes\n2. yes')")"
 check "control: '2. yes 3. yes 4 yes' is not mixed" 1 "$(classify_rc '2. yes 3. yes 4 yes')"
 check "control: a lone numbered '1 recommended' is not mixed" 1 "$(classify_rc '1 recommended')"
 check "control: 'yes' is not mixed" 1 "$(classify_rc 'yes')"
