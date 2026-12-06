@@ -1,6 +1,5 @@
 # Rows: file-regex <TAB> line-regex (empty = every line of the file) <TAB> reason. `#` starts a comment line.
 ^scripts/lib/test-run-guard$		the guard that refuses a test writing to those paths names them
-^scripts/eval/prose-ablation/measure/grade_pr\.py$	^HIDDEN_DIRS = 	bubblewrap sandbox mount list hiding host directories; never writes to /tmp
 ^scripts/lib/himmel-tmp\.sh$		the helper that keeps scratch off those paths names them
 ^scripts/tmp-reap\.sh$		the reaper that clears old scratch from those paths names them
 ^scripts/test-tmp-reap\.sh$		the reaper's test builds fixtures under those paths

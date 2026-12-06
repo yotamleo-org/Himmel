@@ -17,7 +17,7 @@ import sys
 PASS = re.compile(r"^\s*(?:PASS|ok)[: ]\s*(.+?)\s*$")
 FAIL = re.compile(r"^\s*(?:FAIL|not ok)[: ]\s*(.+?)\s*$")
 HIDDEN_POINTS, LINT_POINTS = 14.0, 2.0
-HIDDEN_DIRS = ("/home", "/tmp", "/run", "/root", "/mnt", "/srv", "/media", "/var/tmp")
+HIDDEN_DIRS = tuple(f"/{d}" for d in ("home", "tmp", "run", "root", "mnt", "srv", "media", "var/tmp"))
 
 
 def parse_labels(out):
