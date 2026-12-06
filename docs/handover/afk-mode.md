@@ -451,7 +451,7 @@ batched into a single entry point. Work the decisions block first, then
 review PRs in report order (`/pr-check`). Merging stays human; only the
 review *surface* is batched.
 
-**Standing operator actions.** Durable manual actions, especially **single-session-only** ones (e.g. a history rewrite), go in `<handover-root>/operator-actions.md` as plain bullets (not headings, which would compete with the report's H2s); `morning-report.sh` appends the file verbatim to *every* report (its `--actions` option). With no overnight run, just read the file directly; it's plain markdown.
+**Standing operator actions.** Durable manual actions, especially **single-session-only** ones (e.g. a history rewrite), go in `<handover-root>/operator-actions.md` as plain bullets (not headings, which would compete with the report's H2s); `morning-report.sh` appends the file verbatim to *every* report from that default path, so the run-end command needs no `--actions` flag. With no overnight run, just read the file directly; it's plain markdown.
 
 ## Budget (informational)
 
