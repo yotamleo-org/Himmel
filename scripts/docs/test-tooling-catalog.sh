@@ -345,11 +345,15 @@ wrapper_ran() {
     git -C "$d" init -q && git -C "$d" config user.email t@t && git -C "$d" config user.name t || return 2
     : >"$d/scripts/never/x.txt" && : >"$d/docs/other.md" && : >"$d/scripts/old.sh" && : >"$d/scripts/lanes/plugin-profiles.json" && : >"$d/marketplace/m.json"
     git -C "$d" add -A && git -C "$d" commit -qm base || return 2
-    if [ "$mutate" = delete ]; then git -C "$d" rm -q "$arg"; else echo x >>"$d/$arg" && git -C "$d" add "$arg"; fi || return 2
-    out=$(cd "$d" && bash "$WRAPPER")
+    case "$mutate" in
+        delete) git -C "$d" rm -q "$arg" ;;
+        rename) git -C "$d" mv "$arg" scripts/never/renamed.txt ;;
+        *) echo x >>"$d/$arg" && git -C "$d" add "$arg" ;;
+    esac || return 2
+    out=$(cd "$d" && bash "$WRAPPER") || return 3
     [[ "$out" == *GEN-RAN* ]]
 }
-for row in "delete scripts/old.sh" "edit scripts/old.sh" "edit scripts/lanes/plugin-profiles.json" "edit marketplace/m.json"; do
+for row in "delete scripts/old.sh" "rename scripts/old.sh" "edit scripts/old.sh" "edit scripts/lanes/plugin-profiles.json" "edit marketplace/m.json"; do
     read -r kind path <<<"$row"
     if wrapper_ran "in-$kind-${path//\//_}" "$kind" "$path"; then
         ok "hook: a staged $kind of $path runs the check"
@@ -359,10 +363,12 @@ for row in "delete scripts/old.sh" "edit scripts/old.sh" "edit scripts/lanes/plu
 done
 for row in "edit scripts/never/x.txt" "edit docs/other.md" "delete scripts/never/x.txt"; do
     read -r kind path <<<"$row"
-    if wrapper_ran "out-$kind-${path//\//_}" "$kind" "$path"; then
-        bad "hook: a staged $kind of $path skips the check"
-    else
+    wrapper_ran "out-$kind-${path//\//_}" "$kind" "$path"
+    rc=$?
+    if [ "$rc" -eq 1 ]; then
         ok "hook: a staged $kind of $path skips the check"
+    else
+        bad "hook: a staged $kind of $path skips the check" "wrapper_ran rc=$rc, wanted 1 (ran clean, check skipped)"
     fi
 done
 
