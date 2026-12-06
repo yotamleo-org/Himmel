@@ -131,7 +131,7 @@ bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
 bun scripts/telegram/chief-route.ts t3-unregister <chief name>
 ```
 
-The name is what the chief passes as `reply --chief <name>`; the thread id is a
+The name is the one the chief passes as `--chief <name>` when it replies; the thread id is a
 UUID (`t3 thread list --json` shows it). Registration writes
 `<bridge root>/consoles/<name>.t3.json`. After that, a reply to that chief's
 line, `/chief <name> <text>`, and a line sent to `telegram.default_chief: "<name>"`
