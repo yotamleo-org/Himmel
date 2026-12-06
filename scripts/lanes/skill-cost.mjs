@@ -5,7 +5,7 @@
 // Exit codes: 0 = complete scan, 2 = usage/runtime error, 3 = scan completed
 // but one or more paths were skipped (EACCES/EPERM/ELOOP) - the totals are
 // understated; see `skipped` in --json or the table's `skipped` column.
-import { gitClean } from './git-clean.mjs';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   readdirSync,
@@ -330,7 +330,20 @@ export function scanSkillCosts(options = {}) {
 
 export function scanRepoListing(repoRoot) {
   const root = resolve(repoRoot);
-  const tracked = gitClean(['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+  const tracked = execFileSync('git', ['-C', root, 'ls-files', '-z'], {
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+    env: (() => {
+      const {
+        GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE,
+        GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_PREFIX,
+        GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_REPLACE_REF_BASE,
+        GIT_SHALLOW_FILE, GIT_CONFIG, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
+        ...rest
+      } = process.env;
+      return rest;
+    })(),
+  })
     .split('\0')
     .filter((file) => file && existsSync(join(root, file)));
   const skipped = [];
