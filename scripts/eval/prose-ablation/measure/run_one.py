@@ -105,17 +105,20 @@ def main(argv):
     with open(os.path.join(run_dir, "claude.rc"), "w") as f:
         f.write(f"{rc}\n")
     rec = leak_audit.audit_transcript(os.path.join(run_dir, "transcript.jsonl"), repo=p["repo"], run_dir=run_dir,
-                                      removed=manifest["removed"], allowed_plugins=plugins, real_home=os.environ["HOME"], arm=arm)
+                                      removed=manifest["removed"], allowed_plugins=plugins, real_home=os.environ["HOME"], arm=arm,
+                                      adjudicated=[x for x in os.environ.get("ABL_ADJUDICATED", "").split(",") if x])
     with open(os.path.join(run_dir, "record.json"), "w") as f:
         json.dump(rec, f, indent=1)
-    ok = rc == 0 and rec["is_error"] is False and not rec["leaks"]
+    ok = rc == 0 and rec["is_error"] is False and not rec["leaks"] and not rec["unadjudicated_unclear"]
     if ok:
         open(os.path.join(run_dir, "done"), "w").close()
     print(f"{task}/{arm}/{rep}: rc={rc} turns={rec['turns']} usd={rec['usd']} hook_refusals={rec['hook_refusals']} leaks={len(rec['leaks'])}")
     for leak in rec["leaks"]:
         print("  LEAK", leak)
+    for path in rec["unadjudicated_unclear"]:
+        print("  UNCLEAR", path)
     if not ok:
-        sys.exit(f"{task}/{arm}/{rep} did not finish clean (rc={rc}, is_error={rec['is_error']}, leaks={len(rec['leaks'])}); not marked done")
+        sys.exit(f"{task}/{arm}/{rep} did not finish clean (rc={rc}, is_error={rec['is_error']}, leaks={len(rec['leaks'])}, unadjudicated_unclear={len(rec['unadjudicated_unclear'])}); not marked done")
 
 
 if __name__ == "__main__":
