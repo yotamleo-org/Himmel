@@ -13,8 +13,8 @@ vocabulary of himmel's own development and release process.
 
 It holds two vocabularies: the fleet lexicon (sessions and their roles, below)
 and the [harness wiring lexicon](#harness-wiring-lexicon) (the hooks, gates and
-scripts that enforce the rules), with an [overlap map](#overlap-map) of which
-layers enforce each invariant. Per-hook behaviour lives in
+scripts that enforce the rules), with an [overlap map](#overlap-map) of where
+one invariant is enforced at more than one layer. Per-hook behaviour lives in
 [`internals/enforcement.md`](internals/enforcement.md), not here.
 
 ## The lexicon
