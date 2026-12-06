@@ -117,8 +117,38 @@ tokens in backticks — bare token text stalls the vault's own scanners.
 
 ## Tests
 
-RED first, always — one assertion that fails *before* the implementation
-exists, pasted, then green. A control that cannot fail is not evidence.
+**One promise, one layer.** Before a test, write one sentence: what would break
+for the operator or the fleet. No sentence, no test. The promise has one home:
+a command allowed, denied or redacted → a guard-table row (deny row plus its
+allow twin); a rule over the whole tree → a static scan with one planted break; a
+decision or a parse → a table test on the function; two or more scripts or a real
+tool → a flow test; install, update, migration, root, cron → a test-machine stage;
+what a model does after a skill → an eval, which never gates a PR. A single-script
+suite with stand-ins around the script proves the stand-in: it is not a layer. A
+new script needs no paired suite; a wired hook keeps its paired suite (checked,
+unchanged).
+
+**Failing-first is mandatory in three cases**, and optional elsewhere. Paste the
+failing output with the passing run. (a) A bug fix: the failing output against
+the old code goes in the PR. (b) A new guard row: the deny row fires and its
+harmless allow twin passes. (c) A static scan: one planted break turns it red.
+A control that cannot fail is not evidence.
+
+**A test written only to steer the work** (a scaffold) is deleted before
+merge, unless it already is a row of a layer above. The PR keeps the failing
+output; the tree does not keep the scaffold.
+
+**Every new test opens with a five-line header**, as comments: `Promise:` (one
+line), `Layer:`, `Nearest test:` (the closest existing one, and why it does not
+hold the promise), `Seen failing:` (how), `Deterministic:` (no fixed wait, an
+injected clock, a scratch home folder, no network, the same result from the main
+checkout and a worktree, a skip reported as a skip). Review refuses a test with
+one missing.
+
+**The ratchet** (`scripts/ci/check-test-ratchet.sh`): a PR that adds a test file,
+or raises the seconds in `scripts/ci/suite-durations.tsv`, needs a `Promise:`
+line of at least three words in the new file's header or in a commit message.
+It reads the table and never edits it; a move or a delete never trips it.
 To restore a tracked file to HEAD use `bash scripts/git/restore-to-head.sh
 <path>` — `git checkout -- <path>` is a settings deny and `git restore`
 prompts; the script saves the outgoing content first (a plain copy).

@@ -103,12 +103,11 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Tests
 
-RED first — one assertion that fails *before* the implementation
-exists, pasted, then green. **Impacted suites = every suite that references a
+Failing-first, pasted, only for a bug fix, a guard row or a scan. **Impacted suites = every suite that references a
 file you touched**: `bash scripts/cr/impacted-suites.sh`, each run as one literal
 `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` (nothing appended), named
 with counts; local or `= CI`: `scripts/cr/pr-check-ref/33-step3-impacted.md`.
-Restore-to-HEAD, sandbox and corpus-replay rules (destructive or load
+Test method (one promise, one layer), restore-to-HEAD, sandbox and corpus-replay rules (destructive or load
 commands: VM only): `worker-sections/shell-and-tests.md`.
 
 ## Shipping
