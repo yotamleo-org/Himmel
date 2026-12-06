@@ -25,9 +25,6 @@
 #   check-claude-md-budget.sh <file>     # check a file directly (ad hoc / tests)
 #   check-claude-md-budget.sh --count <file>   # print the himmel byte count and exit 0
 #
-# The limit is the claude-md.himmel-bytes row of limits/soft.tsv: the staged copy in
-# gate mode, the copy beside this script's repo root in file mode. A limit of - skips
-# the byte comparison and keeps the graphify-section checks.
 # Env: CLAUDE_MD_MAX_BYTES overrides the limit (used by the test suite).
 # Exit: 0 pass / not applicable · 1 over budget or graphify-section count != 1 ·
 # 2 cannot evaluate (fail-closed).

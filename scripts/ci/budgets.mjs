@@ -1,17 +1,5 @@
-// scripts/ci/budgets.mjs
-// Session-start budgets: read limits/soft.tsv, ask each measuring owner for the
-// value, and compare. It measures nothing itself and runs only git, bash and node.
-//
-//   node scripts/ci/budgets.mjs check            pre-commit gate: refuses a commit that touches an
-//                                                over-budget row's files, or loosens or deletes a row
-//                                                of limits/soft.tsv without a new reason
-//   node scripts/ci/budgets.mjs measure [--json] print each row's value, limit and unit
-//
-// Owners: scripts/ci/check-claude-md-budget.sh --count (claude-md rows),
-// scripts/ci/check-doc-byte-budgets.sh --values (doc rows),
-// scripts/lanes/skill-cost.mjs scanRepoListing (listing rows).
-// Exit: 0 within budget or not applicable · 1 over budget or a refused loosening ·
-// 2 cannot measure or the soft file is malformed (2 wins over 1).
+// Usage: node scripts/ci/budgets.mjs check | measure [--json]
+// Exit: 0 ok · 1 over budget or refused loosening · 2 cannot measure or malformed (2 wins).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

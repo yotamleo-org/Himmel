@@ -2,7 +2,6 @@
 # Usage: check-doc-byte-budgets.sh [--values | <repo-relative path>...]
 #   no argument: every row; with paths: those rows only.
 #   --values: print <path><TAB><bytes> for each live row and check no limit.
-# Rows are the doc: rows of limits/soft.tsv; a row whose limit is - is retired and skipped.
 # Exit: 0 all within budget · 1 any over · 2 any row cannot be measured
 # (missing, a link, a link in its directory, no such row, no soft file); 2 wins over 1.
 set -uo pipefail

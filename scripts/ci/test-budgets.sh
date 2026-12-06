@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# Tests for scripts/ci/budgets.mjs and the limits/ folder it reads.
-#
-# Each case builds a throwaway git repo with its own limits/soft.tsv, copies in the
-# scripts the check runs, stages the change under test and runs
-# `node scripts/ci/budgets.mjs check` the way the pre-commit entry runs it. The
-# real repo is read only by the rows that check the shipped files (trust paths,
-# the inventory, the pre-commit entry, the budget literals).
-#
 # Usage: bash scripts/ci/test-budgets.sh
 # Exit: 0 all cases passed, 1 at least one failed.
 set -uo pipefail
