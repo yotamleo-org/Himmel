@@ -43,7 +43,10 @@ names a deleted suite fails the run.
 
 --verify-suite runs each trimmed suite on a scratch copy of the tree before and after its cuts: it
 must be green both times and the count of passed checks must drop by exactly the number of rows
-cut; anything else fails the run and nothing is written.
+cut; anything else fails the run and nothing is written. Each run gets its own fresh copy, so a
+suite that leaves files behind cannot colour the other. A .sh suite runs with bash, a .py suite is
+executed as a script (it must run its own tests, as unittest.main() does; a pytest-only file is not
+supported), and a JS/TS suite runs with node --test. A skipped test is not a pass.
 """
 import argparse
 import ast
@@ -80,7 +83,7 @@ NAMED_LISTS = (
     ".github/workflows/docs-check.yml",
 )
 SKIP_DIRS = {".git", "node_modules"}
-MAX_SCAN_BYTES = 4_000_000
+MAX_SCAN_BYTES = int(os.environ.get("CUT_TOOL_MAX_SCAN_BYTES", "64000000"))
 
 SHELL_EXT = (".sh",)
 PY_EXT = (".py",)
@@ -119,6 +122,14 @@ class Tree:
                         out.append(os.path.relpath(os.path.join(d, f), self.root))
             self._tracked = sorted(p for p in out if os.path.lexists(self.abs(p)))
         return self._tracked
+
+    def inside(self, rel):
+        if os.path.isabs(rel) or ".." in rel.split("/"):
+            raise Refusal(f"{rel}: not a clean repo-relative path")
+        base = os.path.realpath(self.root)
+        real = os.path.realpath(os.path.join(self.root, rel))
+        if real != base and not real.startswith(base + os.sep):
+            raise Refusal(f"{rel}: resolves outside the checkout ({real})")
 
     def exists(self, rel):
         if rel in self.overlay:
@@ -170,8 +181,9 @@ def trust_owned(tree, suite, pats):
         return "its path matches a trust-path pattern"
     d = os.path.dirname(suite)
     stem = os.path.basename(suite)
-    stem = re.sub(r"^test-", "", stem)
+    stem = re.sub(r"^test[-_]", "", stem)
     stem = re.sub(r"\.[^.]*$", "", stem)
+    stem = re.sub(r"(?:[.-](?:test|spec)|_test)$", "", stem)
     sib = {}
     for p in tree.tracked():
         if os.path.dirname(p) == d and not TEST_NAME.match(os.path.basename(p)) and any(x.search(p) for x in pats):
@@ -189,8 +201,9 @@ def wired_hook_scripts(tree):
     names = set()
     for rel in ("scripts/hooks/wire-hook-bash.mjs", "scripts/hooks/wire-plugin-hook-bash.mjs"):
         text = tree.read(rel)
-        if text:
-            names.update(re.findall(r"'([A-Za-z0-9_.-]+\.sh)'", text))
+        if text is None:
+            raise Refusal(f"{rel} is unreadable, so a hook suite cannot be told from a wired hook's pair: refusing")
+        names.update(re.findall(r"'([A-Za-z0-9_.-]+\.sh)'", text))
     return names
 
 
@@ -229,7 +242,7 @@ def parse_cut_list(text):
             raise Refusal(f"cut list line {n}: the suite must be a clean repo-relative path, never absolute, '..' or path:line: {suite!r}")
         if target != "WHOLE-FILE" and LINE_NUMBER_TARGET.match(target.strip()):
             raise Refusal(f"cut list line {n}: a line number is never a target (name the row by its label or the test by its title): {target!r}")
-        key = (suite, target, occ)
+        key = (suite, target, occ or 1)
         if key in seen:
             raise Refusal(f"cut list line {n}: the same cut is listed twice: {suite} :: {target}")
         seen.add(key)
@@ -318,6 +331,8 @@ def shell_inside_flags(lines):
 
 def scan_row_line(line):
     """Tokenize one shell line. Raises Refusal on anything that is not a bare call with plain arguments."""
+    if re.search(r"\$\(\(|\$\{[A-Za-z_]\w*(?:\[[^\]]*\])?:?[=?]|\$\{[^}]*@P", line):
+        raise Refusal("the line holds an arithmetic or an assigning parameter expansion")
     toks = []
     cur = None
     i, n = 0, len(line)
@@ -542,13 +557,13 @@ def shell_cut(suite, text, targets, report):
         ok, why = helper_ok(name, lines, defs, memo)
         if not ok:
             raise Refusal(f"{suite} :: {label}: the helper does not only compare ({why})")
-        why = shell_structural_refusal(lines, i)
-        if why:
-            raise Refusal(f"{suite} :: {label}: {why}")
         if inside_loop(lines, i):
             raise Refusal(f"{suite} :: {label}: the row sits inside a loop, so one line can count more than once")
         if in_repeated_function(lines, defs, i):
             raise Refusal(f"{suite} :: {label}: the row sits inside a function called more than once")
+        why = shell_structural_refusal(lines, i)
+        if why:
+            raise Refusal(f"{suite} :: {label}: {why}")
         drop[i] = (label, line, name)
     new = [ln for i, ln in enumerate(lines) if i not in drop]
     new_text = "\n".join(new)
@@ -564,14 +579,17 @@ def shell_cut(suite, text, targets, report):
     return new_text, removed
 
 
+LOOP_OPEN = re.compile(r"(?:^|[;&|({]\s*|\b(?:then|do|else)\s+)(?:for|while|until|select)\b")
+LOOP_CLOSE = re.compile(r"(?:^|[;&|)}]\s*)done\b")
+
+
 def inside_loop(lines, idx):
     depth = 0
     for ln in lines[:idx]:
-        s = ln.strip()
-        if re.match(r"^(?:for|while|until|select)\b", s):
-            depth += 1
-        elif re.match(r"^done\b", s):
-            depth = max(0, depth - 1)
+        code = re.sub(r"\"(?:[^\"\\]|\\.)*\"|'[^']*'", '""', ln)
+        code = re.sub(r"(?:^|\s)#.*$", "", code).strip()
+        depth += len(LOOP_OPEN.findall(code))
+        depth = max(0, depth - len(LOOP_CLOSE.findall(code)))
     return depth > 0
 
 
@@ -628,6 +646,8 @@ def py_cut(suite, text, targets):
         if occ > len(hits):
             raise Refusal(f"{suite} :: {title}: occurrence {occ} asked, only {len(hits)} exist")
         _, node, parent = hits[occ - 1]
+        if any(d[2] is node for d in drop):
+            raise Refusal(f"{suite} :: {title}: the same test is selected twice")
         for dec in node.decorator_list:
             if re.search(r"parametri[sz]e|subTest|\bddt\b|data_provider", ast.get_source_segment(text, dec) or ""):
                 raise Refusal(f"{suite} :: {title}: a parametrized test counts as many passes, not one")
@@ -686,6 +706,8 @@ def js_cut(suite, text, targets, root):
         if occ > len(hits):
             raise Refusal(f"{suite} :: {title}: occurrence {occ} asked, only {len(hits)} exist")
         x = hits[occ - 1]
+        if any(pk[0] == x["start"] for pk in picks):
+            raise Refusal(f"{suite} :: {title}: the same test is selected twice")
         if not x["removable"]:
             raise Refusal(f"{suite} :: {title}: cannot be removed safely ({x['why']})")
         picks.append((x["start"], x["end"], title, x["line"]))
@@ -753,26 +775,34 @@ def scan_references(tree, deleted):
     pats = {}
     for s in deleted:
         base = os.path.basename(s)
-        shared = alive_names.get(base, [])
-        if shared:
+        bare = re.compile(rf"(?<![\w.-]){re.escape(base)}(?![\w-])")
+        if alive_names.get(base):
             parent = os.path.basename(os.path.dirname(s))
             pat = rf"(?<!\w){re.escape(s)}(?![\w-])" + (rf"|(?<![\w.-]){re.escape(parent)}/{re.escape(base)}(?![\w-])" if parent else "")
+            pats[s] = (re.compile(pat), bare)
         else:
-            pat = rf"(?<![\w.-]){re.escape(base)}(?![\w-])"
-        pats[s] = re.compile(pat)
+            pats[s] = (bare, None)
     refs = {s: [] for s in deleted}
+    unscanned = []
     for p in survivors:
         if os.path.islink(tree.abs(p)):
             continue
         if p not in tree.overlay and os.path.getsize(tree.abs(p)) > MAX_SCAN_BYTES:
+            unscanned.append(f"{p} (larger than {MAX_SCAN_BYTES} bytes)")
             continue
         text = tree.read(p)
-        if text is None or "\0" in text:
+        if text is None:
+            unscanned.append(f"{p} (unreadable)")
             continue
-        for s, rx in pats.items():
+        if "\0" in text:
+            continue
+        for s, (rx, local) in pats.items():
+            near = local is not None and os.path.dirname(p).startswith(os.path.dirname(s))
             for n, line in enumerate(text.split("\n"), 1):
-                if rx.search(line):
+                if rx.search(line) or (near and local.search(line)):
                     refs[s].append(f"{p}:{n}: {line.strip()[:160]}")
+    if unscanned:
+        raise Refusal("the reference scan could not read " + ", ".join(unscanned[:5]) + (f" and {len(unscanned) - 5} more" if len(unscanned) > 5 else "") + ": refusing, since a dangling reference could hide there")
     return {s: v for s, v in refs.items() if v}
 
 
@@ -815,6 +845,8 @@ def helper_candidates(tree, deleted, old_texts):
 
 def build_plan(root, by_suite, extra_lists, count_lists):
     tree = Tree(root)
+    for rel in list(extra_lists) + list(count_lists):
+        tree.inside(rel)
     report = {"delete": [], "rows": [], "tables": [], "references": {}, "unused_helpers": [], "notes": [], "changes": {}, "row_cuts": {}}
     old_texts = {}
     deleted = []
@@ -823,6 +855,7 @@ def build_plan(root, by_suite, extra_lists, count_lists):
     for suite in sorted(by_suite):
         cuts = by_suite[suite]
         try:
+            tree.inside(suite)
             if not tree.exists(suite):
                 raise Refusal(f"{suite}: no such file in the tree")
             if os.path.islink(tree.abs(suite)):
@@ -835,7 +868,10 @@ def build_plan(root, by_suite, extra_lists, count_lists):
             if cuts[0]["target"] == "WHOLE-FILE":
                 if owner:
                     raise Refusal(f"{suite}: a trust-path suite is never deleted by this tool ({owner})")
-                for row in (tree.read("scripts/ci/suite-tiers.tsv") or "").split("\n"):
+                tiers = tree.read("scripts/ci/suite-tiers.tsv")
+                if tiers is None:
+                    raise Refusal("scripts/ci/suite-tiers.tsv is unreadable, so a trust-path mark cannot be ruled out: refusing every whole-file cut")
+                for row in tiers.split("\n"):
                     f = row.split("\t")
                     if len(f) >= 3 and f[0] == suite and f[2].strip() == "trust-path":
                         raise Refusal(f"{suite}: the tier table marks it trust-path, so this tool never deletes it")
@@ -897,7 +933,11 @@ def build_plan(root, by_suite, extra_lists, count_lists):
                     report["tables"].append(f"{rel}: lower {suite} {tag} by {n}")
                 except Refusal as e:
                     errors.append(str(e))
-    refs = scan_references(tree, deleted)
+    try:
+        refs = scan_references(tree, deleted)
+    except Refusal as e:
+        errors.append(str(e))
+        refs = {}
     if refs:
         report["references"] = refs
         for s, v in refs.items():
@@ -923,7 +963,7 @@ def print_report(report, apply, out):
         w(f"NOTE          {n}")
     w("REFERENCES still naming a deleted suite: " + ("none" if not report["references"] else ""))
     for s, v in report["references"].items():
-        for line in v[:20]:
+        for line in v:
             w(f"  {s}  <-  {line}")
     w("UNUSED HELPER CANDIDATES (never deleted here; clean up in a separate PR with its own proof): " + ("none" if not report["unused_helpers"] else ""))
     for u in report["unused_helpers"]:
@@ -935,8 +975,9 @@ def print_report(report, apply, out):
 SUMMARY = (
     re.compile(r"(\d+)\s+passed\b", re.I),
     re.compile(r"^(?:\S+\s+)?pass\s+(\d+)\s*$", re.I | re.M),
-    re.compile(r"^Ran\s+(\d+)\s+tests?\b", re.M),
 )
+UNITTEST_RAN = re.compile(r"^Ran\s+(\d+)\s+tests?\b", re.M)
+UNITTEST_NOT_PASSED = re.compile(r"\b(?:skipped|expected failures)=(\d+)")
 PASS_LINE = re.compile(r"^\s*(?:ok\b|PASS\b|✓|\[PASS\])", re.M)
 
 
@@ -954,6 +995,9 @@ def count_passes(output, rx=None):
         m = s.findall(output)
         if m:
             return int(m[-1])
+    ran = UNITTEST_RAN.findall(output)
+    if ran:
+        return int(ran[-1]) - sum(int(x) for x in UNITTEST_NOT_PASSED.findall(output))
     n = len(PASS_LINE.findall(output))
     return n if n else None
 
@@ -986,7 +1030,10 @@ def scratch_copy(tree):
     if os.path.exists(os.path.join(tree.root, ".git")):
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "scratch"]):
-            subprocess.run(["git", "-C", d, "-c", "commit.gpgsign=false", *args], capture_output=True, env=env)
+            r = subprocess.run(["git", "-C", d, "-c", "commit.gpgsign=false", *args], capture_output=True, env=env)
+            if r.returncode != 0:
+                shutil.rmtree(d, ignore_errors=True)
+                raise Refusal(f"the scratch copy could not be made a git repo (git {args[0]}: {r.stderr.decode(errors='replace').strip()[-160:]})")
     return d
 
 
@@ -995,9 +1042,19 @@ def verify_suites(tree, report, timeout, rx):
     suites = sorted(report["row_cuts"])
     if not suites:
         return problems
-    scratch = scratch_copy(tree)
+    try:
+        scratch = scratch_copy(tree)
+    except Refusal as e:
+        return [str(e)]
     try:
         before = {s: run_suite(scratch, s, timeout, rx) for s in suites}
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    try:
+        scratch = scratch_copy(tree)
+    except Refusal as e:
+        return [str(e)]
+    try:
         for rel, new in tree.overlay.items():
             p = os.path.join(scratch, rel)
             if new is None:
@@ -1026,6 +1083,8 @@ def verify_suites(tree, report, timeout, rx):
 
 
 def apply_plan(tree):
+    for rel in tree.overlay:
+        tree.inside(rel)
     for rel, new in sorted(tree.overlay.items()):
         p = tree.abs(rel)
         if new is None:
@@ -1065,7 +1124,12 @@ def main(argv):
     except Refusal as e:
         print(f"REFUSED       {e}")
         return 1
-    tree, report, _deleted = build_plan(root, by_suite, a.list, a.count_list)
+    try:
+        tree, report, _deleted = build_plan(root, by_suite, a.list, a.count_list)
+    except Refusal as e:
+        print(f"REFUSED       {e}")
+        print("apply-test-cuts: refused; nothing was written")
+        return 1
     if not report.get("errors") and a.verify_suite:
         problems = verify_suites(tree, report, a.suite_timeout, a.pass_regex)
         if problems:
@@ -1078,7 +1142,12 @@ def main(argv):
         print("apply-test-cuts: refused; nothing was written", file=sys.stdout)
         return 1
     if a.apply:
-        apply_plan(tree)
+        try:
+            apply_plan(tree)
+        except Refusal as e:
+            print(f"REFUSED       {e}")
+            print("apply-test-cuts: refused; nothing was written")
+            return 1
         print("apply-test-cuts: applied")
     return 0
 

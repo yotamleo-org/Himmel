@@ -36,6 +36,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not found"; exit 0; }
 
+unset CUT_TOOL_PARSER_DIR
 JS_OK=0
 if [ -f "$SRC_ROOT/scripts/lint/landmines/node_modules/@babel/parser/package.json" ] && command -v node >/dev/null 2>&1; then
   export CUT_TOOL_PARSER_DIR="$SRC_ROOT/scripts/lint/landmines"
@@ -63,6 +64,30 @@ mkfix() {
   printf 'run test-whole.sh to see it\n' > "$fx/scripts/foo/README.md"
   printf 'x=1\n' > "$fx/scripts/foo/helper.sh"
   printf '#!/usr/bin/env bash\necho "1 passed"\n' > "$fx/scripts/foo/test-tp.sh"
+  printf "export const WIRED = [{ script: 'p.sh', source: 'plugin' }];\n" > "$fx/scripts/hooks/wire-plugin-hook-bash.mjs"
+  mkdir -p "$fx/scripts/sib" "$fx/scripts/bar" "$TMP/outside"
+  printf '^scripts/sib/guard\\.sh$\n' >> "$fx/scripts/ci/ci-trust-paths.txt"
+  printf 'x=1\n' > "$fx/scripts/sib/guard.sh"
+  printf 'process.exit(0);\n' > "$fx/scripts/sib/guard.test.mjs"
+  printf '#!/usr/bin/env bash\necho "1 passed"\n' > "$fx/scripts/foo/test-same.sh"
+  printf '#!/usr/bin/env bash\necho "1 passed"\n' > "$fx/scripts/bar/test-same.sh"
+  printf 'see test-same.sh for the check\n' > "$fx/scripts/foo/NOTES.md"
+  printf '#!/usr/bin/env bash\necho "1 passed"\n' > "$TMP/outside/test-out.sh"
+  ln -s "$TMP/outside" "$fx/scripts/out"
+  cat > "$fx/scripts/foo/test-state.sh" <<'EOS'
+#!/usr/bin/env bash
+dir="$(cd "$(dirname "$0")" && pwd)"
+if [ -e "$dir/.ran" ]; then echo "dirty: an earlier run left state"; exit 1; fi
+: > "$dir/.ran"
+pass=0
+check() {
+  if [ "$2" = "$3" ]; then echo "PASS: $1"; pass=$((pass + 1)); else echo "FAIL: $1"; fail=$((fail + 1)); fi
+}
+check "state row one" 1 1
+check "state row two" 2 2
+echo "$pass passed"
+[ "${fail:-0}" -eq 0 ]
+EOS
   printf 'mystery() { echo "PASS: $1"; pass=$((pass + 1)); }\n' > "$fx/scripts/foo/lib.sh"
   cat > "$fx/scripts/foo/test-rows.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -82,6 +107,15 @@ run_it() { # label command... — runs the command under test
 }
 . "$(dirname "$0")/lib.sh"
 check "adds one and one" 2 2
+check "assigning expansion" 1 "${zz:=1}"
+for n in 1 2; do
+  check "inner loop case" 1 1
+  check "its neighbour" 1 1
+done
+true && for n in 1 2; do
+  check "compound loop case" 1 1
+  check "its other neighbour" 1 1
+done
 check "adds two and two" 4 4
 check "adds three and three" 6 6
 check "dup label here" 1 1
@@ -116,6 +150,15 @@ class TestMath(unittest.TestCase):
         self.assertEqual(2, 2)
 
 
+class TestSkip(unittest.TestCase):
+    @unittest.skip("never runs")
+    def test_skipped(self):
+        self.assertTrue(False)
+
+    def test_other(self):
+        self.assertTrue(True)
+
+
 if __name__ == "__main__":
     unittest.main()
 EOS
@@ -136,7 +179,12 @@ EOS
   git_fx "$fx" commit -q -m fixture
 }
 
-newfx() { local d="$TMP/$1"; mkdir -p "$d"; mkfix "$d" >/dev/null 2>&1 || { fail "fixture $1 did not build"; }; printf '%s' "$d"; }
+FX=""
+newfx() {
+  FX="$TMP/$1"
+  mkdir -p "$FX"
+  mkfix "$FX" >/dev/null 2>&1 || fail "fixture $1 did not build"
+}
 
 OUT=""
 RC=0
@@ -147,7 +195,11 @@ tool() {
   RC=$?
 }
 cuts() { local f="$TMP/cuts.$RANDOM$RANDOM"; printf '%b' "$1" > "$f"; printf '%s' "$f"; }
-clean() { [ -z "$(git_fx "$1" status --porcelain)" ]; }
+clean() {
+  local st
+  st="$(git_fx "$1" status --porcelain)" || return 1
+  [ -z "$st" ]
+}
 
 expect_refusal() {
   local name="$1" root="$2" list needle="$4"
@@ -158,7 +210,7 @@ expect_refusal() {
 }
 
 echo "== CT1 dry run writes nothing; the plan equals the applied change"
-fx="$(newfx ct1)"
+newfx ct1; fx="$FX"
 list="$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\nscripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-rows.sh\tadds two and two\nscripts/foo/test_py.py\tTestMath.test_sub\n')"
 tool "$fx" "$list" --plan-json "$TMP/plan1.json"
 if [ "$RC" -eq 0 ] && grep -qF 'DRY RUN' <<<"$OUT" && grep -qF 'DELETE FILE   scripts/foo/test-lone.sh' <<<"$OUT"; then pass "dry run exits 0 and names the file to delete"; else fail "dry run rc=$RC: $OUT"; fi
@@ -188,7 +240,7 @@ EOS
 [ "$cmp" = same ] && pass "the applied change equals the dry-run plan, file by file" || fail "applied != plan: $cmp"
 
 echo "== CT2 whole-file cut: tables cleaned, shared data kept and listed"
-fx="$(newfx ct2)"
+newfx ct2; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --count-list scripts/lint/shell-lint-baseline.tsv
 [ "$RC" -eq 0 ] && pass "a clean whole-file cut applies" || fail "whole-file cut rc=$RC: $OUT"
 [ ! -e "$fx/scripts/foo/test-lone.sh" ] && pass "the suite is deleted" || fail "the suite still exists"
@@ -199,7 +251,7 @@ grep -qF 'scripts/foo/fixtures/data.txt' <<<"$OUT" && pass "the data file is lis
 grep -qF 'scripts/foo/helper.sh' <<<"$OUT" && fail "an unrelated file was listed as a candidate" || pass "an unrelated file is not listed"
 
 echo "== CT3 whole-file refusals"
-fx="$(newfx ct3)"
+newfx ct3; fx="$FX"
 expect_refusal "a trust-path suite is refused" "$fx" 'scripts/trusted/test-guard.sh\tWHOLE-FILE\n' 'a trust-path suite is never deleted'
 expect_refusal "a core trust-path suite is refused" "$fx" 'scripts/core/test-core.sh\tWHOLE-FILE\n' 'a trust-path suite is never deleted'
 expect_refusal "a suite the tier table marks trust-path is refused" "$fx" 'scripts/foo/test-tp.sh\tWHOLE-FILE\n' 'marks it trust-path'
@@ -211,7 +263,7 @@ expect_refusal "a missing suite is refused" "$fx" 'scripts/foo/test-nope.sh\tWHO
 expect_refusal "a line number is never a target" "$fx" 'scripts/foo/test-rows.sh\t12\n' 'a line number is never a target'
 
 echo "== CT4 shell rows: only compare-only rows are cut"
-fx="$(newfx ct4)"
+newfx ct4; fx="$FX"
 expect_refusal "a label on two lines is refused" "$fx" 'scripts/foo/test-rows.sh\tdup label here\n' 'appears on 2 lines'
 expect_refusal "a row with a subshell is refused" "$fx" 'scripts/foo/test-rows.sh\tuses a subshell\n' 'command substitution'
 expect_refusal "a row with an unquoted substitution is refused" "$fx" 'scripts/foo/test-rows.sh\tunquoted substitution\n' "shell operator '('"
@@ -227,7 +279,7 @@ if [ "$RC" -eq 0 ] && ! grep -q 'adds one and one' "$fx/scripts/foo/test-rows.sh
 bash -n "$fx/scripts/foo/test-rows.sh" && pass "the trimmed suite still parses" || fail "trimmed suite has a syntax error"
 
 echo "== CT5 --verify-suite"
-fx="$(newfx ct5)"
+newfx ct5; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --verify-suite --pass-regex '(\d+) passed'
 if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after, pass count' <<<"$OUT"; then pass "a one-row cut verifies green both times with the count down by one"; else fail "verify rc=$RC: $OUT"; fi
 clean "$fx" && pass "verification alone writes nothing" || fail "verification changed the tree"
@@ -236,7 +288,7 @@ tool "$fx" "$list" --apply --verify-suite --pass-regex '(\d+) passed'
 if [ "$RC" -eq 1 ] && grep -qF 'fell by 2, not by the 1 row(s) cut' <<<"$OUT" && clean "$fx"; then pass "a count mismatch refuses with --apply and leaves the file as it was"; else fail "mismatch rc=$RC: $OUT"; fi
 
 echo "== CT6 Python and JS/TS tests by parser"
-fx="$(newfx ct6)"
+newfx ct6; fx="$FX"
 expect_refusal "a Python title shared by two tests is refused without an occurrence" "$fx" 'scripts/foo/test_py.py\tTestMath.test_dup\n' 'ambiguous'
 expect_refusal "a Python test that does not exist is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_nope\n' 'no test of that exact name'
 expect_refusal "a Python occurrence past the last twin is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_dup\t3\n' 'only 2 exist'
@@ -246,7 +298,7 @@ tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestMath.test_dup\t2\n')" --apply
 if [ "$RC" -eq 0 ] && [ "$(grep -c 'def test_dup' "$fx/scripts/foo/test_py.py")" = 1 ] && grep -q 'assertEqual(1, 1)' "$fx/scripts/foo/test_py.py" && ! grep -q 'assertEqual(2, 2)' "$fx/scripts/foo/test_py.py"; then pass "the second of two twins is cut by occurrence and the first stays"; else fail "python occurrence cut rc=$RC: $OUT"; fi
 python3 -I -m py_compile "$fx/scripts/foo/test_py.py" && pass "the trimmed Python suite compiles" || fail "trimmed Python suite does not compile"
 if [ "$JS_OK" = 1 ]; then
-  fx="$(newfx ct6js)"
+  newfx ct6js; fx="$FX"
   expect_refusal "a JS title shared by two tests is refused without an occurrence" "$fx" 'scripts/foo/js.test.mjs\tgroup > twin\n' 'ambiguous'
   expect_refusal "an unparseable JS file is refused" "$fx" 'scripts/foo/broken.test.mjs\tanything\n' 'unparseable'
   expect_refusal "a JS title with the wrong describe path is refused" "$fx" 'scripts/foo/js.test.mjs\tcut me\n' 'no test of that exact title'
@@ -256,17 +308,44 @@ if [ "$JS_OK" = 1 ]; then
 else
   skip "JS/TS cases: no @babel/parser install in scripts/lint/landmines (bun install --frozen-lockfile there makes it)"
 fi
-fx="$(newfx ct6x)"
+newfx ct6x; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
 if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT"; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
 
+echo "== CT8 findings of the first panel round"
+fx="$TMP/ct8"
+newfx ct8; fx="$FX"
+expect_refusal "the same test listed with and without occurrence 1 is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_sub\nscripts/foo/test_py.py\tTestMath.test_sub\t1\n' 'listed twice'
+expect_refusal "a suite behind a symlinked directory is refused" "$fx" 'scripts/out/test-out.sh\tWHOLE-FILE\n' 'outside the checkout'
+tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ../elsewhere.txt
+if [ "$RC" -eq 1 ] && grep -qF 'not a clean repo-relative path' <<<"$OUT" && clean "$fx"; then pass "a list path that leaves the checkout is refused"; else fail "outside list rc=$RC: $OUT"; fi
+expect_refusal "a .test.mjs sibling of a trust-path file is refused" "$fx" 'scripts/sib/guard.test.mjs\tWHOLE-FILE\n' 'sibling of the trust-path file'
+expect_refusal "a row with an assigning expansion is refused" "$fx" 'scripts/foo/test-rows.sh\tassigning expansion\n' 'assigning parameter expansion'
+expect_refusal "a row inside a loop is refused" "$fx" 'scripts/foo/test-rows.sh\tinner loop case\n' 'inside a loop'
+expect_refusal "a row inside a loop opened after && is refused" "$fx" 'scripts/foo/test-rows.sh\tcompound loop case\n' 'inside a loop'
+expect_refusal "a basename shared with a surviving suite still finds a sibling-file reference" "$fx" 'scripts/foo/test-same.sh\tWHOLE-FILE\n' 'scripts/foo/NOTES.md:1'
+tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestSkip.test_skipped\n')" --apply --verify-suite
+if [ "$RC" -eq 1 ] && grep -qF 'fell by 0' <<<"$OUT" && clean "$fx"; then pass "a skipped Python test is not a pass: cutting it fails the count and writes nothing"; else fail "skipped test rc=$RC: $OUT"; fi
+newfx ct8b; fx="$FX"
+tool "$fx" "$(cuts 'scripts/foo/test-state.sh\tstate row one\n')" --verify-suite
+if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that leaves state behind verifies, each run on its own scratch copy"; else fail "state suite rc=$RC: $OUT"; fi
+CUT_TOOL_MAX_SCAN_BYTES=10 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')"
+if [ "$RC" -eq 1 ] && grep -qF 'could not read' <<<"$OUT"; then pass "a file the reference scan cannot read refuses the deletion"; else fail "unscannable rc=$RC: $OUT"; fi
+rm -f "$fx/scripts/ci/suite-tiers.tsv"
+tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')"
+if [ "$RC" -eq 1 ] && grep -qF 'suite-tiers.tsv is unreadable' <<<"$OUT"; then pass "an unreadable tier table refuses a whole-file cut"; else fail "no tier table rc=$RC: $OUT"; fi
+git_fx "$fx" checkout -q -- scripts/ci/suite-tiers.tsv
+rm -f "$fx/scripts/hooks/wire-plugin-hook-bash.mjs"
+tool "$fx" "$(cuts 'scripts/hooks/test-block-x.sh\tWHOLE-FILE\n')"
+if [ "$RC" -eq 1 ] && grep -qF 'wire-plugin-hook-bash.mjs is unreadable' <<<"$OUT"; then pass "an unreadable hook wiring file refuses a hook-suite deletion"; else fail "no wiring rc=$RC: $OUT"; fi
+
 echo "== CT7 shortcut counts, and a refusal applies nothing"
-fx="$(newfx ct7)"
+newfx ct7; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\t\tkill-after\n')" --apply --count-list scripts/lint/shell-lint-baseline.tsv
 if [ "$RC" -eq 0 ] && grep -qF 'scripts/foo/test-rows.sh	kill-after	1' "$fx/scripts/lint/shell-lint-baseline.tsv"; then pass "the (suite, tag) count drops by one"; else fail "count list rc=$RC: $OUT; $(cat "$fx/scripts/lint/shell-lint-baseline.tsv")"; fi
-fx="$(newfx ct7b)"
+newfx ct7b; fx="$FX"
 expect_refusal "a tag with no count list is refused" "$fx" 'scripts/foo/test-rows.sh\tadds one and one\t\tkill-after\n' 'no --count-list was given'
-fx="$(newfx ct7c)"
+newfx ct7c; fx="$FX"
 expect_refusal "one refused cut stops the valid cuts beside it" "$fx" 'scripts/foo/test-lone.sh\tWHOLE-FILE\nscripts/foo/test-rows.sh\tadds one and one\nscripts/trusted/test-guard.sh\tWHOLE-FILE\n' 'a trust-path suite is never deleted'
 
 echo "== $failures failure(s)"
