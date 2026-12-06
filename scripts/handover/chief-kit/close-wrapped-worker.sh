@@ -148,8 +148,8 @@
 #  10  refused (--finished) - the doc names no PR, the PR is not MERGED or cannot be read, no named
 #      worktree exists, or a named worktree is dirty or not at the PR's head
 #  11  refused - the transcript version needs a live probe; chief-wait wakes
-#      once with the named cause instead of silently retrying exit 7. Or (the proof backstop,
-#      run on every close path) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
+#      once with the named cause instead of silently retrying exit 7. Or (the proof backstop, a
+#      worker doc with a READY bullet whose PR merged; --check only reads) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
 #      be resolved, gh cannot be read, or an owed row or PR-body line can be neither woken nor
 #      rebuilt; its message opens `owed proof state not settled` and names the id or line
 #  12  refused (--reap-window) - the window still holds a live process: a live claude (named with its
