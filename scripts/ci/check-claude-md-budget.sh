@@ -23,23 +23,32 @@
 # Usage:
 #   check-claude-md-budget.sh            # gate mode: checks the STAGED CLAUDE.md
 #   check-claude-md-budget.sh <file>     # check a file directly (ad hoc / tests)
+#   check-claude-md-budget.sh --count <file>   # print the himmel byte count and exit 0
 #
 # Env: CLAUDE_MD_MAX_BYTES overrides the limit (used by the test suite).
 # Exit: 0 pass / not applicable · 1 over budget or graphify-section count != 1 ·
 # 2 cannot evaluate (fail-closed).
 set -euo pipefail
 
-MAX_BYTES="${CLAUDE_MD_MAX_BYTES:-6144}"
+MAX_BYTES="${CLAUDE_MD_MAX_BYTES:-}"
+ROW=claude-md.himmel-bytes
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)" || { echo "→ claude-md-budget: cannot resolve the repo root — fail-closed" >&2; exit 2; }
 
-case "$MAX_BYTES" in
-    ''|*[!0-9]*) echo "→ claude-md-budget: CLAUDE_MD_MAX_BYTES must be an integer, got '$MAX_BYTES'" >&2; exit 2 ;;
-esac
+if [ -n "$MAX_BYTES" ]; then
+    case "$MAX_BYTES" in
+        *[!0-9]*) echo "→ claude-md-budget: CLAUDE_MD_MAX_BYTES must be an integer, got '$MAX_BYTES'" >&2; exit 2 ;;
+    esac
+fi
 
 tmp="$(mktemp "${TMPDIR:-/tmp}/claude-md-budget.XXXXXX")" || { echo "→ claude-md-budget: mktemp failed — fail-closed" >&2; exit 2; }
-trap 'rm -f "$tmp"' EXIT
+soft_tmp=""
+trap 'rm -f "$tmp" "$soft_tmp"' EXIT
 
+count_only=0
+gate=0
 if [ "$#" -gt 0 ]; then
-    file="$1"
+    if [ "$1" = "--count" ]; then count_only=1; shift; fi
+    file="${1:-}"
     [ -f "$file" ] || { echo "→ claude-md-budget: no such file: $file" >&2; exit 2; }
     cp "$file" "$tmp"
     label="$file"
@@ -69,6 +78,37 @@ else
         echo "→ claude-md-budget: cannot read staged CLAUDE.md — fail-closed" >&2; exit 2
     fi
     label="CLAUDE.md (staged)"
+    gate=1
+fi
+
+counted="$(LC_ALL=C awk '
+    /^[[:space:]]*## graphify[[:space:]]*$/ { skip = 1; next }
+    skip && /^## /                          { skip = 0 }
+    !skip                                   { print }
+' "$tmp" | wc -c)"
+counted=${counted//[!0-9]/}
+total="$(wc -c < "$tmp")"
+total=${total//[!0-9]/}
+
+if [ "$count_only" -eq 1 ]; then echo "$counted"; exit 0; fi
+
+if [ -z "$MAX_BYTES" ]; then
+    if [ "$gate" -eq 1 ]; then
+        soft_tmp="$tmp.soft"
+        if ! git show :limits/soft.tsv > "$soft_tmp" 2>/dev/null; then
+            echo "→ claude-md-budget: cannot read the staged limits/soft.tsv — fail-closed" >&2; exit 2
+        fi
+        soft_file="$soft_tmp"
+    else
+        soft_file="$ROOT/limits/soft.tsv"
+        [ -f "$soft_file" ] || { echo "→ claude-md-budget: no limits/soft.tsv beside this script's repo root — fail-closed" >&2; exit 2; }
+    fi
+    MAX_BYTES="$(LC_ALL=C awk -F'\t' -v row="$ROW" '$1 == row { print $2; found = 1; exit } END { if (!found) exit 3 }' "$soft_file")" \
+        || { echo "→ claude-md-budget: limits/soft.tsv has no $ROW row — fail-closed" >&2; exit 2; }
+    case "$MAX_BYTES" in
+        -) ;;
+        ''|*[!0-9]*) echo "→ claude-md-budget: the $ROW limit must be an integer or -, got '$MAX_BYTES'" >&2; exit 2 ;;
+    esac
 fi
 
 fail=0
@@ -83,17 +123,9 @@ elif [ "$n_sections" -eq 0 ]; then
     fail=1
 fi
 
-counted="$(LC_ALL=C awk '
-    /^[[:space:]]*## graphify[[:space:]]*$/ { skip = 1; next }
-    skip && /^## /                          { skip = 0 }
-    !skip                                   { print }
-' "$tmp" | wc -c)"
-counted=${counted//[!0-9]/}
-total="$(wc -c < "$tmp")"
-total=${total//[!0-9]/}
-
-if [ "$counted" -gt "$MAX_BYTES" ]; then
+if [ "$MAX_BYTES" != "-" ] && [ "$counted" -gt "$MAX_BYTES" ]; then
     echo "→ claude-md-budget: $label is ${counted} B of himmel content (file total ${total} B; the upstream '## graphify' section is excluded), over the ${MAX_BYTES} B always-on budget (+$((counted - MAX_BYTES)))." >&2
+    echo "  To raise it: in limits/soft.tsv set a new limit on row $ROW and write why in its reason column." >&2
     echo "  Claude Code loads CLAUDE.md at startup. Demote the new rule instead of growing the file:" >&2
     echo "  structurally enforced → name the hook/gate and point at its doc; reference detail → docs/internals/;" >&2
     echo "  operational recovery → docs/internals/stuck-playbook.md. Doctrine: docs/internals/context-architecture.md." >&2

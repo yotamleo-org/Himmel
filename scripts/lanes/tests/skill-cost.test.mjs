@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -28,6 +28,7 @@ import {
   scanSkillCosts,
   summarizeSkillCosts,
 } from '../skill-cost.mjs';
+import * as skillCost from '../skill-cost.mjs';
 
 const ROOT = makeTmpDir('skill-cost-');
 const CWD = join(ROOT, 'repo');
@@ -151,7 +152,7 @@ test('summary reports per-scope and uncapped totals from fixture entries', () =>
   assert.match(summary.caveat, /UNCAPPED/);
   assert.equal(summary.total.entries, 5 + (junctionError ? 0 : 1));
   assert.equal(summary.total.chars, entries.reduce((sum, entry) => sum + entry.chars, 0));
-  assert.equal(summary.total.estimatedTokens, summary.total.chars / 4);
+  assert.equal(summary.total.estimatedTokens, summary.total.chars / 3.54);
   assert.equal(summary.total.truncated, 1);
   assert.equal(summary.scopes.find((scope) => scope.scope === 'project-commands').entries, 1);
   assert.equal(summary.scopes.find((scope) => scope.scope === 'user-commands').entries, 1);
@@ -575,12 +576,12 @@ test('lintPositionalArgs refuses a bare $<digit> in ANY command\'s fenced code, 
 
 test('CLI table, estimate, and JSON modes label the measurement uncapped', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
-  const run = (mode = []) => spawnSync(process.execPath, [cli, ...mode, '--cwd', CWD, '--config-dir', CONFIG_DIR], { encoding: 'utf8' });
+  const run = (mode = []) => spawnSync(process.execPath, [cli, '--all-cached', ...mode, '--cwd', CWD, '--config-dir', CONFIG_DIR], { encoding: 'utf8' });
 
   const table = run();
   assert.equal(table.status, 0, table.stderr);
   assert.match(table.stdout, /UNCAPPED skill listing cost/);
-  assert.match(table.stdout, /est\. tokens \(chars\/4\)/);
+  assert.match(table.stdout, /est\. tokens \(chars\/3\.54\)/);
   assert.match(table.stdout, /TOTAL/);
 
   const estimate = run(['--estimate']);
@@ -629,7 +630,7 @@ test('CLI exits 3 (not 0, not 2) when a path is skipped, in all three modes', (t
   }
 
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
-  const run = (mode = []) => spawnSync(process.execPath, [cli, ...mode, '--cwd', permCwd, '--config-dir', permConfigDir], { encoding: 'utf8' });
+  const run = (mode = []) => spawnSync(process.execPath, [cli, '--all-cached', ...mode, '--cwd', permCwd, '--config-dir', permConfigDir], { encoding: 'utf8' });
 
   const table = run();
   assert.equal(table.status, 3, table.stderr);
@@ -731,7 +732,7 @@ test('S2: an entry without the field counts in both, in the scope, the total and
   assert.equal(summary.total.chars, summary.total.listedChars + byName.manual.chars);
 
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
-  const run = (mode = []) => spawnSync(process.execPath, [cli, ...mode, '--cwd', cwd, '--config-dir', configDir], { encoding: 'utf8' });
+  const run = (mode = []) => spawnSync(process.execPath, [cli, '--all-cached', ...mode, '--cwd', cwd, '--config-dir', configDir], { encoding: 'utf8' });
   const table = run();
   assert.equal(table.status, 0, table.stderr);
   assert.match(table.stdout, /listed chars/);
@@ -839,4 +840,157 @@ test('tree: no skill in the hook roots or plugins/himmel-{gh,jira}/skills fails 
   ];
   const offenders = lintDescriptions(files, { manualMax: 120, modelMax: 250 });
   assert.deepEqual(offenders.map((o) => o.file.slice(repo.length + 1)), []);
+});
+
+const DEFAULT_SCAN_BASELINE = { entries: 6, chars: 1930 };
+
+function installedFixture(t) {
+  const root = makeTmpDir('skill-cost-installed-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const configDir = join(root, 'config');
+  const cache = (name, version) => join(configDir, 'plugins', 'cache', 'mk', name, version);
+  const install = (name, version) => ({ scope: 'user', installPath: cache(name, version), version });
+  write(join(configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2,
+    plugins: {
+      'on@mk': [install('on', '2.0.0')],
+      'off@mk': [install('off', '1.0.0')],
+    },
+  }));
+  write(join(configDir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'on@mk': true, 'off@mk': false } }));
+  write(join(cache('on', '2.0.0'), 'skills', 'on-skill', 'SKILL.md'), skill('name: on-skill\ndescription: enabled skill'));
+  write(join(cache('on', '1.0.0'), 'skills', 'stale-skill', 'SKILL.md'), skill('name: stale-skill\ndescription: stale version'));
+  write(join(cache('on', 'temp_git_abc'), 'skills', 'temp-skill', 'SKILL.md'), skill('name: temp-skill\ndescription: temp checkout'));
+  write(join(cache('off', '1.0.0'), 'skills', 'off-skill', 'SKILL.md'), skill('name: off-skill\ndescription: disabled install'));
+  return { root, cwd, configDir, cache };
+}
+
+test('default-scan-unchanged: no options keeps the whole-cache walk', () => {
+  const { entries } = scanSkillCosts({ cwd: CWD, configDir: CONFIG_DIR });
+  assert.equal(entries.length, DEFAULT_SCAN_BASELINE.entries - (junctionError ? 1 : 0));
+  if (!junctionError) assert.equal(entries.reduce((sum, entry) => sum + entry.chars, 0), DEFAULT_SCAN_BASELINE.chars);
+});
+
+test('enabled-only-scan: installed lists only the enabled installs', (t) => {
+  const { cwd, configDir } = installedFixture(t);
+  const names = (options) => scanSkillCosts({ cwd, configDir, ...options }).entries.map((entry) => entry.name).sort();
+  assert.deepEqual(names({ installed: true }), ['on-skill']);
+  assert.deepEqual(names({}), ['off-skill', 'on-skill', 'stale-skill']);
+});
+
+test('plugin-commands-listed: model-invocable plugin commands are listed, manual ones only counted', (t) => {
+  const { cwd, configDir, cache } = installedFixture(t);
+  write(join(cache('on', '2.0.0'), 'commands', 'chief.md'), skill('description: Start a chief'));
+  write(join(cache('on', '2.0.0'), 'commands', 'manual.md'), skill('description: Manual only\ndisable-model-invocation: true'));
+  const { entries } = scanSkillCosts({ cwd, configDir, installed: true });
+  const commands = entries.filter((entry) => entry.scope === 'plugin-commands');
+  assert.deepEqual(commands.map((entry) => entry.name).sort(), ['chief', 'manual']);
+  const scope = summarizeSkillCosts(entries).scopes.find((s) => s.scope === 'plugin-commands');
+  assert.equal(scope.entries, 2);
+  assert.equal(scope.listedEntries, 1);
+  assert.equal(scope.listedChars, commands.find((entry) => entry.name === 'chief').chars);
+  assert.equal(scope.chars, commands.reduce((sum, entry) => sum + entry.chars, 0));
+});
+
+test('root-skill-listed: a plugin with a root SKILL.md gives one entry', (t) => {
+  const { cwd, configDir, cache } = installedFixture(t);
+  write(join(cache('on', '2.0.0'), 'SKILL.md'), skill('name: root-skill\ndescription: lives at the plugin root'));
+  const { entries } = scanSkillCosts({ cwd, configDir, installed: true });
+  assert.equal(entries.filter((entry) => entry.name === 'root-skill').length, 1);
+  assert.equal(entries.length, 2);
+});
+
+test('divisor-3.54: the estimate divides chars by 3.54 and says so', () => {
+  const summary = summarizeSkillCosts(scan());
+  assert.equal(summary.total.estimatedTokens, summary.total.chars / 3.54);
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
+  const estimate = spawnSync(process.execPath, [cli, '--all-cached', '--estimate', '--cwd', CWD, '--config-dir', CONFIG_DIR], { encoding: 'utf8' });
+  assert.equal(estimate.status, 0, estimate.stderr);
+  assert.match(estimate.stdout, /chars\/3\.54/);
+});
+
+function repoListingFixture(t) {
+  const root = makeTmpDir('skill-cost-repo-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+  write(join(repo, '.claude', 'commands', 'cmd.md'), skill('description: A project command\nwhen_to_use: Use for fixtures'));
+  write(join(repo, '.claude', 'commands', 'manual.md'), skill('description: Hidden\ndisable-model-invocation: true'));
+  write(join(repo, '.claude', 'skills', 'sk', 'SKILL.md'), skill('name: sk\ndescription: A project skill'));
+  write(join(repo, '.claude', 'settings.json'), JSON.stringify({
+    enabledPlugins: { 'loc@himmel': true, 'readme@himmel': true, 'hooks@himmel': true, 'up@himmel': true, 'off@himmel': false },
+  }));
+  write(join(repo, 'marketplace', '.claude-plugin', 'marketplace.json'), JSON.stringify({
+    name: 'himmel',
+    plugins: [
+      { name: 'loc', source: './plugins/loc' },
+      { name: 'readme', source: './plugins/readme' },
+      { name: 'hooks', source: './plugins/hooks' },
+      { name: 'up', source: { source: 'github', repo: 'o/r' } },
+      { name: 'off', source: './plugins/off' },
+    ],
+  }));
+  write(join(repo, 'marketplace', 'plugins', 'loc', 'skills', 'k', 'SKILL.md'), skill('name: k\ndescription: plugin skill'));
+  write(join(repo, 'marketplace', 'plugins', 'loc', 'commands', 'c.md'), skill('description: plugin command'));
+  write(join(repo, 'marketplace', 'plugins', 'loc', 'commands', 'm.md'), skill('description: manual\ndisable-model-invocation: true'));
+  write(join(repo, 'marketplace', 'plugins', 'readme', 'README.md'), '# readme only\n');
+  write(join(repo, 'marketplace', 'plugins', 'hooks', 'hooks', 'hooks.json'), '{}\n');
+  write(join(repo, 'marketplace', 'plugins', 'off', 'skills', 'o', 'SKILL.md'), skill('name: o\ndescription: disabled plugin'));
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  return { root, repo };
+}
+
+test('repo-listing-no-home: scanRepoListing never reads ~/.claude', (t) => {
+  const { root, repo } = repoListingFixture(t);
+  const home = join(root, 'home');
+  write(join(home, '.claude', 'skills', 'stray', 'SKILL.md'), skill('name: stray\ndescription: must not count'));
+  write(join(home, '.claude', 'commands', 'stray-cmd.md'), skill('description: must not count'));
+  const before = process.env.HOME;
+  process.env.HOME = home;
+  let listing;
+  try {
+    listing = skillCost.scanRepoListing(repo);
+  } finally {
+    process.env.HOME = before;
+  }
+  const project = 'cmd'.length + 2 + 'A project command Use for fixtures'.length + 'sk'.length + 2 + 'A project skill '.length;
+  const plugins = 'loc:k'.length + 2 + 'plugin skill '.length + 'loc:c'.length + 2 + 'plugin command '.length;
+  assert.equal(listing.project.chars, project);
+  assert.equal(listing.plugins.chars, plugins);
+  assert.ok(listing.unmeasured.includes('unmeasured: up@himmel (upstream source)'));
+});
+
+test('unmeasured-local-plugins: a local plugin with no tracked listing entry is named', (t) => {
+  const { repo } = repoListingFixture(t);
+  const { unmeasured } = skillCost.scanRepoListing(repo);
+  assert.ok(unmeasured.includes('unmeasured: readme@himmel (no tracked listing entry)'));
+  assert.ok(unmeasured.includes('unmeasured: hooks@himmel (no tracked listing entry)'));
+  assert.equal(unmeasured.filter((line) => line.includes('no tracked listing entry')).length, 2);
+});
+
+test('repo-listing-untracked-ignored: an untracked SKILL.md is not counted', (t) => {
+  const { repo } = repoListingFixture(t);
+  const before = skillCost.scanRepoListing(repo);
+  write(join(repo, '.claude', 'skills', 'loose', 'SKILL.md'), skill('name: loose\ndescription: untracked'));
+  write(join(repo, 'marketplace', 'plugins', 'loc', 'skills', 'loose', 'SKILL.md'), skill('name: loose\ndescription: untracked'));
+  assert.deepEqual(skillCost.scanRepoListing(repo), before);
+});
+
+test('project-settings-override: a project setting disables a plugin the user settings enabled', (t) => {
+  const { cwd, configDir } = installedFixture(t);
+  write(join(cwd, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'on@mk': false } }));
+  assert.deepEqual(scanSkillCosts({ cwd, configDir, installed: true }).entries, []);
+});
+
+test('repo-listing-malformed-json: a malformed manifest or settings file stops the scan', (t) => {
+  const { repo } = repoListingFixture(t);
+  for (const file of [join('marketplace', '.claude-plugin', 'marketplace.json'), join('.claude', 'settings.json')]) {
+    const path = join(repo, file);
+    const good = readFileSync(path, 'utf8');
+    write(path, '{');
+    assert.throws(() => skillCost.scanRepoListing(repo), SyntaxError, file);
+    write(path, good);
+  }
 });

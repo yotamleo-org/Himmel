@@ -160,6 +160,13 @@ repos:
         always_run: true
         pass_filenames: false
 
+      - id: budgets
+        name: session-start budgets stay within limits/soft.tsv (himmel-dev only)
+        entry: node scripts/ci/budgets.mjs check
+        language: system
+        always_run: true
+        pass_filenames: false
+
       - id: vacuous-path-assert
         name: no emptiness assertion runs under an ambient hermetic-PATH scrub (himmel-dev only)
         entry: bash scripts/ci/check-vacuous-path-assert.sh

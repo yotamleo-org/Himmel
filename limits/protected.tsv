@@ -1,0 +1,42 @@
+# Inventory of enforced numeric limits that live outside limits/soft.tsv. It points at each limit; it enforces nothing.
+# Each home stays the authority for its number, under its own review. A test checks that every row still finds its number.
+# Columns, separated by one tab: id, value, unit, home, needle, class, note.
+#   value   one number, or - when a family of numbers is held by the function or test the needle names
+#   home    the repo file that holds the number
+#   needle  text that finds it in the home; write \t for a literal tab. When value is a number it is on the needle's line.
+#   class   protected
+#   note    a second home when the number is copied
+# Definition: a number that a check, hook or CI step compares against a measured size, count or duration, and refuses,
+# fails or warns past. What is measured is repo content, loaded session text, a PR or a test run.
+# Excluded:
+#   operational parameters of a mechanism: input-size guards in hooks, wake and retry counts, VM and fleet caps,
+#   review-round caps, and the duplicate-title similarity threshold MIN_TITLE_WORDS in scripts/jira/src/commands/create.ts;
+#   ledgers: scripts/ci/suite-durations.tsv is a bin-pack ledger; the suite time caps are the suite.* rows below.
+# Titles: no numeric length limit is enforced on PR titles, commit subjects or Jira summaries.
+agents-md.bytes	5800	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 5800	protected
+gemini-md.bytes	2048	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 2048	protected
+llms.lines	60	lines	scripts/docs/check-llms-links.sh	MAX_LINES=60	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
+llms.words	600	words	scripts/docs/check-llms-links.sh	MAX_WORDS=600	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
+skill-desc.chars.precommit	120	chars	.pre-commit-config.yaml	--max-desc 120	protected
+skill-desc.chars.ci	120	chars	.github/workflows/ci.yml	--max-desc 120	protected
+skill-body.warn-bytes	16000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_WARN_BYTES:-16000	protected
+skill-body.fail-bytes	20000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_FAIL_BYTES:-20000	protected
+skill-ref.contents-lines	100	lines	scripts/lint/skill-lint.sh	-gt 100	protected
+suite.timeout-default	600	seconds	scripts/ci/run-shell-tests.sh	SUITE_TIMEOUT:-600	protected
+suite.timeout-overrides	-	seconds	scripts/ci/run-shell-tests.sh	_suite_timeout_for()	protected	per-suite caps held by this function
+suite.run-budget	7200	seconds	scripts/ci/run-shell-tests.sh	SUITE_RUN_BUDGET:-7200	protected	whole-run wall-clock cap
+suite.darwin-multiplier	2	factor	scripts/ci/run-shell-tests.sh	darwin_cap_mult=2	protected
+ledger-drift.ratio	1.3	ratio	scripts/ci/ledger-drift.sh	threshold=1.3	protected
+shards.max	64	shards	scripts/ci/plan-shards.sh	MAX_SHARDS=64	protected
+pr-size.soft-lines	800	lines	scripts/ci/pr-size-bands.tsv	soft\t800\t20	protected
+pr-size.soft-files	20	files	scripts/ci/pr-size-bands.tsv	soft\t800\t20	protected
+pr-size.hard-lines	1500	lines	scripts/ci/pr-size-bands.tsv	hard\t1500\t40	protected
+pr-size.hard-files	40	files	scripts/ci/pr-size-bands.tsv	hard\t1500\t40	protected
+pr-size.coderabbit-files	300	files	scripts/ci/pr-size-bands.tsv	coderabbit\t-\t300	protected
+memory.line-chars	200	chars	scripts/hooks/guard-memory-capture.sh	MEMORY_LINE_MAX:-200	protected	also in scripts/hooks/memory-bash-line-check.sh and scripts/hooks/memory-index-state-notice.sh
+memory.pointer-lines	60	lines	scripts/hooks/guard-memory-capture.sh	MEMORY_LINE_CEIL:-60	protected	also in scripts/hooks/memory-bash-line-check.sh and scripts/hooks/memory-index-state-notice.sh
+memory.growth-bytes	400	bytes	scripts/hooks/guard-memory-capture.sh	MEMORY_GROWTH_MAX:-400	protected
+memory.topic-bytes	8192	bytes	scripts/hooks/guard-memory-capture.sh	MEMORY_TOPIC_MAX:-8192	protected
+workflow.timeout-minutes	-	minutes	scripts/ci/test-ci-job-timeouts.sh	timeout-minutes	protected	per-job values held by the workflows this test reads
+impacted.fast-local-secs	15	seconds	scripts/cr/impacted-suites.sh	FAST_LOCAL_MAX_SECS=15	protected
+impacted.fast-local-suite-secs	60	seconds	scripts/cr/impacted-suites.sh	FL_SUITE_CAP=60	protected

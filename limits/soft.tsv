@@ -1,0 +1,18 @@
+# Session-start budgets. One row per limit; the checks read the numbers from here.
+# Columns, separated by one tab: id, limit, unit, measure, reason.
+#   limit    a positive integer, or - for a retired row (kept, not measured)
+#   unit     bytes for claude-md and doc rows, chars for listing rows
+#   measure  claude-md:himmel, doc:<repo path>, listing:project or listing:plugins
+#   reason   one plain sentence on why the row exists
+# Loosening rule: raising a limit, retiring a row, or changing its unit or measure needs a new reason in the same row.
+# Lowering a limit and adding a row need no new reason. Deleting a row or this file is refused.
+# To retire a row: keep it, set its limit to - and write why in its reason column.
+claude-md.himmel-bytes	4470	bytes	claude-md:himmel	Loaded into every session; the first turn was measured at 17,424 tokens on 2026-12-05.
+listing.project-chars	1183	chars	listing:project	Project commands and skills that every session lists by name and description.
+listing.plugin-chars	4552	chars	listing:plugins	Enabled in-repo plugin commands and skills that every session lists by name and description.
+doc.worker-preface	12700	bytes	doc:docs/handover/worker-preface.md	Read at the start of every worker session.
+doc.worker-preface-native	1700	bytes	doc:docs/handover/worker-preface-native.md	Read at the start of every native worker session.
+doc.worker-preface-claudex	7500	bytes	doc:docs/handover/worker-preface-claudex.md	Read at the start of every claudex worker session.
+doc.worker-preface-openrouter	2900	bytes	doc:docs/handover/worker-preface-openrouter.md	Read at the start of every openrouter worker session.
+doc.chief-template	19000	bytes	doc:docs/handover/chief-template.md	Read at the start of every chief session.
+doc.pr-check-command	10239	bytes	doc:.claude/commands/pr-check.md	Loaded each time the pr-check command runs.
