@@ -105,7 +105,7 @@ try {
   src = readFileSync(file, 'utf8');
   ast = parse(src, {
     sourceType: 'unambiguous',
-    plugins: ['typescript', 'jsx'],
+    plugins: /\.[cm]?ts$/.test(file) ? ['typescript'] : ['typescript', 'jsx'],
     errorRecovery: false,
     allowReturnOutsideFunction: true,
     allowAwaitOutsideFunction: true,

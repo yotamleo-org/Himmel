@@ -183,6 +183,13 @@ import { describe, test } from 'node:test';
 describe('group', () => test('same', () => {}));
 describe('group', () => { test('same', () => {}); });
 EOS
+  cat > "$fx/scripts/foo/assert.test.ts" <<'EOS'
+import { test } from 'node:test';
+
+const n = <number>3;
+test('typed', () => { void n; });
+test('typed twin', () => {});
+EOS
   cat > "$fx/scripts/foo/asi.test.mjs" <<'EOS'
 import { test } from 'node:test';
 console.log('setup')
@@ -304,7 +311,7 @@ tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --count-li
 [ "$RC" -eq 0 ] && pass "a clean whole-file cut applies" || fail "whole-file cut rc=$RC: $OUT"
 [ ! -e "$fx/scripts/foo/test-lone.sh" ] && pass "the suite is deleted" || fail "the suite still exists"
 ! grep -q 'test-lone' "$fx/scripts/ci/suite-tiers.tsv" "$fx/scripts/ci/suite-durations.tsv" "$fx/scripts/lint/shell-lint-baseline.tsv" && pass "its rows are gone from the tier, duration and baseline lists" || fail "a list still names the deleted suite"
-grep -q 'test-rows.sh' "$fx/scripts/ci/suite-tiers.tsv" && grep -q 'test-rows.sh' "$fx/scripts/ci/suite-durations.tsv" && pass "other suites' rows stay" || fail "another suite's row was removed"
+grep -q 'test-rows.sh' "$fx/scripts/ci/suite-tiers.tsv" && grep -q 'test-rows.sh' "$fx/scripts/ci/suite-durations.tsv" && grep -q 'test-rows.sh' "$fx/scripts/lint/shell-lint-baseline.tsv" && pass "other suites' rows stay" || fail "another suite's row was removed"
 [ -f "$fx/scripts/foo/fixtures/data.txt" ] && pass "the shared test data is not deleted" || fail "shared test data was deleted"
 grep -qF 'scripts/foo/fixtures/data.txt' <<<"$OUT" && pass "the data file is listed as an unused-helper candidate" || fail "no candidate listed: $OUT"
 grep -qF 'scripts/foo/helper.sh' <<<"$OUT" && fail "an unrelated file was listed as a candidate" || pass "an unrelated file is not listed"
@@ -369,6 +376,9 @@ if [ "$JS_OK" = 1 ]; then
   expect_refusal "a test in an expression-bodied suite callback counts toward ambiguity" "$fx" 'scripts/foo/expr.test.mjs\tgroup > same\n' 'ambiguous'
   expect_refusal "an expression-bodied test cannot be removed" "$fx" 'scripts/foo/expr.test.mjs\tgroup > same\t1\n' 'cannot be removed safely'
   expect_refusal "a JS cut that would join the statements around it is refused" "$fx" 'scripts/foo/asi.test.mjs\tmid\n' 'join the statement before it'
+  newfx ct9ts; fx="$FX"
+  tool "$fx" "$(cuts 'scripts/foo/assert.test.ts\ttyped twin\n')" --apply
+  if [ "$RC" -eq 0 ] && ! grep -q 'typed twin' "$fx/scripts/foo/assert.test.ts" && grep -q "test('typed'" "$fx/scripts/foo/assert.test.ts"; then pass "a .ts suite with an angle-bracket type assertion parses and its test is cut"; else fail "ts cut rc=$RC: $OUT"; fi
   newfx ct9e; fx="$FX"
   tool "$fx" "$(cuts 'scripts/foo/expr.test.mjs\tgroup > same\t2\n')" --apply
   if [ "$RC" -eq 0 ] && [ "$(grep -c "test('same'" "$fx/scripts/foo/expr.test.mjs")" = 1 ] && grep -q "=> test('same'" "$fx/scripts/foo/expr.test.mjs"; then pass "the block-bodied test is occurrence 2 and is cut, the expression-bodied one stays"; else fail "occurrence 2 cut rc=$RC: $OUT"; fi
@@ -468,8 +478,9 @@ else
   skip "JS/TS cases: no @babel/parser install in scripts/lint/landmines (bun install --frozen-lockfile there makes it)"
 fi
 newfx ct6x; fx="$FX"
-tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
-if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT"; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
+mkdir -p "$TMP/noparser"
+CUT_TOOL_PARSER_DIR="$TMP/noparser" tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
+if [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT" && clean "$fx"; then pass "with no parser a JS cut is refused, never guessed"; else fail "no-parser rc=$RC: $OUT"; fi
 
 echo "== CT8 path canonicalisation, symlinks, loops and scan limits"
 newfx ct8; fx="$FX"
