@@ -20,10 +20,11 @@ Two steps, so the page holds no figure of its own:
   evals-page-gen.py data   [--ledger P] [--eval-runs P] [--critics P] [--until TS] --cache-probe FILE
                            [--cache-scope TEXT] [--as-of YYYY-MM-DD] [--out FILE]
   evals-page-gen.py render [--data FILE] [--out FILE]
-  evals-page-gen.py check  [--data FILE] [--critics P] [--readme FILE]
+  evals-page-gen.py check  [--data FILE] [--critics P] [--readme FILE] [--page FILE]
 
 check is the drift gate: exit 1 when the data file's panel is not the one critics.json runs (name, mode, required),
-or when the required reviewer's name is missing from the "Required reviewer agreement" row of the readme, so a
+when the required reviewer's name is missing from the "Required reviewer agreement" row of the readme, or when the page
+is not the render of the data file, so a
 reviewer change cannot leave the evals page or the README behind without a signal. It reads no ledger.
 
 The ledger tally is scripts/eval/cr-ledger/cr_ledger_eval.py's load/fold (the amend fold cr-scores.sh
@@ -645,14 +646,18 @@ def check(args):
             data = json.load(fh)
         with open(args.readme, encoding="utf-8") as fh:
             readme = fh.read()
+        with open(args.page, encoding="utf-8") as fh:
+            page = fh.read()
     except (OSError, ValueError) as e:
-        die("cannot read the data file or the readme: %s" % e)
+        die("cannot read the data file, the readme or the page: %s" % e)
     live = read_panel(args.critics)
     held = data.get("review", {}).get("panel")
     problems = []
     if held != live:
         problems.append("%s panel %s is not the panel %s runs: %s" % (
             args.data, json.dumps(held), args.critics, json.dumps(live)))
+    if page != render(data):
+        problems.append("%s is not the render of %s: run evals-page-gen.py render" % (args.page, args.data))
     row = next((ln for ln in readme.splitlines() if ln.startswith("| **Required reviewer agreement**")), None)
     required = [p["name"] for p in live if p["required"]]
     if row is None:
@@ -697,6 +702,7 @@ def main(argv=None):
     c.add_argument("--data", default=DATA_DEFAULT)
     c.add_argument("--critics", default=CRITICS_DEFAULT)
     c.add_argument("--readme", default=os.path.join(HERE, "..", "..", "README.md"))
+    c.add_argument("--page", default=os.path.join(os.path.dirname(DATA_DEFAULT), "README.md"))
     args = ap.parse_args(argv)
     if args.cmd == "check":
         problems = check(args)

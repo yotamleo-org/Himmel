@@ -431,10 +431,12 @@ python3 -I "$GEN" data --ledger "$LT" --eval-runs "$E" --critics "$K" --cache-pr
 eq "ticket slug: the data file does not list the ticket-named reviewer" "$(grep -c -- "$TSLUG" "$TMP/tkt.json")" "0"
 eq "ticket slug: it is counted as unranked" "$(jget "$TMP/tkt.json" review/unranked)" "1"
 python3 -I "$GEN" render --data "$TMP/tkt.json" --out "$TMP/tkt.md" > /dev/null 2>&1
-has "ticket slug: the page counts it among the reviewers left out" "$(cat "$TMP/tkt.md")" "fewer than 30 ruled findings"
+python3 -I "$GEN" render --data "$OUT" --out "$TMP/tkt-base.md" > /dev/null 2>&1
+left_out() { sed 's/One reviewer with/1 reviewers with/' "$1" | grep -oE '[0-9]+ reviewers with fewer than 30' | grep -oE '^[0-9]+'; }
+eq "ticket slug: the page counts it among the reviewers left out" "$(left_out "$TMP/tkt.md")" "$(( $(left_out "$TMP/tkt-base.md") + 1 ))"
 
 KLIVE="$ROOT/scripts/cr/critics.json"
-python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" > "$TMP/check-live.out" 2> "$TMP/check-live.err"; rc=$?
+python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$PAGE" > "$TMP/check-live.out" 2> "$TMP/check-live.err"; rc=$?
 eq "check: the committed data file and README match the live critics.json" "$rc" "0"
 python3 - "$KLIVE" "$TMP/critics-repin.json" "$TMP/critics-added.json" <<'PY'
 import json, sys
@@ -457,6 +459,10 @@ sed "s/\`$REQ\`/\`codex:gpt-0-retired\`/" "$ROOT/README.md" > "$TMP/readme-stale
 python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$TMP/readme-stale.md" > /dev/null 2> "$TMP/check-readme.err"; rc=$?
 eq "check: a README naming a retired required reviewer fails (RED)" "$rc" "1"
 has "check: the README failure names the readme" "$(cat "$TMP/check-readme.err")" "readme-stale.md"
+sed 's/codex:gpt-6.2-sol/codex:gpt-0-retired/' "$PAGE" > "$TMP/page-stale.md"
+python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$TMP/page-stale.md" > /dev/null 2> "$TMP/check-page.err"; rc=$?
+eq "check: a page that is not the render of the data fails (RED)" "$rc" "1"
+has "check: the page failure names the page" "$(cat "$TMP/check-page.err")" "page-stale.md"
 python3 -I "$GEN" check --data "$DATA" --critics "$TMP/none.json" --readme "$ROOT/README.md" > /dev/null 2>&1; rc=$?
 eq "check: an unreadable critics file is refused, not passed" "$rc" "2"
 
