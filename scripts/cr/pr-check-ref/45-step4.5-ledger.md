@@ -20,15 +20,7 @@
    never retyped. What is missing from each row is the one thing a producer
    cannot know: your adjudicated verdict.
 
-   That is the whole point of the ticket. The old form of this step pasted
-   `--file '<file>' --line '<line>'` — and, at the 4.6/4.7 sites below, the
-   finding TITLE — into a shell fence as substituted literals. A critic's
-   title legitimately contains an apostrophe (`doesn't`, `the script's`), which
-   closes the surrounding quote and hands the rest to the shell; an earlier fix
-   closed three instances of this class at their root and was explicit
-   that escaping is the wrong fix, because prose cannot fire before the shell
-   parses pasted text. Recording only a verdict removes the last reviewer-authored
-   byte from these fences: an id and a closed-vocabulary word, nothing else.
+   Why only a verdict is recorded: a reviewer-authored title containing an apostrophe breaks out of a quoted fence literal, so no reviewer text goes through these fences (`scripts/cr/handover-bridge.sh:4-12`).
 
    **Write every row of this step in ONE call.** A review makes about 16 of the single `ledger-append.sh` calls below (an `amend` per adjudicated finding, an `avail` per critic, a deferral), and every call re-reads the whole conversation. Write the rows of this pass to one scratch file with the Write tool, one JSON array of strings per line, each the exact argv of the single call with the kind first, then run `batch`. The values are the same fixed literals the single calls take (an id, a closed-vocabulary word, your own reason text; never reviewer text), and a JSON string needs no shell quoting:
    ```json
@@ -219,33 +211,9 @@
 
 4.6/4.7. **Handover bridges — reviewer-notes capture and the CR→bug-tracker lifecycle. Run alongside 4.5; best-effort, graceful skip when there is no active handover item, and they NEVER block the gate.** 4.6 mirrors the findings into the current work-item's `reviewer-notes.md` so CR results survive the session (the F1 ledger is machine state; this is the human-readable trail surfaced on resume). 4.7 gives Critical/Important findings a tracked **open→resolved lifecycle** in the item's `bugs.md`, closing the CR-ledger / bug-tracker / handover triangle.
 
-   **These were the last two sites that put reviewer-authored text through a
-   shell fence, and they no longer do.** The old steps had you
-   substitute a finding's TITLE and SYMPTOM — CodeRabbit's and the critics' own
-   prose — into `--title '<one-line finding title>'` and a tab-separated
-   `printf` row. A title legitimately contains an apostrophe (`doesn't`, `the
-   script's`), which closes the surrounding quote and hands the rest to the
-   shell; 4.7 additionally had you hand-build two temp files with an
-   append-vs-truncate rule (`>>` not `>`) that silently dropped findings when
-   an editor got it wrong. Both are now one call: `scripts/cr/handover-bridge.sh`
-   reads the rows the producers already wrote to the ledger and invokes
-   `scripts/handover/append-cr-findings.sh` / `append-cr-bugs.sh` with **argv
-   built in-process**. argv is inert — it is never re-parsed by a shell — so
-   there is no escaping rule to get right and none was invented. Neither
-   handover script needed to change.
+   These steps put no reviewer-authored text through a shell fence: `scripts/cr/handover-bridge.sh` reads the rows the producers already wrote to the ledger and builds argv in-process (`scripts/cr/handover-bridge.sh:1-20`). Neither handover script needed to change.
 
-   Resolve the active item ONCE via a single script call, substituting step
-   0's printed `branch=` literal. The rc branching itself lives inside the
-   script now, not in this fence (guard-pr-check-literal.sh reads
-   a `case` statement's bare `*` default arm as an unresolved
-   scripts/handover/ writer operand whenever the same command also invokes a
-   scripts/handover/ script, denying this exact fence — the same class of fix
-   applied to the reviewer-notes/bugs writers below). It
-   normalizes the exit code STRUCTURALLY rather than leaving the
-   graceful-skip claim to prose: rc 0 prints the item dir —
-   carry it forward as a literal below — rc 3 prints an explicit SKIP line,
-   and any other rc a distinguishable error on stderr; neither blocks steps
-   5/6:
+   Resolve the active item ONCE via a single script call, substituting step 0's printed `branch=` literal. The exit-code branching lives inside the script: rc 0 prints the item dir (carry it forward as a literal below), rc 3 prints an explicit SKIP line, any other rc a distinguishable error on stderr; none blocks steps 5/6 (`scripts/handover/resolve-active-item-report.sh:1-16`):
    ```bash
    bash "<himmel_dir>/scripts/handover/resolve-active-item-report.sh" --branch '<branch>'
    ```
@@ -268,24 +236,4 @@
    finding(s) -> reviewer-notes, M blocking + K avail row(s) -> bugs.md`).
    Relay that line in the `/pr-check` report.
 
-   **What it does, so a reader does not have to infer it from the script.** It
-   reads every `finding` row at this head, applying any `amend` supersession
-   first — so a finding adjudicated to `deferred` is seen as deferred, and an
-   amend that re-keys a row onto another head moves it, exactly as
-   `clear-review-marker.sh` evaluates the same records. 4.6 receives every severity
-   (`crit`, `imp` AND `sug` — `append-cr-findings.sh` records all three; only
-   the blocking COUNT in step 4 excludes `sug`). 4.7 receives only `crit`/`imp`
-   findings that are still open: one adjudicated to `disproved` or `deferred`
-   is NOT an open blocker and is excluded, so it can never open or reopen a bug
-   for a finding the round already dispositioned. **A run with zero blocking
-   findings still calls the bugs bridge** — that is the normal clean-review
-   state, and `append-cr-bugs.sh` resolves vanished tracked bugs off the
-   availability rows, which is precisely what a clean run must do. Nothing is
-   ever fabricated to fill a row.
-
-   Both halves are **deduped** (`append-cr-findings.sh` skips a `(head, id)`
-   already present; `append-cr-bugs.sh` dedups by finding-id and reopens a
-   resolved bug whose finding reappears), so re-running `/pr-check` on the same
-   HEAD adds nothing. Errors are best-effort throughout: a missing
-   `reviewer-notes.md`, an unwritable state repo, or an unreadable ledger logs
-   to stderr and the bridge still exits 0, so steps 5/6 are never blocked.
+   **What it does:** it applies `amend` supersession as `clear-review-marker.sh` does, sends 4.6 every severity and 4.7 only the open `crit`/`imp` findings (`scripts/cr/handover-bridge.sh:76-135,192-196`). A run with zero blocking findings still calls the bugs bridge, since `append-cr-bugs.sh` resolves vanished tracked bugs off the availability rows (`scripts/cr/handover-bridge.sh:209-212`). Both halves dedup (`scripts/handover/append-cr-findings.sh:3-4`, `scripts/handover/append-cr-bugs.sh:14`) and are best-effort, so steps 5/6 are never blocked (`scripts/cr/handover-bridge.sh:21-26`).

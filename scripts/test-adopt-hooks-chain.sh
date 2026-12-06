@@ -30,7 +30,7 @@ FOREIGNHOOK
 chmod +x "$crtarget7/.git/hooks/commit-msg"
 set +e
 out=$(PATH="$crbin7:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
-  --profile core --scope project --target "$crtarget7" 2>&1); rc=$?
+  --profile core --only-hooks --scope project --target "$crtarget7" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "CR2 chain-fails: adopt exited $rc: $out"
 [ -f "$crtarget7/.git/hooks/commit-msg.himmel-backup" ] \
@@ -91,8 +91,10 @@ HOME="$pchome" git init -q --bare "$crremote9"
 HOME="$pchome" git -C "$crtarget9" init -q
 mkdir -p "$crtarget9/.git/hooks"
 HOME="$pchome" git -C "$crtarget9" checkout -q -b feat/native-test
+set +e
 out=$(PATH="$crbin9:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
-  --profile core --scope project --target "$crtarget9" 2>&1); rc=$?
+  --profile core --only-hooks --scope project --target "$crtarget9" 2>&1); rc=$?
+set -e
 [ "$rc" -eq 0 ] || fail "CR2 push-block: adopt exited $rc: $out"
 [ -x "$crtarget9/.git/hooks/pre-push" ] \
   || fail "CR2 push-block: no native pre-push hook was installed"
@@ -142,7 +144,7 @@ echo "ok: --skip-hooks opts out, pre-commit never invoked"
 pctarget19b3="$work/pctarget19b3"; mkdir -p "$pctarget19b3"
 set +e
 out=$(PATH="$pcbin:$work/bin:$qmd_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b3" 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b3" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "non-git target: adopt should exit 0 (got $rc): $out"
 [ ! -s "$work/pre-commit.argv" ] || fail "non-git target: pre-commit stub was invoked (argv: $(cat "$work/pre-commit.argv"))"
@@ -156,7 +158,7 @@ pctarget19b4="$work/pctarget19b4"; mkdir -p "$pctarget19b4"
 printf 'repos: []\n' > "$pctarget19b4/.pre-commit-config.yaml"
 set +e
 out=$(PATH="$pcbin:$work/bin:$qmd_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b4" --dry-run 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b4" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "--dry-run: adopt should exit 0 (got $rc): $out"
 [ ! -s "$work/pre-commit.argv" ] || fail "--dry-run: pre-commit stub was invoked (argv: $(cat "$work/pre-commit.argv"))"
@@ -176,7 +178,7 @@ pctarget19b5="$work/pctarget19b5"; mkdir -p "$pctarget19b5"
 printf 'repos: []\n' > "$pctarget19b5/.pre-commit-config.yaml"
 set +e
 out=$(PATH="$pcbin:$work/bin:$qmd_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b5" 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b5" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "install-fails: adopt must exit 0 (WARN-not-fail), got rc=$rc: $out"
 grepq "$out" 'WARNING: git hook install failed' \
@@ -208,7 +210,7 @@ pctarget19b6="$work/pctarget19b6"; mkdir -p "$pctarget19b6"
 printf 'repos: []\n' > "$pctarget19b6/.pre-commit-config.yaml"
 set +e
 out=$(PATH="$uvbin:$work/bin:$pc_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b6" 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b6" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "PATH-less bootstrap: adopt should exit 0 (got $rc): $out"
 [ -f "$pchome/pre-commit-2483.argv" ] \
@@ -229,7 +231,7 @@ printf 'repos: []\n' > "$pctarget19b7/.pre-commit-config.yaml"
 rm -f "$pchome/pre-commit-2483.argv" "$pchome/.local/bin/pre-commit"
 set +e
 out=$(PATH="$uvbin:$work/bin:$pc_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b7" --dry-run 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b7" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "--dry-run PATH-less: adopt should exit 0 (got $rc): $out"
 [ ! -f "$pchome/pre-commit-2483.argv" ] \
@@ -248,7 +250,7 @@ pctarget19b8="$work/pctarget19b8"; mkdir -p "$pctarget19b8"
 printf 'repos: []\n' > "$pctarget19b8/.pre-commit-config.yaml"
 set +e
 out=$(PATH="$work/bin:$pc_free_path" HOME="$pchome" bash "$adopt" \
-      --profile core --scope project --target "$pctarget19b8" --dry-run 2>&1); rc=$?
+      --profile core --only-hooks --scope project --target "$pctarget19b8" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "--dry-run no-tool-at-all: adopt should exit 0 (got $rc): $out"
 grepq "$out" "DRY: place executable native commit-msg, pre-commit, pre-push hooks" \

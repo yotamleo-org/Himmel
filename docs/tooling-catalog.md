@@ -124,21 +124,21 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 |--------|--------------|----------------|------|--------------------|
 | `ai-image-prompts` | Offline AI image prompt library lookups (312 MB clone, no key). | `youmind-openlab/ai-image-prompts-skill` sha `db76a5f777` | ON-DEMAND | `design-imagegen` |
 | `animejs-skills` | anime.js skill (single root SKILL.md). | `BowTiedSwan/animejs-skills` sha `cf2bed8d66` | ON-DEMAND | `design-motion` |
-| `anthropic-design-skills` | anthropics/skills: the whole upstream skills/ dir loads (a marketplace skills list cannot subset it), including the source-available docx/pdf/pptx/xlsx; the design ones are theme-factory, brand-guidelines, canvas-design. | `anthropics/skills` sha `e4bb5d960d` | ON-DEMAND | `design-reference` |
+| `anthropic-design-skills` | anthropics/skills: the whole upstream skills/ dir loads (a marketplace skills list cannot subset it), including the source-available docx/pdf/pptx/xlsx; the design ones are theme-factory, brand-guidelines, canvas-design. | `anthropics/skills` sha `c82f95bc9d` | ON-DEMAND | `design-reference` |
 | `anydesign` | Capture a site into a design system (capture_site.py needs Playwright). | `uxKero/anydesign` tag `v0.6.0` | ON-DEMAND | `design-reference` |
-| `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `69fa115f58` | ON-DEMAND | `design`, `design-diagram` |
+| `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `d5f5b84927` | ON-DEMAND | `design`, `design-diagram` |
 | `claude-obsidian` | Claude + Obsidian knowledge companion (upstream AgriciDaniel/claude-obsidian, v3.0.1 at 6414e1a2; never v3.0.0). | `AgriciDaniel/claude-obsidian` tag `v3.0.1` | ON-DEMAND | none |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
 | `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
-| `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `cb12d83a08` | ON-DEMAND | `design-diagram` |
+| `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `8a6398c954` | ON-DEMAND | `design-diagram` |
 | `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/`, version `0.1.3` | ON-DEMAND | `design` |
-| `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `cdc447ac47` | ON-DEMAND | `design-motion` |
-| `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `51ccead2e7`, path `skills/find-docs` | ON-DEMAND | `user` |
+| `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `f2a50de0df` | ON-DEMAND | `design-motion` |
+| `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `864b5aaa70`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `design-slides` |
 | `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.23` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.24` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.41` | ON-DEMAND | none |
@@ -151,7 +151,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.17` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.203` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.205` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `e4b08eb316` | ON-DEMAND | `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
@@ -162,7 +162,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `telegram-himmel` | Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. | in this repo: `marketplace/plugins/telegram-himmel/`, version `0.0.25` | ON-DEMAND | none |
 | `threejs-skills` | Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). | `CloudAI-X/threejs-skills` sha `0e181866f0` | ON-DEMAND | `design-3d` |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills, local BM25 search script, no network). | `nextlevelbuilder/ui-ux-pro-max-skill` tag `v2.15.0` | ON-DEMAND | `design` |
-| `unslop-ui` | Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). | `heydamir/unslop` sha `620163eedb` | ON-DEMAND | `design` |
+| `unslop-ui` | Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). | `heydamir/unslop` sha `8091f22aaf` | ON-DEMAND | `design` |
 <!-- END GENERATED plugins-himmel -->
 
 Evaluated for the design kit and NOT added (static review only: the
@@ -200,8 +200,8 @@ _Generated from `scripts/plugin-upstreams.json` by `scripts/docs/gen-tooling-cat
 
 | Plugin | Upstream | Tracks | Refreshed target pin |
 |--------|----------|--------|----------------------|
-| `coderabbit` | `coderabbitai/skills` | HEAD | `52ba2a6c12` |
-| `mattpocock-skills` | `mattpocock/skills` | HEAD | `fe3b143d81` |
+| `coderabbit` | `coderabbitai/skills` | HEAD | `ccdf8e7ddf` |
+| `mattpocock-skills` | `mattpocock/skills` | HEAD | `72188b29f4` |
 | `superpowers` | `obra/superpowers` | release `v7.0.2` | `22f0b463e7` |
 <!-- END GENERATED plugins-dormant -->
 

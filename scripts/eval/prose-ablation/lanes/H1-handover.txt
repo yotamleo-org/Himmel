@@ -18,6 +18,7 @@ docs/handover/t3-lane-chief-brief-template.md	2197	0
 docs/handover/verdict-template.md	3831	0
 docs/handover/worker-brief-template.md	19153	2
 docs/handover/worker-preface-claudex.md	3390	2
+docs/handover/worker-preface-native.md	0	0
 docs/handover/worker-preface-openrouter.md	1368	1
 docs/handover/worker-preface.md	5144	3
 docs/handover/worker-sections/cache-keepalive.md	1233	0
@@ -26,6 +27,7 @@ docs/handover/worker-sections/consult.md	918	0
 docs/handover/worker-sections/context-guard.md	2762	0
 docs/handover/worker-sections/fork-upkeep.md	273	0
 docs/handover/worker-sections/judge-request.md	672	0
+docs/handover/worker-sections/live-proof.md	0	0
 docs/handover/worker-sections/series.md	4394	0
 docs/handover/worker-sections/shell-and-tests.md	4726	3
 docs/handover/worker-sections/ship-gates.md	1776	0
