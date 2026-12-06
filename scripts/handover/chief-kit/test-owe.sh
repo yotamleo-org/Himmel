@@ -179,7 +179,7 @@ check "9848 truncated identity refuses" "$?" 2
 check "9848 legacy list stays six columns" "$(bash "$OWE" list --bucket "$I" --all | awk -F '\t' '{print NF}')" 6
 
 S="$WORK/sync-fail"; mkdir -p "$S/bin" "$S/bucket"
-printf '#!/bin/sh\nexit 1\n' > "$S/bin/python3"; chmod +x "$S/bin/python3"
+printf "#!/bin/sh\ncase \"\$1\" in *proof_wake.py) exec %s \"\$@\" ;; esac\nexit 1\n" "$(command -v python3)" > "$S/bin/python3"; chmod +x "$S/bin/python3"
 out=$(PATH="$S/bin:$PATH" bash "$OWE" add --bucket "$S/bucket" --chief Z --kind proof --text pending --identity "$identity" --metadata '{"due":"2027-02-01"}' 2>/dev/null); rc=$?
 check "9848 fsync failure returns persistence error" "$rc" 4
 check "9848 fsync failure acknowledges no id" "$out" ""

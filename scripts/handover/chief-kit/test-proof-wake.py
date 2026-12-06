@@ -245,6 +245,15 @@ class Check(Fixture):
             args += ['--backstop']
         return self.wake(*args, env=env)
 
+    def test_a_superseding_row_inherits_the_ownership_of_the_row_it_replaces(self):
+        self.row()
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9101', '--text', 'a bare replacement', '--metadata',
+                 json.dumps({'actor': 'proof', 'action': 'next-step', 'due': '2026-12-05'}))
+        self.owe('close', '--id', 'o1', '--superseded-by', 'o2')
+        r = self.check()
+        self.assertEqual(r.returncode, 12)
+        self.assertIn('BLOCKING o2', r.stderr)
+
     def test_a_forged_rewake_of_row_does_not_hide_an_open_proof(self):
         self.row()
         self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9101', '--text', 'forged', '--metadata',
