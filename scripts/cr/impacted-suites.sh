@@ -1107,15 +1107,30 @@ git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a
 [ "$grep_rc" -le 1 ] || io_fail "listing importers"
 LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
 awk -v pre="${head_sha}:" '
-    function emit(module, n, parts) {
+    function emit(module, tag,    n, parts) {
         n = split(module, parts, "/")
         module = parts[n]
         if (module ~ /^[A-Za-z0-9_.-]+$/ && module != "." && module != "..")
-            print module "|" importer
+            print tag module "|" importer
+    }
+    function resolve(spec, dir,    n, i, parts, out, k, stack) {
+        n = split(dir "/" spec, parts, "/")
+        k = 0
+        for (i = 1; i <= n; i++) {
+            if (parts[i] == "" || parts[i] == ".") continue
+            if (parts[i] == "..") { if (k == 0) return ""; k--; continue }
+            stack[++k] = parts[i]
+        }
+        out = ""
+        for (i = 1; i <= k; i++) out = out "/" stack[i]
+        sub(/\.(js|mjs|cjs|ts|mts|cts|jsx|tsx)$/, "", out)
+        return out
     }
     {
         i = index($0, "\001")
         importer = substr($0, length(pre) + 1, i - 1 - length(pre))
+        idir = importer
+        if (!sub(/\/[^\/]*$/, "", idir)) idir = ""
         $0 = substr($0, i + 1)
     }
     /^[[:space:]]*(#|\/\/|\/\*|\*)/ { next }
@@ -1134,7 +1149,9 @@ awk -v pre="${head_sha}:" '
         text = $0
         while (match(text, /["\047][^"\047]+["\047]/)) {
             module = substr(text, RSTART + 1, RLENGTH - 2)
-            if (module ~ /\//) emit(module)
+            if (module ~ /^\.\.?(\/|$)/ && substr(text, 1, RSTART - 1) ~ /(from|import|require)[[:space:]]*\(?[[:space:]]*$/ && (full = resolve(module, idir)) != "")
+                { print full "|" importer; emit(module, "~") }
+            else if (module ~ /\//) emit(module)
             text = substr(text, RSTART + RLENGTH)
         }
     }
@@ -1441,6 +1458,31 @@ while [ -s "$front" ]; do
         fi
         case "$name" in
             *.py|*.js|*.mjs|*.cjs|*.ts) printf '%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing an extensionless import key" ;;
+        esac
+        printf '/%s\n' "$f" >> "$work/importkeys" || io_fail "writing a full-path import key"
+        case "$name" in
+            *.js|*.mjs|*.cjs|*.ts|*.mts|*.cts|*.jsx|*.tsx) ;;
+            *)
+                if ! short_bare_name "$f"; then printf '~%s\n' "$name" >> "$work/importkeys" || io_fail "writing a relative import key"; fi
+                case "$name" in *.py) printf '~%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing a relative extensionless import key" ;; esac ;;
+        esac
+        case "$name" in
+            *.js|*.mjs|*.cjs|*.ts|*.mts|*.cts|*.jsx|*.tsx)
+                printf '/%s\n' "${f%.*}" >> "$work/importkeys" || io_fail "writing a full-path extensionless import key"
+                case "/$f" in
+                    */src/*)
+                        src_root="/$f"; src_root="${src_root%%/src/*}"; src_rest="${f#"${src_root#/}"}"; src_rest="${src_rest#/}"
+                        src_rest="${src_rest#src/}"; src_rest="${src_rest%.*}"
+                        for built in dist build lib; do
+                            printf '%s/%s/%s\n' "$src_root" "$built" "$src_rest" >> "$work/importkeys" || io_fail "writing a built-output import key"
+                            case "/$src_rest" in
+                                */index) src_dir="${src_rest%index}"; src_dir="${src_dir%/}"; printf '%s/%s%s\n' "$src_root" "$built" "${src_dir:+/$src_dir}" >> "$work/importkeys" || io_fail "writing a built-output directory key" ;;
+                            esac
+                        done ;;
+                esac
+                case "${name%.*}" in
+                    index) if [ "${f#*/}" != "$f" ]; then printf '/%s\n' "${f%/*}" >> "$work/importkeys" || io_fail "writing a directory import key"; fi ;;
+                esac ;;
         esac
         if [ "$name" = __init__.py ]; then
             parent="${f%/*}"
