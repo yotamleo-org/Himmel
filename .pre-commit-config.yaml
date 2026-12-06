@@ -694,7 +694,6 @@ repos:
         language: system
         # always_run: the wrapper reads the staged names itself, because a
         # files: filter never sees a deleted catalog input.
-        # Fix: bash scripts/docs/gen-tooling-catalog.sh
         entry: bash scripts/hooks/check-tooling-catalog-drift.sh
         pass_filenames: false
         always_run: true
