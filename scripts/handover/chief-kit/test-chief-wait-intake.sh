@@ -93,4 +93,14 @@ reset; tick ok ''; sed -i 's/ denials=none/ review=2026-11-06:2h:80:0:0:-:CAPPED
 if run_waiter "$WORK/f1.out" 30; then fail "a CAPPED-only review woke: $(head -n 1 "$WORK/f1.out")"; else pass 'a review that only carries CAPPED wakes nothing'; fi
 if grep -n 'create-cap-hit\|CAPPED' "$WAIT" >/dev/null 2>&1; then fail 'chief-wait.sh still names CAPPED or create-cap-hit'; else pass 'chief-wait.sh no longer names CAPPED or create-cap-hit'; fi
 
+reset; tick ok ''
+printf '#!/usr/bin/env bash\ntouch "$STUB/slow.in"\nsleep 20\ncat "$STUB/state.json"\n' > "$STUB/rmstate.sh"
+bash "$WAIT" "$inbox" --doc "$chief" > "$WORK/t1.out" 2>/dev/null &
+tp=$!; n=0
+while [ ! -e "$STUB/slow.in" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+kill "$tp" 2>/dev/null; n=0
+while kill -0 "$tp" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+if kill -0 "$tp" 2>/dev/null; then fail 'a waiter inside a slow foreground read outlived TERM by 5 s'; kill -KILL "$tp" 2>/dev/null; else pass 'TERM ends a waiter that sits inside a slow foreground read within 5 s'; fi
+wait "$tp" 2>/dev/null
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

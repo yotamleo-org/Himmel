@@ -787,6 +787,31 @@ cap_lines() {
 }
 carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
+if [ "${CHIEF_WAIT_ROOT_PID:-}" != "$PPID" ]; then
+    CHIEF_WAIT_ROOT_PID=$$ bash "${BASH_SOURCE[0]}" "$inbox" "$@" <&0 &
+    body_pid=$!
+    front_sig=""
+    # shellcheck disable=SC2329
+    front_stop() {
+        local n=0
+        front_sig="$2"
+        kill -"$1" "$body_pid" 2>/dev/null
+        pkill -TERM -P "$body_pid" 2>/dev/null
+        while kill -0 "$body_pid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+        if kill -0 "$body_pid" 2>/dev/null; then
+            pkill -KILL -P "$body_pid" 2>/dev/null
+            kill -KILL "$body_pid" 2>/dev/null
+        fi
+        return 0
+    }
+    trap 'front_stop TERM 143' TERM
+    trap 'front_stop TERM 130' INT
+    trap 'front_stop HUP 129' HUP
+    wait "$body_pid"; rc=$?
+    while kill -0 "$body_pid" 2>/dev/null; do wait "$body_pid"; rc=$?; done
+    [ -z "$front_sig" ] || [ "$front_sig" = 143 ] || [ "$rc" -ne 143 ] || rc="$front_sig"
+    exit "$rc"
+fi
 if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
     exit 1
@@ -810,7 +835,7 @@ fi
 cur_hash=""; tick_state="-"; exit_reason="unknown"
 heartbeat() {
     local line
-    line="hb=$(date +%s) pid=$$ key=${cur_hash:--} tick=$tick_state state=$1"
+    line="hb=$(date +%s) pid=$CHIEF_WAIT_ROOT_PID key=${cur_hash:--} tick=$tick_state state=$1"
     [ "${pred_hangs:-0}" -gt 0 ] && line="$line pred_hangs=$pred_hangs"
     [ -n "${2:-}" ] && line="$line exit=$2"
     printf '%s\n' "$line" > "$hb_file.tmp" 2>/dev/null && mv -f "$hb_file.tmp" "$hb_file" 2>/dev/null
@@ -1215,7 +1240,7 @@ stream_stop_point() {
     [ -e "$inbox.wait.reap" ] || return 0
     local reap=""
     IFS= read -r reap 2>/dev/null < "$inbox.wait.reap"
-    [ "$reap" = "pid=$$" ] || return 0
+    [ "$reap" = "pid=$CHIEF_WAIT_ROOT_PID" ] || return 0
     exit_reason='stream-reap'; exit 143
 }
 
@@ -4415,6 +4440,7 @@ if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
     timeout -k 2 15 bun "$REPO/scripts/telegram/chief-route.ts" announce "$inbox" 9>&- >/dev/null 2>&1 || true  # gnu-ok: Linux-only kit
 fi
 while :; do
+    kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
     renudge_sampled=""
     inbox_fence || { exit_reason='inbox-error'; exit 1; }
