@@ -330,13 +330,41 @@ else
 fi
 
 hook=$(awk '/- id: tooling-catalog-drift/{f=1;next} f&&/^      - id:/{f=0} f' "$ROOT/.pre-commit-config.yaml")
-hook_files=$(printf '%s\n' "$hook" | grep '^ *files:')
-if [[ "$hook" == *"entry: bash scripts/docs/gen-tooling-catalog.sh --check"* && "$hook" == *"pass_filenames: false"* && "$hook" == *"stages: [pre-commit]"* \
-    && "$hook_files" == *"marketplace/"* && "$hook_files" == *"scripts/"* && "$hook_files" == *'\.claude/settings\.json'* && "$hook_files" == *'docs/tooling-catalog\.md'* ]]; then
-    ok "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit"
+WRAPPER="$ROOT/scripts/hooks/check-tooling-catalog-drift.sh"
+if [[ "$hook" == *"entry: bash scripts/hooks/check-tooling-catalog-drift.sh"* && "$hook" == *"pass_filenames: false"* \
+    && "$hook" == *"always_run: true"* && "$hook" == *"stages: [pre-commit]"* ]]; then
+    ok "hook: .pre-commit-config.yaml runs the catalog drift wrapper at pre-commit on every commit"
 else
-    bad "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit" "tooling-catalog-drift entry missing or wrong"
+    bad "hook: .pre-commit-config.yaml runs the catalog drift wrapper at pre-commit on every commit" "tooling-catalog-drift entry missing or wrong"
 fi
+
+wrapper_ran() {
+    local mutate="$2" arg="$3" d="$TMP/wrap-$1" out
+    mkdir -p "$d/scripts/docs" "$d/scripts/never" "$d/scripts/lanes" "$d/marketplace" "$d/docs" || return 2
+    printf 'SCRIPTS = [\n"scripts/old.sh",\n]\necho GEN-RAN\n' >"$d/scripts/docs/gen-tooling-catalog.sh"
+    git -C "$d" init -q && git -C "$d" config user.email t@t && git -C "$d" config user.name t || return 2
+    : >"$d/scripts/never/x.txt" && : >"$d/docs/other.md" && : >"$d/scripts/old.sh" && : >"$d/scripts/lanes/plugin-profiles.json" && : >"$d/marketplace/m.json"
+    git -C "$d" add -A && git -C "$d" commit -qm base || return 2
+    if [ "$mutate" = delete ]; then git -C "$d" rm -q "$arg"; else echo x >>"$d/$arg" && git -C "$d" add "$arg"; fi || return 2
+    out=$(cd "$d" && bash "$WRAPPER")
+    [[ "$out" == *GEN-RAN* ]]
+}
+for row in "delete scripts/old.sh" "edit scripts/old.sh" "edit scripts/lanes/plugin-profiles.json" "edit marketplace/m.json"; do
+    read -r kind path <<<"$row"
+    if wrapper_ran "in-$kind-${path//\//_}" "$kind" "$path"; then
+        ok "hook: a staged $kind of $path runs the check"
+    else
+        bad "hook: a staged $kind of $path runs the check"
+    fi
+done
+for row in "edit scripts/never/x.txt" "edit docs/other.md" "delete scripts/never/x.txt"; do
+    read -r kind path <<<"$row"
+    if wrapper_ran "out-$kind-${path//\//_}" "$kind" "$path"; then
+        bad "hook: a staged $kind of $path skips the check"
+    else
+        ok "hook: a staged $kind of $path skips the check"
+    fi
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -692,12 +692,12 @@ repos:
       - id: tooling-catalog-drift
         name: docs/tooling-catalog.md's generated blocks match their sources
         language: system
-        # Runs on a commit touching any input of gen-tooling-catalog.sh, so a
-        # header or plugin edit cannot land without the regenerated catalog.
+        # always_run: the wrapper reads the staged names itself, because a
+        # files: filter never sees a deleted catalog input.
         # Fix: bash scripts/docs/gen-tooling-catalog.sh
-        entry: bash scripts/docs/gen-tooling-catalog.sh --check
-        files: '^(marketplace/|scripts/|\.claude/settings\.json$|docs/tooling-catalog\.md$)'
+        entry: bash scripts/hooks/check-tooling-catalog-drift.sh
         pass_filenames: false
+        always_run: true
         stages: [pre-commit]
 
       - id: doctor-check-ids
