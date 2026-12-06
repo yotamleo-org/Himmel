@@ -187,7 +187,7 @@ if [ -f "$WF" ]; then
     mutate fail-fast "s#fail-fast: false#fail-fast: true#"
 
     mutate matrix-rows "s#^\\(${row//\#/\\#}\\)\$#\\1\n\\1#"
-    mutate matrix-rows "s#path: scripts/docs/test-team-page.sh#path: scripts/docs/test-no-such.sh#"
+    mutate matrix-rows "s#path: scripts/docs/test-team-page.sh#path: scripts/docs/no-such-dir/test-team-page.sh#"
     mutate matrix-rows "s#page: docs/team.md#page: docs/no-such.md#"
     mutate matrix-rows "/test-team-page.sh/d"
     mutate matrix-rows "s#name: test-team-page.sh#name: other.sh#"
