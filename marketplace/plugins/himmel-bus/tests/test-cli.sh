@@ -398,10 +398,11 @@ mkpeer predDone '{"harness":"agy","pid":999999993,"start":"1","successor":"someo
 "$BUS" register wkOld --role worker --chief predDead
 "$BUS" register wkNotChief --role worker --chief con
 i=0
-for pred in predLive wkNotChief predClaude predDone; do
+for pair in 'predLive:is still live' 'wkNotChief:is not a chief' 'predClaude:was not registered by agy-chief' 'predDone:already stamped'; do
   i=$((i + 1))
-  out=$(chief_chain "\"$BUS\" agy-chief neon-p$i --predecessor $pred; echo rc=\$?")
-  if grep -q 'rc=[1-9]' <<<"$out" && [ ! -e "$(peer_file "neon-p$i")" ]; then pass "agy-chief --predecessor $pred is refused"; else fail "agy-chief --predecessor $pred (out: $out)"; fi
+  pred=${pair%%:*}
+  out=$(chief_chain "\"$BUS\" agy-chief neon-p$i --predecessor $pred 2>&1; echo rc=\$?")
+  if grep -q 'rc=[1-9]' <<<"$out" && grep -qF -- "$pred ${pair#*:}" <<<"$out" && [ ! -e "$(peer_file "neon-p$i")" ]; then pass "agy-chief --predecessor $pred is refused"; else fail "agy-chief --predecessor $pred (out: $out)"; fi
 done
 
 chief_hold "\"$BUS\" agy-chief neon-3 --predecessor predDead; echo rc=\$? > \"$AGYT/pred-rc\""

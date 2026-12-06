@@ -50,7 +50,6 @@ Optional registry fields per profile:
 |---|---|---|---|
 | `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`; `banner-design`, `brand` and `slides` of `ui-ux-pro-max` are dropped to stay at 22 |
 | `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 21 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
-
 | `chief` | `antigravity_chief` | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
 
 `gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
