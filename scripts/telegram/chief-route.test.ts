@@ -2870,7 +2870,6 @@ test("approve: a gh call that outlives its bound is killed, replies cannot-read 
   try {
     e.set("STUB_MODE", "sleep");
     const { routeApprove } = await import("./chief-route");
-    const t0 = Date.now();
     await routeApprove(approveMsg(`approve 7 ${H1.slice(0, 7)}`) as never, { kind: "approve", pr: 7, prefix: H1.slice(0, 7) }, gate(replies), { ghTimeoutMs: 300 });
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(replies.join("\n")).toContain("cannot read PR 7; nothing stored");
@@ -11281,7 +11280,7 @@ describe("spawnT3Send watchdog", () => {
       expect(res.detail).toContain("timed out");
       expect(res.detail).toContain("WRITE_STATE: unknown");
       expect(Date.now() - started).toBeLessThan(10_000);
-      expect((await spawnT3Send("not-a-uuid", "hello", 400)).ok).toBe(false);
+      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
     } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   });
 });
