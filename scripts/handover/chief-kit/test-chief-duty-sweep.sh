@@ -1087,7 +1087,7 @@ hasnt "D1: a detached, default-branch or missing worktree cannot be stamped and 
 OUT=$(CHIEF_DUTY_SWEEP_T3_TIMEOUT=1 HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
 rm -f "$STUB/t3-list.sleep"
 check "D1: a thread list that times out exits 0" 0 "$RC"
-has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 

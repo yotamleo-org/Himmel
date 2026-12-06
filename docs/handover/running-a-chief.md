@@ -1780,7 +1780,7 @@ The cross-family review gate reads which model authored a branch from signed lin
 ledger. A native or claudex worker is stamped at launch by `headed-arm-worker.sh`. A T3 thread is not: the chief stamps
 it. `chief-duty-sweep.sh` prints `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash
 scripts/t3/impl-family-sweep.sh` for an unsettled thread whose worktree branch has no row from its source
-(`t3:<threadId>`); `DUTY unstamped ?` means the thread list timed out and no thread was checked. Run that sweep. For each unsettled thread with a worktree it appends one row for the thread's
+(`t3:<threadId>`); `DUTY unstamped ?` means the thread list timed out or was killed and no thread was checked. Run that sweep. For each unsettled thread with a worktree it appends one row for the thread's
 current model (none again until the model changes) and prints a line only for a thread it could not stamp:
 
 - `UNSTAMPABLE <threadId> <model>`: the model maps to no family (`auto`, a router). An `unknown` row was appended, which
@@ -1808,7 +1808,9 @@ its old rows name, void first, then stamp: `bash scripts/cr/set-impl-family.sh -
 override with its `--actor chief` stamp before the sweep runs on that thread, or the sweep, which no longer sees the old
 chief row, replaces it with a sweep row; threads with no override take the sweep. The sweep stamps only a thread's
 current model, so for a thread that ran another model earlier, stamp every model its old rows name with `--actor chief`
-(void first, as above) before the sweep: a branch's authors are all its verified rows, not only the newest. This is a same-uid
+(void first, as above) before the sweep: a branch's authors are all its verified rows, not only the newest. Such a
+thread is chief-owned from then on, so the sweep skips it: stamp each later model change yourself with `--actor chief`.
+This is a same-uid
 ceiling: the key and the ledger are readable by the account that runs the chief, so the signature stops a stray edit,
 not a hostile one.
 
