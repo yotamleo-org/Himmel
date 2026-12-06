@@ -30,6 +30,10 @@
         "get_pr_impact": "read", "triage_prs": "read"
       }
     },
+    "himmel-bus": {
+      "verdict": "allow", "egress": "local", "note": "himmel-bus plugin, the local peer bus",
+      "tools": { "send": "write", "read": "read" }
+    },
     "obsidian-vault": {
       "verdict": "allow", "egress": "local", "note": "mcp-obsidian against the local Obsidian REST API; reads luna-personal",
       "tools": {

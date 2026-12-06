@@ -731,7 +731,8 @@ mcp_allowed_set() {
                   (.key | test("\\A[A-Za-z0-9._-]+\\z"))
                   and (.value
                       | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object")) else true end)
-                        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string")) else true end))))
+                        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string")) else true end)
+                        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; server_name)) else true end))))
     ' >/dev/null 2>&1 || return 1
     lane="$(printf '%s' "$doc" | jq -r '.laneMcpServers | join(" ")')" || return 1
     if [ -n "$ARTIFACT_HEX" ]; then
@@ -752,7 +753,7 @@ mcp_allowed_set() {
     if [ -n "$prof" ]; then
         declared="$(printf '%s' "$doc" | jq -r --arg p "$prof" '
             .profiles[$p]
-            | [((.mcpServers // {}) | keys[]), ((.optionalMcpServers // [])[])]
+            | [((.mcpServers // {}) | keys[]), ((.optionalMcpServers // [])[]), ((.catalogMcpServers // [])[])]
             | map(select(test("\\A[A-Za-z0-9.-]+\\z"))) | join(" ")')" || return 1
     fi
     LANE_SET="$lane" DECLARED_SET="$declared" SESSION_PROFILE="$prof"
@@ -861,6 +862,7 @@ case "$RAW_TOOL" in
             block-merged-pr-commit.sh \
             block-rogue-codex-exec.sh \
             block-terminal-write-fence.sh \
+            block-unresolved-cr-merge.sh \
             block-lesson-enforcement-writes.sh \
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
