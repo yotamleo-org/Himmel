@@ -184,8 +184,9 @@ every file it would delete, every row or test it would remove, every list entry 
 drop, every surviving place that still names a deleted suite (the list must be empty), and the
 helpers that look unused afterwards (listed only, never deleted).
 
-- Whole-file cuts refuse a trust-path suite, the paired suite of a wired hook, and any file not
-  named like a test.
+- Every cut (whole file, row or test) refuses a trust-path suite, whether by pattern, by sibling
+  or by the tier table's `trust-path` mark. Whole-file cuts also refuse the paired suite of a wired
+  hook, and any file not named like a test.
 - A shell row is cut only when it is one complete line with a label that appears once, holds no
   command or substitution, and calls a helper the suite defines that only compares and reports.
 - JS/TS tests are matched through `@babel/parser` (the pinned install in `scripts/lint/landmines`,

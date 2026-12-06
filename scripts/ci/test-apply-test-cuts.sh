@@ -126,6 +126,13 @@ check "a continued row" \
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
 EOS
+  cat > "$fx/scripts/foo/test-assign.sh" <<'EOS'
+#!/usr/bin/env bash
+setx() { : "${LEAK:=1}"; if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; fi; }
+arith() { if [ "$2" = "$3" ]; then echo "PASS: $1 $(( leak = 5 ))"; else echo "FAIL: $1"; fi; }
+setx "assigns by default" 1 1
+arith "assigns in arithmetic" 1 1
+EOS
   cat > "$fx/scripts/foo/test_py.py" <<'EOS'
 import sys
 import unittest
@@ -269,10 +276,30 @@ expect_refusal "a row whose helper runs its arguments is refused" "$fx" 'scripts
 expect_refusal "a row of a helper the suite does not define is refused" "$fx" 'scripts/foo/test-rows.sh\tunknown helper row\n' 'not defined exactly once'
 expect_refusal "a row that continues on the next line is refused" "$fx" 'scripts/foo/test-rows.sh\ta continued row\n' 'continues on the next'
 expect_refusal "a label that is not in the file is refused" "$fx" 'scripts/foo/test-rows.sh\tno such row\n' 'appears on 0 lines'
+expect_refusal "a helper that assigns through a default expansion is refused" "$fx" 'scripts/foo/test-assign.sh\tassigns by default\n' 'assigns a variable through'
+expect_refusal "a helper that assigns inside arithmetic expansion is refused" "$fx" 'scripts/foo/test-assign.sh\tassigns in arithmetic\n' 'inside $(( ))'
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-rows.sh\tadds three and three\n')" --apply
 if [ "$RC" -eq 0 ] && ! grep -q 'adds one and one' "$fx/scripts/foo/test-rows.sh" && ! grep -q 'adds three' "$fx/scripts/foo/test-rows.sh" && grep -q 'adds two and two' "$fx/scripts/foo/test-rows.sh"; then pass "two compare-only rows are cut and the row between them stays"; else fail "compare-only cut rc=$RC: $OUT"; fi
 [ "$(git_fx "$fx" diff --numstat | awk '{print $1 "/" $2}')" = "0/2" ] && pass "the diff is exactly the two removed lines" || fail "unexpected diff: $(git_fx "$fx" diff --numstat)"
 bash -n "$fx/scripts/foo/test-rows.sh" && pass "the trimmed suite still parses" || fail "trimmed suite has a syntax error"
+
+echo "== CT4b row and test cuts never touch a trust-path suite"
+newfx ct4b; fx="$FX"
+expect_refusal "a row of a pattern-matched trust-path suite is refused" "$fx" 'scripts/trusted/test-guard.sh\tany row\n' 'a trust-path suite is never trimmed'
+expect_refusal "a row of a core trust-path suite is refused" "$fx" 'scripts/core/test-core.sh\tany row\n' 'a trust-path suite is never trimmed'
+expect_refusal "a test of a sibling of a trust-path file is refused" "$fx" 'scripts/sib/guard.test.mjs\tany test\n' 'a trust-path suite is never trimmed'
+expect_refusal "a row of a suite the tier table marks trust-path is refused" "$fx" 'scripts/foo/test-tp.sh\tany row\n' 'never trims it'
+
+echo "== CT4c an unreadable suite is a refusal, not a crash"
+newfx ct4c; fx="$FX"
+chmod 000 "$fx/scripts/foo/test-rows.sh"
+if [ -r "$fx/scripts/foo/test-rows.sh" ]; then
+  skip "an unreadable suite is refused (this user reads mode-000 files)"
+else
+  tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply
+  if [ "$RC" -eq 1 ] && grep -qF 'REFUSED' <<<"$OUT" && ! grep -qF 'Traceback' <<<"$OUT"; then pass "an unreadable suite is refused with a REFUSED line and no crash"; else fail "unreadable suite rc=$RC: $OUT"; fi
+fi
+chmod 644 "$fx/scripts/foo/test-rows.sh"
 
 echo "== CT5 --verify-suite"
 newfx ct5; fx="$FX"

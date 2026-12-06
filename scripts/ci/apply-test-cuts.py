@@ -37,8 +37,8 @@ The "only compares" rule for a shell row (docs spec section 7), applied to every
 Also refused: a row inside a loop, a row whose removal would leave an empty block, and a result
 that no longer passes `bash -n`.
 
-Whole-file cuts are refused for a trust-path suite (by pattern, by sibling, or marked trust-path in suite-tiers.tsv), a suite paired with a wired hook, and any file
-that is not named like a test. After the cut the tree is scanned: any surviving file that still
+Every cut (whole file, row or test) is refused for a trust-path suite (by pattern, by sibling, or marked trust-path in suite-tiers.tsv). A whole-file cut is also refused for a suite
+paired with a wired hook, and any cut for a file that is not named like a test. After the cut the tree is scanned: any surviving file that still
 names a deleted suite fails the run.
 
 --verify-suite runs each trimmed suite on a scratch copy of the tree before and after its cuts: it
@@ -283,6 +283,8 @@ COUNTER_NAME = re.compile(
     r"(?i)^(?:(?:tests?|num|n|total)_?)?(?:pass(?:ed|es)?|fail(?:ed|s|ures?)?|ok|errs?|errors?|bad|good|ran|total|count|tests?|n)(?:_?(?:count|cnt|total|n))?$"
 )
 BAD = re.compile(r"\$\((?!\()|`|<\(|>\(|\"\$@\"|\$@|\$\{@|\$\*|\beval\b|\b(?:ba)?sh\s+-c\b|\bsource\b|^\s*\.\s|<<(?!<)|\bprintf\s+-v\b")
+ASSIGN_TARGET = re.compile(r"([A-Za-z_]\w*)\s*(?:\+\+|--|[-+*/%]?=(?!=))")
+PREPOST_TARGET = re.compile(r"(?:\+\+|--)\s*([A-Za-z_]\w*)")
 REPORTS = re.compile(r"\b(?:pass|fail|ok|not_ok)\b|(?i:PASS|FAIL|not ok)")
 SAFE_REDIR = re.compile(r"(?:\d*>&\d+|\d*>\s*/dev/null|&>\s*/dev/null|\d*>&-)")
 ALLOWED_WORDS = {"echo", "printf", "return", ":", "true", "false", "[", "[[", "((", "local", "grep", "fi", "esac", "case", "in", "}", "{"}
@@ -453,6 +455,12 @@ def helper_ok(name, lines, defs, memo, stack=()):
 def body_ok(name, body, lines, defs, memo, stack):
     if BAD.search(body):
         return (False, f"{name} runs a substitution, eval, source, $@ or a heredoc")
+    if re.search(r"\$\{[A-Za-z_]\w*:?=", body):
+        return (False, f"{name} assigns a variable through a ${{X:=...}} expansion")
+    for arith in re.findall(r"\$\(\((.*?)\)\)", body, re.S):
+        for tgt in ASSIGN_TARGET.findall(arith) + PREPOST_TARGET.findall(arith):
+            if not COUNTER_NAME.match(tgt):
+                return (False, f"{name} writes the variable {tgt} inside $(( )), which is not a pass/fail counter")
     if not REPORTS.search(body):
         return (False, f"{name} does not print a pass/fail result")
     prints = bool(re.search(r"\b(?:echo|printf)\b", body))
@@ -483,7 +491,7 @@ def body_ok(name, body, lines, defs, memo, stack):
                 continue
             word = frag.split()[0]
             if word.startswith("((") or frag.startswith("(("):
-                for tgt in re.findall(r"([A-Za-z_]\w*)\s*(?:\+\+|--|[-+*/%]?=(?!=))", frag) + re.findall(r"(?:\+\+|--)\s*([A-Za-z_]\w*)", frag):
+                for tgt in ASSIGN_TARGET.findall(frag) + PREPOST_TARGET.findall(frag):
                     if not COUNTER_NAME.match(tgt):
                         return (False, f"{name} writes the variable {tgt}, which is not a pass/fail counter")
                 continue
@@ -884,20 +892,24 @@ def build_plan(root, by_suite, extra_lists, count_lists):
             if pats is None:
                 pats = trust_patterns(tree)
             owner = trust_owned(tree, suite, pats)
-            if cuts[0]["target"] == "WHOLE-FILE":
-                if owner:
-                    raise Refusal(f"{suite}: a trust-path suite is never deleted by this tool ({owner})")
-                tiers = tree.read("scripts/ci/suite-tiers.tsv")
-                if tiers is None:
-                    raise Refusal("scripts/ci/suite-tiers.tsv is unreadable, so a trust-path mark cannot be ruled out: refusing every whole-file cut")
-                for row in tiers.split("\n"):
-                    f = row.split("\t")
-                    if len(f) >= 3 and f[0] == suite and f[2].strip() == "trust-path":
-                        raise Refusal(f"{suite}: the tier table marks it trust-path, so this tool never deletes it")
+            whole = cuts[0]["target"] == "WHOLE-FILE"
+            if owner:
+                raise Refusal(f"{suite}: a trust-path suite is never {'deleted' if whole else 'trimmed'} by this tool ({owner})")
+            tiers = tree.read("scripts/ci/suite-tiers.tsv")
+            if tiers is None:
+                raise Refusal("scripts/ci/suite-tiers.tsv is unreadable, so a trust-path mark cannot be ruled out: refusing every cut")
+            for row in tiers.split("\n"):
+                f = row.split("\t")
+                if len(f) >= 3 and f[0] == suite and f[2].strip() == "trust-path":
+                    raise Refusal(f"{suite}: the tier table marks it trust-path, so this tool never {'deletes' if whole else 'trims'} it")
+            text = tree.read(suite)
+            if text is None:
+                raise Refusal(f"{suite}: unreadable (a directory, or no permission to read it)")
+            if whole:
                 hook = paired_hook(tree, suite)
                 if hook:
                     raise Refusal(f"{suite}: the paired suite of the wired hook {hook} is never deleted by this tool")
-                old_texts[suite] = tree.read(suite)
+                old_texts[suite] = text
                 tree.overlay[suite] = None
                 deleted.append(suite)
                 report["delete"].append(suite)
@@ -905,9 +917,6 @@ def build_plan(root, by_suite, extra_lists, count_lists):
             kind = kind_of(suite)
             if kind is None:
                 raise Refusal(f"{suite}: row and test cuts need a .sh, .py or JS/TS suite")
-            if owner:
-                report["notes"].append(f"{suite}: a trust-path suite ({owner}); this row cut needs the trust-reviewed approval")
-            text = tree.read(suite)
             if "\0" in text:
                 raise Refusal(f"{suite}: not a text file")
             if kind == "shell":
