@@ -401,7 +401,12 @@ STUB
 chmod +x "$J2"
 export OWE_JIRA_CLI="$J2" STUB_DIR="$WORK"
 nbn=0
-newb() { nbn=$((nbn + 1)); NB2="$WORK/s1b$nbn"; mkdir -p "$NB2"; F2="$NB2/owed.jsonl"; }
+newb() {
+    nbn=$((nbn + 1))
+    NB2="$WORK/s1b$nbn"
+    mkdir -p "$NB2"
+    F2="$NB2/owed.jsonl"
+}
 proofstep() { bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text "${1:-run the live proof}" \
     --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9001}'; }
 rewake() { bash "$OWE" rewake --bucket "$NB2" "$@"; }
