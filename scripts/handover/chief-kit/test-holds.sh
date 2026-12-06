@@ -1176,6 +1176,10 @@ run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" recommend --repo "$R10" --key PRO
 same "10017 recommend is refused for a worker session" "$RC" 1
 run hp recommend --repo "$R10" --key PROJ-10017 --no scripts/ci/rec-10017.sh
 same "10017 recommend --no without a reason is refused" "$RC" 2
+before="$(ev_count)"
+run hp recommend --repo "$R10" --key PROJ-10099 --no --reason "typo key" scripts/ci/rec-10017.sh
+same "10017 recommend for a key that has no pending ask is refused and logs nothing" "$RC:$(ev_count)" "1:$before"
+contains "10017 ... naming the key and path" "$ERR" "PROJ-10099 asked for no pending trust-path file scripts/ci/rec-10017.sh"
 run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
 same "10017 recommend --yes logs yes" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tyes')"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"

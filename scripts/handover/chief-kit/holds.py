@@ -1824,7 +1824,7 @@ def op_asks(a):
             continue
         if a.not_recommended:
             continue
-        kind = 'hold-ask-chief'if grant_route(path, canon(path, repo), trust) == 'chief' else 'hold-ask-operator'
+        kind = 'hold-ask-chief' if grant_route(path, canon(path, repo), trust) == 'chief' else 'hold-ask-operator'
         print('\t'.join([key, path, holder, 'python3 -I %s grant --key %s --repo %s %s'
                          % (shlex.quote(script), key, shlex.quote(repo), shlex.quote(path)), kind]))
     return 0
@@ -1846,7 +1846,11 @@ def op_recommend(a):
     if a.no and not reason:
         sys.stderr.write('holds: recommend --no needs --reason <text>\n')
         return 2
-    log_event('recommend', canon(a.path, repo), a.key, ('no: ' + reason) if a.no else 'yes')
+    rel = canon(a.path, repo)
+    if not any(k == a.key and p == rel for k, p, _h in pending_asks(repo)):
+        sys.stderr.write('holds: %s asked for no pending trust-path file %s; check the key and path (holds.py asks lists them)\n' % (a.key, rel))
+        return 1
+    log_event('recommend', rel, a.key, ('no: ' + reason) if a.no else 'yes')
     return 0
 
 
