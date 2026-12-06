@@ -67,7 +67,26 @@ the Claude entries go ahead.
 - **Blast radius, intended:** an Antigravity fault also holds back that run's `claudeAgent_*` sync (rc 2,
   nothing written), and `himmel-update` shows `failed`. A run makes one consistent write or none; a Claude
   profile change waits until the operator fixes the Antigravity cause the report names.
-- An existing `antigravity_<p>` and the bare `antigravity` instance are never edited or removed.
+- **Environments.** `antigravity_chief` is written with
+  `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
+  Antigravity instance, an existing one included, gets `[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]` when it
+  has no environment; that is the only edit an existing entry receives. An existing `antigravity_chief`
+  whose pair differs is left alone, with one line naming it.
+- **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
+  compares the set of `{name, value}` pairs in any order and ignores a boolean `sensitive`. Any other key, a
+  duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
+  other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
+  `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written.
+- **`--only <id>`** (repeatable) adds or edits only the named ids and leaves every other entry and key
+  byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
+  bare `antigravity` instance.
+- **Effect of the LEG marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
+  himmel check: it needs its chief's GO to merge and writes no verdict or disposition. The adapter-chain hooks
+  that key on the marker newly apply to it, including on the bare instance the operator uses interactively:
+  `read-clamp.sh` on `read_file` and the raw VM ssh deny of `block-destructive-commands.sh`.
+- The printed `.t3.instance_narrow` list never contains a `_chief` id.
+- An existing `antigravity_<p>` and the bare `antigravity` instance are never edited or removed, apart from the
+  environment above.
 - No `_relay` copy is made of any `antigravity_*` id, even one whose profile left the registry (the relay
   rule below): its `<id>_relay` home would be one no check ever passed. Each is skipped with a warning.
 - Seam: `T3_PI_AGY_PROFILES` replaces the `antigravity-profiles.sh` path (tests).
