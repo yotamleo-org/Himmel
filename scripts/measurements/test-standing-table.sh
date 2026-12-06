@@ -24,6 +24,8 @@
 #       PR, a fix before the cut and a fix of an unnamed file are not listed;
 #       a bug-key PR is listed only with --bug-keys
 #   S8  local-reds: red runs with branch, green-after vs still-red, window by --days
+#   S9  .github/workflows/standing-table-nightly.yml: schedule + workflow_dispatch, no secrets,
+#       pinned actions, off the red list and ci.yml, runs collect then table, uploads an artifact
 #
 # Usage: bash scripts/measurements/test-standing-table.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
@@ -265,6 +267,35 @@ if [ "$rc" -eq 0 ] && ! grepq "$out" '	204	'; then
   ok "S7: control: bug key ACME-7 does not match a PR that names ACME-77"
 else
   bad "S7: short bug key rc=$rc" "$out"
+fi
+
+WF="$ROOT/.github/workflows/standing-table-nightly.yml"
+if [ -f "$WF" ] && grep -q '^  schedule:' "$WF" && grep -q '^  workflow_dispatch:' "$WF" && grep -q 'since_days' "$WF"; then
+  ok "S9: the nightly workflow has a schedule and a workflow_dispatch with since_days"
+else
+  bad "S9: schedule/workflow_dispatch/since_days missing in $WF"
+fi
+if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-no-secrets.sh" "$WF" >/dev/null 2>&1 && ! grep -q 'secrets\.' "$WF"; then
+  ok "S9: the nightly workflow interpolates no secret"
+else
+  bad "S9: secret use in the nightly workflow"
+fi
+if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-actions-pinned.sh" "$WF" >/dev/null 2>&1 \
+  && [ "$(grep -c 'uses: .*@[0-9a-f]\{40\}' "$WF")" -ge 2 ]; then
+  ok "S9: every action in the nightly workflow is pinned to a 40-hex SHA"
+else
+  bad "S9: unpinned or missing actions in the nightly workflow"
+fi
+if ! grep -q 'standing-table' "$ROOT/scripts/ci/workflow-red-list.txt" "$ROOT/.github/workflows/ci.yml"; then
+  ok "S9: the nightly workflow is neither on the red list nor in ci.yml"
+else
+  bad "S9: standing-table appears in workflow-red-list.txt or ci.yml"
+fi
+if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standing-table.py table' "$WF" \
+  && grep -q 'upload-artifact@' "$WF" && ! grep -qE 'git (commit|push)' "$WF"; then
+  ok "S9: the nightly workflow runs collect then table, uploads an artifact and commits nothing"
+else
+  bad "S9: collect/table/upload missing, or the workflow commits"
 fi
 
 echo "# $passes passed, $fails failed"

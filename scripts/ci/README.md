@@ -221,6 +221,10 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
 - `local-reds` lists the suites that went red on this machine (the ledger `suite-ledger.sh`
   writes) and whether a later run went green.
 
+`.github/workflows/standing-table-nightly.yml` runs `collect` and `table` every night (and on
+dispatch, `since_days` default 7) and keeps the state and table as the `standing-table` workflow
+artifact, 90 days. It commits nothing, uses no secret, and is not a merge gate.
+
 ---
 
 ## Triaging a red `shell-unit` suite

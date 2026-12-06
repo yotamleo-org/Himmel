@@ -1,0 +1,65 @@
+name: standing-table-nightly
+
+# The standing test-history table, once a night (decision 1957). Reads ci.yml's red
+# events with scripts/measurements/standing-table.py, merges them into the state
+# kept from the last run and uploads the state plus the rendered table as an
+# artifact. Nothing is committed. Informational only: not in ci.yml, not in
+# scripts/ci/workflow-red-list.txt, never a merge gate or a main-red trigger.
+on:
+  schedule:
+    - cron: '27 3 * * *'   # daily, UTC, off the 17 7 CI nightly and the 43 1,8,15,22 sweeps
+  workflow_dispatch:
+    inputs:
+      since_days:
+        description: Days back to read (the first run has no state, so it reads this far)
+        required: false
+        default: '7'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: standing-table-nightly-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  standing-table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SINCE_DAYS: ${{ inputs.since_days || '7' }}
+    steps:
+      # The script tells a test change from a product change with git, so it needs history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # First run, or an expired artifact: no prior state, so start fresh.
+      - name: Fetch the prior state (fail-soft)
+        run: |
+          mkdir -p standing-table-state
+          run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' || true)
+          if [ -n "$run_id" ] && gh run download "$run_id" --name standing-table --dir standing-table-prior; then
+            cp -R standing-table-prior/standing-table-state/. standing-table-state/ || echo "::notice::prior artifact has no state, starting fresh"
+          else
+            echo "::notice::no prior standing-table artifact, starting fresh"
+          fi
+      - name: Collect and render the table
+        run: |
+          case "$SINCE_DAYS" in ''|*[!0-9]*) echo "::error::since_days must be a whole number" >&2; exit 1 ;; esac
+          since=$(date -u -d "-${SINCE_DAYS} days" +%F)
+          until=$(date -u +%F)
+          python3 scripts/measurements/standing-table.py collect --state standing-table-state --since "$since" --until "$until" --repo "$GH_REPO" --repo-dir .
+          mkdir -p standing-table-out
+          python3 scripts/measurements/standing-table.py table --state standing-table-state --repo-dir . --out standing-table-out/table.txt
+          cat standing-table-out/table.txt
+      - name: Upload the state and the table
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standing-table
+          path: |
+            standing-table-state
+            standing-table-out
+          retention-days: 90
