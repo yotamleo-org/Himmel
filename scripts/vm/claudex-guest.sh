@@ -3,7 +3,7 @@
 # guest that carries the claudex lane (Claude Code on the Codex / cli-proxy lane), so a
 # lane proof can run off-station.
 #
-# launch-profile-ok-file: this script runs `claude install` and `claude --version` inside a test-VM guest to pin and probe its binary; it launches no worker session, so a worker profile would change nothing it does
+# launch-profile-ok-file: this script runs `claude install` and `claude --version` inside a test-VM guest to pin and probe its binary; it launches no worker, so a worker profile would change nothing it does
 #
 # Usage: bash scripts/vm/claudex-guest.sh create|provision|status himmel-claudex
 #
