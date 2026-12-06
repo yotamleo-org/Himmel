@@ -190,7 +190,7 @@ matches_any() {
     local p
     while IFS= read -r p; do
         case "$p" in ''|'#'*) continue ;; esac
-        if printf '%s\n' "$2" | grep -Eq -- "$p"; then return 0; fi
+        if grep -Eq -- "$p" <<< "$2"; then return 0; fi
     done < "$1"
     return 1
 }
@@ -212,7 +212,8 @@ while IFS=$'\t' read -r id value _ home needle _ _; do
     if ! [[ "$value" =~ ^([0-9]+(\.[0-9]+)?|-)$ ]]; then rc=1; bad="$bad $id:value"; continue; fi
     if [ ! -f "$REPO/$home" ]; then rc=1; bad="$bad $id:home"; continue; fi
     if ! grep -qF -e "$needle" "$REPO/$home"; then rc=1; bad="$bad $id:needle"; continue; fi
-    if [ "$value" != "-" ] && ! grep -F -e "$needle" "$REPO/$home" | grep -qF -e "$value"; then rc=1; bad="$bad $id:value-not-on-line"; fi
+    needle_lines=$(grep -F -e "$needle" "$REPO/$home")
+    if [ "$value" != "-" ] && ! grep -qF -e "$value" <<< "$needle_lines"; then rc=1; bad="$bad $id:value-not-on-line"; fi
 done < "$REPO/limits/protected.tsv"
 if [ "$rc" -eq 0 ]; then pass inventory-needles; else fail "inventory-needles:$bad"; fi
 
