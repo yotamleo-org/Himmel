@@ -2557,6 +2557,11 @@ if (process.env.FM_GEM_MODE === 'refuse') {
     process.stderr.write('gemini-api: refused: reservation refused: the spend would have exceeded the quota\n');
     process.exit(2);
 }
+if (process.env.FM_GEM_MODE === 'reject') {
+    process.stderr.write('gemini-api: account A rejected the key\n');
+    process.exit(6);
+}
+if (process.env.FM_GEM_MODE === 'timeout') process.exit(124);
 process.stdout.write('## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n');
 EOS
 cat > "$fm/api-trap.sh" <<'EOS'
@@ -2627,6 +2632,26 @@ for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.
     check "V6: origin $fm_url: the Gemini stub is never called" "$(fm_lines "$fm/gem-v6.log")" "0"
     check_contains "V6: origin $fm_url: the row reads standby-skipped detail=origin" "$(cat "$fm/err-v6")" "gemini-api unavailable (not started) reason=standby-skipped detail=origin"
 done
+
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v7 FM_GEM_MODE=reject
+check "V7: a rejected key calls the launcher once" "$(fm_lines "$fm/gem-v7.log")" "1"
+check_contains "V7: a rejected key reads auth" "$(cat "$fm/err-v7")" "gemini-api unavailable (rc=1) reason=auth"
+
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v8 FM_GEM_MODE=timeout
+check "V8: a launcher timeout calls it once, never retried" "$(fm_lines "$fm/gem-v8.log")" "1"
+check_contains "V8: a launcher timeout reads timeout" "$(cat "$fm/err-v8")" "reason=timeout"
+
+node -e '
+  const s = JSON.parse("[" + process.argv[1] + "]");
+  for (const r of s) delete r.max_budget_usd;
+  process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$fm_gem_json" > "$fm/gem-nobudget.json"
+fm_reg gemnb "$FM_CODEX,$FM_CR" "$(cat "$fm/gem-nobudget.json")"
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v9 CRITICS_JSON="$fm/reg-gemnb.json"
+check "V9: a row with no cap never reaches the launcher" "$(fm_lines "$fm/gem-v9.log")" "0"
+check_contains "V9: the row reads unavailable""$(cat "$fm/err-v9")" "gemini-api unavailable"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then
