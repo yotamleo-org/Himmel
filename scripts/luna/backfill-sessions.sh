@@ -911,7 +911,11 @@ _cwd_is_opted_out() {
 
 _agy_summary_workspaces() {
     local jl="$1" session_id="$2" acp_dir
-    acp_dir="${jl%%/brain/*}"
+    acp_dir="${jl%/*}"
+    acp_dir="${acp_dir%/*}"
+    acp_dir="${acp_dir%/*}"
+    acp_dir="${acp_dir%/*}"
+    acp_dir="${acp_dir%/*}"
     python3 -I -c '
 import json, os, shutil, sqlite3, stat, sys, tempfile, urllib.parse
 acp, cid, tmp_root = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -925,7 +929,7 @@ except OSError:
 if not stat.S_ISREG(st.st_mode):
     sys.exit(2)
 def copy(src, dst):
-    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file")
@@ -933,14 +937,26 @@ def copy(src, dst):
             shutil.copyfileobj(fin, fout)
     finally:
         os.close(fd)
+def sig():
+    r = []
+    for f in (db, db + "-wal"):
+        try:
+            x = os.lstat(f)
+            r.append((x.st_mtime_ns, x.st_size))
+        except FileNotFoundError:
+            r.append(None)
+    return r
 out = []
 try:
+    before = sig()
     with tempfile.TemporaryDirectory(dir=tmp_root) as d:
         copy(db, os.path.join(d, "s.db"))
         try:
             copy(db + "-wal", os.path.join(d, "s.db-wal"))
         except FileNotFoundError:
             pass
+        if sig() != before:
+            sys.exit(2)
         con = sqlite3.connect(os.path.join(d, "s.db"))
         try:
             rows = con.execute("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?", (cid,)).fetchall()

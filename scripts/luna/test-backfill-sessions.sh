@@ -2377,6 +2377,7 @@ assert_contains "acp(dry): not scope-skipped" "scope-skip=0" "$out43"
 assert_contains "acp(dry): not a husk" "husk-skip=0" "$out43"
 rc43=0
 out43="$(run_agy43 "$AGY43A")" || rc43=$?
+if [ "$rc43" -eq 0 ]; then pass "acp(real): exits 0"; else fail "acp(real): exited $rc43" "$out43"; fi
 NOTE43="$(cat "$SB"/vault-a/sessions/*/*/*.md 2>/dev/null || true)"
 assert_contains "acp(real): note written with reply text" "ACP workspace fixture reply." "$NOTE43"
 assert_contains "acp(real): session_id from brain dir" "session_id: acp-conv-ok" "$NOTE43"
@@ -2388,6 +2389,7 @@ write_agy_acp_transcript "$ACP43B/brain/acp-conv-salus/.system_generated/logs/tr
 write_agy_summaries_db "$ACP43B" "acp-conv-salus" "[\"file://$SALUS43\"]"
 rc43=0
 out43="$(run_agy43 "$AGY43B")" || rc43=$?
+if [ "$rc43" -eq 0 ]; then pass "acp(salus workspace): exits 0"; else fail "acp(salus workspace): exited $rc43" "$out43"; fi
 assert_contains "acp(salus workspace): refused" "backfill[antigravity]: new=0" "$out43"
 assert_contains "acp(salus workspace): scope-skip=1" "scope-skip=1" "$out43"
 ALL43="$(cat "$SB"/vault-*/sessions/*/*/*.md 2>/dev/null || true)"
@@ -2402,6 +2404,7 @@ write_agy_summaries_db "$ACP43C" "acp-conv-http" "[\"https://example.invalid/x\"
 write_agy_acp_transcript "$ACP43C/brain/acp-conv-nomatch/.system_generated/logs/transcript_full.jsonl" "No row ACP text."
 rc43=0
 out43="$(run_agy43 "$AGY43C" --dry-run)" || rc43=$?
+if [ "$rc43" -eq 0 ]; then pass "acp(mixed/non-file/no-row): exits 0"; else fail "acp(mixed/non-file/no-row): exited $rc43" "$out43"; fi
 assert_contains "acp(mixed/non-file/no-row): all fail closed" "backfill[antigravity]: new=0" "$out43"
 assert_contains "acp(mixed/non-file/no-row): scope-skip=3" "scope-skip=3" "$out43"
 
@@ -2410,6 +2413,7 @@ ACP43D="$AGY43D/$BARE_HEX43/antigravity-acp"
 write_agy_acp_transcript "$ACP43D/brain/acp-conv-nodb/.system_generated/logs/transcript_full.jsonl" "No db ACP text."
 rc43=0
 out43="$(run_agy43 "$AGY43D" --dry-run)" || rc43=$?
+if [ "$rc43" -eq 0 ]; then pass "acp(no summaries db): exits 0"; else fail "acp(no summaries db): exited $rc43" "$out43"; fi
 assert_contains "acp(no summaries db): fails closed" "backfill[antigravity]: new=0" "$out43"
 assert_contains "acp(no summaries db): scope-skip=1" "scope-skip=1" "$out43"
 
