@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.139] — 2026-12-06
+
+### Fixed
+- The vault now ignores any directory named `station-copy/`, so a bulk raw copy of station state left under a handover bucket no longer stalls the auto-commit on secret-scan false positives. Curated notes beside it (`RESULT.md`, `README.md`, `DISPOSITIONS.md`) stay tracked.
+
 ## [0.4.137] — 2026-12-01
 
 ### Fixed
