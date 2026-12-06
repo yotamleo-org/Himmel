@@ -17,7 +17,8 @@
 #                 manifest is never proof of a closed window. Its rc is
 #                 propagated: 1 plumbing/manifest, 3 lock held, 4 not WRAPPED,
 #                 5 session count, 6 subtree alive, 7 subagent alive, 11 an owed proof of the merge is not
-#                 settled (its PROOF-ESCAPED backstop could not wake it; the step line names exit 11). The one
+#                 settled (its PROOF-ESCAPED backstop could not wake it; the step line names exit 11) or the
+#                 transcript version needs a live probe (the generic message). The one
 #                 exception is a re-run: rc 5 whose message says "0 live
 #                 session(s)" (lock free and tail WRAPPED already proven) means
 #                 the window is gone, so the entry is retired with
