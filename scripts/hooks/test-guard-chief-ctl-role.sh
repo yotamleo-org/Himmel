@@ -2,6 +2,7 @@
 # Tests for scripts/hooks/guard-chief-ctl-role.sh: the identity proof and the gated command shapes.
 #
 # Usage: bash scripts/hooks/test-guard-chief-ctl-role.sh
+# Promise: guard-chief-ctl-role blocks workers from running chief-only verbs or bypassing role/tokenization guards
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
