@@ -246,7 +246,17 @@ function insideTree(path) {
   const target = resolve(path);
   if (isLink(target)) return true;
   const parent = dirname(target);
-  const real = existsSync(target) ? realpathSync(target) : existsSync(parent) ? join(realpathSync(parent), basename(target)) : target;
+  let real = target;
+  if (existsSync(target)) real = realpathSync(target);
+  else {
+    let up = parent;
+    const tail = [basename(target)];
+    while (!existsSync(up) && dirname(up) !== up) {
+      tail.unshift(basename(up));
+      up = dirname(up);
+    }
+    real = join(realpathSync(up), ...tail);
+  }
   const root = realpathSync(ROOT);
   return [target, real].some((candidate) => candidate === root || candidate.startsWith(root + sep));
 }
