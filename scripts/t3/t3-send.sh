@@ -24,9 +24,8 @@
 #                         database cannot be read: rc 1
 # A target whose latest assistant reply starts with RETIRED prints a warning on stderr; the send still goes.
 # Everything printed has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh).
-# Env seams: T3_SEND_BIN (wins when set), else inside a T3 thread T3_ACP_MCP_NODE + T3_ACP_MCP_ENTRYPOINT run
-# with ELECTRON_RUN_AS_NODE=1 (reuses the mounted runtime, no new AppImage mount), else $HOME/.t3/bin/t3 - the
-# running server's CLI; the one on ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
+# Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
+# ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
 # T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
 # (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (seconds, default 120).
 # Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
