@@ -2,7 +2,7 @@
 // Resolver invariants for the named plugin-profile registry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdirSync, realpathSync, existsSync, cpSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, realpathSync, existsSync, cpSync, readdirSync, symlinkSync } from 'node:fs';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -2305,4 +2305,80 @@ test('maintainer-hooks refuses to compose in a profile list', () => {
   for (const list of ['maintainer-hooks,code', 'worker-impl,maintainer-hooks']) {
     assert.throws(() => resolveProfile(REG, list), /cannot be composed/, list);
   }
+});
+
+const localFixture = (body) => {
+  const dir = makeTmpDir('pp-local-');
+  const localPath = join(dir, 'plugin-profiles.local.json');
+  if (body !== undefined) writeFileSync(localPath, typeof body === 'string' ? body : JSON.stringify(body));
+  return { dir, localPath };
+};
+const COMMITTED_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json');
+test('local override: absent file uses the committed 400000 / 70 defaults', () => {
+  const { localPath } = localFixture();
+  const reg = PP.loadEffectiveRegistry({ localPath });
+  assert.deepEqual(reg, loadRegistry());
+  const ctx = PP.contextForProfile(reg, 'worker-impl');
+  assert.equal(ctx.sonnetAutocompact, 400000);
+  assert.equal(ctx.opusAutocompact, 400000);
+  assert.equal(ctx.sonnetContextShare, 70);
+  assert.equal(ctx.opusContextShare, 70);
+});
+test('local override: HIMMEL_CONFIG_DIR picks the file, else ~/.himmel', () => {
+  assert.equal(PP.localOverridePath({ HIMMEL_CONFIG_DIR: '/x/cfg' }), '/x/cfg/plugin-profiles.local.json');
+  assert.equal(PP.localOverridePath({}), join(homedir(), '.himmel', 'plugin-profiles.local.json'));
+});
+test('local override: a valid file overrides context fields and t3RoleLimits, the committed file is untouched', () => {
+  const { localPath } = localFixture({
+    profiles: { 'worker-impl': { sonnetAutocompact: 300000, opusAutocompact: 350000, opusContextShare: 60, sonnetContextGuard: 'handoff' } },
+    t3RoleLimits: { claude_worker: 300000 },
+  });
+  const before = readFileSync(COMMITTED_PATH, 'utf8');
+  const reg = PP.loadEffectiveRegistry({ localPath });
+  const ctx = PP.contextForProfile(reg, 'worker-impl');
+  assert.equal(ctx.sonnetAutocompact, 300000);
+  assert.equal(ctx.opusAutocompact, 350000);
+  assert.equal(ctx.opusContextShare, 60);
+  assert.equal(ctx.sonnetContextGuard, 'handoff');
+  assert.equal(ctx.sonnetContextShare, 70, 'a field the file does not name keeps its committed value');
+  assert.equal(reg.t3RoleLimits.claude_worker, 300000);
+  assert.equal(reg.t3RoleLimits.chief, 450000);
+  assert.equal(PP.contextForProfile(reg, 'worker-eval').sonnetAutocompact, 400000, 'other profiles are unchanged');
+  assert.equal(readFileSync(COMMITTED_PATH, 'utf8'), before);
+  assert.deepEqual(resolveProfile(reg, 'worker-impl'), resolveProfile(loadRegistry(), 'worker-impl'), 'plugins and tools do not move');
+});
+test('local override: fails closed on malformed JSON, a symlink, an out-of-range value or a disallowed key', () => {
+  const bad = (body, re, label) => {
+    const { localPath } = localFixture(body);
+    assert.throws(() => PP.loadEffectiveRegistry({ localPath }), re, label);
+  };
+  bad('{ not json', /invalid JSON/, 'malformed JSON');
+  bad('[]', /must be a JSON object/, 'not an object');
+  bad({ profiles: { 'worker-impl': { sonnetAutocompact: 900000 } } }, /out-of-bounds value[\s\S]*sonnetAutocompact/, 'ceiling above 850000');
+  bad({ profiles: { 'worker-impl': { opusContextShare: 0 } } }, /out-of-bounds value[\s\S]*opusContextShare/, 'share 0');
+  bad({ profiles: { 'worker-impl': { opusContextGuard: 'none' } } }, /out-of-bounds value[\s\S]*opusContextGuard/, 'guard value');
+  bad({ profiles: { 'worker-impl': { autocompact: 400000 } } }, /out-of-bounds value/, 'a standard profile cannot raise autocompact');
+  bad({ t3RoleLimits: { claude_worker: -1 } }, /out-of-bounds value[\s\S]*claude_worker/, 'negative role limit');
+  bad({ t3RoleLimits: { made_up_role: 5 } }, /role "made_up_role" is not in the registry/, 'unknown role');
+  bad({ profiles: { 'worker-impl': { denyTools: ['Bash'] } } }, /key "denyTools" is not a context-tuning field/, 'denyTools');
+  bad({ profiles: { 'worker-impl': { enable: [] } } }, /key "enable" is not a context-tuning field/, 'enable');
+  bad({ profiles: { 'no-such-profile': { autocompact: 200000 } } }, /not in the registry/, 'unknown profile');
+  bad({ gateAllow: [] }, /key "gateAllow" is not allowed/, 'top-level key');
+  const { dir, localPath } = localFixture();
+  const target = join(dir, 'real.json');
+  writeFileSync(target, '{}');
+  symlinkSync(target, localPath);
+  assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /is a symlink/, 'symlink');
+});
+test('local override: the CLI --context reads it, and a bad file refuses with exit 2', () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
+  const { dir, localPath } = localFixture({ profiles: { 'worker-impl': { opusAutocompact: 300000 } } });
+  const run = () => spawnSync(process.execPath, [cli, 'worker-impl', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).opusAutocompact, 300000);
+  writeFileSync(localPath, '{ nope');
+  const refused = run();
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /local override .* invalid JSON/);
 });

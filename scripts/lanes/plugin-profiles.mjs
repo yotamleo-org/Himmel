@@ -5,7 +5,7 @@
 // mirroring resolve.mjs — the CI lanes-suite runs node --test over this dir.
 // Consumed by the Bun spawn scripts (spawn-glm.ts / spawn-claudex.ts import
 // resolveProfileByName) and by a small CLI (measurement / launcher use).
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -131,6 +131,54 @@ function credentialLiteralIssue(value) {
 
 export function loadRegistry(path = REGISTRY) {
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+const LOCAL_PROFILE_KEYS = new Set([
+  'autocompact', 'sonnetAutocompact', 'opusAutocompact', 'sonnetContextShare', 'opusContextShare',
+  'sonnetContextGuard', 'opusContextGuard',
+]);
+export function localOverridePath(env = process.env) {
+  return join(env.HIMMEL_CONFIG_DIR || join(homedir(), '.himmel'), 'plugin-profiles.local.json');
+}
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverridePath() } = {}) {
+  const registry = loadRegistry(path);
+  let stat;
+  try { stat = lstatSync(localPath); } catch (e) {
+    if (e?.code === 'ENOENT') return registry;
+    throw new Error(`plugin-profiles: cannot stat local override ${localPath}: ${e?.message ?? e}`);
+  }
+  const fail = (msg) => { throw new Error(`plugin-profiles: local override ${localPath}: ${msg}`); };
+  if (stat.isSymbolicLink()) fail('is a symlink; refusing it');
+  if (!stat.isFile()) fail('is not a regular file');
+  let local;
+  try { local = JSON.parse(readFileSync(localPath, 'utf8')); } catch (e) { fail(`invalid JSON (${e?.message ?? e})`); }
+  if (!isPlainObject(local)) fail('must be a JSON object');
+  for (const key of Object.keys(local)) {
+    if (key !== 'profiles' && key !== 't3RoleLimits') fail(`key "${key}" is not allowed (only profiles and t3RoleLimits)`);
+  }
+  const merged = structuredClone(registry);
+  if (local.profiles !== undefined) {
+    if (!isPlainObject(local.profiles)) fail('profiles must be an object');
+    for (const [name, fields] of Object.entries(local.profiles)) {
+      if (!isPlainObject(merged.profiles?.[name])) fail(`profile "${name}" is not in the registry`);
+      if (!isPlainObject(fields)) fail(`profile "${name}" must be an object`);
+      for (const key of Object.keys(fields)) {
+        if (!LOCAL_PROFILE_KEYS.has(key)) fail(`profile "${name}" key "${key}" is not a context-tuning field`);
+      }
+      Object.assign(merged.profiles[name], fields);
+    }
+  }
+  if (local.t3RoleLimits !== undefined) {
+    if (!isPlainObject(local.t3RoleLimits)) fail('t3RoleLimits must be an object');
+    for (const role of Object.keys(local.t3RoleLimits)) {
+      if (!Object.hasOwn(merged.t3RoleLimits ?? {}, role)) fail(`t3RoleLimits role "${role}" is not in the registry`);
+    }
+    Object.assign(merged.t3RoleLimits, local.t3RoleLimits);
+  }
+  const errors = validateRegistry(merged, { requireT3RoleLimits: true });
+  if (errors.length) fail(`out-of-bounds value:\n  - ${errors.join('\n  - ')}`);
+  return merged;
 }
 
 export function parseAddPlugins(csv) {
@@ -386,6 +434,7 @@ export function validateRegistry(registry, { requireT3RoleLimits = false } = {})
   if (requireT3RoleLimits || registry?.t3RoleLimits !== undefined) {
     validateT3RoleLimits(errors, registry?.t3RoleLimits);
   }
+  validateContextDefaultsOff(errors, registry?.contextDefaultsOff);
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -412,6 +461,20 @@ export function validateRegistry(registry, { requireT3RoleLimits = false } = {})
   validateMcpAllow(errors, registry?.mcpAllow, registry?.mcpCatalog);
   if (profilesOk) validateProfiles(errors, registry, profiles, catalogSet, floorSet);
   return errors;
+}
+
+function validateContextDefaultsOff(errors, off) {
+  if (off === undefined) return;
+  if (off === null || typeof off !== 'object' || Array.isArray(off)) {
+    errors.push('contextDefaultsOff must be an object');
+    return;
+  }
+  for (const key of ['opusAutocompact', 'sonnetAutocompact']) {
+    if (!Number.isSafeInteger(off[key]) || off[key] < 200000 || off[key] > 850000) errors.push(`contextDefaultsOff.${key} must be an integer from 200000 to 850000`);
+  }
+  for (const key of ['opusContextShare', 'sonnetContextShare']) {
+    if (!Number.isSafeInteger(off[key]) || off[key] < 1 || off[key] > 100) errors.push(`contextDefaultsOff.${key} must be an integer from 1 to 100`);
+  }
 }
 
 function validateT3RoleLimits(errors, limits) {
@@ -509,6 +572,7 @@ export function contextForProfile(registry, name) {
   const opusCeilings = specs.map((spec) => spec?.opusAutocompact).filter((v) => v !== undefined);
   const opusGuards = specs.map((spec) => spec?.opusContextGuard).filter((v) => v !== undefined);
   const opusShares = specs.map((spec) => spec?.opusContextShare).filter((v) => v !== undefined);
+  const carriesCeiling = [...sonnetCeilings, ...opusCeilings].some((v) => v > 200000);
   return {
     contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard',
     autocompact: Math.max(...specs.map((spec) => spec?.autocompact ?? 200000)),
@@ -518,6 +582,7 @@ export function contextForProfile(registry, name) {
     ...(opusCeilings.length ? { opusAutocompact: Math.max(...opusCeilings) } : {}),
     ...(opusGuards.length ? { opusContextGuard: opusGuards.includes('handoff') ? 'handoff' : 'compact' } : {}),
     ...(opusShares.length ? { opusContextShare: Math.min(...opusShares) } : {}),
+    ...(carriesCeiling && registry.contextDefaultsOff ? { defaultsOff: registry.contextDefaultsOff } : {}),
   };
 }
 
@@ -758,7 +823,7 @@ if (isMain(import.meta.url)) {
     }
     if (argv[0] === '--validate') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const errs = validateRegistry(loadRegistry(), { requireT3RoleLimits: true });
+      const errs = validateRegistry(loadEffectiveRegistry(), { requireT3RoleLimits: true });
       if (errs.length) die(1, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);
@@ -767,7 +832,7 @@ if (isMain(import.meta.url)) {
     if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
-      process.stdout.write(JSON.stringify(contextForProfile(loadRegistry(), name)) + '\n');
+      process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');
       process.exit(0);
     }
     if (argv[1] === '--mcp-servers') {

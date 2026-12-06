@@ -4,8 +4,8 @@
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
 # Sonnet 5.5 launch on a profile with sonnetAutocompact, today worker-impl and
-# worker-eval, pins 850000 instead, and a native-lane Opus 5 launch on a profile
-# with opusAutocompact, today every worker-* profile, pins 850000) - the window
+# worker-eval, pins 400000 instead, and a native-lane Opus 5 launch on a profile
+# with opusAutocompact, today every worker-* profile, pins 400000) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
 # need.
@@ -198,10 +198,10 @@
 # worker-docs exist to carry a different context setting, not a different roster
 # (the one difference: worker-docs keeps lean-skills on the native lane, where the
 # others drop it): a profile's sonnetAutocompact / sonnetContextGuard apply to the
-# native lane on a claude-sonnet-5 model only (worker-impl 850000 + compaction,
-# worker-eval 850000 + compaction, worker-docs 200000). A profile's opusAutocompact /
+# native lane on a claude-sonnet-5 model only (worker-impl 400000 + compaction,
+# worker-eval 400000 + compaction, worker-docs 200000). A profile's opusAutocompact /
 # opusContextGuard apply the same way to the native lane on a claude-opus-5 model only
-# (every worker-* profile 850000 + compaction). See the _comment
+# (every worker-* profile 400000 + compaction). See the _comment
 # in plugin-profiles.json.
 # --profile composes with --lane claudex: the shim prepends
 # profile flags, then execs scripts/claude-codex via WORKER_SESSION_CLAUDE_BIN. The
@@ -1398,6 +1398,18 @@ if [ -n "$PROFILE" ]; then
                     fi
                 fi ;;
         esac
+    fi
+    if [ "$SONNET_CEILING" = "1" ] || [ "$OPUS_CEILING" = "1" ]; then
+        if [ -r "$HERE/../../lanes/lib/context-defaults.sh" ] && . "$HERE/../../lanes/lib/context-defaults.sh" && ! context_defaults_enabled; then
+            if [ "$SONNET_CEILING" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"
+                SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+            if [ "$OPUS_CEILING" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"
+                OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+        fi
     fi
 fi
 export HEADED_ARM_CONTEXT_PROFILE="$PROFILE"

@@ -1408,7 +1408,7 @@ rec17="$(cat "$d17/record" 2>/dev/null || true)"
 env17="$(cat "$d17/env-record" 2>/dev/null || true)"
 check "full launch --profile: exit 0" "$rc" "0"
 contains "full launch --profile: the launcher is the profile shim" "$rec17" "worker-claude-launcher.sh"
-contains "full launch --profile: the ceiling guard still holds (worker-impl on Sonnet is 850000)" "$rec17" "--autocompact 850000"
+contains "full launch --profile: the ceiling guard still holds (worker-impl on Sonnet is 400000)" "$rec17" "--autocompact 400000"
 contains "full launch --profile: HIMMEL_LEAN_WORKER_SESSION=1 reaches the launched environment" "$env17" "HIMMEL_LEAN_WORKER_SESSION=1"
 contains "full launch --profile: the shim is told where the settings live" "$env17" "WORKER_SESSION_PROFILE_SETTINGS=$d17/PROJ-3333-leg.leg-settings.json"
 if [ -s "$d17/PROJ-3333-leg.leg-settings.json" ]; then
@@ -1707,7 +1707,9 @@ for compact_case in on off; do
     continue
   fi
   not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
-  contains "checkpoint $compact_case: ceiling remains 850000" "$(cat "$compact_launch/record")" "--autocompact 850000"
+  case "$compact_case" in on) compact_ceiling=400000 compact_share=70 ;; *) compact_ceiling=850000 compact_share=73 ;; esac
+  contains "checkpoint $compact_case: ceiling is $compact_ceiling (the off switch restores 850000)" "$(cat "$compact_launch/record")" "--autocompact $compact_ceiling"
+  contains "checkpoint $compact_case: guard share is $compact_share" "$(cat "$compact_launch/record")" " HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$compact_share "
   case "$compact_case" in
     on)
       check "checkpoint on: one Bash PostToolUse hook" "$compact_hook" "1"
