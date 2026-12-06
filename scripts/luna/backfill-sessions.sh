@@ -913,7 +913,7 @@ _agy_summary_workspaces() {
     local jl="$1" session_id="$2" acp_dir
     acp_dir="${jl%%/brain/*}"
     python3 -I -c '
-import json, os, sqlite3, stat, sys, tempfile, urllib.parse
+import json, os, shutil, sqlite3, stat, sys, tempfile, urllib.parse
 acp, cid, tmp_root = sys.argv[1], sys.argv[2], sys.argv[3]
 db = os.path.join(acp, "conversation_summaries.db")
 try:
@@ -930,11 +930,7 @@ def copy(src, dst):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file")
         with os.fdopen(fd, "rb", closefd=False) as fin, open(dst, "wb") as fout:
-            while True:
-                b = fin.read(1 << 20)
-                if not b:
-                    break
-                fout.write(b)
+            shutil.copyfileobj(fin, fout)
     finally:
         os.close(fd)
 out = []
