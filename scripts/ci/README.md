@@ -175,6 +175,28 @@ nightly CI run files or refreshes an issue when the extended tier goes red
 
 ---
 
+## Applying test cuts — `apply-test-cuts.py`
+
+A test cut is applied from a list by `scripts/ci/apply-test-cuts.py`, never by hand. The
+list is tab-separated: `suite<TAB>WHOLE-FILE`, or `suite<TAB>row label or test title[<TAB>occurrence]`.
+A line number is never a target. The run is a dry run unless `--apply` is given, and it prints
+every file it would delete, every row or test it would remove, every list entry it would
+drop, every surviving place that still names a deleted suite (the list must be empty), and the
+helpers that look unused afterwards (listed only, never deleted).
+
+- Whole-file cuts refuse a trust-path suite, the paired suite of a wired hook, and any file not
+  named like a test.
+- A shell row is cut only when it is one complete line with a label that appears once, holds no
+  command or substitution, and calls a helper the suite defines that only compares and reports.
+- JS/TS tests are matched through `@babel/parser` (the pinned install in `scripts/lint/landmines`,
+  or `CUT_TOOL_PARSER_DIR`) and Python tests through `ast`, by exact title and occurrence.
+- `--verify-suite` runs each trimmed suite on a scratch copy before and after: green both times,
+  pass count down by exactly the rows cut, or nothing is written.
+
+Suite: `scripts/ci/test-apply-test-cuts.sh`.
+
+---
+
 ## Triaging a red `shell-unit` suite
 
 `shell-unit` is a required check on every pull request. When a suite fails:
