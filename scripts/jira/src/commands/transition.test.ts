@@ -1194,8 +1194,11 @@ describe('a Done close refuses while an open proof row is owed on the ticket', (
   const OWE = fileURLToPath(new URL('../../../handover/chief-kit/owe.sh', import.meta.url));
   let bucket: string;
   let errs: string[];
-  const owe = (kind: string, key: string, text: string) =>
-    spawnSync('bash', [OWE, 'add', '--bucket', bucket, '--chief', 'neon', '--kind', kind, '--text', text, '--key', key], { encoding: 'utf8' }).stdout.trim();
+  const owe = (kind: string, key: string, text: string) => {
+    const r = spawnSync('bash', [OWE, 'add', '--bucket', bucket, '--chief', 'neon', '--kind', kind, '--text', text, '--key', key], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    return r.stdout.trim();
+  };
   const posts = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST');
 
   beforeEach(() => {

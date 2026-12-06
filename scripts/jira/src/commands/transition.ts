@@ -5,7 +5,7 @@ import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { readAdmissions } from './admissions-ledger.js';
 import { parseFrozen, probes, type OwedRow } from './version-freeze.js';
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { earliestUnreleased, fetchVersions, projectFromKey, setFixVersion } from './versions.js';
 import { admits } from '../release/admits.js';
@@ -42,7 +42,13 @@ function openProofRows(key: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (!existsSync(join(bucket, 'owed.jsonl'))) return undefined;
+  const ledger = join(bucket, 'owed.jsonl');
+  try {
+    statSync(ledger);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    return `the owed ledger is unreadable (${(e as Error).message.split('\n')[0]}), so open proof rows cannot be ruled out`;
+  }
   let rows: OwedRow[];
   try {
     rows = probes.owedOpen(bucket);
