@@ -324,6 +324,9 @@ verdict series-symlink-into-checkout "$([ "$rc" -eq 2 ] && grep -qF 'series-out'
 fresh n22b; gsetup n22b; ln -s "$R/inside-new.tsv" "$G/dangling.tsv"; SOUT="$G/dangling.tsv"; night
 verdict series-dangling-symlink-into-checkout "$([ "$rc" -eq 2 ] && grep -qF 'series-out' "$G/err" && [ ! -e "$R/inside-new.tsv" ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
+fresh n22c; gsetup n22c; ln -s "$R" "$G/treelink"; SOUT="$G/treelink/zz-newdir/series.tsv"; night
+verdict series-ancestor-symlink-into-checkout "$([ "$rc" -eq 2 ] && grep -qF 'series-out' "$G/err" && [ ! -e "$R/zz-newdir" ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+
 fresh n23; gsetup n23; rm -f "$SIN"; mkdir "$SIN"; night
 verdict series-unreadable-exits-2 "$([ "$rc" -eq 2 ] && grep -qF 'budget:' "$G/err" && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
