@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Promise: the standing test-history table keeps every red CI event across collects, sorts each by what happened next, lists later fix PRs near a cut test, and lists suites that went red on a worker's machine.
+# Layer: single-script behaviour through the real CLI (scripts/measurements/standing-table.py) on recorded CI history; no stand-ins for the script itself.
+# Nearest: scripts/ci/test-suite-ledger.sh covers writing the local ledger rows; it does not read them back as pre-push reds, and nothing else reads CI history.
+# Seen failing: one rule broken at a time in standing-table.py, each turned a case red: the stickiness guard (S3), the failed-suites parser (S1, S2, S3, S6), the named-file match, the fix-title match and the after-the-cut date test (all S7).
+# Deterministic: no fixed wait, no network, no wall clock (--now and fixed timestamps), scratch dirs under the himmel temp root, same result from a worktree or the main checkout.
+#
+# Tests for scripts/measurements/standing-table.py. `collect --fixture` reads
+# standing-table-fixtures/history.json instead of GitHub.
+#
+#   S1  collect: one run per outcome sorted (catch-candidate, test-only, rerun,
+#       no-next-push, flake); a failed non-suite job makes no event
+#   S2  a later collect resolves the no-next-push event; re-running it adds nothing
+#   S3  RED control: re-reading a run whose next push is out of window never turns
+#       a resolved event back into no-next-push
+#   S4  RED control: without the "Failed suites" block the suite is not named
+#   S5  a --since beyond the recorded window is refused; --allow-gap accepts it
+#   S6  table: per-suite counts, tier, seconds, always_green, local red runs
+#   S7  regret: fix PRs after a cut that touch the files it was about; a feature
+#       PR, a fix before the cut and a fix of an unnamed file are not listed;
+#       a bug-key PR is listed only with --bug-keys
+#   S8  local-reds: red runs with branch, fixed-locally vs still-red, window by --days
+#
+# Platform guard: bash + python3 + git; Linux/macOS.
+# Usage: bash scripts/measurements/test-standing-table.sh
+# Exit codes: 0 — all cases passed; 1 — at least one failed.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="$ROOT/scripts/measurements/standing-table.py"
+FX="$ROOT/scripts/measurements/standing-table-fixtures"
+passes=0
+fails=0
+ok() { echo "ok - $1"; passes=$((passes + 1)); }
+bad() { echo "FAIL - $1" >&2; [ $# -lt 2 ] || printf '    %s\n' "$2" >&2; fails=$((fails + 1)); }
+grepq() { local text="$1"; shift; grep -q "$@" <<< "$text"; }
+st() { python3 -I "$SCRIPT" "$@"; }
+
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/himmel-tmp.sh" || { echo "FAIL - cannot load himmel-tmp.sh" >&2; exit 1; }
+TMP="$(himmel_tmp_mkdir standing-table)" || { echo "FAIL - no disk temp root" >&2; exit 1; }
+if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "FAIL - no temp dir" >&2; exit 1; fi
+trap 'rm -rf "$TMP"' EXIT
+
+gitc() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "${@:2}"; }
+
+n_out() { awk -v s="\"suite\": \"$2\"" -v o="\"outcome\": \"$3\"" 'index($0, s) && index($0, o) { n++ } END { print n + 0 }' "$1/events.jsonl"; }
+cell() { awk -F'\t' -v s="$2" -v c="$3" '$1 == "suite" { for (i = 1; i <= NF; i++) if ($i == c) k = i } $1 == s { print $k }' "$1"; }
+
+REPO="$TMP/repo"
+mkdir -p "$REPO/scripts/foo" "$REPO/scripts/ci"
+git init -q -b main "$REPO"
+for f in test-a test-c test-d test-e test-f; do printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO/scripts/foo/$f.sh"; done
+printf 'x\n' > "$REPO/scripts/foo/b.test.mjs"
+printf 'scripts/foo/test-a.sh\tpr\tguard\n' > "$REPO/scripts/ci/suite-tiers.tsv"
+printf 'scripts/foo/test-a.sh\t12\n' > "$REPO/scripts/ci/suite-durations.tsv"
+gitc "$REPO" add -A && gitc "$REPO" commit -q -m init
+HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" branch feat/x
+
+STATE="$TMP/state"
+out=$(st collect --state "$STATE" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(n_out "$STATE" scripts/foo/test-a.sh catch-candidate)" = 1 ] \
+  && [ "$(n_out "$STATE" scripts/foo/b.test.mjs test-only)" = 1 ] \
+  && [ "$(n_out "$STATE" scripts/foo/test-c.sh rerun)" = 1 ] \
+  && [ "$(n_out "$STATE" scripts/foo/test-d.sh no-next-push)" = 1 ] \
+  && [ "$(n_out "$STATE" scripts/foo/test-e.sh flake)" = 1 ] \
+  && grepq "$out" 'events_total=6 '; then
+  ok "S1: one run per outcome is sorted; the non-suite lint job makes no event"
+else
+  bad "S1: rc=$rc" "$out"
+fi
+
+out=$(st collect --state "$STATE" --since 2026-12-02 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(n_out "$STATE" scripts/foo/test-d.sh catch-candidate)" = 1 ] \
+  && [ "$(n_out "$STATE" scripts/foo/test-d.sh no-next-push)" = 0 ] && grepq "$out" 'events_total=6 '; then
+  ok "S2: the second collect resolves the no-next-push event into a catch candidate"
+else
+  bad "S2: rc=$rc" "$out"
+fi
+cp "$STATE/events.jsonl" "$TMP/events.before"
+out=$(st collect --state "$STATE" --since 2026-12-02 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'events_new=0 ' && cmp -s "$TMP/events.before" "$STATE/events.jsonl"; then
+  ok "S2: collecting the same window again changes nothing"
+else
+  bad "S2: repeat collect rc=$rc" "$out"
+fi
+
+cp -R "$STATE" "$TMP/state-s3"
+python3 -I -c "
+import json, sys
+p = sys.argv[1] + '/meta.json'
+m = json.load(open(p)); m['seen'].pop('7'); json.dump(m, open(p, 'w'))" "$TMP/state-s3"
+out=$(st collect --state "$TMP/state-s3" --since 2026-12-02 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'events_new=1 ' \
+  && [ "$(n_out "$TMP/state-s3" scripts/foo/test-d.sh catch-candidate)" = 1 ] \
+  && [ "$(n_out "$TMP/state-s3" scripts/foo/test-d.sh no-next-push)" = 0 ]; then
+  ok "S3: a re-read with no next push in window keeps the resolved outcome"
+else
+  bad "S3: rc=$rc" "$out"
+fi
+
+mkdir -p "$TMP/fx-nolist"
+sed 's/Failed suites:/Passed suites:/g' "$FX/history.json" > "$TMP/fx-nolist/history.json"
+out=$(st collect --state "$TMP/state-s4" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$TMP/fx-nolist" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(n_out "$TMP/state-s4" scripts/foo/test-a.sh catch-candidate)" = 0 ] \
+  && [ "$(n_out "$TMP/state-s4" scripts/foo/test-a.sh no-next-push)" = 0 ] \
+  && [ "$(n_out "$TMP/state-s4" '?' infra)" -ge 1 ]; then
+  ok "S4: control: a log without the failed-suites block names no suite (infra), so S1 needs the parser"
+else
+  bad "S4: rc=$rc" "$out"
+fi
+
+cp -R "$STATE" "$TMP/state-s5"
+out=$(st collect --state "$TMP/state-s5" --since 2026-12-10 --until 2026-12-11 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'gap' && cmp -s "$STATE/events.jsonl" "$TMP/state-s5/events.jsonl"; then
+  ok "S5: a --since past the recorded window is refused and writes nothing"
+else
+  bad "S5: rc=$rc" "$out"
+fi
+out=$(st collect --state "$TMP/state-s5" --since 2026-12-10 --until 2026-12-11 --repo-dir "$REPO" --fixture "$FX" --allow-gap 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'window=2026-12-01\.\.2026-12-11'; then
+  ok "S5: --allow-gap accepts it and widens the window"
+else
+  bad "S5: --allow-gap rc=$rc" "$out"
+fi
+
+LEDGER="$TMP/suite-runs.jsonl"
+{
+  printf '{"v":1,"ts":"2026-12-04T09:00:00Z","suite":"scripts/foo/test-a.sh","head":"%s","rc":1,"sec":3}\n' "$HEAD_SHA"
+  printf '{"v":1,"ts":"2026-12-04T09:10:00Z","suite":"scripts/foo/test-a.sh","head":"%s","rc":0,"sec":3}\n' "$HEAD_SHA"
+  printf '{"v":1,"ts":"2026-12-04T10:00:00Z","suite":"scripts/foo/test-f.sh","head":"%s","rc":3,"sec":1,"branch":"explicit-br"}\n' "$HEAD_SHA"
+  printf '{"v":1,"ts":"2026-10-01T10:00:00Z","suite":"scripts/foo/test-g.sh","head":"%s","rc":1,"sec":1}\n' "$HEAD_SHA"
+  printf 'not json\n'
+} > "$LEDGER"
+out=$(st local-reds --ledger "$LEDGER" --days 14 --now 2026-12-05T00:00:00Z --repo-dir "$REPO" 2>&1); rc=$?
+row_a=$(grep 'test-a.sh' <<< "$out"); row_f=$(grep 'test-f.sh' <<< "$out")
+if [ "$rc" -eq 0 ] \
+  && grepq "$row_a" "feat/x	2026-12-04T09:10:00Z	fixed-locally" \
+  && grepq "$row_f" "explicit-br	-	still-red" \
+  && ! grepq "$out" 'test-g.sh' \
+  && grepq "$out" '^# 2 red local runs in 14 days, 1 followed'; then
+  ok "S8: red runs listed with branch; the later green run marks fixed-locally; the old and the unparsable row are out"
+else
+  bad "S8: rc=$rc" "$out"
+fi
+out=$(st local-reds --ledger "$LEDGER" --days 14 --now 2026-12-05T00:00:00Z --repo-dir "$REPO" 2>&1 | grep -c 'fixed-locally')
+if [ "$out" = 1 ]; then ok "S8: control: only the suite that went green is fixed-locally (test-f is not)"
+else bad "S8: fixed-locally rows=$out, want 1"; fi
+
+TBL="$TMP/table.tsv"
+out=$(st table --state "$STATE" --repo-dir "$REPO" --ledger "$LEDGER" --out "$TBL" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] \
+  && grepq "$(head -1 "$TBL")" '^# recorded window 2026-12-01\.\.2026-12-03 (3 days)' \
+  && [ "$(cell "$TBL" scripts/foo/test-a.sh catch_candidates)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-a.sh always_green)" = no ] \
+  && [ "$(cell "$TBL" scripts/foo/test-a.sh tier)" = pr ] \
+  && [ "$(cell "$TBL" scripts/foo/test-a.sh seconds)" = 12 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-a.sh local_red_runs)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-c.sh rerun)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-c.sh always_green)" = yes ] \
+  && [ "$(cell "$TBL" scripts/foo/test-c.sh tier)" = unlisted ] \
+  && [ "$(cell "$TBL" scripts/foo/test-d.sh catch_candidates)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-e.sh flake)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/b.test.mjs test_only)" = 1 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-f.sh fail_events)" = 0 ] \
+  && [ "$(cell "$TBL" scripts/foo/test-f.sh always_green)" = yes ] \
+  && [ "$(cell "$TBL" scripts/foo/test-f.sh local_red_runs)" = 1 ]; then
+  ok "S6: table has counts per outcome, tier, seconds, always_green and local red runs per suite"
+else
+  bad "S6: rc=$rc" "$out"
+fi
+
+RR="$TMP/regret-repo"
+mkdir -p "$RR/scripts/foo" "$RR/scripts/bar"
+git init -q -b main "$RR"
+printf 'echo a\n' > "$RR/scripts/foo/a.sh"
+printf 'echo h\n' > "$RR/scripts/foo/helper.sh"
+printf 'echo q\n' > "$RR/scripts/bar/q.sh"
+printf '#!/usr/bin/env bash\nbash scripts/foo/a.sh\nsource helper.sh\n' > "$RR/scripts/foo/test-a.sh"
+gitc "$RR" add -A && gitc "$RR" commit -q -m add
+gitc "$RR" rm -q scripts/foo/test-a.sh && gitc "$RR" commit -q -m cut
+CUT=$(git -C "$RR" rev-parse HEAD)
+CUTS="$TMP/cuts.tsv"
+{
+  printf '# batch\tsuite\tcut_commit\tcut_date\tproduct_files\n'
+  printf 'B3\tscripts/foo/test-a.sh\t%s\t2026-12-10T00:00:00Z\n' "$CUT"
+  printf 'B4\tscripts/foo/test-z.sh\tcafe\t2026-12-10T00:00:00Z\tscripts/foo/z.sh\n'
+} > "$CUTS"
+out=$(st regret --cuts "$CUTS" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" 2>&1); rc=$?
+rows=$(grep -c '^B[0-9]	' <<< "$out")
+if [ "$rc" -eq 0 ] && [ "$rows" = 2 ] \
+  && grepq "$out" '^B3	scripts/foo/test-a.sh	200	.*	scripts/foo/a.sh	unread' \
+  && grepq "$out" '^B3	scripts/foo/test-a.sh	205	.*	scripts/foo/helper.sh	unread' \
+  && ! grepq "$out" '	20[1234]	' \
+  && grepq "$out" '^# batch B3: 1 cuts, 1 with a later fix PR, 2 candidate rows' \
+  && grepq "$out" '^# batch B4: 1 cuts, 0 with a later fix PR, 0 candidate rows'; then
+  ok "S7: only fix PRs after the cut that touch a file the cut suite named are listed"
+else
+  bad "S7: rc=$rc rows=$rows" "$out"
+fi
+printf 'ACME-77\n' > "$TMP/bug-keys.txt"
+out=$(st regret --cuts "$CUTS" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" --bug-keys "$TMP/bug-keys.txt" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" '^B4	scripts/foo/test-z.sh	204	' && grepq "$out" '^# batch B4: 1 cuts, 1 with a later fix PR, 1 candidate rows'; then
+  ok "S7: a PR naming a Bug ticket from --bug-keys is listed too"
+else
+  bad "S7: bug-keys rc=$rc" "$out"
+fi
+
+echo "# $passes passed, $fails failed"
+[ "$fails" -eq 0 ]

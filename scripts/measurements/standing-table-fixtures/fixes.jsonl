@@ -1,0 +1,6 @@
+{"pr":200,"title":"fix(foo): [ACME-1] a.sh crashes on empty input","merged_at":"2026-12-12T08:00:00Z","files":["scripts/foo/a.sh"]}
+{"pr":201,"title":"feat(foo): a.sh learns a flag","merged_at":"2026-12-12T09:00:00Z","files":["scripts/foo/a.sh"]}
+{"pr":202,"title":"fix(bar): q.sh quoting","merged_at":"2026-12-12T10:00:00Z","files":["scripts/bar/q.sh"]}
+{"pr":203,"title":"fix(foo): a.sh before the cut","merged_at":"2026-12-05T10:00:00Z","files":["scripts/foo/a.sh"]}
+{"pr":204,"title":"chore: [ACME-77] tidy z.sh","merged_at":"2026-12-13T10:00:00Z","files":["scripts/foo/z.sh"]}
+{"pr":205,"title":"fix(foo): helper.sh path","merged_at":"2026-12-14T10:00:00Z","files":["scripts/foo/helper.sh"]}
