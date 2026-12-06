@@ -381,7 +381,7 @@ if [ "$rc" -ne 0 ] && [ ! -e "$(peer_file neon-x)" ]; then pass "agy-chief outsi
 
 for bad in neon-register NEON-Bind; do
   out=$(chief_chain "\"$BUS\" agy-chief $bad; echo rc=\$?")
-  if grep -q 'rc=[1-9]' <<<"$out" && [ ! -e "$(peer_file "$bad")" ]; then pass "agy-chief refuses the name $bad"; else fail "agy-chief name $bad (out: $out)"; fi
+  if grep -q 'rc=[1-9]' <<<"$out" && grep -qF 'cannot hold register or bind' <<<"$out" && [ ! -e "$(peer_file "$bad")" ]; then pass "agy-chief refuses the name $bad"; else fail "agy-chief name $bad (out: $out)"; fi
 done
 
 out=$(chief_chain "\"$BUS\" agy-chief neon-2; echo rc1=\$?; \"$BUS\" agy-chief neon-2b; echo rc2=\$?")
