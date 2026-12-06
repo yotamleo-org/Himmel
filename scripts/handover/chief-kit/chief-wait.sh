@@ -1007,7 +1007,7 @@ proof_launch_step() {
     if [ -n "$duty_t" ] && grep -q '^DUTY proof-wake ' "$duty_file" 2>/dev/null; then floor=300; fi  # swallow-ok: no duty file means no proof-wake line
     [ $((at - last)) -ge "$floor" ] || return 0
     : > "$proof_launch_stamp" 2>/dev/null || return 0
-    setsid nohup bash "$proof_launch_cmd" --bucket "$(dirname "$console_doc")" --doc "$console_doc" --workers-from "$legs_from" </dev/null >/dev/null 2>&1 9>&- &
+    setsid nohup bash "$proof_launch_cmd" --bucket "$(dirname "$console_doc")" --doc "$console_doc" --workers-from "$legs_from" </dev/null >/dev/null 2>&1 9>&- &  # t13b-ok: one-shot proof-launch detached from chief-wait
     return 0
 }
 # shellcheck disable=SC2016  # awk source, not shell
