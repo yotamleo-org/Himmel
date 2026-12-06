@@ -3232,7 +3232,7 @@ Fires on every T3 Code MCP tool (matcher `mcp__t3-code__.*`); any other tool
 exits at once. Claude and Antigravity (after its adapter) send `mcp__t3-code__`;
 Codex sends `mcp__t3_code__` and `mcp__t3_code_direct__` through its `mcp__.*`
 chain, and the guard judges all three prefixes alike. Each T3 provider instance carries its own environment variables,
-so the operator can make an instance that carries a himmel bypass flag and pick
+so the operator can make an instance that carries a himmel off switch and pick
 it in the T3 UI. The T3 tools also let an agent pick the instance of a new or
 existing thread, and a T3 thread title ending in `-chief` or `-console` is the
 name `scripts/lib/session-name.sh` trusts as a chief. T3 also gives every
@@ -4223,7 +4223,7 @@ seam). A per-call env prefix does not reach the hook process.
 re-sync) + a fresh session.
 
 **Reviewed-round guard, extended here:** this hook is also the
-Agent-dispatch chokepoint for the overnight-loop reviewed-round guard
+Agent-dispatch chokepoint for the AFK-loop reviewed-round guard
 (`countReviewedRounds`/`checkRoundGuard` in `scripts/telegram/round-guard.ts`),
 via a CLI entry point on that same script (`bun round-guard.ts check --cwd
 <dir> [--branch <name>] --task-file <path>`) — never a shell
@@ -4536,7 +4536,7 @@ abort on a worker blocks (exit 2). A missing `jq` on a worker blocks. Outside a
 worker the registration keeps ordinary optional semantics. **Bypass:**
 `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`, shared with `run-hook-with-bash.js`'s
 mid-session-hook-edit escape hatch and honoured only inside a linked worktree of
-the session's recorded repo. The retired lane's own bypass flag is gone.
+the session's recorded repo. The retired lane's own off switch is gone.
 
 These are command-TEXT fences, not a filesystem boundary: an OS-user-level
 attacker, or a runtime that builds the path from characters never spelled out

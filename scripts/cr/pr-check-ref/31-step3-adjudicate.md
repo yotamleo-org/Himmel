@@ -41,7 +41,7 @@ implementation PR after historical RED and correct-control GREEN proof.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
    ```
 
-   **One call when this round also owes `SWEEP` lines.** A finding you just agreed owes its class-sweep record (`SWEEP [<id>@<head>] class=<text> :: sites=...`, `clear-review-marker.sh` gate 4d). Do not make a call per sweep: put the verdict lines and every sweep line of the round in one scratch file under section headers, and run `batch` instead of the single call above. The file is the same lines the single calls take, under a `@prior-blocking` header and a `@sweep` header (a header with nothing under it still writes its empty file, so an empty `@prior-blocking` is the "no candidates" state):
+   **One call when this round also owes `SWEEP` lines.** A finding you just agreed owes its variant-sweep record (`SWEEP [<id>@<head>] class=<text> :: sites=...`, `clear-review-marker.sh` gate 4d). Do not make a call per sweep: put the verdict lines and every sweep line of the round in one scratch file under section headers, and run `batch` instead of the single call above. The file is the same lines the single calls take, under a `@prior-blocking` header and a `@sweep` header (a header with nothing under it still writes its empty file, so an empty `@prior-blocking` is the "no candidates" state):
    ```text
    @prior-blocking
    VERDICT [codex-1] = agreed

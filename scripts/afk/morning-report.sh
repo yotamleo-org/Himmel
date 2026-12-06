@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# overnight/morning-report — consolidated morning report for /afk-shift.
+# afk/morning-report — consolidated morning report for /afk-shift.
 #
 # The run-end path of /afk-shift collects one TSV row per dispatched
 # ticket and feeds it here (stdin or --rows FILE):

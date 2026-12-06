@@ -269,7 +269,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">7</span> Always-on machine <small>unattended runs</small></summary>
-        <p class="intro">Will this machine run work while you are away, such as scheduled jobs or overnight shifts?</p>
+        <p class="intro">Will this machine run work while you are away, such as scheduled jobs or AFK shifts?</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? always-on machine (unattended/scheduled runs) [yes|no] (default: no)</span>
 <span>  1) yes — print the unattended/scheduled-run hardening checklist (nothing is executed either way)</span>
 <span>  2) no (recommended — press Enter) — print a one-line pointer to the checklist instead</span>
@@ -584,7 +584,7 @@
       } },
     // source: bin.js ALWAYS_ON_HELP
     { id: 'always', short: 'Always-on machine', sub: 'unattended runs', kind: 'ask',
-      intro: 'Will this machine run work while you are away, such as scheduled jobs or overnight shifts?',
+      intro: 'Will this machine run work while you are away, such as scheduled jobs or AFK shifts?',
       term: function () { return menu('always-on machine (unattended/scheduled runs)', ['yes', 'no'], presets[p.profile].alwaysOn, help.alwaysOn).concat(answer(presets[p.profile].alwaysOn)); },
       means: function () { return { see: ['Two options.'], does: ['yes prints a hardening checklist for unattended machines; no prints a one-line pointer to it. Neither runs anything.'] }; } },
     // source: bin.js askGraphChoices(); graph-choices.js first-question and NO_CHOICE_SENTENCE; asked only when graphify is installed

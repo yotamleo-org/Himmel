@@ -1,6 +1,6 @@
 # Orchestration patterns
 
-Coordination doctrine for himmel fan-outs, verify loops, and overnight shifts,
+Coordination doctrine for himmel fan-outs, verify loops, and AFK shifts,
 so every future dispatch stops re-deriving it. **The binding physical
 constraint: the operator's attention is the serial resource ("you are the
 GIL")** (`60-Maps/agent-orchestration-MOC.md`, addyosmani). Orchestration design

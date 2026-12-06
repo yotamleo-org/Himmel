@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# billed-exempt: API-lane bridge; the chief or a worker invokes it for one class sweep and the API-credit ledger meters it
-# Haiku bulk-child process bridge on the API lane, for ONE task class: read-only class-sweep site
+# billed-exempt: API-lane bridge; the chief or a worker invokes it for one variant sweep and the API-credit ledger meters it
+# Haiku bulk-child process bridge on the API lane, for ONE task class: read-only variant-sweep site
 # enumeration. The caller gives a defect-class description and absolute file paths; one Haiku call returns the
 # sites (file:line) where the class occurs, as a bounded JSON artifact. It is a trusted-dispatch caller of
 # claude-api.sh and adds no launch path of its own.
