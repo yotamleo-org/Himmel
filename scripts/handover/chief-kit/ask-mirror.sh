@@ -108,7 +108,7 @@ def wrap(c):
         return ""
     if re.match(r"^https?://\S+$", c):
         return c
-    f ="`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
+    f = "`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
     return f + "\n" + c + "\n" + f
 while i < n:
     m = mark.match(lines[i])
