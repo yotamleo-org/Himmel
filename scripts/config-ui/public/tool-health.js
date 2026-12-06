@@ -172,7 +172,8 @@ function coverageNote(data) {
   const ev = c.evidence || {};
   const capped = isNum(ev.denied_calls_omitted) && ev.denied_calls_omitted > 0 ? ` · reason evidence capped for ${ev.denied_calls_omitted} refusals` : "";
   const legacy = isNum(ev.rows_without_denied_calls) && ev.rows_without_denied_calls > 0 ? ` · ${ev.rows_without_denied_calls} rows with only a five-id sample` : "";
-  return `<p class="sub" data-note="coverage">Measured: ${esc(c.population)}; native Codex and T3 not integrated (no counts)${c.newest_session_ts ? ` · newest session ${esc(utc(c.newest_session_ts))}` : ""}${capped}${legacy}</p>`;
+  const t3 = c.t3 && c.t3.state === "ok" ? `native Codex not integrated (no counts); T3 Code: ${c.t3.threads} threads, ${c.t3.calls} calls${c.t3.deduped_sessions ? `, ${c.t3.deduped_sessions} already in the journal` : ""}` : "native Codex and T3 not integrated (no counts)";
+  return `<p class="sub" data-note="coverage">Measured: ${esc(c.population)}; ${esc(t3)}${c.newest_session_ts ? ` · newest session ${esc(utc(c.newest_session_ts))}` : ""}${capped}${legacy}</p>`;
 }
 function dailyRows(data) {
   const by = new Map();
