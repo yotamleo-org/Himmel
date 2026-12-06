@@ -57,13 +57,14 @@ cat > "$STUB/t3-list" <<'EOF'
 printf '%s\n' "$*" >> "$STUB/t3-list-calls"
 cat "$STUB/t3-list.out" 2>/dev/null || echo '{"threads":[],"owned":[]}'
 [ ! -f "$STUB/t3-list.rc" ] || exit "$(cat "$STUB/t3-list.rc")"
+[ ! -f "$STUB/t3-list.sleep" ] || sleep 5
 EOF
 chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta" "$STUB/t3-list"
 export PATH="$STUB/bin:$PATH"
 
 world() {
     rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/go/.locks/go" "$WORK/w/state" "$WORK/w/mirror"
-    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out" "$STUB/t3-list.rc" "$STUB/t3-list.out" "$STUB/t3-list-calls"
+    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out" "$STUB/t3-list.rc" "$STUB/t3-list.sleep" "$STUB/t3-list.out" "$STUB/t3-list-calls"
     B="$WORK/w/bucket"
     CHIEF="$B/2026-11-25XX-chief.md"
     printf '# chief\n' > "$CHIEF"
@@ -1082,6 +1083,11 @@ printf '{"threads":[{"threadId":"tc","state":"waiting","worktreePath":"%s"},{"th
 OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
 check "D1: the excluded worktrees exit 0" 0 "$RC"
 hasnt "D1: a detached, default-branch or missing worktree cannot be stamped and prints no unstamped line" "DUTY unstamped" "$OUT"
+: > "$STUB/t3-list.sleep"
+OUT=$(CHIEF_DUTY_SWEEP_T3_TIMEOUT=1 HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+rm -f "$STUB/t3-list.sleep"
+check "D1: a thread list that times out exits 0" 0 "$RC"
+has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 

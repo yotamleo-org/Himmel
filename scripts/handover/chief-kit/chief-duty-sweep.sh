@@ -630,7 +630,9 @@ if [ -n "$dispo" ]; then
     fi
 fi
 
-unst_json=$(timeout -k 2 15 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || unst_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+unst_rc=0
+unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+case "$unst_rc" in 124|137) add "DUTY unstamped ? :: the thread list timed out, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" ;; esac
 unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
 while IFS=$'\t' read -r unst_id unst_wt; do
     [ -n "$unst_id" ] || continue
