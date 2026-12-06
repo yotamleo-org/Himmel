@@ -498,7 +498,7 @@ function once<T>(slot: string, key: string, load: () => Promise<T>): Promise<T> 
   const fk = `${slot}|${key}`;
   let p = flights.get(fk) as Promise<T> | undefined;
   if (!p) {
-    p = load().then((val) => { slots.set(slot, { key, val }); return val; }).finally(() => flights.delete(fk));
+    p = load().then((val) => { if (val !== null) slots.set(slot, { key, val }); return val; }).finally(() => flights.delete(fk));
     flights.set(fk, p);
   }
   return p;

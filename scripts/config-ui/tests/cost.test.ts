@@ -755,7 +755,7 @@ test("cost async: the route ledger is read off the event loop, once per change",
   expect(ledgerReads() - before).toBe(2);
 });
 
-test("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
+test.skipIf(process.getuid?.() === 0)("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
   const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
   const file = join(store, "route-ledger.jsonl");
   writeFileSync(file, JSON.stringify(lrow({ route_id: "a" })) + "\n");
@@ -763,7 +763,7 @@ test("cost async: a ledger that could not be read is read again once it can, nev
   const blocked = await readRouteLedgerAsync(env);
   chmodSync(file, 0o644);
   expect(await readRouteLedgerAsync(env)).toHaveLength(1);
-  if (process.getuid?.() !== 0) expect(blocked).toEqual([]);
+  expect(blocked).toEqual([]);
 });
 
 test("cost async: a missing ledger is no rows", async () => {
