@@ -138,7 +138,7 @@ echo "== changed pages =="
 row; app docs/guide.md '\n## Results (2026-12-01)\n\nA line.\n'; run 1 changed-page-dated-result-refused
 row; app docs/guide.md '\n## Findings\n'; gate
 verdict 1 changed-page-findings-refused
-if printf '%s\n' "$OUT" | grep -Eq 'docs/guide\.md:[0-9]+: result-heading:'; then pass gate-output-line; else fail gate-output-line; fi
+if grep -Eq 'docs/guide\.md:[0-9]+: result-heading:' <<< "$OUT"; then pass gate-output-line; else fail gate-output-line; fi
 row; app docs/guide.md '\n## Decision record: use Z\n'; run 1 changed-page-decision-heading-refused
 row; app docs/legacy.md '\nPlain line.\n'; run 0 preexisting-line-not-refused
 row; put .gitattributes 'docs/legacy.md -diff\n'; app docs/legacy.md '\nPlain line.\n'; run 0 gitattributes-diff-plain-line-accepted
@@ -224,9 +224,9 @@ row; put docs/f5.md "<div>\n$BT\n</div>\n\n## Rejected options\n"; run 1 html-bl
 
 echo "== modes and exit codes =="
 row; gate --all
-if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q 'docs/legacy\.md:.*decision-record' \
-  && printf '%s\n' "$OUT" | grep -q 'docs/legacy\.md:.*dated-heading' \
-  && printf '%s\n' "$OUT" | grep -q 'docs/link\.md:0: symlink'; then pass all-mode-lists-preexisting; else fail all-mode-lists-preexisting; fi
+if [ "$RC" -eq 1 ] && grep -q 'docs/legacy\.md:.*decision-record' <<< "$OUT" \
+  && grep -q 'docs/legacy\.md:.*dated-heading' <<< "$OUT" \
+  && grep -q 'docs/link\.md:0: symlink' <<< "$OUT"; then pass all-mode-lists-preexisting; else fail all-mode-lists-preexisting; fi
 
 N=$(mkt) || exit 2
 touch "$N/.ddr-test"
