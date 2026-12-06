@@ -155,7 +155,7 @@ mut=$'  lint:\n    defaults:\n      run:\n        working-directory: .\n    step
 if k1_shell_ok "$mut"; then bad "K1 a step-level shell: bash passes for defaults.run.shell"
 else ok "K1 a step-level shell: bash is not defaults.run.shell"; fi
 if [ "$(sort -u <<< "$refs" | grep -c .)" -eq 1 ]; then ok "K2 every job names the same default ref"; else bad "K2 the jobs name different default refs: $(sort -u <<< "$refs" | tr '\n' ' ')"; fi
-if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
+if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
 
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'
 old="\${{ ($FORK) && '' || (vars.CI_IMAGE || '$D') }}"
