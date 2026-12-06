@@ -190,7 +190,12 @@ helpers that look unused afterwards (listed only, never deleted).
 - A shell row is cut only when it is one complete line with a label that appears once, holds no
   command or substitution, and calls a helper the suite defines that only compares and reports.
 - JS/TS tests are matched through `@babel/parser` (the pinned install in `scripts/lint/landmines`,
-  or `CUT_TOOL_PARSER_DIR`) and Python tests through `ast`, by exact title and occurrence.
+  or `CUT_TOOL_PARSER_DIR`) and Python tests through `ast`, by exact title and occurrence. A call
+  through a binding the file defines itself, a title under a suite whose own title is not a plain
+  string, a cut that would join the statements around it, and a same-name Python test cut
+  without all its twins are refused.
+- A plan report is never written over a checkout file, a file edited after the plan read it is
+  never overwritten, and an apply that cannot write every target writes none.
 - `--verify-suite` runs each trimmed suite on a scratch copy before and after: green both times,
   pass count down by exactly the rows cut, or nothing is written.
 

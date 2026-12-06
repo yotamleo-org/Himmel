@@ -36,15 +36,52 @@ async function loadParser() {
   return null;
 }
 
+const UNKNOWN_SUITE = '\u0000?';
+const TEST_MODULES = new Set(['node:test', 'vitest', 'bun:test', '@jest/globals', 'mocha']);
 const TEST_NAMES = new Set(['test', 'it']);
 const SUITE_NAMES = new Set(['describe', 'suite', 'context']);
 const MODIFIERS = new Set(['only', 'skip', 'todo', 'concurrent', 'sequential', 'serial', 'fails', 'failing']);
+
+const localBound = new Set();
+function patNames(p, add) {
+  if (!p) return;
+  if (p.type === 'Identifier') add(p.name);
+  else if (p.type === 'ObjectPattern') for (const q of p.properties) patNames(q.type === 'RestElement' ? q.argument : q.value, add);
+  else if (p.type === 'ArrayPattern') for (const q of p.elements) patNames(q, add);
+  else if (p.type === 'AssignmentPattern') patNames(p.left, add);
+  else if (p.type === 'RestElement') patNames(p.argument, add);
+}
+function fromTestModule(init) {
+  let n = init;
+  if (n && n.type === 'MemberExpression') n = n.object;
+  return Boolean(n && n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'require'
+    && n.arguments[0] && n.arguments[0].type === 'StringLiteral' && TEST_MODULES.has(n.arguments[0].value));
+}
+function collectBindings(node, seen = new Set()) {
+  if (!node || typeof node.type !== 'string' || seen.has(node)) return;
+  seen.add(node);
+  const add = (name) => localBound.add(name);
+  switch (node.type) {
+    case 'FunctionDeclaration': case 'ClassDeclaration': if (node.id) add(node.id.name); break;
+    case 'VariableDeclarator': if (!fromTestModule(node.init)) patNames(node.id, add); break;
+    case 'CatchClause': patNames(node.param, add); break;
+    case 'ImportDeclaration': if (!TEST_MODULES.has(node.source.value)) for (const s of node.specifiers) add(s.local.name); break;
+    default: break;
+  }
+  if (/Function|Method/.test(node.type)) for (const p of node.params ?? []) patNames(p, add);
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments') continue;
+    const v = node[key];
+    for (const child of Array.isArray(v) ? v : [v]) if (child && typeof child.type === 'string') collectBindings(child, seen);
+  }
+}
 
 function calleeKind(callee) {
   let node = callee;
   if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier'
       && MODIFIERS.has(node.property.name)) node = node.object;
   if (node.type !== 'Identifier') return null;
+  if (localBound.has(node.name)) return null;
   if (TEST_NAMES.has(node.name)) return 'test';
   if (SUITE_NAMES.has(node.name)) return 'suite';
   return null;
@@ -98,14 +135,18 @@ function walk(node, chain, clean, stmt) {
         start: direct ? stmt.start : node.start,
         end: direct ? stmt.end : node.end,
         removable: direct && clean && title !== null,
-        why: !direct ? 'not a statement of its own' : !clean ? 'registered inside a loop, branch or helper' : title === null ? 'title is not a plain string' : '',
+        why: !direct ? 'not a statement of its own' : !clean ? 'registered inside a loop, branch, helper or a suite whose title is not a plain string' : title === null ? 'title is not a plain string' : '',
       });
       return;
     }
-    if (kind === 'suite' && title !== null) {
+    if (kind === 'suite') {
+      const inner = [...chain, title === null ? UNKNOWN_SUITE : title];
       for (const arg of node.arguments) {
-        if ((arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression') && arg.body.type === 'BlockStatement') {
-          for (const st of arg.body.body) walk(st, [...chain, title], clean, null);
+        if (arg.type !== 'ArrowFunctionExpression' && arg.type !== 'FunctionExpression') continue;
+        if (arg.body.type === 'BlockStatement') {
+          for (const st of arg.body.body) walk(st, inner, clean && title !== null, null);
+        } else {
+          walk(arg.body, inner, false, null);
         }
       }
       return;
@@ -119,5 +160,6 @@ function walk(node, chain, clean, stmt) {
     }
   }
 }
+collectBindings(ast.program);
 for (const st of ast.program.body) walk(st, [], true, null);
 out({ tests });

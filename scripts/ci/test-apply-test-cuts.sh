@@ -133,6 +133,62 @@ arith() { if [ "$2" = "$3" ]; then echo "PASS: $1 $(( leak = 5 ))"; else echo "F
 setx "assigns by default" 1 1
 arith "assigns in arithmetic" 1 1
 EOS
+  cat > "$fx/scripts/foo/test-arr.sh" <<'EOS'
+#!/usr/bin/env bash
+values=()
+arrset() { : "${values[0]:=ready}"; if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; fi; }
+cmpx() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; fi; }
+i=0
+arrset "array assign helper" 1 1
+cmpx "subscript side effect" 1 "${values[i++]}"
+cmpx "first label" "second label" 1
+EOS
+  cat > "$fx/scripts/foo/test-loopcall.sh" <<'EOS'
+#!/usr/bin/env bash
+cmpx() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; fi; }
+run_row() {
+  cmpx "looped row" 1 1
+}
+for n in 1 2; do run_row; done
+EOS
+  cat > "$fx/scripts/foo/test-tap.sh" <<'EOS'
+#!/usr/bin/env bash
+tapok() { echo "ok - $1"; }
+tapskip() { echo "ok - $1 # SKIP unavailable"; }
+tapok "active"
+tapskip "deferred"
+EOS
+  cat > "$fx/scripts/foo/test-link.sh" <<'EOS'
+#!/usr/bin/env bash
+d="$(cd "$(dirname "$0")" && pwd)"
+if [ -e "$d/data/.marker" ]; then echo "FAIL: dirty, an earlier run left a marker"; exit 1; fi
+: > "$d/data/.marker"
+check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; fi; }
+check "link row" 1 1
+check "other row" 1 1
+EOS
+  ln -s "$fx/scripts/foo/fixtures" "$fx/scripts/foo/data"
+  cat > "$fx/scripts/foo/bind.test.mjs" <<'EOS'
+function test(name) { globalThis.ready = name; }
+test('initialize state');
+EOS
+  cat > "$fx/scripts/foo/unk.test.mjs" <<'EOS'
+import { describe, test } from 'node:test';
+const group = 'math';
+describe(group, () => { test('adds', () => {}); });
+describe('math', () => { test('adds', () => {}); });
+EOS
+  cat > "$fx/scripts/foo/expr.test.mjs" <<'EOS'
+import { describe, test } from 'node:test';
+describe('group', () => test('same', () => {}));
+describe('group', () => { test('same', () => {}); });
+EOS
+  cat > "$fx/scripts/foo/asi.test.mjs" <<'EOS'
+import { test } from 'node:test';
+console.log('setup')
+test('mid', () => {});
+[1].forEach(() => {});
+EOS
   cat > "$fx/scripts/foo/test_py.py" <<'EOS'
 import sys
 import unittest
@@ -276,7 +332,7 @@ expect_refusal "a row whose helper runs its arguments is refused" "$fx" 'scripts
 expect_refusal "a row of a helper the suite does not define is refused" "$fx" 'scripts/foo/test-rows.sh\tunknown helper row\n' 'not defined exactly once'
 expect_refusal "a row that continues on the next line is refused" "$fx" 'scripts/foo/test-rows.sh\ta continued row\n' 'continues on the next'
 expect_refusal "a label that is not in the file is refused" "$fx" 'scripts/foo/test-rows.sh\tno such row\n' 'appears on 0 lines'
-expect_refusal "a helper that assigns through a default expansion is refused" "$fx" 'scripts/foo/test-assign.sh\tassigns by default\n' 'assigns a variable through'
+expect_refusal "a helper that assigns through a default expansion is refused" "$fx" 'scripts/foo/test-assign.sh\tassigns by default\n' 'assigns a variable or an array element'
 expect_refusal "a helper that assigns inside arithmetic expansion is refused" "$fx" 'scripts/foo/test-assign.sh\tassigns in arithmetic\n' 'inside $(( ))'
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-rows.sh\tadds three and three\n')" --apply
 if [ "$RC" -eq 0 ] && ! grep -q 'adds one and one' "$fx/scripts/foo/test-rows.sh" && ! grep -q 'adds three' "$fx/scripts/foo/test-rows.sh" && grep -q 'adds two and two' "$fx/scripts/foo/test-rows.sh"; then pass "two compare-only rows are cut and the row between them stays"; else fail "compare-only cut rc=$RC: $OUT"; fi
@@ -301,6 +357,84 @@ else
 fi
 chmod 644 "$fx/scripts/foo/test-rows.sh"
 
+echo "== CT9 findings of the CodeRabbit review"
+newfx ct9; fx="$FX"
+expect_refusal "a helper that assigns an array element through a default expansion is refused" "$fx" 'scripts/foo/test-arr.sh\tarray assign helper\n' 'assigns a variable or an array element'
+expect_refusal "a row argument whose array subscript has a side effect is refused" "$fx" 'scripts/foo/test-arr.sh\tsubscript side effect\n' 'array subscript with a side effect'
+expect_refusal "two cuts that resolve to the same row are refused" "$fx" 'scripts/foo/test-arr.sh\tfirst label\nscripts/foo/test-arr.sh\tsecond label\n' 'already selected'
+expect_refusal "a row whose function is called from a loop on one line is refused" "$fx" 'scripts/foo/test-loopcall.sh\tlooped row\n' 'called more than once'
+if [ "$JS_OK" = 1 ]; then
+  expect_refusal "a local helper that happens to be called test is not a test" "$fx" 'scripts/foo/bind.test.mjs\tinitialize state\n' 'no test of that exact title'
+  expect_refusal "a suite whose title is not a plain string may hold the cut title" "$fx" 'scripts/foo/unk.test.mjs\tmath > adds\n' 'not a plain string'
+  expect_refusal "a test in an expression-bodied suite callback counts toward ambiguity" "$fx" 'scripts/foo/expr.test.mjs\tgroup > same\n' 'ambiguous'
+  expect_refusal "an expression-bodied test cannot be removed" "$fx" 'scripts/foo/expr.test.mjs\tgroup > same\t1\n' 'cannot be removed safely'
+  expect_refusal "a JS cut that would join the statements around it is refused" "$fx" 'scripts/foo/asi.test.mjs\tmid\n' 'join the statement before it'
+  newfx ct9e; fx="$FX"
+  tool "$fx" "$(cuts 'scripts/foo/expr.test.mjs\tgroup > same\t2\n')" --apply
+  if [ "$RC" -eq 0 ] && [ "$(grep -c "test('same'" "$fx/scripts/foo/expr.test.mjs")" = 1 ] && grep -q "=> test('same'" "$fx/scripts/foo/expr.test.mjs"; then pass "the block-bodied test is occurrence 2 and is cut, the expression-bodied one stays"; else fail "occurrence 2 cut rc=$RC: $OUT"; fi
+else
+  skip "JS cases of the review group: no @babel/parser install"
+fi
+
+newfx ct9t; fx="$FX"
+printf 'scripts/foo/test-user.sh\tlocal\tcovered by scripts/foo/test-lone.sh\n' >> "$fx/scripts/ci/suite-tiers.tsv"
+git_fx "$fx" commit -q -am tier-mention
+expect_refusal "a table row that only mentions the cut suite in its reason is kept and the mention reported" "$fx" 'scripts/foo/test-lone.sh\tWHOLE-FILE\n' 'suite-tiers.tsv:'
+
+newfx ct9r; fx="$FX"
+mkdir -p "$fx/scripts/run"
+printf 'cd scripts/foo && bash test-same.sh\n' > "$fx/scripts/run/runner.sh"
+git_fx "$fx" add -A
+git_fx "$fx" commit -q -m runner
+expect_refusal "a bare reference from a distant runner to a twin-named suite is reported" "$fx" 'scripts/foo/test-same.sh\tWHOLE-FILE\n' 'scripts/run/runner.sh:1'
+
+newfx ct9p; fx="$FX"
+tool "$fx" "$(cuts 'scripts/foo/test-tap.sh\tdeferred\n')" --verify-suite
+if [ "$RC" -eq 1 ] && grep -qF 'fell by 0' <<<"$OUT"; then pass "a skipped TAP line is not a pass, so cutting it is caught by the count"; else fail "tap skip rc=$RC: $OUT"; fi
+
+newfx ct9l; fx="$FX"
+tool "$fx" "$(cuts 'scripts/foo/test-link.sh\tlink row\n')" --verify-suite
+if [ "$RC" -eq 0 ] && grep -qF 'verified green' <<<"$OUT" && [ ! -e "$fx/scripts/foo/fixtures/.marker" ] && clean "$fx"; then pass "a tracked link into the checkout is remapped into the scratch copy, so no run leaves state in the checkout"; else fail "link remap rc=$RC: $OUT"; fi
+
+newfx ct9g; fx="$FX"
+head_before="$(git_fx "$fx" rev-parse HEAD)"
+list="$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')"
+OUT="$(GIT_DIR="$fx/.git" GIT_WORK_TREE="$fx" python3 -I "$TOOL" --root "$fx" --cut-list "$list" --verify-suite --pass-regex '(\d+) passed' 2>&1)"
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$head_before" = "$(git_fx "$fx" rev-parse HEAD)" ] && clean "$fx"; then pass "caller GIT_DIR and GIT_WORK_TREE never reach the checkout through scratch verification"; else fail "git env rc=$RC: $OUT"; fi
+
+newfx ct9w; fx="$FX"
+chmod 444 "$fx/scripts/foo/test-state2.sh"
+if [ -w "$fx/scripts/foo/test-state2.sh" ]; then
+  skip "partial apply: this user writes read-only files"
+else
+  tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-state2.sh\tsecond state row one\n')" --apply
+  if [ "$RC" -eq 1 ] && grep -qF 'not writable' <<<"$OUT" && clean "$fx"; then pass "a target that cannot be written stops the apply before any file changes"; else fail "partial apply rc=$RC: $OUT"; fi
+fi
+chmod 644 "$fx/scripts/foo/test-state2.sh"
+
+newfx ct9j; fx="$FX"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --plan-json "$fx/scripts/foo/test-rows.sh"
+if [ "$RC" -eq 1 ] && grep -qF 'never written over it' <<<"$OUT" && clean "$fx"; then pass "a plan report is never written over a checkout file"; else fail "plan-json alias rc=$RC: $OUT"; fi
+
+newfx ct9c; fx="$FX"
+OUT="$(python3 -I - "$TOOL" "$fx" <<'PYEOF' 2>&1
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("cuts", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+tree, report, _ = m.build_plan(sys.argv[2], m.parse_cut_list("scripts/foo/test-rows.sh\tadds one and one\n"), [], [])
+with open(sys.argv[2] + "/scripts/foo/test-rows.sh", "a") as f:
+    f.write("# edited meanwhile\n")
+try:
+    m.apply_plan(tree)
+    print("APPLIED")
+except m.Refusal as e:
+    print("REFUSED", e)
+PYEOF
+)"
+if grep -qF 'changed on disk after the plan read it' <<<"$OUT" && grep -q 'edited meanwhile' "$fx/scripts/foo/test-rows.sh" && grep -q 'adds one and one' "$fx/scripts/foo/test-rows.sh"; then pass "a file edited between the plan and the apply is never overwritten"; else fail "concurrent edit: $OUT"; fi
+
 echo "== CT5 --verify-suite"
 newfx ct5; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --verify-suite --pass-regex '(\d+) passed'
@@ -318,7 +452,9 @@ expect_refusal "a Python occurrence past the last twin is refused" "$fx" 'script
 tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestMath.test_sub\n')" --apply --verify-suite
 if [ "$RC" -eq 0 ] && ! grep -q 'test_sub' "$fx/scripts/foo/test_py.py" && grep -q 'def test_add' "$fx/scripts/foo/test_py.py"; then pass "a Python test is cut by name, verified green with the count down by one"; else fail "python cut rc=$RC: $OUT"; fi
 tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestMath.test_dup\t2\n')" --apply
-if [ "$RC" -eq 0 ] && [ "$(grep -c 'def test_dup' "$fx/scripts/foo/test_py.py")" = 1 ] && grep -q 'assertEqual(1, 1)' "$fx/scripts/foo/test_py.py" && ! grep -q 'assertEqual(2, 2)' "$fx/scripts/foo/test_py.py"; then pass "the second of two twins is cut by occurrence and the first stays"; else fail "python occurrence cut rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && grep -qF 'share the name' <<<"$OUT" && [ "$(grep -c 'def test_dup' "$fx/scripts/foo/test_py.py")" = 2 ]; then pass "cutting only the last of two same-name Python tests is refused, since it would expose the shadowed one"; else fail "python shadow cut rc=$RC: $OUT"; fi
+tool "$fx" "$(cuts 'scripts/foo/test_py.py\tTestMath.test_dup\t1\nscripts/foo/test_py.py\tTestMath.test_dup\t2\n')" --apply
+if [ "$RC" -eq 0 ] && ! grep -q 'def test_dup' "$fx/scripts/foo/test_py.py"; then pass "cutting every same-name Python definition together is accepted"; else fail "python twin cut rc=$RC: $OUT"; fi
 python3 -I -m py_compile "$fx/scripts/foo/test_py.py" && pass "the trimmed Python suite compiles" || fail "trimmed Python suite does not compile"
 if [ "$JS_OK" = 1 ]; then
   newfx ct6js; fx="$FX"
@@ -355,10 +491,11 @@ rm "$fz/scripts/ci/suite-durations.tsv"
 ln -s "$TMP/outside/durations.tsv" "$fz/scripts/ci/suite-durations.tsv"
 git_fx "$fz" add -A
 git_fx "$fz" commit -q -m symlinked-list
-before_sha="$(sha256sum "$TMP/outside/durations.tsv")" || fail "sha256sum is unavailable"
+digest() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+before_sha="$(digest "$TMP/outside/durations.tsv")" || fail "hashing the external file failed"
 after_sha=""
 tool "$fz" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply
-if [ "$RC" -eq 1 ] && grep -qF 'resolves outside the checkout' <<<"$OUT" && after_sha="$(sha256sum "$TMP/outside/durations.tsv")" && [ -n "$before_sha" ] && [ "$after_sha" = "$before_sha" ] && [ -e "$fz/scripts/foo/test-lone.sh" ]; then pass "a suite list that is a symlink out of the checkout is refused and left alone"; else fail "symlinked list rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && grep -qF 'resolves outside the checkout' <<<"$OUT" && after_sha="$(digest "$TMP/outside/durations.tsv")" && [ -n "$before_sha" ] && [ "$after_sha" = "$before_sha" ] && [ -e "$fz/scripts/foo/test-lone.sh" ]; then pass "a suite list that is a symlink out of the checkout is refused and left alone"; else fail "symlinked list rc=$RC: $OUT"; fi
 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ../elsewhere.txt
 if [ "$RC" -eq 1 ] && grep -qF 'not a clean repo-relative path' <<<"$OUT" && clean "$fx"; then pass "a list path that leaves the checkout is refused"; else fail "outside list rc=$RC: $OUT"; fi
 expect_refusal "a .test.mjs sibling of a trust-path file is refused" "$fx" 'scripts/sib/guard.test.mjs\tWHOLE-FILE\n' 'sibling of the trust-path file'

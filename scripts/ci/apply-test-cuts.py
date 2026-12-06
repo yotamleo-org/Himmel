@@ -114,6 +114,7 @@ class Tree:
     def __init__(self, root):
         self.root = root
         self.overlay = {}
+        self.base = {}
         self._tracked = None
 
     def abs(self, rel):
@@ -148,9 +149,12 @@ class Tree:
             return self.overlay[rel]
         try:
             with open(self.abs(rel), "rb") as f:
-                return f.read().decode("utf-8", "surrogateescape")
+                text = f.read().decode("utf-8", "surrogateescape")
         except OSError:
+            self.base.setdefault(rel, None)
             return None
+        self.base.setdefault(rel, text)
+        return text
 
     def survivors(self):
         return [p for p in self.tracked() if self.overlay.get(p, "") is not None]
@@ -283,6 +287,8 @@ COUNTER_NAME = re.compile(
     r"(?i)^(?:(?:tests?|num|n|total)_?)?(?:pass(?:ed|es)?|fail(?:ed|s|ures?)?|ok|errs?|errors?|bad|good|ran|total|count|tests?|n)(?:_?(?:count|cnt|total|n))?$"
 )
 BAD = re.compile(r"\$\((?!\()|`|<\(|>\(|\"\$@\"|\$@|\$\{@|\$\*|\beval\b|\b(?:ba)?sh\s+-c\b|\bsource\b|^\s*\.\s|<<(?!<)|\bprintf\s+-v\b")
+SUBSCRIPT_EFFECT = re.compile(r"\$\{!?[A-Za-z_]\w*\[[^\]]*(?:\+\+|--|[-+*/%]?=(?!=))[^\]]*\]")
+ARRAY_ASSIGN = re.compile(r"\$\{[A-Za-z_]\w*(?:\[[^\]]*\])?:?=")
 ASSIGN_TARGET = re.compile(r"([A-Za-z_]\w*)\s*(?:\+\+|--|[-+*/%]?=(?!=))")
 PREPOST_TARGET = re.compile(r"(?:\+\+|--)\s*([A-Za-z_]\w*)")
 REPORTS = re.compile(r"\b(?:pass|fail|ok|not_ok)\b|(?i:PASS|FAIL|not ok)")
@@ -340,8 +346,8 @@ def shell_inside_flags(lines):
 
 def scan_row_line(line):
     """Tokenize one shell line. Raises Refusal on anything that is not a bare call with plain arguments."""
-    if re.search(r"\$\(\(|\$\{[A-Za-z_]\w*(?:\[[^\]]*\])?:?[=?]|\$\{[^}]*@P", line):
-        raise Refusal("the line holds an arithmetic or an assigning parameter expansion")
+    if re.search(r"\$\(\(|\$\{[A-Za-z_]\w*(?:\[[^\]]*\])?:?[=?]|\$\{[^}]*@P", line) or SUBSCRIPT_EFFECT.search(line):
+        raise Refusal("the line holds an arithmetic or an assigning parameter expansion, or an array subscript with a side effect")
     toks = []
     cur = None
     i, n = 0, len(line)
@@ -455,8 +461,10 @@ def helper_ok(name, lines, defs, memo, stack=()):
 def body_ok(name, body, lines, defs, memo, stack):
     if BAD.search(body):
         return (False, f"{name} runs a substitution, eval, source, $@ or a heredoc")
-    if re.search(r"\$\{[A-Za-z_]\w*:?=", body):
-        return (False, f"{name} assigns a variable through a ${{X:=...}} expansion")
+    if ARRAY_ASSIGN.search(body):
+        return (False, f"{name} assigns a variable or an array element through a ${{X:=...}} expansion")
+    if SUBSCRIPT_EFFECT.search(body):
+        return (False, f"{name} changes a variable inside an array subscript")
     for arith in re.findall(r"\$\(\((.*?)\)\)", body, re.S):
         for tgt in ASSIGN_TARGET.findall(arith) + PREPOST_TARGET.findall(arith):
             if not COUNTER_NAME.match(tgt):
@@ -549,6 +557,8 @@ def shell_cut(suite, text, targets, report):
             raise Refusal(f"{suite} :: {label}: the label appears on {len(hits)} lines, not exactly one")
         i = hits[0]
         line = lines[i]
+        if i in drop:
+            raise Refusal(f"{suite} :: {label}: the line is already selected by the cut {drop[i][0]!r}")
         if flags[i]:
             raise Refusal(f"{suite} :: {label}: the line sits inside a heredoc, an open quote or a continuation")
         if line.rstrip().endswith("\\"):
@@ -606,19 +616,31 @@ def inside_loop(lines, idx):
     return depth > 0
 
 
-def in_repeated_function(lines, defs, idx):
+def function_ranges(lines, defs):
+    """[(name, first line, last line)] for every function whose closing brace can be found."""
+    out = []
     for name, entries in defs.items():
         for (i, indent, _rest) in entries:
-            if i >= idx:
-                continue
-            end = None
             for j in range(i + 1, len(lines)):
                 if lines[j].strip() == "}" and len(lines[j]) - len(lines[j].lstrip()) == indent:
-                    end = j
+                    out.append((name, i, j))
                     break
-            if end is not None and idx < end:
-                calls = sum(1 for k, ln in enumerate(lines) if k != i and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ln))
-                return calls != 1
+    return out
+
+
+def in_repeated_function(lines, defs, idx):
+    """True when the row's function can run more than once: not called from exactly one unconditional top-level line."""
+    ranges = function_ranges(lines, defs)
+    for name, i, end in ranges:
+        if i < idx < end:
+            sites = [k for k, ln in enumerate(lines) if k != i and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ln)]
+            if len(sites) != 1:
+                return True
+            k = sites[0]
+            code = re.sub(r"\"(?:[^\"\\]|\\.)*\"|'[^']*'", '""', lines[k])
+            if inside_loop(lines, k) or LOOP_OPEN.search(code) or any(a < k < b for _n, a, b in ranges):
+                return True
+            return False
     return False
 
 
@@ -648,6 +670,7 @@ def py_cut(suite, text, targets):
     visit(tree.body, [], tree)
     lines = text.split("\n")
     drop = []
+    groups = {}
     for t in targets:
         title = t["target"]
         hits = [h for h in found if h[0] == title]
@@ -666,6 +689,10 @@ def py_cut(suite, text, targets):
                 raise Refusal(f"{suite} :: {title}: a parametrized test counts as many passes, not one")
         start = min([node.lineno] + [d.lineno for d in node.decorator_list])
         drop.append((start, node.end_lineno, node, parent, title))
+        groups.setdefault(title, [len(hits), set()])[1].add(id(node))
+    for title, (total, picked) in groups.items():
+        if len(picked) != total:
+            raise Refusal(f"{suite} :: {title}: {total} definitions share the name and Python runs only the last, so cutting some of them can expose a shadowed one; cut every occurrence or none")
     for parent in {id(d[3]): d[3] for d in drop}.values():
         gone = {id(d[2]) for d in drop if d[3] is parent}
         body = [n for n in parent.body if id(n) not in gone and not (isinstance(n, ast.Expr) and isinstance(getattr(n, "value", None), ast.Constant))]
@@ -686,6 +713,15 @@ def py_cut(suite, text, targets):
         raise Refusal(f"{suite}: the file would not parse after the cut ({e.msg})")
     removed.sort(key=lambda r: r["line_no"])
     return new, removed
+
+
+UNKNOWN_SUITE = "\u0000?"
+
+
+def unknown_title_matches(test_title, target):
+    """True when the test's title, with each unknown suite segment free to be any text, could equal target."""
+    rx = ".+".join(re.escape(piece) for piece in test_title.split(UNKNOWN_SUITE))
+    return re.fullmatch(rx, target, re.S) is not None
 
 
 def js_cut(suite, text, targets, root):
@@ -711,6 +747,9 @@ def js_cut(suite, text, targets, root):
         title = t["target"]
         hits = [x for x in tests if x["title"] == title]
         dynamic = [x for x in tests if x["title"] is None]
+        unknown = [x for x in tests if x["title"] and UNKNOWN_SUITE in x["title"] and unknown_title_matches(x["title"], title)]
+        if unknown:
+            raise Refusal(f"{suite} :: {title}: a test at line {unknown[0]['line']} sits under a suite whose title is not a plain string and could have this title")
         if not hits:
             raise Refusal(f"{suite} :: {title}: no test of that exact title" + (f" ({len(dynamic)} tests have a title that is not a plain string)" if dynamic else ""))
         if t["occ"] is None and len(hits) > 1:
@@ -735,6 +774,9 @@ def js_cut(suite, text, targets, root):
         if before[ls:].strip() == "" and after[:le].strip() == "":
             before = before[:ls]
             after = after[le + 1:] if le < len(after) else ""
+        prev, nxt = before.rstrip(), after.lstrip()
+        if prev and nxt and prev[-1] not in ";{" and nxt[0] in "([`+-*/":
+            raise Refusal(f"{suite} :: {title}: removing it would join the statement before it to the one after it (no semicolon, and the next line starts with {nxt[0]!r})")
         removed.append({"label": title, "line_no": line, "text": text.split("\n")[line - 1]})
         u16 = (before + after).encode("utf-16-le", "surrogatepass")
     removed.sort(key=lambda r: r["line_no"])
@@ -751,6 +793,9 @@ def prune_list(rel, text, suites):
             for s in suites:
                 if rel.endswith(".yml"):
                     if re.match(r"^\s*-\s*\{", line) and re.search(rf"\bpath:\s*{re.escape(s)}\s*[,}}]", line):
+                        hit = True
+                elif rel.endswith(".tsv"):
+                    if body.split("\t")[0].strip() == s:
                         hit = True
                 elif re.search(rf"(?:^|[\t ,]){re.escape(s)}(?:$|[\t ,])", body):
                     hit = True
@@ -824,7 +869,7 @@ def scan_references(tree, deleted):
         if "\0" in text:
             continue
         for s, (rx, local) in pats.items():
-            near = local is not None and os.path.dirname(p).startswith(os.path.dirname(s))
+            near = local is not None
             for n, line in enumerate(text.split("\n"), 1):
                 if rx.search(line) or (near and local_hit(line, local, alive_set)):
                     refs[s].append(f"{p}:{n}: {line.strip()[:160]}")
@@ -1012,6 +1057,7 @@ SUMMARY = (
 UNITTEST_RAN = re.compile(r"^Ran\s+(\d+)\s+tests?\b", re.M)
 UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)\s*(?:\(([^)]*)\))?\s*$", re.M)
 UNITTEST_NOT_PASSED = re.compile(r"\b(?:skipped|expected failures)=(\d+)")
+TAP_SKIP = re.compile(r"#\s*(?:SKIP|TODO)\b", re.I)
 PASS_LINE = re.compile(r"^\s*(?:ok\b|PASS\b|✓|\[PASS\])", re.M)
 
 
@@ -1033,7 +1079,7 @@ def count_passes(output, rx=None):
     if ran:
         result = UNITTEST_RESULT.findall(output)
         return int(ran[-1]) - (sum(int(x) for x in UNITTEST_NOT_PASSED.findall(result[-1])) if result else 0)
-    n = len(PASS_LINE.findall(output))
+    n = sum(1 for m in PASS_LINE.finditer(output) if not TAP_SKIP.search(output[m.start():output.find("\n", m.end()) if output.find("\n", m.end()) >= 0 else len(output)]))
     return n if n else None
 
 
@@ -1045,11 +1091,26 @@ def run_suite(scratch, suite, timeout, rx):
     else:
         cmd = ["node", "--test", suite]
     try:
-        r = subprocess.run(cmd, cwd=scratch, capture_output=True, text=True, timeout=timeout, errors="replace")
+        r = subprocess.run(cmd, cwd=scratch, capture_output=True, text=True, timeout=timeout, errors="replace", env=scrubbed_env())
     except subprocess.TimeoutExpired:
         return None, None, "timed out"
     out = r.stdout + "\n" + r.stderr
     return r.returncode, count_passes(out, rx), out[-400:]
+
+
+def scrubbed_env():
+    """The environment with every GIT_* variable removed, so a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot point scratch git work at the live checkout."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def scratch_link_target(tree, src, d):
+    """Where a tracked link points in the scratch copy: a link into the checkout is remapped inside the copy, a link that leaves the checkout is left out (None)."""
+    target = os.readlink(src)
+    real = os.path.realpath(os.path.join(os.path.dirname(src), target))
+    rel = os.path.relpath(real, tree.root)
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return None
+    return os.path.join(d, rel) if os.path.isabs(target) else target
 
 
 def scratch_copy(tree):
@@ -1059,11 +1120,13 @@ def scratch_copy(tree):
         dst = os.path.join(d, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.islink(src):
-            os.symlink(os.readlink(src), dst)
+            target = scratch_link_target(tree, src, d)
+            if target is not None:
+                os.symlink(target, dst)
         else:
             shutil.copy2(src, dst)
     if os.path.exists(os.path.join(tree.root, ".git")):
-        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+        env = {**scrubbed_env(), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "scratch"]):
             r = subprocess.run(["git", "-C", d, "-c", "commit.gpgsign=false", *args], capture_output=True, env=env)
             if r.returncode != 0:
@@ -1120,13 +1183,35 @@ def verify_suites(tree, report, timeout, rx):
 def apply_plan(tree):
     for rel in tree.overlay:
         tree.inside(rel)
-    for rel, new in sorted(tree.overlay.items()):
+    originals = {}
+    for rel in sorted(tree.overlay):
         p = tree.abs(rel)
-        if new is None:
-            os.remove(p)
-        else:
-            with open(p, "wb") as f:
-                f.write(new.encode("utf-8", "surrogateescape"))
+        try:
+            with open(p, "rb") as f:
+                originals[rel] = f.read()
+        except OSError as e:
+            raise Refusal(f"{rel}: cannot be read to apply the plan ({e}); nothing was written")
+        if rel in tree.base and tree.base[rel] != originals[rel].decode("utf-8", "surrogateescape"):
+            raise Refusal(f"{rel}: changed on disk after the plan read it; nothing was written (run the tool again)")
+        if not os.access(p if tree.overlay[rel] is not None else os.path.dirname(p), os.W_OK):
+            raise Refusal(f"{rel}: not writable; nothing was written")
+    done = []
+    failed = ""
+    try:
+        for rel, new in sorted(tree.overlay.items()):
+            failed = rel
+            p = tree.abs(rel)
+            if new is None:
+                os.remove(p)
+            else:
+                with open(p, "wb") as f:
+                    f.write(new.encode("utf-8", "surrogateescape"))
+            done.append(rel)
+    except OSError as e:
+        for rel in done:
+            with open(tree.abs(rel), "wb") as f:
+                f.write(originals[rel])
+        raise Refusal(f"{failed}: could not be written ({e}); the files already written were put back")
 
 
 def main(argv):
@@ -1159,6 +1244,12 @@ def main(argv):
     except Refusal as e:
         print(f"REFUSED       {e}")
         return 1
+    if a.plan_json:
+        inputs = {os.path.realpath(Tree(root).abs(p)) for p in Tree(root).tracked()} | {os.path.realpath(a.cut_list)}
+        if os.path.realpath(a.plan_json) in inputs:
+            print(f"REFUSED       --plan-json {a.plan_json} is a checkout input or the cut list; the plan is never written over it")
+            print("apply-test-cuts: refused; nothing was written")
+            return 1
     try:
         tree, report, _deleted = build_plan(root, by_suite, a.list, a.count_list)
     except Refusal as e:
