@@ -202,7 +202,7 @@ if [ -f "$WF" ]; then
     mutate bad-permissions 's#^        run: bash "\$SUITE"#        run: echo ${{ toJSON(secrets) }}#'
     mutate bad-permissions 's#^          SUITE: \${{ matrix.path }}#          SUITE: ${{ matrix.path }}\n          SECRET_X: ${{ secrets.X }}#'
 
-    mutate image-drift "s#sha256:7#sha256:8#"
+    mutate image-drift "s#\\(himmel-ci@sha256:\\)[0-9a-f]#\\1z#"
     mutate container-shape "s# --privileged##"
     mutate container-shape "/^      LC_ALL:/d"
     mutate job-name-no-page 's#suite (${{ matrix.page }}, #suite (#'
