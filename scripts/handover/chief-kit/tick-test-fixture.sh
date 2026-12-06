@@ -107,7 +107,6 @@ if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ]; then
 fi
 # cired= reads `gh issue list --label ci-red --state open`: STUB_CIRED_OUT (default empty = unknown), STUB_CIRED_RC exit.
 # A query without the ci-red label or the open state fails the stub, so a mutated read reads unknown.
-# budget-watch= reads the same listing by its own label: STUB_BUDGET_WATCH_OUT (default 0), STUB_BUDGET_WATCH_RC exit.
 if [ "${1:-}" = issue ] && [ "${2:-}" = list ]; then
   case " $* " in *" --label budget-watch "*)
     case " $* " in *" --state open "*) ;; *) exit 7 ;; esac
