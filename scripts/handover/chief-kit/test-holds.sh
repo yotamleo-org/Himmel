@@ -1152,6 +1152,67 @@ same "11544 claim with no --free-route still takes a dead holder's trust-path ro
 : > "$(rowf scripts/ci/free-11544.sh "$R10").grant.PROJ-11544"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "11544 a granted free ask is no longer pending" "$RC:$OUT" "0:"
+
+now10017="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '%s\tdeny\tscripts/ci/rec-10017.sh\tPROJ-10017\tnobody\n' "$now10017" >> "$EVENTS"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 control: an ask with no recommend row still prints its paste-ready grant (default recommended)" "$RC:$(printf '%s' "$OUT" | cut -f1,5):$(printf '%s' "$OUT" | grep -c 'holds.py grant --key PROJ-10017')" "$(printf '0:PROJ-10017\thold-ask-chief:1')"
+run hp recommend --repo "$R10" --key PROJ-10017 --no --reason "wrong file, ask the worker to narrow" scripts/ci/rec-10017.sh
+same "10017 recommend --no on a pending ask exits 0" "$RC" 0
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 a not-recommended ask prints no paste-ready grant line" "$RC:$OUT" "0:"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
+same "10017 --not-recommended lists it as plain text with the word bypass and the reason" "$RC:$(printf '%s' "$OUT" | cut -f1,2,4)" "$(printf '0:PROJ-10017\tscripts/ci/rec-10017.sh\tnot recommended: bypass - wrong file, ask the worker to narrow')"
+same "10017 ... and that listing carries no command" "$(printf '%s' "$OUT" | grep -c 'python3\|holds.py grant')" 0
+yes -- "$(printf '%s\tgrant\tscripts/ci/other-10017.sh\tPROJ-10020\tfiller' "$now10017")" | head -n 4000 >> "$EVENTS"
+printf '%s\tdeny\tscripts/ci/rec-10017.sh\tPROJ-10017\tnobody\n' "$now10017" >> "$EVENTS"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 a not-recommended ask stays out after its recommend call is far back in events.log" "$RC:$OUT" "0:"
+run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 the latest recommend row wins: a later yes prints the grant again" "$RC:$(printf '%s' "$OUT" | cut -f1,5)" "$(printf '0:PROJ-10017\thold-ask-chief')"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
+same "10017 ... and --not-recommended lists nothing" "$RC:$OUT" "0:"
+run hp recommend --repo "$R10" --key PROJ-10017 --no --reason "operator bypass of the file hold" scripts/ci/rec-10017.sh
+same "10017 recommend --no logs one recommend row for the audit trail" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tno: operator bypass of the file hold')"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 ... and the ask drops out of the paste-ready list" "$RC:$OUT" "0:"
+run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
+same "10017 recommend is refused for a worker session" "$RC" 1
+run hp recommend --repo "$R10" --key PROJ-10017 --no scripts/ci/rec-10017.sh
+same "10017 recommend --no without a reason is refused" "$RC" 2
+before="$(ev_count)"
+run hp recommend --repo "$R10" --key PROJ-10099 --no --reason "typo key" scripts/ci/rec-10017.sh
+same "10017 recommend for a key that has no pending ask is refused and logs nothing" "$RC:$(ev_count)" "1:$before"
+contains "10017 ... naming the key and path" "$ERR" "PROJ-10099 asked for no pending trust-path file scripts/ci/rec-10017.sh"
+run hp recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
+same "10017 recommend --yes logs yes" "$RC:$(tail -n 1 "$EVENTS" | cut -f2-5)" "$(printf '0:recommend\tscripts/ci/rec-10017.sh\tPROJ-10017\tyes')"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 ... and the ask prints again" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-10017"
+REC10017="$REG/recommend.scripts%2Fci%2Frec-10017.sh.PROJ-10017"
+printf '\377\376\n' > "$REC10017"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "10017 a recommendation file that cannot be decoded withholds the paste-ready grant (fail closed)" "$RC:$OUT" "0:"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --not-recommended
+same "10017 ... and lists it as not recommended, naming the unreadable file" "$RC:$OUT" "0:$(printf 'PROJ-10017\tscripts/ci/rec-10017.sh\tnobody\tnot recommended: bypass - its recommendation file cannot be read')"
+if [ "$(id -u)" != 0 ]; then
+    printf 'yes\n' > "$REC10017"
+    chmod 000 "$REC10017"
+    same "10017 ... the staged yes file is unreadable" "$(cat "$REC10017" 2>/dev/null | wc -c | tr -d ' ')" 0
+    run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+    same "10017 a recommended ask whose file is unreadable is withheld too" "$RC:$OUT" "0:"
+fi
+rm -f "$REC10017"
+R12="$W/repo-10017-operator"; mkdir -p "$R12/scripts/lib"; git -C "$R12" init -q -b main
+: > "$R12/scripts/lib/rename-aliases.tsv"
+put_row .github/workflows/ci.yml PROJ-9625 holder "$(mkdoc PROJ-9625-case.md)" brief "" "$R12"
+run hp claim --key PROJ-10018 --label asker --doc "$(mkdoc PROJ-10018-case.md)" --repo "$R12" .github/workflows/ci.yml
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R12"
+same "10017 control: an operator-route ask with no recommend row prints hold-ask-operator" "$RC:$(printf '%s\n' "$OUT" | awk -F'\t' '$1 == "PROJ-10018" {print $5}')" "0:hold-ask-operator"
+run hp recommend --repo "$R12" --key PROJ-10018 --no --reason "not needed" .github/workflows/ci.yml
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R12"
+same "10017 an operator-route ask that is not recommended prints no paste line either" "$RC:$(printf '%s\n' "$OUT" | grep -c PROJ-10018)" "0:0"
+: > "$(rowf scripts/ci/rec-10017.sh "$R10").grant.PROJ-10017"
 run hp summary --repo "$W/repo-9186-no-register"
 same "9186 summary prints nothing when this repo has never had a register directory" "$RC:$OUT" "0:"
 if [ "$(id -u)" != 0 ]; then
