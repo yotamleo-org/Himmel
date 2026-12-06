@@ -6,7 +6,9 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SWEEP="$HERE/impl-family-sweep.sh"
 WRITER="$HERE/../cr/set-impl-family.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/implfam-test.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir implfam-test)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
