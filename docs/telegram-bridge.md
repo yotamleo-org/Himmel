@@ -126,7 +126,7 @@ file, so a line is never lost across a re-start).
 A chief running in a T3 Code thread has no inbox file to arm. Register it once
 and your Telegram replies go straight into its thread:
 
-```
+```bash
 bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
 bun scripts/telegram/chief-route.ts t3-unregister <chief name>
 ```
