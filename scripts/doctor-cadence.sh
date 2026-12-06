@@ -198,7 +198,7 @@ worktree_maintenance() {
     [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
     [ -f "$wt" ] || { printf '%s skipped: no worktree.sh at the primary checkout\n' "$(date +%FT%T)" >> "$log"; return 0; }
     tmo="$(command -v timeout || command -v gtimeout || true)"
-    out="$(cd "$root" && ${tmo:+"$tmo" -k 5 "$((budget + 60))"} bash "$wt" prune --time-budget "$budget" </dev/null 2>&1)" || rc=$?
+    out="$(cd "$root" && ${tmo:+"$tmo" -k 5 "$((budget + 60))"} bash "$wt" prune --time-budget "$budget" </dev/null 9>&- 2>&1)" || rc=$?
     printf '%s worktree.sh prune rc %s\n%s\n' "$(date +%FT%T)" "$rc" "$(printf '%s\n' "$out" | tail -n 40)" >> "$log"
     return 0
 }

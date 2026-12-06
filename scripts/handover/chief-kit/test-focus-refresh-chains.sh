@@ -398,7 +398,7 @@ tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$DRIFT_BOUND_OUT"
 echo "sdrift=0"
 EOS
 chmod +x "$tmp/bin/drift-bound"
-# shellcheck disable=SC2016  # the sed pattern is literal text
+# shellcheck disable=SC2016
 drift_default="$(sed -n 's/^BUDGET="${TICKET_STATUS_DRIFT_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/status-drift.sh")"
 reset
 DRIFT_BOUND_OUT="$tmp/drift-bound.out" FR_DRIFT="$tmp/bin/drift-bound" refresh
