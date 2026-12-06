@@ -231,7 +231,7 @@ class Check(Fixture):
 
     def raw(self, **fields):
         path = self.bucket / 'owed.jsonl'
-        n = sum(1 for l in path.read_text().splitlines() if '"op":"add"' in l) if path.exists() else 0
+        n = sum(1 for l in path.read_text().splitlines() if l.strip() and json.loads(l).get('op') == 'add') if path.exists() else 0
         row = {'op': 'add', 'id': 'o%d' % (n + 1), 'ts': '2026-12-01T12:00:00Z', 'epoch': self.NOW, 'chief': 'c', 'kind': 'step',
                'key': 'ACME-9101', 'text': 'raw proof', 'actor': 'proof', 'due': '2026-12-05', 'source_pr': 9001, **fields}
         with open(path, 'a') as f:
