@@ -36,7 +36,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not found"; exit 0; }
 
-unset CUT_TOOL_PARSER_DIR
+unset CUT_TOOL_PARSER_DIR CUT_TOOL_MAX_SCAN_BYTES
 JS_OK=0
 if [ -f "$SRC_ROOT/scripts/lint/landmines/node_modules/@babel/parser/package.json" ] && command -v node >/dev/null 2>&1; then
   export CUT_TOOL_PARSER_DIR="$SRC_ROOT/scripts/lint/landmines"
@@ -107,6 +107,7 @@ run_it() { # label command... — runs the command under test
 }
 . "$(dirname "$0")/lib.sh"
 check "adds one and one" 2 2
+unset zz
 check "assigning expansion" 1 "${zz:=1}"
 for n in 1 2; do
   check "inner loop case" 1 1
@@ -133,6 +134,7 @@ echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
 EOS
   cat > "$fx/scripts/foo/test_py.py" <<'EOS'
+import sys
 import unittest
 
 
@@ -141,6 +143,7 @@ class TestMath(unittest.TestCase):
         self.assertEqual(1 + 1, 2)
 
     def test_sub(self):
+        print("diagnostic: skipped=5", file=sys.stderr)
         self.assertEqual(2 - 1, 1)
 
     def test_dup(self):
@@ -313,10 +316,27 @@ tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
 if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT"; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
 
 echo "== CT8 findings of the first panel round"
-fx="$TMP/ct8"
 newfx ct8; fx="$FX"
 expect_refusal "the same test listed with and without occurrence 1 is refused" "$fx" 'scripts/foo/test_py.py\tTestMath.test_sub\nscripts/foo/test_py.py\tTestMath.test_sub\t1\n' 'listed twice'
 expect_refusal "a suite behind a symlinked directory is refused" "$fx" 'scripts/out/test-out.sh\tWHOLE-FILE\n' 'outside the checkout'
+expect_refusal "a noncanonical spelling of a trust-path suite is refused" "$fx" './scripts/trusted/test-guard.sh\tWHOLE-FILE\n' 'clean repo-relative path'
+tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ./scripts/ci/suite-tiers.tsv
+if [ "$RC" -eq 1 ] && grep -qF 'clean repo-relative path' <<<"$OUT" && clean "$fx"; then pass "a list path spelled with ./ is refused"; else fail "dot-slash list rc=$RC: $OUT"; fi
+expect_refusal "a doubled slash in a suite path is refused" "$fx" 'scripts//trusted/test-guard.sh\tWHOLE-FILE\n' 'clean repo-relative path'
+newfx ct8c; fy="$FX"
+printf 'run scripts/bar/test-same.sh, not the other one\n' > "$fy/scripts/foo/NOTES.md"
+git_fx "$fy" commit -q -am notes
+tool "$fy" "$(cuts 'scripts/foo/test-same.sh\tWHOLE-FILE\n')" --apply
+if [ "$RC" -eq 0 ] && [ ! -e "$fy/scripts/foo/test-same.sh" ] && [ -e "$fy/scripts/bar/test-same.sh" ]; then pass "a full path to the surviving twin is not a reference to the deleted suite"; else fail "twin path rc=$RC: $OUT"; fi
+newfx ct8d; fz="$FX"
+cp "$fz/scripts/ci/suite-durations.tsv" "$TMP/outside/durations.tsv"
+rm "$fz/scripts/ci/suite-durations.tsv"
+ln -s "$TMP/outside/durations.tsv" "$fz/scripts/ci/suite-durations.tsv"
+git_fx "$fz" add -A
+git_fx "$fz" commit -q -m symlinked-list
+before_sha="$(sha256sum "$TMP/outside/durations.tsv")"
+tool "$fz" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply
+if [ "$RC" -eq 1 ] && grep -qF 'resolves outside the checkout' <<<"$OUT" && [ "$(sha256sum "$TMP/outside/durations.tsv")" = "$before_sha" ] && [ -e "$fz/scripts/foo/test-lone.sh" ]; then pass "a suite list that is a symlink out of the checkout is refused and left alone"; else fail "symlinked list rc=$RC: $OUT"; fi
 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --list ../elsewhere.txt
 if [ "$RC" -eq 1 ] && grep -qF 'not a clean repo-relative path' <<<"$OUT" && clean "$fx"; then pass "a list path that leaves the checkout is refused"; else fail "outside list rc=$RC: $OUT"; fi
 expect_refusal "a .test.mjs sibling of a trust-path file is refused" "$fx" 'scripts/sib/guard.test.mjs\tWHOLE-FILE\n' 'sibling of the trust-path file'

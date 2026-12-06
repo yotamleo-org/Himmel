@@ -43,8 +43,8 @@ names a deleted suite fails the run.
 
 --verify-suite runs each trimmed suite on a scratch copy of the tree before and after its cuts: it
 must be green both times and the count of passed checks must drop by exactly the number of rows
-cut; anything else fails the run and nothing is written. Each run gets its own fresh copy, so a
-suite that leaves files behind cannot colour the other. A .sh suite runs with bash, a .py suite is
+cut; anything else fails the run and nothing is written. Each suite gets a fresh copy for each of
+its two runs, so one that leaves files behind cannot colour the other run or another suite. A .sh suite runs with bash, a .py suite is
 executed as a script (it must run its own tests, as unittest.main() does; a pytest-only file is not
 supported), and a JS/TS suite runs with node --test. A skipped test is not a pass.
 """
@@ -98,6 +98,16 @@ class Refusal(Exception):
     pass
 
 
+def check_inside(root, rel):
+    """rel must be spelled canonically (the trust and tier checks read the spelling) and resolve inside root."""
+    if os.path.isabs(rel) or rel != os.path.normpath(rel) or rel.startswith("../") or rel in ("", "."):
+        raise Refusal(f"{rel}: not a clean repo-relative path (no './', '//', '..' or trailing '/')")
+    base = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(root, rel))
+    if real != base and not real.startswith(base + os.sep):
+        raise Refusal(f"{rel}: resolves outside the checkout ({real})")
+
+
 class Tree:
     def __init__(self, root):
         self.root = root
@@ -124,12 +134,7 @@ class Tree:
         return self._tracked
 
     def inside(self, rel):
-        if os.path.isabs(rel) or ".." in rel.split("/"):
-            raise Refusal(f"{rel}: not a clean repo-relative path")
-        base = os.path.realpath(self.root)
-        real = os.path.realpath(os.path.join(self.root, rel))
-        if real != base and not real.startswith(base + os.sep):
-            raise Refusal(f"{rel}: resolves outside the checkout ({real})")
+        check_inside(self.root, rel)
 
     def exists(self, rel):
         if rel in self.overlay:
@@ -238,7 +243,7 @@ def parse_cut_list(text):
                 raise Refusal(f"cut list line {n}: occurrence must be a positive integer: {f[2]!r}")
             occ = int(f[2])
         tag = f[3].strip() if len(f) == 4 and f[3].strip() else None
-        if suite.startswith("/") or ".." in suite.split("/") or LINE_NUMBER_TARGET.search(suite):
+        if suite.startswith("/") or ".." in suite.split("/") or suite != os.path.normpath(suite) or LINE_NUMBER_TARGET.search(suite):
             raise Refusal(f"cut list line {n}: the suite must be a clean repo-relative path, never absolute, '..' or path:line: {suite!r}")
         if target != "WHOLE-FILE" and LINE_NUMBER_TARGET.match(target.strip()):
             raise Refusal(f"cut list line {n}: a line number is never a target (name the row by its label or the test by its title): {target!r}")
@@ -764,6 +769,19 @@ def lower_counts(rel, text, suite, tag, n):
     return "\n".join(out)
 
 
+def local_hit(line, bare, alive):
+    """A bare-name match counts unless the literal path in front of it names another surviving file."""
+    for m in bare.finditer(line):
+        j = m.start()
+        while j > 0 and re.match(r"[\w./$-]", line[j - 1]):
+            j -= 1
+        prefix = line[j:m.start()]
+        if prefix and "$" not in prefix and not prefix.startswith(".") and prefix + m.group(0) in alive:
+            continue
+        return True
+    return False
+
+
 def scan_references(tree, deleted):
     """{deleted suite: [path:line: text, ...]} for every surviving file that still names a deleted suite."""
     if not deleted:
@@ -782,6 +800,7 @@ def scan_references(tree, deleted):
             pats[s] = (re.compile(pat), bare)
         else:
             pats[s] = (bare, None)
+    alive_set = set(survivors)
     refs = {s: [] for s in deleted}
     unscanned = []
     for p in survivors:
@@ -799,7 +818,7 @@ def scan_references(tree, deleted):
         for s, (rx, local) in pats.items():
             near = local is not None and os.path.dirname(p).startswith(os.path.dirname(s))
             for n, line in enumerate(text.split("\n"), 1):
-                if rx.search(line) or (near and local.search(line)):
+                if rx.search(line) or (near and local_hit(line, local, alive_set)):
                     refs[s].append(f"{p}:{n}: {line.strip()[:160]}")
     if unscanned:
         raise Refusal("the reference scan could not read " + ", ".join(unscanned[:5]) + (f" and {len(unscanned) - 5} more" if len(unscanned) > 5 else "") + ": refusing, since a dangling reference could hide there")
@@ -917,6 +936,11 @@ def build_plan(root, by_suite, extra_lists, count_lists):
                 tree.overlay[rel] = new
                 for g in gone:
                     report["tables"].append(f"{rel}: remove {g.strip()[:140]}")
+    for rel in tree.overlay:
+        try:
+            tree.inside(rel)
+        except Refusal as e:
+            errors.append(str(e))
     for suite, cuts in by_suite.items():
         for tag in sorted({c["tag"] for c in cuts if c["tag"]}):
             n = sum(1 for c in cuts if c["tag"] == tag)
@@ -977,6 +1001,7 @@ SUMMARY = (
     re.compile(r"^(?:\S+\s+)?pass\s+(\d+)\s*$", re.I | re.M),
 )
 UNITTEST_RAN = re.compile(r"^Ran\s+(\d+)\s+tests?\b", re.M)
+UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)\s*\(([^)]*)\)\s*$", re.M)
 UNITTEST_NOT_PASSED = re.compile(r"\b(?:skipped|expected failures)=(\d+)")
 PASS_LINE = re.compile(r"^\s*(?:ok\b|PASS\b|✓|\[PASS\])", re.M)
 
@@ -997,7 +1022,8 @@ def count_passes(output, rx=None):
             return int(m[-1])
     ran = UNITTEST_RAN.findall(output)
     if ran:
-        return int(ran[-1]) - sum(int(x) for x in UNITTEST_NOT_PASSED.findall(output))
+        result = UNITTEST_RESULT.findall(output)
+        return int(ran[-1]) - (sum(int(x) for x in UNITTEST_NOT_PASSED.findall(result[-1])) if result else 0)
     n = len(PASS_LINE.findall(output))
     return n if n else None
 
@@ -1037,38 +1063,38 @@ def scratch_copy(tree):
     return d
 
 
+def write_overlay(scratch, overlay):
+    for rel in overlay:
+        check_inside(scratch, rel)
+    for rel, new in overlay.items():
+        p = os.path.join(scratch, rel)
+        if new is None:
+            if os.path.lexists(p):
+                os.remove(p)
+        else:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(new.encode("utf-8", "surrogateescape"))
+
+
+def run_in_fresh_copy(tree, suite, timeout, rx, overlay):
+    scratch = scratch_copy(tree)
+    try:
+        write_overlay(scratch, overlay)
+        return run_suite(scratch, suite, timeout, rx)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def verify_suites(tree, report, timeout, rx):
     problems = []
-    suites = sorted(report["row_cuts"])
-    if not suites:
-        return problems
-    try:
-        scratch = scratch_copy(tree)
-    except Refusal as e:
-        return [str(e)]
-    try:
-        before = {s: run_suite(scratch, s, timeout, rx) for s in suites}
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    try:
-        scratch = scratch_copy(tree)
-    except Refusal as e:
-        return [str(e)]
-    try:
-        for rel, new in tree.overlay.items():
-            p = os.path.join(scratch, rel)
-            if new is None:
-                if os.path.exists(p):
-                    os.remove(p)
-            else:
-                os.makedirs(os.path.dirname(p), exist_ok=True)
-                with open(p, "wb") as f:
-                    f.write(new.encode("utf-8", "surrogateescape"))
-        after = {s: run_suite(scratch, s, timeout, rx) for s in suites}
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    for s in suites:
-        (rb, cb, tb), (ra, ca, ta) = before[s], after[s]
+    for s in sorted(report["row_cuts"]):
+        try:
+            (rb, cb, tb) = run_in_fresh_copy(tree, s, timeout, rx, {})
+            (ra, ca, ta) = run_in_fresh_copy(tree, s, timeout, rx, tree.overlay)
+        except Refusal as e:
+            problems.append(str(e))
+            continue
         if rb != 0:
             problems.append(f"{s}: not green before the cut (exit {rb}): {tb.strip()[-160:]}")
         elif ra != 0:
