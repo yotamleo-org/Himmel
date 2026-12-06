@@ -2,9 +2,8 @@
 # shellcheck disable=SC2034 # the suites that source this read what it assigns
 # scripts/lib/adopt-test-fixture.sh — the fixture scripts/test-adopt.sh and the
 # scripts/test-adopt-{features,hooks-chain,hooks-gates,provenance,wizard}.sh suites
-# all source: helpers, the throwaway $work dir, a private git copy of the repo
-# (adopt.sh runs from the copy, so the live checkout's jira dist/node_modules are
-# never touched), the stubbed claude, the hermetic PATH
+# all source: helpers, the throwaway $work dir,
+# the stubbed claude, the hermetic PATH
 # and the state the adopt.sh scenarios share (base_home, pchome, the pre-commit
 # stub in pcbin, native_free_path). Sourced by a suite that has already run
 # `set -euo pipefail`; it runs no scenario of its own.
@@ -40,7 +39,6 @@ export HIMMEL_PROVENANCE_DIR="$work/prov"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# shellcheck source=lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$live_repo_root/scripts/lib/git-clean.sh"
 repo_root="$work/repo"; mkdir -p "$repo_root"
