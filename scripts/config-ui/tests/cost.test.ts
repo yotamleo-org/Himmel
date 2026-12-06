@@ -2,7 +2,7 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -753,6 +753,17 @@ test("cost async: the route ledger is read off the event loop, once per change",
   appendFileSync(join(store, "route-ledger.jsonl"), JSON.stringify(lrow({ route_id: "c" })) + "\n");
   expect(await readRouteLedgerAsync(env)).toHaveLength(3);
   expect(ledgerReads() - before).toBe(2);
+});
+
+test("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  const file = join(store, "route-ledger.jsonl");
+  writeFileSync(file, JSON.stringify(lrow({ route_id: "a" })) + "\n");
+  chmodSync(file, 0o000);
+  const blocked = await readRouteLedgerAsync(env);
+  chmodSync(file, 0o644);
+  expect(await readRouteLedgerAsync(env)).toHaveLength(1);
+  if (process.getuid?.() !== 0) expect(blocked).toEqual([]);
 });
 
 test("cost async: a missing ledger is no rows", async () => {

@@ -92,7 +92,7 @@ test("cost route: ?day= is passed through and an invalid day is a 400", async ()
 test("cost route: a slow cost read does not hold up another route", async () => {
   const base = boot(400_000);
   let busy = true, worst = 0, probes = 0;
-  const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { await r.json(); busy = false; });
+  const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { expect(r.status).toBe(200); await r.json(); }).finally(() => { busy = false; });
   while (busy) {
     const t = performance.now();
     await (await fetch(`${base}/cost.js`)).text();

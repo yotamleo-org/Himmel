@@ -529,37 +529,36 @@ async function loadLedger(file: string): Promise<LedgerRow[]> {
       rest = parts.pop() ?? "";
       for (const l of parts) take(l);
     }
-  } catch { return []; } finally { await h?.close(); }
+  } finally { await h?.close(); }
   take(rest + dec.end());
   return out;
 }
 export async function readRouteLedgerAsync(env: Env): Promise<LedgerRow[]> {
   const file = ledgerFile(env), key = await stampKey(file);
-  return key ? once("ledger", `${file}|${key}`, () => loadLedger(file)) : [];
+  return key ? once("ledger", `${file}|${key}`, () => loadLedger(file)).catch(() => []) : [];
 }
 
 let t3Scans = 0;
 export const t3Reads = () => t3Scans;
-const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done) => {
+const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
   t3Scans++;
   try {
     const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME } } });
     w.once("message", (m) => done(m as T3Turn[] | null));
-    w.once("error", () => done(null));
-    w.once("exit", () => done(null));
-  } catch { done(null); }
+    w.once("error", fail);
+    w.once("exit", () => fail(new Error("t3 worker ended without an answer")));
+  } catch (e) { fail(e); }
 });
 export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
   const file = t3File(env);
   if (!file) return null;
   const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
-  return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)) : null;
+  return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
 }
 
 export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
-  const [stored, rows, ledger, turns] = await Promise.all([
-    stampKey(storeFile(env)).then((k) => k !== null), readStoreAsync(env), readRouteLedgerAsync(env), readT3TurnsAsync(env),
-  ]);
+  const stored = (await stampKey(storeFile(env))) !== null;
+  const [rows, ledger, turns] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env)]);
   return costFrom(env, day, rows, stored, ledger, turns);
 }
 
