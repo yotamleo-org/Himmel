@@ -800,8 +800,12 @@ class Sweep(Fixture):
         self.add('the nightly run stays green by 2026-12-15', due='2026-12-15')
         self.add('proof dated far out but runnable now', due='2026-12-30')
         self.add('after the next merge of ACME-9150 the chief sees it')
+        self.add('verify the pin after 2026-12-10')
+        self.add('verify the pin after 2026-11-30')
+        self.add('The nightly run stays green By 2026-12-12')
         got = [(r['disposition'], r['arg']) for r in self.rows()]
-        self.assertEqual(got, [('now', ''), ('unparsed', ''), ('wake', 'date:2026-12-15'), ('now', ''), ('now', '')])
+        self.assertEqual(got, [('now', ''), ('unparsed', ''), ('wake', 'date:2026-12-15'), ('now', ''), ('now', ''),
+                               ('wake', 'date:2026-12-10'), ('now', ''), ('wake', 'date:2026-12-12')])
 
     def test_sweep_apply_skips_changed_row(self):
         self.eight()
