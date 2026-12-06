@@ -14,7 +14,7 @@ does nothing without `GOOGLE_HEALTH_*` set in `.env` and a cadence armed.
 - `auth/oauth.ts` — refresh→access token, `auth-url`/`exchange`, `RECONSENT_EXIT=75`.
 - `fetch/dataType.ts` — paged list (+ gated `dailyRollUp`) + client-side date filter.
 - `google-health.ts` — CLI: `pull` / `auth-url` / `auth-exchange`.
-- `pull-cadence.{sh,ps1}` — scheduled-pull wrapper (stops at the review artifact).
+- `pull-cadence.sh` — scheduled-pull wrapper (stops at the review artifact).
 - `SCHEMA.md` — verified per-type payload shapes + mapping + tiebreaks.
 - `__fixtures__/` — synthetic, PHI-free test fixtures.
 

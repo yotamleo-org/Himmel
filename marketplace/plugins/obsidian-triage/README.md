@@ -725,8 +725,8 @@ content to send there.
 ## Cross-refs
 
 - Sibling task (install pipeline: the Web Clipper extension and templates): done
-- This plugin's clip-ingest work: in progress (audit fixes landed; calibration pending)
-- Upcoming follow-up: fork `claude-obsidian` for vendor/attribution (statusline-pattern; LOGIC stays in himmel)
+- This plugin's clip-ingest work: shipped; the heuristics still awaiting calibration on real clips are listed under Known issues
+- `claude-obsidian`: tag-pinned to upstream; the `yotamleo/claude-obsidian` vendor fork was retired at v2.2.0 (LOGIC stays in himmel; see Pin update workflow)
 - Handover: tracked in the operator's private handover repo
 - Templates landed in luna: `_Templates/Web-Clipper/` + `_Templates/Web-Clipper/import/`
 - Reference page: luna `30-Resources/Tech/Obsidian Web Clipper Templates.md`
