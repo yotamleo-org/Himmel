@@ -134,6 +134,8 @@ expect malformed-four-columns 2 'doc.short'
 echo "== a missing page =="
 fresh gone; g "$R" rm -q -f docs/handover/worker-preface.md; chk
 expect missing-page-retire-recipe 2 'retire row doc.worker-preface'
+fresh moved; g "$R" mv docs/handover/worker-preface.md docs/handover/worker-preface-moved.md; chk
+expect renamed-page-retire-recipe 2 'retire row doc.worker-preface'
 
 echo "== which commits can refuse =="
 fresh unrel; write_cm "$R/CLAUDE.md" 400; g "$R" add CLAUDE.md; g "$R" commit -qm over

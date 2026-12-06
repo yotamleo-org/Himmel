@@ -276,6 +276,7 @@ function enabledInstalls(configDir, cwd) {
   for (const path of [join(configDir, 'settings.json'), join(cwd, '.claude', 'settings.json')]) {
     for (const [id, on] of Object.entries(readJson(path)?.enabledPlugins ?? {})) {
       if (on === true) enabled.add(id);
+      else if (on === false) enabled.delete(id);
     }
   }
   const installs = [];
@@ -363,8 +364,9 @@ export function scanRepoListing(repoRoot) {
   const commandName = (file) => basename(file, extname(file));
   const commands = listed(tracked.filter((file) => /^\.claude\/commands\/[^/]+\.md$/.test(file)), 'project-commands', commandName);
   const skills = listed(tracked.filter((file) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file)), 'project-skills', dirName);
-  const marketplace = readJson(join(root, 'marketplace', '.claude-plugin', 'marketplace.json')) ?? {};
-  const enabled = Object.entries(readJson(join(root, '.claude', 'settings.json'))?.enabledPlugins ?? {})
+  const readTracked = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
+  const marketplace = readTracked(join(root, 'marketplace', '.claude-plugin', 'marketplace.json')) ?? {};
+  const enabled = Object.entries(readTracked(join(root, '.claude', 'settings.json'))?.enabledPlugins ?? {})
     .filter(([id, on]) => on === true && id.split('@')[1] === marketplace.name)
     .map(([id]) => id);
   const plugins = { chars: 0, entries: 0 };

@@ -153,7 +153,7 @@ function report(refusals, problems) {
 
 function check() {
   if (isAdopter()) return 0;
-  const names = git('diff', '--cached', '--name-only', '-z');
+  const names = git('diff', '--cached', '--no-renames', '--name-only', '-z');
   if (names.status !== 0) return report([], ['budget: cannot read the staged paths']);
   const staged = names.stdout.split('\0').filter(Boolean);
   const softStaged = staged.includes(SOFT);

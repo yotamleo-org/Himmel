@@ -977,3 +977,20 @@ test('repo-listing-untracked-ignored: an untracked SKILL.md is not counted', (t)
   write(join(repo, 'marketplace', 'plugins', 'loc', 'skills', 'loose', 'SKILL.md'), skill('name: loose\ndescription: untracked'));
   assert.deepEqual(skillCost.scanRepoListing(repo), before);
 });
+
+test('project-settings-override: a project setting disables a plugin the user settings enabled', (t) => {
+  const { cwd, configDir } = installedFixture(t);
+  write(join(cwd, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'on@mk': false } }));
+  assert.deepEqual(scanSkillCosts({ cwd, configDir, installed: true }).entries, []);
+});
+
+test('repo-listing-malformed-json: a malformed manifest or settings file stops the scan', (t) => {
+  const { repo } = repoListingFixture(t);
+  for (const file of [join('marketplace', '.claude-plugin', 'marketplace.json'), join('.claude', 'settings.json')]) {
+    const path = join(repo, file);
+    const good = readFileSync(path, 'utf8');
+    write(path, '{');
+    assert.throws(() => skillCost.scanRepoListing(repo), SyntaxError, file);
+    write(path, good);
+  }
+});
