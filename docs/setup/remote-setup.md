@@ -10,7 +10,7 @@ again.
 |---|---|---|
 | [1](#part-1) | Your **main bot**: the bot your chief talks to you through | ready |
 
-Parts 2 (away launches) and 3 (sudo bot) are not built yet, so the numbering skips them. `status` shows them as `arrives in a later update`.
+Parts 2 (away launches) and 3 (sudo bot) are not built yet. `status` shows them as `arrives in a later update`.
 
 ## Before you start
 
