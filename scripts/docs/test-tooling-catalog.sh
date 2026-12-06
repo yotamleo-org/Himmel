@@ -330,8 +330,9 @@ else
 fi
 
 hook=$(awk '/- id: tooling-catalog-drift/{f=1;next} f&&/^      - id:/{f=0} f' "$ROOT/.pre-commit-config.yaml")
+hook_files=$(printf '%s\n' "$hook" | grep '^ *files:')
 if [[ "$hook" == *"entry: bash scripts/docs/gen-tooling-catalog.sh --check"* && "$hook" == *"pass_filenames: false"* && "$hook" == *"stages: [pre-commit]"* \
-    && "$hook" == *"marketplace/"* && "$hook" == *"scripts/"* && "$hook" == *'\.claude/settings\.json'* && "$hook" == *'docs/tooling-catalog\.md'* ]]; then
+    && "$hook_files" == *"marketplace/"* && "$hook_files" == *"scripts/"* && "$hook_files" == *'\.claude/settings\.json'* && "$hook_files" == *'docs/tooling-catalog\.md'* ]]; then
     ok "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit"
 else
     bad "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit" "tooling-catalog-drift entry missing or wrong"
