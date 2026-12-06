@@ -277,9 +277,11 @@ binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
 `partial` or `invalid`; per-suite outcomes are `pass`, `fail`, `flaky`,
 `timeout`, `skip`, `unrun` and `pre-existing-base-fail`. Only a standing
 `pass` supports a fast-local `= PASS`. Deferrals use `= CI`; a fast-local
-SKIP requires a chief ruling. The shadow pre-push gate warns on missing,
-stale, invalid or failing records, and logs telemetry to
-`~/.himmel/state/fast-local-gate.jsonl`. CI continues to run unchanged.
+SKIP requires a chief ruling. The pre-push gate runs in the enforce phase: a
+missing, stale, invalid or failing record refuses the push, and `--check`
+refuses `= CI` for a fast-local suite with no deferral status. It logs
+telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
+unchanged.
 If the mutex wait expires, the attempt is recorded without replacing an
 existing standing record for the same head.
 

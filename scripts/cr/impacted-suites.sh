@@ -180,7 +180,7 @@ set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
-FAST_LOCAL_PHASE=shadow
+FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=600
 FL_SUITE_CAP=60
 FL_INFLIGHT=120
