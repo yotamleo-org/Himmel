@@ -576,7 +576,11 @@ bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'n
 check "11532-s3-by-hand-now: a by-hand kind proof row with no due is written" "$rc" "0"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
 check "11532-s3-by-hand-now: a step with actor proof and no due is written" "$rc" "0"
-check "11532-s3-by-hand-now: each carries a now wake, due today and an origin_ts" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + .due)] | join(" ")' "$F2")" "now|1|$(date -u -d "@$NOW2" +%Y-%m-%dT%H:%M:%SZ)|$(date -u -d "@$NOW2" +%F) now|1|$(date -u -d "@$NOW2" +%Y-%m-%dT%H:%M:%SZ)|$(date -u -d "@$NOW2" +%F)"
+now_iso="$(python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$NOW2")"
+check "11532-s3-by-hand-now: each carries a now wake, due today and an origin_ts" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + .due)] | join(" ")' "$F2")" "now|1|$now_iso|${now_iso%%T*} now|1|$now_iso|${now_iso%%T*}"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --text 'keyless' >/dev/null 2>&1; rc=$?
+check "11532-s3-keyless-no-wake: a keyless proof row is written" "$rc" "0"
+check "11532-s3-keyless-no-wake: and gets no now wake the launcher could never reach" "$(jq -rs '[.[] | select(.text == "keyless")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
 check "11532-s3-by-hand-now: with a due it is written as it is, with no wake" "$(jq -rs '[.[] | select(.text == "dated")] | .[0] | (.due + "|" + ((.proof_wake // "none") | tostring))' "$F2")" "2026-12-05|none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?

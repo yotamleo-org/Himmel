@@ -147,7 +147,20 @@ class GhUnreadable(Exception):
     pass
 
 
+_SPENT = [0.0]
+
+
 def bounded(cmd, timeout, stdin=None, env=None, cwd=None):
+    """Run cmd for at most timeout seconds; PROOF_WAKE_BUDGET caps the seconds all such reads of one process may spend together."""
+    try:
+        left = max(0.0, float(os.environ['PROOF_WAKE_BUDGET']) - _SPENT[0])
+    except (KeyError, ValueError):
+        left = None
+    if left is not None:
+        if left <= 0:
+            raise GhUnreadable('the read budget of this pass is spent: %s' % ' '.join(cmd[:4]))
+        timeout = min(timeout, left)
+    began = time.monotonic()
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True, env=env, cwd=cwd)
     try:
@@ -156,6 +169,8 @@ def bounded(cmd, timeout, stdin=None, env=None, cwd=None):
         os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
         raise GhUnreadable('timed out after %ss: %s' % (timeout, ' '.join(cmd[:4]))) from None
+    finally:
+        _SPENT[0] += time.monotonic() - began
     return proc.returncode, out
 
 
@@ -452,7 +467,10 @@ def wake_fired(wake, repo, today):
     if kind == 'now':
         return True
     if kind == 'date':
-        return today >= parse_day(arg)
+        try:
+            return today >= parse_day(arg)
+        except ValueError:
+            raise ReadFailed('the wake date %r is not a calendar day' % arg) from None
     if kind == 'load':
         return load_level() >= int(arg)
     if not repo:
@@ -469,7 +487,10 @@ def row_fired(row, repo, today):
     if wake:
         return wake_fired(wake, repo, today)
     due = row.get('due', '')
-    return row.get('source_pr') is not None and DAY.match(str(due)) is not None and today >= parse_day(due)
+    try:
+        return row.get('source_pr') is not None and DAY.match(str(due)) is not None and today >= parse_day(due)
+    except ValueError:
+        raise ReadFailed('the due date %r is not a calendar day' % due) from None
 
 
 def today_of(now):

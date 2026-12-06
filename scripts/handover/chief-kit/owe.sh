@@ -185,7 +185,7 @@ case "$CMD" in
                 elif $e.key == "rewake_of" then ($e.value | type == "string" and test("^o[1-9][0-9]*$"))
                 elif $e.key == "due" then ($e.value | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
                 elif (["issues","proof_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string"))
-                elif $e.key == "owed_refs" then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
+                elif (["owed_refs","scoped_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
                 elif $e.key == "evidence_records" then ($e.value | type == "array" and all(.[];
                   type == "object" and (keys - ["path","sha256"] | length) == 0 and (.path | type == "string")
                   and (if has("sha256") then (.sha256 | type == "string" and test("^[0-9a-f]{64}$")) else true end)))
@@ -207,6 +207,7 @@ case "$CMD" in
         answer="$(printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row)"; prc=$?
         case "$prc:$answer" in
             0:proof) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
+                   || ! printf '%s' "$KEY" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' \
                    || METADATA="$(printf '%s' "$METADATA" | jq -c --argjson e "$NOW" '. + {due: ($e | todate | .[0:10]),
                        proof_wake: {kind: "now", reason: "a proof row written with no due or wake runs now", attempt: 1, origin_ts: ($e | todate)}}')" \
                    || { echo "owe: cannot give the proof row its now wake" >&2; exit 4; } ;;

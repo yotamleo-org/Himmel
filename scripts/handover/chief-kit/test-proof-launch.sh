@@ -80,6 +80,7 @@ fleet=""; while [ "$#" -gt 0 ]; do case "$1" in --fleet) fleet="$2"; shift 2 ;; 
 stem="$1" doc="$2" sig="$3" log="$5"
 printf '%s\n' "$stem" >> "$ARM_LOG"
 printf 'LAUNCH-START %s epoch=%s\n' "$stem" "$(date +%s)" >> "$log"
+if [ -e "$STUB_DIR/arm-refuse-early" ]; then printf 'LAUNCH-REFUSED %s refused before an attempt was bound\n' "$stem" >> "$log"; exit 10; fi
 receipt() { python3 -I -c 'import sys, uuid
 sys.path.insert(0, sys.argv[1])
 import fleet_runtime
@@ -122,10 +123,12 @@ add_row() {
 wake() {
     owe rewake --id "$1" --wake "$2" --reason 'waits on the event' --since-sha "$SINCE" --since-ts 2026-12-01T10:00:00Z
 }
+sha256() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$1"; }
+hold_lock() { python3 -I -c 'import fcntl, os, sys, time; os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True); fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600); fcntl.flock(fd, fcntl.LOCK_EX); time.sleep(float(sys.argv[2]))' "$1" "$2"; }
 validate_row() {
     local refs; refs=$(printf '"%s",' "$@")
     printf '{"actor":"chief","action":"validate-proof","validation":"pending","owed_refs":[%s]}' "${refs%,}" |
-        owe add --chief chief --kind proof --key "$KEY" --text 'Validate proof' --identity "$(printf '%s' "$*" | sha256sum | cut -d' ' -f1)" --metadata-stdin >/dev/null
+        owe add --chief chief --kind proof --key "$KEY" --text 'Validate proof' --identity "$(sha256 "$*")" --metadata-stdin >/dev/null
 }
 close_row() { owe close --id "$1" --key "$KEY" --proof-result PASS --proof-artifact /x:1 >/dev/null 2>&1; }
 woken_row() {
@@ -160,7 +163,7 @@ check "11532-one-per-key: the claim holds both rows in one launch" "$o1 $o3" "$(
 
 scenario 2
 o1=$(woken_row now 'run the live check')
-flock "$B/.proof-launch.lock" sleep 3 &
+hold_lock "$B/.proof-launch.lock" 3 &
 holder=$!
 sleep 1
 bash "$LAUNCH" --bucket "$B" --doc "$DOC" --workers-from "$M" >/dev/null 2>&1; rc=$?
@@ -357,7 +360,7 @@ check "11532-claims-per-key: once the old claim is settled the key launches" "1"
 scenario 23
 o1=$(woken_row now 'run the live check')
 launch >/dev/null
-ids_only=$(printf '%s' "$o1" | sha256sum | cut -c1-12)
+ids_only=$(sha256 "$o1" | cut -c1-12)
 check "11532-claims-per-bucket: the claim name carries the bucket, not just the key and rows" "1:no" "$(claims):$([ -f "$PROOF_LAUNCH_STATE/$KEY-$ids_only-1.json" ] && echo yes || echo no)"
 check "11532-claims-per-bucket: a claim file is private to its owner" "600" "$(python3 -I -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(ls "$PROOF_LAUNCH_STATE"/*-1.json | head -n 1)")"
 
@@ -384,5 +387,33 @@ check "11532-odd-key-skipped: the plain key still launches, once" "1:1" "$(arms)
 check "11532-odd-key-skipped: no claim is written outside the claim directory" "0" "$(find "$S/state" -maxdepth 1 -name 'escape*' | wc -l | tr -d ' ')"
 launch >/dev/null
 check "11532-odd-key-skipped: a second run neither crashes nor re-arms" "1" "$(arms)"
+
+scenario 26
+o1=$(woken_row now 'run the live check')
+: > "$STUB_DIR/arm-refuse-early"
+launch >/dev/null
+check "11532-refused-early-retries: a launch refused before an attempt is bound is recorded refused" "refused" "$(claim_field . outcome 1)"
+rm -f "$STUB_DIR/arm-refuse-early"
+launch >/dev/null
+check "11532-refused-early-retries: the next run retries it, its pending row holds no key" "2" "$(arms)"
+
+scenario 27
+o1=$(woken_row now 'run the live check')
+o2=$(woken_row now 'run a check on another key' "$KEY2")
+mirror "$KEY2"
+( unset PROOF_WAKE_NOW; ARM_SLEEP=2 launch >/dev/null )
+check "11532-claim-stamp: each claim carries the clock at its own creation" "2:True" "$(arms):$(python3 -I -c 'import glob, json, sys; c = sorted(json.load(open(p))["created"] for p in glob.glob(sys.argv[1] + "/*.json")); print(c[-1] - c[0] >= 2)' "$PROOF_LAUNCH_STATE")"
+
+scenario 28
+o1=$(woken_row now 'run the live check')
+hold_lock "$PROOF_LAUNCH_STATE/.cap.lock" 6 &
+holder=$!
+sleep 1
+launch >/dev/null &
+runner=$!
+sleep 3
+check "11532-cap-lock-shared: a run waits on the lock of the shared claim directory before it claims" "0:0" "$(claims):$(arms)"
+wait "$runner" 2>/dev/null; wait "$holder" 2>/dev/null
+check "11532-cap-lock-shared: it launches once the lock is free" "1:1" "$(claims):$(arms)"
 
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi

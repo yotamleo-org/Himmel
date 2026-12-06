@@ -199,6 +199,30 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.rows()), 1)
 
+    def owe_proof(self, text):
+        return subprocess.run(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b), '--chief', 'chief', '--kind', 'proof', '--key', KP + '-9848',
+                               '--text', text, '--metadata', json.dumps({'due': '2026-12-30'})], text=True, capture_output=True, check=True).stdout.strip()
+
+    def validations(self):
+        return [r for r in self.rows() if r.get('action') == 'validate-proof']
+
+    def test_scoped_binding_is_in_the_identity_and_survives_a_replay_without_the_brief(self):
+        one, two = self.owe_proof('one'), self.owe_proof('two')
+        text = self.doc.read_text()
+        self.doc.write_text(text.replace('## Results', 'proof-rows: %s\n## Results' % one, 1))
+        self.run_record()
+        first = self.validations()[-1]
+        self.assertEqual((first['owed_refs'], first['scoped_rows']), ([one], [one]))
+        message = self.doc.read_text().splitlines()[-1] + ' N42'
+        self.doc.unlink()
+        replay = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--label', 'N42', '--mirror', str(self.mirror), '--message-stdin'],
+                                input=message, text=True, capture_output=True)
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertEqual(len(self.validations()), 1, 'the replay keeps the original binding, so it is the same validation')
+        self.doc.write_text(text.replace('## Results', 'proof-rows: %s\n## Results' % two, 1))
+        self.run_record()
+        self.assertEqual([r['owed_refs'] for r in self.validations()], [[one], [two]], 'the same evidence for another row is another validation')
+
     def test_peer_artifacts_one_malformed(self):
         other = self.b / (KP + '-10220.md')
         other.write_text('broken row, no verdict\n')

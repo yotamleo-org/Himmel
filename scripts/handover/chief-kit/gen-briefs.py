@@ -2704,12 +2704,19 @@ template_version: 3
            abline=('\n> **Context:** ab-%s — operator-ruling: the operator sanctioned this A/B arm\n' % l['ab_arm']) if l.get('ab_arm') else '')
     if l.get('kind') == 'proof':
         vals = dict(doc=kw['doc'], keys=', '.join(keys), extra=kw['extra'], envline=kw['envline'])
-        kw['proofline'] = '\n> **Proof leg:** %s\n%s%s' % (vals['keys'], proof_bindings(keys), ('proof-rows: %s\n' % ' '.join(r['id'] for r in l['proof_rows'])) if l.get('proof_rows') else '')
+        woken = l.get('proof_rows')
+        kw['proofline'] = '\n> **Proof leg:** %s\n%s%s' % (vals['keys'], proof_bindings(keys), ('proof-rows: %s\n> **Woken rows, the whole scope of this leg:** %s\n' % (
+            ' '.join(r['id'] for r in woken), '; '.join('%s: %s' % (r['id'], ' '.join(str(r['text']).split())) for r in woken))) if woken else '')
         if l['label'] in _STAGING:
             kw['proofline'] += ('\n> **Staging needed before launch:** the chief set staged: true for: %s\n'
                                 '> Before step 2, check each is in place (a credential or token on the guest, a GO file at its path, a launch with the named flag). '
                                 'One that is not is a FINDING to the chief; do not work around it.\n') % '; '.join(staging_text(n) for n in _STAGING[l['label']])
-        contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], PROOF_CONTRACT) + '\n'
+        template = PROOF_CONTRACT
+        if woken:
+            template = template.replace('Run each Proof step and each DoD row as written, read-only.',
+                                        'Run only the woken rows named above as written, read-only; the ticket\'s other DoD and Proof lines are not this leg\'s scope.')
+            template = template.replace('one row per DoD and Proof line:', 'one row per woken row, named by its `o<n>` id:')
+        contract = re.sub(r'\{(doc|keys|extra|envline)\}', lambda g: vals[g.group(1)], template) + '\n'
         scope = PROOF_SCOPE.format(writes=kw['scope_line'], others=others, also=also) + '\n'
     else:
         kw['proofline'] = ''

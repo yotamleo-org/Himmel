@@ -501,6 +501,9 @@ def record(opt):
                 if r.get('key') and r.get('original_requirements_digest'):
                     frozen.setdefault(r['key'], set()).add(r['original_requirements_digest'])
             source = ''.join('requirements-sha256 %s=%s\n' % (k, next(iter(v))) for k, v in sorted(frozen.items()) if len(v) == 1)
+            scoped = {ref for r in stored for ref in r.get('scoped_rows', [])}
+            if scoped:
+                source += 'proof-rows: %s\n' % ' '.join(sorted(scoped, key=lambda ref: int(ref[1:])))
     result_lines = []
     in_results = False
     for line in source.splitlines():
@@ -556,6 +559,8 @@ def record(opt):
                     'evidence_path': path, 'binding': 'unknown', 'issues': issues,
                     'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)
                                   and (bound is None or r['id'] in bound)]}
+            if bound is not None:
+                meta['scoped_rows'] = sorted(bound, key=lambda ref: int(ref[1:]))
             artifact = ''
             try:
                 raw = regular_bytes(path) if path else None
@@ -611,7 +616,7 @@ def record(opt):
                     meta[field] = values[-1]
             identity = digest(['validate-proof', key, meta.get('evidence_hash') or
                                ['unreadable', meta['source_doc'] or origin, path, meta['recommendation']], meta.get('requirements_digest'),
-                               meta.get('original_requirements_digest')])
+                               meta.get('original_requirements_digest')] + ([meta['scoped_rows']] if 'scoped_rows' in meta else []))
             observations.append((identity, meta))
         identity, meta = observations[0]
         if len(observations) > 1:

@@ -48,7 +48,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   kinds a worker may name are `date` (that day, UTC, has come), `merged:<KEY>` (a first-parent commit of `origin/main` after `since.sha`
   names `[<KEY>]`), `merges:<n>` (n PR merges landed on `origin/main` after `since.sha`), `run:<workflow file>` (a completed run of
   `.github/workflows/<file>` on `main` after `since.ts`, at a commit that descends from `since.sha`) and `load:<n>` (the 1-minute load
-  average is at least n). Each kind but `now` expires 14 days after the first wake (`origin_ts` is inherited; a window that has ended is
+  average is at least n; a level, read again when the launcher runs, so a load that has fallen by then waits for the next check). Each kind but `now` expires 14 days after the first wake (`origin_ts` is inherited; a window that has ended is
   refused), the reason is not empty, and the third rewake of a chain is the last. Expiry gives a `proof-wake-expired` notice and
   stops nothing: a late event still fires. A replay prints the same id and finishes a half rewake; a row already settled another way, or
   already holding a successor of another kind or arg, exits 1. `now` never passes a wrap. New row fields: `proof_wake`, `rewake_of`, `source_pr` (the merge a drained row came from); new events: `proof-staged`,

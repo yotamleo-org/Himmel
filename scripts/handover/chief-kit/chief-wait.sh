@@ -615,7 +615,8 @@
 # CHIEF_WAIT_DUTY_TIMEOUT bounds one sweep in seconds (default 60);
 # CHIEF_WAIT_DUTY_AUTORUN=1 lets that sweep send its CI rerun (the waiter's own CHIEF_DUTY_AUTORUN is
 # not passed through).
-# CHIEF_WAIT_PROOF_LAUNCH_CMD names the proof launcher (unset: proof-launch.sh; empty: off) and
+# CHIEF_WAIT_PROOF_LAUNCH_CMD names the proof launcher (unset: proof-launch.sh, or off beside a
+# CHIEF_WAIT_TICK replacement, as for CHIEF_WAIT_DUTY_CMD; empty: off) and
 # CHIEF_WAIT_PROOF_LAUNCH=0 turns it off: after a sweep, setsid nohup starts it detached when that sweep printed a
 # `DUTY proof-wake` line (at most one start in 5 minutes) and, with no such line, every 30 minutes. It takes
 # --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
@@ -764,7 +765,9 @@ duty_autorun=0
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
 duty_seen="$inbox.wait.duty-seen"
 duty_t=""
-proof_launch_cmd="${CHIEF_WAIT_PROOF_LAUNCH_CMD-$HERE/proof-launch.sh}"
+proof_launch_default="$HERE/proof-launch.sh"
+[ -z "${CHIEF_WAIT_TICK:-}" ] || proof_launch_default=""
+proof_launch_cmd="${CHIEF_WAIT_PROOF_LAUNCH_CMD-$proof_launch_default}"
 proof_launch_on=1
 [ "${CHIEF_WAIT_PROOF_LAUNCH:-}" != 0 ] || proof_launch_on=0
 proof_launch_stamp="$inbox.wait.proof-launch"

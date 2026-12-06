@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -595,6 +596,27 @@ class Readers(Fixture):
         groups, err = self.fired(env={'PROOF_WAKE_GH': str(gh), 'PROOF_WAKE_GIT': str(self.t / 'no-such-git')})
         self.assertEqual(self.ids(groups), [other], 'an unreadable ancestry check leaves the other rows alone')
         self.assertIn('read-failed %s' % rid, err)
+
+    def test_invalid_calendar_due_isolated(self):
+        bad = self.row(text='a due that is no calendar day', due='2026-02-30')
+        good = self.wake_row('now')
+        groups, err = self.fired()
+        self.assertEqual(self.ids(groups), [good], 'one row with an impossible due leaves the other rows alone')
+        self.assertIn('read-failed %s' % bad, err)
+
+    def test_read_budget_bounds_a_pass(self):
+        rids = [self.wake_row('run:nightly.yml') for _ in range(3)]
+        self.commit('feat: later (#9104)')
+        gh = self.t / 'gh-slow'
+        gh.write_text('#!/bin/sh\nsleep 5\n')
+        gh.chmod(0o755)
+        began = time.monotonic()
+        groups, err = self.fired(env={'PROOF_WAKE_GH': str(gh), 'PROOF_WAKE_BUDGET': '1'})
+        self.assertLess(time.monotonic() - began, 4, 'three stalled reads share one second of budget')
+        self.assertEqual(self.ids(groups), [])
+        for rid in rids:
+            self.assertIn('read-failed %s' % rid, err)
+        self.assertIn('budget', err)
 
     def test_fire_load_stub(self):
         rid = self.wake_row('load:17')

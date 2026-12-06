@@ -2710,6 +2710,13 @@ case "$G13" in
     *"proof-rows: o11 o12"*"## Results"*) pass "11532-proof-rows-line-in-brief: and the line is above ## Results" ;;
     *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
 esac
+has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
+case "$G13" in
+    *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;
+    *) pass "11532-proof-rows-contract-scoped: the whole-ticket execution scope is gone from the contract" ;;
+esac
 pfmk g14 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'o13','text':'run it on a fresh test VM'}]"
 o="$(cgrun g14)"; rc=$?
 [ "$rc" = 1 ] && has "11532-proof-rows-staged-refused: a row naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-proof-rows-staged-refused rc=$rc: $o"

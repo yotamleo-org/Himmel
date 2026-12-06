@@ -1217,7 +1217,10 @@ printf '# chief\n\nfocus-version: v9.9.9\n' > "$pw_dir/chief.md"
 pw_now=$(date +%s)
 not_contains '11532-proof-escaped-field: no ledger, no proof field' "$(pw_tick)" ' proof-'
 OWE_NOW_EPOCH=$((pw_now - 90000)) pw_owe add --chief chief --kind step --key "$KP-9201" --text 'run the check' --metadata '{"actor":"proof","action":"next-step","due":"2099-01-01","source_pr":9001}' > /dev/null
-OWE_NOW_EPOCH=$((pw_now - 90000)) pw_owe add --chief chief --kind step --key "$KP-9202" --text 'a legacy row' --metadata '{"actor":"proof","due":"2099-01-01"}' > /dev/null
+OWE_NOW_EPOCH=$((pw_now - 90000)) pw_owe add --chief chief --kind step --key "$KP-9202" --text 'a legacy row' --metadata '{"actor":"proof","due":"2099-01-01"}' > /dev/null; pw_legacy_rc=$?
+contains '11532-proof-unwoken-field: setup wrote the legacy row' "rc=$pw_legacy_rc" 'rc=0'
+contains '11532-proof-events-project-checkout: the owed-events read names the console project checkout, not the tick own' "n=$(grep -c -F -e "--handover-root \"\$owed_root\" --repo \"\$pr_repo\"" "$SUT")" 'n=1'
+contains '11532-proof-events-budget: the owed-events read runs under a shared read budget' "n=$(grep -c -e 'PROOF_WAKE_BUDGET=.* python3 -I .*owed-events.py' "$SUT")" 'n=1'
 contains '11532-proof-unwoken-field: a source_pr row 25 h old with no wake counts 1' "$(pw_tick)" ' proof-unwoken=1'
 pw_t="$(pw_tick)"
 not_contains '11532-proof-unwoken-field: the legacy row (no source_pr) does not count' "${pw_t#* proof-unwoken=1}" 'proof-unwoken'

@@ -568,7 +568,8 @@ has "11532-owed-stale-proof-hint: a stale ticket row keeps the generic close hin
 has "11532-owed-stale-proof-hint: the rewake hint names the five wake kinds" "merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>" "$OUT"
 hasnt "11532-proof-wake-duty-print-only: nothing fired yet, so no proof-wake line" "DUTY proof-wake" "$OUT"
 id_pw=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run the woken check" --key $KP-9101)
-OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run it on a fresh test VM" --key $KP-9102 >/dev/null
+OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run it on a fresh test VM" --key $KP-9102 >/dev/null; vm_rc=$?
+check "11532-proof-wake-duty-print-only: setup wrote the staged VM row" "0" "$vm_rc"
 sweep
 has "11532-proof-wake-duty-print-only: a woken row prints one DUTY proof-wake line naming the key and the id" "DUTY proof-wake $KP-9101 $id_pw :: " "$OUT"
 hasnt "11532-proof-wake-duty-print-only: a staged row is left out" "$KP-9102" "$OUT"

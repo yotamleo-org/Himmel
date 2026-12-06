@@ -12,13 +12,15 @@ One run, holding <b>/.proof-launch.lock (a second run exits 0):
      write {label, stem, doc, session} into the claim, build the entry, run gen-briefs.py (kind proof, proof_rows),
      run the launcher it wrote detached, run launch-confirm.sh, record launched | refused | lost.
 Caps: PROOF_LAUNCH_MAX launches a run (2) and PROOF_LAUNCH_PER_HOUR an hour (6), the hourly count taken over every claim file
-created in the last hour, archived ones included, whose outcome is launched or not yet set.
+created in the last hour, archived ones included, whose outcome is launched or not yet set, taken and claimed under one lock
+on the claim directory so runs for two buckets cannot both pass the cap.
 Admission is headed-arm-worker.sh's own preflight; nothing here adds a copy of it.
 Seams: PROOF_LAUNCH_STATE (the claim directory), PROOF_WAKE_NOW (the clock), PROOF_LAUNCH_KILL_AFTER=claim|gen-briefs|arm
 (stop the run dead there, as a kill would), PROOF_LAUNCH_CONFIRM_SECS, PROOF_LAUNCH_WAIT (seconds to wait for the launcher).
 Exit: 0 (also a second concurrent run), 2 usage.
 """
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -160,13 +162,24 @@ def manifest_labels(manifest):
         return set()
 
 
-def live_workers(manifest):
-    """(the manifest docs that are not wrapped, the ticket keys they hold), read as next-dispatchable.sh reads them."""
+@contextlib.contextmanager
+def state_lock(directory):
+    fd = os.open(str(Path(directory) / '.cap.lock'), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def live_workers(manifest, refused=()):
+    """(the manifest docs that are not wrapped, the ticket keys they hold), read as next-dispatchable.sh reads them.
+    A doc whose launch this launcher saw refused never bound an attempt, so its pending row holds no worker."""
     import fleet_runtime
     states = fleet_runtime.WorkerStates()
     docs, keys = set(), set()
     for doc in manifest_docs(manifest):
-        if states(doc) != 'wrapped':
+        if states(doc) != 'wrapped' and os.path.realpath(doc) not in refused:
             docs.add(os.path.realpath(doc))
             keys.update(fleet_runtime.worker_keys(doc))
     return docs, keys
@@ -301,7 +314,8 @@ def run(opt):
         if claim.get('bucket') == bucket and not set(claim['rows']) & open_ids:
             claims.archive(claim)
     held = proof_wake.validation_hold(rows)
-    live_docs, live_keys = live_workers(opt.workers_from)
+    refused_docs = {os.path.realpath(c['doc']) for c in claims.load(archived=False) if c.get('bucket') == bucket and c.get('outcome') == 'refused'}
+    live_docs, live_keys = live_workers(opt.workers_from, refused_docs)
     merged = {}
     for r in rows:
         if r.get('source_pr') is not None and r.get('key'):
@@ -331,14 +345,16 @@ def run(opt):
             owe.notify('proof-launch-failed', todo[0]['id'], '%s: the proof launch for %s failed %d times (last: %s); no further attempt until the row set changes'
                        % (key, ' '.join(r['id'] for r in todo), len(earlier), earlier[-1].get('reason', '')), [key, digest])
             continue
-        hour = sum(1 for c in claims.load() if now - c['created'] <= 3600 and c.get('outcome') in (None, 'launched'))
-        if launches >= cap_run or hour >= cap_hour:
-            continue
-        label = allocate_label(bucket, opt.workers_from, claims.load())
-        stem = '%s-%s-proof-wake-%s' % (key, label, ctx['day'])
-        data = dict(bucket=bucket, key=key, rows=[r['id'] for r in todo], attempt=len(earlier) + 1, created=now, label=label, stem=stem,
-                    doc=os.path.join(bucket, stem + '.md'), session=stem, outcome=None)
-        path = claims.create(key, digest, len(earlier) + 1, data)
+        with state_lock(claims.dir):
+            stamp = int(proof_wake.now_epoch())
+            hour = sum(1 for c in claims.load() if stamp - c['created'] <= 3600 and c.get('outcome') in (None, 'launched'))
+            if launches >= cap_run or hour >= cap_hour:
+                continue
+            label = allocate_label(bucket, opt.workers_from, claims.load())
+            stem = '%s-%s-proof-wake-%s' % (key, label, ctx['day'])
+            data = dict(bucket=bucket, key=key, rows=[r['id'] for r in todo], attempt=len(earlier) + 1, created=stamp, label=label, stem=stem,
+                        doc=os.path.join(bucket, stem + '.md'), session=stem, outcome=None)
+            path = claims.create(key, digest, len(earlier) + 1, data)
         claim = dict(data, _path=path, _key=key, _hash=digest, _attempt=len(earlier) + 1, _archived=False)
         if os.environ.get('PROOF_LAUNCH_KILL_AFTER') == 'claim':
             os._exit(137)
