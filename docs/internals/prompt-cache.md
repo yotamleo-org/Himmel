@@ -76,7 +76,7 @@ Unrelated caches (gh, graphify, qmd, npm, `USAGE_CACHE_TTL`,
 The probe reads only `usage` and timestamps; the runs put no transcript
 content in the repo.
 
-## Judge subagent TTL: predictions, baseline, ledger
+## Judge subagent TTL
 
 **Docs facts** (<https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets>,
 <https://code.claude.com/docs/en/sub-agents>, read 2026-10-11): a subagent gets
@@ -88,7 +88,7 @@ credits. Precedence, first match wins: `FORCE_PROMPT_CACHING_5M=1`, the
 bucket env var, the `subagentPromptCacheTtl` setting, the frontmatter
 `cacheTtl`, `ENABLE_PROMPT_CACHING_1H=1`, the default. `subagentPromptCacheTtl`
 stays unset so straight-through subagents keep 5 minutes. **Neither judge
-agent sets `cacheTtl`: both ship on 5m** (see Scoring below). The frontmatter
+agent sets `cacheTtl`: both ship on 5m** (see Which TTL ships below). The frontmatter
 key is documented here so a future ledger result can turn it on for one agent
 in one line.
 Multipliers (API pricing page, <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pricing>):
@@ -120,50 +120,22 @@ the context size when an idle gap `g` lands:
   Fable, 65 % on Haiku), two at about half that, and a gap near the start of a run (small
   `P`) does not. This is a prediction; no resumed judge has been measured yet.
 
-### Predictions (written before the AFTER measurement)
+### Predictions
 
 | Pattern | Gaps | Winner | Break-even / expected effect |
 |---|---|---|---|
 | short paper judge (under 5 min wall, reads files, no test run) | none over 300 s | **5m** | never breaks even; 1h costs +0.75 `W`, predicted +35 to 50 % of the judge's input-token-equivalent cost |
-| ~~judge that idles on a test run or CI wait over 5 min~~ | **retired 2026-10-11**: operator rule, judges never wait on CI or tests (the worker's scripts do) | 5m | pattern no longer exists; was predicted 1h at a single late gap ≥ 65 % of context |
-| long escape hunt (many files, long model turns) | gaps are model generation time, rarely over 300 s | **5m** unless a model turn plus its tool call exceeds 5 min | gap between message timestamps includes generation, so it is an upper bound on idle; unobserved over 300 s in the baseline (max 144 s) |
+| long escape hunt (many files, long model turns) | gaps are model generation time, rarely over 300 s | **5m** unless a model turn plus its tool call exceeds 5 min | gap between message timestamps includes generation, so it is an upper bound on idle; the longest measured gap was 144 s |
 | resumed judge (same agent messaged again after 5 to 60 min) | one gap of 300 s to 3600 s at full context | **1h** only if that gap lands at or past the break-even share of final context (61 to 65 % by model) | the one pattern that can still favour 1h; unobserved so far, so it stays a prediction |
 
-### Baseline (2026-10-10 shift, 8 Explore judge subagents, all on 5m)
+### Which TTL ships
 
-Source: the 8 `agent-*.jsonl` under the chief's `subagents/`. Rows
-from `scripts/eval/judge-cache-row.sh` (usage rows deduped by message id).
-Counterfactual 1h cost = 2 × `cc` + 0.1 × `cr`, valid only because no gap
-passed 300 s (reads are identical on both tiers); actual 5m = 1.25 × `cc` +
-0.1 × `cr`, in base-input-token equivalents.
-
-| judge | wall s | turns | cc 5m | cc 1h | read | longest gap s | gaps > 300 s | cost 5m | cost 1h (cf.) | 1h extra |
-|---|---|---|---|---|---|---|---|---|---|---|
-| j2334b | 177 | 15 | 74,754 | 0 | 575,044 | 31 | 0 | 150,947 | 207,012 | +37 % |
-| j2340a | 353 | 10 | 80,138 | 0 | 429,949 | 144 | 0 | 143,167 | 203,271 | +42 % |
-| j2320e | 87 | 6 | 42,694 | 0 | 120,960 | 61 | 0 | 65,464 | 97,484 | +49 % |
-| j2339a | 78 | 7 | 32,854 | 0 | 147,544 | 37 | 0 | 55,822 | 80,462 | +44 % |
-| j2341a (trust) | 91 | 5 | 30,761 | 0 | 94,152 | 46 | 0 | 47,866 | 70,937 | +48 % |
-| j2338a | 73 | 5 | 33,982 | 0 | 79,945 | 31 | 0 | 50,472 | 75,958 | +50 % |
-| j2337a (trust) | 194 | 10 | 48,200 | 0 | 339,968 | 66 | 0 | 94,247 | 130,397 | +38 % |
-| j2320d | 252 | 14 | 65,063 | 0 | 450,995 | 76 | 0 | 126,428 | 175,226 | +39 % |
-| **total** | | | 408,446 | 0 | 2,238,557 | max 144 | 0 | 734,413 | 1,040,748 | **+42 %** |
-
-**Scoring (re-scored 2026-10-11 after the operator's rule that judges never
-wait on CI or tests).** Row 1 (short paper judge → 5m) is confirmed 8 of 8: no
-judge idled past 300 s, so the 1h tier would have added 306,334 input-token
-equivalents (+42 %) for nothing. The idle-on-CI row is retired, not scored: it
-was the only pattern the 1h TTL was written for, and judges no longer produce
-it. Of the patterns that remain, the long escape hunt is covered by the
-baseline (longest gap 144 s, longest wall 353 s, so 5m held every cache hit);
-the resumed judge is the one pattern that could still favour 1h and the
-baseline contains none (j2325a, about 70 minutes, is not in the sample), so it
-stays a prediction. **Decision: 5m matches every observed pattern, so
-`judge-ro` ships without `cacheTtl` and `judge` is reverted
-to match.** What ships is the read-only agent (the guard carve-out), the
-"judges never wait on CI or tests" rule and this ledger recipe. Turn 1h on for
-one agent only when the ledger holds n ≥ 3 resumed-judge rows that beat the
-break-even.
+5m matches every observed pattern, so `judge-ro` ships without `cacheTtl` and `judge` matches it. The one
+measured set of 8 Explore judges had no gap over 300 s (longest 144 s), so the 1h tier would have added
+42 % input-token-equivalent cost for nothing. Judges never wait on CI or tests (the worker's scripts do),
+which removed the one pattern the 1h TTL was written for. The resumed judge is the one pattern that could
+still favour 1h and the sample holds none, so it stays a prediction. Turn 1h on for one agent only when the
+ledger holds n ≥ 3 resumed-judge rows that beat the break-even.
 
 ### The ledger recipe
 
@@ -183,21 +155,6 @@ holds the longest gap and the count over 300 s, not each gap's context size,
 so a late-vs-early gap is read from the transcript when a row is close;
 upgrade path: add a per-gap context column when a judge lands within 10 % of
 break-even.
-
-### The release judge call (parked)
-
-The model release judge is removed: the door places each request with no model call, so nothing makes this call any more. The rest of this section records the removed judge's call.
-
-`rm-run`'s judge is not a subagent: it is a one-turn `claude -p` call in a fresh session and a fresh temp directory,
-and nothing reads back what it caches. Its environment (`liveJudgeEnv` in `scripts/jira/src/commands/release.ts`)
-sets `DISABLE_PROMPT_CACHING=1` (`JUDGE_CACHE.env`), whatever the caller exported, so the call writes no cache at
-all. A probe through the same argument and environment builders, on a prompt of about 60,000 tokens of fresh random
-text, wrote 59,868 tokens at the 1-hour tier without the variable and 0 written and 0 read with it. The measured
-call of 2026-11-20 had written 394,637 tokens at the 1-hour tier and read 649, for 3.40 USD. The prompt also no
-longer carries the ledger chain hashes (`mac` and `prev` of each request, operator and ruling row): they were
-113,133 of 693,337 bytes of the operator rows, 16.3 percent. The API-lane judge keeps its own tier
-(`HIMMEL_API_CACHE_TTL`). The native launch row records the call's tokens and its tier (`cache_ttl`), see
-`docs/internals/api-lane.md`.
 
 <a id="worker-keepalive-or-wrap"></a>
 
@@ -236,7 +193,7 @@ Re-measure with the `idle-gap` command below over the worker transcripts of the
 ## Direct API calls: a cached prefix
 
 `scripts/api-lane/cache-report.mjs` groups `launches.jsonl` by kind, model and
-organization. It leaves out rows whose `lane` is `native` (the parked release judge's one-turn call has no tier to advise).
+organization. It leaves out rows whose `lane` is `native`.
 On 2026-10-31 the untagged `other | sonnet` group (graphify's
 claude-api shim) read 3 % over 442 runs on one organization (19.5 M tokens written,
 0.6 M read) while `eval` read 91 %. Two fixes:
