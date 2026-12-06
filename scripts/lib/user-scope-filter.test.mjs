@@ -1,5 +1,3 @@
-// Tests for scripts/lib/user-scope-filter.cjs skill scanning.
-// Run: node --test scripts/lib/user-scope-filter.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
