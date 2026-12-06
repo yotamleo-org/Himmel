@@ -24,11 +24,15 @@ const ROWS = [
   row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
 ];
 
-function boot() {
+function boot(ledgerLines = 0) {
   const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
   const store = join(dir, "usage"), home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(store); mkdirSync(home); mkdirSync(root);
   writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  if (ledgerLines) {
+    const one = JSON.stringify({ event: "ask", route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) }) + "\n";
+    writeFileSync(join(store, "route-ledger.jsonl"), one.repeat(ledgerLines));
+  }
   execFileSync("git", ["init", "-q", root]);
   const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_USAGE_STORE: store } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
@@ -83,6 +87,29 @@ test("cost route: ?day= is passed through and an invalid day is a 400", async ()
   expect(await (await get("?day=2026-11-03")).json()).toMatchObject({ state: "nodata", day: "2026-11-03" });
   expect(await (await get(`?day=${DAY}`)).json()).toMatchObject({ state: "ok", day: DAY, calls: 3 });
   expect((await get("?day=yesterday")).status).toBe(400);
+});
+
+test("cost route: a slow cost read does not hold up another route", async () => {
+  const base = boot(400_000);
+  let busy = true, worst = 0, probes = 0;
+  const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { await r.json(); busy = false; });
+  while (busy) {
+    const t = performance.now();
+    await (await fetch(`${base}/cost.js`)).text();
+    worst = Math.max(worst, performance.now() - t);
+    probes++;
+  }
+  await cost;
+  expect(probes).toBeGreaterThan(3);
+  expect(worst).toBeLessThan(100);
+});
+
+test("cost route: a default-day answer is the same on a second call and with ?day= naming that day", async () => {
+  const base = boot();
+  const get = async (q: string) => (await fetch(`${base}/api/cost${q}`, { headers: { "X-Himmel-Token": TOKEN } })).text();
+  const first = await get("");
+  expect(await get("")).toBe(first);
+  expect(await get(`?day=${DAY}`)).toBe(first);
 });
 
 test("cost nav: the rail lists Cost on both documents and the chief's landing opens it", () => {
