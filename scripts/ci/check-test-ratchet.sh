@@ -110,7 +110,7 @@ after="$(table_seconds HEAD)"
 msgs="$(git log --format=%B "$OLD..HEAD")" || { echo "check-test-ratchet: git log failed (fail-closed)" >&2; exit 2; }
 PROMISE_RE='^Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}'
 msg_promise=0
-if printf '%s\n' "$msgs" | grep -Eq "$PROMISE_RE"; then msg_promise=1; fi
+if grep -Eq "$PROMISE_RE" <<< "$msgs"; then msg_promise=1; fi
 
 bad=0
 flag() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
@@ -121,7 +121,7 @@ while IFS= read -r f; do
   n_new=$((n_new + 1))
   [ "$msg_promise" -eq 1 ] && continue
   hdr="$(git show "HEAD:$f" | sed -n '1,20p')"
-  if ! printf '%s\n' "$hdr" | grep -Eq '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}'; then
+  if ! grep -Eq '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' <<< "$hdr"; then
     flag "new test file without a promise line: $f (add '# Promise: <what would break>' in its first 20 lines, or a 'Promise:' line in a commit message)"
   fi
 done <<EOF
