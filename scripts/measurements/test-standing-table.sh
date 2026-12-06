@@ -298,6 +298,7 @@ if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standin
 else
   bad "S9: collect/table/upload missing, or the workflow commits"
 fi
+s9_rc=0
 s9_out=$(python3 - "$WF" <<'PY'
 import json, re, subprocess, sys, yaml
 
@@ -326,20 +327,26 @@ def art(i, ts, branch="main", head=1, repo=1, expired=False):
             "workflow_run": {"id": i, "head_branch": branch, "head_repository_id": head, "repository_id": repo}}
 pages = [{"artifacts": [art(1, "2026-01-01T00:00:00Z"), art(2, "2026-01-09T00:00:00Z", branch="feat"),
                         art(3, "2026-01-08T00:00:00Z", head=2), art(4, "2026-01-07T00:00:00Z", expired=True)]},
-         {"artifacts": [art(5, "2026-01-05T00:00:00Z"), art(6, "2026-01-06T00:00:00Z", head=None, repo=None)]}]
+         {"artifacts": [art(5, "2026-01-05T00:00:00Z"), art(6, "2026-01-06T00:00:00Z", head=None, repo=None),
+                        art(7, "2026-01-03T00:00:00Z")]}]
 got = None
 if m:
-    r = subprocess.run(["jq", "-r", m.group(1)], input=json.dumps(pages), capture_output=True, text=True)
-    got = r.stdout.strip()
+    try:
+        r = subprocess.run(["jq", "-r", m.group(1)], input=json.dumps(pages), capture_output=True, text=True)
+        got = r.stdout.strip() if r.returncode == 0 else None
+    except OSError:
+        got = None
 emit(got == "5", "S9: the lookup picks the newest eligible artifact across pages and skips feature, fork, expired and null-repo ones")
 upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact@"))
 emit(upload.get("with", {}).get("overwrite") in (True, "true"), "S9: the upload step sets overwrite: true as an active setting")
 PY
-)
+) || s9_rc=$?
 while read -r l; do
   case "$l" in ok\ *) ok "${l#ok }" ;; *) bad "${l#bad }" ;; esac
 done <<< "$s9_out"
-[ -n "$s9_out" ] || bad "S9: the structured workflow checks printed nothing (python3 yaml missing?)"
+if [ "$s9_rc" -ne 0 ] || [ "$(printf '%s\n' "$s9_out" | grep -c '^\(ok\|bad\) ')" -ne 5 ]; then
+  bad "S9: the structured workflow checks did not all run (rc=$s9_rc; python3 with yaml and jq are required)"
+fi
 
 echo "# $passes passed, $fails failed"
 [ "$fails" -eq 0 ]
