@@ -1,0 +1,59 @@
+name: standing-table-nightly
+
+on:
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
+    inputs:
+      since_days:
+        description: Days back to read (the first run has no state, so it reads this far)
+        required: false
+        default: '7'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: standing-table-nightly-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  standing-table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SINCE_DAYS: ${{ inputs.since_days || '7' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fetch the prior state (fresh only when none exists)
+        run: |
+          mkdir -p standing-table-state
+          run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=20" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -z "$run_id" ]; then
+            echo "::notice::no prior standing-table artifact, starting fresh"
+          else
+            gh run download "$run_id" --name standing-table --dir standing-table-prior
+            cp -R standing-table-prior/standing-table-state/. standing-table-state/
+          fi
+      - name: Collect and render the table
+        run: |
+          case "$SINCE_DAYS" in ''|*[!0-9]*) echo "::error::since_days must be a whole number" >&2; exit 1 ;; esac
+          since=$(date -u -d "-${SINCE_DAYS} days" +%F)
+          until=$(date -u +%F)
+          python3 scripts/measurements/standing-table.py collect --state standing-table-state --since "$since" --until "$until" --repo "$GH_REPO" --repo-dir .
+          mkdir -p standing-table-out
+          python3 scripts/measurements/standing-table.py table --state standing-table-state --repo-dir . --out standing-table-out/table.txt
+          cat standing-table-out/table.txt
+      - name: Upload the state and the table
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standing-table
+          path: |
+            standing-table-state
+            standing-table-out
+          retention-days: 90
