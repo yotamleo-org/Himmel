@@ -166,6 +166,158 @@ lst=$(cd "$R" && node -e 'import("./scripts/lanes/skill-cost.mjs").then((m)=>{co
 want=$(printf 'claude-md.himmel-bytes %s\nlisting.project-chars %s\nlisting.plugin-chars %s\ndoc.worker-preface %s' "$cm" "${lst% *}" "${lst#* }" "$doc")
 if [ "$mine" = "$want" ] && [ "$doc" = 77 ] && [ "$cm" = 211 ]; then pass one-owner-per-row; else fail "one-owner-per-row: measure said [$mine], owners say [$want]"; fi
 
+echo "== the nightly run and its issue =="
+TODAY=2026-12-06
+SHA=cccccccccccccccccccccccccccccccccccccccc
+ANC=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+FAKE_GH="$T/fakebin/gh"
+mkdir -p "$T/fakebin"
+cat > "$FAKE_GH" <<'STUB'
+#!/usr/bin/env bash
+D="${FAKE_GH_DIR:?}"
+line="$*"
+printf '%s\n' "${line//$'\n'/\\n}" >> "$D/log"
+if [ -f "$D/fail-on" ] && grep -qx -- "$1 $2" "$D/fail-on"; then echo "fake gh: forced failure" >&2; exit 1; fi
+if [ "$1" = api ]; then
+    ref="${2##*ref=}"
+    if [ -f "$D/contents-$ref" ]; then cat "$D/contents-$ref"; exit 0; fi
+    echo "fake gh: no contents at $ref" >&2; exit 1
+fi
+case "$1 $2" in
+    "issue list") cat "$D/list.json" ;;
+    "label create") : > "$D/labeled" ;;
+    "issue create")
+        if [ -f "$D/label-strict" ] && [ ! -f "$D/labeled" ]; then echo "label not found" >&2; exit 1; fi
+        echo "https://example.invalid/issues/99" ;;
+    "issue edit" | "issue comment" | "issue close") : ;;
+    *) echo "fake gh: unexpected call: $line" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$FAKE_GH"
+
+dago() { node -e 'console.log(new Date(Date.parse("2026-12-06T00:00:00Z") - process.argv[1] * 864e5).toISOString().slice(0, 10))' "$1"; }
+gsetup() { G="$T/gh-$1"; rm -rf "$G"; mkdir -p "$G"; : > "$G/log"; printf '[]\n' > "$G/list.json"; SIN="$G/series-in.tsv"; SOUT="$G/series-out.tsv"; : > "$SIN"; }
+ser() { printf '%s\t%s\t%s\t%s\t%s\n' "$(dago "$4")" "${5:-bbbb}" "$1" "$2" "$3" >> "$SIN"; }
+night() { out=$(cd "$R" && FAKE_GH_DIR="$G" node scripts/ci/budgets.mjs nightly --gh "$FAKE_GH" --series-in "$SIN" --series-out "$SOUT" --date "$TODAY" --sha "$SHA" 2>"$G/err"); rc=$?; }
+iss() { printf '%s' "$out" > "$G/findings.json"; iout=$(cd "$R" && FAKE_GH_DIR="$G" node scripts/ci/budgets.mjs issue --gh "$FAKE_GH" --findings "$G/findings.json" --run-url https://example.invalid/run/1 2>&1); irc=$?; }
+kinds() { printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of d.findings)console.log(f.kind+" "+f.id)'; }
+calls() { grep -cE -- "$1" "$G/log"; }
+writes() { grep -cE '^(label create|issue (create|edit|comment|close))' "$G/log"; }
+created() { grep -E '^issue create ' "$G/log"; }
+verdict() {
+    if [ "$2" = 1 ]; then pass "$1"; else fail "$1: $3"; fi
+}
+
+fresh n1; gsetup n1; write_cm "$R/CLAUDE.md" 400; night; iss
+ok=0
+[ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(kinds)" = "over claude-md.himmel-bytes" ] \
+    && [ "$(calls '^label create budget-watch ')" -eq 1 ] && [ "$(calls '^issue create ')" -eq 1 ] \
+    && [ "$(grep -nE '^(label create|issue create)' "$G/log" | head -1 | cut -d: -f2 | cut -c1-12)" = "label create" ] \
+    && created | grep -qF -- '--label budget-watch' \
+    && created | grep -qF 'Budget watch: 1 finding(s) on main' \
+    && created | grep -qF 'claude-md.himmel-bytes' \
+    && created | grep -qF '400' \
+    && created | grep -qF '300' && ok=1
+verdict nightly-over-opens-issue "$ok" "rc=$rc irc=$irc out=$out iout=$iout log=$(cat "$G/log")"
+
+fresh n2; gsetup n2; : > "$G/label-strict"; write_cm "$R/CLAUDE.md" 400; night; iss
+ok=0
+[ "$irc" -eq 0 ] && [ -f "$G/labeled" ] && [ "$(calls '^issue create ')" -eq 1 ] \
+    && [ "$(grep -nE '^label create' "$G/log" | head -1 | cut -d: -f1)" -lt "$(grep -nE '^issue create' "$G/log" | head -1 | cut -d: -f1)" ] && ok=1
+verdict issue-creates-label-first "$ok" "irc=$irc iout=$iout log=$(cat "$G/log")"
+
+fresh n3; gsetup n3; night; iss
+n_today=$(grep -c "^$TODAY	" "$SOUT")
+ok=0
+[ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(writes)" -eq 0 ] && [ "$(calls 'label')" -eq 0 ] && [ "$n_today" -eq 4 ] && ok=1
+verdict nightly-clean-quiet "$ok" "rc=$rc irc=$irc writes=$(writes) today-rows=$n_today log=$(cat "$G/log")"
+
+fresh n4; gsetup n4; write_cm "$R/CLAUDE.md" 300; night; iss
+ok=0
+[ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && [ "$(writes)" -eq 0 ] && ok=1
+verdict nightly-at-limit-quiet "$ok" "rc=$rc kinds=$(kinds) log=$(cat "$G/log")"
+
+fresh n5; gsetup n5; write_cm "$R/CLAUDE.md" 400; printf '[{"number":7}]\n' > "$G/list.json"; night; iss
+ok=0
+[ "$irc" -eq 0 ] && [ "$(calls '^issue edit 7 ')" -eq 1 ] && [ "$(calls '^issue create')" -eq 0 ] && [ "$(calls '^label create')" -eq 0 ] && ok=1
+verdict nightly-refresh-not-duplicate "$ok" "irc=$irc log=$(cat "$G/log")"
+
+fresh n6; gsetup n6; write_cm "$R/CLAUDE.md" 400; printf '[{"number":9},{"number":7}]\n' > "$G/list.json"; night; iss
+ok=0
+[ "$irc" -eq 0 ] && [ "$(calls '^issue edit 7 ')" -eq 1 ] && [ "$(calls '^issue edit 9')" -eq 0 ] && [ "$(calls '^issue create')" -eq 0 ] \
+    && grep -E '^issue comment 9 ' "$G/log" | grep -qF 'Duplicate of #7' && [ "$(calls '^issue close 9')" -eq 1 ] && [ "$(calls '^issue close 7')" -eq 0 ] && ok=1
+verdict nightly-duplicate-closed "$ok" "irc=$irc log=$(cat "$G/log")"
+
+fresh n7; gsetup n7; printf '[{"number":7}]\n' > "$G/list.json"; night; iss
+ok=0
+[ "$irc" -eq 0 ] && grep -E '^issue comment 7 ' "$G/log" | grep -qF "No over-limit, week-growth or loosening finding at $SHA" \
+    && [ "$(calls '^issue close 7')" -eq 1 ] && [ "$(calls '^issue create')" -eq 0 ] && ok=1
+verdict nightly-back-under-closes "$ok" "irc=$irc log=$(cat "$G/log")"
+
+fresh n8; gsetup n8; write_cm "$R/CLAUDE.md" 110; ser claude-md.himmel-bytes 100 300 8; night; iss
+ok=0
+[ "$rc" -eq 0 ] && [ "$(kinds)" = "growth claude-md.himmel-bytes" ] && [ "$irc" -eq 0 ] \
+    && created | grep -qF "110" && created | grep -qF "100" && created | grep -qF "$(dago 8)" && ok=1
+verdict nightly-growth-10pct "$ok" "rc=$rc kinds=$(kinds) log=$(cat "$G/log")"
+fresh n8b; gsetup n8b; write_cm "$R/CLAUDE.md" 109; ser claude-md.himmel-bytes 100 300 8; night
+verdict nightly-growth-below-10pct "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && echo 1 || echo 0)" "rc=$rc kinds=$(kinds)"
+
+for edge in "7 1" "9 1" "6 0" "10 0"; do
+    read -r age hit <<< "$edge"
+    fresh "w$age"; gsetup "w$age"; write_cm "$R/CLAUDE.md" 110; ser claude-md.himmel-bytes 100 300 "$age"; night
+    want=""; [ "$hit" = 1 ] && want="growth claude-md.himmel-bytes"
+    verdict "nightly-growth-window-$age-days" "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "$want" ] && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) want=$want"
+done
+fresh wboth; gsetup wboth; write_cm "$R/CLAUDE.md" 110; ser claude-md.himmel-bytes 50 300 9; ser claude-md.himmel-bytes 100 300 7; night
+prev=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(d.findings.map((f)=>f.previous+"@"+f.previousDate).join(","))')
+verdict nightly-growth-compares-newest-in-window "$([ "$prev" = "100@$(dago 7)" ] && echo 1 || echo 0)" "previous=$prev"
+
+fresh n10; gsetup n10; write_cm "$R/CLAUDE.md" 110; ser claude-md.himmel-bytes 10 300 2; night
+verdict nightly-no-week-old-sample "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && grep -qF 'no week-old sample' <<< "$out" && echo 1 || echo 0)" "rc=$rc out=$out"
+
+anchor_soft() { soft_default "$@" > "$G/contents-$ANC"; printf '# anchor %s\n' "$ANC" > "$SIN"; }
+fresh n11; gsetup n11; anchor_soft 100 "$REASON"; soft_default 120 "$REASON" > "$R/limits/soft.tsv"; write_cm "$R/CLAUDE.md" 90; night; iss
+ok=0
+[ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$(kinds)" = "loosened claude-md.himmel-bytes" ] \
+    && created | grep -qF 'limit 100 -> 120' && created | grep -qF 'claude-md.himmel-bytes' \
+    && head -1 "$SOUT" | grep -qxF "# anchor $ANC" && ok=1
+verdict nightly-loosened-persists "$ok" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT") log=$(cat "$G/log")"
+
+fresh n12; gsetup n12; anchor_soft 100 "$REASON"; soft_default 120 'A new reason for the larger limit.' > "$R/limits/soft.tsv"; write_cm "$R/CLAUDE.md" 90; night
+verdict nightly-loosened-clears-on-new-reason "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) head=$(head -1 "$SOUT")"
+
+fresh n13; gsetup n13; anchor_soft 300 "$REASON"; soft_default | grep -v '^doc.worker-preface' > "$R/limits/soft.tsv"; night
+verdict nightly-row-removed "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "loosened doc.worker-preface" ] && grep -qF 'set its limit to -' <<< "$out" && echo 1 || echo 0)" "rc=$rc kinds=$(kinds) out=$out"
+
+fresh n14; gsetup n14; anchor_soft 300 "$REASON"; rm -f "$R/limits/soft.tsv"; night; iss
+n_loose=$(kinds | grep -c '^loosened ')
+verdict nightly-soft-file-missing-opens-issue "$([ "$rc" -eq 0 ] && [ "$irc" -eq 0 ] && [ "$n_loose" -eq 4 ] && [ "$(calls '^issue create ')" -eq 1 ] && echo 1 || echo 0)" "rc=$rc irc=$irc loosened=$n_loose log=$(cat "$G/log")"
+
+fresh n15; gsetup n15; night
+verdict nightly-no-anchor "$([ "$rc" -eq 0 ] && [ "$(kinds)" = "" ] && grep -qF 'no anchor' <<< "$out" && head -1 "$SOUT" | grep -qxF "# anchor $SHA" && echo 1 || echo 0)" "rc=$rc out=$out head=$(head -1 "$SOUT")"
+
+fresh n16; gsetup n16; rm -f "$R/docs/handover/worker-preface.md"; night
+verdict nightly-unmeasurable-exits-2 "$([ "$rc" -eq 2 ] && [ "$(writes)" -eq 0 ] && grep -qF 'worker-preface' "$G/err" && echo 1 || echo 0)" "rc=$rc writes=$(writes) err=$(cat "$G/err")"
+
+fresh n17; gsetup n17; printf '# anchor %s\n' "$ANC" > "$SIN"; night
+verdict nightly-anchor-read-fails "$([ "$rc" -eq 2 ] && [ "$(calls '^api ')" -eq 1 ] && echo 1 || echo 0)" "rc=$rc out=$out log=$(cat "$G/log")"
+
+fresh n18; gsetup n18; write_cm "$R/CLAUDE.md" 400; printf '[{"number":7}]\n' > "$G/list.json"; printf 'issue edit\n' > "$G/fail-on"; night; iss
+verdict issue-gh-failure-exits-2 "$([ "$irc" -eq 2 ] && [ "$(calls '^issue edit 7 ')" -eq 1 ] && echo 1 || echo 0)" "irc=$irc iout=$iout log=$(cat "$G/log")"
+
+fresh n19; gsetup n19
+for d in 0 1 30 59 60 61 62 70; do ser claude-md.himmel-bytes 100 300 "$d"; done
+night
+ok=0
+[ "$rc" -eq 0 ] && grep -q "^$(dago 60)	" "$SOUT" && ! grep -q "^$(dago 61)	" "$SOUT" && ! grep -q "^$(dago 70)	" "$SOUT" && grep -q "^$(dago 59)	" "$SOUT" && ok=1
+verdict series-trim "$ok" "rc=$rc series=$(cat "$SOUT")"
+
+fresh n20; gsetup n20; night; cp "$SOUT" "$SIN"; night
+verdict series-same-day-replaced "$([ "$(grep -c "^$TODAY	" "$SOUT")" -eq 4 ] && echo 1 || echo 0)" "rows=$(grep -c "^$TODAY	" "$SOUT")"
+
+fresh n21; gsetup n21; SOUT="$R/series.tsv"; night
+verdict series-never-in-checkout "$([ "$rc" -eq 2 ] && [ ! -e "$R/series.tsv" ] && grep -qF 'series-out' "$G/err" && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+
 echo "== the shipped files =="
 rc=0
 grep -q 6144 "$REPO/scripts/ci/check-claude-md-budget.sh" && rc=1
