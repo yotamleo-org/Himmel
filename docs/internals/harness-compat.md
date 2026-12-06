@@ -96,12 +96,7 @@ and rest on the harness naming the file, except Claude's project `MEMORY.md` and
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
 
-| Row | Loads at turn 0 | Does not load | SessionStart hook can return context | Probe (id, version) |
-|---|---|---|---|---|
-| **turn-0 load: Claude Code** | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's auto-memory `MEMORY.md` | `AGENTS.md` (with a `CLAUDE.md` present; an `AGENTS.md`-only repo was not probed), `AGENT.md`, `GEMINI.md`, `.grok/rules/*.md`, `.agents/rules/*.md` | Yes: `additionalContext` reached the model | session `b2b2bf4a-c374-470a-9f82-cc1782e29b2f`, claude-code 2.1.333 |
-| **turn-0 load: Codex** | `AGENTS.md`; `~/.codex/AGENTS.md` | `CLAUDE.md` (negative control) and every other candidate; no `~/.codex/RTK.md` text | **Unproven**: no hook ran in this probe | no session: `codex debug prompt-input` (model-visible turn-0 input, no hooks run), output sha256 `870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09`, codex-cli 0.172.0 |
-| **turn-0 load: Grok** (folder trusted) | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md`; `~/.claude/CLAUDE.md` (no canary: from `grok inspect` and the session's own report); its two `~/.grok/memory-v2/` `MEMORY.md` indexes (no canary: the session's own report) | `GEMINI.md`, `.agents/rules/*.md` | **Unproven**: both hooks fired and their `additionalContext` did not reach the model; a top-level `systemMessage`, the only field Grok's hook guide says it reads on SessionStart, was not probed | session `a87a3261-67ae-4f25-93fe-5731e09f2f23`, grok 2.0.6 |
-| **turn-0 load: Antigravity** | In a checkout and in a T3-shaped home: `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (`trigger: always_on`). The T3-shaped home also loads its own `AGENTS.md` and `GEMINI.md`, which T3 links from `~/.gemini` | Every `CLAUDE.md` form, `.claude/rules/*.md`, `AGENT.md`, `.grok/rules/*.md` | Yes, as `{"injectSteps":[{"ephemeralMessage":"..."}]}` (proven in the ACP session). A `hookSpecificOutput` reply is refused (seen in the checkout session) | checkout: conversation `34cef91e-e93a-459e-af88-148767f98adc`, agy 1.5.20; T3-shaped home (T3's `agy acp` spawn shape, not a live T3 thread): session `77f459ec-97ae-44dd-86dc-ea986850eab6`, ACP server 1.5.21 |
+Per harness (files loaded, files not loaded, whether a SessionStart hook can return context, probe id and version): `harnesses` and `rows` in [`policy/load-map.json`](../../policy/load-map.json).
 
 ## T3 harness configuration paths
 
