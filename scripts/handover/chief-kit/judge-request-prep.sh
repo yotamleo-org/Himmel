@@ -40,7 +40,7 @@ die() { printf 'judge-request-prep: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 USAGE="usage: judge-request-prep.sh <pr> [<head>] [--chief <session>] [--bucket <dir>] [--out-dir <dir>] [--letter <L>] [--supersedes <qid>]... [--ruling <id>] [--delta-class <trust|finding|none>] [--rejudge-reason <text>]"
 PR="" HEAD_SHA="" CHIEF="${HIMMEL_BUS_NAME:-}" BUCKET="" OUT="${HOME:-}/.cache/himmel/judge-prep"
-LETTER="" RULING="" DELTA_CLASS="" REJUDGE="" SUPERSEDES=()
+NPOS=0 LETTER="" RULING="" DELTA_CLASS="" REJUDGE="" SUPERSEDES=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --chief) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--chief needs a value" 2; CHIEF=$2; shift 2 ;;
@@ -52,7 +52,9 @@ while [ "$#" -gt 0 ]; do
         --delta-class) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--delta-class needs a value" 2; DELTA_CLASS=$2; shift 2 ;;
         --rejudge-reason) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--rejudge-reason needs text" 2; REJUDGE=$2; shift 2 ;;
         --*) die "unknown option $1" 2 ;;
-        *) if [ -z "$PR" ]; then PR=$1; elif [ -z "$HEAD_SHA" ]; then HEAD_SHA=$1; else die "$USAGE" 2; fi; shift ;;
+        *) NPOS=$((NPOS + 1))
+           case "$NPOS" in 1) PR=$1 ;; 2) HEAD_SHA=$1; [ -n "$HEAD_SHA" ] || die "head is empty: name a sha or leave <head> out ($USAGE)" 2 ;; *) die "$USAGE" 2 ;; esac
+           shift ;;
     esac
 done
 case "$PR" in ''|*[!0-9]*) die "pr '$PR' is not a PR number ($USAGE)" 2 ;; esac
@@ -121,8 +123,6 @@ for man in sorted(glob.glob(os.path.join(bucket, '*.fleet.json'))):
                 sys.exit(0)
 PY
 )"
-[ -n "$DOC" ] || printf 'judge-request-prep: no JUDGE-REQUEST %s %s in a worker document of the fleet manifests under %s; judging the live head\n' "$PR" "$HEAD_SHA" "$BUCKET" >&2
-
 KEY_RE='[A-Z][A-Z0-9]*-[0-9]+'
 KEY=""
 [[ $TITLE =~ $KEY_RE ]] && KEY="${BASH_REMATCH[0]}"
@@ -134,6 +134,7 @@ for c in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
     QID="${LETTER}j$PR$c"; break
 done
 [ -n "$QID" ] || die "PR $PR already has verdicts for ${LETTER}j${PR}a through ${LETTER}j${PR}z"
+[ -n "$DOC" ] || printf 'judge-request-prep: no JUDGE-REQUEST %s %s in a worker document of the fleet manifests under %s; judging the live head\n' "$PR" "$HEAD_SHA" "$BUCKET" >&2
 
 mkdir -p "$OUT" || die "cannot create $OUT"
 RUN="$(mktemp -d "$OUT/$QID-${HEAD_SHA:0:7}.XXXXXX")" || die "cannot create a run directory under $OUT"  # prim-ok: the template is under --out-dir, not the system temp dir

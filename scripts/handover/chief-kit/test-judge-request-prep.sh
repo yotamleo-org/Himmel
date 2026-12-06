@@ -204,6 +204,11 @@ eq "no head: the live head is judged, rc 0" "$rc" 0
 has "no head: the block names the live head" "$so" "pr: 6504 head: $H1"
 prep 6502 "$H1"
 if [ "$rc" != 0 ]; then pass "no request control: a moved head still refuses"; else fail "no request control: moved head rc 0"; fi
+prep 6504 ""
+if [ "$rc" = 2 ]; then pass "empty head: a usage error, not the live head"; else fail "empty head: rc $rc"; fi
+printf '{"headRefOid":"%s","title":"feat(x): no ticket key and no request"}\n' "$H1" > "$WORK/pr-6505.json"
+prep 6505 "$H1"
+eq "no request and no ticket key: one reason line, no warning before it" "$(printf '%s\n' "$se" | grep -c '^')" 1
 
 SCOPE="${GS#"$HANDOVER_DIR"/}"
 nogo() {
