@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of thirteen kinds:
+# for each of fifteen kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -23,6 +23,12 @@
 #                  verdict lands. A younger open marker prints judge-running instead, which never
 #                  wakes; either replaces judge-owed and go-owed for that PR
 #   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
+#   unstamped      an unsettled T3 thread whose worktree branch has no lineage row from its source (t3:<threadId>),
+#                  read through model-family.cjs source-state in the worktree's own repository; a detached,
+#                  default-branch or pruned worktree is left out. The line is
+#                  `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash scripts/t3/impl-family-sweep.sh`;
+#                  the sweep only reads, the chief runs impl-family-sweep.sh. It reads thread-list.sh with the process
+#                  walk, because that is what gives a thread its worktreePath
 #   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
 #   proof-wake     a woken proof row whose wake fired (proof_wake.py fired), staged rows left out: the line names the key
 #                  and its row ids and is printed only; proof-launch.sh launches them and chief-wait.sh never wakes on it
@@ -623,6 +629,21 @@ if [ -n "$dispo" ]; then
         items="$items$dispatch_lines"$'\n'
     fi
 fi
+
+unst_rc=0
+unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+case "$unst_rc" in 124|137) add "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" ;; esac
+unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
+while IFS=$'\t' read -r unst_id unst_wt; do
+    [ -n "$unst_id" ] || continue
+    unst_gd=$(git -C "$unst_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue  # swallow-ok: a pruned worktree cannot be stamped; impl-family-sweep.sh names it STALE-WORKTREE
+    unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue  # swallow-ok: a detached HEAD cannot be stamped
+    unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue  # swallow-ok: no default branch means no verdict on this worktree
+    [ "$unst_br" != "$unst_def" ] || continue
+    unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null) || continue  # swallow-ok: an unreadable ledger adds no item
+    jq -e --arg s "t3:$unst_id" 'has($s)' <<<"$unst_state" >/dev/null 2>&1 && continue
+    add "$(printf 'DUTY unstamped %s :: %s has no lineage :: next: bash scripts/t3/impl-family-sweep.sh' "$unst_id" "$unst_br")"
+done <<< "$unst_rows"
 
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
