@@ -17,6 +17,12 @@
       prints the new id, then the ledger lines `owe.sh rewake` appends (the add, then the close; none on a replay
       that already finished); exit 0 planned, 1 the old row is unknown or already settled, 2 refused
 
+  proof_wake.py sweep --bucket <b> --repo <dir> (--dry-run | --apply <tsv>)
+      the one-time sweep of the legacy open proof rows. --dry-run prints one TSV row per open proof row, no header:
+      id, key, disposition (now | wake | staged | unparsed), arg (date:<d> on wake, the need on staged), reason, text-sha.
+      --apply runs one `owe.sh rewake --expect-text-sha` per now or wake row (a wake row also gets --since-sha origin/main and
+      --since-ts of the apply); a row that changed or settled since the TSV is skipped; exit 0, 2 a malformed TSV, 13 an input unread
+
 A proof row is `kind: proof` with no `action`, or `kind: step` with `actor: proof`. Every other surface
 (owe.sh close, owed-events.py, proof-validate.py, wrap-subtree-check.sh) asks this module.
 """
@@ -673,6 +679,139 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
     return new_id, [dump(row), dump(close)]
 
 
+SWEEP_COLS = ('id', 'key', 'disposition', 'arg', 'reason', 'text-sha')
+SWEEP_DISPOSITIONS = ('now', 'wake', 'staged', 'unparsed')
+SPELLED = 'one|two|three|four|five|six|seven|eight|nine|ten|twelve'
+WINDOW_WORD = re.compile(r'(?i)\b(?:next|nightly|weekly|consecutive|first dispatch|24 ?h)\b'
+                         r'|\b(?:\d+|%s)[\s-]+(?:\w+[\s-]+){0,2}(?:h|hours?|days?|weeks?|merges?|runs?)\b' % SPELLED)
+EVENT_WORD = re.compile(r'(?i)\bnext\b')
+BY_DAY = re.compile(r'\bby (\d{4}-\d{2}-\d{2})\b')
+SWEEP_ID = re.compile(r'^o[1-9][0-9]*$')
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
+
+
+def one_line(text):
+    return ' '.join(str(text).split())
+
+
+def window_end(row):
+    """The one day the row's text (or else its due) names as the end of its window, or None."""
+    named = set(BY_DAY.findall(row.get('text', '')))
+    for day in (named if len(named) == 1 else [row.get('due', '')]):
+        try:
+            return parse_day(str(day))
+        except ValueError:
+            continue
+    return None
+
+
+def sweep_disposition(row, today):
+    """(disposition, arg, reason) of one legacy open proof row. Never an event wake; ticket state is never read."""
+    if not str(row.get('key') or '').strip():
+        return 'unparsed', '', 'the row has no ticket key'
+    if valid_wake(row):
+        return 'unparsed', '', 'the row already holds a wake; the sweep never rewakes it'
+    needs = staged_needs(row)
+    if needs:
+        return 'staged', needs[0][0], 'it needs %s' % needs[0][1]
+    text = row.get('text', '')
+    if not WINDOW_WORD.search(text):
+        return 'now', '', 'its text names no wait'
+    end = window_end(row)
+    if end is not None and end <= today:
+        return 'now', '', 'its window ended %s' % end
+    if end is not None:
+        if end - today <= datetime.timedelta(days=WINDOW_DAYS):
+            return 'wake', 'date:%s' % end, 'its window runs to %s' % end
+        return 'unparsed', '', 'its window ends %s, more than %d days out' % (end, WINDOW_DAYS)
+    if EVENT_WORD.search(text):
+        return 'now', '', 'it names an event that may already have happened'
+    return 'unparsed', '', 'it names a wait with no end date'
+
+
+def sweep_rows(rows, now):
+    today = today_of(now)
+    out = []
+    for row in rows:
+        if row.get('closed') or not is_proof_row(row):
+            continue
+        disposition, arg, reason = sweep_disposition(row, today)
+        out.append((row['id'], one_line(row.get('key') or ''), disposition, arg, one_line(reason),
+                    hashlib.sha256(row.get('text', '').encode()).hexdigest()))
+    return out
+
+
+class BadTsv(Exception):
+    pass
+
+
+def read_sweep_tsv(path):
+    try:
+        data = open(path, encoding='utf-8').read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Unreadable('cannot read %s: %s' % (path, exc)) from None
+    rows, seen = [], set()
+    for n, line in enumerate(data.split('\n'), 1):
+        if not line:
+            continue
+        fields = line.split('\t')
+        if len(fields) != len(SWEEP_COLS):
+            raise BadTsv('line %d has %d columns, not %d' % (n, len(fields), len(SWEEP_COLS)))
+        row = dict(zip(SWEEP_COLS, fields))
+        bad = None
+        if not SWEEP_ID.match(row['id']) or row['id'] in seen:
+            bad = 'the id %r is not a new oN' % row['id']
+        elif row['disposition'] not in SWEEP_DISPOSITIONS:
+            bad = 'the disposition %r is not one of %s' % (row['disposition'], ', '.join(SWEEP_DISPOSITIONS))
+        elif not SHA256.match(row['text-sha']):
+            bad = 'the text-sha is not 64 hex'
+        elif row['disposition'] == 'wake' and not (row['arg'].startswith('date:') and arg_ok('date', row['arg'][5:])):
+            bad = 'a wake row carries date:YYYY-MM-DD, not %r' % row['arg']
+        elif row['disposition'] == 'now' and row['arg']:
+            bad = 'a now row carries no arg'
+        elif row['disposition'] in ('now', 'wake') and not row['reason'].strip():
+            bad = 'a %s row needs a reason' % row['disposition']
+        if bad:
+            raise BadTsv('line %d: %s' % (n, bad))
+        seen.add(row['id'])
+        rows.append(row)
+    return rows
+
+
+def origin_main(repo):
+    try:
+        rc, out = git_out(repo, 'rev-parse', '--verify', '--quiet', 'origin/main^{commit}')
+    except (OSError, GhUnreadable) as exc:
+        raise Unreadable(str(exc)) from None
+    sha = out.strip()
+    if rc != 0 or not SHA40.match(sha):
+        raise Unreadable('git could not resolve origin/main in %s' % repo)
+    return sha
+
+
+def sweep_apply(bucket, repo, rows, now):
+    """One owe.sh rewake per now or wake row; a row that changed, settled or is refused is skipped, never fatal. (lines, failed)."""
+    todo = [r for r in rows if r['disposition'] in ('now', 'wake')]
+    since = ['--since-sha', origin_main(repo), '--since-ts', iso(now)] if any(r['disposition'] == 'wake' for r in todo) else []
+    lines, done, skipped, failed = [], 0, 0, 0
+    for row in todo:
+        wake = 'now' if row['disposition'] == 'now' else row['arg']
+        cmd = ['bash', str(HERE / 'owe.sh'), 'rewake', '--bucket', bucket, '--id', row['id'], '--wake', wake, '--reason', row['reason'],
+               '--expect-text-sha', row['text-sha'], *(since if row['disposition'] == 'wake' else [])]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode == 0:
+            done += 1
+            lines.append('rewoken %s %s' % (row['id'], proc.stdout.strip()))
+        elif proc.returncode in (1, 2):
+            skipped += 1
+            lines.append('skipped %s: %s' % (row['id'], one_line(proc.stderr)))
+        else:
+            failed += 1
+            lines.append('failed %s rc=%d: %s' % (row['id'], proc.returncode, one_line(proc.stderr)))
+    lines.append('summary rewoken=%d skipped=%d failed=%d untouched=%d' % (done, skipped, failed, len(rows) - len(todo)))
+    return lines, failed
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='verb', required=True)
@@ -707,6 +846,12 @@ def main(argv=None):
         cn = sub.add_parser(verb)
         cn.add_argument('--bucket', required=True)
         cn.add_argument('--now', type=int)
+    sw = sub.add_parser('sweep')
+    sw.add_argument('--bucket', required=True)
+    sw.add_argument('--repo', required=True)
+    mode = sw.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--dry-run', action='store_true')
+    mode.add_argument('--apply', metavar='TSV')
     rw = sub.add_parser('rewake-plan')
     rw.add_argument('--ledger', required=True)
     rw.add_argument('--id', required=True)
@@ -773,6 +918,21 @@ def main(argv=None):
             print('proof_wake %s: %s' % (opt.verb, exc), file=sys.stderr)
             return 13
         print({'unwoken': lambda: unwoken(adds, closes, now), 'escaped': lambda: escaped(adds, now), 'dated': lambda: dated(adds, closes, now)}[opt.verb]())
+        return 0
+    if opt.verb == 'sweep':
+        try:
+            if opt.apply is not None:
+                lines, failed = sweep_apply(opt.bucket, opt.repo, read_sweep_tsv(opt.apply), now_epoch())
+                print('\n'.join(lines))
+                return 13 if failed else 0
+            for row in sweep_rows(json.loads(make_owe(opt.bucket)('list', '--all', '--json')), now_epoch()):
+                print('\t'.join(row))
+        except BadTsv as exc:
+            print('proof_wake sweep: %s' % exc, file=sys.stderr)
+            return 2
+        except (Unreadable, ValueError, OSError) as exc:
+            print('proof_wake sweep: %s' % exc, file=sys.stderr)
+            return 13
         return 0
     try:
         adds, closes = read_ledger(opt.ledger)
