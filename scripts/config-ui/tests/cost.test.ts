@@ -2,11 +2,11 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -739,4 +739,60 @@ test.skipIf(!process.env.CI)("cost once: a 50 MiB fixture store is read once, th
   console.log(`cost once timing: first ${first.toFixed(0)} ms, second ${second.toFixed(0)} ms on ${(big.length / 1048576).toFixed(0)} MiB`);
   expect(first).toBeLessThan(15_000);
   expect(second).toBeLessThan(250);
+});
+
+test("cost async: the route ledger is read off the event loop, once per change", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  writeFileSync(join(store, "route-ledger.jsonl"), [lrow({ route_id: "a" }), lrow({ route_id: "b" })].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const before = ledgerReads();
+  const first = await readRouteLedgerAsync(env);
+  expect(first).toEqual(readRouteLedger(env));
+  expect(first).toHaveLength(2);
+  expect(await readRouteLedgerAsync(env)).toEqual(first);
+  expect(ledgerReads() - before).toBe(1);
+  appendFileSync(join(store, "route-ledger.jsonl"), JSON.stringify(lrow({ route_id: "c" })) + "\n");
+  expect(await readRouteLedgerAsync(env)).toHaveLength(3);
+  expect(ledgerReads() - before).toBe(2);
+});
+
+test.skipIf(process.getuid?.() === 0)("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  const file = join(store, "route-ledger.jsonl");
+  writeFileSync(file, JSON.stringify(lrow({ route_id: "a" })) + "\n");
+  chmodSync(file, 0o000);
+  const blocked = await readRouteLedgerAsync(env);
+  chmodSync(file, 0o644);
+  expect(await readRouteLedgerAsync(env)).toHaveLength(1);
+  expect(blocked).toEqual([]);
+});
+
+test("cost async: a missing ledger is no rows", async () => {
+  const { env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  expect(await readRouteLedgerAsync(env)).toEqual([]);
+});
+
+test("cost async: T3 turns are read off the event loop, once per change, and match the sync read", async () => {
+  const { env, home } = makeT3Home(T3_TURNS, T3_TITLES);
+  const before = t3Reads();
+  const first = await readT3TurnsAsync(env);
+  expect(first).toEqual(readT3Turns(env));
+  expect(first!.length).toBeGreaterThan(0);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(1);
+  const when = new Date(Date.now() + 5000);
+  utimesSync(join(home, "userdata", "statev2.sqlite"), when, when);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(2);
+});
+
+test("cost async: no T3 database is null and an unreadable one is null", async () => {
+  const { env, home } = makeT3Home([], {});
+  expect(await readT3TurnsAsync({ ...env, T3CODE_HOME: join(home, "nowhere") })).toBeNull();
+  writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
+  expect(await readT3TurnsAsync(env)).toBeNull();
+});
+
+test("cost async: the async read answers the same as the sync read with a T3 database", async () => {
+  const { env } = makeT3Home(T3_TURNS, T3_TITLES);
+  expect(await readCostAsync(env, T3_DAY)).toEqual(readCost(env, T3_DAY));
 });

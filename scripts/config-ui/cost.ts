@@ -5,7 +5,8 @@
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { StringDecoder } from "node:string_decoder";
 import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -475,17 +476,90 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
   return p;
 }
 
-function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel {
-  const stored = existsSync(storeFile(env));
+function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null): CostModel {
   const base: CostModel = stored
     ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
   const route: RouteSection = stored
-    ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
+    ? buildRouteSection(rows.calls, ledger, base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
   const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
-  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, phaseSessions), route };
+  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route };
 }
 
-export const readCost = (env: Env, day?: string): CostModel => costFrom(env, day, readStore(env));
-export const readCostAsync = async (env: Env, day?: string): Promise<CostModel> => costFrom(env, day, await readStoreAsync(env));
+export const readCost = (env: Env, day?: string): CostModel =>
+  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Turns(env));
+
+const slots = new Map<string, { key: string; val: unknown }>();
+const flights = new Map<string, Promise<unknown>>();
+function once<T>(slot: string, key: string, load: () => Promise<T>): Promise<T> {
+  const c = slots.get(slot);
+  if (c && c.key === key) return Promise.resolve(c.val as T);
+  const fk = `${slot}|${key}`;
+  let p = flights.get(fk) as Promise<T> | undefined;
+  if (!p) {
+    p = load().then((val) => { if (val !== null) slots.set(slot, { key, val }); return val; }).finally(() => flights.delete(fk));
+    flights.set(fk, p);
+  }
+  return p;
+}
+const stampKey = async (file: string): Promise<string | null> => {
+  try { const st = await stat(file); return `${st.size}|${st.mtimeMs}|${st.ino}`; } catch { return null; }
+};
+
+let ledgerScans = 0;
+export const ledgerReads = () => ledgerScans;
+async function loadLedger(file: string): Promise<LedgerRow[]> {
+  ledgerScans++;
+  const out: LedgerRow[] = [];
+  const dec = new StringDecoder("utf8");
+  let rest = "";
+  const take = (l: string) => {
+    if (!l) return;
+    let r;
+    try { r = JSON.parse(l); } catch { return; }
+    if (r && typeof r.event === "string") out.push(r as LedgerRow);
+  };
+  let h;
+  try {
+    h = await open(file, "r");
+    const buf = Buffer.allocUnsafe(CHUNK);
+    for (let r = await h.read(buf, 0, CHUNK, null); r.bytesRead > 0; r = await h.read(buf, 0, CHUNK, null)) {
+      const parts = (rest + dec.write(buf.subarray(0, r.bytesRead))).split("\n");
+      rest = parts.pop() ?? "";
+      for (const l of parts) take(l);
+    }
+  } finally { await h?.close(); }
+  take(rest + dec.end());
+  return out;
+}
+export async function readRouteLedgerAsync(env: Env): Promise<LedgerRow[]> {
+  const file = ledgerFile(env), key = await stampKey(file);
+  return key ? once("ledger", `${file}|${key}`, () => loadLedger(file)).catch(() => []) : [];
+}
+
+let t3Scans = 0;
+export const t3Reads = () => t3Scans;
+const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
+  t3Scans++;
+  try {
+    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME } } });
+    w.once("message", (m) => done(m as T3Turn[] | null));
+    w.once("error", fail);
+    w.once("exit", () => fail(new Error("t3 worker ended without an answer")));
+  } catch (e) { fail(e); }
+});
+export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
+  const file = t3File(env);
+  if (!file) return null;
+  const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
+  return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
+}
+
+export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
+  const stored = (await stampKey(storeFile(env))) !== null;
+  const [rows, ledger, turns] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env)]);
+  return costFrom(env, day, rows, stored, ledger, turns);
+}
+
+if (!isMainThread && workerData?.t3env) parentPort!.postMessage(readT3Turns(workerData.t3env));

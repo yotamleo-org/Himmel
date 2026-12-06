@@ -225,6 +225,35 @@ report
 has "gh issue edit 7" "$log" "branch issue past the first 100 is found and refreshed"
 hasnt "gh issue create" "$log" "no duplicate opened past 100 issues"
 
+DOCS_FAIL='suite (docs/troubleshooting.md, test-troubleshooting-page.sh)'
+newcase docs-check-red
+cp "$FIX/run-docs-check-red.tsv" "$STUB/run.tsv"
+cp "$FIX/jobs-docs-check-red.tsv" "$STUB/jobs.tsv"
+report
+if [ "$rc" -eq 0 ]; then ok "Docs check red exits 0"; else bad "Docs check red exit=$rc; out: $out"; fi
+n_create="$(grep -c 'gh issue create' "$STUB/gh.log")"
+if [ "$n_create" -eq 1 ]; then ok "Docs check red creates exactly one issue"; else bad "Docs check red created $n_create issues; out: $out"; fi
+has "--label ci-red" "$log" "Docs check issue carries the ci-red label"
+has "wf:docs-check" "$log" "Docs check issue carries the wf:docs-check label"
+hasnt "wf:pages" "$log" "Docs check issue is not labelled wf:pages"
+has "failed: $DOCS_FAIL" "$out" "Docs check report names the failed suite job and its page"
+
+newcase docs-check-green-close
+cp "$FIX/run-docs-check-red.tsv" "$STUB/run.tsv"
+cp "$FIX/jobs-docs-check-red.tsv" "$STUB/jobs.tsv"
+printf '[{"number":7,"body":"%s"}]\n' "$BODY_MAIN" > "$STUB/issues.json"
+setrun 5 success
+report
+has "gh issue close 7" "$log" "a green Docs check run closes its issue"
+
+newcase pages-red-on-docs-check
+cp "$FIX/run-docs-check-red.tsv" "$STUB/run.tsv"
+printf 'failure\tdocs-check / %s\t115400000009\n' "$DOCS_FAIL" > "$STUB/jobs.tsv"
+setrun 1 Pages
+report
+has "wf:pages" "$log" "a Pages run red on a docs-check job opens the wf:pages issue"
+has "failed: docs-check / $DOCS_FAIL" "$out" "the Pages report names the page through the docs-check job"
+
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi
 echo "all passed."
