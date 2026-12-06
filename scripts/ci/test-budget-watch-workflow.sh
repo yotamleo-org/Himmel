@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# Promise: a budget slip never reaches main-red or ci-red, and the nightly stays secret-free, pinned and write-free to the repo.
-#
 # Usage: bash scripts/ci/test-budget-watch-workflow.sh
 # Exit: 0 all cases passed, 1 at least one failed.
 set -uo pipefail
