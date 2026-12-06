@@ -19,16 +19,16 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 |---|---|---|---|---|
 | ai-image-prompts | https://github.com/youmind-openlab/ai-image-prompts-skill | youmind-openlab | MIT | db76a5f7776893c0d2b094d483ee02ae0ead5cd3 |
 | animejs-skills | https://github.com/BowTiedSwan/animejs-skills | BowTiedSwan | Unknown (not declared upstream) | cf2bed8d6654a6cfd02d3ff11b74ff3a7a7631e2 |
-| anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | e4bb5d960d87126ff3b3a8af1a104b7db67560ba |
+| anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | c82f95bc9d46711013adb11f692bcd915f559ce0 |
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
-| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 69fa115f5841d4b55a102b4fd746dbca5cbabc6b |
+| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | d5f5b84927772e670ec500ed0f3210c25b422243 |
 | claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.0.1 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | cb12d83a087af6b5ef188ff85239c2c7d98d0c95 |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6 |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
-| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | cdc447ac47ade70daa931b5134a56f9ba0b26e95 |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 51ccead2e791f5276438e7483903351785074cec |
+| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | f2a50de0df80919bea4a498af1c7d2b38bce5ebf |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 864b5aaa70c18658aa052de12e7d19ef9ba49cc4 |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
@@ -57,7 +57,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | Anthropic (upstream) / yotamleo (fork) | Apache-2.0 | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 0e181866f095b5f06d005133876e926515390d95 |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | nextlevelbuilder | MIT | v2.15.0 |
-| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 620163eedb3529d9cd23a3994ed8d287d06f760d |
+| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 8091f22aaf303843caf45528541f746b4767e3de |
 
 ## Standalone skill families
 
