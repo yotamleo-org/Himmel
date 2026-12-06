@@ -166,16 +166,7 @@ runs in windows rather than all at once.
   them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
   whole again drops out of the list when it is read next. Any other failure of the
   attribution still stops the run.
-- **The budget.** `--budget-seconds` (default 240, `0` = no bound) stops a run from
-  starting another window once that time has passed. The window in flight always
-  finishes, so every run commits at least one. `--max-windows <n>` stops after `n`
-  windows. A stopped run exits 0 and prints
-  `stopped by the budget of 240s after K window(s), N window(s) remain; rerun to continue`.
-- **The resume rule.** The next run begins at the first window that was not committed.
-  Committed sessions are not read again unless their files grew. A rerun with nothing
-  new builds `0 window(s)` and appends nothing.
-- `--print` and `--repo` run as one window over everything that changed. With `--repo`,
-  the gh join keeps its all-or-nothing contract.
+- **Budget, resume and one-window mode.** `--budget-seconds`, `--max-windows`, the resume point and the single window of `--print` and `--repo` are in the header of `scripts/usage/usage-compute.sh`; its build loop always runs at least one window and prints the stop line.
 
 **Stopping a run.** A plain `timeout` (SIGTERM) or Ctrl-C ends the run through its exit
 trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <secs>`,
