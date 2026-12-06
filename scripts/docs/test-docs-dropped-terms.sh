@@ -35,7 +35,6 @@ PENDING='
 # shellcheck disable=SC2016
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
-docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
 docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-12-06, n = 113 ruled findings over 23 PRs |
 docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-12-06, n = 1,231 ruled findings over 285 PRs |
 docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-12-06, n = 627 ruled findings over 149 PRs |

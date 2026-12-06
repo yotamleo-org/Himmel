@@ -47,9 +47,9 @@ and `.pre-commit-config.yaml`; this diagram shows the shape, not the list.
 flowchart TD
     subgraph S1["1 · tool call — in-session, before the call runs"]
         TC["Claude tool call<br/>Bash · Edit · Read · Agent · MCP"]
-        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · block-jira-compound-write · block-tail-pipe-on-gates<br/>block-rogue-claude-schedule · block-chokepoint-env-prefix<br/>block-edit-live-settings · block-write-into-main-checkout<br/>require-quiet-run · read-clamp · guard-pr-check-literal<br/>orchestrator-inline-guard · guard-memory-capture · guard-agent-model<br/>block-backend-tier · mcp-policy · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · auto-arm-on-cap · …"]
+        H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · require-quiet-run · guard-pr-check-literal<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
         subgraph PLUG["plugin hook files"]
-            H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>block-graphify-egress · block-rogue-codex-exec<br/>block-lesson-enforcement-writes · block-agent-native-egress<br/>guard-implementor-dispatch · guard-chief-dispatch<br/>guard-subagent-model · guard-chief-foreground · guard-judge-writes · guard-rm-writes<br/>block-busy-loop · block-vault-sweep · redirect-webfetch-walled-hosts · peer-taint-gate"]
+            H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>guard-implementor-dispatch · guard-subagent-model · guard-judge-writes · …"]
             HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(on in the settings template, so adopter projects get it by default)"]
             H2 ~~~ HG
         end
@@ -63,7 +63,7 @@ flowchart TD
     end
 
     subgraph S2["2 · git commit"]
-        PC["pre-commit stage<br/>.pre-commit-config.yaml<br/>shellcheck · gitleaks · worktree-isolation<br/>guardrail-matrices · artifact-leakage<br/>fail-open-lint · oxlint ratchets"]
+        PC["pre-commit stage<br/>.pre-commit-config.yaml<br/>shellcheck · gitleaks · worktree-isolation<br/>guardrail-matrices · …"]
         CM["commit-msg stage<br/>scripts/hooks/check-commit-msg.sh<br/>conventional commit + ticket ID"]
         PC --> CM
     end
@@ -73,7 +73,7 @@ flowchart TD
     end
 
     subgraph S4["4 · CI — .github/workflows/ci.yml, on the pushed branch"]
-        CI["the jobs, most with a fail-fast twin · plan · ci-quick<br/>secret-scan · commit-lint · plugin-version-bump · lint<br/>node-suites · bun-suites · lanes-and-trust-suites<br/>guardrail-matrices · doc-invariants · security-scan<br/>shell-unit · guard-corpus-full · leak-classes · …"]
+        CI["the jobs, most with a fail-fast twin · plan · ci-quick<br/>secret-scan · commit-lint · lint · node-suites<br/>guardrail-matrices · doc-invariants · shell-unit · …"]
     end
 
     subgraph S5["5 · pull request + merge"]

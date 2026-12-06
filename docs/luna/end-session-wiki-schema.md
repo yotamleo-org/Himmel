@@ -1,16 +1,10 @@
 # End-Session Wiki — Session Note Schema
 
-Defines the structure of every session note auto-filed into the Luna Obsidian vault by the epic #7 `SessionEnd` hook. Schema is the founding convention for the `sessions/` tree (no prior notes exist there as of 2026-05-18).
+Defines the structure of every session note auto-filed into the Luna Obsidian vault by the `SessionEnd` hook. It is the convention for the `sessions/` tree.
 
-**Status:** shipped. The `SessionEnd` hook writes these notes live; see [`end-session-wiki.md`](end-session-wiki.md) for the operational controls (opt-out, dry-run, repo-config).
+**Status:** shipped. The `SessionEnd` hook writes these notes live; see [`end-session-wiki.md`](end-session-wiki.md) for the operational controls (opt-out env var, repo-local config, dry-run mode, logs).
 
-**Cross-references:**
-- Epic context: end-session-wiki-hook (tracked in the operator's private handover repo)
-- Task brief: session-note-schema (tracked in the operator's private handover repo)
-- `SessionEnd` payload contract: stop-hook-spike spike-results (origin/spike/end-session-stop-hook; tracked in the operator's private handover repo)
-- Luna vault operating manual: `<luna>/`_CLAUDE.md` (AI-First Vault Rule §0)
-
-**See also:** [`end-session-wiki.md`](./end-session-wiki.md) for the operational controls (opt-out env var, repo-local config, dry-run mode, logs).
+**Cross-reference:** Luna vault operating manual: `<luna>/`_CLAUDE.md` (AI-First Vault Rule §0).
 
 ---
 
@@ -63,27 +57,7 @@ The hook MUST never overwrite an existing session note.
 
 ## 2. Frontmatter (YAML)
 
-Every session note begins with a YAML frontmatter block. Field order below is canonical: the hook writes fields in this order for grep-ability.
-
-```yaml
----
-date: 2026-05-18T14:32:00Z
-type: session
-repo: himmel
-branch: feat/end-session-wiki-schema
-worktree: /home/<user>/Documents/github/himmel/.claude/worktrees/agent-af47e58229f29c811
-duration_minutes: 47
-files_touched: 2
-tags:
-  - session
-  - autocapture
-ai-first: true
-session_id: <uuid from SessionEnd payload>
-source: live
-crystallized: false
-crystallized_at:
----
-```
+Every session note begins with a YAML frontmatter block. Field order below is canonical: the hook writes fields in this order for grep-ability. The renderer is `scripts/lib/session-note.sh`, and a real rendered note is the test fixture `scripts/hooks/testdata/session-note.golden.md`.
 
 ### Field reference
 
@@ -125,7 +99,7 @@ A 2-3 sentence summary written immediately after the frontmatter, before the fir
 
 ### 3.2 `## Summary`
 
-2-4 sentences describing what was done and why. Generated from the last assistant turn's reported outcome, or from a brief LLM summarization of the transcript (deferred to #26 implementation).
+2-4 sentences describing what was done and why. The mechanical render takes it from the last assistant turn's reported outcome; the crystallizer may rewrite it.
 
 **Confidence markers** (per Luna `_CLAUDE.md` §0.7): mark non-stated claims with an inline marker: `(stated)`, `(high)`, `(medium)`, or `(speculation)`. Anything quoted directly from the session transcript defaults to `(stated)` and the marker MAY be omitted. Inferred claims (e.g. summarization output, root-cause guesses, "we will probably need X") MUST carry a marker.
 
@@ -266,5 +240,3 @@ This schema honors the Luna `_CLAUDE.md` AI-First Vault Rule:
 | §0.5 Sources preserved verbatim | `## Raw Conversation` callout preserves the assistant turn unedited |
 | §0.6 Cross-links mandatory | `## Decisions` and `## Follow-ups` should use `[[wikilinks]]` to people/projects/concepts when applicable |
 | §0.7 Confidence levels | Body claims should mark `stated | high | medium | speculation` per Luna rule |
-
-No prior `sessions/` notes existed before this schema; this is the founding convention.
