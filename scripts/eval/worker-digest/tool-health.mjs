@@ -6,8 +6,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { estimateProfileListing } from './profile-listing.mjs';
 import { memberOfGuardClass, rollupChain } from './chain-incidents.mjs';
+import { t3Evals } from './t3-tool-health.mjs';
 
-export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 'unknown'];
+export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 't3', 'unknown'];
 const num = (n) => Number.isSafeInteger(n) && n >= 0;
 const rate = (n, d) => d !== null && d > 0 ? n / d : null;
 const dayOf = (t) => Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? new Date(t).toISOString().slice(0, 10) : null;
@@ -65,12 +66,15 @@ function readListing(path) {
   try { const j = JSON.parse(readFileSync(path, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; }
   catch { return {}; }
 }
-export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain } = {}) {
+export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain, t3 } = {}) {
   const home = env.HOME || homedir();
   const listing = env.HIMMEL_PROFILE_LISTING ? readListing(env.HIMMEL_PROFILE_LISTING)
     : estimateListing ? estimateProfileListing({ configDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude') }) : {};
-  return rollupToolHealth(readRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl')),
-    readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing, { rtk, eligible, chain, launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')) });
+  const evals = readRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl'));
+  const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
+  return rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,
+    readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
+    { rtk, eligible, chain, launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
 }
 
 const matcherTool = (tool) => /^(?:Skill|Agent):/.test(tool) ? tool.slice(0, tool.indexOf(':')) : tool;
@@ -118,7 +122,7 @@ const profileOf = (...candidates) => {
   return c ?? 'unknown';
 };
 
-export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches } = {}) {
+export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches, t3 } = {}) {
   const days = query.get('days') === '30' ? 30 : 7;
   const since = query.get('since');
   const lastDay = dayOf(now), firstDay = since ? dayOf(Date.parse(since)) : dayOf(Date.parse(lastDay) - (days - 1) * 86400000);
@@ -342,10 +346,10 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     ? Object.fromEntries(OUTCOMES.map((k) => [k, result.tools.reduce((n, t) => n + t.outcomes[k], 0)])) : null;
   const outcome_coverage = { sessions: withPartition.size + withoutPartition.size, with_partition: withPartition.size, without_partition: withoutPartition.size,
     comparable: withoutPartition.size === 0 && Object.keys(digestV).length === 1 };
-  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), class_counts, comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay), chain: chainOut.state === 'not-read' ? chainOut : chainShown, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
+  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), class_counts, comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay, t3), chain: chainOut.state === 'not-read' ? chainOut : chainShown, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
 }
 
-function coverageOf(window, digested, rtk, firstDay, lastDay) {
+function coverageOf(window, digested, rtk, firstDay, lastDay, t3) {
   const ids = (known) => new Set(window.filter((s) => s.known === known).map((s) => s.session));
   const rows = window.flatMap((s) => [...s.tools.values()]);
   const sum = (k) => rows.reduce((n, h) => n + (num(h[k]) ? h[k] : 0), 0);
@@ -355,6 +359,11 @@ function coverageOf(window, digested, rtk, firstDay, lastDay) {
     newest_session_ts: newest === null ? null : new Date(newest).toISOString(),
     evidence: { denied_calls_captured: sum('denied_calls_captured'), denied_calls_omitted: sum('denied_calls_omitted'), rows_without_denied_calls: rows.filter((h) => num(h.denials) && h.denials > 0 && !Array.isArray(h.denied_calls)).length },
     rtk: { state: 'not-read', undigested_sessions: null, undigested_calls: null } };
+  if (t3) {
+    cov.population += ' plus T3 Code threads from its own store';
+    delete cov.not_integrated.t3;
+    cov.t3 = { state: 'ok', threads: t3.threads, calls: t3.calls, deduped_sessions: t3.deduped_sessions };
+  }
   if (typeof rtk?.coverage !== 'function') return cov;
   let c;
   try { c = rtk.coverage(firstDay, lastDay); } catch { c = { state: 'error' }; }

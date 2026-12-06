@@ -217,6 +217,22 @@ letters, optionally ending in `sub`:
   such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
   but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
   `sub-fallback`. Other kinds may still end their chains in `sub`.
+- **The grant is the operator's switch, and it is off until set** (decision 1958, item 8). With
+  `api_lane.judge_subscription_fallback_ok` unset or not `true`, a judge, critic or eval call never reaches the
+  subscription: a chain naming `sub` is refused, and with no chain a judge or eval call that fails or is refused
+  stays on its original exit code. With the switch on, the budgeted API accounts are still tried first, in the
+  chain's order, and the call stops at the first account that answers; the subscription runs only once every
+  named account has refused (or when the chain is `sub` alone, which tries no API account). A critic with no chain
+  never takes the subscription, even with the switch on.
+- **Limits of the grant check.** Its Node child runs under `env -i`, so a caller's `PATH`, `NODE_OPTIONS` and
+  variables do not reach it. The launcher's own shell is not isolated: bash imports exported functions
+  (`BASH_FUNC_*`, including ones named like a builtin such as `command`) and sources `BASH_ENV` before the first
+  line of the script, so a caller that controls the launcher's environment can change what the launcher does.
+  The grant guards against a misconfigured caller, not a hostile one that already holds that environment.
+- **A Node managed by nvm, asdf or mise cannot verify the grant.** The check uses only `/usr/local/bin/node`,
+  `/usr/bin/node` or `/opt/homebrew/bin/node`. A station whose only Node is a version-manager shim or lives under
+  the user's home fails closed: the grant reads as off, whatever the config says. Install a system Node to use
+  the switch.
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
