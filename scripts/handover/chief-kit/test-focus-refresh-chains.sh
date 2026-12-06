@@ -343,6 +343,11 @@ cat >"$tmp/bin/drift-silent" <<'EOS'
 #!/usr/bin/env bash
 echo "HEALTH - nothing useful"
 EOS
+cat >"$tmp/bin/drift-gh" <<'EOS'
+#!/usr/bin/env bash
+echo "HEALTH - gh: the PR read failed | writer=- | fix=x"
+echo "sdrift=unknown"
+EOS
 chmod +x "$tmp"/bin/drift-*
 drift_case() {
     reset
@@ -367,6 +372,41 @@ check "a later drift failure with no report leaves the last drift file as it was
 refresh
 check "the next refresh with a working drift pass recovers" "$(out)" "focus=ok"
 check "and clears the warning" "$(st warn)" ""
+
+reset
+printf 'sdrift=0\n' > "$tmp/doc/focus-drift.txt"
+FR_DRIFT="$tmp/bin/drift-budget" refresh
+check "a budget cut-off over a recent good drift file still ends focus=WARN:drift budget" "$(out)" "focus=WARN:drift budget"
+check "and keeps that good drift file as it was" "$(cat "$tmp/doc/focus-drift.txt")" "sdrift=0"
+reset
+printf 'sdrift=0\n' > "$tmp/doc/focus-drift.txt"
+touch_ago 90000 "$tmp/doc/focus-drift.txt"
+FR_DRIFT="$tmp/bin/drift-budget" refresh
+check "a budget cut-off over an old good drift file publishes the cut-off row" "$(grep -c '^HEALTH - drift:' "$tmp/doc/focus-drift.txt")" 1
+reset
+printf 'sdrift=unknown\n' > "$tmp/doc/focus-drift.txt"
+FR_DRIFT="$tmp/bin/drift-budget" refresh
+check "a budget cut-off over an unknown drift file publishes the cut-off row" "$(grep -c '^HEALTH - drift:' "$tmp/doc/focus-drift.txt")" 1
+reset
+printf 'sdrift=0\n' > "$tmp/doc/focus-drift.txt"
+FR_DRIFT="$tmp/bin/drift-gh" refresh
+check "a gh health row is still published over a good file" "$(grep -c '^HEALTH - gh:' "$tmp/doc/focus-drift.txt")" 1
+
+cat >"$tmp/bin/drift-bound" <<'EOS'
+#!/usr/bin/env bash
+tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$DRIFT_BOUND_OUT"
+echo "sdrift=0"
+EOS
+chmod +x "$tmp/bin/drift-bound"
+# shellcheck disable=SC2016  # the sed pattern is literal text
+drift_default="$(sed -n 's/^BUDGET="${TICKET_STATUS_DRIFT_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/status-drift.sh")"
+reset
+DRIFT_BOUND_OUT="$tmp/drift-bound.out" FR_DRIFT="$tmp/bin/drift-bound" refresh
+check "the drift stage's outer bound is the pass's own default budget plus 30 s" "$(cat "$tmp/drift-bound.out")" "$((drift_default + 30))"
+check "and that default budget is above the old 90 s cut-off" "$([ "$drift_default" -gt 90 ] && echo yes || echo no)" yes
+reset
+DRIFT_BOUND_OUT="$tmp/drift-bound.out" TICKET_STATUS_DRIFT_BUDGET=40 FR_DRIFT="$tmp/bin/drift-bound" refresh
+check "a set TICKET_STATUS_DRIFT_BUDGET moves the outer bound with it" "$(cat "$tmp/drift-bound.out")" 70
 
 cat >"$tmp/bin/nd-gh" <<'EOS'
 #!/usr/bin/env bash
