@@ -559,6 +559,7 @@ scripts/handover/chief-kit/chain-push-check.sh scripts/handover/chief-kit/delta-
 marketplace/plugins/himmel-ops/scripts/humanizer-facts.py
 scripts/handover/chief-kit/append-results.sh scripts/handover/chief-kit/worker-doc-lock.sh scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/owed-events.py
 scripts/handover/chief-kit/bucket-gitleaks.sh scripts/handover/chief-kit/vault-status.sh
+scripts/handover/chief-kit/close-facts.sh scripts/handover/chief-kit/proof_wake.py
 scripts/handover/suite-coverage.sh
 scripts/luna/cadence-alert.sh scripts/luna/vault-stall-alert.sh scripts/luna/qmd-embed-model.sh scripts/luna/qmd-reindex.sh
 scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py"
@@ -611,6 +612,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)marketplace/plugins/himmel-ops/scripts/humanizer-facts.py'
     ':(top)scripts/handover/chief-kit/append-results.sh' ':(top)scripts/handover/chief-kit/worker-doc-lock.sh' ':(top)scripts/handover/chief-kit/owe.sh' ':(top)scripts/handover/chief-kit/owed-events.py'
     ':(top)scripts/handover/chief-kit/bucket-gitleaks.sh' ':(top)scripts/handover/chief-kit/vault-status.sh'
+    ':(top)scripts/handover/chief-kit/close-facts.sh' ':(top)scripts/handover/chief-kit/proof_wake.py'
     ':(top)scripts/handover/suite-coverage.sh'
     ':(top)scripts/luna/cadence-alert.sh' ':(top)scripts/luna/vault-stall-alert.sh' ':(top)scripts/luna/qmd-embed-model.sh' ':(top)scripts/luna/qmd-reindex.sh'
     ':(top)scripts/qmd/qmd-jina-gate.mjs' ':(top)scripts/qmd/vocab-expand.py'

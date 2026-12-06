@@ -184,7 +184,7 @@ class ChiefDecision(unittest.TestCase):
         def step(text):
             return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
                 '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848', '--text', text,
-                '--metadata', '{"actor":"proof","action":"next-step"}'], text=True,
+                '--metadata', '{"actor":"proof","action":"next-step","due":"2026-11-20"}'], text=True,
                 env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
         before = step('proof already dispatched')
         self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
@@ -566,11 +566,37 @@ class ChiefDecision(unittest.TestCase):
     def step(self, text, actor):
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
             '--chief', 'chief', '--kind', 'step', '--key', f'{KP}-9848', '--text', text,
-            '--metadata', json.dumps({'actor': actor, 'action': 'next-step'})], text=True,
+            '--metadata', json.dumps({'actor': actor, 'action': 'next-step', **({'due': '2026-11-20'} if actor == 'proof' else {})})], text=True,
             env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
 
     def closed_refs(self):
         return {row['ref'] for row in self.rows() if row['op'] == 'close'}
+
+    def test_11532_discharge_uses_validated_key(self):
+        (self.b / 'owed.jsonl').unlink()
+        proof = self.step('Run the live proof', 'proof')
+        self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
+        record = self.rows()[-1]
+        self.assertEqual(record['owed_refs'], [proof])
+        self.change_decision(identity=record['identity'])
+        r = self.decide('--settle', action_id=record['id'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        closes = {row['ref']: row['key'] for row in self.rows() if row['op'] == 'close'}
+        self.assertEqual(closes[proof], 'validated:' + record['id'])
+
+    def test_11532_by_hand_kind_proof_discharged(self):
+        (self.b / 'owed.jsonl').unlink()
+        by_hand = subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b), '--chief', 'chief',
+            '--kind', 'proof', '--key', f'{KP}-9848', '--text', 'Run the by-hand live proof',
+            '--metadata', json.dumps({'due': '2026-11-20'})], text=True, env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
+        self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
+        record = self.rows()[-1]
+        self.assertEqual(record['owed_refs'], [by_hand])
+        self.change_decision(identity=record['identity'])
+        r = self.decide('--settle', action_id=record['id'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        closes = {row['ref']: row['key'] for row in self.rows() if row['op'] == 'close'}
+        self.assertEqual(closes[by_hand], 'validated:' + record['id'])
 
     def test_close_with_a_mixed_code_and_proof_remainder_discharges_only_the_proof_part(self):
         (self.b / 'owed.jsonl').unlink()
@@ -628,7 +654,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(len(self.rows()), 4)
 
     def add_row(self, text, kind='step', actor='worker', key=f'{KP}-9848', action='next-step'):
-        metadata = {'actor': actor, **({'action': action} if kind == 'step' else {})}
+        metadata = {'actor': actor, **({'action': action} if kind == 'step' else {}), **({'due': '2026-11-20'} if actor == 'proof' else {})}
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
             '--chief', 'chief', '--kind', kind, '--key', key, '--text', text, '--metadata', json.dumps(metadata)], text=True,
             env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
@@ -1385,7 +1411,7 @@ class ChiefDecision(unittest.TestCase):
         self.partial(77, self.SEAM_BODY)
         lib = HERE.parent.parent / 'lib'
         scripts = self.b / 'kit' / 'scripts'
-        for source, folder in ((HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'),
+        for source, folder in ((HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'), (HERE / 'proof_wake.py', 'handover/chief-kit'),
                                (lib / 'status_marker.py', 'lib'), (lib / 'pr_remainder.py', 'lib'), (lib / 'merge-rows-effective.py', 'lib')):
             (scripts / folder).mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, scripts / folder / source.name)

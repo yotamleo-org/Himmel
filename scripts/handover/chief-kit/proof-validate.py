@@ -20,7 +20,9 @@ import time
 
 HERE =Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / 'lib'))
+sys.path.insert(0, str(HERE))
 from status_marker import parse as status_marker_parse
+from proof_wake import is_proof_row
 
 KEY = r'[A-Z][A-Z0-9]+-\d+'
 UNMET = r'(?:NOT\s+MET|OWED|SKIP\w*|ERRORS?|FAIL\w*)'
@@ -432,8 +434,8 @@ def decision(opt):
              '--text', nxt['text'], '--identity', digest([row['identity'], decision_hash, metadata['action']]),
              '--metadata-stdin'], json.dumps(metadata))
     for old in rows:
-        if old['id'] in row.get('owed_refs', []) and not old['closed'] and old.get('key') == row['key'] and old['kind'] == 'step' and old.get('actor') == 'proof':
-            owe(['close', '--bucket', opt.bucket, '--id', old['id'], '--key', row['key']])
+        if old['id'] in row.get('owed_refs', []) and not old['closed'] and old.get('key') == row['key'] and is_proof_row(old):
+            owe(['close', '--bucket', opt.bucket, '--id', old['id'], '--key', 'validated:' + row['id']])
     owe(['close', '--bucket', opt.bucket, '--id', row['id'], '--key', row['key'], '--metadata-stdin'], json.dumps({'outcome': outcome}))
     print(json.dumps({'id': row['id'], 'closed': True, 'outcome': outcome}))
 
@@ -546,7 +548,7 @@ def record(opt):
             meta = {'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending',
                     'source_doc': str(Path(doc).resolve()) if doc else '', 'source_label': origin,
                     'evidence_path': path, 'binding': 'unknown', 'issues': issues,
-                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and r['kind'] == 'step' and r.get('actor') == 'proof']}
+                    'owed_refs': [r['id'] for r in prior if not r['closed'] and r.get('key') == key and is_proof_row(r)]}
             artifact = ''
             try:
                 raw = regular_bytes(path) if path else None

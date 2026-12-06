@@ -1195,7 +1195,7 @@ describe('a Done close refuses while an open proof row is owed on the ticket', (
   let bucket: string;
   let errs: string[];
   const owe = (kind: string, key: string, text: string) => {
-    const r = spawnSync('bash', [OWE, 'add', '--bucket', bucket, '--chief', 'neon', '--kind', kind, '--text', text, '--key', key], { encoding: 'utf8' });
+    const r = spawnSync('bash', [OWE, 'add', '--bucket', bucket, '--chief', 'neon', '--kind', kind, '--text', text, '--key', key, ...(kind === 'proof' ? ['--metadata', '{"due":"2099-01-01"}'] : [])], { encoding: 'utf8' });
     expect(r.status).toBe(0);
     return r.stdout.trim();
   };

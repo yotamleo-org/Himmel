@@ -550,13 +550,21 @@ check "resume-unowned: --resume-only exits 0" 0 "$RO_RC"
 check "resume-unowned: --resume-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$RO_OUT" | grep -c '^DUTY resume-unowned '"$KP"'-9301 ')/$(printf '%s\n' "$RO_OUT" | grep -c .)"
 
 world
-id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100)
+id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100 --metadata '{"due":"2026-12-31"}')
 id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key $KP-9100)
 check "owed-stale: setup made the old row" "o1" "$id_old"
 check "owed-stale: setup made the fresh row" "o2" "$id_new"
 sweep
 has "owed-stale: an old row" "DUTY owed-stale o1 :: " "$OUT"
 hasnt "owed-stale: a fresh row is not stale" "owed-stale o2" "$OUT"
+has "11532-owed-stale-proof-hint: a stale proof row's hint names the PROOF close" "--proof-result PASS|FAIL --proof-artifact" "$OUT"
+has "11532-owed-stale-proof-hint: and the rewake" "owe.sh rewake --bucket" "$OUT"
+hasnt "11532-owed-stale-proof-hint: and no bare-key close" "o1 --key <the ticket, sha or decision" "$OUT"
+id_tk=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the old bug" --key ACME-9100)
+OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "a proof with a hostile key" --key 'ACME-9;touch-x' --metadata '{"due":"2026-12-31"}' >/dev/null
+sweep
+has "11532-owed-stale-proof-hint: a key with a shell metacharacter is quoted in the printed command" "--key ACME-9\\;touch-x" "$OUT"
+has "11532-owed-stale-proof-hint: a stale ticket row keeps the generic close hint" "$id_tk --key <the ticket, sha or decision" "$OUT"
 
 . "$HERE/testlib-kp-fixtures.sh"
 FIX="$WORK/duty-fixtures"

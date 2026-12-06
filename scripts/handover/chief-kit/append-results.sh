@@ -54,6 +54,12 @@
 #      signs it
 #  11  sign-check gave neither answer (no Jira CLI, or a build without the verb) -
 #      nothing written
+#  12  a WRAPPED bullet into a worker doc whose merged PR still owes a proof: a proof row it owns that has
+#      not run, holds no live wake of a kind in WAKE_KINDS and needs no outside actor, a proof owed line of its
+#      body with no row, or an `owed →` phrase that names no owned row id - the BLOCKING lines and the ways
+#      forward are on stderr, nothing written (proof_wake.py check)
+#  13  the same gate could not read the merge state (gh, the repo, the ledger or the spool): send BLOCKED to
+#      your chief - nothing written
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
@@ -166,6 +172,54 @@ if [ "$is_worker" -eq 1 ]; then
     case "$TEXT" in
         *READY-TO-SIGN*) sign_gate ;;
     esac
+fi
+
+wrap_gate() {
+    local kit label repo merged nwo bullet_file bullet_dir spool pr sha ts rc
+    local -a pr_args
+    kit="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    # shellcheck source=scripts/handover/chief-kit/close-facts.sh
+    . "$kit/close-facts.sh" || { echo "append-results: cannot load close-facts.sh; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    label="$(worker_label "$DOC")"
+    [[ $label =~ ^N[0-9]+[a-z]*$ ]] || return 0
+    [ -n "$(doc_ready_prs "$DOC")" ] || return 0
+    repo="$(doc_repo "$DOC")"
+    if [ -z "$repo" ]; then
+        echo "append-results: cannot resolve the repo of '$DOC': no named worktree resolves and its bucket has no registry repo; add the bucket to the handover registry or name the worktree in the doc, and send BLOCKED to your chief - nothing written" >&2
+        exit 13
+    fi
+    if ! merged="$(doc_merged_prs "$repo" "$DOC")"; then
+        echo "append-results: cannot read the merge state of the PRs in '$DOC'; send BLOCKED to your chief - nothing written" >&2
+        exit 13
+    fi
+    [ -n "$merged" ] || return 0
+    nwo="$(origin_nwo "$repo")" || { echo "append-results: '$repo' has no GitHub origin; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    spool="$(. "$kit/../../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" || { echo "append-results: cannot resolve the spool path; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    # shellcheck source=scripts/lib/himmel-tmp.sh
+    . "$kit/../../lib/himmel-tmp.sh" || { echo "append-results: cannot load himmel-tmp.sh; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    bullet_dir="$(himmel_tmp_mkdir append-results-wrap)" || { echo "append-results: cannot make a temp dir; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    bullet_file="$bullet_dir/bullet"
+    printf '%s\n' "$TEXT" > "$bullet_file" || { rm -f "$bullet_file"; rmdir "$bullet_dir"; echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    pr_args=()
+    while read -r pr sha ts; do
+        [ -n "$pr" ] || continue
+        pr_args+=(--pr "$pr" --merge-sha "$sha" --merge-ts "$ts")
+    done <<EOF
+$merged
+EOF
+    "${PROOF_WAKE_PYTHON:-python3}" "$kit/proof_wake.py" check --pull --bucket "$(cd "$(dirname "$DOC")" && pwd)" --doc "$DOC" --repo "$nwo" \
+        --label "$label" --spool "$spool" --bullet-text "$bullet_file" "${pr_args[@]}"
+    rc=$?
+    rm -f "$bullet_file"
+    rmdir "$bullet_dir"
+    case "$rc" in
+        0) return 0 ;;
+        12) echo "append-results: a proof this merge owes is not settled - nothing written; run it, or name what it waits on (owe.sh rewake), then write WRAPPED again" >&2; exit 12 ;;
+        *) echo "append-results: the owed-proof check could not read the state of this wrap (rc $rc); send BLOCKED to your chief - nothing written" >&2; exit 13 ;;
+    esac
+}
+if [ "$is_worker" -eq 1 ] && [ "$lead" = WRAPPED ]; then
+    wrap_gate
 fi
 
 stamp="$(date +%H:%M)"

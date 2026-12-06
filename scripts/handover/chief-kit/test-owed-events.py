@@ -122,12 +122,14 @@ class DueEvents(unittest.TestCase):
         self.assertEqual(next_day['pending'].count(row), 1, 'past due and windowed, the row is named once')
 
     def test_an_undated_or_closed_proof_row_never_wakes(self):
-        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof')
+        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
+                 '--metadata', '{"due":"2026-12-31"}')
         closed = self.owed_step('a proof already run', 'proof', '2026-11-16')
-        self.owe('close', '--id', closed, '--key', KP + '-10210')
+        validation = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'validate it',
+                              '--metadata', json.dumps({'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending', 'owed_refs': [closed]}))
+        self.owe('close', '--id', closed, '--key', 'validated:' + validation)
         result = self.run_events()
         self.assertEqual((result['proof_wakes'], result['pending']), ([], []))
-        self.assertEqual(len(self.rows()), 2)
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')
@@ -199,6 +201,47 @@ class SpoolDrain(unittest.TestCase):
     def two_lines(self):
         return ['proof\t2026-11-16\tthe live proof\tthe live proof: owed → proof by 2026-11-16',
                 'operator\t2026-11-20\trotate the key\trotate the key: owed -> operator by 2026-11-20']
+
+    def drain_fn(self, **kw):
+        spec = importlib.util.spec_from_file_location('owed_events', self.tool)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def owe(*args, metadata=None):
+            r = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(self.a)],
+                               input=json.dumps(metadata) if metadata is not None else None, text=True, capture_output=True)
+            if r.returncode:
+                raise ValueError(r.stderr)
+            return r.stdout.strip()
+        return mod.drain(owe, str(self.a), str(self.spool), 'HIMMEL', 'chief-a', str(self.root), **kw)
+
+    def test_11532_drain_key_pr_filter(self):
+        self.put(self.two_lines(), key=KP + '-10441', pr=5614)
+        self.put(self.two_lines(), key=KP + '-10441', pr=5615)
+        self.put(self.two_lines(), key=KP + '-10442', pr=5700)
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5615), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615)})
+        self.assertEqual(len(self.claims(self.a)), 2)
+        self.assertEqual(self.drain_fn(key=KP + '-10442'), [])
+        self.assertEqual({(r['key'], r['source_pr']) for r in self.steps(self.a)}, {(KP + '-10441', 5615), (KP + '-10442', 5700)})
+        self.assertEqual(self.drain_fn(), [])
+        self.assertEqual(len(self.steps(self.a)), 6)
+
+    def test_11532_drain_sets_source_pr(self):
+        self.put(self.two_lines())
+        self.put([], unread=True, pr=5620)
+        self.drain()
+        self.assertEqual(sorted((r['source_pr'], r['actor']) for r in self.steps(self.a)),
+                         [(5614, 'operator'), (5614, 'proof'), (5620, 'chief')])
+
+    def test_11532_pull_then_tick_one_row(self):
+        self.put(self.two_lines()[:1])
+        self.assertEqual(self.drain_fn(key=KP + '-10441', pr=5614, label='N1'), [])
+        self.drain()
+        rows = self.steps(self.a)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['source_pr'], rows[0]['source_label']), (5614, 'N1'))
+        self.assertEqual(len(self.claims(self.a)), 1)
 
     def test_the_drain_adds_spooled_rows_claims_them_and_projects_them_in_the_same_run(self):
         self.assertEqual(self.put(self.two_lines()).returncode, 0)
@@ -314,6 +357,7 @@ class SpoolDrain(unittest.TestCase):
         kit = Path(self.tmp.name) / 'kit'
         kit.mkdir()
         shutil.copy(self.tool, kit / 'owed-events.py')
+        shutil.copy(HERE / 'proof_wake.py', kit / 'proof_wake.py')
         record = Path(self.tmp.name) / 'adds.log'
         (kit / 'owe.sh').write_text(
             '#!/usr/bin/env bash\n'
