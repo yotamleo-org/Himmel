@@ -151,8 +151,20 @@ def drop_redirections(toks):
     return out
 
 
-ENV_SHORT_S = re.compile(r"^-[A-Za-z]*S(.*)$", re.S)
-ENV_ARG_FLAGS = {"-u", "-C", "-P", "--unset", "--chdir", "--default-signal", "--ignore-signal", "--block-signal"}
+ENV_LONG = {"unset": 1, "chdir": 1, "argv0": 1, "split-string": 2, "default-signal": 0,
+            "ignore-signal": 0, "block-signal": 0, "ignore-environment": 0, "null": 0,
+            "debug": 0, "list-signal-handling": 0}
+ENV_SHORT_ARG = "uCPa"
+ENV_ESCAPE = re.compile(r"\\(.)", re.S)
+
+
+def env_decode(s):
+    def one(m):
+        c = m.group(1)
+        if c in "_tnrvf":
+            return " "
+        return "" if c == "c" else c
+    return ENV_ESCAPE.sub(one, s)
 
 
 def env_split_payloads(toks):
@@ -163,26 +175,41 @@ def env_split_payloads(toks):
         j = i + 1
         while j < len(toks):
             a = toks[j]
-            if a in ENV_ARG_FLAGS:
-                j += 2
-                continue
-            if a.startswith("--split-string="):
-                out.append(a.split("=", 1)[1])
-            elif a == "--split-string":
-                if j + 1 < len(toks):
-                    out.append(toks[j + 1])
+            if ASSIGN.match(a):
                 j += 1
-            elif not a.startswith("--"):
-                m = ENV_SHORT_S.match(a) if a.startswith("-") else None
-                if m:
-                    if m.group(1):
-                        out.append(m.group(1))
-                    elif j + 1 < len(toks):
-                        out.append(toks[j + 1])
-                        j += 1
-            if not (a.startswith("-") or ASSIGN.match(a)):
+                continue
+            if not a.startswith("-") or a in ("-", "--"):
                 break
-            j += 1
+            payload = None
+            if a.startswith("--"):
+                name, eq, val = a[2:].partition("=")
+                kinds = {ENV_LONG[k] for k in ENV_LONG if name and k.startswith(name)}
+                if 2 in kinds or (len(name) >= 2 and "split-string".startswith(name)):
+                    if eq:
+                        payload, j = val, j + 1
+                    else:
+                        payload, j = (toks[j + 1] if j + 1 < len(toks) else ""), j + 2
+                elif 1 in kinds and not eq:
+                    j += 2
+                else:
+                    j += 1
+            else:
+                body = a[1:]
+                nxt = j + 1
+                for k, ch in enumerate(body):
+                    if ch == "S" or ch in ENV_SHORT_ARG:
+                        rest = body[k + 1:]
+                        if rest:
+                            val = rest
+                        else:
+                            val = toks[j + 1] if j + 1 < len(toks) else ""
+                            nxt = j + 2
+                        if ch == "S":
+                            payload = val
+                        break
+                j = nxt
+            if payload is not None:
+                out.append(env_decode(payload) + " " + " ".join(toks[j:]))
     return out
 
 
@@ -258,24 +285,45 @@ GATED_AFTER = {
 }
 
 
+ENV_WORD = re.compile(r"(?:^|[\s;&|()`'\"])(?:\S*/)?env(?:[\s'\"]|$)")
+ENV_SPLIT_OPT = re.compile(r"(?:^|[\s'\"])(?:-[A-Za-z]*S|--sp)")
+SAFE_VERBS = {"show", "digest", "confirm", "wrap"}
+
+
+def gated_canon(word):
+    base = os.path.basename(STUCK_FLAG.sub("", word))
+    canon = "chief-ctl" if base.startswith("chief-ctl") else base
+    return canon if canon in GATED_AFTER else None
+
+
 def scan_quote_stripped(text, found):
     classified = {what for _, what in found}
-    chunks = SEGMENT_SPLIT.split(strip_marks(text))
-    whole = marks_stripped(text)
-    if BRACE_REDIR.search(whole):
-        chunks.append(whole)
-    for seg in chunks:
-        words = WORD_SPLIT.split(seg)
-        for idx, w in enumerate(words):
-            base = os.path.basename(STUCK_FLAG.sub("", w))
-            canon = "chief-ctl" if base.startswith("chief-ctl") else base
-            verbs = GATED_AFTER.get(canon)
-            if not verbs:
-                continue
-            for later in words[idx + 1:]:
-                if later in verbs and canon + " " + later not in classified:
-                    found.append(("unparsed", ""))
-                    return
+    texts = [text]
+    env_split = bool(ENV_WORD.search(text) and ENV_SPLIT_OPT.search(text))
+    if env_split:
+        texts.append(env_decode(unescape_dq(text)))
+    for tx in texts:
+        chunks = SEGMENT_SPLIT.split(strip_marks(tx))
+        whole = marks_stripped(tx)
+        if BRACE_REDIR.search(whole):
+            chunks.append(whole)
+        for seg in chunks:
+            words = WORD_SPLIT.split(seg)
+            for idx, w in enumerate(words):
+                canon = gated_canon(w)
+                if not canon:
+                    continue
+                verbs = GATED_AFTER[canon]
+                for later in words[idx + 1:]:
+                    if later in verbs and canon + " " + later not in classified:
+                        found.append(("unparsed", ""))
+                        return
+    if env_split:
+        words = WORD_SPLIT.split(marks_stripped(texts[-1]))
+        for idx, w in enumerate(words[:-1]):
+            if gated_canon(w) and words[idx + 1] and words[idx + 1] not in SAFE_VERBS:
+                found.append(("unparsed", ""))
+                return
 
 
 def classify(cmd, found, depth=0):
@@ -285,7 +333,7 @@ def classify(cmd, found, depth=0):
     for seg in segments(cmd):
         bare = drop_redirections(seg)
         for payload in env_split_payloads(bare):
-            classify_both(payload, found, depth + 1)
+            classify_both("env " + payload, found, depth + 1)
         toks = strip_prefix(bare)
         if not toks:
             continue

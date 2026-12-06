@@ -295,6 +295,28 @@ for ENVFORM in "env -S'%s'" "env -S\"%s\"" "env -S '%s'" "env --split-string='%s
     run "env split under desync: $CMD" deny "$W" "$(desync "$CMD")"
   done
 done
+for CMD in \
+  "env -S'chief-ctl.sh\\_halt'" \
+  "env -S'chief-target.sh\\_retire\\_--chief\\_w'" \
+  "env -S'chief-target.sh\\_register\\_--chief\\_w'" \
+  "env -S'chief-ctl.sh\\thalt'" \
+  "env --split='chief-ctl.sh\\_halt'" \
+  "env --sp='chief-target.sh\\_retire\\_--chief\\_w'" \
+  "env --split-s 'chief-ctl.sh\\_halt'" \
+  "env --default-signal -S'chief-ctl.sh halt'" \
+  "env --ignore-signal -S'chief-target.sh retire --chief w'" \
+  "env -a foo -S'chief-ctl.sh halt'" \
+  "env --argv0 foo -S'chief-target.sh register --chief w'" \
+  "env -S'env -S\\_chief-ctl.sh\\_halt'" \
+  "env -S'-S chief-ctl.sh\\_halt'" \
+  "env -S'--split-string=chief-target.sh\\_retire\\_--chief\\_w'" \
+  "env -S'chief-ctl.sh' halt" \
+  "env -S 'chief-target.sh' retire --chief w"; do
+  run "env split escapes: $CMD" deny "$W" "$CMD"
+  run "env split escapes under desync: $CMD" deny "$W" "$(desync "$CMD")"
+done
+run "env split: echo payload with escapes" allow "$W" "env -S'echo\\_hi'"
+run "env split: read verb with an escape" allow "$W" "env -S'chief-target.sh\\_show'"
 run "env split: read verb" allow "$W" "env -S'chief-target.sh show'"
 run "env split under desync: read verb" allow "$W" "$(desync "env -S'chief-target.sh show'")"
 run "env split: unrelated payload" allow "$W" "env -S'echo halt'"
