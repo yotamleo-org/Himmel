@@ -955,7 +955,9 @@ Per profile it takes only `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
 `sonnetContextShare`, `opusContextShare`, `sonnetContextGuard` and `opusContextGuard`; at the top level only
 `t3RoleLimits`. The merged registry meets the same bounds as `plugin-profiles.json`. A symlink, bad JSON, an
 out-of-range value or any other key (`enable`, `denyTools`, hooks) makes `plugin-profiles.mjs` exit 2 and the
-launch refuse, so a typo never silently falls back. `.context-defaults-off` still wins: it resolves the
+launch refuse, so a typo never silently falls back. `node scripts/lanes/plugin-profiles.mjs --t3-role-limits`
+prints the effective per-role limits; a reader of the T3 limits goes through it, because reading the JSON file
+directly skips the local file. `.context-defaults-off` still wins: it resolves the
 pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
 
 | Measured from JSONL, 2026-11-07 (price: estimate, cache read at 0.1 of input) | Opus at 200000 | Sonnet at 450000 |

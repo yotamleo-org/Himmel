@@ -1358,6 +1358,8 @@ CONTEXT_SOURCE="operator-ruling"
 SONNET_CEILING=0
 SONNET_SHARE=""
 OPUS_CEILING=0
+_sonnet_field=0
+_opus_field=0
 OPUS_SHARE=""
 GUARD_FROM_PROFILE=0
 if [ -n "$PROFILE" ]; then
@@ -1378,7 +1380,7 @@ if [ -n "$PROFILE" ]; then
         case "$MODEL" in
             claude-sonnet-5*)
                 if _sonnet_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"; _sonnet_field=1
                     [ "$_sonnet_ceiling" = "200000" ] || SONNET_CEILING=1
                     SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1389,7 +1391,7 @@ if [ -n "$PROFILE" ]; then
             claude-opus-5*)
                 if [ -z "${WORKER_SESSION_AUTOCOMPACT_AB:-}" ] \
                     && _opus_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"; _opus_field=1
                     [ "$_opus_ceiling" = "200000" ] || OPUS_CEILING=1
                     OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1399,14 +1401,14 @@ if [ -n "$PROFILE" ]; then
                 fi ;;
         esac
     fi
-    if [ "$SONNET_CEILING" = "1" ] || [ "$OPUS_CEILING" = "1" ]; then
+    if [ "$_sonnet_field" = "1" ] || [ "$_opus_field" = "1" ]; then
         if [ -r "$HERE/../../lanes/lib/context-defaults.sh" ] && . "$HERE/../../lanes/lib/context-defaults.sh" && ! context_defaults_enabled; then
-            if [ "$SONNET_CEILING" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                RESOLVED_AUTOCOMPACT="$_off_ceiling"
+            if [ "$_sonnet_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; SONNET_CEILING=1
                 SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
             fi
-            if [ "$OPUS_CEILING" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                RESOLVED_AUTOCOMPACT="$_off_ceiling"
+            if [ "$_opus_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; OPUS_CEILING=1
                 OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
             fi
         fi

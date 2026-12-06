@@ -161,7 +161,7 @@ export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverri
   if (local.profiles !== undefined) {
     if (!isPlainObject(local.profiles)) fail('profiles must be an object');
     for (const [name, fields] of Object.entries(local.profiles)) {
-      if (!isPlainObject(merged.profiles?.[name])) fail(`profile "${name}" is not in the registry`);
+      if (!Object.hasOwn(merged.profiles ?? {}, name) || !isPlainObject(merged.profiles[name])) fail(`profile "${name}" is not in the registry`);
       if (!isPlainObject(fields)) fail(`profile "${name}" must be an object`);
       for (const key of Object.keys(fields)) {
         if (!LOCAL_PROFILE_KEYS.has(key)) fail(`profile "${name}" key "${key}" is not a context-tuning field`);
@@ -572,7 +572,7 @@ export function contextForProfile(registry, name) {
   const opusCeilings = specs.map((spec) => spec?.opusAutocompact).filter((v) => v !== undefined);
   const opusGuards = specs.map((spec) => spec?.opusContextGuard).filter((v) => v !== undefined);
   const opusShares = specs.map((spec) => spec?.opusContextShare).filter((v) => v !== undefined);
-  const carriesCeiling = [...sonnetCeilings, ...opusCeilings].some((v) => v > 200000);
+  const carriesCeiling = sonnetCeilings.length > 0 || opusCeilings.length > 0;
   return {
     contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard',
     autocompact: Math.max(...specs.map((spec) => spec?.autocompact ?? 200000)),
@@ -819,6 +819,11 @@ if (isMain(import.meta.url)) {
     if (argv[0] === '--list') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
       for (const name of Object.keys(loadRegistry().profiles ?? {})) process.stdout.write(name + '\n');
+      process.exit(0);
+    }
+    if (argv[0] === '--t3-role-limits') {
+      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
+      process.stdout.write(JSON.stringify(loadEffectiveRegistry().t3RoleLimits) + '\n');
       process.exit(0);
     }
     if (argv[0] === '--validate') {

@@ -2382,3 +2382,26 @@ test('local override: the CLI --context reads it, and a bad file refuses with ex
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /local override .* invalid JSON/);
 });
+test('local override: an inherited profile name such as __proto__ is refused and pollutes nothing', () => {
+  for (const name of ['__proto__', 'constructor', 'toString']) {
+    const { localPath } = localFixture(`{ "profiles": { "${name}": { "autocompact": 200000 } } }`);
+    assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /not in the registry/, name);
+  }
+  assert.equal({}.autocompact, undefined);
+});
+test('local override: 200000 on both models keeps the off-switch block, so the rollback still restores 850000', () => {
+  const { localPath } = localFixture({ profiles: { 'worker-impl': { sonnetAutocompact: 200000, opusAutocompact: 200000 } } });
+  const ctx = PP.contextForProfile(PP.loadEffectiveRegistry({ localPath }), 'worker-impl');
+  assert.equal(ctx.sonnetAutocompact, 200000);
+  assert.equal(ctx.defaultsOff.sonnetAutocompact, 850000);
+  assert.equal(ctx.defaultsOff.opusAutocompact, 850000);
+});
+test('local override: the CLI --t3-role-limits prints the effective per-role limits', () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
+  const { dir } = localFixture({ t3RoleLimits: { claude_worker: 300000 } });
+  const run = () => spawnSync(process.execPath, [cli, '--t3-role-limits'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
+  const out = run();
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(JSON.parse(out.stdout).claude_worker, 300000);
+  assert.equal(JSON.parse(out.stdout).chief, 450000);
+});
