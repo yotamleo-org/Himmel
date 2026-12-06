@@ -37,7 +37,8 @@ import proof_wake  # noqa: E402
 
 YOUNG_SECONDS = 600
 MAX_ATTEMPTS = 3
-CLAIM_NAME = re.compile(r'^([A-Za-z][A-Za-z0-9]*-[0-9]+)-([0-9a-f]{12})-([0-9]+)\.json$')
+KEY_SHAPE = r'[A-Za-z][A-Za-z0-9]*-[0-9]+'
+CLAIM_NAME = re.compile(r'^(' + KEY_SHAPE + r')-([0-9a-f]{12})-([0-9]+)\.json$')
 
 
 def say(text):
@@ -312,6 +313,9 @@ def run(opt):
     launches = 0
     for group in groups:
         key = group['key']
+        if not re.fullmatch(KEY_SHAPE, str(key)):
+            say('PROOF-LAUNCH-SKIP %r is not a ticket key; its rows are never launched' % (key,))
+            continue
         todo = sorted((r for r in group['rows'] if not r['staged'] and r['id'] not in held), key=lambda r: int(r['id'][1:]))
         if not todo or key in live_keys:
             continue

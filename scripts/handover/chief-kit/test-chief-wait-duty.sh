@@ -1260,7 +1260,15 @@ if want PL1; then
     pid="$(cat "$WORK/pl-pid" 2>/dev/null)"
     check '11532-waiter-starts-launcher-detached: the waiter exited while the launcher still runs' yes "$(kill -0 "${pid:-0}" 2>/dev/null && echo yes || echo no)"
     check '11532-waiter-starts-launcher-detached: the launcher holds no lock fd 9' no "$([ -e "$WORK/pl-fd9" ] && echo yes || echo no)"
-    lacks '11532-proof-wake-no-duty-wake: a proof-wake line alone never wakes the chief' "$OUT" 'WAKE chief-duty'
+fi
+
+if want PL4; then
+    pl_reset PL4; lists "$PW
+$C" "$PW
+$C"
+    CHIEF_WAIT_PROOF_LAUNCH_CMD="$STUB/pl.sh" woke 2 enter
+    contains '11532-proof-wake-no-duty-wake: the control duty line wakes on the second sweep' "$OUT" "$NEW_C"
+    lacks '11532-proof-wake-no-duty-wake: the proof-wake line seen on both sweeps does not wake' "$OUT" 'proof-wake:'
     contains '11532-proof-wake-no-duty-wake: the line is carried for the chief to read' "$OUT" "$PW"
 fi
 

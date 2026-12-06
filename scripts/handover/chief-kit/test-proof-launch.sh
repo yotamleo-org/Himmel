@@ -132,7 +132,7 @@ launch() { bash "$LAUNCH" --bucket "$B" --doc "$DOC" --workers-from "$M" 2>&1; }
 arms() { wc -l < "$ARM_LOG" | tr -d ' '; }
 claims() { ls "$PROOF_LAUNCH_STATE"/*.json 2>/dev/null | wc -l | tr -d ' '; }
 claim_field() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]))' "$(ls "$PROOF_LAUNCH_STATE"/*"-$3.json" | head -n 1)" "$2"; }
-brief() { ls "$B"/"$KEY"-N0*-proof-wake-*.md 2>/dev/null | head -n "${1:-1}" | tail -n 1; }
+brief() { ls "$B"/"$KEY"-N0*-proof-wake-*.md 2>/dev/null | sed -n "${1:-1}p"; }
 end_worker() { bash "$HERE/fleet-manifest.sh" remove "$M" "$@" >/dev/null 2>&1; }
 later() { export PROOF_WAKE_NOW=$((PROOF_WAKE_NOW + $1)); }
 
@@ -369,5 +369,17 @@ end_worker "$(brief)"
 later 700
 launch >/dev/null
 check "11532-launcher-still-running: its receipt settles the claim as launched, no second arm" "1:launched" "$(arms):$(claim_field . outcome 1)"
+
+scenario 25
+o1=$(woken_row now 'a row under a key with a suffix' "$KP-11532-S3")
+o2=$(woken_row now 'a row under a key that climbs out' '../escape')
+o3=$(woken_row now 'a row under a plain key')
+out=$(launch)
+contains "11532-odd-key-skipped: a key with a suffix is named and skipped" "$out" "PROOF-LAUNCH-SKIP '$KP-11532-S3'"
+contains "11532-odd-key-skipped: a key that climbs out is named and skipped" "$out" "PROOF-LAUNCH-SKIP '../escape'"
+check "11532-odd-key-skipped: the plain key still launches, once" "1:1" "$(arms):$(claims)"
+check "11532-odd-key-skipped: no claim is written outside the claim directory" "0" "$(find "$S/state" -maxdepth 1 -name 'escape*' | wc -l | tr -d ' ')"
+launch >/dev/null
+check "11532-odd-key-skipped: a second run neither crashes nor re-arms" "1" "$(arms)"
 
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi
