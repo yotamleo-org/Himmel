@@ -5,13 +5,11 @@
 # WHY: himmel-doctor flagged the missing pre-commit/commit-msg hooks (C16) for
 # nine days and nobody saw it, because nothing ran the doctor on a
 # schedule. This is the visibility half; repair is `himmel-update`'s drift pass.
-# A run does two things besides look: it prunes the holds registers with
+# A run does more than look: it prunes the holds registers with
 # `holds.py gc` before the doctor reads them (holds_maintenance below: holds-gc.log
 # holds the run's passes and ends with its summary, which `status` shows;
-# holds-gc.next names the register to serve first), it prunes clean merged
-# worktrees with `worktree.sh prune` so C7-shipped does not pile up (worktree_maintenance
-# below: that verb already skips dirty, held and in-use worktrees; worktree-prune.log
-# holds the run's rc and output), and it calls scripts/proof/run.sh. Nothing else here
+# holds-gc.next names the register to serve first), it calls `worktree.sh prune` and
+# scripts/proof/run.sh. Nothing else here
 # fixes anything.
 #
 #   doctor-cadence.sh run                  one pass (what cron fires)
