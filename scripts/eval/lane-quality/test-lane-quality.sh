@@ -18,11 +18,23 @@ LQ_FAKE_REVOKE=''; LQ_STUB_RC=''; LQ_FAKE_BUMP=''; LQ_FAKE_HOLD=''; LQ_FAKE_KILL
 export HIMMEL_BILLED_OK=1
 export HIMMEL_TEST_FIXTURE=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
-RUN="$HERE/run.sh"
+RUN_REAL="$HERE/run.sh"
 . "$HERE/../../lib/timeout-bin.sh"
 REAL_REPO="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lane-quality-test.XXXXXX")" || { echo "test-lane-quality: mktemp -d failed" >&2; exit 1; }
 trap 'git -C "$TMP/repo" worktree prune >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+XFAM_JUDGE=gemini-judge
+xfam_runner() {
+  cat >"$2" <<WRAP
+#!/usr/bin/env bash
+case " \$* " in *" --judge-model "*|*" --no-judge "*) exec bash "$1" "\$@" ;; esac
+case "\$1" in run|judge-pair) exec bash "$1" "\$@" --judge-model $XFAM_JUDGE ;; esac
+exec bash "$1" "\$@"
+WRAP
+  chmod +x "$2"
+}
+RUN="$TMP/run-xfam.sh"
+xfam_runner "$RUN_REAL" "$RUN"
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 export HIMMEL_CEILINGS_LEDGER="$TMP/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$TMP"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
@@ -230,15 +242,19 @@ check "claudex rows record token counts" '[ "$(jq -s -r ".[0].tokens | \"\(.inpu
 check "new tasks pass acceptance end to end" '[ "$(jq -s "map(.accept_ok) | all" "$TMP/out-cx/runs.jsonl")" = true ]'
 
 TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scripts/api-lane"
-cp -R "$(dirname "$RUN")" "$TREE/scripts/eval/lane-quality"
-cp -R "$(dirname "$RUN")/../lib" "$TREE/scripts/eval/lib"
-cp "$(dirname "$RUN")/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
-cp "$(dirname "$RUN")/../../lib/prim.sh" "$TREE/scripts/lib/prim.sh"
-cp "$(dirname "$RUN")/../../lib/jira-project.sh" "$(dirname "$RUN")/../../lib/load-dotenv.sh" "$TREE/scripts/lib/"
-cp "$(dirname "$RUN")/../../lib/llm-backend.sh" "$TREE/scripts/lib/llm-backend.sh"
-cp "$(dirname "$RUN")/../../lib/seed-worktree-local.sh" "$TREE/scripts/lib/seed-worktree-local.sh"
-cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
-RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
+cp -R "$(dirname "$RUN_REAL")" "$TREE/scripts/eval/lane-quality"
+cp -R "$(dirname "$RUN_REAL")/../lib" "$TREE/scripts/eval/lib"
+cp "$(dirname "$RUN_REAL")/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
+cp "$(dirname "$RUN_REAL")/../../lib/prim.sh" "$TREE/scripts/lib/prim.sh"
+cp "$(dirname "$RUN_REAL")/../../lib/jira-project.sh" "$(dirname "$RUN_REAL")/../../lib/load-dotenv.sh" "$TREE/scripts/lib/"
+cp "$(dirname "$RUN_REAL")/../../lib/llm-backend.sh" "$TREE/scripts/lib/llm-backend.sh"
+cp "$(dirname "$RUN_REAL")/../../lib/seed-worktree-local.sh" "$TREE/scripts/lib/seed-worktree-local.sh"
+cp "$(dirname "$RUN_REAL")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
+cp "$(dirname "$RUN_REAL")/../../lib/model-family.cjs" "$TREE/scripts/lib/model-family.cjs"
+mkdir -p "$TREE/scripts/cr"
+cp "$(dirname "$RUN_REAL")/../../cr/ledger-amend-auth.js" "$TREE/scripts/cr/ledger-amend-auth.js"
+RUN_API="$TMP/run-api-xfam.sh"
+xfam_runner "$TREE/scripts/eval/lane-quality/run.sh" "$RUN_API"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
 #!/usr/bin/env bash
 { echo "key=${ANTHROPIC_API_KEY:-}"; echo "sel=${HIMMEL_API_LANE:-}/${HIMMEL_API_ACCOUNT:-}/${HIMMEL_API_KEY_ID:-}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-}"; echo "job=${HIMMEL_API_JOB_ID:-}"; echo "autorepo=${HIMMEL_API_AUTO_REPO_DIR:-}"; echo "fallback=${HIMMEL_API_FALLBACK:-unset}";echo "args=$*"; } >>"$LQ_FAKE_APIENV"
@@ -676,7 +692,7 @@ rc=$?
 R21="$TMP/out21/runs.jsonl"
 check "--reps 2 runs every task twice" '[ "$rc" -eq 0 ] && [ "$(jq -s -r "map(\"\(.task):\(.rep)\") | sort | join(\",\")" "$R21")" = "finding-verify:1,finding-verify:2,shell-red-green:1,shell-red-green:2" ]'
 check "a repeat keeps its own judge packet" '[ -s "$TMP/out21/shell-red-green.judge-packet.md" ] && [ -s "$TMP/out21/shell-red-green.r2.judge-packet.md" ]'
-check "rows record the judge model" '[ "$(jq -s -r ".[0].judge_model" "$R21")" = opus ]'
+check "rows record the judge model" '[ "$(jq -s -r ".[0].judge_model" "$R21")" = "$XFAM_JUDGE" ]'
 L21="$(jq -sc "map(select(.artifact | contains(\"/out21/\")))[0]" "$EL")"
 check "the ledger row carries reps 2 and n = distinct tasks" '[ "$(jq -r "\"\(.reps) \(.n) \(.config.tasks | length)\"" <<<"$L21")" = "2 2 2" ]'
 check "the ledger row carries a bootstrap 95% CI per task and criterion" 'jq -e ".ci_level == 0.95 and .ci_method == \"bootstrap-percentile\" and .ci[\"shell-red-green.judge_correctness\"].lo == 4 and .ci.judge_correctness.hi == 4" <<<"$L21" >/dev/null'
@@ -934,7 +950,7 @@ claudex|claudex|anthropic|claudex|claudex|substring dropped: claudex is a lane, 
 openrouter/anthropic/claude-3|openrouter/anthropic/claude-3|anthropic|anthropic|anthropic|gap: a routed slug maps by its model word
 Q1EOF
 )"
-eval "$(sed -n '/^judge_family() {/,/^}/p' "$RUN")"
+eval "$(sed -n '/^judge_family() {/,/^}/p' "$RUN_REAL")"
 q1_bad() {
   local m ojf ov njf nv why gjf gv bad=0
   while IFS='|' read -r m ojf ov njf nv why; do
@@ -950,6 +966,9 @@ check "Q1 every corpus id maps as frozen, and only the listed differences differ
 check "Q1 control: a listed difference that is not one fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^deepseek-r1|deepseek|deepseek|deepseek|deepseek|-#deepseek-r1|deepseek|deepseek|deepseek|deepseek|none#")")" -gt 0 ]'
 check "Q1 control: a difference outside the list fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^glm-4.6|glm|zhipu|zhipu|zhipu|.*#glm-4.6|glm|zhipu|zhipu|zhipu|-#")")" -gt 0 ]'
 check "Q1 control: a changed output fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^kimi-k2|kimi|moonshot|moonshot|moonshot|#kimi-k2|kimi|moonshot|moonshot|kimi|#")")" -gt 0 ]'
+bash "$RUN_REAL" run --lane native --model claude-haiku-4-5 --judge-model opus --tasks shell-red-green --out "$TMP/out-fam" >"$TMP/fam.log" 2>&1
+fam_rc=$?
+check "Q1 a Claude judge for a Claude model under test is refused as one family (exit 64)" '[ "$fam_rc" -eq 64 ] && grep -q "same model family" "$TMP/fam.log" && [ ! -e "$TMP/out-fam/runs.jsonl" ]'
 
 echo "test-lane-quality: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

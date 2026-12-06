@@ -315,8 +315,13 @@ judge() {
 }
 
 judge_family() {
-  local m; m="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  printf '%s\n' "$m" | grep -Eo 'opus|sonnet|haiku|fable|gpt|codex|gemini|glm|deepseek|kimi|qwen|llama|mistral' | head -1 | grep . || printf '%s\n' "$m"
+  local f rc=0
+  f="$(node "$HERE/../../lib/model-family.cjs" family "$1")" || rc=$?
+  case "$rc" in
+    0) printf '%s\n' "$f" ;;
+    3) printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' ;;
+    *) echo "lane-quality: model-family.cjs failed (rc $rc) on '$1'" >&2; return 1 ;;
+  esac
 }
 
 refuse_same_judge() {
