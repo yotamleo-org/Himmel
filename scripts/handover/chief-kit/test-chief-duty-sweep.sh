@@ -1052,6 +1052,34 @@ hasnt "S6: a receipt with no marker no longer prints judge-running" "judge-runni
 has "S6: it prints judge-owed" "DUTY judge-owed 101@$H7_1 :: " "$OUT"
 hasnt "S6: judge-owed's next no longer touches a receipt" ".dispatched" "$OUT"
 
+D1="$WORK/d1"; rm -rf "$D1"; mkdir -p "$D1/home/.config/himmel" "$D1/repo"
+printf '%064d\n' 1 > "$D1/home/.config/himmel/go-hmac.key"
+git -c init.defaultBranch=main init -q "$D1/repo"
+git -C "$D1/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "$D1/repo" worktree add -q -b feat/aaa "$D1/wt-a"
+git -C "$D1/repo" worktree add -q -b feat/bbb "$D1/wt-b"
+d1_ledger="$D1/repo/.git/cr-critic-scores.jsonl"
+d1_stamp() { HOME="$D1/home" bash "$HERE/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:$1" --actor sweep --worktree "$2" >/dev/null 2>&1; }
+d1_stamp tb "$D1/wt-b"
+world
+printf '{"threads":[{"threadId":"ta","state":"waiting","worktreePath":"%s"},{"threadId":"tb","state":"running","worktreePath":"%s"},{"threadId":"ts","state":"settled"}],"owned":[]}\n' "$D1/wt-a" "$D1/wt-b" > "$STUB/t3-list.out"
+d1_before="$(cksum < "$d1_ledger")"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: exit 0" 0 "$RC"
+has "D1: an unstamped unsettled thread prints one DUTY unstamped line" "DUTY unstamped ta :: feat/aaa has no lineage :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+check "D1: exactly one unstamped line" 1 "$(printf '%s\n' "$OUT" | grep -c '^DUTY unstamped ')"
+hasnt "D1: a stamped thread prints none" "unstamped tb" "$OUT"
+hasnt "D1: a settled thread prints none" "unstamped ts" "$OUT"
+check "D1: the sweep wrote no ledger row" "$d1_before" "$(cksum < "$d1_ledger")"
+check "D1: the thread list is read without --no-procs" 0 "$(grep -c -e '--no-procs' "$STUB/t3-list-calls")"
+d1_stamp ta "$D1/wt-a"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null)
+hasnt "D1: a fully stamped fleet prints no unstamped line" "DUTY unstamped" "$OUT"
+git -C "$D1/repo" worktree add -q --detach "$D1/wt-c"
+printf '{"threads":[{"threadId":"tc","state":"waiting","worktreePath":"%s"},{"threadId":"td","state":"waiting","worktreePath":"%s"},{"threadId":"te","state":"waiting","worktreePath":"%s"}],"owned":[]}\n' "$D1/wt-c" "$D1/repo" "$D1/gone" > "$STUB/t3-list.out"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null)
+hasnt "D1: a detached, default-branch or missing worktree cannot be stamped and prints no unstamped line" "DUTY unstamped" "$OUT"
+
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"

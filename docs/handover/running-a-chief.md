@@ -1774,6 +1774,35 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   key in its doc stem. Merge or review only a PR whose title carries that key; any other
   PR a T3 thread opens is not yours to act on.
 
+### Stamp the author model of a T3 thread
+
+The cross-family review gate reads which model authored a branch from signed lineage rows in that branch's repository
+ledger. A native or claudex worker is stamped at launch by `headed-arm-worker.sh`. A T3 thread is not: the chief stamps
+it. `chief-duty-sweep.sh` prints `DUTY unstamped <threadId> :: <branch> has no lineage :: next: bash
+scripts/t3/impl-family-sweep.sh` for an unsettled thread whose worktree branch has no row from its source
+(`t3:<threadId>`). Run that sweep. For each unsettled thread with a worktree it appends one row for the thread's
+current model (none again until the model changes) and prints a line only for a thread it could not stamp:
+
+- `UNSTAMPABLE <threadId> <model>`: the model maps to no family (`auto`, a router). An `unknown` row was appended, which
+  holds the branch. Stamp it for the real model with the chief override below, or declare no model author.
+- `STALE-WORKTREE <threadId> <path>`: the worktree is gone or is not a usable repository. Nothing was appended. A thread
+  that settled or whose worktree was pruned before any pass is an unstamped branch too: use the chief override.
+- `STAMP-FAILED <threadId> <code>`: the row was not written or did not verify (13), or there is no readable GO signing
+  key (14).
+
+A detached or default-branch worktree is skipped, and the sweep appends nothing for it.
+
+**The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
+thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
+branch's worktree: `bash scripts/cr/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
+or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the
+source is `t3:<threadId>`; the sweep never overrides a source whose newest row has actor `chief`.
+
+**After a GO-key rotation** every earlier row stops verifying and the branch is held. The rows are not repaired: run the
+sweep again for the open threads, and re-stamp every other open branch with `--actor chief`. This is a same-uid
+ceiling: the key and the ledger are readable by the account that runs the chief, so the signature stops a stray edit,
+not a hostile one.
+
 ### Every chief runs operations on a cheap model
 
 This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
