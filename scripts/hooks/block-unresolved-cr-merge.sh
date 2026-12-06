@@ -346,9 +346,17 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+# shellcheck source=scripts/lib/go-gate.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$SCRIPT_DIR/../lib/go-gate.sh" ] && . "$SCRIPT_DIR/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
+    echo "block-unresolved-cr-merge: cannot load scripts/lib/go-gate.sh — refusing (the Antigravity worker check must fail closed, not silently no-op)" >&2
+    exit 2
+fi
 is_worker=1
-if [ -n "${HIMMEL_CONSOLE_LEG:-}" ]; then
-    unset -f go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+# shellcheck disable=SC2218
+if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ "$(agy_lane_role)" = worker ]; then
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! . "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
@@ -439,7 +447,7 @@ gate4_refuse() {
     echo "block-unresolved-cr-merge: $1" >&2
     exit 2
 }
-unset -f trust_path_check go_trust_gate go_trust_id_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok trust_path_check go_trust_gate go_trust_id_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/go-gate.sh" ] && . "$SCRIPT_DIR/../lib/go-gate.sh"; } 2>/dev/null \
