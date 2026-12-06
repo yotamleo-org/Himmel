@@ -689,6 +689,17 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: tooling-catalog-drift
+        name: docs/tooling-catalog.md's generated blocks match their sources
+        language: system
+        # Runs on a commit touching any input of gen-tooling-catalog.sh, so a
+        # header or plugin edit cannot land without the regenerated catalog.
+        # Fix: bash scripts/docs/gen-tooling-catalog.sh
+        entry: bash scripts/docs/gen-tooling-catalog.sh --check
+        files: '^(marketplace/|scripts/|\.claude/settings\.json$|docs/tooling-catalog\.md$)'
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: doctor-check-ids
         name: himmel-doctor.sh check_cNN namespace stays collision-free
         language: system

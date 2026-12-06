@@ -10,7 +10,6 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 GEN="$HERE/gen-tooling-catalog.sh"
-PAGE="$ROOT/docs/tooling-catalog.md"
 . "$HERE/../lib/fixture-tempdir.sh" || exit 1
 TMP=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -23,7 +22,7 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '
 
 SCRIPT_LIST=$(sed -n '/^SCRIPTS = \[/,/^\]/p' "$GEN" | grep -o '"scripts/[^"]*"' | tr -d '"')
 
-fixture() {
+mkfix() {
     local d="$TMP/$1" files
     mkdir -p "$d/docs" "$d/marketplace/.claude-plugin" "$d/scripts/lanes" "$d/.claude" || return 1
     cp "$ROOT/docs/tooling-catalog.md" "$d/docs/" || return 1
@@ -34,6 +33,14 @@ fixture() {
     files=$(cd "$ROOT" && find marketplace/plugins \( -path '*/.claude-plugin/plugin.json' -o -path '*/skills/*/SKILL.md' -o -path '*/commands/*.md' -o -name hooks.json \) -type f; echo "$SCRIPT_LIST"; echo scripts/handover/chief-kit/platform-dropped.re)
     (cd "$ROOT" && printf '%s\n' "$files" | tar cf - -T -) | (cd "$d" && tar xf -) || return 1
     echo "$d"
+}
+
+FIXROOT=$(mkfix seed) || { echo "FAIL could not copy the seed fixture"; exit 1; }
+bash "$GEN" --root "$FIXROOT" >/dev/null 2>&1 || { echo "FAIL could not regenerate the seed fixture"; exit 1; }
+SEEDPAGE="$FIXROOT/docs/tooling-catalog.md"
+
+fixture() {
+    cp -a "$FIXROOT" "$TMP/$1" && echo "$TMP/$1"
 }
 
 expect_fail() {
@@ -47,9 +54,9 @@ expect_fail() {
     fi
 }
 
-err=$(bash "$GEN" --check 2>&1 >/dev/null)
+err=$(bash "$GEN" --check --root "$FIXROOT" 2>&1 >/dev/null)
 rc=$?
-if [ "$rc" -eq 0 ]; then ok "fresh: docs/tooling-catalog.md equals the generated blocks"; else bad "fresh: docs/tooling-catalog.md equals the generated blocks" "rc=$rc: $err"; fi
+if [ "$rc" -eq 0 ]; then ok "fresh: a regenerated page equals the generated blocks"; else bad "fresh: a regenerated page equals the generated blocks" "rc=$rc: $err"; fi
 
 if d=$(fixture control); then
     err=$(bash "$GEN" --check --root "$d" 2>&1 >/dev/null)
@@ -110,7 +117,7 @@ else
 fi
 
 if d=$(fixture nomarker); then
-    grep -v 'GENERATED plugins-dormant' "$ROOT/docs/tooling-catalog.md" >"$d/docs/tooling-catalog.md"
+    grep -v 'GENERATED plugins-dormant' "$SEEDPAGE" >"$d/docs/tooling-catalog.md"
     expect_fail "no marker: a page without a block marker fails" "$d" "<!-- BEGIN GENERATED plugins-dormant -->"
 else
     bad "no marker: fixture" "could not build the fixture"
@@ -127,7 +134,7 @@ else
     bad "no id: fixture" "could not build the fixture"
 fi
 
-block_ids=$(grep -o '^<!-- BEGIN GENERATED [a-z-]* -->' "$PAGE" | awk '{print $4}')
+block_ids=$(grep -o '^<!-- BEGIN GENERATED [a-z-]* -->' "$SEEDPAGE" | awk '{print $4}')
 for bid in $block_ids; do
     if d=$(fixture "planted-$bid"); then
         awk -v b="<!-- BEGIN GENERATED $bid -->" '{print} $0 == b {print "PLANTED BY HAND"}' "$d/docs/tooling-catalog.md" >"$d/page.new" && mv "$d/page.new" "$d/docs/tooling-catalog.md"
@@ -242,12 +249,12 @@ else
 fi
 
 if d=$(fixture symlink); then
-    cp "$ROOT/docs/tooling-catalog.md" "$TMP/outside.md"
+    cp "$SEEDPAGE" "$TMP/outside.md"
     rm -f "$d/docs/tooling-catalog.md"
     ln -s "$TMP/outside.md" "$d/docs/tooling-catalog.md"
     err=$(bash "$GEN" --root "$d" 2>&1 >/dev/null)
     rc=$?
-    if [ "$rc" -eq 1 ] && [[ "$err" == *"is a symlink"* ]] && cmp -s "$TMP/outside.md" "$ROOT/docs/tooling-catalog.md"; then
+    if [ "$rc" -eq 1 ] && [[ "$err" == *"is a symlink"* ]] && cmp -s "$TMP/outside.md" "$SEEDPAGE"; then
         ok "symlink: write mode refuses a symlinked page and leaves its target alone"
     else
         bad "symlink: write mode refuses a symlinked page and leaves its target alone" "rc=$rc, got: $err"
@@ -258,11 +265,11 @@ fi
 
 if d=$(fixture intro); then
     subst "$d/docs/tooling-catalog.md" "s/^| \`lean-skills\` | .*/| \`lean-skills\` | stale |/"
-    cmp -s "$d/docs/tooling-catalog.md" "$ROOT/docs/tooling-catalog.md" && bad "intro: the planted edit did not change the page"
+    cmp -s "$d/docs/tooling-catalog.md" "$SEEDPAGE" && bad "intro: the planted edit did not change the page"
     strip() { awk '/^<!-- BEGIN GENERATED /{skip=1} !skip{print} /^<!-- END GENERATED /{skip=0}' "$1"; }
     if bash "$GEN" --root "$d" >/dev/null 2>&1 && bash "$GEN" --check --root "$d" >/dev/null 2>&1 \
-        && [ "$(strip "$d/docs/tooling-catalog.md")" = "$(strip "$ROOT/docs/tooling-catalog.md")" ] \
-        && cmp -s "$d/docs/tooling-catalog.md" "$ROOT/docs/tooling-catalog.md"; then
+        && [ "$(strip "$d/docs/tooling-catalog.md")" = "$(strip "$SEEDPAGE")" ] \
+        && cmp -s "$d/docs/tooling-catalog.md" "$SEEDPAGE"; then
         ok "intro: a write repairs a hand-edited block and leaves the hand-written text byte for byte"
     else
         bad "intro: a write repairs a hand-edited block and leaves the hand-written text byte for byte"
@@ -274,7 +281,7 @@ fi
 if d=$(fixture mode); then
     subst "$d/docs/tooling-catalog.md" "s/^| \`lean-skills\` | .*/| \`lean-skills\` | stale |/"
     chmod 640 "$d/docs/tooling-catalog.md"
-    cmp -s "$d/docs/tooling-catalog.md" "$ROOT/docs/tooling-catalog.md" && bad "mode: the planted edit did not change the page"
+    cmp -s "$d/docs/tooling-catalog.md" "$SEEDPAGE" && bad "mode: the planted edit did not change the page"
     wrote=0
     bash "$GEN" --root "$d" >/dev/null 2>&1 && wrote=1
     leftover=$(find "$d/docs" -name '.tooling-catalog.*' | wc -l)
@@ -289,8 +296,8 @@ else
     bad "mode: fixture" "could not build the fixture"
 fi
 
-if [ -f "$PAGE" ]; then
-    out=$(python3 -I - "$PAGE" "$ROOT" <<'PY'
+if [ -f "$SEEDPAGE" ]; then
+    out=$(python3 -I - "$SEEDPAGE" "$ROOT" <<'PY'
 import os, re, sys
 page, root = sys.argv[1], sys.argv[2]
 text = open(page, encoding="utf-8").read()
@@ -320,6 +327,13 @@ PY
     if [ "$rc" -eq 0 ]; then ok "sources: $out each name an existing source and keep their columns"; else bad "sources: every block names its source and keeps its columns" "$out"; fi
 else
     bad "sources: every block names its source and keeps its columns" "docs/tooling-catalog.md missing"
+fi
+
+hook=$(awk '/- id: tooling-catalog-drift/{f=1;next} f&&/^      - id:/{f=0} f' "$ROOT/.pre-commit-config.yaml")
+if [[ "$hook" == *"entry: bash scripts/docs/gen-tooling-catalog.sh --check"* && "$hook" == *"pass_filenames: false"* && "$hook" == *"stages: [pre-commit]"* ]]; then
+    ok "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit"
+else
+    bad "hook: .pre-commit-config.yaml runs gen-tooling-catalog.sh --check at pre-commit" "tooling-catalog-drift entry missing or wrong"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
