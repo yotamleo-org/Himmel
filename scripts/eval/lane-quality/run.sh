@@ -315,10 +315,11 @@ judge() {
 }
 
 judge_family() {
-  local f rc=0
+  local f t="" rc=0
   f="$(node "$HERE/../../lib/model-family.cjs" family "$1")" || rc=$?
   case "$rc" in
-    0) printf '%s\n' "$f" ;;
+    0) [ "$f" != anthropic ] || t="$(printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | grep -Eo 'opus|sonnet|haiku|fable' | head -1)"
+       printf '%s\n' "$f${t:+:$t}" ;;
     3) printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' ;;
     *) echo "lane-quality: model-family.cjs failed (rc $rc) on '$1'" >&2; return 1 ;;
   esac
