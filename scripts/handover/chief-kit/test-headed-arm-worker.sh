@@ -1687,20 +1687,32 @@ not_contains "restore roles: ... and no gate flag, even with one preset by the c
 ld_root="$tmp/ld-root"; ld_cfg="$tmp/ld-cfg"
 mkdir -p "$ld_root" "$ld_cfg"
 printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
-ld_run() { HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov some/doc.md "$tmp/ld-sig" 99999999999 "$tmp/ld.log" claude-sonnet-5-5 2>&1; }
+ld_run() {
+  ld_rc=0
+  out_ld="$(HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov "$3" "$tmp/ld-sig" 99999999999 "$tmp/ld.log" "$2" 2>&1)" || ld_rc=$?
+}
 ld_empty="$tmp/ld-empty"; mkdir -p "$ld_empty"
-out_ld="$(ld_run "$ld_empty")"
-contains "local override: no local file, the committed 400000 ceiling" "$out_ld" "autocompact=400000"
-contains "local override: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-out_ld="$(ld_run "$ld_cfg")"
-contains "local override: a local 200000 is honoured" "$out_ld" "autocompact=200000"
-touch "$ld_root/.context-defaults-off"
-out_ld="$(ld_run "$ld_cfg")"
-contains "local override: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
-contains "local override: the off switch restores share 73" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
-printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
-rc=0; out_ld="$(ld_run "$ld_cfg")" || rc=$?
-check "local override: a malformed local file refuses the launch (exit 2)" "$rc" "2"
+for ld_model in "claude-sonnet-5-5:some/doc.md:sonnet" "claude-opus-5-5:$sa_opus_doc:opus"; do
+  ld_m="${ld_model%%:*}"; ld_rest="${ld_model#*:}"; ld_d="${ld_rest%:*}"; ld_t="${ld_rest##*:}"
+  rm -f "$ld_root/.context-defaults-off"
+  printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
+  ld_run "$ld_empty" "$ld_m" "$ld_d"
+  check "local override $ld_t: no local file launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: no local file, the committed 400000 ceiling" "$out_ld" "autocompact=400000"
+  contains "local override $ld_t: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: a local 200000 launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: a local 200000 is honoured" "$out_ld" "autocompact=200000"
+  touch "$ld_root/.context-defaults-off"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: the off switch launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
+  contains "local override $ld_t: the off switch restores its share" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$([ "$ld_t" = opus ] && echo 87 || echo 73)"
+  printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: a malformed local file refuses the launch (exit 2)" "$ld_rc" "2"
+  contains "local override $ld_t: the refusal names the local file" "$out_ld" "invalid JSON"
+done
 
 compact_root="$tmp/compact-root"
 mkdir -p "$compact_root"

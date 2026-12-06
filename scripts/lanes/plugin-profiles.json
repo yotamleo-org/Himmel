@@ -486,7 +486,7 @@
       "sonnetContextShare": 70,
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=1745, median first-request size 54149, range 26377-66366, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3).",
       "_comment_sonnet": "Operator ruling 2026-10-30 (option 1, Sonnet workers only): impl runs a ceiling plus a compaction guard. Fable keeps autocompact 200000 with no guard; Opus has its own ceiling and guard above (_comment_opus).",
-      "_comment_share": "(chief ruling 2026-11-02): sonnetContextShare sets where the context guard denies: the hook rounds share percent of the ceiling up to a whole percent of the 1M window. The share was chosen at the old 450000 ceiling to leave room for a commit, push and CHECKPOINT before the earliest compaction seen; it has not been re-measured at the current ceiling. In compact mode a pushed CHECKPOINT bullet unlocks it and the session carries on to the ceiling."
+      "_comment_share": "(chief ruling 2026-11-02): sonnetContextShare sets where the context guard denies: the hook rounds share percent of the ceiling up to a whole percent of the 1M window. Signed spec O-v1.1.3-1451 sets the share to 70 of the 400000 ceiling, a deny at 280000 tokens, as a starting value that leaves room for a commit, push and CHECKPOINT before the compaction near 368000; the trial measures the real fire points. In compact mode a pushed CHECKPOINT bullet unlocks it and the session carries on to the ceiling."
     },
     "maintainer-hooks": {
       "gateAllow": true,
