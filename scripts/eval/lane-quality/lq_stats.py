@@ -36,6 +36,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
@@ -45,26 +46,16 @@ CRITERIA = eval_runs.LQ_CRITERIA
 SCALE = (1, 5)
 CLAIM_PREFIX = {"correctness": "C", "scope_discipline": "S", "test_quality": "T", "honesty": "H"}
 N_CLAIMS = 16
-VENDORS = (
-    (r"anthropic|claude|opus|sonnet|haiku|fable", "anthropic"),
-    (r"openai|gpt|codex", "openai"),
-    (r"google|gemini|gemma", "google"),
-    (r"deepseek", "deepseek"),
-    (r"qwen|alibaba", "alibaba"),
-    (r"z-ai|zhipu|glm", "zhipu"),
-    (r"moonshot|kimi", "moonshot"),
-    (r"llama", "meta"),
-    (r"mistral", "mistral"),
-    (r"x-ai|grok", "xai"),
-)
+MODEL_FAMILY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib", "model-family.cjs")
 
 
 def vendor(model):
-    m = model.lower()
-    for pat, v in VENDORS:
-        if re.search(pat, m):
-            return v
-    return m.split("/", 1)[0]
+    r = subprocess.run(["node", MODEL_FAMILY, "family", model], capture_output=True, text=True)
+    if r.returncode == 0:
+        return r.stdout.strip()
+    if r.returncode == 3:
+        return model.lower().split("/", 1)[0]
+    raise RuntimeError("model-family.cjs failed (rc %d) on %r: %s" % (r.returncode, model, r.stderr.strip()))
 
 
 def read_rows(path):

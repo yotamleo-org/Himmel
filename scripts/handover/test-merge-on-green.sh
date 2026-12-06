@@ -30,6 +30,7 @@ export TMPDIR="$MOG_SUITE_TMP"
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$MOG_HOME/installed_plugins.json"
 
 . "$SCRIPT_DIR/../lib/red-control.sh"
 
@@ -50,7 +51,8 @@ mog_build_fixture() {
     cp "${MOG_SRC:-$MOG}" "$tmp/scripts/handover/merge-on-green.sh"
     cp "${ANCHOR_HANDOFF_SRC:-$SCRIPT_DIR/../cr/anchor-handoff.sh}" "$tmp/scripts/cr/anchor-handoff.sh"
     cp "${WT_INUSE_SRC:-$SCRIPT_DIR/../lib/worktree-inuse.sh}" "$tmp/scripts/lib/worktree-inuse.sh"
-    mkdir -p "$tmp/scripts/handover/chief-kit"
+    mkdir -p "$tmp/scripts/handover/chief-kit" "$tmp/scripts/setup"
+    cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh"
     cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh"
     cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh"
     cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py"
@@ -1518,6 +1520,17 @@ MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
 if [ -d "$P_WT" ]; then fail "11h: merged worktree was not removed"; else pass; fi
 if prune_branch_gone "$P_REPO"; then pass; else fail "11h: merged branch was not deleted"; fi
 assert_audit_has "11h: audit records the prune outcome" "prune=removed branch=deleted"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+PLUG_JSON="$P_REPO/../installed_plugins.json"
+jq -n --arg a "$P_WT" --arg live "$P_REPO" \
+    '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$PLUG_JSON"
+HIMMEL_INSTALLED_PLUGINS_JSON="$PLUG_JSON" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "11h-p: merged worktree pruned with plugin rows present, exit 0"
+if [ -d "$P_WT" ]; then fail "11h-p: merged worktree was not removed"; else pass; fi
+check_eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got '$2', want '$3')"; fi; }
+check_eq "11h-p: no row names the removed worktree" "$(jq -r --arg a "$P_WT" '[.plugins[][] | select(.projectPath == $a)] | length' "$PLUG_JSON")" "0"
+check_eq "11h-p: the user row and the primary checkout's row stay" "$(jq -r --arg l "$P_REPO" '[.plugins[][] | select(.scope == "user" or .projectPath == $l)] | length' "$PLUG_JSON")" "2"
 
 mk_prune_fixture_quoted; P_REPO="$QP_REPO"; P_WT="$QP_WT"; P_SHA="$QP_SHA"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune-q" \

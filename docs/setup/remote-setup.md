@@ -9,9 +9,9 @@ again.
 | Part | What it gives you | Status |
 |---|---|---|
 | [1](#part-1) | Your **main bot**: the bot your chief talks to you through | ready |
-| [2](#part-2) | **Away launches**: start workers from your phone while you are away | arrives in a later update |
-| [3](#part-3) | **Sudo bot**: approve a sudo step from your phone | arrives in a later update |
 | [4](#part-4) | **Bot-to-bot**: two stations talk through a shared group | ready |
+
+Parts 2 (away launches) and 3 (sudo bot) are not built yet, so the numbering skips them. `status` shows them as `arrives in a later update`.
 
 ## Before you start
 
@@ -106,32 +106,22 @@ Send your bot a message from your phone to see it work.
 
 ### If you see FIX
 
-Every `FIX:` line names one thing to do. The common ones:
+Every `FIX:` line names the one thing to do: do it, then run the same command again. Three
+lines leave out one hint:
 
 | The line says | What to do |
 |---|---|
-| `run this from your himmel folder: cd ...` | Go back to your himmel folder (step 0), then run the command again. |
-| `this step handles secrets and must run in a separate plain Terminal` | Open a Terminal window of your own, not Claude, and run the command there. |
-| `that is not a bot token` | Copy the whole token from @BotFather again. It is digits, a colon, then letters and digits. |
-| `the token was revoked` | Send `/mybots` to @BotFather, pick your bot, open API Token and revoke it, then paste the new token. |
-| `can't reach api.telegram.org` | Check your internet connection, then run the command again. |
-| `Telegram asked to wait N s` | Wait that many seconds, then run the command again. |
-| `this bot is already your ... bot` | Each role needs its own bot. Send `/newbot` to @BotFather for the main bot, then run the command again. |
-| `a different main bot is already set up` | If you do want to switch bots, run the command with `--replace` (below). |
-| `must hold exactly one Telegram id` | The file `~/.claude/channels/telegram/access.json` is not in the expected shape. Fix it or move it away, then run the command again. |
+| `the token was revoked` | Get a new token from @BotFather, run the command again and paste the new token at the prompt: pressing Enter would reuse the revoked one. |
 | `the allowlist could not be written` | Check that the `~/.claude/channels/telegram` folder is writable, then run the command again and press Enter at the token prompt. |
-| `access.json already lists a different Telegram account` | Press Start from the account that file lists, or have your chief fix the file, then run the command again. |
-| `the bridge is still running, so pairing cannot start` | Stop it (below), then run the command again. |
 | `no Start press arrived in time` | Run the command again, press Enter at the token prompt (the token is saved), and press Start right after the link appears. |
-| `the bridge is not healthy yet` | Wait a minute, then run the command again. |
 
-To switch to a different main bot on purpose:
+To switch to a different main bot on purpose (the helper stops until you do):
 
 ```bash
 bash scripts/remote-setup/remote-setup.sh bot --replace
 ```
 
-To stop a bridge that is still running before pairing:
+To stop a bridge that is still running before pairing (the helper asks for this):
 
 ```bash
 bash scripts/telegram/restart-bridge.sh stop
@@ -156,21 +146,7 @@ rm -f ~/Library/LaunchAgents/com.himmel.telegram-bridge.plist
 ```
 
 To delete the bot itself, send `/deletebot` to @BotFather. To keep the bot but make its token
-useless, revoke it there (see the `the token was revoked` row above).
-
-<a id="part-2"></a>
-
-## Part 2: away launches
-
-This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
-its steps.
-
-<a id="part-3"></a>
-
-## Part 3: sudo bot
-
-This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
-its steps.
+useless, revoke it there: send `/mybots`, pick your bot, open API Token and choose Revoke current token.
 
 <a id="part-4"></a>
 
@@ -280,32 +256,14 @@ The name after `peer` is the other station's name, taken from its bridge bot's u
 
 ### If you see FIX
 
+Every `FIX:` line names the one thing to do: do it, then run the same command again. Three
+lines leave out a detail:
+
 | The line says | What to do |
 |---|---|
-| `do part 1 first` | Finish part 1, then run the command again. |
-| `this bot is already your ... bot` | Each role needs its own bot. Make a new one with @BotFather (`/newbot`) for the bridge bot. |
-| `a different bridge bot is already set up` | If you do want to switch your bridge bot, run the command with `--replace` (below). |
-| `no hello arrived from the group` | Run the command again, wait until it asks you to send the word `hello` in the group ("Waiting up to 10 minutes..."), then send `hello`. A `hello` sent before the command started is not seen. |
-| `no hello came from the other station` | Ask the other operator to run the same command once, then run it here again. |
-| `so nothing was paired` | You said the bot that said hello is not the other station's bridge bot, or gave no answer. Ask the other operator for the name of their bridge bot, make sure only that bot is in the group, then run the command again and type `1` only if the name matches. |
-| `too many queued messages` | Wait a minute, ask the other operator to run the same command once more, then run it here again. |
-| `and bridge bots need a supergroup` | Edit → Group type → Public → set any link → Save, then Private → Save (group step 2). |
-| `group members are allowed to use` | Edit → Permissions → turn off Change group info and Pin messages (group step 3). |
-| `is not in the group` | Press Add Members and add the bot by its username. Invite links do not work for bots. |
-| `is not an administrator of the group` | Edit → Administrators → Add Admin → pick the bot, switch every right off, Save. |
 | `has the admin right` | Edit → Administrators → the bot → switch that right off → Save. If the line names a raw field such as `can_manage_tags`, switch off the toggle with the matching name. |
 | `is not set up as a plain administrator` | The bot is posting anonymously or is not a normal administrator. Open Edit → Administrators → the bot, switch every right and "Remain anonymous" off, and Save. |
-| `your main bot is in the group` | Remove your main bot from the group. Only the bridge bots belong in it. |
-| `another program is already reading this bot's messages` | Something else is using this bridge bot's token. Stop it (or the old poller), then run the command again. |
-| `this bot has a webhook set` | The bot is set to push its messages to a web address, and Telegram then refuses to hand them out by polling. Remove the webhook (Telegram's `deleteWebhook` method), or use another bot, then run the command again. |
-| `not a usable Telegram username` | Ask the other operator to check their bridge bot's username, then run the command again. |
 | `setup.ts did not` | The line carries setup.ts's reason, usually one of the group rules above. Fix that, then run the command again. |
-| `the peer poller did not start` | The line names a command that shows the poller's log. Read it, fix what it says, then run the command again; your setup is kept. |
-| `the old poller could not be stopped` | On a Mac, the running poller would not stop, so the updated one was not applied and nothing was changed. Run the stop command the line gives, then run the command again. |
-| `unit file could not be deleted` | Delete the file the line names, then run the command with `--remove` again. |
-| `the peer poller did not restart` | Read the poller's log (the line names the command), fix what it says, then run the command with `--remove` again: it finishes that restart and does not offer another peer. The peer you removed stays removed. |
-| `the peer poller could not be stopped` | Run the stop command the line gives, then run the command with `--remove` again. The peer itself is already removed. |
-| `the peer bridge is not running yet` | Wait a minute, read the poller's log (the line names the command), then run the command again. |
 
 If a person other than the group owner runs a station, the group lines tell them to ask the group
 owner to make the change.

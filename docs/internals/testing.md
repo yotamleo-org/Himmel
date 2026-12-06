@@ -592,14 +592,14 @@ command preflights the usage budget (`scripts/plugin-eval-preflight.sh`, refusin
 `usage-preflight.sh` returns `SKIPPED-BANK`) and checks the `claude` version
 floor the subcommand needs (2.1.269) before ever shelling out.
 
-Three suites ship:
+Three suites ship, covering skill-invoked plugin surfaces only. No gate checks
+that every plugin has a suite:
 
 - `marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/` — a
   Telegram-message-shaped prompt against a seeded fixture vault, graded on
-  the created clip's filename and frontmatter. **Passed clean** (2026-09-12
-  run, score 1) once invoked with `--scaffold` — its `case.yaml` declares
-  `context.scaffold_script: fixture.sh`, which `claude plugin eval` will not
-  run without that flag.
+  the created clip's filename and frontmatter. Invoke it with `--scaffold`: its
+  `case.yaml` declares `context.scaffold_script: fixture.sh`, which
+  `claude plugin eval` will not run without that flag.
 - `marketplace/plugins/obsidian-triage/evals/read-link-vault-first/` — a
   **RED control**: with the plugin, reading the seeded fixture clip must never
   call `WebFetch` (`tool_used: WebFetch, min: 0, max: 0, arm: both`); without
@@ -607,63 +607,25 @@ Three suites ship:
   use a fixture vault under the suite dir — never the real
   `~/Documents/luna`. **`prompt.md` is natural language, not a leading
   `/obsidian-triage:read-link` line** — a literal slash command
-  made Claude Code's dispatcher intercept the unrecognized command in the
+  makes Claude Code's dispatcher intercept the unrecognized command in the
   WITHOUT arm and return a synthetic "Unknown command" response before any
-  model turn ran, so that arm never got a chance to reach for `WebFetch` at
-  all. **Re-verified (2026-09-12):** WITH scored 1.00 clean (3/3
-  runs, vault content surfaced, 0 WebFetch calls). WITHOUT scored 0.67 (2/3
-  runs still found the fixture content directly via the generically-granted
-  `Bash`/`Grep`/`Read` tools without calling `WebFetch`, since the prompt
-  necessarily names the `./vault-fixture` path so the WITH arm's lookup CLI
-  can find it; 1/3 runs failed for the intended reason — `WebFetch called 1x`
-  and `vault-content-surfaced: pattern not found`). The dispatcher gap is
-  fixed (every run now reaches a real model turn); the WITHOUT arm no longer
-  fails deterministically because a no-plugin agent can sometimes replicate
-  the vault-first behavior by hand with the same generic tools — a residual
-  limitation of this suite design, not the dispatcher bug this round fixed.
+  model turn runs, so that arm never gets a chance to reach for `WebFetch` at
+  all. The WITHOUT arm does not fail deterministically: a no-plugin agent can
+  sometimes find the fixture content by hand with the generic `Bash`/`Grep`/`Read`
+  tools without calling `WebFetch`, since the prompt necessarily names the
+  `./vault-fixture` path. That is a limitation of the suite design.
 - `marketplace/plugins/qmd/evals/collections-scoping/` — a natural-language
   prompt asserting the `qmd` MCP `query` tool is called with a `collections`
   scope, against a suite-wide **mock** (`evals/mocks/qmd/`, including a
   `_tools.json` describing the real tool schema so the model knows a
   `collections` parameter exists) so no run ever touches the real qmd server.
   Whoever next changes the `qmd` tool surface owns keeping this mock in sync.
-  **Passed clean** (2026-09-12 run, score 1.00, 3/3 runs, $0.39) after two
-  fixes: the mock initially lacked `_tools.json` (since fixed), and the
-  grader's `input_match` regex (`"collections"[\s\S]*"himmel"`) would also
-  pass a call whose `collections` array held extra collections, or was empty
-  with "himmel" appearing elsewhere in the JSON-stringified input — tightened
-  to `"collections":\s*\[\s*"himmel"\s*\]` to assert the scope is exactly
-  `["himmel"]`. **Hardened further:** every WITH-only run makes
-  **2** calls to `mcp__plugin_qmd_qmd__query` (the mock's `query` tool takes
-  one query string, so the model issues its lex- and vec-style sub-queries as
-  two separate calls) — the original `scoped-query` grader's `min: 1` only
-  proved one of the two was in scope and never checked the other. A
-  `graders/no-out-of-scope-query.md` grader now asserts `min: 0, max: 0` on
-  any call whose full input does *not* contain `collections` scoped to
-  exactly `["himmel"]`
-  (`^(?!.*"collections":\s*\[\s*"himmel"\s*\]).*$`), so a genuinely
-  out-of-scope call — including one that omits `collections` entirely, which
-  an earlier `"collections":`-substring form of this regex missed (review round 1)
-  — fails the run regardless of how many in-scope calls also happened. A
-  `max: 1` on `scoped-query` itself was tried and reverted — re-verified
-  (2026-09-12) against the real 2-calls-per-run behavior, it produced a false
-  failure (`called 2x, expected 1..1`) even though both calls were correctly
-  scoped (`no-out-of-scope-query` passed 0x violations across all 3 runs) —
-  bounding the *count* of in-scope calls is the wrong lever when a legitimate
-  turn makes more than one of them; asserting zero out-of-scope calls is not.
-
-### Assumptions this round shipped on (unanswered by the operator)
-
-1. On-demand only — no CI or API-key wiring for these suites.
-2. Agent-shaped eval targets (e.g. a review agent) are out of
-   scope; only skill-invoked plugin surfaces are covered.
-3. The qmd mock lives at `marketplace/plugins/qmd/evals/mocks/`, owned by
-   whoever next changes the `qmd` tool surface.
-4. No marketplace-consistency gate (checking every plugin has a suite) is
-   introduced by this round.
-5. The Claude Code version floor (2.1.269) is enforced inside
-   `/plugin-eval`'s own preflight, not by a separate installed-version check
-   elsewhere.
+  Two graders in `graders/` assert the scope is exactly `["himmel"]`:
+  `scoped-query` needs at least one call scoped that way, and
+  `no-out-of-scope-query` allows none that is not, including a call that omits
+  `collections` entirely. A run can make more than one `query` call (the mock's
+  tool takes one query string), so the suite bounds the out-of-scope count
+  rather than the in-scope one.
 
 ## `test-ws5-invariants.sh` and renames
 
