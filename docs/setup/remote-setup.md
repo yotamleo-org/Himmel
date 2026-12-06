@@ -256,8 +256,8 @@ The name after `peer` is the other station's name, taken from its bridge bot's u
 
 ### If you see FIX
 
-Every `FIX:` line names the one thing to do: do it, then run the same command again. When the
-line says the other operator has to act, it says so. Three lines leave out a detail:
+Every `FIX:` line names the one thing to do: do it, then run the same command again. Three
+lines leave out a detail:
 
 | The line says | What to do |
 |---|---|
