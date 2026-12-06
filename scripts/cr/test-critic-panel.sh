@@ -2535,6 +2535,99 @@ fm_repo https://github.com/acme/widgets.git; fm_p14_stamp
 FM_CWD="$fm_cwd_repo" fm_run p14-wt2 CRITICS_JSON="$fm/reg-stdo.json" -- --worktree "$fm_r"
 check "P14: --worktree: a foreign worktree under a himmel cwd refuses std-o" "$(fm_count "$fm/cap-p14-wt2" std-o)" "0"
 
+fm_gem_json="$(node -e '
+  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby || [];
+  process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$HERE/critics.json")"
+fm_gem_model="$(node -e '
+  const r = (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby || []).find((x) => x.slug === "gemini-api");
+  process.stdout.write(r ? r.model : "");' "$HERE/critics.json")"
+fm_reg gem "$FM_CODEX,$FM_CR" "$fm_gem_json"
+cat > "$fm/cfp-v.sh" <<'EOS'
+#!/usr/bin/env bash
+case " $* " in
+    *" --slug gemini-api "*) exec bash "$FM_REAL_CFP" "$@" ;;
+esac
+exec bash "$FM_CFP_STUB" "$@"
+EOS
+cat > "$fm/gem-stub.mjs" <<'EOS'
+import { appendFileSync, readFileSync } from 'node:fs';
+appendFileSync(process.env.FM_GEM_LOG, `${process.argv.slice(2).join(' ')}\n`);
+readFileSync(0, 'utf8');
+if (process.env.FM_GEM_MODE === 'refuse') {
+    process.stderr.write('gemini-api: refused: reservation refused: the spend would have exceeded the quota\n');
+    process.exit(2);
+}
+process.stdout.write('## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n');
+EOS
+cat > "$fm/api-trap.sh" <<'EOS'
+#!/usr/bin/env bash
+echo "$*" >> "$FM_TRAP_LOG"
+exit 1
+EOS
+chmod +x "$fm/cfp-v.sh" "$fm/api-trap.sh"
+fm_vrun() {
+    local n="$1"; shift
+    : > "$fm/gem-$n.log"; : > "$fm/trap-$n.log"
+    fm_run "$n" CRITIC_FIRST_PASS="$fm/cfp-v.sh" FM_REAL_CFP="$fm/scripts/cr/critic-first-pass.sh" FM_CFP_STUB="$fm/cfp.sh" \
+        CFP_GEMINI_API_LAUNCHER="$fm/gem-stub.mjs" CFP_CLAUDE_API_LAUNCHER="$fm/api-trap.sh" \
+        FM_GEM_LOG="$fm/gem-$n.log" FM_TRAP_LOG="$fm/trap-$n.log" CRITICS_JSON="$fm/reg-gem.json" "$@"
+}
+fm_himmel=https://github.com/yotamleo-org/Himmel.git
+
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v1
+check "V1: an {anthropic, openai} author is reviewed, exit 0" "$fm_rc" "0"
+check "V1: the Gemini critic runs once" "$(fm_lines "$fm/gem-v1.log")" "1"
+check "V1: its avail row is ok and names the row's model" "$(fm_avail | grep '^gemini-api|')" "gemini-api|ok|||$fm_gem_model"
+check "V1: that responding model maps to google" "$(node "$fm/scripts/lib/model-family.cjs" family "$fm_gem_model")" "google"
+check_contains "V1: the panel accepted the answer" "$(cat "$fm/err-v1")" "gemini-api ok responding-model($fm_gem_model)"
+check "V1: the answer is not refused as not-accepted" "$(fm_count "$fm/err-v1" not-accepted)" "0"
+
+fm_repo "$fm_himmel"; fm_stamp gemini-4-neon
+fm_vrun v1g FM_BEHAV=codex=quota
+check "V1: a {google} author never gets the Gemini critic" "$(fm_lines "$fm/gem-v1g.log")" "0"
+check_contains "V1: the row is same-family-skipped" "$(cat "$fm/err-v1g")" "gemini-api unavailable (not started) reason=same-family-skipped"
+
+fm_repo "$fm_himmel"; fm_p14_stamp
+fm_vrun v2 FM_GEM_MODE=refuse
+check "V2: exit 9" "$fm_rc" "9"
+check "V2: the launcher is called once, never retried" "$(fm_lines "$fm/gem-v2.log")" "1"
+check_contains "V2: a refusal reads quota-long" "$(cat "$fm/err-v2")" "gemini-api unavailable (rc=1) reason=quota-long"
+check "V2: no other API lane starts" "$(fm_lines "$fm/trap-v2.log")" "0"
+check "V2: no other critic is dispatched" "$(fm_lines "$fm/cap-v2")" "0"
+
+fm_repo "$fm_himmel"; fm_stamp claude-opus-5-5
+fm_vrun v3
+check "V3: exit 0" "$fm_rc" "0"
+check "V3: codex answers" "$(fm_count "$fm/cap-v3" codex)" "1"
+check "V3: the Gemini stub is never called" "$(fm_lines "$fm/gem-v3.log")" "0"
+check_contains "V3: the row is standby-skipped" "$(cat "$fm/err-v3")" "gemini-api unavailable (not started) reason=standby-skipped"
+
+fm_repo "$fm_himmel"; fm_stamp claude-opus-5-5
+fm_vrun v4 FM_BEHAV=codex=quota
+check "V4: exit 0" "$fm_rc" "0"
+check "V4: the Gemini critic runs once" "$(fm_lines "$fm/gem-v4.log")" "1"
+check_contains "V4: the call carries the row's cap" "$(cat "$fm/gem-v4.log")" "--max-budget-usd 1.00"
+check_contains "V4: the call carries the row's model" "$(cat "$fm/gem-v4.log")" "--model $fm_gem_model"
+check_contains "V4: the call carries the himmel-code corpus" "$(cat "$fm/gem-v4.log")" "--corpus himmel-code"
+check_contains "V4: the call carries the inference purpose" "$(cat "$fm/gem-v4.log")" "--purpose inference"
+
+check "V5: the shipped standby list is the one gemini-api row" "$(node -e '
+  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby;
+  const r = s[0] || {};
+  process.stdout.write([s.length, r.slug, r.provider, r.route_provider, r.max_budget_usd, r.origin_nwo].join("|"));' "$HERE/critics.json")" "1|gemini-api|gemini-api|gemini-api|1|yotamleo-org/himmel"
+check "V5: no OpenAI or Claude standby row" "$(node -e '
+  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby;
+  process.stdout.write(String(s.filter((r) => /openai|claude|anthropic|gpt/i.test([r.slug, r.provider, r.model].join(" "))).length));' "$HERE/critics.json")" "0"
+
+for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path"; do
+    if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi
+    fm_stamp claude-opus-5-5
+    fm_vrun v6 FM_BEHAV=codex=quota
+    check "V6: origin $fm_url: the Gemini stub is never called" "$(fm_lines "$fm/gem-v6.log")" "0"
+    check_contains "V6: origin $fm_url: the row reads standby-skipped detail=origin" "$(cat "$fm/err-v6")" "gemini-api unavailable (not started) reason=standby-skipped detail=origin"
+done
+
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then
         echo "ALL PASS ($_skips skipped)"
