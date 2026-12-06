@@ -121,7 +121,8 @@ class Claims:
     def create(self, key, digest, attempt, data):
         path = self.dir / ('%s-%s-%d.json' % (key, digest, attempt))
         tmp = path.with_name(path.name + '.new%d' % os.getpid())
-        tmp.write_text(json.dumps(data))
+        with os.fdopen(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
+            stream.write(json.dumps(data))
         try:
             os.link(tmp, path)
         finally:
@@ -309,7 +310,7 @@ def run(opt):
         todo = sorted((r for r in group['rows'] if not r['staged'] and r['id'] not in held), key=lambda r: int(r['id'][1:]))
         if not todo or key in live_keys:
             continue
-        digest = hashlib.sha256('\n'.join(r['id'] for r in todo).encode()).hexdigest()[:12]
+        digest = hashlib.sha256('\n'.join([bucket] + [r['id'] for r in todo]).encode()).hexdigest()[:12]
         mine = [c for c in claims.load() if c['_key'] == key and c.get('bucket') == bucket]
         earlier = sorted((c for c in mine if c['_hash'] == digest), key=lambda c: c['_attempt'])
         others = [c for c in mine if c['_hash'] != digest and not c['_archived']]

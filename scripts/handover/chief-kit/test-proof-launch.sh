@@ -64,7 +64,7 @@ scenario() {
         GEN_BRIEFS_MIRROR="$S/mirror" GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" GEN_BRIEFS_GH_CMD="$WORK/gh-down.sh" \
         GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 BRIEF_LINT_JIRA_CLI="$WORK/stub-jira/index.js" BRIEF_LINT_MIRROR="$S/mirror" \
         PROOF_WAKE_GH="$WORK/gh-down.sh" PROOF_LAUNCH_CONFIRM_SECS=2
-    unset PROOF_LAUNCH_KILL_AFTER PROOF_LAUNCH_MAX PROOF_LAUNCH_PER_HOUR PROOF_WAKE_GIT PROOF_LAUNCH_WAIT
+    unset PROOF_LAUNCH_KILL_AFTER PROOF_LAUNCH_MAX PROOF_LAUNCH_PER_HOUR PROOF_WAKE_GIT PROOF_LAUNCH_WAIT ARM_SLEEP
     : > "$ARM_LOG"; : > "$S/state-events"; : > "$S/state/status-events.jsonl"
     B="$S/handovers/u/b"; REPO="$S/repo"; M="$B/chief.fleet.json"
     git init -q --bare -b main "$S/origin.git"
@@ -82,6 +82,7 @@ sys.path.insert(0, sys.argv[1])
 import fleet_runtime
 fleet_runtime.receipt({"attempt_id": str(uuid.uuid4()), "name": sys.argv[2], "doc": sys.argv[3], "family": "fixture"}, sys.argv[4])' "$LIB" "$stem" "$doc" "$1"; }
 if [ -e "$STUB_DIR/arm-refuse" ]; then receipt refused; printf 'LAUNCH-REFUSED %s the stub arm refuses\n' "$stem" >> "$log"; exit 1; fi
+[ -z "${ARM_SLEEP:-}" ] || sleep "$ARM_SLEEP"
 receipt launched
 [ -z "$fleet" ] || bash "$(dirname "$0")/fleet-manifest.sh" add "$fleet" --lane native "$doc" >/dev/null
 touch "$sig"
@@ -349,5 +350,22 @@ check "11532-claims-per-key: a changed row set waits for the unsettled claim of 
 later 700
 launch >/dev/null
 check "11532-claims-per-key: once the old claim is settled the key launches" "1" "$(arms)"
+
+scenario 23
+o1=$(woken_row now 'run the live check')
+launch >/dev/null
+ids_only=$(printf '%s' "$o1" | sha256sum | cut -c1-12)
+check "11532-claims-per-bucket: the claim name carries the bucket, not just the key and rows" "no" "$([ -f "$PROOF_LAUNCH_STATE/$KEY-$ids_only-1.json" ] && echo yes || echo no)"
+
+scenario 24
+export ARM_SLEEP=4 PROOF_LAUNCH_WAIT=1
+o1=$(woken_row now 'run the live check')
+launch >/dev/null
+launch >/dev/null
+check "11532-launcher-still-running: a launcher past the wait is not retried while its claim is young" "1:1" "$(claims):$(arms)"
+sleep 5
+later 700
+launch >/dev/null
+check "11532-launcher-still-running: its receipt settles the claim, no second arm" "1" "$(arms)"
 
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi
