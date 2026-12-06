@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import importlib.util
 import json
 import os
@@ -230,7 +231,7 @@ class Check(Fixture):
 
     def raw(self, **fields):
         path = self.bucket / 'owed.jsonl'
-        n = sum(1 for l in path.read_text().splitlines() if '"op":"add"' in l) if path.exists() else 0
+        n = sum(1 for l in path.read_text().splitlines() if l.strip() and json.loads(l).get('op') == 'add') if path.exists() else 0
         row = {'op': 'add', 'id': 'o%d' % (n + 1), 'ts': '2026-12-01T12:00:00Z', 'epoch': self.NOW, 'chief': 'c', 'kind': 'step',
                'key': 'ACME-9101', 'text': 'raw proof', 'actor': 'proof', 'due': '2026-12-05', 'source_pr': 9001, **fields}
         with open(path, 'a') as f:
@@ -366,6 +367,27 @@ class Check(Fixture):
         self.rewake(rid, 'now', 'escaped the wrap gate (N19101)', since=False)
         self.assertEqual(self.check().returncode, 12)
         self.assertEqual(self.check(backstop=True).returncode, 0)
+
+    def notice(self, event, source, text):
+        meta = {'actor': 'chief', 'action': 'notify', 'event': event, 'source_id': source,
+                'capability': 'notification delivery', 'wake': 'acknowledge delivery with owe close'}
+        return self.owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', hashlib.sha256(('notice-%s-%s' % (event, source)).encode()).hexdigest(),
+                        '--metadata-stdin', stdin=json.dumps(meta))
+
+    def test_backstop_exhausted_with_notice_passes(self):
+        woken = self.rewake(self.row(text='expired window'), 'date:2026-12-05')
+        late = {'PROOF_WAKE_NOW': str(self.NOW + 30 * 86400)}
+        r = self.check(backstop=True, env=late)
+        self.assertEqual((r.returncode, 'BLOCKING %s' % woken in r.stderr), (12, True), 'no notice yet: the backstop still blocks')
+        self.notice('proof-wake-expired', woken, 'ACME-9101: the date wake ran out')
+        self.assertEqual(self.check(backstop=True, env=late).returncode, 0, 'an expired wake with its notice passes')
+        self.assertEqual(self.check(env=late).returncode, 12, 'only --backstop passes a noticed row')
+        spent = {'kind': 'now', 'reason': 'run it', 'attempt': 3, 'origin_ts': TS}
+        a, b = self.raw(proof_wake=spent, text='spent one'), self.raw(proof_wake=spent, text='spent two')
+        r = self.check(backstop=True, env=late)
+        self.assertEqual((r.returncode, 'BLOCKING %s' % a in r.stderr, 'BLOCKING %s' % b in r.stderr), (12, True, True))
+        self.notice('proof-launch-failed', a, 'ACME-9101: the proof launch for %s %s failed 3 times (last: boom); no further attempt' % (a, b))
+        self.assertEqual(self.check(backstop=True, env=late).returncode, 0, 'a launch that failed 3 times passes through its one notice')
 
     def test_not_owned_also_open(self):
         self.row(pr=9002, text='another merge owes this')
