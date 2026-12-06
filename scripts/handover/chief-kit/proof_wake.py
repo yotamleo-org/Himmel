@@ -21,7 +21,7 @@
       the one-time sweep of the legacy open proof rows. --dry-run prints one TSV row per open proof row, no header:
       id, key, disposition (now | wake | staged | unparsed), arg (date:<d> on wake, the need on staged), reason, text-sha.
       --apply runs one `owe.sh rewake --expect-text-sha` per now or wake row (a wake row also gets --since-sha origin/main and
-      --since-ts of the apply); a row that changed or settled since the TSV is skipped; exit 0, 2 a malformed TSV, 13 an input unread or an owe.sh rewake failed
+      --since-ts of the apply); a row that changed or settled since the TSV is skipped; exit 0, 2 a malformed TSV, 13 an input unread, or an owe.sh rewake that exited 3 or more (1 and 2 are skips)
 
 A proof row is `kind: proof` with no `action`, or `kind: step` with `actor: proof`. Every other surface
 (owe.sh close, owed-events.py, proof-validate.py, wrap-subtree-check.sh) asks this module.
@@ -682,10 +682,10 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
 SWEEP_COLS = ('id', 'key', 'disposition', 'arg', 'reason', 'text-sha')
 SWEEP_DISPOSITIONS = ('now', 'wake', 'staged', 'unparsed')
 SPELLED = 'one|two|three|four|five|six|seven|eight|nine|ten|twelve'
-WINDOW_WORD = re.compile(r'(?i)\b(?:next|nightly|weekly|consecutive|first dispatch|24 ?h)\b|\b(?:after|not before|once) \d{4}-\d{2}-\d{2}\b'
+WINDOW_WORD = re.compile(r'(?i)\b(?:next|nightly|weekly|consecutive|first dispatch|24 ?h)\b|\b(?:after|not before|once)\s+\d{4}-\d{2}-\d{2}\b'
                          r'|\b(?:\d+|%s)[\s-]+(?:\w+[\s-]+){0,2}(?:h|hours?|days?|weeks?|merges?|runs?)\b' % SPELLED)
 EVENT_WORD = re.compile(r'(?i)\bnext\b')
-BY_DAY = re.compile(r'\b(?:by|after|not before|once) (\d{4}-\d{2}-\d{2})\b', re.I)
+BY_DAY = re.compile(r'\b(?:by|after|not before|once)\s+(\d{4}-\d{2}-\d{2})\b', re.I)
 SWEEP_ID = re.compile(r'^o[1-9][0-9]*$')
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 
@@ -724,6 +724,8 @@ def sweep_disposition(row, today):
         if end - today <= datetime.timedelta(days=WINDOW_DAYS):
             return 'wake', 'date:%s' % end, 'its window runs to %s' % end
         return 'unparsed', '', 'its window ends %s, more than %d days out' % (end, WINDOW_DAYS)
+    if len(set(BY_DAY.findall(text))) > 1:
+        return 'unparsed', '', 'it names several dates and no due'
     if EVENT_WORD.search(text):
         return 'now', '', 'it names an event that may already have happened'
     return 'unparsed', '', 'it names a wait with no end date'

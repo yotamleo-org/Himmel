@@ -803,9 +803,12 @@ class Sweep(Fixture):
         self.add('verify the pin after 2026-12-10')
         self.add('verify the pin after 2026-11-30')
         self.add('The nightly run stays green By 2026-12-12')
+        self.add('Not before 2026-12-10, verify the next nightly run by 2026-12-12')
+        self.add('verify the pin after  2026-12-11')
         got = [(r['disposition'], r['arg']) for r in self.rows()]
         self.assertEqual(got, [('now', ''), ('unparsed', ''), ('wake', 'date:2026-12-15'), ('now', ''), ('now', ''),
-                               ('wake', 'date:2026-12-10'), ('now', ''), ('wake', 'date:2026-12-12')])
+                               ('wake', 'date:2026-12-10'), ('now', ''), ('wake', 'date:2026-12-12'),
+                               ('unparsed', ''), ('wake', 'date:2026-12-11')])
 
     def test_sweep_apply_skips_changed_row(self):
         self.eight()
