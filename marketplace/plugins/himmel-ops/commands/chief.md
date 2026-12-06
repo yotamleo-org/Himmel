@@ -70,7 +70,8 @@ case "$ARGUMENTS" in
     # project (a bare --project) when this folder is not a registered one.
     ARGS=($ARGUMENTS)
     OUT=(); ARM=(--arm); PROJ=(--project "$PROJECT")
-    bash "$REPO/scripts/handover/chief/chief.sh" project-registered "$PROJECT" || PROJ=(--project)
+    [ "$(cd "$PROJECT" && pwd -P)" = "$(cd "$REPO" && pwd -P)" ] \
+      || bash "$REPO/scripts/handover/chief/chief.sh" project-registered "$PROJECT" || PROJ=(--project)
     for A in "${ARGS[@]}"; do
       case "$A" in
         --no-arm) ARM=() ;;

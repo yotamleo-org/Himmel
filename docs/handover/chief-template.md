@@ -12,7 +12,7 @@
 
 ## ACTION ZERO — before anything else
 
-Run these, in order, and write the result as the first bullet under
+Run these, in order, and write the result as the next bullet under
 `## Results`.
 
 1. **One batch, one turn** — all as parallel tool calls:

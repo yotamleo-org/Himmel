@@ -2708,6 +2708,38 @@ else
 fi
 bash "$LIB" release "$B_DOC" behalf95 >/dev/null 2>&1
 
+H_DOC="$A_HO/adopt-bound.md"; : > "$H_DOC"
+QUEUE_LOCK_SESSION_SCOPE=scope-invoker QUEUE_LOCK_ON_BEHALF=1 bash "$LIB" acquire "$H_DOC" onbehalf96 >/dev/null 2>&1
+h1_out="$(QUEUE_LOCK_SESSION_SCOPE=scope-first bash "$LIB" adopt "$H_DOC" onbehalf96 2>&1)"; h1_rc=$?
+if [ "$h1_rc" -eq 0 ]; then
+    pass "T96a: adopt binds an on-behalf lock no session has registered yet"
+else
+    fail "T96a: on-behalf adopt (rc=$h1_rc out=$h1_out)"
+fi
+h2_out="$(QUEUE_LOCK_SESSION_SCOPE=scope-second bash "$LIB" adopt "$H_DOC" onbehalf96 2>&1)"; h2_rc=$?
+if [ "$h2_rc" -eq 2 ] && grepq "$h2_out" 'already bound to another session; nothing registered' \
+    && ! t95_registered "$(t95_sdir scope-second)"; then
+    pass "T96b: adopt refuses a lock already bound to another session (rc 2) and registers nothing"
+else
+    fail "T96b: adopt of a bound lock (rc=$h2_rc out=$h2_out)"
+fi
+h3_out="$(QUEUE_LOCK_SESSION_SCOPE=scope-first bash "$LIB" adopt "$H_DOC" onbehalf96 2>&1)"; h3_rc=$?
+if [ "$h3_rc" -eq 0 ]; then
+    pass "T96c: the session that holds the binding can adopt again"
+else
+    fail "T96c: re-adopt by the bound session (rc=$h3_rc out=$h3_out)"
+fi
+bash "$LIB" release "$H_DOC" onbehalf96 >/dev/null 2>&1
+H4_DOC="$A_HO/adopt-bound-normal.md"; : > "$H4_DOC"
+QUEUE_LOCK_SESSION_SCOPE=scope-live bash "$LIB" acquire "$H4_DOC" live96 >/dev/null 2>&1
+h4_out="$(QUEUE_LOCK_SESSION_SCOPE=scope-other bash "$LIB" adopt "$H4_DOC" live96 2>&1)"; h4_rc=$?
+if [ "$h4_rc" -eq 2 ] && grepq "$h4_out" 'already bound to another session'; then
+    pass "T96d: a lock a live session acquired for itself cannot be adopted by another session"
+else
+    fail "T96d: adopt of a live session's lock (rc=$h4_rc out=$h4_out)"
+fi
+bash "$LIB" release "$H4_DOC" live96 >/dev/null 2>&1
+
 G_DOC="$A_HO/spawn-count.md"; : > "$G_DOC"
 QUEUE_LOCK_SESSION_SCOPE=scope-spawn bash "$LIB" acquire "$G_DOC" spawn95 >/dev/null 2>&1
 G_SHIM="$TMPDIR_ROOT/shim-95g"; mkdir -p "$G_SHIM"; G_LOG="$TMPDIR_ROOT/shim-95g.log"

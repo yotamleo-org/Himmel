@@ -407,7 +407,7 @@ check "21 new writes the printed token as a Results bullet" \
     "$(sed -n '/^## Results/,$p' "$doc21" | grep -cF "release-token: \`$token21\`")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc21" "$token21" >/dev/null 2>&1
 chief new --bucket armnewdry --dry-run >/dev/null
-check "21 new --dry-run writes no doc and no token bullet" "$([ -e "$root/tester/armnewdry" ] && echo yes || echo no)" "no"
+check "21 new --dry-run writes no doc, so no token bullet" "$([ -e "$root/tester/armnewdry" ] && echo yes || echo no)" "no"
 
 leak_free() {
     local matches

@@ -186,6 +186,14 @@ check "--acquire writes the token into the doc" "1" "$(grep -cx "   $ttok" "$TDO
 check "--acquire leaves no none-yet placeholder" "0" "$(grep -c 'none yet — acquire your own' "$TDOC")"
 check "--acquire says the token was recorded" "1" "$(printf '%s\n' "$tout" | grep -c '^token recorded in the doc$')"
 
+mkdir -p "$WORK/xdg"; chmod 700 "$WORK/xdg"; export XDG_RUNTIME_DIR="$WORK/xdg"
+LDOC="$ROOT/DEMO-live-chief.md"
+# shellcheck disable=SC2016 # literal backticks
+ltok="$(env HANDOVER_DIR="$ROOT" QUEUE_LOCK_SESSION_SCOPE=az-live bash "$HERE/../queue-lock.sh" acquire "$LDOC" 2>/dev/null | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
+# shellcheck disable=SC2016 # literal backticks
+printf '# chief\n\n8. **The queue lock on THIS document.** Its release token is:\n\n   ```text\n   %s\n   ```\n' "$ltok" > "$LDOC"
+lout="$(QUEUE_LOCK_SESSION_SCOPE=az-other bash "$AZ" --doc "$LDOC" --root "$ROOT" --acquire --lock-only 2>&1)"
+check "a live session's lock is not adopted by a second session, whatever the doc says" "1:0" "$(printf '%s\n' "$lout" | grep -c 'NOT ACQUIRED'):$(printf '%s\n' "$lout" | grep -c 'lock adopted')"
 ADOC="$ROOT/DEMO-adopt-chief.md"
 # shellcheck disable=SC2016 # literal backticks
 printf '# chief\n\n8. **The queue lock on THIS document.** Its release token is:\n\n   ```text\n   none yet — acquire your own at ACTION ZERO and record it here\n   ```\n' > "$ADOC"

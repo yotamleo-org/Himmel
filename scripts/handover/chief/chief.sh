@@ -687,6 +687,7 @@ project_match() {
 }
 project_registered() {
     local want pr_path pr_canon
+    [ -n "${1:-}" ] || return 1
     want="$(cd "$1" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: an unreadable directory is simply not a registered project
     while IFS=$'\t' read -r _ pr_path _; do
         [ -n "$pr_path" ] || continue
@@ -1406,7 +1407,8 @@ $(declared_release_line)" \
     echo "launch: $launch_line"
 
     if [ "$ARM" -eq 1 ]; then
-        mkdir -p "$(dirname "$fill_signal")" && : > "$fill_signal"
+        { mkdir -p "$(dirname "$fill_signal")" && : > "$fill_signal"; } \
+            || err "WARNING could not create the start signal $fill_signal: the armed launch will wait for the deadline"
         do_arm "$session" "$doc" "$fill_signal" "$log"
     fi
 }

@@ -243,7 +243,8 @@ adopt binds a lock that was acquired ON BEHALF of this session
 (QUEUE_LOCK_ON_BEHALF=1, e.g. by a chief launching its successor) to the
 calling session, after proving the token against owner.json, so this session's
 self-heartbeat keeps it fresh. rc 2 and nothing registered for a token that is
-not the holder's or a caller with no session scope; rc 1 if the registration
+not the holder's, a lock already bound to another session, or a caller with no
+session scope; rc 1 if the registration
 could not be written.
 
 slugs is read-only: it prints `<slug><TAB><path>` for each path, the slug being
@@ -1453,6 +1454,19 @@ _ql_register_owner() {
     _ql_acquire_liveness "$3"
 }
 
+_ql_bound_elsewhere() {
+    local dir suf mine f
+    dir=$(_ql_token_dir)
+    suf=$(_ql_token_suffix "$2") || return 1
+    mine=$(_ql_token_file "$1" "$2") || return 1
+    for f in "$dir"/*."$suf"; do
+        [ -f "$f" ] || continue
+        case "$f" in *.doc) continue ;; esac
+        [ "$f" = "$mine" ] || return 0
+    done
+    return 1
+}
+
 queue_lock_adopt() {
     local ho="${1:-}" session="${2:-}" lockdir o_session
     if [ -z "$ho" ] || [ -z "$session" ]; then
@@ -1470,6 +1484,10 @@ queue_lock_adopt() {
     [ -f "$lockdir/owner.json" ] && o_session=$(_ql_json_field "$lockdir/owner.json" session)
     if [ -z "$o_session" ] || ! _ql_token_matches "$session" "$o_session"; then
         echo "queue-lock: adopt refused -- no lock for this queue is held by that token; nothing registered" >&2
+        return 2
+    fi
+    if _ql_bound_elsewhere "$ho" "$o_session"; then
+        echo "queue-lock: adopt refused -- the lock is already bound to another session; nothing registered" >&2
         return 2
     fi
     _ql_test_pause adopt-verified

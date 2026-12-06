@@ -24,8 +24,13 @@ o="$(chief new --dry-run --project ZED </dev/null 2>&1)"
 check "alias resolves case-insensitively" "$(printf '%s\n' "$o" | grep -c "^would-project: $beta\$")" "1"
 o="$(chief new --dry-run --project="first" </dev/null 2>&1)"
 check "the --project= form resolves an alias" "$(printf '%s\n' "$o" | grep -c "^would-project: $alpha\$")" "1"
-o="$(chief next --dry-run --doc "$tmp/none.md" --project al </dev/null 2>&1)"
-check "next also resolves a name (the project is not rejected as a directory)" "$(printf '%s\n' "$o" | grep -c 'must be an existing directory')" "0"
+o="$(chief new --project al </dev/null 2>&1)"
+doc_pred="$(printf '%s\n' "$o" | sed -n 's/^doc: //p')"
+token_pred="$(token_of "$o")"
+o="$(chief next --dry-run --doc "$doc_pred" --project al </dev/null 2>&1)"; rc=$?
+check "next resolves a name to the registered path" "$rc:$(printf '%s\n' "$o" | grep -c "^would-project: $alpha\$")" "0:1"
+HANDOVER_DIR="$root" bash "$QL" release "$doc_pred" "$token_pred" >/dev/null 2>&1
+rm -f "$doc_pred"
 o="$(chief new --dry-run --project "$tmp/proj/beta" </dev/null 2>&1)"
 check "an existing directory still works as before" "$(printf '%s\n' "$o" | grep -c "^would-project: $beta\$")" "1"
 
@@ -62,8 +67,10 @@ chief project-registered "$tmp/proj/other" </dev/null >/dev/null 2>&1; rc=$?
 check "project-registered: an unregistered folder exits 1" "$rc" "1"
 chief project-registered "$tmp/proj/missing" </dev/null >/dev/null 2>&1; rc=$?
 check "project-registered: a registry path that does not exist exits 1" "$rc" "1"
-chief project-registered </dev/null >/dev/null 2>&1; rc=$?
-check "project-registered: no argument exits 1" "$rc" "1"
+( cd "$tmp/proj/Alpha" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO bash "$C" project-registered </dev/null >/dev/null 2>&1 ); rc=$?
+check "project-registered: no argument exits 1 even from a registered cwd" "$rc" "1"
+( cd "$tmp/proj/Alpha" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO bash "$C" project-registered "" </dev/null >/dev/null 2>&1 ); rc=$?
+check "project-registered: an empty argument exits 1 even from a registered cwd" "$rc" "1"
 check "project-registered writes no doc" "$(find "$root" -name '*-chief.md' 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 echo

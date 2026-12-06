@@ -17,26 +17,17 @@ Run:
 CHIEF=scripts/handover/chief/chief.sh
 case "$ARGUMENTS" in
   new|"new "*)
-    # `new` arms unless --arm, --no-arm or --dry-run is given, and asks which
-    # project (a bare --project) when this folder is not a registered one.
-    PROJECT="$PWD"
-    if TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-      PROJECT="$TOPLEVEL"
-      MAIN_WT="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n1)"
-      [ -n "$MAIN_WT" ] && PROJECT="$MAIN_WT"
-    fi
+    # `new` arms unless --arm, --no-arm or --dry-run is given.
     ARGS=($ARGUMENTS)
-    OUT=(); ARM=(--arm); PROJ=(--project "$PROJECT")
-    bash "$CHIEF" project-registered "$PROJECT" || PROJ=(--project)
+    OUT=(); ARM=(--arm)
     for A in "${ARGS[@]}"; do
       case "$A" in
         --no-arm) ARM=() ;;
         --arm|--dry-run) ARM=(); OUT+=("$A") ;;
-        --project|--project=*) PROJ=(); OUT+=("$A") ;;
         *) OUT+=("$A") ;;
       esac
     done
-    bash "$CHIEF" "${OUT[@]}" "${ARM[@]+"${ARM[@]}"}" "${PROJ[@]+"${PROJ[@]}"}"
+    bash "$CHIEF" "${OUT[@]}" "${ARM[@]+"${ARM[@]}"}"
     ;;
   *)
     bash "$CHIEF" $ARGUMENTS
@@ -57,8 +48,7 @@ keeping every other flag.
   bumped, pointed at this chief and its HANDOFF) plus this chief's
   `-HANDOFF.md` skeleton. Run it at 45 % context fill or after 90 k input
   tokens in one turn.
-- `new` arms unless `--no-arm` (or `--dry-run`), and a folder that is not a
-  registered project asks which project (a bare `--project`).
+- `new` arms unless `--no-arm` (or `--dry-run`).
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Launches with
   1m context with `--autocompact auto` by default.
