@@ -6,7 +6,8 @@ Two steps, so the page holds no figure of its own:
   data    reads the CR verdict ledger, the eval-runs ledger, the reviewer panel (critics.json) and the
           output of `cache-probe.sh first-turn`, writes the data file (default docs/evals/evals-data.json):
           per-critic and pooled precision with a Wilson 95% interval, the bootstrap-by-PR interval beside
-          it, each critic marked with the panel reviewer it belongs to (none: history), the findings-in /
+          it, each critic marked with the panel reviewer it belongs to (none: history; a history critic under
+          MIN_RULED ruled findings whose slug names a ticket is only counted, as "unranked", never listed), the findings-in /
           findings-out split, the planted-bug catch from the newest review-panel row, the proof-first share
           from the newest pdd-share row, the test-first share from trajectory version 2 rows, the
           lane-quality judge's model-graded calibration (the newest lane-quality-calibration row per arm set
@@ -19,6 +20,11 @@ Two steps, so the page holds no figure of its own:
   evals-page-gen.py data   [--ledger P] [--eval-runs P] [--critics P] [--until TS] --cache-probe FILE
                            [--cache-scope TEXT] [--as-of YYYY-MM-DD] [--out FILE]
   evals-page-gen.py render [--data FILE] [--out FILE]
+  evals-page-gen.py check  [--data FILE] [--critics P] [--readme FILE]
+
+check is the drift gate: exit 1 when the data file's panel is not the one critics.json runs (name, mode, required),
+or when the required reviewer's name is missing from the "Required reviewer agreement" row of the readme, so a
+reviewer change cannot leave the evals page or the README behind without a signal. It reads no ledger.
 
 The ledger tally is scripts/eval/cr-ledger/cr_ledger_eval.py's load/fold (the amend fold cr-scores.sh
 does, "fixed" counted as agreed), imported, not copied. Each finding counts once, as on review-panel.md:
@@ -53,6 +59,7 @@ D158 = os.path.join(HERE, "..", "eval", "decision-158-answers.py")
 REVIEW_PAGE = os.path.join(HERE, "..", "eval", "review-page.py")
 BAR = 20
 MIN_RULED = 30
+TICKET_SLUG = re.compile(r"(?i)(^|[^a-z0-9])(himmel|luna|salus)-[0-9]+")
 CACHE_CMD = ("bash scripts/eval/cache-probe.sh first-turn $(find ~/.claude/projects/<project-dir> -maxdepth 1 "
              "-name '*.jsonl' -newermt <first-day> ! -newermt <day-after-last-day>) > cache-probe.txt")
 RENDER_CMD = "python3 scripts/cr/evals-page-gen.py render"
@@ -351,6 +358,8 @@ def build(args):
     panel = read_panel(args.critics or CRITICS_DEFAULT)
     critics = {name: dict(group(fs), panel=owner(name, panel)) for name, fs in by.items()}
     ordered = dict(sorted(critics.items(), key=lambda kv: (-kv[1]["findings"], kv[0])))
+    unranked = [n for n, g in ordered.items() if not g["panel"] and g["n"] < MIN_RULED and TICKET_SLUG.search(n)]
+    ordered = {n: g for n, g in ordered.items() if n not in unranked}
     as_of = args.as_of or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     runs = read_runs(eval_runs.ledger_path(args.eval_runs), args.until)
     cache = read_cache(args.cache_probe)
@@ -362,7 +371,7 @@ def build(args):
         "v": 4, "generator": "scripts/cr/evals-page-gen.py",
         "review": {
             "as_of": as_of, "until": args.until or None, "command": review_cmd(args, as_of),
-            "panel": panel, "pooled": group(findings), "critics": ordered,
+            "panel": panel, "pooled": group(findings), "critics": ordered, "unranked": len(unranked),
         },
         "planted": planted(runs),
         "proof_first": proof_first(runs),
@@ -454,7 +463,7 @@ def render(d):
         cr_out = "" if "coderabbit" in pl["critics"] else ", CodeRabbit is not in this eval"
         out.append("| Does the review panel catch bugs? | **%s%%**: %s matched %d of %d planted defects on a strict "
                    "key-match proxy%s; most are real review escapes, bugs earlier reviews already missed, so the set "
-                   "is hard by design, and an approved fresh sweep will replace this figure | 95%% range %s | %s |" % (
+                   "is hard by design | 95%% range %s | %s |" % (
             pl["pct"], who, pl["k"], pl["n"], cr_out, rng(pl["wilson"]),
             stamp(pl["as_of"], pl["n"], "planted bugs in %s test changes" % num(pl["cases"]))))
     else:
@@ -529,7 +538,7 @@ def render(d):
             out.append("| %s | %s to %s | %s | %s |" % (reviewer(name, crit), g["first"], g["last"], prec_cells(g), ruled(g)))
     if p["n"]:
         out.append("| All reviewers pooled | %s to %s | %s | %s |" % (p["first"], p["last"], prec_cells(p), ruled(p)))
-    hidden = sum(1 for _, g in old if g["n"] < MIN_RULED)
+    hidden = r.get("unranked", 0) + sum(1 for _, g in old if g["n"] < MIN_RULED)
     out += [
         "", "A row marked (model not recorded) holds the findings whose ledger record names no answering model "
         "for that review; they are kept apart, never folded into a named model, because which model raised them "
@@ -629,6 +638,32 @@ def render(d):
     return "\n".join(out)
 
 
+def check(args):
+    """Drift between critics.json and the committed evals data and README: a list of problems, empty when in sync."""
+    try:
+        with open(args.data, encoding="utf-8") as fh:
+            data = json.load(fh)
+        with open(args.readme, encoding="utf-8") as fh:
+            readme = fh.read()
+    except (OSError, ValueError) as e:
+        die("cannot read the data file or the readme: %s" % e)
+    live = read_panel(args.critics)
+    held = data.get("review", {}).get("panel")
+    problems = []
+    if held != live:
+        problems.append("%s panel %s is not the panel %s runs: %s" % (
+            args.data, json.dumps(held), args.critics, json.dumps(live)))
+    row = next((ln for ln in readme.splitlines() if ln.startswith("| **Required reviewer agreement**")), None)
+    required = [p["name"] for p in live if p["required"]]
+    if row is None:
+        problems.append("%s has no 'Required reviewer agreement' row" % args.readme)
+    else:
+        for name in required:
+            if "`%s`" % name not in row:
+                problems.append("%s names a required reviewer other than `%s`: %s" % (args.readme, name, row))
+    return problems
+
+
 def write(path, text):
     """Write to a temporary file beside path, then rename it over path: atomic, never through a symlink."""
     try:
@@ -658,7 +693,16 @@ def main(argv=None):
     r = sub.add_parser("render")
     r.add_argument("--data", default=DATA_DEFAULT)
     r.add_argument("--out", default=os.path.join(os.path.dirname(DATA_DEFAULT), "README.md"))
+    c = sub.add_parser("check")
+    c.add_argument("--data", default=DATA_DEFAULT)
+    c.add_argument("--critics", default=CRITICS_DEFAULT)
+    c.add_argument("--readme", default=os.path.join(HERE, "..", "..", "README.md"))
     args = ap.parse_args(argv)
+    if args.cmd == "check":
+        problems = check(args)
+        for line in problems:
+            print("evals-page-gen: drift: " + line, file=sys.stderr)
+        return 1 if problems else 0
     if args.cmd == "data":
         write(args.out, json.dumps(build(args), indent=2) + "\n")
     else:
