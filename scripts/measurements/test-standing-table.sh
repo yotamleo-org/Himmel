@@ -15,11 +15,14 @@
 #       a resolved event back into no-next-push
 #   S4  RED control: without the "Failed suites" block the suite is not named
 #   S5  a --since beyond the recorded window is refused; --allow-gap accepts it
+#   S5b a request that ends before the recorded window starts is refused too
+#   S5c a run still unresolved is read again even when --since is past its day
+#   S5d collect without --repo-dir is refused
 #   S6  table: per-suite counts, tier, seconds, always_green, local red runs
 #   S7  regret: fix PRs after a cut that touch the files it was about; a feature
 #       PR, a fix before the cut and a fix of an unnamed file are not listed;
 #       a bug-key PR is listed only with --bug-keys
-#   S8  local-reds: red runs with branch, fixed-locally vs still-red, window by --days
+#   S8  local-reds: red runs with branch, green-after vs still-red, window by --days
 #
 # Platform guard: bash + python3 + git; Linux/macOS.
 # Usage: bash scripts/measurements/test-standing-table.sh
@@ -43,6 +46,7 @@ TMP="$(himmel_tmp_mkdir standing-table)" || { echo "FAIL - no disk temp root" >&
 if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "FAIL - no temp dir" >&2; exit 1; fi
 trap 'rm -rf "$TMP"' EXIT
 
+must() { "$@" || { echo "FAIL - setup step failed: $*" >&2; exit 1; }; }
 gitc() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "${@:2}"; }
 
 n_out() { awk -v s="\"suite\": \"$2\"" -v o="\"outcome\": \"$3\"" 'index($0, s) && index($0, o) { n++ } END { print n + 0 }' "$1/events.jsonl"; }
@@ -50,14 +54,15 @@ cell() { awk -F'\t' -v s="$2" -v c="$3" '$1 == "suite" { for (i = 1; i <= NF; i+
 
 REPO="$TMP/repo"
 mkdir -p "$REPO/scripts/foo" "$REPO/scripts/ci"
-git init -q -b main "$REPO"
+git init -q -b main "$REPO" || { echo "FAIL - git init failed" >&2; exit 1; }
 for f in test-a test-c test-d test-e test-f; do printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO/scripts/foo/$f.sh"; done
 printf 'x\n' > "$REPO/scripts/foo/b.test.mjs"
 printf 'scripts/foo/test-a.sh\tpr\tguard\n' > "$REPO/scripts/ci/suite-tiers.tsv"
 printf 'scripts/foo/test-a.sh\t12\n' > "$REPO/scripts/ci/suite-durations.tsv"
-gitc "$REPO" add -A && gitc "$REPO" commit -q -m init
+must gitc "$REPO" add -A
+must gitc "$REPO" commit -q -m init
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-git -C "$REPO" branch feat/x
+git -C "$REPO" branch feat/x || { echo "FAIL - fixture branch failed" >&2; exit 1; }
 
 STATE="$TMP/state"
 out=$(st collect --state "$STATE" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
@@ -92,7 +97,7 @@ cp -R "$STATE" "$TMP/state-s3"
 python3 -I -c "
 import json, sys
 p = sys.argv[1] + '/meta.json'
-m = json.load(open(p)); m['seen'].pop('7'); json.dump(m, open(p, 'w'))" "$TMP/state-s3"
+m = json.load(open(p)); m['seen'].pop('7.1'); json.dump(m, open(p, 'w'))" "$TMP/state-s3"
 out=$(st collect --state "$TMP/state-s3" --since 2026-12-02 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'events_new=1 ' \
   && [ "$(n_out "$TMP/state-s3" scripts/foo/test-d.sh catch-candidate)" = 1 ] \
@@ -127,6 +132,30 @@ else
   bad "S5: --allow-gap rc=$rc" "$out"
 fi
 
+st collect --state "$TMP/state-s5b" --since 2026-12-10 --until 2026-12-11 --repo-dir "$REPO" --fixture "$FX" > /dev/null 2>&1; rc=$?
+out=$(st collect --state "$TMP/state-s5b" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc2=$?
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 2 ] && grepq "$out" 'gap'; then
+  ok "S5b: collecting days before the recorded window is refused"
+else
+  bad "S5b: rc=$rc rc2=$rc2" "$out"
+fi
+
+st collect --state "$TMP/state-s5c" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$FX" > /dev/null 2>&1; rc=$?
+out=$(st collect --state "$TMP/state-s5c" --since 2026-12-03 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc2=$?
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(n_out "$TMP/state-s5c" scripts/foo/test-d.sh catch-candidate)" = 1 ] \
+  && [ "$(n_out "$TMP/state-s5c" scripts/foo/test-d.sh no-next-push)" = 0 ]; then
+  ok "S5c: an unresolved event is resolved by a later collect whose --since is past its day"
+else
+  bad "S5c: rc=$rc rc2=$rc2" "$out"
+fi
+
+out=$(st collect --state "$TMP/state-s5d" --since 2026-12-01 --until 2026-12-02 --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'repo-dir'; then
+  ok "S5d: collect refuses to run without --repo-dir"
+else
+  bad "S5d: rc=$rc" "$out"
+fi
+
 LEDGER="$TMP/suite-runs.jsonl"
 {
   printf '{"v":1,"ts":"2026-12-04T09:00:00Z","suite":"scripts/foo/test-a.sh","head":"%s","rc":1,"sec":3}\n' "$HEAD_SHA"
@@ -138,17 +167,17 @@ LEDGER="$TMP/suite-runs.jsonl"
 out=$(st local-reds --ledger "$LEDGER" --days 14 --now 2026-12-05T00:00:00Z --repo-dir "$REPO" 2>&1); rc=$?
 row_a=$(grep 'test-a.sh' <<< "$out"); row_f=$(grep 'test-f.sh' <<< "$out")
 if [ "$rc" -eq 0 ] \
-  && grepq "$row_a" "feat/x	2026-12-04T09:10:00Z	fixed-locally" \
+  && grepq "$row_a" "feat/x	2026-12-04T09:10:00Z	green-after" \
   && grepq "$row_f" "explicit-br	-	still-red" \
   && ! grepq "$out" 'test-g.sh' \
   && grepq "$out" '^# 2 red local runs in 14 days, 1 followed'; then
-  ok "S8: red runs listed with branch; the later green run marks fixed-locally; the old and the unparsable row are out"
+  ok "S8: red runs listed with branch; the later green run marks green-after; the old and the unparsable row are out"
 else
   bad "S8: rc=$rc" "$out"
 fi
-out=$(st local-reds --ledger "$LEDGER" --days 14 --now 2026-12-05T00:00:00Z --repo-dir "$REPO" 2>&1 | grep -c 'fixed-locally')
-if [ "$out" = 1 ]; then ok "S8: control: only the suite that went green is fixed-locally (test-f is not)"
-else bad "S8: fixed-locally rows=$out, want 1"; fi
+out=$(st local-reds --ledger "$LEDGER" --days 14 --now 2026-12-05T00:00:00Z --repo-dir "$REPO" 2>&1 | grep -c 'green-after')
+if [ "$out" = 1 ]; then ok "S8: control: only the suite that went green is green-after (test-f is not)"
+else bad "S8: green-after rows=$out, want 1"; fi
 
 TBL="$TMP/table.tsv"
 out=$(st table --state "$STATE" --repo-dir "$REPO" --ledger "$LEDGER" --out "$TBL" 2>&1); rc=$?
@@ -175,13 +204,15 @@ fi
 
 RR="$TMP/regret-repo"
 mkdir -p "$RR/scripts/foo" "$RR/scripts/bar"
-git init -q -b main "$RR"
+git init -q -b main "$RR" || { echo "FAIL - git init failed" >&2; exit 1; }
 printf 'echo a\n' > "$RR/scripts/foo/a.sh"
 printf 'echo h\n' > "$RR/scripts/foo/helper.sh"
 printf 'echo q\n' > "$RR/scripts/bar/q.sh"
 printf '#!/usr/bin/env bash\nbash scripts/foo/a.sh\nsource helper.sh\n' > "$RR/scripts/foo/test-a.sh"
-gitc "$RR" add -A && gitc "$RR" commit -q -m add
-gitc "$RR" rm -q scripts/foo/test-a.sh && gitc "$RR" commit -q -m cut
+must gitc "$RR" add -A
+must gitc "$RR" commit -q -m add
+must gitc "$RR" rm -q scripts/foo/test-a.sh
+must gitc "$RR" commit -q -m cut
 CUT=$(git -C "$RR" rev-parse HEAD)
 CUTS="$TMP/cuts.tsv"
 {
@@ -207,6 +238,14 @@ if [ "$rc" -eq 0 ] && grepq "$out" '^B4	scripts/foo/test-z.sh	204	' && grepq "$o
   ok "S7: a PR naming a Bug ticket from --bug-keys is listed too"
 else
   bad "S7: bug-keys rc=$rc" "$out"
+fi
+
+printf 'ACME-7\n' > "$TMP/bug-keys-short.txt"
+out=$(st regret --cuts "$CUTS" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" --bug-keys "$TMP/bug-keys-short.txt" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" '	204	'; then
+  ok "S7: control: bug key ACME-7 does not match a PR that names ACME-77"
+else
+  bad "S7: short bug key rc=$rc" "$out"
 fi
 
 echo "# $passes passed, $fails failed"

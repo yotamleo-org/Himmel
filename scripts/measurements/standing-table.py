@@ -20,7 +20,7 @@ regret   lists later fix PRs (fix( title, or a ticket named in --bug-keys) that 
          product files a recorded cut was about. A reader classes each one; this only finds them.
 local-reds  reads the local suite ledger (suite-ledger.sh writes it on every local suite run)
          and lists each red run with its head, branch and whether a later run of the same
-         suite went green, which is a suite caught before push.
+         suite went green (evidence of a fix before push, not proof: the ledger has no push time).
 
 An event is (PR, head sha, suite). Outcome order: flake, rerun, infra, then by the next push of
 the PR: catch-candidate (a non-test file of the PR changed), test-only, main-red, no-next-push,
@@ -37,9 +37,11 @@ import sys
 
 FAILING = ("failure", "timed_out")
 UNRESOLVED = ("no-next-push", "compare-failed")
+LOOKBACK_DAYS = 21
+FIX_LIMIT = 1000
 SUITE_FAMILIES = ("shell-unit-shard", "node-suites", "bun-suites", "lanes-and-trust-suites",
                   "guardrail-matrices", "claude-startup")
-JSPAT = re.compile(r"\.test\.(ts|mjs|js|cjs)$")
+JSPAT = re.compile(r"\.(test|spec)\.(ts|tsx|mts|mjs|js|jsx|cjs)$")
 PYPAT = re.compile(r"(^|/)(test_[^/]*\.py|test-[^/]*\.py|[^/]*_test\.py)$")
 SHPAT = re.compile(r"(^|/)test-[^/]*\.sh$")
 SKIP_DIRS = ("/node_modules/", "/vendor/", "/fixtures/")
@@ -102,7 +104,7 @@ class GhSource:
         base = "repos/%s/actions/workflows/ci.yml/runs?per_page=100&event=%s&created=%s..%s" % (self.repo, event, lo, hi)
         first = self._get(base + "&page=1")
         if not first or "workflow_runs" not in first:
-            return []
+            die("run list unavailable for %s %s..%s; nothing was written" % (event, lo, hi), 3)
         total = first.get("total_count", 0)
         if total > 1000:
             a, b = ptime(lo), ptime(hi)
@@ -115,6 +117,8 @@ class GhSource:
 
     def jobs(self, run_id):
         base = "repos/%s/actions/runs/%d/jobs?per_page=100&filter=all" % (self.repo, run_id)
+        if self._get(base + "&page=1") is None:
+            die("job list unavailable for run %d; nothing was written" % run_id, 3)
         js = self._paged(base, "jobs", limit=5)
         return [dict(id=x["id"], name=x["name"], conclusion=x["conclusion"], attempt=x.get("run_attempt", 1),
                      url=x.get("html_url", "")) for x in js]
@@ -285,7 +289,7 @@ class Universe:
     def __init__(self, tests):
         self.tests = set(tests)
         self.by_base = collections.defaultdict(list)
-        for p in self.tests:
+        for p in sorted(self.tests):
             self.by_base[os.path.basename(p)].append(p)
 
     def is_test_file(self, p):
@@ -313,7 +317,10 @@ def test_universe(repo_dir):
     """Tracked test files: shell test-*.sh, JS/TS *.test.*, python test files."""
     if not repo_dir:
         return Universe([])
-    out = subprocess.run(["git", "-C", repo_dir, "ls-files"], capture_output=True, text=True).stdout.splitlines()
+    p = subprocess.run(["git", "-C", repo_dir, "ls-files"], capture_output=True, text=True)
+    if p.returncode != 0:
+        die("git ls-files failed in %s: %s" % (repo_dir, p.stderr.strip()[:160]))
+    out = p.stdout.splitlines()
     tests = []
     for p in out:
         if any(x in "/" + p for x in SKIP_DIRS):
@@ -379,7 +386,7 @@ def build_events(src, since, until, uni, seen, redo):
     def wanted(r):
         if r["status"] != "completed":
             return False
-        if r["id"] in seen and r["id"] not in redo:
+        if "%d.%d" % (r["id"], r["attempt"]) in seen and r["id"] not in redo:
             return False
         return r["conclusion"] not in ("success", "skipped") or r["attempt"] > 1
 
@@ -485,12 +492,15 @@ def build_events(src, since, until, uni, seen, redo):
         if changed is None:
             ev["outcome"] = "compare-failed"
             continue
+        if pr != "?" and final is None:
+            ev["outcome"] = "compare-failed"
+            continue
         own = changed & final if final is not None else changed
         nt = sorted(f for f in own if not uni.is_test_file(f))
         te = sorted(f for f in own if uni.is_test_file(f))
         ev["own_nontest_files_changed"], ev["own_test_files_changed"] = len(nt), len(te)
         ev["outcome"] = "catch-candidate" if nt else ("test-only" if te else "main-red")
-    done = {r["id"] for r in todo_pr + todo_main}
+    done = {"%d.%d" % (r["id"], r["attempt"]) for r in todo_pr + todo_main}
     stats = dict(pr_runs=len(pr_runs), main_runs=len(main_runs))
     return events, done, stats
 
@@ -539,9 +549,15 @@ def write_state(state, events, meta):
 def cmd_collect(a):
     old, meta = read_state(a.state)
     if meta["until"] and not a.allow_gap:
-        if dt.date.fromisoformat(a.since) > dt.date.fromisoformat(meta["until"]) + dt.timedelta(days=1):
-            die("gap: state ends %s and --since is %s; the days between would never be recorded (--allow-gap to accept)"
-                % (meta["until"], a.since))
+        one = dt.timedelta(days=1)
+        if dt.date.fromisoformat(a.since) > dt.date.fromisoformat(meta["until"]) + one \
+                or dt.date.fromisoformat(a.until) < dt.date.fromisoformat(meta["since"]) - one:
+            die("gap: state covers %s..%s and the request is %s..%s; the days between would never be recorded (--allow-gap to accept)"
+                % (meta["since"], meta["until"], a.since, a.until))
+    if not a.repo_dir:
+        die("collect needs --repo-dir: the tracked test files tell a test change from a product change")
+    if a.since > a.until:
+        die("--since is after --until")
     if a.fixture:
         src = FixtureSource(a.fixture)
     else:
@@ -549,14 +565,17 @@ def cmd_collect(a):
             die("--repo OWNER/NAME or --fixture DIR is required")
         src = GhSource(a.repo, a.call_cap)
     uni = test_universe(a.repo_dir)
-    seen = {int(k) for k in meta["seen"]}
+    seen = set(meta["seen"])
     redo = {e["run_id"] for e in old if e["outcome"] in UNRESOLVED}
-    new, done, stats = build_events(src, a.since, a.until, uni, seen, redo)
+    open_days = [e["created_at"][:10] for e in old if e["outcome"] in UNRESOLVED]
+    floor = (dt.date.fromisoformat(a.until) - dt.timedelta(days=LOOKBACK_DAYS)).isoformat()
+    since = min([a.since] + [d for d in open_days if d >= floor])
+    new, done, stats = build_events(src, since, a.until, uni, seen, redo)
     merged = merge_events(old, new)
     meta["since"] = min(x for x in (meta["since"], a.since) if x)
     meta["until"] = max(x for x in (meta["until"], a.until) if x)
     for rid in done:
-        meta["seen"][str(rid)] = a.until
+        meta["seen"][rid] = a.until
     cutoff = (dt.date.fromisoformat(a.until) - dt.timedelta(days=90)).isoformat()
     meta["seen"] = {k: v for k, v in meta["seen"].items() if v >= cutoff}
     write_state(a.state, merged, meta)
@@ -667,7 +686,7 @@ def is_fix(pr, bug_keys):
     t = pr.get("title", "")
     if re.match(r"^fix(\(|:|!)", t):
         return True
-    return any(k in t for k in bug_keys)
+    return any(re.search(r"(?<![\w-])" + re.escape(k) + r"(?![\w-])", t) for k in bug_keys)
 
 
 def regrets(cuts, fixes, bug_keys):
@@ -700,7 +719,9 @@ def read_cuts(path, repo_dir):
             show = subprocess.run(["git", "-C", repo_dir, "show", "%s^:%s" % (f[2], f[1])], capture_output=True, text=True)
             tree = subprocess.run(["git", "-C", repo_dir, "ls-tree", "-r", "--name-only", f[2] + "^"],
                                   capture_output=True, text=True).stdout.splitlines()
-            pf = named_files(show.stdout, tree) if show.returncode == 0 else []
+            if show.returncode != 0:
+                die("cut %s: cannot read %s at %s^ in %s; give the product files in column 5" % (f[1], f[1], f[2], repo_dir))
+            pf = named_files(show.stdout, tree)
         cuts.append(dict(batch=f[0], suite=f[1], cut_commit=f[2], cut_date=f[3], product_files=pf))
     return cuts
 
@@ -709,11 +730,14 @@ def read_fixes(a, since):
     if a.fixes:
         return [json.loads(l) for l in open(a.fixes) if l.strip()]
     p = subprocess.run(["gh", "pr", "list", "--repo", a.repo, "--state", "merged", "--search", "merged:>=" + since[:10],
-                        "--json", "number,title,mergedAt,files", "--limit", "500"], capture_output=True, text=True)
+                        "--json", "number,title,mergedAt,files", "--limit", str(FIX_LIMIT)], capture_output=True, text=True)
     if p.returncode != 0:
         die("gh pr list failed: " + p.stderr[:160], 3)
+    prs = json.loads(p.stdout)
+    if len(prs) >= FIX_LIMIT:
+        die("%d merged PRs since %s reach the list limit; pass the fix PRs with --fixes FILE" % (len(prs), since[:10]), 3)
     return [dict(pr=x["number"], title=x["title"], merged_at=x["mergedAt"], files=[f["path"] for f in x["files"]])
-            for x in json.loads(p.stdout)]
+            for x in prs]
 
 
 def cmd_regret(a):
@@ -761,7 +785,7 @@ def local_reds(rows, now, days, repo_dir):
         head = r.get("head", "")
         out.append(dict(ts=r["ts"], suite=r["suite"], rc=r["rc"], head=head,
                         branch=r.get("branch") or resolve_branch(head, repo_dir, memo),
-                        next_green=nxt["ts"] if nxt else "-", status="fixed-locally" if nxt else "still-red"))
+                        next_green=nxt["ts"] if nxt else "-", status="green-after" if nxt else "still-red"))
     return out
 
 
@@ -771,8 +795,8 @@ def cmd_local_reds(a):
     print("\t".join(["ts", "suite", "rc", "head", "branch", "next_green", "status"]))
     for r in out:
         print("\t".join(str(r[c]) for c in ("ts", "suite", "rc", "head", "branch", "next_green", "status")))
-    print("# %d red local runs in %d days, %d followed by a green run of the same suite (caught before it left the machine, best effort: the ledger holds runs through quiet-run.sh and run-shell-tests.sh only)"
-          % (len(out), a.days, sum(1 for r in out if r["status"] == "fixed-locally")))
+    print("# %d red local runs in %d days, %d followed by a green run of the same suite (evidence of a fix before push, not proof; the ledger holds runs through quiet-run.sh and run-shell-tests.sh only)"
+          % (len(out), a.days, sum(1 for r in out if r["status"] == "green-after")))
     return 0
 
 
