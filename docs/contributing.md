@@ -142,8 +142,8 @@ to a slower round trip.
    It exits 0 with no confirmed red, 1 for a red suite, and 2 when it refuses
    to run. It records each outcome for your head under the git common dir.
 2. **List every impacted suite** (the slower ones run in CI) with
-   `bash scripts/cr/impacted-suites.sh origin/main..HEAD`, then run any you
-   want locally. Keep a noisy run out of your terminal:
+   `bash scripts/cr/impacted-suites.sh origin/main..HEAD`, then run as many of
+   them locally as you can. Keep a noisy run out of your terminal:
 
    ```bash
    bash scripts/quiet-run.sh suite -- bash scripts/<area>/test-<thing>.sh
