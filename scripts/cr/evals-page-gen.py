@@ -22,11 +22,6 @@ Two steps, so the page holds no figure of its own:
   evals-page-gen.py render [--data FILE] [--out FILE]
   evals-page-gen.py check  [--data FILE] [--critics P] [--readme FILE] [--page FILE]
 
-check is the drift gate: exit 1 when the data file's panel is not the one critics.json runs (name, mode, required),
-when the required reviewer's name is missing from the "Required reviewer agreement" row of the readme, or when the page
-is not the render of the data file, so a
-reviewer change cannot leave the evals page or the README behind without a signal. It reads no ledger.
-
 The ledger tally is scripts/eval/cr-ledger/cr_ledger_eval.py's load/fold (the amend fold cr-scores.sh
 does, "fixed" counted as agreed), imported, not copied. Each finding counts once, as on review-panel.md:
 scripts/eval/review-page.py's distinct() merges the same claim on the same file and line of the same PR,
@@ -34,7 +29,7 @@ raised again in a later round or by another critic, imported, not copied.
 The test-first tally is scripts/eval/decision-158-answers.py's q1, imported, not copied.
 Precision is agreed / (agreed + disproved), the definition on docs/evals/review-panel.md.
 --until cuts the CR ledger and the eval-runs ledger alike, so a cut regenerates the same figures.
-Exit 0 written; 2 refused input. Stdlib only; no network, no model call.
+Exit 0 written (check: in sync); 1 check found drift; 2 refused input. Stdlib only; no network, no model call.
 """
 import argparse
 import datetime
@@ -640,7 +635,6 @@ def render(d):
 
 
 def check(args):
-    """Drift between critics.json and the committed evals data and README: a list of problems, empty when in sync."""
     try:
         with open(args.data, encoding="utf-8") as fh:
             data = json.load(fh)
