@@ -152,7 +152,12 @@ run env FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --
 if [ "$rc" -eq 0 ] && [ -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune --dry-run does not run the plugin dedupe"
 else _fail "worktree.sh prune --dry-run does not run the plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
 run env FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged
-if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe)" ] && [ "$(cat "$DEDUPE_LOG")" = "--prune-gone --apply" ]; then _pass "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply"
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune in a scratch repo skips the real-home plugin dedupe"
+else _fail "worktree.sh prune in a scratch repo skips the real-home plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+run bash "$WT" new fix/verb-dedupe2 --no-prune --no-fetch --no-install
+rm -rf "$(wt_dir fix/verb-dedupe2)/.claude"
+run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$TMPBASE/installed_plugins.json" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe2 --only-allow-unmerged
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe2)" ] && [ "$(cat "$DEDUPE_LOG")" = "--prune-gone --apply" ]; then _pass "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply"
 else _fail "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
 
 for noverb in --no-install --dry-run --verbose ''; do
