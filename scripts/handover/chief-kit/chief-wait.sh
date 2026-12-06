@@ -787,7 +787,8 @@ cap_lines() {
 }
 carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
-if [ "${CHIEF_WAIT_ROOT_PID:-}" != "$PPID" ]; then
+[ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] || CHIEF_WAIT_ROOT_PID=$$
+if [ "${CHIEF_WAIT_ROOT_PID:-}" != "$PPID" ] && [ "${CHIEF_WAIT_ROOT_PID:-}" != "$$" ]; then
     CHIEF_WAIT_ROOT_PID=$$ bash "${BASH_SOURCE[0]}" "$inbox" "$@" <&0 &
     body_pid=$!
     front_sig=""
