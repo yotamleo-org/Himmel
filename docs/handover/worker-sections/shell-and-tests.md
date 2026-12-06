@@ -145,10 +145,12 @@ injected clock, a scratch home folder, no network, the same result from the main
 checkout and a worktree, a skip reported as a skip). Review refuses a test with
 one missing.
 
-**The ratchet** (`scripts/ci/check-test-ratchet.sh`): a PR that adds a test file,
-or raises the seconds in `scripts/ci/suite-durations.tsv`, needs a `Promise:`
-line of at least three words in the new file's header or in a commit message.
-It reads the table and never edits it; a move or a delete never trips it.
+**The ratchet** (`scripts/ci/check-test-ratchet.sh`): a PR that adds a test file
+needs a `Promise:` line of at least three words in the new file's header or in
+a commit message; a PR that raises the seconds in `scripts/ci/suite-durations.tsv`
+needs it in a commit message. The check reads the table and never edits it; a
+move or a delete never trips it.
+
 To restore a tracked file to HEAD use `bash scripts/git/restore-to-head.sh
 <path>` — `git checkout -- <path>` is a settings deny and `git restore`
 prompts; the script saves the outgoing content first (a plain copy).

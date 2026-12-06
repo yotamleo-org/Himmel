@@ -9,9 +9,9 @@
 # A rise in seconds with no new file needs the commit-message form.
 #
 # What counts as growth, so a move or a delete never trips it:
-#   - an added test file is `A` in `git diff -M`; a file whose basename is also
-#     deleted in the range is a move and is skipped; a rename git sees (R) is not
-#     added at all;
+#   - an added test file is `A` in `git diff -M`, or an `R` whose old path was not
+#     a test; an added file whose basename is also a deleted test's is a move and
+#     is skipped; a test renamed to a test path is not added at all;
 #   - the seconds are the sum of the data rows of scripts/ci/suite-durations.tsv
 #     at the range base and at HEAD (committed content). The table is only read.
 # Test file = test-*.sh, test_*.py, *_test.py, *.test.{ts,tsx,js,mjs,cjs},
@@ -61,11 +61,14 @@ is_test() {
 }
 
 table_seconds() {
-  if ! git cat-file -e "$1:$TABLE"; then echo 0; return; fi
-  git show "$1:$TABLE" | awk -F'\t' '
+  local listing blob
+  listing="$(git ls-tree --name-only "$1" -- "$TABLE")" || return 1
+  if [ -z "$listing" ]; then echo 0; return 0; fi
+  blob="$(git show "$1:$TABLE")" || return 1
+  awk -F'\t' '
     /^#/ || NF < 2 { next }
     $2 ~ /^[0-9]+(\.[0-9]+)?$/ { s += $2 }
-    END { printf "%d\n", s + 0 }'
+    END { printf "%.3f\n", s + 0 }' <<< "$blob"
 }
 
 if ! status="$(git -c core.quotePath=false diff --name-status -M "$OLD" HEAD)"; then
@@ -75,13 +78,19 @@ fi
 
 deleted_names=""
 added=""
-while IFS="$(printf '\t')" read -r st p1 _; do
+while IFS="$(printf '\t')" read -r st p1 p2; do
   [ -n "$st" ] || continue
   case "$st" in
-    D) deleted_names="$deleted_names
+    D) is_test "$p1" && deleted_names="$deleted_names
 ${p1##*/}" ;;
-    R*) deleted_names="$deleted_names
-${p1##*/}" ;;
+    R*)
+      if is_test "$p1"; then
+        deleted_names="$deleted_names
+${p1##*/}"
+      elif is_test "$p2"; then
+        added="$added
+$p2"
+      fi ;;
     A) is_test "$p1" && added="$added
 $p1" ;;
   esac
@@ -105,8 +114,10 @@ done <<EOF
 $added
 EOF
 
-before="$(table_seconds "$OLD")"
-after="$(table_seconds HEAD)"
+before="$(table_seconds "$OLD")" || { echo "check-test-ratchet: cannot read $TABLE at the range base (fail-closed)" >&2; exit 2; }
+after="$(table_seconds HEAD)" || { echo "check-test-ratchet: cannot read $TABLE at HEAD (fail-closed)" >&2; exit 2; }
+seconds_rose=0
+if awk -v a="$after" -v b="$before" 'BEGIN { exit !(a > b) }'; then seconds_rose=1; fi
 msgs="$(git log --format=%B "$OLD..HEAD")" || { echo "check-test-ratchet: git log failed (fail-closed)" >&2; exit 2; }
 PROMISE_RE='^Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}'
 msg_promise=0
@@ -128,7 +139,7 @@ done <<EOF
 $new_files
 EOF
 
-if [ "$after" -gt "$before" ] && [ "$msg_promise" -ne 1 ]; then
+if [ "$seconds_rose" -eq 1 ] && [ "$msg_promise" -ne 1 ]; then
   flag "timed suite seconds rose $before -> $after in $TABLE with no 'Promise:' line in any commit message of the range"
 fi
 

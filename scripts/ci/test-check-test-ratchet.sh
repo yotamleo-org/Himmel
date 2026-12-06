@@ -96,7 +96,7 @@ new_repo
 printf '# suite\tseconds\nscripts/x/test-old.sh\t30\n' > scripts/ci/suite-durations.tsv
 commit
 run_check; expect "9 seconds up with no promise fails" 1
-case "$OUT" in *"10 -> 30"*) ok "9b report shows 10 -> 30" ;; *) bad "9b no 10 -> 30 in: $OUT" ;; esac
+case "$OUT" in *"10.000 -> 30.000"*) ok "9b report shows 10 -> 30" ;; *) bad "9b no 10 -> 30 in: $OUT" ;; esac
 
 new_repo
 printf '# suite\tseconds\nscripts/x/test-old.sh\t30\n' > scripts/ci/suite-durations.tsv
@@ -135,6 +135,26 @@ git checkout -q -b mergeref HEAD~1
 git merge -q --no-ff feature -m "Merge feature"
 OUT="$(bash "$CHECK" --range --merge-ref 2>&1)"; RC=$?
 expect "15 --merge-ref sees the PR's added file" 1
+
+new_repo
+mkdir -p scripts/x/fixtures
+printf 'plain\n' > scripts/x/fixtures/case.txt
+commit "seed"
+git mv scripts/x/fixtures/case.txt scripts/x/test-case.sh
+commit
+run_check; expect "18 a non-test renamed into a test path is a new test" 1
+
+new_repo
+printf '# suite\tseconds\nscripts/x/test-old.sh\t10.1\n' > scripts/ci/suite-durations.tsv
+commit "seed"
+printf '# suite\tseconds\nscripts/x/test-old.sh\t10.9\n' > scripts/ci/suite-durations.tsv
+commit
+run_check; expect "19 a fractional rise in seconds fails" 1
+
+new_repo
+git mv scripts/x/test-old.sh scripts/x/fixtures-moved-test-old.sh
+commit
+run_check; expect "20 a test renamed to a non-test name needs nothing" 0
 
 new_repo
 OUT="$(bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
