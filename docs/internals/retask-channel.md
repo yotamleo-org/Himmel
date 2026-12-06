@@ -366,19 +366,7 @@ peer message. This pins what counts as a ruling on the bus.
   (the brief is `tool_input.prompt` or `tool_input.task`). At PreToolUse it denies a
   brief with no block line, a block with no valid token, or a token this session
   already used, and the deny prints a ready block with a fresh nonce.
-  - **Block line:** a line that starts with `RETASK` (after any leading `>`, spaces,
-    `*` or `-`) followed by ` CHANNEL:`, `:` or ` nonce`. It covers four shapes:
-    the §3 template, `> **RETASK:** your nonce is`, `RETASK nonce:` and
-    `RETASK: your nonce is`. The token is a label, a hyphen and at least 8 hex
-    characters, on that line or the two after it. Every block line counts, so a brief
-    that quotes someone's used token is denied.
-  - **Record:** a claim row at PreToolUse and a used row at PostToolUse (an Agent
-    status of `completed` or `async_launched`; any `delegate_task` return), kept as
-    sha256 digests in `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`, never
-    a token. A claim blocks only a different caller, so a corrected retry passes.
-  - **Fail-open:** an error of the hook's own lets the call through and is logged
-    once per session and class; the child's own check stays the real security
-    boundary. Bypass: `RETASK_GUARD_OK=1` in the launching shell.
+  - **Block line, record, fail-open, bypass:** the block-line and token shapes, the sha256-digest claim and used rows under `$HOME/.himmel/state/retask-nonces/`, the fail-open direction and `RETASK_GUARD_OK=1` in the launching shell are in the header of `scripts/hooks/guard-retask-channel.sh`.
   - **Residuals:** two same-caller calls sharing a nonce before either ran both pass;
     a worker's own inbound token is not in the record; a new session starts with an
     empty record; the T3 used row is unproven until the live proof.
