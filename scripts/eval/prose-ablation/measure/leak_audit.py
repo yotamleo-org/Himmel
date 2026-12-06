@@ -49,7 +49,7 @@ def _skill_dir_name(path):
     return m.group(1) if m else None
 
 
-def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, arm):
+def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, arm, adjudicated=()):
     removed = set(removed)
     removed_skills = {n for n in map(_skill_dir_name, removed) if n}
     rec = {"read_md": set(), "skills_invoked": [], "init_skills": [], "init_plugins": [],
@@ -118,6 +118,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
         elif tid in compound:
             unclear |= rels
     rec["unclear_reads"] = sorted(unclear - rec["read_md"])
+    rec["unadjudicated_unclear"] = sorted((set(rec["unclear_reads"]) & removed) - set(adjudicated))
     for p in sorted(rec["read_md"] & removed):
         leaks.append(f"opened a file its arm removed: {p}")
     for f in sorted(rec["injected_instruction_files"]):
