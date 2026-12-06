@@ -166,7 +166,7 @@ runs in windows rather than all at once.
   them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
   whole again drops out of the list when it is read next. Any other failure of the
   attribution still stops the run.
-- **Budget, resume and one-window mode.** `--budget-seconds`, `--max-windows`, the resume point and the single window of `--print` and `--repo` are in the header of `scripts/usage/usage-compute.sh`; its build loop always runs at least one window and prints the stop line.
+- **Budget, resume and one-window mode.** `--budget-seconds`, `--max-windows`, the resume point and the single window of `--print` and `--repo` are in the header of `scripts/usage/usage-compute.sh`; its build loop runs at least one window (a rerun with nothing new reports `0 window(s) to build`) and prints the stop line only when a limit ends the run.
 
 **Stopping a run.** A plain `timeout` (SIGTERM) or Ctrl-C ends the run through its exit
 trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <secs>`,
