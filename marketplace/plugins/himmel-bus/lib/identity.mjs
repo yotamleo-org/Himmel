@@ -31,19 +31,64 @@ export async function procStat(proc, pid) {
   return { comm: text.slice(open + 1, close), ppid: Number(rest[1]), start: rest[19] };
 }
 
-async function isClaude(proc, pid, comm) {
-  if (comm === 'claude') return true;
-  try { return basename(await readlink(join(proc, String(pid), 'exe'))) === 'claude'; } catch { return false; }
+const AGY_CHIEF_HOME = '1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae';
+const MAX_PROCS = 64;
+
+async function kindOf(proc, pid, comm) {
+  let exe = null;
+  try { exe = (await readlink(join(proc, String(pid), 'exe'))).replace(/ \(deleted\)$/, ''); } catch { }
+  const base = exe === null ? '' : basename(exe);
+  if (base === 'agy') return 'agy';
+  if (base === 'claude' || (exe !== null && /\/claude\/versions\//.test(exe))) return 'claude';
+  if (base === '' && comm === 'agy') return 'agy';
+  if (comm === 'claude') return 'claude';
+  return (base || comm) === 't3code' ? 't3code' : 'other';
 }
 
-export async function nearestClaude(proc, pid) {
-  for (let hops = 0; pid > 1 && hops < 128; hops++) {
-    const st = await procStat(proc, pid);
+async function zeroSplit(proc, pid, file) {
+  try { return (await readFile(join(proc, String(pid), file), 'latin1')).split('\0'); } catch { return null; }
+}
+
+export async function nearestAgent(proc, pid) {
+  const hops = [];
+  let exhausted = false;
+  for (let at = pid; ; ) {
+    const st = await procStat(proc, at);
     if (!st) return null;
-    if (await isClaude(proc, pid, st.comm)) return { pid, start: st.start };
-    pid = st.ppid;
+    hops.push({ pid: at, start: st.start, kind: await kindOf(proc, at, st.comm) });
+    if (at === 1 || st.ppid === 0) break;
+    if (hops.length >= MAX_PROCS) { exhausted = true; break; }
+    at = st.ppid;
   }
-  return null;
+  const claude = hops.find(h => h.kind === 'claude');
+  const o = hops.findLastIndex(h => h.kind === 'agy');
+  if (o < 0) return claude ? { pid: claude.pid, start: claude.start } : null;
+  if (exhausted || hops[o + 1]?.kind !== 't3code') return null;
+  if (hops.slice(o + 1).some(h => h.kind === 'agy' || h.kind === 'claude')) return null;
+  const argv = await zeroSplit(proc, hops[o].pid, 'cmdline');
+  if (!argv || !argv.some((tok, i) => argv[i - 1] === '--gemini-dir' && basename(tok) === AGY_CHIEF_HOME)) return null;
+  const agents = [];
+  for (const h of hops.slice(0, o + 1)) {
+    if (h.kind !== 'agy' && h.kind !== 'claude') continue;
+    const env = await zeroSplit(proc, h.pid, 'environ');
+    if (!env) return null;
+    agents.push({ ...h, marker: env.includes('HIMMEL_CONSOLE=1'), leg: env.some(kv => /^HIMMEL_CONSOLE_LEG=./.test(kv)) });
+  }
+  const outer = agents[agents.length - 1];
+  if (!outer.marker || outer.leg) return null;
+  const below = agents.slice(0, -1);
+  const legClaude = below.find(h => h.kind === 'claude' && h.leg);
+  if (legClaude) return { pid: legClaude.pid, start: legClaude.start };
+  if (below.some(h => h.leg)) return null;
+  return { pid: outer.pid, start: outer.start, harness: 'agy' };
+}
+
+async function refuseAgy(proc, pid, caller) {
+  const st = await procStat(proc, pid);
+  if (!st || await kindOf(proc, pid, st.comm) !== 'agy') return;
+  const found = caller === undefined ? null : await nearestAgent(proc, caller);
+  if (found?.harness === 'agy' && found.pid === pid) return;
+  throw new Error(`process ${pid} is an agy: it binds only from inside its own chief thread`);
 }
 
 const peersDir = root => join(root, 'peers');
@@ -172,8 +217,9 @@ export async function status(root, name, { proc = '/proc' } = {}) {
   return st && st.start === peer.start ? 'live' : 'gone';
 }
 
-export async function bind(root, name, pid, { proc = '/proc' } = {}) {
+export async function bind(root, name, pid, { proc = '/proc', caller } = {}) {
   const begun = await start(proc, pid);
+  await refuseAgy(proc, pid, caller);
   return update(root, name, async peer => {
     if (peer.pid !== undefined) throw new Error(`already bound: ${name}`);
     await unclaimed(root, name, pid, begun);
@@ -181,8 +227,9 @@ export async function bind(root, name, pid, { proc = '/proc' } = {}) {
   });
 }
 
-export async function rebind(root, name, pid, { proc = '/proc' } = {}) {
+export async function rebind(root, name, pid, { proc = '/proc', caller } = {}) {
   const begun = await start(proc, pid);
+  await refuseAgy(proc, pid, caller);
   return update(root, name, async peer => {
     if (peer.role === 'chief') throw new Error(`a chief name cannot be rebound: ${name}`);
     if (peer.pid === undefined) throw new Error(`not bound yet (use bind): ${name}`);
@@ -224,6 +271,31 @@ export async function succeed(root, name, next) {
   });
 }
 
+export async function registerAgyChief(root, name, { predecessor, proc = '/proc', pid = process.pid } = {}) {
+  checkName(name);
+  if (/register|bind/i.test(name)) throw new Error(`a chief name cannot hold register or bind: ${name}`);
+  const found = await nearestAgent(proc, pid);
+  if (found?.harness !== 'agy') throw new Error('agy-chief runs only from inside the Antigravity chief thread');
+  await unclaimed(root, name, found.pid, found.start);
+  if (predecessor !== undefined) {
+    checkName(predecessor);
+    const old = await readPeer(root, predecessor);
+    if (!old) throw new Error(`unknown session: ${predecessor}`);
+    if (old.role !== 'chief') throw new Error(`${predecessor} is not a chief`);
+    if (old.harness !== 'agy') throw new Error(`${predecessor} was not registered by agy-chief`);
+    if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
+    if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
+  }
+  const peer = { n: name, role: 'chief', harness: 'agy', launched: new Date().toISOString(), pid: found.pid, start: found.start };
+  if (predecessor !== undefined) peer.predecessor = predecessor;
+  const path = await temp(root, name, { ...peer, role: stored(peer.role) });
+  try { await link(path, peerFile(root, name)); }
+  catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
+  finally { await unlink(path).catch(() => {}); }
+  if (predecessor !== undefined) await succeed(root, predecessor, name);
+  return peer;
+}
+
 export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } = {}) {
   if (canonRole(peers[from]?.role) === 'chief' || canonRole(peers[to]?.role) !== 'chief') return to;
   let target = to;
@@ -259,8 +331,8 @@ export async function adopt(root, name, next, { proc = '/proc' } = {}) {
 }
 
 export async function resolveIdentity(root, { proc = '/proc', pid = process.pid } = {}) {
-  const claude = await nearestClaude(proc, pid);
-  if (!claude) return UNBOUND;
-  const matches = Object.entries(await loadPeers(root)).filter(([, p]) => p.pid === claude.pid && p.start === claude.start);
+  const found = await nearestAgent(proc, pid);
+  if (!found) return UNBOUND;
+  const matches = Object.entries(await loadPeers(root)).filter(([, p]) => p.pid === found.pid && p.start === found.start);
   return matches.length === 1 ? { name: matches[0][0] } : UNBOUND;
 }
