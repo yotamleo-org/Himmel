@@ -315,10 +315,16 @@ churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
 done; }
-churn_reasoned_launch() { [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* ]]; }
+churn_reasoned_launch() { [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* || "$2" == "bwrap: Can't "*"$RACE/d:"* ]]; }
 ci_line="bwrap: Can't bind mount /oldroot/dev/null on /newroot$RACE/d/p: Unable to find \"/newroot$RACE/d/p\" in mount table"
 if churn_reasoned_launch 1 "$ci_line"; then ok 'the bwrap mount-table wording CI logged counts as a reasoned churn launch'
 else bad "CI bwrap wording not accepted as a reasoned churn launch: $ci_line"; fi
+if churn_reasoned_launch 1 "bwrap: Can't create file $RACE/d: Read-only file system"; then ok 'a bwrap error naming the churn directory itself counts as a reasoned churn launch'
+else bad "bwrap error naming the churn directory itself not accepted: $RACE/d:"; fi
+if ! churn_reasoned_launch 1 "bwrap: Can't create file $RACE/dx: Read-only file system" \
+    && ! churn_reasoned_launch 1 "bwrap: Can't create file $RACE/dx/p: Read-only file system"; then
+    ok 'a bwrap error naming a sibling that only starts with the churn directory is not a reasoned churn launch'
+else bad 'churn reason accepts a sibling path that merely starts with the churn directory'; fi
 if ! churn_reasoned_launch 1 "bwrap: Can't bind mount /oldroot/dev/null on /newroot/etc/x: Unable to find in mount table" \
     && ! churn_reasoned_launch 1 "something else wrote $RACE/d/p" \
     && ! churn_reasoned_launch 125 "$ci_line" && ! churn_reasoned_launch 1 ''; then
