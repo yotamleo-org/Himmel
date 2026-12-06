@@ -144,15 +144,15 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverridePath() } = {}) {
   const registry = loadRegistry(path);
   const fail = (msg) => { throw new Error(`plugin-profiles: local override ${localPath}: ${msg}`); };
-  if (constants.O_NOFOLLOW === undefined) fail('cannot be opened without following links on this platform; refusing it');
   let fd;
-  try { fd = openSync(localPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) {
+  try { fd = openSync(localPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); } catch (e) {
     if (e?.code === 'ENOENT') return registry;
     if (e?.code === 'ELOOP') fail('is a symlink; refusing it');
     throw new Error(`plugin-profiles: cannot open local override ${localPath}: ${e?.message ?? e}`);
   }
   let text;
   try {
+    if (constants.O_NOFOLLOW === undefined) fail('cannot be opened without following links on this platform; refusing it');
     if (!fstatSync(fd).isFile()) fail('is not a regular file');
     text = readFileSync(fd, 'utf8');
   } finally { closeSync(fd); }

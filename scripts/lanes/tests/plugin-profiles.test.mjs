@@ -2370,9 +2370,15 @@ test('local override: fails closed on malformed JSON, a symlink, an out-of-range
   writeFileSync(target, '{}');
   symlinkSync(target, localPath);
   assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /is a symlink/, 'symlink');
-  const fifo = localFixture();
-  assert.equal(spawnSync('mkfifo', [fifo.localPath]).status, 0);
-  assert.throws(() => PP.loadEffectiveRegistry({ localPath: fifo.localPath }), /not a regular file/, 'a named pipe is refused without blocking');
+});
+test('local override: a named pipe is refused without blocking', { skip: process.platform === 'win32' }, () => {
+  const { localPath } = localFixture();
+  assert.equal(spawnSync('mkfifo', [localPath]).status, 0);
+  const href = new URL('../plugin-profiles.mjs', import.meta.url).href;
+  const code = `import { loadEffectiveRegistry } from ${JSON.stringify(href)}; try { loadEffectiveRegistry({ localPath: process.argv[1] }); } catch (e) { console.log(e.message); }`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', code, localPath], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(run.status, 0, 'the loader returned instead of blocking');
+  assert.match(run.stdout, /not a regular file/);
 });
 test('local override: the CLI --context reads it, and a bad file refuses with exit 2', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
