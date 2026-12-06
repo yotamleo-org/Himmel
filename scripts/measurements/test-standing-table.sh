@@ -298,7 +298,7 @@ if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standin
 else
   bad "S9: collect/table/upload missing, or the workflow commits"
 fi
-if [ -f "$WF" ] && [ "$(awk '/^permissions:/{f=1;next} f&&/^  [a-z-]+:/{print;next} f{exit}' "$WF" | sort | tr '\n' '|')" = '  actions: read|  contents: read|' ] \
+if [ -f "$WF" ] && [ "$(awk '/^permissions:/{f=1;next} f&&/^[^ #]/{exit} f&&/^  [a-z-]+:/{print}' "$WF" | sort | tr '\n' '|')" = '  actions: read|  contents: read|' ] \
   && ! grep -qE '(: *write|id-token)' "$WF"; then
   ok "S9: the nightly workflow's permissions are exactly actions: read and contents: read"
 else
