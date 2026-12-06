@@ -2364,6 +2364,7 @@ test('local override: fails closed on malformed JSON, a symlink, an out-of-range
   bad({ profiles: { 'worker-impl': { enable: [] } } }, /key "enable" is not a context-tuning field/, 'enable');
   bad({ profiles: { 'no-such-profile': { autocompact: 200000 } } }, /not in the registry/, 'unknown profile');
   bad({ gateAllow: [] }, /key "gateAllow" is not allowed/, 'top-level key');
+  bad({ profiles: { 'worker-docs': { sonnetAutocompact: 200000 } } }, /does not carry "sonnetAutocompact" in the committed registry/, 'a model field the profile does not carry');
   const { dir, localPath } = localFixture();
   const target = join(dir, 'real.json');
   writeFileSync(target, '{}');

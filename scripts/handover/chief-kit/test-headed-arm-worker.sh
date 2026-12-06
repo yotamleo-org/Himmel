@@ -1684,6 +1684,24 @@ check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
 not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 
+ld_root="$tmp/ld-root"; ld_cfg="$tmp/ld-cfg"
+mkdir -p "$ld_root" "$ld_cfg"
+printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
+ld_run() { HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov some/doc.md "$tmp/ld-sig" 99999999999 "$tmp/ld.log" claude-sonnet-5-5 2>&1; }
+ld_empty="$tmp/ld-empty"; mkdir -p "$ld_empty"
+out_ld="$(ld_run "$ld_empty")"
+contains "local override: no local file, the committed 400000 ceiling" "$out_ld" "autocompact=400000"
+contains "local override: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
+out_ld="$(ld_run "$ld_cfg")"
+contains "local override: a local 200000 is honoured" "$out_ld" "autocompact=200000"
+touch "$ld_root/.context-defaults-off"
+out_ld="$(ld_run "$ld_cfg")"
+contains "local override: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
+contains "local override: the off switch restores share 73" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
+printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
+rc=0; out_ld="$(ld_run "$ld_cfg")" || rc=$?
+check "local override: a malformed local file refuses the launch (exit 2)" "$rc" "2"
+
 compact_root="$tmp/compact-root"
 mkdir -p "$compact_root"
 for compact_case in on off; do

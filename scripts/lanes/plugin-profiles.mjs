@@ -165,6 +165,7 @@ export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverri
       if (!isPlainObject(fields)) fail(`profile "${name}" must be an object`);
       for (const key of Object.keys(fields)) {
         if (!LOCAL_PROFILE_KEYS.has(key)) fail(`profile "${name}" key "${key}" is not a context-tuning field`);
+        if (key !== 'autocompact' && !Object.hasOwn(merged.profiles[name], key)) fail(`profile "${name}" does not carry "${key}" in the committed registry, so a local file cannot add it`);
       }
       Object.assign(merged.profiles[name], fields);
     }
@@ -834,7 +835,7 @@ if (isMain(import.meta.url)) {
       process.exit(0);
     }
     const name = argv[0];
-    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate');
+    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
       process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');
