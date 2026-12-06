@@ -153,7 +153,7 @@ expect_refusal() {
   local name="$1" root="$2" list needle="$4"
   list="$(cuts "$3")"
   tool "$root" "$list" --apply
-  if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF -- "$needle"; then pass "$name"; else fail "$name -> rc=$RC, output lacks '$needle': $OUT"; fi
+  if [ "$RC" -eq 1 ] && grep -qF -- "$needle" <<<"$OUT"; then pass "$name"; else fail "$name -> rc=$RC, output lacks '$needle': $OUT"; fi
   if clean "$root"; then pass "$name: the tree is untouched"; else fail "$name: the tree changed"; fi
 }
 
@@ -161,9 +161,9 @@ echo "== CT1 dry run writes nothing; the plan equals the applied change"
 fx="$(newfx ct1)"
 list="$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\nscripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-rows.sh\tadds two and two\nscripts/foo/test_py.py\tTestMath.test_sub\n')"
 tool "$fx" "$list" --plan-json "$TMP/plan1.json"
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -qF 'DRY RUN' && printf '%s' "$OUT" | grep -qF 'DELETE FILE   scripts/foo/test-lone.sh'; then pass "dry run exits 0 and names the file to delete"; else fail "dry run rc=$RC: $OUT"; fi
-printf '%s' "$OUT" | grep -qF 'REMOVE        scripts/foo/test-rows.sh :: adds one and one' && pass "dry run names the row" || fail "dry run lacks the row line"
-printf '%s' "$OUT" | grep -qF 'TABLE EDIT    scripts/ci/suite-tiers.tsv: remove scripts/foo/test-lone.sh' && pass "dry run names the table entry" || fail "dry run lacks the table entry"
+if [ "$RC" -eq 0 ] && grep -qF 'DRY RUN' <<<"$OUT" && grep -qF 'DELETE FILE   scripts/foo/test-lone.sh' <<<"$OUT"; then pass "dry run exits 0 and names the file to delete"; else fail "dry run rc=$RC: $OUT"; fi
+grep -qF 'REMOVE        scripts/foo/test-rows.sh :: adds one and one' <<<"$OUT" && pass "dry run names the row" || fail "dry run lacks the row line"
+grep -qF 'TABLE EDIT    scripts/ci/suite-tiers.tsv: remove scripts/foo/test-lone.sh' <<<"$OUT" && pass "dry run names the table entry" || fail "dry run lacks the table entry"
 if clean "$fx"; then pass "dry run left the tree untouched"; else fail "dry run changed the tree"; fi
 tool "$fx" "$list" --apply
 [ "$RC" -eq 0 ] && pass "apply exits 0" || fail "apply rc=$RC: $OUT"
@@ -195,8 +195,8 @@ tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')" --apply --count-li
 ! grep -q 'test-lone' "$fx/scripts/ci/suite-tiers.tsv" "$fx/scripts/ci/suite-durations.tsv" "$fx/scripts/lint/shell-lint-baseline.tsv" && pass "its rows are gone from the tier, duration and baseline lists" || fail "a list still names the deleted suite"
 grep -q 'test-rows.sh' "$fx/scripts/ci/suite-tiers.tsv" && grep -q 'test-rows.sh' "$fx/scripts/ci/suite-durations.tsv" && pass "other suites' rows stay" || fail "another suite's row was removed"
 [ -f "$fx/scripts/foo/fixtures/data.txt" ] && pass "the shared test data is not deleted" || fail "shared test data was deleted"
-printf '%s' "$OUT" | grep -qF 'scripts/foo/fixtures/data.txt' && pass "the data file is listed as an unused-helper candidate" || fail "no candidate listed: $OUT"
-printf '%s' "$OUT" | grep -qF 'scripts/foo/helper.sh' && fail "an unrelated file was listed as a candidate" || pass "an unrelated file is not listed"
+grep -qF 'scripts/foo/fixtures/data.txt' <<<"$OUT" && pass "the data file is listed as an unused-helper candidate" || fail "no candidate listed: $OUT"
+grep -qF 'scripts/foo/helper.sh' <<<"$OUT" && fail "an unrelated file was listed as a candidate" || pass "an unrelated file is not listed"
 
 echo "== CT3 whole-file refusals"
 fx="$(newfx ct3)"
@@ -206,7 +206,7 @@ expect_refusal "a suite the tier table marks trust-path is refused" "$fx" 'scrip
 expect_refusal "the pair of a wired hook is refused" "$fx" 'scripts/hooks/test-block-x.sh\tWHOLE-FILE\n' 'paired suite of the wired hook block-x.sh'
 expect_refusal "a file not named like a test is refused" "$fx" 'scripts/foo/helper.sh\tWHOLE-FILE\n' 'not named like a test'
 expect_refusal "a suite still named by a surviving file is refused" "$fx" 'scripts/foo/test-whole.sh\tWHOLE-FILE\n' 'still name the deleted suite'
-printf '%s' "$OUT" | grep -qF 'scripts/foo/README.md:1' && pass "the dangling reference is named by file and line" || fail "dangling reference not located: $OUT"
+grep -qF 'scripts/foo/README.md:1' <<<"$OUT" && pass "the dangling reference is named by file and line" || fail "dangling reference not located: $OUT"
 expect_refusal "a missing suite is refused" "$fx" 'scripts/foo/test-nope.sh\tWHOLE-FILE\n' 'no such file'
 expect_refusal "a line number is never a target" "$fx" 'scripts/foo/test-rows.sh\t12\n' 'a line number is never a target'
 
@@ -229,11 +229,11 @@ bash -n "$fx/scripts/foo/test-rows.sh" && pass "the trimmed suite still parses" 
 echo "== CT5 --verify-suite"
 fx="$(newfx ct5)"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --verify-suite --pass-regex '(\d+) passed'
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -qF 'verified green before and after, pass count'; then pass "a one-row cut verifies green both times with the count down by one"; else fail "verify rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after, pass count' <<<"$OUT"; then pass "a one-row cut verifies green both times with the count down by one"; else fail "verify rc=$RC: $OUT"; fi
 clean "$fx" && pass "verification alone writes nothing" || fail "verification changed the tree"
 list="$(cuts 'scripts/foo/test-rows.sh\tdouble counted row\n')"
 tool "$fx" "$list" --apply --verify-suite --pass-regex '(\d+) passed'
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF 'fell by 2, not by the 1 row(s) cut' && clean "$fx"; then pass "a count mismatch refuses with --apply and leaves the file as it was"; else fail "mismatch rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && grep -qF 'fell by 2, not by the 1 row(s) cut' <<<"$OUT" && clean "$fx"; then pass "a count mismatch refuses with --apply and leaves the file as it was"; else fail "mismatch rc=$RC: $OUT"; fi
 
 echo "== CT6 Python and JS/TS tests by parser"
 fx="$(newfx ct6)"
@@ -258,7 +258,7 @@ else
 fi
 fx="$(newfx ct6x)"
 tool "$fx" "$(cuts 'scripts/foo/js.test.mjs\tgroup > cut me\n')" --apply
-if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF 'no @babel/parser'; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
+if [ "$JS_OK" = 0 ] && [ "$RC" -eq 1 ] && grep -qF 'no @babel/parser' <<<"$OUT"; then pass "with no parser a JS cut is refused, never guessed"; elif [ "$JS_OK" = 1 ]; then pass "parser present: the no-parser refusal is not reachable here"; else fail "no-parser rc=$RC: $OUT"; fi
 
 echo "== CT7 shortcut counts, and a refusal applies nothing"
 fx="$(newfx ct7)"
