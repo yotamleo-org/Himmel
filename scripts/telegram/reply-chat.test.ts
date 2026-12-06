@@ -264,18 +264,18 @@ test("dispatchClip holds a line that is only a code and saves a code inside othe
 const T3_ID = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
 const T3_NAME = "chief-neon";
 
-function t3Stub(r: string, fail = false): string {
+function t3Stub(r: string, fail: boolean | "send" = false): string {
   const dir = join(r, "t3stub");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "list.json"), JSON.stringify([{ threadId: T3_ID, title: "Chief Neon", status: "idle", settled: false, latestRunId: "run-1" }]));
-  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent" ;;\nesac\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
   return dir;
 }
-async function withT3<T>(r: string, fail: boolean, fn: () => Promise<T>): Promise<T> {
+async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {
   const dir = t3Stub(r, fail);
-  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB"] as const;
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
   const saved = keys.map((k) => process.env[k]);
-  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite") });
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
   try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
 }
 const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
@@ -339,4 +339,12 @@ test("an unreachable T3 server gives the operator a clean notice and sends nothi
   expect(t3Sent(r)).toBe("");
   expect(replies.join("\n")).toContain(`T3 chief "${T3_NAME}" did not take the message`);
   expect(replies.join("\n")).not.toContain("→ T3 chief");
+});
+
+test("a T3 send that fails with a long diagnostic still tells the operator the write state is unknown", async () => {
+  const r = bridge();
+  await registerT3Chief(r, T3_NAME, T3_ID);
+  await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
+  const { replies } = await withT3(r, "send", () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
+  expect(replies.join("\n")).toContain("may have arrived");
 });

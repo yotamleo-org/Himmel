@@ -335,13 +335,15 @@ export async function unregisterT3Chief(root: string, name: string): Promise<voi
 export const spawnT3Send: T3Send = async (threadId, text) => {
   if (!T3_THREAD_ID.test(threadId)) return { ok: false, detail: "not a T3 thread id" };
   try {
-    const p = Bun.spawn([BASH_BIN, T3_SEND_SH, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "pipe", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
+    const p = Bun.spawn([BASH_BIN, T3_SEND_SH, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<null>(done => { timer = setTimeout(() => { killTree(p.pid, (s: string) => p.kill(s as any)); done(null); }, T3_SEND_KILL_MS); });
     const out = await Promise.race([Promise.all([new Response(p.stderr).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer));
-    if (!out) return { ok: false, detail: "the T3 send timed out" };
+    if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
     const [err, code] = out;
-    return { ok: code === 0, detail: code === 0 ? "" : err.split("\n").map(l => l.trim()).filter(Boolean).join(" | ").slice(0, 300) || `t3-send exited ${code}` };
+    if (code === 0) return { ok: true, detail: "" };
+    const shown = err.split("\n").map(l => l.trim()).filter(Boolean).join(" | ").slice(0, 300) || `t3-send exited ${code}`;
+    return { ok: false, detail: /WRITE_STATE: unknown/.test(err) && !shown.includes("WRITE_STATE: unknown") ? `${shown} | WRITE_STATE: unknown` : shown };
   } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
 };
 
