@@ -98,12 +98,16 @@ def cmd(l, cont, blank):
     if ind and not item.match(l):
         return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
     t = l.strip()
+    if blank and re.match(r"^https?://\S+$", t):
+        return t
     if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and not re.match(r"^HIMMEL-\d+$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
         return t
     return None
 def wrap(c):
     if not c:
         return ""
+    if re.match(r"^https?://\S+$", c):
+        return c
     f = "`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
     return f + "\n" + c + "\n" + f
 while i < n:
