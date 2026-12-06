@@ -61,6 +61,7 @@ check_file() {
     grep -qE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' <<< "$step" || echo "checkout-persists-credentials"
     # shellcheck disable=SC2016
     grep -qF 'ref: ${{ github.ref }}' <<< "$step" || echo "checkout-not-branch-tip"
+    grep -qF '.workflow_run.head_repository_id == .workflow_run.repository_id' <<< "$s" || echo "fork-artifact-plant"
     grep -qE 'GITHUB_SHA' <<< "$s" && echo "sha-from-trigger"
     grep -qF 'git rev-parse HEAD' <<< "$s" || echo "sha-from-trigger"
     grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' <<< "$s" | grep -vE 'uses:[[:space:]]*\./' | grep -qvE 'uses:[[:space:]]*[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|$)' && echo "unpinned-action" # pipefail-ok: small input
@@ -106,6 +107,7 @@ mutate checkout-not-branch-tip '/ref: ${{ github.ref }}/d'
 mutate sha-from-trigger 's#git rev-parse HEAD#printf %s "$GITHUB_SHA"#'
 # shellcheck disable=SC2016
 mutate sha-from-trigger 's#git rev-parse HEAD#printf %s ${{ github.sha }}#'
+mutate fork-artifact-plant 's# and .workflow_run.head_repository_id == .workflow_run.repository_id##'
 mkdir "$tmp/dir-as-list"
 out=$(check_file "$WF" "$tmp/dir-as-list" "$RED_WF" "$CI_WF")
 if grep -qx input-missing <<< "$out"; then ok "control: input-missing detected (directory)"; else bad "control: input-missing NOT detected (directory)"; fi
