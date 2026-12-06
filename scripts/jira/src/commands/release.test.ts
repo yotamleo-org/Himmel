@@ -2011,6 +2011,8 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       vi.stubEnv('CHIEF_NAME', 'no/such chief');
       vi.stubEnv('BRIDGE_ROOT', join(root, 'bridge'));
       await expect(chiefSign('K-1', p)).rejects.toThrow(/read-back/);
+      vi.stubEnv('CHIEF_NAME', '');
+      expect(() => runReadbackGate()).not.toThrow();
       expect(() => runReadbackGate(join(root, 'absent-gate.sh'))).toThrow(/read-back/);
       expect(rowsOf('spec')).toEqual([]);
     });
