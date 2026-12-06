@@ -36,9 +36,9 @@ PENDING='
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
-docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-11-11, n = 113 ruled findings over 23 PRs |
-docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-11-11, n = 1,231 ruled findings over 285 PRs |
-docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-11-11, n = 627 ruled findings over 149 PRs |
+docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-12-06, n = 113 ruled findings over 23 PRs |
+docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-12-06, n = 1,231 ruled findings over 285 PRs |
+docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-12-06, n = 627 ruled findings over 149 PRs |
 docs/evals/review-panel.md	model re-pin of the same slug show up as a new critic (`codex:gpt-6-sol`,
 docs/evals/review-panel.md	| `codex:gpt-5.6-sol` | 231 | 27 | 95 | 18 | 35 | 83 | 84.1% | 74.2–91.7 |
 docs/evals/review-panel.md	| `codex:gpt-6-astra` | 2,435 | 362 | 1,099 | 132 | 697 | 507 | 89.3% | 86.1–92.0 |
@@ -354,11 +354,10 @@ docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM re
 docs/internals/lane-parity.md	- **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
 docs/internals/lane-parity.md	engines (gpt-6.1-sol + GLM, removed as a lane but still fenced) the `himmel_agent` profile is pointed
 docs/configuration.md	dormant lane's opt-in). The GLM lane was removed, registry row included
-docs/evals/README.md	| `codex:gpt-6.1-sol` | required: must pass before every merge | **80.1%** | 79.2 to 81.1 | 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
+docs/evals/README.md	| `codex:gpt-6.1-sol` | 2026-09-29 to 2026-11-26 | **80.3%** | 79.5 to 81.2 | 79.0 to 81.6 | as of 2026-12-06, n = 7,972 ruled findings over 2,465 PRs |
 docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `gpt-6.1-sol`) | **kappa 0.00**: graders agreed on 5 of 7 runs, model-graded (no human label) by Anthropic and Google, tie-breaker DeepSeek sided with grader 1 in 0 and grader 2 in 2 of 2 disagreements; the stored judge flipped its verdict on 3 of 7 runs judged twice | no interval | as of 2026-10-27, n = 7 runs |
-docs/evals/README.md	| When the required reviewer flags something, is it right? | **80.1%** of `codex:gpt-6.1-sol` findings ruled right (recorded dispositions) | Wilson 79.2 to 81.1; by PR 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
 docs/evals/review-panel.md	## Before and after: the gpt-6.1-sol re-pin
-docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 9,717 | 2,297 | 5,584 | 1,384 | 2,700 | 49 | 80.1% | 78.7–81.5 |
+docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,567 | 2,940 | 51 | 80.3% | 79.0–81.6 |
 docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
 docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
 docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
@@ -407,7 +406,6 @@ docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the
 docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
-README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
 docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |

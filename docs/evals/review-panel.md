@@ -56,52 +56,52 @@ branch: almost every branch is one PR, but a few are not.
 <!-- review-page.py --panel: start -->
 ## Headline numbers
 
-As of 11 Nov 2026 (CR ledger cut `2026-11-11T04:56:48Z`): 19,982 distinct findings across 3,332 PRs, 2026-09-04 to 2026-11-11.
+As of 6 Dec 2026 (CR ledger cut `2026-12-06T05:00:00Z`): 34,641 distinct findings across 4,620 PRs, 2026-09-04 to 2026-12-06.
 
-The ledger holds 20,401 finding rows. 419 of them repeat a finding already counted here: the same claim on the same file and line of the same PR, raised again in a later round or by another critic. A merged finding takes the verdict of its earliest raise that has one. A finding with no recorded text is never merged.
+The ledger holds 35,084 finding rows. 443 of them repeat a finding already counted here: the same claim on the same file and line of the same PR, raised again in a later round or by another critic. A merged finding takes the verdict of its earliest raise that has one. A finding with no recorded text is never merged.
 
-Per PR: 4,630 PRs reviewed, 3,332 with at least one finding; median 4 and mean 6 distinct findings per PR with findings, at most 95 on one PR.
+Per PR: 6,260 PRs reviewed, 4,620 with at least one finding; median 4 and mean 7.5 distinct findings per PR with findings, at most 222 on one PR.
 
 | Critic | Findings | PRs | Agreed | Disproved | Deferred | Unadjudicated | Precision | 95% CI |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | `codex:gpt-5.6-sol` | 231 | 27 | 95 | 18 | 35 | 83 | 84.1% | 74.2–91.7 |
-| `citation-guard` | 15 | 15 | 7 | 6 | 1 | 1 | 53.8% | 30.8–76.9 |
+| `citation-guard` | 16 | 16 | 8 | 6 | 1 | 1 | 57.1% | 28.6–78.6 |
 | `codex:gpt-6-astra` | 2,435 | 362 | 1,099 | 132 | 697 | 507 | 89.3% | 86.1–92.0 |
-| `codex` | 483 | 36 | 394 | 64 | 18 | 7 | 86.0% | 79.2–90.6 |
-| `coderabbit` | 4,086 | 1,417 | 3,433 | 529 | 115 | 9 | 86.7% | 85.0–88.2 |
+| `codex` | 3,466 | 106 | 2,666 | 605 | 18 | 177 | 81.5% | 77.9–84.9 |
+| `coderabbit` | 4,979 | 1,654 | 4,223 | 628 | 119 | 9 | 87.1% | 85.4–88.7 |
 | `sonnet` | 24 | 1 | 22 | 1 | 1 | 0 | 95.7% | — |
-| `coderabbit-outside` | 567 | 300 | 162 | 93 | 230 | 82 | 63.5% | 57.1–69.9 |
-| `unlabelled` | 86 | 27 | 3 | 2 | 80 | 1 | 60.0% | 0.0–100.0 |
-| `claude` | 462 | 141 | 106 | 48 | 306 | 2 | 68.8% | 40.6–96.2 |
+| `coderabbit-outside` | 655 | 329 | 213 | 103 | 256 | 83 | 67.4% | 61.2–72.8 |
+| `unlabelled` | 96 | 33 | 3 | 2 | 90 | 1 | 60.0% | 0.0–100.0 |
+| `claude` | 624 | 185 | 199 | 67 | 354 | 4 | 74.8% | 61.5–97.2 |
 | `codex:gpt-6-sol` | 872 | 169 | 443 | 184 | 234 | 11 | 70.7% | 64.8–76.2 |
-| `codex:gpt-6.1-sol` | 9,717 | 2,297 | 5,584 | 1,384 | 2,700 | 49 | 80.1% | 78.7–81.5 |
-| `claude:claude-opus-5-5` | 469 | 72 | 157 | 105 | 197 | 10 | 59.9% | 47.5–70.2 |
-| `coverage-deferral` | 223 | 88 | 0 | 0 | 223 | 0 | — | — |
+| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,567 | 2,940 | 51 | 80.3% | 79.0–81.6 |
+| `claude:claude-opus-5-5` | 779 | 95 | 217 | 159 | 390 | 13 | 57.7% | 47.1–67.8 |
+| `coverage-deferral` | 236 | 95 | 0 | 0 | 236 | 0 | — | — |
 | `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0% | 100.0–100.0 |
 | `disposition-carry-forward` | 13 | 2 | 0 | 0 | 13 | 0 | — | — |
-| `judge` | 44 | 27 | 13 | 0 | 31 | 0 | 100.0% | 100.0–100.0 |
-| `leg-n3645` | 11 | 1 | 0 | 0 | 11 | 0 | — | — |
+| `judge` | 47 | 29 | 13 | 0 | 34 | 0 | 100.0% | 100.0–100.0 |
 | `worker` | 36 | 17 | 13 | 0 | 23 | 0 | 100.0% | 100.0–100.0 |
 | `claude-sonnet-5-5` | 12 | 5 | 3 | 0 | 9 | 0 | 100.0% | — |
-| `worker-scope` | 23 | 9 | 0 | 0 | 23 | 0 | — | — |
+| `worker-scope` | 24 | 10 | 0 | 0 | 24 | 0 | — | — |
 | `worker-verification` | 13 | 2 | 11 | 0 | 2 | 0 | 100.0% | 100.0–100.0 |
-| `spec-critic-a` | 11 | 1 | 9 | 1 | 0 | 1 | 90.0% | — |
-| `spec-critic-b` | 10 | 1 | 10 | 0 | 0 | 0 | 100.0% | — |
+| `comment-sicko` | 19 | 8 | 13 | 0 | 6 | 0 | 100.0% | 100.0–100.0 |
 | `codex-r1` | 12 | 1 | 5 | 7 | 0 | 0 | 41.7% | — |
 | `codex-r2` | 15 | 1 | 1 | 14 | 0 | 0 | 6.7% | — |
-| other (45 slugs under 10 findings each) | 107 | 62 | 20 | 11 | 76 | 0 | 64.5% | 34.0–100.0 |
-| **All** | **19,982** | **3,332** | **11,590** | **2,596** | **5,033** | **763** | **81.7%** | 80.6–82.9 |
+| `codex:gpt-6.2-sol` | 8,788 | 711 | 4,116 | 1,361 | 3,124 | 187 | 75.1% | 73.0–77.3 |
+| `claude-floor` | 135 | 5 | 8 | 16 | 111 | 0 | 33.3% | 0.0–53.8 |
+| other (51 slugs under 12 findings each) | 146 | 67 | 39 | 12 | 94 | 1 | 76.5% | 41.1–100.0 |
+| **All** | **34,641** | **4,620** | **19,815** | **4,879** | **8,819** | **1,128** | **80.2%** | 79.3–81.2 |
 
 A finding raised by two critics counts once in each critic's row and once in **All**. Precision is agreed / (agreed + disproved); the interval resamples whole PRs.
 
-- Of the 19,982 distinct findings, 58.0% were agreed, 13.0% disproved, 25.2% deferred and 3.8% never ruled on.
-- Precision by severity: Critical 77.7% (290 findings, CI 70.6–84.3); Important 83.8% (7,476 findings, CI 82.4–85.1); Suggestion 80.8% (11,621 findings, CI 79.5–82.1).
-- 3,865 of the 5,033 deferred findings carry a follow-up class: 2,591 `polish`, 1,098 `hardening`, 176 `escape`.
+- Of the 34,641 distinct findings, 57.2% were agreed, 14.1% disproved, 25.5% deferred and 3.3% never ruled on.
+- Precision by severity: Critical 83.1% (597 findings, CI 79.3–86.8); Important 81.3% (10,727 findings, CI 80.2–82.5); Suggestion 79.4% (19,639 findings, CI 78.3–80.6).
+- 7,651 of the 8,819 deferred findings carry a follow-up class: 6,087 `polish`, 1,357 `hardening`, 207 `escape`.
 
 Regenerate this section from a himmel checkout (the cut makes it re-run exactly):
 
 ```bash
-python3 scripts/eval/review-page.py --panel --until 2026-11-11T04:56:48Z --out docs/evals/review-panel.md
+python3 scripts/eval/review-page.py --panel --until 2026-12-06T05:00:00Z --min-findings 12 --out docs/evals/review-panel.md
 ```
 <!-- review-page.py --panel: end -->
 
