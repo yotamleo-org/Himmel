@@ -24,40 +24,7 @@ script.
 
 ## What it does, in order
 
-1. `git fetch origin` — safe: fetch only updates remote-tracking refs, never
-   the checked-out branch or working tree, so it never disturbs a live
-   session working in the primary checkout.
-2. Reads `built_at_commit` out of the **shipped** `graphify-out/graph.json`
-   (`origin/main`'s committed blob via `git show`, not whatever happens to be
-   on disk).
-3. Measures staleness as `git rev-list --count <built_at_commit>..origin/
-   main` — **not** `--merges`. himmel squash-merges every PR, so
-   `--count --merges` always returns 0 while the true distance is the real
-   number.
-4. Below `--threshold`: `action=skipped`, one ledger row, exit 0.
-   **No tracked graph (the steady state):** `origin/main` no longer carries
-   `graphify-out/graph.json`, so there is nothing to measure or publish. Without
-   `--semantic` the run then exits right here — `action=skipped`, no pipeline lock,
-   no worktree sync, **no `ast-update.sh` rebuild**. The only
-   rebuild of the himmel AST graph per cycle is the hourly
-   `HIMMEL-GraphMapAst-Himmel` run into the primary checkout's `graphify-out/`,
-   which is what the graph workers and the session-start advisory read; a rebuild
-   in this step's worktree would feed nothing. `--semantic` keeps the rebuild (the
-   semantic step builds on it and promotes it into the primary), and an
-   unreadable `graph.json` object (corrupt clone) still falls through and fails
-   closed (rc 3) rather than hiding behind the skip. **Before** that skip, a live
-   graph in the primary's `graphify-out/` that is newer than the `graph-data`
-   branch and carries a semantic layer is published to `graph-data` with no
-   model call (`action=published-channel`; see
-   [Sharing the graph](#sharing-the-graph--the-graph-data-branch)), so a paused
-   semantic step never leaves the branch behind a graph that is already built.
-5. At/above threshold (a tracked graph only): `ast-update.sh` (the free, AST-only structural
-   refresh), `graph-publish.sh` (open/refresh the publish PR), then
-   `merge-on-green.sh` (`ARMAUTOMERGE=1`, the sanctioned auto-merge
-   script) — all three against a **dedicated worktree**, never the
-   primary checkout (see below). A failing refresh short-circuits the
-   remaining steps (see `graph-cadence.sh`'s own header for why this diverges
-   from `ggs-cadence.sh`'s convention of running every step regardless).
+The numbered sequence (fetch, `built_at_commit` from the shipped blob, `rev-list --count` staleness, the no-tracked-graph skip and its `published-channel` exception, AST refresh, publish PR, auto-merge, ledger rows) and why a failing refresh short-circuits the rest are in the header of `scripts/graphify/graph-cadence.sh`. `--semantic` keeps the AST rebuild the semantic step builds on; an unreadable `graph.json` object (corrupt clone) is not the retired-path skip.
 
 ## Where it runs — the dedicated worktree
 

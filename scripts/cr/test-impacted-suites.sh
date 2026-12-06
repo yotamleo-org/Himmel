@@ -1348,6 +1348,46 @@ for chg in scripts/lib/pymod.py:test-pyuser scripts/lib/jsmod.mjs:test-jsuser; d
     if grepq "$out" "^scripts/${chg##*:}\\.sh\$"; then pass "${chg%%:*}: still listed with grep.lineNumber and grep.column set"; else fail "import closure of ${chg%%:*} under grep.* settings: $out"; fi
 done
 
+mkf scripts/pa/cost.js 'export const c = 1;'
+mkf scripts/pb/cost.js 'export const c = 2;'
+mkf scripts/pb/uses-cost.test.js "import { c } from './cost';"
+mkf scripts/pa/same-cost.test.js "import { c } from './cost';"
+mkf scripts/pa/shared/cost.ts 'export const c = 3;'
+mkf scripts/pa/up-cost.test.ts "import { c } from './shared/cost.js';"
+mkf scripts/pa/deep/up-cost.test.ts "import { c } from '../shared/cost';"
+mkf scripts/pa/shared/idx/index.ts 'export const i = 1;'
+mkf scripts/pa/dir-idx.test.ts "import { i } from './shared/idx';"
+mkf scripts/pa/deep/dir-idx.test.ts "import { i } from '../shared/idx/index.js';"
+mkf scripts/pa/dyn-cost.test.js "const m = await import('./cost.js');"
+mkf scripts/pa/req-cost.test.js "const m = require('./cost');"
+mkf scripts/pa/pkg-cost.test.js "import { c } from '@scope/pkg/cost';"
+mkf scripts/pa/join-cost.test.js "const m = require(path.join(root, '../x/cost'));"
+mkf scripts/pk/src/zed.ts 'export const z = 1;'
+mkf scripts/pk/tests/uses-zed.test.js "import { z } from '../dist/zed.js';"
+mkf scripts/pk/tests/other.test.js "import { z } from '../dist/other.js';"
+mkf scripts/pk/src/dirmod/index.ts 'export const d = 1;'
+mkf scripts/pk/tests/uses-dirmod.test.js "const d = require('../dist/dirmod');"
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: same-stem js modules in two directories"
+change scripts/pk/src/zed.ts
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/pk/tests/uses-zed\.test\.js$' && ! grepq "$out" 'pk/tests/other\.test\.js'; then pass "js import by full path: a src module reaches the suite importing its built dist twin, and only that one"; else fail "js built-output import mis-listed: $out"; fi
+change scripts/pk/src/dirmod/index.ts
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/pk/tests/uses-dirmod\.test\.js$'; then pass "js import by full path: a src directory index reaches the suite importing its built dist directory"; else fail "js built-output directory import under-listed: $out"; fi
+change scripts/pa/cost.js
+out="$(run_is "$range")"
+if ! grepq "$out" '^scripts/pb/uses-cost\.test\.js$'; then pass "js import by full path: a same-stem module in another directory is not listed"; else fail "js stem collision over-listed: $out"; fi
+if grepq "$out" '^scripts/pa/same-cost\.test\.js$' && grepq "$out" '^scripts/pa/dyn-cost\.test\.js$' && grepq "$out" '^scripts/pa/req-cost\.test\.js$'; then pass "js import by full path: a same-directory import (static, dynamic, require) stays listed"; else fail "js same-directory import under-listed: $out"; fi
+if grepq "$out" '^scripts/pa/pkg-cost\.test\.js$' && grepq "$out" '^scripts/pa/join-cost\.test\.js$'; then pass "js import by full path: a package specifier and a computed path keep the stem match"; else fail "js non-relative import under-listed: $out"; fi
+change scripts/pa/shared/cost.ts
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/pa/up-cost\.test\.ts$' && grepq "$out" '^scripts/pa/deep/up-cost\.test\.ts$'; then pass "js import by full path: a nested and a parent-relative import stay listed"; else fail "js relative import under-listed: $out"; fi
+if ! grepq "$out" '^scripts/pa/same-cost\.test\.js$'; then pass "js import by full path: ./cost in another directory does not reach shared/cost.ts"; else fail "js nested stem collision over-listed: $out"; fi
+change scripts/pa/shared/idx/index.ts
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/pa/dir-idx\.test\.ts$' && grepq "$out" '^scripts/pa/deep/dir-idx\.test\.ts$'; then pass "js import by full path: a directory import and an index.js import reach index.ts"; else fail "js directory index import under-listed: $out"; fi
+
 mkf -dash-lib.sh 'source "$d/lib/clo-lib.sh"'
 mkf scripts/test-names-dash.sh 'bash "$d/../-dash-lib.sh"'
 git -C "$FX" add -A
