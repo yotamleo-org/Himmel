@@ -2870,6 +2870,7 @@ test("approve: a gh call that outlives its bound is killed, replies cannot-read 
   try {
     e.set("STUB_MODE", "sleep");
     const { routeApprove } = await import("./chief-route");
+    const t0 = Date.now();
     await routeApprove(approveMsg(`approve 7 ${H1.slice(0, 7)}`) as never, { kind: "approve", pr: 7, prefix: H1.slice(0, 7) }, gate(replies), { ghTimeoutMs: 300 });
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(replies.join("\n")).toContain("cannot read PR 7; nothing stored");
