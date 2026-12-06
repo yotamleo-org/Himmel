@@ -43,6 +43,9 @@ trap cleanup EXIT
 . "$live_repo_root/scripts/lib/git-clean.sh"
 repo_root="$work/repo"; mkdir -p "$repo_root"
 ( cd "$live_repo_root" && git_clean ls-files -z --cached --others --exclude-standard \
+    | while IFS= read -r -d '' _f; do
+        if [ -e "$_f" ] || [ -L "$_f" ]; then printf '%s\0' "$_f"; fi
+      done \
     | xargs -0 cp -P --parents -t "$repo_root" ) \
   || fail "fixture: copying the repo into the private repo copy failed"
 git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
