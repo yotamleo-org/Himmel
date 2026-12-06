@@ -326,10 +326,12 @@ judge_family() {
 }
 
 refuse_same_judge() {
-  local j="$1" m; shift
+  local j="$1" m jf mf; shift
+  jf="$(judge_family "$j")" || die "cannot map judge '$j' to a model family"
   for m in "$@"; do
     [ -n "$m" ] || continue
-    [ "$(judge_family "$j")" != "$(judge_family "$m")" ] \
+    mf="$(judge_family "$m")" || die "cannot map model '$m' to a model family"
+    [ "$jf" != "$mf" ] \
       || die "judge '$j' is in the same model family as the model under test '$m'; pick a judge from another family"
   done
 }

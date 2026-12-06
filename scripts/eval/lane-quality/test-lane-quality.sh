@@ -960,6 +960,12 @@ check "Q1 run refuses an opus judge for an opus model (exit 64) before any sweep
 bash "$RUN" run --lane native --model gpt-6.1-sol --judge-model openai/o3-mini --tasks shell-red-green --out "$TMP/out-fam2" >"$TMP/fam2.log" 2>&1
 fam_rc=$?
 check "Q1 run refuses a routed openai judge for a gpt model (exit 64): the maker prefix is mapped" '[ "$fam_rc" -eq 64 ] && grep -q "same model family" "$TMP/fam2.log"'
+mkdir -p "$TMP/badnode"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/badnode/node"
+chmod +x "$TMP/badnode/node"
+PATH="$TMP/badnode:$PATH" bash "$RUN" run --lane native --model claude-haiku-5-5 --judge-model gpt-6.1-sol --tasks shell-red-green --out "$TMP/out-fam3" >"$TMP/fam3.log" 2>&1
+fam_rc=$?
+check "Q1 control: a mapper that fails aborts the run (exit 64) instead of clearing the judge" '[ "$fam_rc" -eq 64 ] && grep -q "cannot map" "$TMP/fam3.log" && [ ! -e "$TMP/out-fam3/runs.jsonl" ]'
 
 echo "test-lane-quality: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
