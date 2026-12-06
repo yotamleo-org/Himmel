@@ -686,8 +686,17 @@ WINDOW_WORD = re.compile(r'(?i)\b(?:next|nightly|weekly|consecutive|first dispat
                          r'|\b(?:\d+|%s)[\s-]+(?:\w+[\s-]+){0,2}(?:h|hours?|days?|weeks?|merges?|runs?)\b' % SPELLED)
 EVENT_WORD = re.compile(r'(?i)\bnext\b')
 BY_DAY = re.compile(r'\b(?:by|after|not before|once)\s+(\d{4}-\d{2}-\d{2})\b', re.I)
+ANY_DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
 SWEEP_ID = re.compile(r'^o[1-9][0-9]*$')
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
+
+
+def real_day(text):
+    try:
+        parse_day(text)
+    except ValueError:
+        return False
+    return True
 
 
 def one_line(text):
@@ -695,7 +704,8 @@ def one_line(text):
 
 
 def window_end(row):
-    named = set(BY_DAY.findall(row.get('text', '')))
+    text = row.get('text', '')
+    named = set(BY_DAY.findall(text)) if len(set(ANY_DAY.findall(text))) <= 1 else set()
     for day in (named if len(named) == 1 else [row.get('due', '')]):
         try:
             return parse_day(str(day))
@@ -722,7 +732,7 @@ def sweep_disposition(row, today):
         if end - today <= datetime.timedelta(days=WINDOW_DAYS):
             return 'wake', 'date:%s' % end, 'its window runs to %s' % end
         return 'unparsed', '', 'its window ends %s, more than %d days out' % (end, WINDOW_DAYS)
-    if len(set(BY_DAY.findall(text))) > 1:
+    if len(set(ANY_DAY.findall(text))) > 1:
         return 'unparsed', '', 'it names several dates and no due'
     if EVENT_WORD.search(text):
         return 'now', '', 'it names an event that may already have happened'
@@ -767,6 +777,8 @@ def read_sweep_tsv(path):
             bad = 'the text-sha is not 64 hex'
         elif row['disposition'] == 'wake' and not (row['arg'].startswith('date:') and arg_ok('date', row['arg'][5:])):
             bad = 'a wake row carries date:YYYY-MM-DD, not %r' % row['arg']
+        elif row['disposition'] == 'wake' and not real_day(row['arg'][5:]):
+            bad = 'the wake date %r is not a calendar day' % row['arg'][5:]
         elif row['disposition'] == 'now' and row['arg']:
             bad = 'a now row carries no arg'
         elif row['disposition'] in ('now', 'wake') and not row['reason'].strip():

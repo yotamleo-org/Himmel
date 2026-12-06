@@ -879,6 +879,44 @@ class Sweep(Fixture):
             self.assertEqual(r.returncode, 13, r.stderr)
             self.assertEqual(self.raw_ledger(), before)
 
+    def test_sweep_several_dates_without_due_are_unparsed(self):
+        self.add('the next nightly run after 2026-12-10 or 2026-12-12')
+        self.add('verify the next nightly run between 2026-12-08 and 2026-12-10')
+        self.add('verify the next nightly run between 2026-12-08 and 2026-12-10', due='2026-12-09')
+        got = [(r['disposition'], r['arg']) for r in self.rows()]
+        self.assertEqual(got, [('unparsed', ''), ('unparsed', ''), ('wake', 'date:2026-12-09')])
+
+    def test_sweep_row_holding_a_wake_is_unparsed(self):
+        self.add('the live proof')
+        self.owe('rewake', '--id', 'o1', '--wake', 'now', '--reason', 'swept earlier')
+        rows = self.rows()
+        self.assertEqual([(r['id'], r['disposition']) for r in rows], [('o2', 'unparsed')])
+        self.assertIn('already holds a wake', rows[0]['reason'])
+
+    def test_sweep_apply_rejects_an_impossible_calendar_date(self):
+        self.eight()
+        rows = self.rows()
+        before = self.raw_ledger()
+        rows[2]['arg'] = 'date:2026-02-30'
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('calendar day', r.stderr)
+        self.assertEqual(self.raw_ledger(), before)
+        rows[2]['arg'] = 'date:2026-11-30'
+        r = self.sweep('--apply', self.tsv(rows))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('skipped o3', r.stdout)
+
+    def test_sweep_apply_exits_13_when_a_rewake_fails(self):
+        self.eight()
+        tsv = self.tsv(self.rows())
+        with open(self.bucket / 'owed.jsonl', 'a') as f:
+            f.write('{not json\n')
+        r = self.sweep('--apply', tsv)
+        self.assertEqual(r.returncode, 13, r.stderr)
+        self.assertIn('failed o1 rc=4', r.stdout)
+        self.assertIn('failed=4', r.stdout)
+
     def test_sweep_needs_exactly_one_mode(self):
         self.assertEqual(self.sweep().returncode, 2)
         self.assertEqual(self.sweep('--dry-run', '--apply', str(self.t / 'x.tsv')).returncode, 2)
