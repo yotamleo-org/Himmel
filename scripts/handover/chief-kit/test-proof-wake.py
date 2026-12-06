@@ -182,6 +182,13 @@ class Predicate(unittest.TestCase):
                 {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'rewake_of': 'o1', 'proof_wake': {'kind': 'now'}, 'closed': False}]
         self.assertEqual([r['id'] for r in pw.owned(rows, 9001)], ['o2'])
 
+    def test_a_rewoken_successor_of_a_superseding_row_stays_owned(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': True, 'superseded_by': 'o2'},
+                {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'closed': True},
+                {'id': 'o3', 'kind': 'step', 'actor': 'proof', 'rewake_of': 'o2', 'proof_wake': {'kind': 'now'}, 'closed': False}]
+        self.assertIn('o3', [r['id'] for r in pw.owned(rows, 9001)])
+
     def test_owned_ignores_a_forged_rewake_of(self):
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': False},

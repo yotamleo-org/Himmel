@@ -121,13 +121,18 @@ def owned(rows, pr, label=None):
         owner = _owner(row, label)
         if owner and (owner == ('pr', pr) or owner[0] == 'label') and row['id'] not in replaced:
             mine.append(row)
-    by_id = {r['id']: r for r in proof}
-    have = {r['id'] for r in mine}
-    for row in list(mine):
-        while row.get('superseded_by') in by_id and row['superseded_by'] not in have:
-            row = by_id[row['superseded_by']]
-            have.add(row['id'])
-            mine.append(row)
+    have ={r['id'] for r in mine}
+    grew = True
+    while grew:
+        grew = False
+        for row in proof:
+            if row['id'] in have:
+                continue
+            prior = [r for r in mine if r.get('superseded_by') == row['id'] or row.get('rewake_of') == r['id']]
+            if prior:
+                have.add(row['id'])
+                mine.append(row)
+                grew = True
     return mine
 
 
