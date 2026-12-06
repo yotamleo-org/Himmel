@@ -2613,6 +2613,7 @@ assert_merge_has "2919-b: merge pins the certified head" "--match-head-commit $G
 assert_audit_lacks "8918-a4: a bare --go on the PR's own branch still merges, never exit 27" "go-no-open-pr"
 assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
+GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" MOG_WRAP=_as_agy \
@@ -2630,7 +2631,6 @@ MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup STUB_SHA="$GO_SHA" \
     run_mog 17 "agy-d: a stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
 no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
-GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
 
 go_write_ct() {
     local ct="$1" root="$2" head

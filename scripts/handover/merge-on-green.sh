@@ -846,9 +846,14 @@ GATE_GREEN_EPOCH=$(date -u +%s)
 unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
-if ! { [ -r "$himmel_repo/scripts/lib/go-gate.sh" ] && . "$himmel_repo/scripts/lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
+if ! { [ -r "$himmel_repo/scripts/lib/go-gate.sh" ] && . "$himmel_repo/scripts/lib/go-gate.sh"; } 2>/dev/null; then
     echo "merge-on-green: cannot load scripts/lib/go-gate.sh — refusing (the Antigravity worker check must fail closed, not silently no-op)" >&2
     audit "REFUSED reason=policy-refused phase=chief-go-lib-missing repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
+fi
+if ! declare -F agy_lane_role >/dev/null 2>&1; then
+    echo "merge-on-green: scripts/lib/go-gate.sh sourced but agy_lane_role is not defined (truncated file?) — refusing (the Antigravity worker check must fail closed, not silently no-op)" >&2
+    audit "REFUSED reason=policy-refused phase=chief-go-symbol-missing repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
 fi
 
