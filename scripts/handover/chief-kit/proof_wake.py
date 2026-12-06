@@ -128,12 +128,12 @@ def owned(rows, pr, label=None):
         for row in proof:
             if row['id'] in have:
                 continue
-            prior = [r for r in mine if r.get('superseded_by') == row['id'] or row.get('rewake_of') == r['id']]
-            if prior:
+            woken = isinstance(row.get('proof_wake'), dict)
+            if any(r.get('superseded_by') == row['id'] or (woken and row.get('rewake_of') == r['id']) for r in mine):
                 have.add(row['id'])
                 mine.append(row)
                 grew = True
-    return mine
+    return [r for r in mine if r['id'] not in replaced]
 
 
 class GhUnreadable(Exception):

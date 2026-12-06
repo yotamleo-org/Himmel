@@ -189,6 +189,13 @@ class Predicate(unittest.TestCase):
                 {'id': 'o3', 'kind': 'step', 'actor': 'proof', 'rewake_of': 'o2', 'proof_wake': {'kind': 'now'}, 'closed': False}]
         self.assertIn('o3', [r['id'] for r in pw.owned(rows, 9001)])
 
+    def test_a_rewake_of_without_a_proof_wake_does_not_pull_in_another_prs_row(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': True, 'superseded_by': 'o2'},
+                {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'closed': True},
+                {'id': 'o3', 'kind': 'step', 'actor': 'proof', 'source_pr': 9002, 'rewake_of': 'o2', 'closed': False}]
+        self.assertNotIn('o3', [r['id'] for r in pw.owned(rows, 9001)])
+
     def test_owned_ignores_a_forged_rewake_of(self):
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': False},
