@@ -5203,19 +5203,6 @@ installed. The local guard advises refreshing the index with
 `scripts/luna/qmd-reindex.sh`. The hook's older receiver advisory is pending
 separate hook-integrity-authorized cleanup.
 
-**rc 2 is the ONLY silent non-verdict — and only while no qmd policy is
-declared.** Everything else that is not a freshness verdict is reported as
-**UNVERIFIED**: `qmd status` failing (rc 7 — a corrupt or locked index, a
-crashed or wedged qmd), the probe timing out (124/137), and any exit code the
-hook does not recognise. Those were all silent once, which recreated the exact
-hole this ticket closes one level up — the check quietly stopped checking. "I
-could not verify" is a *trust* claim, not a staleness claim, and the advisory
-says so explicitly so a reader does not conclude the index is stale when it may
-be fine. Setting `QMD_STALENESS_REQUIRE_COLLECTIONS` revokes the rc 2 exemption
-for that station: it is an explicit declaration that qmd matters here, so a
-vanished qmd is a substrate that disappeared, not an adopter who never
-installed one.
-
 The probe is bounded on **both** paths. Where **GNU coreutils** `timeout`
 exists it bounds the guard; otherwise the hook runs a foreground poll loop
 rather than an unbounded call. The GNU part is load-bearing on Windows:
@@ -5290,11 +5277,7 @@ owned by this user and writable by nobody else — its contents go verbatim into
 the session context, so anything else reads as no cache at all and the hook
 probes inline instead.
 
-Guard exit codes (`scripts/luna/qmd-staleness.sh`): 0 healthy · 1 usage/config
-· 2 qmd not installed · 3 STALE (also a named index, `--index NAME` or salus
-when `salus.yml` exists, with notes newer than its last refresh) · 4 INCOMPLETE · 5 both · 6 unreadable report (or a named index with no readable collection path) ·
-7 `qmd status` failed · 8 required collection absent (outranks 3/4/5 in the
-exit code; the banner still names every condition). A bad
+Guard exit codes are listed in the header of `scripts/luna/qmd-staleness.sh`. A bad
 `QMD_STALENESS_MAX_AGE_HOURS` or `QMD_STALENESS_REQUIRE_COLLECTIONS` surfaces
 as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and
@@ -5316,20 +5299,7 @@ sentence INLINE (a rail is not a lookup). A ≤400 B budget assertion in
 `scripts/hooks/test-inject-initiative.sh` holds the line. Measured deltas:
 [`docs/token-economy.md`](../token-economy.md#measured-preload-deltas).
 
-Master switch: `1`, `true`, `on`, `yes`, `all` (case-insensitive) → all four
-parts. All falsy / unset values (`0`, `false`, `off`, `no`, empty) leave it
-off — a byte-identical no-op, so default behaviour is unchanged.
-
-**Per-part control (mirrors `CRITIC_PANEL_TIERS`):** set `HIMMEL_INITIATIVE`
-to a comma-separated subset of the auto-ship step vocabulary
-`plan,execute,prcheck,pr,ticket,merge,public,handover` (the master switch `all`
-enables `prcheck,pr,ticket,handover`) to inject only those steps (e.g.
-`HIMMEL_INITIATIVE=prcheck,pr` = run automated review + open the PR, but don't auto-transition
-the ticket or write the handover). Parsing is case-insensitive and
-whitespace-tolerant (`PR, ticket` works); unknown tokens are ignored, and a
-value that resolves to no recognized part is treated as off; steps always
-render in canonical chain order regardless of input order. The directive
-echoes the recognized tokens (`Active steps: …`) so a typo is visible
+**Per-part control (mirrors `CRITIC_PANEL_TIERS`):** a comma-separated subset of the step vocabulary injects only those steps (e.g. `HIMMEL_INITIATIVE=prcheck,pr` = run automated review + open the PR, but don't auto-transition the ticket or write the handover); the grammar is in the header of `scripts/hooks/inject-initiative.sh`, and the directive echoes the recognized tokens so a typo is visible
 in-session. No dependency enforcement — a degenerate subset (e.g. `handover`
 alone) just narrows the advice; the structural rails still apply, so it
 degrades gracefully rather than doing anything unsafe.
@@ -5801,15 +5771,7 @@ Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end.sh`.
 
 ## Claude PostToolUse Hooks
 
-The PostToolUse array of `.claude/settings.json` (the inventory) wires the
-hooks that fire AFTER a tool call completes, among them
-`auto-arm-on-subagent-cap.sh` and `session-run-hook.ts` (matcher `Agent`),
-`trigger-cr-on-pr-create.sh`, `trigger-cr-on-push.sh`,
-`detect-dirty-primary.sh` and `memory-bash-line-check.sh` (matcher `Bash`),
-`shadow-ledger.mjs` and `check-hook-file-parse.sh` (matcher
-`Bash|Edit|Write|MultiEdit|NotebookEdit`), `record-read-clamp.sh` (matcher
-`Read`), `detect-token-in-output.sh`, `claudex-inbox-hook.sh` and
-`bus-deliver-hook.sh` (matcher `*`), and `queue-lock.sh self-heartbeat` (no matcher). `session-run-hook.ts` and
+The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher. `session-run-hook.ts` and
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
 
@@ -5959,11 +5921,6 @@ cache (frozen at session start on this setup) also reads low, so both
 existing detection paths miss the cap entirely — the session wakes up with
 no armed resume and no handover.
 
-**Detection sentinels** (case-insensitive substring match on the raw Agent
-tool result text):
-- `"you have hit your session limit"` — primary subagent cap string
-- `"usage limit reached"` — alternate Claude cap phrasing
-
 **On detection:** same arm + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
@@ -6088,13 +6045,7 @@ Not a Claude PreToolUse hook — runs from the pre-commit framework at
 `git commit` time (pre-commit stage) and at `git push` time (pre-push stage
 via `--pre-push`).
 
-**Trigger:** a command or skill file is ADDED (not merely modified) in any of
-the watched source paths:
-- `.claude/commands/**`
-- `marketplace/plugins/*/commands/**`
-- `marketplace/plugins/*/skills/**`
-
-…without also touching `docs/commands-catalog.md` in the same change set.
+**Trigger:** a command or skill file is ADDED (not merely modified) at a path the `block add` rows of `scripts/hooks/doc-guard-map.tsv` list, without also touching the doc that row names in the same change set.
 The path → required-doc mapping lives in `scripts/hooks/doc-guard-map.tsv`
 so the set of guarded paths can be extended without editing the hook.
 
@@ -6270,9 +6221,6 @@ Consumed by `/gh-pr-create` and `/gh-pr-merge`. Verb/state matrix:
 bypass convention above, `GH_ADMIN_MERGE_OK=1` must be set in the shell
 that LAUNCHED Claude — per-call prefix does not work because Claude
 cannot inject env vars into hook processes.
-
-The `--allow-*` flags are CONSUMED by the guard (stripped from argv
-before forwarding to `gh`). `--admin` is INSPECTED but forwarded.
 
 ### Fails-open-on-unknown lint (`lint-fail-open.sh`)
 
@@ -6642,10 +6590,7 @@ measurement found to be 50.06% of a 4.40e9-token 24-hour window
 usage counters, so counting lines instead of requests inflates the total by
 ~83%.
 
-`scripts/lib/usage-preflight.sh`'s fleet-size cap only REFUSES a caller that
-declares `CADENCE_USAGE_LAUNCH=1` (an actual arm/launch); a plain usage budget read
-(a `/pr-check` critic pass, a statusline probe, a hook-smoke test) gets the
-same verdict and FLEET line but is never refused by it — detail:
+`scripts/lib/usage-preflight.sh` states when its fleet-size cap refuses (a caller declaring `CADENCE_USAGE_LAUNCH=1`) and when it only reports — detail:
 [lane-calibration.md § Launch vs. read](lane-calibration.md#fleet-size-cap--a-provisional-4-grounded-in-the-incident).
 
 Refs: `scripts/graphify/refresh-graph-map.sh`;
