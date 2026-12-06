@@ -13,8 +13,8 @@ vocabulary of himmel's own development and release process.
 
 It holds two vocabularies: the fleet lexicon (sessions and their roles, below)
 and the [harness wiring lexicon](#harness-wiring-lexicon) (the hooks, gates and
-scripts that enforce the rules), with an [overlap map](#overlap-map) of which
-layers enforce each invariant. Per-hook behaviour lives in
+scripts that enforce the rules), with an [overlap map](#overlap-map) of where
+one invariant is enforced at more than one layer. Per-hook behaviour lives in
 [`internals/enforcement.md`](internals/enforcement.md), not here.
 
 ## The lexicon
@@ -93,20 +93,17 @@ listed under [Do not rename](#do-not-rename).
 ## Identifier renames
 
 The first names settled were chief, worker, dependency chain and parallel wave; the rest follow the
-rename plan. Slices V3, V1, V2 and V5 merged before the migration became a breaking change, with
-aliases: their old names worked through a forwarder at the old path, a
-command alias or a read-both env name. V4a-1 did the same for the worker env names and hooks.
-Those leftovers have since been removed. A row whose slice has not merged is still a plan; until
-it merges, only the old name exists. **This migration is a known breaking change**: an old
-name stops working when its rename PR merges, so there is no read-both env
-alias, no wrapper at the old path, no redirect stub and no alias-pin test. Every old name, its new name and
-each place the code uses it are listed in [Renamed identifiers](migration/renamed-identifiers.md), with
-the order of the rename PRs and the file names the table below does not name, which are not decided yet. That
-side doc is temporary: it is deleted once `git grep` finds no old name outside it, this glossary
-(whose family map and do-not-rename list keep the old names on purpose), the changelog, the frozen
-fixtures (`*/fixtures/**`) and the handover records (`handovers/`, which keep the spelling they were
-written with). The release
-changelog names the breaking change.
+rename plan. A row whose slice has not merged is still a plan; until it merges, only the old
+name exists. **This migration is a known breaking change**: an old name stops working when its
+rename PR merges, so there is no read-both env alias, no wrapper at the old path, no
+redirect stub and no alias-pin test. Every old name, its new name and each place the code
+uses it are listed in [Renamed identifiers](migration/renamed-identifiers.md), with the order
+of the rename PRs and the file names the table below does not name, which are not decided
+yet. That side doc is temporary: it is deleted once `git grep` finds no old name outside it,
+this glossary (whose family map and do-not-rename list keep the old names on purpose), the
+changelog, the frozen fixtures (`*/fixtures/**`) and the handover records (`handovers/`,
+which keep the spelling they were written with). The release changelog names the breaking
+change.
 
 | Family | Old name | New name | Slice |
 |---|---|---|---|
@@ -140,7 +137,7 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | Name | Why it stays |
 |---|---|
 | The `HIMMEL_CONSOLE_*` prefix (OD-1) | Identity markers set only by launchers and typed by no operator. Renaming them touches the strip, deny and needle sites and the guards that read them, which is one high-risk slice (V5-ID), held unless the operator overrules. |
-| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the GLM write fence, the claudex spawner). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
+| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the worker write fence, the claudex spawner). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
 | The `<git-dir>/cr-pending/` dir (OD-3) | An on-disk name nobody types, with readers in three languages; one missed reader fails open on `gh pr create`. |
 | The `RETASK` block keyword | Code parses it. Prose says "revision". |
 | The `worker-burn:` PR-body line, `SWEEP` ledger rows, tick `tails=` and `parked=` | Data contracts. |
@@ -293,7 +290,7 @@ redefining it.
 | Progressive disclosure | Lean-invoke: a slash command run on demand instead of an always-loaded rule. |
 | Smart zone, attention degradation | Why a worker hands off before its context is full (`internals/worker-context-guard.md`). |
 | Primary source, secondary source | The code and tests are primary. A handover doc or a memory line is secondary. |
-| Software factory | What himmel is: sessions started by triggers, with at least one human approval per PR. It is not a dark factory, which has no human step. |
+| Software factory | What himmel is: sessions started by triggers, with a human in the loop rather than a fully automatic merge path. It is not a dark factory, which has no human step. |
 | AX | `internals/context-architecture.md`: what a session sees, what loads always and what loads on demand. |
 | Memory system | `MEMORY.md` plus its topic files. The index routes; it does not store. |
 | Supervisor (LangGraph) | The chief. LangGraph's `langgraph-supervisor` names the agent that routes work to worker agents; himmel uses `/chief`. |
@@ -383,7 +380,7 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 | **Delta round** | The one delta round allowed after round 3, printed as `pr-check: delta round 4 on <branch>`, only when the last reviewed head raised a finding or the new head only merges the base. It reviews only the diff since the last critic-reviewed head, and only a Critical or escape-class finding blocks. A fourth full round or another delta round exits 8, except the bounded rounds `scripts/cr/review-round.sh` admits: one more per reviewed head after a judge NO-GO on it, one from a delta head whose findings are all recorded fixed, one for a CI-red reviewed head (a delta of at most 40 diff lines, once per PR), a clean merge of the base below the free-round cap, and any other conflict-resolving merge of the base when a judge GO carries `delta-scope: merge-resolution`. A signed judge GO at the exact head clears any later change instead. | 4th round |
 | **Ready-check** | `scripts/handover/chief-kit/ready-check.sh`: the numbered pre-GO checks on one PR head (head and merge state, check rollup, threads, CR ledger, trailers, ticket ids, coverage). `go.sh` runs it before it signs. | — |
 | **GO / GO file** | The chief's merge authorisation for one PR at one head sha, written by `go.sh`. The file *is* the GO: `merge-on-green.sh` refuses (exit 17) a chief-spawned worker without it, whatever any message says. | approval |
-| **Attestation trailer** | `Platforms tested: <os>` or `Security reviewed: <token>` in any non-merge commit of the branch (never a merge commit or the PR body), checked at pre-push, by CI commit-lint and by ready-check item 5 through `scripts/lib/attest-trailers.sh`. | sign-off |
+| **Attestation trailer** | `Platforms tested: <os>` or `Security reviewed: <token>` in any non-merge commit of the branch (never a merge commit or the PR body), checked at pre-push, by CI commit-lint and by ready-check item 5 through `scripts/lib/attest-trailers.sh`. Put them in the branch's first commit; fix a missing one with a follow-up commit, never `--amend`. | sign-off |
 | **Ticket ID** | The `[KEY-n]` every commit subject and PR title carries. | — |
 | **Impacted suites** | The test suites that reference a file a range touches, listed by `scripts/cr/impacted-suites.sh`; PR CI runs only these. | affected tests |
 
@@ -422,80 +419,16 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 
 ## Overlap map
 
-One row per enforced invariant, one column per layer, re-derived from the live
-wiring files on 2026-10-13 at merged head `610e7c01a` (origin/main `1ab4cacd0`).
-A cell names the script; `—` means the layer does not enforce it. Columns:
+Which layer enforces which invariant is stated by the wiring files themselves:
+`.claude/settings.json` (Claude hooks), `marketplace/plugins/himmel-ops/hooks/hooks.json`
+(the himmel-ops plugin), `.codex/hooks.json` (Codex), `.pre-commit-config.yaml` (git
+stages, with the installed reference-transaction and single-writer shims),
+`.github/workflows/` (CI) and the chokepoint and kit scripts. Per-hook behaviour is in
+[enforcement.md](internals/enforcement.md). A hand-kept matrix of invariant by layer drifted
+from those files, so it is not kept here.
 
-- **Claude** — `.claude/settings.json` hooks (Pre = PreToolUse, Post = PostToolUse).
-- **Plugin** — `marketplace/plugins/himmel-ops/hooks/hooks.json` (Claude sessions with the himmel-ops plugin).
-- **Codex** — `.codex/hooks.json`.
-- **Git** — `.pre-commit-config.yaml` stages (pc = pre-commit, cm = commit-msg, pp = pre-push) and the installed shims: reference-transaction (rt) and the single-writer pre-push (sw).
-- **CI** — `.github/workflows/` jobs and the `scripts/ci/` scripts they run.
-- **Kit** — a chokepoint or kit script that refuses on its own.
-
-| Invariant | Claude | Plugin | Codex | Git | CI | Kit |
-|---|---|---|---|---|---|---|
-| No edits in the primary checkout | `block-edit-on-main`, `block-write-into-main-checkout`; Post `detect-dirty-primary` (reports) | `record-primary-baseline` (records) | `block-edit-on-main`, `block-terminal-write-fence`, `record-primary-baseline`, Post `detect-dirty-primary` | pc `check-worktree-isolation`; rt `check-main-ref-transaction` | — | — |
-| No direct push to `main` | none (`permissions.allow` lists bare `git push`) | — | `block-terminal-write-fence` (every push needs `CODEX_EXTERNAL_WRITES_OK=1`) | pp `check-push-target` | — | `merge-on-green.sh` is the merge path |
-| No force push | `block-destructive-commands`; `permissions.deny` (`git push --force`, `-f`, `--mirror`) | — | `block-destructive-commands`, `block-terminal-write-fence` | pp `check-no-force-push`; sw `check-single-writer-push-floor` (`.single-writer` repos) | — | — |
-| Secrets never read | `block-read-secrets` (Bash, PowerShell, Read, Grep) | — | `block-read-secrets` (Bash, Read, Grep) | — | — | — |
-| Secrets never committed | — | — | — | pc `gitleaks`, `leak-classes`, `git-env-scrub` | `secret-scan` (`check-no-secrets.sh`), `security-scan` (gitleaks), `leak-classes`, `git-env-scrub` | — |
-| Ticket ID on every commit and PR | — | — | — | cm `check-commit-msg` | `commit-lint` (`check-commit-range.sh`), `pr-title-lint` (`scripts/lib/check-pr-title.sh`) | ready-check item 6 |
-| CR before the PR opens | Pre `check-cr-marker-on-pr-create` | — | `check-cr-marker-on-pr-create` | pp `check-cr-before-push` (writes the marker) | — | `clear-review-marker.sh`, ready-check item 4 |
-| Review findings resolved before merge | Post `trigger-cr-on-pr-create`, `trigger-cr-on-push` (request CodeRabbit) | `block-unresolved-cr-merge` (gate 1) | — | pc `check-cr-best-effort` (a text lint: no tracked doc waits on CodeRabbit) | `codeowner-review-gate` (outside PRs only) | ready-check item 3, `merge-on-green.sh` (via `check-ci.sh`) |
-| Merge only on green CI and a GO | — | `block-unresolved-cr-merge` (gates 2–3) | `block-terminal-write-fence` (`gh pr merge` needs an opt-in) | pp `check-pr-mergeable` (conflicts only) | — | `go.sh`, `merge-on-green.sh` (exit 17 without the GO file) |
-| Trust-path PRs need a trust-reviewed GO | — | `block-unresolved-cr-merge` (gate 4, every session) | — | — | — | `go.sh --trust-reviewed`, `merge-on-green.sh` (both read `ci-trust-paths.txt`) |
-| Attestation trailers in a non-merge commit | — | — | — | pp `check-platforms-tested`, `check-security-reviewed`; cm `check-commit-msg` (warns only) | `commit-lint` (any non-merge commit, PR events only, through `check-hooks-on-pr-range.sh`) | ready-check item 5 |
-| No rogue scheduler job launches `claude` | `block-rogue-claude-schedule` (Bash, PowerShell) | — | `block-rogue-claude-schedule` (Bash) | — | — | — |
-| Destructive commands denied | `block-destructive-commands` | `block-docker-privesc` | `block-destructive-commands`, `block-docker-privesc` | — | — | — |
-| No `git stash` | `block-git-stash` (Bash, PowerShell) | — | `block-git-stash` (Bash) | — | — | — |
-| Live settings not writable | `block-edit-live-settings` (Bash, PowerShell, Edit) | — | `block-edit-live-settings` (Bash; not `apply_patch` yet) | — | — | — |
-| Bank lift not writable | `block-bank-lift-writes` (Bash, Edit) | — | `block-bank-lift-writes` (Bash, Edit) | — | — | — |
-| `~/.himmel/config.json` opt-ins not writable | `block-himmel-config-writes` | — | `block-himmel-config-writes` | — | — | — |
-| Lesson and enforcement files not agent-written | — | `block-lesson-enforcement-writes` | `block-lesson-enforcement-writes` | — | — | — |
-| No commit onto a merged PR's branch | — | `block-merged-pr-commit` | `block-merged-pr-commit` | pc `check-merged-branch` (warns) | — | — |
-| Chokepoints called bare | `block-chokepoint-env-prefix`, `guard-pr-check-literal` | `block-rogue-codex-exec` | `guard-pr-check-literal` | — | — | — |
-| Agent dispatch names a model and the right lane | `guard-agent-model` (blocks a Fable model, a `judge` tier override, a critic or closure check sent as a judge, and Opus on a general-purpose or untyped dispatch without a `TIER:` or `ESCALATION:` line; allows a missing model, except for a critic or closure check sent as a judge) | `guard-subagent-model` (denies a missing model unless a fork, and a Haiku model on a type that keeps the Agent tool; `SUBAGENT_MODEL_OK=1`), `guard-implementor-dispatch`, `guard-chief-dispatch` | — | — | — | — |
-| Egress stays inside policy | `mcp-policy`, `block-backend-tier` | `block-graphify-egress`, `block-agent-native-egress` | `mcp-policy`, `block-backend-tier`, `block-terminal-write-fence` | — | — | — |
-| Worker discipline | `block-worker-askuserquestion`, `guard-worker-wakeup`, `guard-worker-context-handoff` (+ PreCompact), `block-subagent-park` | — | `guard-worker-context-handoff` | — | — | — |
-| Judge and relay writes confined | `guard-relay-writes` | `guard-judge-writes` | — | — | — | `go.sh` refuses under `HIMMEL_CONSOLE_LEG` / `HIMMEL_CONSOLE_RELAY` |
-| Guard scripts intact | Post `check-hook-file-parse` | `record-hook-integrity` | — | pc `fail-open-lint`, `hook-lib-node-suites`, `guardrail-matrices` | `guardrail-matrices`, `lanes-and-trust-suites` (`check-hook-lib-suites.sh`) | `ci-trust-paths.txt` lists `scripts/hooks/lib/` |
-| Test suites run through `quiet-run` | `require-quiet-run`, `block-tail-pipe-on-gates` | — | `require-quiet-run` | — | — | — |
-| Dependency supply chain | — | — | — | pc `lockfile-integrity`, `uv-lock-integrity`, `pip-hashes`; pp `npm-audit`, `npm-licenses`, `npm-audit-signatures` | `security-scan` (same scripts, `pip-hashes` excepted) | — |
-| Generated docs match their sources | — | — | — | pc `lanes-inventory-guard`, `commands-catalog-drift`, `secrets-doc-drift`, `skill-description-cap`, `doc-guard`; pp `doc-guard-push` | `doc-invariants` (same checks over the staged tree, plus `doc-guard` over the PR range) | — |
-| A plugin change bumps that plugin's version | — | — | — | pc `plugin-version-bump-required` | `plugin-version-bump` | — |
-
-### Overlaps worth a look
-
-Facts only; nothing here is a proposed change.
-
-**Enforced three or more times**
-
-1. **Primary-checkout writes** — seven scripts across four layers:
-   `block-edit-on-main`, `block-write-into-main-checkout`,
-   `detect-dirty-primary`, `record-primary-baseline`,
-   `block-terminal-write-fence`,
-   `check-worktree-isolation` and `check-main-ref-transaction`.
-2. **The CR gate** — the pre-push marker, the PR-create guard (Claude and
-   Codex), `clear-review-marker.sh`, ready-check items 3–4, `block-unresolved-cr-merge`
-   and `merge-on-green.sh` all decide some part of "reviewed before it lands".
-3. **Force push** — `block-destructive-commands` (Claude and Codex), the
-   settings `permissions.deny` rules, `block-terminal-write-fence` (Codex),
-   pre-push `check-no-force-push` and, in `.single-writer` repos, the installed
-   pre-push `check-single-writer-push-floor`.
-4. **Ticket ID** — commit-msg, CI `commit-lint`, CI `pr-title-lint` and
-   ready-check item 6.
-5. **Secrets committed** — `gitleaks` and `leak-classes` at pre-commit, then
-   again in CI (`security-scan`, `leak-classes`), plus `check-no-secrets.sh` on
-   workflow files.
-6. **Agent dispatch** — four `Agent` PreToolUse guards in two files
-   (`guard-agent-model` in settings; `guard-subagent-model`,
-   `guard-implementor-dispatch`, `guard-chief-dispatch` in the plugin).
-7. **Attestation trailers** — pre-push `check-platforms-tested` and
-   `check-security-reviewed`, the same two gates re-run over the PR range in CI
-   `commit-lint`, and ready-check item 5.
-
-**Look redundant on a first read**
+Several invariants are enforced at more than one layer on purpose. The pairs that look
+redundant on a first read:
 
 - `guard-agent-model` (settings) and `guard-subagent-model` (plugin) both read
   an `Agent` call's `model` field, but split the job. `guard-agent-model`
@@ -515,25 +448,3 @@ Facts only; nothing here is a proposed change.
   (PreToolUse, denies) catch the same commit at two moments.
 - Most pre-commit checks re-run in CI. That is by design: a commit made with
   `--no-verify` skips every git hook, and CI is where that is caught.
-
-**One layer only**
-
-- Secrets never *read* — `block-read-secrets` only (Claude and Codex wire the
-  same script).
-- `git stash`, live settings writes, rogue scheduler jobs, `quiet-run` — a
-  PreToolUse hook only (Claude and Codex wire the same scripts); no git or CI
-  layer. Codex does not cover the live-settings write path through
-  `apply_patch` yet.
-- No direct push to `main` from a Claude session — pre-push
-  `check-push-target` only; no Claude hook, and `permissions.allow` lists bare
-  `git push`.
-- Bank lift and `~/.himmel/config.json` — one script per invariant, wired in
-  both Claude and Codex.
-- Attestation trailers in CI — `commit-lint` runs them on `pull_request`
-  events only, so a push with no PR is not re-checked there.
-
-**Codex parity** (guards only: hooks that can deny a tool call; context
-injectors, watchdogs and end-side hooks are not counted): `.codex/hooks.json`
-wires no plugin-only guard except `block-docker-privesc`,
-`block-merged-pr-commit` and `block-lesson-enforcement-writes`; it adds
-`block-terminal-write-fence`, which no Claude file wires.
