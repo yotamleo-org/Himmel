@@ -1714,6 +1714,15 @@ printf '# disposition APP2-11 blocker APP2-10 (To Do)\n' > "$hh/c9.rows"
 hh_tick c9 "$hh/c9.rows" > /dev/null
 out="$(TICK_POOL_MIN_SECS=999999 hh_tick c9 "$hh/c9.rows")"
 contains '(10944 C9) a blocker of a project key holding a digit is listed with its dependant' "$out" '# close-candidate APP2-10 blocks APP2-11 done-in '
+GIT_CONFIG_GLOBAL=/dev/null git -C "$hh/repo" -c user.name=t -c user.email=t@e.x commit -q --allow-empty -m "$(printf 'feat: z\n\n## Ticket coverage\n- MY_APP-102 the thing: done\n- MY_APP-902 the other: done\n- APP2-902 the third: done\n- APP-902 a different project: done\n')"
+git -C "$hh/repo" update-ref refs/remotes/origin/main HEAD
+printf '# disposition MY_APP-104 blocker MY_APP-102 (To Do)\n# disposition %s-110 blocker MY_APP-902 (To Do)\n# disposition APP2-12 blocker APP2-902 (To Do)\n' "$KP" > "$hh/c10.rows"
+hh_tick c10 "$hh/c10.rows" > /dev/null
+out="$(TICK_POOL_MIN_SECS=999999 hh_tick c10 "$hh/c10.rows")"
+contains '(10306) an underscore blocker is listed with its underscore dependant' "$out" '# close-candidate MY_APP-102 blocks MY_APP-104 done-in '
+contains '(10306) an underscore blocker of another project records its whole key' "$out" "# close-candidate MY_APP-902 blocks $KP-110 done-in "
+contains '(10306) a digit blocker is listed beside them' "$out" '# close-candidate APP2-902 blocks APP2-12 done-in '
+not_contains '(10306) an underscore blocker is never cut down to its tail' "$out" '# close-candidate APP-902'
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick.sh'

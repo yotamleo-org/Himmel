@@ -1819,7 +1819,7 @@ pool_probe() {
     pool_sig="$(printf '%s\n' "$pool_out" | awk -v pk="$pool_keys" '
         BEGIN { n = split(pk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") sk[f[1]] = f[3] } }
         NR in sk { m = split(sk[NR], a, ","); for (j = 1; j <= m; j++) print a[j]; next }
-        $1 != "NEXT-TIER" && $1 != "RESUME-HELD" && $2 ~ /^[A-Z]+-[0-9]+$/ { print $2 }' | sort -u | paste -sd, -)"
+        $1 != "NEXT-TIER" && $1 != "RESUME-HELD" && $2 ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/ { print $2 }' | sort -u | paste -sd, -)"
     pool_counts="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-counts //p')"
     pool_unresolved="$(printf '%s\n' "$pool_summary" | sed -n '/^# pool-unresolved /p')"
     pool_dispatch="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-dispatchable //p')"
@@ -1837,12 +1837,12 @@ pool_view() {
             for (i = 1; i <= NR; i++) {
                 n = split(line[i], f, "\t")
                 if (i in sk) kind[i] = "series"
-                else if (f[1] ~ /^(LOCAL\??|CLOUD|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z]+-[0-9]+$/) {
+                else if (f[1] ~ /^(LOCAL\??|CLOUD|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) {
                     is_cur = 0
                     m = split(f[4], v, ",")
                     for (j = 1; j <= m; j++) if (ver != "" && v[j] == ver) is_cur = 1
                     kind[i] = is_cur ? "cur" : "other"
-                } else if (line[i] ~ /^# disposition [A-Z]+-[0-9]+ listed /) kind[i] = "drop"
+                } else if (line[i] ~ /^# disposition [A-Z][A-Z0-9_]*-[0-9]+ listed /) kind[i] = "drop"
                 else kind[i] = "rest"
             }
             for (i = 1; i <= NR && kind[i] != "cur" && kind[i] != "other" && kind[i] != "series"; i++) if (kind[i] == "rest") print line[i]
@@ -1937,7 +1937,7 @@ underfill_block() {
         [ -n "$back_summary" ] || [ -z "$back" ] || back_failed=1
         extra="$(printf '%s\n' "$back" | awk -v pool="$pool_out" -v pk="$pool_keys" -v bk="$back_keys" '
             BEGIN {
-                n = split(pool, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, "\t"); if (f[1] != "NEXT-TIER" && f[2] ~ /^[A-Z]+-[0-9]+$/) seen[f[2]] = 1 }
+                n = split(pool, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, "\t"); if (f[1] != "NEXT-TIER" && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) seen[f[2]] = 1 }
                 n = split(pk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") { m = split(f[3], a, ","); for (j = 1; j <= m; j++) seen[a[j]] = 1 } }
                 n = split(bk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") sk[f[1]] = f[3] }
             }
@@ -2134,7 +2134,7 @@ for r in rows:
         hit = [p for p in prs if pat.search(p.get("headRefName") or "")]
     else:
         continue
-    held_key = next((n for n in names if re.fullmatch(r"[A-Z]+-[0-9]+", n)), "")
+    held_key = next((n for n in names if re.fullmatch(r"[A-Z][A-Z0-9_]*-[0-9]+", n)), "")
     sj = subj if subj.startswith("#") or not subj.isdigit() else "#" + subj
     held = sj if (not held_key or sj == held_key) else sj + "/" + held_key
     for p in hit:
@@ -2468,7 +2468,7 @@ orphan_wake() {
 stale_file="$inbox.wait.stale"
 stale_wake() {
     local keys new
-    keys="$(printf '%s\n' "${1#*:}" | tr ',' '\n' | grep -E '^[A-Z]+-[0-9]+$')"  # swallow-ok: no key is an empty list, grep's no-match rc
+    keys="$(printf '%s\n' "${1#*:}" | tr ',' '\n' | grep -E '^[A-Z][A-Z0-9_]*-[0-9]+$')"  # swallow-ok: no key is an empty list, grep's no-match rc
     [ -n "$keys" ] || return 1
     if [ -e "$stale_file" ]; then
         new="$(printf '%s\n' "$keys" | grep -vxFf "$stale_file" | paste -sd, -)"  # swallow-ok: no new key is an empty list, grep's no-match rc
