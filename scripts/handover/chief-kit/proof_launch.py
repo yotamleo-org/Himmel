@@ -8,7 +8,7 @@ One run, holding <b>/.proof-launch.lock (a second run exits 0):
   2. skip a key a live manifest worker holds; settle each key's earlier claims (a claim of a worker that ended with no
      validate-proof row is refired at attempt + 1, a refused or lost one retried, three attempts end in one
      proof-launch-failed notice);
-  3. claim <state>/proof-launch/<KEY>-<sha12 of the row ids>-<attempt>.json with O_EXCL, allocate a fresh N0dddd label,
+  3. claim <state>/proof-launch/<KEY>-<sha12 of the bucket and the row ids>-<attempt>.json, linked into place whole, allocate a fresh N0dddd label,
      write {label, stem, doc, session} into the claim, build the entry, run gen-briefs.py (kind proof, proof_rows),
      run the launcher it wrote detached, run launch-confirm.sh, record launched | refused | lost.
 Caps: PROOF_LAUNCH_MAX launches a run (2) and PROOF_LAUNCH_PER_HOUR an hour (6), the hourly count taken over every claim file
@@ -73,6 +73,11 @@ def env_int(name, default):
     return int(value) if value.isdigit() and int(value) > 0 else default
 
 
+def write_private(path, text):
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
+        stream.write(text)
+
+
 class Owed:
     def __init__(self, bucket):
         self.bucket = bucket
@@ -121,8 +126,7 @@ class Claims:
     def create(self, key, digest, attempt, data):
         path = self.dir / ('%s-%s-%d.json' % (key, digest, attempt))
         tmp = path.with_name(path.name + '.new%d' % os.getpid())
-        with os.fdopen(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
-            stream.write(json.dumps(data))
+        write_private(tmp, json.dumps(data))
         try:
             os.link(tmp, path)
         finally:
@@ -133,7 +137,8 @@ class Claims:
         claim.update(fields)
         data = {k: v for k, v in claim.items() if not k.startswith('_')}
         tmp = claim['_path'].with_name(claim['_path'].name + '.tmp')
-        tmp.write_text(json.dumps(data))
+        tmp.unlink(missing_ok=True)
+        write_private(tmp, json.dumps(data))
         os.replace(tmp, claim['_path'])
 
     def archive(self, claim):

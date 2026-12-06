@@ -355,7 +355,8 @@ scenario 23
 o1=$(woken_row now 'run the live check')
 launch >/dev/null
 ids_only=$(printf '%s' "$o1" | sha256sum | cut -c1-12)
-check "11532-claims-per-bucket: the claim name carries the bucket, not just the key and rows" "no" "$([ -f "$PROOF_LAUNCH_STATE/$KEY-$ids_only-1.json" ] && echo yes || echo no)"
+check "11532-claims-per-bucket: the claim name carries the bucket, not just the key and rows" "1:no" "$(claims):$([ -f "$PROOF_LAUNCH_STATE/$KEY-$ids_only-1.json" ] && echo yes || echo no)"
+check "11532-claims-per-bucket: a claim file is private to its owner" "600" "$(python3 -I -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(ls "$PROOF_LAUNCH_STATE"/*-1.json | head -n 1)")"
 
 scenario 24
 export ARM_SLEEP=4 PROOF_LAUNCH_WAIT=1
@@ -364,8 +365,9 @@ launch >/dev/null
 launch >/dev/null
 check "11532-launcher-still-running: a launcher past the wait is not retried while its claim is young" "1:1" "$(claims):$(arms)"
 sleep 5
+end_worker "$(brief)"
 later 700
 launch >/dev/null
-check "11532-launcher-still-running: its receipt settles the claim, no second arm" "1" "$(arms)"
+check "11532-launcher-still-running: its receipt settles the claim as launched, no second arm" "1:launched" "$(arms):$(claim_field . outcome 1)"
 
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi
