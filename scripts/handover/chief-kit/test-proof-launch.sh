@@ -24,7 +24,10 @@ check() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 ('$3' in '$2')" ;; *) pass "$1" ;; esac; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/proof-launch-test.XXXXXX")" || exit 1
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$LIB/himmel-tmp.sh"
+TMP_ROOT="$(himmel_tmp_root)" && mkdir -p "$TMP_ROOT" || exit 1
+WORK="$(mktemp -d "$TMP_ROOT/proof-launch-test.XXXXXX")" || exit 1
 WORK="$(cd "$WORK" && pwd -P)"
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 
