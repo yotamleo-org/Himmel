@@ -9,25 +9,23 @@ Complete checklist for getting a new machine to full working state.
 
 | Tier | Platforms | What it promises |
 |---|---|---|
-| **Supported** | Linux, macOS | Linux is CI-gated on every PR (required check) — [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain); adopter round trip verified on both. macOS CI runs on the nightly only (not a per-PR required check); its nightly is green — [macos-cadence nightly runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) (8/8 shards, 0 red suites), with the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow as the ongoing check. |
+| **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
+| **Beta** | macOS | Checked twice weekly on a schedule, not a per-PR required check: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand. The tarball's fresh-guest run is green.
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
 
-### Verified floors, by platform
+### Floors, by platform
 
-One row per platform, each floor linked to the run that actually proves it.
-A cell reading `unverified` means: no floor is declared/enforced anywhere in
-the repo for that tool, or no green run exists to cite. Never assume a
-value that isn't backed by one of these links.
+The tool floors are the table in [§1](#1-required-environment); `scripts/install/deps.json` carries the declared build floors for `himmelctl deps` (not npm 11, node 20.17 to push, git 2.31 or the Claude floor). The Claude Code CLI floor is `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`: armed launches refuse below it and `himmel-doctor` C63 WARNs.
 
-| OS/distro | Shell | Claude Code CLI floor | git floor | node / bun | Install channels | Proof |
-|---|---|---|---|---|---|---|
-| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | **2.1.280** — `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`; armed launches refuse below it and doctor C63 WARNs | **2.31**, not the declared 2.30 (`git rev-parse --path-format` needs 2.31+; correcting the declared floor in this doc and `scripts/install/deps.json` is a known follow-up) | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain) — per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | same real/declared gap as Linux | node 18+ / bun 1.0+ (same floors; not build-verified on this platform — see Proof) | `git clone` + `himmelctl install`, plugin marketplace (no tarball — Linux-only artifact) | [green macos-cadence nightly runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) — 8/8 shards, 0 red suites, at `ba4192922` (earlier reds on 2026-09-24, 09-25 and 09-26). Floors above stay as declared: the run proves the suites pass, not a build-verified node/bun floor. |
+| OS/distro | Shell | node / bun | Install channels | Proof |
+|---|---|---|---|---|
+| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same floors; not build-verified on this platform | `git clone` + `himmelctl install`, plugin marketplace (no tarball: Linux-only artifact) | [green scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule): the run proves the suites pass, not a build-verified node/bun floor |
 
 ---
 
@@ -40,15 +38,15 @@ value that isn't backed by one of these links.
 | Tool | Min version | Why |
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
-| `git` | 2.30+ | Worktrees + `--show-toplevel` |
+| `git` | 2.30+ declared; **2.31** needed | Worktrees + `--show-toplevel`. `git rev-parse --path-format` needs 2.31, so a 2.30 box passes the preflight and fails later; raising the declared floor in `scripts/install/deps.json` is a known follow-up |
 | `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
-| `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers in 28 scripts. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
+| `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
 | `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the backend falls through to jina. |
-| `jq` | 1.6+ | Hook input parsing (13 scripts incl. all Claude PreToolUse hooks) |
-| `gh` | 2.x | Issue + PR + CR workflows (12 scripts) |
-| `mktemp` | BSD or GNU (both fine) | 19 scripts |
+| `jq` | 1.6+ | Hook input parsing (all Claude PreToolUse hooks) |
+| `gh` | 2.x | Issue + PR + CR workflows |
+| `mktemp` | BSD or GNU (both fine) | Safe temp files |
 | `pre-commit` | 3.5+ | Pre-commit framework |
 | `claude` (CLI) | 2.1.280 (launch floor) | Native installer: `curl -fsSL https://claude.ai/install.sh \| bash` |
 
@@ -60,13 +58,13 @@ value that isn't backed by one of these links.
 |---|---|
 | `at` + `atd` running | `sudo apt install at && sudo systemctl enable --now atd` (or distro equivalent). Required by `scripts/handover/arm-resume.sh` for cron-armed Claude relaunches. |
 | `realpath -m` (coreutils) | Default on most distros. |
-| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu (verified 26.04: ShellCheck 0.11.0, gitleaks 8.16.0) — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
+| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
 | `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.14.1. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify (status row `graphify skipped uv missing`) and it never installs. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
 | `sudo` | The toolchain steps that use `apt-get` need root. `himmelctl deps ensure` does **not** elevate — run the apt lines yourself (see the clean-install walkthrough below). |
-| `snyk` CLI (optional) | Version on the station: **1.1308.2** (`/usr/local/bin/snyk`, free plan). Install from the [Snyk CLI docs](https://docs.snyk.io/developer-tools/snyk-cli/install-or-update-the-snyk-cli), then `snyk auth` once by hand; the token stays in snyk's own config and himmel never reads it. `bash scripts/security/snyk-scan.sh --check` prints `OK` or a `WARN` and always exits 0. Used by the weekly `scripts/security/snyk-scan-cadence.sh` (see [cadences](../cadences.md)); without it the scan reports `WARN snyk` and the rest of himmel is unaffected. Snyk Code additionally needs enabling in the Snyk org settings. |
+| `snyk` CLI (optional) | Install from the [Snyk CLI docs](https://docs.snyk.io/developer-tools/snyk-cli/install-or-update-the-snyk-cli), then `snyk auth` once by hand; the token stays in snyk's own config and himmel never reads it. `bash scripts/security/snyk-scan.sh --check` prints `OK` or a `WARN` and always exits 0. Used by the weekly `scripts/security/snyk-scan-cadence.sh` (see [cadences](../cadences.md)); without it the scan reports `WARN snyk` and the rest of himmel is unaffected. Snyk Code additionally needs enabling in the Snyk org settings. |
 | claudex lane (optional) | `bash scripts/setup/cli-proxy-lane.sh` (`--install` → `--login` → `--register`) brings up the codex-proxied `cc-codex` lane on this host — needs `systemctl --user` + `ss` (iproute2), both stock on Ubuntu/Debian/Arch/Fedora. See [cli-proxy-lane.md](cli-proxy-lane.md#where-it-runs-read-this-first). |
 
 **macOS:**
@@ -75,10 +73,10 @@ value that isn't backed by one of these links.
 |---|---|
 | `bash` | Optional: system bash 3.2 runs himmel's scripts. If you install a newer one with `brew install bash`, add `/usr/local/bin/bash` (Intel) or `/opt/homebrew/bin/bash` (Apple Silicon) to PATH; scripts use `#!/usr/bin/env bash`. |
 | `at` daemon | Preinstalled but disabled. Enable: `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.atrun.plist`. |
-| `realpath -m` (optional) | Macos has no `realpath -m`; the 5 scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
+| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
 | `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
-| `bun` | `brew tap oven-sh/bun && brew install oven-sh/bun/bun` — bun is NOT in homebrew-core; the tap is still required (verified 2026-09 against github.com/oven-sh/homebrew-bun). `scripts/machine-setup/macos.sh` installs both `uv` and `bun` this way; it previously installed neither. |
+| `bun` | `brew tap oven-sh/bun && brew install oven-sh/bun/bun` — bun is NOT in homebrew-core; the tap is required. `scripts/machine-setup/macos.sh` installs both `uv` and `bun` this way. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
@@ -89,7 +87,7 @@ with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cad
 
 Installing the CLI fleet on a new station (`claude`, `codex`, `hermes`,
 `copilot`, `grok`) leaves a set of one-time auxiliary steps that the plain
-installers do NOT cover. Calibrated on two stations, 2026-07-12:
+installers do NOT cover:
 
 | Item | Step | Notes |
 |---|---|---|
@@ -101,23 +99,11 @@ installers do NOT cover. Calibrated on two stations, 2026-07-12:
 | codex | `codex login` (ChatGPT OAuth), then `codex login status` | |
 | copilot | First run is interactive: login + approve the repo as a trusted folder | Config files alone (`config.json`/`settings.json`) are not sufficient. |
 | grok | `grok login` (browser OAuth) per machine | A non-authed station hangs at "Waiting for authorization…" on one-shots. |
-| jq | `sudo apt install -y jq` (Debian/Ubuntu; use your distro's package manager elsewhere) | Required by most himmel hooks; not preinstalled on minimal distros. |
 | pre-commit hooks (non-himmel clones) | `pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push` in any OTHER repo clone on the station | A bare `pre-commit install` leaves commit-msg + pre-push gates silently absent. The himmel checkout itself no longer needs this: `himmelctl install`/`scripts/setup.sh` place all three hook types by default. |
 
-### Linux clean install, end to end (verified on Ubuntu 26.04, 2026-09-02)
+### Linux clean install, end to end
 
-Walked end to end on an Ubuntu 26.04 guest, 2026-09-02. Every failure, message
-and workaround quoted below is reproduced verbatim from that run; where himmel's
-own tooling could not do a step, it is called out rather than smoothed over, and
-the workaround is the documented path until the linked ticket lands.
-
-Two honest caveats about the walkthrough itself. The guest was not pristine: it
-carried a `~/.claude` and an older himmel checkout from earlier test runs, which
-is why the hook-rewiring behaviour below could be observed at all. And steps 1-3
-are the standard documented installs for tools that box already had (uv,
-pre-commit, bun, the claude CLI): they are listed so the sequence is complete,
-but the commands exercised on this run were steps 0, 0b and 4 onward. Everything
-after step 4 was executed exactly as written.
+The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
 ```bash
 # 0. Prerequisites apt owns. node alone is NOT enough: Ubuntu's nodejs
@@ -152,10 +138,6 @@ bash scripts/setup.sh                                          # contributor gat
 node scripts/himmelctl/bin.js install --scope user --dry-run   # the plan
 node scripts/himmelctl/bin.js install --scope user             # the real thing
 ```
-
-(Step 4 shows today's commands: inside the clone the installer refuses
-project scope, see below. The 2026-09-02 run used the older `install` with no
-flags.)
 
 **The install trusts the workspace it just configured**:
 without this, the `permissions.allow`/`permissions.additionalDirectories`
@@ -233,18 +215,12 @@ Two things to know once they are placed:
   allocate the next free number for you. To turn the ticket half off entirely,
   set `TICKET_ID_REQUIRED=0` in the repo's `.env` or the environment; the
   conventional-shape check stays on either way.
-- **The lockfile gate finds `bun` for itself now.** It used
-  to depend on who ran `git commit`: a hook inherits the environment of the
-  invoking git process rather than building a fresh PATH, so a commit from your
-  own terminal worked (that shell sourced `~/.bashrc`, where bun's installer put
-  `~/.bun/bin`) while the same commit from an SSH command, a script, CI or an
-  agent died with `ERROR: bun did not report a version` on any commit,
-  docs-only included. The gate now looks in `PATH`, `$BUN_INSTALL/bin` and
-  `$HOME/.bun/bin` in turn, and when it still finds no bun it refuses only the
-  commits that stage something under the bun package; a docs commit is skipped
-  with a line naming everywhere it looked. Nothing to do on a normal install.
+- **The lockfile gate finds `bun` for itself.** It looks in `PATH`, `$BUN_INSTALL/bin` and
+  `$HOME/.bun/bin` in turn. When it still finds no bun it refuses only the commits that stage
+  something under the bun package; a docs commit is skipped with a line naming everywhere it
+  looked. Nothing to do on a normal install.
 
-  The symlink below is still worth making: it fixes the same blind spot for
+  The symlink below is still worth making: it fixes the PATH blind spot for
   every *other* non-interactive consumer (cadences, scheduled runs, `himmelctl
   deps ensure`), since `~/.local/bin` is exported by `~/.profile`, which has no
   interactive-only early return, though that only helps a launching chain
@@ -256,8 +232,7 @@ Two things to know once they are placed:
   ln -sf ~/.bun/bin/bun ~/.local/bin/bun
   ```
 
-**Your first push will take a few rounds, and each refusal is real.** On the
-guest it took three attempts, in this order:
+**Your first push may take a few rounds, and each refusal is real.** The ones to expect, in order:
 
 1. `npm audit signatures` refused because apt's npm is 9.2 (step 0b above);
    fixed by `sudo npm install -g npm@11`. The gate checks `npm --version` before
@@ -285,10 +260,9 @@ rather than committing it: `git checkout -- scripts/jira/package-lock.json`.
 This is why a probe can report `bun` (or `claude`) missing on a machine where
 both are installed and working.
 
-### Linux station (CachyOS, first fleet day 2026-09-04)
+### Linux station (Arch / CachyOS)
 
-Distinct from the Ubuntu walkthrough above: these surfaced running himmel as
-the daily driver on an Arch-family main station, not from a fresh install.
+Notes from running himmel as the daily driver on an Arch-family station, not from a fresh install.
 
 **Lean plugin floor + local override.** See [Lean profile](#lean-profile--disabled-by-default-enable-on-need)
 above for how `settings.local.json` overrides the floor in both directions.
@@ -350,55 +324,25 @@ above); pass `--project` only for cross-project work.
 co-locates `node` with coreutils in `/usr/bin`; a hermetic-PATH test fixture
 that pins `PATH=/usr/bin:/bin` or scrubs the PATH must **stub** these tools
 out, not assume scrubbing `/usr/bin` removes only what the suite intends (it
-also silently drops `xargs`). Scripts committed without the executable bit land mode
-100644 (no `+x`) and fail direct invocation with rc=126 on Linux; a
-`check-shebang-scripts-are-executable` pre-commit hook now guards new commits
-from reintroducing this. `run-shell-tests.sh`'s machine lock leaking
-`SUITE_LOCK_WAIT` into `test-suite-concurrency.sh` (a queued after-report
-inheriting an unrelated wait budget instead of the suite's own) is fixed.
-Verify hooks actually fire on a dash-`/bin/sh` box (Debian/Ubuntu; Arch's
-`/bin/sh` is bash, so this is silent here too): from inside a himmel clone,
-`dash -c 'command -p sh scripts/lib/run-node.sh -v'` prints a version,
-not nothing. Then run `dash scripts/lib/run-node.sh -v` as well. Two
-probes because a launcher resolves to `/bin/sh`: the first pins the shape
-production actually wires, but on a bash-`/bin/sh` box it executes
-run-node.sh's own body under bash, so a dash-incompatible expansion *inside*
-the file sails straight through it. The second puts that body under dash. A
-bash-only expansion anywhere in the chain aborts silently at exit 0 instead. A third probe pins the PATH boundary:
-`env PATH=/nonexistent /bin/sh -c 'command -p sh scripts/lib/run-node.sh -v'`
-(the outer shell by ABSOLUTE path; `env` clobbers PATH before it could look
-up a bare `dash`)
-must ALSO print a version; a bare `sh` there dies rc=127 before any guardrail
-runs, which is why hooks are wired `command -p sh`.
-(`command -p sh`, not `.`: POSIX leaves `.` with operands beyond the filename
-**unspecified** and dash DROPS them: `dash -c '. probe.sh a b'` sees zero
-arguments where bash sees two. A dot-wired `run-node.sh` therefore ran a
-bare `node` with an empty argv, and every hook was a silent no-op on
-Debian/Ubuntu; hook commands are now wired
-`command -p sh "…/run-node.sh" <args>` and
-`run-node.sh` refuses loudly with rc=2 on an empty `"$@"` rather than
-exec'ing a payload-less node. Invoked this way `$0` names
-`run-node.sh`, so it resolves `resolve-node.sh` from its own directory and
-no `CLAUDE_PROJECT_DIR` is needed. The older sourced probe
-`CLAUDE_PROJECT_DIR="$PWD" dash -c '. scripts/lib/run-node.sh' sh -v`
-still works: operands placed after the `-c` string become the shell's OWN
-positional params, which a sourced file inherits, and without one of `$0`,
-the plugin root or `CLAUDE_PROJECT_DIR` set `run-node.sh` silently takes its
-own fail-open path instead of printing anything.)
+also silently drops `xargs`). Verify hooks actually fire on a dash-`/bin/sh` box (Debian/Ubuntu; Arch's
+`/bin/sh` is bash, so this is silent there). From inside a himmel clone, each of these must
+print a version, not nothing:
+
+```bash
+dash -c 'command -p sh scripts/lib/run-node.sh -v'
+dash scripts/lib/run-node.sh -v
+env PATH=/nonexistent /bin/sh -c 'command -p sh scripts/lib/run-node.sh -v'
+```
+
+A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash, and a bare
+`sh` with no PATH dies rc=127 before any guardrail runs; that is why hooks are wired
+`command -p sh`. The reasoning is in [enforcement.md](../internals/enforcement.md).
 
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`
 and runs on Arch only. Every other tracked script runs on macOS system bash
 (3.2).
-
-### Single-source tool dependencies
-
-These tools show up in only one script, easy to drop if not on PATH (the affected feature degrades):
-
-- `shellcheck`, `gitleaks` → `scripts/machine-setup/ubuntu.sh` bootstrap only; pre-commit framework re-fetches them per-hook so they don't need to be on PATH for normal use.
-- `pipx` → fallback in `setup.sh` + `ubuntu.sh` only (uv is primary).
-- `qmd` → `setup.sh` step 4 only (collection register); optional if you don't use qmd search.
 
 ### Other tools
 
@@ -408,25 +352,15 @@ These tools show up in only one script, easy to drop if not on PATH (the affecte
 ### The .env split: what moves, what stays, and a mismatch
 
 On a new machine, put behaviour and policy settings in `~/.himmel`, not
-`.env`:
+`.env`. Behaviour keys go in `~/.himmel/himmel.conf` (copy
+[`himmel.conf.example`](himmel.conf.example) to start; `--fill-env` writes its answers
+for these keys there). Gate policy goes in `~/.himmel/config.json` `.policy`
+([template](himmel-config.example.json)). `.env` keeps the secrets and any key not yet
+classified as config, until the keyring work is complete. Never empty it.
 
-- **`~/.himmel/himmel.conf`** holds the behaviour keys: `USER_SLUG`,
-  `HANDOVER_DIR`, `LUNA_VAULT_PATH`, `CR_PROFILE`, the `HIMMEL_INITIATIVE`
-  family, the Jira site URL `JIRA_BASE_URL`, and the non-secret Jira identifiers
-  `JIRA_EMAIL`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS` and `JIRA_CLOUD_ID`. Copy
-  [`himmel.conf.example`](himmel.conf.example) to start. `--fill-env` writes
-  its answers for these keys there, even though the table below lists them.
-- **`~/.himmel/config.json` `.policy`** holds the gate policy:
-  `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `ARMAUTOMERGE`
-  ([template](himmel-config.example.json)).
-- **`.env`** keeps the secrets (`JIRA_API_TOKEN`, provider
-  keys, Telegram keys) and any key not yet classified as config, until the
-  keyring work is complete. Never empty it.
-
-A machine set up from an older `.env` moves its keys with the update's
-`.env` migration. When `.env` and `~/.himmel` hold different values for a key,
-the migration names the key and both files, never the values, and asks which
-to keep; with no answer it removes nothing from `.env`
+A machine set up from an older `.env` moves its keys with the update's `.env`
+migration. When `.env` and `~/.himmel` hold different values for a key, the migration
+names the key and both files, never the values, and asks which to keep
 ([updating.md](updating.md#the-env-split-what-moves-what-stays-and-a-mismatch)).
 The full key list:
 [config-layers.md](../internals/config-layers.md#the-env-split-what-moves-what-stays-and-a-mismatch).
@@ -462,14 +396,13 @@ documented at the top of [`.env.example`](../../.env.example):
 
 **TOOL-LOADED** (a value in `.env` is enough):
 
-| Variable | What it is | Where to get it |
-|---|---|---|
-| `USER_SLUG` | Operator slug — names handover bucket paths + `registry.json`. Falls back to your git `user.name` slugified if unset. Also bridged into the live env. | Pick a short kebab-case handle. |
-| `JIRA_BASE_URL` | Your Atlassian site URL. Set in `~/.himmel/himmel.conf`, an active station profile, or `.local`; a non-empty shell value wins. `.env` is a fallback for one release. Only use trusted URLs: this is where the CLI sends credentials. | `https://<your-site>.atlassian.net` |
-| `JIRA_EMAIL` | Atlassian account email. | The address you sign into Jira with. |
-| `JIRA_API_TOKEN` | Jira / Confluence CLI auth token. | id.atlassian.com/manage-profile/security/api-tokens |
-| `JIRA_PROJECT_KEY` | Default project for `jira` ops. | Your Jira project key (e.g. `ACME`). |
-| `JIRA_CLOUD_ID` | Atlassian tenant cloud id (REST / MCP). | Atlassian admin console, or the `getAccessibleAtlassianResources` API. |
+`USER_SLUG`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`
+([create a token](https://id.atlassian.com/manage-profile/security/api-tokens)),
+`JIRA_PROJECT_KEY` and `JIRA_CLOUD_ID`. `JIRA_BASE_URL` is where the CLI sends credentials,
+so use only a trusted URL; it resolves from `~/.himmel/himmel.conf`, an active station
+profile or `.local` first, and `.env` is a fallback for one release. What each key is and
+where to get it is its comment in `.env.example`; the `--fill-env` prompt prints
+the same blurb.
 
 #### Jira Sector (optional)
 
@@ -497,15 +430,12 @@ code change.
 **PROCESS-ENV** (export, or set in `settings.json` `"env"`; a value only in
 `.env` is not read unless it's a bridged exception):
 
-| Variable | What it is | Where to get it / note |
-|---|---|---|
-| `HIMMEL_REPO` | Path to your himmel checkout. | **Auto-set** by setup/adopt into `settings.json`; set explicitly only for a non-default clone path. |
-| `HANDOVER_DIR` | Handover state root (Mode B — external state repo). | Run `/handover-setup`. Bridged from `.env`. Unset = inline `<repo>/handovers/`. |
-| `LUNA_VAULT_PATH` | Luna vault root for end-session capture. | Your Obsidian vault path. **Not** bridged — export it. Unset → `~/Documents/luna`. |
-| `CLAUDE_LANE_AUTO_RESEED` | Optional opt-out for the lane launchers' config auto-refresh. By default `claude-codex` re-seeds its isolated config dir when your `~/.claude` settings or plugin registry changed, so lane workers pick up plugin-profile changes automatically. Set `0` to restore the once-only seed (first launch + explicit `--reseed`) if the auto-refresh ever blocks a launch in your setup. | Leave unset (default on). **Not** bridged from `.env` — set it in the launching shell. Only relevant if you use the offload lanes. |
-| `HIMMEL_INITIATIVE` | Drive-to-ship auto-ship steps (opt-in, default OFF). | Uncomment one line in `.env` (auto-ship step grammar documented inline in `.env.example`); read from `.env` by the SessionStart hook. |
-| `PERPLEXITY_API_KEY` | Perplexity Sonar — `/research`, `/research-deep`. **Provisional:** these commands work only with a paid Perplexity API key. | Perplexity API settings. Optional (blank = feature off). |
-| `XAI_API_KEY` | xAI Grok — `/x-read`, `/x-pulse`, `/youtube`. **Provisional:** these commands work only with a paid xAI API key; the capture pipeline already handles X and YouTube links without one. | xAI API console. Optional. |
+- `HIMMEL_REPO` is set for you by setup/adopt into `settings.json`; set it yourself only for a non-default clone path.
+- `HANDOVER_DIR` is bridged from `.env` (run `/handover-setup`; unset means inline `<repo>/handovers/`).
+- `LUNA_VAULT_PATH` is **not** bridged: export it. Unset means `~/Documents/luna`.
+- `HIMMEL_INITIATIVE` (drive-to-ship auto-ship steps, opt-in, default off) is read from `.env` by the SessionStart hook; its step grammar is documented inline in `.env.example`.
+- `CLAUDE_LANE_AUTO_RESEED=0` is an opt-out for the lane launchers' config auto-refresh. By default `claude-codex` re-seeds its isolated config dir when your `~/.claude` settings or plugin registry changed; `0` restores the once-only seed (first launch + explicit `--reseed`). Set it in the launching shell; it matters only if you use the offload lanes.
+- `PERPLEXITY_API_KEY` (`/research`, `/research-deep`) and `XAI_API_KEY` (`/x-read`, `/x-pulse`, `/youtube`) are optional and provisional: those commands work only with a paid key, and blank means the feature is off. The capture pipeline handles X and YouTube links without the xAI key.
 
 ### OLLAMA_NO_CLOUD (optional — ollama zero-egress defense-in-depth pin)
 
@@ -558,14 +488,9 @@ Source of truth: [`docs/setup/global-claude-md.md`](global-claude-md.md).
 Write it bare: `"model": "claude-fable-5-2"`, never `"claude-fable-5-2[1m]"`.
 Fable 5.2 needs Claude Code v2.1.321 or later. On a Pro, Max or Ultra plan, the
 first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
-Say why precisely, because the measurements below do not support the stronger
-claim: a suffix there is a station-wide default nobody chose per worker, and it is
-not even a reliable one. Fable, the very family in the example, silently
-stripped `[1m]` when this was measured on Fable 5.1 (Fable 5.2 is unmeasured),
-so that string set nothing at all; and dropping the suffix
-did **not** move plain launches off a 1M window. So write it bare as
-configuration hygiene (the key should make no station-wide claim about context
-mode) and set the mode where it is actually observable, at arming.
+Write it bare as configuration hygiene: a suffix there is a station-wide default nobody
+chose per worker, and it does not reliably change the context window. Set the mode where
+it is observable, at arming.
 
 Context mode is an **arming-time** choice instead: `--context 1m|standard` on
 `scripts/handover/arm-resume.sh` (7th positional on `headed-arm.sh`), defaulting
@@ -661,23 +586,31 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-| Question | Choices | Notes |
-|---|---|---|
-| profile | `starter` \| `luna` \| `operator` \| `custom` | Replaces the old adopter/contributor role fork. Every install now walks the SAME question set; `profile` only SEEDS the default answer at each later question below (a numbered menu with per-option help text) — it never skips one. Default `starter`. The contributor-dev overlay is set only by the `--contribute` flag, never a question (see below). |
-| scope | `project` \| `user` | Universal now (no longer role-gated). |
-| vault | `none` \| `default-template` \| `existing` | `none` scaffolds no vault; `default-template` scaffolds a luna vault from template — if the destination already exists it is **refused** unless it carries the luna stamp (`adopt.sh` would skip the copy and silently adopt whatever is there), and a stamped destination is reused with the summary saying so rather than claiming a scaffold; `existing` wires a STAMPED luna vault (non-luna→luna conversion deferred). Skipping adopt.sh/setup.sh wiring entirely (no pre-commit hooks/guardrails/statusline/env.HIMMEL_REPO — operator wires manually) has no in-wizard option: don't run the wizard. |
-| handover | `inline` \| `external` | `external` persists `HANDOVER_DIR` to an external state repo. |
-| pluginSet | `lean` | The only option (the default). `full` was dropped: its enable set didn't reflect what himmel actually runs — see §6 for the documented per-plugin manual recipe instead. |
-| lanes | `codex` \| `hermes` \| `none` (comma list) | Universal now. Default `none`. **v1 ships Claude tiers as the only implementation lanes — codex and hermes are offered ONLY as cross-model automated review lanes for `/pr-check`, never as implementation lanes.** `ollama-local` and `copilot-cli` — the two lanes this question used to default-select — are dropped from the wizard entirely; they still exist as ordinary (now `dormant`) rows in `scripts/lanes/lanes.json`, reachable only by an operator who opts in directly with that registry's `optInEnv` (`OLLAMA_LOCAL_LANE_OK=1` / `COPILOT_CLI_LANE_OK=1`), never through himmelctl. The interactive menu carries a help line per option naming what it needs (e.g. "codex — requires the codex CLI + its own login; skip if you don't have it") — selecting either AT THE PROMPT is itself the explicit consent `--with-codex` / `--with-hermes` provide non-interactively. The `--lanes` CSV flag stays restricted to `none` only: naming `codex`/`hermes` there is still refused (so the flag never becomes a second, quieter door around that consent), and naming `ollama`/`copilot` there is refused the SAME way — one door, not two — with the refusal naming the `lanes.json` opt-in env instead of pretending a `--with-ollama` flag exists. **Without codex or hermes selected (by either door), `/pr-check`'s review panel runs Claude-only and `CR_REQUIRE_CROSS_MODEL` cannot be satisfied — the wizard discloses this at the question and the summary reflects the resulting floor.** |
-| alwaysOn | `yes` \| `no` | Universal now. Default `no`. Chooses the machine-hardening **checklist** over a one-line pointer — nothing is executed either way (see below). |
-| graph choices | repo paths, one per line; then who pays first: `none` \| `subscription` \| each configured API account letter; then the fallbacks, in order (comma list) | Asked only when `graphify` is installed and this station does not publish the himmel graph; a publisher or an unreadable `~/.himmel/config.json` skips it with the reason. On a first run, Enter at the first question writes nothing, arms nothing and asks nothing else. On a re-run each stored answer is the default and Enter keeps it; `clear` at the first question removes the choices. Only accounts configured in the API account roster are offered. A letter in the route asks a USD cap per pass (Enter for 5.00). With a repo chosen and the daily graph job not armed, one more question offers to arm it: only a typed `yes` arms it, and a re-run never disarms it. Saved as `graphify.choices` in `~/.himmel/config.json`, never in the answer profile, so `--from-profile` and `--scope` neither save nor replay them. |
-| cadences | per-cadence multi-select: `pipeline`, `qmd`, `graphmap`, `drift-fix`, `upstream-watch`, `security-audit`, `doctor`, `rollup`, `pull-cadence`, `vault-stall` — comma list or `none` (the rows of `scripts/himmelctl/lib/cadence-registry.json`) | PER-ROW gated, not whole-question vault gated: `pipeline`/`qmd`/`graphmap`/`vault-stall` are offered only when vault≠`none` (`vault-stall` wants VM proof, see [vm-mode.md](vm-mode.md)); `drift-fix`/`upstream-watch`/`security-audit`/`doctor`/`rollup` carry `requires:'none'` and are ALWAYS offered (they need neither a vault nor a lane); `pull-cadence` is offered only once `GOOGLE_HEALTH_REFRESH_TOKEN` is set in the primary checkout's `.env` (docs/luna/google-health-connector-setup.md) — asked only when at least one row is offered, so e.g. a vault-less machine still gets asked (offering `drift-fix`/`upstream-watch`). Replaces the old binary luna-cadence question: pick WHICH recurring cadence jobs to arm now, not all-or-nothing. Enter accepts the profile-seeded recommended set (`operator` seeds `pipeline,qmd,graphmap`; every other profile seeds none). `pipeline` arms via the flags himmelctl derives from `luna.cadence.*` (see [Adopter config file](#adopter-config-file--himmelconfigjson) below); every other row arms via its own script's all-default invocation (no per-adopter schedule surface yet). `luna.cadence.enabled` mirrors the `pipeline` selection for older readers. If the config document could not be saved it refuses to arm any unit, rather than leaving machine state the config cannot account for. `scripts/graphify/graph-cadence.sh` is NOT a separate row — it has no `cmd_arm` of its own; arming `graphmap` already arms it unconditionally as a fifth, standalone task. |
-| disarm cadence | `yes` \| `no` | Asked only when at least one offered cadence above was declined, naming every declined unit. Default `no`. A `yes` runs each declined unit's own `disarm` subcommand with consent (`--dry-run` shows it) to tear down any already-armed jobs; a `no` leaves them armed and the run's summary says so explicitly, per declined unit, rather than implying `off` already disarmed anything. |
-| PHI declaration | `yes` \| `no` | vault≠`none` only. Default `no`. Preceded by a printed, read-only PHI checklist (§4d). Records **only** the operator's yes/no answer at `luna.phi.declared` — himmelctl creates none of the PHI markers themselves (see §4d). |
-| secrets walk | `run` \| `skip` | vault≠`none` only. Default `skip`. Walks luna secrets interactively (instruction card + a probe per secret); himmelctl never harvests the secret value itself. Walks only the secrets whose `feature` tag (`scripts/himmelctl/lib/secrets-manifest.json`) matches what you actually selected elsewhere in this run — vault≠`none` for luna-source credentials, telegram bridge `on` for `TELEGRAM_BOT_TOKEN`/`WHISPER_MODEL`. A feature you declined (or never asked about) is skipped, with one line naming how many secrets and why; `.env.example`'s own generated block stays the full union for every adopter, reorganized into the same per-feature sections. |
-| telegram bridge | `off` \| `on` | vault≠`none` only. Default `off`. Configures the bridge for voice/text ingestion (see [§8.6](#86-telegram-bridge-onboarding)). |
-| bridge .env path / whisper CLI / whisper model | paths (blank = default/autodetect) | Asked only when the telegram-bridge answer above was `on`. Defaults: `~/.claude/channels/telegram/.env`, autodetect, `ggml-small.bin`. |
-| bridge persistence | `yes` \| `no` | Asked only when the bridge is `on` **and** this platform has an installer: a systemd `--user` unit (`telegram-bridge.service`) + linger (Linux). Default `no`. On any other platform (macOS included) the question is skipped entirely and himmelctl prints a one-line notice to install/enable persistence by hand instead. |
+The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+seeds the default answer at each later question, it never skips one), the scope
+(`project` or `user`), the vault, the handover mode, the plugin set (`lean`), lanes,
+always-on, graph choices, cadences, the PHI declaration, the secrets walk and the
+Telegram bridge. Each question prints its own choices and help text, and `--dry-run`
+shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
+(cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
+adopter should know about the answers:
+
+- **Vault.** `default-template` scaffolds a luna vault from the template and refuses a
+  destination that already exists unless it carries the luna stamp; `existing` wires a
+  stamped luna vault.
+- **Lanes.** Codex and hermes are offered only as cross-model automated review lanes for
+  `/pr-check`, never as implementation lanes. `ollama-local` and `copilot-cli` are not
+  offered; they stay `dormant` rows in `scripts/lanes/lanes.json`, reachable only through
+  that registry's `optInEnv`.
+- **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
+  is executed either way (below).
+- **PHI declaration** (vault is not `none`) records only your yes/no answer at
+  `luna.phi.declared`; himmelctl creates none of the PHI markers (§4d).
+- **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
+  The persistence question is asked only on Linux, where it installs a systemd `--user`
+  unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
+- **Disarm cadence** is asked only when you declined a cadence; `yes` runs each declined
+  unit's own `disarm`, `no` leaves it armed and the summary says so.
 
 Flags: `--dry-run` prints the derived plan without executing; `--from-profile
 <path>` replays a saved answer profile non-interactively (the wizard caches your
@@ -711,44 +644,21 @@ with `--scope` overrides just that profile's `scope` field.
 things it reports rather than performs, because in both cases doing them would
 mean the installer asserting something it cannot stand behind:
 
-- **Lanes are probed, never installed or force-activated.** The wizard resolves
-  each selected lane through the *same* evaluator and the *same* merged
-  configuration `/lanes` uses (`scripts/lanes/probe.mjs` + `resolve.mjs`, base
-  `lanes.json` overlaid with `lanes.local.json`), so the two can never
-  disagree; notably `hermes` is detected via `$HERMES_PY` / venvs under
-  `$HERMES_HOME`, not by looking for `hermes` on `PATH`, and a lane you have
-  turned off locally reports `DISABLED` (with the `config set` command that
-  re-enables it) rather than `available`, and a corrupt `lanes.local.json`
-  makes lanes report `UNKNOWN` naming that file rather than quietly falling
-  back to the base registry. A single overlay *entry* that is degenerate (a
-  null/unknown-kind probe) fails closed the same way the resolver does: the
-  lane reads not-usable with the reason named, because `/lanes` excludes it
-  too. Whenever a lane needs an overlay fix, the summary lists that fix
-  **and** the lane's own setup step, in that order, including the case where
-  a lane is both missing *and* locally disabled, where installing the CLI
-  alone would leave `/lanes` still excluding it. Under the resolver's
-  `LANES_REGISTRY` test override the same replacement-no-overlay semantics
-  apply here, so the report never describes a different lane set than
-  `/lanes` resolves. Physical presence is always decided by the *base*
-  registry probe, never by the overlay: an override can turn a lane off, but
-  `config set lanes.<id> on` cannot conjure a binary you never installed;
-  that combination reports `MISCONFIGURED` and keeps its install command.
-  Note the probes establish that a **binary
-  exists**, not that a lane is *configured*: hermes has no richer readiness
-  probe, so a present hermes binary always stays listed under `still manual`
-  as a verify item (confirm the venv/auth manually). Only a lane with a richer
-  readiness probe (codex, via the manifest's provisioning check) can report
-  `ready`. A lane whose
-  CLI is already present is reported as binary already present and skipped (so a re-run is
-  idempotent); a lane that is *absent* is listed under `still manual` with its
-  install command. That command and the follow-up setup step point at
-  `scripts/codex/install-himmel-codex.sh` and the POSIX branch of
-  `docs/hermes-runbook.md`. It is NOT
-  installed for you. An applied adopter install writes the top-level
-  `profileAllowlist` and `profileAllowlistScope` fields to `lanes.local.json`;
-  selected lanes keep their real base probes. It does **not** call
-  `himmelctl config set lanes.<id> on`, because that would write
-  `probe.kind=always` and make an absent lane report as available.
+- **Lanes are probed, never installed or force-activated.** The wizard resolves each
+  selected lane through the same evaluator and merged configuration `/lanes` uses
+  (`scripts/lanes/probe.mjs` + `resolve.mjs`, base `lanes.json` overlaid with
+  `lanes.local.json`), so the two never disagree. A lane already present is reported
+  and skipped (a re-run is idempotent); an absent lane is listed under `still manual`
+  with its install command, which points at `scripts/codex/install-himmel-codex.sh` or
+  the POSIX branch of `docs/hermes-runbook.md`. A lane you turned off locally reports
+  `DISABLED` with the `config set` command that re-enables it, and an overlay that
+  forces on a lane whose binary is absent reports `MISCONFIGURED`. The probes establish that a
+  binary exists, not that a lane is configured: hermes has no richer readiness probe,
+  so a present hermes stays under `still manual` as a verify item, and only codex can
+  report `ready`. An applied adopter install writes `profileAllowlist` and
+  `profileAllowlistScope` to `lanes.local.json`; it does **not** call
+  `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
+  and make an absent lane report as available.
 - **Machine hardening is printed, never executed.** With `alwaysOn=yes` the run
   ends in a checklist of the
   Phase-6 steps: power profile, no-lock-on-wake,
@@ -777,15 +687,11 @@ bash scripts/himmelctl/bootstrap.sh --dry-run    # Linux/macOS: preview the plan
 bash scripts/himmelctl/bootstrap.sh              # then run for real
 ```
 
-> **Deprecated setup shim: `scripts/machine-setup/ubuntu.sh`.** This full-machine provisioning script is **soft-deprecated**
-> as an install entry point. They still provision the complete toolchain (git /
-> python / jq / shellcheck / gitleaks, nvm+node, uv, the Claude CLI, rtk, with zero
-> capability loss, locked O4) but no longer do himmel/luna *wiring* themselves;
-> they print a deprecation notice and delegate the wiring to
-> `himmelctl bootstrap` → `himmelctl install`. Prefer `himmelctl install` (above)
-> on a machine that already has node, or the bootstrap shim on one that doesn't.
-> The hard-remove of this now-deprecated shim script itself (once its
-> toolchain-provisioning role is also absorbed) is deferred to a follow-up.
+> **Deprecated setup shim: `scripts/machine-setup/ubuntu.sh`.** It still provisions the
+> toolchain (git, python, jq, shellcheck, gitleaks, nvm+node, uv, the Claude CLI, rtk) but no
+> longer wires himmel or luna itself: it prints a deprecation notice and delegates the
+> wiring to `himmelctl bootstrap` → `himmelctl install`. Prefer `himmelctl install` on a
+> machine that already has node, or the bootstrap shim on one that doesn't.
 
 What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see
@@ -852,25 +758,18 @@ healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
 `bridge-persistence` and `bridge-health` report a clean absence (`n/a`), not a
 failure: opting out is not a fault.
 
-**Three items scoped by your recorded SELECTIONS, not a config
-flag.** `telegram-bridge`, `hermes-lanes` and `codex-cli` carry no
-`~/.himmel/config.json` flag of their own (unlike the six above), so their
-only record of whether you ever opted in is the cached wizard answers read
-from `install-profile.json` (see below). A missing credential/install for a
-feature you never selected (telegram bridge `off`, the `hermes`/`codex` lane
-not chosen) reports `n/a`, not red; a genuinely selected-but-absent one still
-reports red. A machine with no recorded profile at all keeps today's full-nag
-behavior rather than going quiet (fail-open, never silent). The same
-selection→feature mapping (`adopterProfileLib.resolveActiveFeatures()`) also
-scopes the wizard's own secrets walk (previous section).
+**Three items scoped by your recorded selections, not a config flag.**
+`telegram-bridge`, `hermes-lanes` and `codex-cli` carry no `~/.himmel/config.json` flag of
+their own, so their only record of whether you opted in is the cached wizard answers in
+`install-profile.json` (see below). A missing credential or install for a feature you never
+selected reports `n/a`, not red; a selected-but-absent one still reports red. A machine
+with no recorded profile keeps the full-nag behavior rather than going quiet.
 
 The scope comes from your last wizard run (the cached
 `~/.claude/himmel/install-profile.json`): under **project** scope the target
 is keyed by the directory you run it from, so run it from the adopted
 project's root; under **user** scope the target is the single `user` entry
-regardless of cwd. (A per-run scope override lands with the Phase-2 verbs.)
-It's the shared pre-check/post-check/enable-time primitive later himmelctl
-verbs (install/uninstall/enable) build on.
+regardless of cwd.
 
 ### `himmelctl ensure` — converge this target
 
@@ -878,68 +777,36 @@ verbs (install/uninstall/enable) build on.
 node scripts/himmelctl/bin.js ensure [--profile core|luna|all] [--items a,b] [--prune] [--yes] [--dry-run]
 ```
 
-Three steps: a `status`-shaped pre-check read, driving whatever it reports
-red/degraded through the EXISTING install primitives (`adopt.sh`/`setup.sh`/
-the `wire-*.sh` libs/`install-plugins.sh`/qmd's `qmd_install`, never
-reimplemented), then a `status`-shaped post-check. Idempotent: an
-already-green target is a no-op. `--profile` reconciles the target to a
-different profile FIRST (so e.g. `ensure --profile luna` on a core-derived
-target converges the luna-only items too) before converging. `--items` scopes
-the run to a comma-list of item ids. Both `status --items` and `ensure --items`
-reject an unknown item id outright (exit 2); what `ensure --items` adds
-(**unlike `status`**, which validates ids and nothing further, staying a pure
-read/display filter) is that it validates the
-selection's dependency closure in BOTH directions before touching anything: a
-selection that omits a still-desired, red/degraded prerequisite an item being
-converged depends on is **rejected** (exit 2, zero mutation), naming both ids
-and the remediation that actually resolves it; the mirror check on the
-toward-disabled side rejects unwiring a prerequisite while a still-desired
-dependent isn't being unwired too. Naming a prerequisite in `--items` is not
-by itself sufficient to satisfy this check if that prerequisite is hint-only
-(see below, and the "never fail-closes" caveat there); only a prerequisite
-that will genuinely converge this run does. `--dry-run` prints the
-ordered convergence plan and makes **zero mutations**: no primitive is ever
-invoked. **Converging and disabling are separately consented, and disabling is
-opt-in.** A default `ensure` converges only: it never disables
-anything, whatever the target's state says. Removing wiring requires
-`--prune`, and even then it is a **second, independent** `Proceed with
-disabling? [Y/n]`, asked after the converge confirm and declinable on its own;
-declining it still lets the convergence proceed. Each disable candidate is
-printed with per-item evidence naming what the recorded profile says, what the
-live probe found, and the exact command the disable would run; `not enabled
-for this target (profile/scope)` alone is not something an operator can
-consent to. When the recorded profile looks under-recorded relative to live
-state, `ensure` says so and refuses to offer mass disables **even under
-`--prune`**, pointing at the wizard rather than reconciling reality downward.
+Three steps: a `status`-shaped pre-check read, driving whatever it reports red/degraded
+through the existing install primitives (`adopt.sh`/`setup.sh`/the `wire-*.sh` libs/
+`install-plugins.sh`/qmd's `qmd_install`, never reimplemented), then a `status`-shaped
+post-check. Idempotent: an already-green target is a no-op.
 
-Declining the converge confirm aborts the run outright: the `--prune` pass is
-not reached, and the message says so. That asymmetry is deliberate: "no" to
-the first prompt reads as "stop", and following it by offering to *remove*
-things would be a worse answer, not a more independent one.
-
-A **non-interactive, non-dry-run** run
-(piped/automation, how `ensure` runs outside a Claude session) that has
-**any work to perform** (convergence, disable, or both) and passes neither
-`--yes` nor `--dry-run` exits **2** with `non-interactive ensure requires
---yes` and makes zero mutations; automation must pass `--yes` explicitly;
-there is no silent unattended consent. An already-green run (nothing to
-converge or disable) needs no consent and exits **0** whether or not `--yes`
-is given.
-
-An item with no automated install path yet (a `config`-type item, pending
-sub-ticket D, or one with no `install` descriptor at all) is reported as a
-hint. Two distinct guarantees here, not one: once a run is actually
-converging, a hint-only item never fail-closes it on its own account: it's
-never dispatched, so `ensure` never waits on or blocks over its success.
-But `--items` dependency-closure VALIDATION (above) is a separate, EARLIER
-gate: naming a dependent whose desired+red prerequisite is hint-only is
-rejected before anything runs at all, precisely because that prerequisite
-can never converge no matter how it's selected. So a hint-only item CAN
-block a selection from proceeding in the first place, even though it never
-blocks convergence once a run is genuinely underway. An enabled item the
-operator no longer wants converges by its `removable` field: `per-item` runs
-the matching `unwire-*.sh` primitive; `full-offboard-only` errors, naming
-the item and pointing at `himmelctl uninstall`.
+- `--profile` reconciles the target to a different profile first (so `ensure --profile luna`
+  on a core-derived target converges the luna-only items too), then converges.
+- `--items` scopes the run to a comma-list of item ids; an unknown id exits 2. Unlike
+  `status --items`, `ensure --items` also validates the selection's dependency closure in
+  both directions before touching anything: a selection that omits a still-desired,
+  red/degraded prerequisite of an item being converged, or unwires a prerequisite while a
+  still-desired dependent stays, is rejected with exit 2 and zero mutation, naming both ids
+  and the remedy. A prerequisite with no automated install path (a hint-only item) can
+  never converge, so naming it does not satisfy the check.
+- `--dry-run` prints the ordered convergence plan and makes zero mutations.
+- **Converging and disabling are separately consented, and disabling is opt-in.** A default
+  `ensure` only converges. Removing wiring needs `--prune`, which asks a second,
+  independent `Proceed with disabling? [Y/n]` after the converge confirm, printing per-item
+  evidence and the exact command for each candidate. Declining the converge confirm aborts
+  the run before the prune pass. When the recorded profile looks under-recorded against
+  live state, `ensure` refuses to offer mass disables even under `--prune` and points at
+  the wizard.
+- A non-interactive, non-dry-run run with any work to do and neither `--yes` nor `--dry-run`
+  exits **2** (`non-interactive ensure requires --yes`) with zero mutations; automation
+  must pass `--yes`. An already-green run needs no consent and exits 0.
+- An item with no automated install path (a `config`-type item, or one with no `install`
+  descriptor) is reported as a hint and never fail-closes a run that is converging. An
+  enabled item you no longer want converges by its `removable` field: `per-item` runs the
+  matching `unwire-*.sh`; `full-offboard-only` errors, naming the item and pointing at
+  `himmelctl uninstall`.
 
 #### `HIMMELCTL_SUDO_PASSWORD` — optional, for unattended Linux dep installs
 
@@ -970,16 +837,9 @@ of its own environment with `HIMMELCTL_SUDO_PASSWORD` deleted. An
 inherited env var would otherwise be readable from `/proc/<pid>/environ` by
 any other process running as your user for the primitive's whole lifetime,
 and would propagate to every grandchild it spawns (apt hooks, postinst
-scripts, ...), none of which need it. A timed-out primitive is torn down
-tree-wide (not just the direct child) so a wedged installer does not leave a
-credential-bearing descendant running in the background, but the two
-platforms give **materially different guarantees**, and the POSIX one is
-weaker: on Linux/macOS the installer runs in its own process group, killed
-as a group on timeout, which is **best-effort**: a descendant that
-deliberately leaves that group (a `setsid`, a double-fork: routine daemon
-behaviour) is no longer reached by the group kill and survives it. Do not
-read the POSIX path as a Job-Object equivalent; it has no comparable
-structural teardown.
+scripts, ...), none of which need it. A timed-out primitive is torn down as a
+process group, best-effort: a descendant that deliberately leaves the group (a `setsid`, a
+double-fork) survives it.
 
 Because the value lives in a plaintext `.env` file, treat it like any other
 secret in that file:
@@ -995,14 +855,9 @@ secret in that file:
   `.env` fallback), so this requires no code changes, just not writing the
   file-based fallback.
 
-macOS needs no equivalent for a **standard** Homebrew install: the default,
-supported prefix (`/opt/homebrew` on Apple Silicon, `/usr/local` on Intel)
-is owned by the invoking user, so `brew install` never prompts for a
-password there. A **custom** prefix, or an install directory with
-pre-existing permission problems, can still require elevation or fail
-outright. `HIMMELCTL_SUDO_PASSWORD` has no effect on brew either way (it's
-only ever consumed by the Linux `sudo -S apt-get` path), so a brew failure
-of that kind needs manual remediation.
+macOS needs no equivalent for a standard Homebrew install: the default prefix is owned by
+the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` has no effect
+on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
 `block-read-secrets`) can live at the **user** scope (protects every repo you
@@ -1046,27 +901,13 @@ replays your wizard answers on a `--from-profile` run; this one is the
 runtime config document the luna/bridge subsystems themselves read. Writes
 are atomic (write-to-temp, validate, rename) and keep one timestamped `.bak`.
 
-Schema v1: these are the fields himmelctl manages; only a schedule's `day`
-is optional. A key **not** in this table (top level or nested) is yours: an
-install keeps it untouched and prints one `WARN` naming it; it never fails
-the install. A value of the **wrong type** for a field below is
-still refused:
-
-| field | type | default |
-|---|---|---|
-| `version` | exactly `1` | `1` |
-| `luna.vaultPath` | string | `~/Documents/luna` |
-| `luna.cadence.enabled` | boolean | `false` |
-| `luna.cadence.schedules.fetchHealth.time` | `HH:MM` | `01:30` |
-| `luna.cadence.schedules.harvest.time` | `HH:MM` | `02:00` |
-| `luna.cadence.schedules.synthesize.time` | `HH:MM` | `03:00` |
-| `luna.cadence.schedules.health.time` / `.day` | `HH:MM` / weekday (optional) | `04:00` / `SUN` |
-| `luna.cadence.models.harvest` / `.synthesize` / `.health` | string | `sonnet` / `sonnet` / `haiku` |
-| `luna.phi.declared` | boolean | `false` |
-| `bridge.enabled` | boolean | `false` |
-| `bridge.envPath` | string | `~/.claude/channels/telegram/.env` |
-| `bridge.whisper.cli` | string or `null` | `null` |
-| `bridge.whisper.model` | string | `ggml-small.bin` |
+Schema v1 fields himmelctl manages: `version` (exactly `1`), `luna.vaultPath`,
+`luna.cadence.enabled`, `luna.cadence.schedules.*` (a `time`, and an optional `day` for
+`health`), `luna.cadence.models.*`, `luna.phi.declared`, `bridge.enabled`,
+`bridge.envPath`, `bridge.whisper.cli` and `bridge.whisper.model`. Their types and defaults
+are in `scripts/himmelctl/lib/luna-config.js`. A key **not** among them (top level or
+nested) is yours: an install keeps it untouched and prints one `WARN` naming it. A value of
+the wrong type for a managed field is refused.
 
 `luna.phi.declared` records only the adopter's yes/no **answer** to the PHI
 question above; himmelctl creates none of the PHI markers themselves; §4d
@@ -1338,25 +1179,18 @@ into three tiers; its own `_enabledPluginsComment` / `_onDemandPluginsComment` /
 `_onDemandConnectorsComment` are the authoritative definitions; summarized here:
 
 - **ALWAYS** (`enabledPlugins` → `true`): installed AND enabled on every himmel
-  machine: `lean-skills`, `qmd@himmel`, `handover@himmel`,
-  `himmel-ops@himmel`, `himmel-guard@himmel`, `find-docs@himmel`,
-  `graphify@himmel` and `pstack@himmel`. `lean-skills`
-  replaces `superpowers` + `mattpocock-skills` (those two fat
-  upstream plugins carried ~2.2k tok of skill listing into every session for
-  skills almost never invoked; `lean-skills` vendors verbatim just the subset
-  himmel actually uses; see `marketplace/plugins/lean-skills/README.md`).
-  `plannotator-effective-html` (the design/UI kit) is no longer ALWAYS either:
-  it is design-profile-gated (see the `design` profile in
-  `scripts/lanes/plugin-profiles.json`): invoked once in 1628 local
-  transcripts, it now opts in per design/UI work instead of paying its ~630
-  tok cost on every session.
+  machine; the `true` entries in the template. `lean-skills` replaces `superpowers` +
+  `mattpocock-skills`: it vendors verbatim just the subset himmel actually uses (see
+  `marketplace/plugins/lean-skills/README.md`). `plannotator-effective-html` (the
+  design/UI kit) is design-profile-gated (the `design` profile in
+  `scripts/lanes/plugin-profiles.json`): it opts in per design/UI work.
 - **ON-DEMAND** (a key of the top-level `onDemandPlugins` object, also `false`
   in `enabledPlugins`): INSTALLED by `install-plugins.sh` but left
-  DISABLED, reachable in one command, costing no session-start context. Table
-  + toggle command below.
+  DISABLED, reachable in one command, costing no session-start context. The
+  toggle command is below.
 - **NOT INSTALLED** (an `enabledPlugins` `false` entry absent from
   `onDemandPlugins`): the earlier lean floor, unchanged by the
-  two-tier profile; the table in the next subsection covers this tier, and re-enabling
+  two-tier profile; the next subsection covers this tier, and re-enabling
   one there still means `claude plugin install`, not just `enable`.
 
 **Design profile: log in to `context7` and `agent-native-dispatch` once per
@@ -1403,20 +1237,17 @@ reached (or already there); `1` a CLI call failed, the state could not be read
 or verified, or a bulk `lean`/`full` had any write refused (floor) or failed;
 `2` usage error or a single `disable <spec>` refused by the floor.
 
-| On-demand plugin | Needed by | Enable |
-|---|---|---|
-| `context7@claude-plugins-official` | `/find-docs` and the context7-mcp skill — live library/API documentation lookups | `plugin-profile.sh enable context7` |
-| `typescript-lsp@claude-plugins-official` | TypeScript/JS work in this checkout (`scripts/jira`, `marketplace/plugins/claude-hud`) — go-to-definition and diagnostics | `plugin-profile.sh enable typescript-lsp` |
-| `playwright@claude-plugins-official` | Browser-driven e2e work; the `/run` skill's browser-driven fallback | `plugin-profile.sh enable playwright` |
-| `claude-obsidian@himmel` | The `obsidian-vault` MCP used by `/obsidian-health` — disabling the plugin is what disables that MCP | `plugin-profile.sh enable claude-obsidian` |
-| `luna-correlate@himmel` | Cross-vault correlation over luna (`HIMMEL_MCP_LUNA_CORRELATE` workflows) | `plugin-profile.sh enable luna-correlate` |
-| `obsidian-triage@himmel` | `/luna-ingest` and the luna clip pipeline. The pipeline itself does NOT need it enabled here — see the cadence exception below | `plugin-profile.sh enable obsidian-triage` |
-| `telegram-himmel@himmel` | The `telegram` MCP behind `/telegram-clip` and the Telegram connector parts — disabling the plugin is what disables that MCP | `plugin-profile.sh enable telegram-himmel` |
-| `codex@openai-codex` | The codex worker lanes resolve its cached companion by glob — needs the plugin INSTALLED, never enabled | `plugin-profile.sh enable codex` |
+`plugin-profile.sh list` prints every on-demand plugin with its live state and what needs
+it (`neededBy`). Four have a toggle effect worth knowing:
 
-The template's `onDemandPlugins` also holds the design-kit plugins (the `design*`
-profiles in `scripts/lanes/plugin-profiles.json`), `himmel-bus`, `humanizer`
-and `i-have-adhd`; `plugin-profile.sh list` prints the whole tier.
+- Disabling `claude-obsidian@himmel` or `telegram-himmel@himmel` is what disables their
+  `obsidian-vault` / `telegram` MCP (behind `/obsidian-health`, `/telegram-clip` and the
+  Telegram connector parts).
+- `codex@openai-codex` must be **installed**, never enabled: the codex worker lanes resolve
+  its cached companion by glob.
+- `obsidian-triage@himmel` (`/luna-ingest` and the luna clip pipeline) need not be enabled
+  here for the pipeline to run; see the cadence exception below.
+
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
 (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
@@ -1452,46 +1283,47 @@ never by flipping the machine's live profile.
 ### Lean profile — disabled by default, enable on need
 
 This is the **NOT INSTALLED** tier of the two-tier profile above:
-none of the plugins in this table are keys of `onDemandPlugins`, so
+none of these plugins are keys of `onDemandPlugins`, so
 re-enabling one here is a full `claude plugin install`, not just an
-`enable`. `docs/setup/settings-template.json` ships **lean**: 15 re-enableable
-`@claude-plugins-official` plugins (the table below) and `obsidian@obsidian-skills`
-are `false` in `enabledPlugins`; every adopter
-and every re-provisioned operator machine gets the minimal set by default instead
-of re-creating the maximal 31-plugin install every time. (A 16th
-`@claude-plugins-official` entry, `pr-review-toolkit`, is also `false` but is not
-listed for re-enable: `/pr-check` dispatches `pr-review-toolkit:*` agents only
-when `CR_CLAUDE_AGENTS=1`. The table's `atlassian` row is not in the template
-at all.)
-Turn any of these back on with one command
-(`--scope user` shown; swap for `project`/`local` per [Scope](#scope-user-vs-project) above):
+`enable`. `docs/setup/settings-template.json` ships **lean**: the re-enableable
+`@claude-plugins-official` plugins and `obsidian@obsidian-skills` are `false` in
+`enabledPlugins`, so every adopter and every re-provisioned machine gets the minimal set by
+default. (`pr-review-toolkit` is also `false` but not re-enabled here: `/pr-check`
+dispatches `pr-review-toolkit:*` agents only when `CR_CLAUDE_AGENTS=1`.)
 
-| Plugin | Enable command | Note |
-|---|---|---|
-| `github@claude-plugins-official` | `claude plugin install github@claude-plugins-official --scope user` | gh CLI over MCP is the standing project rule — enable only for a one-off need |
-| `feature-dev@claude-plugins-official` | `claude plugin install feature-dev@claude-plugins-official --scope user` | |
-| `plugin-dev@claude-plugins-official` | `claude plugin install plugin-dev@claude-plugins-official --scope user` | |
-| `code-review@claude-plugins-official` | `claude plugin install code-review@claude-plugins-official --scope user` | himmel ships its own `pr-review-toolkit(-himmel)` critics — enable this only to also run the upstream flow |
-| `ralph-loop@claude-plugins-official` | `claude plugin install ralph-loop@claude-plugins-official --scope user` | |
-| `pyright-lsp@claude-plugins-official` | `claude plugin install pyright-lsp@claude-plugins-official --scope user` | **operator convention:** don't flip this on at user scope — dispatch a subagent with the plugin enabled for the one python task instead |
-| `agent-sdk-dev@claude-plugins-official` | `claude plugin install agent-sdk-dev@claude-plugins-official --scope user` | |
-| `claude-code-setup@claude-plugins-official` | `claude plugin install claude-code-setup@claude-plugins-official --scope user` | |
-| `code-simplifier@claude-plugins-official` | `claude plugin install code-simplifier@claude-plugins-official --scope user` | |
-| `commit-commands@claude-plugins-official` | `claude plugin install commit-commands@claude-plugins-official --scope user` | |
-| `playground@claude-plugins-official` | `claude plugin install playground@claude-plugins-official --scope user` | |
-| `skill-creator@claude-plugins-official` | `claude plugin install skill-creator@claude-plugins-official --scope user` | |
-| `atlassian@claude-plugins-official` | `claude plugin install atlassian@claude-plugins-official --scope user` | **enable-on-need:** Jira is CLI-first per project rules (`scripts/jira/dist/index.js`) — enable only when a session needs interactive Confluence/Atlassian skills. The optional atlassian **MCP** integration is separate (see [Optional integrations](#optional-integrations)) |
-| `claude-md-management@claude-plugins-official` | `claude plugin install claude-md-management@claude-plugins-official --scope user` | **powers `/claude-md-audit`:** that command degrades to a one-line re-enable hint while this is off; re-enable to run CLAUDE.md audits via the `claude-md-improver` skill |
-| `hookify@claude-plugins-official` | `claude plugin install hookify@claude-plugins-official --scope user` | Scaffold hooks from a prompt — dev-authoring only |
-| `security-guidance@claude-plugins-official` | `claude plugin install security-guidance@claude-plugins-official --scope user` | **redundant with himmel's CR gate — see the note below.** Enable only if you are running himmel without the critic panel / CodeRabbit |
-| `obsidian@obsidian-skills` | `claude plugin marketplace add kepano/obsidian-skills` then `claude plugin install obsidian@obsidian-skills --scope user` | `obsidian-triage` falls back to plain markdown when this isn't enabled (documented in the command body) — enable if you need proper OFM parity |
+Turn any of them back on with one command (`--scope user` shown; swap for
+`project`/`local` per [Scope](#scope-user-vs-project) above):
+
+```bash
+claude plugin install <name>@claude-plugins-official --scope user
+```
+
+The names are the `false` entries of `enabledPlugins` in the template that are not keys of
+`onDemandPlugins` (minus `pr-review-toolkit`, above). Notes for the ones
+that need one:
+
+- `github`: gh CLI is the standing project rule; enable only for a one-off need.
+- `code-review`: himmel ships its own `pr-review-toolkit(-himmel)` critics; enable this only
+  to also run the upstream flow.
+- `pyright-lsp`: operator convention is not to flip it on at user scope; dispatch a
+  subagent with the plugin enabled for the one python task instead.
+- `atlassian`: not in the template. Jira is CLI-first (`scripts/jira/dist/index.js`); enable
+  only when a session needs interactive Confluence/Atlassian skills. The optional atlassian
+  **MCP** integration is separate (see [Optional integrations](#optional-integrations)).
+- `claude-md-management` powers `/claude-md-audit`, which degrades to a one-line re-enable
+  hint while it is off.
+- `hookify`: scaffolds hooks from a prompt; dev-authoring only.
+- `security-guidance`: redundant with himmel's CR gate; see the note below.
+- `obsidian@obsidian-skills`: `claude plugin marketplace add kepano/obsidian-skills`, then
+  `claude plugin install obsidian@obsidian-skills --scope user`. `obsidian-triage` falls
+  back to plain markdown without it; enable it if you need proper OFM parity.
 
 > **Note:** `scripts/machine-setup/install-plugins.sh`
 > calls `claude plugin install` for the union of
 > `enabledPlugins` entries flagged `true` and `onDemandPlugins` keys (mirrored
 > `false` in `enabledPlugins`). A fresh adopt/re-provision therefore installs
-> the ALWAYS and ON-DEMAND tiers, not the NOT INSTALLED table above or the
-> pre-lean 31-plugin default. Use the per-plugin commands above to opt any of
+> the ALWAYS and ON-DEMAND tiers, not the NOT INSTALLED plugins above or the
+> pre-lean default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
 > **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
@@ -1782,50 +1614,11 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 
 ## 8.7. Uninstall / offboard
 
-`scripts/uninstall.sh` is the symmetric teardown of setup +
-install-plugins. Run it through the wizard (`node scripts/himmelctl/bin.js
-uninstall`), which adds its own one confirm then execs the script below with
-`--yes` (see §4); or invoke the script directly. **Destructive and
-fail-closed**: interactive runs prompt; non-interactive runs abort without
-`--yes`. Preview first:
-
-```bash
-bash scripts/uninstall.sh --dry-run
-```
-
-`himmelctl uninstall --yes` confirms without prompting; `--dry-run` previews
-without changing anything. Exit codes: `0` = torn down (or preview complete),
-`2` = non-interactive refusal without `--yes`, `3` = operator declined;
-otherwise the teardown script's own code is returned. For `uninstall.sh`,
-`2` also means bad usage or an incomplete teardown (any failed step halts
-later steps), and `3` means the live-HOME safety fence refused a wet run.
-
-Steps: (1) stop the telegram bun bridge (`bun supervisor.ts --kill`),
-(2) remove telegram pairing + bridge state (`~/.claude/channels/telegram/`
-incl. token + `access.json`, `~/.claude/handover/bridge/`); local delete
-does NOT revoke the bot token; revoke via @BotFather when decommissioning,
-(3) remove `HIMMEL-Resume-*` scheduled jobs, (4) uninstall each installed Claude plugin at its own scope as
-reported by `claude plugin list --json`, with project-scope rows limited to
-the current project; the recorded install profile supplies only a fallback
-scope when enumeration is unavailable,
-(5) `pre-commit uninstall` ×3 hook types,
-(6) unwire `~/.claude/settings.json`: remove `env.HIMMEL_REPO`,
-`env.LUNA_VAULT_PATH`, and the UNIVERSAL hooks that setup/adopt wired
-unconditionally (each helper removes ONLY its own key/stanza; non-himmel keys
-(your own hooks, MCP config, the rtk guard) are preserved),
-(7) remove the Claude marketplaces (only those no installed plugin still
-needs), (8) remove the himmelctl cache + state dir. A provenance ledger,
-when install wrote one, decides ownership of the six overwrite-prone rows:
-your own pre-existing statusLine, `env.HANDOVER_DIR`, plugins (4), the
-claude-hud config, marketplaces (7) and adopter-script copies are kept with a
-printed hand command instead of being guessed at by template; with no
-ledger, those same six rows are kept the same way (hand command, never
-guessed) while everything else still falls back to template ownership. Partial
-offboard via `--keep-telegram-state` / `--skip-plugins` / `--skip-tasks` /
-`--skip-hooks` / `--skip-settings`.
-`--purge-state` also removes the provenance ledger (`--keep-backups` spares
-its backup copies). Not touched: the himmel clone + `.env`, your non-himmel
-`~/.claude/settings.json` keys, handover state outside the bridge root.
+Uninstall is documented once, in [updating.md](updating.md#undo): the preview, the real run,
+what is removed and what is kept on purpose, the flags and the exit codes. From a clone,
+`node scripts/himmelctl/bin.js uninstall --dry-run` previews and
+`node scripts/himmelctl/bin.js uninstall` runs it (a thin wrapper over
+`scripts/uninstall.sh`; `bash scripts/uninstall.sh --help` lists every flag).
 
 ---
 
@@ -1866,12 +1659,9 @@ flow on `git config --get core.hooksPath` being either unset OR set to
 an existing path inside the himmel working tree. If neither holds, setup
 aborts before `pre-commit install` runs.
 
-Why: the repo on disk was once renamed `yotam_internal` → `himmel`,
-but the `.git/config` was copied with the old hard-coded `core.hooksPath`
-absolute string. Git silently skipped every pre-commit and pre-push hook
-for an unknown duration (`no-push-to-main`, `npm-audit`, `npm-licenses`,
-`code-review-before-push`, `platforms-tested`). This gate prevents
-recurrence.
+Why: a repo moved or renamed on disk keeps a hard-coded absolute `core.hooksPath` in
+`.git/config`, and git then silently skips every pre-commit and pre-push hook. This gate
+catches that.
 
 The same script (`scripts/hooks/check-hookspath.sh`) is wired in
 three other places:
@@ -1882,12 +1672,9 @@ three other places:
    `core.hooksPath`. Nothing wires it as a SessionStart hook: neither the
    shared `docs/setup/settings-template.json` nor the installer adds one, so
    add it by hand (below) if you want a warning at session start.
-3. The smoke test at `scripts/hooks/test-check-hookspath.sh` covers
-   eleven cases: unset, set-inside-repo (absolute + relative), set-but-
-   missing, set-outside-repo, bypass-via-env, outside-any-git-repo,
-   linked worktree pointing at primary git-common-dir, outside-both-
-   worktree-and-git-common-dir, Windows-drive-relative, and Windows
-   mixed-case absolute prefix (case-insensitive NTFS).
+3. The smoke test at `scripts/hooks/test-check-hookspath.sh` covers the unset, set-inside-repo
+   (absolute and relative), set-but-missing, set-outside-repo, bypass-via-env,
+   outside-any-git-repo and linked-worktree cases.
 
 ### Existing machines (not freshly cloned)
 
