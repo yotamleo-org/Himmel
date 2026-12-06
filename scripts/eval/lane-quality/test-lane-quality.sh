@@ -966,6 +966,9 @@ chmod +x "$TMP/badnode/node"
 PATH="$TMP/badnode:$PATH" bash "$RUN" run --lane native --model claude-haiku-5-5 --judge-model gpt-6.1-sol --tasks shell-red-green --out "$TMP/out-fam3" >"$TMP/fam3.log" 2>&1
 fam_rc=$?
 check "Q1 control: a mapper that fails aborts the run (exit 64) instead of clearing the judge" '[ "$fam_rc" -eq 64 ] && grep -q "cannot map" "$TMP/fam3.log" && [ ! -e "$TMP/out-fam3/runs.jsonl" ]'
+PATH="$TMP/badnode:$PATH" HIMMEL_BILLED_OK='' bash "$RUN" run --lane native --model m >"$TMP/fam4.log" 2>&1
+fam_rc=$?
+check "Q1 control: the billed opt-in refusal comes before any mapper call, so a node-less run still names HIMMEL_BILLED_OK" '[ "$fam_rc" -eq 64 ] && grep -q "HIMMEL_BILLED_OK" "$TMP/fam4.log"'
 
 echo "test-lane-quality: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

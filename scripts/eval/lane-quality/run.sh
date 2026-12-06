@@ -733,8 +733,8 @@ cmd_run() {
   case "$ON_TIMEOUT" in stop|record) ;; *) die "--on-timeout must be stop or record" ;; esac
   [ "$LANE" = api ] || [ -z "$GRANT_FILE$GRANT_BUCKET" ] || die "--grant-file and --grant-bucket are for the api lane only"
   [ "$LANE" = api ] || [ "$ON_TIMEOUT" = stop ] || die "--on-timeout record is for the api lane only"
-  [ "$NO_JUDGE" -eq 1 ] || refuse_same_judge "$JUDGE_MODEL" "$MODEL"
   [ "$DRY_RUN" -eq 1 ] || need_billed "run"
+  [ "$NO_JUDGE" -eq 1 ] || refuse_same_judge "$JUDGE_MODEL" "$MODEL"
   case "$LANE" in
     native|openrouter) ;;
     api)
