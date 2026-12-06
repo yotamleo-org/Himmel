@@ -423,8 +423,9 @@ review, not a code edit.
   *T3 provider parity* above, except `adopter-repo × extraction` and
   Antigravity's three decision 1866 conditional cells (`gmail × inference`,
   `voice-audio × stt`, `voice-audio × inference`, behind
-  `egress.google_private_corpora_ok`); `voice-audio` stays hard-denied for the
-  other five T3 harnesses and every other non-local provider except
+  `egress.google_private_corpora_ok`, alongside `google-gemini-api`,
+  `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
+  the other five T3 harnesses and every other non-local provider except
   `openrouter`, which keeps its own configurable non-hard `deny` row;
   API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are **zero `pending-operator` cells**; **DeepSeek, Alibaba and
