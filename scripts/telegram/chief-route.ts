@@ -2802,6 +2802,14 @@ async function checkReadPage(abs: string): Promise<{ signed: Awaited<ReturnType<
   catch { return { signed: null, draft: await isSpecOrPlanPage(abs) }; }
 }
 
+const READBACK_GATE = join(import.meta.dir, "../handover/chief-kit/reply-readback.sh");
+
+export async function readbackGate(): Promise<void> {
+  const p = Bun.spawn([BASH_BIN, READBACK_GATE, "gate"], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  const err = (await new Response(p.stderr).text()).trim();
+  if (await p.exited !== 0) throw new Error(`an operator read-back is owed; confirm it before signing${err ? `: ${err}` : ""}`);
+}
+
 export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {
   return (await queueFileRouted(root, chat, path, caption, byRequest, sign, kind)).path;
 }
@@ -3365,6 +3373,7 @@ if (import.meta.main) {
     catch (e) { console.error(`[chief-route] ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
     try {
+      if (sign) await readbackGate();
       const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign, sendKind);
       console.log(`queued ${queued.path}`);
       if (queued.group) console.log(`sent to the ${queued.group} group`);
