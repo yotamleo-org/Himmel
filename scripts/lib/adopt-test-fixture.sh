@@ -40,12 +40,15 @@ export HIMMEL_PROVENANCE_DIR="$work/prov"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+# shellcheck source=lib/git-clean.sh
+# shellcheck disable=SC1091
+. "$live_repo_root/scripts/lib/git-clean.sh"
 repo_root="$work/repo"; mkdir -p "$repo_root"
-( cd "$live_repo_root" && git ls-files -z --cached --others --exclude-standard ) \
-  | xargs -0 cp -P --parents -t "$repo_root" 2>/dev/null || true
-[ -f "$repo_root/scripts/adopt.sh" ] || fail "fixture: scripts/adopt.sh did not land in the private repo copy"
-git -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
-git -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
+( cd "$live_repo_root" && git_clean ls-files -z --cached --others --exclude-standard \
+    | xargs -0 cp -P --parents -t "$repo_root" ) \
+  || fail "fixture: copying the repo into the private repo copy failed"
+git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
+git_clean -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
 adopt="$repo_root/scripts/adopt.sh"
 real_jira_dist="$repo_root/scripts/jira/dist"
 real_jira_node_modules="$repo_root/scripts/jira/node_modules"
