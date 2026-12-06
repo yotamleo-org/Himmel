@@ -227,6 +227,9 @@ itself.
 - The himmel download, its `.env`, your worktrees and handover notes.
 - Copied scripts the install record cannot prove are its own.
 
+Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
+when you decommission the bot.
+
 The `himmel` alias in `~/.local/bin` also stays; delete it yourself. Every
 item, with its path and owner:
 [What changes on your machine](footprint.md).
@@ -554,7 +557,8 @@ What an apply does, in order:
    `.policy`), `secret` (to the OS keyring), or `unrelated` (another tool's key, left in
    place). A key that stays says why on its row: `kept (env-keep)`, a blank secret line, an
    `export NAME=` line, or `it has several entries; keep one` (delete the extra lines and
-   run again).
+   run again). An unquoted value with ` #` in it is cut there by the readers, at import
+   too, so quote it first.
 2. **Backup.** `.env` is copied to `~/.himmel/env-backups/env.<UTC time>.<pid>`, mode 600,
    before anything else is written; the path is printed.
 3. **Copy.** Each behaviour and policy key is copied to its new place. A key already set

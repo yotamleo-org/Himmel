@@ -399,8 +399,8 @@ documented at the top of [`.env.example`](../../.env.example):
 `USER_SLUG`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`
 ([create a token](https://id.atlassian.com/manage-profile/security/api-tokens)),
 `JIRA_PROJECT_KEY` and `JIRA_CLOUD_ID`. `JIRA_BASE_URL` is where the CLI sends credentials,
-so use only a trusted URL; it resolves from `~/.himmel/himmel.conf`, an active station
-profile or `.local` first, and `.env` is a fallback for one release. What each key is and
+so use only a trusted URL; a non-empty shell value wins, then `~/.himmel/himmel.conf`, an
+active station profile or `.local`, and `.env` is a fallback for one release. What each key is and
 where to get it is its comment in `.env.example`; the `--fill-env` prompt prints
 the same blurb.
 
@@ -601,7 +601,10 @@ adopter should know about the answers:
 - **Lanes.** Codex and hermes are offered only as cross-model automated review lanes for
   `/pr-check`, never as implementation lanes. `ollama-local` and `copilot-cli` are not
   offered; they stay `dormant` rows in `scripts/lanes/lanes.json`, reachable only through
-  that registry's `optInEnv`.
+  that registry's `optInEnv`. Selecting neither codex nor hermes means `/pr-check` cannot
+  satisfy `CR_REQUIRE_CROSS_MODEL`; the wizard says so at the question. The `--lanes` flag
+  accepts only `none`; choose codex or hermes at the prompt or with `--with-codex` /
+  `--with-hermes`.
 - **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
   is executed either way (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
