@@ -1475,6 +1475,9 @@ while [ -s "$front" ]; do
                         src_rest="${src_rest#src/}"; src_rest="${src_rest%.*}"
                         for built in dist build lib; do
                             printf '%s/%s/%s\n' "$src_root" "$built" "$src_rest" >> "$work/importkeys" || io_fail "writing a built-output import key"
+                            case "/$src_rest" in
+                                */index) src_dir="${src_rest%index}"; src_dir="${src_dir%/}"; printf '%s/%s%s\n' "$src_root" "$built" "${src_dir:+/$src_dir}" >> "$work/importkeys" || io_fail "writing a built-output directory key" ;;
+                            esac
                         done ;;
                 esac
                 case "${name%.*}" in
