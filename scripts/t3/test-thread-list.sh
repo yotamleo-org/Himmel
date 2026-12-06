@@ -4,6 +4,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
 # shellcheck source=../lib/timeout-bin.sh
 . "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3list-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -151,6 +152,33 @@ printf 'boom %s\n' "$tok" > "$T/boom.txt"
 printf '#!/usr/bin/env bash\ncat "%s"\nexit 1\n' "$T/boom.txt" > "$T/boomt3"; chmod +x "$T/boomt3"
 T3_SEND_BIN="$T/boomt3" expect_rc "S2 a failing list exits 2" 2 bash "$LIST"
 if grep -q "$tok" "$T/err"; then bad "S2 token leaked on stderr"; else ok "S2 the token is not on stderr"; fi
+
+cat > "$T/fakenode" <<'STUB'
+#!/usr/bin/env bash
+echo "ERN=${ELECTRON_RUN_AS_NODE:-} entry=$1 args=${*:2}" >> "$NODE_LOG"
+shift
+exec "$T3_REAL_STUB" "$@"
+STUB
+chmod +x "$T/fakenode"
+: > "$T/entry.js"
+mkdir -p "$T/home/.t3/bin"
+cat > "$T/home/.t3/bin/t3" <<'STUB'
+#!/usr/bin/env bash
+echo "$0 $*" >> "$NODE_LOG"
+cat "$STUB_LIST"
+STUB
+chmod +x "$T/home/.t3/bin/t3"
+export NODE_LOG="$T/nodelog" T3_REAL_STUB="$T/t3"
+: > "$NODE_LOG"
+env -u T3_SEND_BIN T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+expect_jq "N1 an unset T3_SEND_BIN lists through the T3 node runtime" '.threads | length' '5'
+if grep -q "^ERN=1 entry=$T/entry.js args=thread list --json" "$NODE_LOG"; then ok "N1 the node runtime ran with ELECTRON_RUN_AS_NODE=1"; else bad "N1 node runtime not invoked as expected: $(cat "$NODE_LOG")"; fi
+: > "$NODE_LOG"
+env T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+if [ ! -s "$NODE_LOG" ]; then ok "N2 an explicit T3_SEND_BIN wins over the node runtime"; else bad "N2 node runtime ran despite T3_SEND_BIN"; fi
+: > "$NODE_LOG"
+env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+if grep -q "^$T/home/.t3/bin/t3 thread list" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
