@@ -312,6 +312,34 @@ test('manifest_lint_accepts_remote_peer', () => {
   assert.equal(lint.status, 0, lint.stdout + lint.stderr);
 });
 
+function reportRecordedDisabled(f) {
+  const dir = path.join(f.home, '.claude', 'himmel');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({
+    schemaVersion: 1, harness: 'claude',
+    targets: { user: { profile: 'core', scope: 'user', items: { 'remote-peer': { enabled: false, overrides: {} } } } },
+  }));
+  return report(f);
+}
+
+test('remote_peer_stopped_poller_is_na_when_the_install_profile_says_disabled', () => {
+  const f = running([peer('goomal')]);
+  f.setActive(false);
+  const out = reportRecordedDisabled(f);
+  const row = out.items.find((i) => i.id === 'remote-peer');
+  assert.equal(row.severity, 'n/a');
+  assert.match(row.detail, /goomal: poller stopped/);
+  assert.equal(out.summary.degraded, 0);
+});
+
+test('remote_peer_stopped_poller_stays_degraded_when_enabled', () => {
+  const f = running([peer('goomal')]);
+  f.setActive(false);
+  const out = report(f);
+  assert.equal(out.items.find((i) => i.id === 'remote-peer').severity, 'degraded');
+  assert.equal(out.summary.degraded, 1);
+});
+
 test('remote_peer_is_in_exactly_one_feed_bundle', () => {
   const lint = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'install', 'bundle-registry-lint.mjs')], { encoding: 'utf8', cwd: REPO });
   assert.equal(lint.status, 0, lint.stdout + lint.stderr);

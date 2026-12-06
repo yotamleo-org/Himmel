@@ -142,6 +142,19 @@ run env FORGE=github GH_CMD="$GH_STUB" bash "$WT" prune --dry-run
 if grep -q 'pulls?state' "$GH_LOG"; then _pass "worktree.sh prune still walks the PR list"
 else _fail "worktree.sh prune still walks the PR list" "rc=$rc gh=[$(cat "$GH_LOG")] $(cat "$ERR")"; fi
 
+DEDUPE_LOG="$TMPBASE/dedupe-calls"
+DEDUPE="$REPO/scripts/setup/dedupe-plugin-installs.sh"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$DEDUPE_LOG" > "$DEDUPE"
+: > "$DEDUPE_LOG"
+run bash "$WT" new fix/verb-dedupe --no-prune --no-fetch --no-install
+rm -rf "$(wt_dir fix/verb-dedupe)/.claude"
+run env FORGE=github GH_CMD="$GH_STUB" bash "$WT" prune --only fix/verb-dedupe --only-allow-unmerged --dry-run
+if [ "$rc" -eq 0 ] && [ -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune --dry-run does not run the plugin dedupe"
+else _fail "worktree.sh prune --dry-run does not run the plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+run env FORGE=github GH_CMD="$GH_STUB" bash "$WT" prune --only fix/verb-dedupe --only-allow-unmerged
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe)" ] && [ "$(cat "$DEDUPE_LOG")" = "--prune-gone --apply" ]; then _pass "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply"
+else _fail "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+
 for noverb in --no-install --dry-run --verbose ''; do
     run bash "$WT" "$noverb"
     if [ "$rc" -eq 2 ] && ! grep -q 'clean-garden:' "$OUT" "$ERR"; then _pass "worktree.sh '$noverb' (no verb, no branch) exits 2 without pruning"
