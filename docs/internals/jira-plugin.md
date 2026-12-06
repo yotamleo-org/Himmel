@@ -16,12 +16,7 @@ For Jira ops in this repo, use the local CLI at
 `scripts/jira/dist/index.js`. The Atlassian MCP server
 (`mcp__plugin_atlassian_atlassian__*`) is denied for Jira, reads included.
 
-`release sign-check --keys <K[,K]> --spec <spec> [--plan <plan>] --verdict <return>
-[--verdict <return>] [--route spec|spec-review] [--source-root <dir>]` runs the
-signing verb's byte checks and writes nothing: it prints `SIGN-CHECK OK
-spec-sha=<sha> plan-sha=<sha|none>` (exit 0) or `SIGN-CHECK REFUSED: <the signing
-message>` (exit 1); a usage error, `--source-root` with `--route spec-review`
-included, exits 2.
+Details: `jira release sign-check --help` (`scripts/jira/src/commands/release.ts`).
 
 `release operator spec <release>` accepts optional `--source-root <path>` when
 source citations refer to work in an unmerged branch. The physical directory
@@ -145,10 +140,7 @@ the bridge). A direct Jira UI or REST writer, and a concurrent external edit
 between a check and its write, are outside it. A read-back detects a change
 that did not land; it does not prevent one.
 
-**JIRA_PROJECT_KEY is required.** `projectKey()` has no fallback key.
-Operators must set `JIRA_PROJECT_KEY=<your-key>` in `.env` or the launching
-shell. `scripts/setup.sh --with-jira` fails at step 0.4 when it is unset;
-without the flag, setup prints a skip notice and leaves out the Jira steps.
+Details: `projectKey()` in `scripts/jira/src/client.ts` (no fallback key) and `scripts/setup.sh --help` (`--with-jira`, step 0.4).
 
 **Do NOT pass `--project` or export `JIRA_*`, from any cwd.** The CLI loads
 its `.env` at startup from its own install path (the checkout that holds
@@ -395,17 +387,7 @@ the opt-out. An Epic or Subtask only warns. The MCP `create` takes the same
 Rollout: the rule goes live on a station when `himmel-update` rebuilds
 `scripts/jira/dist`; until then a stale `dist/` still files without a Sector.
 
-**Sector from the title.** With no `--sector`, a title that opens
-with `<Sector>: ` naming a live option files under that Sector (matched
-case-insensitively, stored as the option's own label), so `Visibility: x` needs no
-flag. A Task, Story or Bug whose `<Word>: ` prefix names no live option is refused
-with the valid list; a title with no such prefix, a commit prefix (`feat(x):`), an
-Epic or Subtask, or an option list the API would not return derives nothing, and
-the no-Sector refusal above applies. An explicit `--sector` always wins. The same
-`titleSector` in `scripts/jira/src/plain-block.ts` serves the CLI and MCP `create`.
-`JIRA_PROJECT_KEY=<key> bash scripts/jira/empty-sector-check.sh` lists the open
-tickets whose Sector is empty (read-only, exit 1 while any is); backfill them with
-`edit-batch`.
+Details: `titleSector` in `scripts/jira/src/plain-block.ts`, `sectorForCreate` in `scripts/jira/src/commands/create.ts`, and `scripts/jira/empty-sector-check.sh` (read-only list of open tickets with an empty Sector).
 
 **Sector is opt-in.** The field is a custom Jira field, so its id
 is config, not code: `jira.sectorField` in `~/.himmel/config.json` (the
