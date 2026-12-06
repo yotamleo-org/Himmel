@@ -511,11 +511,11 @@ EOF_CMDS
 
 check_c14() {
     if ! command -v ollama >/dev/null 2>&1; then
-        emit OK C14-ollama-no-cloud "ollama CLI not on PATH (ollama-local lane not in use here — skipped)"
+        emit OK C14-ollama-no-cloud "ollama CLI not on PATH (local Ollama is unused here — skipped)"
         return
     fi
     if [ -n "${OLLAMA_NO_CLOUD:-}" ]; then
-        emit OK C14-ollama-no-cloud "OLLAMA_NO_CLOUD=$OLLAMA_NO_CLOUD (zero-egress defense-in-depth pin is set)"
+        emit OK C14-ollama-no-cloud "OLLAMA_NO_CLOUD=$OLLAMA_NO_CLOUD (local Ollama is unused here; the zero-egress defense-in-depth pin is set)"
     else
         emit WARN C14-ollama-no-cloud \
             "zero-egress defense-in-depth pin unset -- the primary guarantee (bare model names, cloud opt-in only via -cloud suffix) still holds, but the belt-and-suspenders OLLAMA_NO_CLOUD pin is off" \
@@ -895,28 +895,34 @@ check_c21() {
 
 check_c22() {
     local log="${HIMMEL_DOCTOR_CHAIN_SKIPS_LOG:-}"
-    [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-chain-skips "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
-    [ -f "$log" ] || { emit OK C22-chain-skips "no hook-chain-skips.jsonl — no starved chain member recorded"; return; }
-    command -v jq >/dev/null 2>&1 || { emit INFO C22-chain-skips "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
+    [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-hook-chain-timeouts "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
+    [ -f "$log" ] || { emit OK C22-hook-chain-timeouts "no hook-chain-skips.jsonl — no starved chain member recorded"; return; }
+    command -v jq >/dev/null 2>&1 || { emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
     local summary jq_rc=0 window_h="${HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H:-24}" total cutoff
     case "$window_h" in ''|*[!0-9]*) window_h=24 ;; esac
     window_h=$((10#$window_h))
     cutoff=$(( $(date +%s) - window_h * 3600 ))
     summary="$(jq -rs --argjson cut "$cutoff" 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | map(select((try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch 9999999999) >= $cut)) | group_by(.action + "/" + .member + "/" + (.reason // "?")) | map({action: .[0].action, member: .[0].member, reason: (.[0].reason // "?"), n: length}) | sort_by(-.n) | .[] | "\(.n)x \(.action) \(.member) (\(.reason))"' "$log" 2>/dev/null)" || jq_rc=$?
     if [ "$jq_rc" -ne 0 ]; then
-        emit INFO C22-chain-skips "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
+        emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
         return
     fi
     if [ -z "$summary" ]; then
         total="$(jq -rs 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | length' "$log" 2>/dev/null)" || total=0
         if [ "${total:-0}" -gt 0 ]; then
-            emit OK C22-chain-skips "no chain member events in the last ${window_h} h (${total} older all-time; window via HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H)"
+            emit OK C22-hook-chain-timeouts "no chain member events in the last ${window_h} h (${total} older all-time; window via HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H)"
         else
-            emit OK C22-chain-skips "hook-chain-skips.jsonl present but empty"
+            emit OK C22-hook-chain-timeouts "hook-chain-skips.jsonl present but empty"
         fi
         return
     fi
-    emit WARN C22-chain-skips "chain member event(s) recorded in the last ${window_h} h: $(printf '%s' "$summary" | tr '\n' ';' | sed 's/;/; /g')" \
+    local deny_rows skip_rows msg
+    deny_rows="$(printf '%s\n' "$summary" | grep -E '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || deny_rows=""
+    skip_rows="$(printf '%s\n' "$summary" | grep -Ev '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || skip_rows=""
+    msg="hook chain timeout/overflow event(s) in the last ${window_h} h"
+    [ -z "$deny_rows" ] || msg="$msg — fail-closed security deny: $deny_rows"
+    [ -z "$skip_rows" ] || msg="$msg$([ -z "$deny_rows" ] || printf ' |') — non-security skip: $skip_rows"
+    emit WARN C22-hook-chain-timeouts "$msg" \
         "reason=ETIMEDOUT means a hook ran past the chain's time budget (DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is an output-buffer overflow (a chatty hook), not a budget problem; a 'deny' action means a must-run security guard hit either one and the chain failed closed"
 }
 
@@ -3822,33 +3828,18 @@ check_c51_firecrawl_parked() {
 
 # billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
 check_c52_graphify_ollama() {
-    local uv_bin="${HIMMEL_DOCTOR_UV:-uv}" venv tooldir="" py="" c backend
+    local backend
     # shellcheck source=lib/llm-backend.sh
     . "$SELF_DIR/lib/llm-backend.sh"
     if ! backend="$(llm_backend_resolve "${GRAPH_CADENCE_SEMANTIC_BACKEND:-claude-cli}")"; then
-        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to one of claude-cli, claude-api or ollama"
+        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to claude-cli or claude-api (local Ollama is not used)"
         return 0
     fi
     if [ "$backend" != ollama ]; then
-        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- [ollama] extra check skipped"
+        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- Graphify is NOT using local Ollama"
         return 0
     fi
-    if [ -n "${HIMMEL_DOCTOR_GRAPHIFY_VENV:-}" ]; then
-        venv="$HIMMEL_DOCTOR_GRAPHIFY_VENV"
-    else
-        command -v "$uv_bin" >/dev/null 2>&1 && tooldir="$("$uv_bin" tool dir 2>/dev/null)"
-        venv="${tooldir:-$HOME/.local/share/uv/tools}/graphifyy"
-    fi
-    [ -x "$venv/bin/python" ] && py="$venv/bin/python"
-    if [ -z "$py" ]; then
-        emit OK C52-graphify-ollama "no uv graphifyy venv -- [ollama] extra check skipped"
-        return 0
-    fi
-    if "$py" -c 'import openai' >/dev/null 2>&1; then
-        emit OK C52-graphify-ollama "graphify [ollama] extra present (venv imports openai)"
-    else
-        emit WARN C52-graphify-ollama "graphify venv cannot import openai -- the [ollama] extra is missing, so graph-cadence's semantic step (--backend ollama) cannot run" "bash scripts/himmel-update.sh --only graphify"
-    fi
+    emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND=ollama -- graph-cadence's semantic step would use local Ollama, which himmel does not use" "unset GRAPH_CADENCE_SEMANTIC_BACKEND (default claude-cli) or set it to claude-api or claude-cli"
 }
 
 check_c53_vm_mode() {
@@ -3936,7 +3927,7 @@ check_c57_dotenv_allowlists() {
     done <<< "$rows"
 }
 
-check_c59_codex_bank_cache() {
+check_c59_codex_quota_cache() {
     local cache="${CODEX_USAGE_CACHE:-${HOME:-}/.himmel/cache/codex-bank.json}"
     local ttl=21600 cmd="bun $REPO_ROOT/scripts/lanes/codex-usage-probe.ts"
     local at captured now age
@@ -3946,7 +3937,7 @@ check_c59_codex_bank_cache() {
     esac
     case "$ttl" in '' | *[!0-9]*) ttl=21600 ;; *) ttl=$((10#$ttl)) ;; esac
     if [ ! -f "$cache" ]; then
-        emit INFO C59-codex-bank-cache "no codex bank cache at $cache — the codex lane reads unmeasurable until the probe has run once" "run: $cmd"
+        emit INFO C59-codex-quota-cache "no codex quota cache at $cache — the codex lane reads unmeasurable until the probe has run once" "run: $cmd"
         return
     fi
     at="$(jq -r '.capturedAt // empty' "$cache" 2>/dev/null)" || at=""
@@ -3956,15 +3947,15 @@ check_c59_codex_bank_cache() {
         captured="$(date -u -d "${at}Z" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%S' "$at" +%s 2>/dev/null)" || captured=""
     fi
     if [ -z "$captured" ]; then
-        emit WARN C59-codex-bank-cache "codex bank cache at $cache has no usable capturedAt — bank-status reads codex as unmeasurable" "run: $cmd"
+        emit WARN C59-codex-quota-cache "codex quota cache at $cache has no usable capturedAt — bank-status reads codex as unmeasurable" "run: $cmd"
         return
     fi
     now="$(date +%s)"
     age=$((now - captured))
     if [ "$age" -gt "$ttl" ]; then
-        emit WARN C59-codex-bank-cache "codex bank cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
+        emit WARN C59-codex-quota-cache "codex quota cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
     else
-        emit OK C59-codex-bank-cache "codex bank cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
+        emit OK C59-codex-quota-cache "codex quota cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
     fi
 }
 
@@ -5495,7 +5486,7 @@ run_check C54 check_c54_hook_copy_reaper
 run_check C55 check_c55_project_mode
 run_check C57 check_c57_dotenv_allowlists
 run_check C58 check_c58_mcp_sdk_v1
-run_check C59 check_c59_codex_bank_cache
+run_check C59 check_c59_codex_quota_cache
 run_check C60 check_c60_hermes_origin
 run_check C61 check_c61_codex_cli
 run_check C62 check_c62_oxlint_runner
