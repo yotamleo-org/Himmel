@@ -769,7 +769,7 @@ on a wake-up budget and this reads every project's transcripts.
 USAGE
 }
 
-POOL_TARGET_RE='\b[A-Z]+-\d+\b|\bPRs?\s*#?\d+|(?<![\w-])@[0-9a-f]{7,40}\b'
+POOL_TARGET_RE='\b[A-Z][A-Z0-9_]*-\d+\b|\bPRs?\s*#?\d+|(?<![\w-])@[0-9a-f]{7,40}\b'
 
 pool_holds_file() {
     local stem="${1##*/}"
@@ -849,15 +849,15 @@ import glob, hashlib, json, os, re, subprocess, sys, time
 rows = {}
 text = open(3).read()
 for line in text.splitlines():
-    m = re.fullmatch(r"# disposition ([A-Z]+-\d+) (.+)", line)
+    m = re.fullmatch(r"# disposition ([A-Z][A-Z0-9_]*-\d+) (.+)", line)
     if m:
         rows[m[1]] = m[2]
 # one line per key-carrying series row, joined to its row by the row's 1-based line number on stdin
 for idx, line in enumerate(text.splitlines(), 1):
     f = line.split("\t")
-    m = re.fullmatch(r"# disposition ([A-Z]+-\d+) .* held by series [\w.-]+", line)
-    s = re.match(r"STACKABLE ([A-Z]+-\d+)(?: |$)", line)
-    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z]+-\d+(?:,[A-Z]+-\d+)*", f[2]):
+    m = re.fullmatch(r"# disposition ([A-Z][A-Z0-9_]*-\d+) .* held by series [\w.-]+", line)
+    s = re.match(r"STACKABLE ([A-Z][A-Z0-9_]*-\d+)(?: |$)", line)
+    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         print("# pool-keys %d SERIES %s" % (idx, f[2]))
     elif s:
         print("# pool-keys %d STACKABLE %s" % (idx, s[1]))
@@ -866,9 +866,9 @@ for idx, line in enumerate(text.splitlines(), 1):
 dispatchable = set()
 for line in text.splitlines():
     f = line.split("\t")
-    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z]+-\d+(?:,[A-Z]+-\d+)*", f[2]):
+    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         dispatchable.update(f[2].split(","))
-    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME", "DESIGN") and len(f) > 1 and re.fullmatch(r"[A-Z]+-\d+", f[1]):
+    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME", "DESIGN") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
         dispatchable.add(f[1])
 for key in sorted(dispatchable):
     print("# pool-dispatchable " + key)
@@ -876,7 +876,7 @@ for key in sorted(dispatchable):
 projects = {k.split("-")[0] for k in rows}
 
 def has_owner(target, key):
-    m = re.match(r"(?:(?:operator|waits on|blocked by|after)\s+)?(?:([A-Z]+-\d+)\b|PRs?\s*#?\d+\b|[Dd]ecisions?\s*#?\d+\b)", target)
+    m = re.match(r"(?:(?:operator|waits on|blocked by|after)\s+)?(?:([A-Z][A-Z0-9_]*-\d+)\b|PRs?\s*#?\d+\b|[Dd]ecisions?\s*#?\d+\b)", target)
     if not m:
         return False
     return m[1] is None or (m[1] != key and m[1].split("-")[0] in projects)
@@ -888,9 +888,9 @@ target_re = re.compile(sys.argv[6])
 def targets(rest):
     return target_re.findall(re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest))
 def gives_up(key, verb, rest):
-    return verb != "slice" or not any(t for t in targets(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
+    return verb != "slice" or not any(t for t in targets(rest) if t != key and (not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) or t.split("-")[0] == key.split("-")[0]))
 def names_key(key, rest):
-    return any(t != key and re.fullmatch(r"[A-Z]+-\d+", t) and t.split("-")[0] == key.split("-")[0] for t in targets(rest))
+    return any(t != key and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) and t.split("-")[0] == key.split("-")[0] for t in targets(rest))
 hrows, hwhy, mirror_stale = {}, "", False
 if holds_on:
     try:
@@ -916,7 +916,7 @@ if sys.argv[1]:
         sys.exit(0)
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "focus-drift.txt")) as f:
-            closing = set(re.findall(r"^CLOSE-OR-DISPATCH ([A-Z]+-\d+) ", f.read(), re.M))
+            closing = set(re.findall(r"^CLOSE-OR-DISPATCH ([A-Z][A-Z0-9_]*-\d+) ", f.read(), re.M))
     except OSError:
         pass
     live = False
@@ -926,7 +926,7 @@ if sys.argv[1]:
         if not live or not line.startswith("pool-disposition:"):
             continue
         value = line.split(":", 1)[1].strip()
-        m = re.fullmatch(r"([A-Z]+-\d+) (slice|close|question|hold|park) (\S.*)", value)
+        m = re.fullmatch(r"([A-Z][A-Z0-9_]*-\d+) (slice|close|question|hold|park) (\S.*)", value)
         key = value.split()[0] if value else "?"
         hr = hrows.get(key)
         if not m or key in decisions or key in invalid or key in unowned or key in held \
@@ -1007,7 +1007,7 @@ if stale_lines is None and stale_file:
             break
 stale, changed = {}, {}
 for line in stale_lines or []:
-    m = re.fullmatch(r"STALE-DISPOSITION ([A-Z]+-\d+) line=([0-9a-f]{12}) (.*?)(?: carried)?", line)
+    m = re.fullmatch(r"STALE-DISPOSITION ([A-Z][A-Z0-9_]*-\d+) line=([0-9a-f]{12}) (.*?)(?: carried)?", line)
     if m:
         targets = []
         for t in m[3].split():
@@ -1016,7 +1016,7 @@ for line in stale_lines or []:
         stale[m[1]] = (m[2], " ".join(targets))
     # the text names the oldest merge since the anchor, fixed until the chief re-stamps, and the stamp to
     # add as literal text: a filled-in time would change the text, and so wake the waiter, every run
-    m = re.match(r"CHANGED-DISPOSITION ([A-Z]+-\d+) line=([0-9a-f]{12}) .*? since ([A-Z]+-\d+) ([0-9a-f]+) via ", line)
+    m = re.match(r"CHANGED-DISPOSITION ([A-Z][A-Z0-9_]*-\d+) line=([0-9a-f]{12}) .*? since ([A-Z][A-Z0-9_]*-\d+) ([0-9a-f]+) via ", line)
     if m:
         changed[m[1]] = (m[2], "%s merged %s since the line was written: re-read and stamp (<LL> <MM-DD> <HH:MM>Z)" % (m[3], m[4]))
 
@@ -1026,7 +1026,7 @@ for key, reason in rows.items():
     owned = bool(re.match(r"(?:in-flight )?owned by (?!a live worker$).+", reason))
     inflight += int(owned)
     holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith("held by fill-order ")
-    blocker = bool(re.match(r"blocker-unknown [A-Z]+-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z]+-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
+    blocker = bool(re.match(r"blocker-unknown [A-Z][A-Z0-9_]*-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z][A-Z0-9_]*-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
     sole = not (owned or holder or blocker) and key in decisions
     lh = hashlib.sha256(decisions[key].encode()).hexdigest()[:12] if sole else ""
     if key in invalid:
@@ -1035,7 +1035,7 @@ for key, reason in rows.items():
         unresolved.append(("stale", key, "its pool-disposition target is gone: %s; re-decide or rewrite the line" % stale[key][1]))
     elif sole and key in changed and changed[key][0] == lh:
         unresolved.append(("changed", key, changed[key][1]))
-    elif sole and key in closing and re.match(r"[A-Z]+-\d+ question [Dd]ecisions?\s*#?\d+\b", decisions[key]):
+    elif sole and key in closing and re.match(r"[A-Z][A-Z0-9_]*-\d+ question [Dd]ecisions?\s*#?\d+\b", decisions[key]):
         unresolved.append(("stale", key, "its question decision names no end: the key carries a CLOSE-OR-DISPATCH drift row; close the ticket or name a worker"))
     elif owned or holder or blocker or key in decisions:
         disposed += 1
@@ -1102,7 +1102,7 @@ iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def gives_up(key, verb, rest):
     rest = re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest)
-    return verb != "slice" or not any(t for t in target_re.findall(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
+    return verb != "slice" or not any(t for t in target_re.findall(rest) if t != key and (not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) or t.split("-")[0] == key.split("-")[0]))
 
 def text_prs(rest):
     return {int(n) for g in re.findall(r"\bPRs?\s*#?(\d+(?:\s*(?:,|and|&)\s*#?\d+)*)", rest) for n in re.findall(r"\d+", g)}
@@ -1119,7 +1119,7 @@ def parse(text):
             live = line == "## Live state"
         if live and line.startswith("pool-disposition:"):
             value = line.split(":", 1)[1].strip()
-            m = re.fullmatch(r"([A-Z]+-\d+) (slice|close|question|hold|park) (\S.*)", value)
+            m = re.fullmatch(r"([A-Z][A-Z0-9_]*-\d+) (slice|close|question|hold|park) (\S.*)", value)
             if m:
                 cited |= text_prs(m[3]) | {n for n in map(wake_pr, wake_events(m[3])) if n is not None}
             if m and m[1] not in lines and gives_up(m[1], m[2], m[3]):
@@ -1307,7 +1307,7 @@ def event(e):
         if s is None:
             return Event("invalid", "PR %d not found" % n, False)
         return Event("valid", "", s in ("MERGED", "CLOSED"))
-    m = re.fullmatch(r"done:([A-Z]+-\d+)", e)
+    m = re.fullmatch(r"done:([A-Z][A-Z0-9_]*-\d+)", e)
     if m:
         if not mirror_fresh:
             return Event("unchecked", "done:%s unchecked: the Jira mirror is stale or incomplete" % m[1], False)
@@ -1443,7 +1443,7 @@ chains_stale() {
 import json, re, sys
 try:
     rows = json.load(open(sys.argv[1]))
-    keys = [s["key"] for r in rows if isinstance(r, dict) for s in r.get("steps", []) if re.fullmatch(r"[A-Z]+-\d+", str(s.get("key", "")))]
+    keys = [s["key"] for r in rows if isinstance(r, dict) for s in r.get("steps", []) if re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", str(s.get("key", "")))]
 except (OSError, ValueError, TypeError, AttributeError):
     print("skip")
     sys.exit(0)
@@ -3463,7 +3463,7 @@ new = int(rest[0])
 p, lg, st, sl = (int(x) for x in m.groups())
 tot = new + p + lg + st
 u = "%d" % new + "".join(",%s=%d" % (k, v) for k, v in (("pending", p), ("legacy", lg), ("stale-label", st)) if v)
-oldest = next((r[0] for r in rows if len(r) == 2 and r[1] == "serious-later" and re.fullmatch(r"[A-Z]+-\d+", r[0])), "")
+oldest = next((r[0] for r in rows if len(r) == 2 and r[1] == "serious-later" and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", r[0])), "")
 print(u if tot else "-", ("%d:%s" % (sl, oldest) if oldest else "%d" % sl) if sl else "-")
 ' 2>/dev/null) || true  # swallow-ok: unreadable output leaves both fields off
         [ "$unplaced_f" != - ] || unplaced_f=""
