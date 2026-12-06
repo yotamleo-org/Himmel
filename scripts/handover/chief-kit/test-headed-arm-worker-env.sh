@@ -80,7 +80,8 @@ check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base
 T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
-mkdir -p "$HOME"
+mkdir -p "$HOME" "$T/handover"
+export HANDOVER_DIR="$T/handover"
 printf '# PROJ-9999 brief with no test VM named\n' >"$T/doc.md"
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-vm PROJ-9999-worker "$T/doc.md" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "W7 --profile worker-vm with no VM in the brief refuses (exit 2)" "$rc" "2"
