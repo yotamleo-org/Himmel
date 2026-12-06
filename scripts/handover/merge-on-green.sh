@@ -1773,6 +1773,15 @@ worktree_has_live_suite_run() {
     return 1
 }
 
+prune_removed_worktree_plugin_rows() {
+    local dd="$himmel_repo/scripts/setup/dedupe-plugin-installs.sh" dd_to=""
+    [ -f "$dd" ] || return 0
+    if command -v timeout >/dev/null 2>&1; then dd_to="timeout -k 5 30"
+    elif command -v gtimeout >/dev/null 2>&1; then dd_to="gtimeout -k 5 30"; fi
+    ${dd_to:+$dd_to} bash "$dd" --prune-gone --apply >/dev/null 2>&1 || true
+    return 0
+}
+
 PRUNE_RESULT="not-attempted"
 PRUNE_BRANCH="kept"
 PRUNE_KEEP_HINT=""
@@ -1844,6 +1853,7 @@ prune_merged_worktree() {
         return 0
     fi
     PRUNE_RESULT="removed"
+    prune_removed_worktree_plugin_rows
     if git -C "$primary" branch -d "$branch" >/dev/null 2>&1 \
        || git -C "$primary" branch -D "$branch" >/dev/null 2>&1; then
         PRUNE_BRANCH="deleted"
