@@ -2,10 +2,12 @@
 # Usage: bash scripts/ci/test-check-docs-decision-records.sh
 set -uo pipefail
 
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_CEILING_DIRECTORIES
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../lib/git-clean.sh"
+git_env_scrub
+unset GIT_CEILING_DIRECTORIES
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
 GUARD="$HERE/check-docs-decision-records.sh"
 FIX="$HERE/test-check-docs-decision-records-fixtures"
 
@@ -268,14 +270,16 @@ if python3 -I - "$HERE/../../.pre-commit-config.yaml" <<'PY'
 import re, sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 pat = None
+sel = False
 for repo in cfg["repos"]:
     for hook in repo.get("hooks", []):
         if hook.get("id") == "docs-decision-records":
             pat = hook["files"]
+            sel = hook.get("types") == [] and "types_or" not in hook and "exclude_types" not in hook
 yes = ["docs/a.md", "docs/a.html", "docs/decisions/x.txt", "scripts/README.md", "scripts/x/y/readme.md",
        "scripts/x/README.markdown", "scripts/x/README.MD", "scripts/x/Readme.Markdown"]
 no = ["scripts/x/notes.md", "src/README.md"]
-ok = pat is not None and all(re.search(pat, p) for p in yes) and not any(re.search(pat, p) for p in no)
+ok = sel and pat is not None and all(re.search(pat, p) for p in yes) and not any(re.search(pat, p) for p in no)
 sys.exit(0 if ok else 1)
 PY
 then pass hook-files-filter; else fail hook-files-filter; fi
