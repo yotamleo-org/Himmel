@@ -673,7 +673,8 @@ EOF
 cp "$STUB/tick.line" "$WP1D/tick.line.saved"
 sed 's/capacity=UNDERFILLED:7/capacity=UNDERFILLED:2/' "$WP1D/tick.line.saved" > "$STUB/tick.line"
 I="$(new_inbox wp10769)"
-NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+git init -q -b main "$WP1D/git" && git -C "$WP1D/git" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "fixture main"
+NEXT_DISPATCH_GIT_DIR="$WP1D/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 cp "$WP1D/tick.line.saved" "$STUB/tick.line"
 check "10769 T-WP1: the waiter exits 0 with an underfilled wake" "0:WAKE underfilled" "$rc:$(head -n1 "$WP1D/wake.out" | cut -c1-16)"
 check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL.$KP-7101")"
