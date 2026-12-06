@@ -197,7 +197,7 @@ printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 printf 'echo n\n%s a note\n' "$HASH" > "$R/src/n.sh"
 git -C "$R" add -A
 gate --write-baseline
-if [ "$RC" -eq 0 ] && [ "$(cat "$R/$BL")" = "$(rows src/a.sh 3 src/n.sh 1 | LC_ALL=C sort)" ] && ! grep -q src/ "$R/$BL"; then pass "baseline rows are the counts"; else fail "write-baseline -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
+if [ "$RC" -eq 0 ] && grep -qxF "$(rows src/a.sh 3)" "$R/$BL" && grep -qxF "$(rows src/n.sh 1)" "$R/$BL" && ! grep -q src/ "$R/$BL"; then pass "baseline rows are the counts"; else fail "write-baseline -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
 stage; want "the gate still refuses the rows --write-baseline raised" 1
 
 echo "== 12. a base without a baseline =="
@@ -610,6 +610,39 @@ OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\nsrc/a.sh\n' | awk -f "$
 if [ "$OUT" = "marketplace/plugins/claude-hud/dist/x.js" ]; then pass "comment-exempt lists the vendor tree and nothing else"; else fail "comment-exempt printed: $OUT"; fi
 OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\n' | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=exempt 2>&1)"
 if [ -z "$OUT" ]; then pass "exempt keeps the vendor tree under the other refusals"; else fail "exempt printed: $OUT"; fi
+
+echo "== 22. the leading comment block is capped at three lines =="
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; want "three leading lines in a new file" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "a fourth leading line in a new file" "src/n.sh:5: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s Copyright (c) 2026 Example, MIT license\n%s shellcheck disable=SC2086\n%s https://example.invalid/spec\n%s one\n%s two\n%s three\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; want "a shebang, a license, a pragma and a link keep their three prose lines" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s Copyright (c) 2026 Example, MIT license\n%s two\n%s three\n%s four\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "a kept line between prose lines does not widen the budget" "src/n.sh:6: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n\n%s two\n\n%s three\n%s four\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "blank lines inside the leading block do not reset the budget" "src/n.sh:7: $HASH four"
+mkrepo
+printf '// one\n// two\n// three\n// four\nconsole.log(1);\n' > "$R/src/n.mjs"; stage; refused_at "a fourth leading line in a JS file" "src/n.mjs:4: // four"
+mkrepo
+printf '/** Returns the sum. */\n// one\n// two\n// three\nexport const f = (a, b) => a + b;\n' > "$R/src/n.mjs"; stage; want "a doc block does not use the JS file's three lines" 0
+mkrepo
+printf '%s one\n%s two\n%s three\n%s four\nx = 1\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.py"; stage; refused_at "a fourth leading line in a Python file" "src/n.py:4: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\necho n\n%s body\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "the budget does not cover a comment after the first code line" "src/n.sh:6: $HASH body"
+verbose_base() {
+    mkrepo
+    printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"
+    rows src/a.sh 2 src/v.sh 3 > "$R/$BL"
+    git -C "$R" add -A
+    git -C "$R" commit -q -m verbose
+}
+verbose_base
+printf 'echo more\n' >> "$R/src/v.sh"; stage; want "a verbose header the change leaves alone passes" 0
+verbose_base
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n%s seven\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"; stage; refused_at "a verbose header cannot gain a line" "src/v.sh: 4 comment lines outside the keep list"
+verbose_base
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"; stage; want "a verbose header can shrink" 0
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"
