@@ -160,8 +160,6 @@ def gh_bound():
 
 def pr_body(repo, pr):
     gh = os.environ.get('PROOF_WAKE_GH') or str(LIB / 'gh-read.sh')
-    if not os.path.exists(gh):
-        gh = 'gh'
     try:
         rc, out = bounded([gh, 'pr', 'view', str(pr), '--repo', repo, '--json', 'body', '-q', '.body'], gh_bound(),
                           env={**os.environ, 'GH_READ_QUIET': '1'})
