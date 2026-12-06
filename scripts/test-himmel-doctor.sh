@@ -5,6 +5,7 @@ KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
 echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
@@ -86,20 +87,20 @@ rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
 t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" create
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --file-issue --repo me/repo --no-color 2>&1)"
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'CREATE me/repo'; then pass "file-issue -> created"; else fail "file-issue -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue dedup (existing open issue) -> skip create =="
 t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" exists
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --file-issue --repo me/repo --no-color 2>&1)"
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'already exists' && ! grepq "$out" 'CREATE'; then pass "dedup -> skipped"; else fail "dedup -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
     t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"
-    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
+    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
 else
@@ -109,7 +110,7 @@ fi
 echo "== C1-guardrail: guardrail block baked to a missing node -> FAIL C1-guardrail, rc 1 =="
 t="$(mktemp -d)"
 write_guardrail_settings "$t/claude" "$t/gone/node"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail'; then pass "guardrail stale node -> rc1, FAIL C1-guardrail"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
@@ -119,7 +120,7 @@ if [ -n "$_real_node" ]; then
     if command -v cygpath >/dev/null 2>&1; then _real_node="$(cygpath -m "$_real_node")"; fi
     t="$(mktemp -d)"
     write_guardrail_settings "$t/claude" "$_real_node"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
     if grepq "$out" 'OK   C1-guardrail'; then pass "guardrail present node -> OK C1-guardrail"; else fail "guardrail present node -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
     rm -rf "$t"
 else
@@ -129,7 +130,7 @@ fi
 echo "== C1-guardrail: --fix re-bakes the stale guardrail node (faked Linux uname) =="
 t="$(mktemp -d)"
 write_guardrail_settings "$t/claude" "$t/gone/node"
-PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --fix --no-color >/dev/null 2>&1
+PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color >/dev/null 2>&1
 if grep -q "$t/gone/node" "$t/claude/settings.json"; then
     fail "--fix -> stale node path still present in settings.json"
 else
@@ -140,12 +141,12 @@ rm -rf "$t"
 
 echo "== C2: shadowed claude-obsidian marketplace -> WARN =="
 t="$(mktemp -d)"; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --no-color 2>&1)"
 if grepq "$out" 'WARN C2-obsidian'; then pass "C2 -> WARN (shadow)"; else fail "C2 -> $(printf '%s' "$out" | grep C2)"; fi
 rm -rf "$t"
 
 c3_run() {
-    DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --no-color 2>&1
+    DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C3 --no-color 2>&1
 }
 c3_vault() {
     mkdir -p "$1/claude"; v="$1/home/Documents/luna"; mkdir -p "$v"
@@ -340,14 +341,14 @@ rm -rf "$_ri_repo"
 
 echo "== C26: no salus vault -> OK skipped =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c26.XXXXXX")"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C26 --no-color 2>&1)"
 if grepq "$out" 'OK   C26-salus-marker' && grepq "$out" 'no salus vault found'; then pass "C26 -> OK (no vault)"; else fail "C26 no-vault -> $(printf '%s' "$out" | grep C26)"; fi
 rm -rf "$t"
 
 echo "== C26: salus vault with no .salus-profile -> OK skipped (not a salus deployment) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c26.XXXXXX")"; mkdir -p "$t/claude"; v="$t/home/Documents/salus"; mkdir -p "$v"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C26 --no-color 2>&1)"
 if grepq "$out" 'OK   C26-salus-marker' && grepq "$out" 'not a salus-profile deployment'; then pass "C26 -> OK (no .salus-profile)"; else fail "C26 no-profile -> $(printf '%s' "$out" | grep C26)"; fi
 rm -rf "$t"
 
@@ -355,7 +356,7 @@ echo "== C26: .salus-profile present, .salus absent -> WARN (armed-but-inert) ==
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c26.XXXXXX")"; mkdir -p "$t/claude"; v="$t/home/Documents/salus"; mkdir -p "$v"
 : > "$v/.salus-profile"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C26 --no-color 2>&1)"
 if grepq "$out" 'WARN C26-salus-marker' && grepq "$out" 'armed-but-inert'; then pass "C26 -> WARN (profile without .salus)"; else fail "C26 profile-only -> $(printf '%s' "$out" | grep C26)"; fi
 rm -rf "$t"
 
@@ -363,20 +364,20 @@ echo "== C26: both .salus-profile and .salus present -> OK armed =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c26.XXXXXX")"; mkdir -p "$t/claude"; v="$t/home/Documents/salus"; mkdir -p "$v"
 : > "$v/.salus-profile"; : > "$v/.salus"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C26 --no-color 2>&1)"
 if grepq "$out" 'OK   C26-salus-marker' && grepq "$out" 'PHI guards are armed'; then pass "C26 -> OK (both markers present)"; else fail "C26 both-markers -> $(printf '%s' "$out" | grep C26)"; fi
 rm -rf "$t"
 
 echo "== C27: no claude-glm config dir -> OK skipped =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
 if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'declared here'; then pass "C27 -> OK (no config dir)"; else fail "C27 no-dir -> $(printf '%s' "$out" | grep C27)"; fi
 rm -rf "$t"
 
 echo "== C27: config dir present, no phi-roots/egress-denylist files -> OK skipped =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; mkdir -p "$t/home/.config/claude-glm"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
 if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'readable regular files'; then pass "C27 -> OK (nothing declared)"; else fail "C27 empty-dir -> $(printf '%s' "$out" | grep C27)"; fi
 rm -rf "$t"
 
@@ -384,7 +385,7 @@ echo "== C27: readable phi-roots + egress-denylist -> OK =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; mkdir -p "$t/home/.config/claude-glm"
 : > "$t/home/.config/claude-glm/phi-roots"; : > "$t/home/.config/claude-glm/egress-denylist"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
 if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'readable regular files'; then pass "C27 -> OK (both readable)"; else fail "C27 readable -> $(printf '%s' "$out" | grep C27)"; fi
 rm -rf "$t"
 
@@ -392,12 +393,12 @@ echo "== C27: phi-roots exists but is a directory (not a readable regular file) 
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"
 mkdir -p "$t/home/.config/claude-glm/phi-roots"
 write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
 if grepq "$out" 'WARN C27-guard-signals' && grepq "$out" 'not a readable regular file'; then pass "C27 -> WARN (phi-roots is a directory)"; else fail "C27 unreadable -> $(printf '%s' "$out" | grep C27)"; fi
 rm -rf "$t"
 
 c27_row() {
-    HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --no-color 2>&1 | grep -A1 'C27-guard-signals'
+    HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C27 --no-color 2>&1 | grep -A1 'C27-guard-signals'
 }
 c27_fixture() {
     local d
@@ -427,7 +428,7 @@ rm -rf "$t"
 
 echo "== C27: no list entry appears anywhere in the doctor's output (--file-issue can post it) =="
 t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n/synthetic/extra\n' > "$t/home/.config/himmel/phi/phi-roots"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
 if grepq "$out" 'FAIL C27-guard-signals' && ! grepq "$out" '/synthetic/'; then pass "C27 -> no list entry in the output"; else fail "C27 entry-leak -> $(printf '%s' "$out" | grep -A1 C27)"; fi
 rm -rf "$t"
 
@@ -465,7 +466,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"
 cat > "$t/claude/settings.json" <<'EOF'
 { "mcpServers": { "obsidian-vault": { "command": "uvx", "args": ["mcp-obsidian"] } }, "hooks": {} }
 EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
 if grepq "$out" 'WARN C6-mcp' && grepq "$out" 'obsidian-vault(uvx)'; then pass "C6 -> WARN (uvx)"; else fail "C6 -> $(printf '%s' "$out" | grep C6)"; fi
 rm -rf "$t"
 
@@ -474,7 +475,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"
 cat > "$t/claude/settings.json" <<'EOF'
 { "mcpServers": { "x": { "command": "/usr/local/bin/foo" } }, "hooks": {} }
 EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
 if grepq "$out" 'OK   C6-mcp'; then pass "C6 -> OK (absolute)"; else fail "C6 -> $(printf '%s' "$out" | grep C6)"; fi
 rm -rf "$t"
 
@@ -484,7 +485,7 @@ if PATH="$TOOLS_PATH" bash -c '! command -v deno >/dev/null 2>&1' 2>/dev/null; t
     cat > "$t/claude/settings.json" <<'EOF'
 { "mcpServers": {}, "hooks": { "SessionEnd": [ { "hooks": [ { "type": "command", "command": "deno run \"/x/end-session-wiki.ts\"", "shell": "bash" } ] } ] } }
 EOF
-    out="$(PATH="$TOOLS_PATH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$t/none" FNM_DIR="$t/none" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    out="$(PATH="$TOOLS_PATH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$t/none" FNM_DIR="$t/none" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
     if grepq "$out" 'WARN C6-hooks' && grepq "$out" 'deno'; then pass "C6-hooks -> WARN (deno absent)"; else fail "C6-hooks -> $(printf '%s' "$out" | grep C6-hooks)"; fi
     rm -rf "$t"
 else
@@ -496,7 +497,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"
 cat > "$t/claude/settings.json" <<'EOF'
 { "mcpServers": {}, "hooks": { "SessionEnd": [ { "hooks": [ { "type": "command", "command": "bash \"/x/scripts/lib/run-node.sh\" \"/x/end-session-wiki.js\"", "shell": "bash" } ] } ] } }
 EOF
-out="$(PATH="$TOOLS_PATH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$t/none" FNM_DIR="$t/none" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$TOOLS_PATH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$t/none" FNM_DIR="$t/none" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
 if grepq "$out" 'OK   C6-hooks'; then pass "C6-hooks -> OK (wrapper-routed)"; else fail "C6-hooks -> $(printf '%s' "$out" | grep C6-hooks)"; fi
 rm -rf "$t"
 
@@ -538,7 +539,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$out" 'WARN' && grepq "$out" 'C7-shipped' && grepq "$out" 'feat/shipped'; then
     pass "C7 -> WARN (merged branch flagged)"
 else
@@ -559,7 +560,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$out" 'WARN' && grepq "$out" 'C7-shipped' && grepq "$out" 'feat/shipped-untracked' \
     && grepq "$out" 'has UNTRACKED files' && grepq "$out" 'dry-run'; then
     pass "C7 -> WARN (untracked-only merged branch gets the UNTRACKED remediation)"
@@ -581,7 +582,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$out" 'WARN' && grepq "$out" 'C7-shipped' && grepq "$out" 'feat/shipped-dirty' \
     && grepq "$out" 'refuses to prune it' && grepq "$out" 'do NOT just commit in place'; then
     pass "C7 -> WARN (dirty merged branch gets the 'will refuse' remediation)"
@@ -602,7 +603,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$out" 'OK   C7-shipped'; then
     pass "C7 -> OK (no merged worktrees)"
 else
@@ -622,7 +623,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$out" 'INFO' && grepq "$out" 'C7-shipped' && grepq "$out" 'skipped'; then
     pass "C7 -> INFO (forge unreachable)"
 else
@@ -643,7 +644,7 @@ write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
     FORGE=github GH_CMD="$t/stub/gh" \
     CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C7 --no-color 2>&1)"
 if grepq "$(printf '%s' "$out" | grep 'WARN')" 'C7-shipped'; then
     fail "C7 -> locked worktree must not be flagged; got WARN"
 else
@@ -669,7 +670,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
     GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: no armed cadence runners (skipped)'; then pass "C8 -> OK (no runners)"; else fail "C8 -> $(printf '%s' "$out" | grep C8)"; fi
 rm -rf "$t"
 
@@ -679,7 +680,7 @@ printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graphmap\n' "$ST
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
     GRAPHMAP_BAT_DIR="$t/graphmap" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --root "$REPO_ROOT" --no-color 2>&1)"
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: graphmap-cadence runners are stale' \
     && grepq "$out" 'bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed'; then
     pass "C8 -> WARN (stale graphmap runner)"
@@ -695,7 +696,7 @@ out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" 
     GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --root "$REPO_ROOT" --no-color 2>&1)"
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: qmd-cadence runners are stale' \
     && grepq "$out" 'bash scripts/luna/qmd-cadence.sh arm --force'; then
     pass "C8 -> WARN (stale qmd runner)"
@@ -711,7 +712,7 @@ out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" 
     GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd-empty" UPSTREAMWATCH_BAT_DIR="$t/uw" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --root "$REPO_ROOT" --no-color 2>&1)"
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: upstream-watch-cadence runners are stale' \
     && grepq "$out" 'bash scripts/upstreams/upstream-watch-cadence.sh arm --force'; then
     pass "C8 -> WARN (stale upstream-watch runner)"
@@ -726,7 +727,7 @@ printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graph-choices\n'
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
     GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" GRAPH_CHOICES_BAT_DIR="$t/gc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --root "$REPO_ROOT" --no-color 2>&1)"
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: graph-choices-cadence runners are stale' \
     && grepq "$out" 'bash scripts/graphify/graph-choices-cadence.sh arm --force'; then
     pass "C8 -> WARN (stale graph-choices runner)"
@@ -741,7 +742,7 @@ printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline" \
     GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --no-color 2>&1)"
+    bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: pipeline-cadence runners current' \
     && ! grepq "$out" 'WARN C8-cadence'; then
     pass "C8 -> OK (pipeline-only current runner)"
@@ -754,7 +755,7 @@ echo "== C9 linux at+atd live -> OK =="
 t="$(mktemp -d)"; b="$t/bin"; mkdir -p "$b"
 printf '#!/bin/sh\nexit 0\n' > "$b/at"; chmod +x "$b/at"
 out="$(SCHEDULER_BACKEND_OS=linux SCHEDULER_BACKEND_ATD_ACTIVE=1 PATH="$b:$TOOLS_PATH" \
-       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
 if grepq "$out" 'OK   C9-scheduler'; then pass "C9 linux ok"; else fail "C9 linux ok: $(printf '%s' "$out" | grep C9)"; fi
 rm -rf "$t"
 
@@ -762,7 +763,7 @@ echo "== C9 linux at+atd dead -> WARN + remediation =="
 t="$(mktemp -d)"; b="$t/bin"; mkdir -p "$b"
 printf '#!/bin/sh\nexit 0\n' > "$b/at"; chmod +x "$b/at"
 out="$(SCHEDULER_BACKEND_OS=linux SCHEDULER_BACKEND_ATD_ACTIVE=0 PATH="$b:$TOOLS_PATH" \
-       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
 if grepq "$out" 'WARN C9-scheduler'; then pass "C9 linux disabled WARN"; else fail "C9 disabled: $(printf '%s' "$out" | grep C9)"; fi
 if grepq "$out" 'systemctl enable --now atd'; then pass "C9 remediation shown"; else fail "C9 remediation missing"; fi
 rm -rf "$t"
@@ -771,7 +772,7 @@ echo "== C9 macos crontab -> WARN ok-cron, NOT 'install at' =="
 t="$(mktemp -d)"; b="$t/bin"; mkdir -p "$b"
 printf '#!/bin/sh\nexit 0\n' > "$b/crontab"; chmod +x "$b/crontab"
 out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" \
-       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
 if grepq "$out" 'WARN C9-scheduler'; then pass "C9 macos warn"; else fail "C9 macos: $(printf '%s' "$out" | grep C9)"; fi
 if grepq "$out" 'apt install'; then fail "C9 macos wrongly suggests apt"; else pass "C9 macos no apt advice"; fi
 rm -rf "$t"
@@ -795,13 +796,13 @@ cat > "$t/plugin-hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/no-such-hook.sh\"; if [ -f \"$h\" ]; then exec bash \"$h\"; fi'" } ] } ] } } }
 EOF
 out="$(DOCTOR_HIMMEL_OPS_HOOKS_JSON="$t/plugin-hooks/hooks.json" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" 'scripts/hooks/no-such-hook.sh'; then pass "C13 -> WARN (missing hook target)"; else fail "C13 -> $(printf '%s' "$out" | grep C13)"; fi
 rm -rf "$t"
 
 echo "== C13: shipped himmel-ops hooks.json targets exist -> OK C13-plugin-hooks =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'OK   C13-plugin-hooks'; then pass "C13 -> OK (shipped hook targets exist)"; else fail "C13 -> $(printf '%s' "$out" | grep C13)"; fi
 rm -rf "$t"
 
@@ -812,16 +813,16 @@ cat > "$t/claude/plugins/cache/himmel/himmel-ops/0.1.0/hooks/hooks.json" <<'EOF'
 EOF
 echo '{ "hooks": {} }' > "$t/claude/plugins/cache/himmel/himmel-ops/0.2.0/hooks/hooks.json"
 echo "{ \"version\": 2, \"plugins\": { \"himmel-ops@himmel\": [ { \"scope\": \"user\", \"installPath\": \"$t/claude/plugins/cache/himmel/himmel-ops/0.2.0\" } ] } }" > "$t/claude/plugins/installed_plugins.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'OK   C13-plugin-hooks' && ! grepq "$out" 'WARN C13-plugin-hooks'; then pass "C13 -> OK (unpinned stale cache version ignored)"; else fail "C13 unpinned -> $(printf '%s' "$out" | grep C13)"; fi
 echo "{ \"version\": 2, \"plugins\": { \"himmel-ops@himmel\": [ { \"scope\": \"user\", \"installPath\": \"$t/claude/plugins/cache/himmel/himmel-ops/0.2.0\" }, \"garbage\" ] } }" > "$t/claude/plugins/installed_plugins.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" 'stale-gone-hook.sh'; then pass "C13 -> WARN (malformed registry falls back to the whole cache)"; else fail "C13 malformed registry -> $(printf '%s' "$out" | grep C13)"; fi
 echo "{ \"version\": 2, \"plugins\": { \"himmel-ops@himmel\": [ { \"scope\": \"user\", \"installPath\": \"$t/claude/plugins/cache/himmel/himmel-ops/9.9.9\" } ] } }" > "$t/claude/plugins/installed_plugins.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" '9.9.9'; then pass "C13 -> WARN (pinned install has no hooks.json)"; else fail "C13 pinned no manifest -> $(printf '%s' "$out" | grep C13)"; fi
 echo "{ \"version\": 2, \"plugins\": { \"himmel-ops@himmel\": [ { \"scope\": \"project\", \"installPath\": \"$t/claude/plugins/cache/himmel/himmel-ops/0.1.0\" } ] } }" > "$t/claude/plugins/installed_plugins.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" 'stale-gone-hook.sh'; then pass "C13 -> WARN (pinned stale version)"; else fail "C13 pinned -> $(printf '%s' "$out" | grep C13)"; fi
 rm -rf "$t"
 
@@ -843,15 +844,15 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
   { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
   { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
 EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'INFO C13-plugin-hooks' && ! grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> INFO (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
 cat > "$sv/hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/served-gone-hook.sh\"; [ -f \"$h\" ] && exec bash \"$h\"'" } ] } ] } }
 EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" 'served-gone-hook.sh'; then pass "C13 -> WARN (missing hook in the served hooks.json)"; else fail "C13 served missing -> $(printf '%s' "$out" | grep C13)"; fi
 rm "$sv/hooks/hooks.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13,C14 --no-color 2>&1)"
 if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" 'block-rogue-codex-wsl.sh'; then pass "C13 -> WARN (served plugin has no hooks.json, stale pins are not skipped)"; else fail "C13 served no hooks.json -> $(printf '%s' "$out" | grep C13)"; fi
 rm -rf "$t"
 
@@ -863,21 +864,21 @@ C14_WT_ROOT="$FAKEROOT/c14-empty"; mkdir -p "$C14_WT_ROOT"
 echo "== C14: ollama not on PATH -> OK C14-ollama-no-cloud (skipped) =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(PATH="$TOOLS_PATH" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C14 --no-color 2>&1)"
 if grepq "$out" 'OK   C14-ollama-no-cloud' && grepq "$out" 'not on PATH'; then pass "C14 -> OK (ollama absent, skipped)"; else fail "C14 absent -> $(printf '%s' "$out" | grep C14)"; fi
 rm -rf "$t"
 
 echo "== C14: ollama present, OLLAMA_NO_CLOUD unset -> WARN C14-ollama-no-cloud =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(PATH="$FAKEOLLAMA:$TOOLS_PATH" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" env -u OLLAMA_NO_CLOUD bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" env -u OLLAMA_NO_CLOUD bash "$DOC" --only C14 --no-color 2>&1)"
 if grepq "$out" 'WARN C14-ollama-no-cloud' && grepq "$out" 'pin unset'; then pass "C14 -> WARN (ollama present, pin unset)"; else fail "C14 unset -> $(printf '%s' "$out" | grep C14)"; fi
 rm -rf "$t"
 
 echo "== C14: ollama present, OLLAMA_NO_CLOUD=1 -> OK C14-ollama-no-cloud =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(PATH="$FAKEOLLAMA:$TOOLS_PATH" OLLAMA_NO_CLOUD=1 DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C14 --no-color 2>&1)"
 if grepq "$out" 'OK   C14-ollama-no-cloud' && grepq "$out" 'pin is set'; then pass "C14 -> OK (pin set)"; else fail "C14 set -> $(printf '%s' "$out" | grep C14)"; fi
 rm -rf "$t"
 
@@ -892,7 +893,7 @@ echo "== C16: no himmelctl install profile -> INFO graceful skip, exit 0 =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 EMPTYCACHE="$t/cache-empty"; mkdir -p "$EMPTYCACHE"
 out="$(HIMMELCTL_CACHE_DIR="$(winpath "$EMPTYCACHE")" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'INFO C16-status' && grepq "$out" 'no himmelctl install profile found' && [ "$rc" -eq 0 ]; then
     pass "C16 -> INFO (no profile, graceful skip, rc0)"
 else
@@ -924,7 +925,7 @@ JSON
 
     out="$(cd "$targetC16" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC16")" \
         DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-        CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+        CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C16 --no-color 2>&1)"
     c16block="$(printf '%s\n' "$out" | awk '
         /WARN[[:space:]]+C16-status/ { capture = 1; next }
         capture && /^(FAIL|WARN|INFO|OK)[[:space:]]/ { exit }
@@ -954,7 +955,7 @@ JS
 }
 c16_run() {
     (cd "$c16_t" && env HIMMEL_REPO="$c16_t" HIMMEL_DOCTOR_ROOT="$c16_t" HIMMELCTL_CACHE_DIR="$c16_t/cache" CLAUDE_DIR="$c16_t/claude" HOME="$c16_t/home" \
-        DOCTOR_OBSERVABILITY_SKIP=1 "$@" "$BASH" "$DOC" --no-color 2>/dev/null)
+        DOCTOR_OBSERVABILITY_SKIP=1 "$@" "$BASH" "$DOC" --only C16 --no-color 2>/dev/null)
 }
 c16_warn() { printf '%s\n' "$1" | sed -n 's/^Summary: .* \([0-9][0-9]*\) WARN .*/\1/p'; }
 c16_info() { printf '%s\n' "$1" | sed -n 's/^Summary: .* \([0-9][0-9]*\) INFO.*/\1/p'; }
@@ -1041,7 +1042,7 @@ fi
 echo "== C17: skill not enabled -> OK (nothing to check, no false-positive) =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C17-dep-readiness' && [ "$rc" -eq 0 ]; then
     pass "C17 -> OK (no declared skill enabled)"
 else
@@ -1056,7 +1057,7 @@ printf 'x-read command\n' > "$t/claude/commands/x-read.md"
 printf 'XAI_API_KEY=abc123\n' > "$t/home/.config/obsidian-second-brain/.env"
 printf 'nothing stale here\n' > "$t/catalog.md"
 out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C17-dep-readiness' && [ "$rc" -eq 0 ]; then
     pass "C17 -> OK (enabled, keyed, doc clean)"
 else
@@ -1071,7 +1072,7 @@ printf 'x-read command\n' > "$t/claude/commands/x-read.md"
 printf 'SOME_OTHER_KEY=x\n' > "$t/home/.config/obsidian-second-brain/.env"
 printf 'nothing stale here\n' > "$t/catalog.md"
 out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
     pass "C17 -> WARN (key-missing, never-fatal)"
 else
@@ -1086,7 +1087,7 @@ printf 'x-read command\n' > "$t/claude/commands/x-read.md"
 printf 'XAI_API_KEY=abc123\n' > "$t/home/.config/obsidian-second-brain/.env"
 printf '**Research toolkit:** disabled (needs XAI + Perplexity API keys)\n' > "$t/catalog.md"
 out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled+keyed but a doc still marks its toolkit disabled' && [ "$rc" -eq 0 ]; then
     pass "C17 -> WARN (doc-disabled, never-fatal)"
 else
@@ -1101,7 +1102,7 @@ printf 'x-read command\n' > "$t/claude/commands/x-read.md"
 printf 'XAI_API_KEY=""\n' > "$t/home/.config/obsidian-second-brain/.env"
 printf 'nothing stale here\n' > "$t/catalog.md"
 out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
     pass "C17 -> WARN (quoted-empty value treated as missing)"
 else
@@ -1116,7 +1117,7 @@ printf 'x-read command\n' > "$t/claude/commands/x-read.md"
 printf 'XAI_API_KEY="   "\n' > "$t/home/.config/obsidian-second-brain/.env"
 printf 'nothing stale here\n' > "$t/catalog.md"
 out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
     pass "C17 -> WARN (quoted whitespace-only value treated as missing)"
 else
@@ -1145,7 +1146,7 @@ EOF
 chmod +x "$t/bin/curl"
 out="$(DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_OBSERVABILITY_DESIRED=1 DOCTOR_OBSERVABILITY_GRAFANA=1 DOCTOR_OBSERVABILITY_INSTALL_DIR="$t/install" DOCTOR_CURL_BIN="$t/bin/curl" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C19 --no-color 2>&1)"; rc=$?
 if [ "$have_jq_c19" -eq 1 ]; then
     rules_expect='Prometheus has zero rule groups'
 else
@@ -1181,7 +1182,7 @@ EOF
 chmod +x "$t/bin/curl"
 out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_OBSERVABILITY_DESIRED=1 DOCTOR_OBSERVABILITY_GRAFANA=1 DOCTOR_OBSERVABILITY_INSTALL_DIR="$t/install" DOCTOR_CURL_BIN="$t/bin/curl" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C19 --no-color 2>&1)"; rc=$?
 if [ "$have_jq_c19" -eq 1 ]; then
     rules_expect='Prometheus reports 1 rule group(s)'
 else
@@ -1232,7 +1233,7 @@ EOF
 chmod +x "$t/bin/curl"
 out="$(BASH_ENV="$NOCMPDIFF_ENV" HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_OBSERVABILITY_DESIRED=1 DOCTOR_OBSERVABILITY_GRAFANA=1 DOCTOR_OBSERVABILITY_INSTALL_DIR="$t/install" DOCTOR_CURL_BIN="$t/bin/curl" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C19,C20 --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] \
     && grepq "$out" 'cmp/diff unavailable — installed observability assets not compared' \
     && ! grepq "$out" 'installed observability assets match the repo copies'; then
@@ -1250,7 +1251,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 printf '24\n' > "$t/nvmrc"; c20_node_stub v26.7.0
 out="$(DOCTOR_NVMRC="$t/nvmrc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" NODE_MAJOR_DRIFT_OK=0 CI="" GITHUB_ACTIONS="" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --only C20 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'FAIL C20-node' && grepq "$out" 'v26.7.0' && grepq "$out" 'pins 24' && [ "$rc" -eq 1 ]; then
     pass "C20 -> FAIL (running major != pin, exit 1)"
 else
@@ -1258,7 +1259,7 @@ else
 fi
 out="$(DOCTOR_NVMRC="$t/nvmrc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" NODE_MAJOR_DRIFT_OK=1 CI="" GITHUB_ACTIONS="" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --only C20 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C20-node' && grepq "$out" 'NODE_MAJOR_DRIFT_OK=1' && [ "$rc" -eq 0 ]; then
     pass "C20 -> WARN under NODE_MAJOR_DRIFT_OK=1 (bypass honoured, exit 0)"
 else
@@ -1266,7 +1267,7 @@ else
 fi
 out="$(DOCTOR_NVMRC="$t/nvmrc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" NODE_MAJOR_DRIFT_OK=0 CI=true GITHUB_ACTIONS="" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --only C20 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C20-node' && grepq "$out" -F 'CI — advisory here' && [ "$rc" -eq 0 ]; then
     pass "C20 -> WARN under \$CI (a runner's node is not this operator's to fix)"
 else
@@ -1284,7 +1285,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 printf 'v24\n' > "$t/nvmrc"; c20_node_stub v24.9.0
 out="$(DOCTOR_NVMRC="$t/nvmrc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --only C20 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C20-node' && ! grepq "$out" 'WARN C20-node' && [ "$rc" -eq 0 ]; then
     pass "C20 -> OK (aligned major, no false drift)"
 else
@@ -1297,7 +1298,7 @@ t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 printf '24\n' > "$t/nvmrc"; c20_node_stub v24-corrupt
 out="$(DOCTOR_NVMRC="$t/nvmrc" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" PATH="$C20_NODE:$PATH" bash "$DOC" --only C20 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'INFO C20-node' && ! grepq "$out" 'matches the .nvmrc pin' && [ "$rc" -eq 0 ]; then
     pass "C20 -> INFO (unreadable version, never a false 'aligned')"
 else
@@ -1315,7 +1316,7 @@ printf 'himmel_agent\r\n' > "$h/active_profile"
 printf 'model:\r\n  default: %s\r\nother:\r\n  key: val\r\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
 out="$(DOCTOR_HERMES_HOME="$h" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
     pass "C21 -> OK (profile default matches lanes.json, CRLF fixture)"
 else
@@ -1330,7 +1331,7 @@ printf 'himmel_agent\n' > "$h/active_profile"
 printf 'model:\n  default: "%s"  # pinned\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
 out="$(DOCTOR_HERMES_HOME="$h" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
     pass "C21 -> OK (quoted + commented value parses to the same model)"
 else
@@ -1345,7 +1346,7 @@ printf 'himmel_agent\n' > "$h/active_profile"
 printf "model:\n  default: '%s'\n" "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
 out="$(DOCTOR_HERMES_HOME="$h" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
     pass "C21 -> OK (single-quoted value parses to the same model)"
 else
@@ -1360,7 +1361,7 @@ printf 'himmel_agent\n' > "$h/active_profile"
 printf 'model:\n  default: some/other-model\n' > "$h/profiles/himmel_agent/config.yaml"
 out="$(DOCTOR_HERMES_HOME="$h" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'some/other-model' && [ "$rc" -eq 0 ]; then
     pass "C21 -> WARN on drift, advisory only (exit 0)"
 else
@@ -1373,7 +1374,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c21.XXXXXX")" || { echo "FAIL - mktemp -d
 mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(env -u DOCTOR_HERMES_HOME -u HERMES_HOME -u LOCALAPPDATA \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" -F "no hermes install found ($t/home/.hermes)" && [ "$rc" -eq 0 ]; then
     pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not a Windows AppData path"
 else
@@ -1391,7 +1392,7 @@ printf 'himmel_agent\n' > "$h/active_profile"
 printf 'model:\n  default: %s\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
 out="$(DOCTOR_HERMES_HOME="$h" DOCTOR_LANES_JSON="$lanes_one_missing" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'only one of' && [ "$rc" -eq 0 ]; then
     pass "C21 -> WARN (one row missing profileDefaultModel is never a silent OK)"
 else
@@ -1403,7 +1404,7 @@ echo "== C21: no hermes install -> INFO, never a false OK/WARN =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_HERMES_HOME="$t/no-such-hermes-dir" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'INFO C21-hermes-profile' && ! grepq "$out" 'OK   C21-hermes-profile' && ! grepq "$out" 'WARN C21-hermes-profile' && [ "$rc" -eq 0 ]; then
     pass "C21 -> INFO (no hermes install, no false verdict)"
 else
@@ -1427,7 +1428,7 @@ make_c23_repo() {
 echo "== C23: no unlanded work -> OK C23-unlanded =="
 t="$(mktemp -d)"; make_c23_repo "$t/repo"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_UNLANDED_DIR="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'OK   C23-unlanded'; then pass "C23 -> OK (no unlanded branches)"; else fail "C23 -> $(printf '%s' "$out" | grep C23)"; fi
 rm -rf "$t"
 
@@ -1438,7 +1439,7 @@ printf 'work\n' > "$t/repo/work.md"; git -C "$t/repo" add work.md
 GIT_AUTHOR_DATE="@$(date +%s) +0000" GIT_COMMITTER_DATE="@$(date +%s) +0000" git -C "$t/repo" commit -q -m "feat: add work"
 git -C "$t/repo" checkout -q main
 out="$(DOCTOR_UNLANDED_DIR="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'INFO C23-unlanded' && grepq "$out" -F 'none aged' && ! grepq "$out" 'WARN C23-unlanded'; then
     pass "C23 -> INFO (fresh unlanded, not aged)"
 else
@@ -1453,7 +1454,7 @@ printf 'work\n' > "$t/repo/work.md"; git -C "$t/repo" add work.md
 GIT_AUTHOR_DATE="@$(( $(date +%s) - 50*3600 )) +0000" GIT_COMMITTER_DATE="@$(( $(date +%s) - 50*3600 )) +0000" git -C "$t/repo" commit -q -m "feat: add old work"
 git -C "$t/repo" checkout -q main
 out="$(DOCTOR_UNLANDED_DIR="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'WARN C23-unlanded' && grepq "$out" -F 'aged unlanded'; then
     pass "C23 -> WARN (aged unlanded branch)"
 else
@@ -1468,7 +1469,7 @@ printf 'extra\n' > "$t/repo/extra.md"; git -C "$t/repo" add extra.md; git -C "$t
 rm -f "$t/repo/extra.md"; git -C "$t/repo" add -A; git -C "$t/repo" commit -q -m "revert extra"
 git -C "$t/repo" checkout -q main
 out="$(DOCTOR_UNLANDED_DIR="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'INFO C23-unlanded' && grepq "$out" -F 'landed-elsewhere' && ! grepq "$out" 'WARN C23-unlanded'; then
     pass "C23 -> INFO (landed-elsewhere only, no unlanded live work)"
 else
@@ -1479,7 +1480,7 @@ rm -rf "$t"
 echo "== C23: unresolvable base (no origin/main ref at all) -> INFO, not a false-clean OK =="
 t="$(mktemp -d)"; make_wt_repo "$t/repo"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_UNLANDED_DIR="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'INFO C23-unlanded' && grepq "$out" -F 'scan produced no data' && ! grepq "$out" 'OK   C23-unlanded'; then
     pass "C23 -> INFO (unresolvable base, never a false-clean OK)"
 else
@@ -1490,7 +1491,7 @@ rm -rf "$t"
 echo "== C23: DOCTOR_UNLANDED_DIR points at a nonexistent directory -> INFO, not a false-clean OK =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_UNLANDED_DIR="$t/no-such-dir" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    GH_CMD="$t/no-such-gh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C23 --no-color 2>&1)"
 if grepq "$out" 'INFO C23-unlanded' && grepq "$out" -F 'scan produced no data' && ! grepq "$out" 'OK   C23-unlanded'; then
     pass "C23 -> INFO (cd-into-scan_dir failure, never a false-clean OK)"
 else
@@ -1515,7 +1516,7 @@ fake_task_probe() {
 
 echo "== C24: no observability registry -> OK C24-cadence-registry =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'no cadence observability registry yet'; then
     pass "C24 -> OK (no registry)"
 else
@@ -1526,7 +1527,7 @@ rm -rf "$t"
 echo "== C24: registry present, empty expected_tasks -> OK C24-cadence-registry =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":[]}\n' > "$t/home/.himmel/observability.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'no cadence tasks expected'; then
     pass "C24 -> OK (empty expected_tasks)"
 else
@@ -1537,7 +1538,7 @@ rm -rf "$t"
 echo "== C24: malformed registry (invalid JSON) -> INFO, not a false-clean OK (codex-3) =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel"; write_settings "$t/claude" "$WRAPPER"
 printf '{not valid json\n' > "$t/home/.himmel/observability.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'INFO C24-cadence-registry' && grepq "$out" -F 'could not be parsed' && ! grepq "$out" 'OK   C24-cadence-registry'; then
     pass "C24 -> INFO (malformed registry, never a false-clean OK)"
 else
@@ -1549,7 +1550,7 @@ echo "== C24: expected task present on the live scheduler -> OK C24-cadence-regi
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[{"name":"qmd","cadence_seconds":14400}],"expected_tasks":["HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe" "HIMMEL-Qmd-Reindex"
-out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'expected cadence task(s) present' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (expected task present)"
 else
@@ -1561,7 +1562,7 @@ echo "== C24: expected task ABSENT from the live scheduler -> WARN C24-cadence-r
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[{"name":"qmd","cadence_seconds":14400}],"expected_tasks":["HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
-out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'expected-but-absent cadence task(s): HIMMEL-Qmd-Reindex'; then
     pass "C24 -> WARN (expected task absent)"
 else
@@ -1579,7 +1580,7 @@ fake_cron_lines() {
     chmod +x "$dir/crontab"
 }
 c24_run() {
-    PATH="$1/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --no-color 2>&1
+    PATH="$1/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C24 --no-color 2>&1
 }
 
 echo "== C24: runner exists but calls a missing script -> FAIL naming the script =="
@@ -1774,7 +1775,7 @@ echo "== C24: scheduler probe itself fails (access-denied/transient) -> INFO, no
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[{"name":"qmd","cadence_seconds":14400}],"expected_tasks":["HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
 printf '#!/bin/sh\necho "crontab: permission denied" >&2\nexit 1\n' > "$t/probe/crontab"; chmod +x "$t/probe/crontab"
-out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'INFO C24-cadence-registry' && grepq "$out" -F 'unreachable' && ! grepq "$out" 'WARN C24-cadence-registry' && ! grepq "$out" 'OK   C24-cadence-registry'; then
     pass "C24 -> INFO (scheduler probe unavailable, never a false mass-WARN)"
 else
@@ -1788,7 +1789,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
 fake_systemctl "$t/probe" enabled 424242 0
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'expected cadence task(s) present' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (HimmelTelegramBridge present via systemd)"
 else
@@ -1802,7 +1803,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
 fake_systemctl "$t/probe" enabledruntime 424242 0
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'expected cadence task(s) present' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (enabled-runtime counts as present, same as enabled)"
 else
@@ -1816,7 +1817,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
 fake_systemctl "$t/probe" disabled
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HimmelTelegramBridge'; then
     pass "C24 -> WARN (systemd reports NOT enabled, still counted absent)"
 else
@@ -1829,7 +1830,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-sysd.XXXXXX")" || { fail "C24 
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/no-such-systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/no-such-systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HimmelTelegramBridge'; then
     pass "C24 -> WARN (no systemctl on PATH, crontab-only fallback unchanged)"
 else
@@ -1843,7 +1844,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[{"name":"qmd","cadence_seconds":14400}],"expected_tasks":["HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
 fake_systemctl "$t/probe" enabled 424242 0
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HIMMEL-Qmd-Reindex'; then
     pass "C24 -> WARN (a non-bridge task stays crontab-only, systemd probe did not leak)"
 else
@@ -1857,7 +1858,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe" "HimmelTelegramBridge"
 fake_systemctl "$t/probe" busfail
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (bus-unreachable fell back to crontab instead of being read as absent)"
 else
@@ -1871,7 +1872,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe" "HimmelTelegramBridge"
 fake_systemctl "$t/probe" busfailold
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (older bus-unreachable wording also falls back to crontab, not read as absent)"
 else
@@ -1885,7 +1886,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe" "HimmelTelegramBridge"
 fake_systemctl "$t/probe" permdenied
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (unrecognized/permission-error output falls back to crontab instead of being misread as 'disabled')"
 else
@@ -1897,7 +1898,7 @@ echo "== C30 (CR round 1 finding 2): unrecognized/permission-error is-enabled ou
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 finding-2: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 fake_systemctl "$t/probe" permdenied
-out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
 c30_line="$(printf '%s' "$out" | grep 'INFO C30-bridge-liveness')"
 if grepq "$c30_line" -F 'probe output unrecognised' && grepq "$c30_line" -F 'Failed to get unit file state for telegram-bridge.service: Permission denied' && ! grepq "$c30_line" -F 'bus unreachable' && ! grepq "$out" 'WARN C30-bridge-liveness' && ! grepq "$out" -F 'installed but not enabled'; then
     pass "C30 -> INFO (unrecognized probe output reported without claiming the bus is unreachable)"
@@ -1905,7 +1906,7 @@ else
     fail "C30 permission-denied cause -> $(printf '%s' "$out" | grep C30)"
 fi
 fake_systemctl "$t/probe" unrecognised
-out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
 c30_line="$(printf '%s' "$out" | grep 'INFO C30-bridge-liveness')"
 if grepq "$c30_line" -F 'probe output unrecognised (invented future state)' && ! grepq "$c30_line" -F 'bus unreachable' && ! grepq "$out" -F 'second diagnostic line' && ! grepq "$out" 'WARN C30-bridge-liveness' && ! grepq "$out" -F 'installed but not enabled'; then
     pass "C30 -> INFO (unrecognised output reports only its first line, without inventing a bus failure)"
@@ -2065,7 +2066,7 @@ mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_task_probe "$t/probe"
 fake_systemctl "$t/probe" busfail
-out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if ! grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" 'INFO C24-cadence-registry' && grepq "$out" -F 'UNDETERMINED' && grepq "$out" -F 'HimmelTelegramBridge'; then
     pass "C24 -> INFO indeterminate (bus-unreachable + no crontab row is UNDETERMINED, never a false expected-but-absent WARN, never silently dropped)"
 else
@@ -2078,7 +2079,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-nocron.XXXXXX")" || { fail "C2
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_systemctl "$t/probe" enabled 424242 0
-out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'expected cadence task(s) present' && ! grepq "$out" 'WARN C24-cadence-registry'; then
     pass "C24 -> OK (HimmelTelegramBridge present via systemd even with no crontab reachable on PATH at all)"
 else
@@ -2091,7 +2092,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-nocron.XXXXXX")" || { fail "C2
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_systemctl "$t/probe" disabled
-out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HimmelTelegramBridge'; then
     pass "C24 -> WARN (systemd reports NOT enabled -- genuinely absent even with crontab unreachable entirely)"
 else
@@ -2104,7 +2105,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-nocron.XXXXXX")" || { fail "C2
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[{"name":"qmd","cadence_seconds":14400}],"expected_tasks":["HimmelTelegramBridge","HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
 fake_systemctl "$t/probe" enabled 424242 0
-out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 c24_indet_ctx="$(grep -A1 -F 'UNDETERMINED enablement (crontab itself is unreachable, and these tasks have no other backend): HIMMEL-Qmd-Reindex' <<< "$out")"
 if ! grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" 'INFO C24-cadence-registry' && [ -n "$c24_indet_ctx" ] && grepq "$c24_indet_ctx" -F 'crontab -l' && ! grepq "$c24_indet_ctx" 'telegram-bridge.service'; then
     pass "C24 -> bridge present via systemd, crontab-only sibling task INDETERMINATE naming CRONTAB (not systemd) as its cause, recommending crontab -l (not systemctl)"
@@ -2118,7 +2119,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-nocron.XXXXXX")" || { fail "C2
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_systemctl "$t/probe" busfail
-out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24,C25 --no-color 2>&1)"
 if ! grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" 'INFO C24-cadence-registry' && grepq "$out" -F 'HimmelTelegramBridge has UNDETERMINED enablement — neither backend could answer' && grepq "$out" -F 'systemctl --user is-enabled telegram-bridge.service, and crontab -l'; then
     pass "C24 -> HimmelTelegramBridge INDETERMINATE names BOTH backends (systemd unknown + crontab unreachable), recommends both remedies"
 else
@@ -2141,7 +2142,7 @@ echo "== C25: scratchpad watcher with a dead parent -> WARN naming the dead pare
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-orphans" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C25-orphans' \
     && grepq "$out" 'pid 4242 (parent pid 9999 is dead)' \
     && grepq "$out" 'pid 6200 (parent pid 6100 is dead)' \
@@ -2161,7 +2162,7 @@ echo "== C25: a | inside the command line survives the field split =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-orphans" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
 if grepq "$out" 'pid 6200' && grepq "$out" 'watch.log'; then
     pass "C25 -> text after an embedded | in a command line is still scanned"
 else
@@ -2180,7 +2181,7 @@ chmod +x "$C25DIR/shim-clean"
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-clean" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"; rc=$?
 if grepq "$out" 'OK   C25-orphans' && ! grepq "$out" 'WARN C25-orphans' && [ "$rc" -eq 0 ]; then
     pass "C25 -> OK (no scratchpad references at all)"
 else
@@ -2193,7 +2194,7 @@ printf '#!/bin/sh\nexit 3\n' > "$C25DIR/shim-fail"; chmod +x "$C25DIR/shim-fail"
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-fail" \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
 if grepq "$out" 'WARN C25-orphans' && grepq "$out" 'cannot evaluate'; then
     pass "C25 -> scan failure emits a loud cannot-evaluate WARN"
 else
@@ -2205,7 +2206,7 @@ echo "== C25: skip seam -> OK skipped =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=1 \
     DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
 if grepq "$out" 'OK   C25-orphans' && grepq "$out" 'skipped by test seam'; then
     pass "C25 -> skip seam reports OK skipped"
 else
@@ -2240,7 +2241,7 @@ echo "== C29: child-session marker with no persistence flag -> WARN, names the p
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 positive: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 5001 "ACME-2545-worker" claude 'CLAUDE_CODE_CHILD_SESSION=1'
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session' && grepq "$out" 'pid 5001' && grepq "$out" 'ACME-2545-worker'; then
     pass "C29 -> WARN names pid 5001 and the session"
 else
@@ -2252,7 +2253,7 @@ echo "== C29 CONTROL: same marker WITH persistence forced -> no WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 control-persistence: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 5002 "ACME-2545-worker" claude 'CLAUDE_CODE_CHILD_SESSION=1' 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1'
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'OK   C29-child-session' && ! grepq "$out" 'WARN C29-child-session'; then
     pass "C29 -> OK (persistence already forced, no nag)"
 else
@@ -2264,7 +2265,7 @@ echo "== C29 CONTROL: claude process with NEITHER var -> no WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 control-neither: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 5003 "ACME-2545-worker" claude
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'OK   C29-child-session' && ! grepq "$out" 'WARN C29-child-session'; then
     pass "C29 -> OK (a plain human-launched session, neither var set)"
 else
@@ -2275,7 +2276,7 @@ rm -rf "$t"
 echo "== C29 CONTROL: absent proc root and no ps -E -> clean skip, never a false WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 control-absent: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/no-such-ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/no-such-ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'OK   C29-child-session' && ! grepq "$out" 'WARN C29-child-session'; then
     pass "C29 -> OK (no procfs on this platform, clean skip)"
 else
@@ -2287,7 +2288,7 @@ echo "== C29 CONTROL: konsole LAUNCHER (not claude) whose cmdline quotes claude 
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 control-launcher: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 5004 "ACME-2545-worker" konsole 'CLAUDE_CODE_CHILD_SESSION=1'
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'OK   C29-child-session' && ! grepq "$out" 'WARN C29-child-session'; then
     pass "C29 -> OK (konsole launcher, not claude, never flagged)"
 else
@@ -2299,7 +2300,7 @@ echo "== C29: EMPTY persistence value is absent, not present -> still WARN (r3-c
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c29.XXXXXX")" || { fail "C29 empty-persistence: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
 c29_mkproc "$t/proc" 5005 "ACME-2545-worker" claude 'CLAUDE_CODE_CHILD_SESSION=1' 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE='
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session' && grepq "$out" 'pid 5005'; then
     pass "C29 -> WARN fires on an empty persistence value"
 else
@@ -2314,7 +2315,7 @@ mkdir -p "$t/proc/5006"
 printf '%s\n' claude > "$t/proc/5006/comm"
 printf 'claude\0--model\0claude-fable-5-1\0load context for -n HIMMEL-decoy and continue\0-n\0HIMMEL-real\0' > "$t/proc/5006/cmdline"
 printf 'CLAUDE_CODE_CHILD_SESSION=1\0' > "$t/proc/5006/environ"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session' && grepq "$out" 'pid 5006' && grepq "$out" 'HIMMEL-real' && ! grepq "$out" 'HIMMEL-decoy'; then
     pass "C29 -> WARN names the genuine session (HIMMEL-real), never the decoy prompt text"
 else
@@ -2330,7 +2331,7 @@ mkdir -p "$t/proc/5008"
 printf '%s\n' claude > "$t/proc/5008/comm"
 printf 'claude\0' > "$t/proc/5008/cmdline"
 printf 'CLAUDE_CODE_CHILD_SESSION=1\0' > "$t/proc/5008/environ"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session: 2 running' && grepq "$out" 'pid 5007 (ACME-7-worker)' && grepq "$out" 'pid 5008 (unnamed)'; then
     pass "C29 -> WARN names the ACME- session and the unnamed one"
 else
@@ -2348,7 +2349,7 @@ printf '%s\n' 'b) S 9 (x' > "$t/proc/6002/comm"
 printf '6002 (b) S 9 (x) S 6001 6002\n' > "$t/proc/6002/stat"
 c29_mkproc "$t/proc" 6003 "child" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 printf '6003 (claude) S 6002 6003\n' > "$t/proc/6003/stat"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'OK   C29-child-session' && ! grepq "$out" 'WARN C29-child-session'; then
     pass "C29 -> OK (a claude under a claude is a real child session)"
 else
@@ -2368,7 +2369,7 @@ printf 'claude\0daemon\0run\0' > "$t/proc/5103/cmdline"
 c29_mkproc "$t/proc" 5104 "npm-daemon" claude 'CLAUDE_CODE_CHILD_SESSION=1'
 printf 'node\0/x/cli.js\0daemon\0run\0' > "$t/proc/5104/cmdline"
 c29_mkproc "$t/proc" 5105 "interactive" claude 'CLAUDE_CODE_CHILD_SESSION=1'
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session: 1 running' && grepq "$out" 'pid 5105 (interactive)' \
     && ! grepq "$out" 'pid 5101' && ! grepq "$out" 'pid 5102' && ! grepq "$out" 'pid 5103' && ! grepq "$out" 'pid 5104'; then
     pass "C29 -> headless and daemon roots skipped, the interactive one still flagged"
@@ -2414,7 +2415,7 @@ case "\$*" in
 esac
 PS
 chmod +x "$t/ps"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session: 2 running' && grepq "$out" 'pid 200 (tty ttys200)' && grepq "$out" 'pid 500 (tty ttys500)' \
     && ! grepq "$out" 'pid 300' && ! grepq "$out" 'pid 400' && ! grepq "$out" 'pid 700' && ! grepq "$out" 'pid 800'; then
     pass "C29 -> WARN on macOS names only the marked interactive root claudes, by tty"
@@ -2456,7 +2457,7 @@ case "\$*" in
 esac
 PS
 chmod +x "$t/ps"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/no-such-proc" HIMMEL_DOCTOR_PS="$t/ps" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 if grepq "$out" 'WARN C29-child-session: 1 Mac app' && grepq "$out" 'pid 100 (Raycast)' \
     && grepq "$out" 'saves no transcript: Raycast ' && ! grepq "$out" 'pid 110' && ! grepq "$out" 'iTerm' && ! grepq "$out" 'pid 130' && ! grepq "$out" 'Obsidian' && ! grepq "$out" 'running claude session'; then
     pass "C29 -> WARN names the Mac app carrying a dead claude's marker, once per app"
@@ -2691,7 +2692,7 @@ printf '7002 (claude) S 7001 7001 7001 0\n' > "$t/proc/7002/stat"
 printf '7003 (we) ird) S 1 7003 7003 0\n' > "$t/proc/7003/stat"
 printf '7004 (claude) S 7003 7003 7003 0\n' > "$t/proc/7004/stat"
 printf '7005 (cl\nde) S 1 7005 7005 0\n' > "$t/proc/7005/stat"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color 2>&1)"
 rows="$(printf '%s\n' "$out" | grep -F '· pid 700')"
 if grepq "$out" 'WARN C29-child-session: 3 running claude' && [ "$rows" = "       · pid 7001 (w9001-root)
        · pid 7004 (w9004-behind-odd-parent)
@@ -2707,9 +2708,9 @@ t="$(mktemp -d -t himmel-doctor-c29n.XXXXXX)" || { fail "11819 site 1 count: mkt
 write_settings "$t/claude" "$WRAPPER"
 c11819_wrap "$t/w" "$t/starts" cat readlink grep find sort
 c11819_proc "$t/p3" 3; c11819_proc "$t/p40" 40
-PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o3" 2>&1
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color >"$t/o3" 2>&1
 c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
-PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o40" 2>&1
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C29 --no-color >"$t/o40" 2>&1
 c40="$(c11819_n "$t/starts" cat)"
 if ! grepq "$(cat "$t/o3")" -F 'C29-child-session: no claude child-session launchers' || ! grepq "$(cat "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
     fail "11819 site 1: the C29 check did not run to its clean line"
@@ -2769,7 +2770,7 @@ PS
 printf '#!/bin/sh\ncat "%s"\n' "$t/ps-table" > "$t/shim"; chmod +x "$t/shim"
 run25() { PATH="${1:-$PATH}" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$t/shim" \
     HIMMEL_DOCTOR_PROC="$t/proc" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1; }
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1; }
 out="$(run25)"
 want25='· pid 99 (parent pid 9001 is dead): (cwd) /home/x/.claude/projects/s9/work       · pid 102 (parent pid 1 is dead): (cwd) /home/x/.claude/projects/s2/work       · pid 100 (parent pid 9002 is dead): (cwd) /home/x/.claude-glm/projects/s1/work'
 if grepq "$out" 'WARN C25-orphans: 3 orphaned' && grepq "$out" -F "$want25"; then
