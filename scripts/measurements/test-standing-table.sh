@@ -334,8 +334,11 @@ if m:
     try:
         r = subprocess.run(["jq", "-r", m.group(1)], input=json.dumps(pages), capture_output=True, text=True)
         got = r.stdout.strip() if r.returncode == 0 else None
-    except OSError:
+        if r.returncode != 0:
+            print("jq exited %d: %s" % (r.returncode, r.stderr.strip()), file=sys.stderr)
+    except OSError as e:
         got = None
+        print("jq could not run: %s" % e, file=sys.stderr)
 emit(got == "5", "S9: the lookup picks the newest eligible artifact across pages and skips feature, fork, expired and null-repo ones")
 upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact@"))
 emit(upload.get("with", {}).get("overwrite") in (True, "true"), "S9: the upload step sets overwrite: true as an active setting")
