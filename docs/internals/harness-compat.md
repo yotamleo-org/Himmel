@@ -225,7 +225,7 @@ PreToolUse contract mirrors Claude Code's:
 - **env vars:** Codex injects `CLAUDE_PLUGIN_ROOT` **and** `PLUGIN_ROOT` for
   **plugin** hooks ("for OOTB compat with existing plugins"). It does **not**
   inject a project-dir var for project hooks — `cwd` arrives via stdin JSON.
-- **execution:** Codex falls back to `$SHELL -lc` when no shell is configured; see the
+- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; see the
   Windows-runner subsection below for the two traps that follow. A hook entry may
   carry `commandWindows` (alias `command_windows`) as a per-platform override.
 

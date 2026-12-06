@@ -420,8 +420,11 @@ review, not a code edit.
   conditional rows (`salus × google-gemini-api|google-gemini-batch|google-colab × inference`,
   gated by `egress.google_private_corpora_ok` and denied by default).
   The five non-Claude T3 providers match `anthropic` as described under
-  *T3 provider parity* above; `voice-audio` stays hard-denied for them and every
-  other non-local provider except
+  *T3 provider parity* above, except `adopter-repo × extraction` and
+  Antigravity's three decision 1866 conditional cells (`gmail × inference`,
+  `voice-audio × stt`, `voice-audio × inference`, behind
+  `egress.google_private_corpora_ok`); `voice-audio` stays hard-denied for the
+  other five T3 harnesses and every other non-local provider except
   `openrouter`, which keeps its own configurable non-hard `deny` row;
   API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are **zero `pending-operator` cells**; **DeepSeek, Alibaba and
