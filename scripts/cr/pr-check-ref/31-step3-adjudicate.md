@@ -37,7 +37,7 @@ implementation PR after historical RED and correct-control GREEN proof.
    **Persist the verdicts structurally, not in prose.** Write them through `write-verdicts.sh` to the branch-scoped prior-blocking file, `<git-common-dir>/cr-prior-blocking/<branch>`; step 4's cross-check derives the blocking count from them with its exclusion rule, and `scripts/cr/orphan-check.sh` derives the orphan half from the same file. The `<branch>` scope is load-bearing: `<git-common-dir>` is shared by every worktree and concurrent `/pr-check` runs are normal here (`scripts/cr/write-verdicts.sh:5-13`).
 
    ```bash
-   # --branch takes step 0's printed `branch=` LITERAL, single-quoted. Author one VERDICT line per candidate in a scratch file with the Write tool: zero lines when 3.0 produced no candidates (never skip the call), and never placeholder lines, only the REAL verdicts. Why --from-file and the Write tool, and the himmel-lane spelling: scripts/cr/write-verdicts.sh:5-34,90-100.
+   # --branch takes step 0's printed `branch=` LITERAL, single-quoted. Author one VERDICT line per candidate in a scratch file with the Write tool: zero lines when 3.0 produced no candidates (never skip the call), and never placeholder lines, only the REAL verdicts. Why --from-file and the Write tool, and the himmel-lane spelling: scripts/cr/write-verdicts.sh:5-34,88-100.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
    ```
 
