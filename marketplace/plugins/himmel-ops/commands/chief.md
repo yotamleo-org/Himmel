@@ -1,6 +1,6 @@
 ---
 description: Any repo; start or hand over a chief.
-argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
+argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project [<dir|name>]]
 ---
 
 Starts or hands over a chief (defined in `docs/glossary.md` in the himmel
@@ -66,10 +66,20 @@ fi
 # passed against the himmel checkout instead of their own cwd.
 case "$ARGUMENTS" in
   new|"new "*)
-    case "$ARGUMENTS" in
-      *--project*) bash "$REPO/scripts/handover/chief/chief.sh" $ARGUMENTS ;;
-      *) bash "$REPO/scripts/handover/chief/chief.sh" $ARGUMENTS --project "$PROJECT" ;;
-    esac
+    # `new` arms unless --arm, --no-arm or --dry-run is given, and asks which
+    # project (a bare --project) when this folder is not a registered one.
+    ARGS=($ARGUMENTS)
+    OUT=(); ARM=(--arm); PROJ=(--project "$PROJECT")
+    bash "$REPO/scripts/handover/chief/chief.sh" project-registered "$PROJECT" || PROJ=(--project)
+    for A in "${ARGS[@]}"; do
+      case "$A" in
+        --no-arm) ARM=() ;;
+        --arm|--dry-run) ARM=(); OUT+=("$A") ;;
+        --project|--project=*) PROJ=(); OUT+=("$A") ;;
+        *) OUT+=("$A") ;;
+      esac
+    done
+    bash "$REPO/scripts/handover/chief/chief.sh" "${OUT[@]}" "${ARM[@]+"${ARM[@]}"}" "${PROJ[@]+"${PROJ[@]}"}"
     ;;
   "")
     bash "$REPO/scripts/handover/chief/chief.sh"
@@ -80,6 +90,11 @@ case "$ARGUMENTS" in
 esac
 ```
 
+If the output starts with `projects:`, show the operator that numbered list,
+ask which project (they may answer with a number or a name), then run the
+same command again with `--project <name>` in place of the bare `--project`,
+keeping every other flag.
+
 - `/chief new` — write `<handover-root>/<user>/<bucket>/<PREFIX>-nextleg-<date>A-chief.md`
   from `docs/handover/chief-template.md`, acquire the queue lock on it, and
   print the launch line. A second `new` the same day bumps the letter; it never
@@ -88,6 +103,8 @@ esac
   bumped, pointed at this chief and its HANDOFF) plus this chief's
   `-HANDOFF.md` skeleton. Run it at 45 % context fill or after 90 k input
   tokens in one turn.
+- `new` arms unless `--no-arm` (or `--dry-run`), and a folder that is not a
+  registered project asks which project (a bare `--project`).
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Supervisor
   sessions launch with `--autocompact auto` (1m context) by default, since a
@@ -101,7 +118,9 @@ esac
 - `--bucket <slug>` / `--prefix <P>` — override the project-derived defaults
   (e.g. `/chief new --arm --bucket websites`); the resolved `--project`
   above only supplies the DEFAULT bucket/prefix, it never forces one.
-- `--project <dir>` — this plugin copy derives one from the cwd this session
+- `--project <dir|name|alias>` — a registry name or alias works in place of a
+  directory; a bare `--project` lists the registered projects (`projects:`)
+  and exits 2 so you can ask which. This plugin copy derives one from the cwd this session
   is running in, but ONLY for `new`, and only when your own arguments carry
   no `--project` of their own — an explicit `/chief new --project <dir>`
   always wins over the derived one (codex-1, pr-check round 2).

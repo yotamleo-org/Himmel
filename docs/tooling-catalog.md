@@ -577,7 +577,7 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
-| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. |
+| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project [<dir\|name>]]` | Any repo; start or hand over a chief. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose himmel harness health. |

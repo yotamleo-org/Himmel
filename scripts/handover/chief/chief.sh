@@ -106,11 +106,11 @@ ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 usage() {
     cat <<'USAGE'
 usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
-                       [--bucket <b>] [--prefix <P>] [--project <dir>]
+                       [--bucket <b>] [--prefix <P>] [--project [<dir|name>]]
                        [--deadline-min <n>] [--context <1m|standard>]
        chief.sh next [--doc <path>] [--date <YYYY-MM-DD>] [--name <slug>]
                        [--arm] [--dry-run] [--model <m>] [--bucket <b>]
-                       [--prefix <P>] [--project <dir>] [--deadline-min <n>]
+                       [--prefix <P>] [--project [<dir|name>]] [--deadline-min <n>]
                        [--context <1m|standard>] [--no-relay-on-live]
                        [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
@@ -158,6 +158,9 @@ himmel's own repo basename/JIRA_PROJECT_KEY. The console session itself
 always stays in this himmel checkout -- --project is recorded as data in
 the console doc, and a worker session for the project is dispatched into it explicitly
 with WORKER_SESSION_REPO=<path>.
+--project also takes a registry name or alias; a bare --project lists the
+registered projects and asks which (a non-terminal stdin prints the list and
+exits 2).
 --bucket/--prefix still override it when given.
 USAGE
 }
@@ -645,11 +648,60 @@ cmd_overflow() {
         on && NF && !seen[$0]++ { print }'
 }
 
+project_list() {
+    local reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
+    [ -f "$reg" ] || return 0
+    REG="$reg" node -e '
+        const fs = require("fs");
+        let j;
+        try { j = JSON.parse(fs.readFileSync(process.env.REG, "utf8")); } catch (err) { process.exit(0); }
+        const repos = (j && j.repos) || {};
+        Object.keys(repos).sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0)).forEach(k => {
+            const p = String(repos[k].path || "");
+            if (!p || !fs.existsSync(p)) return;
+            process.stdout.write([k, p, (repos[k].aliases || []).join(",")].join("\t") + "\n");
+        });
+    '
+}
+project_print_list() {
+    local n=0 pl_name pl_path
+    [ -n "$1" ] || { echo "(no registered project has an existing path)"; return 0; }
+    while IFS=$'\t' read -r pl_name pl_path _; do
+        n=$((n + 1))
+        printf '%s) %s  %s\n' "$n" "$pl_name" "$pl_path"
+    done <<< "$1"
+}
+project_match() {
+    local want n=0 pm_name pm_path pm_aliases a
+    want="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+    while IFS=$'\t' read -r pm_name pm_path pm_aliases; do
+        [ -n "$pm_name" ] || continue
+        n=$((n + 1))
+        if [ "$want" = "$n" ] && [ "${3:-}" = number ]; then printf '%s' "$pm_path"; return 0; fi
+        if [ "$want" = "$(printf '%s' "$pm_name" | tr '[:upper:]' '[:lower:]')" ]; then printf '%s' "$pm_path"; return 0; fi
+        for a in $(printf '%s' "$pm_aliases" | tr ',' ' '); do
+            if [ "$want" = "$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')" ]; then printf '%s' "$pm_path"; return 0; fi
+        done
+    done <<< "$1"
+    return 1
+}
+project_registered() {
+    local want pr_path pr_canon
+    want="$(cd "$1" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: an unreadable directory is simply not a registered project
+    while IFS=$'\t' read -r _ pr_path _; do
+        [ -n "$pr_path" ] || continue
+        pr_canon="$(cd "$pr_path" 2>/dev/null && pwd -P)" || continue  # swallow-ok: a registry path that cannot be entered is skipped
+        [ "$pr_canon" != "$want" ] || return 0
+    done <<< "$(project_list)"
+    return 1
+}
+
 CMD="${1:-}"
 case "$CMD" in
     -h|--help) usage; exit 0 ;;
     wrap) shift; cmd_wrap "$@"; exit 0 ;;
     overflow) shift; cmd_overflow "$@"; exit 0 ;;
+    project-registered) shift; project_registered "${1:-}"; exit $? ;;
     new|next) shift ;;
     "") usage >&2; exit 1 ;;
     *) err "unknown command: $CMD"; usage >&2; exit 1 ;;
@@ -666,6 +718,7 @@ CONTEXT_GIVEN=0
 BUCKET=""
 PREFIX=""
 PROJECT_ARG=""
+PROJECT_PICK=0
 DEADLINE_MIN=480
 DOC_ARG=""
 DATE_ARG=""
@@ -720,14 +773,58 @@ while [ "$#" -gt 0 ]; do
         --bucket=*) BUCKET="${1#--bucket=}"; shift ;;
         --prefix) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PREFIX="$2"; shift 2 ;;
         --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
-        --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; shift 2 ;;
-        --project=*) PROJECT_ARG="${1#--project=}"; shift ;;
+        --project)
+            if [ "$#" -lt 2 ]; then PROJECT_PICK=1; PROJECT_ARG=""; shift
+            else
+                case "$2" in
+                    -*) PROJECT_PICK=1; PROJECT_ARG=""; shift ;;
+                    *) PROJECT_PICK=0; PROJECT_ARG="$2"; shift 2 ;;
+                esac
+            fi ;;
+        --project=*)
+            PROJECT_ARG="${1#--project=}"
+            if [ -n "$PROJECT_ARG" ]; then PROJECT_PICK=0; else PROJECT_PICK=1; fi
+            shift ;;
         --deadline-min) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; DEADLINE_MIN="$2"; shift 2 ;;
         --deadline-min=*) DEADLINE_MIN="${1#--deadline-min=}"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) err "unknown arg: $1"; usage >&2; exit 1 ;;
     esac
 done
+
+if [ "$PROJECT_PICK" -eq 1 ]; then
+    _proj_list="$(project_list)"
+    if [ -t 0 ]; then
+        project_print_list "$_proj_list" >&2
+        printf 'project (number or name): ' >&2
+        _proj_ans=""
+        read -r _proj_ans || _proj_ans=""
+        PROJECT_ARG="$(project_match "$_proj_list" "$_proj_ans" number)" || {
+            err "no project matches '$_proj_ans'"
+            project_print_list "$_proj_list" >&2
+            exit 2
+        }
+    else
+        echo "projects:"
+        project_print_list "$_proj_list"
+        err "pick one: rerun with --project <name>"
+        exit 2
+    fi
+elif [ -n "$PROJECT_ARG" ] && [ ! -d "$PROJECT_ARG" ]; then
+    case "$PROJECT_ARG" in
+        */*) ;;
+        *)
+            _proj_list="$(project_list)"
+            _proj_val="$(project_match "$_proj_list" "$PROJECT_ARG")" || {
+                err "no registered project named '$PROJECT_ARG'; projects:"
+                project_print_list "$_proj_list" >&2
+                exit 2
+            }
+            PROJECT_ARG="$_proj_val"
+            ;;
+    esac
+fi
+unset _proj_list _proj_ans _proj_val
 
 case "$DEADLINE_MIN" in
     ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;

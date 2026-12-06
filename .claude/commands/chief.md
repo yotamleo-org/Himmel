@@ -1,6 +1,6 @@
 ---
 description: Himmel checkout; start or hand over a chief.
-argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
+argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project [<dir|name>]]
 ---
 
 Starts or hands over a chief (defined in
@@ -14,8 +14,40 @@ cwd — see `marketplace/plugins/himmel-ops/commands/chief.md`.
 Run:
 
 ```bash
-bash scripts/handover/chief/chief.sh $ARGUMENTS
+CHIEF=scripts/handover/chief/chief.sh
+case "$ARGUMENTS" in
+  new|"new "*)
+    # `new` arms unless --arm, --no-arm or --dry-run is given, and asks which
+    # project (a bare --project) when this folder is not a registered one.
+    PROJECT="$PWD"
+    if TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+      PROJECT="$TOPLEVEL"
+      MAIN_WT="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n1)"
+      [ -n "$MAIN_WT" ] && PROJECT="$MAIN_WT"
+    fi
+    ARGS=($ARGUMENTS)
+    OUT=(); ARM=(--arm); PROJ=(--project "$PROJECT")
+    bash "$CHIEF" project-registered "$PROJECT" || PROJ=(--project)
+    for A in "${ARGS[@]}"; do
+      case "$A" in
+        --no-arm) ARM=() ;;
+        --arm|--dry-run) ARM=(); OUT+=("$A") ;;
+        --project|--project=*) PROJ=(); OUT+=("$A") ;;
+        *) OUT+=("$A") ;;
+      esac
+    done
+    bash "$CHIEF" "${OUT[@]}" "${ARM[@]+"${ARM[@]}"}" "${PROJ[@]+"${PROJ[@]}"}"
+    ;;
+  *)
+    bash "$CHIEF" $ARGUMENTS
+    ;;
+esac
 ```
+
+If the output starts with `projects:`, show the operator that numbered list,
+ask which project (they may answer with a number or a name), then run the
+same command again with `--project <name>` in place of the bare `--project`,
+keeping every other flag.
 
 - `/chief new` — write `<handover-root>/<user>/<bucket>/<PREFIX>-nextleg-<date>A-chief.md`
   from `docs/handover/chief-template.md`, acquire the queue lock on it, and
@@ -25,6 +57,8 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   bumped, pointed at this chief and its HANDOFF) plus this chief's
   `-HANDOFF.md` skeleton. Run it at 45 % context fill or after 90 k input
   tokens in one turn.
+- `new` arms unless `--no-arm` (or `--dry-run`), and a folder that is not a
+  registered project asks which project (a bare `--project`).
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Launches with
   1m context with `--autocompact auto` by default.
@@ -33,7 +67,8 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   in the launching shell) opts down to `--autocompact 200000`.
   Non-chief arms keep their standard default.
 - `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
-- `--project <dir>` — a repo other than this himmel checkout: bucket/prefix
+- `--project <dir|name|alias>` (a bare `--project` lists the registered
+  projects and exits 2) — a repo other than this himmel checkout: bucket/prefix
   derive from it instead of himmel's own repo basename/`JIRA_PROJECT_KEY`, and
   it is recorded in the chief doc as data; the chief itself still
   opens in this himmel checkout, also under `--arm`. `--bucket`/`--prefix`
