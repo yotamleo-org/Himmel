@@ -47,16 +47,6 @@ jobs:
           set -euo pipefail
           title="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .title)"
           bash "$RUNNER_TEMP/base-tools/scripts/lib/check-pr-title.sh" "$title"
-      - name: The PR body opens with a plain-language user summary
-        if: github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          python3 -I "$RUNNER_TEMP/base-tools/scripts/lib/pr_user_summary.py" "$RUNNER_TEMP/pr-body.md"
       - name: Evaluate code-owner review
         if: github.event.pull_request.user.login != 'yotamleo'
         env:

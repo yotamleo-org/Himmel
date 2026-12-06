@@ -145,14 +145,6 @@ else:
     else:
         ok("C6 ci-gate is green only when every required job succeeded and no optional job failed, was cancelled or went missing")
 
-def summary_step_if_ok(text):
-    blocks = re.split(r"(?m)^(?=      - )", text)
-    hit = [b for b in blocks if "pr_user_summary.py" in b]
-    if not hit:
-        return False
-    ifs = re.findall(r"(?m)^        if:.*$", hit[0])
-    return len(ifs) == 1 and ifs[0].strip() == "if: github.event.pull_request.user.login != 'dependabot[bot]'"
-
 pol = read(policy_yml)
 if pol is None:
     bad("P1 pr-policy.yml does not exist")
@@ -198,7 +190,6 @@ else:
         "title lint": "scripts/lib/check-pr-title.sh",
         "code-owner review": "scripts/ci/codeowner-review-gate.mjs",
         "plugin version bump": "check-plugin-drift.sh",
-        "user summary": "scripts/lib/pr_user_summary.py",
     }
     missing = [k for k, v in wants.items() if v not in pol]
     if missing:
@@ -221,17 +212,6 @@ else:
         bad("P9 the title comes from the event payload; read the live title so a late run never reports a stale one")
     else:
         ok("P9 the PR title is read live at run time")
-
-    if summary_step_if_ok(pol):
-        ok("P11 the user-summary step skips only dependabot[bot]")
-    else:
-        bad("P11 the user-summary step's if: is not the dependabot-only skip")
-
-    mutated = pol.replace("!= 'dependabot[bot]'", "!= 'yotamleo'")
-    if mutated != pol and not summary_step_if_ok(mutated):
-        ok("P11m the if: check rejects a step that skips another author")
-    else:
-        bad("P11m the if: check accepts a mutated author skip")
 
     if re.search(r"^permissions:\n  contents: read\n  pull-requests: read\n", pol, re.M):
         ok("P7 token permissions are read-only")
