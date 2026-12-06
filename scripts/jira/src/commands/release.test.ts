@@ -32,7 +32,7 @@ vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
-import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
+import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
 import { doorJudge } from '../release/door.js';
@@ -1969,5 +1969,55 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     expect(rowsOf('spec')).toEqual([]);
     await chiefSign('K-1', p);
     expect(rowsOf('spec')).toEqual([expect.objectContaining({ signer: 'chief', keys: ['K-1'], decision: '387' })]);
+  });
+
+  describe('the operator read-back gate before a chief signature', () => {
+    const rb = fileURLToPath(new URL('../../../handover/chief-kit/reply-readback.sh', import.meta.url));
+    const MIXED = '- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work';
+    const inboxWithMark = () => {
+      const inbox = join(root, 'chief-inbox.md');
+      writeFileSync(inbox, '');
+      execFileSync('bash', [rb, 'scan', inbox, '0', MIXED], { stdio: 'ignore' });
+      return inbox;
+    };
+    beforeEach(() => {
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', '');
+      vi.stubEnv('CHIEF_NAME', '');
+    });
+
+    it('an open read-back mark refuses the signature and writes no spec row', async () => {
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inboxWithMark());
+      await expect(chiefSign('K-1', specFile('K-1-gate.md', null))).rejects.toThrow(/read-back/);
+      expect(rowsOf('spec')).toEqual([]);
+      expect(existsSync(sent)).toBe(false);
+    });
+
+    it('a confirmed read-back mark lets the signature through', async () => {
+      const inbox = inboxWithMark();
+      execFileSync('bash', [rb, 'confirm', inbox, '1', '--words', 'yes, merge it'], { stdio: 'ignore' });
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inbox);
+      await chiefSign('K-1', specFile('K-1-gate.md', null));
+      expect(rowsOf('spec')).toEqual([expect.objectContaining({ signer: 'chief', keys: ['K-1'] })]);
+    });
+
+    it('fails closed: an unreadable mark file, a CHIEF_NAME naming no inbox and a missing gate script each refuse and write no row', async () => {
+      const inbox = join(root, 'chief-inbox.md');
+      writeFileSync(inbox, '');
+      mkdirSync(`${inbox}.readback`);
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inbox);
+      const p = specFile('K-1-gate.md', null);
+      await expect(chiefSign('K-1', p)).rejects.toThrow(/read-back/);
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', '');
+      vi.stubEnv('CHIEF_NAME', 'no/such chief');
+      vi.stubEnv('BRIDGE_ROOT', join(root, 'bridge'));
+      await expect(chiefSign('K-1', p)).rejects.toThrow(/read-back/);
+      expect(() => runReadbackGate(join(root, 'absent-gate.sh'))).toThrow(/read-back/);
+      expect(rowsOf('spec')).toEqual([]);
+    });
+
+    it('negative control: no chief inbox resolved passes silently', async () => {
+      await chiefSign('K-1', specFile('K-1-gate.md', null));
+      expect(rowsOf('spec')).toHaveLength(1);
+    });
   });
 });
