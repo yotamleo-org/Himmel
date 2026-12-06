@@ -39,27 +39,7 @@
 
    First, persist YOUR aggregate VERDICT lines — every `VERDICT [<id>] = <v>` you emitted in step 3.2 (panel `[<slug>-N]`) — to the branch-scoped aggregate file, via the same `scripts/cr/write-verdicts.sh` helper phase A uses (same `<branch>` scope as phase A's prior-blocking file):
    ```bash
-   # --branch takes step 0's printed `branch=` LITERAL (same rule
-   # as phase A); branch-scoped because git-common-dir is SHARED across
-   # worktrees (round 1b). write-verdicts.sh is the classifier-sanctioned
-   # write path — it REPLACES the file contents every run, and
-   # step 0 pre-truncates it, so a stale aggregate from a prior run can never
-   # mask an orphan. Pass an EMPTY scratch file (zero verdict lines) when no
-   # cross-model source produced any verdict — phase A wrote nothing either,
-   # so there is nothing to reconcile (fail-open). Do NOT feed placeholder
-   # `VERDICT [<id>] = <v>` lines; feed the REAL verdicts you emitted, or
-   # nothing.
-   #   Same spelling rule as phase A above.
-   # `guard-pr-check-literal.sh` denies a pipe into this writer, and
-   # denies every heredoc and
-   # `< <file>` redirect shape outright — same cut as phase A above. The
-   # sanctioned shape is `--from-file <path>`, same accepted shape as phase A.
-   #   Example — write one VERDICT line per verdict you emitted in 3.2 to a
-   #   scratch file (e.g. via the Write tool), then:
-   #     bash "<himmel_dir>/scripts/cr/write-verdicts.sh" aggregate --branch '<branch>' --from-file <scratch-path>
-   #   with <scratch-path> containing:
-   #     VERDICT [codex-1] = disproved
-   #     VERDICT [codex-3] = unaddressed
+   # --branch takes step 0's printed `branch=` LITERAL, single-quoted, the same value phase A used. The write REPLACES the file's contents (step 0 pre-truncated it). Pass an EMPTY scratch file when no cross-model source produced a verdict, and never placeholder lines, only the REAL verdicts you emitted in 3.2. Same --from-file shape and himmel-lane spelling as phase A: scripts/cr/write-verdicts.sh:5-34,88-91.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" aggregate --branch '<branch>' --from-file <scratch-path>
    ```
    When the same write also owes `SWEEP` lines (the aggregate write prints a `SWEEP [<id>@<head>] ...` hint for every agreed finding that still owes one), record them in the same call with `batch`: a `@sweep` section first, then the `@aggregate` section, so the hint stays silent. The file format and the all-or-nothing check are in step 3.2 (`31-step3-adjudicate.md`):

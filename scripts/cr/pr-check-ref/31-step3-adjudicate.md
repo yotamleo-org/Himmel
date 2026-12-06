@@ -34,57 +34,10 @@ implementation PR after historical RED and correct-control GREEN proof.
    - Cite a row by its id only; never quote its ceiling or trigger. No row text goes into a GitHub reply or review comment, a VERDICT reason, the CR ledger, a PR body or `file-deferred-issues.sh` input.
    - If the header's count exceeds the rows shown (the rtk filter can collapse the block), re-run `rtk proxy bash <himmel_dir>/scripts/ledger/ceiling-lookup.sh --range <captured base sha>...<head>`. A `withheld` header means this session is not Claude: it sees no rows, and that is by design.
 
-   **The signal must be STRUCTURAL, not instructional (prose does not enforce).** Persist the verdicts to the branch-scoped prior-blocking file — `<git-common-dir>/cr-prior-blocking/<branch>`, the same file rounds 1–2 used, now holding verdict lines instead of a raw integer count — and let step 4's cross-check DERIVE the blocking count from them with its exclusion rule (the "Excluded from blocking count" bullet), with `scripts/cr/orphan-check.sh` deriving the orphan half from the same file. That closes the "session forgot to flip the value" shape entirely: the count is computed from verdicts, not asserted. The `<branch>` scope is load-bearing (round 1b): `<git-common-dir>` is the SHARED git dir common to every worktree in the checkout, so an unscoped file would have two concurrent /pr-check runs on different branches racing on ONE file. himmel runs concurrent /pr-check by design (`/afk-shift` treats per-ticket branches as independent products), so this is a normal scenario here, not a corner case.
+   **Persist the verdicts structurally, not in prose.** Write them through `write-verdicts.sh` to the branch-scoped prior-blocking file, `<git-common-dir>/cr-prior-blocking/<branch>`; step 4's cross-check derives the blocking count from them with its exclusion rule, and `scripts/cr/orphan-check.sh` derives the orphan half from the same file. The `<branch>` scope is load-bearing: `<git-common-dir>` is shared by every worktree and concurrent `/pr-check` runs are normal here (`scripts/cr/write-verdicts.sh:5-13`).
 
    ```bash
-   # Phase A — persist the panel/codex adjudication verdicts you just rendered.
-   # Author one `VERDICT [<id>] = <verdict>` line per candidate in a scratch
-   # file with the Write tool, then hand that file to
-   # scripts/cr/write-verdicts.sh via --from-file, REPLACING the prior-blocking
-   # file's contents (step 0 truncated it). The helper is the
-   # classifier-sanctioned write path: an inline
-   # `cat > ... <<EOF` heredoc is denied by the auto-mode classifier, which
-   # silently degrades this structural signal to fail-open.
-   # --branch takes step 0's printed `branch=` LITERAL (a runtime
-   # value as a dash-flag operand is refused by the worktree-isolation guard,
-   # and each fence is its own process anyway), SINGLE-QUOTED because a pasted
-   # branch name is shell-parsed and a git ref may legitimately carry shell
-   # metacharacters; the file is branch-scoped because git-common-dir is
-   # SHARED across worktrees (round 1b).
-   # Pass ZERO verdict lines (an empty scratch file) when 3.0
-   # produced no candidates — the readers below then see an adjudicated-empty
-   # set rather than an absent one. That empty write is ALSO the fail-open
-   # default: a write that is skipped or left unfilled reads as 0 blockers,
-   # never as a silent block (the invariant this file must never break). So
-   # do NOT feed placeholder `VERDICT [<slug>-N] = <verdict>` lines verbatim —
-   # step 4's cross-check and orphan-check.sh both read this file, and they
-   # would count a placeholder as a real adjudication you never actually made;
-   # feed the REAL verdicts, or nothing.
-   #   Spelling: the fence shows the canonical adopter-safe absolute form. On
-   #   the himmel lane run the cwd-relative literal `bash scripts/cr/write-verdicts.sh ...`
-   #   instead (see the preamble) — the shape the allow rule
-   #   `Bash(bash scripts/cr/write-verdicts.sh:*)` matches and
-   #   `guard-pr-check-literal.sh` accepts. No extra operator rule is needed.
-   # `guard-pr-check-literal.sh` denies a pipe into this writer, and
-   # denies every heredoc and
-   # `< <file>` redirect shape outright — three rounds of the same
-   # regex-approximates-bash-grammar mechanism finding a new bypass meant the
-   # mechanism itself, not the regex, was wrong. The sanctioned shape is
-   # `--from-file <path>`: use the Write tool to author the verdict lines
-   # into a scratch file first, then run ONE ordinary, argument-only command
-   # naming that path as a plain literal — no heredoc, no redirect, nothing
-   # for the guard's text-matching to approximate. The guard restricts the
-   # `--from-file` value to a single literal token with no shell
-   # metacharacters/quotes/glob/whitespace; the script itself fails closed
-   # (refuses) if the path is a symlink, missing, unreadable, or empty.
-   #   Example — write one VERDICT line per candidate you adjudicated to a
-   #   scratch file (e.g. via the Write tool), then:
-   #     bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
-   #   with <scratch-path> containing:
-   #     VERDICT [codex-1] = disproved
-   #     VERDICT [codex-2] = agreed
-   #   Pass an EMPTY file (zero verdict lines) when 3.0 produced no
-   #   candidates — do not skip the call.
+   # --branch takes step 0's printed `branch=` LITERAL, single-quoted. Author one VERDICT line per candidate in a scratch file with the Write tool: zero lines when 3.0 produced no candidates (never skip the call), and never placeholder lines, only the REAL verdicts. Why --from-file and the Write tool, and the himmel-lane spelling: scripts/cr/write-verdicts.sh:5-34,88-100.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
    ```
 

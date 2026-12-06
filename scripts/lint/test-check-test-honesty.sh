@@ -757,7 +757,7 @@ case_i3_version_mismatch() {
     done <<'EOF'
 oxlint 1.96.0 1.96.1
 @interfere/landmines 0.1.1 0.1.2
-@babel/parser 8.1.3 8.1.4
+@babel/parser 8.1.5 8.1.6
 EOF
 }
 

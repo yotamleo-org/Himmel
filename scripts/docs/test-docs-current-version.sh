@@ -27,7 +27,6 @@ setup/new-machine.md
 hermes-runbook.md
 handover/afk-mode.md
 handover/running-a-chief.md
-glossary.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
