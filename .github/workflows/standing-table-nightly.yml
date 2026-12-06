@@ -32,9 +32,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch the prior state (fresh only when none exists)
+        shell: bash
         run: |
           mkdir -p standing-table-state
-          run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          run_id=$(gh api --paginate --slurp "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=100" | jq -r '[.[].artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.repository_id != null)] | sort_by(.created_at) | last | .workflow_run.id // empty')
           if [ -z "$run_id" ]; then
             echo "::notice::no prior standing-table artifact, starting fresh"
           else

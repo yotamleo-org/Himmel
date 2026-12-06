@@ -298,28 +298,48 @@ if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standin
 else
   bad "S9: collect/table/upload missing, or the workflow commits"
 fi
-if [ -f "$WF" ] && [ "$(awk '/^permissions:/{f=1;next} f&&/^[^ #]/{exit} f&&/^[ ]+[^ #]/{print}' "$WF" | sort | tr '\n' '|')" = '  actions: read|  contents: read|' ] \
-  && ! grep -qE '(: *write|id-token)' "$WF"; then
-  ok "S9: the nightly workflow's permissions are exactly actions: read and contents: read"
-else
-  bad "S9: permissions are not exactly actions: read + contents: read"
-fi
-if [ -f "$WF" ] && grep -q 'persist-credentials: false' "$WF"; then
-  ok "S9: checkout does not persist credentials"
-else
-  bad "S9: checkout lacks persist-credentials: false"
-fi
-if [ -f "$WF" ] && grep -q 'head_branch == "main"' "$WF" && grep -q 'head_repository_id == .workflow_run.repository_id' "$WF" \
-  && grep -q '.expired == false' "$WF" && grep -q 'sort_by(.created_at) | last' "$WF"; then
-  ok "S9: the prior-state lookup takes the newest same-repo main artifact"
-else
-  bad "S9: the artifact lookup is not main-only, same-repo and created_at-sorted"
-fi
-if [ -f "$WF" ] && grep -q 'overwrite: true' "$WF"; then
-  ok "S9: the upload overwrites on rerun"
-else
-  bad "S9: upload-artifact lacks overwrite: true"
-fi
+s9_out=$(python3 - "$WF" <<'PY'
+import json, re, subprocess, sys, yaml
+
+def emit(good, msg):
+    print(("ok " if good else "bad ") + msg)
+
+wf = yaml.safe_load(open(sys.argv[1]))
+job = wf["jobs"]["standing-table"]
+steps = job["steps"]
+want = {"actions": "read", "contents": "read"}
+norm = lambda d: {str(k): str(v) for k, v in (d or {}).items()}
+perms_ok = norm(wf.get("permissions")) == want and ("permissions" not in job or norm(job["permissions"]) == want)
+emit(perms_ok, "S9: the effective permissions, top-level and job-level, are exactly actions: read and contents: read")
+checkout = next(x for x in steps if str(x.get("uses", "")).startswith("actions/checkout@"))
+emit(checkout.get("with", {}).get("persist-credentials") is False, "S9: the checkout step sets persist-credentials: false as an active setting")
+lookup = next(x for x in steps if "actions/artifacts" in str(x.get("run", "")))
+run = "\n".join(l for l in lookup["run"].splitlines() if not l.lstrip().startswith("#"))
+needles = ["gh api --paginate --slurp", '.workflow_run.head_branch == "main"',
+           ".workflow_run.head_repository_id == .workflow_run.repository_id",
+           ".workflow_run.repository_id != null", ".expired == false", "sort_by(.created_at) | last"]
+emit(all(n in run for n in needles) and lookup.get("shell") == "bash",
+     "S9: the executed lookup paginates and keeps the main, same-repo, unexpired, created_at-last filter under pipefail")
+m = re.search(r"jq -r '([^']*)'", run)
+def art(i, ts, branch="main", head=1, repo=1, expired=False):
+    return {"expired": expired, "created_at": ts,
+            "workflow_run": {"id": i, "head_branch": branch, "head_repository_id": head, "repository_id": repo}}
+pages = [{"artifacts": [art(1, "2026-01-01T00:00:00Z"), art(2, "2026-01-09T00:00:00Z", branch="feat"),
+                        art(3, "2026-01-08T00:00:00Z", head=2), art(4, "2026-01-07T00:00:00Z", expired=True)]},
+         {"artifacts": [art(5, "2026-01-05T00:00:00Z"), art(6, "2026-01-06T00:00:00Z", head=None, repo=None)]}]
+got = None
+if m:
+    r = subprocess.run(["jq", "-r", m.group(1)], input=json.dumps(pages), capture_output=True, text=True)
+    got = r.stdout.strip()
+emit(got == "5", "S9: the lookup picks the newest eligible artifact across pages and skips feature, fork, expired and null-repo ones")
+upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact@"))
+emit(upload.get("with", {}).get("overwrite") in (True, "true"), "S9: the upload step sets overwrite: true as an active setting")
+PY
+)
+while read -r l; do
+  case "$l" in ok\ *) ok "${l#ok }" ;; *) bad "${l#bad }" ;; esac
+done <<< "$s9_out"
+[ -n "$s9_out" ] || bad "S9: the structured workflow checks printed nothing (python3 yaml missing?)"
 
 echo "# $passes passed, $fails failed"
 [ "$fails" -eq 0 ]
