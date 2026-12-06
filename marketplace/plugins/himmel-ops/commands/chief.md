@@ -66,7 +66,7 @@ fi
 # passed against the himmel checkout instead of their own cwd.
 case "$ARGUMENTS" in
   new|"new "*)
-    # `new` arms unless --arm, --no-arm or --dry-run is given, and asks which
+    # `new` adds --arm unless --arm, --no-arm or --dry-run is already given, and asks which
     # project (a bare --project) when this folder is not a registered one.
     ARGS=($ARGUMENTS)
     OUT=(); ARM=(--arm); PROJ=(--project "$PROJECT")

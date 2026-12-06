@@ -17,7 +17,7 @@ Run:
 CHIEF=scripts/handover/chief/chief.sh
 case "$ARGUMENTS" in
   new|"new "*)
-    # `new` arms unless --arm, --no-arm or --dry-run is given.
+    # `new` adds --arm unless --arm, --no-arm or --dry-run is already given.
     ARGS=($ARGUMENTS)
     OUT=(); ARM=(--arm)
     for A in "${ARGS[@]}"; do

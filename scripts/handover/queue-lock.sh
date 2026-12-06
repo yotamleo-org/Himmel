@@ -245,7 +245,8 @@ calling session, after proving the token against owner.json, so this session's
 self-heartbeat keeps it fresh. rc 2 and nothing registered for a token that is
 not the holder's, a lock already bound to another session, or a caller with no
 session scope; rc 1 if the registration
-could not be written.
+could not be written. Two adopts racing on the same on-behalf lock may both
+register; the launched chief is the only adopter in practice.
 
 slugs is read-only: it prints `<slug><TAB><path>` for each path, the slug being
 the one acquire names its lock dir with under <root>, so a caller can map docs to
