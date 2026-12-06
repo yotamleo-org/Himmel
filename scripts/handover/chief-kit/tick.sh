@@ -4979,6 +4979,7 @@ cired_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "
 case "$cired_out" in ''|*[!0-9]*) ;; 1000) cired_summary='1000+' ;; *) cired_summary="$cired_out" ;; esac
 
 budget_watch_summary=unknown
+tick_deadline_off
 budget_watch_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label budget-watch --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || budget_watch_out=""  # swallow-ok: a failed read leaves budget-watch=unknown
 case "$budget_watch_out" in ''|*[!0-9]*) ;; *) budget_watch_summary="$budget_watch_out" ;; esac
 

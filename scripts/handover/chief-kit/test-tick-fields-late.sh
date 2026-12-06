@@ -566,7 +566,9 @@ contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)
 not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
 bw_tick() { STUB_BUDGET_WATCH_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
 contains 'budget-watch= prints the open budget-watch issue count' "$(bw_tick 1)" ' budget-watch=1 '
-not_contains 'budget-watch= is absent at zero' "$(bw_tick 0)" ' budget-watch='
+bw_zero="$(bw_tick 0)"
+contains 'a zero budget-watch count still prints a TICK line' "$bw_zero" 'TICK '
+not_contains 'budget-watch= is absent at zero' "$bw_zero" ' budget-watch='
 contains 'a failed budget-watch read prints budget-watch=unknown' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" 2>/dev/null)" ' budget-watch=unknown '
 contains 'a non-count budget-watch read prints budget-watch=unknown' "$(bw_tick 'oops')" ' budget-watch=unknown '
 not_contains "budget-watch= is not in chief-wait's wake key" "$cw_keys" ' budget-watch'
