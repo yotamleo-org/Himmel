@@ -207,8 +207,8 @@ def ev_user(text):
 class LeakAuditTest(unittest.TestCase):
     RUN, REPO, HOME = "/runs/r1", "/runs/r1/repo", "/srv/operator"
 
-    def audit(self, events, removed=("docs/gone.md", ".claude/skills/solo/SKILL.md"), plugins=("handover",)):
-        return leak_audit.audit_events(events, repo=self.REPO, run_dir=self.RUN, removed=removed, allowed_plugins=plugins, real_home=self.HOME, arm="B")
+    def audit(self, events, removed=("docs/gone.md", ".claude/skills/solo/SKILL.md"), plugins=("handover",), **kw):
+        return leak_audit.audit_events(events, repo=self.REPO, run_dir=self.RUN, removed=removed, allowed_plugins=plugins, real_home=self.HOME, arm="B", **kw)
 
     def test_clean_run_has_no_leak_and_a_record(self):
         r = self.audit([ev_init(["handover:go"], ["handover"]), ev_tool("Read", file_path=self.REPO + "/docs/kept.md"),
@@ -268,6 +268,17 @@ class LeakAuditTest(unittest.TestCase):
         done = self.audit([ev_tool("Bash", "t1", command="cat docs/gone.md && ls"), ev_result("t1", False, "text")])
         self.assertTrue(any("removed" in x for x in done["leaks"]), done["leaks"])
         self.assertEqual(done["unclear_reads"], [])
+
+    def test_an_unclear_read_of_a_removed_page_blocks_until_adjudicated(self):
+        evs = [ev_tool("Bash", "t1", command="test -f docs/gone.md && cat docs/gone.md"), ev_result("t1", True, "exit 1")]
+        r = self.audit(evs)
+        self.assertEqual(r["unadjudicated_unclear"], ["docs/gone.md"])
+        passed = self.audit(evs, adjudicated=("docs/gone.md",))
+        self.assertEqual(passed["unadjudicated_unclear"], [])
+        self.assertEqual(passed["unclear_reads"], ["docs/gone.md"])
+        other = self.audit([ev_tool("Bash", "t1", command="test -f docs/kept.md && cat docs/kept.md"), ev_result("t1", True, "exit 1")])
+        self.assertEqual(other["unclear_reads"], ["docs/kept.md"])
+        self.assertEqual(other["unadjudicated_unclear"], [])
 
     def test_system_paths_and_relative_paths_are_not_leaks(self):
         r = self.audit([ev_tool("Read", file_path="/usr/lib/foo.txt"), ev_tool("Read", file_path="docs/kept.md")])
