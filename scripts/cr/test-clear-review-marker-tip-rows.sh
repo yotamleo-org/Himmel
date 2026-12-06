@@ -578,7 +578,7 @@ jg_expect() {
     jg_hand
     jg_go_sh_rc || gsrc=$?
     if [ "$jg_rc" -eq "$want" ]; then pass; else fail "$label: judge-go wants rc $want (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"; fi
-    if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -ne 0 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
+    if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -eq 1 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
 }
 
 jg_sup_case ci
@@ -617,8 +617,8 @@ rm -rf "$tmp"
 
 jg_case
 jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z "nogo-cause: ci"
-jg_nsha=$(jg_sha nogo1 judge)
 { grep -v '^mac: ' "$jg_bucket/nogo1/judge.md"; printf 'mac: 0000\n'; } > "$jg_bucket/nogo1/judge.new" && mv "$jg_bucket/nogo1/judge.new" "$jg_bucket/nogo1/judge.md"
+jg_nsha=$(jg_sha nogo1 judge)
 jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: nogo1/judge:$jg_nsha"
 jg_expect 8 "9h a ci NO-GO whose mac is tampered still refuses"
 rm -rf "$tmp"
