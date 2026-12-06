@@ -1739,8 +1739,6 @@ def recommend_path(path, key):
 
 
 def declined_reason(path, key):
-    """The reason the chief gave when it marked this ask not recommended, else None (no file, or a yes, is recommended).
-    A file that exists but cannot be read returns a fixed reason of ours, not the chief's: the ask is withheld."""
     try:
         with open(recommend_path(path, key), encoding='utf-8') as f:
             line = f.readline().rstrip('\n')
