@@ -31,31 +31,31 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: test-check-doc-literals.sh, dir: scripts/ci, page: docs/himmel-bus.md }
-          - { name: test-check-taught-search-forms.sh, dir: scripts/ci, page: 2 pages }
-          - { name: test-adoption-trail.sh, dir: scripts/docs, page: 7 pages }
-          - { name: test-check-diagram-paths.sh, dir: scripts/docs, page: 2 pages }
-          - { name: test-check-doc-terms.sh, dir: scripts/docs, page: docs/setup/profiles/README.md }
-          - { name: test-check-llms-links.sh, dir: scripts/docs, page: 7 pages }
-          - { name: test-dev-graph.sh, dir: scripts/docs, page: 2 pages }
-          - { name: test-docs-dropped-terms.sh, dir: scripts/docs, page: 23 pages }
-          - { name: test-footprint-page.sh, dir: scripts/docs, page: 2 pages }
-          - { name: test-how-a-change-ships.sh, dir: scripts/docs, page: 2 pages }
-          - { name: test-install-profiles-page.sh, dir: scripts/docs, page: docs/setup/profiles/README.md }
-          - { name: test-luna-page.sh, dir: scripts/docs, page: docs/luna/README.md }
-          - { name: test-readme-hygiene.sh, dir: scripts/docs, page: docs/assets/flows.svg }
-          - { name: test-second-model-review-page.sh, dir: scripts/docs, page: docs/guide/second-model-review.md }
-          - { name: test-site-guides.sh, dir: scripts/docs, page: 7 pages }
-          - { name: test-team-page.sh, dir: scripts/docs, page: docs/team.md }
-          - { name: test-troubleshooting-page.sh, dir: scripts/docs, page: docs/troubleshooting.md }
-          - { name: test-ui-doc-actions.sh, dir: scripts/docs, page: 12 pages }
-          - { name: test-workflow-page-drift.sh, dir: scripts/docs, page: 3 pages }
-          - { name: test-one-rule-per-gate-docs.sh, dir: scripts/handover, page: 4 pages }
-          - { name: test-retask-doc-bus.sh, dir: scripts/handover, page: docs/glossary.md }
-          - { name: test-t13b-daemon-prose.sh, dir: scripts/parity, page: docs/internals/lane-parity.md } # t13b-ok: a suite file name, not a service
-          - { name: test-remote-setup-guide.sh, dir: scripts/remote-setup, page: docs/setup/remote-setup.md }
-          - { name: test-message-classes-doc.sh, dir: scripts/telegram, page: 3 pages }
-          - { name: test-documented-commands.sh, dir: scripts/testing, page: docs/internals/enforcement.md }
+          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: docs/himmel-bus.md }
+          - { name: test-check-taught-search-forms.sh, path: scripts/ci/test-check-taught-search-forms.sh, page: 2 pages }
+          - { name: test-adoption-trail.sh, path: scripts/docs/test-adoption-trail.sh, page: 7 pages }
+          - { name: test-check-diagram-paths.sh, path: scripts/docs/test-check-diagram-paths.sh, page: 2 pages }
+          - { name: test-check-doc-terms.sh, path: scripts/docs/test-check-doc-terms.sh, page: docs/setup/profiles/README.md }
+          - { name: test-check-llms-links.sh, path: scripts/docs/test-check-llms-links.sh, page: 7 pages }
+          - { name: test-dev-graph.sh, path: scripts/docs/test-dev-graph.sh, page: 2 pages }
+          - { name: test-docs-dropped-terms.sh, path: scripts/docs/test-docs-dropped-terms.sh, page: 23 pages }
+          - { name: test-footprint-page.sh, path: scripts/docs/test-footprint-page.sh, page: 2 pages }
+          - { name: test-how-a-change-ships.sh, path: scripts/docs/test-how-a-change-ships.sh, page: 2 pages }
+          - { name: test-install-profiles-page.sh, path: scripts/docs/test-install-profiles-page.sh, page: docs/setup/profiles/README.md }
+          - { name: test-luna-page.sh, path: scripts/docs/test-luna-page.sh, page: docs/luna/README.md }
+          - { name: test-readme-hygiene.sh, path: scripts/docs/test-readme-hygiene.sh, page: docs/assets/flows.svg }
+          - { name: test-second-model-review-page.sh, path: scripts/docs/test-second-model-review-page.sh, page: docs/guide/second-model-review.md }
+          - { name: test-site-guides.sh, path: scripts/docs/test-site-guides.sh, page: 7 pages }
+          - { name: test-team-page.sh, path: scripts/docs/test-team-page.sh, page: docs/team.md }
+          - { name: test-troubleshooting-page.sh, path: scripts/docs/test-troubleshooting-page.sh, page: docs/troubleshooting.md }
+          - { name: test-ui-doc-actions.sh, path: scripts/docs/test-ui-doc-actions.sh, page: 12 pages }
+          - { name: test-workflow-page-drift.sh, path: scripts/docs/test-workflow-page-drift.sh, page: 3 pages }
+          - { name: test-one-rule-per-gate-docs.sh, path: scripts/handover/test-one-rule-per-gate-docs.sh, page: 4 pages }
+          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/glossary.md }
+          - { name: test-t13b-daemon-prose.sh, path: scripts/parity/test-t13b-daemon-prose.sh, page: docs/internals/lane-parity.md } # t13b-ok: a suite file name, not a service
+          - { name: test-remote-setup-guide.sh, path: scripts/remote-setup/test-remote-setup-guide.sh, page: docs/setup/remote-setup.md }
+          - { name: test-message-classes-doc.sh, path: scripts/telegram/test-message-classes-doc.sh, page: 3 pages }
+          - { name: test-documented-commands.sh, path: scripts/testing/test-documented-commands.sh, page: docs/internals/enforcement.md }
     container:
       image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
@@ -74,5 +74,5 @@ jobs:
           persist-credentials: false
       - name: Run the suite
         env:
-          SUITE: ${{ matrix.dir }}/${{ matrix.name }}
+          SUITE: ${{ matrix.path }}
         run: bash "$SUITE"
