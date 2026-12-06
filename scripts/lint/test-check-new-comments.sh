@@ -633,7 +633,7 @@ printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\necho n\n%s body\n' "$HAS
 verbose_base() {
     mkrepo
     printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"
-    rows src/a.sh 2 src/v.sh 3 > "$R/$BL"
+    rows src/a.sh 2 > "$R/$BL"
     git -C "$R" add -A
     git -C "$R" commit -q -m verbose
 }
