@@ -90,6 +90,12 @@ thread t8 claude-opus-5-5 "$T/wtA8"; publish; sweep
 check "T8 a pass with no signing key prints STAMP-FAILED with the exit code" "$OUT" "STAMP-FAILED t8 14"
 mv "$T/key.off" "$T/home/.config/himmel/go-hmac.key"
 
+mkrepo "$T/repoC"; wt "$T/repoC" feat/t9 "$T/wtC9"
+mkdir "$T/repoC/.git/cr-critic-scores.jsonl"
+thread t9 claude-opus-5-5 "$T/wtC9"; publish; sweep
+check "T9 a lineage ledger that cannot be read prints STAMP-FAILED and stamps nothing" "$OUT" "STAMP-FAILED t9 13"
+check "T9 ... the unreadable ledger is untouched" "$(find "$T/repoC/.git/cr-critic-scores.jsonl" -mindepth 1 | wc -l | tr -d ' ')" "0"
+
 T3_SEND_BIN="$T/missing" sweep
 check "a thread list that cannot be read exits 2" "$RC" "2"
 

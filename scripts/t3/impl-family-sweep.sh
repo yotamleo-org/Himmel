@@ -10,7 +10,8 @@
 # Prints one line per thread it could not stamp, and nothing otherwise:
 #   UNSTAMPABLE <threadId> <model>     exit 10: the model maps to no family (an `unknown` row was appended, which holds the branch)
 #   STALE-WORKTREE <threadId> <path>   exit 12: the path is gone or is not a usable repository
-#   STAMP-FAILED <threadId> <code>     any other failure (13: the appended row did not verify, 14: no readable signing key)
+#   STAMP-FAILED <threadId> <code>     any other failure (13: the lineage ledger could not be read or the appended row did not verify,
+#                                      14: no readable signing key); nothing is appended when the ledger could not be read
 # Exit 11 (a detached or default-branch worktree) prints nothing and appends nothing.
 # rc 0 the pass ran; rc 2 the thread list could not be read.
 # Env seams: those of thread-list.sh (T3_SEND_BIN, T3_SEND_PROJECT, T3_USERDATA, T3_PROC).
@@ -25,7 +26,7 @@ command -v jq >/dev/null 2>&1 || { echo "impl-family-sweep: jq is required" >&2;
 command -v node >/dev/null 2>&1 || { echo "impl-family-sweep: node is required" >&2; exit 2; }
 
 LIST="$(bash "$HERE/thread-list.sh")" || { echo "impl-family-sweep: the thread list could not be read" >&2; exit 2; }
-ROWS="$(printf '%s' "$LIST" | jq -r '(.threads // [])[] | select(.state != "settled" and (.worktreePath | type == "string") and .worktreePath != "") | [.threadId, (.model // "unknown"), .worktreePath] | @tsv')" \
+ROWS="$(printf '%s' "$LIST" | jq -r '.threads[] | select(.state != "settled" and (.worktreePath | type == "string") and .worktreePath != "") | [.threadId, (.model // "unknown"), .worktreePath] | @tsv')" \
     || { echo "impl-family-sweep: the thread list is not the expected JSON" >&2; exit 2; }
 
 while IFS="$(printf '\t')" read -r id model wt; do
@@ -33,8 +34,12 @@ while IFS="$(printf '\t')" read -r id model wt; do
     gd="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || gd=""
     branch="$(git -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null)" || branch=""
     if [ -n "$gd" ] && [ -n "$branch" ]; then
-        state="$(CR_LEDGER="$gd/cr-critic-scores.jsonl" node "$MODULE" source-state "$branch" 2>/dev/null </dev/null)" || state=""
-        [ "$(printf '%s' "$state" | jq -r --arg s "t3:$id" '.[$s].actor // ""' 2>/dev/null)" != chief ] || continue
+        if ! state="$(CR_LEDGER="$gd/cr-critic-scores.jsonl" node "$MODULE" source-state "$branch" 2>/dev/null </dev/null)" \
+            || ! owner="$(printf '%s' "$state" | jq -r --arg s "t3:$id" '.[$s].actor // ""' 2>/dev/null)"; then
+            echo "STAMP-FAILED $id 13"
+            continue
+        fi
+        [ "$owner" != chief ] || continue
     fi
     rc=0
     bash "$WRITER" --model "$model" --source "t3:$id" --actor sweep --worktree "$wt" >/dev/null </dev/null || rc=$?
