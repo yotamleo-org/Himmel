@@ -315,6 +315,19 @@ for CMD in \
   run "env split escapes: $CMD" deny "$W" "$CMD"
   run "env split escapes under desync: $CMD" deny "$W" "$(desync "$CMD")"
 done
+for CMD in \
+  "\\env -S'chief-ctl.sh\\_halt'" \
+  "/usr/bin/\\env -S'chief-ctl.sh\\_halt'" \
+  "e''nv -S'chief-ctl.sh\\_halt'" \
+  "env -\\S'chief-ctl.sh\\_halt'" \
+  "env \"-\"S'chief-ctl.sh\\_halt'" \
+  "env --\\split='chief-ctl.sh\\_halt'" \
+  "env --s'plit'='chief-ctl.sh\\_halt'" \
+  "env --s='chief-ctl.sh\\_halt'" \
+  "\\env -S'chief-target.sh\\_retire\\_--chief\\_w'"; do
+  run "env split spelled with marks: $CMD" deny "$W" "$CMD"
+  run "env split spelled with marks under desync: $CMD" deny "$W" "$(desync "$CMD")"
+done
 run "env split: echo payload with escapes" allow "$W" "env -S'echo\\_hi'"
 run "env split: read verb with an escape" allow "$W" "env -S'chief-target.sh\\_show'"
 run "env split: read verb" allow "$W" "env -S'chief-target.sh show'"

@@ -286,7 +286,7 @@ GATED_AFTER = {
 
 
 ENV_WORD = re.compile(r"(?:^|[\s;&|()`'\"])(?:\S*/)?env(?:[\s'\"]|$)")
-ENV_SPLIT_OPT = re.compile(r"(?:^|[\s'\"])(?:-[A-Za-z]*S|--sp)")
+ENV_SPLIT_OPT = re.compile(r"(?:^|[\s'\"])(?:-[A-Za-z]*S|--s)")
 SAFE_VERBS = {"show", "digest", "confirm", "wrap"}
 
 
@@ -299,7 +299,8 @@ def gated_canon(word):
 def scan_quote_stripped(text, found):
     classified = {what for _, what in found}
     texts = [text]
-    env_split = bool(ENV_WORD.search(text) and ENV_SPLIT_OPT.search(text))
+    plain = marks_stripped(text)
+    env_split = bool(ENV_WORD.search(plain) and ENV_SPLIT_OPT.search(plain))
     if env_split:
         texts.append(env_decode(unescape_dq(text)))
     for tx in texts:
