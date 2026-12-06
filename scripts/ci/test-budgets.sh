@@ -318,6 +318,12 @@ verdict series-same-day-replaced "$([ "$(grep -c "^$TODAY	" "$SOUT")" -eq 4 ] &&
 fresh n21; gsetup n21; SOUT="$R/series.tsv"; night
 verdict series-never-in-checkout "$([ "$rc" -eq 2 ] && [ ! -e "$R/series.tsv" ] && grep -qF 'series-out' "$G/err" && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
 
+fresh n22; gsetup n22; mkdir "$R/inside"; : > "$R/inside/real.tsv"; ln -s "$R/inside/real.tsv" "$G/link.tsv"; SOUT="$G/link.tsv"; night
+verdict series-symlink-into-checkout "$([ "$rc" -eq 2 ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+
+fresh n23; gsetup n23; rm -f "$SIN"; mkdir "$SIN"; night
+verdict series-unreadable-exits-2 "$([ "$rc" -eq 2 ] && echo 1 || echo 0)" "rc=$rc err=$(cat "$G/err")"
+
 echo "== the shipped files =="
 rc=0
 grep -q 6144 "$REPO/scripts/ci/check-claude-md-budget.sh" && rc=1

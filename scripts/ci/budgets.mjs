@@ -237,7 +237,7 @@ function parseSeries(text) {
 function insideTree(path) {
   const target = resolve(path);
   const parent = dirname(target);
-  const real = existsSync(parent) ? join(realpathSync(parent), basename(target)) : target;
+  const real = existsSync(target) ? realpathSync(target) : existsSync(parent) ? join(realpathSync(parent), basename(target)) : target;
   const root = realpathSync(ROOT);
   return [target, real].some((candidate) => candidate === root || candidate.startsWith(root + sep));
 }
@@ -335,12 +335,20 @@ function issue(args) {
   return 0;
 }
 
+function failClosed(run_) {
+  try {
+    return run_();
+  } catch (error) {
+    return report([], [`budget: ${error.message}`]);
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'check' && rest.length === 0) process.exitCode = check();
   else if (command === 'measure' && (rest.length === 0 || (rest.length === 1 && rest[0] === '--json'))) process.exitCode = measure(rest.length === 1);
-  else if (command === 'nightly') process.exitCode = nightly(rest);
-  else if (command === 'issue') process.exitCode = issue(rest);
+  else if (command === 'nightly') process.exitCode = failClosed(() => nightly(rest));
+  else if (command === 'issue') process.exitCode = failClosed(() => issue(rest));
   else {
     process.stderr.write('usage: budgets.mjs check | measure [--json] | nightly ... | issue ...\n');
     process.exitCode = 2;

@@ -29,6 +29,7 @@ step_of() {
 check_file() {
     local f="$1" list="$2" redwf="$3" ci="$4" s events perms step n
     [ -f "$f" ] || { echo "workflow-missing"; return; }
+    [ -r "$list" ] && [ -r "$redwf" ] && [ -r "$ci" ] || { echo "input-missing"; return; }
     s=$(strip_comments "$f")
     grep -qE '^name:[[:space:]]*budget-watch[[:space:]]*$' <<< "$s" || echo "name-not-budget-watch"
     events=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f && /^  [a-z_]+:/{sub(/:.*/,"");gsub(/ /,"");print}' <<< "$s" | sort | tr '\n' ' ') # pipefail-ok: small input
@@ -57,6 +58,12 @@ check_file() {
     grep -qE "uses:[[:space:]]*actions/upload-artifact@$UPLOAD_PIN([[:space:]]|\$)" <<< "$step" || echo "artifact-retention"
     grep -qE '^[[:space:]]+name:[[:space:]]*budget-series[[:space:]]*$' <<< "$step" || echo "artifact-retention"
     grep -qE '^[[:space:]]+retention-days:[[:space:]]*90[[:space:]]*$' <<< "$step" || echo "artifact-retention"
+    grep -qE '^[[:space:]]+overwrite:[[:space:]]*true[[:space:]]*$' <<< "$step" || echo "artifact-no-overwrite"
+    step=$(step_of 'actions/checkout@' <<< "$s")
+    grep -qE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' <<< "$step" || echo "checkout-persists-credentials"
+    # shellcheck disable=SC2016
+    grep -qF 'ref: ${{ github.ref }}' <<< "$step" || echo "checkout-not-branch-tip"
+    grep -qE 'GITHUB_SHA' <<< "$s" && echo "sha-from-trigger"
     grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' <<< "$s" | grep -vE 'uses:[[:space:]]*\./' | grep -qvE 'uses:[[:space:]]*[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|$)' && echo "unpinned-action" # pipefail-ok: small input
     grep -qE 'uses:[[:space:]]*actions/checkout@' <<< "$s" || echo "no-checkout"
 }
@@ -92,6 +99,12 @@ mutate continue-on-error 's#^      - name: Measure main#      - name: Measure ma
 # shellcheck disable=SC2016
 mutate secrets-interpolated 's#\${{ github.token }}#${{ secrets.GITHUB_TOKEN }}#'
 mutate no-timeout 's#^    timeout-minutes: 10#    timeout: 10#'
+mutate artifact-no-overwrite 's#overwrite: true#overwrite: false#'
+mutate checkout-persists-credentials '/persist-credentials: false/d'
+# shellcheck disable=SC2016
+mutate checkout-not-branch-tip '/ref: ${{ github.ref }}/d'
+# shellcheck disable=SC2016
+mutate sha-from-trigger 's#git rev-parse HEAD#printf %s "$GITHUB_SHA"#'
 mutate artifact-retention 's#retention-days: 90#retention-days: 5#'
 mutate artifact-retention 's#actions/upload-artifact@[0-9a-f]\{40\}#actions/upload-artifact@0000000000000000000000000000000000000000#'
 mutate unpinned-action 's#actions/setup-node@[0-9a-f]\{40\}#actions/setup-node@v7#'
@@ -103,6 +116,8 @@ if grep -qx on-red-list <<< "$out"; then ok "control: on-red-list detected (list
 cp "$RED_WF" "$tmp/red.yml"; echo '      - budget-watch' >> "$tmp/red.yml"
 out=$(check_file "$WF" "$LIST" "$tmp/red.yml" "$CI_WF")
 if grep -qx on-red-list <<< "$out"; then ok "control: on-red-list detected (workflow-red.yml)"; else bad "control: on-red-list NOT detected (workflow-red.yml)"; fi
+out=$(check_file "$WF" "$tmp/no-such-list.txt" "$RED_WF" "$CI_WF")
+if grep -qx input-missing <<< "$out"; then ok "control: input-missing detected"; else bad "control: input-missing NOT detected"; fi
 cp "$CI_WF" "$tmp/ci.yml"; printf '  budget-watch:\n    runs-on: ubuntu-24.04\n' >> "$tmp/ci.yml"
 out=$(check_file "$WF" "$LIST" "$RED_WF" "$tmp/ci.yml")
 if grep -qx in-ci-yml <<< "$out"; then ok "control: in-ci-yml detected"; else bad "control: in-ci-yml NOT detected"; fi
