@@ -159,6 +159,70 @@ fresh session that reads its state file, acts, checkpoints and ends:
 {\"prompt\":\"Read <absolute coordinator state file>. Use coordinator owner generation <generation>, act, checkpoint, then end.\",\"schedule\":{\"type\":\"interval\",\"everyMs\":1800000},\"bindToCurrentThread\":true,\"freshSession\":true}
 A schedule meant to run unbound passes bindToCurrentThread: false." non-fresh-bound-interval
 fi
+t3_tool="${tool#"$p"}"
+agy_role=""
+case "$t3_tool" in
+    t3_thread_launch | create_threads | delegate_task | schedule_task)
+        unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        if ! { [ -r "$here/../lib/go-gate.sh" ] && . "$here/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
+            refuse "$tool" "scripts/lib/go-gate.sh cannot be loaded, so whether this caller is the Antigravity chief cannot be told; a call that could inherit the chief's instance is refused from every caller." chief-go-gate-missing
+        fi
+        # shellcheck disable=SC2218  # defined by the go-gate.sh sourced above
+        agy_role=$(agy_lane_role)
+        ;;
+esac
+
+if [ "$t3_tool" = t3_thread_transfer ] && jq -e '.tool_input | type == "object" and ((.action // "") | tostring | ascii_downcase) == "fork"' <<<"$input" >/dev/null 2>&1; then
+    refuse "$tool (rule chief-fork)" "forks copy the source thread's instance; fork in the T3 UI. A fork keeps the source thread's setup, instance included, and the tool has no instance field to override it." chief-fork
+fi
+
+chief_named=$(jq -r '
+    def walk_pairs($df):
+        if type == "object" then
+            to_entries[] | (.key | ascii_downcase == "delegatedfrom") as $d
+            | {key, value, df: $df}, (.value | walk_pairs($df or $d))
+        elif type == "array" then .[] | walk_pairs($df)
+        else empty end;
+    [.tool_input // {} | walk_pairs(false)][] | select((.df | not) and (.key | ascii_downcase | gsub("_"; "") | IN("instanceid", "providerinstanceid")))
+    | .value | strings | select(test("^antigravity_chief(_|$)"; "i"))' <<<"$input" 2>/dev/null | head -n 1) \
+    || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
+if [ -n "$chief_named" ]; then
+    refuse "$tool naming the Antigravity chief instance (rule chief-instance)" "the operator starts the Antigravity chief thread in T3. An agent never names antigravity_chief, or an antigravity_chief_ id, as the instance of a thread it launches, configures, forks or delegates to." chief-instance "$chief_named"
+fi
+
+if [ "$agy_role" = chief ] && jq -e --arg t "$t3_tool" '
+    def named: type == "object" and ((.instanceId // .providerInstanceId) | type == "string" and length > 0);
+    .tool_input as $in
+    | if $t == "schedule_task" then true
+      elif $t == "t3_thread_launch" then (($in | named) or ($in.modelSelection | named)) | not
+      elif $t == "delegate_task" then (($in | named) or ($in.target | named)) | not
+      elif $t == "create_threads" then ([$in.threads[]? | (named or (.target | named))] | all | not)
+      else false end' <<<"$input" >/dev/null 2>&1; then
+    refuse "$tool from the Antigravity chief (rule chief-inherit)" "name a non-chief instance, such as antigravity_worker; a child of the chief must not inherit antigravity_chief. Every thread the chief creates carries an explicit instance id, and the chief keeps no bound schedule." chief-inherit
+fi
+
+LANES_JSON="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/lanes.json"
+agy_models=$(jq -c '[.lanes[]? | select(.id | startswith("antigravity-t3")) | .models[]?.id] as $a | [.lanes[]? | select(.id | startswith("antigravity-t3") | not) | .models[]?.id] as $o | $a - $o' "$LANES_JSON" 2>/dev/null) || agy_models='[]' # swallow-ok: an unreadable lane table leaves only the gemini- prefix test
+driver_only=$(jq -r --arg t "$t3_tool" --arg role "$agy_role" --argjson models "$agy_models" '
+    def named: ((.instanceId // .providerInstanceId) | type == "string" and length > 0);
+    .tool_input as $in
+    | (if $t == "t3_thread_launch" or $t == "t3_thread_configure" then ($in.modelSelection? // empty)
+       elif $t == "create_threads" then ($in.threads[]?.target? // empty)
+       elif $t == "delegate_task" then ($in.target? // empty)
+       else empty end)
+    | select(type == "object" and (named | not))
+    | select($t == "t3_thread_configure" or ($role != "" and $role != "none")
+        or ([.driver, .driverKind, .provider] | map(strings | ascii_downcase) | index("antigravity")) != null
+        or ((.model // .modelId // "") | tostring | ascii_downcase | (startswith("gemini-") or IN($models[]))))
+    | "x"' <<<"$input" 2>/dev/null | head -n 1) \
+    || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
+if [ -n "$driver_only" ]; then
+    refuse "$tool with a model selection that names no instance (rule driver-only)" "name the instance. A target or modelSelection with no instanceId or providerInstanceId can resolve to the first instance that fits the driver or model, which could be antigravity_chief, so it is refused when it names the Antigravity driver or a Gemini model, from an Antigravity caller, and always on t3_thread_configure." driver-only
+fi
+
 [ -n "$findings" ] || exit 0
 
 narrow="" narrow_err="" bypass='{}' settings_err="" drivers='{}' harnesses='[]' harness_err=""

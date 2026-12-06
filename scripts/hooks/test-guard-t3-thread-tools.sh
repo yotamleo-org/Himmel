@@ -476,6 +476,7 @@ run "an empty second read of T3's settings: every instance id refused" 2 'the dr
 mkdir -p "$TMP/regtree/hooks" "$TMP/regtree/himmelctl/lib"
 cp "$HOOK" "$TMP/regtree/hooks/guard-t3-thread-tools.sh"
 cp -R "$HOOKS/../harnesses" "$TMP/regtree/harnesses"
+cp -R "$HOOKS/../lib" "$TMP/regtree/lib"
 REAL_HOOK="$HOOK" HOOK="$TMP/regtree/hooks/guard-t3-thread-tools.sh"
 printf '{"flags":[{"name":"SKIP_CR"}]}\n' > "$TMP/regtree/himmelctl/lib/bypass-flags.json"
 run "a fixture registry flag: refused" 2 '"skipCr": carries a himmel bypass flag (SKIP_CR)' "$(from_to codex skipCr)"
@@ -705,7 +706,7 @@ run_as() {
     fi
     echo "ok   $name"
 }
-CAL='. "$HOOKS/../lib/go-gate.sh"; agy_lane_role; :'
+CAL=". '$HOOKS/../lib/go-gate.sh'; agy_lane_role; :"
 cal_w="$("$AGYT/bin/agy" -c "$CAL" agy --gemini-dir "$AGYT/home/$AGY_WORKER_HEX" 2>/dev/null)"
 [ "$cal_w" = worker ] || { echo "FAIL: calibration: the worker chain prints '$cal_w', want worker"; exit 1; }
 rm -f "$AGYT/rc" "$AGYT/out"
