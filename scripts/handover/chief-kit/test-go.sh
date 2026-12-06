@@ -23,7 +23,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/go.sh"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME HIMMEL_CHIEF_INBOX CHIEF_NAME 2>/dev/null || true
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -216,6 +216,21 @@ rc=0; HANDOVER_DIR="$ROOT2A2" CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" --co
 check "write: the retired CONSOLE_SESSION_NAME alone -> exit 0" "$rc" "0" # old-term-ok
 check "write: the retired CONSOLE_SESSION_NAME is not the by= name" "$(grep -c 'console-y' "$ROOT2A2/.locks/go/77.$SHA" 2>/dev/null)" "0" # old-term-ok
 
+RB="$HERE/reply-readback.sh"
+RBI="$tmp/rb-inbox.md"; : > "$RBI"
+bash "$RB" scan "$RBI" 0 '- 19:21Z [telegram from=1 chat=2 reply_to=77] Yes, but only for High bugs' >/dev/null
+ROOTRB="$tmp/rootrb"; mkdir -p "$ROOTRB"
+rc=0; out="$(HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "11771-s2b: an open READ-BACK-OWED mark refuses the GO (exit 3)" "$rc" "3"
+contains "11771-s2b: the refusal names the read-back" "$out" "read-back owed"
+check "11771-s2b: no GO file is written while the mark is open" "$(find "$ROOTRB/.locks/go" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+bash "$RB" confirm "$RBI" 1 --words "yes, High only" >/dev/null
+rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
+check "11771-s2b: the same GO passes once the mark is confirmed" "$rc" "0"
+RBN="$tmp/rb-none.md"; : > "$RBN"
+rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBN" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
+check "11771-s2b control: an inbox with no mark does not refuse" "$rc" "0"
+
 mkdir -p "$tmp/no-read-token"; : > "$tmp/no-read-token/.env"
 ROOT2B="$tmp/root2b"; mkdir -p "$ROOT2B"
 rc=0; out="$(GH_READ_ENV_ROOT="$tmp/no-read-token" HANDOVER_DIR="$ROOT2B" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
@@ -308,6 +323,7 @@ for fx10 in "$FXA10" "$FXW10"; do
   cp -R "$HERE/../../lib" "$fx10/scripts/lib"
   cp "$HERE/../../cr/anchor-handoff.sh" "$fx10/scripts/cr/"
   cp "$SCRIPT" "$fx10/scripts/handover/chief-kit/go.sh"
+  cp "$HERE/reply-readback.sh" "$fx10/scripts/handover/chief-kit/reply-readback.sh"
 done
 rc=0
 # shellcheck disable=SC2016  # $1/$2 expand in the inner bash
@@ -373,6 +389,7 @@ S10="$tmp/s10"; S10_REAL="$tmp/s10-real"
 mkdir -p "$S10/scripts/handover/chief-kit" "$S10/scripts/cr" "$S10/scripts/ci" "$S10/handovers" "$S10_REAL"
 git init -q "$S10"
 cp "$SCRIPT" "$S10/scripts/handover/chief-kit/go.sh"
+cp "$HERE/reply-readback.sh" "$S10/scripts/handover/chief-kit/reply-readback.sh"
 cp "$HERE/ready-check.sh" "$S10/scripts/handover/chief-kit/ready-check.sh"
 cp "$HERE/cr-disposition.sh" "$S10/scripts/handover/chief-kit/cr-disposition.sh"
 ready_pass_ledger "$S10" "$SHA"
@@ -1281,6 +1298,7 @@ S31="$tmp/s31"; ROOT31="$tmp/root31"; Q31="$tmp/quota31"
 rm -rf "$S31"; mkdir -p "$S31/scripts/handover/chief-kit" "$S31/scripts/cr"
 git init -q "$S31"
 cp "$SCRIPT" "$S31/scripts/handover/chief-kit/go.sh"
+cp "$HERE/reply-readback.sh" "$S31/scripts/handover/chief-kit/reply-readback.sh"
 cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
@@ -1638,6 +1656,7 @@ check "TP1c: a path no line names matches neither list" "$(tp33 "$TRUST33" zz/no
 S9="$(dirname "$ROOT29")/s9"; S9ROOT="$S9-root"; rm -rf "$S9"; mkdir -p "$S9/scripts/handover/chief-kit" "$S9/scripts/cr"
 git init -q "$S9"
 cp "$SCRIPT" "$S9/scripts/handover/chief-kit/go.sh"
+cp "$HERE/reply-readback.sh" "$S9/scripts/handover/chief-kit/reply-readback.sh"
 cp -R "$HERE/../../lib" "$S9/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S9/scripts/cr/anchor-handoff.sh"
 for s9 in ready-check.sh cr-disposition.sh write-verdict.sh; do

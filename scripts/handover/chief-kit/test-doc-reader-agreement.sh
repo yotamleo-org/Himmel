@@ -99,7 +99,8 @@ if [ "${1:-}" = --one ]; then
         printf 'shared-tail\t%s\t%s\n' "$base" "${v:-?}"
         ;;
     close-worker)
-        bash "$CK/close-wrapped-worker.sh" --check "$doc" >/dev/null 2>&1
+        HANDOVER_DIR="${DRA_CLOSE_ROOT:-${HANDOVER_DIR:-}}" HANDOVER_REGISTRY="${DRA_CLOSE_REG:-${HANDOVER_REGISTRY:-}}" \
+            CLOSE_FACTS_GH="${DRA_CLOSE_GH:-${CLOSE_FACTS_GH:-}}" bash "$CK/close-wrapped-worker.sh" --check "$doc" >/dev/null 2>&1
         rc=$?
         case "$rc" in 4) v=unfinished ;; 0) v=finished ;; *) v="rc$rc" ;; esac
         printf 'close-tail\t%s\t%s\n' "$base" "$v"
@@ -158,6 +159,15 @@ export BOARD_TRANSCRIPTS="$W/tx" CR_LEDGER="$W/no-cr" BOARD_MIRROR="$W/no-mirror
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export WORKER_SESSION_JIRA_STATUS=0
 export DRA_TICK_STUB="$W/bin/tickstub" DRA_TMP="$W/out" DRA_READERS="$READERS"
+
+mkdir -p "$W/closerepo" || exit 1
+if ! git init -q "$W/closerepo" || ! git -C "$W/closerepo" remote add origin https://github.com/owner/repo.git; then
+    fail "close fixture repo"; echo "FAILED: $fails"; exit 1
+fi
+printf '{"repos":{"himmel":{"path":"%s"}}}\n' "$W/closerepo" > "$W/close-registry.json"
+printf '#!/usr/bin/env bash\necho "{\\"state\\":\\"OPEN\\"}"\n' > "$W/bin/gh-open"
+chmod +x "$W/bin/gh-open"
+export DRA_CLOSE_ROOT="$W/gen" DRA_CLOSE_REG="$W/close-registry.json" DRA_CLOSE_GH="$W/bin/gh-open"
 
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$W/facts-bank.sh"
 printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$W/facts-prs.sh"

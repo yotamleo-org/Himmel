@@ -64,19 +64,7 @@ otherwise the nearest ancestor of the gate script itself that holds that marker.
 gate never looks in the cwd, PATH, the plugin cache or SPEC's repository. No anchor,
 or a delegate that is missing or resolves outside `<R>`, is `intake-incomplete` (exit 3).
 
-## Receipt
-
-Every handled exit prints one JSON line on stdout:
-
-```text
-{schema:1, kind:"critic-readiness", state:"ready"|"refused", critic_kind, round,
- manifest_sha256, source_head, artifact, companion, estimate,
- finding_intake_sha256, reasons:[]}
-```
-
-A ready receipt has `reasons:[]` and no null field, except `companion`, which is
-`null` exactly for a spec round. A refused receipt carries one reason and keeps every
-key, with `null` for what was not established.
+## Receipt: every handled exit prints one JSON line on stdout (keys in `minerva-spec-gate.sh`, `kind: "critic-readiness"`). A ready receipt authorizes no round, model, spend, review clearance or approval; round caps, model choice and the decision to dispatch stay with their existing owners.
 
 **Ready is not authorization.** The receipt says the inputs are complete and
 current. It grants no round, model, spend, review clearance or approval; `round`

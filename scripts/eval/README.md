@@ -912,6 +912,9 @@ measure what the cut cost. `prose-ablation/README.md` has the full flow. Index:
   gate each cut on evidence.
 - Measure (`measure/`): `build.py`, `run_all.sh`, `run_rep.sh`, `run_task.sh`,
   `init_report.sh`, `grade.py`, `judge.py`, `calibrate.py`, `audit.py`,
-  `scorecard.py`.
+  `scorecard.py`. These are the hooks-off first run.
+- Hooks-on measurement (`measure/`): `arms.py`, `isolation.py`, `leak_audit.py`,
+  `scoring.py`, `prereg.py`, `select_tasks.py`, `grade_pr.py`, `run_one.py`.
 
-Suite: `bash scripts/eval/prose-ablation/test-prose-ablation.sh`.
+Suites: `bash scripts/eval/prose-ablation/test-prose-ablation.sh`,
+`bash scripts/eval/prose-ablation/test-measure.sh`.

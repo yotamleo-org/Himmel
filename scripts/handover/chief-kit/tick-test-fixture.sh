@@ -108,6 +108,14 @@ fi
 # cired= reads `gh issue list --label ci-red --state open`: STUB_CIRED_OUT (default empty = unknown), STUB_CIRED_RC exit.
 # A query without the ci-red label or the open state fails the stub, so a mutated read reads unknown.
 if [ "${1:-}" = issue ] && [ "${2:-}" = list ]; then
+  case " $* " in *" --label budget-watch "*)
+    case " $* " in *" --state open "*) ;; *) exit 7 ;; esac
+    [ -z "${STUB_BUDGET_WATCH_RC:-}" ] || exit "$STUB_BUDGET_WATCH_RC"
+    printf '%s\n' "${STUB_BUDGET_WATCH_OUT-0}"
+    exit 0 ;;
+  esac
+fi
+if [ "${1:-}" = issue ] && [ "${2:-}" = list ]; then
   case " $* " in *" --label ci-red "*) ;; *) exit 7 ;; esac
   case " $* " in *" --state open "*) ;; *) exit 7 ;; esac
   [ -z "${STUB_CIRED_RC:-}" ] || exit "$STUB_CIRED_RC"

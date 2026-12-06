@@ -57,12 +57,12 @@
     "standalone": true,
     "upstream_repo": "mattpocock/skills",
     "track": "head",
-    "ref": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
+    "ref": "72188b29f453b07d5759c56e303e1542cb1cea92"
   },
   "coderabbit": {
     "standalone": true,
     "upstream_repo": "coderabbitai/skills",
     "track": "head",
-    "ref": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a"
+    "ref": "ccdf8e7ddf54988b559377586f6591b077bf94a8"
   }
 }

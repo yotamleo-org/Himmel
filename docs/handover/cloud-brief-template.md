@@ -26,15 +26,7 @@ CLOUD-OK ticket and prints the launch line.
 So the local shepherd stays mandatory: it runs `/pr-check`, the CR gate and the
 merge. The cloud session ships a PR and stops.
 
-The mechanical half of the shepherd is scripted:
-`bash scripts/handover/chief-kit/shepherd.sh <pr>` makes a detached worktree of
-the PR head, runs the coverage lint, the impacted shell suites, `check-ci.sh` and
-`ready-check.sh`, and prints one `SHEPHERD <pr> <head> READY-CANDIDATE|NEEDS-WORKER
-<reasons>` block (exit 0 / 1; 2 = usage or infra). It skips `CLOUD-ACK` steering
-only when `CLOUD-DONE` is already posted, and it is read-only toward the PR. It
-cannot run `/pr-check` (a model-session runbook): with no `ok` CR-ledger row for
-the head it reports `panel: NOT-RUN` and the PR still needs a `/pr-check` round.
-A clean candidate needs no shepherd worker; the chief reads the diff, GOs and merges.
+The mechanical half of the shepherd is scripted (`bash scripts/handover/chief-kit/shepherd.sh <pr>`; its header gives the steps, the output block and the exit codes). It cannot run `/pr-check`: with no `ok` CR-ledger row for the head it reports `panel: NOT-RUN` and the PR still needs a `/pr-check` round. A clean candidate needs no shepherd worker; the chief reads the diff, GOs and merges.
 
 ## claude.ai connectors in the cloud (probed 2026-10-08)
 

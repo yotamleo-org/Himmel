@@ -214,6 +214,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       severity = 'n/a';
       detail = `${probe.detail} — opt-in (set up bot-to-bot: bash scripts/remote-setup/remote-setup.sh peer)`;
     }
+    if (item.id === 'remote-peer' && recordedOverlay && severity === 'degraded') {
+      severity = 'n/a';
+    }
     if (recordedOverlay) {
       detail = `${detail} — desired via the recorded install-profile (state.json target entry says disabled)`;
     }

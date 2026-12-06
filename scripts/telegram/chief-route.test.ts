@@ -7,7 +7,7 @@ import { BASH_BIN, buildPrompt } from "./run";
 import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
-import { consoleInboxPath, foldLine, renderMarkdownHtml, splitParts, type ConsoleRouteGate } from "./chief-route";
+import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
 const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
@@ -1377,9 +1377,11 @@ const seedIfNeeded = async (specs: string) => {
   await roundSeed(specs).catch(() => {});
 };
 const sendFile = (r: string, ...args: string[]) => readSend(r, ...(args[0] === "--by-request" || args[0] === "--sign" ? args : ["--sign", ...args]));
-const readSend = async (r: string, ...args: string[]) => {
+const cleanChiefEnv = () => { const e = { ...process.env }; delete e.HIMMEL_CHIEF_INBOX; delete e.CHIEF_NAME; return e; };
+const readSend = (r: string, ...args: string[]) => readSendEnv(r, {}, ...args);
+const readSendEnv = async (r: string, env: Record<string, string>, ...args: string[]) => {
   await seedIfNeeded(join(r, "specs"));
-  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...process.env, BRIDGE_ROOT: r }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...cleanChiefEnv(), BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
   const err = await new Response(p.stderr).text();
   const code = await p.exited;
   const outbox = join(r, "sessions", "__chat__", "outbox.jsonl");
@@ -11166,4 +11168,159 @@ test("R18a, R18b: a round opened by round-extension or by an operator-critical r
   expect((await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", c.specs)).out).toContain(`NAMED-CHECK m1 ${c5}`);
   expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`)).err).toContain("answers m1 nowhere");
   expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`, `NAMED-FIXED m1 ${c5}`)).err).toBe("");
+});
+
+describe("T3 chief delivery", () => {
+  const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  const T3_NAME = "chief-neon";
+  const run = async (r: string, route: Parameters<typeof routeToConsole>[2], send: T3Send, msg: Partial<Parameters<typeof routeToConsole>[1]> = {}) => {
+    const out: string[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, route, async (_c, t) => { out.push(t); }, send);
+    return out;
+  };
+  const recorder = (result?: { ok: boolean; detail: string }) => { const sent: { thread: string; text: string }[] = []; return { sent, send: (async (thread, text) => { sent.push({ thread, text }); return result ?? { ok: true, detail: "" }; }) as T3Send }; };
+
+  test("registration round-trips, replaces and unregisters", async () => {
+    const r = root();
+    expect(await readT3Chief(r, T3_NAME)).toBeNull();
+    await registerT3Chief(r, T3_NAME, T3);
+    expect(await readT3Chief(r, T3_NAME)).toBe(T3);
+    const other = "11111111-2222-3333-4444-555555555555";
+    await registerT3Chief(r, T3_NAME, other);
+    expect(await readT3Chief(r, T3_NAME)).toBe(other);
+    await unregisterT3Chief(r, T3_NAME);
+    expect(await readT3Chief(r, T3_NAME)).toBeNull();
+  });
+
+  test("a thread id or a name that is not strictly valid is refused and nothing is written", async () => {
+    const r = root();
+    for (const bad of ["", "id-a", `${T3}; echo pwned`, "../x", `${T3}\n`, T3.toUpperCase(), "$(id)"]) await expect(registerT3Chief(r, T3_NAME, bad)).rejects.toThrow();
+    for (const bad of ["", "a/b", "a b", "..", "a..b", "-x", "chief:neon", "x".repeat(65)]) await expect(registerT3Chief(r, bad, T3)).rejects.toThrow();
+    expect(existsSync(join(r, "consoles"))).toBe(false);
+  });
+
+  test("a registered T3 chief gets the operator's line in the inbox shape, and the operator is told", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "take B\nand ship", thread: true }, send, { reply_to_message_id: 500, reply_to_text: "Needs you: pick [A] or B" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].thread).toBe(T3);
+    expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=500 quote="Needs you: pick \[A\) or B"\] take B ⏎ and ship$/);
+    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+  });
+
+  test("an unthreaded /chief <name> <text> reaches a registered T3 chief too", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    await run(r, { kind: "console", name: T3_NAME, text: "status?" }, send);
+    expect(sent.map((s) => s.thread)).toEqual([T3]);
+  });
+
+  test("a failed T3 send tells the operator and does not claim delivery", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const down = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, recorder({ ok: false, detail: "thread list failed" }).send);
+    expect(down).toHaveLength(1);
+    expect(down[0]).toContain("did not take the message");
+    expect(down[0]).toContain("thread list failed");
+    expect(down[0]).toContain("nothing was sent");
+    expect(down[0]).not.toContain("→ T3 chief");
+    const unknown = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, recorder({ ok: false, detail: "WRITE_STATE: unknown" }).send);
+    expect(unknown[0]).toContain("may have arrived");
+  });
+
+  test("a failed T3 send leaves the open ask open, a good one closes it", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    writeFileSync(join(r, "consoles", "asks.ndjson"), JSON.stringify({ ask: "a1", chat: 7, console: T3_NAME, at: "2026-12-06T00:00:00Z", quote: "Needs you: pick" }) + "\n");
+    const fail = recorder({ ok: false, detail: "boom" });
+    await run(r, { kind: "console", name: T3_NAME, text: "B", thread: true }, fail.send);
+    expect(fail.sent[0].text).toContain(" answers=1]");
+    expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
+    const ok = recorder();
+    await run(r, { kind: "console", name: T3_NAME, text: "B", thread: true }, ok.send);
+    expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).toContain('"answered":1');
+  });
+
+  test("a Konsole chief with an inbox wins over a T3 registration of the same name and no T3 send happens", async () => {
+    const r = root(); const f = heartbeat(r, T3_NAME); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "go", thread: true }, send);
+    expect(sent).toEqual([]);
+    expect(readFileSync(f, "utf8")).toContain("] go");
+    expect(out[0]).toContain(`→ chief ${T3_NAME}`);
+  });
+
+  test("an unregistered name with no inbox is still refused as before and nothing reaches T3", async () => {
+    const r = root();
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, send);
+    expect(sent).toEqual([]);
+    expect(out[0]).toContain(`no chief "${T3_NAME}" has an armed inbox`);
+  });
+
+  test("a corrupt registration is ignored", async () => {
+    const r = root(); mkdirSync(join(r, "consoles"), { recursive: true });
+    for (const body of ["not json", JSON.stringify({ thread: "x; echo pwned" }), JSON.stringify({ thread: 5 })]) {
+      writeFileSync(join(r, "consoles", `${T3_NAME}.t3.json`), body);
+      const { sent, send } = recorder();
+      await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, send);
+      expect(sent).toEqual([]);
+    }
+  });
+});
+
+describe("spawnT3Send watchdog", () => {
+  const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  test("a send killed at the wrapper deadline is reported as write-state unknown, and a missing thread id never spawns", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-watchdog-"));
+    writeFileSync(join(dir, "t3"), "#!/usr/bin/env bash\nexec sleep 30\n", { mode: 0o755 });
+    const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
+    const saved = keys.map((k) => process.env[k]);
+    Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
+    try {
+      const started = Date.now();
+      const res = await spawnT3Send(T3, "hello", 400);
+      expect(res.ok).toBe(false);
+      expect(res.detail).toContain("timed out");
+      expect(res.detail).toContain("WRITE_STATE: unknown");
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
+    } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
+  });
+});
+
+describe("send-file --sign refuses while an operator read-back is owed", () => {
+  const RB = join(import.meta.dir, "../handover/chief-kit/reply-readback.sh");
+  const withInbox = (r: string) => {
+    const inbox = join(r, "chief-inbox.md"); writeFileSync(inbox, "");
+    writeFileSync(`${inbox}.readback`, "mark\t1\t0\tunbound\tyes but wait\n");
+    return inbox;
+  };
+  const run = (r: string, env: Record<string, string>) => readSendEnv(r, env, "--sign", "1", join(r, "note.txt"));
+  const note = (r: string) => writeFileSync(join(r, "note.txt"), "hello");
+
+  test("an open mark refuses, names the read-back and sends nothing", async () => {
+    const r = root(); note(r); const inbox = withInbox(r);
+    const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("read-back owed");
+    expect(res.err).toContain("rb=1");
+    expect(res.lines).toEqual([]);
+    expect(existsSync(join(r, "outgoing"))).toBe(false);
+  });
+
+  test("confirming the mark lets the send through", async () => {
+    const r = root(); note(r); const inbox = withInbox(r);
+    const c = Bun.spawnSync([BASH_BIN, RB, "confirm", inbox, "1", "--words", "yes, go"]);
+    expect(c.exitCode).toBe(0);
+    const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
+    expect(res.code).toBe(0);
+    expect(res.lines.length).toBe(1);
+  });
+
+  test("no chief inbox resolved leaves the send unaffected", async () => {
+    const r = root(); note(r);
+    const res = await run(r, {});
+    expect(res.code).toBe(0);
+    expect(res.lines.length).toBe(1);
+  });
 });

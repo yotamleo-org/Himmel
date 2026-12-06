@@ -28,8 +28,30 @@ usage() {
 }
 
 classify() {
-    local t words first lead=no
+    local t item first
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
+    first="$(printf '%s\n' "$t" | awk 'NF { print $1; exit }')"
+    printf '%s\n' "$first" | grep -Eq '^[0-9]{1,2}[.):]?$' || { classify_one "$t"; return; }
+    while IFS= read -r item; do
+        classify_one "$item" && return 0
+    done < <(printf '%s\n' "$t" | awk '
+        {
+            for (i = 1; i <= NF; i++) {
+                w = $i
+                n = w; sub(/[.):]$/, "", n)
+                if (n ~ /^[0-9][0-9]?$/ && (!started || n + 0 == expect)) {
+                    if (started) print item
+                    started = 1; expect = n + 1; item = ""
+                } else item = item (item == "" ? "" : " ") w
+            }
+        }
+        END { if (started) print item }
+    ')
+    return 1
+}
+
+classify_one() {
+    local t="$1" words first lead=no
     words="$(printf '%s' "$t" | tr -c "a-z0-9'" ' ')"
     first="$(printf '%s\n' "$words" | awk '{ print $1 }')"
     case "$first" in
@@ -39,6 +61,9 @@ classify() {
     esac
     case "$t" in *'?'*) return 0 ;; esac
     case " $words " in *' we said '*|*' only if '*) return 0 ;; esac
+    if [ "$lead" = yes ]; then
+        case "$(printf '%s\n' "$words" | awk '{ print $2 }')" in because|since|cause|cuz|and) return 0 ;; esac
+    fi
     awk -v lead="$lead" '
         BEGIN {
             both = " should shouldn'\''t shouldnt instead but rather however though although except unless actually wait "

@@ -1,0 +1,42 @@
+{
+ "runs": {
+  "pull_request": [
+   {"id":1,"attempt":1,"branch":"b100","sha":"A1","pr":100,"status":"completed","conclusion":"failure","created":"2026-12-01T10:00:00Z","updated":"2026-12-01T10:20:00Z","event":"pull_request"},
+   {"id":2,"attempt":1,"branch":"b100","sha":"A2","pr":100,"status":"completed","conclusion":"success","created":"2026-12-01T12:00:00Z","updated":"2026-12-01T12:20:00Z","event":"pull_request"},
+   {"id":3,"attempt":1,"branch":"b101","sha":"B1","pr":101,"status":"completed","conclusion":"failure","created":"2026-12-01T10:30:00Z","updated":"2026-12-01T10:50:00Z","event":"pull_request"},
+   {"id":4,"attempt":1,"branch":"b101","sha":"B2","pr":101,"status":"completed","conclusion":"success","created":"2026-12-01T13:00:00Z","updated":"2026-12-01T13:20:00Z","event":"pull_request"},
+   {"id":5,"attempt":1,"branch":"b102","sha":"C1","pr":102,"status":"completed","conclusion":"failure","created":"2026-12-01T11:00:00Z","updated":"2026-12-01T11:20:00Z","event":"pull_request"},
+   {"id":6,"attempt":1,"branch":"b102","sha":"C1","pr":102,"status":"completed","conclusion":"success","created":"2026-12-01T11:30:00Z","updated":"2026-12-01T11:50:00Z","event":"pull_request"},
+   {"id":7,"attempt":1,"branch":"b103","sha":"D1","pr":103,"status":"completed","conclusion":"failure","created":"2026-12-02T20:00:00Z","updated":"2026-12-02T20:20:00Z","event":"pull_request"},
+   {"id":8,"attempt":1,"branch":"b103","sha":"D2","pr":103,"status":"completed","conclusion":"success","created":"2026-12-03T09:00:00Z","updated":"2026-12-03T09:20:00Z","event":"pull_request"}
+  ],
+  "schedule": [
+   {"id":9,"attempt":1,"branch":"main","sha":"M1","pr":null,"status":"completed","conclusion":"failure","created":"2026-12-02T02:00:00Z","updated":"2026-12-02T02:40:00Z","event":"schedule"}
+  ]
+ },
+ "jobs": {
+  "1": [{"id":101,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"failure","attempt":1,"url":"u101"},
+        {"id":102,"name":"lint","conclusion":"failure","attempt":1,"url":"u102"}],
+  "3": [{"id":103,"name":"node-suites (ubuntu-latest)","conclusion":"failure","attempt":1,"url":"u103"}],
+  "5": [{"id":105,"name":"shell-unit-shard (ubuntu-latest, 2)","conclusion":"failure","attempt":1,"url":"u105"}],
+  "7": [{"id":107,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"failure","attempt":1,"url":"u107"}],
+  "9": [{"id":109,"name":"shell-unit-shard (ubuntu-latest, 3)","conclusion":"failure","attempt":1,"url":"u109"}]
+ },
+ "logs": {
+  "101": "2026-12-01T10:05:00.0000000Z Failed suites:\n2026-12-01T10:05:00.0000000Z   scripts/foo/test-a.sh (rc=1)\n2026-12-01T10:05:00.0000000Z Disposition: red\n",
+  "103": "2026-12-01T10:35:00.0000000Z \u001b[31mFAIL\u001b[0m  scripts/foo/b.test.mjs > handles the case\n",
+  "105": "Failed suites:\n  scripts/foo/test-c.sh (rc=2)\nDisposition: red\n",
+  "107": "Failed suites:\n  scripts/foo/test-d.sh (rc=1)\nDisposition: red\n",
+  "109": "[FLAKE] scripts/foo/test-e.sh (first run failed)\n    first attempt: not ok 3 - widget\n"
+ },
+ "compare": {
+  "A1...A2": ["scripts/foo/a.sh"],
+  "B1...B2": ["scripts/foo/b.test.mjs"],
+  "D1...D2": ["scripts/foo/d.sh"]
+ },
+ "prs": {
+  "100": {"merged":"yes","files":["scripts/foo/a.sh","scripts/foo/test-a.sh"]},
+  "101": {"merged":"yes","files":["scripts/foo/b.test.mjs","scripts/foo/b.mjs"]},
+  "103": {"merged":"yes","files":["scripts/foo/d.sh","scripts/foo/test-d.sh"]}
+ }
+}

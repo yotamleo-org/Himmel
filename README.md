@@ -136,10 +136,10 @@ dollar claims:
 
 | Metric | Measured | Sample & methodology |
 |---|---|---|
-| **PRs reviewed on himmel** | **4,630** | PRs building himmel itself; 3,332 of them drew 19,982 review findings (19,219 ruled, 763 unadjudicated) (as of 2026-11-11, [`review-panel.md`](docs/evals/review-panel.md)). |
-| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
-| **Cached session input** | **99.1%** | In a sample of 176 sessions (4.95B tokens), 99.1% of input tokens were prompt-cache reads rather than uncached input or cache writes; `cache-health-cadence.sh` watches for drift hourly ([`evals`](docs/evals/README.md)). |
-| **Hard-escape defect catch** | **38.3%** | `claude` + `codex` matched 18 of 47 planted and historical review-escape defects on a strict key-match proxy (95% CI 25.8–52.6%, as of 2026-11-04; CodeRabbit not in that sweep, [`evals`](docs/evals/README.md)). |
+| **PRs reviewed on himmel** | **6,260** | PRs building himmel itself; 4,620 of them drew 34,641 review findings (33,513 ruled, 1,128 unadjudicated) (as of 2026-12-06, [`review-panel.md`](docs/evals/review-panel.md)). |
+| **Required reviewer agreement** | **75.2%** | Author agreed with 4,116 of 5,477 ruled `codex:gpt-6.2-sol` findings across 649 PRs (95% CI 73.0–77.3%, as of 2026-12-06, [`evals`](docs/evals/README.md)). |
+| **Cached session input** | **97.6%** | In a sample of 166 sessions (0.85B tokens), 97.6% of input tokens were prompt-cache reads rather than uncached input or cache writes; `cache-health-cadence.sh` watches for drift hourly ([`evals`](docs/evals/README.md)). |
+| **Hard-escape defect catch** | **46.8%** | `claude` + `codex` matched 22 of 47 planted and historical review-escape defects on a strict key-match proxy (95% CI 33.3–60.8%, as of 2026-11-22; CodeRabbit not in that sweep, [`evals`](docs/evals/README.md)). |
 
 Full methodology and failure taxonomy live in
 [`docs/evals/README.md`](docs/evals/README.md) and

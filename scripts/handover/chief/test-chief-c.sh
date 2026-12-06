@@ -166,7 +166,7 @@ HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97none/DEMO-nextleg-${tod
 
 owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
 export OWED_SHIFT_SECS=21600
-ow_add() { OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" >/dev/null; }
+ow_add() { local meta='{}'; [ "$3" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" --metadata "$meta" >/dev/null; }
 ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
 ow_plain1=' || (XA 02:1xZ; MERGED 5001) 5051 echo foxtrot'
 ow_owed=' || (XB 03:1xZ; MERGED 5002) 5052 the lost proof ticket is owed'

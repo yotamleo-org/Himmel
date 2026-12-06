@@ -32,64 +32,41 @@ The host-driven validator `scripts/test-install-symmetry-vm.sh [user@host] [port
 [identity]` GAP-skips the git-dependent suites when git is absent rather than
 failing, so it stays green on a not-yet-bootstrapped box.
 
-**Dependency-upgrade stage (opt-in).** `HIMMEL_VM_E2E_UPGRADE=1`
-makes that validator run `scripts/vm/upgrade-path-e2e.sh` after a green symmetry
-pass (also runnable alone). It pins the tree's baseline versions in the guest,
-upgrades to the station targets, and asserts: `himmel-doctor` shows no new FAIL
-(the two harness-artefact WARNs, C32 and C42, are allowlisted by name), the
-`cli-proxy-api` `/v1/models` answers 200, graphify update + query, qmd add +
-search, and `lane-canary.sh --dry-run`. The targets are stage inputs, not repo
-pins: `UPGRADE_AST_GREP_VERSION`, `UPGRADE_GRAPHIFY_VERSION`,
-`UPGRADE_CLIPROXY_VERSION`, `UPGRADE_CLIPROXY_SHA256`. `--expect-red` swaps in a
-bad sha and passes only when the stage fails on the checksum. Run it on a
-disposable `himmel-ar-N` clone and restore `suite-ready-v4` + power off after.
-Not covered: `himmel-update pull` (needs a credentialed clone) and the live lane
-canaries, which stay a host step after the station roll.
-**Over-install stage (opt-in).** `HIMMEL_VM_E2E_OVERINSTALL=1` makes that validator
-run `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable alone).
-It installs the previous release tag (`OVERINSTALL_BASE_REF`, default `v1.1.2`) with
-its own installer, configures a project, a secret and a commit rule, installs the
-candidate (`OVERINSTALL_CAND_REF`, default `HEAD`) over it, and asserts: `himmelctl
-status` has no red row, the secret is still set and its file is mode 0600, the commit
-rule and project scope are kept, every settings hook appears once, and a second
-install changes nothing. `--expect-red` duplicates a hook entry and passes only when
-the stage fails on that assertion. Run it on a disposable `himmel-ar-N` clone and
-restore `suite-ready-v4` + power off after.
-**Graph choices stage (opt-in).** `bash scripts/vm/graph-choices-e2e.sh <vm>` takes the
-vm-lock, restores `suite-ready-v4`, stages this tree on the clone and proves the adopter
-graph choices from install to uninstall: Enter at the first setup question stores nothing
-and starts no job, `himmel-update --only graph` pulls the published bytes, the daily pass
-fires once against a loopback stub API (route A then subscription: `no-route`, then
-`extracted`, then `key-rejected`, with the C92 doctor WARN), the real `usage-preflight`
-verdict is recorded, and a plain `himmelctl uninstall` leaves no cron row, runner or
-choices directory; the guest also runs `settings.e2e` and the host saves its light and
-dark screenshots to `./graph-choices-e2e-shots`. No real key and no paid call. `--expect-red`
-leaves the pass out of the staged tree and passes only when the first assertion fails. The
-VM is restored and powered off afterwards.
-**Adopted-features stage (opt-in).** `bash scripts/vm/adopted-features-e2e.sh <vm>`
-takes the vm-lock, restores `suite-ready-v4`, stages this tree on the clone, adopts
-himmel into thirteen scratch git projects and checks one feature per row from the
-project (rows 1 to 10 the clone-only features; row 11 handover resume, row 12 the session
-end hook writing a note into a project vault, row 13 the first `himmelctl ui` serving the
-Fleet page), with the staged tree hidden. Rows 6 (merge-on-green), 9 (the SessionStart
-hook), 11, 12 and 13 need the clone and get it back for their row only; row 1
-(`/pr-check`) is reported as a FINDING because `adopt.sh` does not ship it. `gh` is a
-stub, so a live authenticated verdict is not proven. `--expect-red` deletes the adopted
-no-force-push gate and passes only when row 3 alone fails. The VM is restored and powered
-off afterwards.
-**Adopt-plugins stage (opt-in).** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>`
-takes the vm-lock, restores `suite-ready-v4`, stages this tree on the clone, adopts a
-sandbox repo with `adopt.sh --scope project`, checks the shared, local and user settings
-files, and runs the one `claude -p` init-message probe for himmel-ops. The VM is restored
-and powered off afterwards.
+**Opt-in VM e2e stages.** Each one runs on a disposable `himmel-ar-N` clone, never
+the golden image. What each asserts, its `--expect-red` control and its exit codes
+are in the header comment of its script.
+
+- **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
+  `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
+  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
+  `UPGRADE_GRAPHIFY_VERSION`, `UPGRADE_CLIPROXY_VERSION`,
+  `UPGRADE_CLIPROXY_SHA256`), not repo pins. Restore `suite-ready-v4` and power
+  off after.
+- **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
+  `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
+  alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
+  Restore `suite-ready-v4` and power off after.
+- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
+  graph choices from install to uninstall against a loopback stub API: no real key,
+  no paid call.
+- **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
+  himmel into scratch git projects and checks each adopted feature from the
+  project, not from the clone. `gh` is a stub, so a live authenticated verdict is
+  not proven.
+- **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
+  sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
+  init-message probe, which is why it needs `--billed`.
+
+The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+the VM off afterwards on every exit path.
+
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
 the first run records the model's artifact (one call), later runs with the same
 model, prompt and `scripts/lib/claude-headless.sh` replay it with no model call
 (`HIMMEL_REPLAY_MODE=auto|record|replay-only`; evidence in
-`$HIMMEL_REPLAY_ROOT/evidence/last.json`). Run it from the host or a clone when a
-VM e2e needs this check without paying a model call per run. It replays only the
-inputs it keys on, so do not widen it to checks whose point is live plumbing.
+`$HIMMEL_REPLAY_ROOT/evidence/last.json`). It replays only the inputs it keys on,
+so do not widen it to checks whose point is live plumbing.
 `scripts/setup/cli-proxy-lane.sh` accepts `CLIPROXY_API_VERSION` +
 `CLIPROXY_API_SHA256` (both required together) to install a non-pinned release.
 
@@ -102,7 +79,7 @@ preserved byte-identical, the version stamp advances, and a re-run is
 idempotent). Deterministic: no claude call. It runs the suite + roundtrip under the Ubuntu guest shell (`… 2222 …`).
 
 The engine's real deps are a **working python + git + sha256sum**, NOT `node`
-(it is never invoked; the prior node gate was vestigial). A bootstrap-floor Linux
+(it is never invoked). A bootstrap-floor Linux
 VM lacking python3 gets a best-effort `sudo apt-get install python3` (scoped
 NOPASSWD).
 Both VM e2e scripts exit 3 (not 1) when the VM is unreachable.
@@ -133,15 +110,12 @@ it must never block a merge. Requires the `ubuntu_new` VM up with an authenticat
 `python scripts/lib/vm_posture.py <vm> [--json]` runs a fixed battery of
 **read-only forensic checks** over the `vmsdk.VM` SSH layer and prints a
 severity-grouped report (authorized_keys, listening sockets + NIC, auth.log
-non-local logins, sudoers NOPASSWD, IP-forwarding). It replaces the throwaway
-`$TEMP` paramiko *forensic* sweeps every e2e session used to re-write: it is
-reusable, hermetically tested (no VM needed to run `test-vm_posture.py`), and
-read-only (re-running changes nothing on the guest; it never powers the VM
-on/off). Exit `0` = no FAIL; `1` = a real violation; `3` = VM unreachable (bring
-it up first); `4` = non-ubuntu guest (v1 is Ubuntu-only). This audits *security
-posture* only. The *functional* smoke ("is claude installed, is the vault
-present": the `vm-probe*.py` `$TEMP` scripts) is a separate, still-needed
-concern and is NOT replaced by this tool.
+non-local logins, sudoers NOPASSWD, IP-forwarding). It is hermetically tested
+(no VM needed to run `test-vm_posture.py`) and read-only: re-running changes
+nothing on the guest, and it never powers the VM on or off. Exit `0` = no FAIL;
+`1` = a real violation; `3` = VM unreachable (bring it up first); `4` =
+non-ubuntu guest (Ubuntu only). It audits *security posture* only, not whether
+claude is installed or the vault is present.
 
 ### Install-provenance round trip
 
@@ -357,17 +331,11 @@ python scripts/machine-setup/ubuntu-vm-setup.py
 
 ### What the script does
 
-| Step | What | Where |
-|------|------|-------|
-| 1 | Install Guest Additions (`virtualbox-guest-utils`, `virtualbox-guest-x11`) | guest |
-| 2 | Mask sleep/suspend/hibernate targets | guest |
-| 3 | Disable Wayland, force X11 session | guest |
-| 4 | Enable GDM3 auto-login | guest |
-| 5 | Create `/usr/local/bin/vboxclient-all` wrapper | guest |
-| 6 | Create `/etc/xdg/autostart/vboxclient.desktop` | guest |
-| 7 | Copy SSH public key to `~/.ssh/authorized_keys` | guest |
-| 7c | Install scoped NOPASSWD sudoers drop-in (`visudo`-validated, `0440 root`) | guest |
-| 8 | Set bidirectional clipboard (requires VM off → on) | host |
+It installs the guest additions, masks sleep, forces an X11 session with GDM3
+auto-login, copies your SSH public key, installs the scoped NOPASSWD sudoers
+drop-in described above, and sets the bidirectional clipboard from the host (the
+VM goes off, then on). The numbered steps are in
+`scripts/machine-setup/ubuntu-vm-setup.py`.
 
 ---
 

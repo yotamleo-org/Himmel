@@ -624,92 +624,123 @@ cat > "$W/ql-free.sh" <<'STUB'
 echo free; exit 0
 STUB
 P7="$W/q10955"
+P7REPO="$W/p7repo"; mkdir -p "$P7REPO"; git -C "$P7REPO" init -q -b main; git -C "$P7REPO" remote add origin https://github.com/owner/repo.git
+P7SHA="$(printf 'a%.0s' $(seq 1 40))"; P7HEAD="$(printf 'b%.0s' $(seq 1 40))"
+cat > "$W/gh7" <<'STUB'
+#!/bin/sh
+case "$*" in
+    "pr view 9 --repo owner/repo --json body"* | "pr view 9 --repo owner/repo --json state,"*) ;;
+    *) echo "gh7: unexpected argv: $*" >&2; exit 2 ;;
+esac
+case "$*" in *"--json body"*) cat "$P7_BODY" 2>/dev/null; exit 0 ;; esac
+case "$(cat "$P7_MODE" 2>/dev/null)" in
+    open) printf '{"state":"OPEN","mergeCommit":null,"mergedAt":null,"headRefOid":"%s"}\n' "$P7_HEAD" ;;
+    fail) exit 1 ;;
+    *) printf '{"state":"MERGED","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T10:00:00Z","headRefOid":"%s"}\n' "$P7_SHA" "$P7_HEAD" ;;
+esac
+STUB
+chmod +x "$W/gh7"
+p7_mode() { printf '%s\n' "$1" > "$W/p7-mode"; }
+p7_mode merged
 p7_doc() {
-    rm -rf "$P7"; mkdir -p "$P7"
+    rm -rf "$P7"; mkdir -p "$P7" "$W/p7-state"
     P7_DOC="$P7/ACME-77-N77-proof-in-session-2026-11-24.md"
-    { printf '# ACME-77\n\n> owed → proof (a brief line above Results is never read)\n\n## Results (newest at the bottom)\n'
+    { printf -- '---\nresume_cwd: %s\n---\n# ACME-77\n\n> owed → proof (a brief line above Results is never read)\n\n## Results (newest at the bottom)\n- 09:00 READY 9 %s GREEN\n' "$P7REPO" "$P7HEAD"
       for b in "$@"; do printf '%s\n' "$b"; done; } > "$P7_DOC"
 }
-p7_run() { WRAP_SUBTREE_QUEUE_LOCK="$W/ql-free.sh" run "$W/clean.txt" 101 --queue-doc "$P7_DOC" 2>&1; }
+p7_run() {
+    P7_MODE="$W/p7-mode" P7_BODY="$W/p7-body" P7_SHA="$P7SHA" P7_HEAD="$P7HEAD" CLOSE_FACTS_GH="$W/gh7" PROOF_WAKE_GH="$W/gh7" \
+        TICKET_STATUS_STATE_DIR="$W/p7-state" HANDOVER_REGISTRY="$W/none.json" PROOF_WAKE_NOW=1795485900 \
+        WRAP_SUBTREE_QUEUE_LOCK="$W/ql-free.sh" run "$W/clean.txt" 101 --queue-doc "$P7_DOC" 2>&1
+}
 p7_owe() { OWE_NOW_EPOCH=1795485828 bash "$OWE" add --bucket "$P7" --chief chief "$@" >/dev/null || fail "fixture setup: owe.sh add $*"; }
+P7_META='{"actor":"proof","action":"next-step","due":"2026-12-05","source_pr":9}'
 
 p7_doc '- 10:00 LIVE — started' '- 11:00 WRAPPED — merged #9; owed → proof'
 out="$(p7_run)"; rc=$?
-eq 'WRAPPED with an undated owed → proof: rc 1' 1 "$rc"
-contains 'undated owed proof: WITHHELD names the owed row' "$out" 'WITHHELD: an owed proof has no window end date or outside actor: owed → proof'
-lacks 'undated owed proof: no CLOSABLE banner' "$out" 'CLOSABLE:'
+eq 'WRAPPED of a merged doc with an owed → proof naming no row id: rc 1 (11532: prose is judged against rows)' 1 "$rc"
+contains 'unowned owed proof: WITHHELD names the unsettled proof' "$out" 'WITHHELD: an owed proof is not settled: BLOCKING the bullet says owed with no owned row id'
+lacks 'unowned owed proof: no CLOSABLE banner' "$out" 'CLOSABLE:'
 p7_doc '- 11:00 WRAPPED — owed → chief, nothing else'
 out="$(p7_run)"; rc=$?
-eq 'WRAPPED with an undated owed → chief: rc 1' 1 "$rc"
+eq 'WRAPPED with an owed → chief naming no row id: rc 1' 1 "$rc"
 p7_doc '- 11:00 WRAPPED — owed → proof by 2026-12-01'
 out="$(p7_run)"; rc=$?
-eq 'positive control: owed → proof by 2026-12-01 is accepted (rc 0)' 0 "$rc"
-contains 'dated owed proof: CLOSABLE' "$out" 'CLOSABLE: no non-harness process under claude pid 101'
-for spelling in 'owed -> proof' 'Owed → proof' 'owed →proof' 'OWED->proof'; do
-    p7_doc "- 11:00 WRAPPED — merged; $spelling"
-    out="$(p7_run)"; rc=$?
-    eq "an undated owed proof spelled '$spelling' is refused: rc 1" 1 "$rc"
-done
+eq 'a dated prose owed → proof naming no row id is no longer accepted: rc 1 (was the date-or-actor positive control)' 1 "$rc"
 p7_doc '- 11:00 WRAPPED — Owed -> Proof by 2026-12-01; owed->Operator; OWED → vm'
 out="$(p7_run)"; rc=$?
-eq 'any case and either arrow with a date or an outside actor is accepted: rc 0' 0 "$rc"
+eq 'any case and either arrow, a date or an outside actor, with no row id: rc 1 (prose staging lives on a ledger row now)' 1 "$rc"
+p7_doc '- 11:00 WRAPPED — owed → operator; owed → Mac; owed → VM'
+out="$(p7_run)"; rc=$?
+eq 'an outside actor named in prose with no row id: rc 1' 1 "$rc"
+p7_doc '- 11:00 WRAPPED — merged #9; owed → vm o1'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: run it on a fresh test VM' --metadata "$P7_META"
+out="$(p7_run)"; rc=$?
+eq 'a twin row: the same phrase naming the id of a staged row is accepted (rc 0)' 0 "$rc"
 P7_DOC="$P7/ACME-77-N77-absent-2026-11-24.md"
 out="$(p7_run)"; rc=$?
 eq 'an unreadable doc with a free lock: rc 2, fail closed' 2 "$rc"
 contains 'unreadable doc: WITHHELD says so' "$out" "WITHHELD: cannot read $P7_DOC"
-p7_doc '- 11:00 WRAPPED — owed → proof by 2026-02-30'
-out="$(p7_run)"; rc=$?
-eq 'an impossible calendar date is no window: rc 1' 1 "$rc"
-p7_doc '- 11:00 WRAPPED — owed → operator; owed → Mac; owed → VM'
-out="$(p7_run)"; rc=$?
-eq 'positive control: an outside actor (operator, Mac, VM) is accepted (rc 0)' 0 "$rc"
-p7_doc '- 11:00 WRAPPED — owed → proof by 2026-12-01 and owed → proof'
-out="$(p7_run)"; rc=$?
-eq 'one dated and one undated owed proof in a bullet: rc 1' 1 "$rc"
 p7_doc '- 10:00 LIVE — owed → proof, run it before wrap' '- 11:00 WRAPPED — proof run in session, quoted on the ticket'
 out="$(p7_run)"; rc=$?
-eq 'an undated owed proof in an earlier bullet, none in WRAPPED: rc 0' 0 "$rc"
+eq 'an owed proof in an earlier bullet, none in WRAPPED: rc 0' 0 "$rc"
 p7_doc '- 10:00 WRAPPED — owed → proof' '- 11:00 RESUMED — resumed to run the proof'
 out="$(p7_run)"; rc=$?
 eq 'a newest marker that is not WRAPPED: the owed rule is not read (rc 0)' 0 "$rc"
+p7_doc '- 11:00 WRAPPED — merged #9'
+out="$(p7_run)"; rc=$?
+eq 'WRAPPED of a merged doc that owes nothing: rc 0' 0 "$rc"
+contains 'nothing owed: CLOSABLE' "$out" 'CLOSABLE: no non-harness process under claude pid 101'
+
+p7_mode open
+p7_doc '- 11:00 WRAPPED — merged #9; owed → proof'
+out="$(p7_run)"; rc=$?
+eq 'a doc whose PR is not merged is not gated, even with an undated owed → proof: rc 0' 0 "$rc"
+p7_mode merged
 
 p7_doc '- 11:00 WRAPPED — merged #9'
-p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: run the live proof' --metadata '{"actor":"proof","action":"next-step"}'
+p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: run the live proof' --metadata "$P7_META"
 out="$(p7_run)"; rc=$?
-eq 'an open ledger proof row with no due date for the doc ticket: rc 1' 1 "$rc"
-contains 'ledger proof row: WITHHELD names the row id' "$out" 'WITHHELD: an owed proof has no window end date or outside actor: o1'
-p7_doc '- 11:00 WRAPPED — merged #9'
-p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: the 5-day count' --metadata '{"actor":"proof","action":"next-step","due":"2026-11-30"}'
-p7_owe --kind proof --key ACME-77 --text 'proof by 2026-12-02: the next nightly'
+eq '10955-bare-date-withheld: an open proof row of the merge with a due and no wake: rc 1' 1 "$rc"
+contains '10955-bare-date-withheld: WITHHELD names the row id' "$out" 'BLOCKING o1 ACME-77'
+OWE_NOW_EPOCH=1795485900 bash "$OWE" rewake --bucket "$P7" --id o1 --wake date:2026-12-05 --reason 'waits on the nightly run' --since-sha "$P7SHA" --since-ts 2026-11-24T10:00:00Z >/dev/null
+out="$(p7_run)"; rc=$?
+eq '10955-woken-closable: the same row with a date wake and a reason: rc 0' 0 "$rc"
+contains '10955-woken-closable: CLOSABLE' "$out" 'CLOSABLE: no non-harness process under claude pid 101'
+p7_owe --kind proof --key ACME-78 --text 'another ticket proof, undated' --metadata '{"due":"2026-12-05"}'
+p7_owe --kind step --key ACME-77 --text 'a legacy row no merge owns' --metadata '{"actor":"proof","action":"next-step","due":"2026-12-05"}'
 p7_owe --kind proof --key ACME-77 --text 'Validate proof ACME-77' --metadata '{"actor":"chief","action":"validate-proof"}'
-p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: operator taps' --metadata '{"actor":"operator","action":"next-step"}'
-p7_owe --kind proof --key ACME-78 --text 'another ticket proof, undated'
 out="$(p7_run)"; rc=$?
-eq 'ledger rows with a due, a by-date, the chief validation, an operator step, another key: rc 0' 0 "$rc"
-p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: proof by 2026-12-01 or by 2026-12-08' --metadata '{"actor":"proof","action":"next-step"}'
+eq 'a legacy row no merge owns, another key and the chief validation never block: rc 0' 0 "$rc"
+
+p7_mode fail
 out="$(p7_run)"; rc=$?
-eq 'a ledger proof row with two by-dates and no due names no date the wake fires on: rc 1' 1 "$rc"
-OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o6 --key ACME-77 >/dev/null
-p7_owe --kind step --key ACME-77 --text 'ACME-77 PR #9: a bad due' --metadata '{"actor":"proof","action":"next-step","due":"2026-02-30"}'
-out="$(p7_run)"; rc=$?
-eq 'a ledger proof row whose due is no calendar date: rc 1' 1 "$rc"
-OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o7 --key ACME-77 >/dev/null
-p7_owe --kind proof --key ACME-77 --text 'an undated proof'
-out="$(p7_run)"; rc=$?
-eq 'an undated kind proof row with no actor: rc 1' 1 "$rc"
-contains 'undated kind proof row: WITHHELD names it' "$out" 'o8'
-OWE_JIRA_CLI="$HERE/chief-kit/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" OWE_NOW_EPOCH=1795485900 bash "$OWE" close --bucket "$P7" --id o8 --key ACME-77 --proof-result PASS --proof-artifact doc:1 >/dev/null
-out="$(p7_run)"; rc=$?
-eq 'the same row closed: rc 0' 0 "$rc"
+eq '11532-gh-unreadable-rc-2: a gh that cannot be read is rc 2, fail closed' 2 "$rc"
+contains '11532-gh-unreadable-rc-2: WITHHELD says so' "$out" 'WITHHELD: cannot read the merge state'
+p7_mode merged
+
 p7_doc '- 11:00 WRAPPED — merged #9'
 printf 'not json\n' > "$P7/owed.jsonl"
 out="$(p7_run)"; rc=$?
 eq 'an unreadable owed ledger: rc 2, fail closed' 2 "$rc"
-contains 'unreadable ledger: WITHHELD says so' "$out" 'WITHHELD: cannot read the owed ledger'
+contains 'unreadable ledger: WITHHELD says so' "$out" 'WITHHELD: cannot read the owed proof state'
 p7_doc '- 11:00 HALTED — chief halt'
 printf 'not json\n' > "$P7/owed.jsonl"
 out="$(p7_run)"; rc=$?
 eq 'a HALTED doc never reads the ledger: rc 0' 0 "$rc"
+
+P7C="$P7/HIMMEL-nextleg-2026-11-24HC-recovery-chief.md"
+printf '# chief\n\n## Results (newest at the bottom)\n- 11:00 WRAPPED — merged #9; owed → proof\n' > "$P7C"
+rm -f "$P7/owed.jsonl"; p7_owe --kind proof --key ACME-77 --text 'an undated chief-doc proof' --metadata '{"due":"2026-12-05"}'
+P7_DOC="$P7C"
+out="$(p7_run)"; rc=$?
+eq '11532-chief-queue-doc-rc-0: a chief doc is not gated: its undated prose owed → proof and its keyed proof row both pass (rc 0), the two losses P37 names' 0 "$rc"
+printf -- '- 10:00 READY 9 %s GREEN\n' "$P7HEAD" >> "$P7C"
+printf '%s\n' '- 11:00 WRAPPED — merged #9' >> "$P7C"
+p7_mode fail
+out="$(p7_run)"; rc=$?
+eq '11532-chief-doc-ready-bullet: a chief doc carrying a READY bullet is exempt before any gh read (rc 0 even with gh failing)' 0 "$rc"
+p7_mode merged
 
 kill_hits="$(grep -v '^[[:space:]]*#' "$SUT" | grep -E '(^|[[:space:];&|(])(kill|pkill|killall)[[:space:]]')"
 if [ -n "$kill_hits" ]; then

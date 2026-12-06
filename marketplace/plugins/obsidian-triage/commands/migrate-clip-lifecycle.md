@@ -30,28 +30,9 @@ A clip is migrated iff **both** hold:
 Unprocessed clips, already-graduated `_done/` clips, already-promoted
 `_evidence/` clips, and synthesis pages are **never touched**.
 
-### The six-form `.md` requirement (silent-dangle BLOCKER — do not miss it)
+### The six-form `.md` requirement
 
-`/archive-clips` (and, since the TRIAGE exit-target change, `/triage-clips` when it moves a freshly
-`processed: true` clip into `_evidence/`) rewrite **three** inbound link boundary
-forms: `[[Clippings/<OLD>]]`, `[[Clippings/<OLD>|`, `[[Clippings/<OLD>#` — all
-literal/fixed-string. But real `_synthesis/` pages cite some clips **with the
-`.md` extension**:
-`[[Clippings/@DataChaz – 2026-05-25T143753+0200.md]]`. The 3-form set MISSES
-`.md]]` and a verify built on only those three reports clean → **silent dangle**.
-
-This migration matches, rewrites, **and verifies SIX literal forms per clip**:
-
-```
-[[Clippings/<OLD>]]      [[Clippings/<OLD>|      [[Clippings/<OLD>#
-[[Clippings/<OLD>.md]]   [[Clippings/<OLD>.md|   [[Clippings/<OLD>.md#
-```
-
-All matching is **LITERAL / fixed-string** (clip ids contain `+ ( . space`
-en-dash — a regex engine reads `+` as a quantifier and mis-matches). The
-rewrite keeps the `.md` on `.md`-input forms and drops it on the plain forms
-(`<NEW> = _evidence/<basename>`), preserving the `|alias` / `#heading` / `]]`
-tail and never clobbering a prefix-sibling (`[[Clippings/<OLD>-extra]]`).
+The tool matches, rewrites and verifies six literal link forms per clip (`sixForms` in `tools/migrate-clip-lifecycle.mjs`): `]]`, `|`, `#`, each plain and with `.md`. Never regex.
 
 ### Headless refusal (the no-headless-claude rule)
 
