@@ -66,7 +66,7 @@
 # fences REPLACE the file's contents every run) — no append mode; YAGNI, the
 # runbook never needs one.
 #
-# `sweep` mode records the VARIANT SWEEP of an agreed finding, to
+# `sweep` mode records the CLASS SWEEP of an agreed finding, to
 # <git-common-dir>/cr-class-sweeps/<branch>. It APPENDS, unlike the two
 # verdict modes: step 0 truncates those every run, and the round that clears
 # the marker is never the round that agreed the finding, so a truncated record

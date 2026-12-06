@@ -54,7 +54,7 @@
 
    **On the opt-in path, prepend the following directive to each of the 5 Agent tool prompts** (`scripts/cr/floor-reviewer.md` embeds the rule in its definition, but the upstream agents carry no such rule). On the default path the same rule binds YOU when adjudicating:
 
-   > **Hard rule (verify-before-critical):** before reporting any Critical finding, grep the actual diff (or read the file at the cited line) for the cited line / token / pattern. If the cited content does NOT appear verbatim, downgrade to Minor or drop entirely. Note any downgrade with reason `verify-before-critical: cited content not in diff`. Hallucinated Critical findings derail AFK-mode fix batches (~6 reviewers/PR × 50-60 dispatches/session) and burn tokens. This rule applies ONLY to Critical (91-100) findings — Important (80-89) and below tolerate inference.
+   > **Hard rule (verify-before-critical):** before reporting any Critical finding, grep the actual diff (or read the file at the cited line) for the cited line / token / pattern. If the cited content does NOT appear verbatim, downgrade to Minor or drop entirely. Note any downgrade with reason `verify-before-critical: cited content not in diff`. Hallucinated Critical findings derail overnight-mode fix batches (~6 reviewers/PR × 50-60 dispatches/session) and burn tokens. This rule applies ONLY to Critical (91-100) findings — Important (80-89) and below tolerate inference.
 
    The directive below governs ALL adjudication in step 3 — the panel/codex
    adjudication you already did in **step 3.2**. (There is no CodeRabbit
