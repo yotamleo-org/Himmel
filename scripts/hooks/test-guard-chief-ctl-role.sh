@@ -270,6 +270,23 @@ run "redirect: subscripted named fd halt" deny "$W" 'chief-ctl.sh {a[x]}>/dev/nu
 run "redirect: subscripted named fd register" deny "$W" 'chief-target.sh {arr[0]}>/dev/null register --chief w'
 run "redirect: digit named fd retire" deny "$W" 'chief-target.sh {1}>/dev/null retire --chief w'
 run "redirect: non-ascii named fd retire" deny "$W" 'chief-target.sh {é}>/dev/null retire --chief w'
+TAB=$(printf '\t')
+run "redirect: quoted expression named fd retire" deny "$W" 'chief-target.sh {a["1 + 1"]}>/dev/null retire --chief w'
+run "redirect: quoted space named fd halt" deny "$W" 'chief-ctl.sh {a[" 0"]}>/dev/null halt'
+run "redirect: quoted tab named fd register" deny "$W" "chief-target.sh {a[\"${TAB}0\"]}>/dev/null register --chief w"
+run "redirect: quoted words named fd retire" deny "$W" 'chief-target.sh {a["x y"]}>/dev/null retire --chief w'
+run "redirect: open brace subscript halt" deny "$W" 'chief-ctl.sh {a[{]}>/dev/null halt'
+run "redirect: close brace subscript retire" deny "$W" 'chief-target.sh {a[}]}>/dev/null retire --chief w'
+run "redirect: both braces subscript register" deny "$W" 'chief-target.sh {a[{}]}>/dev/null register --chief w'
+run "redirect: quoted expression named fd in -c" deny "$W" "bash -c 'chief-target.sh {a[\"1 + 1\"]}>/dev/null retire --chief w'"
+run "redirect: close brace subscript in -c" deny "$W" "bash -c 'chief-ctl.sh {a[}]}>/dev/null halt'"
+run "redirect: quoted expression named fd after a comment apostrophe" deny "$W" "$(desync 'chief-target.sh {a["1 + 1"]}>/dev/null retire --chief w')"
+run "redirect: open brace subscript after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh {a[{]}>/dev/null halt')"
+run "redirect: both braces subscript after a comment apostrophe" deny "$W" "$(desync 'chief-target.sh {a[{}]}>/dev/null register --chief w')"
+run "redirect: subscripted named fd before a read verb" allow "$W" 'chief-ctl.sh {arr[0]}>/dev/null show'
+run "redirect: named fd before digest" allow "$W" 'chief-ctl.sh {fd}>/dev/null digest'
+run "redirect: find exec braces" allow "$W" 'find . -exec echo {} ;'
+run "redirect: brace expansion redirect" allow "$W" 'echo {a,b}>/dev/null'
 run "redirect: subscripted named fd in -c" deny "$W" "bash -c 'chief-ctl.sh {a[x]}>/dev/null halt'"
 run "redirect: digit named fd in -c" deny "$W" "bash -c 'chief-target.sh {1}>/dev/null retire --chief w'"
 run "redirect: subscripted named fd after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh {a[x]}>/dev/null halt')"

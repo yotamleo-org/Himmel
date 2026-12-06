@@ -131,7 +131,8 @@ def deny(msg):
 
 
 REDIR_OP = re.compile(r"^(?:<<<|<<|<>|>>|>&|<&|>\||&>>?|[<>])$")
-NAMED_FD = re.compile(r"^\{[^\s{}]*\}$")
+NAMED_FD = re.compile(r"^\{.*\}$", re.S)
+BRACE_REDIR = re.compile(r"\}\s*[<>]")
 REDIR_TEXT = re.compile(r"(?:[0-9]*|\{[^\s{}]*\})(?:<<<|<<|<>|>>|>&[0-9-]*|<&[0-9-]*|>\||[<>])|&>>?")
 
 
@@ -205,11 +206,14 @@ ANSI_ANY = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 SEGMENT_SPLIT = re.compile(r"[\n;&|()`{}]")
 
 
-def strip_marks(text):
+def marks_stripped(text):
     text = unescape_dq(text)
     text = ANSI_ANY.sub(lambda m: ansi_body(m.group(1)), text)
-    text = re.sub(r"[\\'\"$]", "", text)
-    return REDIR_TEXT.sub(" ", text)
+    return re.sub(r"[\\'\"$]", "", text)
+
+
+def strip_marks(text):
+    return REDIR_TEXT.sub(" ", marks_stripped(text))
 GATED_AFTER = {
     "chief-ctl": AUTH_VERBS,
     "chief-target.sh": {"register", "retire"},
@@ -219,7 +223,11 @@ GATED_AFTER = {
 
 def scan_quote_stripped(text, found):
     classified = {what for _, what in found}
-    for seg in SEGMENT_SPLIT.split(strip_marks(text)):
+    chunks = SEGMENT_SPLIT.split(strip_marks(text))
+    whole = marks_stripped(text)
+    if BRACE_REDIR.search(whole):
+        chunks.append(whole)
+    for seg in chunks:
         words = seg.split()
         for idx, w in enumerate(words):
             base = os.path.basename(w)
