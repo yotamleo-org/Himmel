@@ -40,11 +40,14 @@ jobs:
       - name: Fetch the prior state (fail-soft)
         run: |
           mkdir -p standing-table-state
-          run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' || true)
-          if [ -n "$run_id" ] && gh run download "$run_id" --name standing-table --dir standing-table-prior; then
-            cp -R standing-table-prior/standing-table-state/. standing-table-state/ || echo "::notice::prior artifact has no state, starting fresh"
-          else
+          # Only "no artifact exists" starts fresh; an API, download or copy failure fails the run,
+          # so a transient error never publishes a fresh state over the accumulated one.
+          run_id=$(gh api "repos/${GH_REPO}/actions/artifacts?name=standing-table&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          if [ -z "$run_id" ]; then
             echo "::notice::no prior standing-table artifact, starting fresh"
+          else
+            gh run download "$run_id" --name standing-table --dir standing-table-prior
+            cp -R standing-table-prior/standing-table-state/. standing-table-state/
           fi
       - name: Collect and render the table
         run: |

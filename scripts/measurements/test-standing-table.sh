@@ -286,7 +286,8 @@ if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-actions-pinned.sh" "$WF" >/dev/n
 else
   bad "S9: unpinned or missing actions in the nightly workflow"
 fi
-if ! grep -q 'standing-table' "$ROOT/scripts/ci/workflow-red-list.txt" "$ROOT/.github/workflows/ci.yml"; then
+if [ -r "$ROOT/scripts/ci/workflow-red-list.txt" ] && [ -r "$ROOT/.github/workflows/ci.yml" ] \
+  && ! grep -q 'standing-table' "$ROOT/scripts/ci/workflow-red-list.txt" "$ROOT/.github/workflows/ci.yml"; then
   ok "S9: the nightly workflow is neither on the red list nor in ci.yml"
 else
   bad "S9: standing-table appears in workflow-red-list.txt or ci.yml"
