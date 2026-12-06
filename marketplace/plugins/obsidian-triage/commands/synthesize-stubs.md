@@ -136,7 +136,7 @@ it is NOT advisory. Before any `--apply` against the real `~/Documents/luna`:
 
 ### Reversibility
 
-Undo a run with `node tools/synthesize-stubs.mjs <vault> --revert <vault>/.synthesize-stubs.ledger.jsonl`; the ledger and the divergence refusal are in `tools/synthesize-stubs.mjs`.
+Undo a run with `node tools/synthesize-stubs.mjs <vault> --revert <vault>/.synthesize-stubs.ledger.jsonl`; the ledger and the divergence refusal are in `tools/synthesize-stubs.mjs`. Never delete a hand-edited stub by hand: `--revert` refuses a page whose hash diverged from generation.
 
 ### Daily timeline (after a live `--apply`)
 

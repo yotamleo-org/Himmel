@@ -180,7 +180,7 @@ entry written").
 - On a non-zero exit, surface stderr verbatim and stop — do NOT retry via a
   different path.
 
-## Exit codes: the `tools/grow-feed-log.mjs` header lists them (0 appended or skipped, 1 bad usage, 2 env unusable).
+## Exit codes: the `tools/grow-feed-log.mjs` header lists them (0 appended, skipped or dry-run, 1 bad usage, 2 env unusable).
 
 ## Scope (MVP)
 
