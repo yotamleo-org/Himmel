@@ -278,6 +278,17 @@ run "redirect: quoted words named fd retire" deny "$W" 'chief-target.sh {a["x y"
 run "redirect: open brace subscript halt" deny "$W" 'chief-ctl.sh {a[{]}>/dev/null halt'
 run "redirect: close brace subscript retire" deny "$W" 'chief-target.sh {a[}]}>/dev/null retire --chief w'
 run "redirect: both braces subscript register" deny "$W" 'chief-target.sh {a[{}]}>/dev/null register --chief w'
+F='{a["1 + 1"]}>/dev/null'
+run "redirect: stuck and-prefix retire" deny "$W" "$(desync "true&&chief-target.sh $F retire --chief w")"
+run "redirect: stuck paren halt" deny "$W" "$(desync "(chief-ctl.sh $F halt)")"
+run "redirect: stuck semicolon prefix halt" deny "$W" "$(desync "true;chief-ctl.sh $F halt")"
+run "redirect: stuck semicolon suffix halt" deny "$W" "$(desync "chief-ctl.sh $F halt;")"
+run "redirect: stuck ampersand suffix retire" deny "$W" "$(desync "chief-target.sh $F retire&")"
+run "redirect: stuck substitution retire" deny "$W" "$(desync "echo \$(chief-target.sh $F retire --chief w)")"
+run "redirect: stuck backtick halt" deny "$W" "$(desync "echo \`chief-ctl.sh $F halt\`")"
+run "redirect: stuck pipe prefix halt" deny "$W" "$(desync "true|chief-ctl.sh $F halt")"
+run "redirect: stuck semicolon prefix in -c" deny "$W" "bash -c \"true;chief-target.sh {a[\\\"1 + 1\\\"]}>/dev/null retire --chief w\""
+run "redirect: brace redirect then a read verb after and" allow "$W" 'echo {a,b}>/dev/null && chief-target.sh show'
 run "redirect: quoted expression named fd in -c" deny "$W" "bash -c 'chief-target.sh {a[\"1 + 1\"]}>/dev/null retire --chief w'"
 run "redirect: close brace subscript in -c" deny "$W" "bash -c 'chief-ctl.sh {a[}]}>/dev/null halt'"
 run "redirect: quoted expression named fd after a comment apostrophe" deny "$W" "$(desync 'chief-target.sh {a["1 + 1"]}>/dev/null retire --chief w')"

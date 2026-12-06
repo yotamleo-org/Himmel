@@ -204,6 +204,7 @@ def classify_both(text, found, depth):
 
 ANSI_ANY = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 SEGMENT_SPLIT = re.compile(r"[\n;&|()`{}]")
+WORD_SPLIT = re.compile(r"[\s;&|()`{}<>]+")
 
 
 def marks_stripped(text):
@@ -228,7 +229,7 @@ def scan_quote_stripped(text, found):
     if BRACE_REDIR.search(whole):
         chunks.append(whole)
     for seg in chunks:
-        words = seg.split()
+        words = WORD_SPLIT.split(seg)
         for idx, w in enumerate(words):
             base = os.path.basename(w)
             canon = "chief-ctl" if base.startswith("chief-ctl") else base
