@@ -230,8 +230,8 @@ if grepq "$out" 'OK   C48-tmp-usage' && ! grepq "$out" 'WARN C48'; then
 else
     fail "C48 79% -> $(printf '%s' "$out" | grep -A1 C48)"
 fi
-out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TMP_DF="$c48_t/no-such-df" CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1)"
-if ! grepq "$out" 'C48-tmp-usage'; then
+out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TMP_DF="$c48_t/no-such-df" CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'Summary:' && ! grepq "$out" 'C48-tmp-usage'; then
     pass "C48 absent df seam -> silent"
 else
     fail "C48 absent df -> $(printf '%s' "$out" | grep C48)"

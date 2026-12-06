@@ -428,7 +428,7 @@ rm -rf "$t"
 
 echo "== C27: no list entry appears anywhere in the doctor's output (--file-issue can post it) =="
 t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n/synthetic/extra\n' > "$t/home/.config/himmel/phi/phi-roots"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
+out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
 if grepq "$out" 'FAIL C27-guard-signals' && ! grepq "$out" '/synthetic/'; then pass "C27 -> no list entry in the output"; else fail "C27 entry-leak -> $(printf '%s' "$out" | grep -A1 C27)"; fi
 rm -rf "$t"
 
