@@ -2067,7 +2067,7 @@ if grepq "$out" '^LOCAL-FAST scripts/test-fl-fast\.sh '; then fail 'FL1g3 head C
 FLV="$FLX/verdicts"
 printf '%s\n' 'SUITE scripts/test-fl-fast.sh = CI' 'SUITE scripts/test-fl-slow.sh = CI' 'SUITE scripts/test-fl-missing.sh = CI' 'SUITE scripts/test-fl-quarantine.sh = CI' 'SUITE scripts/test-fl-invariant.sh = CI' 'SUITE scripts/test-fl-vm.sh = PASS' 'SUITE scripts/test-fl-changed.sh = PASS' > "$FLV"
 out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLV" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" 'CI NOT ACCEPTED scripts/test-fl-fast.sh.*SKIP_LIST' && grepq "$out" 'MISSING VERDICT scripts/test-fl-fast.sh'; then pass 'FL1g3 head CI skip refuses CI verdict'; else fail "FL1g3 head CI skip rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -E 'CI NOT ACCEPTED scripts/test-fl-fast.sh \((fast-local: missing|.*SKIP_LIST)' && grepq "$out" 'MISSING VERDICT scripts/test-fl-fast.sh'; then pass 'FL1g3 head CI skip refuses CI verdict'; else fail "FL1g3 head CI skip rc=$rc out=$out"; fi
 rm -f "$FLV"
 git -C "$FLX" reset -q --hard "$fl_base"
 for s in impacted-selection suite-coverage; do
@@ -2585,6 +2585,17 @@ for phase in shadow enforce; do
         flr_check_expect "$bad_ci_rc" 'FAST-LOCAL WIRING REMOVED' "FL5i $phase removed $wiring"
     done
 done
+if [ "$(sed -n 's/^FAST_LOCAL_PHASE=//p' "$IS")" = enforce ]; then pass 'FL8a committed phase is enforce'; else fail 'FL8a committed phase must be enforce'; fi
+cp "$IS" "$FLI"
+sed -i.bak "s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$FLI" && rm -f "$FLI.bak"
+flr_case check-committed-phase
+flr_check a CI
+flr_check_expect 1 'CI NOT ACCEPTED.*scripts/test-fl-a.sh' 'FL8b committed script refuses CI for a fast suite with no record'
+flr_case check-committed-phase-red; flr_scenario=reds; flr_run
+flr_check a CI
+flr_check_expect 1 'CI NOT ACCEPTED.*scripts/test-fl-a.sh' 'FL8c committed script refuses CI for a fast suite recorded red'
+flr_check a PASS
+flr_check_expect 1 'PASS NOT ACCEPTED' 'FL8d committed script refuses PASS for a fast suite recorded red'
 flr_phase enforce
 flr_case check-stale; flr_run
 if [ -f "$flr_rec" ]; then
