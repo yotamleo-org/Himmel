@@ -4,7 +4,7 @@ Defines the structure of every session note auto-filed into the Luna Obsidian va
 
 **Status:** shipped. The `SessionEnd` hook writes these notes live; see [`end-session-wiki.md`](end-session-wiki.md) for the operational controls (opt-out env var, repo-local config, dry-run mode, logs).
 
-**Cross-reference:** Luna vault operating manual: `<luna>/`_CLAUDE.md` (AI-First Vault Rule §0).
+**Cross-reference:** Luna vault operating manual: `<luna>/_CLAUDE.md` (AI-First Vault Rule §0).
 
 ---
 

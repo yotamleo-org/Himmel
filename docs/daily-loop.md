@@ -532,7 +532,7 @@ Full handover internals:
 # find or file the ticket       # 0. start from a ticket
 /worktree docs/<slug>           # 2. create worktree (1 was the main-guard refusal)
 # edit files                    # 3. make the change
-git add …                       # 4. stage
+git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (commit-msg gate fires)
 git push -u origin <branch>     # 5. push (pre-push gates fire)
 /pr-check                       # 6. if marker was written: run review
