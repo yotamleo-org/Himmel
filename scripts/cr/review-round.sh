@@ -1662,7 +1662,7 @@ EOF_GO
             done <<EOF_GS
 $go_vs
 EOF_GS
-            if go_hn="$(head_nogo_scan "$dir" "$2" "$go_sel")"; then
+            if go_hn="$(head_nogo_scan "$dir" "$2" "$go_sel" "$scope")"; then
                 case "$go_hn" in
                     "unreadable "*) echo "review-round: ${go_hn#unreadable } cannot be read whole - a GO layer-decision at $2 is not honoured" >&2 ;;
                     *) echo "review-round: ${go_hn#nogo } rules NO-GO for $2 - a GO layer-decision there is not honoured" >&2 ;;
@@ -1680,8 +1680,36 @@ EOF_GS
     printf '%s\n' "$hits"
 )
 
+nogo_superseded_by_go() {
+    local dir="$1" want="$2" scope="$3" nf="$4" rel nq nn npr gd gq nr gf gn sset out
+    NSG_SET="" NSG_GO=""
+    rel="${nf#"$dir"/}"; nq="${rel%%/*}"; nn="${rel#*/}"; nn="${nn%.md}"
+    go_verdict_snapshot "$nf" || return 1
+    npr="$(printf '%s\n' "${GO_VERDICT_SNAP//$'\r'/}" | go_header_lines /dev/stdin | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
+    [ -n "$npr" ] || return 1
+    for gd in "$dir"/*/; do
+        gq="${gd%/}"; gq="${gq##*/}"
+        case "$gq" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|go-pr-*|lane-pr*) continue ;; esac
+        [ ! -L "${gd%/}" ] || continue
+        nr="$(go_newest_real_go "${gd%/}" "$want" "$scope" "$npr")" || continue
+        [ -n "$nr" ] && [ "${nr##* }" = single ] || continue
+        gf="${nr#* }"; gf="${gf% *}"
+        go_verdict_snapshot "$gf" || continue
+        sset="$(go_supersede_from_snap "$GO_VERDICT_SNAP" "$gf")" || continue
+        [ -n "$sset" ] || continue
+        gn="${gf##*/}"; gn="${gn%.md}"
+        out="$(go_nogo_after "$dir" "$npr" "$PWD" "$want" "$sset" "$scope")" || continue
+        case $'\n'"$out" in
+            *$'\n'"superseded $nq $nn $want "*)
+                NSG_SET="$sset" NSG_GO="$gq/$gn"
+                return 0 ;;
+        esac
+    done
+    return 1
+}
+
 head_nogo_scan() {
-    local dir="$1" want="$2" sel="$3" nf qid nl8
+    local dir="$1" want="$2" sel="$3" scope="${4:-}" nf qid nl8
     for nf in "$dir"/*/*.md; do
         if [ ! -f "$nf" ] || [ -L "$nf" ]; then continue; fi
         qid="${nf#"$dir"/}"; qid="${qid%%/*}"
@@ -1699,6 +1727,7 @@ head_nogo_scan() {
         nl8=$(printf '%s' "$GO_VERDICT_SNAP" | sed -n '8p' | tr -d '\r')
         case "$nl8" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
+                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf"; then continue; fi
                 printf 'nogo %s\n' "${nf#"$dir"/}"
                 return 0 ;;
         esac
@@ -1746,7 +1775,7 @@ judge_scope_record() (
         echo "review-round: $vs_probe cannot be read whole (unreadable, empty or NUL) - the scope round is refused" >&2
         exit 8
     fi
-    if hn_out="$(head_nogo_scan "$dir" "$want" "$sel")"; then
+    if hn_out="$(head_nogo_scan "$dir" "$want" "$sel" "$scope")"; then
         case "$hn_out" in
             "unreadable "*) echo "review-round: ${hn_out#unreadable } cannot be read whole (unreadable, empty or NUL) - the scope round is refused" >&2 ;;
             *) echo "review-round: ${hn_out#nogo } rules NO-GO for $want - the scope round is refused" >&2 ;;
@@ -1858,7 +1887,7 @@ judge_go_record() (
     re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     pr_want="" pr_none=""
-    hit=""
+    hit="" gos="" sup_hit="" sup_set=""
     for f in "$dir"/*/*.md; do
         if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
         qid="${f#"$dir"/}"; qid="${qid%%/*}"
@@ -1878,11 +1907,13 @@ $snap
 EOF_SNAP
         case "$(printf '%s' "$l8" | tr -d '\r')" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
-                exit 8 ;;
+                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f"; then
+                    echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
+                    exit 8
+                fi
+                sup_hit="$NSG_GO" sup_set="$NSG_SET" ;;
         esac
         if [ -L "$dir/$qid" ]; then continue; fi
-        [ -z "$hit" ] || continue
         if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
             || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
             continue
@@ -1893,9 +1924,19 @@ EOF_SNAP
             [ "$pr_want" != "-" ] || [ -n "$pr_none" ] || exit 8
             continue
         fi
-        hit="$qid/$name"
+        gos="$gos$qid/$name"$'\n'
+        [ -n "$hit" ] || hit="$qid/$name"
     done
+    if [ -n "$sup_hit" ]; then
+        case $'\n'"$gos" in *$'\n'"$sup_hit"$'\n'*) hit="$sup_hit" ;; *) echo "review-round: the GO $sup_hit superseding a NO-GO for $want is not a judge GO bound to $branch - the judge GO is refused" >&2; exit 8 ;; esac
+    fi
     [ -n "$hit" ] || exit 1
+    case "$pr_want" in ''|0*|*[!0-9]*) ;; *)
+        if ! go_nogo_after "$dir" "$pr_want" "$PWD" "$want" "$sup_set" "$scope" >/dev/null 2>&1; then
+            echo "review-round: a NO-GO for PR $pr_want at or after $want is not superseded by a signed GO - the judge GO is refused" >&2
+            exit 8
+        fi ;;
+    esac
     printf '%s\n' "$hit"
 )
 
