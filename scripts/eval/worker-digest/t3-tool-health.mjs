@@ -1,7 +1,3 @@
-// T3 Code observations -> the leg-trajectory rows the Tool health rollup already reads.
-// Pure: no I/O. The SQLite read lives in scripts/config-ui/t3-tool-health.ts; this turns its grouped rows
-// into one synthetic row per T3 thread+session under lane 't3', skipping a session the journal already digested.
-
 const TOOL_OF_TYPE = { command_execution: 'Bash', file_change: 'Edit', web_search: 'WebSearch', file_search: 'FileSearch', subagent: 'Agent' };
 const DRIVER_PROFILE = { claudeagent: 'claude', codex: 'codex', antigravity: 'antigravity', cursor: 'cursor', grok: 'grok', acpregistry: 'acp' };
 const GUARD = /^(?:⛔\s*|BLOCKED:\s*)?([a-z][a-z0-9-]*[a-z0-9])(?=[:\s]|$)/;

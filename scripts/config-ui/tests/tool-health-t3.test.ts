@@ -1,5 +1,3 @@
-// Tool health tracks T3 Code: tool calls, errors and guard refusals read (read-only) from T3's own store, rolled up
-// under lane "t3", deduplicated against the journal, and degrading to "not integrated" when the store is absent.
 import { test, expect, afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +28,7 @@ function t3Home(items: Item[], threads: Record<string, { instance: string; model
   for (const [pt, native] of Object.entries(sessions)) db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)", [pt, null, JSON.stringify({ nativeThreadRef: { nativeId: native } })]);
   items.forEach((it, i) => db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
     [it.id, it.thread, null, null, it.pthread, null, null, i, it.type, it.status, `${it.day ?? DAY}T12:00:00.000Z`,
-      JSON.stringify({ nativeItemRef: { nativeId: it.id },...(it.name ? { toolName: it.name } : {}), ...(it.output !== undefined ? { output: it.output } : {}) })]));
+      JSON.stringify({ nativeItemRef: { nativeId: it.id }, ...(it.name ? { toolName: it.name } : {}), ...(it.output !== undefined ? { output: it.output } : {}) })]));
   db.close();
   return home;
 }

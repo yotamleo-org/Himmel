@@ -1,13 +1,8 @@
-// t3-tool-health.ts — T3 Code's tool calls, errors and guard refusals for the Tool health page.
-// Read-only: T3's own SQLite store is opened readonly and never written. The scan runs in a worker thread so the
-// config-ui event loop never blocks, and its answer is kept until the store's size/mtime (or its WAL's) moves.
-// Absent, unreadable or locked store -> null, and the page says T3 is not integrated. Rolling up is t3-tool-health.mjs.
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
-// @ts-ignore plain ES module, no types
 import { guardOf, toolName } from "../eval/worker-digest/t3-tool-health.mjs";
 
 type Env = Record<string, string | undefined>;
