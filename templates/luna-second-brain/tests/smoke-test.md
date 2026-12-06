@@ -16,42 +16,47 @@ changed).
 
 ## Manual fresh-clone smoke test
 
-Run from a directory outside the existing luna-brain clone so the
-clone path is exercised:
+The template is a skeleton inside the himmel repo, and `setup.sh` initialises
+its own git repository, so run it from a copy outside any git checkout. The
+hook installer refuses a copy nested inside an enclosing repository:
 
 ```bash
-cd /tmp
-gh repo clone yotamleo/Himmel luna-brain-smoke  # leak-allow: hostname smoke-test doc's clone command for this project's public repo
-cd luna-brain-smoke/templates/luna-second-brain
+work="$(mktemp -d)" && cd "$work" &&
+gh repo clone yotamleo-org/Himmel himmel-src &&  # leak-allow: hostname smoke-test doc's clone command for this project's public repo
+cp -r himmel-src/templates/luna-second-brain luna-brain-smoke &&
+cd luna-brain-smoke &&
 bash scripts/setup.sh
 ```
 
-Expected (all six steps green):
+Expected (all six steps green; `[0/6]` prints because the copy is not yet a git
+repository, and its commit line becomes a warning if no git identity is set):
 
 ```
+[0/6] Initialized git repo (main) + committed scaffold; created .single-writer marker.
+==> luna-brain setup
+
 [1/6] Verifying foundational tools on PATH...
   All foundational tools present.
+  uv/pipx available for pre-commit install.
 
 [2/6] Resolving USER_SLUG...
-user-slug: '<your-slug>' (source: ...)
 
 [3/6] Installing pre-commit...
   pre-commit already on PATH — skipping install   # or fresh install line
-
 [4/6] Installing git hooks (pre-commit, pre-push, commit-msg)...
-pre-commit installed at .git\hooks\pre-commit
-pre-commit installed at .git\hooks\pre-push
-pre-commit installed at .git\hooks\commit-msg
-
+installed: <abs path>/.git/hooks/pre-commit, <abs path>/.git/hooks/commit-msg (stash-free)
+pre-commit installed at .git/hooks/pre-push
 [5/6] Checking .env...
   Created .env from .env.example — edit if you want to override defaults.
-
 [6/6] Handover root + vault sanity...
-  Handover mode: A  root: <repo>/handovers
+  Handover mode: A  root: <root>
   Vault PARA dirs present.
 
 Setup complete.
 ```
+
+Step 2 prints nothing when the slug resolves; if it does not, the output ends
+with a `STILL MANUAL: USER_SLUG did not resolve` block.
 
 ## Plugin install smoke (operator-driven, post-setup)
 
@@ -93,19 +98,6 @@ git push --force-with-lease   # warns + proceeds (non-main)
 git push --force-with-lease origin main   # ERROR: blocked
 git branch -D test-force-push
 git push origin --delete test-force-push
-```
-
-## Commit-msg validation smoke
-
-```bash
-git commit -m "bad message"
-# Expected: COMMIT REJECTED: message does not match conventional commit format.
-
-git commit -m "feat(infra): valid message"
-# Expected: commit succeeds.
-
-git commit -m "feat(infra): ACME-119 with ticket"
-# Expected: commit succeeds (ticket prefix optional but allowed).
 ```
 
 ## Tested on

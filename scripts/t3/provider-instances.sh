@@ -13,7 +13,8 @@
 #              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically.
+#   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
+#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2).
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
@@ -67,10 +68,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
+MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
+case "$MAX_BAK" in ''|*[!0-9]*|0|0[0-9]*|[0-9][0-9][0-9][0-9][0-9]*) die 2 "T3_PI_MAX_BACKUPS must be a positive integer (got '$MAX_BAK')" ;; esac
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$FILE" >/dev/null 2>&1 \
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
+DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
+DENIED_ROLE="^($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$"
+DENIED_ID="^(codex|antigravity|agy)_($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$"
 
 if [ -n "${T3_PI_PROFILES:-}" ]; then
     PROFILES="$(printf '%s' "$T3_PI_PROFILES" | tr ',' '\n')"
@@ -96,6 +103,10 @@ if [ -n "$AGY_LIST" ]; then
 fi
 for p in $AGY_LIST; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Antigravity profile name '$p'" ;; esac
+    if grep -Eqi "$DENIED_ROLE" <<<"$p"; then
+        echo "provider-instances: skip denied Antigravity role '$p'" >&2
+        continue
+    fi
     [ -n "$AGY_X" ] || continue
     agy_have="$(jq -r --arg i "antigravity_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     agy_out="$(T3CODE_HOME="$AGY_X" bash "$AGY_SCRIPT" --check --profile "$p" 2>"$WORK/agy.err")"; agy_rc=$?
@@ -122,9 +133,15 @@ done
 BYPASS_JQ='[ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
-        | select(test("_OK$") or test("BYPASS"; "i")) )
-      , ( ($c.launchArgs // "") | select(test("dangerously-skip-permissions|bypassPermissions"; "i")) | "launchArgs" ) )
+        | select(test("_OK$|BYPASS"; "i") or (. as $n | any($flags[0].flags[]; .name == $n))
+            or (. == "ARMAUTOMERGE" and ($id != "claudeAgent_chief" or $v.driver != "claudeAgent"))) )
+      , ( ($v.launchArgs, $c.launchArgs) | select(. != null) | if type != "string" then "malformed launchArgs"
+          else select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|--yolo|sandbox_mode[^a-z]*danger-full-access|approval_policy[^a-z]*never"; "i")) | "launchArgs" end )
+      , ( select($v.driver == "antigravity" or ($id | test("^(antigravity|agy)_"; "i")))
+          | ($v, $c) | keys[] | select(. == "launchArgs" or . == "env" or . == "environment") ) )
   | "\($id): \(.)" ] | .[]'
+BAD_INPUT="$(jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
 import { resolveProfile } from './scripts/lanes/plugin-profiles.mjs';
@@ -202,10 +219,11 @@ if [ -f "$CFG" ]; then
     RELAY="$(jq -c '(.t3.relay_instances // []) | if type == "array" then map(select(type == "string")) else [] end' "$CFG" 2>/dev/null)" \
         || { echo "provider-instances: warning: $CFG is not readable; no relay copies" >&2; RELAY='[]'; }
 fi
-RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" '
+RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
-             elif startswith("antigravity_") then "skip-agy\t" + .
+             elif test($denied; "i") then "skip-denied\t" + .
+             elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"
@@ -215,6 +233,7 @@ while IFS=$'\t' read -r kind rid; do
         copy) COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. + [$i]')" || die 2 "jq failed" ;;
         skip-builtin) echo "provider-instances: skip relay copy of built-in '$rid': T3 is not shown to accept a driver-only entry (T3_PI_BUILTIN_RELAY=1 forces it)" >&2 ;;
         skip-agy) echo "provider-instances: skip relay copy of '$rid': an Antigravity profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
+        skip-denied) echo "provider-instances: skip relay copy of denied role '$rid'" >&2 ;;
         unknown) echo "provider-instances: skip relay id '$rid': no such provider instance" >&2 ;;
     esac
 done <<EOF
@@ -240,7 +259,7 @@ NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
         else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \
     || die 2 "backstop merge failed"
 
-BAD="$(printf '%s' "$NEW" | jq -r "$BYPASS_JQ")" || die 2 "bypass-flag check could not run (left untouched)"
+BAD="$(printf '%s' "$NEW" | jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
     printf '%s\n' "$BAD" >&2
@@ -263,15 +282,20 @@ printf '%s' "$NEW" | jq -r '
   | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
 for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
     id="claudeAgent_$p"
+    case "$id" in *_chief*) continue ;; esac
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
 done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
+    case "$rid" in *_chief*) continue ;; esac
     echo "${rid}_relay"
 done
-printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" '
+printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" --argjson agy "$AGY_ADD" '
   (.providerInstances // {}) | to_entries[]
   | select(.value | type == "object" and .driver != "claudeAgent" and .enabled != false)
   | .key | select(. != "codex" and . != "claudeAgent")
+  | select(test($denied; "i") | not)
+  | select(test("_chief"; "i") | not)
+  | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
 if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
@@ -285,6 +309,16 @@ if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
         rm -f "$TMP"
         die 2 "cannot replace $FILE (backup kept at $BAK)"
     fi
+    OLD=()
+    for old in "$FILE".bak.*; do
+        case "${old#"$FILE".bak.}" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;; *) continue ;; esac
+        [ -f "$old" ] && [ ! -L "$old" ] && OLD+=("$old")
+    done
+    i=0
+    while [ $((${#OLD[@]} - i)) -gt "$MAX_BAK" ]; do
+        rm -f "${OLD[$i]}"
+        i=$((i + 1))
+    done
     echo "provider-instances: applied; backup at $BAK" >&2
 fi
 exit 0

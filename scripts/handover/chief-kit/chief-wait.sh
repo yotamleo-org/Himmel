@@ -205,6 +205,18 @@
 #                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
 #                               .pending (`<threadId> <runId> <first-seen epoch> <misses>`; a pair absent for three passes in
 #                               a row is dropped), .fail (the failure streak), .off (the digest marker).
+#   WAKE t3-failed <TICKET> <threadId> run=<runId> class=<c> code=<c> [reset=<ts>] [repeats_suppressed=<k>]
+#   WAKE t3-failed-batch count=<N> classes=<csv> threads=<TICKET@threadId,...> [repeats_suppressed=<k>]
+#                               a T3 thread run failed. With CHIEF_WAIT_T3_FAIL (a helper that prints one tab row `<TICKET> <threadId>
+#                               <runId> <class> <code> <reset_at>` per failed run, `-` for an empty field, run with --doc once per
+#                               sampled pass) a failure joins a persisted wave. The wave flushes after CHIEF_WAIT_T3_FAIL_WAVE_SEC
+#                               (20) with no new failure, or CHIEF_WAIT_T3_FAIL_WAVE_MAX_SEC (120) after the first, checked every poll
+#                               and after a re-arm. One failure wakes as t3-failed, two or more as one t3-failed-batch. A (threadId,
+#                               runId) pair wakes at most once. A new run on the same thread with the same (class, code) within
+#                               CHIEF_WAIT_T3_REPEAT_SUPPRESS_SEC (3600, 0 off) wakes nothing and is counted on the next wake as
+#                               repeats_suppressed; class runtime_request and a usage_limit with reset `-` are never suppressed.
+#                               HIMMEL_T3_FAIL_WAVE_OFF=1 wakes each failure alone at once with no repeat suppression. Lines carry
+#                               ids and enum values only. State files: <inbox>.wait.t3fail.seen, .state, .last, .rep.
 #   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
 #                               An unsettled fleet thread exceeds its context limit. Reminds after 900 s by default.
 #                               A provider-thread change starts a fresh interval. The .context-defaults-off switch disables it.
@@ -603,6 +615,11 @@
 # CHIEF_WAIT_DUTY_TIMEOUT bounds one sweep in seconds (default 60);
 # CHIEF_WAIT_DUTY_AUTORUN=1 lets that sweep send its CI rerun (the waiter's own CHIEF_DUTY_AUTORUN is
 # not passed through).
+# CHIEF_WAIT_PROOF_LAUNCH_CMD names the proof launcher (unset: proof-launch.sh, or off beside a
+# CHIEF_WAIT_TICK replacement, as for CHIEF_WAIT_DUTY_CMD; empty: off) and
+# CHIEF_WAIT_PROOF_LAUNCH=0 turns it off: after a sweep, setsid nohup starts it detached when that sweep printed a
+# `DUTY proof-wake` line (at most one start in 5 minutes) and, with no such line, every 30 minutes. It takes
+# --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
 # CHIEF_WAIT_INTERVAL tick interval in seconds (default 180);
 # CHIEF_WAIT_POLL_SEC inbox poll (default 1); CHIEF_WAIT_IDLE_PASSES (default 10) and
 # CHIEF_WAIT_IDLE_POLL_SEC (default 1, never below the poll; a value that is not a plain decimal number is the
@@ -748,6 +765,12 @@ duty_autorun=0
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
 duty_seen="$inbox.wait.duty-seen"
 duty_t=""
+proof_launch_default="$HERE/proof-launch.sh"
+[ -z "${CHIEF_WAIT_TICK:-}" ] || proof_launch_default=""
+proof_launch_cmd="${CHIEF_WAIT_PROOF_LAUNCH_CMD-$proof_launch_default}"
+proof_launch_on=1
+[ "${CHIEF_WAIT_PROOF_LAUNCH:-}" != 0 ] || proof_launch_on=0
+proof_launch_stamp="$inbox.wait.proof-launch"
 wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
 case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
 wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
@@ -773,6 +796,15 @@ if ! flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUAR
     other="$(sed -n 's/.* pid=\([0-9][0-9]*\) .*/\1/p' "$hb_file" 2>/dev/null | head -n 1)"
     echo "chief-wait: a waiter is already live on $inbox (pid ${other:-?}) — not starting a second" >&2
     exit 3
+fi
+cp_dir="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
+cp_events_dir="$inbox.wait.cp-events"
+cp_cursor_file="$inbox.wait.cp-cursor"
+cp_flag_file="${PR_POLL_STATE_DIR:-$HOME/.himmel/state/pr-poll}/watchdog.P0.flag"
+cp_flag_seen="$inbox.wait.cp-flagseen"
+cp_healthy_sh="${CHIEF_WAIT_PR_POLL_HEALTHY:-$REPO/scripts/lib/pr-poll-healthy.sh}"
+if grep -qF -- "$inbox" "$cp_dir/chief-target.json" 2>/dev/null && ! timeout -k 2 10 bash "${CHIEF_WAIT_CHIEF_TARGET:-$HERE/chief-target.sh}" confirm --inbox "$inbox" >/dev/null 2>&1 9>&-; then
+    echo "WARN cp-target-unconfirmed $inbox" >&2
 fi
 
 cur_hash=""; tick_state="-"; exit_reason="unknown"
@@ -969,6 +1001,18 @@ duty_run() {
     fi
     return 0
 }
+proof_launch_step() {
+    [ "$proof_launch_on" = 1 ] && [ -n "$proof_launch_cmd" ] && [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 0
+    local at last=0 floor=1800
+    at="$(date +%s)"
+    [ ! -f "$proof_launch_stamp" ] || last="$(stat -c %Y "$proof_launch_stamp" 2>/dev/null)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable stamp reads as never started
+    case "$last" in ''|*[!0-9]*) last=0 ;; esac
+    if [ -n "$duty_t" ] && grep -q '^DUTY proof-wake ' "$duty_file" 2>/dev/null; then floor=300; fi  # swallow-ok: no duty file means no proof-wake line
+    [ $((at - last)) -ge "$floor" ] || return 0
+    : > "$proof_launch_stamp" 2>/dev/null || return 0
+    setsid nohup bash "$proof_launch_cmd" --bucket "$(dirname "$console_doc")" --doc "$console_doc" --workers-from "$legs_from" </dev/null >/dev/null 2>&1 9>&- &  # t13b-ok: one-shot proof-launch detached from chief-wait
+    return 0
+}
 # shellcheck disable=SC2016  # awk source, not shell
 duty_id_awk='function duty_id(   i, s) { s = $3; if ($2 == "guard-refusal") for (i = 4; i <= NF && $i != "::"; i++) s = s ":" $i; return s }'
 duty_state_update() {
@@ -1007,7 +1051,7 @@ duty_wake() {
     [ -n "$duty_t" ] || return 1
     local ids
     ids="$(awk -v t="$duty_t" '
-        $5 == t && $6 == 0 && ($4 < t || $1 == "guard-refusal") {
+        $5 == t && $6 == 0 && $1 != "proof-wake" && ($4 < t || $1 == "guard-refusal") {
             age = 0
             if ($1 == "go-owed") age = 1800
             else if ($1 == "answer-owed") age = 1200
@@ -1775,7 +1819,7 @@ pool_probe() {
     pool_sig="$(printf '%s\n' "$pool_out" | awk -v pk="$pool_keys" '
         BEGIN { n = split(pk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") sk[f[1]] = f[3] } }
         NR in sk { m = split(sk[NR], a, ","); for (j = 1; j <= m; j++) print a[j]; next }
-        $1 != "NEXT-TIER" && $1 != "RESUME-HELD" && $2 ~ /^[A-Z]+-[0-9]+$/ { print $2 }' | sort -u | paste -sd, -)"
+        $1 != "NEXT-TIER" && $1 != "RESUME-HELD" && $2 ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/ { print $2 }' | sort -u | paste -sd, -)"
     pool_counts="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-counts //p')"
     pool_unresolved="$(printf '%s\n' "$pool_summary" | sed -n '/^# pool-unresolved /p')"
     pool_dispatch="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-dispatchable //p')"
@@ -1793,12 +1837,12 @@ pool_view() {
             for (i = 1; i <= NR; i++) {
                 n = split(line[i], f, "\t")
                 if (i in sk) kind[i] = "series"
-                else if (f[1] ~ /^(LOCAL\??|CLOUD|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z]+-[0-9]+$/) {
+                else if (f[1] ~ /^(LOCAL\??|CLOUD|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) {
                     is_cur = 0
                     m = split(f[4], v, ",")
                     for (j = 1; j <= m; j++) if (ver != "" && v[j] == ver) is_cur = 1
                     kind[i] = is_cur ? "cur" : "other"
-                } else if (line[i] ~ /^# disposition [A-Z]+-[0-9]+ listed /) kind[i] = "drop"
+                } else if (line[i] ~ /^# disposition [A-Z][A-Z0-9_]*-[0-9]+ listed /) kind[i] = "drop"
                 else kind[i] = "rest"
             }
             for (i = 1; i <= NR && kind[i] != "cur" && kind[i] != "other" && kind[i] != "series"; i++) if (kind[i] == "rest") print line[i]
@@ -1893,7 +1937,7 @@ underfill_block() {
         [ -n "$back_summary" ] || [ -z "$back" ] || back_failed=1
         extra="$(printf '%s\n' "$back" | awk -v pool="$pool_out" -v pk="$pool_keys" -v bk="$back_keys" '
             BEGIN {
-                n = split(pool, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, "\t"); if (f[1] != "NEXT-TIER" && f[2] ~ /^[A-Z]+-[0-9]+$/) seen[f[2]] = 1 }
+                n = split(pool, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, "\t"); if (f[1] != "NEXT-TIER" && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) seen[f[2]] = 1 }
                 n = split(pk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") { m = split(f[3], a, ","); for (j = 1; j <= m; j++) seen[a[j]] = 1 } }
                 n = split(bk, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], f, " "); if (f[2] == "SERIES") sk[f[1]] = f[3] }
             }
@@ -2090,7 +2134,7 @@ for r in rows:
         hit = [p for p in prs if pat.search(p.get("headRefName") or "")]
     else:
         continue
-    held_key = next((n for n in names if re.fullmatch(r"[A-Z]+-[0-9]+", n)), "")
+    held_key = next((n for n in names if re.fullmatch(r"[A-Z][A-Z0-9_]*-[0-9]+", n)), "")
     sj = subj if subj.startswith("#") or not subj.isdigit() else "#" + subj
     held = sj if (not held_key or sj == held_key) else sj + "/" + held_key
     for p in hit:
@@ -2424,7 +2468,7 @@ orphan_wake() {
 stale_file="$inbox.wait.stale"
 stale_wake() {
     local keys new
-    keys="$(printf '%s\n' "${1#*:}" | tr ',' '\n' | grep -E '^[A-Z]+-[0-9]+$')"  # swallow-ok: no key is an empty list, grep's no-match rc
+    keys="$(printf '%s\n' "${1#*:}" | tr ',' '\n' | grep -E '^[A-Z][A-Z0-9_]*-[0-9]+$')"  # swallow-ok: no key is an empty list, grep's no-match rc
     [ -n "$keys" ] || return 1
     if [ -e "$stale_file" ]; then
         new="$(printf '%s\n' "$keys" | grep -vxFf "$stale_file" | paste -sd, -)"  # swallow-ok: no new key is an empty list, grep's no-match rc
@@ -3432,6 +3476,92 @@ size_wake() {
     printf '%s\n' "$total" > "$size_file.tmp" && mv -f "$size_file.tmp" "$size_file"
     printf 'WAKE size rows=%s\n%s\n' "$total" "$(printf '%s\n' "$out" | tail -n +2)"
 }
+cp_inbox_active() {
+    [ -r "$cp_dir/chief-target.json" ] || return 1
+    jq -e --arg i "$inbox" 'any((.chiefs // {})[]; .mode == "native-waiter" and .inbox == $i and .state == "active")' "$cp_dir/chief-target.json" >/dev/null 2>&1
+}
+cp_cov_head=""
+cp_row_covered() {
+    local nwo="$1"
+    cp_cov_head=""
+    cp_inbox_active || return 1
+    [ "$nwo" != '{owner}/{repo}' ] || nwo="$(gate_nwo 2>/dev/null)"  # swallow-ok: an unresolved repo reads as not covered, so the row is polled
+    [ -n "$nwo" ] || return 1
+    cp_cov_head="$(CP_STATE_DIR="$cp_dir" bash "$cp_healthy_sh" "$nwo" "$2" "$inbox" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: an unhealthy or foreign-routed row is not covered, so the row is polled
+    cp_cov_head="${cp_cov_head#head=}"
+}
+cp_events_wake() {
+    local cursor=0 f base seq line sect cls created dsecs kinds fbody now max=0 n_p0=0 n_p1=0 n_ride=0 p1_age_from="" p1_dsecs=120 all_kinds="" out="" tag
+    [ -d "$cp_events_dir" ] || return 1
+    cp_inbox_active || return 1
+    [ ! -r "$cp_cursor_file" ] || IFS= read -r cursor < "$cp_cursor_file"
+    case "$cursor" in ''|*[!0-9]*|?????????????*) cursor=0 ;; esac
+    cursor=$((10#$cursor))
+    now="$(date +%s)"
+    for f in "$cp_events_dir"/[0-9]*.evt; do
+        [ -f "$f" ] || continue
+        base="${f##*/}"; seq="${base%%-*}"
+        case "$seq" in ''|*[!0-9]*) continue ;; esac
+        seq=$((10#$seq))
+        [ "$seq" -gt "$cursor" ] || continue
+        [ -r "$f" ] || break
+        [ "$seq" -le "$max" ] || max="$seq"
+        cls=""; created=0; dsecs=120; kinds=""; sect=h; fbody=""
+        while IFS= read -r line; do
+            if [ "$sect" = h ]; then
+                case "$line" in
+                    class:\ *) cls="${line#class: }" ;;
+                    created:\ *) created="${line#created: }" ;;
+                    digest_secs:\ *) dsecs="${line#digest_secs: }" ;;
+                    kinds:\ *) kinds="${line#kinds: }" ;;
+                    ---) sect=b ;;
+                esac
+            else
+                fbody="$fbody${fbody:+$'\n'}$line"
+            fi
+        done < "$f"
+        case "$created" in ''|*[!0-9]*) created=0 ;; esac
+        case "$dsecs" in ''|*[!0-9]*) dsecs=120 ;; esac
+        case "$cls" in
+            p0) n_p0=$((n_p0 + 1)); tag=P0 ;;
+            p1) n_p1=$((n_p1 + 1)); tag=P1; if [ -z "$p1_age_from" ]; then p1_age_from="$created"; p1_dsecs="$dsecs"; fi ;;
+            ride) n_ride=$((n_ride + 1)); tag=RIDE ;;
+            *) continue ;;
+        esac
+        all_kinds="$all_kinds,$kinds"
+        out="$out${out:+$'\n'}$(printf '%s\n' "$fbody" | sed "s/^/$tag /")"
+    done
+    [ "$max" -gt 0 ] || return 1
+    all_kinds="$(printf '%s' "${all_kinds#,}" | tr ',' '\n' | LC_ALL=C sort -u | paste -sd, -)"
+    if [ "$n_p0" -eq 0 ]; then
+        if [ "$n_p1" -eq 0 ]; then
+            [ "$n_ride" -gt 0 ] || return 1
+            if housekeeping_add cp-ride "$all_kinds" "$(printf '%s' "$out" | tr '\n' ';')"; then
+                printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
+                return 0
+            fi
+            printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
+            return 1
+        fi
+        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || return 1
+    fi
+    printf 'WAKE cp-pr %s\n' "$all_kinds"
+    printf '%s\n' "$out" | cap_lines "$wake_cap" "... +" " more cp-pr lines in $cp_events_dir"
+    printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
+}
+cp_flag_wake() {
+    local cur="" seen=""
+    if [ ! -f "$cp_flag_file" ]; then
+        [ ! -e "$cp_flag_seen" ] || rm -f "$cp_flag_seen"
+        return 1
+    fi
+    cp_inbox_active || return 1
+    IFS= read -r cur < "$cp_flag_file"
+    [ ! -r "$cp_flag_seen" ] || IFS= read -r seen < "$cp_flag_seen"
+    [ "$cur" != "$seen" ] || return 1
+    printf 'WAKE cp-pr poller-down\n%s\n' "$cur"
+    printf '%s\n' "$cur" | atomic_write "$cp_flag_seen"
+}
 prwatch_at_file="$inbox.wait.prwatch.at"
 pr_watch_wake() {
     local rows now last pr head com rev repo st pj rj nh nc nr ns detail repo_arg repo_tag gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
@@ -3445,6 +3575,15 @@ pr_watch_wake() {
     heartbeat sampling
     while IFS=$'\t' read -r pr head com rev repo st; do
         [ -n "$pr" ] || continue
+        repo_arg=(); repo_tag=""
+        [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
+        if cp_row_covered "$repo" "$pr" && [ "${#cp_cov_head}" -eq 40 ] && [ -z "${cp_cov_head//[0-9a-f]/}" ]; then
+            [ "$head" != "$cp_cov_head" ] || continue
+            timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$cp_cov_head" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed save is retried next interval, never a wake
+            [ "$head" != - ] || continue
+            printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
+            return 0
+        fi
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
@@ -3460,8 +3599,6 @@ pr_watch_wake() {
         [ "$com" = - ] || [ "$com" = "$nc" ] || detail="$detail comments $com→$nc"
         [ "$rev" = - ] || [ "$rev" = "$nr" ] || detail="$detail reviews $rev→$nr"
         [ "$st" = - ] || [ "$st" = "$ns" ] || detail="$detail state $st→$ns"
-        repo_arg=(); repo_tag=""
-        [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
         timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$nh" --comments "$nc" --reviews "$nr" --state "$ns" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         [ -n "$detail" ] || continue
         printf 'WAKE pr-watch %s%s%s\n' "$pr" "$repo_tag" "$detail"
@@ -3634,6 +3771,129 @@ EOF
     printf '%s' "$wakes"
     printf '%s' "$newseen" >> "$t3w_seen" 2>/dev/null
     return 0
+}
+t3f_seen="$inbox.wait.t3fail.seen"
+t3f_state="$inbox.wait.t3fail.state"
+t3f_last="$inbox.wait.t3fail.last"
+t3f_rep="$inbox.wait.t3fail.rep"
+t3f_num() { case "$1" in ''|*[!0-9]*) printf '%s' "$2" ;; *) printf '%s' "$(( 10#$1 ))" ;; esac; }
+t3f_line() {
+    local tk id run cls code reset
+    IFS=' ' read -r tk id run cls code reset <<< "$1"
+    printf 'WAKE t3-failed %s %s run=%s class=%s code=%s' "$tk" "$id" "$run" "$cls" "$code"
+    [ "$reset" = - ] || printf ' reset=%s' "$reset"
+}
+t3f_each() {
+    local row
+    while IFS= read -r row; do
+        [ -z "$row" ] || { t3f_line "$row"; printf '\n'; }
+    done <<EOF
+$1
+EOF
+}
+t3f_emit() {
+    local rows="$1" k="" n=0 tk id cls classes="" threads=""
+    [ ! -r "$t3f_rep" ] || IFS= read -r k < "$t3f_rep"
+    k="$(t3f_num "$k" 0)"
+    while IFS=' ' read -r tk id _ cls _; do
+        [ -n "$tk" ] || continue
+        n=$(( n + 1 ))
+        case ",$classes," in *",$cls,"*) ;; *) classes="${classes:+$classes,}$cls" ;; esac
+        threads="${threads:+$threads,}$tk@$id"
+    done <<EOF
+$rows
+EOF
+    [ "$n" -gt 0 ] || return 1
+    rm -f "$t3f_rep"
+    if [ "$n" -eq 1 ]; then
+        t3f_line "$(printf '%s' "$rows" | sed -n 1p)"
+    else
+        printf 'WAKE t3-failed-batch count=%s classes=%s threads=%s' "$n" "$classes" "$threads"
+    fi
+    [ "$k" -eq 0 ] || printf ' repeats_suppressed=%s' "$k"
+    printf '\n'
+}
+t3f_enabled() {
+    [ -z "${CHIEF_WAIT_T3_FAIL+x}" ] || [ -n "$CHIEF_WAIT_T3_FAIL" ]
+}
+t3f_pull() {
+    local out rc tmo now sec tk id run cls code reset key last_ts nsup=0 k first
+    local fresh="" last_next="" off="" seen_add=""
+    [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" != 1 ] || off=1
+    tmo="$(t3f_num "${CHIEF_WAIT_T3_FAIL_TIMEOUT:-15}" 15)"; [ "$tmo" -gt 0 ] || tmo=15
+    local fail_cmd=("${CHIEF_WAIT_T3_FAIL:-}")
+    [ -n "${CHIEF_WAIT_T3_FAIL:-}" ] || fail_cmd=("$REPO/scripts/t3/thread-context-table.sh" --failed)
+    out="$(timeout -k 2 "$tmo" bash "${fail_cmd[@]}" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: a failed read adds no failure and the next pass retries
+    [ "$rc" -eq 0 ] || return 0
+    now="$(stuck_now)"
+    sec="$(t3f_num "${CHIEF_WAIT_T3_REPEAT_SUPPRESS_SEC:-3600}" 3600)"
+    [ ! -r "$t3f_last" ] || last_next="$(awk -v n="$now" -v s="$sec" 'n - $4 < s' "$t3f_last")"
+    while IFS=$'\t' read -r tk id run cls code reset; do
+        [[ "$tk" =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] || continue
+        if ! { t3_tok "$id" && t3_tok "$run" && t3_tok "$cls" && t3_tok "$code"; }; then continue; fi
+        [[ "$reset" =~ ^(-|[0-9][0-9TZ:.+-]*)$ ]] || continue
+        grep -qxF -- "$id $run" "$t3f_seen" 2>/dev/null && continue
+        if sed 1d "$t3f_state" 2>/dev/null | awk -v p="$id $run" '$2 " " $3 == p { found = 1 } END { exit !found }'; then
+            seen_add="$seen_add$id $run"$'\n'
+            continue
+        fi
+        case $'\n'"$seen_add" in *$'\n'"$id $run"$'\n'*) continue ;; esac
+        seen_add="$seen_add$id $run"$'\n'
+        key="$id $cls $code"
+        if [ -z "$off" ] && [ "$sec" -gt 0 ] && [ "$cls" != runtime_request ] && ! { [ "$cls" = usage_limit ] && [ "$reset" = - ]; }; then
+            last_ts="$(printf '%s\n' "$last_next" | awk -v k="$key" '$1 " " $2 " " $3 == k { print $4; exit }')"
+            if [ -n "$last_ts" ]; then nsup=$(( nsup + 1 )); continue; fi
+        fi
+        last_next="$(printf '%s\n' "$last_next" | awk -v k="$key" 'NF && $1 " " $2 " " $3 != k')"$'\n'"$key $now"
+        fresh="$fresh$tk $id $run $cls $code $reset"$'\n'
+    done <<EOF
+$out
+EOF
+    if [ -n "$fresh" ]; then
+        if [ -n "$off" ]; then
+            t3f_each "$fresh"
+        else
+            first="$now"
+            if [ -s "$t3f_state" ]; then IFS=' ' read -r first _ < "$t3f_state"; first="$(t3f_num "$first" "$now")"; fi
+            { printf '%s %s\n' "$first" "$now"; sed 1d "$t3f_state" 2>/dev/null; printf '%s' "$fresh"; } | atomic_write "$t3f_state" || return 0
+        fi
+    fi
+    [ -z "$seen_add" ] || printf '%s' "$seen_add" >> "$t3f_seen" 2>/dev/null
+    if [ "$nsup" -gt 0 ]; then
+        k=""; [ ! -r "$t3f_rep" ] || IFS= read -r k < "$t3f_rep"
+        printf '%s\n' "$(( $(t3f_num "$k" 0) + nsup ))" > "$t3f_rep" 2>/dev/null
+    fi
+    printf '%s\n' "$last_next" | awk 'NF' | atomic_write "$t3f_last" 2>/dev/null
+}
+t3_fail_step() {
+    local now first lastadd wave max rows out="" pend=""
+    [ -n "$console_doc" ] || return 1
+    if [ -n "$1" ]; then out="$(t3f_pull)"; fi
+    if [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" = 1 ] && [ -s "$t3f_state" ]; then
+        rows="$(sed 1d "$t3f_state")"
+        if printf '%s\n' "$rows" | awk 'NF { print $2 " " $3 }' >> "$t3f_seen" 2>/dev/null; then
+            rm -f "$t3f_state"
+            pend="$(t3f_each "$rows")"
+        else
+            [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+            return 1
+        fi
+    fi
+    if [ -n "$pend$out" ]; then
+        [ -z "$pend" ] || printf '%s\n' "$pend"
+        [ -z "$out" ] || printf '%s\n' "$out"
+        return 0
+    fi
+    [ -s "$t3f_state" ] || return 1
+    rows="$(sed 1d "$t3f_state")"
+    now="$(stuck_now)"
+    IFS=' ' read -r first lastadd < "$t3f_state"
+    first="$(t3f_num "$first" "$now")"; lastadd="$(t3f_num "$lastadd" "$now")"
+    wave="$(t3f_num "${CHIEF_WAIT_T3_FAIL_WAVE_SEC:-20}" 20)"
+    max="$(t3f_num "${CHIEF_WAIT_T3_FAIL_WAVE_MAX_SEC:-120}" 120)"
+    [ "$(( now - lastadd ))" -ge "$wave" ] || [ "$(( now - first ))" -ge "$max" ] || return 1
+    rm -f "$t3f_state"
+    t3f_emit "$rows"
 }
 ask_file="$inbox.wait.askrow"
 ask_row_wake() {
@@ -4166,6 +4426,8 @@ while :; do
     elif [ "$rc" -ne 1 ]; then
         exit_reason='inbox-error'; exit 1
     fi
+    if cp_events_wake; then exit_reason='wake-cp-pr'; exit 0; fi
+    if cp_flag_wake; then exit_reason='wake-cp-pr'; exit 0; fi
     # swallow-ok: a missing .woke marker reads empty, so the wake is simply not suppressed
     if [ -n "$succession" ] && [ "$(sed -n 1p "$succ_file.woke" 2>/dev/null)" != "$succession" ] && [ "$(date +%s)" -ge "${next_succ:-0}" ]; then
         next_succ=$(( $(date +%s) + ${CHIEF_WAIT_SUCCESSION_SEC:-15} ))
@@ -4264,6 +4526,7 @@ while :; do
         if quota_step; then exit_reason='wake-quota-back'; exit 0; fi
         if [ -n "$key" ]; then
             duty_run
+            proof_launch_step
             fail_streak=0
             fail_woke && save_key "${saved:-$key}"
             station_heal_step "$(field station "$tick_line")"
@@ -4540,6 +4803,10 @@ while :; do
     fi
     if [ -z "$handover_live" ] && housekeeping_flush; then
         exit_reason='wake-housekeeping'; exit 0
+    fi
+    if [ -z "$handover_live" ] && t3f_enabled && t3f_out="$(t3_fail_step "$renudge_sampled")"; then
+        printf '%s\n%s\n' "$t3f_out" "$(tick_emit)"
+        exit_reason='wake-t3-failed'; exit 0
     fi
     if [ -z "$handover_live" ] && [ -n "$renudge_sampled" ] && t3w_out="$(t3_waiting_step)"; then
         printf '%s\n%s\n' "$t3w_out" "$(tick_emit)"

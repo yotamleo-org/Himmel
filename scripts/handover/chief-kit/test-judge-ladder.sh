@@ -89,9 +89,11 @@ run convene seatAlias cheap --delta finding >/dev/null; [ "$?" = 0 ] && pass "ch
 out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonnet-5-5 high" ] && pass "resolve claudeAgent cheap" || fail "resolve claudeAgent cheap ($out)"
 out="$(run resolve claudeAgent_console-judge mid)"; [ "$?" = 0 ] && [ "$out" = "claude-opus-5-5 high" ] && pass "resolve claudeAgent_* mid" || fail "resolve claudeAgent_* mid ($out)"
 out="$(run resolve claudeAgent top)"; [ "$?" = 0 ] && [ "$out" = "claude-fable-5-2 high" ] && pass "resolve claudeAgent top" || fail "resolve claudeAgent top ($out)"
-out="$(run resolve codex cheap)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol medium" ] && pass "resolve codex cheap" || fail "resolve codex cheap ($out)"
-out="$(run resolve codex mid)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol high" ] && pass "resolve codex mid" || fail "resolve codex mid ($out)"
-out="$(run resolve codex top)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol xhigh" ] && pass "resolve codex top" || fail "resolve codex top ($out)"
+for tier in cheap mid top; do
+  run resolve codex "$tier" >/dev/null; [ "$?" = 2 ] && pass "resolve codex $tier is refused (rc 2)" || fail "resolve codex $tier not refused"
+done
+out="$(cd "$HERE/../../.." && node --input-type=module -e "import { effectiveJudgeClass } from './scripts/lib/judge-calibration.mjs'; console.log(String(effectiveJudgeClass('codex','gpt-6.2-sol','high')));" 2>&1)"
+[ "$out" = "null" ] && pass "effectiveJudgeClass(codex, gpt-6.2-sol, high) is null" || fail "effectiveJudgeClass(codex, gpt-6.2-sol, high) = [$out]"
 out="$(run resolve antigravity cheap)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-hydrogen high" ] && pass "resolve antigravity cheap" || fail "resolve antigravity cheap ($out)"
 out="$(run resolve antigravity_creative mid)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-neon high" ] && pass "resolve antigravity_* mid" || fail "resolve antigravity_* mid ($out)"
 run resolve antigravity top >/dev/null; [ "$?" = 2 ] && pass "unranked antigravity top is refused (rc 2)" || fail "antigravity top not refused"

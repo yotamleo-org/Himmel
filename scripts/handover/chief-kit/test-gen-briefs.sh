@@ -530,6 +530,34 @@ python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="cl
 python3 "$SUT" "$WORK/lane-opus.json" --base 4ccb59d --chief BZ --bucket "$WORK/b22" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-opus.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on claudex rc=$rc"
 
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("effort", None); json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-noeffort.json"
+python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
+has "a worker with no effort key clears WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b23/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+lacks "and exports no effort" "$(cat "$WORK/b23/launch-N901.sh")" "export WORKER_SESSION_EFFORT"
+has "an explicit effort key still exports that effort (control)" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
+lacks "and does not clear it (control)" "$(cat "$WORK/b21/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+R23="$WORK/repo23"; mkdir -p "$R23/scripts/handover/chief-kit"
+cat > "$R23/scripts/handover/chief-kit/headed-arm-worker.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${WORKER_SESSION_EFFORT-UNSET}" > "$STUB23_OUT"
+HEADED_ARM_WORKER_PREFLIGHT="$STUB23_PREFLIGHT" WORKER_SESSION_REPO="$STUB23_REPO" exec bash "$STUB23_REAL" --dry-run "$@"
+EOF
+cp -R "$REPO_ROOT/scripts/lib" "$R23/scripts/lib"
+cp "$HERE/fleet-manifest.sh" "$R23/scripts/handover/chief-kit/fleet-manifest.sh"
+mf23="$(mf "$WORK/b23r/chief.fleet.json")"
+bash "$HERE/fleet-manifest.sh" control set "$mf23" --mode active --expect-gen 1 >/dev/null 2>&1
+python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23r" --work-dir "$WORK/w23" --repo "$R23" --handover-root "$WORK/handovers" --no-worktree --manifest "$mf23" >/dev/null 2>"$WORK/gen23.err" || fail "launcher generation for the inherited-effort run failed: $(cat "$WORK/gen23.err")"
+d23="$(find "$WORK/b23r" -name "$KP-9001-N901-*.md" | head -n 1)"
+sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$d23" > "$d23.new" && mv "$d23.new" "$d23"
+mkdir -p "$WORK/bin23"
+printf '#!/usr/bin/env bash\nexec "$@"\n' > "$WORK/bin23/setsid"; chmod +x "$WORK/bin23/setsid"
+rc=0; PATH="$WORK/bin23:$PATH" STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] && pass "the launcher exits 0 with an inherited effort" || fail "the launcher exited $rc"
+[ "$(cat "$WORK/effort23.env" 2>/dev/null)" = UNSET ] && pass "an inherited WORKER_SESSION_EFFORT=high does not reach the arm script" || fail "inherited effort reached the arm script: $(cat "$WORK/effort23.env" 2>/dev/null) rc=$rc"
+out23="$(cat "$WORK"/w23/*N901*.launch.out 2>/dev/null)"
+case "$out23" in *"effort=medium source=lanes.json"*) pass "the launch resolves the lane default effort medium, not the inherited high" ;; *) fail "launch did not resolve medium from lanes.json: $out23" ;; esac
+lacks "and the launch never runs at the inherited high" "$out23" "effort=high"
+
 ct_brief() {
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("completes", None); l[0]["scope"]=sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ct.json" "$1" || { fail "completes-ticket fixture setup failed"; return 1; }
     python3 "$SUT" "$WORK/ct.json" --base 4ccb59d --chief BZ --bucket "$2" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ct.err" || fail "completes-ticket scope generation rc=$?: $(cat "$WORK/ct.err")"
@@ -1040,6 +1068,7 @@ has "the rm brief resumes in the release scratch dir" "$(head -3 "$RMD" 2>/dev/n
 if sed 's/REQ <id>/REQ/' "$RMD" 2>/dev/null | grep -Eq '<[A-Za-z$]'; then fail "the rm brief keeps an unfilled placeholder: $(sed 's/REQ <id>/REQ/' "$RMD" | grep -E '<[A-Za-z$]' | head -2)"; else pass "the rm brief keeps no unfilled placeholder"; fi
 RML="$(cat "$WORK/rmb/launch-N910.sh" 2>/dev/null)"
 has "the rm launcher arms the release-manager profile for its release" "$RML" '--profile release-manager --rm-release R1'
+has "the rm launcher clears an unnamed effort" "$RML" "unset WORKER_SESSION_EFFORT"
 has "the rm launcher skips the prior-art lint an rm brief has no field for" "$RML" '--no-prior-art-check'
 has "the printed manifest line is native" "$rmout" "--lane native"
 rmbad() {
@@ -2591,6 +2620,8 @@ gmk $KP-9813 "- the row is green" "A RED row that fails before the change."
 gmk $KP-9814 "- the row is green" "A RED row that fails before the change."
 gmk $KP-9815 "$DOD_9556" "$PROOF_9556" "Staging: none"
 gmk $KP-9816 "- the row is green" "A RED row that fails before the change."
+gmk $KP-9830 "- the row is green" "Run it on a fresh test VM."
+gmk $KP-9831 "- the row is green" "There is no VM for this; run it on the station."
 mkdir -p "$WORK/g-state" "$WORK/g-state-empty"
 for pair in 9813:7001 9815:7002 9816:7003; do
     printf '{"ts":"t","event":"merge","key":"HIMMEL-%s","pr":"%s","head":"h%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}" "${pair##*:}" >> "$WORK/g-state/status-events.jsonl"
@@ -2660,6 +2691,39 @@ pfmk g10 "w['keys']=['$KP-9815']"
 o="$(TICKET_STATUS_STATE_DIR="$WORK/g-state" GEN_BRIEFS_GH_CMD="$WORK/g-gh.sh" cgrun g10)"; rc=$?
 G10_NEEDS="$(cat "$HERE/fixtures/proof-staging-expected.txt")"
 [ "$rc" = 1 ] && has "G10 the refusal names exactly the needs next-dispatchable lists for the same inputs (shared expected list)" "$o" "needs staging before a proof leg: $KP-9815 $G10_NEEDS (operator, \"throwaway PR\"); stage each" || fail "G10 rc=$rc: $o"
+
+pfmk g11 "w['keys']=['$KP-9830']"
+o="$(cgrun g11)"; rc=$?
+[ "$rc" = 1 ] && has "11532-staged-vm-refused: a proof naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-staged-vm-refused rc=$rc: $o"
+pfmk g12 "w['keys']=['$KP-9831']"
+o="$(cgrun g12)"; rc=$?
+[ "$rc" = 0 ] && pass "11532-staged-vm-refused: no VM is no need, the brief is written" || fail "11532-staged-vm-refused negative rc=$rc: $o"
+[ -s "$(cg_brief g12)" ] && pass "11532-staged-vm-refused: and g12's brief file exists" || fail "11532-staged-vm-refused: g12 wrote no brief"
+[ ! -e "$(cg_brief g11)" ] && pass "11532-staged-vm-refused: and the refused g11 wrote no brief" || fail "11532-staged-vm-refused: g11 wrote a brief despite the refusal"
+
+pfmk g13 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'o11','text':'run the live check on the station'},{'id':'o12','text':'read the nightly log'}]"
+o="$(cgrun g13)"; rc=$?
+[ "$rc" = 0 ] && pass "11532-proof-rows-row-scoped: a VM-mentioning DoD does not refuse a runnable row" || fail "11532-proof-rows-row-scoped rc=$rc: $o"
+G13="$(cat "$(cg_brief g13)" 2>/dev/null)"
+has "11532-proof-rows-line-in-brief: the brief names the launched row ids" "$G13" "proof-rows: o11 o12"
+case "$G13" in
+    *"proof-rows: o11 o12"*"## Results"*) pass "11532-proof-rows-line-in-brief: and the line is above ## Results" ;;
+    *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
+esac
+has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
+case "$G13" in
+    *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;
+    *) pass "11532-proof-rows-contract-scoped: the whole-ticket execution scope is gone from the contract" ;;
+esac
+pfmk g14 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'o13','text':'run it on a fresh test VM'}]"
+o="$(cgrun g14)"; rc=$?
+[ "$rc" = 1 ] && has "11532-proof-rows-staged-refused: a row naming a fresh test VM is refused with the vm need" "$o" "$KP-9830 vm (vm," || fail "11532-proof-rows-staged-refused rc=$rc: $o"
+[ ! -e "$(cg_brief g14)" ] && pass "11532-proof-rows-staged-refused: and no brief is written" || fail "11532-proof-rows-staged-refused: a brief was written"
+pfmk g15 "w['keys']=['$KP-9830']; w['proof_rows']=[{'id':'x1','text':'a row with a bad id'}]"
+o="$(cgrun g15)"; rc=$?
+[ "$rc" = 1 ] && has "11532-proof-rows-shape: a row id that is no o<n> is refused" "$o" "proof_rows" || fail "11532-proof-rows-shape rc=$rc: $o"
 
 test_generator_mixed_proof_staging_and_selected_text() {
     local id=test_generator_mixed_proof_staging_and_selected_text k o rc t

@@ -7,7 +7,7 @@ import { BASH_BIN, buildPrompt } from "./run";
 import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
-import { consoleInboxPath, foldLine, renderMarkdownHtml, splitParts, type ConsoleRouteGate } from "./chief-route";
+import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
 const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
@@ -1377,9 +1377,11 @@ const seedIfNeeded = async (specs: string) => {
   await roundSeed(specs).catch(() => {});
 };
 const sendFile = (r: string, ...args: string[]) => readSend(r, ...(args[0] === "--by-request" || args[0] === "--sign" ? args : ["--sign", ...args]));
-const readSend = async (r: string, ...args: string[]) => {
+const cleanChiefEnv = () => { const e = { ...process.env }; delete e.HIMMEL_CHIEF_INBOX; delete e.CHIEF_NAME; return e; };
+const readSend = (r: string, ...args: string[]) => readSendEnv(r, {}, ...args);
+const readSendEnv = async (r: string, env: Record<string, string>, ...args: string[]) => {
   await seedIfNeeded(join(r, "specs"));
-  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...process.env, BRIDGE_ROOT: r }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "send-file", ...args], { env: { ...cleanChiefEnv(), BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
   const err = await new Response(p.stderr).text();
   const code = await p.exited;
   const outbox = join(r, "sessions", "__chat__", "outbox.jsonl");
@@ -2993,6 +2995,139 @@ test("R-sha: returnSha drops CONTENT-SHA256 lines, trailing whitespace and trail
   const v2 = `${md}.critic-spec-r2.md`; writeFileSync(v2, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) changed"));
   expect((await seal(v2, md, sha(mdText))).code).toBe(0);
   expect(ledgerRows(t.specs, ROUND_KEY).at(-1)).toMatchObject({ row: "round", round: 2, findings: [{ id: "n1", severity: "major" }] });
+});
+
+test("R-resave: a return re-saved with an edited sha in its READ line is the same round, a distinct round admits", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-r.md`); const mdText = front(ROUND_KEY, "# R\n"); const other = "f".repeat(64); writeFileSync(md, mdText);
+  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${other} elsewhere.md`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  const v2 = `${md}.critic-spec-r2.md`; writeFileSync(v2, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) changed"));
+  expect((await seal(v2, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test("R-resave: a return sealed to page A, re-saved with a fixed sha and sealed to page B, is still round 1; a changed READ path is a new round", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-p.md`); const html = join(t.dir, `${ROUND_KEY}-p.html`);
+  const mdText = front(ROUND_KEY, "# P\n"); const htmlText = "<h1>P</h1>\n"; writeFileSync(md, mdText); writeFileSync(html, htmlText);
+  const v = `${md}.critic-spec-r1.md`; const readMd = `READ-SHA256 ${sha(mdText)} ${md}`;
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${"d".repeat(64)} ${html}`));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  const rows = ledgerRows(t.specs, ROUND_KEY);
+  expect(rows.filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  const seals = rows.filter((r) => r.row === "seal");
+  expect(seals).toMatchObject([{ return_sha: rows[0].return_sha, read_path: html, read_sha: sha(htmlText) }]);
+  const verify = await routeCli("ledger-verify", v, "--spec", md);
+  expect(verify.err).toBe(""); expect(verify.code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}.moved`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test("R-resave: when two rounds share a verdict file, a re-save binds to the latest round and verifies", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-l.md`); const html = join(t.dir, `${ROUND_KEY}-l.html`);
+  const before = front(ROUND_KEY, "# L\n"); const mdText = front(ROUND_KEY, "# L edited\n"); const htmlText = "<h1>L</h1>\n"; writeFileSync(md, before); writeFileSync(html, htmlText);
+  const v = `${md}.critic-spec-r1.md`; const bad = `READ-SHA256 ${"d".repeat(64)} ${html}`;
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(before)} ${md}`, bad));
+  expect((await seal(v, md, sha(before))).code).toBe(0);
+  writeFileSync(md, mdText); writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, bad));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${sha(htmlText)} ${html}`));
+  expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  const rows = ledgerRows(t.specs, ROUND_KEY); const rounds = rows.filter((r) => r.row === "round");
+  expect(rounds.map((r) => r.round)).toEqual([1, 2]);
+  expect(rows.filter((r) => r.row === "seal")).toMatchObject([{ return_sha: rounds[1].return_sha, read_path: html }]);
+  const verify = await routeCli("ledger-verify", v, "--spec", md);
+  expect(verify.err).toBe(""); expect(verify.code).toBe(0);
+});
+
+test("R-resave: only the digest of a sha-first READ line is masked, a 64-hex file name after it is not", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-n.md`); const text = front(ROUND_KEY, "# N\n"); writeFileSync(md, text);
+  const v = `${md}.critic-spec-r1.md`; const read = `READ-SHA256 ${sha(text)} ${md}`;
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"a".repeat(64)} ${"b".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"c".repeat(64)} ${"b".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  writeFileSync(v, ret("SPEC CLEAN", read, `READ-SHA256 ${"c".repeat(64)} ${"d".repeat(64)}`));
+  expect((await seal(v, md, sha(text))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test("R-resave: closure-pack still builds after a round 5 return is re-saved with only a READ sha fixed, and still refuses a changed finding", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a.md`);
+  writeFileSync(a, front(CAP_KEY, "# A\n")); writeFileSync(plan, "# A plan\n");
+  for (const n of [1, 2, 3, 4]) {
+    expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a], "SPEC CLEAN")).err).toBe("");
+    expect((await sealOn(`${a}.critic-plan-r${n}.md`, [plan], "PLAN CLEAN")).err).toBe("");
+  }
+  const v = `${a}.critic-spec-r5.md`; const read = `READ-SHA256 ${sha(readFileSync(a, "utf8"))} ${a}`; const finding = "- **M1** (major) still open";
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"d".repeat(64)} elsewhere.md`, finding));
+  expect((await seal(v, a, sha(readFileSync(a, "utf8")))).code).toBe(0);
+  expect((await sealOn(`${a}.critic-plan-r5.md`, [plan], "PLAN CLEAN")).err).toBe("");
+  const before = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(before.err).toBe(""); expect(before.code).toBe(0);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, finding));
+  expect((await seal(v, a, sha(readFileSync(a, "utf8")))).code).toBe(0);
+  expect(ledgerRows(t.specs, CAP_KEY).filter((r) => r.row === "round" && r.critic === "spec").map((r) => r.round)).toEqual([1, 2, 3, 4, 5]);
+  const after = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(after.err).toBe(""); expect(after.code).toBe(0);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"9".repeat(64)} elsewhere.md`, finding));
+  const unsealed = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(unsealed.code, "a READ digest edited in place and never re-sealed is not a sealed return").toBe(1);
+  expect(unsealed.err).toContain("changed since it was sealed");
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, "- **M1** (major) quietly reworded"));
+  const changed = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(changed.code).toBe(1); expect(changed.err).toContain("changed since it was sealed");
+});
+
+test("R-resave: a page restored to its earlier bytes after an edit opens a new round, not the old one", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-b.md`); const one = front(ROUND_KEY, "# B\n"); const two = front(ROUND_KEY, "# B edited\n");
+  const v = `${md}.critic-spec-r1.md`; const read = (s: string, n: number) => ret("SPEC CLEAN", `READ-SHA256 ${sha(s)} ${md}`, `READ-SHA256 ${String(n).repeat(64)} elsewhere.md`);
+  for (const [n, s] of [one, two, one].entries()) { writeFileSync(md, s); writeFileSync(v, read(s, n)); expect((await seal(v, md, sha(s))).code).toBe(0); }
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2, 3]);
+});
+
+test("R-resave: a page sealed, edited, and re-sealed under a return re-saved with its new sha is a new round", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-e.md`); const before = front(ROUND_KEY, "# E\n"); const after = front(ROUND_KEY, "# E edited\n"); writeFileSync(md, before);
+  const v = `${md}.critic-spec-r1.md`;
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(before)} ${md}`));
+  expect((await seal(v, md, sha(before))).code).toBe(0);
+  writeFileSync(md, after); writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(after)} ${md}`));
+  expect((await seal(v, md, sha(after))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test.each([
+  ["a changed severity", "- **n1** (major) a nit"],
+  ["an added operator-critical class", "- **n1** (minor; operator-critical: spend-grant) a nit"],
+  ["changed prose", "- **n1** (minor) a nit, now with new evidence"],
+])("R-resave: a re-saved return with %s is a new round", async (_name, changed) => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-v.md`); const mdText = front(ROUND_KEY, "# V\n"); writeFileSync(md, mdText);
+  const v = `${md}.critic-spec-r1.md`; const read = `READ-SHA256 ${sha(mdText)} ${md}`; const oth = `READ-SHA256 ${"f".repeat(64)} elsewhere.md`;
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, oth, "- **n1** (minor) a nit"));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, oth, changed));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  const rounds = ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round");
+  expect(rounds.map((r) => r.round)).toEqual([1, 2]);
+  if (changed.includes("(major)")) expect(rounds[1].findings).toMatchObject([{ id: "n1", severity: "major" }]);
+  if (changed.includes("operator-critical")) expect(rounds[1].findings).toMatchObject([{ id: "n1", critical: "spend-grant" }]);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, changed));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
 test("R-sha (seeded): a seeded round-3 return sealed on another file writes a seal row, the round stays 3", async () => {
@@ -7320,7 +7455,7 @@ test("W2 critic-round-check: the round and seal rows, the snapshots and the lock
   expect(await seal(v, md, sha(mdText))).toEqual({ code: 0, err: "" });
   const { returnSha } = await import("./chief-route"); const sum = returnSha(readFileSync(v, "utf8"));
   const [round, ...none] = wRows(file); expect(none).toEqual([]);
-  expect(Object.keys(round)).toEqual(["v", "ts", "key", "row", "critic", "round", "epoch", "return_sha", "verdict_path", "read_path", "read_sha", "verdict", "mode", "findings", "unrated_ids"]);
+  expect(Object.keys(round)).toEqual(["v", "ts", "key", "row", "critic", "round", "epoch", "return_sha", "core_sha", "verdict_path", "read_path", "read_sha", "verdict", "mode", "findings", "unrated_ids"]);
   expect(round).toMatchObject({ v: 1, key: ROUND_KEY, row: "round", critic: "spec", round: 1, epoch: 0, return_sha: sum, verdict_path: v, read_path: md, read_sha: sha(mdText), verdict: "SPEC FINDINGS 1", mode: "full", findings: [{ id: "a1", severity: "minor" }], unrated_ids: [] });
   expect(await seal(v, html, sha(htmlText))).toEqual({ code: 0, err: "" });
   const rows = wRows(file); expect(rows.map((r) => r.row)).toEqual(["round", "seal"]);
@@ -8390,7 +8525,7 @@ test("3e a path recorded under several earlier digests is proven when any one of
   const last = await build((rows, older, newer) => { const a = earlierRow(rows, older); const b = earlierRow(rows, newer); b.verdict_path = older; b.return_sha = a.return_sha; a.return_sha = stale; });
   expect(last.set.has(last.older), "recorded first with a stale digest, then again with a matching one").toBe(true);
   expect(route.returnSha(readFileSync(last.older, "utf8")), "the file's bytes are unchanged").not.toBe(stale);
-  const none = await build((rows, older, newer) => { earlierRow(rows, newer).verdict_path = older; earlierRow(rows, older).return_sha = stale; });
+  const none = await build((rows, older, newer) => { earlierRow(rows, newer).verdict_path = older; { const o = earlierRow(rows, older); o.return_sha = stale; } });
   expect(none.set.has(none.older), "neither recorded digest matches").toBe(false); expect(none.set.size).toBe(5);
 }, S1B);
 
@@ -8660,7 +8795,7 @@ test("T2 the fresh single-key fixture with a Key naming another key, a wrong Rev
     ["a missing seal row", async c => { const { returnSha } = await import("./chief-route"); const sum = returnSha(readFileSync(c.specReturn, "utf8")); editLedger(c.f, rows => { rows.splice(rows.findIndex((r: any) => r.row === "seal" && r.return_sha === sum), 1); }); }, c => `capped-fold: seal provenance disagrees: ${join(dirname(c.spec), "estimate.json")}`],
     ["an extra seal row", c => editLedger(c.f, rows => { rows.push({ ...rows.at(-1), read_path: c.spec, read_sha: "f".repeat(64) }); }), () => "capped-fold: missing/extra ledger seals or review coverage"],
     ["a forged ledger key", c => editLedger(c.f, rows => { rows[0].key = "ACME-99"; }), () => "capped-fold: invalid ledger key/record"],
-    ["a forged return hash", c => editLedger(c.f, rows => { rows.filter((r: any) => r.row === "round" && r.critic === "spec").at(-1).return_sha = "0".repeat(64); }), () => "capped-fold: not the actual latest real spec round"],
+    ["a forged return hash", c => editLedger(c.f, rows => { { const last = rows.filter((r: any) => r.row === "round" && r.critic === "spec").at(-1); last.return_sha = "0".repeat(64); } }), () => "capped-fold: not the actual latest real spec round"],
     ["a missing snapshot", c => unlinkSync(snapshotOf(c)), c => `ENOENT: no such file or directory, realpath '${snapshotOf(c)}'`],
     ["an edited snapshot", c => writeFileSync(snapshotOf(c), "edited"), () => "capped-fold: content-addressed snapshot changed"],
     ["a quote that differs from its seal", c => editCappedReturn(c.f, c.specReturn, t => t.replace(/^(READ-SHA256 )([0-9a-f]{64})/m, (_l, v: string, h: string) => v + c3Flip(h))), c => `capped-fold: missing/conflicting critic READ quote: ${c.spec}`],
@@ -8819,7 +8954,7 @@ test("I5 golden: a ledger with no restore row reads byte for byte as it did befo
 
 test("I5 key set: a plain round, and one whose reverses-ruling finding names no ruling, keep today's round-row and finding keys", async () => {
   const t = await restoreTree([["- **M1** (major) a plain finding"], [MENTION("M2")]]);
-  const keys = ["critic", "epoch", "findings", "key", "mode", "read_path", "read_sha", "return_sha", "round", "row", "ts", "unrated_ids", "v", "verdict", "verdict_path"];
+  const keys = ["core_sha", "critic", "epoch", "findings", "key", "mode", "read_path", "read_sha", "return_sha", "round", "row", "ts", "unrated_ids", "v", "verdict", "verdict_path"];
   for (const r of [1, 2]) expect(Object.keys(roundAt(t.specs, "spec", r)).sort()).toEqual(keys);
   expect(roundAt(t.specs, "spec", 1).findings).toEqual([{ id: "M1", severity: "major" }]);
   expect(roundAt(t.specs, "spec", 2).findings).toEqual([{ id: "M2", severity: "major", critical: "reverses-ruling" }]);
@@ -9211,6 +9346,15 @@ test("capped carry: a plan return whose spec is quoted at another sha or not quo
   const wrong = v2Cli(flipped.args); expect(wrong.out).toBe(""); expect(wrong.err).toContain("missing/extra ledger seals or review coverage");
   const absent = await planSpecOnlyQuoted(text => text.replace(specQuote, "").replace(/\n\n+/g, "\n"));
   const none = v2Cli(absent.args); expect(none.out).toBe(""); expect(none.err).toContain("missing/extra ledger seals or review coverage");
+});
+
+test("capped carry: a spec digest edited in place in a plan return, with no re-seal, is refused on the v2 route", async () => {
+  const f = await planSpecOnlyQuoted(); const { returnSha } = await import("./chief-route");
+  const core = (path: string) => returnSha(readFileSync(path, "utf8").split("\n").map(l => l.replace(/^(READ-SHA256 )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`)).join("\n"));
+  editLedger(f, rows => rows.filter(row => row.row === "round").forEach(row => { row.core_sha = core(row.verdict_path); }));
+  expect(v2Cli(f.args).code, "control: unedited").toBe(0);
+  writeFileSync(f.args.planReturn, readFileSync(f.args.planReturn, "utf8").replace(specQuote, (_line, digest: string, path: string) => `READ-SHA256 ${"0".repeat(64) === digest ? "1".repeat(64) : "0".repeat(64)} ${path}`));
+  const edited = v2Cli(f.args); expect(edited.out).toBe(""); expect(edited.code).toBe(1);
 });
 
 test("capped carry: a return sealed under a file name ahead of the ledger's own offset refuses on both routes", async () => {
@@ -11024,4 +11168,159 @@ test("R18a, R18b: a round opened by round-extension or by an operator-critical r
   expect((await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", c.specs)).out).toContain(`NAMED-CHECK m1 ${c5}`);
   expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`)).err).toContain("answers m1 nowhere");
   expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`, `NAMED-FIXED m1 ${c5}`)).err).toBe("");
+});
+
+describe("T3 chief delivery", () => {
+  const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  const T3_NAME = "chief-neon";
+  const run = async (r: string, route: Parameters<typeof routeToConsole>[2], send: T3Send, msg: Partial<Parameters<typeof routeToConsole>[1]> = {}) => {
+    const out: string[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, route, async (_c, t) => { out.push(t); }, send);
+    return out;
+  };
+  const recorder = (result?: { ok: boolean; detail: string }) => { const sent: { thread: string; text: string }[] = []; return { sent, send: (async (thread, text) => { sent.push({ thread, text }); return result ?? { ok: true, detail: "" }; }) as T3Send }; };
+
+  test("registration round-trips, replaces and unregisters", async () => {
+    const r = root();
+    expect(await readT3Chief(r, T3_NAME)).toBeNull();
+    await registerT3Chief(r, T3_NAME, T3);
+    expect(await readT3Chief(r, T3_NAME)).toBe(T3);
+    const other = "11111111-2222-3333-4444-555555555555";
+    await registerT3Chief(r, T3_NAME, other);
+    expect(await readT3Chief(r, T3_NAME)).toBe(other);
+    await unregisterT3Chief(r, T3_NAME);
+    expect(await readT3Chief(r, T3_NAME)).toBeNull();
+  });
+
+  test("a thread id or a name that is not strictly valid is refused and nothing is written", async () => {
+    const r = root();
+    for (const bad of ["", "id-a", `${T3}; echo pwned`, "../x", `${T3}\n`, T3.toUpperCase(), "$(id)"]) await expect(registerT3Chief(r, T3_NAME, bad)).rejects.toThrow();
+    for (const bad of ["", "a/b", "a b", "..", "a..b", "-x", "chief:neon", "x".repeat(65)]) await expect(registerT3Chief(r, bad, T3)).rejects.toThrow();
+    expect(existsSync(join(r, "consoles"))).toBe(false);
+  });
+
+  test("a registered T3 chief gets the operator's line in the inbox shape, and the operator is told", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "take B\nand ship", thread: true }, send, { reply_to_message_id: 500, reply_to_text: "Needs you: pick [A] or B" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].thread).toBe(T3);
+    expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=500 quote="Needs you: pick \[A\) or B"\] take B ⏎ and ship$/);
+    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+  });
+
+  test("an unthreaded /chief <name> <text> reaches a registered T3 chief too", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    await run(r, { kind: "console", name: T3_NAME, text: "status?" }, send);
+    expect(sent.map((s) => s.thread)).toEqual([T3]);
+  });
+
+  test("a failed T3 send tells the operator and does not claim delivery", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const down = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, recorder({ ok: false, detail: "thread list failed" }).send);
+    expect(down).toHaveLength(1);
+    expect(down[0]).toContain("did not take the message");
+    expect(down[0]).toContain("thread list failed");
+    expect(down[0]).toContain("nothing was sent");
+    expect(down[0]).not.toContain("→ T3 chief");
+    const unknown = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, recorder({ ok: false, detail: "WRITE_STATE: unknown" }).send);
+    expect(unknown[0]).toContain("may have arrived");
+  });
+
+  test("a failed T3 send leaves the open ask open, a good one closes it", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    writeFileSync(join(r, "consoles", "asks.ndjson"), JSON.stringify({ ask: "a1", chat: 7, console: T3_NAME, at: "2026-12-06T00:00:00Z", quote: "Needs you: pick" }) + "\n");
+    const fail = recorder({ ok: false, detail: "boom" });
+    await run(r, { kind: "console", name: T3_NAME, text: "B", thread: true }, fail.send);
+    expect(fail.sent[0].text).toContain(" answers=1]");
+    expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
+    const ok = recorder();
+    await run(r, { kind: "console", name: T3_NAME, text: "B", thread: true }, ok.send);
+    expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).toContain('"answered":1');
+  });
+
+  test("a Konsole chief with an inbox wins over a T3 registration of the same name and no T3 send happens", async () => {
+    const r = root(); const f = heartbeat(r, T3_NAME); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "go", thread: true }, send);
+    expect(sent).toEqual([]);
+    expect(readFileSync(f, "utf8")).toContain("] go");
+    expect(out[0]).toContain(`→ chief ${T3_NAME}`);
+  });
+
+  test("an unregistered name with no inbox is still refused as before and nothing reaches T3", async () => {
+    const r = root();
+    const { sent, send } = recorder();
+    const out = await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, send);
+    expect(sent).toEqual([]);
+    expect(out[0]).toContain(`no chief "${T3_NAME}" has an armed inbox`);
+  });
+
+  test("a corrupt registration is ignored", async () => {
+    const r = root(); mkdirSync(join(r, "consoles"), { recursive: true });
+    for (const body of ["not json", JSON.stringify({ thread: "x; echo pwned" }), JSON.stringify({ thread: 5 })]) {
+      writeFileSync(join(r, "consoles", `${T3_NAME}.t3.json`), body);
+      const { sent, send } = recorder();
+      await run(r, { kind: "console", name: T3_NAME, text: "hi", thread: true }, send);
+      expect(sent).toEqual([]);
+    }
+  });
+});
+
+describe("spawnT3Send watchdog", () => {
+  const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  test("a send killed at the wrapper deadline is reported as write-state unknown, and a missing thread id never spawns", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-watchdog-"));
+    writeFileSync(join(dir, "t3"), "#!/usr/bin/env bash\nexec sleep 30\n", { mode: 0o755 });
+    const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
+    const saved = keys.map((k) => process.env[k]);
+    Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
+    try {
+      const started = Date.now();
+      const res = await spawnT3Send(T3, "hello", 400);
+      expect(res.ok).toBe(false);
+      expect(res.detail).toContain("timed out");
+      expect(res.detail).toContain("WRITE_STATE: unknown");
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
+    } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
+  });
+});
+
+describe("send-file --sign refuses while an operator read-back is owed", () => {
+  const RB = join(import.meta.dir, "../handover/chief-kit/reply-readback.sh");
+  const withInbox = (r: string) => {
+    const inbox = join(r, "chief-inbox.md"); writeFileSync(inbox, "");
+    writeFileSync(`${inbox}.readback`, "mark\t1\t0\tunbound\tyes but wait\n");
+    return inbox;
+  };
+  const run = (r: string, env: Record<string, string>) => readSendEnv(r, env, "--sign", "1", join(r, "note.txt"));
+  const note = (r: string) => writeFileSync(join(r, "note.txt"), "hello");
+
+  test("an open mark refuses, names the read-back and sends nothing", async () => {
+    const r = root(); note(r); const inbox = withInbox(r);
+    const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("read-back owed");
+    expect(res.err).toContain("rb=1");
+    expect(res.lines).toEqual([]);
+    expect(existsSync(join(r, "outgoing"))).toBe(false);
+  });
+
+  test("confirming the mark lets the send through", async () => {
+    const r = root(); note(r); const inbox = withInbox(r);
+    const c = Bun.spawnSync([BASH_BIN, RB, "confirm", inbox, "1", "--words", "yes, go"]);
+    expect(c.exitCode).toBe(0);
+    const res = await run(r, { HIMMEL_CHIEF_INBOX: inbox });
+    expect(res.code).toBe(0);
+    expect(res.lines.length).toBe(1);
+  });
+
+  test("no chief inbox resolved leaves the send unaffected", async () => {
+    const r = root(); note(r);
+    const res = await run(r, {});
+    expect(res.code).toBe(0);
+    expect(res.lines.length).toBe(1);
+  });
 });

@@ -272,6 +272,50 @@ run_canary cap-fail
 { [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT"; } \
   && ok "CA-4: a runner stopped by the outer cap with FAIL: 1 still fails" || bad "CA-4: (rc=$RC): $OUT"
 
+for code in 0 1 2 5 6 124; do
+  mkfx "status-$code" "echo 'live-witness: on, 1 suites watched, 0 hard, 0 warn'; exit $code"
+  status="$SCRATCH/status-$code"
+  OUT="$(HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/status-$code.sh" 2>&1)"; RC=$?
+  want=1; [ "$code" != 0 ] || want=0
+  timed=0; [ "$code" != 124 ] || timed=1
+  if [ "$RC" -eq "$want" ] && [ -f "$status" ] && grep -qx "runner_rc=$code" "$status" && grep -qx "exit=$want" "$status" && grep -qx "runner_timeout=$timed" "$status" && grep -qx 'witness=ok' "$status"; then
+    ok "status records original runner rc $code"
+  else
+    bad "status runner rc $code: canary rc=$RC out=$OUT"
+  fi
+done
+for kind in cat-env touch-env clean red; do
+  status="$SCRATCH/status-$kind"
+  OUT="$(HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/$kind.sh" 2>&1)"; RC=$?
+  case "$kind" in
+    cat-env) field=token_in_output=1 ;;
+    touch-env) field=env_read=1 ;;
+    *) field=witness=missing ;;
+  esac
+  if [ "$RC" -eq 1 ] && [ -f "$status" ] && grep -qx "$field" "$status"; then ok "status $kind $field"; else bad "status $kind rc=$RC out=$OUT"; fi
+done
+ln -s "$SCRATCH/target" "$SCRATCH/link"
+mkfx status-path-sentinel 'touch "'"$SCRATCH"'/status-path-ran"; exit 0'
+for path in relative "$SCRATCH/link"; do
+  rm -f "$SCRATCH/status-path-ran"
+  OUT="$(HOME_CANARY_STATUS_FILE="$path" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/status-path-sentinel.sh" 2>&1)"; RC=$?
+  if [ "$RC" -eq 2 ] && [ ! -e "$SCRATCH/status-path-ran" ]; then ok "invalid status path refused before runner"; else bad "invalid status path rc=$RC or runner executed: $OUT"; fi
+done
+mkdir -p "$SCRATCH/old/scripts/ci" "$SCRATCH/old/scripts/lib"
+cp "$ROOT/scripts/lib/prim.sh" "$SCRATCH/old/scripts/lib/"
+cp "$ROOT/scripts/ci/live-witness.sh" "$SCRATCH/old/scripts/ci/"
+if git -C "$ROOT" cat-file blob 28d02c1e7b17c4118310593397aa4af2b91b6084 > "$SCRATCH/old/scripts/ci/home-canary.sh"; then
+  for kind in clean red cat-env touch-env cap-fail status-0 status-124; do
+    env -u HOME_CANARY_STATUS_FILE TMPDIR="$SCRATCH/tmp" bash "$SCRATCH/old/scripts/ci/home-canary.sh" --runner "$SCRATCH/fx/$kind.sh" > "$SCRATCH/old.out" 2> "$SCRATCH/old.err"; old_rc=$?
+    env -u HOME_CANARY_STATUS_FILE TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/$kind.sh" > "$SCRATCH/new.out" 2> "$SCRATCH/new.err"; new_rc=$?
+    if [ "$old_rc" -eq "$new_rc" ] && cmp -s "$SCRATCH/old.out" "$SCRATCH/new.out" && cmp -s "$SCRATCH/old.err" "$SCRATCH/new.err"; then ok "unset status preserves $kind stdout stderr rc"; else bad "unset status changed $kind"; fi
+  done
+elif [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ]; then
+  echo 'skip: historical pre-change canary comparison requires full history'
+else
+  bad 'pre-change canary blob unavailable'
+fi
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

@@ -2783,7 +2783,10 @@ ${suite_key#"$manifest_root"/}
   elif [ "$rc" -eq 0 ]; then
     pass=$((pass + 1))
     printf '[PASS] %s (%ss)\n' "$suite" "$dur"
-    _log_has_skip_line "$log" && skipped_ran=$((skipped_ran + 1))
+    if _log_has_skip_line "$log"; then
+      skipped_ran=$((skipped_ran + 1))
+      [ -z "${FAIL_LOG_DIR:-}" ] || { mkdir -p "$FAIL_LOG_DIR" && printf '%s\n' "$relpath" >> "$FAIL_LOG_DIR/skip-passes.txt"; }
+    fi
   else
     fail=$((fail + 1))
     if [ "$capped" -eq 1 ]; then
@@ -3140,7 +3143,10 @@ $(printf ' CHANGED-SINCE: %s (suites were conditionally filtered — not full sc
     if command -v timeout >/dev/null 2>&1; then
       _gh_report_cmd=(timeout "${GH_TIMEOUT_SECS:-30}" "${_gh_report_cmd[@]}")
     fi
-    if "${_gh_report_cmd[@]}" >/dev/null 2>&1; then
+    if _gh_report_out=$("${_gh_report_cmd[@]}" 2>/dev/null); then
+      if [ -n "$_gh_report_out" ] && [ -r "$REPO_ROOT/scripts/lib/pr-poll-own-comment.sh" ]; then
+        bash "$REPO_ROOT/scripts/lib/pr-poll-own-comment.sh" record "$_gh_report_out" run-shell-tests "$report_pr" >/dev/null || true
+      fi
       echo "NOTE: after-report posted to PR #$report_pr"
     else
       echo "WARN: could not post the after-report to PR #$report_pr (gh pr comment failed) — the SUMMARY above is still the record." >&2

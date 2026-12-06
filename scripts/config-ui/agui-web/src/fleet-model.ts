@@ -86,6 +86,7 @@ export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
   provider: string | null; model: string | null; ageMin: number; idleMin: number; pullRequests: number; backgroundTasks: number; pids: number[];
 };
+export type T3Counts = { total: number; byProvider: Record<string, number>; byRole: Record<string, number>; byProviderRole: Record<string, Record<string, number>> };
 export type Filters = { lanes: string[]; states: string[]; text: string };
 export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
 export type FleetSections = {

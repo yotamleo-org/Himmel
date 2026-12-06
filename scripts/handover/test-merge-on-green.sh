@@ -30,6 +30,7 @@ export TMPDIR="$MOG_SUITE_TMP"
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$MOG_HOME/installed_plugins.json"
 
 . "$SCRIPT_DIR/../lib/red-control.sh"
 
@@ -50,7 +51,8 @@ mog_build_fixture() {
     cp "${MOG_SRC:-$MOG}" "$tmp/scripts/handover/merge-on-green.sh"
     cp "${ANCHOR_HANDOFF_SRC:-$SCRIPT_DIR/../cr/anchor-handoff.sh}" "$tmp/scripts/cr/anchor-handoff.sh"
     cp "${WT_INUSE_SRC:-$SCRIPT_DIR/../lib/worktree-inuse.sh}" "$tmp/scripts/lib/worktree-inuse.sh"
-    mkdir -p "$tmp/scripts/handover/chief-kit"
+    mkdir -p "$tmp/scripts/handover/chief-kit" "$tmp/scripts/setup"
+    cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh"
     cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh"
     cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh"
     cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py"
@@ -1519,6 +1521,17 @@ if [ -d "$P_WT" ]; then fail "11h: merged worktree was not removed"; else pass; 
 if prune_branch_gone "$P_REPO"; then pass; else fail "11h: merged branch was not deleted"; fi
 assert_audit_has "11h: audit records the prune outcome" "prune=removed branch=deleted"
 
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+PLUG_JSON="$P_REPO/../installed_plugins.json"
+jq -n --arg a "$P_WT" --arg live "$P_REPO" \
+    '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$PLUG_JSON"
+HIMMEL_INSTALLED_PLUGINS_JSON="$PLUG_JSON" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "11h-p: merged worktree pruned with plugin rows present, exit 0"
+if [ -d "$P_WT" ]; then fail "11h-p: merged worktree was not removed"; else pass; fi
+check_eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got '$2', want '$3')"; fi; }
+check_eq "11h-p: no row names the removed worktree" "$(jq -r --arg a "$P_WT" '[.plugins[][] | select(.projectPath == $a)] | length' "$PLUG_JSON")" "0"
+check_eq "11h-p: the user row and the primary checkout's row stay" "$(jq -r --arg l "$P_REPO" '[.plugins[][] | select(.scope == "user" or .projectPath == $l)] | length' "$PLUG_JSON")" "2"
+
 mk_prune_fixture_quoted; P_REPO="$QP_REPO"; P_WT="$QP_WT"; P_SHA="$QP_SHA"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune-q" \
     run_mog 0 "11h-q: quoted-path worktree, merged + clean → pruned, exit 0"
@@ -2606,6 +2619,74 @@ assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
 GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
 
+go_write_ct() {
+    local ct="$1" root="$2" head
+    shift 2
+    for head in "$@"; do :; done
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
+}
+ct_run() {
+    MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+        run_mog "$@"
+}
+CT_GO="$GO_ROOT/.locks/go/77.$GO_SHA"
+CT_BODY_NONE="just a summary"
+CT_TITLE="feat(jira): [ACME-374] reconciler"
+
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+if grep -qx 'contract=yes' "$CT_GO"; then pass; else fail "ct-a: go.sh --contract yes writes a contract=yes line"; fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 0 "ct-b: a contract=yes GO merges a body with no remainder without --jira-transition (was exit 26)" -- --go "$CT_GO"
+assert_audit_lacks "ct-b: no partial-remainder refusal" "partial-remainder"
+assert_err_has "ct-b: the GO evidence names the contract" "contract=yes mac=verified"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 0 "ct-b2: a contract=yes GO plus the flag agrees" -- --go "$CT_GO" --jira-transition
+
+go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
+if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 26 "ct-d: a contract=no GO still enforces the Remaining: line" -- --go "$CT_GO"
+assert_audit_has "ct-d: audited as a missing remainder" "REFUSED reason=partial-remainder-missing"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-e: contract=no GO and --jira-transition contradict" -- --go "$CT_GO" --jira-transition
+assert_err_has "ct-e: stderr names both values" "GO is contract=no but --jira-transition says contract=yes"
+no_merge_call "ct-e: no merge call"
+
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f: go.sh wrote no GO"
+sed -i.bak 's/^contract=yes$/contract=no/' "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-f: a GO whose contract line was edited fails the mac" -- --go "$CT_GO"
+no_merge_call "ct-f: no merge call"
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f2: go.sh wrote no GO"
+grep -v '^contract=' "$CT_GO" > "$CT_GO.cut" && mv "$CT_GO.cut" "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-f2: a ct GO with the contract line stripped fails the mac" -- --go "$CT_GO"
+rm -f "$CT_GO.bak"
+ct_legacy_go() {
+    printf 'pr=77\nhead=%s\nmac=%s\n' "$GO_SHA" "$(bash -c '. "$1"; go_mac 77 "$2" owner/repo' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$GO_SHA")" > "$CT_GO"
+}
+ct_legacy_go
+if [ "$(date -u +%s)" -lt 1797120000 ]; then
+    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+        ct_run 0 "ct-g: a legacy GO without contract= is accepted before the sunset" -- --go "$CT_GO"
+    assert_err_has "ct-g: the evidence names the legacy contract" "contract=legacy mac=verified"
+fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
+    ct_run 17 "ct-h: a legacy GO without contract= is refused after the sunset" -- --go "$CT_GO"
+assert_err_has "ct-h: the refusal names the legacy GO" "legacy GO without contract; re-run go.sh"
+no_merge_call "ct-h: no merge call"
+if [ "$(date -u +%s)" -ge 1797120000 ]; then
+    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1 \
+        ct_run 17 "ct-h2: a clock override earlier than the real clock cannot revive a legacy GO" -- --go "$CT_GO"
+fi
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
+    ct_run 0 "ct-i: a contract GO is unaffected by the sunset" -- --go "$CT_GO"
+go_write "$GO_ROOT" 77 "$GO_SHA"
+
 mog_nogo_setup() {
     local rec q v t vf vroot
     MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
@@ -2773,6 +2854,7 @@ VOICE_BROKEN_GATE="$GO_ROOT/go-gate-honours-voice.sh"
     printf '. "%s"\n' "$SCRIPT_DIR/../lib/go-gate.sh"
     # shellcheck disable=SC2016  # the function body expands when the mutant runs
     printf '_go_gate_verify() { grep -qs "UNVERIFIED-SPEAKER.*GO" "$VOICE_INBOX" && return 0; return 2; }\n'
+    printf 'go_gate_contract() { echo yes; }\n'
 } > "$VOICE_BROKEN_GATE"
 
 VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \

@@ -3,9 +3,8 @@
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5.5 launch on a profile with sonnetAutocompact, today worker-impl and
-# worker-eval, pins 850000 instead, and a native-lane Opus 5 launch on a profile
-# with opusAutocompact, today every worker-* profile, pins 850000) - the window
+# Sonnet 5.5 or Opus 5 launch on a profile with sonnetAutocompact or
+# opusAutocompact pins that profile's own ceiling instead) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
 # need.
@@ -163,10 +162,10 @@
 #      file>` to headed-arm.sh's fixed argv. headed-arm.sh itself is untouched.
 #   2. The same shim prepends `--append-system-prompt-file <worker-preface>`, so
 #      the invariant worker rules ride the system prompt instead of being retyped
-#      into every brief. On the claudex lane this worker-preface is a per-worker
-#      concatenation of docs/handover/worker-preface.md and the claudex
-#      coordination preface, written next to the launch log at real-launch
-#      time. On the native lane the
+#      into every brief. This worker-preface is a per-worker concatenation of
+#      docs/handover/worker-preface.md, exactly one channel block (native,
+#      claudex or openrouter) and the launch line, written next to the launch
+#      log at real-launch time. On the native lane the
 #      brief's own contract (the brief up to but excluding its `## Results`
 #      tail, or the whole file if it has none) does NOT ride this preface -
 #      measured, riding it re-pays the contract on EVERY API call
@@ -198,11 +197,9 @@
 # worker-docs exist to carry a different context setting, not a different roster
 # (the one difference: worker-docs keeps lean-skills on the native lane, where the
 # others drop it): a profile's sonnetAutocompact / sonnetContextGuard apply to the
-# native lane on a claude-sonnet-5 model only (worker-impl 850000 + compaction,
-# worker-eval 850000 + compaction, worker-docs 200000). A profile's opusAutocompact /
-# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only
-# (every worker-* profile 850000 + compaction). See the _comment
-# in plugin-profiles.json.
+# native lane on a claude-sonnet-5 model only. A profile's opusAutocompact /
+# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only.
+# See the _comment in plugin-profiles.json.
 # --profile composes with --lane claudex: the shim prepends
 # profile flags, then execs scripts/claude-codex via WORKER_SESSION_CLAUDE_BIN. The
 # backend and its guarded argument screen remain in the launch path.
@@ -319,7 +316,7 @@ _lr_json() {
 # shellcheck disable=SC2329  # called by the EXIT trap and the attempt start
 _lr_phase() {
     case "$1" in
-        brief-lint|chief-mismatch|denial-unacked|handover-root|unguarded-checkout|worktree-missing) echo brief-validation ;;
+        brief-lint|chief-mismatch|denial-unacked|handover-root|stamp-failed|unguarded-checkout|worktree-missing) echo brief-validation ;;
         bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused|seam-guard) echo usage-preflight ;;
         bus-register|bus-name-too-long) echo bus-registration ;;
         headed-arm|dedup-indeterminate|konsole-up-claude-unseen|signal|start-signal) echo handoff ;;
@@ -1329,6 +1326,9 @@ fi
 _rm_doc=""
 [ "$RM" -eq 1 ] && { _rm_doc="$(_worker_phys_path "$DOC")" || _rm_doc=""; }
 unset -f _worker_phys_path
+_stamp_wt=""
+[ "$READONLY_ROLE" -eq 0 ] && [ "$RELAY" -eq 0 ] && [ "$RM" -eq 0 ] && [ "$READINESS" -eq 0 ] && [ "$_worker_rc_scratch" -eq 0 ] \
+    && _stamp_wt="$_worker_rcwd_phys"
 unset -v _worker_rcwd _worker_rcwd_phys _worker_rcwd_shape _worker_rcwd_failed _worker_rc_scratch _worker_rc_claude _worker_rc_top _worker_vroot _worker_vroot_phys _worker_wt_base
 _lg_dir="${WORKER_SESSION_REPO:-${HEADED_ARM_REPO:-$HERE/../../..}}"
 _lg_phys="$(cd -P -- "$_lg_dir" 2>/dev/null && pwd -P)" || _lg_phys=""  # swallow-ok: an unresolvable folder is passed raw, the check then exits 2 and refuses
@@ -1358,6 +1358,8 @@ CONTEXT_SOURCE="operator-ruling"
 SONNET_CEILING=0
 SONNET_SHARE=""
 OPUS_CEILING=0
+_sonnet_field=0
+_opus_field=0
 OPUS_SHARE=""
 GUARD_FROM_PROFILE=0
 if [ -n "$PROFILE" ]; then
@@ -1378,7 +1380,7 @@ if [ -n "$PROFILE" ]; then
         case "$MODEL" in
             claude-sonnet-5*)
                 if _sonnet_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"; _sonnet_field=1
                     [ "$_sonnet_ceiling" = "200000" ] || SONNET_CEILING=1
                     SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1389,7 +1391,7 @@ if [ -n "$PROFILE" ]; then
             claude-opus-5*)
                 if [ -z "${WORKER_SESSION_AUTOCOMPACT_AB:-}" ] \
                     && _opus_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"
+                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"; _opus_field=1
                     [ "$_opus_ceiling" = "200000" ] || OPUS_CEILING=1
                     OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
                     if [ -z "$CONTEXT_GUARD" ]; then
@@ -1398,6 +1400,18 @@ if [ -n "$PROFILE" ]; then
                     fi
                 fi ;;
         esac
+    fi
+    if [ "$_sonnet_field" = "1" ] || [ "$_opus_field" = "1" ]; then
+        if [ -r "$HERE/../../lanes/lib/context-defaults.sh" ] && . "$HERE/../../lanes/lib/context-defaults.sh" && ! context_defaults_enabled; then
+            if [ "$_sonnet_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; SONNET_CEILING=1
+                SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+            if [ "$_opus_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
+                RESOLVED_AUTOCOMPACT="$_off_ceiling"; OPUS_CEILING=1
+                OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
+            fi
+        fi
     fi
 fi
 export HEADED_ARM_CONTEXT_PROFILE="$PROFILE"
@@ -1962,6 +1976,7 @@ if [ "$LANE" = "deepseek" ]; then
     export HEADED_ARM_RECORDER=1
 fi
 
+NATIVE_BLOCK=""
 if [ -n "$PROFILE" ]; then
     PROFILES_MJS="${HEADED_ARM_WORKER_PROFILES:-$HERE/../../lanes/plugin-profiles.mjs}"
     WORKER_SESSION_SHIM="${HEADED_ARM_WORKER_SHIM:-$HERE/../../lanes/worker-claude-launcher.sh}"
@@ -1993,6 +2008,9 @@ if [ -n "$PROFILE" ]; then
         WORKER_SESSION_PREFACE="${HEADED_ARM_WORKER_PREFACE:-$HERE/../../../docs/handover/rm-preface.md}"
     else
         WORKER_SESSION_PREFACE="${HEADED_ARM_WORKER_PREFACE:-$HERE/../../../docs/handover/worker-preface.md}"
+        if [ "$LANE_CHANNEL" != "file" ] && [ "$READINESS" -eq 0 ]; then
+            NATIVE_BLOCK="$HERE/../../../docs/handover/worker-preface-native.md"
+        fi
     fi
     _worker_log_dir="$(cd "$(dirname "$LOG")" && pwd)" || {
         echo "headed-arm-worker: --profile $PROFILE: cannot resolve log directory for $LOG" >&2
@@ -2013,7 +2031,7 @@ if [ -n "$PROFILE" ]; then
         PROFILE_SETTINGS="$_worker_log_dir/$NAME.leg-settings.json"
     fi
     PROFILE_CONTRACT="$_worker_log_dir/$NAME.worker-contract.md"
-    for _worker_need in "$PROFILES_MJS" "$WORKER_SESSION_SHIM" "$WORKER_SESSION_PREFACE"; do
+    for _worker_need in "$PROFILES_MJS" "$WORKER_SESSION_SHIM" "$WORKER_SESSION_PREFACE" ${NATIVE_BLOCK:+"$NATIVE_BLOCK"}; do
         if [ ! -f "$_worker_need" ]; then
             echo "headed-arm-worker: --profile $PROFILE: required file missing: $_worker_need" >&2
             exit 2
@@ -2397,6 +2415,7 @@ PROMPT_TARGET_NOTES=""
 if [ "$READINESS" -eq 0 ]; then
     _pt_files=()
     [ -z "$PROFILE" ] || _pt_files+=("$WORKER_SESSION_PREFACE")
+    [ -z "$NATIVE_BLOCK" ] || _pt_files+=("$NATIVE_BLOCK")
     [ "$LANE_CHANNEL" != file ] || _pt_files+=("$CLAUDEX_PREFACE")
     if [ "${#_pt_files[@]}" -gt 0 ]; then
         _pt_model="$MODEL"
@@ -2516,6 +2535,25 @@ EOF_WORKER_DRY_LINES
     exit 0
 fi
 
+if [ -n "$_stamp_wt" ]; then
+    _stamp_key=0
+    # shellcheck source=scripts/lib/load-dotenv.sh
+    # swallow-ok: a policy that cannot be read counts as set, so the launch refuses rather than going unstamped
+    ( . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && load_policy --root "$(_load_dotenv_primary_for "$HERE/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null && [ "${CR_IMPL_FAMILY_SINCE+set}" != set ] ) || _stamp_key=1
+    _stamp_rc=0
+    bash "$HERE/../../cr/set-impl-family.sh" --model "$MODEL" --source headed-arm --actor launcher --worktree "$_stamp_wt" >/dev/null 2>&1 </dev/null || _stamp_rc=$?
+    if [ "$_stamp_rc" -ne 0 ]; then
+        if [ "$_stamp_key" -eq 1 ]; then
+            _launch_refusal_note stamp-failed "set-impl-family exit $_stamp_rc for $_stamp_wt (CR_IMPL_FAMILY_SINCE is set)"
+            echo "headed-arm-worker: refusing to launch $NAME: could not stamp the author model $MODEL on $_stamp_wt (set-impl-family exit $_stamp_rc) and CR_IMPL_FAMILY_SINCE is set. Fix the worktree or the model (detached HEAD 11, bad path 12, unmappable model 10, no signing key 14), or run: bash scripts/cr/set-impl-family.sh --model <id> --actor chief --source headed-arm --worktree <path>" >&2
+            exit 2
+        fi
+        echo "headed-arm-worker: WARN could not stamp the author model $MODEL on $_stamp_wt (set-impl-family exit $_stamp_rc); launching anyway, CR_IMPL_FAMILY_SINCE is unset" >&2
+    fi
+    unset -v _stamp_key _stamp_rc
+fi
+unset -v _stamp_wt
+
 _checkpoint_gate=0
 if [ -n "$PROFILE" ]; then
     if [ "$READINESS" -eq 0 ]; then
@@ -2526,8 +2564,7 @@ if [ -n "$PROFILE" ]; then
         chmod 600 "$PROFILE_SETTINGS" 2>/dev/null || true
     fi
     if [ "$LANE_CHANNEL" = "file" ]; then
-        if ! awk -v identity="$WORKER_LAUNCH_IDENTITY" 'NR == 1 { print; print ""; print identity; next } { print }' \
-            "$WORKER_SESSION_PREFACE" "$CLAUDEX_PREFACE" > "$WORKER_SESSION_PROFILE_PREFACE"; then
+        if ! { cat "$WORKER_SESSION_PREFACE" "$CLAUDEX_PREFACE" && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
             echo "headed-arm-worker: --lane $LANE: cannot write preface to $WORKER_SESSION_PROFILE_PREFACE" >&2
             exit 2
         fi
@@ -2535,8 +2572,7 @@ if [ -n "$PROFILE" ]; then
     elif [ "$READINESS" -eq 1 ]; then
         :
     else
-        if ! awk -v identity="$WORKER_LAUNCH_IDENTITY" 'NR == 1 { print; print ""; print identity; next } { print }' \
-            "$WORKER_SESSION_PREFACE" > "$WORKER_SESSION_PROFILE_PREFACE"; then
+        if ! { cat "$WORKER_SESSION_PREFACE" ${NATIVE_BLOCK:+"$NATIVE_BLOCK"} && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
             echo "headed-arm-worker: --profile $PROFILE: cannot write preface to $WORKER_SESSION_PROFILE_PREFACE" >&2
             exit 2
         fi

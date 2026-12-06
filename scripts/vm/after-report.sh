@@ -458,7 +458,11 @@ if command -v "${GH_CMD:-gh}" >/dev/null 2>&1; then
     if command -v timeout >/dev/null 2>&1; then
         _gh_report_cmd=(timeout "${GH_TIMEOUT_SECS:-30}" "${_gh_report_cmd[@]}")
     fi
-    if "${_gh_report_cmd[@]}" >/dev/null 2>&1; then
+    if _gh_report_out=$("${_gh_report_cmd[@]}" 2>/dev/null); then
+        _own_comment_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/lib/pr-poll-own-comment.sh"
+        if [ -n "$_gh_report_out" ] && [ -r "$_own_comment_helper" ]; then
+            bash "$_own_comment_helper" record "$_gh_report_out" vm-after-report "$PR" >/dev/null || true
+        fi
         echo "NOTE: after-report posted to PR #$PR"
     else
         echo "WARN: could not post the after-report to PR #$PR (gh pr comment failed) — the log at $LOCAL_LOG is still the record." >&2

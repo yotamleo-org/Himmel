@@ -3,7 +3,7 @@
 # scripts/lib/adopt-test-fixture.sh — the fixture scripts/test-adopt.sh and the
 # scripts/test-adopt-{features,hooks-chain,hooks-gates,provenance,wizard}.sh suites
 # all source: helpers, the throwaway $work dir,
-# the stubbed claude, the jira dist/.env backup + restore trap, the hermetic PATH
+# the stubbed claude, the hermetic PATH
 # and the state the adopt.sh scenarios share (base_home, pchome, the pre-commit
 # stub in pcbin, native_free_path). Sourced by a suite that has already run
 # `set -euo pipefail`; it runs no scenario of its own.
@@ -26,9 +26,8 @@ dir_is_empty() {
   return 0
 }
 
-repo_root=$(git rev-parse --show-toplevel)
-adopt="$repo_root/scripts/adopt.sh"
-[ -f "$adopt" ] || { echo "FAIL: $adopt not found" >&2; exit 1; }
+live_repo_root=$(git rev-parse --show-toplevel)
+[ -f "$live_repo_root/scripts/adopt.sh" ] || { echo "FAIL: $live_repo_root/scripts/adopt.sh not found" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -37,34 +36,24 @@ norm() { jq -rn --arg v "$1" '$v'; }
 
 work=$(mktemp -d) || exit 1 # prim-ok: test fixture shared by the adopt suites, cleaned by the trap below
 export HIMMEL_PROVENANCE_DIR="$work/prov"
+cleanup() { rm -rf "$work"; }
+trap cleanup EXIT
 
+# shellcheck disable=SC1091
+. "$live_repo_root/scripts/lib/git-clean.sh"
+repo_root="$work/repo"; mkdir -p "$repo_root"
+( cd "$live_repo_root" && git_clean ls-files -z --cached --others --exclude-standard \
+    | while IFS= read -r -d '' _f; do
+        if [ -e "$_f" ] || [ -L "$_f" ]; then printf '%s\0' "$_f"; fi
+      done \
+    | xargs -0 cp -P --parents -t "$repo_root" ) \
+  || fail "fixture: copying the repo into the private repo copy failed"
+git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
+git_clean -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
+adopt="$repo_root/scripts/adopt.sh"
 real_jira_dist="$repo_root/scripts/jira/dist"
 real_jira_node_modules="$repo_root/scripts/jira/node_modules"
-dist_backup=""
-node_modules_backup=""
-if [ -e "$real_jira_dist" ]; then
-  dist_backup="$work/dist-backup"
-  mv "$real_jira_dist" "$dist_backup"
-fi
-if [ -e "$real_jira_node_modules" ]; then
-  node_modules_backup="$work/node_modules-backup"
-  mv "$real_jira_node_modules" "$node_modules_backup"
-fi
-real_env="$repo_root/.env"
-env_backup=""
-env_mutated=0
-cleanup() {
-  rm -rf "$real_jira_dist" "$real_jira_node_modules"
-  if [ -n "$dist_backup" ]; then mv "$dist_backup" "$real_jira_dist"; fi
-  if [ -n "$node_modules_backup" ]; then mv "$node_modules_backup" "$real_jira_node_modules"; fi
-  if [ -n "$env_backup" ]; then
-    mv "$env_backup" "$real_env"
-  elif [ "$env_mutated" -eq 1 ]; then
-    rm -f "$real_env"
-  fi
-  rm -rf "$work"
-}
-trap cleanup EXIT
+rm -rf "$real_jira_dist" "$real_jira_node_modules"
 
 mkdir -p "$work/bin"
 cat > "$work/bin/claude" <<STUB
@@ -121,6 +110,12 @@ export CLAUDE_CONFIG_DIR="$work/claude-config"
 saved_path="$PATH"
 qmd_free_path=$(scrub_path "$PATH" qmd bun npm node uv pipx)
 export PATH="$work/bin:$qmd_free_path"
+
+qmd_boot_iso="$work/qmd-boot-iso"; mkdir -p "$qmd_boot_iso"
+# shellcheck disable=SC2016 # the stub expands its own args at ITS run time
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemctl.calls"\nexit 0\n' "$qmd_boot_iso" > "$qmd_boot_iso/systemctl"
+chmod +x "$qmd_boot_iso/systemctl"
+export QMD_SYSTEMCTL="$qmd_boot_iso/systemctl" QMD_UNIT_DIR="$qmd_boot_iso/units" QMD_DAEMON_OFF_FLAG="$qmd_boot_iso/qmd-daemon.off"  # t13b-ok: points the off flag at the temp dir, starts nothing
 PATH="$work/bin" command -v bash >/dev/null 2>&1 \
   || fail "hermetic stub dir must provide bash even if every scrubbed dir is removed"
 for _tool in qmd bun npm node uv pipx; do

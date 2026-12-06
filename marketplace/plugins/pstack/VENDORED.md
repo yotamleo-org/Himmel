@@ -128,7 +128,7 @@ copy the inventory above from an immutable commit; byte-compare every file;
 run the full SkillSpector scan over each skill directory of the new copy (a
 required step: Stage 2, the AI review, included, never the Stage 1-only
 `ollama` read-through); update the complete hash inventory, sha here and every skill header, plugin
-metadata/marketplace description, `docs/third-party-licenses.md`, integration and
+metadata/marketplace description, `scripts/docs/licence-records.md`, integration and
 registry rows, and `scripts/lanes/tests/pstack-plugin.test.mjs`. Keep each local
 deviation explicit. Do not change the separate unslop/no-comments/technical-writing
 pins as part of a pstack-plugin-only re-sync. Do not add the fork's hooks,

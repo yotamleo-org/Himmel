@@ -402,4 +402,45 @@ $proof" '- run sibling proof: owed -> proof by 2026-11-25' ab; o="$(xrun off)"
 }
 test_cross_pr_mixed_plus_pure_proof_staging
 
+test_proof_verdict_hides_proof_only_ticket() {
+    local id=test_proof_verdict_hides_proof_only_ticket n=340 key o stamp later
+    export NEXT_DISPATCH_PROOF_HIDE_SECS=86400
+    stamp="$(python3 -I -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"))')"
+    later="$(python3 -I -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"))')"
+    pv() {
+        key="ACME-$n"; mk "$key" "To Do" "proof verdict $1" "Writes: none. No repo writes."
+        printf '## Ticket coverage\n- run the positive control: owed → proof by 2026-11-20\n' > "$PR_BODY_DIR/6$n"
+        printf '{"ts":"t","event":"merge","key":"%s","pr":"6%s","contract":"no","result":"noop"}\n' "$key" "$n" >> "$STATE/status-events.jsonl"
+        printf '\n## Comments\n\n### Yotam Leopold — %s\n\n%s\n' "$stamp" "PROOF VERDICT $2 evidence=/x/y.md" >> "$M/$key.md"
+        n=$((n + 1))
+    }
+    pv keep KEEP; o="$(READER_OVERRIDE="$REAL_READER" run)"
+    lacks "$id a fresh KEEP verdict with no open validation row is not listed again" "$o" $'RESUME\tACME-340'
+    has "$id and the chief is named as its owner" "$o" "OWED ACME-340: owed action proof-verdict-KEEP owes chief by "
+    pv unknown unknown; o="$(READER_OVERRIDE="$REAL_READER" run)"
+    lacks "$id a fresh unknown verdict is not listed again" "$o" $'RESUME\tACME-341'
+    pv close CLOSE; o="$(READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a CLOSE verdict stays listed" "$o" $'RESUME\tACME-342'
+    pv newer-comment KEEP
+    printf '\n### Yotam Leopold — %s\n\nrequirements changed.\n' "$later" >> "$M/ACME-343.md"
+    o="$(READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a comment newer than the verdict lifts the hide" "$o" $'RESUME\tACME-343'
+    pv expiry KEEP
+    o="$(NEXT_DISPATCH_NOW=$(($(date +%s) + 90000)) READER_OVERRIDE="$REAL_READER" run)"
+    has "$id the hide expires" "$o" $'RESUME\tACME-344'
+    lacks "$id and a verdict inside its window stays hidden" "$(READER_OVERRIDE="$REAL_READER" run)" $'RESUME\tACME-344'
+    pv newer-commit KEEP
+    git -C "$GN" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "fix: [ACME-345] later change"
+    o="$(READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a commit newer than the verdict lifts the hide" "$o" $'RESUME\tACME-345'
+    pv body-commit KEEP
+    git -C "$GN" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "fix: later change" -m "Refs [ACME-346]"
+    o="$(READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a commit citing the key only in its body lifts the hide" "$o" $'RESUME\tACME-346'
+    stamp='2026-13-45T10:00:00.000+0000'; pv bad-stamp KEEP
+    o="$(READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a verdict stamp that is no date leaves the ticket listed and the run intact" "$o" $'RESUME\tACME-347'
+}
+test_proof_verdict_hides_proof_only_ticket
+
 if [ "$fails" -eq 0 ]; then echo "next-dispatchable-owed: all rows passed"; else echo "next-dispatchable-owed: $fails row(s) failed"; exit 1; fi

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
+import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
@@ -668,6 +668,39 @@ test('R5-N control: a declared ceiling equal to its entry timeout is accepted', 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /already wired; no change needed/);
   });
+});
+
+const DUP_TARGET = 'block-git-stash.sh';
+const duplicateInChain = (hook) => {
+  const quoted = `"$CLAUDE_PROJECT_DIR/scripts/hooks/${DUP_TARGET}"`;
+  hook.command = hook.command.replaceAll(quoted, `${quoted} ${quoted}`);
+};
+
+test('duplicate-entry: a hook listed twice in one --chain command is refused by --check, naming the hook', () => {
+  withDeclaredBashChain(duplicateInChain, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /block-git-stash\.sh twice in one chain/);
+  });
+});
+
+test('duplicate-entry control:the unmodified chain, and a script in two different chains, pass --check', () => {
+  withDeclaredBashChain(() => {}, (result) => {
+    assert.equal(result.status, 0, result.stderr);
+  });
+  assert.ok(EXPECTED_SCRIPT_ORDER.filter((s) => s === 'record-subagent-state.sh').length >= 2);
+  assert.doesNotThrow(() => assertNoRepeatedRun());
+});
+
+test('duplicate-entry: the inventory refuses an adjacent run of two or more hooks listed twice', () => {
+  assert.doesNotThrow(() => assertNoRepeatedRun(['a.sh', 'b.sh', 'b.sh', 'c.sh']));
+  assert.throws(() => assertNoRepeatedRun(['x.sh', 'a.sh', 'b.sh', 'a.sh', 'b.sh']), /repeats a\.sh b\.sh/);
+  assert.doesNotThrow(() => assertNoRepeatedRun(['a.sh', 'b.sh', 'a.sh', 'c.sh', 'a.sh']));
+});
+
+test('duplicate-entry: assertNoDuplicateInChain accepts one script per chain, refuses a repeat', () => {
+  const entry = (scripts) => ({ path: 'hooks.PreToolUse[0].hooks[0]', classified: { scripts } });
+  assert.doesNotThrow(() => assertNoDuplicateInChain([entry(['a.sh', 'b.sh']), entry(['a.sh'])]));
+  assert.throws(() => assertNoDuplicateInChain([entry(['a.sh', 'b.sh', 'a.sh'])]), /a\.sh twice in one chain/);
 });
 
 test('R5-N: a ceiling outside the one grammar is refused by --check', () => {

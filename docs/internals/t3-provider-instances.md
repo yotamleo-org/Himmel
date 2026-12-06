@@ -156,7 +156,13 @@ config file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the op
 `.t3.instance_narrow`, and every id when its config,
 T3's settings or the harness registry cannot be read; see `docs/internals/enforcement.md`).
 `--apply` first copies the file to `<file>.bak.<UTC stamp>`, then replaces it
-atomically. The live T3 settings file is fenced by `block-edit-live-settings`, so
+atomically. Only the newest `T3_PI_MAX_BACKUPS` (default 5, a positive integer, else rc 2)
+stamped backups are kept; older ones are pruned, and files that do not match the stamp
+pattern or are symlinks are never touched. A symlinked settings file is refused (rc 2, the
+link path named on stderr, nothing written): the script fails closed rather than follow or
+replace the link, so point `--settings-file` at the real file. `himmel-update`'s
+`t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
+`T3_PI_EMPTY_OK` unset, so test values exported in the caller's shell never reach the live sync. The live T3 settings file is fenced by `block-edit-live-settings`, so
 an agent applies it only through the update step:
 
 ```bash

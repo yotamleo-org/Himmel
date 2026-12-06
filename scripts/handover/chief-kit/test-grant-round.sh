@@ -400,6 +400,44 @@ check "10578 grant-keeps-free: the grant exits 0" "$rc" 0
 check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
+rb_arm() { reset_state "${1:-1}"; printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"; }
+gh_json "$SHA_A"
+rb_arm 1
+wv qrb1 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb1"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb1)
+rc=0; out=$(run 2>&1) || rc=$?
+check "R1 --rebaseline with a signed GO for the live head exits 0 at round 1" "$rc" 0
+check "R1 .size0 names the granted head and record" "$(cat "$state/$BRANCH.size0")" "rebase $SHA_A qrb1/judge"
+check "R1 .round is unchanged" "$(cat "$state/$BRANCH.round")" 1
+check "R1 the consumption line has the all-zero first field" "$(cat "$state/$BRANCH.verdicts")" "0000000000000000000000000000000000000000 $SHA_A qrb1/judge"
+check "R1 .head is unchanged" "$(cat "$state/$BRANCH.head")" "$SHA_B"
+check "R1 no .round backup is taken" "$(ls "$state"/feat/x-grant.round.bak-* 2>/dev/null | wc -l | tr -d ' ')" 0
+contains "R1 the audit line names the size baseline move" "$(cat "$state/grant-round.audit")" "record=qrb1/judge rebaseline size0=100->$SHA_A"
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R2 the same qid again exits 14" "$rc" 14
+check "R2 the consumed qid adds no consumption line" "$(wc -l < "$state/$BRANCH.verdicts" | tr -d ' ')" 1
+reset_state 1
+wv qrb3 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb3"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb3)
+rb3_before="$(snap_state)"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R3 no .size0 exits 12" "$rc" 12
+check "R3 the refusal changes nothing" "$(snap_state)" "$rb3_before"
+rb_arm 1
+wv qrb4 NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb4"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb4)
+rb4_before="$(snap_state)"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R4 a NO-GO record exits 4" "$rc" 4
+check "R4 the refusal changes nothing" "$(snap_state)" "$rb4_before"
+rb_arm 1
+wv qrb6 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb6"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb6)
+rc=0; out=$(run HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
+check "R1 a worker caller refuses --rebaseline too" "$rc" 3
+reset_state 3
+
 . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "SKIP - 11 branch form: no GNU timeout on PATH, and the --branch form refuses without one"
@@ -549,6 +587,17 @@ check "11 branch form: no second consumption line" "$(wc -l < "$state/$BRANCH.ve
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok --repo o/r)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: --repo is refused" "$rc" 1
+
+reset_state 3
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+wvb qrb5 "$nb_tip" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip" qrb5)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "R5 --rebaseline --branch with a GO bound to the branch exits 0" "$rc" 0
+check "R5 .size0 names the granted head and record" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip qrb5/judge"
+check "R5 .round is unchanged" "$(cat "$state/$BRANCH.round")" 3
+check "R5 the consumption line has the all-zero first field" "$(tail -n 1 "$state/$BRANCH.verdicts")" "0000000000000000000000000000000000000000 $nb_tip qrb5/judge"
+contains "R5 the audit line carries pr=none" "$(tail -n 1 "$state/grant-round.audit")" "pr=none branch=$NB head=$nb_tip record=qrb5/judge rebaseline"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi

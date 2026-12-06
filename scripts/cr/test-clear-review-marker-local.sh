@@ -23,7 +23,7 @@ cp "$src/lib/"{chokepoint-seam-guard.sh,shared-branch-lock.sh,review-default-bas
 cp "$src/guardrails/lib.sh" scripts/guardrails/ || exit 1
 cp "$src/hooks/"{check-cr-before-push.sh,check-commit-msg.sh} scripts/hooks/ || exit 1
 cp "$src/ci/check-pr-body-local.sh" scripts/ci/ || exit 1
-cp "$src/lib/"{attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh} scripts/lib/ || exit 1
+cp "$src/lib/"{attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh,pr_user_summary.py} scripts/lib/ || exit 1
 cat > bin/gh <<'SH'
 #!/bin/sh
 test "$1 $2" = "pr list"
@@ -89,12 +89,21 @@ clear_marker --pre-push --tip "$base" || status=$?
 [ "$status" -eq 12 ] || exit 1
 export JIRA_PROJECT_KEY=TESTPROJ TRACKER=jira
 printf 'feat(ci): [%s-1] verify code\n' "$JIRA_PROJECT_KEY" > title || exit 1
-printf '## What\nNo coverage yet\n' > body || exit 1
+summary=$'## User summary\nWorkers and operators can read what this pull request changes for them.\n\n'
+printf '%s## What\nNo coverage yet\n' "$summary" > body || exit 1
 status=0
-clear_marker --pre-push --pr-files title body || status=$?
+clear_marker --pre-push --pr-files title body > lint-out 2>&1 || status=$?
 [ "$status" -eq 10 ] || exit 1
 [ -f "$marker" ] || exit 1
+grep -qF 'Missing Ticket coverage bullets' lint-out || exit 1
+! grep -qF 'user-summary:' lint-out || exit 1
 printf '## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' > body || exit 1
+status=0
+clear_marker --pre-push --pr-files title body > lint-out 2>&1 || status=$?
+[ "$status" -eq 10 ] || exit 1
+[ -f "$marker" ] || exit 1
+grep -qF 'user-summary:' lint-out || exit 1
+printf '%s## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' "$summary" > body || exit 1
 clear_marker --pre-push --pr-files title body || exit 1
 [ ! -e "$marker" ] || exit 1
 git update-ref -d refs/remotes/origin/main || exit 1

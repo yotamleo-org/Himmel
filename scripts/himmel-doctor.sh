@@ -511,11 +511,11 @@ EOF_CMDS
 
 check_c14() {
     if ! command -v ollama >/dev/null 2>&1; then
-        emit OK C14-ollama-no-cloud "ollama CLI not on PATH (ollama-local lane not in use here — skipped)"
+        emit OK C14-ollama-no-cloud "ollama CLI not on PATH (local Ollama is unused here — skipped)"
         return
     fi
     if [ -n "${OLLAMA_NO_CLOUD:-}" ]; then
-        emit OK C14-ollama-no-cloud "OLLAMA_NO_CLOUD=$OLLAMA_NO_CLOUD (zero-egress defense-in-depth pin is set)"
+        emit OK C14-ollama-no-cloud "OLLAMA_NO_CLOUD=$OLLAMA_NO_CLOUD (local Ollama is unused here; the zero-egress defense-in-depth pin is set)"
     else
         emit WARN C14-ollama-no-cloud \
             "zero-egress defense-in-depth pin unset -- the primary guarantee (bare model names, cloud opt-in only via -cloud suffix) still holds, but the belt-and-suspenders OLLAMA_NO_CLOUD pin is off" \
@@ -895,28 +895,34 @@ check_c21() {
 
 check_c22() {
     local log="${HIMMEL_DOCTOR_CHAIN_SKIPS_LOG:-}"
-    [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-chain-skips "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
-    [ -f "$log" ] || { emit OK C22-chain-skips "no hook-chain-skips.jsonl — no starved chain member recorded"; return; }
-    command -v jq >/dev/null 2>&1 || { emit INFO C22-chain-skips "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
+    [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-hook-chain-timeouts "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
+    [ -f "$log" ] || { emit OK C22-hook-chain-timeouts "no hook-chain-skips.jsonl — no starved chain member recorded"; return; }
+    command -v jq >/dev/null 2>&1 || { emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
     local summary jq_rc=0 window_h="${HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H:-24}" total cutoff
     case "$window_h" in ''|*[!0-9]*) window_h=24 ;; esac
     window_h=$((10#$window_h))
     cutoff=$(( $(date +%s) - window_h * 3600 ))
     summary="$(jq -rs --argjson cut "$cutoff" 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | map(select((try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch 9999999999) >= $cut)) | group_by(.action + "/" + .member + "/" + (.reason // "?")) | map({action: .[0].action, member: .[0].member, reason: (.[0].reason // "?"), n: length}) | sort_by(-.n) | .[] | "\(.n)x \(.action) \(.member) (\(.reason))"' "$log" 2>/dev/null)" || jq_rc=$?
     if [ "$jq_rc" -ne 0 ]; then
-        emit INFO C22-chain-skips "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
+        emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
         return
     fi
     if [ -z "$summary" ]; then
         total="$(jq -rs 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | length' "$log" 2>/dev/null)" || total=0
         if [ "${total:-0}" -gt 0 ]; then
-            emit OK C22-chain-skips "no chain member events in the last ${window_h} h (${total} older all-time; window via HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H)"
+            emit OK C22-hook-chain-timeouts "no chain member events in the last ${window_h} h (${total} older all-time; window via HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H)"
         else
-            emit OK C22-chain-skips "hook-chain-skips.jsonl present but empty"
+            emit OK C22-hook-chain-timeouts "hook-chain-skips.jsonl present but empty"
         fi
         return
     fi
-    emit WARN C22-chain-skips "chain member event(s) recorded in the last ${window_h} h: $(printf '%s' "$summary" | tr '\n' ';' | sed 's/;/; /g')" \
+    local deny_rows skip_rows msg
+    deny_rows="$(printf '%s\n' "$summary" | grep -E '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || deny_rows=""
+    skip_rows="$(printf '%s\n' "$summary" | grep -Ev '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || skip_rows=""
+    msg="hook chain timeout/overflow event(s) in the last ${window_h} h"
+    [ -z "$deny_rows" ] || msg="$msg — fail-closed security deny: $deny_rows"
+    [ -z "$skip_rows" ] || msg="$msg$([ -z "$deny_rows" ] || printf ' |') — non-security skip: $skip_rows"
+    emit WARN C22-hook-chain-timeouts "$msg" \
         "reason=ETIMEDOUT means a hook ran past the chain's time budget (DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is an output-buffer overflow (a chatty hook), not a budget problem; a 'deny' action means a must-run security guard hit either one and the chain failed closed"
 }
 
@@ -1812,6 +1818,35 @@ check_c124_vm_orphan() {
     fi
 }
 
+check_c125_pr_poll() {
+    local dir="${PR_POLL_STATE_DIR:-${HOME:-}/.himmel/state/pr-poll}" hb ts cad now age timer_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
+    if [ ! -f "$dir/enabled" ]; then
+        emit INFO C125-pr-poll "the station PR poller is not enabled (shadow or dark)"
+        return 0
+    fi
+    hb="$dir/heartbeat.json"
+    ts="$(jq -r 'if (.ts | type) == "number" then .ts else empty end' "$hb" 2>/dev/null)" || ts=""
+    cad="$(jq -r 'if (.cadence_s | type) == "number" and .cadence_s > 0 then .cadence_s else empty end' "$hb" 2>/dev/null)" || cad=""
+    now="$(date +%s)"
+    if [ -z "$ts" ] || [ -z "$cad" ]; then
+        emit WARN C125-pr-poll "the PR poller is enabled but its heartbeat at $hb is missing or unreadable" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
+    else
+        age=$((now - ts))
+        if [ "$age" -ge $((3 * cad)) ]; then
+            emit WARN C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s): chiefs have fallen back to their own PR watches" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
+        else
+            emit OK C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s)"
+        fi
+    fi
+    if ! command -v "$timer_bin" >/dev/null 2>&1; then
+        emit INFO C125-pr-poll-watchdog "no systemctl: the watchdog timer was not checked"
+    elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
+        emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
+    else
+        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
+    fi
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -2549,7 +2584,7 @@ check_c40_qmd_vec() {
     fi
 }
 
-check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothing
+_c45_rss_row() {
     local pidfile="${HIMMEL_DOCTOR_QMD_PIDFILE:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid}"
     local ps_bin="${HIMMEL_DOCTOR_QMD_PS:-ps}"
     local ceiling="${QMD_RSS_CEILING_MB:-4096}" pid row rss_kb etime rss_mb
@@ -2560,6 +2595,7 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     row="$("$ps_bin" -o rss= -o etime= -o args= -p "$pid" 2>/dev/null)" || return 0
     case "$row" in *qmd*mcp*) ;; *) return 0 ;; esac
+    _C45_LIVE=1
     read -r rss_kb etime _ <<< "$row"
     case "$rss_kb" in ''|*[!0-9]*) return 0 ;; esac
     rss_mb=$((rss_kb / 1024))
@@ -2569,6 +2605,38 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothi
     else
         emit OK C45-qmd-daemon "qmd daemon pid $pid: RSS $rss_mb MB, up $etime (ceiling $ceiling MB)"  # t13b-ok: doctor report text, starts nothing
     fi
+}
+
+_c45_boot_unit() {
+    local off="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"  # t13b-ok: names the qmd off flag only, starts nothing
+    local sc="${HIMMEL_DOCTOR_QMD_SYSTEMCTL:-${QMD_SYSTEMCTL:-systemctl}}"
+    local unit="qmd-daemon.service" out rc=0  # t13b-ok: names the boot unit only, starts nothing
+    local fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh") --install-boot-unit"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+    if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$off" ]; then  # t13b-ok: reads the qmd off switch only, starts nothing
+        emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
+        return 0
+    fi
+    [ "${_C45_LIVE:-0}" = 1 ] || return 0
+    [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
+    command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
+    out="$("$sc" --user is-enabled "$unit" 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = enabled ]; then
+        emit OK C45-qmd-boot-unit "$unit is enabled -- qmd comes back at login"
+        return 0
+    fi
+    case "$out" in
+        *"Failed to connect"*|*"not been booted"*|*"No medium found"*)
+            emit INFO C45-qmd-boot-unit "the systemd user manager is not reachable -- boot unit $unit not checked"
+            return 0 ;;
+    esac
+    emit WARN C45-qmd-boot-unit "qmd is running but $unit is not enabled for every boot (state: ${out:-unknown}) -- it will not start after a reboot or login" "$fix"
+}
+
+check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-enabled only, starts nothing
+    _C45_LIVE=0
+    _c45_rss_row
+    _c45_boot_unit
 }
 
 check_c49_qmd_embed_model() {
@@ -3760,33 +3828,18 @@ check_c51_firecrawl_parked() {
 
 # billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
 check_c52_graphify_ollama() {
-    local uv_bin="${HIMMEL_DOCTOR_UV:-uv}" venv tooldir="" py="" c backend
+    local backend
     # shellcheck source=lib/llm-backend.sh
     . "$SELF_DIR/lib/llm-backend.sh"
     if ! backend="$(llm_backend_resolve "${GRAPH_CADENCE_SEMANTIC_BACKEND:-claude-cli}")"; then
-        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to one of claude-cli, claude-api or ollama"
+        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to claude-cli or claude-api (local Ollama is not used)"
         return 0
     fi
     if [ "$backend" != ollama ]; then
-        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- [ollama] extra check skipped"
+        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- Graphify is NOT using local Ollama"
         return 0
     fi
-    if [ -n "${HIMMEL_DOCTOR_GRAPHIFY_VENV:-}" ]; then
-        venv="$HIMMEL_DOCTOR_GRAPHIFY_VENV"
-    else
-        command -v "$uv_bin" >/dev/null 2>&1 && tooldir="$("$uv_bin" tool dir 2>/dev/null)"
-        venv="${tooldir:-$HOME/.local/share/uv/tools}/graphifyy"
-    fi
-    [ -x "$venv/bin/python" ] && py="$venv/bin/python"
-    if [ -z "$py" ]; then
-        emit OK C52-graphify-ollama "no uv graphifyy venv -- [ollama] extra check skipped"
-        return 0
-    fi
-    if "$py" -c 'import openai' >/dev/null 2>&1; then
-        emit OK C52-graphify-ollama "graphify [ollama] extra present (venv imports openai)"
-    else
-        emit WARN C52-graphify-ollama "graphify venv cannot import openai -- the [ollama] extra is missing, so graph-cadence's semantic step (--backend ollama) cannot run" "bash scripts/himmel-update.sh --only graphify"
-    fi
+    emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND=ollama -- graph-cadence's semantic step would use local Ollama, which himmel does not use" "unset GRAPH_CADENCE_SEMANTIC_BACKEND (default claude-cli) or set it to claude-api or claude-cli"
 }
 
 check_c53_vm_mode() {
@@ -3874,7 +3927,7 @@ check_c57_dotenv_allowlists() {
     done <<< "$rows"
 }
 
-check_c59_codex_bank_cache() {
+check_c59_codex_quota_cache() {
     local cache="${CODEX_USAGE_CACHE:-${HOME:-}/.himmel/cache/codex-bank.json}"
     local ttl=21600 cmd="bun $REPO_ROOT/scripts/lanes/codex-usage-probe.ts"
     local at captured now age
@@ -3884,7 +3937,7 @@ check_c59_codex_bank_cache() {
     esac
     case "$ttl" in '' | *[!0-9]*) ttl=21600 ;; *) ttl=$((10#$ttl)) ;; esac
     if [ ! -f "$cache" ]; then
-        emit INFO C59-codex-bank-cache "no codex bank cache at $cache — the codex lane reads unmeasurable until the probe has run once" "run: $cmd"
+        emit INFO C59-codex-quota-cache "no codex quota cache at $cache — the codex lane reads unmeasurable until the probe has run once" "run: $cmd"
         return
     fi
     at="$(jq -r '.capturedAt // empty' "$cache" 2>/dev/null)" || at=""
@@ -3894,15 +3947,15 @@ check_c59_codex_bank_cache() {
         captured="$(date -u -d "${at}Z" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%S' "$at" +%s 2>/dev/null)" || captured=""
     fi
     if [ -z "$captured" ]; then
-        emit WARN C59-codex-bank-cache "codex bank cache at $cache has no usable capturedAt — bank-status reads codex as unmeasurable" "run: $cmd"
+        emit WARN C59-codex-quota-cache "codex quota cache at $cache has no usable capturedAt — bank-status reads codex as unmeasurable" "run: $cmd"
         return
     fi
     now="$(date +%s)"
     age=$((now - captured))
     if [ "$age" -gt "$ttl" ]; then
-        emit WARN C59-codex-bank-cache "codex bank cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
+        emit WARN C59-codex-quota-cache "codex quota cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
     else
-        emit OK C59-codex-bank-cache "codex bank cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
+        emit OK C59-codex-quota-cache "codex quota cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
     fi
 }
 
@@ -5049,8 +5102,17 @@ _c119_report() {
     emit WARN "$id" "$n $what: $list" "$remedy"
 }
 
+_c119_key_closed() {
+    local st
+    [ -n "$2" ] && [ -r "$2/$1.md" ] || return 1
+    st="$(sed -n '2,/^---[[:space:]]*$/p' "$2/$1.md" | sed -n 's/^status:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+    case "$st" in Done | Closed | "wont do" | "Won't Do") return 0 ;; esac
+    return 1
+}
+
 check_c119_unsigned_ready() {
-    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0
+    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0 mirror
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5067,7 +5129,19 @@ check_c119_unsigned_ready() {
         for doc in "$b"/*.md; do
             [ -f "$doc" ] || continue
             case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
-            bullets="$(awk '/^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+            bullets="$(awk '
+                /^ ? ? ?(```|~~~)/ {
+                    d = $0; sub(/^ +/, "", d); c = substr(d, 1, 1); n = 0
+                    while (substr(d, n + 1, 1) == c) n++
+                    if (fence == "") { if (c != "`" || index(substr(d, n + 1), "`") == 0) { fence = c; flen = n } }
+                    else if (c == fence && n >= flen && substr(d, n + 1) ~ /^[ \t]*$/) fence = ""
+                    next
+                }
+                fence != "" { next }
+                /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
+                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|HALTED)([^A-Za-z0-9]|$)/ { pend = "" }
+                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(LIVE|WRAPPED|FINDING)(\*\*)?[ \t]+—[ \t]+(\*\*)?READY-TO-SIGN/ { pend = pend $0 "\n" }
+                END { printf "%s", pend }' "$doc" 2>/dev/null)"
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"
             while IFS= read -r bl; do
@@ -5076,8 +5150,9 @@ check_c119_unsigned_ready() {
                 got=0
                 for k in $(printf '%s' "$keys" | tr ',' ' '); do
                     [[ $k =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
-                    pairs="$pairs$k"$'\t'"$stem"$'\n'
                     got=1
+                    _c119_key_closed "$k" "$mirror" && continue
+                    pairs="$pairs$k"$'\t'"$stem"$'\n'
                 done
                 [ "$got" = 1 ] || nokey=$((nokey + 1))
             done <<< "$bullets"
@@ -5411,7 +5486,7 @@ run_check C54 check_c54_hook_copy_reaper
 run_check C55 check_c55_project_mode
 run_check C57 check_c57_dotenv_allowlists
 run_check C58 check_c58_mcp_sdk_v1
-run_check C59 check_c59_codex_bank_cache
+run_check C59 check_c59_codex_quota_cache
 run_check C60 check_c60_hermes_origin
 run_check C61 check_c61_codex_cli
 run_check C62 check_c62_oxlint_runner
@@ -5467,6 +5542,7 @@ run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
+run_check C125 check_c125_pr_poll
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

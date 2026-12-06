@@ -5,8 +5,7 @@ fire when) and guardrail matrix live in the reference doc below; this file
 is how to safely edit a hook.
 
 ## Editing conventions
-- Most hooks have a paired smoke test `test-<name>.sh` (the suite is the
-  spec). **Update it when you change such a hook; add one for new hooks.**
+- A hook named in a wirer inventory has a paired `test-<name>.sh` or `<name>.test.mjs`, or a row in `paired-suite-baseline.txt` (it only shrinks). [enforced: hook-lib-node-suites]
 - **bash 3.2-compatible by default** (macOS ships 3.2). Avoid bash 4 features
   (`mapfile` — use a `while IFS= read -r` loop; associative arrays). All hooks
   here are 3.2-safe.
@@ -92,28 +91,9 @@ is.** Confirm with `node scripts/hooks/wire-hook-bash.mjs --check`.
 frozen because a second sanctioned writer (the trust ledger) adds entries. A
 hardcoded count is a wall the next capability that adds a hook has to climb.
 
-## Merging a hook addition — the silent-duplicate trap
-A frozen ordered list is a **merge hazard**. Two branches that each add an entry
-merge *textually clean, with no conflict markers*, and leave the entry
-**duplicated**. This happened in both `wire-hook-bash.mjs` and
-`.claude/settings.json` when two hook PRs landed in parallel.
-
-**A clean auto-merge is not evidence of correctness here — check for duplicates
-explicitly** after any merge that touches the inventory or settings.
-
-Related: from inside a branch cut before a sibling hook PR merged, that PR's
-hook looks exactly like un-inventoried drift. **Before concluding the repo is
-broken, check whether your branch is behind main.** The wire suite only runs
-when `scripts/hooks/**` changes, so a genuine inventory problem also surfaces on
-whichever branch next touches this subtree — not necessarily the one that caused
-it. Read the assertion before assuming it is yours.
-
-The same hazard shape hits `scripts/himmel-doctor.sh`'s `check_cNN()` namespace:
-two branches independently add a `check_cNN()` and pick the same next-free ID
-(C32 collided twice in one afternoon), and a diff layout that
-merges textually clean leaves one definition silently shadowing the other. It
-has its own pre-commit gate (`check-doctor-check-ids.sh`) rather than relying
-on this note alone — see that script's header for the two invariants it pins.
+## Merging a hook addition
+A hook listed twice in one chain, or an inventory run of two or more hooks repeated, fails `wire-hook-bash.mjs --check`. [enforced: hook-lib-node-suites]
+Before concluding the repo is broken, check whether your branch is behind main. `check_cNN()` ID clashes: `check-doctor-check-ids.sh`.
 
 ## Making a hook actually change behaviour
 - **Deny + name the exact replacement.** A hook that only emits

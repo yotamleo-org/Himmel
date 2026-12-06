@@ -4,7 +4,7 @@
 # chief-spawned worker (HIMMEL_CONSOLE_LEG=1, exported by headed-arm-worker.sh),
 # refuses with exit 17 unless <handover_root>/.locks/go/<pr>.<head sha> exists
 # and carries head=<that sha> plus a mac= line: HMAC-SHA256 of
-# nwo|pr|sha under
+# nwo|pr|sha (plus the contract when --contract names one) under
 # the key this script mints at ~/.config/himmel/go-hmac.key (see
 # scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
 # A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
@@ -109,6 +109,8 @@
 #   3  refused: run from a chief-spawned worker (a judge included:
 #      "the judge is a worker") - a worker never writes its own GO
 #   3  refused: run from a chief relay - only the chief writes a GO
+#   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
+#      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
 #   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
 #   5  refused: --trust-reviewed <qid> has no GO verdict for <head>
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
@@ -360,6 +362,8 @@ case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | t
         echo "go: refusing - this is a chief relay (HIMMEL_CONSOLE_RELAY is set); only the chief writes a GO. Escalate the READY to your chief." >&2
         exit 3 ;;
 esac
+
+bash "$HERE/reply-readback.sh" gate || exit 3
 
 _go_quota_report() {
     local tok="" bucket="" why=""
@@ -693,10 +697,12 @@ if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
     exit 1
 fi
 MAC_OK=1
+GO_CT=""
 if [ "$FIX_SET" -eq 1 ]; then
     MAC=$(go_msg_mac himmel-go-fixred-v1 "$NWO|$PR|$SHA|$FIXRUN") || MAC_OK=0
 else
-    MAC=$(go_mac "$PR" "$SHA" "$NWO" "$TRUST") || MAC_OK=0
+    [ "$FORK_SET" -eq 1 ] || GO_CT=$CONTRACT
+    MAC=$(go_mac "$PR" "$SHA" "$NWO" "$TRUST" "$GO_CT") || MAC_OK=0
 fi
 if [ "$MAC_OK" -eq 0 ]; then
     echo "go: cannot sign the GO - the key at $KEY is unreadable or not 64 hex chars, or openssl is missing; no GO written" >&2
@@ -727,6 +733,7 @@ fi
 if ! { printf 'pr=%s\nhead=%s\nby=%s\nat=%s\n' "$PR" "$SHA" "$BY" "$AT" \
         && { [ -z "$TRUST" ] || printf 'trust-reviewed=%s\n' "$TRUST"; } \
         && { [ "$FIX_SET" -eq 0 ] || printf 'fix-main-red-run=%s\n' "$FIXRUN"; } \
+        && { [ -z "${GO_CT:-}" ] || printf 'contract=%s\n' "$GO_CT"; } \
         && printf 'mac=%s\n' "$MAC"; } > "$TMP" || ! mv -f "$TMP" "$DEST"; then # prim-ok: any failed printf must fail the GO write; a pipe into atomic_write hides the producer's status
     rm -f "$TMP"
     echo "go: could not write $DEST" >&2

@@ -46,3 +46,7 @@ T3 closes a thread's claude process 120 s after its last turn unless it has back
 of at most 4 hours). The relay runs none, so an idle relay costs nothing and the chief launches a fresh one.
 `scripts/t3/keepalive.sh` is retired from the relay contract and from `docs/handover/running-a-chief.md`; it stays in the tree only for a
 session an operator pins by hand.
+
+## Run-mix baseline
+
+`scripts/t3/chief-run-mix.sh --thread <id> [--since <ISO>] [--until <ISO>] [--merged-prs N] [--json] [--db <path>]` reads the T3 state database read-only and prints runs by wake source, Noted-only replies, tokens per merged PR, queue wait p50/p90/max, busy percent and max context.

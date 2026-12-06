@@ -2,11 +2,11 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -231,7 +231,7 @@ test("cost: before the first read lands the page says loading, and after a faile
 });
 
 const T3_DAY = "2026-11-24";
-type T3Turn = { thread: string; driver: string; model?: string; session?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
+type T3Turn = { thread: string; driver: string; model?: unknown; runModel?: unknown; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
 function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
   const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -245,15 +245,22 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
     CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, owner_node_id TEXT, provider TEXT NOT NULL,
       provider_session_id TEXT, status TEXT NOT NULL, first_run_ordinal INTEGER, last_run_ordinal INTEGER, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
     CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT NOT NULL, status TEXT NOT NULL,
-      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);`);
+      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);`);
   for (const [id, title] of Object.entries(titles))
     db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [id, "p", title, "x", "r", "i", null, "t", "t", null, null, "{}"]);
   turns.forEach((t, i) => {
     const pt = `pt-${i}`, sess = `ps-${i}`;
     db.run("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?,?,?,?,?)", [sess, t.thread, t.driver, "ok", t.session ?? null, "t", "{}"]);
-    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t", "{}"]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t",
+      JSON.stringify(t.native ? { nativeThreadRef: { driver: t.driver, nativeId: t.native } } : {})]);
+    if (t.runModel != null) {
+      db.run("INSERT INTO orchestration_v2_projection_run_attempts VALUES (?,?)", [`attempt-${i}`, `run-${i}`]);
+      db.run("INSERT INTO orchestration_v2_projection_runs VALUES (?,?)", [`run-${i}`, JSON.stringify({ modelSelection: { model: t.runModel } })]);
+    }
     const payload = { id: `turn-${i}`, nativeTurnRef: { driver: t.driver }, ...(t.model ? { model: t.model } : {}), ...(t.usage ? { turnTokenUsage: t.usage } : {}), ...(t.live ? { tokenUsage: t.live } : {}) };
-    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", t.runModel != null ? `attempt-${i}` : null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
   });
   db.close();
   const usage = join(dir, "usage");
@@ -266,16 +273,92 @@ const use = (inputTokens: number, cachedInputTokens: number, cacheCreationTokens
   ({ usageScope: "main_agent", usageStatus: "complete", inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens, reasoningTokens: 0, hasSubagents: false });
 const UNAVAILABLE = { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents: false };
 const T3_TURNS: T3Turn[] = [
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
   { thread: "th-codex", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T12:00:00.000Z`, usage: use(500_000, 400_000, 0, 20_000) },
   { thread: "th-agy", driver: "antigravity", at: `${T3_DAY}T13:00:00.000Z`, usage: use(1_000_000, 900_000, 0, 10_000) },
   { thread: "th-cursor", driver: "cursor", at: `${T3_DAY}T14:00:00.000Z`, usage: use(200_000, 100_000, 0, 2_000) },
   { thread: "th-grok", driver: "grok", at: `${T3_DAY}T15:00:00.000Z`, usage: UNAVAILABLE },
   { thread: "th-acp", driver: "acpRegistry", at: `${T3_DAY}T16:00:00.000Z`, usage: UNAVAILABLE },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+
+test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", runModel: "claude-opus-5-5", session: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", model: "gemini-4-neon", runModel: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", runModel: "gemini-4-neon", at: T3_DAY, usage: { ...usage, models: ["gpt-6.1-sol"] } },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+  ], { mixed: "Mixed", native: "Native" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.models).toMatchObject([
+    { name: "Claude Opus 5.5 · Antigravity", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Claude Opus 5.5 · Claude", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Gemini 4 Neon · Antigravity", turns: 1, in: 100_000, usd: 0.45 },
+    { name: "GPT 6.1 Sol · Antigravity", turns: 1, in: 100_000, usd: 0.3 },
+  ]);
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 3, in: 300_000, usd: 1.35 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  expect(t3.threads.find((t) => t.id === "mixed")?.note).toContain("Claude Opus 5.5 · Antigravity");
+  expect(t3.usd).toBe(1.95);
+  expect(renderCost(m, { open: [] })).toContain("<td>Claude Opus 5.5 · Antigravity</td>");
+});
+
+test("cost: usage rolls up by vendor across plans, so Claude on Antigravity is Claude usage billed to Antigravity", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "agy", driver: "antigravity", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "agy", driver: "antigravity", model: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "gpt", driver: "codex", model: "gpt-6.1-sol", at: T3_DAY, usage },
+  ], { agy: "Agy", native: "Native", gpt: "Gpt" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.vendors.map((v) => [v.name, v.turns, v.usd])).toEqual([["Claude", 2, 1.2], ["Gemini", 1, 0.45], ["GPT", 1, 0.3]]);
+  expect(t3.vendors[0].note).toContain("Antigravity");
+  expect(t3.vendors[0].note).toContain("Claude");
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 2, usd: 1.05 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  const html = renderCost(m, { open: [] });
+  expect(html).toContain('aria-label="T3 Code usage by vendor"');
+  expect(html).toContain("<td>Claude</td>");
+});
+
+test("cost: a model with no known vendor or no model rolls up as unknown vendor, never into another vendor", () => {
+  const { env } = makeT3Home([
+    { thread: "a", driver: "antigravity", at: T3_DAY, usage: use(100_000, 0, 0, 10_000) },
+    { thread: "b", driver: "acpRegistry", model: "auto", at: T3_DAY, usage: UNAVAILABLE },
+  ], { a: "A", b: "B" });
+  expect(readCost(env, T3_DAY).t3!.vendors.map((v) => [v.name, v.turns])).toEqual([["unknown vendor", 2]]);
+});
+
+test("cost: a multi-model turn keeps its tokens but is not priced at one model's rate", () => {
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", model: "claude-opus-5-5", runModel: "claude-opus-5-5", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: ["claude-opus-5-5", "gemini-4-neon"] } },
+  ], { mixed: "Mixed" });
+  const t3 = readCost(env, T3_DAY).t3!;
+  expect(t3.providers[0]).toMatchObject({ usd: null, in: 100_000, out: 10_000, mark: "unpriced" });
+  expect(t3.models[0]).toMatchObject({ name: "unknown model · Antigravity", usd: null, turns: 1 });
+});
+
+test("cost: empty usage and run model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", session: "gpt-6.1-sol", runModel: "", at: T3_DAY, usage: { ...use(100_000, 0, 0, 10_000), models: [""] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
+});
+
+test("cost: non-string model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", model: 17, runModel: { invalid: true }, session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: [42] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
+});
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
@@ -351,7 +434,7 @@ test("cost: a provider that reports no usage shows no token numbers, not measure
 test("cost: a Claude session in both the phase table and T3's store has its dollars in the phase table only, and T3 shows its tokens", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const store = env.HIMMEL_USAGE_STORE!;
-  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "1eecca75", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
   const m = readCost(env, T3_DAY);
   const claude = m.t3!.providers.find((p) => p.id === "claudeAgent")!;
   expect(m.usd).toBe(5.5);
@@ -361,6 +444,48 @@ test("cost: a Claude session in both the phase table and T3's store has its doll
   const html = renderCost(m, { open: [] });
   expect(html.match(/<tr><td>Claude<\/td>.*?<\/tr>/)![0]).toContain("in the phase table");
   expect(html).toContain("$5.5");
+});
+
+test("cost: T3 Claude turns are matched to the phase table by session, so a session the table lacks is priced on the T3 card and a session in both shows tokens only", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-in", driver: "claudeAgent", native: "sess-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000) },
+    { thread: "th-out", driver: "claudeAgent", native: "sess-not-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-in": "In the phase table", "th-out": "Missing from the phase table" });
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "sess-in-phase", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  const m = readCost(env, T3_DAY);
+  const byName = (n: string) => m.t3!.threads.find((t) => t.name === n)!;
+  expect(byName("In the phase table")).toMatchObject({ usd: null, mark: "inphase", in: 100_000, out: 10_000 });
+  expect(byName("Missing from the phase table")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Missing from the phase table").usd).toBeGreaterThan(0);
+  expect(m.t3!.usd).toBe(byName("Missing from the phase table").usd);
+  expect(m.t3!.mark).toBe("counted");
+  expect(m.t3!.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ mark: "counted", turns: 2 });
+});
+
+test("cost: a session whose phase rows all carry no dollars is priced on the T3 card, and one with any priced row is not", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-null", driver: "claudeAgent", native: "sess-null-usd", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+    { thread: "th-part", driver: "claudeAgent", native: "sess-part-usd", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-null": "Phase has no dollars", "th-part": "Phase has some dollars" });
+  const rows = [
+    row({ session: "sess-null-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "tests", usd: 2, day: T3_DAY, mark: "counted" }),
+  ];
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const t3 = readCost(env, T3_DAY).t3!;
+  const byName = (n: string) => t3.threads.find((t) => t.name === n)!;
+  expect(byName("Phase has no dollars")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Phase has no dollars").usd).toBeGreaterThan(0);
+  expect(byName("Phase has some dollars")).toMatchObject({ usd: null, mark: "inphase" });
+  expect(t3.usd).toBe(byName("Phase has no dollars").usd);
+});
+
+test("cost: the in-phase-table mark has its own pill style", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "public", "app.css"), "utf8");
+  expect(css).toMatch(/\.tbl\.ph \.mk\.inphase\{[^}]*border:[^}]*\}/);
 });
 
 test("cost: with no phase table behind it, T3's Claude turns are priced on the T3 card, never dropped from both", () => {
@@ -614,4 +739,60 @@ test.skipIf(!process.env.CI)("cost once: a 50 MiB fixture store is read once, th
   console.log(`cost once timing: first ${first.toFixed(0)} ms, second ${second.toFixed(0)} ms on ${(big.length / 1048576).toFixed(0)} MiB`);
   expect(first).toBeLessThan(15_000);
   expect(second).toBeLessThan(250);
+});
+
+test("cost async: the route ledger is read off the event loop, once per change", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  writeFileSync(join(store, "route-ledger.jsonl"), [lrow({ route_id: "a" }), lrow({ route_id: "b" })].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const before = ledgerReads();
+  const first = await readRouteLedgerAsync(env);
+  expect(first).toEqual(readRouteLedger(env));
+  expect(first).toHaveLength(2);
+  expect(await readRouteLedgerAsync(env)).toEqual(first);
+  expect(ledgerReads() - before).toBe(1);
+  appendFileSync(join(store, "route-ledger.jsonl"), JSON.stringify(lrow({ route_id: "c" })) + "\n");
+  expect(await readRouteLedgerAsync(env)).toHaveLength(3);
+  expect(ledgerReads() - before).toBe(2);
+});
+
+test.skipIf(process.getuid?.() === 0)("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  const file = join(store, "route-ledger.jsonl");
+  writeFileSync(file, JSON.stringify(lrow({ route_id: "a" })) + "\n");
+  chmodSync(file, 0o000);
+  const blocked = await readRouteLedgerAsync(env);
+  chmodSync(file, 0o644);
+  expect(await readRouteLedgerAsync(env)).toHaveLength(1);
+  expect(blocked).toEqual([]);
+});
+
+test("cost async: a missing ledger is no rows", async () => {
+  const { env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  expect(await readRouteLedgerAsync(env)).toEqual([]);
+});
+
+test("cost async: T3 turns are read off the event loop, once per change, and match the sync read", async () => {
+  const { env, home } = makeT3Home(T3_TURNS, T3_TITLES);
+  const before = t3Reads();
+  const first = await readT3TurnsAsync(env);
+  expect(first).toEqual(readT3Turns(env));
+  expect(first!.length).toBeGreaterThan(0);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(1);
+  const when = new Date(Date.now() + 5000);
+  utimesSync(join(home, "userdata", "statev2.sqlite"), when, when);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(2);
+});
+
+test("cost async: no T3 database is null and an unreadable one is null", async () => {
+  const { env, home } = makeT3Home([], {});
+  expect(await readT3TurnsAsync({ ...env, T3CODE_HOME: join(home, "nowhere") })).toBeNull();
+  writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
+  expect(await readT3TurnsAsync(env)).toBeNull();
+});
+
+test("cost async: the async read answers the same as the sync read with a T3 database", async () => {
+  const { env } = makeT3Home(T3_TURNS, T3_TITLES);
+  expect(await readCostAsync(env, T3_DAY)).toEqual(readCost(env, T3_DAY));
 });

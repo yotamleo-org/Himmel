@@ -11,7 +11,7 @@
 #
 # A comment line is a whole-line `#` or `//` comment, a line of a `/* */` block, or a
 # trailing comment after code. Kept, so never counted (docs/internals/code-comments.md):
-#   the leading comment block of a file, before its first code line
+#   the first three leading comment lines of a file, before its first code line
 #   a license or copyright line
 #   a lint suppression directive
 #   a comment carrying an http(s) link
@@ -214,8 +214,8 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             c = substr(t, i)
         }
     }
-    if (header) return ""
     if (kept(c)) return ""
+    if (header && ++lead <= 3) return ""
     return c
 }
 
@@ -226,7 +226,7 @@ function in_ranges(n,   i) {
 }
 
 function run_file(track,   k, c) {
-    header = 1; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""
     trk = track
     nres = 0
     for (k = 1; k <= nbuf; k++) {

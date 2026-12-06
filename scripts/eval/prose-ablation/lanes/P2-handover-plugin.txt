@@ -1,0 +1,15 @@
+marketplace/plugins/handover/commands/handover-setup.md	7441	0
+marketplace/plugins/handover/skills/handover/SKILL.md	4698	1
+marketplace/plugins/handover/skills/handover/references/buckets.md	876	0
+marketplace/plugins/handover/skills/handover/references/bug-ops.md	1994	0
+marketplace/plugins/handover/skills/handover/references/end-session.md	3758	0
+marketplace/plugins/handover/skills/handover/references/hygiene.md	2801	1
+marketplace/plugins/handover/skills/handover/references/init-register.md	13354	0
+marketplace/plugins/handover/skills/handover/references/item-ops.md	3633	0
+marketplace/plugins/handover/skills/handover/references/new-item.md	6383	1
+marketplace/plugins/handover/skills/handover/references/resolution.md	8100	5
+marketplace/plugins/handover/skills/handover/references/resume.md	3365	0
+marketplace/plugins/handover/skills/handover/references/routing.md	641	0
+marketplace/plugins/handover/skills/handover/references/sync.md	0	1
+marketplace/plugins/handover/skills/handover/references/update-status.md	0	3
+marketplace/plugins/handover/skills/handover/references/v2-schema.md	1167	2

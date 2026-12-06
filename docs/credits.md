@@ -19,16 +19,16 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 |---|---|---|---|---|
 | ai-image-prompts | https://github.com/youmind-openlab/ai-image-prompts-skill | youmind-openlab | MIT | db76a5f7776893c0d2b094d483ee02ae0ead5cd3 |
 | animejs-skills | https://github.com/BowTiedSwan/animejs-skills | BowTiedSwan | Unknown (not declared upstream) | cf2bed8d6654a6cfd02d3ff11b74ff3a7a7631e2 |
-| anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | e4bb5d960d87126ff3b3a8af1a104b7db67560ba |
+| anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | c82f95bc9d46711013adb11f692bcd915f559ce0 |
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
-| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 69fa115f5841d4b55a102b4fd746dbca5cbabc6b |
+| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | d5f5b84927772e670ec500ed0f3210c25b422243 |
 | claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.0.1 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 795eec47fd376e5dda0b9e056a49520060cd2f13 |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6 |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
-| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 64eb3deb9a5fbfa041faf783e0bc3fd635872e9c |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 2c58674c313d45194ec7333f8ee3c6e811d742fa |
+| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | f2a50de0df80919bea4a498af1c7d2b38bce5ebf |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 864b5aaa70c18658aa052de12e7d19ef9ba49cc4 |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
@@ -41,14 +41,14 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | himmel-ops | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-ops | yotamleo | MIT | In-tree |
 | humanizer | https://github.com/blader/humanizer | Siqi Chen (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/humanizer/VENDORED.md) |
 | i-have-adhd | https://github.com/ayghri/i-have-adhd | Ayoub G. (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/i-have-adhd/VENDORED.md) |
-| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.12.0 |
+| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.12.1 |
 | lean-skills | https://github.com/obra/superpowers , https://github.com/mattpocock/skills | Jesse Vincent / Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Per-family pins](../marketplace/plugins/lean-skills/VENDORED.md) |
 | lottie-motion-design | https://github.com/lottiefiles/motion-design-skill | lottiefiles | MIT | d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb |
 | luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | yotamleo | MIT | In-tree |
 | motion-lexicon | https://github.com/Ryan-yang125/motion-lexicon | Ryan-yang125 | MIT | v6.0.0 |
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
 | plannotator-effective-html | https://github.com/yotamleo-org/effective-html | plannotator | MIT | e4b08eb3168a14d6c3957ea13ba71376c6a9448e |
-| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | dc2be825d8b439caea78e9eaa8fb3ac23b0ff3e9 |
+| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 38dad6e1e3c7f0c430a87903b3237f52922e0f4c |
 | popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | qmd | https://github.com/tobi/qmd | tobi (upstream) / yotamleo (fork) | MIT | [Fork pin](../scripts/lib/qmd-bin.sh) |
@@ -57,12 +57,12 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | Anthropic (upstream) / yotamleo (fork) | Apache-2.0 | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 0e181866f095b5f06d005133876e926515390d95 |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | nextlevelbuilder | MIT | v2.15.0 |
-| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 620163eedb3529d9cd23a3994ed8d287d06f760d |
+| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 8091f22aaf303843caf45528541f746b4767e3de |
 
 ## Standalone skill families
 
 These are the vendored skills outside marketplace plugins, recorded in
-[the third-party attribution audit](third-party-licenses.md#credits-metadata).
+`scripts/docs/licence-records.md`.
 How used: vendored.
 
 | Name | Source | Author | Licence | Pin / tracking |
@@ -132,8 +132,8 @@ grants no permission to copy, and nothing was copied.
 This is an attribution index, not a relicensing or compatibility verdict.
 An unknown or undeclared licence grants no permission to copy that source.
 Mixed and source-available terms remain visible rather than being labelled MIT.
-Retained licence texts and the direct npm dependency audit are in
-[Third-party licences](third-party-licenses.md).
+Retained licence texts are in `scripts/docs/licence-records.md`; the notices shipped
+with himmel are in `THIRD-PARTY-NOTICES.md`.
 
 Generate from the checked-in sources (Node.js, no network):
 
@@ -143,7 +143,7 @@ node scripts/docs/generate-credits.mjs --check
 ```
 
 When adding a plugin or fork, record any missing attribution fields in the
-credits metadata table in `docs/third-party-licenses.md`, then regenerate.
+credits metadata table in `scripts/docs/licence-records.md`, then regenerate.
 The check rejects missing rows, changed pins, missing licence metadata,
 uncredited standalone directories under `.claude/skills`, passage rows with an unknown use, a non-HTTPS source or a missing file, and unused plugin/fork metadata. `scripts/docs/test-generate-credits.sh` runs it
 against this tree as well as missing-row fixtures in CI.

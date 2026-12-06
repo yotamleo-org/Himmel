@@ -15,17 +15,9 @@ are also partial-merge rows (`NEEDS-CHIEF-NOTE … merged PR`): those stay hand 
    `ROUTE: research`, with this section as its brief and `<FILE>` as its input. It adds five fields to each row and writes nothing else (below).
 3. **Review.** Every row defaults to `"approve": "yes"`. Edit a row's `writes`, set its `approve` to anything
    else, or delete the line. That edit and the next call are your review: an approved row is posted.
-4. **Dry run.** `bash <kit>/scope-approve.sh --dry-run --chief <session> <FILE>` prints each comment it would
-   post and posts, records and refreshes nothing.
-5. **Approve.** `bash <kit>/scope-approve.sh --chief <session> <FILE>` posts one Jira comment per passing
-   row (`readiness: scope-batch <id> approved by <session>`, then one `Writes: <path>` line per file),
-   refreshes the mirror once, and asks `next-dispatchable.sh` again.
-6. **After an `UNKNOWN`.** Jira's search lags a fresh comment. Wait, then run
-   `bash <kit>/scope-approve.sh --verify --chief <session> <FILE>`: it re-checks only the keys already
-   posted (the sidecar `<FILE>.posted`) and never posts again.
+4. **Dry run, approve, verify.** `bash <kit>/scope-approve.sh [--dry-run | --verify] --chief <session> <FILE>`: `--dry-run` prints each comment it would post and posts nothing; the bare call posts one Jira comment per passing row, refreshes the mirror once and asks `next-dispatchable.sh` again; `--verify` re-checks only the keys already posted (sidecar `<FILE>.posted`) and never posts again. After an `UNKNOWN` wait first: Jira's search lags a fresh comment.
 
-`<kit>` is `scripts/handover/chief-kit` of the primary checkout. Usage line, as the script prints it:
-`scope-approve.sh [--dry-run | --verify] --chief <session> <batch-file>`.
+`<kit>` is `scripts/handover/chief-kit` of the primary checkout.
 
 ## What the helper does, per row
 

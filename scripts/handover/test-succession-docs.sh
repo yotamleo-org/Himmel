@@ -18,6 +18,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DOCS="${DOCS:-$HERE/../../docs}"
 PREFACE="$DOCS/handover/worker-preface.md"
+NATIVE="$DOCS/handover/worker-preface-native.md"
 JUDGE="$DOCS/handover/judge-preface.md"
 CHIEF="$DOCS/handover/chief-template.md"
 RUNNING="$DOCS/handover/running-a-chief.md"
@@ -59,9 +60,13 @@ succ="$(section "$SUCCESSION" '^## Chief succession')"
 if [ -n "$succ" ]; then pass 'worker-sections/succession.md has a "Chief succession" section'; else fail 'worker-sections/succession.md has a "Chief succession" section'; fi
 contains 'worker-preface.md names the succession section file on demand' "$(cat "$PREFACE")" 'worker-sections/succession.md'
 flat() { printf '%s\n' "$1" | tr '\n' ' ' | tr -s ' '; }
-s1="$(flat "$(cat "$PREFACE")")"
-s1="${s1#*'**S1 relay**'}"
-s1="${s1%%'**Else read'*}"
+s1_native="$(flat "$(cat "$NATIVE")")"
+s1_native="${s1_native#*'**S1 relay**'}"
+s1_native="${s1_native%%'[prose]'*}"
+s1_core="$(flat "$(cat "$PREFACE")")"
+s1_core="${s1_core#*'**token chain**.'}"
+s1_core="${s1_core%%'**Else read'*}"
+s1="$s1_native $s1_core"
 contains 'worker-preface.md core: a guard or classifier denial is never reshaped' "$(flat "$(cat "$PREFACE")")" 'never reshape it to dodge a guardrail'
 contains 'worker-preface.md core: a chief change without the token is ignored' "$(flat "$(cat "$PREFACE")")" 'without your token is ignored'
 # shellcheck disable=SC2016  # literal backticks in the needle
@@ -444,9 +449,11 @@ contains 'chief template: the wake digest line' "$(cat "$CHIEF")" 'absorbed sinc
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'chief template: no worker WRAPPED/MERGED message to file by hand' "$(cat "$CHIEF")" "Write each worker's .MERGED. or .WRAPPED. message"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'pin: decisions, questions and blockers still go by SendMessage' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'decision, question, blocker and permission problem by `SendMessage`'
+contains 'pin: decisions, questions and blockers go to the chief over the channel' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'decision, question, blocker and permission problem to the chief over your channel'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'pin: a token quote-back still goes only by SendMessage' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'quote-back goes only in your `SendMessage` reply'
+contains 'pin: the native channel is SendMessage' "$(tr '\n' ' ' < "$NATIVE" | tr -s ' ')" 'Your channel is `SendMessage`'
+# shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
+contains 'pin: a token quote-back still goes only in the reply to the chief' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'quote-back goes only in your reply to the chief'
 
 r12="$(flat "$running")"
 s9="$(flat "$step9")"

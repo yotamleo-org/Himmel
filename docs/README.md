@@ -12,7 +12,7 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [daily-loop.md](daily-loop.md) — one full loop (worktree → PR → merge → clean → handover), with every hook and gate explained where it fires.
 - [configuration.md](configuration.md) — the canonical configuration + control-surface reference: the chains (mermaid), every gate classified HARD / auth-gated / warn-only, every knob by surface, and the off-switches. Pairs with [.env.example](../.env.example), the per-key flag map.
 - [ui.md](ui.md) — the UI surfaces: the `himmelctl ui` config UI, the chief's board, and the roadmap tracker; what each is, how to start it, where it opens.
-- [evals/README.md](evals/README.md) — what the review panel catches, how often it is right, and what caching saves (generated); with [evals/review-panel.md](evals/review-panel.md), [evals/prompt-cache.md](evals/prompt-cache.md) and [evals/user-reports.md](evals/user-reports.md).
+- [evals/README.md](evals/README.md) — what the review panel catches, how often it is right, and what caching saves (generated); with [evals/review-panel.md](evals/review-panel.md) and [evals/user-reports.md](evals/user-reports.md).
 
 ## Guides
 
@@ -35,7 +35,6 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [setup/footprint.md](setup/footprint.md) — every file, hook and setting a starter install writes, and what `uninstall` does with it.
 - [setup/vm-mode.md](setup/vm-mode.md) — `vm.mode`: how "VM proof first" is satisfied.
 - [setup/cloud-environment.md](setup/cloud-environment.md) — from nothing to a working `claude --cloud` session.
-- [setup/operator-profile-tbd-delta.md](setup/operator-profile-tbd-delta.md) — what the operator's reference machine runs beyond a fresh install.
 - [setup/user-scope-claude-md-template.md](setup/user-scope-claude-md-template.md) — the optional Claude, Codex and Gemini working principles installed with `--scope user --with-user-rules`.
 
 ## Daily use & reference
@@ -84,7 +83,6 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 
 ## Integrations
 
-- [jira-projects.md](jira-projects.md) — Jira project setup + conventions.
 - [telegram-bridge.md](telegram-bridge.md) · [internals/telegram-bridge.md](internals/telegram-bridge.md) — the Telegram bridge.
 - [hermes-runbook.md](hermes-runbook.md) — the hermes CR-critic lane and the alpha `himmel_agent` main tier.
 - [luna/README.md](luna/README.md) — the luna companion second-brain vault guides (incl. [end-session-wiki](luna/end-session-wiki.md) + its [schema](luna/end-session-wiki-schema.md), [pr-lane-guard](luna/pr-lane-guard.md), [compounding](luna/compounding.md), [google-health-connector-setup](luna/google-health-connector-setup.md)).
@@ -99,15 +97,10 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [security-review.md](security-review.md) — the security-review playbook.
 - [security/npm-policy.md](security/npm-policy.md) · [security/python-policy.md](security/python-policy.md) — supply-chain hygiene policy.
 - [tool-adoption/rubric.md](tool-adoption/rubric.md) — the decision method every community-tool eval runs through.
-- [tool-adoption/registry.md](tool-adoption/registry.md) — every evaluated tool, recorded.
-- [tool-adoption/telemetry.md](tool-adoption/telemetry.md) — adoption-outcome telemetry for the registry.
 - [tool-adoption/lane-adoption-playbook.md](tool-adoption/lane-adoption-playbook.md) — how a model lane is adopted (the rubric's sibling for lanes).
-- [tool-adoption/per-profile-tool-evals.md](tool-adoption/per-profile-tool-evals.md) — reading tool usage per launch profile.
-- [tool-adoption/humanizer.md](tool-adoption/humanizer.md) · [tool-adoption/pstack-integration.md](tool-adoption/pstack-integration.md) · [tool-adoption/pstack-principles-digest.md](tool-adoption/pstack-principles-digest.md) — single-tool evals and integration maps.
+- [tool-adoption/pstack-integration.md](tool-adoption/pstack-integration.md) · [tool-adoption/pstack-principles-digest.md](tool-adoption/pstack-principles-digest.md) — integration maps.
 - [release/versioning-scheme.md](release/versioning-scheme.md) · [release/changelog-shape.md](release/changelog-shape.md) · [release/follow-up-triage.md](release/follow-up-triage.md) · [release/version-review.md](release/version-review.md) — how versions are named, noted, triaged and reviewed; per-release notes are `release/v<X.Y.Z>-notes.md`.
 - [migration/renamed-identifiers.md](migration/renamed-identifiers.md) — old and new names from the identifier rename, while the old names remain in use.
-- [license-audit.md](license-audit.md) — the license audit.
-- [third-party-licenses.md](third-party-licenses.md) — the third-party license audit of direct npm dependencies.
 - [credits.md](credits.md) — sources, authors, licences and pins for shipped plugins, skill families and registered forks.
 
 ## Publishing these docs (GitHub Pages)

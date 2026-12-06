@@ -35,10 +35,9 @@ PENDING='
 # shellcheck disable=SC2016
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
-docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
-docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-11-11, n = 113 ruled findings over 23 PRs |
-docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-11-11, n = 1,231 ruled findings over 285 PRs |
-docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-11-11, n = 627 ruled findings over 149 PRs |
+docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-12-06, n = 113 ruled findings over 23 PRs |
+docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-12-06, n = 1,231 ruled findings over 285 PRs |
+docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-12-06, n = 627 ruled findings over 149 PRs |
 docs/evals/review-panel.md	model re-pin of the same slug show up as a new critic (`codex:gpt-6-sol`,
 docs/evals/review-panel.md	| `codex:gpt-5.6-sol` | 231 | 27 | 95 | 18 | 35 | 83 | 84.1% | 74.2–91.7 |
 docs/evals/review-panel.md	| `codex:gpt-6-astra` | 2,435 | 362 | 1,099 | 132 | 697 | 507 | 89.3% | 86.1–92.0 |
@@ -48,11 +47,6 @@ docs/evals/review-panel.md	→ gpt-6-sol on 2026-09-23 (#1155), → gpt-6.1-sol 
 docs/evals/review-panel.md	| | gpt-6-sol (09-23 → 09-29) | gpt-6.1-sol (09-29 → 10-06) |
 docs/evals/review-panel.md	by 12 points, with intervals that do not overlap. gpt-6-sol also called one
 docs/getting-started.md	install profile lands, the Windows caveat, and the adaptation checklist for a
-docs/glossary.md	| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the GLM write fence, the claudex spawner). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
-docs/glossary.md	| Secrets never read | `block-read-secrets` (Bash, PowerShell, Read, Grep) | — | `block-read-secrets` (Bash, Read, Grep) | — | — | — |
-docs/glossary.md	| No rogue scheduler job launches `claude` | `block-rogue-claude-schedule` (Bash, PowerShell) | — | `block-rogue-claude-schedule` (Bash) | — | — | — |
-docs/glossary.md	| No `git stash` | `block-git-stash` (Bash, PowerShell) | — | `block-git-stash` (Bash) | — | — | — |
-docs/glossary.md	| Live settings not writable | `block-edit-live-settings` (Bash, PowerShell, Edit) | — | `block-edit-live-settings` (Bash; not `apply_patch` yet) | — | — | — |
 docs/guide/installer-journey.html	<span class="d">  [ ] 2. add the vault's absolute path as a line in ~/.config/claude-glm/phi-roots</span>
 docs/guide/installer-journey.html	<span class="d">  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist</span>
 docs/guide/installer-journey.html	      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
@@ -72,43 +66,6 @@ docs/operator-conventions.md	qmd bun-install Windows hotfix (already a structura
 docs/why-himmel.md	  run, with each change attesting the platform it was tested on. Windows is
 docs/internals/claude-md-detail.md	OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
 docs/internals/egress-matrix.md	ad-hoc egress decisions (ollama-only → DeepSeek override → GLM-Clippings
-docs/internals/egress-matrix.md	  de-listed (bad results). The GLM enrichment cell that replaced it
-docs/internals/egress-matrix.md	  (`luna-personal × zai-glm × enrichment`) was itself **REVERSED
-docs/internals/egress-matrix.md	  2026-08-29: now `deny`** — see the GLM de-listing below. No
-docs/internals/egress-matrix.md	- **`luna-personal × zai-glm × extraction`** was **ratified 2026-07-17**
-docs/internals/egress-matrix.md	  now `deny`** — the GLM lane was dropped (below). The
-docs/internals/egress-matrix.md	  second, additional vendor (Z.ai) that could not receive them before. What it
-docs/internals/egress-matrix.md	  A/B on an identical corpus put glm-5.2 ahead of the incumbent on every axis
-docs/internals/egress-matrix.md	  vault was paying for the weaker backend purely because the matrix had no GLM
-docs/internals/egress-matrix.md	  - `luna-personal × zai-glm × inference` stayed **deny** — extraction only,
-docs/internals/egress-matrix.md	    and it still denies by *default* (the GLM de-listing added explicit deny rows only
-docs/internals/egress-matrix.md	    (the claude-only adopter story). GLM is a per-run opt-in for an
-docs/internals/egress-matrix.md	  The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +
-docs/internals/egress-matrix.md	- **Provider policy — GLM (zai-glm) de-listed (2026-08-29).**
-docs/internals/egress-matrix.md	  The GLM lane was resolved as **DROP** (Coding Plan auto-renew
-docs/internals/egress-matrix.md	  `deny` on the same pattern as the DeepSeek/Alibaba de-listing: `luna-personal × zai-glm ×
-docs/internals/egress-matrix.md	  extraction`, `luna-personal × zai-glm × enrichment`,
-docs/internals/egress-matrix.md	  `luna-clippings × zai-glm × extraction` (the narrow G2.3
-docs/internals/egress-matrix.md	  ladder exception) and `handover-state × zai-glm × inference` (the
-docs/internals/egress-matrix.md	  brief-scoped worker cell). *(At the time, Kimi (`moonshot`)
-docs/internals/egress-matrix.md	  was adopted as the replacement CN extraction lane — see the kimi/moonshot
-docs/internals/egress-matrix.md	  was: `luna-personal` and `luna-clippings` **extraction** — `moonshot`
-docs/internals/egress-matrix.md	  and `openrouter` plus `anthropic`/`local-ollama`. Kimi held
-docs/internals/egress-matrix.md	  This was a *record-integrity* fix, not an incident: nothing routed to GLM —
-docs/internals/egress-matrix.md	  no GLM lane appears in `scripts/lanes/resolve.mjs` — but a live `allow+log`
-docs/internals/egress-matrix.md	  and loses the history), **not `hard`**, and `himmel-code × zai-glm` stays
-docs/internals/egress-matrix.md	  Consumer sweep: `graphify-fence.sh` loses the `luna-clippings × zai-glm`
-docs/internals/egress-matrix.md	  keeps its `glm` provider entry but its egress gate now refuses it, exactly
-docs/internals/egress-matrix.md	- **Provider policy — kimi/moonshot retired (operator ruling
-docs/internals/egress-matrix.md	  2026-08-24/2026-09-15: there is no kimi backend).** Unlike the
-docs/internals/egress-matrix.md	  DeepSeek/Alibaba/GLM de-listings above, the `moonshot` provider entry and
-docs/internals/egress-matrix.md	  its two `allow+log` rows (`luna-personal × moonshot × extraction`,
-docs/internals/egress-matrix.md	  `luna-clippings × moonshot × extraction`) are **DELETED outright, not
-docs/internals/egress-matrix.md	  just its egress authorization, and kimi was never de-listed for bad results
-docs/internals/egress-matrix.md	  the way DeepSeek/Alibaba/GLM were, so there is no "why a vendor was ever
-docs/internals/egress-matrix.md	  permitted" history worth preserving as a live row. `moonshot` now falls
-docs/internals/egress-matrix.md	  `_map_kimi_endpoint` and its `kimi -> moonshot` mapping entirely;
-docs/internals/egress-matrix.md	  `--backend kimi` now hits the same undeclared-literal-provider fail-closed
 docs/internals/egress-matrix.md	`~/.config/claude-glm/{phi-roots,egress-denylist}` list files
 docs/internals/egress-matrix.md	(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
 docs/internals/egress-matrix.md	MSYS-form paths (`/c/…` → `c:/…`) for its **lexical** root comparisons (the
@@ -116,7 +73,15 @@ docs/internals/egress-matrix.md	filesystem marker walks use the original path fo
 docs/internals/egress-matrix.md	candidates and the Bash tool's always-MSYS `$PWD` match the drive-lettered
 docs/internals/egress-matrix.md	| `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
 docs/internals/egress-matrix.md	  an unreadable claude-glm config dir, a base URL carrying credentials, and a
-docs/internals/egress-matrix.md	  Windows launchers are out of scope (Windows is dropped).
+docs/internals/egress-matrix.md	- **Provider policy — retired vendors (DeepSeek, Alibaba, GLM, kimi).**
+docs/internals/egress-matrix.md	  DeepSeek, Alibaba and the dropped GLM lane are de-listed for private-corpus
+docs/internals/egress-matrix.md	  `handover-state × alibaba × inference` cell) and the four GLM cells that were
+docs/internals/egress-matrix.md	  `HIMMEL_DEEPSEEK_INFERENCE_OK=1` stay conditional. GLM inference on
+docs/internals/egress-matrix.md	  The kimi backend (`moonshot`) is different: the operator retired the backend
+docs/internals/egress-matrix.md	  the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
+docs/internals/egress-matrix.md	  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
+docs/internals/egress-matrix.md	  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
 docs/internals/enforcement.md	leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
 docs/internals/enforcement.md	Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
 docs/internals/enforcement.md	- **Pin-dir class:** a Bash/PowerShell command whose text names
@@ -191,16 +156,8 @@ docs/internals/harness-compat.md	> **Platform tier:** Windows is dropped and its
 docs/internals/harness-compat.md	> target bash (still bash 3.2-safe, for macOS). Windows
 docs/internals/harness-compat.md	| `codex-replay` | **unavailable**: it needs the hook-replay probe, which was Windows-only and is removed with Windows. It was the positive control that every project hook **executes** (separating "clean" from "never fired") |
 docs/internals/harness-compat.md	stubbed `claude`/`codex`/`pwsh` — it never spends a token.
-docs/internals/harness-compat.md	- **execution:** Codex source falls back to `cmd.exe /C` (Windows) / `$SHELL -lc`
-docs/internals/harness-compat.md	  (Unix) when no shell is configured, but **live on Windows (0.149.0, 2026-08-21)
-docs/internals/harness-compat.md	  every hook ran as `pwsh.exe -NoProfile -Command "<command>"`** — see the
 docs/internals/harness-compat.md	  Windows-runner subsection below for the two traps that follow. A hook entry may
 docs/internals/harness-compat.md	  carry `commandWindows` (alias `command_windows`) as a per-platform override.
-docs/internals/harness-compat.md	which fails on Windows under Codex because (1) `$CLAUDE_PROJECT_DIR` is **unset**
-docs/internals/harness-compat.md	`cmd.exe` hits the **WSL `System32\bash.exe` stub trap** (can't read `C:/`, exit
-docs/internals/harness-compat.md	**Setup options / live-verification caveats (codex-cli 0.141.0, Windows):**
-docs/internals/harness-compat.md	former WSL twin wrote them, `outcome` ∈ `complete|timeout|error`; and the
-docs/internals/harness-compat.md	**1.6 s** end to end on this Windows box through `run-hook.sh` + the adapter
 docs/internals/harness-compat.md	#### Windows hook runner = `pwsh -Command` — the two traps
 docs/internals/harness-compat.md	**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
 docs/internals/harness-compat.md	`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
@@ -224,6 +181,7 @@ docs/internals/harness-compat.md	  `bash -c "exit 0"` startup smoke test before 
 docs/internals/harness-compat.md	`pwsh → cmd.exe → Git Bash → adapter` stack **per hook entry**, so the nine
 docs/internals/harness-compat.md	diagnostic batches peaked at 119–120 Git Bash processes). A `.codex/run-hook.sh`
 docs/internals/harness-compat.md	over-declaration is both noise AND a hook killed mid-flight: on Windows the
+docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning. Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
 docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
@@ -295,16 +253,10 @@ docs/internals/lane-calibration.md	  900000 stays the declared operating window 
 docs/internals/lane-calibration.md	- **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
 docs/internals/lane-calibration.md	  this repo pins ox-alpha by name, which is deliberate.
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-docs/hermes-runbook.md	closed the Codex/GPT-5.5 "should be 1M" report as **not a bug**: live
-docs/hermes-runbook.md	`openai-codex` reports and enforces `gpt-5.5` at `272000` tokens, while direct
-docs/hermes-runbook.md	OpenAI API `gpt-5.5` can resolve around `1050000`. Pinning Codex to 1M would
-docs/hermes-runbook.md	- `himmel_agent` main tier: `openai-codex` + `gpt-5.5` was a **272K Codex
-docs/hermes-runbook.md	print(get_model_context_length('glm-5.2[1m]', provider='custom',
 docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
 docs/setup/install.md	      { "matcher": "Bash|PowerShell|Read|Grep",
 docs/setup/new-machine.md	| **Not supported** | Windows, WSL included | Dropped. |
-docs/setup/new-machine.md	   worktree-and-git-common-dir, Windows-drive-relative, and Windows
 docs/setup/new-machine.md	in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
 docs/setup/new-machine.md	name outlived the GLM lane) or `~/.config/claude-codex/phi-roots`;
 docs/tool-adoption/lane-adoption-playbook.md	example this playbook generalizes: each axis below is a knob GLM's rollout tripped over,
@@ -360,11 +312,10 @@ docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM re
 docs/internals/lane-parity.md	- **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
 docs/internals/lane-parity.md	engines (gpt-6.1-sol + GLM, removed as a lane but still fenced) the `himmel_agent` profile is pointed
 docs/configuration.md	dormant lane's opt-in). The GLM lane was removed, registry row included
-docs/evals/README.md	| `codex:gpt-6.1-sol` | required: must pass before every merge | **80.1%** | 79.2 to 81.1 | 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
+docs/evals/README.md	| `codex:gpt-6.1-sol` | 2026-09-29 to 2026-11-26 | **80.3%** | 79.5 to 81.2 | 79.0 to 81.6 | as of 2026-12-06, n = 7,972 ruled findings over 2,465 PRs |
 docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `gpt-6.1-sol`) | **kappa 0.00**: graders agreed on 5 of 7 runs, model-graded (no human label) by Anthropic and Google, tie-breaker DeepSeek sided with grader 1 in 0 and grader 2 in 2 of 2 disagreements; the stored judge flipped its verdict on 3 of 7 runs judged twice | no interval | as of 2026-10-27, n = 7 runs |
-docs/evals/README.md	| When the required reviewer flags something, is it right? | **80.1%** of `codex:gpt-6.1-sol` findings ruled right (recorded dispositions) | Wilson 79.2 to 81.1; by PR 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
 docs/evals/review-panel.md	## Before and after: the gpt-6.1-sol re-pin
-docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 9,717 | 2,297 | 5,584 | 1,384 | 2,700 | 49 | 80.1% | 78.7–81.5 |
+docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,567 | 2,940 | 51 | 80.3% | 79.0–81.6 |
 docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
 docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
 docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
@@ -372,7 +323,7 @@ docs/handover/running-a-chief.md	- On the native lane, a standard-context launch
 docs/hermes-runbook.md	| **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a generalist that does real
 docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
-docs/hermes-runbook.md	> `openai-codex` provider, today `gpt-6.1-sol`** (the impl profiles; the CR critic pins its
+docs/hermes-runbook.md	The live route is Codex via the `openai-codex` provider, today `gpt-6.1-sol` for
 docs/hermes-runbook.md	print(get_model_context_length('gpt-6.1-sol', provider='openai-codex',
 docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.5 rate for
 docs/internals/lane-calibration.md	already present at `high`. At `low` its scores sat close to Fable 5.1 at higher
@@ -408,14 +359,11 @@ docs/launchers.md	to `gpt-6.1-sol` or another supported GPT-6 model to run an ea
 docs/operator-conventions.md	- **Name "mannered prose" as an anti-pattern.** Anthropic's Fable 5.1
 docs/setup/new-machine.md	first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
 docs/setup/new-machine.md	| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
-docs/setup/new-machine.md	stripped `[1m]` when this was measured on Fable 5.1 (Fable 5.2 is unmeasured),
-docs/tool-adoption/registry.md	| hermes-agent (Nous) — CR-critic + alpha main tier | agent runtime (D-adjacent — separate agent under himmel orchestration) | rubric pass + ADR comment, 2026-06-11; free routes WIRED 2026-06-12 (live route SUPERSEDED 2026-06-24 → Codex, today `gpt-6.1-sol`); additive `himmel_agent` main-tier profile (**alpha**, 2026-06-24); CR-critic lane wired into `/pr-check`; route table + new-user how-to `docs/hermes-runbook.md`; `luna 30-Resources/Tech/nousresearch-hermes-agent.md`; install `~/.hermes`; unused read-only junior tier removed 2026-10-27 | pilot-pending | A cross-family reviewer in `/pr-check`, and an alpha main tier that does real work on Codex without burning Max quota or operator babysitting; zero `parity_guard` fence violations | `source-read-mandatory` (prompts leave the machine to the configured provider; mitigation: the in-house fail-closed `parity_guard.py` pre-tool guard — secret-read fence, self-protection, catastrophic-shell blocks — authored + read locally) | rubric-pass ADR comment |
 docs/tool-adoption/rubric.md	Claude tier, a GPT release such as GPT-6.1 Sol) can flip it: a terse-output
 docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
 docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
-README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
 docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |

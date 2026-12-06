@@ -26,7 +26,7 @@
 ^(CODEOWNERS|CLAUDE\.md|AGENTS\.md)$
 ^scripts/trust/
 ^scripts/guardrails/([^/]+\.(json|txt)|check-git-env-scrub\.sh|graphify-fence\.sh|guard-gh\.sh|leak-classes\.sh|lesson-write-fence\.sh|lint-fail-open\.sh)$
-^scripts/ci/(test-root-vitest-sandbox\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
+^scripts/ci/(test-root-vitest-sandbox\.sh$|test-check-doc-literals\.sh$|test-check-taught-search-forms\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
 ^marketplace/plugins/obsidian-triage/tools/ensure-deps\.sh$
 
 # The suite selector and its libraries.

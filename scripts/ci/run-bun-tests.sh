@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
-# Exit: 0 passed (first try or on the single retry), 2 usage or a refused exempt
+# Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
+# not be merged, 2 usage or a refused exempt
 # file, 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
+# A suite directory with several test files runs as up to BUN_TEST_JOBS (default 4,
+# cap 8) concurrent size-balanced buckets, each retried once on its own, and their
+# JUnit reports merge into the one --reporter-outfile. BUN_TEST_JOBS=1, a single file
+# or any flag beyond --dots, --reporter=junit, --reporter-outfile and
+# --path-ignore-patterns runs serially.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$#" -lt 1 ]; then
@@ -16,41 +22,183 @@ suite="$1"; shift
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 logs=$(tmpdir) || exit 1
 trap 'rm -rf "$logs"' EXIT
-run_attempt() {
-  bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test "$@" 2>&1 | tee "$logs/$attempt.log"
-  local rc=${PIPESTATUS[0]}
-  if [ "$rc" -eq 0 ] && ! grep -Eq 'Ran [0-9]+ tests? across [0-9]+ files?' "$logs/$attempt.log"; then
-    printf 'attempt %s: bun exited 0 without a "Ran N tests" line, counted as a failure\n' "$attempt" >&2
+jobs=${BUN_TEST_JOBS:-4}
+case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
+[ "$jobs" -le 8 ] || jobs=8
+[ "$jobs" -ge 1 ] || jobs=1
+nb=1
+dir="" outfile="" junit=0 eligible=1
+flags=()
+ignores=()
+orig=("$@")
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dots) flags+=("$1") ;;
+    --reporter=junit) junit=1 ;;
+    --reporter-outfile=*) outfile="${1#*=}" ;;
+    --reporter-outfile) if [ "$#" -ge 2 ]; then outfile="$2"; shift; else eligible=0; fi ;;
+    --path-ignore-patterns=*) ignores+=("${1#*=}"); flags+=("$1") ;;
+    --path-ignore-patterns) if [ "$#" -ge 2 ]; then ignores+=("$2"); flags+=("$1" "$2"); shift; else eligible=0; fi ;;
+    -*) eligible=0 ;;
+    *) if [ -z "$dir" ] && [ -d "$1" ]; then dir="${1%/}"; else eligible=0; fi ;;
+  esac
+  shift
+done
+[ "$junit" -eq 0 ] && [ -z "$outfile" ] || { [ "$junit" -eq 1 ] && [ -n "$outfile" ]; } || eligible=0
+if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
+  : > "$logs/sizes"
+  if find "$dir" \( -name node_modules -o -name '.?*' \) -prune -o -type f \( -name '*.test.*' -o -name '*_test.*' -o -name '*.spec.*' -o -name '*_spec.*' \) -print > "$logs/found"; then
+  while IFS= read -r f; do
+    case "${f##*.}" in ts|tsx|js|jsx|mjs|cjs|mts|cts) ;; *) continue ;; esac
+    skip=0
+    for pat in ${ignores[@]+"${ignores[@]}"}; do
+      # shellcheck disable=SC2254
+      case "$f" in $pat) skip=1 ;; esac
+    done
+    [ "$skip" -eq 0 ] || continue
+    printf '%s %s\n' "$(wc -c < "$f")" "$f" >> "$logs/sizes"
+  done < "$logs/found"
+  fi
+  nfiles=$(wc -l < "$logs/sizes")
+  if [ "$nfiles" -ge 2 ]; then
+    nb=$jobs
+    [ "$nb" -le "$nfiles" ] || nb=$nfiles
+    sort -k1,1nr -k2 "$logs/sizes" | awk -v n="$nb" -v d="$logs" '
+      { sz = $1; sub(/^[0-9]+ /, ""); best = 1
+        for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+        load[best] += sz + 1; print (substr($0, 1, 1) == "/" ? "" : "./") $0 > (d "/files." best) }'
+  fi
+fi
+if [ "$nb" -eq 1 ]; then
+  : > "$logs/args.1"
+  [ "${#orig[@]}" -eq 0 ] || printf '%s\n' "${orig[@]}" > "$logs/args.1"
+else
+  i=1
+  while [ "$i" -le "$nb" ]; do
+    {
+      cat "$logs/files.$i"
+      [ "${#flags[@]}" -eq 0 ] || printf '%s\n' "${flags[@]}"
+      [ -z "$outfile" ] || printf '%s\n' "--reporter=junit" "--reporter-outfile=$logs/$i.xml"
+    } > "$logs/args.$i"
+    i=$((i + 1))
+  done
+fi
+run_bucket() {
+  local i="$1" a="$2" l rc
+  local args=()
+  rm -f "$logs/$i.xml"
+  while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
+  if [ "$nb" -eq 1 ]; then
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    rc=${PIPESTATUS[0]}
+  else
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    rc=$?
+  fi
+  if [ "$rc" -eq 0 ] && ! grep -Eq 'Ran [0-9]+ tests? across [0-9]+ files?' "$logs/$i.$a.log"; then
+    printf 'attempt %s: bun exited 0 without a "Ran N tests" line, counted as a failure\n' "$a" >&2
     return 1
   fi
   return "$rc"
 }
-witness_hit() {
-  awk -v p="[LIVE-STATE] bun:$suite — " 'index($0, p) > 0 { f = 1 } END { exit !f }' "$logs/$1.log"
+run_round() {
+  local a="$1" i
+  shift
+  for i in "$@"; do
+    ( run_bucket "$i" "$a"; echo $? > "$logs/$i.$a.rc" ) &
+  done
+  wait
+  if [ "$nb" -gt 1 ]; then
+    for i in "$@"; do cat "$logs/$i.$a.log"; done
+  fi
 }
-attempt=1
-if run_attempt "$@"; then
+witness_hit() {
+  awk -v p="[LIVE-STATE] bun:$suite — " 'index($0, p) > 0 { f = 1 } END { exit !f }' "$logs/$1.$2.log"
+}
+bucket_rc() {
+  local v=1
+  if [ -s "$logs/$1.$2.rc" ]; then
+    v=$(<"$logs/$1.$2.rc")
+  elif witness_hit "$1" "$2"; then
+    v=86
+  fi
+  case "$v" in ''|*[!0-9]*) v=1 ;; esac
+  printf '%s' "$v"
+}
+merge_junit() {
+  [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
+  local i present=()
+  for i in $(seq 1 "$nb"); do
+    [ -s "$logs/$i.xml" ] || return 1
+    present+=("$logs/$i.xml")
+  done
+  mkdir -p "$(dirname "$outfile")" || return 1
+  awk '
+    FNR == 1 { next }
+    /^<testsuites / {
+      s = $0
+      while (match(s, /[a-z]+="[0-9.]+"/)) {
+        kv = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        k = kv; sub(/=.*/, "", k); v = kv; sub(/^[a-z]+="/, "", v); sub(/"$/, "", v)
+        sum[k] += v
+      }
+      next
+    }
+    /^<\/testsuites>/ { next }
+    { body = body $0 "\n" }
+    END {
+      printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      printf "<testsuites name=\"bun test\" tests=\"%d\" assertions=\"%d\" failures=\"%d\" skipped=\"%d\" time=\"%s\">\n", sum["tests"], sum["assertions"], sum["failures"], sum["skipped"], sum["time"]
+      printf "%s</testsuites>\n", body
+    }' "${present[@]}" > "$logs/merged.xml" && cp "$logs/merged.xml" "$outfile"
+}
+finish() {
+  merge_junit
+  exit "$1"
+}
+buckets=()
+for i in $(seq 1 "$nb"); do buckets+=("$i"); done
+run_round 1 "${buckets[@]}"
+failed=()
+first_rc=0
+: > "$logs/1.log"
+for i in "${buckets[@]}"; do
+  rc=$(bucket_rc "$i" 1)
+  [ "$rc" -ne 0 ] || continue
+  failed+=("$i")
+  [ "$first_rc" -ne 0 ] || first_rc=$rc
+  if [ "$rc" -eq 86 ] && witness_hit "$i" 1; then
+    printf '[FAIL] %s — live-state write (not retried)\n' "$suite"
+    finish 86
+  fi
+  cat "$logs/$i.1.log" >> "$logs/1.log"
+done
+if [ "${#failed[@]}" -eq 0 ]; then
+  if ! merge_junit; then
+    printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
+    exit 1
+  fi
   printf '[PASS] %s\n' "$suite"
   exit 0
-else
-  first_rc=$?
 fi
-if [ "$first_rc" -eq 86 ] && witness_hit 1; then
-  printf '[FAIL] %s — live-state write (not retried)\n' "$suite"
-  exit 86
-fi
-attempt=2
 start=$SECONDS
-if run_attempt "$@"; then
-  retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
-else
-  rc=$?
-  if [ "$rc" -eq 86 ] && witness_hit 2; then
+run_round 2 "${failed[@]}"
+for i in "${failed[@]}"; do
+  if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
     printf '[FAIL] %s — live-state write on the retry\n' "$suite"
-    exit 86
+    finish 86
   fi
-  printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$first_rc" "$rc"
-  exit "$rc"
+done
+for i in "${failed[@]}"; do
+  rc=$(bucket_rc "$i" 2)
+  [ "$rc" -ne 0 ] || continue
+  printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
+  finish "$rc"
+done
+retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
+if ! merge_junit; then
+  printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
+  exit 1
 fi
 printf '[FLAKE] %s — passed on single retry (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms"
 ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"

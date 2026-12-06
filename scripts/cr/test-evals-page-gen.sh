@@ -169,7 +169,7 @@ PROW=$(grep -F '| Does the review panel catch bugs? |' "$R")
 has "render: bottom line gives the planted-bug catch as a key-match proxy" "$PROW" "**75.0%**: \`beta\` matched 9 of 12 planted defects on a strict key-match proxy"
 has "render: the planted-bug row says CodeRabbit is not in the eval" "$PROW" "CodeRabbit is not in this eval"
 has "render: the planted-bug row says the set is hard by design" "$PROW" "most are real review escapes, bugs earlier reviews already missed, so the set is hard by design"
-has "render: the planted-bug row says a fresh sweep replaces the figure" "$PROW" "an approved fresh sweep will replace this figure"
+lacks "render: the planted-bug row promises no fresh sweep" "$PROW" "fresh sweep"
 has "render: the planted-bug range is a 95% range" "$PROW" "| 95% range "
 has "render: planted-bug sample" "$(cat "$R")" "as of 2026-10-24, n = 12 planted bugs in 24 test changes"
 has "render: the planted-bug row says the set holds real escapes" "$(grep -F '| **Planted-bug catch** |' "$R")" "The set also holds real review escapes, each with a clean twin."
@@ -218,7 +218,7 @@ has "render: cache regenerate then feeds the data step" "$(cat "$R")" "2. \`pyth
 has "render: cache regenerate ends with the render step" "$(cat "$R")" "3. \`python3 scripts/cr/evals-page-gen.py render\`"
 has "render: cache figure says cache reads, not tokens omitted from a request" "$(cat "$R")" "were cache reads"
 has "render: links the review panel method page" "$(cat "$R")" "(review-panel.md)"
-has "render: links the prompt cache method page" "$(cat "$R")" "(prompt-cache.md)"
+has "render: links the prompt cache method page" "$(cat "$R")" "(../internals/prompt-cache.md)"
 eq "render: no bare percentage" "$(bare_pct "$R")" ""
 
 printf 'precision is 50%% overall\n' > "$TMP/bad.md"
@@ -422,6 +422,49 @@ python3 -I "$GEN" data --ledger "$L" --eval-runs "$E2" --critics "$K" --cache-pr
 eq "revision_not_prev_run: data exits 0" "$rc" "0"
 eq "revision_not_prev_run: the newest planted row is the newer execution, not the late rescore" "$(jget "$OUT2" planted/pct)" "50.0"
 eq "revision_not_prev_run: dated by the newer execution" "$(jget "$OUT2" planted/as_of)" "2026-10-25"
+
+LT="$TMP/ledger-ticket-slug.jsonl"
+TSLUG="him""mel-123-spec"
+cp "$L" "$LT"
+printf '{"kind":"finding","ts":"2026-10-01T10:00:00Z","branch":"t1","head":"h1","model":"%s","finding_id":"t-1","severity":"imp","verdict":"agreed","artifact":"diff","perspective":"off","text":"claim t1"}\n' "$TSLUG" >> "$LT"
+python3 -I "$GEN" data --ledger "$LT" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/tkt.json" > /dev/null 2>&1
+eq "ticket slug: the data file does not list the ticket-named reviewer" "$(grep -c -- "$TSLUG" "$TMP/tkt.json")" "0"
+eq "ticket slug: it is counted as unranked" "$(jget "$TMP/tkt.json" review/unranked)" "1"
+python3 -I "$GEN" render --data "$TMP/tkt.json" --out "$TMP/tkt.md" > /dev/null 2>&1
+python3 -I "$GEN" render --data "$OUT" --out "$TMP/tkt-base.md" > /dev/null 2>&1
+left_out() { sed 's/One reviewer with/1 reviewers with/' "$1" | grep -oE '[0-9]+ reviewers with fewer than 30' | grep -oE '^[0-9]+'; }
+eq "ticket slug: the page counts it among the reviewers left out" "$(left_out "$TMP/tkt.md")" "$(( $(left_out "$TMP/tkt-base.md") + 1 ))"
+
+KLIVE="$ROOT/scripts/cr/critics.json"
+python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$PAGE" > "$TMP/check-live.out" 2> "$TMP/check-live.err"; rc=$?
+eq "check: the committed data file and README match the live critics.json" "$rc" "0"
+python3 - "$KLIVE" "$TMP/critics-repin.json" "$TMP/critics-added.json" <<'PY'
+import json, sys
+k = json.load(open(sys.argv[1]))
+k["panel"][0]["model"] = "gpt-0-drift"
+json.dump(k, open(sys.argv[2], "w"))
+k = json.load(open(sys.argv[1]))
+k["panel"].append({"slug": "claude", "model": "claude-opus-5-5", "provider": "claude-subscription", "mode": "advisory"})
+json.dump(k, open(sys.argv[3], "w"))
+PY
+python3 -I "$GEN" check --data "$DATA" --critics "$TMP/critics-repin.json" --readme "$ROOT/README.md" > /dev/null 2> "$TMP/check-repin.err"; rc=$?
+eq "check: a re-pinned required reviewer fails (RED)" "$rc" "1"
+has "check: the failure names the drift" "$(cat "$TMP/check-repin.err")" "drift:"
+python3 -I "$GEN" check --data "$DATA" --critics "$TMP/critics-added.json" --readme "$ROOT/README.md" > /dev/null 2>&1; rc=$?
+eq "check: an added panel reviewer fails (RED)" "$rc" "1"
+REQ="$(python3 -I -c 'import json,sys
+p = json.load(open(sys.argv[1]))["panel"][0]
+print(p["slug"] + ":" + p["model"])' "$KLIVE")"
+sed "s/\`$REQ\`/\`codex:gpt-0-retired\`/" "$ROOT/README.md" > "$TMP/readme-stale.md"
+python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$TMP/readme-stale.md" > /dev/null 2> "$TMP/check-readme.err"; rc=$?
+eq "check: a README naming a retired required reviewer fails (RED)" "$rc" "1"
+has "check: the README failure names the readme" "$(cat "$TMP/check-readme.err")" "readme-stale.md"
+sed 's/codex:gpt-6.2-sol/codex:gpt-0-retired/' "$PAGE" > "$TMP/page-stale.md"
+python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$TMP/page-stale.md" > /dev/null 2> "$TMP/check-page.err"; rc=$?
+eq "check: a page that is not the render of the data fails (RED)" "$rc" "1"
+has "check: the page failure names the page" "$(cat "$TMP/check-page.err")" "page-stale.md"
+python3 -I "$GEN" check --data "$DATA" --critics "$TMP/none.json" --readme "$ROOT/README.md" > /dev/null 2>&1; rc=$?
+eq "check: an unreadable critics file is refused, not passed" "$rc" "2"
 
 figs="$(grep -oE '\*\*[0-9][0-9.]*%\*\*' "$PAGE" | tr -d '*%' | sort -u)"
 has "no typed figure: the page has headline figures to check" "$figs" "."

@@ -432,5 +432,212 @@ else
 fi
 unset OWE_JIRA_CLI STUB_DIR
 
+G="$tmp/gate"; mkdir -p "$G/handovers"
+GSHA="$(printf 'a%.0s' $(seq 1 40))"; GHEAD="$(printf 'b%.0s' $(seq 1 40))"
+cat > "$G/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GATE_LOG"
+pr="$3"
+case "$*" in
+    *"--json body"*) cat "$GATE_DIR/body-$pr" 2>/dev/null; exit 0 ;;
+esac
+case "$(cat "$GATE_DIR/mode-$pr" 2>/dev/null)" in
+    merged) printf '{"state":"MERGED","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T10:00:00Z","headRefOid":"%s"}\n' "$GATE_SHA" "$GATE_HEAD" ;;
+    open) printf '{"state":"OPEN","mergeCommit":null,"mergedAt":null,"headRefOid":"%s"}\n' "$GATE_HEAD" ;;
+    hang) sleep 60 ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$G/gh"
+cat > "$G/jira" <<'STUB'
+#!/bin/sh
+case "$1" in
+    comment) printf '%s\n' "$3" >> "$GATE_DIR/c.$2" ;;
+    comments) cat "$GATE_DIR/c.$2" 2>/dev/null; exit 0 ;;
+esac
+STUB
+chmod +x "$G/jira"
+gn=0
+gate_new() {
+    gn=$((gn + 1)); GD="$G/c$gn"; mkdir -p "$GD/handovers/u/b" "$GD/state" "$GD/repo"
+    git -C "$GD/repo" init -q -b main; git -C "$GD/repo" remote add origin https://github.com/owner/repo.git
+    GB="$GD/handovers/u/b"; GDOC="$GB/ACME-9101-N19101-gate-2026-12-01.md"
+    printf -- '---\nresume_cwd: %s\n---\n# gate\n> RETASK token HC-x\n## Results (newest at the bottom)\n- 10:00 LIVE start\n- 10:10 READY 9001 %s GREEN\n' "$GD/repo" "$GHEAD" > "$GDOC"
+    echo merged > "$GD/mode-9001"
+}
+gate_row() {
+    local n=0 extra="${1:-}"
+    [ -n "$extra" ] || extra='{}'
+    [ ! -f "$GB/owed.jsonl" ] || n=$(grep -c '"op":"add"' "$GB/owed.jsonl")
+    jq -nc --arg id "o$((n + 1))" --argjson extra "$extra" '{op:"add",id:$id,ts:"2026-12-01T12:00:00Z",epoch:1796126400,chief:"c",kind:"step",key:"ACME-9101",text:"run the live proof",actor:"proof",due:"2026-12-05",action:"next-step",source_pr:9001} + $extra' >> "$GB/owed.jsonl"
+}
+gate_run() {
+    local doc="${2:-$GDOC}"
+    rc=0
+    gout="$(GATE_DIR="$GD" GATE_LOG="$GD/gh.log" GATE_SHA="$GSHA" GATE_HEAD="$GHEAD" CLOSE_FACTS_GH="$G/gh" PROOF_WAKE_GH="$G/gh" \
+        HANDOVER_DIR="$GD/handovers" TICKET_STATUS_STATE_DIR="$GD/state" OWE_JIRA_CLI="$G/jira" OWE_NOW_EPOCH=1796126400 PROOF_WAKE_NOW=1796126400 \
+        WORKER_SESSION_JIRA_STATUS=0 PROOF_WAKE_GH_TIMEOUT=2 CLOSE_FACTS_GH_TIMEOUT=2 HANDOVER_REGISTRY="$GD/none.json" bash "$SCRIPT" "$doc" "$1" 2>&1)" || rc=$?
+}
+gate_close_pass() {
+    GATE_DIR="$GD" OWE_JIRA_CLI="$G/jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" close --bucket "$GB" --id "$1" --key ACME-9101 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1
+}
+gate_wrote() { grep -c "WRAPPED merged" "$GDOC"; }
+
+gate_new; gate_row
+gate_run "WRAPPED merged"
+check "11532-wrap-owed-proof: an unrun owned proof row refuses the WRAPPED append (exit 12)" "$rc" 12
+contains "11532-wrap-owed-proof: the refusal names the row" "$gout" "BLOCKING o1 ACME-9101"
+check "11532-wrap-owed-proof: no bullet is written" "$(gate_wrote)" 0
+gate_close_pass o1
+gate_run "WRAPPED merged"
+check "11532-wrap-owed-proof: after owe.sh close --proof-result PASS the append exits 0" "$rc" 0
+check "11532-wrap-owed-proof: and the bullet is written" "$(gate_wrote)" 1
+
+gate_new; gate_row '{"due":"2026-12-05"}'
+GATE_DIR="$GD" OWE_JIRA_CLI="$G/jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" rewake --bucket "$GB" --id o1 --wake date:2026-12-05 --reason "waits on the nightly" --since-sha "$GSHA" --since-ts 2026-12-01T10:00:00Z >/dev/null 2>&1
+gate_run "WRAPPED merged"
+check "11532-wrap-woken-date-ok: a row with a date wake and a reason passes" "$rc" 0
+
+gate_new; gate_row "{\"proof_wake\":{\"kind\":\"merges\",\"arg\":\"20\",\"reason\":\"r\",\"attempt\":1,\"origin_ts\":\"2026-12-01T12:00:00Z\",\"expires\":\"2026-12-14\",\"since\":{\"sha\":\"$GSHA\",\"ts\":\"2026-12-01T10:00:00Z\"}}}"
+gate_run "WRAPPED merged"
+check "11532-wrap-merges-woken-ok: a merges wake with a reason now passes the wrap" "$rc" 0
+
+gate_new; gate_row
+GATE_DIR="$GD" bash "$HERE/owe.sh" rewake --bucket "$GB" --id o1 --wake now --reason "run it" >/dev/null 2>&1
+check "11532-wrap-now-blocks: the now rewake itself succeeded" "$?" "0"
+check "11532-wrap-now-blocks: its successor carries a now wake" "$(jq -rs '[.[] | select(.op == "add" and .rewake_of == "o1")] | .[0].proof_wake.kind' "$GB/owed.jsonl")" "now"
+gate_run "WRAPPED merged"
+check "11532-wrap-now-blocks: a now wake blocks" "$rc" 12
+
+gate_new; gate_row "{\"proof_wake\":{\"kind\":\"date\",\"arg\":\"2026-11-20\",\"reason\":\"r\",\"attempt\":1,\"origin_ts\":\"2026-11-11T00:00:00Z\",\"expires\":\"2026-11-25\",\"since\":{\"sha\":\"$GSHA\",\"ts\":\"2026-11-11T00:00:00Z\"}}}"
+gate_run "WRAPPED merged"
+check "11532-wrap-expired-blocks: an expired wake blocks" "$rc" 12
+
+gate_new; gate_row '{"source_pr":9500,"text":"an older merge owes this"}'
+gate_run "WRAPPED merged"
+check "11532-wrap-also-open: another merge's open proof row never blocks" "$rc" 0
+contains "11532-wrap-also-open: and prints as ALSO-OPEN" "$gout" "ALSO-OPEN o1"
+
+gate_new; gate_row '{"text":"run it on a fresh test VM"}'
+gate_run "WRAPPED merged"
+check "11532-wrap-staged-vm: a row naming a test VM is staged and passes" "$rc" 0
+gate_new; gate_row '{"text":"there is no VM for this"}'
+gate_run "WRAPPED merged"
+check "11532-wrap-staged-vm: no VM is no stage and blocks" "$rc" 12
+
+gate_new; gate_row; gate_close_pass o1
+gate_run "WRAPPED merged; owed → proof by 2026-12-05"
+check "11532-wrap-prose-owed: an owed phrase naming no owned row id exits 12" "$rc" 12
+contains "11532-wrap-prose-owed: the remedy says to write a ledger row" "$gout" "write the owed proof as a ledger row"
+gate_run "WRAPPED merged; owed → proof o999"
+check "11532-wrap-prose-owed: an unrelated o<n> exits 12" "$rc" 12
+gate_run "WRAPPED merged; o148 met earlier"
+check "11532-benign-oid-mention-not-judged: a bare o<n> mention is not judged" "$rc" 0
+
+gate_new; gate_row
+gate_run "WRAPPED merged"
+check "11532-stale-local-ref: the local origin/main never fetched the merge, gh says MERGED: still gated" "$rc" 12
+
+gate_new; gate_row; echo open > "$GD/mode-9001"
+gate_run "WRAPPED merged"
+check "11532-not-merged-not-gated: an open PR is not gated" "$rc" 0
+
+gate_new; gate_row; echo fail > "$GD/mode-9001"
+gate_run "WRAPPED merged"
+check "11532-gh-unreadable-exit-13: gh failing is exit 13" "$rc" 13
+check "11532-gh-unreadable-exit-13: nothing is written" "$(gate_wrote)" 0
+contains "11532-gh-unreadable-exit-13: the message says to send BLOCKED" "$gout" "send BLOCKED to your chief"
+gate_new; gate_row; echo hang > "$GD/mode-9001"
+t0=$(date +%s); gate_run "WRAPPED merged"; t1=$(date +%s)
+check "11532-gh-hang-exit-13: a hung gh is exit 13" "$rc" 13
+[ $((t1 - t0)) -lt 30 ] && echo "ok - 11532-gh-hang-exit-13: and is cut off" || { echo "FAIL - 11532-gh-hang-exit-13: took $((t1 - t0))s"; fails=$((fails+1)); }
+
+gate_new; gate_row
+CHIEFDOC="$GB/HIMMEL-nextleg-2026-12-01HC-recovery-chief.md"; cp "$GDOC" "$CHIEFDOC"
+gate_run "WRAPPED merged" "$CHIEFDOC"
+check "11532-chief-doc-not-gated: a chief doc is never gated" "$rc" 0
+
+gate_new; gate_row
+gate_run "HALTED merged"
+check "11532-halted-not-gated: a HALTED bullet is never gated" "$rc" 0
+gate_run "BLOCKED merged"
+check "11532-halted-not-gated: nor a BLOCKED one" "$rc" 0
+
+gate_new; gate_row
+AD="$GD/adopter"; mkdir -p "$AD"; git -C "$AD" init -q -b main; git -C "$AD" remote add origin https://github.com/acme/adopter.git
+git -C "$AD" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$AD" worktree add -q "$AD/.claude/worktrees/wt" -b wt >/dev/null 2>&1
+sed "s#resume_cwd: .*#resume_cwd: $AD/.claude/worktrees/wt#" "$GDOC" > "$GDOC.tmp" && mv "$GDOC.tmp" "$GDOC"
+gate_run "WRAPPED merged"
+check "11532-adopter-repo: a non-himmel worktree resolves its own repo and is gated" "$rc" 12
+contains "11532-adopter-repo: gh is asked about the adopter's repo" "$(cat "$GD/gh.log")" "--repo acme/adopter"
+
+gate_new; gate_row
+RES="$GB/ACME-9101-N19101-gate-2026-12-01-RESUME.md"; cp "$GDOC" "$RES"
+gate_run "WRAPPED merged" "$RES"
+check "11532-resume-doc-gated: a RESUME doc is gated" "$rc" 12
+LEG="$GB/ACME-9101-leg7-2026-12-01.md"; cp "$GDOC" "$LEG"
+gate_run "WRAPPED merged" "$LEG"
+check "11532-legacy-leg-doc-gated: a legacy -leg<k>- doc is gated" "$rc" 12
+
+gate_new; gate_row
+T3="$GD/t3repo"; mkdir -p "$T3"; git -C "$T3" init -q -b main; git -C "$T3" remote add origin https://github.com/owner/repo.git
+git -C "$T3" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$T3" worktree add -q "$T3/.t3/worktrees/w" -b w >/dev/null 2>&1
+sed "/^resume_cwd:/d" "$GDOC" > "$GDOC.tmp" && printf -- '- 10:11 LIVE in %s/.t3/worktrees/w\n' "$T3" >> "$GDOC.tmp" && mv "$GDOC.tmp" "$GDOC"
+gate_run "WRAPPED merged"
+check "11532-t3-worktree-doc-gated: a doc that names only a T3 worktree is gated" "$rc" 12
+
+gate_new; gate_row
+grep -v "READY" "$GDOC" > "$GDOC.tmp" && mv "$GDOC.tmp" "$GDOC"
+sed -i.bak "/^resume_cwd:/d" "$GDOC"; rm -f "$GDOC.bak"
+gate_run "WRAPPED merged"
+check "11532-no-pr-no-worktree-not-gated: no READY bullet and no worktree is not gated" "$rc" 0
+
+gate_new; gate_row
+sed "/^resume_cwd:/d" "$GDOC" > "$GDOC.tmp" && mv "$GDOC.tmp" "$GDOC"
+gate_run "WRAPPED merged"
+check "11532-doc-repo-empty-exit-13: a READY bullet whose repo cannot be found is exit 13" "$rc" 13
+
+gate_new
+printf '#!/bin/sh\nexit 7\n' > "$GD/py"; chmod +x "$GD/py"; gate_row
+rc=0; gout="$(GATE_DIR="$GD" GATE_LOG="$GD/gh.log" GATE_SHA="$GSHA" GATE_HEAD="$GHEAD" CLOSE_FACTS_GH="$G/gh" HANDOVER_DIR="$GD/handovers" TICKET_STATUS_STATE_DIR="$GD/state" WORKER_SESSION_JIRA_STATUS=0 PROOF_WAKE_PYTHON="$GD/py" bash "$SCRIPT" "$GDOC" "WRAPPED merged" 2>&1)" || rc=$?
+check "11532-check-crash-exit-13: a check that crashes is exit 13, never a write" "$rc|$(gate_wrote)" "13|0"
+
+gate_new; printf 'not json\n' > "$GB/owed.jsonl"
+gate_run "WRAPPED merged"
+check "11532-check-unreadable-ledger-exit-13: an unreadable ledger is exit 13" "$rc" 13
+
+gate_new
+printf '%s\n' '{"schema":1,"kind":"owed","ts":"2026-12-01T10:00:00Z","key":"ACME-9101","pr":9001,"repo":"owner/repo","who":"proof","due":"2026-12-05","ask":"the live proof","text":"the live proof: owed → proof by 2026-12-05","identity":"'"$(printf 'e%.0s' $(seq 1 64))"'","metadata":{"actor":"proof","due":"2026-12-05","wake":"complete the accepted PR #9001 remainder","action":"next-step","capability":"read-only proof worker"}}' > "$GD/state/owe-spool.jsonl"
+gate_run "WRAPPED merged"
+check "11532-wrap-spool-only-row: a row only in the spool is pulled and blocks" "$rc" 12
+contains "11532-wrap-spool-only-row: it is in the ledger now, owned by the PR" "$(jq -r '.source_pr' "$GB/owed.jsonl")" 9001
+
+gate_new; gate_row
+rc=0; gout="$(GATE_DIR="$GD" GATE_LOG="$GD/gh.log" GATE_SHA="$GSHA" GATE_HEAD="$GHEAD" CLOSE_FACTS_GH="$G/gh" PROOF_WAKE_GH="$G/gh" HANDOVER_DIR="$GD/absent" TICKET_STATUS_STATE_DIR="$GD/state" WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$GDOC" "WRAPPED merged" 2>&1)" || rc=$?
+check "11532-pull-missing-input-exit-13: a handover root that does not resolve is exit 13" "$rc|$(gate_wrote)" "13|0"
+
+gate_new
+printf '## Ticket coverage\n- run the live proof: owed → proof by 2026-12-05\n' > "$GD/body-9001"
+gate_run "WRAPPED merged"
+check "11532-body-line-without-row-blocks: an owed proof line of the body with no row exits 12 (after the gate rebuilds it)" "$rc" 12
+check "11532-body-line-rebuilt-unblocks: the gate rebuilt the row from the body" "$(jq -r '.source_pr' "$GB/owed.jsonl")" 9001
+gate_close_pass o1
+gate_run "WRAPPED merged"
+check "11532-body-line-rebuilt-unblocks: once the rebuilt row has run the wrap passes" "$rc" 0
+gate_new
+printf '## Ticket coverage\n- the code: done\n- run the live proof: owed → proof by 2026-12-05\n' > "$GD/body-9001"
+gate_run "WRAPPED merged"
+check "11532-completing-merge-checked: a completing merge's owed proof line is checked too" "$rc" 12
+
+gate_new; gate_row
+printf -- '- 10:12 READY 9002 %s GREEN\n' "$GHEAD" >> "$GDOC"; echo merged > "$GD/mode-9002"
+gate_row '{"source_pr":9002,"text":"second merge proof"}'; gate_close_pass o1
+gate_run "WRAPPED merged"
+check "11532-two-merged-prs-both-checked: an unrun row of the second merged PR blocks" "$rc" 12
+contains "11532-two-merged-prs-both-checked: and names it" "$gout" "BLOCKING o2"
+
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$fails FAILED"; exit 1

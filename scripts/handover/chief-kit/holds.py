@@ -1734,6 +1734,21 @@ def pending_asks(repo):
     return out
 
 
+def recommend_path(path, key):
+    return os.path.join(holds_root(), 'recommend.%s.%s' % (escape(path), key))
+
+
+def declined_reason(path, key):
+    try:
+        with open(recommend_path(path, key), encoding='utf-8') as f:
+            line = f.readline().rstrip('\n')
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        return 'its recommendation file cannot be read'
+    return line[4:] if line.startswith('no: ') else None
+
+
 ASK_LIVE_SWEEP_SECS = 10
 
 
@@ -1779,7 +1794,9 @@ def asker_gone(repo, keys, open_prs):
 def op_asks(a):
     """TSV key path holder command kind, one per pending trust-path ask: the command is the paste-ready grant; the kind is
     hold-ask-chief for the route chief and hold-ask-operator for every other route. With --open-prs, an ask whose asker
-    has no live worker and no open PR (asker_gone) is not printed: nobody is waiting on it."""
+    has no live worker and no open PR (asker_gone) is not printed: nobody is waiting on it. An ask the chief marked not
+    recommended (op_recommend) is not printed either, so no page carries its command; --not-recommended prints only
+    those, as TSV key path holder plain-text-reason with no command."""
     repo = primary_of(a.repo)
     kit = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
     try:
@@ -1793,9 +1810,51 @@ def op_asks(a):
     for key, path, holder in asks:
         if key in gone:
             continue
+        why = declined_reason(path, key)
+        if why is not None:
+            if a.not_recommended:
+                print('\t'.join([key, path, holder, 'not recommended: bypass' + (' - ' + why if why else '')]))
+            continue
+        if a.not_recommended:
+            continue
         kind = 'hold-ask-chief' if grant_route(path, canon(path, repo), trust) == 'chief' else 'hold-ask-operator'
         print('\t'.join([key, path, holder, 'python3 -I %s grant --key %s --repo %s %s'
                          % (shlex.quote(script), key, shlex.quote(repo), shlex.quote(path)), kind]))
+    return 0
+
+
+def op_recommend(a):
+    """The chief's call on one pending ask: --yes (the default for an ask with no row) or --no --reason <text>. A not
+    recommended ask is never offered to the operator as a paste-ready command (decision 634)."""
+    if worker_session():
+        sys.stderr.write('holds: recommend is refused for a worker session (HIMMEL_CONSOLE_LEG is set); only the chief recommends\n')
+        return 1
+    if bad_key(a.key):
+        return 2
+    repo = primary_of(a.repo)
+    if not literal_repo_path(a.path, repo):
+        sys.stderr.write('holds: %r must be a literal repo-relative file path\n' % a.path)
+        return 2
+    reason = clean(a.reason).strip()
+    if a.no and not reason:
+        sys.stderr.write('holds: recommend --no needs --reason <text>\n')
+        return 2
+    rel = canon(a.path, repo)
+    if not any(k == a.key and p == rel for k, p, _h in pending_asks(repo)):
+        sys.stderr.write('holds: %s asked for no pending trust-path file %s; check the key and path (holds.py asks lists them)\n' % (a.key, rel))
+        return 1
+    verdict = ('no: ' + reason) if a.no else 'yes'
+    root = holds_root()
+    tmp = os.path.join(root, '%s%d.recommend' % (TMP_PREFIX, os.getpid()))
+    try:
+        os.makedirs(root, exist_ok=True)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(verdict + '\n')
+        os.replace(tmp, recommend_path(rel, a.key))
+    except OSError as e:
+        sys.stderr.write('holds: cannot write the recommendation: %s\n' % (e.strerror or e))
+        return 2
+    log_event('recommend', rel, a.key, verdict)
     return 0
 
 
@@ -2305,6 +2364,15 @@ def build_parser():
     sp = add('asks', op_asks, help='TSV key path holder command: pending trust-path asks with the paste-ready grant')
     sp.add_argument('--repo', required=True)
     sp.add_argument('--open-prs', metavar='LIST', help='open PR numbers, comma separated (#12,#34 or none); absent or ? keeps every ask')
+    sp.add_argument('--not-recommended', action='store_true', help='print only the asks the chief marked not recommended, as plain text with no command')
+    sp = add('recommend', op_recommend, help='the chief marks a pending ask recommended (--yes) or not (--no --reason); a not recommended ask is never offered to the operator as a command')
+    g = sp.add_mutually_exclusive_group(required=True)
+    g.add_argument('--yes', action='store_true')
+    g.add_argument('--no', action='store_true')
+    sp.add_argument('--reason', default='')
+    sp.add_argument('--key', required=True)
+    sp.add_argument('--repo', required=True)
+    sp.add_argument('path', metavar='PATH')
     return ap
 
 

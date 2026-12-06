@@ -14,6 +14,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
+export HIMMEL_UPDATE_VERBOSE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 

@@ -41,6 +41,23 @@ cd "$ROOT"
 . "$ROOT/scripts/lib/update-channel.sh"
 prefer_bun_on_path
 
+UPD_VERBOSE=0
+UPD_NO_COLOR=0
+UPD_NO_SUDO=0
+UPD_TTY_OUT=0
+UPD_COLOR=0
+UPD_LOG=""
+case "${HIMMEL_UPDATE_VERBOSE:-}" in 1|true) UPD_VERBOSE=1 ;; esac
+case "${HIMMEL_UPDATE_NO_SUDO:-}" in 1|true) UPD_NO_SUDO=1 ;; esac
+
+upd_interactive() {
+    case "${HIMMEL_UPDATE_INTERACTIVE:-}" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    [ -t 0 ] && [ "$UPD_TTY_OUT" = 1 ]
+}
+
 is_dirty_tracked() {
     local dir="${1:-.}"
     local out
@@ -1131,7 +1148,11 @@ offer_retired_plugin_removal() {
     local script="$ROOT/scripts/machine-setup/remove-retired-plugin.sh"
     [ -f "$script" ] || return 0
     if [ "$mode" = apply ]; then
-        bash "$script" || true
+        if [ "$UPD_TTY_OUT" = 1 ] && [ -t 0 ] && { : >&8; } 2>/dev/null; then
+            bash "$script" >&8 || true
+        else
+            bash "$script" || true
+        fi
     else
         bash "$script" --advisory-only || true
     fi
@@ -1348,7 +1369,7 @@ sync_t3_providers() {
     fi
     echo ""
     echo "==> T3 provider instances"
-    out=$(bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
+    out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
         0:*"(no change)"*)
@@ -1397,6 +1418,34 @@ sync_harness_links() {
             ;;
         *)
             STATUS_harness_links="updated"; DETAIL_harness_links="reconciled skill links in set-up harness homes" ;;
+    esac
+    return 0
+}
+
+sync_tmp_reap() {
+    local script="$ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Disk temp reaper: skipped (scripts/luna/tmp-reap-cadence.sh is not in this checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="script missing"
+        return 0
+    fi
+    if [ -f "$ROOT/.git" ]; then
+        echo "==> Disk temp reaper: skipped (run from a linked worktree; the hourly job must point at the primary checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="linked worktree; run from the primary checkout"
+        return 0
+    fi
+    echo ""
+    echo "==> Disk temp reaper"
+    out=$(bash "$script" arm 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    case "$rc" in
+        0) ;;
+        2) STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="$(_last_line_trimmed "$out")"; return 0 ;;
+        *) STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
+    esac
+    case "$out" in
+        *"already armed"*) STATUS_tmp_reap="up-to-date"; DETAIL_tmp_reap="the hourly reaper row is in place" ;;
+        *) STATUS_tmp_reap="updated"; DETAIL_tmp_reap="armed the hourly reaper of the disk temp root" ;;
     esac
     return 0
 }
@@ -1479,9 +1528,12 @@ STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
 STATUS_agy_profiles="";               DETAIL_agy_profiles=""
 STATUS_harness_links="";              DETAIL_harness_links=""
+STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+STATUS_telegram="";                  DETAIL_telegram=""
+STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
 update_pull() {
@@ -1902,17 +1954,88 @@ report_session_restart_required() {
     echo "    (re-pin refused: not the anchor tip). Exit claude and start a new session."
 }
 
-report_afk_helper_stale() {
-    local lib="$ROOT/scripts/lib/afk-sudo" stale n
+update_afk_helper() {
+    local mode="${1:-check}" lib="$ROOT/scripts/lib/afk-sudo" stale n me cmd
     [ -r "$lib/install.sh" ] || return 0
     # shellcheck source=lib/afk-sudo/install.sh
     stale=$( ( . "$lib/install.sh" && stale_files "$lib" "${HIMMEL_AFK_LIBEXEC:-/usr/local/libexec/himmel}" ) 2>/dev/null) || return 0
     [ -n "$stale" ] || return 0
     n=$(printf '%s\n' "$stale" | wc -l | tr -d ' ')
+    me=$(id -un)
+    cmd=$(printf 'sudo bash %q --user %q' "$lib/install.sh" "$me")
     echo ""
     echo "==> afk-sudo root helper is OLDER than this checkout"
     echo "    $n installed file(s) differ, e.g. ${stale%%$'\n'*}; a pull never refreshes the root-owned copies."
-    printf '    Refresh them (operator, at a terminal): sudo bash %q --user %q\n' "$lib/install.sh" "$(id -un)"
+    if [ "$mode" = "apply" ] && [ "$UPD_NO_SUDO" != 1 ] && upd_interactive && command -v sudo >/dev/null 2>&1; then
+        echo "    refreshing with sudo — you may be asked for your password."
+        if sudo bash "$lib/install.sh" --user "$me"; then
+            echo "    refreshed: the installed afk-sudo helper now matches this checkout."
+            STATUS_afk_helper="updated"; DETAIL_afk_helper="$n root-owned file(s) refreshed with sudo"
+        else
+            echo "    WARNING: the sudo refresh failed — run it again by hand: $cmd"
+            STATUS_afk_helper="failed"; DETAIL_afk_helper="sudo refresh failed; run: $cmd"
+        fi
+        return 0
+    fi
+    echo "    WARNING: not refreshed (needs sudo at an interactive terminal; skipped under --check, --no-sudo or a non-TTY run)."
+    echo "    Refresh them (operator, at a terminal): $cmd"
+    STATUS_afk_helper="skipped"; DETAIL_afk_helper="stale; run: $cmd"
+    return 0
+}
+
+update_telegram_bridge() {
+    local mode="${1:-apply}" unit="telegram-bridge.service" reason="" from to changed="" state n="${HIMMEL_TELEGRAM_CONFIRM_SECS:-3}"
+    if [ "$mode" = "apply" ] && [ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+        return 0
+    fi
+    from="${PULL_HEAD_BEFORE:-}"
+    to=$(git rev-parse HEAD 2>/dev/null) || to=""
+    if [ "$mode" = "force" ]; then
+        changed="force"
+    elif [ "$mode" = "check" ]; then
+        changed=$(git diff --name-only HEAD '@{u}' -- scripts/telegram marketplace/plugins/telegram-himmel 2>/dev/null) || changed=""
+    elif [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; then
+        changed=$(git diff --name-only "$from" "$to" -- scripts/telegram marketplace/plugins/telegram-himmel 2>/dev/null) || changed=""
+    fi
+    [ -n "$changed" ] || return 0
+    if ! command -v systemctl >/dev/null 2>&1; then
+        reason="systemctl not found"
+    elif ! systemctl --user cat "$unit" >/dev/null 2>&1; then
+        reason="$unit is not installed (or the user bus did not answer)"
+    fi
+    if [ -n "$reason" ]; then
+        STATUS_telegram="skipped"; DETAIL_telegram="$reason — nothing restarted"
+        return 0
+    fi
+    if [ "$mode" = "check" ]; then
+        STATUS_telegram="skipped"; DETAIL_telegram="check mode — would restart $unit (telegram files changed upstream)"
+        return 0
+    fi
+    echo ""
+    echo "==> telegram bridge restart ($unit)"
+    state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+    case "$state" in
+        active|activating) ;;
+        *)
+            echo "    $unit is not running (${state:-no answer}) — left as it is."
+            STATUS_telegram="skipped"; DETAIL_telegram="$unit not active (${state:-no answer}) — nothing restarted"
+            return 0 ;;
+    esac
+    if ! systemctl --user restart "$unit" >/dev/null 2>&1; then
+        echo "    ERROR: systemctl --user restart $unit failed."
+        STATUS_telegram="failed"; DETAIL_telegram="systemctl --user restart $unit failed — restart it by hand"
+        return 1
+    fi
+    [ "$n" -le 0 ] || sleep "$n"
+    state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+    if [ "$state" != "active" ]; then
+        echo "    ERROR: $unit restarted but is '${state:-no answer}', not active — see: journalctl --user -u $unit"
+        STATUS_telegram="failed"; DETAIL_telegram="restarted but did not stay active (${state:-no answer}) — see: journalctl --user -u $unit"
+        return 1
+    fi
+    echo "    restarted; $unit is active."
+    STATUS_telegram="updated"; DETAIL_telegram="$unit restarted and active"
+    return 0
 }
 
 report_qmd_bun_missing() {
@@ -2085,6 +2208,12 @@ EOF
     if [ -n "$STATUS_bypass_daemon" ]; then # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         printf '    %-14s %-14s %s\n' "bypass_daemon" "$STATUS_bypass_daemon" "$DETAIL_bypass_daemon" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
+    if [ -n "$STATUS_telegram" ]; then
+        printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
+    fi
+    if [ -n "$STATUS_afk_helper" ]; then
+        printf '    %-14s %-14s %s\n' "afk_helper" "$STATUS_afk_helper" "$DETAIL_afk_helper"
+    fi
     if [ -n "$STATUS_agy_profiles" ]; then
         printf '    %-14s %-14s %s\n' "agy_profiles" "$STATUS_agy_profiles" "$DETAIL_agy_profiles"
     fi
@@ -2093,6 +2222,9 @@ EOF
     fi
     if [ -n "$STATUS_harness_links" ]; then
         printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
+    fi
+    if [ -n "$STATUS_tmp_reap" ]; then
+        printf '    %-14s %-14s %s\n' "tmp_reap" "$STATUS_tmp_reap" "$DETAIL_tmp_reap"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -3167,7 +3299,7 @@ Modes:
                       marked; read-only. Exit 0 all current, 1 any behind,
                       3 none behind but some could not be determined
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
                       luna_template graphify graph cli_proxy marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -3179,10 +3311,25 @@ USAGE
                       behind the agy_design_profile flag, default off)
                       harness_links (link shared user skills into set-up
                       harness homes)
+                      tmp_reap (arm the hourly reaper of the disk temp root)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
   -h, --help          this text
+
+Options (any position):
+  -v, -vv, -vvv, --verbose
+                      print the full step-by-step output; the default shows
+                      only changes, warnings, errors and the status table
+  --no-color          no ANSI color (also off when stdout is not a terminal or
+                      NO_COLOR is set)
+  --no-sudo           never run sudo; print the exact command instead (afk-sudo
+                      root helper refresh)
+
+Every real, --check and --only run writes its full transcript to
+himmel-update-YYYYMMDD-HHMMSS.log in the logs folder under ~/.himmel (mode 0600,
+copied to himmel-update-latest.log) and prints that path first, and again on failure. --only prints the
+chosen step's output in full.
 
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
 branch upstream; HIMMEL_UPDATE_AUTOSTASH=1 autostashes a dirty tree around the pull.
@@ -3191,6 +3338,254 @@ HIMMEL_UPDATE_VM_ACK=<rollback point> is the operator ack for a VM-proof roll
 vm.mode config error nothing rolls (docs/setup/vm-mode.md).
 USAGE
 }
+UPD_LATEST=""
+UPD_FULL=0
+UPD_FIFO_DIR=""
+UPD_SENTINEL=""
+UPD_AWK_PROG=''
+read -r -d '' UPD_AWK_PROG <<'AWK' || true
+function ccode(c) {
+    if (c == "R") return ESC "[1;31m"
+    if (c == "Y") return ESC "[33m"
+    if (c == "G") return ESC "[32m"
+    if (c == "D") return ESC "[2m"
+    if (c == "H") return ESC "[1m"
+    return ""
+}
+function emit(s, c) {
+    if (color && c != "N" && c != "B") print ccode(c) s ESC "[0m"
+    else print s
+    fflush()
+}
+function classify(s,   l, p) {
+    rtn = 0
+    if (s ~ /^[ \t]*$/) return "B"
+    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|incomplete|needs-reconcile|not-attempted)( |$)/) {
+        split(s, p, " ")
+        if (p[2] == "failed") return "R"
+        if (p[2] == "updated") return "G"
+        if (p[2] == "pending" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
+        return "D"
+    }
+    l = tolower(s)
+    if (s ~ /✗/ || (l ~ RE_RED && l !~ RE_NEG)) return "R"
+    if (l ~ /warn/) return "Y"
+    if (l ~ RE_DIM) { rtn = 1; return "D" }
+    if (l ~ /^[ \t]*ok:/) { rtn = 1; return "G" }
+    if (l ~ RE_YEL) return "Y"
+    if (l ~ RE_GRN) return "G"
+    return "N"
+}
+function redact_basic(s,   rest, out, m, tok, pre, hdr) {
+    rest = s; out = ""
+    while (match(tolower(rest), "basic[ \t]+[a-z0-9+/=_-]+")) {
+        m = substr(rest, RSTART, RLENGTH)
+        pre = substr(rest, 1, RSTART - 1)
+        out = out pre
+        rest = substr(rest, RSTART + RLENGTH)
+        tok = m
+        sub("^[A-Za-z]+[ \t]+", "", tok)
+        hdr = (tolower(pre) ~ /authorization[ \t]*[:=][ \t]*["']?$/)
+        if (pre !~ /[A-Za-z0-9]$/ && (hdr || (length(tok) >= 8 && tok !~ /^[a-z]+$/))) m = substr(m, 1, 5) " ***"
+        out = out m
+    }
+    return out rest
+}
+function redact_bot(s,   rest, out, m, n) {
+    rest = s; out = ""
+    while (match(rest, "[0-9]+:[A-Za-z0-9_-]+")) {
+        m = substr(rest, RSTART, RLENGTH)
+        n = index(m, ":")
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (n > 8 && length(m) - n >= 30) m = "[redacted]"
+        out = out m
+    }
+    return out rest
+}
+function redact(s,   rest, out, m) {
+    gsub("(ghp|gho|ghs|ghu)_[A-Za-z0-9]+", "[redacted]", s)
+    gsub("github_pat_[A-Za-z0-9_]+", "[redacted]", s)
+    gsub("glpat-[A-Za-z0-9_-]+", "[redacted]", s)
+    gsub("xox[abprs]-[A-Za-z0-9-]+", "[redacted]", s)
+    gsub("sk-(ant|proj)-[A-Za-z0-9_-]+", "[redacted]", s)
+    gsub("(AKIA|ASIA)[0-9A-Z]+", "[redacted]", s)
+    gsub("eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+([.][A-Za-z0-9_-]*)?", "[redacted]", s)
+    gsub("://[^/ \t@]+@", "://***@", s)
+    gsub("[Bb]earer [A-Za-z0-9._~+=/-]+", "Bearer ***", s)
+    s = redact_basic(s)
+    s = redact_bot(s)
+    rest = s; out = ""
+    while (match(tolower(rest), RE_KV)) {
+        m = substr(rest, RSTART, RLENGTH)
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (match(m, "[=:][ \t]*")) m = substr(m, 1, RSTART + RLENGTH - 1) "***"
+        out = out m
+    }
+    return out rest
+}
+function show_all(   i) {
+    decided = 1
+    for (i = 1; i <= nbuf; i++) emit(buf[i], head_class(buf[i]))
+    nbuf = 0
+}
+function head_class(s,   c) {
+    c = classify(s)
+    if (c == "N" && s ~ /^==> /) return "H"
+    return c
+}
+function start(line) {
+    nbuf = 0; decided = 0
+    rules_only = (line ~ /^=+$/)
+    buf[++nbuf] = line
+    if (line ~ /^==> /) check_header(line)
+}
+function check_header(h,   c) {
+    c = classify(h)
+    if (h ~ RE_ALWAYS || c == "R" || tolower(h) ~ /warn|attention|restart|older|disabled|needs/) show_all()
+}
+BEGIN {
+    ESC = sprintf("%c", 27)
+    RE_RED = "(^|[^a-z0-9_-])(error|errors|failed|failure|fatal|aborted|panic)([^a-z0-9]|$)"
+    RE_NEG = "(no|0|zero|without|non) (errors?|failures?|failed)|failed: 0"
+    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
+    RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
+    RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
+    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
+    decided = 1; nbuf = 0; rules_only = 0
+}
+{
+    line = $0
+    if (line == sent) { print "done" > ack; close(ack); next }
+    if (logfile != "") { print redact(line) >> logfile; fflush(logfile) }
+    if (mode == "err" || full) { emit(line, head_class(line)); next }
+    if (line ~ /^==> /) {
+        if (rules_only && !decided) { buf[++nbuf] = line; rules_only = 0; check_header(line) }
+        else start(line)
+        next
+    }
+    if (line ~ /^=+$/) {
+        if (decided) { emit(line, "N"); next }
+        if (rules_only) { buf[++nbuf] = line; next }
+        start(line)
+        next
+    }
+    c = classify(line)
+    if (c == "B") {
+        if (decided) emit(line, "B")
+        else if (nbuf > 0) buf[++nbuf] = line
+        next
+    }
+    if (decided) { emit(line, c); next }
+    if (rtn) { buf[++nbuf] = line; next }
+    show_all()
+    emit(line, c)
+}
+AWK
+
+upd_filter() {
+    awk -v mode="$1" -v color="$UPD_COLOR" -v full="$UPD_FULL" -v logfile="$UPD_LOG" \
+        -v sent="$UPD_SENTINEL" -v ack="$UPD_FIFO_DIR/ack-$1" "$UPD_AWK_PROG"
+}
+
+upd_paint() {
+    if [ "$UPD_COLOR" = 1 ]; then
+        printf '\033[%sm%s\033[0m\n' "$1" "$2"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+
+upd_finish() {
+    local rc=$? i=0
+    set +e
+    trap - EXIT
+    printf '%s\n' "$UPD_SENTINEL"
+    printf '%s\n' "$UPD_SENTINEL" >&2
+    exec 1>&8 2>&9
+    while [ "$i" -lt 100 ] && { [ ! -e "$UPD_FIFO_DIR/ack-out" ] || [ ! -e "$UPD_FIFO_DIR/ack-err" ]; }; do
+        sleep 0.05
+        i=$((i + 1))
+    done
+    exec 8>&- 9>&-
+    rm -rf "$UPD_FIFO_DIR"
+    if [ -n "$UPD_LOG" ]; then
+        if cp -f "$UPD_LOG" "$UPD_LATEST.$$" 2>/dev/null; then
+            chmod 600 "$UPD_LATEST.$$" 2>/dev/null
+            mv -f "$UPD_LATEST.$$" "$UPD_LATEST" 2>/dev/null
+        fi
+        if [ "$rc" -ne 0 ]; then
+            upd_paint "1;31" "✗ himmel-update failed (exit $rc) — full log: $UPD_LOG" >&2
+        fi
+    fi
+    exit "$rc"
+}
+
+upd_setup_output() {
+    local dir="${HIMMEL_UPDATE_LOG_DIR:-$HOME/.himmel/logs}" ts fifo base
+    if [ -z "${NO_COLOR:-}" ] && [ "$UPD_NO_COLOR" != 1 ]; then
+        if [ "$UPD_TTY_OUT" = 1 ] && [ "${TERM:-}" != dumb ]; then
+            UPD_COLOR=1
+        elif [ -n "${FORCE_COLOR:-}" ] && [ "$FORCE_COLOR" != 0 ]; then
+            UPD_COLOR=1
+        fi
+    fi
+    awk -v mode=out -v color=0 -v full=0 -v logfile= -v sent=x -v ack=/dev/null "$UPD_AWK_PROG" </dev/null >/dev/null 2>&1 || {
+        upd_paint "33" "WARNING: no install log and no concise output — this awk cannot run the output filter" >&2
+        return 0
+    }
+    UPD_FULL="$UPD_VERBOSE"
+    [ "${1:-}" != "--only" ] || UPD_FULL=1
+    ts=$(date +%Y%m%d-%H%M%S)
+    if ( umask 077; mkdir -p "$dir" ) 2>/dev/null; then
+        UPD_LOG="$dir/himmel-update-$ts.log"
+        if ! ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null; then
+            UPD_LOG="$dir/himmel-update-$ts-$$.log"
+            ( umask 077; set -C; : > "$UPD_LOG" ) 2>/dev/null || UPD_LOG=""
+        fi
+        [ -z "$UPD_LOG" ] || chmod 600 "$UPD_LOG" 2>/dev/null || true
+        UPD_LATEST="$dir/himmel-update-latest.log"
+    fi
+    base="$dir"
+    if [ -z "$UPD_LOG" ]; then
+        base="${TMPDIR:-$HOME}"
+        upd_paint "33" "WARNING: no install log — could not create a file in $dir" >&2
+    fi
+    UPD_FIFO_DIR=$(mktemp -d "$base/.himmel-update-fifo.XXXXXX" 2>/dev/null) || { UPD_LOG=""; return 0; } # prim-ok: the fifo dir must sit in the private log dir and this script runs from checkouts that do not carry prim.sh
+    fifo="$UPD_FIFO_DIR"
+    if ! mkfifo "$fifo/out" "$fifo/err" 2>/dev/null; then
+        rm -rf "$fifo"; UPD_LOG=""; return 0
+    fi
+    UPD_SENTINEL="@@himmel-update-done-$$-${RANDOM:-0}@@"
+    if [ -n "$UPD_LOG" ]; then
+        if [ "$UPD_FULL" = 1 ]; then
+            upd_paint "2" "log: $UPD_LOG"
+        else
+            upd_paint "2" "log: $UPD_LOG  (-vvv prints the full output)"
+        fi
+    fi
+    exec 8>&1 9>&2
+    upd_filter out < "$fifo/out" >&8 &
+    upd_filter err < "$fifo/err" >&9 &
+    exec > "$fifo/out" 2> "$fifo/err"
+    export HIMMEL_UPDATE_LOGGING=1
+    trap upd_finish EXIT
+}
+
+upd_args=()
+for upd_a in "$@"; do
+    case "$upd_a" in
+        -v|-vv|-vvv|--verbose) UPD_VERBOSE=1 ;;
+        --no-color) UPD_NO_COLOR=1 ;;
+        --no-sudo) UPD_NO_SUDO=1 ;;
+        *) upd_args+=("$upd_a") ;;
+    esac
+done
+set -- ${upd_args[@]+"${upd_args[@]}"}
+if [ -t 1 ]; then UPD_TTY_OUT=1; fi
+
 case "${1:-}" in
     ""|--check|--dry-run|--versions|--only|--plugins-check) ;;
     --graphify-only)
@@ -3203,6 +3598,11 @@ case "${1:-}" in
         echo "update: unknown argument '$1' — nothing was run." >&2
         echo "        run with --help for usage." >&2
         exit 2 ;;
+esac
+
+case "${1:-}" in
+    ""|--check|--dry-run|--only)
+        [ "${HIMMEL_UPDATE_LOGGING:-}" = 1 ] || upd_setup_output "${1:-}" ;;
 esac
 
 load_dotenv HIMMEL_UPDATE_AUTOSTASH
@@ -3267,7 +3667,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -3289,6 +3689,8 @@ if [ "${1:-}" = "--only" ]; then
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
         bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        telegram)      update_telegram_bridge force || only_rc=1 ;;
+        afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
         hermes)        run_hermes_step apply    || only_rc=1 ;;
         luna_template) update_luna_template apply || only_rc=1 ;;
@@ -3307,8 +3709,9 @@ if [ "${1:-}" = "--only" ]; then
         t3_providers)  sync_t3_providers || only_rc=1 ;;
         agy_profiles)  sync_agy_profiles || only_rc=1 ;;
         harness_links) sync_harness_links || only_rc=1 ;;
+        tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -3363,6 +3766,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     update_jira_cli check || true
     update_config_ui check || true
     update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    update_telegram_bridge check || true
     update_qmd_fork check || true
     run_hermes_step check || true
     update_codex check || true
@@ -3377,7 +3781,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     refresh_drifted_plugin_caches check || true
     report_cadence_stale
     report_qmd_bun_missing
-    report_afk_helper_stale
+    update_afk_helper check
     report_toolchain check
     sync_probe_tools check || true
     report_guardrail_block
@@ -3502,6 +3906,7 @@ sync_graph apply || true
 update_config_ui apply || true
 update_luna_mcp || true
 update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+update_telegram_bridge apply || true
 sync_cli_proxy || true
 sync_marketplaces
 install_missing_himmel_plugins apply
@@ -3513,7 +3918,7 @@ enable_adhd_always apply
 offer_retired_plugin_removal apply
 report_cadence_stale apply
 report_qmd_bun_missing
-report_afk_helper_stale
+update_afk_helper apply
 report_toolchain apply
 sync_probe_tools apply || true
 report_guardrail_block
@@ -3524,6 +3929,7 @@ report_drift apply
 sync_agy_profiles || true
 sync_t3_providers || true
 sync_harness_links || true
+sync_tmp_reap || true
 
 print_status_table
 

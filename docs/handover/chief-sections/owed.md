@@ -9,8 +9,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   write it: `bash <kit>/owe.sh add --bucket <dir of this doc> --chief <letter> --kind ticket|proof|ruling|step --text "<one line>"`.
   It prints the row id (`o1`, `o2`, ...). `--key <KEY>` is for a row that already has one.
 - **Close it with what proves it.** `bash <kit>/owe.sh close --bucket <dir> --id <id> --key <key>`:
-  a ticket key for a `ticket`, a commit sha for a `proof`, a decision id for a `ruling`. A close
-  without a key is refused. The file is append-only: a close adds a row, nothing is rewritten.
+  a ticket key for a `ticket`, a decision id for a `ruling`. A close without a key is refused. A proof row
+  (below) is closed only by its proof, a `validated:<vid>` key or a rewake, never by a bare key. The file is append-only: a close adds a row, nothing is rewritten.
   `owe.sh list --bucket <dir>` prints the open rows (`--all` adds the closed ones).
 - **A commit id must be a real commit.** A key of 7-40 hex characters is read as a commit id, and
   `close` refuses it (exit 2) unless a commit object of the checkout that holds `owe.sh` has an id
@@ -27,15 +27,49 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `--proof-result PASS|FAIL --proof-artifact <path|doc:line>` (and `--ticket <KEY>` when the row has no
   key): the close writes that comment itself through `proof-comment.sh`, reads it back, and only then
   appends the close row; a comment that cannot be written or read back exits 5 and the row stays open.
-  A `validate-proof` row and a decision close with `outcome` metadata are the chief's decision path
-  and need none; a `step` row owed to `proof` is closed without them by the chief's proof decision
-  and takes the same flags when a proof worker closes it by hand. A Results bullet
+  A `validate-proof` row takes its `outcome` metadata and needs no flags; no other row takes outcome metadata
+  on a proof row. A Results bullet
   `PROOF <KEY> <row-id> PASS|FAIL <YYYY-MM-DD> <artifact> [note]` (or `LIVE-PROOF`) written with
   `append-results.sh` in a chief doc is posted to `<KEY>` the same way before it is written (a malformed
   one exits 8, a ticket write that fails exits 9, and neither writes the bullet). **A plan or spec gate that
   waits on a live result names the owed row id, and its check reads `PROOF <row-id>` on the ticket**
   (`jira comments <KEY>`), never free text such as "passed" or a result worded another way. Asked
   "did X run", search `PROOF <row-id>` first.
+- **A proof row has one rule.** A proof row is `kind proof` with no `action`, or `kind step` with `actor proof`
+  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact`, or the key
+  `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
+  chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
+  newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
+  a proof row with no `due` is written with a `now` wake (it runs at the next launcher pass), and refuses a caller-supplied `proof_wake`.
+- **A proof that waits is rewoken, not dated.**
+  `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>> --reason "<why it cannot run now>" [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha256 of the row text>]`
+  closes the row with `rewake:<new id>` and adds its successor carrying `proof_wake` (kind, arg, reason, `since`, `origin_ts`,
+  `expires`, `attempt`), under one lock; it prints the new id. Every kind but `now` needs `--since-sha` and `--since-ts`. The five
+  kinds a worker may name are `date` (that day, UTC, has come), `merged:<KEY>` (a first-parent commit of `origin/main` after `since.sha`
+  names `[<KEY>]`), `merges:<n>` (n PR merges landed on `origin/main` after `since.sha`), `run:<workflow file>` (a completed run of
+  `.github/workflows/<file>` on `main` after `since.ts`, at a commit that descends from `since.sha`) and `load:<n>` (the 1-minute load
+  average is at least n; a level, read again when the launcher runs, so a load that has fallen by then waits for the next check). Each kind but `now` expires 14 days after the first wake (`origin_ts` is inherited; a window that has ended is
+  refused), the reason is not empty, and the third rewake of a chain is the last. Expiry gives a `proof-wake-expired` notice and
+  stops nothing: a late event still fires. A replay prints the same id and finishes a half rewake; a row already settled another way, or
+  already holding a successor of another kind or arg, exits 1. `now` never passes a wrap. New row fields: `proof_wake`, `rewake_of`, `source_pr` (the merge a drained row came from); new events: `proof-staged`,
+  `proof-wake-expired`, `proof-launch-failed`, `proof-wake-read-failed`.
+- **A fired wake launches its proof worker by code.** `bash <kit>/proof-launch.sh --bucket <dir> --doc <chief doc> --workers-from <manifest>`
+  reads `proof_wake.py fired` (a row with a live wake, or a `source_pr` and a `due` that has come, fires; a row with neither stays
+  a notice), drops staged rows and rows an open `validate-proof` row names, and for each key with no live worker claims its rows
+  (`<state>/proof-launch/<KEY>-<row set>-<attempt>.json`, created exclusively), has `gen-briefs.py` write one read-only `kind: proof`
+  brief carrying a `proof-rows: <ids>` line, runs the launcher it wrote and `launch-confirm.sh`, and records `launched`, `refused`
+  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never re-armed on a guess. A refused or
+  lost launch is retried up to three attempts, then one `proof-launch-failed` notice. A launched worker that ended with no
+  `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
+  an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
+  `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
+  printed only: it never wakes the chief. A staged row gets a weekly `proof-staged` notice and, for an operator or Mac need, an
+  `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
+- **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
+  read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
+  inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
+  rebuilds it with `pull --rebuild-from-body`, and the row then blocks until run or rewoken), and on an `owed →` phrase naming no owned row id.
+  A chief doc is never gated.
 - **The tick ages it.** `owed=<n>:<oldest-age>` counts the open rows (hidden at 0; `?` when
   the ledger cannot be read). A `ticket` row with no key after 4 hours (`OWED_STALE_SECS`), and a
   keyed `step` past its due date, add `ACTION owed-stale=<n>:<ids>`, then one clause per kind naming
@@ -44,14 +78,9 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `owe.sh add` row and close this one with the decision id. A past-due step stays in the stale count
   and in `owed=` while it is open. The waiter wakes you (`WAKE tick changed=owed`) when that stale
   count rises; closing the row ends it, and the age or an open row that is not stale never wakes.
-- **A wrap that leaves its ticket open owes the next step.** When `worker-event.sh` handles a `WRAPPED` whose
-  worker doc says `Completes ticket: no`, it writes a keyed `step` row due today (after any
-  `READY-TO-SIGN`: `sign the design if it is not signed yet, then dispatch the build`, with the operator's
-  `actor` when a request says the operator signs; the row does not read whether it was signed. Else
-  `launch the next slice`) and no other row; the tick names it once its date has passed. A ticket holds
-  one open row of this kind: a later wrap writes none while it is open, and writes a new one after it is
-  closed. A proof worker (a `> **Proof leg:**` header, or a `WRAPPED — proof <KEY>` tail) and a ticket the
-  local mirror shows Done get none. Do the step, then close the row. A started ticket with no worker, no
+- **A wrap that leaves its ticket open writes no owed row.** A `WRAPPED` whose worker doc says
+  `Completes ticket: no` (a partial merge or a design leg) adds nothing to the ledger: only a real
+  proof, ruling or operator ask is owed. A started ticket with no worker, no
   open PR, no open row and no `queue:` entry is named in the tick's `unowned=<n>:<KEY>,...` field, which
   wakes the waiter.
 - **A delivered ticket is a `DELIVERED` drift row.** `status-drift.sh` raises `DELIVERED <KEY> completes|owed-closed`
@@ -130,8 +159,9 @@ It refuses a CLOSE; chief attribution remains pending.
 Proof inputs are opened nonblocking and without following a final symlink. The
 descriptor must be a regular file no larger than 8 MiB; bounded reads and matching
 descriptor/path identity, size and modification/change times must establish one
-complete snapshot before hashing. Refused, changed, unreadable or oversize evidence
-records stable reconciliation debt without an evidence hash. The same text-input
+complete snapshot before hashing. For a CLOSE recommendation, refused, changed, unreadable
+or oversize evidence records stable reconciliation debt without an evidence hash; a KEEP or
+unknown writes no row. The same text-input
 bound applies to the source brief and mirrored requirements. A real writer failure
 still prevents cleanup.
 
@@ -221,7 +251,7 @@ names those source rows themselves, so never close one of them as a delivery
 acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
-proof wake still writes its brief, `<bucket>/proof-wakes/<KEY>-<row-id>.md`. The
+woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) arms its worker. The
 stream service reads ledger rows, not this line: a stream chief learns of a past-due
 step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
 wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching

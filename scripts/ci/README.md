@@ -18,10 +18,12 @@ are not included yet.
 
 ## Trigger
 
-The workflow is **`workflow_dispatch`-only** — it runs when manually triggered,
-not on every push. The canonical mirror stays clean; the CI runs on a dedicated
-public fork where free public runners are available. Promote the workflow to
-push/PR triggers once it is green.
+The workflow runs on every pull request (opened, synchronize, reopened), on
+manual `workflow_dispatch`, and on two schedules: a nightly (`17 7 * * *`, the
+only run with the full guard-corpus replay) and a four-times-daily main sweep
+(`43 1,8,15,22 * * *`, `SUITE_TIER_MODE=all`). Every job is ubuntu-only; macOS
+runs in its own `macos-cadence.yml`. The `ci-gate` job aggregates the required
+jobs into one result.
 
 ---
 
@@ -38,15 +40,17 @@ push/PR triggers once it is green.
 | `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME`/`USERPROFILE` point at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). Each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
+| `unchecked-mktemp-range` (test ratchet) | The same group runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 
 ---
 
 ## Secret-free rail
 
-All five jobs run with **zero `${{ secrets.* }}` interpolation** in the
-workflow. No credentials, no `.env`, no API keys. The `secret-scan` job
-enforces this mechanically — if any secrets interpolation appears, the job
-fails before anything else runs.
+The jobs run with **zero `${{ secrets.* }}` interpolation** in the
+workflow. No credentials, no `.env`, no API keys. The `secret-scan` check
+enforces this mechanically — its step group runs inside `ci-quick`, and the
+`secret-scan` job reports that result and fails the run if any secrets
+interpolation appears.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
@@ -139,9 +143,12 @@ one entry per line:
 
 | Mode | Behavior |
 |------|----------|
-| unset / `all` | Runs every suite regardless of tier — byte-identical to no filter at all. This is the full corpus: use it pre-release / nightly. |
-| `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. **Recommended for per-PR agent/operator runs.** |
+| unset / `all` | Runs every suite regardless of the `extended` tier (a `daily`-tier suite still runs only under `daily`). This is the full non-daily corpus: use it pre-release / nightly. |
+| `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. For local agent/operator runs. |
 | `extended` | Runs ONLY the `extended`-listed suites; everything else is `[SKIP]`ped loudly. |
+| `pr` | Also skips every `local`-tier suite in `scripts/ci/suite-tiers.tsv`. |
+| `impacted` | Runs only the suites the diff selects; what pull requests use in CI. |
+| `daily` | Runs only the `daily`-tier suites (the timing suites). |
 | anything else | Loud misconfiguration, not a silent fallback: exit 2 immediately. |
 
 Filter precedence (r2 F12): **SKIP_LIST → tier → SUITE_CONDITIONAL →
@@ -151,31 +158,78 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries three `extended` entries, assigned from
-measured per-suite cost under the >300s rule:
+The production table currently carries four `extended` entries
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+assigned from measured per-suite cost under the >300s rule:
 `scripts/test-check-ci.sh` (559s), `scripts/handover/test-arm-resume-identity.sh`
-(814s), and `scripts/handover/test-arm-resume-1879.sh` (843s). (`test-arm-resume-queue-lock.sh`
-left the table: re-measured at 19s local / 18s Linux CI on
-2026-09-18, far under the rule, so it runs per-PR.) Env-overridable
+(814s), `scripts/handover/test-arm-resume-1879.sh` (843s) and its second half
+`scripts/handover/test-arm-resume-1879-b.sh`. Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.
 
-**Scope note:** no automated consumer is wired for this yet — Actions is OFF
-on the private repo by design (see CLAUDE.md), so the only consumers today
-are agent/operator invocations choosing `SUITE_TIER_MODE=fast` for speed. A
-scheduled `extended`-tier run (nightly) is a named follow-up, not implemented
-here.
+**Scope note:** the per-suite tiers live in `scripts/ci/suite-tiers.tsv`. The
+runner reads `local` rows only in `pr` mode, and `quarantine` and `daily` rows
+in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
+nightly CI run files or refreshes an issue when the extended tier goes red
+(`shell-extended-nightly-issue.sh`).
 
 ---
 
-## First-run intent
+## Applying test cuts — `apply-test-cuts.py`
 
-The first CI run is a **discovery instrument**, not a merge gate. Some
-`shell-unit` suites will fail because they expose real bugs; others will fail
-because they depend on runner capabilities not yet wired. Triage:
+A test cut is applied from a list by `scripts/ci/apply-test-cuts.py`, never by hand. The
+list is tab-separated: `suite<TAB>WHOLE-FILE`, or `suite<TAB>row label or test title[<TAB>occurrence]`.
+A line number is never a target. The run is a dry run unless `--apply` is given, and it prints
+every file it would delete, every row or test it would remove, every list entry it would
+drop, every surviving place that still names a deleted suite (the list must be empty), and the
+helpers that look unused afterwards (listed only, never deleted).
 
-- Fails for a missing runner capability → add to SKIP_LIST with a reason.
-- Fails for a real bug → fix the bug (do not skip to hide it).
+- Every cut (whole file, row or test) refuses a trust-path suite, whether by pattern, by sibling
+  or by the tier table's `trust-path` mark. Whole-file cuts also refuse the paired suite of a wired
+  hook, and any file not named like a test.
+- A shell row is cut only when it is one complete line with a label that appears once, holds no
+  command or substitution, and calls a helper the suite defines that only compares and reports.
+- JS/TS tests are matched through `@babel/parser` (the pinned install in `scripts/lint/landmines`,
+  or `CUT_TOOL_PARSER_DIR`) and Python tests through `ast`, by exact title and occurrence. A call
+  through a binding the file defines itself, a title under a suite whose own title is not a plain
+  string, a cut that would join the statements around it, and a same-name Python test cut
+  without all its twins are refused.
+- A plan report is never written over a checkout file, a file edited after the plan read it is
+  never overwritten, and an apply that cannot write every target writes none.
+- `--verify-suite` runs each trimmed suite on a scratch copy before and after: green both times,
+  pass count down by exactly the rows cut, or nothing is written.
 
-The workflow becomes a merge gate once the run is consistently green.
+Suite: `scripts/ci/test-apply-test-cuts.sh`.
+
+---
+
+## Standing test-history table
+
+GitHub keeps CI run history for a short while. `python3 scripts/measurements/standing-table.py`
+keeps every red event of `ci.yml` in a state directory so the record grows past that window:
+
+- `collect --state DIR --since D --until D --repo OWNER/NAME --repo-dir .` reads the window,
+  fetches only runs not seen before, sorts each red event (catch candidate, test-only, rerun,
+  flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
+  day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
+  a run older than the read window, and a next push more than 21 days late, are not seen.
+- `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
+  it was never a catch candidate in the recorded window.
+- `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a
+  recorded cut was about, for a reader to class.
+- `local-reds` lists the suites that went red on this machine (the ledger `suite-ledger.sh`
+  writes) and whether a later run went green.
+
+`.github/workflows/standing-table-nightly.yml` runs `collect` and `table` every night (and on
+dispatch, `since_days` default 7) and keeps the state and table as the `standing-table` workflow
+artifact, 90 days. It commits nothing, uses no secret, and is not a merge gate.
+
+---
+
+## Triaging a red `shell-unit` suite
+
+`shell-unit` is a required check on every pull request. When a suite fails:
+
+- It needs a runner capability the runner lacks → add it to SKIP_LIST with a reason.
+- It exposes a real bug → fix the bug (do not skip to hide it).

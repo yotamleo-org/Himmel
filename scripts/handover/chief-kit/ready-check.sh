@@ -13,8 +13,9 @@
 # Usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>
 #        ready-check.sh --only 7 <pr-number>
 #   --only 7 runs check 7 — a worker's own pre-READY lint of its PR body, the
-#   same code the chief runs — plus the warn-only check 14 and check 20 on
-#   check 7's head. Prints COVERAGE-LINT PASS|FAIL.
+#   same code the chief runs — plus the user-summary check 24 and the
+#   conflicts-resolved check 20, the ticket-comments check 21 and the warn-only
+#   check 14 on check 7's head. Prints COVERAGE-LINT PASS|FAIL.
 #        ready-check.sh --owner-review [--deadline <s>] <pr-number>...
 #   --owner-review prints, per PR, owner-review: required (owed|satisfied|changes-requested|blocked: why),
 #   not-required (rule-a|no-rule: why) or unknown (snapshot|required-set|gate|gate-mismatch: why): whether a
@@ -262,6 +263,13 @@
 #      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
 #      `--observe` does not demote it.
 #
+# 24. User summary: the PR body (check 7's cov_body) goes to scripts/lib/pr_user_summary.py, the one
+#      rule for a body that opens with a `## User summary` (first heading, not a placeholder, at
+#      least 5 plain words). A rejection FAILs with the helper's reason and the template; a missing
+#      helper or any exit other than 0 and 1 FAILs. It passes without a summary only for a Dependabot
+#      dependency-only PR (dep_pr_generated, asked only after a rejection). Runs right after check 7
+#      and is part of `--only 7`.
+#
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
 # no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
@@ -404,7 +412,7 @@ usage() {
     rc_primary=$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rc_primary=""
     case "$rc_primary" in */.git) rc_primary="${rc_primary%/.git}" ;; *) rc_primary="<primary-checkout>" ;; esac
     echo "usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
-    echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus the conflicts-resolved check 20, for a worker before READY)" >&2
+    echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus checks 14, 20, 21 and 24, for a worker before READY)" >&2
     echo "       ready-check.sh --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
     echo "       ready-check.sh --owner-review [--deadline <s>] <pr-number>...  (prints owner-review: required|not-required|unknown (...), one line per PR; exit 2 when any is unknown)" >&2
     echo "it gates HIMMEL_REPO, else the primary checkout of this script's own tree (check 12 reads the primary checkout as its anchor, pulled to origin's tip), from any directory: bash '$rc_primary/scripts/handover/chief-kit/ready-check.sh' <pr-number> <full-40-hex-head-sha>" >&2
@@ -412,6 +420,7 @@ usage() {
 
 CONTRACT=""
 REQUIRE_CONTRACT=1
+OBSERVE=0
 while :; do
     case "${1:-}" in
         --contract)
@@ -422,7 +431,7 @@ while :; do
             [ -z "$CONTRACT" ] || { usage; echo "ready-check: --contract is given once" >&2; exit 2; }
             CONTRACT="$2"; shift 2 ;;
         --require-contract) REQUIRE_CONTRACT=1; shift ;;
-        --observe) REQUIRE_CONTRACT=0; shift ;;
+        --observe) REQUIRE_CONTRACT=0; OBSERVE=1; shift ;;
         *) break ;;
     esac
 done
@@ -1495,6 +1504,25 @@ EOF
     fi
 fi
 
+us_helper="$(cd "$SELF_DIR/../../lib" && pwd)/pr_user_summary.py"
+us_rc=0
+us_out=$(printf '%s\n' "$cov_body" | python3 -I "$us_helper" -) || us_rc=$?
+case "$us_rc" in
+    0) echo "[PASS] 24. user summary: the body opens with a user summary" ;;
+    1)
+        if dep_pr_generated; then
+            echo "[PASS] 24. user summary: not needed (a Dependabot dependency-only PR)"
+        else
+            us_first=$(printf '%s\n' "$us_out" | sed -n 1p)
+            echo "[FAIL] 24. user summary: ${us_first#user-summary: }"
+            printf '%s\n' "$us_out" | sed '1d; s/^/     /'
+            mark_fail
+        fi ;;
+    *)
+        echo "[FAIL] 24. user summary: cannot run the check ($us_helper exit $us_rc)"
+        mark_fail ;;
+esac
+
 core_key() {
     local key="$1" out rc last verb ckey rest sline
     rc=0
@@ -1745,6 +1773,7 @@ WF_DISPATCH_EXEMPT="
 .github/workflows/ci-image.yml
 .github/workflows/codeowner-review-gate.yml
 .github/workflows/main-sweep-red.yml
+.github/workflows/pr-policy.yml
 .github/workflows/pr-title-lint.yml
 .github/workflows/release.yml
 "
@@ -3021,6 +3050,46 @@ s17_body() {
     [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
 }
 check_suite_evidence
+
+check_interaction() {
+    local anchor ig base out rc=0 irc areason audit next bound
+    [ "$ONLY7" -eq 0 ] || return 0
+    anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
+    ig="$anchor/scripts/lib/interaction-gate.sh"
+    [ -r "$ig" ] || return 0
+    _TIMEOUT_BIN=""
+    # shellcheck source=../../lib/timeout-bin.sh
+    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary prints no interaction line
+    [ -n "$_TIMEOUT_BIN" ] || return 0
+    base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is a non-target and prints nothing
+    [ -n "$base" ] || return 0
+    bound=$(s17_bound 15)
+    # shellcheck disable=SC2016  # the child shell expands its own arguments
+    out=$(HIMMEL_INTERACTION_ANCHOR="$anchor" "$_TIMEOUT_BIN" -k 5 "$bound" bash -c '. "$1" || exit 3; interaction_gate "$2" "$3" "$4" "$5"; printf "rc=%s\naudit=%s\nreason=%s\nnext=%s\n" "$?" "$INTERACTION_AUDIT" "$INTERACTION_REASON" "$INTERACTION_NEXT"' _ "$ig" "$nwo" "$PR" "$SHA" "$base" 2>/dev/null) || rc=$?  # swallow-ok: a failed or timed-out read becomes the blocked-retry line below
+    if [ "$rc" -ne 0 ]; then
+        echo "[WARN] 19. interaction (shadow): blocked-retry:read-$rc"
+        echo "       INTERACTION-NEXT: re-run ready-check"
+        return 0
+    fi
+    irc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p' | head -n 1)
+    audit=$(printf '%s\n' "$out" | sed -n 's/^audit=//p' | head -n 1)
+    areason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p' | head -n 1)
+    next=$(printf '%s\n' "$out" | sed -n 's/^next=//p' | head -n 1)
+    if [ -z "$audit" ] && [ -z "$areason" ]; then return 0; fi
+    if [ -z "$areason" ]; then
+        echo "[PASS] 19. interaction: ${audit#INTERACTION }"
+        return 0
+    fi
+    if [ "$irc" = 30 ] && [ "$OBSERVE" -eq 0 ]; then
+        echo "[FAIL] 19. interaction: $areason"
+        [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+        mark_fail
+        return 0
+    fi
+    if [ "$irc" = 30 ]; then echo "[WARN] 19. interaction (observe): $areason"; else echo "[WARN] 19. interaction (shadow): $areason"; fi
+    [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+}
+check_interaction
 
 # shellcheck disable=SC2016  # python program text
 C20_READER='import os, sys

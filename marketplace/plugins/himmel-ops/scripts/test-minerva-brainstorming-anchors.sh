@@ -84,10 +84,10 @@ want "standing question 5" "$grill" '**Is any unknown wide enough to span two st
 want "standing question 6" "$grill" '**Which open PRs or single-writer groups does it collide with?**'
 want "standing question 7" "$grill" '**Which version does it land in, and does that version still pass P90 <= 0.8?**'
 want "autonomous mode auto-advances past the confirmation" "$flat" 'do NOT pause; the critics are the gate'
-lic="$here/../../../../docs/third-party-licenses.md"
+lic="$here/../../../../scripts/docs/licence-records.md"
 [ -f "$lic" ] || { echo "FATAL: $lic not found"; exit 2; }
 if grep -F '99743e9c151c8537cbbf1f98bb38f34ef3368453/pstack/skills/arena' "$lic" | grep -qF '| Lauren Tan | MIT | inspired by | marketplace/plugins/himmel-ops/skills/minerva/SKILL.md |'; then echo "ok - the arena credit row names minerva"
-else echo "FAIL - docs/third-party-licenses.md has no arena passage row for minerva SKILL.md"; fails=$((fails+1)); fi
+else echo "FAIL - scripts/docs/licence-records.md has no arena passage row for minerva SKILL.md"; fails=$((fails+1)); fi
 
 gflat="$(tr '\n' ' ' <"$here/../../lean-skills/skills/grilling/SKILL.md")"
 want "grilling maps a design tree" "$gflat" 'Map this as a **design tree**'

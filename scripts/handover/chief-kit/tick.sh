@@ -527,6 +527,11 @@ clears. ciq=unknown = the probe failed, timed out or is missing; it neither
 sets nor clears the saturation state ($TICK_STATE_DIR/tick-ciq-last, default
 ~/.himmel/state). Not part of chief-wait's wake key.
 
+budget-watch=<n> follows cired= and is the count of open issues labelled budget-watch (the nightly doc-budget
+watch opens one while a budget row is over its limit). Absent at 0; unknown = the read failed or returned a
+non-count. It costs one more GraphQL-bucket gh call per tick (through the read router, bounded like cired=).
+--verbose prints budget-watch issues: <n|unknown> always. Advisory: not in chief-wait's wake key.
+
 ciguard=ok|OVER:<metric>[,<metric>]|unknown is the last ci-guardrail.sh read
 (TICK_CIGUARD_PROBE seam), shown always, from a cache a detached refresh fills,
 at most once per TICK_CIGUARD_MIN_SECS (default 600), bound
@@ -637,7 +642,7 @@ rows-stale= counts stale rows whose stamp changed or whose c blocker closed; a r
 The tick carries blocked=<n> chief-sign=<n>[:<age>] rows-stale=<n> after chief-owed=, printed at 0 whenever the record was read, `?` when it was not.
 owed=<n>:<oldest-age> counts the open rows of the owed ledger beside --doc (owed.jsonl, owe.sh; <m>m under an hour, else <h>h),
 hidden at 0, `?` when unreadable. A ticket-kind row with no key past OWED_STALE_SECS (default 14400), and a keyed
-step past its due date until its step-due wake is delivered (one wake per due date), add `ACTION owed-stale=<n>:<ids>`,
+step past its due date until the step itself is closed (it writes no step-due row; the waiter re-wakes on the notify interval), add `ACTION owed-stale=<n>:<ids>`,
 then one clause per kind naming its own ids: a ticket row is filed and closed with its key; a step is done and closed
 with its evidence, or re-dated. chief-wait.sh wakes on that stale count (changed=owed).
 A --doc inside the handover root first drains its project's rows of the station spool (<state dir>/owe-spool.jsonl,
@@ -764,7 +769,7 @@ on a wake-up budget and this reads every project's transcripts.
 USAGE
 }
 
-POOL_TARGET_RE='\b[A-Z]+-\d+\b|\bPRs?\s*#?\d+|(?<![\w-])@[0-9a-f]{7,40}\b'
+POOL_TARGET_RE='\b[A-Z][A-Z0-9_]*-\d+\b|\bPRs?\s*#?\d+|(?<![\w-])@[0-9a-f]{7,40}\b'
 
 pool_holds_file() {
     local stem="${1##*/}"
@@ -844,15 +849,15 @@ import glob, hashlib, json, os, re, subprocess, sys, time
 rows = {}
 text = open(3).read()
 for line in text.splitlines():
-    m = re.fullmatch(r"# disposition ([A-Z]+-\d+) (.+)", line)
+    m = re.fullmatch(r"# disposition ([A-Z][A-Z0-9_]*-\d+) (.+)", line)
     if m:
         rows[m[1]] = m[2]
 # one line per key-carrying series row, joined to its row by the row's 1-based line number on stdin
 for idx, line in enumerate(text.splitlines(), 1):
     f = line.split("\t")
-    m = re.fullmatch(r"# disposition ([A-Z]+-\d+) .* held by series [\w.-]+", line)
-    s = re.match(r"STACKABLE ([A-Z]+-\d+)(?: |$)", line)
-    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z]+-\d+(?:,[A-Z]+-\d+)*", f[2]):
+    m = re.fullmatch(r"# disposition ([A-Z][A-Z0-9_]*-\d+) .* held by series [\w.-]+", line)
+    s = re.match(r"STACKABLE ([A-Z][A-Z0-9_]*-\d+)(?: |$)", line)
+    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         print("# pool-keys %d SERIES %s" % (idx, f[2]))
     elif s:
         print("# pool-keys %d STACKABLE %s" % (idx, s[1]))
@@ -861,9 +866,9 @@ for idx, line in enumerate(text.splitlines(), 1):
 dispatchable = set()
 for line in text.splitlines():
     f = line.split("\t")
-    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z]+-\d+(?:,[A-Z]+-\d+)*", f[2]):
+    if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         dispatchable.update(f[2].split(","))
-    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME", "DESIGN") and len(f) > 1 and re.fullmatch(r"[A-Z]+-\d+", f[1]):
+    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME", "DESIGN") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
         dispatchable.add(f[1])
 for key in sorted(dispatchable):
     print("# pool-dispatchable " + key)
@@ -871,7 +876,7 @@ for key in sorted(dispatchable):
 projects = {k.split("-")[0] for k in rows}
 
 def has_owner(target, key):
-    m = re.match(r"(?:(?:operator|waits on|blocked by|after)\s+)?(?:([A-Z]+-\d+)\b|PRs?\s*#?\d+\b|[Dd]ecisions?\s*#?\d+\b)", target)
+    m = re.match(r"(?:(?:operator|waits on|blocked by|after)\s+)?(?:([A-Z][A-Z0-9_]*-\d+)\b|PRs?\s*#?\d+\b|[Dd]ecisions?\s*#?\d+\b)", target)
     if not m:
         return False
     return m[1] is None or (m[1] != key and m[1].split("-")[0] in projects)
@@ -883,9 +888,9 @@ target_re = re.compile(sys.argv[6])
 def targets(rest):
     return target_re.findall(re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest))
 def gives_up(key, verb, rest):
-    return verb != "slice" or not any(t for t in targets(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
+    return verb != "slice" or not any(t for t in targets(rest) if t != key and (not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) or t.split("-")[0] == key.split("-")[0]))
 def names_key(key, rest):
-    return any(t != key and re.fullmatch(r"[A-Z]+-\d+", t) and t.split("-")[0] == key.split("-")[0] for t in targets(rest))
+    return any(t != key and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) and t.split("-")[0] == key.split("-")[0] for t in targets(rest))
 hrows, hwhy, mirror_stale = {}, "", False
 if holds_on:
     try:
@@ -911,7 +916,7 @@ if sys.argv[1]:
         sys.exit(0)
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "focus-drift.txt")) as f:
-            closing = set(re.findall(r"^CLOSE-OR-DISPATCH ([A-Z]+-\d+) ", f.read(), re.M))
+            closing = set(re.findall(r"^CLOSE-OR-DISPATCH ([A-Z][A-Z0-9_]*-\d+) ", f.read(), re.M))
     except OSError:
         pass
     live = False
@@ -921,7 +926,7 @@ if sys.argv[1]:
         if not live or not line.startswith("pool-disposition:"):
             continue
         value = line.split(":", 1)[1].strip()
-        m = re.fullmatch(r"([A-Z]+-\d+) (slice|close|question|hold|park) (\S.*)", value)
+        m = re.fullmatch(r"([A-Z][A-Z0-9_]*-\d+) (slice|close|question|hold|park) (\S.*)", value)
         key = value.split()[0] if value else "?"
         hr = hrows.get(key)
         if not m or key in decisions or key in invalid or key in unowned or key in held \
@@ -1002,7 +1007,7 @@ if stale_lines is None and stale_file:
             break
 stale, changed = {}, {}
 for line in stale_lines or []:
-    m = re.fullmatch(r"STALE-DISPOSITION ([A-Z]+-\d+) line=([0-9a-f]{12}) (.*?)(?: carried)?", line)
+    m = re.fullmatch(r"STALE-DISPOSITION ([A-Z][A-Z0-9_]*-\d+) line=([0-9a-f]{12}) (.*?)(?: carried)?", line)
     if m:
         targets = []
         for t in m[3].split():
@@ -1011,7 +1016,7 @@ for line in stale_lines or []:
         stale[m[1]] = (m[2], " ".join(targets))
     # the text names the oldest merge since the anchor, fixed until the chief re-stamps, and the stamp to
     # add as literal text: a filled-in time would change the text, and so wake the waiter, every run
-    m = re.match(r"CHANGED-DISPOSITION ([A-Z]+-\d+) line=([0-9a-f]{12}) .*? since ([A-Z]+-\d+) ([0-9a-f]+) via ", line)
+    m = re.match(r"CHANGED-DISPOSITION ([A-Z][A-Z0-9_]*-\d+) line=([0-9a-f]{12}) .*? since ([A-Z][A-Z0-9_]*-\d+) ([0-9a-f]+) via ", line)
     if m:
         changed[m[1]] = (m[2], "%s merged %s since the line was written: re-read and stamp (<LL> <MM-DD> <HH:MM>Z)" % (m[3], m[4]))
 
@@ -1021,7 +1026,7 @@ for key, reason in rows.items():
     owned = bool(re.match(r"(?:in-flight )?owned by (?!a live worker$).+", reason))
     inflight += int(owned)
     holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith("held by fill-order ")
-    blocker = bool(re.match(r"blocker-unknown [A-Z]+-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z]+-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
+    blocker = bool(re.match(r"blocker-unknown [A-Z][A-Z0-9_]*-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z][A-Z0-9_]*-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
     sole = not (owned or holder or blocker) and key in decisions
     lh = hashlib.sha256(decisions[key].encode()).hexdigest()[:12] if sole else ""
     if key in invalid:
@@ -1030,7 +1035,7 @@ for key, reason in rows.items():
         unresolved.append(("stale", key, "its pool-disposition target is gone: %s; re-decide or rewrite the line" % stale[key][1]))
     elif sole and key in changed and changed[key][0] == lh:
         unresolved.append(("changed", key, changed[key][1]))
-    elif sole and key in closing and re.match(r"[A-Z]+-\d+ question [Dd]ecisions?\s*#?\d+\b", decisions[key]):
+    elif sole and key in closing and re.match(r"[A-Z][A-Z0-9_]*-\d+ question [Dd]ecisions?\s*#?\d+\b", decisions[key]):
         unresolved.append(("stale", key, "its question decision names no end: the key carries a CLOSE-OR-DISPATCH drift row; close the ticket or name a worker"))
     elif owned or holder or blocker or key in decisions:
         disposed += 1
@@ -1097,7 +1102,7 @@ iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def gives_up(key, verb, rest):
     rest = re.sub(r"(?<!\S)(?:authority|wake)=\S+", "", rest)
-    return verb != "slice" or not any(t for t in target_re.findall(rest) if t != key and (not re.fullmatch(r"[A-Z]+-\d+", t) or t.split("-")[0] == key.split("-")[0]))
+    return verb != "slice" or not any(t for t in target_re.findall(rest) if t != key and (not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", t) or t.split("-")[0] == key.split("-")[0]))
 
 def text_prs(rest):
     return {int(n) for g in re.findall(r"\bPRs?\s*#?(\d+(?:\s*(?:,|and|&)\s*#?\d+)*)", rest) for n in re.findall(r"\d+", g)}
@@ -1114,7 +1119,7 @@ def parse(text):
             live = line == "## Live state"
         if live and line.startswith("pool-disposition:"):
             value = line.split(":", 1)[1].strip()
-            m = re.fullmatch(r"([A-Z]+-\d+) (slice|close|question|hold|park) (\S.*)", value)
+            m = re.fullmatch(r"([A-Z][A-Z0-9_]*-\d+) (slice|close|question|hold|park) (\S.*)", value)
             if m:
                 cited |= text_prs(m[3]) | {n for n in map(wake_pr, wake_events(m[3])) if n is not None}
             if m and m[1] not in lines and gives_up(m[1], m[2], m[3]):
@@ -1302,7 +1307,7 @@ def event(e):
         if s is None:
             return Event("invalid", "PR %d not found" % n, False)
         return Event("valid", "", s in ("MERGED", "CLOSED"))
-    m = re.fullmatch(r"done:([A-Z]+-\d+)", e)
+    m = re.fullmatch(r"done:([A-Z][A-Z0-9_]*-\d+)", e)
     if m:
         if not mirror_fresh:
             return Event("unchecked", "done:%s unchecked: the Jira mirror is stale or incomplete" % m[1], False)
@@ -1438,7 +1443,7 @@ chains_stale() {
 import json, re, sys
 try:
     rows = json.load(open(sys.argv[1]))
-    keys = [s["key"] for r in rows if isinstance(r, dict) for s in r.get("steps", []) if re.fullmatch(r"[A-Z]+-\d+", str(s.get("key", "")))]
+    keys = [s["key"] for r in rows if isinstance(r, dict) for s in r.get("steps", []) if re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", str(s.get("key", "")))]
 except (OSError, ValueError, TypeError, AttributeError):
     print("skip")
     sys.exit(0)
@@ -3458,7 +3463,7 @@ new = int(rest[0])
 p, lg, st, sl = (int(x) for x in m.groups())
 tot = new + p + lg + st
 u = "%d" % new + "".join(",%s=%d" % (k, v) for k, v in (("pending", p), ("legacy", lg), ("stale-label", st)) if v)
-oldest = next((r[0] for r in rows if len(r) == 2 and r[1] == "serious-later" and re.fullmatch(r"[A-Z]+-\d+", r[0])), "")
+oldest = next((r[0] for r in rows if len(r) == 2 and r[1] == "serious-later" and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", r[0])), "")
 print(u if tot else "-", ("%d:%s" % (sl, oldest) if oldest else "%d" % sl) if sl else "-")
 ' 2>/dev/null) || true  # swallow-ok: unreadable output leaves both fields off
         [ "$unplaced_f" != - ] || unplaced_f=""
@@ -3719,10 +3724,10 @@ sys.path.insert(0, lib)
 from pr_remainder import coverage_done
 blocks = {}
 for line in open(rows, errors='replace'):
-    m = re.match(r'# disposition ([A-Z][A-Z0-9]*-\d+) blocker ([^;\n]+)', line)
+    m = re.match(r'# disposition ([A-Z][A-Z0-9_]*-\d+) blocker ([^;\n]+)', line)
     if not m:
         continue
-    for b, status in re.findall(r'([A-Z][A-Z0-9]*-\d+) \(([^)]*)\)', m[2]):
+    for b, status in re.findall(r'(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*-\d+) \(([^)]*)\)', m[2]):
         if status.split(',')[0] == 'To Do':
             blocks.setdefault(b, []).append(m[1])
 for b in list(blocks)[:20]:
@@ -3925,11 +3930,25 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
         wts_dir="${TICK_STATE_DIR:-$HOME/.himmel/state}"
         mkdir -p "$wts_dir" || exit 0
         wts_stamp="$wts_dir/tick-wt-prune-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
+        wts_prs="$wts_dir/tick-wt-prs-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
+        wts_ttl="${TICK_WT_PRCACHE_TTL:-1800}"
+        case "$wts_ttl" in ''|*[!0-9]*) wts_ttl=1800 ;; esac
+        wts_age="$(tick_cache_age "$wts_prs")"
+        if [ -s "$wts_prs" ] && [ -n "$wts_age" ] && [ "$wts_age" -lt "$wts_ttl" ]; then
+            :
+        else
+            if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
+                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
+            fi
+            exit 0
+        fi
         exec 8>>"$wts_stamp.lock" || exit 0
         flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
         if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
         touch "$wts_stamp" || exit 0
-        if timeout -k 2 "$(tick_bound 60)" bash "$REPO/scripts/worktree.sh" prune >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
+        wts_bound="$(tick_bound 60)"
+        wts_budget=$((wts_bound / 2)); [ "$wts_budget" -ge 1 ] || wts_budget=1
+        if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
             rm -f "$wto_cache"
         fi
     ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
@@ -3993,7 +4012,7 @@ owed_spool_bad=""
 owed_stale_secs="${OWED_STALE_SECS:-14400}"
 case "$owed_stale_secs" in ''|*[!0-9]*) owed_stale_secs=14400 ;; esac
 owed_stale_secs=$((10#$owed_stale_secs))
-owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+owed_state=$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; ts_state_dir)
 owed_spool="$owed_state/owe-spool.jsonl"
 
 if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$owed_spool" ] || [[ "${pd_summary:-}" == *'# readiness-clock '* ]]; }; then
@@ -4002,8 +4021,8 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
     owed_chief=${console_doc##*/}
     owed_chief=${owed_chief%.md}
     if owed_events=$(printf '%s\n' "${pd_summary:-}" | sed -n 's/^# readiness-clock //p' | jq -s . | \
-        python3 -I "$HERE/owed-events.py" --bucket "${console_doc%/*}" --now "$tick_now" --stale-seconds "$owed_stale_secs" \
-            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root"); then
+        PROOF_WAKE_BUDGET="${TICK_PROOF_WAKE_BUDGET:-40}" python3 -I "$HERE/owed-events.py" --bucket "${console_doc%/*}" --now "$tick_now" --stale-seconds "$owed_stale_secs" \
+            --spool "$owed_spool" --project "$tick_project_key" --chief "$owed_chief" --handover-root "$owed_root" --repo "$pr_repo"); then
         owed_spool_bad=$(printf '%s' "$owed_events" | jq -r '.spool_bad | map(tostring) | join(",")')
         owed_summary=$(printf '%s' "$owed_events" | jq -r '.summary')
         owed_stale_n=$(printf '%s' "$owed_events" | jq '.stale_ids | length')
@@ -4019,6 +4038,17 @@ if [ -n "$console_doc" ] && { [ -s "${console_doc%/*}/owed.jsonl" ] || [ -s "$ow
         owed_summary='?'
         owed_event_actions='ACTION owed-events=unknown: reconcile unreadable owed/readiness inputs'
     fi
+fi
+
+proof_escaped="" proof_unwoken="" proof_dated=""
+if [ -n "$console_doc" ] && [ -s "${console_doc%/*}/owed.jsonl" ]; then
+    tick_now_s
+    proof_escaped=$(python3 -I "$HERE/proof_wake.py" escaped --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_escaped='?'  # swallow-ok: an unreadable ledger shows as ?, never as an all-clear
+    proof_unwoken=$(python3 -I "$HERE/proof_wake.py" unwoken --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_unwoken='?'  # swallow-ok: as above
+    proof_dated=$(python3 -I "$HERE/proof_wake.py" dated --bucket "${console_doc%/*}" --now "$tick_now" 2>/dev/null) || proof_dated='?'  # swallow-ok: as above
+    [ "$proof_escaped" != 0 ] || proof_escaped=""
+    [ "$proof_unwoken" != 0 ] || proof_unwoken=""
+    [ "$proof_dated" != 0/0 ] || proof_dated=""
 fi
 
 handoff_bytes=0
@@ -4108,6 +4138,7 @@ case "$fh" in ''|*[!0-9]*) fh='?' ;; esac
 case "$wk" in ''|*[!0-9]*) wk='?' ;; esac
 
 bank_status="$(bun "$REPO/scripts/lanes/usage-status.ts" 2>/dev/null | grep '^claudex ' | head -n 1)" || bank_status=""
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} bun "$REPO/scripts/telegram/codex-reset-alert.ts" </dev/null >/dev/null 2>&1 || true  # swallow-ok: the reset alert is an addition to the tick, never a gate
 codex_fh="$(printf '%s\n' "$bank_status" | sed -n 's/.*5h used=\([0-9][0-9.]*\)%.*/\1/p')"
 codex_wk="$(printf '%s\n' "$bank_status" | sed -n 's/.*weekly used=\([0-9][0-9.]*\)%.*/\1/p')"
 if [ -n "$codex_fh" ] || [ -n "$codex_wk" ]; then
@@ -4947,6 +4978,11 @@ tick_deadline_off
 cired_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label ci-red --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || cired_out=""  # swallow-ok: a failed read leaves cired=unknown
 case "$cired_out" in ''|*[!0-9]*) ;; 1000) cired_summary='1000+' ;; *) cired_summary="$cired_out" ;; esac
 
+budget_watch_summary=unknown
+tick_deadline_off
+budget_watch_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label budget-watch --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || budget_watch_out=""  # swallow-ok: a failed read leaves budget-watch=unknown
+case "$budget_watch_out" in ''|*[!0-9]*) ;; *) budget_watch_summary="$budget_watch_out" ;; esac
+
 redmain_lines=""
 redmain_probe="${TICK_REDMAIN_PROBE:-$HERE/red-main-postmortem.sh}"
 if [ "$tick_fast" != 1 ] && [ -f "$redmain_probe" ]; then
@@ -5044,6 +5080,7 @@ if [ "$verbose" -eq 1 ]; then
     printf 'suite locks: %s\n' "$suites"
     printf 'open PRs: %s\n' "$prs"
     printf 'ci-red issues: %s\n' "$cired_summary"
+    printf 'budget-watch issues: %s\n' "$budget_watch_summary"
     printf 'unowned-prs: %s\n' "$unowned_prs"
     case "$dependabot" in
         '') ;;
@@ -5121,6 +5158,9 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$repair_summary" ] || printf 'repair: %s\n' "$repair_summary"
     [ -z "$dbot_summary" ] || printf 'dependabot autoland: %s\n' "$dbot_summary"
     [ -z "$owed_summary" ] || printf 'owed: %s\n' "$owed_summary"
+    [ -z "$proof_escaped" ] || printf 'proof-escaped: %s\n' "$proof_escaped"
+    [ -z "$proof_unwoken" ] || printf 'proof-unwoken: %s\n' "$proof_unwoken"
+    [ -z "$proof_dated" ] || printf 'proof-dated: %s\n' "$proof_dated"
     printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
     [ -z "$flakes_tail" ] || printf 'suite flakes: %s\n' "${flakes_tail# flakes=}"
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
@@ -5164,7 +5204,7 @@ else
             ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
             versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
-            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip) return ;;
+            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip|budget-watch=0) return ;;
         esac
         printf ' %s=%s' "$1" "$2"
     }
@@ -5234,6 +5274,9 @@ else
     compact_field close-cand "$close_cand"
     compact_field supply "$supply"
     compact_field owed "$owed_summary"
+    compact_field proof-escaped "$proof_escaped"
+    compact_field proof-unwoken "$proof_unwoken"
+    compact_field proof-dated "$proof_dated"
     compact_field chains "$chains_summary"
     compact_field residual-unversioned "$residual_unversioned"
     compact_field denials "$denials_summary"
@@ -5243,6 +5286,7 @@ else
     compact_field ciguard-age "$ciguard_age"
     compact_field deadline-over "$deadline_over"
     compact_field cired "$cired_summary"
+    compact_field budget-watch "$budget_watch_summary"
     compact_field plan-index "$plan_index_summary"
     compact_field or "$openrouter"
     compact_field fails "$fails_summary"

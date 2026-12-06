@@ -1086,6 +1086,35 @@ watch_round() {
     return 0
 }
 
+_no_run_diagnosis() {
+    local pr branch nowhead now row rid rhead rstatus rconc fix
+    pr=${initial_url##*/pull/}
+    fix="GH_REPO=$CHECK_CI_CACHE_REPO bash scripts/cr/retrigger-ci.sh $pr"
+    now=$(pr_view --json headRefName,headRefOid --jq '[.headRefName, .headRefOid] | @tsv' 2>/dev/null) || return 0
+    IFS=$'\t' read -r branch nowhead <<EOF
+$now
+EOF
+    [ -n "$branch" ] || return 0
+    if [ -n "$nowhead" ] && [ "$nowhead" != "$initial_head" ]; then
+        echo "check-ci: PR $pr head moved from ${initial_head:0:8} to ${nowhead:0:8} while waiting — re-run check-ci on the new head before re-triggering" >&2
+        return 0
+    fi
+    row=$(gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
+        --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
+    if [ -z "$row" ]; then
+        echo "check-ci: no ci.yml run exists for PR $pr on branch $branch — the pull_request event fired none. Re-trigger it: $fix (closes and reopens the PR)" >&2
+        return 0
+    fi
+    IFS=$'\t' read -r rid rhead rstatus rconc <<EOF
+$row
+EOF
+    if [ "$rhead" != "$initial_head" ]; then
+        echo "check-ci: the newest ci.yml run (id $rid) is on an older head ${rhead:0:8}, not the pushed head ${initial_head:0:8} — the push fired no run. Re-trigger it: $fix (closes and reopens the PR)" >&2
+    else
+        echo "check-ci: the newest ci.yml run (id $rid) is on this head but is ${rconc:-$rstatus} and registered no checks. If it was cancelled, re-trigger it: $fix (closes and reopens the PR)" >&2
+    fi
+}
+
 initial_pr=$(GH_READ_QUIET=1 pr_view --json url,reviewDecision,headRefOid,baseRefName --jq '[.url, (if (.reviewDecision // "") == "" then "null" else .reviewDecision end), .headRefOid, .baseRefName] | @tsv' 2>&1) || {
     if [ -n "$CHECK_CI_REFUSED" ] && [ -s "$CHECK_CI_REFUSED" ]; then
         echo "check-ci: the PR was not read, GitHub refused it — cannot evaluate: $initial_pr" >&2
@@ -1168,6 +1197,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
         fi
         if [ $((SECONDS - start)) -ge "$GRACE" ]; then
             echo "check-ci: no checks registered within ${GRACE}s — is CI configured for this branch, or did the push land?" >&2
+            _no_run_diagnosis
             exit 2
         fi
         "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"

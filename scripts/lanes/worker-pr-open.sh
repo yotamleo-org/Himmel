@@ -20,7 +20,8 @@
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, or when opening (not updating) a PR before /pr-check finished: a
+# body file, on a body whose first heading is not a passing `## User summary`
+# (scripts/lib/pr_user_summary.py, open and update alike), or when opening (not updating) a PR before /pr-check finished: a
 # cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
 # the marker hold: its CI, the chief's judge and the signed GO stand in).
@@ -197,7 +198,54 @@ if [ -n "$title_key" ]; then
     fi
 fi
 
-if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+body_contract_check() {
+    local cov_lines ans partial=no us_out us_rc=0
+    us_out=$(printf '%s\n' "$body" | python3 -I "$HERE/../lib/pr_user_summary.py" -) || us_rc=$?
+    case "$us_rc" in
+        0) ;;
+        1) printf 'ERR worker-pr-open: %s\n' "$us_out" >&2; return 1 ;;
+        *) echo "ERR worker-pr-open: cannot run the user-summary check (exit $us_rc)" >&2; return 1 ;;
+    esac
+    cov_lines=$(printf '%s\n' "${body//$'\r'/}" | awk '
+        /^##[ \t]+[Tt]icket [Cc]overage[ \t]*$/ { f = 1; next }
+        f && /^#/ { exit }
+        f' | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true) # swallow-ok: no list line is the empty answer
+    if [ -z "$cov_lines" ]; then
+        printf '%s\n' "ERR worker-pr-open: the body has no '## Ticket coverage' section with list lines. Add one list line per ask:" \
+            "  ## Ticket coverage" "  - <ask>: done" "  - <ask>: deferred -> <KEY>" >&2
+        return 1
+    fi
+    local brief="${HIMMEL_WORKER_SESSION_DOC:-${WORKER_SESSION_DOC:-${HIMMEL_HOLD_DOC:-}}}"
+    if [ -n "$brief" ] && { [ ! -f "$brief" ] || [ ! -r "$brief" ]; }; then
+        echo "ERR worker-pr-open: cannot read the session brief $brief, so the PR cannot be checked for a partial merge" >&2
+        return 1
+    fi
+    if [ -n "$brief" ] \
+        && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$brief" | sort | head -n 1)" = no ]; then
+        partial=yes
+    fi
+    if [ -n "$(printf '%s\n' "${body//$'\r'/}" | awk '
+        /^[ \t]{0,3}(```|~~~)/ {
+            s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
+            while (substr(s, n + 1, 1) == c) n++
+            if (!fence) { fence = 1; fc = c; fl = n }
+            else if (c == fc && n >= fl && substr(s, n + 1) ~ /^[ \t]*$/) fence = 0
+            next }
+        !fence && /^completes-ticket:[ \t]*no[ \t]*$/ { print "no"; exit }')" ]; then
+        partial=yes
+    fi
+    [ "$partial" = yes ] && [ -n "$title_key" ] || return 0
+    ans=$(printf '%s' "${body//$'\r'/}" | python3 -I "$HERE/../lib/pr_remainder.py" "$title_key" 2>/dev/null) || ans="" # swallow-ok: no answer refuses below
+    case "${ans%%$'\t'*}" in
+        remaining|owed) return 0 ;;
+        handed-off) echo "ERR worker-pr-open: every remaining ask is deferred to another ticket, so this merge would complete $title_key but the brief says it is partial. Add a 'Remaining: <what stays on $title_key>' line." >&2 ;;
+        *) echo "ERR worker-pr-open: the brief says this PR is a partial merge of $title_key but the body records no remainder. Add a 'Remaining: <what stays on $title_key>' line, or a '- <ask>: deferred -> <KEY>' line under '## Ticket coverage'." >&2 ;;
+    esac
+    return 1
+}
+body_contract_check || exit 1
+
+if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}'>/dev/null 2>&1; then
     echo "ERR worker-pr-open: branch '$branch' has no upstream — push it first" >&2
     exit 1
 fi

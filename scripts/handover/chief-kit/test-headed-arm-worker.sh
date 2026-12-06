@@ -1408,7 +1408,7 @@ rec17="$(cat "$d17/record" 2>/dev/null || true)"
 env17="$(cat "$d17/env-record" 2>/dev/null || true)"
 check "full launch --profile: exit 0" "$rc" "0"
 contains "full launch --profile: the launcher is the profile shim" "$rec17" "worker-claude-launcher.sh"
-contains "full launch --profile: the ceiling guard still holds (worker-impl on Sonnet is 850000)" "$rec17" "--autocompact 850000"
+contains "full launch --profile: the ceiling guard still holds (worker-impl on Sonnet is 400000)" "$rec17" "--autocompact 400000"
 contains "full launch --profile: HIMMEL_LEAN_WORKER_SESSION=1 reaches the launched environment" "$env17" "HIMMEL_LEAN_WORKER_SESSION=1"
 contains "full launch --profile: the shim is told where the settings live" "$env17" "WORKER_SESSION_PROFILE_SETTINGS=$d17/PROJ-3333-leg.leg-settings.json"
 if [ -s "$d17/PROJ-3333-leg.leg-settings.json" ]; then
@@ -1463,7 +1463,7 @@ contains "brief-preface: says to read /proc/pressure/memory before believing it"
 contains "brief-preface: says to read the cgroup memory.events before believing it" \
   "$prefacecontent17b" "memory.events"
 check "brief-preface: last section is the standing turn-ending instruction" \
-  "$(printf '%s\n' "$prefacecontent17b" | grep '^## ' | tail -1)" "## How your turns end"
+  "$(printf '%s\n' "$prefacecontent17b" | grep '^## ' | tail -1)" "## How your turns end here"
 contains "brief-preface: holding for GO stays a sanctioned stop" \
   "$prefacecontent17b" "holding for the chief's \`GO\` after \`READY\`"
 not_contains "brief-preface: does NOT carry the fixture's Contract line" \
@@ -1684,6 +1684,35 @@ check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
 not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 
+ld_root="$tmp/ld-root"; ld_cfg="$tmp/ld-cfg"
+mkdir -p "$ld_root" "$ld_cfg"
+ld_run() {
+  ld_rc=0
+  out_ld="$(HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov "$3" "$tmp/ld-sig" 99999999999 "$tmp/ld.log" "$2" 2>&1)" || ld_rc=$?
+}
+ld_empty="$tmp/ld-empty"; mkdir -p "$ld_empty"
+for ld_model in "claude-sonnet-5-5:some/doc.md:sonnet" "claude-opus-5-5:$sa_opus_doc:opus"; do
+  ld_m="${ld_model%%:*}"; ld_rest="${ld_model#*:}"; ld_d="${ld_rest%:*}"; ld_t="${ld_rest##*:}"
+  rm -f "$ld_root/.context-defaults-off"
+  printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
+  ld_run "$ld_empty" "$ld_m" "$ld_d"
+  check "local override $ld_t: no local file launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: no local file, the committed 400000 ceiling" "$out_ld" "autocompact=400000"
+  contains "local override $ld_t: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: a local 200000 launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: a local 200000 is honoured" "$out_ld" "autocompact=200000"
+  touch "$ld_root/.context-defaults-off"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: the off switch launches (exit 0)" "$ld_rc" "0"
+  contains "local override $ld_t: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
+  contains "local override $ld_t: the off switch restores its share" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$([ "$ld_t" = opus ] && echo 87 || echo 73)"
+  printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
+  ld_run "$ld_cfg" "$ld_m" "$ld_d"
+  check "local override $ld_t: a malformed local file refuses the launch (exit 2)" "$ld_rc" "2"
+  contains "local override $ld_t: the refusal names the local file" "$out_ld" "invalid JSON"
+done
+
 compact_root="$tmp/compact-root"
 mkdir -p "$compact_root"
 for compact_case in on off; do
@@ -1707,7 +1736,9 @@ for compact_case in on off; do
     continue
   fi
   not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
-  contains "checkpoint $compact_case: ceiling remains 850000" "$(cat "$compact_launch/record")" "--autocompact 850000"
+  case "$compact_case" in on) compact_ceiling=400000 compact_share=70 ;; *) compact_ceiling=850000 compact_share=73 ;; esac
+  contains "checkpoint $compact_case: ceiling is $compact_ceiling (the off switch restores 850000)" "$(cat "$compact_launch/record")" "--autocompact $compact_ceiling"
+  contains "checkpoint $compact_case: guard share is $compact_share" "$(cat "$compact_launch/record")" " HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$compact_share "
   case "$compact_case" in
     on)
       check "checkpoint on: one Bash PostToolUse hook" "$compact_hook" "1"
@@ -1742,7 +1773,7 @@ check "repo-map: full launch exit 0" "$rc" "0"
 preface17b5="$d17b5/PROJ-9999-map.worker-preface.md"
 check "repo-map: the map is the preface's first line" "$(head -1 "$preface17b5" 2>/dev/null)" "# Repo map STUB"
 check "repo-map: the turn-ending section stays last" \
-  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end"
+  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end here"
 check "repo-map: built from the worker repo's graph with the WORKER_SESSION_REPO_MAP_TOKENS cap" \
   "$(cat "$d17b5/map-args" 2>/dev/null)" "--graph $tmp/repo17b5/graphify-out/graph.json --max-tokens 777"
 printf '#!/bin/sh\necho "repo-map: no graph" >&2\nexit 2\n' > "$d17b5/repo-map"
@@ -2149,8 +2180,8 @@ const [dir, profilePreface] = process.argv.slice(2);
 const preface = `${dir}/HIMMEL-composed.worker-preface.md`;
 const claudexPreface = profilePreface.replace('worker-preface.md', 'worker-preface-claudex.md');
 assert.strictEqual(fs.readFileSync(preface, 'utf8'),
-  fs.readFileSync(profilePreface, 'utf8').replace('\n', '\n\nWorker launch: effort=high model=gpt-6.1-sol\n') +
-  fs.readFileSync(claudexPreface, 'utf8'));
+  fs.readFileSync(profilePreface, 'utf8') + fs.readFileSync(claudexPreface, 'utf8') +
+  '\nWorker launch: effort=high model=gpt-6.1-sol\n');
 assert.deepStrictEqual(fs.readFileSync(`${dir}/args`, 'utf8').trimEnd().split('\n'), [
   '--settings', `${dir}/HIMMEL-composed.leg-settings.json`,
   '--append-system-prompt-file', preface,
@@ -3068,6 +3099,172 @@ contains "55 R3 the composed preface says to search with Grep/Glob when the tool
   "when your tools list them, else \`git grep\`/\`git ls-files\`"
 not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
 not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
+
+pfdocs56="$HERE/../../../docs/handover"
+pf56() {
+  local tag="$1" effort="$2" model="$3" wrap="$4" args="$5" d n
+  d="$tmp/c56-$tag"; n="PROJ-9956-$tag"
+  mk_launch_stubs "$d" "$n"
+  WORKER_SESSION_EFFORT="$effort" RUN_WORKER_ARGS="$args" RUN_WORKER_WRAP="$wrap" \
+    run_worker "$d" "$himmel17g" "$n" "$model" >/dev/null 2>&1 || true
+  wait_record "$d" || true
+  printf '%s' "$d/$n.worker-preface.md"
+}
+ds56="$tmp/ds56-stub"; printf '#!/bin/sh\nexport ANTHROPIC_MODEL=ds56-model\nexit 0\n' > "$ds56"; chmod 755 "$ds56"
+p56_native="$(pf56 nat-hi high claude-sonnet-5 "" "--profile worker-impl")"
+p56_native_lo="$(pf56 nat-lo low claude-sonnet-5 "" "--profile worker-impl")"
+p56_claudex="$(pf56 cx-hi high "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
+p56_claudex_lo="$(pf56 cx-lo low "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
+p56_ds="$(pf56 ds-hi high "" "env HEADED_ARM_WORKER_DEEPSEEK_BIN=$ds56" "--lane deepseek --profile worker-impl")"
+p56_or="$(pf56 or-hi high "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
+p56_or_lo="$(pf56 or-lo low "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
+d56j="$tmp/c56-judge"; ROLE_DOC="$doc_tier_judge" role_launch "$d56j" "PROJ-9956-judge" "$himmel17g" "" --judge
+p56_judge="$d56j/PROJ-9956-judge.worker-preface.md"
+
+exp56() {
+  local out="$1" role="$2" block="$3" got="$4"
+  { cat "$role" ${block:+"$block"}; printf '\n%s\n' "$(tail -n 1 "$got")"; } > "$out"
+}
+for row56 in "native:$p56_native:worker-preface-native.md" "claudex:$p56_claudex:worker-preface-claudex.md" \
+             "deepseek:$p56_ds:worker-preface-claudex.md" "openrouter:$p56_or:worker-preface-openrouter.md"; do
+  l56="${row56%%:*}"; rest56="${row56#*:}"; got56="${rest56%%:*}"; blk56="${rest56#*:}"
+  exp56 "$tmp/exp56-$l56" "$pfdocs56/worker-preface.md" "$pfdocs56/$blk56" "$got56"
+  check "56 R14 $l56 worker preface is core + one block + blank line + launch line, byte for byte" \
+    "$(cmp -s "$tmp/exp56-$l56" "$got56" && echo same || echo differs)" "same"
+  check "56 R14 $l56 last line is the Worker launch line" "$(tail -n 1 "$got56" | grep -c '^Worker launch: effort=.* model=.*$')" "1"
+  for other56 in "# Native coordination" "# Claudex coordination" "# OpenRouter coordination"; do
+    want56=0; case "$other56:$blk56" in
+      "# Native coordination:worker-preface-native.md"|"# Claudex coordination:worker-preface-claudex.md"|"# OpenRouter coordination:worker-preface-openrouter.md") want56=1 ;;
+    esac
+    check "56 R14 $l56 holds $other56 exactly when it is its block ($want56)" "$(grep -c -x -F "$other56" "$got56")" "$want56"
+  done
+  contains "56 C7 $l56 names SUCCESSION accepted:" "$(cat "$got56")" "SUCCESSION accepted:"
+  contains "56 C7 $l56 names worker-sections/succession.md" "$(cat "$got56")" "worker-sections/succession.md"
+  check "56 C2 $l56 marker bullets are the core's, byte for byte" \
+    "$(diff <(sed -n '23,35p;38,43p' "$got56") <(sed -n '23,35p;38,43p' "$pfdocs56/worker-preface.md") >/dev/null && echo same || echo differs)" "same"
+done
+pair56() {
+  local l="$1" a="$2" b="$3"
+  check "56 R2 $l same-profile launches differ only in the last line" \
+    "$(cmp -s <(head -n -1 "$a") <(head -n -1 "$b") && echo same || echo differs)" "same"
+  check "56 R2 $l the two last lines are the two Worker launch lines" \
+    "$(tail -n 1 "$a" | sed 's/ model=.*//'),$(tail -n 1 "$b" | sed 's/ model=.*//')" "Worker launch: effort=high,Worker launch: effort=low"
+}
+pair56 native "$p56_native" "$p56_native_lo"
+pair56 claudex "$p56_claudex" "$p56_claudex_lo"
+pair56 openrouter "$p56_or" "$p56_or_lo"
+
+sm56() { grep -E 'SendMessage|ListAgents' "$1" | sort; }
+check "56 R1 claudex: the SendMessage/ListAgents lines are the claudex block's own" \
+  "$(sm56 "$p56_claudex" | cmp -s - <(sm56 "$pfdocs56/worker-preface-claudex.md") && echo same || echo differs)" "same"
+check "56 R1b openrouter: the SendMessage/ListAgents lines are the openrouter block's own" \
+  "$(sm56 "$p56_or" | cmp -s - <(sm56 "$pfdocs56/worker-preface-openrouter.md") && echo same || echo differs)" "same"
+check "56 R1c deepseek: the SendMessage/ListAgents lines are the claudex block's own" \
+  "$(sm56 "$p56_ds" | cmp -s - <(sm56 "$pfdocs56/worker-preface-claudex.md") && echo same || echo differs)" "same"
+
+check "56 R10 the core holds none of the channel or lane words" \
+  "$(grep -c -E 'SendMessage|ListAgents|run_in_background|Monitor|git fetch|pull --ff-only|Merge-forward|then hold, no nudge|overrides' "$pfdocs56/worker-preface.md")" "0"
+rc=0; bash "$HERE/../../ci/check-doc-byte-budgets.sh" docs/handover/worker-preface-native.md >/dev/null 2>&1 || rc=$?
+check "56 R5 the native block has a byte budget row" "$rc" "0"
+rowmax56() { bash "$HERE/../../ci/check-doc-byte-budgets.sh" "docs/handover/$1" 2>&1 | sed -n 's/.* <= \([0-9][0-9]*\)$/\1/p'; }
+size56() { printf '%s' "$(( $(wc -c < "$1") - $(tail -n 1 "$1" | wc -c) - 1 ))"; } # read-sink-ok: only called with this test's own composed prompt files under $tmp
+check "56 R9 composed native is within core + native rows" \
+  "$([ "$(size56 "$p56_native")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-native.md) ))" ] && echo within || echo over)" "within"
+check "56 R9 composed claudex is within core + claudex rows" \
+  "$([ "$(size56 "$p56_claudex")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-claudex.md) ))" ] && echo within || echo over)" "within"
+check "56 R9 composed openrouter is within core + openrouter rows" \
+  "$([ "$(size56 "$p56_or")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-openrouter.md) ))" ] && echo within || echo over)" "within"
+
+check "56 R14 judge preface is the role preface, a blank line and the launch line" \
+  "$({ cat "$pfdocs56/judge-preface.md"; printf '\n%s\n' "$(tail -n 1 "$p56_judge")"; } | cmp -s - "$p56_judge" && echo same || echo differs)" "same"
+check "56 R14 judge last line is the Worker launch line" "$(tail -n 1 "$p56_judge" | grep -c '^Worker launch: effort=.* model=.*$')" "1"
+check "56 C3 judge preface holds no channel block" \
+  "$(grep -c -E '^# (Native|Claudex|OpenRouter) coordination$' "$p56_judge")" "0"
+for t56 in SendMessage ListAgents "S1 relay" "SUCCESSION accepted:"; do
+  contains "56 C1 composed native worker has $t56" "$(cat "$p56_native")" "$t56"
+done
+h57="$tmp/h57"; mkdir -p "$h57/ws" "$HOME/.config/himmel"
+git -c init.defaultBranch=main init -q "$h57/repo"
+git -C "$h57/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+h57_ledger="$h57/repo/.git/cr-critic-scores.jsonl"
+h57_wt() { git -C "$h57/repo" worktree add -q -b "feat/h57-$1" "$h57/wt-$1"; }
+h57_key() { mkdir -p "$HOME/.himmel"; printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"%s"}}\n' "$1" > "$HOME/.himmel/config.json"; }
+h57_nokey() { rm -f "$HOME/.himmel/config.json"; }
+h57_sign() { printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"; }
+h57_rows() { { jq -r 'select(.kind == "lineage") | "\(.branch) \(.family) \(.model) \(.actor) \(.source)"' "$h57_ledger" 2>/dev/null || true; } | { grep -F -e "$1" || true; }; }
+h57_run() {
+  local tag="$1" wt="$2" model="$3" args="${4-}" d="$tmp/h57-$1" n="PROJ-1205-$1"
+  mk_launch_stubs "$d" "$n"
+  printf -- '---\nresume_cwd: %s\ndescription: x\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n> **Tier:** opus — design: multi-step design\n' "$wt" > "$d.md"
+  H57_RC=0
+  some_doc="$d.md" RUN_WORKER_ARGS="${args:---no-profile}" RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" run_worker "$d" "$h57/ws" "$n" "$model" >/dev/null 2>"$d/err" || H57_RC=$?
+  wait_record "$d" || true
+  H57_REC="$(cat "$d/record" 2>/dev/null || true)"; H57_ERR="$(cat "$d/err" 2>/dev/null || true)"
+}
+h57_sign; h57_key 2026-12-01
+h57_wt h1; h57_run h1 "$h57/wt-h1" claude-opus-5-5
+check "57 H1 key set, native launch at claude-opus-5-5: exit 0" "$H57_RC" "0"
+check "57 H1 ... appends anthropic with actor launcher from source headed-arm" "$(h57_rows feat/h57-h1)" "feat/h57-h1 anthropic claude-opus-5-5 launcher headed-arm"
+h57_wt h1x; h57_run h1x "$h57/wt-h1x" "" "--lane claudex --no-profile"
+check "57 H1 key set, claudex launch (default model): exit 0" "$H57_RC" "0"
+check "57 H1 ... appends openai gpt-6.1-sol with actor launcher" "$(h57_rows feat/h57-h1x)" "feat/h57-h1x openai gpt-6.1-sol launcher headed-arm"
+h57_wt h1y; h57_run h1y "$h57/wt-h1y" "claude-opus-5-5[1m]"
+check "57 H1 ... a [1m] suffix still maps to anthropic" "$(h57_rows feat/h57-h1y)" "feat/h57-h1y anthropic claude-opus-5-5[1m] launcher headed-arm"
+h57_wt h1z; h57_run h1z "$h57/wt-h1z" claude-opus-5-5
+h57_run h1z2 "$h57/wt-h1z" claude-opus-5-5
+check "57 H1 ... a relaunch at the same model appends no second row" "$(h57_rows feat/h57-h1z | wc -l | tr -d ' ')" "1"
+
+h57_wt h2
+h57_run h2j "$h57/wt-h2" claude-opus-5-5 "--judge"
+check "57 H2 a judge launch is not refused" "$H57_RC" "0"
+mkdir -p "$h57/scratch/.cache/himmel/verdicts/Q57/scratch"
+h57_run h2s "$h57/scratch/.cache/himmel/verdicts/Q57/scratch" claude-opus-5-5 "--judge"
+check "57 H2 a verdicts scratch launch is not refused" "$H57_RC" "0"
+check "57 H2 judge and scratch launches appended nothing (a consult shares the judge's READONLY_ROLE gate)" "$(h57_rows feat/h57-h2)" ""
+
+h57_refuses() {
+  local why="$1"
+  check "57 $why: refused with exit 2" "$H57_RC" "2"
+  check "57 $why: the launch never reached konsole" "$H57_REC" ""
+  contains "57 $why: the refusal names the stamp" "$H57_ERR" "could not stamp the author model"
+}
+git -C "$h57/repo" worktree add -q --detach "$h57/wt-det"
+h57_run h3d "$h57/wt-det" claude-opus-5-5
+h57_refuses "H3 key set, detached HEAD"
+h57_run h3m "$h57/wt-h1" "mystery-model-9"
+h57_refuses "H3 key set, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h3k; h57_run h3k "$h57/wt-h3k" claude-opus-5-5
+h57_refuses "H3 key set, no signing key"
+h57_sign
+h57_key not-a-date
+h57_run h3bd "$h57/wt-det" claude-opus-5-5
+h57_refuses "H3b invalid key counts as set, detached HEAD"
+h57_run h3bm "$h57/wt-h1" "mystery-model-9"
+h57_refuses "H3b invalid key counts as set, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h3bk; h57_run h3bk "$h57/wt-h3bk" claude-opus-5-5
+h57_refuses "H3b invalid key counts as set, no signing key"
+h57_sign
+
+h57_nokey
+h57_warns() {
+  local why="$1"
+  check "57 $why: launches, exit 0" "$H57_RC" "0"
+  contains "57 $why: the launch reached konsole" "$H57_REC" "--autocompact"
+  check "57 $why: exactly one warning line" "$(printf '%s\n' "$H57_ERR" | grep -c 'could not stamp the author model')" "1"
+}
+h57_run h4d "$h57/wt-det" claude-opus-5-5
+h57_warns "H4 key unset, detached HEAD"
+h57_run h4m "$h57/wt-h1" "mystery-model-9"
+h57_warns "H4 key unset, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h4k; h57_run h4k "$h57/wt-h4k" claude-opus-5-5
+h57_warns "H4 key unset, no signing key"
+h57_sign
+h57_run h4n "$tmp/h57-no-such-dir" claude-opus-5-5
+check "57 H4 key unset, a resume_cwd that is gone still launches" "$H57_RC" "0"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

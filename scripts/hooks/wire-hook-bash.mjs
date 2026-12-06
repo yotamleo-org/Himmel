@@ -47,6 +47,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-subagent-release-operator.sh',
   'block-station-load-test.sh',
   'guard-pr-check-literal.sh',
+  'guard-chief-ctl-role.sh',
   'allow-thread-resolve.sh',
   'approval-grant-check.sh',
   'block-read-secrets.sh',
@@ -400,10 +401,33 @@ function assertDeclaredCeilings(entries) {
   }
 }
 
+export function assertNoDuplicateInChain(entries) {
+  for (const { path: where, classified } of entries) {
+    const seen = new Set();
+    for (const script of classified.scripts) {
+      if (seen.has(script)) fail(`${where} lists ${script} twice in one chain`);
+      seen.add(script);
+    }
+  }
+}
+
+export function assertNoRepeatedRun(order = EXPECTED_SCRIPT_ORDER) {
+  for (let len = 2; len <= order.length / 2; len++) {
+    for (let i = 0; i + 2 * len <= order.length; i++) {
+      const first = order.slice(i, i + len);
+      if (first.every((s, k) => s === order[i + len + k])) {
+        fail(`EXPECTED_SCRIPT_ORDER repeats ${first.join(' ')} at ${i} and ${i + len}`);
+      }
+    }
+  }
+}
+
 export function rewriteSettingsText(text) {
   const originalBefore = parseJson(text, 'settings input');
   const originalEntries = hookEntries(originalBefore);
   assertDeclaredCeilings(originalEntries);
+  assertNoDuplicateInChain(originalEntries);
+  assertNoRepeatedRun();
 
   const missing = missingOwnedScripts(originalEntries);
   assertInventory(originalEntries, missing, '');

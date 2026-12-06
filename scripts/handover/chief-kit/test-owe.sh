@@ -39,7 +39,7 @@ bash "$OWE" add --bucket "$WORK/absent" --chief Z --kind ticket --text x >/dev/n
 check "an absent bucket exits 3" "$rc" "3"
 check "refusals append nothing" "$(wc -l < "$F" | tr -d ' ')" "1"
 
-bash "$OWE" add --bucket "$B" --chief Z --kind proof --text $'live "succession"\tproof' >/dev/null
+bash "$OWE" add --bucket "$B" --chief Z --kind proof --text $'live "succession"\tproof' --metadata '{"due":"2027-02-01"}' >/dev/null
 check "second id" "$(jq -r .id < <(sed -n 2p "$F"))" "o2"
 check "a quote and a tab survive in the row" "$(jq -r .text < <(sed -n 2p "$F"))" $'live "succession"\tproof'
 
@@ -107,14 +107,14 @@ check "10911 the close wrote the PROOF line on the ticket" "$(cat "$WORK/comment
 check "10911 the close row carries the key" "$(tail -n 1 "$F" | jq -r '.op + " " + .ref + " " + .key')" "close o2 $SHA"
 check "nothing is open" "$(bash "$OWE" list --bucket "$B")" ""
 P="$WORK/p-bucket"; mkdir -p "$P"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'live proof' >/dev/null
-bash "$OWE" add --bucket "$P" --chief Z --kind step --key ACME-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof"}' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind step --key ACME-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof","due":"2027-02-01"}' >/dev/null
 bash "$OWE" close --bucket "$P" --id o1 --key "$SHA" --proof-result FAIL --proof-artifact specs/audits/x.md >/dev/null 2>&1; rc=$?
 check "10911 the ticket comes from the row key and FAIL closes too" "$rc" "0"
 check "10911 the FAIL line is on the row's ticket" "$(tail -n 1 "$WORK/comments.$K3")" "PROOF o1 FAIL 2027-01-15 specs/audits/x.md"
 bash "$OWE" close --bucket "$P" --id o2 --key ACME-3 >/dev/null 2>&1; rc=$?
-check "10911 a proof step closed by the chief's discharge needs no PROOF flags" "$rc" "0"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'again' >/dev/null
+check "10911 a proof step closed with a bare key is refused (11532: only a PROOF line or a validated: key discharges it)" "$rc" "2"
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'again' --metadata '{"due":"2027-02-01"}' >/dev/null
 printf 'PROOF o3 PASS 2027-01-15 doc:1\n' >> "$WORK/comments.ACME-3"; rm -f "$WORK/calls.log"
 bash "$OWE" close --bucket "$P" --id o3 --key "$SHA" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "10911 a close whose PROOF line is already on the ticket exits 0" "$rc" "0"
@@ -179,11 +179,11 @@ check "9848 truncated identity refuses" "$?" 2
 check "9848 legacy list stays six columns" "$(bash "$OWE" list --bucket "$I" --all | awk -F '\t' '{print NF}')" 6
 
 S="$WORK/sync-fail"; mkdir -p "$S/bin" "$S/bucket"
-printf '#!/bin/sh\nexit 1\n' > "$S/bin/python3"; chmod +x "$S/bin/python3"
-out=$(PATH="$S/bin:$PATH" bash "$OWE" add --bucket "$S/bucket" --chief Z --kind proof --text pending --identity "$identity" 2>/dev/null); rc=$?
+printf "#!/bin/sh\ncase \"\$1\" in *proof_wake.py) exec %s \"\$@\" ;; esac\nexit 1\n" "$(command -v python3)" > "$S/bin/python3"; chmod +x "$S/bin/python3"
+out=$(PATH="$S/bin:$PATH" bash "$OWE" add --bucket "$S/bucket" --chief Z --kind proof --text pending --identity "$identity" --metadata '{"due":"2027-02-01"}' 2>/dev/null); rc=$?
 check "9848 fsync failure returns persistence error" "$rc" 4
 check "9848 fsync failure acknowledges no id" "$out" ""
-out=$(bash "$OWE" add --bucket "$S/bucket" --chief successor --kind proof --text replay --identity "$identity")
+out=$(bash "$OWE" add --bucket "$S/bucket" --chief successor --kind proof --text replay --identity "$identity" --metadata '{"due":"2027-02-01"}')
 check "9848 retry after sync failure returns existing id" "$out" o1
 check "9848 retry after sync failure appends nothing" "$(wc -l < "$S/bucket/owed.jsonl" | tr -d ' ')" 1
 
@@ -202,7 +202,7 @@ M="$WORK/metadata-stdin"; mkdir -p "$M"
 python3 - "$M/large.json" <<'PY'
 import json,sys
 with open(sys.argv[1], 'w') as stream:
-    json.dump({'proof_rows': ['x' * 200000]}, stream)
+    json.dump({'proof_rows': ['x' * 200000], 'due': '2027-02-01'}, stream)
 PY
 out=$(bash "$OWE" add --bucket "$M" --chief Z --kind proof --text observations --metadata-stdin < "$M/large.json" 2>/dev/null); rc=$?
 check "metadata stdin avoids the per-argument byte limit" "$rc|$out" "0|o1"
@@ -326,6 +326,7 @@ check "11774 control: an upper-case real commit id still closes" "$rc" "0"
 T="$WORK/tree"; mkdir -p "$T/scripts/handover/chief-kit"
 ln -s "$HERE/../../lib" "$T/scripts/lib"
 cp "$OWE" "$T/scripts/handover/chief-kit/owe.sh"
+cp "$HERE/proof_wake.py" "$T/scripts/handover/chief-kit/proof_wake.py"
 git_t() { git -C "$T" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
 git_t init -q . && git_t commit -q --allow-empty -m one && git_t commit -q --allow-empty -m two
 C1="$(git_t rev-parse HEAD~1)"; C2="$(git_t rev-parse HEAD)"
@@ -349,7 +350,7 @@ check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
-bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' >/dev/null
+bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
 printf '%s\n' '{"op":"close","ref":"o1","ts":"2027-01-15T08:00:00Z","epoch":1800000000,"chief":"Z","key":"8b4a6d2e"}' >> "$S2F"
 contains "11774 the bad close shows the bad key" "$(bash "$OWE" list --bucket "$S2" --all)" "8b4a6d2e"
 bash "$OWE" correct --bucket "$S2" --id o1 --field key --value "$SHA" --reason 'the close key was no commit' >/dev/null 2>&1; rc=$?
@@ -383,6 +384,323 @@ before="$(cat "$SF")"
 bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
+
+NOW2=1796126400
+PK=ACME-9101
+export OWE_NOW_EPOCH=$NOW2
+SHA40="$(printf 'd%.0s' $(seq 1 40))"
+TS0="2026-12-01T10:00:00Z"
+J2="$WORK/jira-stub2"
+cat > "$J2" <<'STUB'
+#!/bin/sh
+case "$1" in
+    comment) printf '%s\n' "$3" >> "$STUB_DIR/c2.$2" ;;
+    comments) cat "$STUB_DIR/c2.$2" 2>/dev/null; exit 0 ;;
+esac
+STUB
+chmod +x "$J2"
+export OWE_JIRA_CLI="$J2" STUB_DIR="$WORK"
+nbn=0
+newb() {
+    nbn=$((nbn + 1))
+    NB2="$WORK/s1b$nbn"
+    mkdir -p "$NB2"
+    F2="$NB2/owed.jsonl"
+}
+proofstep() { bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text "${1:-run the live proof}" \
+    --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9001}'; }
+rewake() { bash "$OWE" rewake --bucket "$NB2" "$@"; }
+refused() {
+    local row="$1" what="$2" before rc; shift 2
+    before="$(cat "$F2")"
+    rewake "$@" >"$WORK/rw.out" 2>&1; rc=$?
+    check "$row: exit 2" "$rc" "2"
+    check "$row: nothing written" "$(cat "$F2")" "$before"
+    contains "$row: says why" "$(cat "$WORK/rw.out")" "$what"
+}
+
+newb; proofstep >/dev/null
+SINCE=(--since-sha "$SHA40" --since-ts "$TS0")
+refused "11532-rewake-bad-kind" "kind" --id o1 --wake bogus:x --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-merges" "count" --id o1 --wake merges:0 --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-merged" "ticket key" --id o1 --wake merged:soon --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-run" "workflow" --id o1 --wake run:../x.sh --reason r "${SINCE[@]}"
+refused "11532-rewake-event-arg-load" "load" --id o1 --wake load:high --reason r "${SINCE[@]}"
+refused "11532-rewake-event-needs-since" "since" --id o1 --wake merges:20 --reason r
+refused "11532-rewake-date-past" "past" --id o1 --wake date:2026-11-30 --reason r "${SINCE[@]}"
+refused "11532-rewake-date-beyond-window" "window" --id o1 --wake date:2026-12-16 --reason r "${SINCE[@]}"
+refused "11532-rewake-empty-reason" "reason" --id o1 --wake date:2026-12-05 --reason '' "${SINCE[@]}"
+refused "11532-rewake-bad-arg" "date" --id o1 --wake date:soon --reason r "${SINCE[@]}"
+refused "11532-rewake-bad-arg-now" "now" --id o1 --wake now:x --reason r
+refused "11532-rewake-date-needs-since" "since" --id o1 --wake date:2026-12-05 --reason r
+refused "11532-rewake-text-changed" "text" --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" --expect-text-sha "$(printf 'x' | sha256sum | cut -d' ' -f1)"
+rewake --id o9 --wake now --reason r >/dev/null 2>&1; rc=$?
+check "11532-rewake-unknown-id: exit 1" "$rc" "1"
+
+newb; proofstep >/dev/null
+TXT_SHA="$(printf '%s' 'run the live proof' | sha256sum | cut -d' ' -f1)"
+out="$(rewake --id o1 --wake date:2026-12-05 --reason 'waits for the nightly run' "${SINCE[@]}" --expect-text-sha "$TXT_SHA")"; rc=$?
+check "11532-rewake-ok: exit 0" "$rc" "0"
+check "11532-rewake-ok: prints the new id" "$out" "o2"
+check "11532-rewake-ok: the old row is closed with rewake:<new>" "$(jq -rs '[.[] | select(.op == "close")] | .[0] | .ref + " " + .key' "$F2")" "o1 rewake:o2"
+check "11532-rewake-ok: the add and close are the last two lines, add first" "$(tail -n 2 "$F2" | jq -r .op | tr '\n' ' ')" "add close "
+row2="$(jq -c 'select(.op == "add" and .id == "o2")' "$F2")"
+check "11532-rewake-ok: proof_wake kind and arg" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg')" "date:2026-12-05"
+check "11532-rewake-ok: proof_wake reason, attempt and since" "$(printf '%s' "$row2" | jq -r '[.proof_wake.reason, (.proof_wake.attempt|tostring), .proof_wake.since.sha, .proof_wake.since.ts] | join("|")')" "waits for the nightly run|1|$SHA40|$TS0"
+check "11532-rewake-ok: origin_ts is now and expires 14 days on" "$(printf '%s' "$row2" | jq -r '.proof_wake.origin_ts + "|" + .proof_wake.expires')" "2026-12-01T12:00:00Z|2026-12-15"
+check "11532-rewake-ok: due is the date arg" "$(printf '%s' "$row2" | jq -r .due)" "2026-12-05"
+check "11532-rewake-ok: rewake_of names the old row" "$(printf '%s' "$row2" | jq -r .rewake_of)" "o1"
+check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(printf '%s' "$row2" | jq -r '[.kind, .key, .text, .actor, (.source_pr|tostring)] | join("|")')" "step|ACME-9101|run the live proof|proof|9001"
+check "11532-rewake-ok: identity is sha256(old id, kind, arg)" "$(printf '%s' "$row2" | jq -r .identity)" "$(printf 'o1\ndate\n2026-12-05' | sha256sum | cut -d' ' -f1)"
+check "11532-rewake-ok: the old row is no longer open" "$(bash "$OWE" list --bucket "$NB2" | cut -f1)" "o2"
+
+for wk in merged:ACME-9150 merges:20 run:nightly.yml load:17; do
+    newb; proofstep >/dev/null
+    out="$(rewake --id o1 --wake "$wk" --reason 'waits on the event' "${SINCE[@]}" 2>&1)"; rc=$?
+    check "11532-rewake-kind-allowed-in-s3: $wk exits 0" "$rc" "0"
+    row2="$(jq -c 'select(.op == "add" and .id == "o2")' "$F2")"
+    check "11532-event-kind-expires-14d: $wk expires 14 days after origin_ts and is due then" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg + "|" + .proof_wake.expires + "|" + .due')" "$wk|2026-12-15|2026-12-15"
+done
+newb; proofstep >/dev/null
+OWE_NOW_EPOCH=1796126400 rewake --id o1 --wake merges:20 --reason r "${SINCE[@]}" >/dev/null 2>&1
+OWE_NOW_EPOCH=1797500000 rewake --id o2 --wake load:3 --reason r >/dev/null 2>&1; rc=$?
+check "11532-event-kind-expires-14d: a rewake after the window ended is refused (2)" "$rc" "2"
+
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null 2>&1
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2" # read-sink-ok: test scratch ledger
+rm -f "$WORK/c2.ACME-9101"
+bash "$OWE" close --bucket "$NB2" --chief Z --id o1 --key ACME-9101 --proof-result PASS --proof-artifact doc:1 --ticket ACME-9101 >"$WORK/cl.out" 2>&1; rc=$?
+check "11532-close-with-successor: exit 1" "$rc" "1"
+contains "11532-close-with-successor: names the successor" "$(cat "$WORK/cl.out")" "rewake successor o2"
+check "11532-close-with-successor: no PROOF line reaches the ticket" "$([ -e "$WORK/c2.ACME-9101" ] && echo posted || echo none)" "none"
+
+if command -v flock >/dev/null 2>&1; then
+    newb; proofstep >/dev/null
+    ( exec 8>>"$F2"; flock 8; sleep 2 ) &
+    sleep 0.5
+    rewake --id o1 --wake now --reason r >/dev/null 2>&1 &
+    rwpid=$!
+    sleep 0.7
+    check "11532-rewake-add-close-one-lock: nothing is written while the lock is held" "$(wc -l < "$F2" | tr -d ' ')" "1"
+    wait "$rwpid"; wait
+    check "11532-rewake-add-close-one-lock: both rows land once it is free" "$(wc -l < "$F2" | tr -d ' ')" "3"
+fi
+
+newb; proofstep >/dev/null
+rewake --id o1 --wake now --reason r1 >/dev/null; check "11532-rewake-attempt-carry: first is attempt 1" "$(jq -r 'select(.id == "o2") | .proof_wake.attempt' "$F2")" "1"
+rewake --id o2 --wake now --reason r2 >/dev/null; check "11532-rewake-attempt-carry: second is attempt 2" "$(jq -r 'select(.id == "o3") | .proof_wake.attempt' "$F2")" "2"
+rewake --id o3 --wake now --reason r3 >/dev/null; check "11532-rewake-attempt-carry: third is attempt 3" "$(jq -r 'select(.id == "o4") | .proof_wake.attempt' "$F2")" "3"
+refused "11532-rewake-attempt-4" "attempt" --id o4 --wake now --reason r4
+check "11532-rewake-origin-inherited: origin_ts survives three generations" "$(jq -rs '[.[] | select(.op == "add" and .proof_wake) | .proof_wake.origin_ts] | unique | length' "$F2")" "1"
+
+newb; proofstep >/dev/null
+OWE_NOW_EPOCH=1796000000 rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+check "11532-rewake-origin-inherited: the origin of a first wake is its own time" "$(jq -r 'select(.id == "o2") | .proof_wake.origin_ts' "$F2")" "2026-11-30T00:53:20Z"
+rewake --id o2 --wake date:2026-12-12 --reason again >/dev/null; rc=$?
+check "11532-rewake-origin-inherited: the second wake keeps the first origin and since" "$(jq -r 'select(.id == "o3") | .proof_wake.origin_ts + "|" + .proof_wake.since.sha + "|" + .proof_wake.expires' "$F2")" "2026-11-30T00:53:20Z|$SHA40|2026-12-14"
+refused "11532-rewake-date-beyond-window-from-origin" "window" --id o3 --wake date:2026-12-15 --reason late
+
+newb; proofstep >/dev/null
+rewake --id o1 --wake now --reason 'run it' >/dev/null
+check "11532-rewake-now-due-today: due is today" "$(jq -r 'select(.id == "o2") | .due' "$F2")" "2026-12-01"
+check "11532-rewake-now-due-today: a now wake carries no expiry" "$(jq -r 'select(.id == "o2") | .proof_wake.expires // "none"' "$F2")" "none"
+
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+out="$(rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}")"; rc=$?
+check "11532-rewake-replay: a replay returns the id, rc 0" "$out:$rc" "o2:0"
+check "11532-rewake-replay: and writes nothing" "$(wc -l < "$F2" | tr -d ' ')" "3"
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2"
+check "11532-rewake-replay-repairs: the half rewake leaves the old row open" "$(bash "$OWE" list --bucket "$NB2" | cut -f1 | tr '\n' ' ')" "o1 o2 "
+out="$(rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}")"; rc=$?
+check "11532-rewake-replay-repairs: the replay returns the successor" "$out:$rc" "o2:0"
+check "11532-rewake-replay-repairs: and closes the old row once" "$(jq -rs '[.[] | select(.op == "close")] | map(.ref + ">" + .key) | join(",")' "$F2")" "o1>rewake:o2"
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2"
+before="$(cat "$F2")"
+rewake --id o1 --wake now --reason other >"$WORK/rw.out" 2>&1; rc=$?
+check "11532-rewake-conflict-after-half: exit 1" "$rc" "1"
+contains "11532-rewake-conflict-after-half: names the successor" "$(cat "$WORK/rw.out")" "o2"
+check "11532-rewake-conflict-after-half: nothing written" "$(cat "$F2")" "$before"
+newb; proofstep >/dev/null
+rewake --id o1 --wake now --reason r >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason other "${SINCE[@]}" >"$WORK/rw.out" 2>&1; rc=$?
+check "11532-rewake-conflict: a row closed by a different rewake exits 1" "$rc" "1"
+contains "11532-rewake-conflict: and names the successor" "$(cat "$WORK/rw.out")" "o2"
+
+newb
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'by-hand proof' --metadata '{"due":"2026-12-05"}' >/dev/null
+proofstep >/dev/null
+for id in o1 o2; do
+    before="$(cat "$F2")"
+    bash "$OWE" close --bucket "$NB2" --id "$id" --key ACME-9101 >"$WORK/cl.out" 2>&1; rc=$?
+    check "11532-plain-close-refused: $id exits 2" "$rc" "2"
+    contains "11532-plain-close-refused: $id names the ways forward" "$(cat "$WORK/cl.out")" "--proof-result"
+    check "11532-plain-close-refused: $id writes nothing" "$(cat "$F2")" "$before"
+done
+bash "$OWE" close --bucket "$NB2" --id o2 --key rewake:o9 >/dev/null 2>&1; rc=$?
+check "11532-cli-rewake-key-refused: a rewake: key on the public close exits 2" "$rc" "2"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind ticket --text 't' >/dev/null
+bash "$OWE" close --bucket "$NB2" --id o3 --key rewake:o1 >/dev/null 2>&1; rc=$?
+check "11532-cli-rewake-key-refused: on any row" "$rc" "2"
+check "11532-proof-close-ok: --proof-result still closes a proof row" "$(bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; echo $?)" "0"
+check "11532-proof-close-ok: and writes the PROOF line" "$(cat "$WORK/c2.$PK")" "PROOF o1 PASS 2026-12-01 doc:1"
+
+newb; proofstep >/dev/null; proofstep 'second proof' >/dev/null
+VMETA='{"actor":"chief","action":"validate-proof","validation":"pending","owed_refs":["o1"]}'
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate it' --metadata "$VMETA" >/dev/null
+before="$(cat "$F2")"
+bash "$OWE" close --bucket "$NB2" --id o2 --key validated:o3 >/dev/null 2>&1; rc=$?
+check "11532-validated-key-checked: a vid whose owed_refs lacks the row is refused" "$rc" "2"
+bash "$OWE" close --bucket "$NB2" --id o1 --key validated:o9 >/dev/null 2>&1; rc=$?
+check "11532-validated-key-checked: a vid that is no row is refused" "$rc" "2"
+bash "$OWE" close --bucket "$NB2" --id o1 --key validated:o2 >/dev/null 2>&1; rc=$?
+check "11532-validated-key-checked: a vid that is no validate-proof row is refused" "$rc" "2"
+check "11532-validated-key-checked: refusals write nothing" "$(cat "$F2")" "$before"
+bash "$OWE" close --bucket "$NB2" --id o1 --key validated:o3 >/dev/null 2>&1; rc=$?
+check "11532-validated-key-checked: a vid that names the row discharges it" "$rc" "0"
+check "11532-validated-key-checked: the close row carries the key" "$(tail -n 1 "$F2" | jq -r .key)" "validated:o3"
+
+OUTCOME='{"outcome":{"identity":"'"$(printf 'i%.0s' $(seq 1 64) | tr i a)"'","decision_hash":"'"$(printf 'b%.0s' $(seq 1 64))"'","verdict":"CLOSE","status":"Done","rationale":"r","decision_json":"{}","version_pending":false}}'
+printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o2 --key ACME-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
+check "11532-outcome-only-on-validate-row: a proof row closed with an outcome exits 2" "$rc" "2"
+printf '%s' "$OUTCOME" | bash "$OWE" close --bucket "$NB2" --id o3 --key ACME-9101 --metadata-stdin >/dev/null 2>&1; rc=$?
+check "11532-outcome-only-on-validate-row: the validate-proof row takes it" "$rc" "0"
+
+newb
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'no date' >/dev/null 2>&1; rc=$?
+check "11532-s3-by-hand-now: a by-hand kind proof row with no due is written" "$rc" "0"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+check "11532-s3-by-hand-now: a step with actor proof and no due is written" "$rc" "0"
+now_iso="$(python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$NOW2")"
+check "11532-s3-by-hand-now: each carries a now wake, due today and an origin_ts" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + .due)] | join(" ")' "$F2")" "now|1|$now_iso|${now_iso%%T*} now|1|$now_iso|${now_iso%%T*}"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --text 'keyless' >/dev/null 2>&1; rc=$?
+check "11532-s3-keyless-no-wake: a keyless proof row is written" "$rc" "0"
+check "11532-s3-keyless-no-wake: and gets no now wake the launcher could never reach" "$(jq -rs '[.[] | select(.text == "keyless")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
+check "11532-s3-by-hand-now: with a due it is written as it is, with no wake" "$(jq -rs '[.[] | select(.text == "dated")] | .[0] | (.due + "|" + ((.proof_wake // "none") | tostring))' "$F2")" "2026-12-05|none"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?
+check "11532-s3-by-hand-now: a validate-proof row is no proof row and gets no wake" "$(jq -rs '[.[] | select(.text == "validate")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'wake' --metadata '{"actor":"proof","due":"2026-12-05","proof_wake":{"kind":"now","reason":"r","attempt":1,"origin_ts":"2026-12-01T12:00:00Z"}}' >/dev/null 2>&1; rc=$?
+check "11532-caller-proof-wake-refused: a caller-supplied proof_wake exits 2" "$rc" "2"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'src' --metadata '{"actor":"chief","source_pr":9001}' >/dev/null 2>&1; rc=$?
+check "11532-field-source_pr: an integer source_pr is accepted" "$rc" "0"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'src' --metadata '{"actor":"chief","source_pr":"x"}' >/dev/null 2>&1; rc=$?
+check "11532-field-source_pr: a string is refused" "$rc" "2"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"o1"}' >/dev/null 2>&1; rc=$?
+check "11532-field-rewake_of: a row id is accepted" "$rc" "0"
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'rw' --metadata '{"actor":"chief","rewake_of":"x"}' >/dev/null 2>&1; rc=$?
+check "11532-field-rewake_of: anything else is refused" "$rc" "2"
+for ev in proof-staged proof-wake-expired proof-launch-failed proof-wake-read-failed; do
+    bash "$OWE" add --bucket "$NB2" --chief Z --kind ruling --text "ev $ev" --metadata '{"actor":"chief","action":"notify","event":"'"$ev"'"}' >/dev/null 2>&1; rc=$?
+    check "11532-event-$ev: accepted" "$rc" "0"
+done
+bash "$OWE" add --bucket "$NB2" --chief Z --kind ruling --text "ev" --metadata '{"actor":"chief","action":"notify","event":"proof-bogus"}' >/dev/null 2>&1; rc=$?
+check "11532-event-other: an unknown event is refused" "$rc" "2"
+newb; proofstep >/dev/null
+printf '#!/bin/sh\nexit 7\n' > "$WORK/py-crash"; chmod +x "$WORK/py-crash"
+before="$(cat "$F2")"
+PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" >/dev/null 2>&1; rc=$?
+check "11532-close-predicate-crash: a close whose proof-row check crashes exits 4, never a bare close" "$rc" "4"
+check "11532-close-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
+PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text undated --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+check "11532-add-predicate-crash: an add whose proof-row check crashes exits 4, never an undated proof row" "$rc" "4"
+check "11532-add-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
+out="$(printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin 2>&1)"; rc=$?
+check "11532-add-big-metadata-gets-now: an undated proof row with 150 KB of metadata on stdin is written (exit 0)" "$rc" "0"
+check "11532-add-big-metadata-gets-now: and it carries the now wake" "$(jq -rs '.[-1].proof_wake.kind' "$F2")" "now"
+printf '#!/bin/sh\nexit 1\n' > "$WORK/py-exit1"; chmod +x "$WORK/py-exit1"
+before="$(cat "$F2")"
+PROOF_WAKE_PYTHON="$WORK/py-exit1" bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" >/dev/null 2>&1; rc=$?
+check "11532-close-predicate-exit-1: a check that exits 1 with no answer is no proof of not-a-proof-row (exit 4)" "$rc" "4"
+PROOF_WAKE_PYTHON="$WORK/py-exit1" bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text undated --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+check "11532-add-predicate-exit-1: and so is an add (exit 4)" "$rc" "4"
+check "11532-predicate-exit-1: nothing is written" "$(cat "$F2")" "$before"
+rewake --id o1 --wake date:2026-12-05 --reason r --since-sha "$SHA40" --since-ts 2026-02-30T10:00:00Z >/dev/null 2>&1; rc=$?
+check "11532-rewake-since-ts-calendar: an impossible first since-ts exits 2" "$rc" "2"
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2"
+bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" --proof-result PASS --proof-artifact doc:1 >"$WORK/cl.out" 2>&1; rc=$?
+check "11532-close-after-half-rewake: closing the predecessor of a half rewake exits 1" "$rc" "1"
+contains "11532-close-after-half-rewake: and names the successor" "$(cat "$WORK/cl.out")" "o2"
+unset OWE_JIRA_CLI STUB_DIR OWE_NOW_EPOCH
+export OWE_NOW_EPOCH=$NOW
+
+SP="$WORK/supersede"; mkdir -p "$SP"
+SPF="$SP/owed.jsonl"
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1 || exit 1
+check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+before="$(cat "$SPF")"
+for case_row in "o9:1" "o5:1" "o3:2" "o4:2" "o1:2" ":2"; do
+    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "${case_row%%:*}" >/dev/null 2>&1; rc=$?
+    check "12245 superseded-by '${case_row%%:*}' exits ${case_row##*:}" "$rc" "${case_row##*:}"
+done
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by >/dev/null 2>&1; rc=$?
+check "12245 a missing --superseded-by value exits 2" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
+check "12245 an older open row cannot supersede a newer one" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "12245 --superseded-by with --key exits 2" "$rc" "2"
+for conflict in "--key" "--proof-result" "--proof-artifact" "--ticket"; do
+    for conflict_value in "" "TEST-1"; do
+        bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 "$conflict" "$conflict_value" >/dev/null 2>&1; rc=$?
+        check "12245 --superseded-by with $conflict '$conflict_value' exits 2" "$rc" "2"
+    done
+done
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10 >/dev/null 2>&1; rc=$?
+check "12245 superseding an unknown row exits 1" "$rc" "1"
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6 >/dev/null 2>&1; rc=$?
+check "12245 superseding an already closed row exits 1" "$rc" "1"
+check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
+check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a same-key same-kind supersede exits 0" "$rc" "0"
+check "12245 the old row leaves list" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o2 o3 o4 "
+check "12245 the superseding row stays open on its key" "$(bash "$OWE" list --bucket "$SP" | grep '^o2' | cut -f1,4)" "$(printf 'o2\tTEST-1')"
+check "12245 the close row links the superseding row" "$(tail -n 1 "$SPF" | jq -r '[.op, .ref, .superseded_by, .key] | join(" ")')" "close o1 o2 TEST-1"
+check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --all --json | jq -r '.[] | select(.id == "o1") | [.closed, .superseded_by] | join(" ")')" "true o2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding a row twice exits 1" "$rc" "1"
+check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
+
+SR="$WORK/supersede-role"; mkdir -p "$SR"
+SRF="$SR/owed.jsonl"
+vp='{"actor":"chief","action":"validate-proof","validation":"pending"}'
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' --metadata '{"due":"2027-02-01"}' >/dev/null || exit 1
+before="$(cat "$SRF")"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row cannot supersede a live proof row" "$rc" "2"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row cannot supersede a validate-proof row" "$rc" "2"
+check "12245 refused role mismatches append nothing" "$(cat "$SRF")" "$before"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row can supersede a validate-proof row" "$rc" "0"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row can supersede a live proof row" "$rc" "0"
+check "12245 the newer rows of both roles stay open" "$(bash "$OWE" list --bucket "$SR" | cut -f1 | tr '\n' ' ')" "o3 o4 "
+
+SA="$WORK/supersede-actor"; mkdir -p "$SA"
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'proof actor' --metadata '{"actor":"proof","due":"2027-02-01"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker actor' --metadata '{"actor":"worker"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker action' --metadata '{"actor":"worker","action":"next-step"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SA" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a row with another actor cannot supersede it" "$rc" "2"
+bash "$OWE" close --bucket "$SA" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a row with another action and the same actor cannot supersede it" "$rc" "2"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

@@ -564,11 +564,11 @@ test("a claudex worker renders lane, backend model, codex-bank cost row and eval
 });
 
 const T3_AT = Date.now();
-const t3Reader = (reply: unknown, rc = 0) => {
+const t3Reader = (reply: unknown, rc = 0, counts = false) => {
   const d = mkdtempSync(join(tmpdir(), "agui-t3-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
   writeFileSync(join(d, "reply.json"), JSON.stringify(reply));
-  writeFileSync(join(d, "thread-list.sh"), `#!/bin/sh\ncat '${join(d, "reply.json")}'\nexit ${rc}\n`);
+  writeFileSync(join(d, "thread-list.sh"), `#!/bin/sh\n${counts ? '[ "$1" = --counts ] || exit 2\n' : ""}cat '${join(d, "reply.json")}'\nexit ${rc}\n`);
   return join(d, "thread-list.sh");
 };
 const T3_ROW = (id: string, over: Record<string, unknown>) => ({ threadId: id, title: id, state: "running", waitingOn: null, provider: "claudeAgent", model: "m", createdAt: new Date(T3_AT - 90 * 60_000).toISOString(), updatedAt: new Date(T3_AT - 5 * 60_000).toISOString(), pullRequests: 0, backgroundTasks: 0, pids: [], ...over });
@@ -588,6 +588,32 @@ test("the Fleet lists T3 threads with title, state, age and owned pids; a long-s
   expect(b.t3Threads[0].ageMin).toBeGreaterThanOrEqual(90);
   expect(b.t3Threads[0].ageMin).toBeLessThan(92);
   expect(b.t3Threads[1]).toMatchObject({ state: "waiting", waitingOn: "reply" });
+});
+
+test("the Fleet exposes live provider and role counts from the T3 context reader", async () => {
+  const counts = { total: 4, byProvider: { claudeAgent: 1, antigravity: 3 }, byRole: { chief: 1, antigravity_worker: 2, judge: 1 },
+    byProviderRole: { claudeAgent: { chief: 1 }, antigravity: { antigravity_worker: 2, judge: 1 } } };
+  const { port } = boot({ CONFIG_UI_T3_COUNTS: t3Reader({ ...counts, unexpected: "not part of the contract" }, 0, true), CONFIG_UI_T3_THREADS: t3Reader({ threads: [], owned: [] }) });
+  expect((await (await fleet(port)).json()).t3Counts).toEqual(counts);
+});
+
+test("the Fleet differentiates zero T3 counts from an unreadable counts source", async () => {
+  const zero = { total: 0, byProvider: {}, byRole: {}, byProviderRole: {} };
+  const { port } = boot({ CONFIG_UI_T3_COUNTS: t3Reader(zero, 0, true), CONFIG_UI_T3_THREADS: t3Reader({}, 2) });
+  expect((await (await fleet(port)).json()).t3Counts).toEqual(zero);
+  const missing = boot({ CONFIG_UI_T3_COUNTS: t3Reader({}, 2) });
+  expect((await (await fleet(missing.port)).json()).t3Counts).toBeNull();
+});
+
+test("the Fleet refuses T3 counts whose totals contradict the provider-role groups", async () => {
+  for (const counts of [
+    { total: 5, byProvider: { codex: 4 }, byRole: { chief: 4 }, byProviderRole: { codex: { chief: 4 } } },
+    { total: 4, byProvider: { codex: 4 }, byRole: { chief: 3 }, byProviderRole: { codex: { chief: 4 } } },
+    { total: 4, byProvider: { codex: 2, antigravity: 2 }, byRole: { chief: 4 }, byProviderRole: { codex: { chief: 3 }, antigravity: { chief: 1 } } },
+  ]) {
+    const { port } = boot({ CONFIG_UI_T3_COUNTS: t3Reader(counts, 0, true), CONFIG_UI_T3_THREADS: t3Reader({ threads: [], owned: [] }) });
+    expect((await (await fleet(port)).json()).t3Counts).toBeNull();
+  }
 });
 
 test("a wrapper owned by a T3 provider is that thread's (kind t3), not an orphan", async () => {

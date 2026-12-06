@@ -438,7 +438,8 @@ file head <B64> <B64>
 file prev absent <B64>
 file delta absent absent
 file cired absent absent
-file verdicts absent absent'
+file verdicts absent absent
+file size0 absent absent'
 assert_eq "$r3_got" "$r3_want" "R3 the R1 start's exit and state files match the golden text"
 
 s4_open s4-crit crit agreed
@@ -1043,6 +1044,16 @@ assert_has "$(cat "$tmp/jira-notes")" "polish-noted: rr-earlier $head_a" "11392 
 assert_eq "$(grep -c '"kind":"amend".*"branch":"other-branch"' "$ledger")" 1 "11392 replay writes no foreign amend"
 assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" "" "11392 replay clears the marker"
 before="$(cksum < "$ledger")"
+touch "$git_dir/cr-pending/rr-earlier"
+: > "$tmp/jira-notes"
+defer_earlier --defer-to ACME-11392
+assert_eq "$rc" 6 "11121 defer --defer-to the PR's own ticket exits 6 ($out)"
+assert_has "$out" "own ticket" "11121 the refusal names the own-ticket rule"
+assert_has "$out" "ACME-11392" "11121 the refusal names the ticket"
+assert_eq "$(cksum < "$ledger")" "$before" "11121 the refusal writes nothing to the ledger"
+assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" kept "11121 the refusal keeps the marker"
+assert_eq "$(cat "$tmp/jira-notes")" "" "11121 the refusal posts no note"
+rm -f "$git_dir/cr-pending/rr-earlier"
 : > "$tmp/jira-notes"
 touch "$git_dir/cr-pending/rr-earlier"
 defer_earlier

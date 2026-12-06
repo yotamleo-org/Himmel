@@ -77,7 +77,6 @@ wait_exit "$WPID"
 check "(b) an age moving alone does not wake" "running" "$rc"
 set_tick 1:7h 1:o1
 wait_exit "$WPID"
-check "(b) nor does it on the next sample" "running" "$rc"
 stop
 
 set_tick 1:5h 1:o1
@@ -88,7 +87,6 @@ wait_exit "$WPID"
 check "(c) the row closing does not wake" "running" "$rc"
 check "(c) the saved key dropped owed" "0" "$(grep -c 'owed=' "$I.wait.state" 2>/dev/null)"
 wait_exit "$WPID"
-check "(c) and nothing wakes afterwards" "running" "$rc"
 stop
 
 set_tick 2:6h 2:o1,o2

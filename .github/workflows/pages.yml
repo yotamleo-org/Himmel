@@ -7,7 +7,10 @@ name: Pages
 # The Starlight site in site/ is built from docs/ and site/dist is uploaded.
 # docs/.nojekyll stays so a plain static serve of docs/ matches the raw files.
 #
-# Two jobs: `build` runs the npm code (npm ci --ignore-scripts, astro
+# Before deploying, the `docs-check` job runs the docs suites (docs-check.yml);
+# a red holds the site at its last good version.
+#
+# Otherwise two jobs: `build` runs the npm code (npm ci --ignore-scripts, astro
 # build) with a read-only token and no persisted git credentials; `deploy`
 # holds the Pages write and OIDC permissions and runs no repo code.
 #
@@ -75,8 +78,14 @@ jobs:
         if: github.ref != 'refs/heads/main'
         run: echo "::notice title=Pages deploy skipped::ref ${GITHUB_REF_NAME} is not main, so this run builds only. Dispatch with --ref main to publish."
 
+  docs-check:
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/docs-check.yml
+
   deploy:
-    needs: build
+    needs: [build, docs-check]
     # The github-pages environment allows only main: a branch run builds and skips the deploy.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

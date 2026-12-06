@@ -5,7 +5,8 @@
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { StringDecoder } from "node:string_decoder";
 import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -141,19 +142,25 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
 const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
-  "A turn with no model, or a model with no price row, has tokens and no dollars; a provider that reports no usage has neither. " +
-  "Usage T3 Code keeps for subagents apart is not added. T3's Claude sessions write the transcripts the phase table already counts, " +
-  "so the Claude line shows tokens only and no dollars are added twice. Days are UTC.";
-const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
+  "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
+  "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
+  "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
+  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
+const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
+const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
+const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
+const T3_VENDORS: [RegExp, string][] = [[/^claude/i, "Claude"], [/^gemini/i, "Gemini"], [/^gpt/i, "GPT"], [/^grok/i, "Grok"]];
+const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(model ?? ""))?.[1] ?? "unknown vendor";
+const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
+export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
-  providers: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+  providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -169,17 +176,22 @@ export function readT3Turns(env: Env): T3Turn[] | null {
     db = new Database(file, { readonly: true });
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
-      `SELECT t.thread_id AS thread, th.title AS title, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
-        coalesce(json_extract(t.payload_json, '$.model'),
-          CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN json_extract(t.payload_json, '$.turnTokenUsage.models[0]') END,
-          s.model) AS model,
+      `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
+        CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
+          coalesce(CASE WHEN json_type(t.payload_json, '$.model') = 'text' THEN nullif(json_extract(t.payload_json, '$.model'), '') END,
+            CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 AND json_type(t.payload_json, '$.turnTokenUsage.models[0]') = 'text'
+              THEN nullif(json_extract(t.payload_json, '$.turnTokenUsage.models[0]'), '') END,
+            CASE WHEN json_type(r.payload_json, '$.modelSelection.model') = 'text' THEN nullif(json_extract(r.payload_json, '$.modelSelection.model'), '') END,
+            s.model) END AS model,
         json_extract(t.payload_json, '$.turnTokenUsage') AS usage, json_extract(t.payload_json, '$.tokenUsage.promptCacheTtlMs') AS ttl
        FROM orchestration_v2_projection_provider_turns t
        LEFT JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
        LEFT JOIN orchestration_v2_projection_provider_threads pt ON pt.provider_thread_id = t.provider_thread_id
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
+       LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
+       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
        WHERE t.completed_at IS NOT NULL`,
-    ).all() as { thread: string; title: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+    ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
     for (const r of rows) {
       const day = String(r.at).slice(0, 10);
@@ -189,7 +201,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       const avail = !!u && u.usageStatus === "complete";
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       turns.push({
-        day, thread: r.thread, title: r.title ?? "", driver: r.driver, model: r.model || null, avail,
+        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
         in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
@@ -212,7 +224,7 @@ function t3Line(id: string, name: string, ts: Priced[], total: number | null, ex
 }
 const byBiggest = (a: T3Line, b: T3Line) => (b.usd ?? -1) - (a.usd ?? -1) || T3_RANK[a.mark] - T3_RANK[b.mark] || a.name.localeCompare(b.name);
 
-export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts = true): T3Section {
+export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessions: ReadonlySet<string> = new Set()): T3Section {
   if (!turns) return { state: "nostore", day: day ?? null, days: [], ...T3_EMPTY };
   const days = [...new Set(turns.map((t) => t.day))].sort().reverse();
   const picked = day ?? days[0];
@@ -220,7 +232,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
   let prices: ReturnType<typeof loadPrices> = [];
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
-    const inphase = phaseCounts && t.driver === "claudeAgent";
+    const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
     const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
     const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
     return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
@@ -234,12 +246,14 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
     }
     return m;
   };
-  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, T3_LABEL[id] ?? plain(id), ts, total, [])).sort(byBiggest);
+  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, t3Plan(id), ts, total, [])).sort(byBiggest);
+  const vendors = [...group((t) => t3Vendor(t.model))].map(([id, ts]) => t3Line(id, id, ts, total, [`billed on ${[...new Set(ts.map((t) => t3Plan(t.driver)))].sort().join(", ")}`])).sort(byBiggest);
+  const models = [...group((t) => JSON.stringify([t.driver, t.model]))].map(([id, ts]) => t3Line(plain(id), t3ModelPlan(ts[0]), ts, total, [])).sort(byBiggest);
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
-    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map((t) => T3_LABEL[t.driver] ?? plain(t.driver)))].sort())).sort(byBiggest);
+    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
     state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
-    turns: mine.length, providers, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
+    turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }
 
@@ -462,16 +476,90 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
   return p;
 }
 
-function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel {
-  const stored = existsSync(storeFile(env));
+function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null): CostModel {
   const base: CostModel = stored
     ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
   const route: RouteSection = stored
-    ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
+    ? buildRouteSection(rows.calls, ledger, base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
-  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok"), route };
+  const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
+  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route };
 }
 
-export const readCost = (env: Env, day?: string): CostModel => costFrom(env, day, readStore(env));
-export const readCostAsync = async (env: Env, day?: string): Promise<CostModel> => costFrom(env, day, await readStoreAsync(env));
+export const readCost = (env: Env, day?: string): CostModel =>
+  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Turns(env));
+
+const slots = new Map<string, { key: string; val: unknown }>();
+const flights = new Map<string, Promise<unknown>>();
+function once<T>(slot: string, key: string, load: () => Promise<T>): Promise<T> {
+  const c = slots.get(slot);
+  if (c && c.key === key) return Promise.resolve(c.val as T);
+  const fk = `${slot}|${key}`;
+  let p = flights.get(fk) as Promise<T> | undefined;
+  if (!p) {
+    p = load().then((val) => { if (val !== null) slots.set(slot, { key, val }); return val; }).finally(() => flights.delete(fk));
+    flights.set(fk, p);
+  }
+  return p;
+}
+const stampKey = async (file: string): Promise<string | null> => {
+  try { const st = await stat(file); return `${st.size}|${st.mtimeMs}|${st.ino}`; } catch { return null; }
+};
+
+let ledgerScans = 0;
+export const ledgerReads = () => ledgerScans;
+async function loadLedger(file: string): Promise<LedgerRow[]> {
+  ledgerScans++;
+  const out: LedgerRow[] = [];
+  const dec = new StringDecoder("utf8");
+  let rest = "";
+  const take = (l: string) => {
+    if (!l) return;
+    let r;
+    try { r = JSON.parse(l); } catch { return; }
+    if (r && typeof r.event === "string") out.push(r as LedgerRow);
+  };
+  let h;
+  try {
+    h = await open(file, "r");
+    const buf = Buffer.allocUnsafe(CHUNK);
+    for (let r = await h.read(buf, 0, CHUNK, null); r.bytesRead > 0; r = await h.read(buf, 0, CHUNK, null)) {
+      const parts = (rest + dec.write(buf.subarray(0, r.bytesRead))).split("\n");
+      rest = parts.pop() ?? "";
+      for (const l of parts) take(l);
+    }
+  } finally { await h?.close(); }
+  take(rest + dec.end());
+  return out;
+}
+export async function readRouteLedgerAsync(env: Env): Promise<LedgerRow[]> {
+  const file = ledgerFile(env), key = await stampKey(file);
+  return key ? once("ledger", `${file}|${key}`, () => loadLedger(file)).catch(() => []) : [];
+}
+
+let t3Scans = 0;
+export const t3Reads = () => t3Scans;
+const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
+  t3Scans++;
+  try {
+    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME } } });
+    w.once("message", (m) => done(m as T3Turn[] | null));
+    w.once("error", fail);
+    w.once("exit", () => fail(new Error("t3 worker ended without an answer")));
+  } catch (e) { fail(e); }
+});
+export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
+  const file = t3File(env);
+  if (!file) return null;
+  const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
+  return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
+}
+
+export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
+  const stored = (await stampKey(storeFile(env))) !== null;
+  const [rows, ledger, turns] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env)]);
+  return costFrom(env, day, rows, stored, ledger, turns);
+}
+
+if (!isMainThread && workerData?.t3env) parentPort!.postMessage(readT3Turns(workerData.t3env));

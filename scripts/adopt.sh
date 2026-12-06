@@ -828,6 +828,23 @@ verify_qmd_reranker() {
   return 0
 }
 
+wire_qmd_boot_unit() {
+  local off="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"  # t13b-ok: names the qmd off flag only, starts nothing
+  local ensure="$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: names the install script only, starts nothing
+  if [[ "${QMD_DAEMON_DISABLED:-}" == "1" || -e "$off" ]]; then  # t13b-ok: reads the qmd off switch only, starts nothing
+    echo "  qmd boot unit: skipped (qmd is switched off by the operator)"
+    return 0
+  fi
+  [[ "$(uname -s 2>/dev/null)" == "Linux" ]] || return 0
+  command -v "${QMD_SYSTEMCTL:-systemctl}" >/dev/null 2>&1 || {
+    echo "  qmd boot unit: skipped (no systemctl on PATH)"
+    return 0
+  }
+  [[ -f "$ensure" ]] || return 0
+  bash "$ensure" --install-boot-unit \
+    || printf '  WARNING: qmd boot unit install failed — continuing. Retry: bash %q --install-boot-unit\n' "$ensure" >&2
+}
+
 wire_qmd_core() {
   if [[ "${BUN_AVAILABLE:-1}" -eq 0 ]]; then
     echo "──── Skipping qmd wiring (bun not found) ────"
@@ -864,6 +881,11 @@ wire_qmd_core() {
     echo "DRY: qmd_register_collection $HIMMEL_ROOT himmel"
   elif has_qmd; then
     qmd_register_collection "$HIMMEL_ROOT" himmel || true
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf 'DRY: bash %q --install-boot-unit (Linux systemd user, unless qmd is switched off)\n' "$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: dry-run text naming the install script, starts nothing
+  elif has_qmd; then
+    wire_qmd_boot_unit
   fi
 }
 

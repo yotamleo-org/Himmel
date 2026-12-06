@@ -45,6 +45,7 @@ export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 unset HIMMEL_UPDATE_CHANNEL
 
+export HIMMEL_UPDATE_LOG_DIR="$TMP/update-logs"
 export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/no-claude"
 export HERMES_HOME="$TMP/no-hermes"
 unset LUNA_VAULT_PATH

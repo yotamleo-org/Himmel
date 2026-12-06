@@ -21,10 +21,7 @@ bash scripts/usage/usage-read.sh [--ticket KEY] [--all]                # latest 
 bash scripts/usage/reread-report.sh --day YYYY-MM-DD [--json]          # cache re-read tokens per session, hour and role
 ```
 
-`reread-report.sh` only reads the transcripts and stores nothing: one row per
-session and local hour with cache-read tokens, turns, average context per turn
-and role, then the shares by role and the top three sources. Its other flags are
-`--projects` and `--top`.
+See the header of `scripts/usage/reread-report.sh` for its flags; the flags below are `usage-compute.sh`'s.
 
 Flags: `--projects` (default `~/.claude/projects`), `--ledger` (default the
 repo's `cr-critic-scores.jsonl`), `--store` (default `~/.himmel/state/usage`,
@@ -169,16 +166,7 @@ runs in windows rather than all at once.
   them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
   whole again drops out of the list when it is read next. Any other failure of the
   attribution still stops the run.
-- **The budget.** `--budget-seconds` (default 240, `0` = no bound) stops a run from
-  starting another window once that time has passed. The window in flight always
-  finishes, so every run commits at least one. `--max-windows <n>` stops after `n`
-  windows. A stopped run exits 0 and prints
-  `stopped by the budget of 240s after K window(s), N window(s) remain; rerun to continue`.
-- **The resume rule.** The next run begins at the first window that was not committed.
-  Committed sessions are not read again unless their files grew. A rerun with nothing
-  new builds `0 window(s)` and appends nothing.
-- `--print` and `--repo` run as one window over everything that changed. With `--repo`,
-  the gh join keeps its all-or-nothing contract.
+- **Budget, resume and one-window mode.** `--budget-seconds`, `--max-windows`, the resume point and the single window of `--print` and `--repo` are in the header of `scripts/usage/usage-compute.sh`; its build loop runs at least one window (a rerun with nothing new reports `0 window(s) to build`) and prints the stop line only when a limit ends the run.
 
 **Stopping a run.** A plain `timeout` (SIGTERM) or Ctrl-C ends the run through its exit
 trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <secs>`,
@@ -385,6 +373,31 @@ Two exports with different manifest hashes pass together only when their price h
 no call id or source overlaps. A mixed price revision is `price-mismatch`, never a partial sum. A declared source that
 was read and holds zero calls is in `complete_sessions`. An EXPORT_SET with `exports: []` has no footer to check, so it is
 `inconclusive` with `footer-missing`, never `complete`.
+
+## Route-call rows (`kind: "route-call"`)
+
+The same run appends one row per launched session or helper call to `records.jsonl`, keyed by `session` and `tool_use_id`
+(a later row for the same key replaces the earlier one). It sets what was **asked** against what **ran**:
+
+| Field | Meaning |
+|---|---|
+| `day`, `session`, `tool_use_id` | the day, the session and the helper call's id (empty for the session itself) |
+| `call` | `session` or `helper`; `agent_type` names a helper's agent |
+| `ask_source` | where the ask came from: `ledger` (the route ledger's ask row), `launch` (the launch line), `call` (the call's own model and effort), `pin` (the agent definition's pin), or `none` |
+| `route_id` | the 12-hex route id, or `none` |
+| `rule`, `asked_model`, `asked_effort` | the ledger row's rule and the asked model and effort, when known |
+| `effective_model`, `effective_effort` | what the transcript shows ran |
+| `drift` | `none`, `model`, `effort`, `both`, `unasked` or `unknown`; a call that cannot be joined to its transcript is `unknown`, never no drift |
+| `calls`, `calls_over_100k` | read by the cost page when present; the collector does not write them yet |
+
+**The route ledger** is `route-ledger.jsonl` beside `records.jsonl` (override with `HIMMEL_ROUTE_LEDGER`). It is append-only,
+one JSON object per line, keyed by `event`: `ask`, `step`, `t3-launch`. Each carries the `route_id` and, where it applies, the
+`rule`, `authority`, the asked model, effort and kind, and the `time`. A launch whose `route_id` has no ledger row counts as
+no route; launches before the ledger's first row are baseline.
+
+**The launch line** (`launch-record.sh`) carries two route fields, both optional: `route_id=<12 hex>` and
+`asked_effort=<effort word>`. The collector joins the launch line to the ledger by `route_id`; the Cost page draws the result
+as a table per rule (asked, effective, drift and unknown counts), a steps-by-authority table and the count of launches with no route.
 
 ## Consumers
 

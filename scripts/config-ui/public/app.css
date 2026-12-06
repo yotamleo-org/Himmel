@@ -814,6 +814,7 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
 .big .mk.derived,.tbl.ph .mk.derived{border:1px solid var(--ink);color:var(--ink)}
 .big .mk.unpriced,.tbl.ph .mk.unpriced{border:1px dashed var(--muted);color:var(--muted);font-style:italic}
 .big .mk.nocount,.tbl.ph .mk.nocount{border:1px dotted var(--muted);color:var(--muted)}
+.big .mk.inphase,.tbl.ph .mk.inphase{border:1px solid var(--muted);color:var(--muted)}
 .dr{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;display:inline-flex;align-items:center}
 .dr:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .dr .chev{width:12px;height:12px;flex:none;margin-right:6px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}

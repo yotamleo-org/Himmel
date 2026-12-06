@@ -238,6 +238,9 @@ cp "$(dirname "$RUN")/../../lib/jira-project.sh" "$(dirname "$RUN")/../../lib/lo
 cp "$(dirname "$RUN")/../../lib/llm-backend.sh" "$TREE/scripts/lib/llm-backend.sh"
 cp "$(dirname "$RUN")/../../lib/seed-worktree-local.sh" "$TREE/scripts/lib/seed-worktree-local.sh"
 cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
+cp "$(dirname "$RUN")/../../lib/model-family.cjs" "$TREE/scripts/lib/model-family.cjs"
+mkdir -p "$TREE/scripts/cr"
+cp "$(dirname "$RUN")/../../cr/ledger-amend-auth.js" "$TREE/scripts/cr/ledger-amend-auth.js"
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
 #!/usr/bin/env bash
@@ -890,6 +893,82 @@ git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm 'track bunfig'
 LQ_FAKE_BUNFIG=empty bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --base HEAD \
   --out "$TMP/out-bun4" >"$TMP/run-bun4.log" 2>&1
 check "an empty bunfig.toml the fixture commit tracks is not read as a deleted file" '[ "$(jq -s -c ".[0] | [.scope_ok, .out_of_scope]" "$TMP/out-bun4/runs.jsonl")" = "[true,[]]" ]'
+
+echo "Q1. judge_family and vendor delegate to model-family.cjs (columns: model|family before|vendor before|family now|vendor now|why)"
+Q1_ROWS="$(cat <<'Q1EOF'
+claude-opus-5-5|opus|anthropic|anthropic:opus|anthropic|label: the tier gains its family
+claude-sonnet-5-5|sonnet|anthropic|anthropic:sonnet|anthropic|label: the tier gains its family
+claude-haiku-5-5|haiku|anthropic|anthropic:haiku|anthropic|label: the tier gains its family
+claude-fable-5-2|fable|anthropic|anthropic:fable|anthropic|label: the tier gains its family
+Claude-Opus-4-7|opus|anthropic|anthropic:opus|anthropic|label: the tier gains its family
+sonnet|sonnet|anthropic|anthropic:sonnet|anthropic|label: the tier gains its family
+opus|opus|anthropic|anthropic:opus|anthropic|label: the tier gains its family
+claude-opus-4-7[1m]|opus|anthropic|anthropic:opus|anthropic|label: the tier gains its family
+anthropic/claude-sonnet-4|sonnet|anthropic|anthropic:sonnet|anthropic|label: the tier gains its family
+gpt-6.1-sol|gpt|openai|openai|openai|label: first model word becomes the family
+gpt-5-codex|gpt|openai|openai|openai|label: first model word becomes the family
+codex|codex|openai|openai|openai|label: first model word becomes the family
+openai/o3-mini|openai/o3-mini|openai|openai|openai|gap: the maker prefix was not a family
+o1-preview|o1-preview|o1-preview|openai|openai|gap: o1 was unmapped in both
+google/gemini-3-pro|gemini|google|google|google|label: first model word becomes the family
+gemini-2.5-flash|gemini|google|google|google|label: first model word becomes the family
+gemma-3-27b|gemma-3-27b|google|google|google|gap: gemma was unmapped in judge_family
+deepseek/deepseek-v4|deepseek|deepseek|deepseek|deepseek|-
+deepseek-r1|deepseek|deepseek|deepseek|deepseek|-
+qwen/qwen3-coder|qwen|alibaba|alibaba|alibaba|label: first model word becomes the family
+alibaba/qwen-max|qwen|alibaba|alibaba|alibaba|label: first model word becomes the family
+z-ai/glm-5|glm|zhipu|zhipu|zhipu|label: first model word becomes the family
+glm-4.6|glm|zhipu|zhipu|zhipu|label: first model word becomes the family
+zhipu/glm-4|glm|zhipu|zhipu|zhipu|label: first model word becomes the family
+moonshotai/kimi-k2|kimi|moonshot|moonshot|moonshot|label: first model word becomes the family
+kimi-k2|kimi|moonshot|moonshot|moonshot|label: first model word becomes the family
+meta-llama/llama-4|llama|meta|meta|meta|label: first model word becomes the family
+llama-3.3-70b|llama|meta|meta|meta|label: first model word becomes the family
+mistralai/mistral-large|mistral|mistral|mistral|mistral|-
+mistral-small|mistral|mistral|mistral|mistral|-
+x-ai/grok-4|x-ai/grok-4|xai|xai|xai|gap: grok was unmapped in judge_family
+grok-code-fast|grok-code-fast|xai|xai|xai|gap: grok was unmapped in judge_family
+grok|grok|xai|xai|xai|gap: grok was unmapped in judge_family
+cursor/composer-1|cursor/composer-1|cursor|xai|xai|gap: composer is an xai model
+nvidia/nemotron-a|nvidia/nemotron-a|nvidia|nvidia/nemotron-a|nvidia|-
+NVIDIA/nemotron-b|nvidia/nemotron-b|nvidia|nvidia/nemotron-b|nvidia|-
+nemotron|nemotron|nemotron|nemotron|nemotron|-
+claudex|claudex|anthropic|claudex|claudex|substring dropped: claudex is a lane, not a Claude id
+openrouter/anthropic/claude-3|openrouter/anthropic/claude-3|anthropic|anthropic|anthropic|gap: a routed slug maps by its model word
+Q1EOF
+)"
+eval "$(sed -n '/^judge_family() {/,/^}/p' "$RUN")"
+q1_bad() {
+  local m ojf ov njf nv why gjf gv bad=0
+  while IFS='|' read -r m ojf ov njf nv why; do
+    [ -n "$m" ] || continue
+    gjf="$(judge_family "$m")"; gv="$(python3 "$HERE/lq_stats.py" vendor "$m")"
+    if [ "$why" = - ]; then [ "$njf|$nv" = "$ojf|$ov" ] || bad=$((bad + 1))
+    else [ "$njf|$nv" != "$ojf|$ov" ] || bad=$((bad + 1)); fi
+    [ "$gjf|$gv" = "$njf|$nv" ] || bad=$((bad + 1))
+  done <<<"$1"
+  echo "$bad"
+}
+check "Q1 every corpus id maps as frozen, and only the listed differences differ" '[ "$(q1_bad "$Q1_ROWS")" = 0 ]'
+check "Q1 control: a listed difference that is not one fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^deepseek-r1|deepseek|deepseek|deepseek|deepseek|-#deepseek-r1|deepseek|deepseek|deepseek|deepseek|none#")")" -gt 0 ]'
+check "Q1 control: a difference outside the list fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^glm-4.6|glm|zhipu|zhipu|zhipu|.*#glm-4.6|glm|zhipu|zhipu|zhipu|-#")")" -gt 0 ]'
+check "Q1 control: a changed output fails" '[ "$(q1_bad "$(printf "%s\n" "$Q1_ROWS" | sed "s#^kimi-k2|kimi|moonshot|moonshot|moonshot|#kimi-k2|kimi|moonshot|moonshot|kimi|#")")" -gt 0 ]'
+check "Q1 an opus judge is cleared for haiku and sonnet arms, not for an opus arm, and is not an openai model" '[ "$(judge_family opus)" != "$(judge_family claude-haiku-5-5)" ] && [ "$(judge_family opus)" != "$(judge_family claude-sonnet-5-5)" ] && [ "$(judge_family opus)" = "$(judge_family claude-opus-5-5)" ] && [ "$(judge_family opus)" != "$(judge_family gpt-6.1-sol)" ]'
+bash "$RUN" run --lane native --model claude-opus-5-5 --judge-model opus --tasks shell-red-green --out "$TMP/out-fam" >"$TMP/fam.log" 2>&1
+fam_rc=$?
+check "Q1 run refuses an opus judge for an opus model (exit 64) before any sweep" '[ "$fam_rc" -eq 64 ] && grep -q "same model family" "$TMP/fam.log" && [ ! -e "$TMP/out-fam/runs.jsonl" ]'
+bash "$RUN" run --lane native --model gpt-6.1-sol --judge-model openai/o3-mini --tasks shell-red-green --out "$TMP/out-fam2" >"$TMP/fam2.log" 2>&1
+fam_rc=$?
+check "Q1 run refuses a routed openai judge for a gpt model (exit 64): the maker prefix is mapped" '[ "$fam_rc" -eq 64 ] && grep -q "same model family" "$TMP/fam2.log"'
+mkdir -p "$TMP/badnode"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/badnode/node"
+chmod +x "$TMP/badnode/node"
+PATH="$TMP/badnode:$PATH" bash "$RUN" run --lane native --model claude-haiku-5-5 --judge-model gpt-6.1-sol --tasks shell-red-green --out "$TMP/out-fam3" >"$TMP/fam3.log" 2>&1
+fam_rc=$?
+check "Q1 control: a mapper that fails aborts the run (exit 64) instead of clearing the judge" '[ "$fam_rc" -eq 64 ] && grep -q "cannot map" "$TMP/fam3.log" && [ ! -e "$TMP/out-fam3/runs.jsonl" ]'
+PATH="$TMP/badnode:$PATH" HIMMEL_BILLED_OK='' bash "$RUN" run --lane native --model m >"$TMP/fam4.log" 2>&1
+fam_rc=$?
+check "Q1 control: the billed opt-in refusal comes before any mapper call, so a node-less run still names HIMMEL_BILLED_OK" '[ "$fam_rc" -eq 64 ] && grep -q "HIMMEL_BILLED_OK" "$TMP/fam4.log"'
 
 echo "test-lane-quality: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

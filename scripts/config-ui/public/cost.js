@@ -49,7 +49,32 @@ function renderT3(t3) {
   const more = t3.moreThreads ? `<p class="foot">${esc(tok(t3.moreThreads))} smaller threads are not listed.</p>` : "";
   return `<section class="card t3">${head}<span class="big">${usd(t3.usd)} ${mark(t3.mark)}</span></div>` +
     `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub basis">${esc(t3.basis)}</p>` +
-    t3Table("By provider", "Provider", t3.providers) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
+    t3Table("By provider", "Provider", t3.providers) + t3Table("By vendor", "Vendor", t3.vendors || []) + t3Table("By model and plan", "Model · plan", t3.models) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
+}
+
+const driftCell = (l) =>
+  l.drift > 0 ? `<td class="n">${esc(tok(l.drift))}</td>` : l.unknown > 0 ? `<td class="n unk">unknown</td>` : l.asked === "not asked" ? `<td class="n mute">not asked</td>` : `<td class="n mute">no drift</td>`;
+const ruleRow = (l) =>
+  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
+  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
+const stepRow = (s) => `<tr><td>${esc(s.authority)}</td><td class="n">${esc(tok(s.steps))}</td><td class="n">${esc(tok(s.chiefs))}</td></tr>`;
+
+function renderRouteTables(r) {
+  if (!r || r.state !== "ok") return "";
+  const lines = r.lines || [];
+  const steps = r.steps || [];
+  const noRoute = r.noRoute > 0 ? `<p class="sub">${esc(tok(r.noRoute))} launch${r.noRoute === 1 ? "" : "es"} with no route</p>` : "";
+  if (!lines.length && !steps.length) return noRoute;
+  const rules = lines.length
+    ? `<h3>Asked against effective · ${esc(r.day)}</h3><div class="tw"><table class="tbl" aria-label="Asked against effective, by rule"><thead><tr><th>Rule</th>` +
+      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
+    : "";
+  const stepTable = steps.length
+    ? `<h3>Steps by authority</h3><div class="tw"><table class="tbl" aria-label="Steps by authority"><thead><tr><th>Authority</th><th class="n">steps</th><th class="n">chiefs</th></tr></thead>` +
+      `<tbody>${steps.map(stepRow).join("")}</tbody></table></div>`
+    : "";
+  const notRecorded = (r.notRecorded || []).length ? `<p class="sub">${esc(r.notRecorded.join("; "))}: not recorded</p>` : "";
+  return rules + stepTable + noRoute + notRecorded + (r.basis ? `<p class="sub basis">${esc(r.basis)}</p>` : "");
 }
 
 export function renderCost(model, view = {}) {
@@ -66,7 +91,7 @@ export function renderCost(model, view = {}) {
     ? `<h3>Opus T3 threads</h3><div class="tw"><table class="tbl" aria-label="Opus T3 threads by stated kind and launching session"><thead><tr><th>Kind</th><th>Launched by</th><th class="n">threads</th></tr></thead><tbody>` +
       t3Opus.map((l) => `<tr><td>${esc(l.kind)}</td><td>${esc(l.session)}</td><td class="n">${esc(tok(l.threads))}</td></tr>`).join("") + `</tbody></table></div>`
     : "";
-  const routeBody = unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
+  const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
   return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "");
 }

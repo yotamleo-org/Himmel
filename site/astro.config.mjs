@@ -158,8 +158,6 @@ export default defineConfig({
                 { label: 'v1.1.2 notes', slug: 'release/v1.1.2-notes' },
                 { label: 'v1.0.0 notes', slug: 'release/v1.0.0-notes' },
                 { label: 'Versioning scheme', slug: 'release/versioning-scheme' },
-                { label: 'License audit', slug: 'license-audit' },
-                { label: 'Third-party licenses', slug: 'third-party-licenses' },
               ],
             },
             { label: 'Credits', slug: 'credits' },
@@ -207,15 +205,12 @@ export default defineConfig({
                   label: 'Tool adoption',
                   items: [
                     { label: 'Rubric', slug: 'tool-adoption/rubric' },
-                    { label: 'Registry', slug: 'tool-adoption/registry' },
-                    { label: 'Telemetry', slug: 'tool-adoption/telemetry' },
                     { label: 'Lane adoption playbook', slug: 'tool-adoption/lane-adoption-playbook' },
                   ],
                 },
                 {
                   label: 'Evals',
                   items: [
-                    { label: 'Prompt cache', slug: 'evals/prompt-cache' },
                     { label: 'Review panel', slug: 'evals/review-panel' },
                   ],
                 },

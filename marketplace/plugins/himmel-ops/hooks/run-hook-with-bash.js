@@ -320,6 +320,7 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'block-tail-pipe-on-gates.sh',
   'check-cr-marker-on-pr-create.sh',
   'guard-pr-check-literal.sh',
+  'guard-chief-ctl-role.sh',
   'block-edit-live-settings.sh',
   'block-write-into-main-checkout.sh',
   'guard-relay-writes.sh',

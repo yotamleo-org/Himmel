@@ -899,3 +899,22 @@ python3 scripts/eval/worker-digest/pdd_share.py --limit 120 --record   # append 
 
 `--prs FILE` reads `gh pr list --json number,title,body,commits` output
 instead of asking gh; `--mirror DIR` and `--ledger P` point at scratch copies.
+
+## prose-ablation: prose-cut tools, gates and measurement
+
+`prose-ablation/` holds the tools that cut prose from the instruction docs and
+measure what the cut cost. `prose-ablation/README.md` has the full flow. Index:
+
+- Shared: `pa_lib.py`, `pa_pins.py`.
+- Cut: `lister.py` lists candidates, `build_marks.py` writes per-lane marks,
+  `cut_bounds.py` bounds a cut, `apply_cuts.py` applies it, `lane_guard.py`
+  keeps a lane inside its files, `evidence_gate.py` and `second_read.py`
+  gate each cut on evidence.
+- Measure (`measure/`): `build.py`, `run_all.sh`, `run_rep.sh`, `run_task.sh`,
+  `init_report.sh`, `grade.py`, `judge.py`, `calibrate.py`, `audit.py`,
+  `scorecard.py`. These are the hooks-off first run.
+- Hooks-on measurement (`measure/`): `arms.py`, `isolation.py`, `leak_audit.py`,
+  `scoring.py`, `prereg.py`, `select_tasks.py`, `grade_pr.py`, `run_one.py`.
+
+Suites: `bash scripts/eval/prose-ablation/test-prose-ablation.sh`,
+`bash scripts/eval/prose-ablation/test-measure.sh`.

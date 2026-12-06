@@ -124,10 +124,11 @@ repos:
         pass_filenames: false
 
       - id: docs-decision-records
-        name: new docs/ file must not be a research comparison or rejection record
+        name: docs page or script readme must be a user document or a docs/decisions record
         entry: bash scripts/ci/check-docs-decision-records.sh
         language: system
-        files: ^docs/.*\.(md|html)$
+        files: ^(docs/|scripts/(.*/)?[Rr][Ee][Aa][Dd][Mm][Ee]\.([Mm][Dd]|[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn])$)
+        types: []
         pass_filenames: false
 
       - id: template-version
@@ -155,6 +156,13 @@ repos:
       - id: claude-md-budget
         name: CLAUDE.md stays under its always-on byte budget (himmel-dev only)
         entry: bash scripts/ci/check-claude-md-budget.sh
+        language: system
+        always_run: true
+        pass_filenames: false
+
+      - id: budgets
+        name: session-start budgets stay within limits/soft.tsv (himmel-dev only)
+        entry: node scripts/ci/budgets.mjs check
         language: system
         always_run: true
         pass_filenames: false
@@ -687,6 +695,16 @@ repos:
         entry: node scripts/lib/gen-secrets-doc.mjs check --staged
         files: '^(scripts/himmelctl/lib/secrets-manifest\.json|\.env\.example)$'
         pass_filenames: false
+        stages: [pre-commit]
+
+      - id: tooling-catalog-drift
+        name: docs/tooling-catalog.md's generated blocks match their sources
+        language: system
+        # always_run: the wrapper reads the staged names itself, because a
+        # files: filter never sees a deleted catalog input.
+        entry: bash scripts/hooks/check-tooling-catalog-drift.sh
+        pass_filenames: false
+        always_run: true
         stages: [pre-commit]
 
       - id: doctor-check-ids

@@ -5,11 +5,12 @@
 # WHY: himmel-doctor flagged the missing pre-commit/commit-msg hooks (C16) for
 # nine days and nobody saw it, because nothing ran the doctor on a
 # schedule. This is the visibility half; repair is `himmel-update`'s drift pass.
-# A run does two things besides look: it prunes the holds registers with
+# A run does more than look: it prunes the holds registers with
 # `holds.py gc` before the doctor reads them (holds_maintenance below: holds-gc.log
 # holds the run's passes and ends with its summary, which `status` shows;
-# holds-gc.next names the register to serve first), and it calls
-# scripts/proof/run.sh. Nothing else here fixes anything.
+# holds-gc.next names the register to serve first), it calls `worktree.sh prune` and
+# scripts/proof/run.sh. Nothing else here
+# fixes anything.
 #
 #   doctor-cadence.sh run                  one pass (what cron fires)
 #   doctor-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
@@ -35,7 +36,8 @@
 #
 #
 # Seams (tests): HIMMEL_DOCTOR_STATE_DIR, DOCTORCAD_CRONTAB, DOCTORCAD_RUNNER_DIR.
-# Bounds: DOCTORCAD_HOLDS_GC_PASSES (gc passes per register, 12), DOCTORCAD_HOLDS_GC_BUDGET (seconds for all registers, 120).
+# Bounds: DOCTORCAD_HOLDS_GC_PASSES (gc passes per register, 12), DOCTORCAD_HOLDS_GC_BUDGET (seconds for all registers, 120),
+# DOCTORCAD_WORKTREE_PRUNE_BUDGET (seconds for the worktree prune, 240); DOCTORCAD_WORKTREE_PRUNE=off skips it.
 # Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
@@ -186,6 +188,19 @@ holds_maintenance() {
     return 0
 }
 
+worktree_maintenance() {
+    local root="$1" wt="$1/scripts/worktree.sh" budget="${DOCTORCAD_WORKTREE_PRUNE_BUDGET:-240}" tmo out rc=0 log="$STATE_DIR/worktree-prune.log"
+    [[ "$budget" =~ ^[0-9]+$ ]] || budget=240
+    budget=$((10#$budget))
+    : > "$log" || return 0
+    [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
+    [ -f "$wt" ] || { printf '%s skipped: no worktree.sh at the primary checkout\n' "$(date +%FT%T)" >> "$log"; return 0; }
+    tmo="$(command -v timeout || command -v gtimeout || true)"
+    out="$(cd "$root" && ${tmo:+"$tmo" -k 5 "$((budget + 60))"} bash "$wt" prune --time-budget "$budget" </dev/null 9>&- 2>&1)" || rc=$?
+    printf '%s worktree.sh prune rc %s\n%s\n' "$(date +%FT%T)" "$rc" "$(printf '%s\n' "$out" | tail -n 40)" >> "$log"
+    return 0
+}
+
 cmd_run() (
     local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
@@ -204,6 +219,7 @@ cmd_run() (
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
     holds_maintenance "$root"
+    worktree_maintenance "$root"
     [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true
     out="$STATE_DIR/last-run.log"
     (cd "$root" && bash "$root/scripts/himmel-doctor.sh" --no-color </dev/null) > "$out" 2>&1

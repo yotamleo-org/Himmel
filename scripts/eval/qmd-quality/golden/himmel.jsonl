@@ -22,13 +22,10 @@
 {"id":"h022","query":"what are the goals and non-goals and the trust model of the system","lex":"goals non-goals trust safety model","collections":["himmel"],"expect":["himmel/docs/system-design.md"]}
 {"id":"h023","query":"which orchestration shape should I use for a fan-out of workers","lex":"map-reduce-and-manage shapes","collections":["himmel"],"expect":["himmel/docs/orchestration-patterns.md"]}
 {"id":"h024","query":"which scheduled cadences exist and which are armed by hand","lex":"cadences registry armed wizard","collections":["himmel"],"expect":["himmel/docs/cadences.md"]}
-{"id":"h025","query":"which Jira projects exist and what are their conventions","lex":"Jira projects conventions","collections":["himmel"],"expect":["himmel/docs/jira-projects.md"]}
 {"id":"h026","query":"how do I send claude a voice note from telegram","lex":"telegram voice note transcription","collections":["himmel"],"expect":["himmel/scripts/telegram/README.md"]}
 {"id":"h027","query":"what web interfaces does himmel ship for configuration and the board","lex":"himmelctl ui config chief board","collections":["himmel"],"expect":["himmel/docs/ui.md"]}
 {"id":"h028","query":"which launchers start the codex, openrouter and deepseek lanes","lex":"launchers claude-codex claude-openrouter","collections":["himmel"],"expect":["himmel/docs/launchers.md"]}
 {"id":"h029","query":"what is the quota gauge and the escalation channel","lex":"quota-gauge escalation channel","collections":["himmel"],"expect":["himmel/docs/jarvis-subsystems.md"]}
-{"id":"h030","query":"which license did we choose and why","lex":"license audit MIT","collections":["himmel"],"expect":["himmel/docs/license-audit.md","himmel/docs/third-party-licenses.md"]}
-{"id":"h031","query":"is the left-pad WTFPL package a licensing problem","lex":"left-pad WTFPL SBOM","collections":["himmel"],"expect":["himmel/docs/third-party-licenses.md"]}
 {"id":"h032","query":"which vendored plugins and forks are credited","lex":"credits plugins skill families forks","collections":["himmel"],"expect":["himmel/docs/credits.md"]}
 {"id":"h033","query":"what does a chief do first when it starts up","lex":"ACTION ZERO","collections":["himmel"],"expect":["himmel/docs/handover/running-a-chief.md","himmel/docs/handover/chief-template.md"]}
 {"id":"h034","query":"what status markers does a worker report to its chief","lex":"LIVE FINDING RESOLVED READY BLOCKED markers","collections":["himmel"],"expect":["himmel/docs/handover/worker-preface.md"]}
@@ -113,7 +110,6 @@
 {"id":"h113","query":"usage, fence contract and quoting rules for pr-check","lex":"fence contract quoting rules usage","collections":["himmel"],"expect":["himmel/scripts/cr/pr-check-ref/00-preamble.md"]}
 {"id":"h114","query":"how does pr-check find the himmel checkout in step 0","lex":"step 0 resolve himmel checkout","collections":["himmel"],"expect":["himmel/scripts/cr/pr-check-ref/10-step0.md"]}
 {"id":"h115","query":"what is the floor reviewer","lex":"floor reviewer","collections":["himmel"],"expect":["himmel/scripts/cr/floor-reviewer.md"]}
-{"id":"h116","query":"how do I run a sweep of the review panel recall eval","lex":"review-panel recall eval sweep","collections":["himmel"],"expect":["himmel/scripts/eval/review-panel/README.md"]}
 {"id":"h117","query":"what does the review ledger say about how good the critics are","lex":"review panel ledger critics headline","collections":["himmel"],"expect":["himmel/docs/evals/review-panel.md"]}
 {"id":"h118","query":"what classes of known findings does the self-review check","lex":"known findings classes self-review","collections":["himmel"],"expect":["himmel/docs/internals/known-findings.md"]}
 {"id":"h119","query":"which fields does the lesson provenance schema define","lex":"lesson provenance schema","collections":["himmel"],"expect":["himmel/docs/internals/lesson-provenance.md"]}
@@ -145,15 +141,12 @@
 {"id":"h145","query":"what keys join a per-ticket usage record to its PR","lex":"usage records join keys","collections":["himmel"],"expect":["himmel/docs/internals/usage-records.md"]}
 {"id":"h146","query":"what is a gate and where do quality gates sit in the pipeline","lex":"validation gates placement doctrine","collections":["himmel"],"expect":["himmel/docs/internals/validation-gates.md"]}
 {"id":"h147","query":"which alert rules does cache health raise","lex":"cache health alert rules metrics.json","collections":["himmel"],"expect":["himmel/docs/internals/cache-health.md"]}
-{"id":"h148","query":"what is the verified model of the prompt cache","lex":"prompt cache verified model audit","collections":["himmel"],"expect":["himmel/docs/internals/prompt-cache.md","himmel/docs/evals/prompt-cache.md"]}
+{"id":"h148","query":"what is the verified model of the prompt cache","lex":"prompt cache verified model audit","collections":["himmel"],"expect":["himmel/docs/internals/prompt-cache.md"]}
 {"id":"h149","query":"what is the per-boundary token optimizer policy","lex":"token economy per-boundary policy invariants","collections":["himmel"],"expect":["himmel/docs/token-economy.md"]}
 {"id":"h150","query":"what are the trust-posture tiers of the tool adoption rubric","lex":"tool-adoption rubric trust-posture tiers","collections":["himmel"],"expect":["himmel/docs/tool-adoption/rubric.md"]}
-{"id":"h151","query":"which tools are in the adoption registry and how are they layered","lex":"tool-adoption registry layer taxonomy","collections":["himmel"],"expect":["himmel/docs/tool-adoption/registry.md"]}
 {"id":"h152","query":"what must I check before adopting a new lane such as latency and context window","lex":"lane-adoption playbook latency budget context window","collections":["himmel"],"expect":["himmel/docs/tool-adoption/lane-adoption-playbook.md"]}
-{"id":"h153","query":"how is skill usage measured without extra cost","lex":"skill-usage telemetry 0-cost contract","collections":["himmel"],"expect":["himmel/docs/tool-adoption/telemetry.md"]}
 {"id":"h154","query":"how is pstack mapped onto our skills and why is blast-radius the first trial","lex":"pstack integration blast-radius","collections":["himmel"],"expect":["himmel/docs/tool-adoption/pstack-integration.md"]}
 {"id":"h155","query":"which pstack principles do we follow, e.g. idempotent operations","lex":"pstack principles make-operations-idempotent","collections":["himmel"],"expect":["himmel/docs/tool-adoption/pstack-principles-digest.md"]}
-{"id":"h156","query":"does humanizer overlap with unslop","lex":"humanizer unslop overlap","collections":["himmel"],"expect":["himmel/docs/tool-adoption/humanizer.md"]}
 {"id":"h157","query":"into which classes is a deferred follow-up sorted","lex":"follow-up triage classes deferral","collections":["himmel"],"expect":["himmel/docs/release/follow-up-triage.md"]}
 {"id":"h158","query":"how does a PR opt into the release notes","lex":"release notes shape user-visible internal","collections":["himmel"],"expect":["himmel/docs/release/changelog-shape.md"]}
 {"id":"h159","query":"how are release versions named and what was renumbered","lex":"version naming scheme renumber","collections":["himmel"],"expect":["himmel/docs/release/versioning-scheme.md"]}
@@ -170,7 +163,6 @@
 {"id":"h170","query":"which pages does the config UI health view offer","lex":"config-ui health page toolhealth","collections":["himmel"],"expect":["himmel/scripts/config-ui/README.md"]}
 {"id":"h171","query":"what does the eval-runs ledger record","lex":"eval-runs ledger answer-ab","collections":["himmel"],"expect":["himmel/scripts/eval/README.md"]}
 {"id":"h172","query":"how do I dispatch a codex implementation worker on a shared branch","lex":"codex impl workers shared-branch chokepoint","collections":["himmel"],"expect":["himmel/scripts/codex/README.md"]}
-{"id":"h173","query":"how did the sandbox-runtime proof of concept for a claudex worker turn out","lex":"srt-poc sandbox-runtime AppArmor bwrap","collections":["himmel"],"expect":["himmel/scripts/lanes/srt-poc/README.md"]}
 {"id":"h174","query":"how do I add a new hook and avoid the silent duplicate trap","lex":"adding NEW hook silent-duplicate trap","collections":["himmel"],"expect":["himmel/scripts/hooks/CLAUDE.md"]}
 {"id":"h175","query":"what did the claude -p probes find","lex":"claude-p probes results","collections":["himmel"],"expect":["himmel/scripts/probes/claude-p/RESULTS.md","himmel/scripts/probes/claude-p/RESULTS-3e.md"]}
 {"id":"h176","query":"which privileged operations can I run from Telegram and what is break-glass","lex":"telegram privileged ops break-glass","collections":["himmel"],"expect":["himmel/scripts/telegram/README.md"]}

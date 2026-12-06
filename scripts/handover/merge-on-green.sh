@@ -179,7 +179,9 @@
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
 #       another github.com repo) — checked after check-ci, before any merge
-#       call, on --dry-run too (see the solo-mode and chief-GO gates below). Before
+#       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
+#       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
+#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later). Before
 #       this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
@@ -883,6 +885,8 @@ if [ "$solo_set" = 1 ]; then
     SOLO_TAG=" mode=solo"
 fi
 
+GO_CONTRACT=""
+MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ]; then
@@ -972,7 +976,29 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     go_trust="$go_reason"
-    echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} mac=verified" >&2
+    if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
+        echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
+    case "$GO_CONTRACT" in
+        legacy)
+            go_now=$(date -u +%s) || go_now=""
+            case "${MERGE_ON_GREEN_NOW_EPOCH:-}" in ''|*[!0-9]*) ;; *) [ -n "$go_now" ] && [ "${#MERGE_ON_GREEN_NOW_EPOCH}" -le 15 ] && [ "$MERGE_ON_GREEN_NOW_EPOCH" -gt "$go_now" ] && go_now=$MERGE_ON_GREEN_NOW_EPOCH ;; esac
+            if ! [ "$go_now" -lt "$MOG_LEGACY_GO_SUNSET_EPOCH" ] 2>/dev/null; then
+                echo "merge-on-green: PR #$pr_num at $sha: legacy GO without contract; re-run go.sh --contract yes|no $pr_num $sha." >&2
+                audit "REFUSED reason=policy-refused phase=chief-go-legacy repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+                exit 17
+            fi ;;
+        yes) JIRA_TRANSITION_OPT_IN=1 ;;
+        no)
+            if _truthy "$JIRA_TRANSITION_OPT_IN"; then
+                echo "merge-on-green: PR #$pr_num at $sha: the GO is contract=no but --jira-transition says contract=yes — refusing. Drop the flag, or the chief re-runs go.sh --contract yes." >&2
+                audit "REFUSED reason=policy-refused phase=chief-go-contract-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file go-contract=no flag=yes"
+                exit 17
+            fi ;;
+    esac
+    echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} contract=$GO_CONTRACT mac=verified" >&2
 fi
 
 trust_refuse() {
@@ -1530,6 +1556,7 @@ _merge_contract() {
         brief=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_SESSION_DOC" | sort | head -n 1)
     fi
     [ "$brief" != no ] || MERGE_ROW_CONTRACT=no
+    case "$GO_CONTRACT" in yes|no) MERGE_ROW_CONTRACT=$GO_CONTRACT ;; esac
     MERGE_ROW_BRIEF="$brief"
 }
 
@@ -1746,6 +1773,15 @@ worktree_has_live_suite_run() {
     return 1
 }
 
+prune_removed_worktree_plugin_rows() {
+    local dd="$himmel_repo/scripts/setup/dedupe-plugin-installs.sh" dd_to
+    local dd_cmd=(bash "$dd" --prune-gone --apply)
+    [ -f "$dd" ] || return 0
+    for dd_to in timeout gtimeout; do command -v "$dd_to" >/dev/null 2>&1 && { dd_cmd=("$dd_to" -k 5 30 "${dd_cmd[@]}"); break; }; done
+    "${dd_cmd[@]}" >/dev/null 2>&1 || true
+    return 0
+}
+
 PRUNE_RESULT="not-attempted"
 PRUNE_BRANCH="kept"
 PRUNE_KEEP_HINT=""
@@ -1817,6 +1853,7 @@ prune_merged_worktree() {
         return 0
     fi
     PRUNE_RESULT="removed"
+    prune_removed_worktree_plugin_rows
     if git -C "$primary" branch -d "$branch" >/dev/null 2>&1 \
        || git -C "$primary" branch -D "$branch" >/dev/null 2>&1; then
         PRUNE_BRANCH="deleted"
@@ -2142,7 +2179,9 @@ _jira_close_on_merge() {
             echo "merge-on-green: cannot read worker doc '$WORKER_SESSION_DOC'; the brief's completes-ticket line is not applied" >&2
         fi
     fi
-    if [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
+    if [ "$GO_CONTRACT" = yes ] || [ "$GO_CONTRACT" = no ]; then
+        :
+    elif [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
         echo "merge-on-green: brief says completes-ticket: no; --jira-transition ignored" >&2
         opt_in=0
     elif [ "$brief_completes" = "yes" ] && ! _truthy "$opt_in"; then

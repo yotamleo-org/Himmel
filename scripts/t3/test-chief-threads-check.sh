@@ -41,6 +41,7 @@ cat > "$T/some.json" <<JSON
  {"threadId":"t6","title":"stale-chief","status":"idle","settled":true,"settledAt":"$H30"}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log" STUB_STDIN="$T/stdin"
+export T3_SEND_LEDGER="$T/send-ledger.jsonl" T3_SEND_LOCKDIR="$T/send-locks"
 export STUB_LIST="$T/none.json"
 
 expect_rc "none settled exits 0" 0 bash "$CHK"

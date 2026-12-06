@@ -7,7 +7,7 @@
 #
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
-unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC WORKER_SESSION_DOC
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-pr-open.sh"
@@ -58,6 +58,7 @@ git -C "$REPO" checkout -q -b feat/acme-3031-x
 echo change > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change
 git -C "$REPO" push -q -u origin feat/acme-3031-x
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+SUMMARY=$'## User summary\nWorkers and operators can read what this pull request changes for them.\n\n'
 
 JIRA_LOG="$TMP_ROOT/jira.log"
 FUNNEL_STUB="$TMP_ROOT/funnel-stub.sh"
@@ -72,8 +73,8 @@ TITLE_FILE="$TMP_ROOT/title.txt"
 BODY_FILE="$TMP_ROOT/body.txt"
 printf 'feat(lanes): [ACME-3031] worker-pr-open.sh publishes a PR from files\n' > "$TITLE_FILE"
 BODY_MARKER="body-text-marker-$$-never-on-the-bash-argv-claude-typed"
-printf '## Summary\n\n%s\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
-    "$BODY_MARKER" > "$BODY_FILE"
+printf '%s## Summary\n\n%s\n\n## Ticket coverage\n- the ask: done\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
+    "$SUMMARY" "$BODY_MARKER" > "$BODY_FILE"
 
 ARGV_LOG="$TMP_ROOT/argv.log"
 GH_STUB="$TMP_ROOT/gh-stub.sh"
@@ -153,8 +154,8 @@ run_sut() {
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
-    printf '## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n' > "$original"
-    printf '## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n' > "$candidate"
+    printf '%s## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$original"
+    printf '%s## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$candidate"
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "faithful PR rewrite publishes" 0 "$rc"
     body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
@@ -208,7 +209,7 @@ err_red=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_red=$?
 assert_eq "missing RED-GREEN evidence is advisory" 0 "$rc_red"
 contains "missing RED-GREEN evidence warns for a code diff" "$err_red" "PR body has no RED-then-GREEN line"
 RED_GREEN_BODY="$TMP_ROOT/red-green-body.txt"
-{ printf 'RED -> GREEN: a test failed before the change and passed after it\n'; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
+{ printf '%sRED -> GREEN: a test failed before the change and passed after it\n\n## Ticket coverage\n- the ask: done\n\n' "$SUMMARY"; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
 err_green=$(run_sut "$TITLE_FILE" "$RED_GREEN_BODY" 2>&1 >/dev/null); rc_green=$?
 assert_eq "RED-GREEN evidence in a long body does not refuse publication" 0 "$rc_green"
 not_contains "RED-GREEN evidence in a long body avoids a false warning" "$err_green" "PR body has no RED-then-GREEN line"
@@ -253,6 +254,97 @@ err_e=$(run_sut "$TITLE_FILE" "$EMPTY_BODY" 2>&1 >/dev/null); rc_e=$?
 if [ "$rc_e" -ne 0 ]; then pass "refuses an empty body file (rc!=0)"; else fail "refuses an empty body file (rc!=0)" "got rc=$rc_e"; fi
 contains "refusal names the empty body" "$err_e" "empty"
 
+echo "TEST: PR body contract is checked before the forge is reached"
+: > "$ARGV_LOG"
+unset STUB_OPEN_PR 2>/dev/null || true
+PARTIAL_DOC="$TMP_ROOT/partial-brief.md"
+printf '# brief\n> **Completes ticket:** no\n\n## Results\n' > "$PARTIAL_DOC"
+CB_NONE="$TMP_ROOT/cb-none.txt"
+printf '%s## Summary\n\nbody\n' "$SUMMARY" > "$CB_NONE"
+err_cb1=$(run_sut "$TITLE_FILE" "$CB_NONE" 2>&1 >/dev/null); rc_cb1=$?
+assert_eq "a body with no coverage list lines is refused" "1" "$rc_cb1"
+contains "the refusal names the coverage syntax" "$err_cb1" "## Ticket coverage"
+not_contains "the refused body never reaches gh" "$(cat "$ARGV_LOG")" "pr create"
+CB_PARTIAL="$TMP_ROOT/cb-partial.txt"
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n' "$SUMMARY" > "$CB_PARTIAL"
+err_cb2=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb2=$?
+assert_eq "a partial body with no remainder is refused" "1" "$rc_cb2"
+contains "the partial refusal names the Remaining syntax" "$err_cb2" "Remaining:"
+CB_HANDED="$TMP_ROOT/cb-handed.txt"
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice two: deferred -> ACME-9\n' "$SUMMARY" > "$CB_HANDED" || fail "write the hand-off fixture"
+err_cb3=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_HANDED" 2>&1 >/dev/null); rc_cb3=$?
+assert_eq "a partial body whose every ask is handed off is refused" "1" "$rc_cb3"
+contains "the hand-off refusal names the hand-off" "$err_cb3" "deferred to another ticket"
+CB_REMAIN="$TMP_ROOT/cb-remain.txt"
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\nRemaining: slice two\n' "$SUMMARY" > "$CB_REMAIN"
+HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_REMAIN" >/dev/null 2>&1; rc_cb4=$?
+assert_eq "a valid partial body with Remaining: is accepted" "0" "$rc_cb4"
+: > "$ARGV_LOG"
+err_cb7=$(HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT/no-such-brief.md" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_cb7=$?
+assert_eq "an unreadable session brief refuses publication" "1" "$rc_cb7"
+contains "the refusal names the session brief" "$err_cb7" "cannot read the session brief"
+not_contains "the refused brief never reaches gh create" "$(cat "$ARGV_LOG")" "pr create"
+err_cb8=$(HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_cb8=$?
+assert_eq "a directory as the session brief refuses publication" "1" "$rc_cb8"
+contains "the directory refusal names the session brief" "$err_cb8" "cannot read the session brief"
+err_cb9=$(WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb9=$?
+assert_eq "the launcher's WORKER_SESSION_DOC alone triggers the partial refusal" "1" "$rc_cb9"
+contains "the WORKER_SESSION_DOC refusal names the remainder" "$err_cb9" "Remaining:"
+err_cb10=$(HIMMEL_HOLD_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb10=$?
+assert_eq "the launcher's HIMMEL_HOLD_DOC alone triggers the partial refusal" "1" "$rc_cb10"
+contains "the HIMMEL_HOLD_DOC refusal names the remainder" "$err_cb10" "Remaining:"
+CB_BODY_NO="$TMP_ROOT/cb-body-no.txt"
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\ncompletes-ticket: no\n' "$SUMMARY" > "$CB_BODY_NO" || fail "write the body-partial fixture"
+err_cb11=$(run_sut "$TITLE_FILE" "$CB_BODY_NO" 2>&1 >/dev/null); rc_cb11=$?
+assert_eq "a doc-less worker's completes-ticket: no in the body triggers the partial refusal" "1" "$rc_cb11"
+contains "the body-declared partial refusal names the remainder" "$err_cb11" "Remaining:"
+CB_BODY_NO_OK="$TMP_ROOT/cb-body-no-ok.txt"
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\ncompletes-ticket: no\n\nRemaining: slice two\n' "$SUMMARY" > "$CB_BODY_NO_OK" || fail "write the body-partial remainder fixture"
+run_sut "$TITLE_FILE" "$CB_BODY_NO_OK" >/dev/null 2>&1; rc_cb12=$?
+assert_eq "a body-declared partial with Remaining: is accepted" "0" "$rc_cb12"
+CB_BODY_FENCED="$TMP_ROOT/cb-body-fenced.txt"
+# shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
+printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\n```\ncompletes-ticket: no\n```\n' "$SUMMARY" > "$CB_BODY_FENCED" || fail "write the fenced fixture"
+run_sut "$TITLE_FILE" "$CB_BODY_FENCED" >/dev/null 2>&1; rc_cb13=$?
+assert_eq "completes-ticket: no inside a fenced block is ignored" "0" "$rc_cb13"
+: > "$ARGV_LOG"
+HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb5=$?
+assert_eq "a complete-body with no remainder is refused when the brief says partial" "1" "$rc_cb5"
+run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb6=$?
+assert_eq "a valid complete body is accepted" "0" "$rc_cb6"
+
+echo "TEST: a body with no user summary is refused before the forge is reached"
+CB_NOSUM="$TMP_ROOT/cb-nosum.txt"
+printf '## Ticket coverage\n- the ask: done\n' > "$CB_NOSUM"
+: > "$ARGV_LOG"
+unset STUB_OPEN_PR 2>/dev/null || true
+err_us1=$(run_sut "$TITLE_FILE" "$CB_NOSUM" 2>&1 >/dev/null); rc_us1=$?
+assert_eq "an open with no user summary exits 1" "1" "$rc_us1"
+contains "the open refusal carries the script prefix" "$err_us1" "ERR worker-pr-open:"
+contains "the open refusal carries the reason" "$err_us1" "user-summary: no '## User summary' section"
+contains "the open refusal prints the template" "$err_us1" "## User summary"
+not_contains "the refused open never reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
+not_contains "the refused open never reaches pr edit" "$(cat "$ARGV_LOG")" "pr edit"
+: > "$ARGV_LOG"
+err_us2=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$CB_NOSUM" 2>&1 >/dev/null); rc_us2=$?
+assert_eq "an update with no user summary exits 1" "1" "$rc_us2"
+contains "the update refusal carries the reason" "$err_us2" "user-summary: no '## User summary' section"
+not_contains "the refused update never reaches pr edit" "$(cat "$ARGV_LOG")" "pr edit"
+not_contains "the refused update never reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
+
+echo "TEST: a missing user-summary helper refuses the open"
+NO_HELPER="$TMP_ROOT/no-helper"
+mkdir -p "$NO_HELPER/scripts/hooks"
+cp -R "$HERE" "$NO_HELPER/scripts/lanes"
+cp -R "$HERE/../lib" "$NO_HELPER/scripts/lib"
+cp "$HERE/../hooks/check-commit-msg.sh" "$NO_HELPER/scripts/hooks/"
+rm -f "$NO_HELPER/scripts/lib/pr_user_summary.py"
+: > "$ARGV_LOG"
+err_us3=$(SUT="$NO_HELPER/scripts/lanes/worker-pr-open.sh" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_us3=$?
+assert_eq "an open without the helper exits 1" "1" "$rc_us3"
+contains "the missing-helper refusal names the check" "$err_us3" "cannot run the user-summary check"
+not_contains "the missing-helper open never reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
+
 echo "TEST: create path survives a stderr warning during create"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -288,7 +380,7 @@ echo "TEST: PR body gets a worker-burn: line even when the caller supplied none"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
 NO_BURN_BODY="$TMP_ROOT/no-burn-body.txt"
-printf '## Summary\n\n%s\n' "$BODY_MARKER" > "$NO_BURN_BODY"
+printf '%s## Summary\n\n%s\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" "$BODY_MARKER" > "$NO_BURN_BODY"
 (
     cd "$REPO" || exit 99
     unset CLAUDE_CODE_SESSION_ID CLAUDE_PID

@@ -6,6 +6,9 @@
    suite before review, using the VM route if it touches the host.
 3. Push after review clears. Clear the review marker after the first push, then open the PR with
    `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
+   The body's first heading is `## User summary`: plain sentences on who notices the change and what is
+   different for them, no file paths. `worker-pr-open.sh` and `ready-check.sh --only 7` refuse a body without it
+   and print the template.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
    `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's
@@ -34,3 +37,6 @@
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the
 local gates on the delta, then push (the push cancels the stale run).
+`ci-gate` and `pr-policy-gate` are shadow checks beside the required contexts: a red
+one at your head is a real finding, fixed the same way, but READY still waits on the
+required contexts.

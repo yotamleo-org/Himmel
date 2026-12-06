@@ -66,6 +66,13 @@ fi
 if ! git merge-base --is-ancestor "$base_sha" "$default_ref"; then
   verdict_full "base-off-default: ${base_sha} is not an ancestor of ${default_ref}" "$base_sha"
 fi
+if git rev-parse --verify --quiet "${head_sha}^2^{commit}" >/dev/null \
+   && ! git rev-parse --verify --quiet "${head_sha}^3^{commit}" >/dev/null \
+   && merge_p1=$(git rev-parse --verify --quiet "${head_sha}^1^{commit}") \
+   && git merge-base --is-ancestor "$base_sha" "$merge_p1" \
+   && git merge-base --is-ancestor "$merge_p1" "$default_ref"; then
+  base_sha="$merge_p1"
+fi
 selector_blob=$(git rev-parse --verify --quiet "${base_sha}:scripts/cr/impacted-suites.sh") || selector_blob=""
 
 if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then

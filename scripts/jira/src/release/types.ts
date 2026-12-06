@@ -111,6 +111,7 @@ export interface OperatorRow {
    */
   signer?: 'chief' | 'operator';
   operator_keys?: string[];
+  waiveSpec?: true;
   prev?: string;
   mac?: string;
 }

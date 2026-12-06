@@ -84,15 +84,3 @@ holding the lock, and `--no-update`. The MOC is published only with an explicit
 
 Timeout calibration lives in `refresh-graph-map.sh`; this command
 forwards the caller's environment verbatim and does not set `GRAPHIFY_API_TIMEOUT`.
-
-Environment:
-- `LUNA_VAULT_PATH=<path>` — default vault root when `--vault` is not passed, and the configured root the luna run's `--vault` must sit at/under.
-- `GRAPH_REFRESH_RUNNER=<path>` — override the `refresh-graph-map.sh` path (tests use a fake).
-- `GRAPH_REFRESH_CADENCE_SCRIPT=<path>` — override the `graphmap-cadence.sh` path whose `status` is appended.
-
-Exit codes:
-- `0` all selected corpora refreshed successfully
-- `1` usage error (unknown corpus / unknown flag)
-- `2` environment error (`refresh-graph-map.sh` not found, the vault override is not a directory, or the vault preflight refused it -- PHI/denylisted/root/non-vault)
-- `3` one or more corpus refresh runs FAILED (`refresh-graph-map.sh` exited non-zero, not a usage skip) -- investigate
-- `4` no failures, but one or more runs were SKIPPED (usage at/over threshold, runner exited 3) and nothing else failed -- benign, retry later

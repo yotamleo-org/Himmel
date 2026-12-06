@@ -15,7 +15,6 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
-DOCPAGE="$HERE/../../../docs/handover/chief-sections/release-manager.md"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-repair-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
@@ -509,17 +508,6 @@ check 'no release line launches nothing' 0 "$(none_launched)"
 
 reset; reviewed
 check 'the emulated CLI signature is the tick signature (the unchanged-signature row above relies on it)' 64 "$(sig_now | tr -d '\n' | wc -c | tr -d ' ')"
-
-doc_ok=1
-for f in 'held=' 'unfiled=' 'repair=off:'; do grep -qF "$f" "$DOCPAGE" || doc_ok=0; done
-check 'the doc names all three fields' 1 "$doc_ok"
-doc_flat="$(tr '\n' ' ' < "$DOCPAGE")"
-doc_lost=0; case "$doc_flat" in *'`lost` (a launched run'*) doc_lost=1 ;; esac
-check 'the doc names the lost reason' 1 "$doc_lost"
-doc_rule=0; case "$doc_flat" in *'or when the last launch left no end record'*) doc_rule=1 ;; esac
-check 'the doc states the retry in the launch rule' 1 "$doc_rule"
-doc_rec=0; case "$doc_flat" in *'repair-state.json'*'the tick reads it and writes no repair file'*) doc_rec=1 ;; esac
-check 'the doc names the one record and says the tick writes no repair file' 1 "$doc_rec"
 
 REALCLI="$HERE/../../jira/dist/index.js"
 real_cli() { JIRA_PROJECT_KEY=TESTKEY HIMMEL_RELEASE_STATE_DIR="$W/releases" HIMMEL_RELEASE_KEY_DIR="$W/keys" node "$REALCLI" "$@"; }

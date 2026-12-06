@@ -13,58 +13,23 @@ Semantics.)*
 
 ## Semantics
 
-- **Evaluation:** first-match-wins over `rules`, `*` wildcards, then
-  `default` (which is `deny` — fail-closed).
-- **Verdicts:** `allow` · `allow+log` (must append a ledger line) ·
-  `conditional` (allow only while the rule's `condition` holds; a row carrying
-  `grant` is permitted only when the station switch it names is set, resolved
-  to `allow+log` or `deny` by `evaluateOnStation` while `evaluate()` and the
-  CLI keep returning `conditional`, and its ledger line omits the path and
-  carries no content) · `deny` ·
-  `pending-operator` (**evaluates as deny**; a named operator decision flips
-  the cell via a one-line PR on the JSON).
-- **Reference implementation:** the `evaluate()` function in
-  [`scripts/guardrails/test-egress-matrix.mjs`](../../scripts/guardrails/test-egress-matrix.mjs)
-  — consumers in other languages copy those semantics.
+See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference evaluator `evaluate()` in `scripts/guardrails/test-egress-matrix.mjs`, station grants in `evaluateOnStation` of `scripts/guardrails/egress-matrix-eval.mjs`.
 - **Load-bearing nuance:** embedding, rerank, and vision-embedding send FULL
   content (text or images) to the provider. An "embedding lane" is content
   egress, not metadata egress, and is gated accordingly.
 - **enrichment** is content egress like extraction — full note
   bodies leave the machine, plus the vault-wide top-200 tag vocabulary (tag
   names only, derived from all vault markdown) sent with each request as the
-  allowed-tags list. Its `luna-personal × deepseek` cell was ratified 2026-07-10
-  then **REVERSED 2026-07-22: now `deny`** — DeepSeek
-  de-listed (bad results). The GLM enrichment cell that replaced it
-  (`luna-personal × zai-glm × enrichment`) was itself **REVERSED
-  2026-08-29: now `deny`** — see the GLM de-listing below. No
-  sanctioned CN enrichment lane remains; `enrich-chat-notes.py` ships
+  allowed-tags list. Its former vendor cells are `deny` (de-listed, below).
+  No sanctioned CN enrichment lane remains; `enrich-chat-notes.py` ships
   `--provider claude`.
-- **`luna-personal × zai-glm × extraction`** was **ratified 2026-07-17**
-  (operator) as `allow+log`, and **REVERSED 2026-08-29:
-  now `deny`** — the GLM lane was dropped (below). The
-  ratification reasoning is kept here because the matrix records *why a vendor
-  was ever permitted*, not only its current verdict; read the rest of this
-  bullet as history. **This WIDENS the permitted provider
-  set** — full luna non-Clippings note bodies may now leave the machine to a
-  second, additional vendor (Z.ai) that could not receive them before. What it
-  does *not* change is the corpus, purpose, region (CN), or content scope: those
-  are identical to the 2026-07-05 DeepSeek extraction override it sits beside, so
-  the *kind* of exposure is unchanged even though the *number of vendors holding
-  it* goes from one to two. Both facts matter to a privacy review; neither
-  cancels the other. Ratified because a measured
-  A/B on an identical corpus put glm-5.2 ahead of the incumbent on every axis
-  (link recall 63–79% vs DeepSeek's 26%, file coverage 100% vs 95%) at
-  flat-rate Coding-Plan cost, against $3.14 per full-vault DeepSeek run — the
-  vault was paying for the weaker backend purely because the matrix had no GLM
-  cell. Scope is deliberately narrow:
-  - `luna-personal × zai-glm × inference` stayed **deny** — extraction only,
-    and it still denies by *default* (the GLM de-listing added explicit deny rows only
-    for the four cells that were open, it did not invent new rows).
-  - `salus × * × *` stays **deny, hard**. Ahead of it sit the conditional rows (`salus × local-ollama × *`, `salus × ollama-cloud × extraction`, and the three decision 1866 station-granted Google inference rows `salus × google-gemini-api|google-gemini-batch|google-colab × inference` behind `egress.google_private_corpora_ok`) plus the six plain `allow` inference carve-outs: `salus × openai-codex × inference` (operator ruling 2026-10-08), `salus × google-antigravity × inference` (operator ruling 2026-11-23, Decision 1259; interactive Antigravity/agy via Google trusted route, distinct from hard-denied API-key `google-gemini`) and, from decision 1375 R2 (operator ruling 2026-11-26: gemini, cursor, x, copilot, anthropic, openai), `salus × anthropic × inference`, `salus × cursor × inference`, `salus × grok-harness × inference` and `salus × copilot-cli × inference`. The Grok harness id is `grok-harness`, not `grok`, because hermes resolves `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These rows open the egress fence only.
-  - **Not a default.** `refresh-graph-map.sh` keeps `BACKEND=claude-cli`
-    (the claude-only adopter story). GLM is a per-run opt-in for an
-    operator who has a Coding Plan; an adopter without one is never expected to
-    have it.
+- `salus × * × *` stays **deny, hard**. Ahead of it sit only the conditional
+  rows and plain `allow` inference carve-outs listed under *Invariants*. The
+  Grok harness id is `grok-harness`, not `grok`, because hermes resolves
+  `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These
+  rows open the egress fence only.
+- `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the claude-only adopter
+  story).
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
   `google-colab` each have one explicit `himmel-code × inference` allow cell.
@@ -72,7 +37,8 @@ Semantics.)*
   callers evaluate those operations with purpose `inference`. They are not
   new purpose IDs, and the evaluator does not translate literal `batch` or
   `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
-  fine-tuning are not inference and stay closed on all four routes.
+  fine-tuning are not inference and stay closed on all four routes, except the
+  single Decision 1945 cell `himmel-code × google-colab × training` (below).
   Each allow is followed by a same-provider, `himmel-code`-only fallback deny
   before the existing public-code wildcard. Every other or unknown purpose
   is therefore denied for these four IDs; the global wildcard is unchanged.
@@ -93,6 +59,16 @@ Semantics.)*
   remote-file cleanup and live receipts remain separate work; these matrix
   cells do not provision keys, start sessions or prove that a launcher enforces
   the policy.
+- **Provider policy — Colab classifier training (Decision 1945, 2026-12-05).**
+  `training` is a registered purpose, and one plain `allow` cell,
+  `himmel-code × google-colab × training`, sits between the decision 1865
+  inference allow and the `himmel-code × google-colab × *` fallback deny. The
+  CR review ledger corpus is `himmel-code` (public repo rulings only). The
+  change is exactly one cell, deny to allow; every other corpus, provider and
+  purpose, including fine-tuning and extraction on Colab, keeps its verdict.
+  The matrix grants the route only: the CR exporter must still enforce the
+  per-claim secret scan and the published-commit check before any claim leaves
+  the machine.
 - **Provider policy — Google private corpora behind a station opt-in (decision
   1866, 2026-12-01).** Fifteen exact triples carry `"verdict": "conditional"`
   and `"grant": "egress.google_private_corpora_ok"`: `salus × inference` on
@@ -111,11 +87,9 @@ Semantics.)*
   2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor` (Grok Build)
   and `grok-harness` get the **same verdict as `anthropic` on every corpus and
   purpose**, so a worker on any of them runs a normal himmel task inside T3
-  Code. Operator ruling, verbatim: "yes everywhree, and this should be true for
-  all provides that are: agy, claude, copilot, cursor, grok, gpt", then, correcting
-  an inference-only reading: "no, i want all of the provider above to be able to
-  run full himmel inside t3code". It widens decisions 1259 and 1375 R2, which
-  had opened these providers for inference only. The new cells, each an explicit
+  Code. The operator ruled that every provider above runs full himmel inside
+  T3 Code, not inference only. It widens decisions 1259 and 1375 R2, which had
+  opened these providers for inference only. The new cells, each an explicit
   `allow` over purpose `*`:
 
   | Corpus | Providers | Before | After |
@@ -142,73 +116,40 @@ Semantics.)*
   the suite exempts that cell alongside Antigravity's three decision 1866 cells.
   The parity row asserts every other corpus and purpose equal to `anthropic`'s
   verdict. These rows open the egress fence only.
-- **Provider policy — DeepSeek + Alibaba de-listed (2026-07-22).**
-  The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +
-  Claude (anthropic) + Codex (openai-codex)**. DeepSeek and Alibaba were dropped
-  (bad results, operator judgment): every DeepSeek vault/handover extraction and
-  enrichment cell (the 2026-07-05 extraction override, enrichment; the
-  station opt-in inference cells behind `HIMMEL_DEEPSEEK_INFERENCE_OK=1` stay
-  conditional)
-  and every Alibaba cell (the five embedding/rerank pilot cells + the
-  brief-scoped `handover-state × alibaba × inference` cell) is now explicit
-  `deny`. Both providers stay **allow on `himmel-code`** via its `* ×` wildcard
-  — the de-listing is about *private-content* egress, not public code, so
-  `hard:true` is NOT used (that stays reserved for salus + gemini-keys-unset).
-  The reversal is legible (each cell's `why` records it) and reversible (a
-  future operator decision could re-add a cell). Salus PHI egress is untouched.
-- **Provider policy — GLM (zai-glm) de-listed (2026-08-29).**
-  The GLM lane was resolved as **DROP** (Coding Plan auto-renew
-  cancelled 2026-08-12; the plan lapsed 2026-08-17) but its reversal branch
-  never landed, leaving four cells live for 12 days. They are now explicit
-  `deny` on the same pattern as the DeepSeek/Alibaba de-listing: `luna-personal × zai-glm ×
-  extraction`, `luna-personal × zai-glm × enrichment`,
-  `luna-clippings × zai-glm × extraction` (the narrow G2.3
-  ladder exception) and `handover-state × zai-glm × inference` (the
-  brief-scoped worker cell). *(At the time, Kimi (`moonshot`)
-  was adopted as the replacement CN extraction lane — see the kimi/moonshot
-  retirement bullet below for why that no longer holds.)* Resist the urge to
-  compress what remains into one provider list: the matrix is keyed by corpus
-  x provider x **purpose**, and after this reversal no provider is broadly
-  authorized across both corpora. Cell by cell, what stayed open at the time
-  was: `luna-personal` and `luna-clippings` **extraction** — `moonshot`
-  (allow+log, since retired) plus `anthropic`/`local-ollama`; **enrichment**
-  on either corpus — `anthropic`/`local-ollama` only, no CN lane at all;
-  `handover-state` **inference** — `openai-codex` (conditional, brief-scoped)
-  and `openrouter` plus `anthropic`/`local-ollama`. Kimi held
-  NO handover-state cell and no enrichment cell; Codex holds NO vault cell.
-  This was a *record-integrity* fix, not an incident: nothing routed to GLM —
-  no GLM lane appears in `scripts/lanes/resolve.mjs` — but a live `allow+log`
-  cell is exactly what a later worker would cite as pre-existing authorization.
-  As with DeepSeek/Alibaba the rows
-  are `deny`, **not deleted** (a deleted row falls through to `default: deny`
-  and loses the history), **not `hard`**, and `himmel-code × zai-glm` stays
-  **allow** via the wildcard — public code, not private content; the
-  `refresh-graph-map.sh` remap that once served it is removed.
-  Consumer sweep: `graphify-fence.sh` loses the `luna-clippings × zai-glm`
-  conditional branch and its `GRAPHIFY_CLIPPINGS_GLM_OK` opt-in (the cell it
-  opened is now deny, so the flag opened nothing); `enrich-chat-notes.py`
-  keeps its `glm` provider entry but its egress gate now refuses it, exactly
-  as it already refuses `deepseek`.
-- **Provider policy — kimi/moonshot retired (operator ruling
-  2026-08-24/2026-09-15: there is no kimi backend).** Unlike the
-  DeepSeek/Alibaba/GLM de-listings above, the `moonshot` provider entry and
-  its two `allow+log` rows (`luna-personal × moonshot × extraction`,
-  `luna-clippings × moonshot × extraction`) are **DELETED outright, not
-  reversed to explicit deny** — the operator retired the backend itself, not
-  just its egress authorization, and kimi was never de-listed for bad results
-  the way DeepSeek/Alibaba/GLM were, so there is no "why a vendor was ever
-  permitted" history worth preserving as a live row. `moonshot` now falls
-  through to `default: deny` exactly like any other unclassified provider.
-  **No sanctioned CN/cloud extraction lane remains** for `luna-personal` or
-  `luna-clippings` — `anthropic` (the operating substrate) is the only live
-  allow cell either corpus has for extraction, and it is a plain `allow`, not
-  `allow+log`. `graphmap-cadence.sh`'s weekly semantic refresh reverts to
-  `BACKEND="claude-cli"` (its earlier default), drawing
-  the operator's own interactive 5h/weekly subscription usage budget — gated by `usage-preflight.sh`
-  inside `refresh-graph-map.sh`, not by this matrix. `graphify-fence.sh` drops
-  `_map_kimi_endpoint` and its `kimi -> moonshot` mapping entirely;
-  `--backend kimi` now hits the same undeclared-literal-provider fail-closed
-  path any other unrecognized backend name does.
+- **Provider policy — retired vendors (DeepSeek, Alibaba, GLM, kimi).**
+  DeepSeek, Alibaba and the dropped GLM lane are de-listed for private-corpus
+  egress: every DeepSeek vault/handover extraction and enrichment cell, every
+  Alibaba cell (the five embedding/rerank pilot cells and the brief-scoped
+  `handover-state × alibaba × inference` cell) and the four GLM cells that were
+  open (extraction and enrichment on `luna-personal`, extraction on
+  `luna-clippings`, brief-scoped inference on `handover-state`) are explicit
+  `deny`. The DeepSeek station opt-in inference cells behind
+  `HIMMEL_DEEPSEEK_INFERENCE_OK=1` stay conditional. GLM inference on
+  `luna-personal` was never open and denies by *default*; the de-listing added
+  explicit rows only for the four cells above. The rows are `deny`, **not
+  deleted** (a deleted row falls through to `default: deny` and loses the
+  history) and **not `hard`** (that stays reserved for salus +
+  gemini-keys-unset); each cell's `why` records its reversal, and a future
+  operator decision could re-add a cell. All three stay **allow on
+  `himmel-code`** via its `* ×` wildcard — the de-listing is about
+  *private-content* egress, not public code. Do not compress what remains into
+  one provider list: the matrix is keyed by corpus x provider x **purpose**.
+
+  The kimi backend (`moonshot`) is different: the operator retired the backend
+  itself, so its provider entry and its two `allow+log` rows are **deleted
+  outright**, not reversed to explicit deny, and it falls through to
+  `default: deny` like any unclassified provider. No sanctioned CN extraction
+  lane remains for `luna-personal` or `luna-clippings`.
+
+  Consumers: `graphmap-cadence.sh`'s weekly semantic refresh uses
+  `BACKEND="claude-cli"`, drawing the operator's own interactive 5h/weekly
+  subscription usage budget (gated by `usage-preflight.sh` inside
+  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
+  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
+  fail-closed path any other unrecognized backend name does.
+  `enrich-chat-notes.py` offers only `deepseek`, `codex` and `claude`; its
+  egress gate refuses `deepseek`.
 
 ## Corpus resolution (shared primitives, not new ones)
 
@@ -264,39 +205,7 @@ corpus roots.
 
 ### `.graphify-backend` file-declared backend
 
-`graphify update` (and other LLM-free subcommands) take no `--backend` on the
-CLI, so a non-himmel corpus needs a declared provider from elsewhere to
-satisfy the fence's no-backend policy. `GRAPHIFY_DECLARED_BACKEND`
-covers this, but it is launching-shell-only by design — a per-call `VAR=x`
-prefix or an in-session `export` never reaches the PreToolUse hook process —
-so an in-session or headless `graphify update` run could never satisfy it
-without a session restart. A `.graphify-backend` file in the **exact same
-directory** as the `.graphify-corpus` marker (not any other ancestor
-directory) is a second, per-run way to supply the same declaration:
-single-line, trimmed, non-empty, safe-charset (`[A-Za-z0-9._-]+`) backend
-name; empty, multiline, unreadable, or invalid content is a fail-closed
-**deny**, same as an invalid `.graphify-corpus` marker. Precedence:
-`GRAPHIFY_DECLARED_BACKEND` wins when set; the file is consulted only when the
-env var is unset. Scoped identically to the env var (LLM-free subcommand +
-non-himmel corpus only). The file's value flows through the same matrix eval
-as a real `--backend` token — not a bypass — and any declared-backend
-substitution (env or file) **always** leaves a ledger line on every
-allow-family verdict — even a plain `allow` matrix cell on a real
-(non-marker) root — carrying a `declared_backend_source` field (`"env"` or
-`"file"`) so audits can tell the two paths apart and no declaration-reached
-run goes unrecorded. **All-dirs-must-agree:**
-when one invocation carries multiple marker-derived targets, every
-`.graphify-corpus` marker directory is consulted (not only the
-rank-winning target's — equal-rank argument ordering must not pick which
-declaration gets read): each dir must carry a valid `.graphify-backend` and
-all files must declare the same value; a missing, unreadable, or invalid
-file in any dir, or two differing values, is a fail-closed **deny**
-regardless of argument order. **Staged-only:** file declarations are honored
-only when *every* classified target in the invocation is a marker-declared
-staged copy — any target that classifies via a real configured root disables
-the file path outright (a staged copy's declaration must not vouch for a
-real vault path listed beside it); mixed staged+real invocations need
-`--backend` or the launching-shell env var.
+See the `.graphify-backend file-declared backend` note in the header of `scripts/guardrails/graphify-fence.sh`.
 
 ## Direct-eval mode (`--eval`)
 
@@ -501,32 +410,32 @@ review, not a code edit.
 
 - `default` is `deny`; `salus` × cloud is a **hard** deny via the `salus`
   wildcard, except the explicit `allow` inference rows for the six T3 harnesses
-  (`salus × openai-codex × inference`, operator ruling 2026-10-08;
-  `salus × google-antigravity × inference`, operator ruling 2026-11-23,
-  Decisions 1246 & 1259; and, from decision 1375 R2 on 2026-11-26,
+  (`salus × openai-codex × inference`, operator ruling;
+  `salus × google-antigravity × inference` (interactive Antigravity/agy via the
+  Google trusted route, distinct from the hard-denied API-key `google-gemini`),
+  Decisions 1246 & 1259; and, from decision 1375 R2,
   `salus × anthropic|cursor|grok-harness|copilot-cli × inference`, where
   `grok-harness` is not `grok`, which hermes resolves to xai), the configurable
-  non-hard `openrouter` row (default `deny`), `salus × ollama-cloud × extraction`
+  non-hard `openrouter` row (default `deny`), `salus × local-ollama × *`, `salus × ollama-cloud × extraction`
   (conditional on `graphify.salus_ollama_cloud_ok`), and the three decision 1866
   conditional rows (`salus × google-gemini-api|google-gemini-batch|google-colab × inference`,
   gated by `egress.google_private_corpora_ok` and denied by default).
-  Since the operator ruling of 2026-11-28 the five non-Claude T3
-  providers match `anthropic` on every other corpus and purpose except
-  `adopter-repo × extraction` and Antigravity's three decision 1866 conditional
-  cells (`gmail × inference`, `voice-audio × stt`, `voice-audio × inference`
-  behind `egress.google_private_corpora_ok`, alongside `google-gemini-api`,
+  The five non-Claude T3 providers match `anthropic` as described under
+  *T3 provider parity* above, except `adopter-repo × extraction` and
+  Antigravity's three decision 1866 conditional cells (`gmail × inference`,
+  `voice-audio × stt`, `voice-audio × inference`, behind
+  `egress.google_private_corpora_ok`, alongside `google-gemini-api`,
   `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
   the other five T3 harnesses and every other non-local provider except
   `openrouter`, which keeps its own configurable non-hard `deny` row;
   API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
-  unset); there are now **zero `pending-operator` cells** (the five
-  Alibaba embedding/rerank cells were demoted to explicit `deny`); **DeepSeek +
-  Alibaba are de-listed** for vault/handover egress (explicit `deny`), and stay
+  unset); there are **zero `pending-operator` cells**; **DeepSeek, Alibaba and
+  the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
   provider outside the six T3 harnesses above.
 - `jina` (EU, Berlin; Elastic-owned) is allowed for `embedding` and `rerank`
   only, on `luna-personal`, `luna-clippings` and `himmel-code`, via explicit
-  rows (operator ruling 2026-10-14; Jina legal 10.4: no training
+  rows (operator ruling; Jina legal 10.4: no training
   on customer request data), and, since the qmd per-collection egress enforcement, on every other qmd corpus
   except salus: `operator-repos` (ggs-local, ggs-bridge, agent-command-chain,
   station-ops, nvidia-steam-shader-cache), `jira-mirror`, `roadmap-plan` and
@@ -542,8 +451,7 @@ review, not a code edit.
   rows, on every non-salus qmd corpus (`himmel-code`, `luna-personal`,
   `luna-clippings`, `operator-repos`, `jira-mirror`, `roadmap-plan`,
   `skill-index`). Every other purpose keeps its prior verdict.
-  Query expansion (qmd's `generate` role, operator ruling
-  2026-10-17) is its own purpose, `query-expansion`, so the `inference` cells
+  Query expansion (qmd's `generate` role, operator ruling) is its own purpose, `query-expansion`, so the `inference` cells
   (`himmel-code`, `handover-state`) are not widened: the same seven corpora get
   explicit allow rows and the raw query is the content sent.
   `salus × openrouter × embedding|rerank|query-expansion` are explicit HARD denies placed
@@ -567,7 +475,6 @@ review, not a code edit.
   (`scripts/lib/qmd-bin.sh`) runs the gate before any himmel-launched qmd
   process when the config names a remote model. A hand-typed `qmd` on PATH
   bypasses it: salus is protected by living in its own local-only index.
-  Windows launchers are out of scope (Windows is dropped).
 - `openai-chatgpt` (Dots) and `xai-grokbot` (Grokbot), the operator's external
   personal assistants, may read through the audited qmd MCP read service for the
   purpose `luna-mcp-read`, and for nothing else. Each of the seven non-salus qmd
@@ -596,7 +503,7 @@ review, not a code edit.
   `~/Mail/gmail-md`), indexed by its own local-only qmd index (`qmd --index gmail`,
   own daemon on loopback, own token), the same shape as salus. It is private mail,
   not PHI. One cell is unconditionally open (`gmail × xai-grokbot × luna-mcp-read`,
-  `allow+log`, operator ruling 2026-11-27: Grokbot reads it through the audited
+  `allow+log`, operator ruling: Grokbot reads it through the audited
   read service, full result text leaves the machine, one ledger line per call),
   and four decision 1866 `inference` cells (`google-antigravity`,
   `google-gemini-api`, `google-gemini-batch`, `google-colab`) are `conditional`

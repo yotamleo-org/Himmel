@@ -25,6 +25,7 @@ import { execFile, spawn } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { agentState, initialView, reduce, type View } from "../agui-web/src/reducer.ts";
+import type { T3Counts } from "../agui-web/src/fleet-model.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
 import { createJournalMapper } from "./journal-mapper.ts";
 import { mergeJournalFiles, sessionFiles } from "./journal-merge.ts";
@@ -74,7 +75,7 @@ export type Usage = {
   calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
   resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
 };
-export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; banks: { codex: CodexBank | null } };
+export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
 type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
 
@@ -167,8 +168,11 @@ const T3_TTL_MS = 15_000;
 const T3_WAIT_MS = 2_000;
 const T3_SETTLED_KEEP_MS = 24 * 60 * 60 * 1000;
 type T3Read = { threads: any[]; owned: { pid: number; thread: string | null }[] };
-const t3Cache = new Map<string, { at: number; read: T3Read | null }>();
+type T3Cache<T> = Map<string, { at: number; read: T | null }>;
+const t3Cache: T3Cache<T3Read> = new Map();
 const t3Runs = new Map<string, Promise<void>>();
+const t3CountsCache: T3Cache<T3Counts> = new Map();
+const t3CountsRuns = new Map<string, Promise<void>>();
 function t3Run(script: string, env: Record<string, string | undefined>): Promise<T3Read | null> {
   return new Promise((ok) => {
     execFile("bash", [script], { env: env as NodeJS.ProcessEnv, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
@@ -179,22 +183,53 @@ function t3Run(script: string, env: Record<string, string | undefined>): Promise
     });
   });
 }
-async function t3Of(opts: { script: string; env: Record<string, string | undefined> }): Promise<T3Read | null> {
-  const script = opts.env.CONFIG_UI_T3_THREADS || join(dirname(opts.script), "../t3/thread-list.sh");
-  const ttl = Number(opts.env.HIMMEL_FLEET_T3_TTL_MS) || T3_TTL_MS;
-  let hit = t3Cache.get(script);
+async function cachedT3<T>(script: string, env: Record<string, string | undefined>, cache: T3Cache<T>, runs: Map<string, Promise<void>>, read: () => Promise<T | null>): Promise<T | null> {
+  const ttl = Number(env.HIMMEL_FLEET_T3_TTL_MS) || T3_TTL_MS;
+  let hit = cache.get(script);
   if (!hit || Date.now() - hit.at >= ttl) {
-    let run = t3Runs.get(script);
+    let run = runs.get(script);
     if (!run) {
-      run = t3Run(script, opts.env).then((read) => { t3Cache.set(script, { at: Date.now(), read }); }).finally(() => { t3Runs.delete(script); });
-      t3Runs.set(script, run);
+      run = read().then((read) => { cache.set(script, { at: Date.now(), read }); }).finally(() => { runs.delete(script); });
+      runs.set(script, run);
     }
     let t: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([run, new Promise((ok) => { t = setTimeout(ok, Number(opts.env.HIMMEL_FLEET_T3_WAIT_MS) || T3_WAIT_MS); })]);
+    await Promise.race([run, new Promise((ok) => { t = setTimeout(ok, Number(env.HIMMEL_FLEET_T3_WAIT_MS) || T3_WAIT_MS); })]);
     clearTimeout(t);
-    hit = t3Cache.get(script);
+    hit = cache.get(script);
   }
   return hit?.read ?? null;
+}
+function t3Of(opts: { script: string; env: Record<string, string | undefined> }): Promise<T3Read | null> {
+  const script = opts.env.CONFIG_UI_T3_THREADS || join(dirname(opts.script), "../t3/thread-list.sh");
+  return cachedT3(script, opts.env, t3Cache, t3Runs, () => t3Run(script, opts.env));
+}
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+const isRecord = (r: unknown): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r);
+const isCountMap = (r: unknown): r is Record<string, number> => isRecord(r) && Object.values(r).every(isCount);
+const sumCounts = (r: Record<string, number>) => Object.values(r).reduce((a, n) => a + n, 0);
+function countsAgree(r: T3Counts): boolean {
+  const grouped = Object.entries(r.byProviderRole);
+  if (grouped.length !== Object.keys(r.byProvider).length || sumCounts(r.byProvider) !== r.total) return false;
+  const roles = new Map<string, number>();
+  for (const [provider, counts] of grouped) {
+    if (r.byProvider[provider] !== sumCounts(counts)) return false;
+    for (const [role, count] of Object.entries(counts)) roles.set(role, (roles.get(role) ?? 0) + count);
+  }
+  return roles.size === Object.keys(r.byRole).length && Object.entries(r.byRole).every(([role, count]) => roles.get(role) === count);
+}
+function t3CountsOf(opts: { script: string; env: Record<string, string | undefined> }): Promise<T3Counts | null> {
+  const script = opts.env.CONFIG_UI_T3_COUNTS || join(dirname(opts.script), "../t3/thread-context-table.sh");
+  return cachedT3(script, opts.env, t3CountsCache, t3CountsRuns, () => new Promise((ok) => {
+    execFile("bash", [script, "--counts"], { env: opts.env as NodeJS.ProcessEnv, timeout: 20_000, maxBuffer: 256 * 1024 }, (err, stdout) => {
+      try {
+        const r = err ? null : JSON.parse(stdout);
+        const counts = r && isCount(r.total) && isCountMap(r.byProvider) && isCountMap(r.byRole) &&
+          isRecord(r.byProviderRole) && Object.values(r.byProviderRole).every(isCountMap)
+          ? { total: r.total, byProvider: r.byProvider, byRole: r.byRole, byProviderRole: r.byProviderRole as T3Counts["byProviderRole"] } : null;
+        ok(counts && countsAgree(counts) ? counts : null);
+      } catch { ok(null); }
+    });
+  }));
 }
 const T3_STATES = new Set(["running", "waiting", "blocked", "settled"]);
 function t3ThreadsOf(read: T3Read | null, now: number, redact: (s: string) => string): T3Thread[] | null {
@@ -466,6 +501,7 @@ async function fold(journal: string): Promise<Folded> {
 
 export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string }): Promise<Fleet> {
   const t3P = startEarly(t3Of(opts));
+  const t3CountsP = startEarly(t3CountsOf(opts));
   const census = await runScript(opts.script, opts.env);
   const t3Read = async () => ({ read: await t3P, owned: new Map<number, string | null>((await t3P)?.owned.map((o) => [o.pid, o.thread]) ?? []) });
   const ttl = Number(opts.env.CODEX_USAGE_CACHE_TTL_SECONDS);
@@ -476,7 +512,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const banks = { codex };
   if (census.census === "unavailable") {
     const t3 = await t3Read();
-    return { census: "unavailable", generatedAt: opts.now, sessions: [], edges: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), banks };
+    return { census: "unavailable", generatedAt: opts.now, sessions: [], edges: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), t3Counts: await t3CountsP, banks };
   }
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
@@ -607,5 +643,5 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); r.bus = bus.of(r.name); }
   const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
   const t3 = await t3Read();
-  return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), banks };
+  return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), t3Counts: await t3CountsP, banks };
 }

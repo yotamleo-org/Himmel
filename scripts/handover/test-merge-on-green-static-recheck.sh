@@ -36,7 +36,11 @@ sr_counted() {
 sr_line() { head -c $(($1 - 1)) /dev/zero | tr '\0' t; echo; }
 mkdir -p "$SR_DOCS/probe/scripts/ci" "$SR_DOCS/probe/docs/handover" "$SR_DOCS/probe/.claude/commands" || sr_die "cannot create $SR_DOCS"
 cp "$SR_ROOT/scripts/ci/check-doc-byte-budgets.sh" "$SR_DOCS/probe/scripts/ci/" || sr_die "cannot copy the table script"
-for sr_f in docs/handover/worker-preface.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
+if [ -f "$SR_ROOT/limits/soft.tsv" ]; then
+    mkdir -p "$SR_DOCS/probe/limits" || sr_die "cannot create the probe limits dir"
+    cp "$SR_ROOT/limits/soft.tsv" "$SR_DOCS/probe/limits/soft.tsv" || sr_die "cannot seed the probe soft file"
+fi
+for sr_f in docs/handover/worker-preface.md docs/handover/worker-preface-native.md docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
 SR_PREFACE_MAX=$(sr_probe_env bash "$SR_DOCS/probe/scripts/ci/check-doc-byte-budgets.sh" | sed -n 's|^doc-byte-budgets: ok docs/handover/worker-preface.md [0-9]* <= \([0-9]*\)$|\1|p')
 [ -n "$SR_PREFACE_MAX" ] || sr_die "the table script printed no ok line for the preface"
 head -c 1048576 /dev/zero | tr '\0' x > "$SR_DOCS/probe-big.md"
@@ -81,6 +85,14 @@ sr_apply() {
         conflict-y) mkdir -p "$a/docs" && echo y > "$a/docs/c.txt" ;;
         pref-top) { sr_line 66; cat "$a/docs/handover/worker-preface.md"; } > "$a/s.tmp" && mv "$a/s.tmp" "$a/docs/handover/worker-preface.md" ;;
         pref-end) sr_line 77 >> "$a/docs/handover/worker-preface.md" ;;
+        doc-row-raised)
+            sr_line 100 >> "$a/docs/handover/worker-preface.md"; sr_line 100 >> "$a/docs/handover/worker-preface.md"
+            mkdir -p "$a/limits"
+            if [ -f "$a/limits/soft.tsv" ]; then
+                awk -F'\t' -v OFS='\t' -v n=$((SR_PREFACE_MAX + 1000)) '$1 == "doc.worker-preface" { $2 = n; $5 = "Raised in the same change." } 1' "$a/limits/soft.tsv" > "$a/s.tmp" && mv "$a/s.tmp" "$a/limits/soft.tsv"
+            else
+                printf 'doc.worker-preface\t%s\tbytes\tdoc:docs/handover/worker-preface.md\tRaised in the same change.\n' $((SR_PREFACE_MAX + 1000)) > "$a/limits/soft.tsv"
+            fi ;;
         cmd-top) awk -v l="$(sr_line 100)" '{ print } /^## Rules$/ { print l }' "$a/CLAUDE.md" > "$a/s.tmp" && mv "$a/s.tmp" "$a/CLAUDE.md" ;;
         cmd-end) sr_line 100 >> "$a/CLAUDE.md" ;;
         tmpl-gone) rm -f "$a/docs/handover/chief-template.md" ;;
@@ -101,11 +113,16 @@ sr_setup() {
         cp "$SR_ROOT/$f" "$a/$f" || return 1
     done
     cp "$SR_DOCS/worker-preface.md" "$a/docs/handover/worker-preface.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-native.md" "$a/docs/handover/worker-preface-native.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-claudex.md" "$a/docs/handover/worker-preface-claudex.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-openrouter.md" "$a/docs/handover/worker-preface-openrouter.md" \
         && cp "$SR_DOCS/chief-template.md" "$a/docs/handover/chief-template.md" \
         && cp "$SR_DOCS/pr-check.md" "$a/.claude/commands/pr-check.md" \
         && cp "$SR_DOCS/CLAUDE.md" "$a/CLAUDE.md" || return 1
     : > "$a/scripts/lint/shell-lint-baseline.tsv"
     : > "$a/docs/.keep"
+    mkdir -p "$a/limits" && : > "$a/limits/.keep" || return 1
+    if [ -f "$SR_ROOT/limits/soft.tsv" ]; then cp "$SR_ROOT/limits/soft.tsv" "$a/limits/soft.tsv" || return 1; fi
     printf '#!/usr/bin/env bash\n[ "$#" -eq 0 ] || { echo "FAIL: ledgers stub got arguments: $*"; exit 1; }\n[ ! -e docs/.fail-ledgers ] || { echo "FAIL: ledgers stub"; exit 1; }\necho "PASS ledgers stub"\n' > "$a/scripts/observability/test-ledgers-registry.sh"
     [ "${SR_NOCHK:-0}" != 1 ] || rm -f "$a/scripts/observability/test-ledgers-registry.sh"
     if [ -n "${SR_ABSENT:-}" ]; then
@@ -121,10 +138,10 @@ sr_setup() {
         > "$a/scripts/testing/unwired-hooks-allowlist.txt"
     echo '{"hooks":{"PreToolUse":[{"hooks":[{"command":"bash scripts/hooks/wired-hook.sh"},{"command":"bash scripts/hooks/check-commit-msg.sh"},{"command":"bash scripts/hooks/bus-deliver-hook.sh"},{"command":"bash scripts/hooks/bus-deliver-sessionstart.sh"}]}]}}' > "$a/.claude/settings.json"
     printf 'repos:\n  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: %s\n    hooks:\n      - id: shellcheck\n' "${SR_PINREV:-$SR_PIN}" > "$a/.pre-commit-config.yaml"
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -qm base && $SR_G -C "$a" push -q origin HEAD:main || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -qm base && $SR_G -C "$a" push -q origin HEAD:main || return 1
     b0="$($SR_G -C "$a" rev-parse HEAD)"
     sr_apply "$a" "${SR_PR:-none}" || return 1
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m pr || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m pr || return 1
     MOG_SETUP_SHA="$($SR_G -C "$a" rev-parse HEAD)"
     if [ "${SR_NOPULL:-0}" != 1 ]; then $SR_G -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
     if [ "${SR_MOVED:-0}" = 1 ]; then
@@ -132,7 +149,7 @@ sr_setup() {
     fi
     $SR_G -C "$a" checkout -q -b sibling "$b0" || return 1
     sr_apply "$a" "${SR_SIB:-none}" || return 1
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m sibling && $SR_G -C "$a" push -q origin HEAD:main || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m sibling && $SR_G -C "$a" push -q origin HEAD:main || return 1
     return 0
 }
 sr_run() {
@@ -227,6 +244,7 @@ SR_SIB=cmd-top SR_PR=clean-b sr_run 0 "R19c2: sibling-only CLAUDE.md growth → 
 SR_SIB=clean-a SR_PR=cmd-end sr_run 0 "R19c2b: PR-only CLAUDE.md growth → merged"
 CLAUDE_MD_MAX_BYTES=999999 SR_SIB=cmd-top SR_PR=cmd-end sr_run 24 "R19d: CLAUDE_MD_MAX_BYTES in the merging environment does not lift the budget"
 BASH_ENV="$SR_DOCS/bashenv.sh" SR_SIB=cmd-top SR_PR=cmd-end sr_run 24 "R19d2: a BASH_ENV file that sets CLAUDE_MD_MAX_BYTES does not lift the budget"
+SR_SIB=none SR_PR=doc-row-raised sr_run 0 "R19f: a PR that raises a doc row in its own limits/soft.tsv → merged"
 SR_SIB=none SR_PR=tmpl-gone sr_run 24 "R19e: a deleted budgeted doc → exit 24"
 assert_err_has "R19e: stderr names the table check" "doc-byte-budgets"
 SR_SIB=none SR_PR=cmd-nograph sr_run 24 "R19g: CLAUDE.md without its graphify heading → exit 24"

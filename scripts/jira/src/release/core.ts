@@ -118,7 +118,7 @@ function bypassOf(k: string, snap: IssueSnap, labelOnly: boolean, docsPaths: boo
     return 'unreadable' in e || e.signer === 'operator';
   };
   const op = records.filter((r) => r.kind === 'core-bypass' && r.keys?.includes(k) && !voided(r)).at(-1);
-  if (op && !emergencyOrBug(snap)) return `operator ${op.id} decision ${op.decision}`;
+  if (op && !emergencyOrBug(snap)) return `${op.waiveSpec === true ? 'operator-waive-spec' : 'operator'} ${op.id} decision ${op.decision}`;
   return pathIndependentBypass(k, snap, records);
 }
 
