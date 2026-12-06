@@ -245,7 +245,7 @@ STUB
 chmod +x "$T/home/.t3/bin/t3"
 export NODE_LOG="$T/nodelog" T3_REAL_STUB="$T/t3"
 rm -f "$T/ledger.jsonl"; : > "$T/log"; : > "$NODE_LOG"
-expect_rc "N1 a send with T3_SEND_BIN unset goes through the T3 node runtime" 0 env -u T3_SEND_BIN T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$SEND" id-a "$T/msg"
+expect_rc "N1 a send with T3_SEND_BIN unset goes through the T3 node runtime" 0 env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$SEND" id-a "$T/msg"
 if grep -q "^ERN=1 entry=$T/entry.js args=thread send id-a -" "$NODE_LOG"; then ok "N1 the node runtime sent with ELECTRON_RUN_AS_NODE=1"; else bad "N1 node runtime not invoked as expected: $(cat "$NODE_LOG")"; fi
 rm -f "$T/ledger.jsonl"; : > "$NODE_LOG"
 expect_rc "N2 an explicit T3_SEND_BIN still sends" 0 env T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$SEND" id-a "$T/msg"

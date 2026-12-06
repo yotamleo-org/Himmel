@@ -170,11 +170,11 @@ STUB
 chmod +x "$T/home/.t3/bin/t3"
 export NODE_LOG="$T/nodelog" T3_REAL_STUB="$T/t3"
 : > "$NODE_LOG"
-env -u T3_SEND_BIN T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
 expect_jq "N1 an unset T3_SEND_BIN lists through the T3 node runtime" '.threads | length' '5'
 if grep -q "^ERN=1 entry=$T/entry.js args=thread list --json" "$NODE_LOG"; then ok "N1 the node runtime ran with ELECTRON_RUN_AS_NODE=1"; else bad "N1 node runtime not invoked as expected: $(cat "$NODE_LOG")"; fi
 : > "$NODE_LOG"
-env T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+expect_rc "N2 an explicit T3_SEND_BIN lists" 0 env T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs
 if [ ! -s "$NODE_LOG" ]; then ok "N2 an explicit T3_SEND_BIN wins over the node runtime"; else bad "N2 node runtime ran despite T3_SEND_BIN"; fi
 : > "$NODE_LOG"
 env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
