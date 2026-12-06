@@ -87,7 +87,7 @@ function scan(settings, repoRoot, opts) {
   const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
   for (const key of Object.keys(env)) items.push(["env", key, !LIST.forbiddenEnv.includes(key.toUpperCase())]);
   if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command, repoRoot)]);
-  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort().filter((n) => !n.startsWith("."))) items.push(["skill", name, LIST.skills.includes(name)]);
+  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort().filter((n) => !n.startsWith(".") || fs.existsSync(path.join(o.skillsDir, n, "SKILL.md")))) items.push(["skill", name, LIST.skills.includes(name)]);
   return items;
 }
 

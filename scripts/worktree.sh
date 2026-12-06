@@ -1745,7 +1745,10 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
-    if [ "$DRY_RUN" -eq 0 ] && [ $((PRUNED + PARTIAL)) -gt 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ]; then
+    dedupe_scratch=0
+    case "$PRIMARY_WORKTREE" in "${TMPDIR:-/tmp}"/*|/tmp/*|*/himmel_tmp/*) dedupe_scratch=1 ;; esac
+    if [ "$DRY_RUN" -eq 0 ] && [ $((PRUNED + PARTIAL)) -gt 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ] \
+        && { [ -n "${HIMMEL_INSTALLED_PLUGINS_JSON:-}" ] || [ "$dedupe_scratch" -eq 0 ]; }; then
         bash "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" --prune-gone --apply >/dev/null 2>&1 || true
     fi
     [ ! -s "$WT_DETAIL_LOG" ] || echo "clean-garden: full file lists: $WT_DETAIL_LOG"
