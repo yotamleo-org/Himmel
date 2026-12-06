@@ -25,7 +25,6 @@
 #       a bug-key PR is listed only with --bug-keys
 #   S8  local-reds: red runs with branch, green-after vs still-red, window by --days
 #
-# Platform guard: bash + python3 + git; Linux/macOS.
 # Usage: bash scripts/measurements/test-standing-table.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail

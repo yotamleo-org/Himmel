@@ -1,34 +1,11 @@
 #!/usr/bin/env python3
-"""standing-table.py — the standing per-suite CI record (decision 1957, batch 2).
-
-GitHub keeps run history for a short while; this keeps the red events of ci.yml in a
-state directory so the record grows past that window. Python standard library only.
+"""standing-table.py — the standing per-suite CI record. See scripts/ci/README.md.
 
   standing-table.py collect  --state DIR --since D --until D --repo-dir R (--repo OWNER/NAME | --fixture DIR)
                              [--call-cap N] [--allow-gap]
   standing-table.py table    --state DIR [--repo-dir R] [--ledger FILE] [--out FILE]
   standing-table.py regret   --cuts FILE (--fixes FILE | --repo OWNER/NAME) [--repo-dir R] [--bug-keys FILE]
   standing-table.py local-reds [--ledger FILE] [--days N] [--now ISO] [--repo-dir R]
-
-collect  reads ci.yml runs in [since, until], fetches the jobs and logs of failed runs not
-         yet seen, sorts each red event by what happened next, and merges them into
-         DIR/events.jsonl. Re-running a day, or overlapping days, spends calls only on runs not
-         seen before, and never turns a resolved event back into "no-next-push".
-table    one row per test file: tier, run seconds, red events by outcome, last red, local red
-         runs, and whether it was never a catch candidate in the recorded window.
-regret   lists later fix PRs (fix( title, or a ticket named in --bug-keys) that touch the
-         product files a recorded cut was about. A reader classes each one; this only finds them.
-local-reds  reads the local suite ledger (suite-ledger.sh writes it on every local suite run)
-         and lists each red run with its head, branch and whether a later run of the same
-         suite went green (evidence of a fix before push, not proof: the ledger has no push time).
-
-An event is (PR, head sha, suite). Outcome order: flake, rerun, infra, then by the next push of
-the PR: catch-candidate (a non-test file of the PR changed), test-only, main-red, no-next-push,
-compare-failed. Main sweeps with failing suites are main-red-sweep.
-
-Limits: runs are found by their creation date, so a rerun of a run older than the read window is not seen, and a
-PR whose next push comes more than 21 days after its red run keeps no-next-push. Run collect daily with --since
-about 7 days back; a day already read costs list calls only.
 """
 import argparse
 import collections
