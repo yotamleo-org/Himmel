@@ -1686,7 +1686,6 @@ not_contains "restore roles: ... and no gate flag, even with one preset by the c
 
 ld_root="$tmp/ld-root"; ld_cfg="$tmp/ld-cfg"
 mkdir -p "$ld_root" "$ld_cfg"
-printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
 ld_run() {
   ld_rc=0
   out_ld="$(HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov "$3" "$tmp/ld-sig" 99999999999 "$tmp/ld.log" "$2" 2>&1)" || ld_rc=$?

@@ -2370,6 +2370,9 @@ test('local override: fails closed on malformed JSON, a symlink, an out-of-range
   writeFileSync(target, '{}');
   symlinkSync(target, localPath);
   assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /is a symlink/, 'symlink');
+  const fifo = localFixture();
+  assert.equal(spawnSync('mkfifo', [fifo.localPath]).status, 0);
+  assert.throws(() => PP.loadEffectiveRegistry({ localPath: fifo.localPath }), /not a regular file/, 'a named pipe is refused without blocking');
 });
 test('local override: the CLI --context reads it, and a bad file refuses with exit 2', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
