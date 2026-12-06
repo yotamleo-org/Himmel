@@ -6512,6 +6512,10 @@ Which headless shape (`claude -p`, `claude --bg` or headed) fits which job:
 No pre-commit gate checks these conventions; `usage-preflight.sh` is the
 drain control.
 
+**Re-measure recipe:** snapshot the `five_hour` and `seven_day` `utilization`
+values, run one known subscription-authenticated `claude -p` job, then snapshot
+both values again and compare the deltas.
+
 **API-key `claude -p` and the monthly API credit:**
 as the billing note above says, the credit covers `claude -p` run with an API
 key from the linked Claude Console org (https://support.claude.com/en/articles/17154008);
