@@ -30,7 +30,7 @@ function boot(ledgerLines = 0) {
   mkdirSync(store); mkdirSync(home); mkdirSync(root);
   writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
   if (ledgerLines) {
-    const one = JSON.stringify({ event: "ask", route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) }) + "\n";
+    const one = JSON.stringify({ event: 0, route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) }) + "\n";
     writeFileSync(join(store, "route-ledger.jsonl"), one.repeat(ledgerLines));
   }
   execFileSync("git", ["init", "-q", root]);
@@ -101,7 +101,7 @@ test("cost route: a slow cost read does not hold up another route", async () => 
   }
   await cost;
   expect(probes).toBeGreaterThan(3);
-  expect(worst).toBeLessThan(100);
+  expect(worst).toBeLessThan(60);
 });
 
 test("cost route: a default-day answer is the same on a second call and with ?day= naming that day", async () => {
