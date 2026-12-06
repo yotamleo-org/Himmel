@@ -79,6 +79,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # Digest bumps of the CI image's ubuntu:24.04 base only: a release jump
   # (24.10, 26.04) is a deliberate Dockerfile change, not a weekly bump.
@@ -108,6 +113,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # The obsidian-triage tools' hashed requirements (requirements-scrapling.txt,
   # requirements-whisper.txt), installed outside CI by the operator's venv / `uv run`.
@@ -120,6 +130,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # patchright 1.64.4 needs pyee<15,>=13: lift this ignore when patchright lifts its pin.
       - dependency-name: "pyee"
