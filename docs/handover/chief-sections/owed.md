@@ -44,14 +44,9 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `owe.sh add` row and close this one with the decision id. A past-due step stays in the stale count
   and in `owed=` while it is open. The waiter wakes you (`WAKE tick changed=owed`) when that stale
   count rises; closing the row ends it, and the age or an open row that is not stale never wakes.
-- **A wrap that leaves its ticket open owes the next step.** When `worker-event.sh` handles a `WRAPPED` whose
-  worker doc says `Completes ticket: no`, it writes a keyed `step` row due today (after any
-  `READY-TO-SIGN`: `sign the design if it is not signed yet, then dispatch the build`, with the operator's
-  `actor` when a request says the operator signs; the row does not read whether it was signed. Else
-  `launch the next slice`) and no other row; the tick names it once its date has passed. A ticket holds
-  one open row of this kind: a later wrap writes none while it is open, and writes a new one after it is
-  closed. A proof worker (a `> **Proof leg:**` header, or a `WRAPPED — proof <KEY>` tail) and a ticket the
-  local mirror shows Done get none. Do the step, then close the row. A started ticket with no worker, no
+- **A wrap that leaves its ticket open writes no owed row.** A `WRAPPED` whose worker doc says
+  `Completes ticket: no` (a partial merge or a design leg) adds nothing to the ledger: only a real
+  proof, ruling or operator ask is owed. A started ticket with no worker, no
   open PR, no open row and no `queue:` entry is named in the tick's `unowned=<n>:<KEY>,...` field, which
   wakes the waiter.
 - **A delivered ticket is a `DELIVERED` drift row.** `status-drift.sh` raises `DELIVERED <KEY> completes|owed-closed`
