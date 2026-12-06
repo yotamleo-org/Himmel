@@ -405,7 +405,7 @@ case "$rc" in
                         prev=""
                         [ ! -f "$DIR/focus-drift.txt" ] || prev=$(tail -n 1 "$DIR/focus-drift.txt") || prev=""
                         case "$prev" in sdrift=unknown | sdrift= | '') ;; sdrift=?*)
-                            [ -z "$(find "$DIR" -maxdepth 1 -name focus-drift.txt -mmin "-$(( (10#$DRIFT_KEEP + 59) / 60 ))")" ] || DRIFT_PUBLISH="" ;;
+                            [ -z "$(find "$DIR/focus-drift.txt" -mmin "-$(( (10#$DRIFT_KEEP + 59) / 60 ))")" ] || DRIFT_PUBLISH="" ;;
                         esac ;;
                     'HEALTH - gh:'*) DRIFT_WARN=gh ;;
                     'HEALTH - jira:'*) DRIFT_WARN=jira ;;
