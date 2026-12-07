@@ -235,6 +235,28 @@ is_leaf_caller() {
 
 denials="" n=0 over='Deliberate override: ROUTE_GUARD_OK=1 in the launching shell.'
 
+creates_worktree() {
+    printf '%s' "$input" | jq -e '(.tool_input // {}) | (((.workspaceStrategy | objects | .type) // "") == "worktree") or (.isolation == "worktree")' >/dev/null 2>&1
+}
+
+worktree_ceiling_denial() {
+    local primary="${payload_cwd:-$PWD}" msg reason=worktree-ceiling
+    creates_worktree || return 0
+    if ! { [ -r "$repo/scripts/lib/git-clean.sh" ] && . "$repo/scripts/lib/git-clean.sh"; } 2>/dev/null; then
+        msg="worktree ceiling cannot be checked: scripts/lib/git-clean.sh is missing from this checkout; restore it"
+        reason=worktree-ceiling-unchecked
+    else
+        git_env_scrub
+        git -C "$primary" rev-parse --git-common-dir >/dev/null 2>&1 || return 0  # swallow-ok: a launch from outside a repository has no worktree list to count
+        msg=$(bash "$repo/scripts/lib/worktree-ceiling.sh" check --primary "$primary" --label guard-t3-route 2>&1 >/dev/null) && return 0
+    fi
+    denials="- ${msg#ERR }"$'\n'
+    over='ROUTE_GUARD_OK does not lift the worktree ceiling; raise it in the himmel config.'
+    record_launch refused "${tool_use_id:-none}:1" "" "" "" "" "" "$reason"
+    flush_launches
+    emit_deny_and_exit
+}
+
 if [ "$native_subagent" = 1 ]; then
     if [ "${ROUTE_GUARD_OK:-0}" != "1" ] && is_leaf_caller; then
         key="${tool_use_id:-none}:1"
@@ -243,6 +265,7 @@ if [ "$native_subagent" = 1 ]; then
         flush_launches
         emit_deny_and_exit
     fi
+    worktree_ceiling_denial
     exit 0
 fi
 
@@ -253,6 +276,7 @@ if [ "${ROUTE_GUARD_OK:-0}" != "1" ] && is_leaf_caller; then
     flush_launches
     emit_deny_and_exit
 fi
+worktree_ceiling_denial
 
 drivers='{}'
 if [ -f "$t3_settings" ] && [ -r "$t3_settings" ] && [ ! -L "$t3_settings" ]; then

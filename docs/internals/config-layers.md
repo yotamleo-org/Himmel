@@ -413,7 +413,12 @@ is the one reader and counts the repo's live worktrees under both
 `.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
 (`_new-worktree.sh`, `dispatch-lane.sh`, `spawn-claudex.ts`, `series-next.sh`,
 `shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
-count. The config UI shows both values read-only beside the fleet cap.
+count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
+`workspaceStrategy` `worktree`, and a `delegate_task` or native `Agent` call with
+`isolation` `worktree`, at the same ceiling and count, and `ROUTE_GUARD_OK` does
+not lift it. The config UI shows both values and the live count read-only beside
+the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
+numbers.
 
 Two keys an operator may have in `.env` are never read from it:
 
