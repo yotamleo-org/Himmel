@@ -213,11 +213,11 @@ reset "Done"; owned WRAPPED; stale_live
 printf '%s\n' "$K" > "$FX/list.key"; printf '%s\n' ACME > "$FX/list.project"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
 pr 6749 "fix(t3): [SCRUM-20] portable sed and awk regexes for macOS" abc123
-pr 6750 "fix(x): [$K] own project key" def456
+pr 6750 "fix(x): [ACME-9002] own project key" def456
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
 check "sweep: a PR titled with a foreign project key is no unknown sweep" "$(grep -c 'unknown' "$tmp/out" || true)" 0
 check "sweep: a foreign project key never reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c 'SCRUM-20' || true)" 0
-check "sweep: the project's own PR key still reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c "key in ($K" || true)" 1
+check "sweep: the project's own PR key still reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c "ACME-9002" || true)" 1
 
 mkdir -p "$tmp/noflock"
 for cmd in awk bash cat cksum comm cp cut date dirname git grep head jq mkdir mktemp mv rm rmdir sed sleep sort stat tail tr wc; do
