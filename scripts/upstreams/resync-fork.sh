@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/resync-fork.sh — mechanically audit (and, on request,
-# push) a rebase of a TRUE FORK's delta onto a newer upstream base
+# push) a rebase of a TRUE FORK's delta onto a newer upstream base.
 #
 # WHY a third script instead of extending the other two: apply-drift-bump.sh
 # moves a version PIN (a text literal); apply-tool-upgrade.sh upgrades an

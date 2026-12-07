@@ -29,6 +29,12 @@ mkfix() {
     cp "$ROOT/.claude/settings.json" "$d/.claude/" || return 1
     files=$(cd "$ROOT" && find marketplace/plugins \( -path '*/.claude-plugin/plugin.json' -o -path '*/skills/*/SKILL.md' -o -path '*/commands/*.md' -o -name hooks.json \) -type f; echo "$SCRIPT_LIST"; echo scripts/handover/chief-kit/platform-dropped.re)
     (cd "$ROOT" && printf '%s\n' "$files" | tar cf - -T -) | (cd "$d" && tar xf -) || return 1
+    local p
+    while IFS= read -r p; do
+        p="${p%%[.,]}"
+        [ -e "$ROOT/$p" ] && [ ! -e "$d/$p" ] || continue
+        if [ -d "$ROOT/$p" ]; then mkdir -p "$d/$p"; else mkdir -p "$(dirname "$d/$p")" && : >"$d/$p"; fi
+    done < <(grep -oE '(^|[^[:alnum:]_./}$-])(\./)?scripts/[A-Za-z0-9_./-]+' "$ROOT/docs/tooling-catalog.md" | sed -E 's/^[^s.]//; s/^\.\///')
     echo "$d"
 }
 
@@ -148,6 +154,37 @@ else
     bad "no script: fixture" "could not build the fixture"
 fi
 
+if d=$(fixture hand-gone); then
+    rm -f "$d/scripts/lib/qmd-bin.sh"
+    expect_fail "existence: a script named only in hand-written text is gone" "$d" "docs/tooling-catalog.md names scripts/lib/qmd-bin.sh, which does not exist"
+    : >"$d/scripts/lib/qmd-bin.sh"
+    if bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
+        ok "existence: restoring the named script clears the failure"
+    else
+        bad "existence: restoring the named script clears the failure"
+    fi
+else
+    bad "existence: fixture" "could not build the fixture"
+fi
+
+if d=$(fixture rel-link); then
+    printf '\nSee [x](../scripts/ghost-relative.sh).\n' >>"$d/docs/tooling-catalog.md"
+    expect_fail "existence: a relative ../scripts link to a missing script fails" "$d" "names scripts/ghost-relative.sh, which does not exist"
+else
+    bad "rel-link: fixture" "could not build the fixture"
+fi
+
+if d=$(fixture qglob); then
+    printf '\nGlob form scripts/test-?.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"
+    if bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
+        ok "existence: a ? glob is not read as a missing path"
+    else
+        bad "existence: a ? glob is not read as a missing path"
+    fi
+else
+    bad "qglob: fixture" "could not build the fixture"
+fi
+
 if d=$(fixture noheader); then
     printf '#!/usr/bin/env bash\nset -u\n' >"$d/scripts/ci/tmp-sweep.sh"
     expect_fail "no header: a script that lost its header comment fails" "$d" "no header comment in scripts/ci/tmp-sweep.sh"
@@ -196,6 +233,7 @@ p = sys.argv[1]
 data = json.load(open(p, encoding="utf-8"))
 data["hooks"]["Notification"][0]["hooks"][0]["command"] += " " + sys.argv[2]
 json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/plugins/himmel-ops/hooks/hooks.json" "\"\$CLAUDE_PROJECT_DIR/scripts/hooks/second-chained.sh\""
+    : >"$d/scripts/hooks/second-chained.sh"
     if bash "$GEN" --root "$d" >/dev/null 2>&1 && grep -q 'scripts/hooks/second-chained.sh' "$d/docs/tooling-catalog.md" && grep -q 'scripts/hooks/telegram-notification.sh' "$d/docs/tooling-catalog.md"; then
         ok "chain: every script of a chained hook command gets a row"
     else

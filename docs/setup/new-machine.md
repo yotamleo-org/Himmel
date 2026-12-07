@@ -626,7 +626,8 @@ question); `--lanes <csv|none>`,
 are refused alongside `--from-profile`; a saved profile already carries its
 lane selection and stays the sole authority on a replay). To offboard later:
 `node scripts/himmelctl/bin.js uninstall`, a thin wrapper over
-`scripts/uninstall.sh` (§8.7).
+`scripts/uninstall.sh`; the preview, the real run, what is removed and what is
+kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 
 **Non-interactive install.** `--default-scope` only presets a
 *wizard* answer; the wizard still prompts. To skip the wizard entirely, run
@@ -1477,10 +1478,7 @@ claude plugin install claude-obsidian@himmel --scope user
 
 ### Remove / move between scopes
 
-- **Remove (user scope):** `/plugin uninstall <name>@himmel`.
-- **Remove (project scope):** delete that plugin's `enabledPlugins` line from the repo's `.claude/settings.json` (and drop the `extraKnownMarketplaces.himmel` block once no himmel plugin is left).
-- **Move user → project:** `/plugin uninstall <name>@himmel`, then add it to the repo's `.claude/settings.json` as above.
-- **Move project → user:** remove its `enabledPlugins` line from the repo settings, then `/plugin install <name>@himmel`.
+The steps for each scope are in the marketplace README: [remove, or move between scopes](../../marketplace/README.md#remove-or-move-between-scopes).
 
 ---
 
@@ -1519,11 +1517,9 @@ registration in `~/.claude.json` (for a focused check:
 
 ### tokensave — dropped
 
-tokensave was evaluated on 2026-09-06 and dropped: it lost to plain
-Grep+Read on all three measured symbol-level ops. Do not install it; audit
-reports live in the state repo. The installer no longer provisions it
-(removed: the manifest item, install dispatch, and its
-`minimal`/other-profile membership); a fresh install never registers it.
+Do not install tokensave: it lost to plain Grep+Read, and a fresh install never
+registers it. The evaluation is in the
+[tooling catalog](../tooling-catalog.md#tokensave-dropped).
 
 ### graphify — optional knowledge-graph CLI + MCP server
 
@@ -1614,14 +1610,6 @@ live** (the same one-owner-per-token rule); stop the bridge first
 `bun scripts/telegram/supervisor.ts --kill`) if it is already running. Like
 the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 [`scripts/telegram/README.md`](../../scripts/telegram/README.md).
-
-## 8.7. Uninstall / offboard
-
-Uninstall is documented once, in [updating.md](updating.md#undo): the preview, the real run,
-what is removed and what is kept on purpose, the flags and the exit codes. From a clone,
-`node scripts/himmelctl/bin.js uninstall --dry-run` previews and
-`node scripts/himmelctl/bin.js uninstall` runs it (a thin wrapper over
-`scripts/uninstall.sh`; `bash scripts/uninstall.sh --help` lists every flag).
 
 ---
 
