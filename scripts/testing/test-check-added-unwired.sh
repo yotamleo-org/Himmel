@@ -196,6 +196,24 @@ unwired_proof_case "$commented_directory" "$proof/$ticket.sh" "P8 a commented ru
 unwired_proof_case HEAD "$proof/$flat.sh" "P9 the old flat key name is still UNWIRED"
 unwired_proof_case HEAD "$proof/AB9/42.sh" "P10 an upper-case project directory is still UNWIRED"
 
+echo "== Z evidence driver wiring =="
+R="$T/driver-wiring"; mkrepo "$R" ""
+drv=scripts/evidence/drivers
+mkdir -p "$R/$drv/test" || exit 1
+printf '\n' > "$R/$drv/test/1.sh" || exit 1
+printf '\n' > "$R/$drv/x.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add drivers" || exit 1
+without_record=$(git -C "$R" rev-parse HEAD) || exit 1
+mkdir -p "$R/scripts/evidence" || exit 1
+printf '%s\n' 'DRIVERS=scripts/evidence/drivers' > "$R/scripts/evidence/record.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add record" || exit 1
+
+rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$drv/test/1.sh" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
+  && ok "z1 a driver at project/number is wired by the DRIVERS line" || no "z1 (rc=$rc): $out"
+unwired_proof_case "$without_record" "$drv/test/1.sh" "z2 a driver without the DRIVERS line is UNWIRED"
+unwired_proof_case HEAD "$drv/x.sh" "z3 a driver not at project/number is UNWIRED"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

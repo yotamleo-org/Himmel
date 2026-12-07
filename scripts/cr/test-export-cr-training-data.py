@@ -1118,7 +1118,8 @@ class TestExportCrTrainingData(unittest.TestCase):
         n = len(rows)
         self.assertEqual(manifest["egress"]["decision"], "1945")
         self.assertEqual(manifest["claim_scan"],
-                         {"scanner": "gitleaks", "scanned": n, "flagged": 0, "control": True})
+                         {"scanner": "gitleaks", "scanned": n, "flagged": 0, "excluded": 0,
+                          "rules": [], "control": True})
         self.assertEqual(manifest["remote_records"], n)
         self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
         with open(os.path.join(out, "manifest.json"), encoding="utf-8") as fh:
@@ -1307,26 +1308,6 @@ class TestExportCrTrainingData(unittest.TestCase):
         ledger = self._claims_ledger(heads=(0, 3))
         self._publish(self.commits[5][0])
         _, control_splits = self._accepted_control(ledger)
-        out0 = self._out("ids")
-        self._export(ledger, out0)
-        ids = {r["finding_id"]: r["row_id"] for r in self._local_rows(out0)}
-        first = ids["codex-0"]
-        flagged = [
-            ("json", {"rc": 1, "report": self._report(("r000000.json", "gcp-api-key"))}, "gcp-api-key"),
-            ("decoded", {"rc": 1, "report": self._report(("r000000.surrounding_context.txt", "generic-api-key"))},
-             "generic-api-key"),
-        ]
-        for label, cfg, rule in flagged:
-            with self.subTest(flagged=label):
-                self._reset_control()
-                self._ctl("claim-scan", **cfg)
-                out = self._out("flagged")
-                with self.assertRaisesRegex(self.mod.ExportError,
-                                            re.escape(f"flagged 1 claim(s): {first}@0")) as refusal:
-                    self._export(ledger, out)
-                self.assertIn(rule, str(refusal.exception))
-                self._assert_no_bundle(out, control_splits)
-                self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
         unavailable = [
             ("rc2", {"rc": 2, "report": self._report()}),
             ("rc0", {"rc": 0, "report": self._report()}),
@@ -1371,6 +1352,59 @@ class TestExportCrTrainingData(unittest.TestCase):
                 self._export(ledger, out, run_gitleaks=False)
             self._assert_no_bundle(out, control_splits)
 
+    def test_flagged_claims_are_excluded_not_fatal(self):
+        ledger = self._claims_ledger(heads=(0, 3))
+        self._publish(self.commits[5][0])
+        for label, name, rule in (("json", "r000000.json", "gcp-api-key"),
+                                  ("decoded", "r000000.surrounding_context.txt", "generic-api-key")):
+            with self.subTest(flagged=label):
+                self._reset_control()
+                self._ctl("claim-scan", rc=1, report=self._report((name, rule)))
+                out = self._out("mixed")
+                manifest = self._export(ledger, out)
+                self.assertEqual(manifest["excluded_secret_scan"], 1)
+                self.assertEqual(manifest["remote_records"], 1)
+                self.assertEqual(manifest["claim_scan"],
+                                 {"scanner": "gitleaks", "scanned": 2, "flagged": 1, "excluded": 1,
+                                  "rules": [rule], "control": True})
+                self.assertEqual(len(self._remote_rows(out)), 1)
+                for directory, _, filenames in os.walk(os.path.join(out, "colab_export")):
+                    for filename in filenames:
+                        with open(os.path.join(directory, filename), encoding="utf-8") as fh:
+                            body = fh.read()
+                        self.assertNotIn("Claim 0:", body)
+                self.assertIn("Claim 3:", self._remote_rows(out)[0]["claim_text"])
+                with open(os.path.join(out, "manifest.json"), encoding="utf-8") as fh:
+                    self.assertNotIn(SENTINEL, fh.read())
+                self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+                self.assertEqual(len(self._local_rows(out)), 2)
+
+    def test_all_claims_flagged_refuses_remote_bundle(self):
+        ledger = self._claims_ledger(heads=(0, 3))
+        self._publish(self.commits[5][0])
+        _, control_splits = self._accepted_control(ledger)
+        self._ctl("claim-scan", rc=1, report=self._report(("r000000.json", "gcp-api-key"),
+                                                          ("r000001.json", "generic-api-key")))
+        out = self._out("all-flagged")
+        with self.assertRaisesRegex(self.mod.ExportError, "flagged all 2 claim") as refusal:
+            self._export(ledger, out)
+        self.assertIn("gcp-api-key", str(refusal.exception))
+        self.assertNotIn(SENTINEL, str(refusal.exception))
+        self._assert_no_bundle(out, control_splits)
+        self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+
+    def test_flagged_claim_plus_failing_bundle_scan_stays_closed(self):
+        ledger = self._claims_ledger(heads=(0, 3))
+        self._publish(self.commits[5][0])
+        _, control_splits = self._accepted_control(ledger)
+        self._ctl("claim-scan", rc=1, report=self._report(("r000000.json", "gcp-api-key")))
+        self._ctl("bundle", rc=1, stdout=SENTINEL, stderr=SENTINEL)
+        out = self._out("bundle-fail")
+        with self.assertRaises(self.mod.ExportError) as refusal:
+            self._export(ledger, out)
+        self.assertNotIn(SENTINEL, str(refusal.exception))
+        self._assert_no_bundle(out, control_splits)
+
     @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
     def test_decoded_field_secret_refuses(self):
         real = self._bin_dir()
@@ -1382,8 +1416,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         out = self._out("decoded")
         with self.assertRaises(self.mod.ExportError) as refusal:
             self._export(ledger, out, tools=real)
-        row_id = self._local_rows(out)[0]["row_id"]
-        self.assertIn(f"{row_id}@0", str(refusal.exception))
+        self.assertIn("flagged all 1 claim", str(refusal.exception))
         self.assertIn("generic-api-key", str(refusal.exception))
         self.assertNotIn(HEXKEY, str(refusal.exception))
         self.assertFalse(os.path.exists(os.path.join(out, "colab_export")))
@@ -1424,8 +1457,8 @@ class TestExportCrTrainingData(unittest.TestCase):
         out_dir = self._out("scan-claims")
         os.makedirs(out_dir)
         with mock.patch.dict(os.environ, {"PATH": self._bin_dir()}):
-            scanned = self.mod.scan_claims([json.dumps(rec, ensure_ascii=False)], [rec], out_dir)
-        self.assertEqual(scanned, 1)
+            scanned, flagged = self.mod.scan_claims([json.dumps(rec, ensure_ascii=False)], [rec], out_dir)
+        self.assertEqual((scanned, flagged), (1, {}))
 
     def test_each_claim_scanned_as_published_bytes(self):
         ledger = self._claims_ledger()
