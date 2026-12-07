@@ -2923,8 +2923,8 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     sleep .1
 done
 flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-wait "$flr_holder"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+wait "$flr_holder"; flr_holder_rc=$?
+if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
 dm_head="$(git -C "$FX" rev-parse HEAD)"
