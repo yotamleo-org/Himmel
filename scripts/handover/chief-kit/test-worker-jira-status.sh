@@ -74,9 +74,8 @@ case "$1" in
     list)
         if [ -e "$FX/list.project" ]; then
             case "$*" in *"key in ("*)
-                if printf '%s\n' "$*" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | grep -qvE "^$(cat "$FX/list.project")-"; then
-                    echo "key in names a foreign project" >&2; exit 1
-                fi ;;
+                foreign=$(printf '%s\n' "$*" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | grep -vE "^$(cat "$FX/list.project")-")
+                [ -z "$foreign" ] || { echo "key in names a foreign project" >&2; exit 1; } ;;
             esac
         fi
         printf '%s\tTask\t%s\ttitle\n' "$(cat "$FX/list.key" 2>/dev/null)" "$(cat "$FX/status.cur")" ;;
