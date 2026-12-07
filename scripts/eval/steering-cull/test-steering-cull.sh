@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/steering-cull/test-steering-cull.sh - suite for the steering-cull eval: the
-# frozen rows and probes, the arm builder, the installer-owned text, the cost arm, the
-# probe scorer and verdicts, and run.sh driven by a stub claude and a stub bank-preflight.
-# No model call.
+# scripts/eval/steering-cull/test-steering-cull.sh - suite for the steering-cull eval; run.sh driven by a stub claude and a stub bank-preflight, no model call.
 set -u
 export HIMMEL_BILLED_OK=1
 

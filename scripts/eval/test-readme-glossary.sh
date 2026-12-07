@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-readme-glossary.sh - the "What each number means" table in scripts/eval/README.md
-# has a row for every number the evals report, under its display name and its unchanged ledger key.
-# No model call, no network, no bank.
-#  1. each ledger key is still written by its producer;
-#  2. the README table has a row per number: the display name in the first cell, the key in the second;
-#  3. the check fails on a README with one row removed, one where a renamed display name is reverted,
-#     and one where a key moves behind another key in its cell.
-#
-# check() evals its condition, so the single quotes are deliberate.
+# scripts/eval/test-readme-glossary.sh - the "What each number means" table in scripts/eval/README.md has a row per reported number; no model call.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

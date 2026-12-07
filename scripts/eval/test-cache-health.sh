@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# test-cache-health.sh - cache-health.py + cache-health-cadence.sh:
-# crossing, no-crossing, recovery, no-repeat, failed-send retry, session-low,
-# chief/Telegram delivery and the cron arm/disarm.
-# Hermetic: transcripts, state, bridge, crontab and senders are stubs in a mktemp
-# dir. The transcript line shape (usage / cache_creation / id / timestamp,
-# custom-title, compact_boundary) is copied from a real Claude Code session
-# file. Never arms anything on the real station and never calls a model.
-# Exit: 0 = all pass, 1 = a case failed.
+# test-cache-health.sh - suite for cache-health.py + cache-health-cadence.sh; hermetic, never arms anything on the real station or calls a model.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 

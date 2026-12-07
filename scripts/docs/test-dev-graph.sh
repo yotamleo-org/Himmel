@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# test-dev-graph.sh — scripts/docs/check-dev-graph.sh fails when the development
-# graph (docs/guide/dev-graph/graph.json) no longer matches the code it names.
-#
-# J-DG0 rows, each on a fixture root with a one-script graph (no real repo
-# state is touched):
-#   (a) a removed, duplicated or unresolvable anchor fails, naming node + file;
-#   (b) a new exit code / WAKE kind / check / marker / CR-FIRST outcome with no
-#       graph decision fails;
-#   (c) a reshaped table header (parser finds fewer codes than its floor) fails;
-#   integrity (dangling edge, duplicate id, missing pos, unjoined walkthrough);
-#   selection (a source basename the suite does not name fails);
-# then the real graph passes against the real tree.
-#
+# test-dev-graph.sh — check-dev-graph.sh fails when the development graph no longer matches the code it names.
 # selector: names chief.sh chief-wait.sh tick.sh next-dispatchable.sh gen-briefs.py
 # selector: names headed-arm-worker.sh running-a-chief.md worker-preface.md check-commit-msg.sh
 # selector: names .pre-commit-config.yaml check-cr-before-push.sh pr-check.md
@@ -21,9 +9,7 @@
 # selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
 # selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
 # selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh
-#
 # Platform guard: bash 3.2+, jq, awk, grep.
-# Usage: bash scripts/docs/test-dev-graph.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

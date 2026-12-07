@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-qmd-quality-cadence.sh - qmd-quality-cadence.sh: the weekly
-# qmd-quality run, its metrics log, the MRR-drop alert and the cron arm/disarm.
-# Hermetic: every state/alert/crontab/runner seam points into a mktemp dir, the
-# eval is a stub, the Telegram sender is a stub. Never arms anything on the
-# real station and never sends a message.
-# Exit: 0 = all pass, 1 = a case failed.
+# test-qmd-quality-cadence.sh - suite for qmd-quality-cadence.sh: weekly run, metrics log, MRR-drop alert, cron arm/disarm; hermetic, all seams stubbed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 

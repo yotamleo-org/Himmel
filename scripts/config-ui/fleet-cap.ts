@@ -1,9 +1,11 @@
 // the config UI's read of the fleet cap (HIMMEL_FLEET_CAP). It is gate policy: the preflight reads ~/.himmel/config.json .policy,
 // then the station checkout's legacy .env, then 4, and ignores the launching shell. The UI only shows it; there is no policy
 // writer, so the operator edits config.json by hand.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
 
 type Env = Record<string, string | undefined>;
@@ -26,7 +28,15 @@ type WorktreeLimit = { value: number; default: number; source: "config.json" | "
 
 const asCount = (v: unknown): number | null => (typeof v === "number" || typeof v === "string") && /^[0-9]+$/.test(String(v)) ? Number(v) : null;
 
-function readWorktreeLimits(env: Env): Record<keyof typeof WORKTREE_LIMITS, WorktreeLimit> {
+const CEILING_LIB = fileURLToPath(new URL("../lib/worktree-ceiling.sh", import.meta.url));
+
+function liveWorktrees(envFile: string, env: Env): number | undefined {
+  const r = spawnSync("bash", [CEILING_LIB, "count", "--primary", dirname(envFile)], { env: { ...process.env, ...env } as Record<string, string>, encoding: "utf8", timeout: 5000 });
+  const n = r.status === 0 ? r.stdout.trim() : "";
+  return /^[0-9]+$/.test(n) ? Number(n) : undefined;
+}
+
+function readWorktreeLimits(envFile: string, env: Env): Record<keyof typeof WORKTREE_LIMITS, WorktreeLimit> & { live?: number } {
   const dir = env.HIMMEL_CONFIG_DIR || join(env.HOME || userInfo().homedir, ".himmel");
   let policy: Record<string, unknown> = {};
   try {
@@ -40,12 +50,13 @@ function readWorktreeLimits(env: Env): Record<keyof typeof WORKTREE_LIMITS, Work
     if (fromEnv !== null) return { value: fromEnv, default: dflt, source: "env" };
     return { value: dflt, default: dflt, source: "default" };
   };
-  return { ceiling: one(WORKTREE_LIMITS.ceiling), alarm: one(WORKTREE_LIMITS.alarm) };
+  const live = liveWorktrees(envFile, env);
+  return { ceiling: one(WORKTREE_LIMITS.ceiling), alarm: one(WORKTREE_LIMITS.alarm), ...(live === undefined ? {} : { live }) };
 }
 
 export function readCap(envFile: string, env: Env): CapResult {
   const configFile = configFileOf(env);
-  const body = { default: DEFAULT_CAP, configFile, envFile, edit: HAND_EDIT, worktree: readWorktreeLimits(env) };
+  const body = { default: DEFAULT_CAP, configFile, envFile, edit: HAND_EDIT, worktree: readWorktreeLimits(envFile, env) };
   const failed: CapResult = { status: 200, body: { ...body, cap: DEFAULT_CAP, source: "default" } };
   let raw: string | null = null;
   try { raw = readFileSync(configFile, "utf8"); } catch (e) {

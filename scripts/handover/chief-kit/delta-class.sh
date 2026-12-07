@@ -14,7 +14,7 @@
 #   finding  the delta touches the lines of a finding the prior judge named, or
 #            of a CR-ledger finding recorded at the judged head, or a merge in the delta
 #            resolved a conflict or changed what a plain remerge gives (its non-empty
-#            remerge-diff is PR-authored code no judge has read). Needs a judge.
+#            remerge-diff is PR-authored code no judge has read; a merge that resolved only a plugin version line, scripts/lib/version-bump-only.sh, is not). Needs a judge.
 #   none     neither. The chief may record a `delta: no-op` verdict
 #            (write-verdict.sh --delta-noop) instead of dispatching a judge.
 # It FAILS CLOSED: any read error (unreadable trust list, verdict or ledger, an
@@ -66,6 +66,15 @@ for h in "$J" "$N"; do
 done
 command -v jq >/dev/null 2>&1 || trust "jq is not installed"
 [ -n "$QID" ] || [ "${#VFILES[@]}" -gt 0 ] || trust "no --qid or --verdict-file given"
+
+version_lib() { . "$HERE/../../lib/version-bump-only.sh" 2>/dev/null || trust "cannot load $HERE/../../lib/version-bump-only.sh"; } # swallow-ok: an unloadable lib fails closed to trust on this line
+set_sides() {
+    local a b
+    git merge-base --is-ancestor "$1" origin/main 2>/dev/null; a=$?
+    git merge-base --is-ancestor "$2" origin/main 2>/dev/null; b=$?
+    [ "$a" -le 1 ] && [ "$b" -le 1 ] && [ "$a" -ne "$b" ] || return 1
+    if [ "$a" -eq 0 ]; then main_side=$1 branch_side=$2; else main_side=$2 branch_side=$1; fi
+}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/delta-class.XXXXXX") || trust "cannot make a scratch directory" # prim-ok: a read-only classifier's scratch dir, removed by the EXIT trap
 trap 'rm -rf "$work"' EXIT
@@ -151,11 +160,18 @@ if [ "$anc" -eq 1 ]; then
             read -r -a mparts <<< "$mline"
             [ "${#mparts[@]}" -eq 3 ] || trust "merge $m is not a two-parent merge"
             git show --remerge-diff --name-only -z --format= --no-ext-diff --no-relative "$m" > "$work/remerge.z" 2>/dev/null || trust "cannot read the remerge diff of merge $m"
-            [ ! -s "$work/remerge.z" ] || remerge_nonempty=1
+            vonly=0
+            if [ -s "$work/remerge.z" ]; then
+                vonly=1
+                set_sides "${mparts[1]}" "${mparts[2]}" || vonly=0
+                [ "$vonly" -eq 0 ] || version_lib
+            fi
             while IFS= read -r -d '' p; do
                 case "$p" in *$'\n'*) trust "a remerge path holds a newline" ;; esac
                 printf '%s\n' "$p" >> "$work/authored.txt"
+                [ "$vonly" -eq 0 ] || version_only_resolution "$m" "$main_side" "$branch_side" "$p" || vonly=0
             done < "$work/remerge.z"
+            [ ! -s "$work/remerge.z" ] || [ "$vonly" -eq 1 ] || remerge_nonempty=1
         done < "$work/merges.txt"
         blob_of() { local o; o=$(git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" 2>/dev/null) || return 1; printf '%s' "${o%%$'\t'*}"; } # swallow-ok: a failed read returns 1 and every caller fails closed to trust
         : > "$work/trust-names.txt"

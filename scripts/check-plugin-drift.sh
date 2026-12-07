@@ -874,13 +874,16 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — fork-behind class UNCHECKED."
   incomplete=1
 else
-  python3 - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" <<'PY'
-import json, os, re, shlex, subprocess, sys
+  python3 - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" "$MJSON" "${DRIFT_NOW-}" <<'PY'
+import datetime, json, os, re, shlex, subprocess, sys
 from urllib.parse import quote
 
 status = 0
 metadata = {}
 excluded = set()
+expiry = {}
+today = (datetime.datetime.strptime(sys.argv[5], '%Y-%m-%dT%H:%MZ') if sys.argv[5]
+         else datetime.datetime.now(datetime.timezone.utc)).date()
 
 def gh(*args):
     prefix = ['bash', os.environ['DRIFT_GH_READ']] if os.environ.get('DRIFT_GH_READ') else ['gh']
@@ -948,6 +951,19 @@ try:
         if not isinstance(reason, str):
             raise ValueError('invalid fork hold-reason')
         key = (repo, branch)
+        until = config.get('hold-until')
+        if until is not None:
+            try:
+                if not isinstance(until, str):
+                    raise ValueError
+                until = datetime.date.fromisoformat(until)
+            except ValueError:
+                unchecked(key[0] + '@' + key[1], 'unreadable hold-until ' + repr(config.get('hold-until')))
+                reason = ''
+            else:
+                if until < today:
+                    expiry[key] = until
+                    reason = ''
         # A duplicate registry declaration must not erase an explicit hold.
         targets[key] = reason.strip() or targets.get(key, '')
 except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
@@ -973,9 +989,26 @@ for fork_owner in owners:
         # Still check explicitly pinned branches if discovery is unavailable.
         unchecked('fork inventory', f'could not list {fork_owner} forks')
 
+pins = {}
+try:
+    with open(sys.argv[4]) as f:
+        for plugin in json.load(f).get('plugins', []):
+            src = plugin.get('source')
+            if not isinstance(src, dict):
+                continue
+            sha = src.get('sha') or src.get('ref') or ''
+            url = src.get('url') or ''
+            if re.fullmatch(r'[0-9a-f]{40}', sha) and 'github.com/' in url:
+                pins.setdefault(repo_name(url.split('github.com/', 1)[1]), []).append((plugin['name'], sha))
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    unchecked('marketplace pins', 'could not read pins for the fork pin-alignment check')
+
 for (repo, branch), reason in sorted(targets.items()):
     name = f'{repo}@{branch}'
-    if reason:
+    if (repo, branch) in expiry:
+        print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
+        status |= 1
+    if reason and (repo, branch) not in expiry:
         print(f'  {name}: HELD ({" ".join(reason.split())})')
         continue
     try:
@@ -997,6 +1030,20 @@ for (repo, branch), reason in sorted(targets.items()):
             status |= 1
         else:
             print(f'  {name}: CURRENT  ({detail})')
+        for plugin, pin in pins.get(repo, []):
+            try:
+                pin_cmp = gh('api', f'repos/{repo}/compare/{pin}...{quote(branch, safe="")}')
+                lag, diverged = pin_cmp['ahead_by'], pin_cmp['behind_by']
+                if any(type(n) is not int or n < 0 for n in (lag, diverged)):
+                    raise ValueError('invalid comparison counts')
+                if diverged:
+                    continue
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                unchecked(f'{name} pin {plugin}', 'pin-vs-fork-branch comparison unavailable')
+                continue
+            if lag:
+                print(f'  {name}: PIN-BEHIND (marketplace pin {pin[:7]} for {plugin} lags the fork branch by {lag} commits; bump the pin or hold it with hold-reason)')
+                status |= 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         unchecked(name, 'upstream default-branch comparison unavailable')
 sys.exit(status)

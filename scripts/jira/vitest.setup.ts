@@ -1,24 +1,34 @@
-import { vi } from 'vitest';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterAll, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { recordLiveConfigDir } from './live/project-guard.js';
 
+const madeRoots: string[] = [];
+const mkRoot = (prefix: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeRoots.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of madeRoots) rmSync(dir, { recursive: true, force: true });
+});
+
 const liveConfigDir = recordLiveConfigDir(process.env, userInfo().homedir);
 if (liveConfigDir) process.env.JIRA_LIVE_CONFIG_DIR = liveConfigDir;
 
-process.env.HOME = mkdtempSync(join(tmpdir(), 'jira-test-home-'));
+process.env.HOME = mkRoot('jira-test-home-');
 delete process.env.JIRA_SECTOR_FIELD;
 
 delete process.env.HIMMEL_JIRA_LIVE_TEST;
 
-process.env.HIMMEL_RELEASE_STATE_DIR = mkdtempSync(join(tmpdir(), 'jira-test-release-'));
-process.env.HIMMEL_ADMISSIONS_LEDGER = join(mkdtempSync(join(tmpdir(), 'jira-test-admissions-')), 'admissions-ledger.jsonl');
+process.env.HIMMEL_RELEASE_STATE_DIR = mkRoot('jira-test-release-');
+process.env.HIMMEL_ADMISSIONS_LEDGER = join(mkRoot('jira-test-admissions-'), 'admissions-ledger.jsonl');
 
-process.env.HIMMEL_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'jira-test-conf-'));
-process.env.HANDOVER_DIR = mkdtempSync(join(tmpdir(), 'jira-test-handover-'));
+process.env.HIMMEL_CONFIG_DIR = mkRoot('jira-test-conf-');
+process.env.HANDOVER_DIR = mkRoot('jira-test-handover-');
 
-const readinessStub = join(mkdtempSync(join(tmpdir(), 'jira-test-readiness-')), 'next-dispatchable.sh');
+const readinessStub = join(mkRoot('jira-test-readiness-'), 'next-dispatchable.sh');
 writeFileSync(readinessStub, 'exit 0\n');
 process.env.JIRA_READINESS_CHECK = readinessStub;
 delete process.env.JIRA_READINESS_TIMEOUT_MS;
@@ -27,7 +37,7 @@ delete process.env.HIMMEL_JIRA_MIRROR;
 process.env.HIMMEL_SECRETS_KEYRING = "off";
 
 if (!process.versions.bun) {
-  const procRoot = mkdtempSync(join(tmpdir(), 'jira-test-proc-'));
+  const procRoot = mkRoot('jira-test-proc-');
   const uid = process.getuid?.() ?? 0;
   const status = (ppid: number, nspid: number, u: number) => `Name:\tx\nPPid:\t${ppid}\nUid:\t${u}\t${u}\t${u}\t${u}\nNSpid:\t${nspid}\n`;
   for (const [pid, ppid, u] of [[300, 200, uid], [200, 1, uid], [1, 0, 0]] as const) {

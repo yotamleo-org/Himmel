@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/cr-ledger/test-cr-ledger.sh - suite for the CR-ledger eval
-# covers the amend fold, the cutoff, the critic join, re-raise and
-# deferral-class counts, the seeded sample and the coded-sample check, all on
-# a fixture ledger. No model call, never the live ledger.
+# scripts/eval/cr-ledger/test-cr-ledger.sh - suite for the CR-ledger eval on a fixture ledger; no model call, never the live ledger.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

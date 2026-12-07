@@ -159,6 +159,11 @@ on a slow host, capped inside that ceiling. Every deny path stays. Detail:
   an "ok" token as plain narration and still fail through a different,
   non-TAP mechanism, so a suite that keeps failing after its cap is raised
   still needs a look.
+- **Only `scripts/state/` opens the unified state database for writing.**
+  Before adding a script that touches `himmel-state.db`, run `bash scripts/lint/check-state-db-writes.sh`; it names every
+  other script that writes it, and `--names` lists every other file that mentions it (expected: none).
+  The store core is `scripts/state/db.mjs` (opens, transact, replay) and `scripts/state/reducers.mjs` (event reducers), run by `bash scripts/state/test-state-core.sh`.
+  The ingest library is `scripts/state/ingest.mjs` (sources, markers, observations), run by `bash scripts/state/test-state-ingest.sh`.
 
 ## 5. Tests that can actually fail
 

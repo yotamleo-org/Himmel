@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-escapes.sh - suite for escapes.py: bugs found after merge (a revert, a caused-by bug,
-# a fix PR naming an earlier PR) counted per merged PR, then per critic that reviewed it and per judge
-# that passed it, and the eval-runs row it records. Fixtures only: no model, no network, never the
-# live ledgers.
+# scripts/eval/test-escapes.sh - suite for escapes.py: bugs found after merge counted per PR, critic and judge; fixtures only.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

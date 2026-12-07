@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/burst-cost.sh - process-creation burst cost, idle window vs a command.
-#
-# Samples the kernel's own counters in /proc before and after (a) an idle sleep and
-# (b) the command, and prints a markdown table: fork rate (/proc/stat "processes"),
-# context switches, CPU busy %, and CPU pressure stall time (PSI "some" total).
-# Names the cost of a spawn-heavy burst (a shell suite, a pre-commit chain) with
-# numbers instead of guesses.
-#
-# Usage: burst-cost.sh [--idle SECS] -- CMD [ARGS...]
-#   --idle SECS   length of the idle baseline window (default 5)
-# Env: BURST_PROC_ROOT overrides /proc (tests).
-# Exit: 0 ok, 2 usage, 3 /proc unreadable (command not run), 4 the command failed (table still printed),
-#       5 the command ran but the final /proc read failed (no table).
-#
 set -u
 
 PROC="${BURST_PROC_ROOT:-/proc}"

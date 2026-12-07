@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-worker-digest.sh - hermetic suite for the worker digest.
-# Synthetic fixtures only; no model call, no bank, no ledger write.
-#  1. every class key of spec section 2.2 comes out of fixtures/classes.jsonl;
-#  2. the classifier sub-class: ledger first, else the journal's bracket against the fixed list;
-#  3. suite rows carry final_red; trajectory joins by tool_call_id; trajectory rows;
-#  4. the #1976 agents.jsonl fixture digests as expected;
-#  5. canary: no free text from the journal reaches the digest (spec 6.1);
-#  6. denial cross-check: mapper and trajectory.py agree except the enumerated exceptions (spec 2.3);
-#  7. status ok / partial / inconclusive, and the digest spawns nothing but git and python3.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

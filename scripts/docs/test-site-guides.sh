@@ -1,46 +1,6 @@
 #!/usr/bin/env bash
 # Suite for the designed guide pages under docs/guide/.
-#
-# The guides are static pages GitHub Pages serves as-is, so nothing else loads
-# them in CI. They explain what each setting changes, which only helps while
-# every setting they name is real: a renamed or invented key would ship a page
-# that teaches a setting nothing reads. Every case derives its expected value
-# from the tree.
-#
-#   1. PARSE    — the page is well-formed: every non-void tag closes in order.
-#   2. KEYS     — every setting key the page names (any UPPER_SNAKE token, and
-#                 every data-key attribute) is in the config spec
-#                 (docs/internals/config-layers.md when present,
-#                 docs/configuration.md, .env.example) or the code inventory
-#                 (a whole-word match under scripts/).
-#   3. CADENCES — every data-cadence id is a row of cadence-registry.json.
-#   4. SELF     — the page loads nothing from the network, every relative
-#                 href resolves, and no ticket ID appears outside a comment.
-#   5. CONTROL  — a fixture page naming a made-up key fails case 2, so the key
-#                 check cannot pass vacuously.
-#   6. STEPS    — installer-journey.html lists the wizard's questions in the
-#                 order scripts/himmelctl/bin.js askQuestions() asks them; a
-#                 fixture page with a renamed step fails, so it cannot pass
-#                 vacuously.
-#   7. TRAIL   — docs/adoption-trail.html and its level data file
-#                 (site/src/trail/levels.json) carry no claim for a dropped
-#                 platform or plugin (Windows shell tooling, GLM,
-#                 superpowers, "the eight"); a fixture with one fails.
-#   8. NOJS     — with every <script> removed, each guide still carries the
-#                 text its script would render (installer-journey: step labels
-#                 and intros; loops-and-graphs: loop titles, step labels and
-#                 setting names with their descriptions); a copy with its first
-#                 static block removed fails, so the check cannot pass vacuously.
-#   9. ENTRY    — the three "Run many sessions" pages the site builds from
-#                 (afk-mode, running-a-chief, token-economy) open on a user
-#                 task: each one's first H2 is the pinned user heading, not a
-#                 phase list; a fixture opening on the phase list fails.
-#
 # Platform guard (posix-bash): POSIX bash 3.2+ plus grep/sed/jq/python3.
-#
-# Usage: bash scripts/docs/test-site-guides.sh [page.html ...]
-#        (no argument = every docs/guide/*.html page)
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

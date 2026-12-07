@@ -1,30 +1,6 @@
 #!/usr/bin/env python3
-# scripts/eval/autocompact-ab.py - per-worker report for the autocompact
-# A/B (200k control vs 400k audited arm). Local-only: reads worker docs and Claude
-# Code session JSONL, runs no inference, sends nothing anywhere.
-#
-#   autocompact-ab.py [--manifest <fleet.json>]... [--doc <worker doc>]...
-#                     [--projects <dir>] [--all] [--json]
-#
-# Workers come from fleet manifests (workers[].doc, optional workers[].arm) and/or --doc.
-# One row per TICKET-N<k> (scripts/lib/worker-identity.sh): a RESUME successor,
-# listed or found beside its parent, folds into the parent's row, and the worker is
-# wrapped when the LAST doc in the chain ends in WRAPPED. Only wrapped workers are
-# reported unless --all, and --all rows are marked open and never averaged. The
-# arm is the manifest `arm` (the launcher's record); a worker without one is
-# `unlabelled`, and a chain whose listed docs carry different arms, or that
-# holds a doc nobody listed, is `unproven`; both are left out of the summary. The
-# brief's `ab-400k` line is not evidence: a 200000 launch can carry it.
-# Workers with no matching transcript are `unmeasured` and left out of the means.
-#
-# Per worker: arm, compactions (count + the token level at each, `preTokens` of the
-# compact_boundary row), handoffs (RESUME docs beside the worker doc), input tokens
-# split cache_read / cache_create / uncached, price-weighted cost (the same
-# weights as scripts/lanes/lib/burn-weights.sh, cache reads priced per model, same WORKER_SESSION_BURN_W_* overrides),
-# wall-clock (first to last row timestamp), PR outcome and mean output tokens
-# per assistant turn. Assistant rows are deduped by message id: a transcript
-# writes one row per content block.
-#
+# scripts/eval/autocompact-ab.py - per-worker report for the autocompact A/B (200k control vs 400k audited arm); local-only, no inference.
+#   autocompact-ab.py [--manifest <fleet.json>]... [--doc <worker doc>]... [--projects <dir>] [--all] [--json]
 import argparse, glob, json, os, re, subprocess, sys
 from datetime import datetime
 

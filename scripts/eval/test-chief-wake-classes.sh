@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-chief-wake-classes.sh - hermetic suite for chief-wake-classes.py.
-# Fixture: scripts/eval/fixtures/chief-wake-classes/ - one chief of 2026-10-19 (letter A) with five wakes,
-# a second chief (B) that --exclude drops, and a non-chief title that is ignored. Every request costs 250
-# (100 input + 1000 cache_read x 0.1 + 10 output x 5). Known wakes:
-#   operator text (1 request) | worker READY + go.sh (2 requests, escalate) | worker LIVE (1, relay-only)
-#   bg leg-event.sh notification (1, relay-only) | console-wait.sh notification, WAKE tick + Agent (3, escalate;
-#   the repeated message id counts once).
-# No model call, no bank.
-#  1. class rows print the known wake, request and eq counts;
-#  2. kind rows print the known per-kind counts, the waiter kind read from its output file;
-#  3. --exclude and the title match pick the consoles; no match exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

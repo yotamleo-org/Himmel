@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/routing/run.sh - the billed arm of the routing eval. Each case is
-# one subscription `claude -p` call: the system prompt is the rendered listing (listing.mjs) and
-# a forced-choice instruction, the user prompt the case's context and request; the reply is
-# {"pick": "<name>" | "none"}. The envelope lands in <out>/<id>.json; a case whose envelope
-# exists is skipped, so a stopped run resumes (an errored call leaves none and is retried).
-# score.py then writes <out>/results.json, <out>/table.md and one eval-runs ledger row.
-#
-# usage: run.sh --model M [--out DIR] [--split open|sealed|all] [--cases a,b] [--seed-broken A,B]
-#               [--effort E] [--max-usd X] [--ceiling-usd X] [--timeout S] [--no-ledger] [--dry-run]
-#   --dry-run       list the cases (a sealed case by id only), the listing size and the call; no call
-#   --seed-broken   render the listing with B carrying A's description (listing.mjs): the control
-#   --max-usd       per-call budget, passed as --max-budget-usd (default 0.10)
-#   --ceiling-usd   stop before a call whose --max-usd would take <out>'s spend past this
-#                   (default 5; three models stay under $15)
-# The child runs from an empty scratch cwd with --setting-sources project, --tools "",
-# --strict-mcp-config and --disable-slash-commands, so it sees only the listing text: no
-# CLAUDE.md, hooks, memory, skills or MCP servers. Before each call usage-preflight must print
-# PROCEED, else the run stops (exit 3).
-# Env: RT_CLAUDE (default claude), RT_PREFLIGHT (default scripts/lib/usage-preflight.sh),
-#      RT_REPO, RT_INVENTORY and RT_CASES (default this repo, inventory.json, cases/) - the test
-#      seams.
-# Exit: 0 done; 2 usage, an <out> run under another config, unreadable cases or listing, or
-#       score.py refused its input; 3 stopped before a call (another run holds <out>, bank
-#       refusal, ceiling, the spend so far unreadable) or after one (a call with no cost to sum,
-#       charged at --max-usd); 4 run, but some calls errored (re-run to retry).
+# scripts/eval/routing/run.sh - the billed arm of the routing eval: one subscription `claude -p` forced-choice call per case; a stopped run resumes.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

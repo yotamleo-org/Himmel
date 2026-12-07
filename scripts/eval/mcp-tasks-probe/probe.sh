@@ -1,29 +1,8 @@
 #!/usr/bin/env bash
-# scripts/eval/mcp-tasks-probe/probe.sh - which Claude launch modes get MCP tasks and
-# elicitation. RUN ON THE TEST VM ONLY (risky-commands rule); the host
-# only runs `summarize`.
-#
-#   probe.sh summarize <log>                     one row from a server.mjs log
-#   probe.sh handshake <dir>                     `claude mcp list` against the probe server:
-#                                                the client's initialize capabilities, no model call
-#   probe.sh run <mode> <dir> --billed [--timeout N] [--model M]
-#                                                one launch mode, bounded by timeout (default 120s),
-#                                                model default haiku. Every `run` is a real model call.
-#       mode: headed | bg | p | p-stream | openrouter
-#
-# tier: paid. `run` is on-demand only (docs/internals/testing.md "Plugin evals (on-demand,
-# billed)"): never wired into CI, a cadence or run-shell-tests, and it refuses without --billed.
+# scripts/eval/mcp-tasks-probe/probe.sh - which Claude launch modes get MCP tasks and elicitation.
+# RUN ON THE TEST VM ONLY (risky-commands rule); the host only runs `summarize`.
 # billed-opt-in: --billed
-# The unit suite (test-probe.sh) uses scripted clients and makes no model call.
-# A run is attended and operator-triggered, not an unattended site: the host-side bank
-# preflight (scripts/lib/usage-preflight.sh) is not run, the guest has no checkout to carry it.
-#
 # launch-profile-ok-file: the probe measures what a plain claude session of each launch mode gets, so a worker profile would change the measured condition
-# Credentials come from the environment of the call and are never written to disk:
-#   headed/bg/p/p-stream use whatever auth the claude client already has (or ANTHROPIC_API_KEY);
-#   openrouter needs OPENROUTER_API_KEY and sets ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN itself.
-# Row format: mode=<m> client=<name/version> client_tasks=yes|no client_elicit=yes|no
-#             task=yes|no|not-called polled=yes|no elicit=accept|decline|cancel|parked|not-offered|not-called
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-lane-quality-calibration.sh - hermetic suite for
-# `run.sh calibration` with cross-vendor graders. No real model
-# call: a fake claude grades each packet from a fixed table, and fake claudex
-# and OpenRouter launchers log their lane and hand the call to it.
-#  1. a grader that shares a vendor with a model under test, with the first
-#     grader or (the tie-breaker) with either grader is refused, before any call;
-#  2. Cohen's kappa on the per-run verdict equals the hand-computed value, and
-#     two graders that always disagree get kappa <= 0;
-#  3. the tie-breaker is called once per disagreeing run, never for an agreeing one;
-#  4. the printed --judge-twice flip counts equal the flips the fixture records.
-#
-# check() evals its condition, so the single quotes are deliberate.
+# scripts/eval/lane-quality/test-lane-quality-calibration.sh - hermetic suite for `run.sh calibration` with cross-vendor graders; no model call.
 # shellcheck disable=SC2016
 set -u
 export HIMMEL_BILLED_OK=1

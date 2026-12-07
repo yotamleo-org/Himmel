@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-docs-dropped-terms.sh — user docs name only the models, platforms and
-# lanes true today.
-#
-# Scope: every user page (docs/ outside docs/internals/, site/, README.md) and
-# each docs/internals/ page a user page names. Release notes and the rename
-# table are history and exempt. A page fails when a line names a dropped
-# platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
-# GLM or kimi lane, or a model that is no longer current.
-#
-#   PENDING  pages held for a later sweep; the list only shrinks. A pending
-#            page that is now clean fails too, so its entry is removed in the
-#            PR that cleans it.
-#   ALLOW    file<TAB>line: the whole of one line a page keeps on purpose (a
-#            dated measurement, a guard that still parses the spelling, a
-#            sentence saying the platform or lane is dropped). An entry no
-#            line carries any more fails, so an edited kept line is reviewed
-#            again.
-#
-# Lowercase wsl, powershell and git-bash are matched; lowercase "windows" is
-# not, since pages use it for time and terminal windows.
-#
+# test-docs-dropped-terms.sh — user docs name only the models, platforms and lanes true today.
 # Platform guard: bash 3.2+, git, grep, awk.
-# Usage: bash scripts/docs/test-docs-dropped-terms.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
