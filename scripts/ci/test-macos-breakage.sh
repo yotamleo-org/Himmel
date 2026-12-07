@@ -7,7 +7,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci/macos-breakage.sh"
-TMP="$(mktemp -d "/tmp/himmel-test-macos-breakage.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-test-macos-breakage.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 
 fails=0
