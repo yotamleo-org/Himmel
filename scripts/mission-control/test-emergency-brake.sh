@@ -4243,7 +4243,7 @@ def row_eb71():
     finally:
         e.cleanup()
     for nm, enc in (("lone-low-dc00", b"\\udc00"), ("lone-low-dfff", b"\\udfff"), ("raw-ff", b"\xff"),
-                    ("raw-cesu", b"\xed\xb0\x80")):
+                    ("raw-cesu", b"\xed\xb0\x80"), ("raw-above-10ffff", b"\xf4\x90\x80\x80")):
         e = std_env("eb71c")
         try:
             doc = {"v": 1, "gen": 1, "id": rid_of(1), "tier": "soft", "state": "active", "ts": "2026-12-07T00:00:00Z",

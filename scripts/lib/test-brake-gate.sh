@@ -937,7 +937,9 @@ def bg18():
         finally:
             t.cleanup()
     for nm, raw in (("raw-ff", b"\xff"), ("raw-cesu-ed-b0-80", b"\xed\xb0\x80"), ("raw-cesu-high", b"\xed\xa0\x80"),
-                    ("raw-overlong", b"\xc0\x80"), ("raw-truncated", b"\xc3")):
+                    ("raw-overlong", b"\xc0\x80"), ("raw-truncated", b"\xc3"),
+                    ("raw-above-10ffff", b"\xf4\x90\x80\x80"), ("raw-5-byte", b"\xf8\x88\x80\x80\x80"),
+                    ("raw-overlong-3", b"\xe0\x80\x80"), ("raw-overlong-4", b"\xf0\x80\x80\x80")):
         t = Tree("bg18b")
         try:
             t.put_halt(soft.encode().replace(b'"message": "m"', b'"message": "' + raw + b'"'))
@@ -957,6 +959,8 @@ def bg18():
     try:
         t.put_halt(soft.encode().replace(b'"message": "m"', b'"message": "' + "héllo \U0001f600".encode() + b'"'))
         eq(t.rcs(), (0, 0), "valid raw UTF-8 is accepted (control)")
+        t.put_halt(soft.encode().replace(b'"message": "m"', b'"message": "' + "ࠀ￿\U00010000\U0010ffff".encode() + b'"'))
+        eq(t.rcs(), (0, 0), "UTF-8 range edges are accepted (control)")
     finally:
         t.cleanup()
 

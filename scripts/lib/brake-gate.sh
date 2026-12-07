@@ -52,7 +52,11 @@ _bg_utf8_ok() {
     if [ -n "${t//[[:print:][:space:]]/}" ]; then
         command -v iconv >/dev/null 2>&1 || return 1
         printf '%s' "$t" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || return 1
+        [[ "$t" == *[$'\xc0'$'\xc1'$'\xf5'-$'\xff']* ]] && return 1
         [[ "$t" == *$'\xed'[$'\xa0'-$'\xbf']* ]] && return 1
+        [[ "$t" == *$'\xf4'[$'\x90'-$'\xbf']* ]] && return 1
+        [[ "$t" == *$'\xe0'[$'\x80'-$'\x9f']* ]] && return 1
+        [[ "$t" == *$'\xf0'[$'\x80'-$'\x8f']* ]] && return 1
     fi
     t="${t//\\\\/.}"
     t="${t//\\u[dD][89abAB][[:xdigit:]][[:xdigit:]]\\u[dD][cdefCDEF][[:xdigit:]][[:xdigit:]]/.}"
