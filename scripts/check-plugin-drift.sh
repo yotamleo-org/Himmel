@@ -958,7 +958,6 @@ try:
                     raise ValueError
                 until = datetime.date.fromisoformat(until)
             except ValueError:
-                # Fail closed: an unreadable expiry never reads as an active hold.
                 unchecked(key[0] + '@' + key[1], 'unreadable hold-until ' + repr(config.get('hold-until')))
                 reason = ''
             else:
