@@ -164,6 +164,7 @@ on a slow host, capped inside that ceiling. Every deny path stays. Detail:
   other script that writes it, and `--names` lists every other file that mentions it (expected: none).
   The store core is `scripts/state/db.mjs` (opens, transact, replay) and `scripts/state/reducers.mjs` (event reducers), run by `bash scripts/state/test-state-core.sh`.
   The ingest library is `scripts/state/ingest.mjs` (sources, markers, observations), run by `bash scripts/state/test-state-ingest.sh`.
+  The command line is `scripts/state/himmel-state.mjs` with its shadow assessors in `scripts/state/shadow.mjs`, run by `bash scripts/state/test-state-shadow.sh`.
 
 ## 5. Tests that can actually fail
 
