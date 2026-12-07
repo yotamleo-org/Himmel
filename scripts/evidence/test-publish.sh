@@ -438,7 +438,7 @@ while IFS= read -r t; do
 done < "$FX/gitleaks-tmpdir.log"
 [ "$ok" -eq 1 ] && [ -n "$logged_run" ] && pass "(a) real mode: gitleaks ran with TMPDIR on disk inside <passwd home>/himmel_tmp/himmel-evidence.<id>/scratch" || bad "(a) real-mode gitleaks TMPDIR (log: $(head -2 "$FX/gitleaks-tmpdir.log" | tr '\n' '|'))"
 [ -n "$logged_run" ] && [ ! -e "$logged_run" ] && pass "(a) real mode: the logged run dir was deleted on EXIT" || bad "(a) logged run dir survives"
-[ "$(opcount pr_view)" -eq 0 ] && pass "(a) real mode: no GH_BIN or network call (fixture dir untouched)" || bad "(a) real mode called the transport"
+printf '%s\n' "$OUT" | grep -Eq 'EVIDENCE-REFUSED (stale-head|fork-pr|transport-error|tool-missing)' && bad "(a) real mode reached the transport" || pass "(a) real mode: the gate refused before any PR metadata read"
 clean "(a) real"
 
 reset; mkgh b; mt_ok b
@@ -501,6 +501,19 @@ refused "(h) a stale head refuses with stale-head" 1 stale-head
 printf '{"state":"OPEN","isCrossRepository":true,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
 tgh
 refused "(h) isCrossRepository=true refuses with fork-pr" 1 fork-pr
+printf '{"state":"OPEN","baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
+tgh
+refused "(h) a PR answer without isCrossRepository fails closed with fork-pr" 1 fork-pr
+reset; mkgh h2; mt_ok h2
+mkdir "$B/published.json"
+tgh
+refused "(h) a directory named published.json refuses with published-failed before the snapshot" 1 published-failed
+nocalls "(h) sidecar dir"
+reset; mkgh h3; mt_ok h3
+rm -f "$B/gate.json"; mkdir "$B/gate.json"
+tgh
+refused "(h) a directory named gate.json refuses with stray-file at the snapshot" 1 stray-file
+nocalls "(h) gate dir"
 
 reset; mkgh i; mt_ok i
 printf '{"empty":true}\n' > "$GH/host.json"

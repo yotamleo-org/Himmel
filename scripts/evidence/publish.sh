@@ -195,8 +195,11 @@ if (cmd === 'sha') {
         }
     };
     for (const e of readdirSync(src)) {
-        if (out.has(e)) continue;
         const st = lstatSync(join(src, e));
+        if (out.has(e)) {
+            if (!st.isFile() || st.isSymbolicLink()) refuse(`stray-file ${shown(e)}`);
+            continue;
+        }
         if (top.has(e)) { put(e, 'f'); continue; }
         if (e === 'before' || e === 'after') {
             if (!st.isDirectory() || st.isSymbolicLink()) refuse(`stray-file ${shown(e)}`);
@@ -276,7 +279,7 @@ if (cmd === 'sha') {
     const j = rj(a[0]);
     if (!isObj(j)) process.exit(1);
     const f = (v) => (typeof v === 'string' ? v : '');
-    process.stdout.write(`${[f(j.state), j.isCrossRepository === true ? 'true' : 'false', f(j.baseRefOid), f(j.headRefOid)].join('\n')}\n`);
+    process.stdout.write(`${[f(j.state), j.isCrossRepository === false ? 'false' : 'true', f(j.baseRefOid), f(j.headRefOid)].join('\n')}\n`);
 } else if (cmd === 'login') {
     const j = rj(a[0]);
     const l = isObj(j) && typeof j.login === 'string' ? j.login : '';
@@ -431,7 +434,7 @@ dl="$run/scratch/dl"
 ghhome="$run/scratch/ghhome"
 mkdir "$dl" "$ghhome" || refuse "scratch-unavailable"
 
-rm -f -- "$bundle/published.json"
+rm -f -- "$bundle/published.json" || reject "published-failed"
 o="$(nj snap "$bundle" "$snap" 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ]; then
     case "$o" in "EVIDENCE-REFUSED "*) printf '%s\n' "${o%%$'\n'*}" >&2 ;; *) printf 'EVIDENCE-REFUSED snapshot-failed\n' >&2 ;; esac
@@ -559,7 +562,10 @@ assoc="$(printf '%s\n' "$o" | sed -n 1p)"
 url="$(printf '%s\n' "$o" | sed -n 2p)"
 nj published "$snap" "$assoc" "$url" "$cid" "$run/final/published.json" "$pr" "$SNAPSHOT_MANIFEST_SHA256" || reject "published-failed"
 install_side() {
-    cp -- "$1" "$bundle/.$2.tmp.$$" && chmod 0644 "$bundle/.$2.tmp.$$" && mv -f -- "$bundle/.$2.tmp.$$" "$bundle/$2"
+    local tmpf
+    [ ! -d "$bundle/$2" ] && [ ! -L "$bundle/$2" ] || return 1
+    tmpf="$(mktemp "$bundle/.install.XXXXXX")" || return 1 # prim-ok: the temp file must sit beside its target for an atomic mv
+    cp -- "$1" "$tmpf" && chmod 0644 "$tmpf" && mv -f -- "$tmpf" "$bundle/$2" || { rm -f -- "$tmpf"; return 1; }
 }
 install_side "$run/final/EVIDENCE.final.md" EVIDENCE.final.md || reject "install-failed"
 install_side "$run/final/gate.json" gate.json || reject "install-failed"
