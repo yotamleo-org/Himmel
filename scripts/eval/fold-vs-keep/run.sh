@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/fold-vs-keep/run.sh - one sweep of the fold-vs-keep eval for one class.
-# Every (task, arm, rep) writes <out>/<class>/<task>/<arm>/<rep>.stream.jsonl
-# (or .log) and its <rep>.summary.json; a rep whose summary exists is skipped, so a
-# stopped sweep resumes. fvk.py score reads the summaries. `{HOME}` in a task field
-# is the invoking user's home.
-#
-# usage: run.sh --class judge|vm --out <dir> [--tasks a,b] [--arms keep,fold] [--reps N]
-#               [--ceiling <cost-eq>] [--max-usd <x>] [--timeout <s>] [--repo <dir>] [--fixtures <dir>]
-#   judge  keep = opus judge-ro, fold = sonnet judge-ro, both at effort high on the same
-#          evidence: a scratch git checkout holding only the judged head's ancestry (no
-#          later commit, so no outcome), its diff vs the merge-base, and the task's frozen
-#          evidence files and delta diffs. gh, fetch and the network are denied, user
-#          settings only; fvk.py marks a run that touched a leak path.
-#   vm     keep = a fresh sonnet child on the task's brief, from the repo root, handed a
-#          host bundle of the task's head (and tags), as the fold arm's `stage` builds; fold =
-#          the task's proof script (fixtures/tasks/vm-scripts/<id>.sh), whose run costs its
-#          authoring cost-eq (fixtures/tasks/vm.json author_cost_eq); a script log with an
-#          `INFRA ` line (the VM or staging failed, not the proof) is an error, so unscored. The historic child run is
-#          written as keep rep `historic` with the recorded verdict (no model call).
-#          Each call of either arm holds the vm-lock for $FVK_VM (default himmel-ar-2); the
-#          keep arm refuses any other VM, since its briefs name himmel-ar-2.
-#          The keep child cannot run gh or git push: a replayed brief may ask it to post.
-#   --ceiling  stop before the next call once the class's summed cost-eq reaches it.
-# Before each task's calls bank-preflight must print PROCEED, else the sweep stops (exit 3).
-# Env: FVK_CLAUDE (default claude), FVK_PREFLIGHT (default scripts/lib/usage-preflight.sh),
-#      FVK_SCRATCH (default a fresh tmpdir) - the test seams.
-# Exit: 0 done; 2 usage; 3 stopped (bank refusal, ceiling or an unsummable spend, a historic
-#       run that cannot be summarized, or no vm-lock for a vm call).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# scripts/eval/qmd-quality/backfill-ledger.sh - turn a stored qmd-quality --out
-# dir into an eval-runs baseline row. Pure over files: no qmd, no
-# model, no bank. Writes ci.json and cases.json into the dir from its runs.jsonl,
-# then appends one row, marked meta.backfill, via ledger-row.py.
-#
-#   backfill-ledger.sh <out-dir> --golden G --modes M --embed-model E
-#                      [--rerank-model R] [--index I] [--scope S] [--ledger PATH]
-#
-# <out-dir> needs runs.jsonl, scores.tsv and (optional) latency.tsv. The row
-# goes to $HIMMEL_EVAL_RUNS_LEDGER, else ~/.himmel/eval-runs.jsonl, unless
-# --ledger names another file: point it at a scratch file to rehearse.
+# scripts/eval/qmd-quality/backfill-ledger.sh - turn a stored qmd-quality --out dir into an eval-runs baseline row (pure over files).
+#   backfill-ledger.sh <out-dir> --golden G --modes M --embed-model E [--rerank-model R] [--index I] [--scope S] [--ledger PATH]
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ "$#" -ge 1 ] || { echo "usage: backfill-ledger.sh <out-dir> --golden G --modes M --embed-model E [...]" >&2; exit 64; }

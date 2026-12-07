@@ -1,48 +1,6 @@
 #!/usr/bin/env bash
-# Suite for the three trail pages (docs/adoption-trail.html, the main page;
-# docs/adoption-trail-levels.html, the trail itself;
-# docs/adoption-trail-questions.html, questions and words), the level data file
-# they are built from, and the Pages docs that point at them.
-#
-# The trail is three static pages served by GitHub Pages, built by
-# site/src/trail/render.mjs from site/src/trail/levels.json and its templates. Nothing else loads
-# it in CI: a dead href, a component whose detail only a script shows, or a
-# claim that drifted from the tree ships silently. Every case is mechanical and
-# derives its expected value from the tree, not from a number typed into the
-# test: the cadence rows come from cadence-registry.json and the plugin ids
-# from plugin-profiles.json, so adding a registry row without touching the
-# data file fails here.
-#
-#   1. SYNC     — each page is exactly what render.mjs builds.
-#   3. LINKS    — every relative href/src resolves: a file under docs/, or a site
-#                 route whose page is in site/allowlist.txt; every #fragment is
-#                 an id on the page.
-#   4. PAGES    — no "once Pages is enabled" phrasing survives (Pages is live),
-#                 and docs/README.md documents how the site is served.
-#   5. CURRENCY — the cadences shown plus the ones left out are exactly the
-#                 registry rows, the page shows the shown ones and their count,
-#                 every plugin id is in the catalog, the manifest count matches,
-#                 and the claims that drifted before stay fixed.
-#   6. NO THIRD-PARTY REQUEST — the page loads nothing from another host.
-#   7. FIRST PROTECTED PROJECT — the install is committed before the first
-#                 worktree, the undo and the ticket opt-out are named, and no
-#                 first-run page promises an unmeasured time.
-#   8. WIDTH    — at 360 px the document does not scroll sideways (a headless
-#                 Chromium measurement when one is installed), and the CSS lets
-#                 only code scroll inside its own box.
-#   9. PANEL    — the side panel never hides the text a reader was reading.
-#  10. THREE PAGES — the main page answers what himmel is, what it installs and
-#                 where, and how to undo it, in that order on its first screen;
-#                 the other two pages exist, are linked, and the questions page
-#                 defines the ten newcomer terms.
-#
+# Suite for the three adoption-trail pages (docs/adoption-trail*.html), their level data file and the Pages docs that point at them.
 # Platform guard (posix-bash): POSIX bash 3.2+ plus grep/sed/jq/perl/python3
-# and node.
-#
-# Usage: bash scripts/docs/test-adoption-trail.sh [--registry <cadence-registry.json>]
-#        (--registry checks the data file against another registry, such as an
-#        edited copy, to show the CURRENCY case fails on a new row)
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-q-runtime.sh [--require-runtime] -- P13-Q, B10's required runtime proof: the REAL pinned
-# local-Q qmd with the actual pinned GGUF weights (read-only, already on disk: never
-# downloaded), inside a network namespace with the GPU device nodes bound, a fresh qmd
-# process and cache, on a fixture index. Asserts full expansion/embedding/rerank, host NVML
-# memory on the admitted qmd child, zero skips and completion inside the fixed deadlines;
-# and that missing weights, a missing device and CI=true reaching the child refuse or skip.
-# Local unbilled compute only: no network, no paid or remote model call.
-#
-# Default (lightweight CI) mode SKIPs when the weights, the GPU, qmd or bwrap are absent, or
-# CI is set; --require-runtime (station G3) FAILs instead. A SKIP is never a G3 PASS.
-#
+# test-q-runtime.sh [--require-runtime] -- P13-Q: the REAL pinned local-Q qmd with pinned GGUF weights in a network namespace; local unbilled compute only.
 # Platform guard: Linux bash with an NVIDIA GPU (nvidia-smi), bwrap and the pinned qmd.
 set -uo pipefail
 

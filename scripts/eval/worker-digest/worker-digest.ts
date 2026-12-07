@@ -1,16 +1,4 @@
 // worker-digest.ts — one worker's failures as class keys. Read-only, zero model calls.
-//
-//   bun scripts/eval/worker-digest/worker-digest.ts (--transcript <journal.jsonl> | --session <uuid>)
-//       [--denials-ledger <classifier-denials.jsonl>] [--max-bytes N] [--profile <launch profile>]
-//
-// The journal and its subagent transcripts are merged in the order the AG-UI page uses (journal-merge.ts),
-// mapped by the same mapper (journal-mapper.ts), and each failure event gets a class key <failure>/<sub>
-// whose <sub> comes only from closed vocabularies (spec section 2.2), never from journal text. Denied
-// events of the main agent are joined by tool_call_id to `trajectory.py score --denials`, which owns the
-// recovered / identical-retry rule. One digest JSON on stdout; nothing is written. Exit 2 on a usage error.
-// --max-bytes is the size cap (default 200 MB); over it the digest is inconclusive. --profile names the launch
-// profile the session ran under and is stamped on the digest and on every tool_health row; without it the profile
-// is "unknown", since the recorder's own environment says nothing about the session's.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";

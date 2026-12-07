@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-mine-tasks.sh - hermetic suite for the
-# real-task miner and the calibrated grader. No real claude call: a fake binary
-# stands in for the agent and the judge, a fake preflight for the bank.
-#  1. the miner finds merged changes with a test, tags bug tickets, and skips
-#     docs-only, hook and self-referencing changes;
-#  2. an emitted task carries the ticket text, the base sha and the named
-#     checks, and no fix, no hidden test body and no failure text;
-#  3. validate keeps a task only when its hidden test fails at the base and
-#     passes at the merge;
-#  4. acceptance copies the hidden test over the agent's copy, so a no-op fails;
-#  5. a real task runs in a fresh repo that cannot reach the fix;
-#  6. the grader: claims become integer scores, a second grading counts flips,
-#     the judge is never the model under test, the pairwise judge is blind and
-#     records its order; plumbing failures are counted apart;
-#  7. a no-op test fails acceptance on cr-fix, hook-refusal and doc-plus-code.
-#
-# check() evals its condition, so the single quotes and the variables only
-# named inside a condition are deliberate.
+# scripts/eval/lane-quality/test-mine-tasks.sh - hermetic suite for the real-task miner and the calibrated grader; no real claude call.
 # shellcheck disable=SC2016,SC2034
 set -u
 export HIMMEL_BILLED_OK=1

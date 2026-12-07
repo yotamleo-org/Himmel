@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Suite for scripts/docs/check-llms-links.sh.
-#
-# Every case builds a throwaway git repo and points the script at it through
-# CLAUDE_PROJECT_DIR, which is how repo_root() resolves ROOT. That makes each
-# invariant testable in isolation — including the two that cannot be exercised
-# against the real tree without committing a violation: an untracked link and a
-# link into a PRIVATE_PATHS carve-out.
-#
-# The carve-out lists are supplied by a stub scripts/lib/public-clone-paths.sh
-# inside the fixture repo, so the suite asserts the PUBLIC-PROJECTION behaviour
-# rather than whichever tokens the real lib happens to carry today. Its absence
-# is a case too: that is the public clone, where tracked-ness is the whole test.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/mktemp.
-#
-# Usage: bash scripts/docs/test-check-llms-links.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 # shellcheck disable=SC2016
 set -uo pipefail
 

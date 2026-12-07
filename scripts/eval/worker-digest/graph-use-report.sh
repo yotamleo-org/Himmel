@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/graph-use-report.sh - how much sessions actually use the code graph.
-#
-#   graph-use-report.sh [--days N] [--min-tools N] [--root PROJECTS_DIR]... [--handovers DIR]
-#
-# Three tables: graph use and qmd use per scope, lane, kind and role, and the graph-qmd: Results bullets per role
-# (docs under --handovers, default $HANDOVER_DIR, with no bullet are no data, not zero).
-#
-# Read-only. Scans the session journals modified in the last N days (default 7) under every PROJECTS_DIR (default: each
-# ~/.claude*/projects that exists, one per lane: .claude is "claude", .claude-codex is "codex", ...). A journal is a session
-# (kind "main", <project>/<session>.jsonl) or a subagent (kind "sub", <project>/<session>/subagents/*.jsonl). One table
-# row per scope (all projects, then himmel projects only: the project directory name contains "himmel"), lane and kind:
-# journals, journals that ran any tool, journals with a graph call, the calls per form and per kind (bare = graphify,
-# wrapper = worker-graph.sh or leg-graph.sh) with the failed ones (a tool_result with is_error), journals that searched
-# code and how many of those never called the graph. Nothing is written.
 set -u
 
 DAYS=7

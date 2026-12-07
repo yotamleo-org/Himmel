@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-profile-openings.sh - hermetic suite for profile-openings.py.
-# Fixture launch logs and transcripts under a scratch dir; never ~/.claude or ~/.himmel. No model call.
-#  1. a launch joins its transcript by session_id, else by session name, and sizes the first real request;
-#  2. launches outside the window, profile=none, composed lists and disagreeing duplicates are left out;
-#  3. n of 3 or more gives the median rounded up to 1000; fewer gives no budget;
-#  4. --record appends one valid eval-runs row per profile; without it nothing is written.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
