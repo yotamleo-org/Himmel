@@ -272,7 +272,7 @@ fi
 logged=""
 [ ! -r "$LOG" ] || logged=$(jq -Rr 'fromjson? | .key // empty' "$LOG" 2>/dev/null | sort -u) # swallow-ok: an unreadable log only narrows the ladder-status keys that have a log row
 
-seed=$(printf '%s\n%s\n' "$pr_keys" "$rec_live" | grep -E "$KEY_RE" | sort -u)
+seed=$(printf '%s\n%s\n' "$pr_keys" "$rec_live" | grep -E "^${JIRA_PROJECT_KEY:-HIMMEL}-[0-9]+\$" | sort -u)
 jql="project = ${JIRA_PROJECT_KEY:-HIMMEL} AND status in (\"In Progress\",\"In Review\",\"IN CI\")"
 [ -z "$seed" ] || jql="key in ($(printf '%s' "$seed" | tr '\n' ',' | sed 's/,$//')) OR ($jql)"
 ts_jira list --jql "$jql" --limit 300 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }' > "$snap/jira.tsv"

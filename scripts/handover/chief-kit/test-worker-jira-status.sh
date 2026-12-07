@@ -72,6 +72,12 @@ case "$1" in
         [ -e "$FX/request.fail" ] && { echo "boom" >&2; exit 1; }
         echo "REQ Q-9001" ;;
     list)
+        if [ -e "$FX/list.project" ]; then
+            case "$*" in *"key in ("*)
+                foreign=$(printf '%s\n' "$*" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | grep -vE "^$(cat "$FX/list.project")-")
+                [ -z "$foreign" ] || { echo "key in names a foreign project" >&2; exit 1; } ;;
+            esac
+        fi
         printf '%s\tTask\t%s\ttitle\n' "$(cat "$FX/list.key" 2>/dev/null)" "$(cat "$FX/status.cur")" ;;
     transition)
         [ -e "$FX/transition.fail" ] && { echo "boom" >&2; exit 1; }
@@ -137,6 +143,7 @@ export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
 export PATH="$tmp/bin:$PATH"
 
 K=ACME-9001
+export JIRA_PROJECT_KEY=ACME
 REC="$TICKET_STATUS_STATE_DIR/workers/$K.json"
 LOG="$TICKET_STATUS_STATE_DIR/status-events.jsonl"
 REQ='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"shell-unit"}]}}]'
@@ -201,6 +208,20 @@ printf '%s\n' "$K" > "$FX/list.key"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
 check "sweep: a Done ticket's stale parked record is cleared by the sweep" "$(jq -r .state "$REC")" wrapped
+
+reset "Done"; owned WRAPPED; stale_live
+printf '%s\n' "$K" > "$FX/list.key"; printf '%s\n' ACME > "$FX/list.project"
+printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
+pr_rc=0
+pr 6749 "fix(t3): [SCRUM-20] portable sed and awk regexes for macOS" abc123 || pr_rc=$?
+pr 6750 "fix(x): [ACME-9002] own project key" def456 || pr_rc=$?
+check "sweep: the foreign-key PR fixtures were set up" "$pr_rc" 0
+rc=0
+bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 || rc=$?
+check "sweep: the foreign-key sweep exits 0" "$rc" 0
+check "sweep: a PR titled with a foreign project key is no unknown sweep" "$(grep -c 'unknown' "$tmp/out" || true)" 0
+check "sweep: a foreign project key never reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c 'SCRUM-20' || true)" 0
+check "sweep: the project's own PR key still reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c "ACME-9002" || true)" 1
 
 mkdir -p "$tmp/noflock"
 for cmd in awk bash cat cksum comm cp cut date dirname git grep head jq mkdir mktemp mv rm rmdir sed sleep sort stat tail tr wc; do
