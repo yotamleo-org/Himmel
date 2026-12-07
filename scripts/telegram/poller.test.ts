@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, appendFileSync, existsSync, statSync, rmSync, readlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -14,14 +14,17 @@ import { makeConfigRestoreGate } from "./config-restore-route";
 
 const k = (n: number) => `ACME-${n}`;
 
-const root = () => mkdtempSync(join(tmpdir(), "poller-"));
+const madeDirs: string[] = [];
+const mk = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); madeDirs.push(d); return d; };
+afterAll(() => { for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
+const root = () => mk("poller-");
 const allowAll = () => true;
 const spawnHighTriage = async (): Promise<TriageVerdict> => "spawn-high";
 
 beforeEach(() => { delete process.env.TELEGRAM_TRIAGE; });
 const priorConfDir = process.env.HIMMEL_CONFIG_DIR;
 let confDir = "";
-beforeEach(() => { confDir = mkdtempSync(join(tmpdir(), "poller-conf-")); process.env.HIMMEL_CONFIG_DIR = confDir; });
+beforeEach(() => { confDir = mk("poller-conf-"); process.env.HIMMEL_CONFIG_DIR = confDir; });
 afterEach(() => {
   rmSync(confDir, { recursive: true, force: true });
   if (priorConfDir === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = priorConfDir;
@@ -1623,7 +1626,7 @@ const spawnSpy = () => {
   return { seen, runImpl };
 };
 const flooredRepo = (() => {
-  const d = mkdtempSync(join(tmpdir(), "cr-floored-repo-"));
+  const d = mk("cr-floored-repo-");
   mkdirSync(join(d, ".claude", "hooks"), { recursive: true });
   writeFileSync(join(d, ".claude", "hooks", "guard.py"), "#");
   writeFileSync(join(d, ".claude", "settings.json"), JSON.stringify(
@@ -1942,7 +1945,7 @@ async function writeFresh(dir: string, name: string): Promise<string> {
 }
 
 test("sweepAttachments: removes files older than the retention window", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "att-"));
+  const dir = mk("att-");
   const old = await writeStale(dir, "42.jpg", 8 * 24 * 60 * 60 * 1000);
   const count = await sweepAttachments(dir, 7 * 24 * 60 * 60 * 1000);
   expect(count).toBe(1);
@@ -1952,7 +1955,7 @@ test("sweepAttachments: removes files older than the retention window", async ()
 });
 
 test("sweepAttachments: keeps files younger than the retention window", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "att-"));
+  const dir = mk("att-");
   const fresh = await writeFresh(dir, "99.jpg");
   const count = await sweepAttachments(dir, 7 * 24 * 60 * 60 * 1000);
   expect(count).toBe(0);
@@ -1961,7 +1964,7 @@ test("sweepAttachments: keeps files younger than the retention window", async ()
 });
 
 test("sweepAttachments: mixed stale and fresh — only stale removed", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "att-"));
+  const dir = mk("att-");
   await writeStale(dir, "old1.jpg", 10 * 24 * 60 * 60 * 1000);
   await writeStale(dir, "old2.oga", 8 * 24 * 60 * 60 * 1000);
   const fresh = await writeFresh(dir, "new.jpg");
@@ -1977,7 +1980,7 @@ test("sweepAttachments: absent dir returns 0 without throwing", async () => {
 });
 
 test("sweepAttachments: empty dir returns 0", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "att-"));
+  const dir = mk("att-");
   expect(await sweepAttachments(dir, 1000)).toBe(0);
 });
 
@@ -2286,7 +2289,7 @@ test("parseBridgeEnv tolerates spacing, single quotes and a missing key", () => 
 });
 
 test("loadBridgeEnv reads TELEGRAM_AUTO_ACTIONS from the file the docs point at", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume,merge-public\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2305,7 +2308,7 @@ test("loadBridgeEnv reads TELEGRAM_AUTO_ACTIONS from the file the docs point at"
 });
 
 test("loadBridgeEnv: a real process env var WINS over the file (launching shell is the narrower scope)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:fromfile\nTELEGRAM_AUTO_ACTIONS=arm-resume\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2323,7 +2326,7 @@ test("loadBridgeEnv: a real process env var WINS over the file (launching shell 
 });
 
 test("loadBridgeEnv still throws when no token is resolvable anywhere", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_AUTO_ACTIONS=arm-resume\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2339,7 +2342,7 @@ test("loadBridgeEnv still throws when no token is resolvable anywhere", async ()
 });
 
 test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enabled ops (kill switch)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume,merge-public\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2358,7 +2361,7 @@ test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enable
 });
 
 test("loadBridgeEnv: NO process TELEGRAM_BOT_TOKEN can override the bridge file's", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:bridgebot\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2389,7 +2392,7 @@ test("parseBridgeEnv: an empty scaffold placeholder never masks a later real tok
 });
 
 test("loadBridgeEnv tracks provenance so a warning points at the right place", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume\n");
   const prevPath = process.env.TELEGRAM_ENV;
@@ -2685,8 +2688,7 @@ test("a burst never downgrades an EXPLICIT tag to the default", async () => {
 test("cwd route is REFUSED when the target has no .claude/settings.json (no read-only floor)", async () => {
   const r = root(); await seedChat(r, "group_-8801", -8801);
   const { seen, runImpl } = spawnSpy();
-  const noFloor = join(tmpdir(), "cr-no-floor-" + Math.random().toString(36).slice(2));
-  mkdirSync(noFloor, { recursive: true });
+  const noFloor = mk("cr-no-floor-");
   await makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, () => null, undefined, () => noFloor)("group_-8801");
   expect(seen.cwd).toBe("/repo");
   expect(seen.mode).toBeUndefined();
@@ -2702,7 +2704,7 @@ test("cwd route is HONOURED when the target carries a verifiable floor", async (
   expect(seen.extraEnv).toEqual({ HERMES_BOUNDED_RUN: "1", GGS_ROLE: "readonly", HIMMEL_BRIDGE_CHAT: "-8802" });
 });
 const floorCase = (settings: string | null, withScript: boolean): string => {
-  const d = mkdtempSync(join(tmpdir(), "cr-floor-probe-"));
+  const d = mk("cr-floor-probe-");
   mkdirSync(join(d, ".claude", "hooks"), { recursive: true });
   if (settings !== null) writeFileSync(join(d, ".claude", "settings.json"), settings);
   if (withScript) writeFileSync(join(d, ".claude", "hooks", "guard.py"), "#");
@@ -3070,7 +3072,7 @@ test("shouldAlertOutage: silent before the threshold, fires once at it, then re-
 });
 
 test("loadPluginProfilesModule re-imports fresh after the file changes on disk, never serving a stale validator", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "plugin-profiles-fixture-"));
+  const dir = mk("plugin-profiles-fixture-");
   const fixture = join(dir, "fixture.mjs");
   await writeFile(fixture, "export function validateRegistry(r) { return r.v === 1 ? [] : ['stale-validator: expected v1']; }\n");
   const t0 = new Date(Date.now() - 60_000);
@@ -3091,7 +3093,7 @@ test("loadPluginProfilesModule re-imports fresh after the file changes on disk, 
 });
 
 test("loadPluginProfilesModule serves the SAME cached import when the file's mtime has not changed", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "plugin-profiles-fixture-"));
+  const dir = mk("plugin-profiles-fixture-");
   const fixture = join(dir, "fixture.mjs");
   await writeFile(fixture, "export function validateRegistry() { return []; }\n");
   const [a, b] = await Promise.all([loadPluginProfilesModule(fixture), loadPluginProfilesModule(fixture)]);
@@ -3099,7 +3101,7 @@ test("loadPluginProfilesModule serves the SAME cached import when the file's mti
 });
 
 test("cold runFn: a registry + validator change under a running poller still validates, with no restart", async () => {
-  const fixture = mkdtempSync(join(tmpdir(), "lanes-fixture-"));
+  const fixture = mk("lanes-fixture-");
   const lanes = join(fixture, "lanes");
   mkdirSync(join(fixture, "lib")); mkdirSync(lanes);
   const src = join(import.meta.dir, "..", "lanes");
@@ -3171,7 +3173,7 @@ test("dispatcher: a DIFFERENT error restarts the count instead of alerting", asy
 const seedInbound = async (r: string, recs: ReturnType<typeof inbound>[]) => {
   for (const rec of recs) await appendLine(join(r, "inbound.jsonl"), JSON.stringify(rec));
 };
-const ackRoot = () => mkdtempSync(join(tmpdir(), "tg-ack-"));
+const ackRoot = () => mk("tg-ack-");
 
 test("a record interrupted before it is durable is re-delivered on the next pass", async () => {
   const r = ackRoot();
@@ -3645,7 +3647,7 @@ test("R2.5 an operator line queued while a monitoring send hangs is sent within 
 
 
 test("R2.6 the monitoring keys come from the bridge env file only; a non-group or the bridge's own bot reads as unset; the down-after knob is clamped and fixture-only", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
+  const dir = mk("bridgecfg-");
   const cfg = join(dir, "bridge-config");
   const saved = { env: process.env.TELEGRAM_ENV, chat: process.env.TELEGRAM_MONITOR_CHAT_ID, tok: process.env.TELEGRAM_MONITOR_BOT_TOKEN };
   process.env.TELEGRAM_ENV = cfg;
@@ -4117,7 +4119,7 @@ test("re-routed group line: a no-id send names that as the cause, and a row with
 
 test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices go to the alerts group when set, else the DM", async () => {
   for (const set of [true, false]) {
-    const dir = mkdtempSync(join(tmpdir(), "kg-poller-"));
+    const dir = mk("kg-poller-");
     if (set) writeFileSync(join(dir, "himmel.conf"), `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\n`);
     const access = join(dir, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
     const vars: Record<string, string> = { HIMMEL_CONFIG_DIR: dir, TELEGRAM_ACCESS_PATH: access, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_MONITOR_DOWN_AFTER_MS: "1" };
@@ -4147,7 +4149,7 @@ import type { ClipRun } from "./reply-chat";
 
 function clipRoute(locked = false) {
   const clips: string[] = []; const helper: string[] = []; const said: string[] = []; let gateCalls = 0;
-  const root = mkdtempSync(join(tmpdir(), "clip-afk-"));
+  const root = mk("clip-afk-");
   if (locked) writeFileSync(join(root, "lockdown"), "locked\n");
   const clip: ClipRun = async (_a, text) => { clips.push(text); return { code: 0, out: "", title: "t" }; };
   const access = { allowFrom: ["1"] } as any;
