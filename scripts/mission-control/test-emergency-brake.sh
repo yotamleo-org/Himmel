@@ -486,7 +486,6 @@ def sh(cmd, **kw):
     return p
 
 
-
 NS_FLAGS = {
     "map-root": ["--user", "--map-root-user"],
     "map-current": ["--user", "--map-current-user"],
@@ -610,7 +609,6 @@ def fs_records(log):
     except (OSError, ValueError):
         pass
     return out
-
 
 
 class R(object):
@@ -1052,7 +1050,6 @@ def ordered(recs, steps):
     return True
 
 
-
 NS_SNIPPET_H1 = ("import os,sys\nhost=sys.argv[1]\nself_ns=os.readlink('/proc/self/ns/pid')\n"
                  "pids=[int(x) for x in os.listdir('/proc') if x.isdigit()]\n"
                  "cmd=open('/proc/1/cmdline','rb').read().split(b'\\0')\n"
@@ -1353,7 +1350,6 @@ def row_h9():
         print("n/a: not station")
         return
     print("H9: run --feasibility <chief threadId> <delegate threadId> on the station to record it")
-
 
 
 def std_env(name, **kw):
