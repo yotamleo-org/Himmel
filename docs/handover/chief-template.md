@@ -28,7 +28,7 @@ Run these, in order, and write the result as the first bullet under
    it takes a `free` lock and prints the token (never a held one).
    Steps 2–7 and 8 are that call's verdict lines: never re-run their commands.
    Relays and quote-backs (step 9), the waiter (step 10) and LIVE stay yours.
-2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a bank verdict other than `PROCEED`: `chief-sections/action-zero.md`.
+2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a usage verdict other than `PROCEED`: `chief-sections/action-zero.md`.
 8. **The queue lock on THIS document.** Its release token is:
 
    ```text
