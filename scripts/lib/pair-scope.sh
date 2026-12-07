@@ -37,7 +37,7 @@ git -C "$root" cat-file -e "$head^{commit}" 2>/dev/null || say "pair refused bas
 origin_ref="refs/remotes/origin/$default"
 origin_sha=$(git -C "$root" rev-parse --verify -q "$origin_ref^{commit}" 2>/dev/null) || say "pair refused base=none origin-ref-missing"
 mbase=$(git -C "$root" merge-base "$head" "$origin_sha" 2>/dev/null) || mbase=""
-printf '%s' "$mbase" | grep -qE '^[0-9a-f]{40}$' || say "pair refused base=none no-merge-base"
+grep -qE '^[0-9a-f]{40}$' <<<"$mbase" || say "pair refused base=none no-merge-base"
 
 case "$scope_json" in
   '"blast"') scope=blast ;;
