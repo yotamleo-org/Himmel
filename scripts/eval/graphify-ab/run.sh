@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # run.sh -- graphify worker A/B sweep.
-#
-#   run.sh run [--reps N] [--out DIR] [--max-usd USD] [--tasks id,id] [--model M]
-#   run.sh plan [--reps N] [--tasks id,id]     print the run matrix, call nothing
-#
-# Arm A: graphify allowed and prompted (scripts/graphify/worker-graph.sh).
-# Arm B: no graphify (grep/read only), graphify tools denied and the prompt says so.
-# Same model, same task prompt, same tool set (Bash,Read), no MCP servers in either
-# arm so qmd is not a confound. Each run happens in a detached checkout of the
-# pinned base sha under the OUT dir, so the task set and truth files (which sit in
-# the branch under test) are not visible to the agent.
-#
-# Billing rule: bank-preflight before EVERY run and STOP on a refusal (the partial
-# result is still ingested), --output-format json, explicit --permission-mode.
-# Orders alternate by (rep + task index) parity so drift in load is not an arm effect.
 # billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail
 

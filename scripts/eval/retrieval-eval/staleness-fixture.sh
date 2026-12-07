@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
 # billed-opt-in: HIMMEL_BILLED_OK
 # staleness-fixture.sh -- the scratch index and graph the staleness eval reads, and the daemon that serves them.
-#
-#   staleness-fixture.sh build --first <sha> --second <sha> --state s|l|c --out <scratch> [--embed-ok <max-chunks>]
-#       A himmel-only qmd index from `git archive`, and <scratch>/pair.json (both commits, the helper's document
-#       count, the served URL once served). s = the first commit's tree, l = that index updated to the second
-#       commit's tree (keyword only), c = l plus an embed. With no --embed-ok it never calls `qmd embed`.
-#       --embed-ok is a paid path: it refuses (exit 2) unless HIMMEL_BILLED_OK=1, and so does state c.
-#       <max-chunks> refuses a base tree holding more documents than that (a document is at least one chunk).
-#   staleness-fixture.sh serve --index <path> [--with-key]
-#       `qmd mcp --http` on a free local port with INDEX_PATH and QMD_CONFIG_DIR on the scratch path. It starts
-#       with no provider key; --with-key loads the key through qmd_daemon_key_load and refuses (exit 2) unless
-#       HIMMEL_BILLED_OK=1. Prints the URL.
-#   staleness-fixture.sh stop --index <path>
-#   staleness-fixture.sh graph --commit <sha> --out <scratch> [--seed-cache <dir>]
-#       Archives the commit into <scratch>/graph-<sha12>, copies the AST cache to <archive>/graphify-out/cache,
-#       and runs ast-update.sh on the archive with GRAPHIFY_OUT unset, so the out dir is the archive's own
-#       graphify-out (an overridden out dir holding only cache/ is refused by ast-update.sh with exit 3).
-#   --corpus luna (build and graph): the same verbs on the luna vault, from `git archive` of the vault repo
-#       (--vault <path>, default $LUNA_VAULT_PATH, else $HOME/Documents/luna); never the vault's working tree and
-#       never the live qmd index. The qmd collection is luna, with the live luna ignore rules. build --state defaults to
-#       l (keyword only); state c and --embed-ok refuse as they do for himmel. build --bank <jsonl> reads a luna
-#       question bank for its gold lists only and prints how many questions have a gold note that changed between the
-#       two commits, and says so when that is below the floor of 15. A luna --out or --bank inside any checkout of
-#       himmel or of the vault is refused (exit 2): luna content stays outside every checkout.
-#
-# Writes only under <scratch>: never the live qmd index, its config dir or a graphify-out of a checkout. A
-# <scratch> that exists must be empty or carry the marker this script leaves.
-# Exit: 0 done; 1 a step failed (git archive, qmd, ast-update.sh, the collection helper, the daemon not
-# listening); 2 a refusal (a live or primary path, a non-scratch directory, a missing HIMMEL_BILLED_OK, a
-# paid state without --embed-ok, more documents than --embed-ok allows, a key that could not load); 64 usage
-# or a commit that does not resolve.
-# Seams (tests): SF_QMD, SF_REPO, SF_AST, SF_LIVE_INDEX, SF_PRIMARY_GRAPH_OUT.
 # shellcheck disable=SC2015
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE

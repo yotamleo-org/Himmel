@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Jail-only PreToolUse hook for the claudex eval rows. Usage (registered
-# by sandbox.sh): lq-allow-hook.sh <jwt> <wt>, tool-call JSON on stdin.
-# Allows one shape only: `bash <base>/lq-work/test-*.sh`, <base> one of the two mounts
-# of the row worktree, nothing chained, no `..` segment, a regular non-symlink file
-# directly in a non-symlink lq-work. Anything else: no output, exit 0 (no opinion, so
-# the permission rules and the classifier decide as before). Never denies.
+# Jail-only PreToolUse hook for the claudex eval rows: allows only `bash <base>/lq-work/test-*.sh`, never denies.
+# Usage (registered by sandbox.sh): lq-allow-hook.sh <jwt> <wt>, tool-call JSON on stdin.
 set -u
 cmd="$(jq -r '.tool_input.command // empty | select(test("[\u0000-\u001f]") | not)' 2>/dev/null)" || exit 0
 case "$cmd" in "bash "?*) ;; *) exit 0 ;; esac

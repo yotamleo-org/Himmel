@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-pins.sh -- B1 of the RAG pilot: consistent snapshot, export copies, prune, master
-# finalization/seal, the canonical corpus digest and tools.lock. Unbilled: the real-qmd rows
-# run the pinned qmd against the local stub endpoint inside a network namespace
-# (fixtures/pins/netns-run.sh); no model, no network, no key. Hosts without qmd or bwrap
-# SKIP those rows loudly and still run the rest.
-#
+# test-pins.sh -- B1 of the RAG pilot: snapshot, export copies, prune, master seal, corpus digest and tools.lock. Unbilled.
 # Platform guard: Linux bash (bwrap network namespaces).
 set -uo pipefail
 

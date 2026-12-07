@@ -1,45 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/review-panel/run.sh - one review-panel recall sweep.
-# Lints the fixture set, feeds each frozen diff to critic-panel.sh on stdin from
-# an empty scratch dir outside any git checkout (the critic sees the diff and
-# nothing else: never the key, never this repo), then scores the outputs with
-# score.py and appends one eval-runs row.
-#
-# usage: run.sh --out <dir> [--fixtures <dir>] [--key <file>] [--tiers <t>]
-#               [--critics a,b] [--only case-01,...] [--meta-json <json>]
-#               [--ledger <path> | --no-ledger] [--model <m>] [--delta] [--allow-claude-api]
-#   --allow-claude-api  the explicit opt-in to run a claude-api critic (billed per API token,
-#              operator decision 525); without it a sweep whose roster holds one refuses before
-#              the first case.
-#   --delta    sweep only the delta cases (a subset sweep, like --only; exclusive with it).
-#              A delta case (key "delta": true, files <id>.patch + <id>.delta.patch) is fed as
-#              diff = the fix delta, with --context-file = the round-1 diff then the delta; any
-#              sweep feeds delta cases that way, with or without --delta.
-#   --tiers   CRITIC_PANEL_TIERS for the panel (default paid: the paid rows of the registry; a
-#              claude-api row an overlay adds is billed per token, so that sweep refuses without --allow-claude-api).
-#   --model    the critic model, recorded on the row and in its config.
-#   --critics  the critics the sweep runs and reports (default: the registry rows in --tiers).
-#              The registry is the swept tree's critics.json with critics.local.json merged over it
-#              (scripts/lib/critics-config.sh); the panel roster is it cut to these slugs, so
-#              "--critics codex" never calls a claude row and a slug the overlay drops never runs.
-#
-#   --src      the repo real cases' base and fix commits live in (default this checkout).
-#
-#        run.sh --paired <snapshot> [--head <rev>] [--repeats N] [--results <file>] --out <dir> [sweep flags]
-#   One run, one pinned commit: sweeps <snapshot> (base) and <head> (default HEAD) concurrently, each in its
-#   own scratch tree, N times each, and appends their rows (fields snapshot and side) to --results (default
-#   results.jsonl) only when every sweep exported. Refused unless <snapshot> is an ancestor of <head> and both
-#   carry the same fixtures and key; takes no --fixtures or --key. README: Paired snapshot sweeps.
-#
-#        run.sh --case-repo <case-id> --out <dest> [--src <repo>] [--fixtures <dir>] [--key <file>]
-#   Builds the case's scratch repo, no panel call: the case's `base` tree from
-#   <repo> (default this checkout) without scripts/eval/review-panel/, one commit,
-#   then the case diff as a second commit. No later history, no CR ledger, no key (I9).
-# Env: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh; the test seam),
-#      REVIEW_PANEL_SCRATCH (default a fresh mktemp -d), CRITIC_PARALLEL (default 1: the
-#      panel runs a case's critics at once; 0 runs them one by one; the manifest records it).
-# Exit: 0 scored; 2 usage, refused lint or bad dirs; else score.py's exit.
-# Draws codex bank per fixture: the chief runs it, never a test (README).
 set -uo pipefail
 export CRITIC_PARALLEL="${CRITIC_PARALLEL:-1}"
 

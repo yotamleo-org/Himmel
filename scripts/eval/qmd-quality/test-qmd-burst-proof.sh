@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/eval/qmd-quality/qmd-burst-proof.sh.
-# Usage: bash scripts/eval/qmd-quality/test-qmd-burst-proof.sh
-# Hermetic: a python3 stub HTTP server on a throwaway loopback port stands in for
-# the qmd daemon (it arms its own alarm and is killed by pid on exit); the live
-# daemon is never touched. The stub plays a PLAN, one entry per arriving request:
-# B = the daemon's Busy refusal at once, BD<secs> = Busy after that delay,
-# D<secs> = a result after that delay,
-# H = never answers (sleeps past the curl cap).
 # Platform guard: POSIX bash 3.2+; hermetic test fixtures.
 set -uo pipefail
 

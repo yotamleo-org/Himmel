@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-lane-quality.sh - hermetic suite for the
-# lane-quality eval harness. No real claude call: a fake binary
-# stands in for the agent and the judge, and a fake bank preflight for the bank.
-#  1. every hidden acceptance test FAILS on its untouched fixture and PASSES on
-#     its reference solution (a test that cannot fail is not evidence);
-#  2. `run` end to end: metrics, acceptance, blind-judge packet redaction,
-#     worktree cleanup;
-#  3. the budget cap, the bank refusal and the phase-2 lane refusal;
-#  4. `table` renders the recorded rows.
-#
-# check() evals its condition, so the single quotes and $R are deliberate.
+# scripts/eval/lane-quality/test-lane-quality.sh - hermetic suite for the lane-quality eval harness; fake binary for agent and judge, no real claude call.
 # shellcheck disable=SC2016,SC2034
 KP=HIMMEL
 export JIRA_PROJECT_KEY="$KP"

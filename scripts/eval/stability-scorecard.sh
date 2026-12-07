@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # stability-scorecard.sh — append one stability row per UTC day to the scorecard TSV.
-#
-#   stability-scorecard.sh run    [--date YYYY-MM-DD]
-#   stability-scorecard.sh arm    [--hour 0-23] [--minute 0-59] [--force] [--dry-run]
-#   stability-scorecard.sh status
-#   stability-scorecard.sh disarm [--dry-run]
-#
-# WHY: nobody can tell whether the CI and guard fixes make himmel more stable
-# without a daily before/after number. `run` measures the last 24 h from existing
-# sources (no LLM) and appends one row; a date already in the file is skipped, so a
-# cron retry is safe. A source that fails reads `unknown` (never 0) and the run exits 1.
-#
-# TSV: $SCORECARD_TSV, else <handover root>/<USER_SLUG>/himmel/specs/research/stability-scorecard.tsv
-# Columns: see HEADER below. stuck_playbook_hits is n/a (no ledger exists).
-# Seams (tests): SCORECARD_CI_METRICS_CMD (prints ci-metrics.sh markdown),
-# SCORECARD_RED_MAIN_CMD (prints a count), SCORECARD_JIRA_CMD (prints `jira list` rows),
-# SCORECARD_MAIN_KEYS_CMD (prints the HIMMEL keys in main squash subjects),
-# SCORECARD_DENIALS_FILE, SCORECARD_CRONTAB, SCORECARD_RUNNER_DIR, SCORECARD_VERSION.
-#
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StabilityScorecard"

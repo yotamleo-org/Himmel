@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/docs/check-version-timing-words.sh.
-#
-# Each case builds a throwaway git repo and runs the lint from inside it (the
-# lint resolves its root with git rev-parse). The planted lines are assembled
-# from $V and a timing word at run time, so this file carries no literal hit
-# and the lint's own tree scan stays clean on it.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/mktemp.
-#
-# Usage: bash scripts/docs/test-check-version-timing-words.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

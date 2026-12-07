@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/relay-cost/run.sh - run the relay options over the fixture set.
-#
-# usage: run.sh --out <dir> [--fixtures FILE] [--arms sonnet,haiku,script,path] [--max-calls 20] [--max-usd 1]
-#   sonnet|haiku  one `claude -p` call per fixture (claude-sonnet-5-5 / claude-haiku-5-5, effort low, no tools,
-#                 the relay's delivery rules as the system prompt): the model returns {"to","message"} JSON.
-#   script        no model: a succession fixture runs the real relay-batch.sh (its SENDMESSAGE line is the
-#                 delivery); a GO or ruling is handed to a recording bus stub as the chief's file, verbatim.
-#   path          no model: the chief's text is written to a file and the delivery is only
-#                 "Read <path>"; the check also reads the file back.
-# Each (arm, fixture) writes <out>/<arm>/<id>.result.json {id, pass, reason, cost_eq_cold, cost_eq_warm, cost_usd, ...};
-# one whose file exists is skipped, so a stopped run resumes. relay_cost.py report reads them.
-# Model arms make real, billed calls: HIMMEL_BILLED_OK=1 and bank-preflight PROCEED before each call; --max-calls
-# caps the model calls of the whole output directory, resumed runs included (default 20, the ticket's cap).
-# Env: RELAY_COST_CLAUDE (default claude) and RELAY_COST_PREFLIGHT (default scripts/lib/usage-preflight.sh) are the test seams.
-# Exit: 0 done; 2 usage or a result that could not be written; 3 stopped (bank refusal or call cap).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

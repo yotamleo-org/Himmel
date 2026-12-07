@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/review-panel/test-review-panel.sh - suite for the review-panel
-# recall eval: fixture/key integrity, the seed-leak lint, the
-# finding parser + matcher on canned critic outputs, the eval-runs row, and
-# run.sh driven by a stub panel. No model call, no codex, no live ledger.
+# scripts/eval/review-panel/test-review-panel.sh - suite for the review-panel recall eval; no model call, no codex, no live ledger.
 # shellcheck disable=SC2034,SC2153,SC2154  # state and helpers are shared through the sourced lib
 set -u
 # shellcheck source=test_review_panel_lib.sh

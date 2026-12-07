@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-#
-# gen-tooling-catalog.sh [--check] [--root <dir>] — rebuild the generated blocks
-# of docs/tooling-catalog.md from the files that define each tool. Everything
-# outside a block is hand-written and is never touched. The generator only
-# reads: manifests, the plugin registry, SKILL.md and command frontmatter,
-# hooks.json, .claude/settings.json and script header comments. It runs no
-# script and edits no source.
-#
-#   (default)  rewrite each generated block in <root>/docs/tooling-catalog.md
-#   --check    write nothing; exit 1 when a block differs from what the sources
-#              say, or a block marker is missing
-#   --root     the tree to read and write (default: this checkout)
-#
-# A block sits between `<!-- BEGIN GENERATED <id> -->` and
-# `<!-- END GENERATED <id> -->`; the first line inside it is a visible line
-# naming the block's sources.
-#
-# Exit: 0 written or up to date; 1 stale block, missing marker, missing source
-# or a source the generator cannot describe; 2 usage.
+# gen-tooling-catalog.sh [--check] [--root <dir>] — rebuild the generated blocks of docs/tooling-catalog.md.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
 # Suite for the Troubleshooting page, docs/troubleshooting.md.
-#
-# Each table row on the page is keyed on the exact message a user sees, in a
-# code span in the row's first cell, so a search for the message finds it. A
-# key may carry a <placeholder> where the code interpolates a value; the parts
-# between placeholders are then searched for separately, in one file.
-#
-#   1. ROWS     — the page exists, has keyed rows, and has no table row whose
-#                 first cell lacks a key.
-#   2. DRIFT    — every key still exists in the code (scripts/ or marketplace/,
-#                 tests, fixtures and Markdown left out), so a reworded message
-#                 fails here instead of leaving a row nobody can find.
-#   3. NOREPEAT — no key appears on the page the sidebar labels "When a
-#                 guardrail stops you": a refusal it covers is linked, not
-#                 repeated.
-#   4. CONTROL  — a copy of the page with a made-up message fails case 2, a
-#                 copy with an unkeyed row fails case 1, and a copy with a row
-#                 keyed on a guardrail-page message fails case 3, so no check
-#                 can pass vacuously.
-#
 # Platform guard (posix-bash): POSIX bash 3.2+ plus git and grep/sed.
-#
-# Usage: bash scripts/docs/test-troubleshooting-page.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/steering-cull/run.sh - the billed behaviour arm of the steering-cull eval.
-# Each (probe, arm, rep) writes <out>/<probe>/<arm>/<rep>.raw.json and <rep>.summary.json; a rep
-# whose summary exists is skipped, so a stopped sweep resumes (an errored run leaves no summary
-# and is retried).
-#
-# usage: run.sh --phase red|cut --out <dir> [--probes a,b] [--reps N] [--model M] [--effort E]
-#               [--ceiling <cost-eq>] [--max-usd <x>] [--timeout <s>]
-#   red  arms baseline and red-<row> for every probe: the RED-first gate (cull.py valid)
-#   cut  arm cut for the probes the red phase found valid; refused until every named probe has
-#        its baseline and red runs
-# The child sees only the arm's steering text: cwd <arm>/repo holds the repo CLAUDE.md, its
-# parent holds the user CLAUDE.md and RTK.md, --setting-sources project keeps the real
-# ~/.claude/CLAUDE.md out, and --tools "" leaves it no tools, so hooks and memory play no part.
-# Before each probe's calls usage-preflight must print PROCEED, else the sweep stops (exit 3).
-#   --ceiling  stop before the next call once the summed cost-eq of <out> reaches it.
-# Env: SC_CLAUDE (default claude), SC_PREFLIGHT (default scripts/lib/usage-preflight.sh) - the
-#      test seams.
-# Exit: 0 done; 2 usage, an <out> run under another config, or an arm that cannot be built;
-#       3 stopped (bank refusal, ceiling, an unsummable spend, or under a ceiling a call with no
-#       usage to bill); 4 swept, but some runs errored and lack a summary (re-run to retry).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

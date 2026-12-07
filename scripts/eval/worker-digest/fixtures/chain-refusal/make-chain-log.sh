@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # make-chain-log.sh <outdir> - build the hook-chain run log that goes with journal.jsonl. Synthetic, temp dir only.
-#   1. the static rows beside this script (hook-runs.jsonl);
-#   2. rows the REAL launcher writes for three refusing stub guards: a secret-bearing line, a long line and a huge
-#      identifier-like run (each bounded at 10 s). The launcher marks its own rows test-origin because a log override
-#      is set, so jq rewrites that one field; the redaction under test is the launcher's real output;
-#   3. one 2 MB identifier-like denyLine written straight into a production row.
-# Result: <outdir>/hook-runs.jsonl. A launcher that exits other than 2 fails this script; the 10 s bound needs a GNU timeout
-# (scripts/lib/timeout-bin.sh), and without one the launcher runs unbounded.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
 REPO="$(cd "$HERE/../../../../.." && pwd)" || exit 1

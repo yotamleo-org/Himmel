@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/mcp-tasks-probe/test-probe.sh - suite for server.mjs + probe.sh.
-# Scripted JSON-RPC clients stand in for each launch mode's client behaviour; the
-# summary row per client is what the VM run records per mode. The handshake fixture
-# (fixtures/claude-initialize.json) is the real `initialize` request Claude Code
-# sent to the probe server on the test VM.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/eval/worker-digest/test-failure-review.sh - hermetic suite for the daily failure review.
-# Scratch ledger, state, out dir, vault, a stub Jira, a stub notifier and a stub crontab only; never ~/.himmel,
-# never a real Jira write, never a real Telegram send, never the real crontab. No model call.
-#  1. a zero-failure day writes "no failures" and sends nothing;
-#  2. the default run is the router's dry-run: no Jira call, no router state or log;
-#  3. --live routes through the router: one ticket filed through the stub, one Telegram line;
-#  5. the two unreliable trajectory signals never reach the digest;
-#  6. new vs recurring classes; a quiet day (no new class, nothing routed) sends nothing;
-#  7. the daily-note section is upserted, never duplicated;
-#  8. the cadence: arm/status/disarm against a stub crontab, dry-run by default, --live baked only on request,
-#     and a SKIPPED-BANK preflight skips the run;
-#  9. delivery is persisted: a failed line is retried by the next run, a delivered one is not repeated.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034  # check() evals single-quoted asserts that read these vars
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
