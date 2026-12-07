@@ -19,6 +19,8 @@ const SCOPE = [
   /^scripts\/guardrails\/egress-matrix-eval\.mjs$/,
   /^scripts\/handover\/merge-on-green\.sh$/,
   /^scripts\/lib\/model-family\.cjs$/,
+  /^scripts\/lib\/pair-scope\.sh$/,
+  /^scripts\/cr\/critic-pair\.cjs$/,
   /^scripts\/lib\/review-merge-gate\.sh$/,
   /^scripts\/t3\/impl-family-sweep\.sh$/,
 ];

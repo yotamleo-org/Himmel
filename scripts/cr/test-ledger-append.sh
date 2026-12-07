@@ -1626,4 +1626,80 @@ rr_plain="$(rr_queries rr-plain)"
 check 'X1 the plain ledger answers the avail and finding modes' "$(printf '%s\n' "$rr_plain" | grep -cE '^(avail=ok|finding=finding)$')" 2
 check 'X1 a lineage row changes no ledger_query answer' "$(rr_queries rr-lineage)" "$rr_plain"
 
+PL="$tmp/pair.jsonl"
+PH=$(printf 'a%.0s' $(seq 1 40)); PB=$(printf 'b%.0s' $(seq 1 40))
+PR32=$(printf '1%.0s' $(seq 1 32)); PD=$(printf 'c%.0s' $(seq 1 64))
+pair_cert=(--branch feat/p --head "$PH" --run "$PR32" --scope blast --hit scripts/hooks/x.sh --base "$PB"
+  --diff-sha256 "$PD" --context-sha256 "$PD" --slot-sha256 "$PD" --authors anthropic
+  --first '{"slug":"codex","responding_model":"gpt-6.2-sol","family":"openai"}'
+  --candidates '[]' --verify '[]' --paid-calls '{}')
+pair_field() { L="$1" F="$2" N="${3:-0}" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split("\n").map(JSON.parse).filter(r=>r.kind==="pair");const v=rs[Number(process.env.N)||rs.length-1]?.[process.env.F];console.log(v===undefined?"<absent>":typeof v==="string"?v:JSON.stringify(v))'; }
+CR_LEDGER="$PL" bash "$LA" pair "${pair_cert[@]}" --result degraded --reason one-family
+check "QL1 degraded one-family writes one pair row" "$(grep -c '"kind":"pair"' "$PL")" "1"
+check "QL1 the row carries result and reason" "$(pair_field "$PL" result)/$(pair_field "$PL" reason)" "degraded/one-family"
+check "QL1 the row carries its first member" "$(pair_field "$PL" first)" '{"slug":"codex","responding_model":"gpt-6.2-sol","family":"openai"}'
+check "QL1 the row carries authors as a list" "$(pair_field "$PL" authors)" '["anthropic"]'
+CR_LEDGER="$PL" bash "$LA" pair "${pair_cert[@]}" --result degraded --reason one-family
+check "QL1 an identical second call writes a second row" "$(grep -c '"kind":"pair"' "$PL")" "2"
+CR_LEDGER="$PL" bash "$LA" pair --branch feat/p --head "$PH" --run "$PR32" --scope refused --result incomplete --reason no-base
+check "QL1 incomplete no-base writes a third row" "$(grep -c '"kind":"pair"' "$PL")" "3"
+check "QL1 incomplete no-base has no base" "$(pair_field "$PL" base 2)" "<absent>"
+check "QL1 incomplete no-base has no digest" "$(pair_field "$PL" diff_sha256 2)" "<absent>"
+CR_LEDGER="$PL" bash "$LA" pair --branch feat/p --head "$PH" --run "$PR32" --scope blast --result incomplete --reason inputs-changed \
+  --base "$PB" --diff-sha256 "$PD" --context-sha256 "$PD" --slot-sha256 "$PD"
+check "QL1 incomplete inputs-changed keeps base and digests" "$(pair_field "$PL" base)/$(pair_field "$PL" slot_sha256)" "$PB/$PD"
+
+pair_refuse() {
+  local label="$1" want="$2"; shift 2
+  local before out rc
+  before=$(wc -l < "$PL" | tr -d ' ')
+  out=$(CR_LEDGER="$PL" bash "$LA" pair "$@" 2>&1); rc=$?
+  check "QL2 $label exits 2" "$rc" "2"
+  check "QL2 $label names $want" "$(printf '%s' "$out" | grep -c -e "$want")" "1"
+  check "QL2 $label writes nothing" "$(wc -l < "$PL" | tr -d ' ')" "$before"
+}
+pair_refuse "met without --second" "--second" "${pair_cert[@]}" --result met
+pair_refuse "met without --base" "--base" --branch feat/p --head "$PH" --run "$PR32" --scope blast --hit p --diff-sha256 "$PD" --context-sha256 "$PD" --slot-sha256 "$PD" --authors anthropic --first '{"slug":"a"}' --second '{"slug":"b"}' --candidates '[]' --verify '[]' --paid-calls '{}' --result met
+pair_refuse "degraded without --diff-sha256" "--diff-sha256" --branch feat/p --head "$PH" --run "$PR32" --scope blast --hit p --base "$PB" --context-sha256 "$PD" --slot-sha256 "$PD" --authors anthropic --first '{"slug":"a"}' --candidates '[]' --verify '[]' --paid-calls '{}' --result degraded --reason one-family
+pair_refuse "degraded with reason other" "--reason" "${pair_cert[@]}" --result degraded --reason other
+pair_refuse "floor-only without --floor" "--floor" "${pair_cert[@]}" --result degraded --reason floor-only
+pair_refuse "incomplete without --reason" "--reason" --branch feat/p --head "$PH" --run "$PR32" --scope refused --result incomplete
+pair_refuse "incomplete with reason other" "--reason" --branch feat/p --head "$PH" --run "$PR32" --scope refused --result incomplete --reason other
+pair_refuse "incomplete with a short --base" "--base" --branch feat/p --head "$PH" --run "$PR32" --scope refused --result incomplete --reason no-base --base abc
+pair_refuse "a non-hex --run" "--run" --branch feat/p --head "$PH" --run zz --scope refused --result incomplete --reason no-base
+pair_refuse "a bad --scope" "--scope" --branch feat/p --head "$PH" --run "$PR32" --scope all --result incomplete --reason no-base
+pair_refuse "a short --head" "--head" --branch feat/p --head abc123 --run "$PR32" --scope refused --result incomplete --reason no-base
+pair_refuse "a bad --result" "--result" --branch feat/p --head "$PH" --run "$PR32" --scope refused --result maybe --reason no-base
+
+QL4="$tmp/usage-art.jsonl"
+CR_LEDGER="$QL4" bash "$LA" usage --branch b --head H1 --model m --artifact pair-verify --prompt-chars 40 --response-chars 8
+check "QL4 usage --artifact pair-verify writes the row" "$(L="$QL4" node -e 'const r=require("fs").readFileSync(process.env.L,"utf8").trim().split("\n").map(JSON.parse);console.log(r.length+","+r[0].kind+","+r[0].artifact)')" "1,usage,pair-verify"
+out=$(CR_LEDGER="$QL4" bash "$LA" finding --branch b --head H1 --model m --id m-1 --severity critical --file f --line 3 --verdict agreed --artifact pair-verify 2>&1); rc=$?
+check "QL4 finding --artifact pair-verify still exits 2" "$rc" "2"
+check "QL4 and keeps the diff|spec|plan message" "$(printf '%s' "$out" | grep -c 'diff|spec|plan')" "1"
+
+QL5="$tmp/attempt-fields.jsonl"
+PD64=$(printf 'd%.0s' $(seq 1 64))
+CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status error --reason quota-5h --run "$PR32" --dispatch "$PD64"
+check "QL5 attempt carries run, dispatch and reason" "$(L="$QL5" node -e 'const r=require("fs").readFileSync(process.env.L,"utf8").trim().split("\n").map(JSON.parse)[0];console.log([r.run,r.dispatch,r.reason].join(","))')" "$PR32,$PD64,quota-5h"
+CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status stopped --reason panel-deadline --run "$PR32"
+check "QL5 a stopped panel-deadline row is written" "$(grep -c '"status":"stopped"' "$QL5")" "1"
+CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status stopped --reason fallback-budget --run "$PR32"
+check "QL5 a stopped fallback-budget row is written" "$(grep -c '"reason":"fallback-budget"' "$QL5")" "1"
+attempt_refuse() {
+  local label="$1" want="$2"; shift 2
+  local before out rc
+  before=$(wc -l < "$QL5" | tr -d ' ')
+  out=$(CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex "$@" 2>&1); rc=$?
+  check "QL5 $label exits 2" "$rc" "2"
+  check "QL5 $label names $want" "$(printf '%s' "$out" | grep -c -e "$want")" "1"
+  check "QL5 $label writes nothing" "$(wc -l < "$QL5" | tr -d ' ')" "$before"
+}
+attempt_refuse "stopped with quota-5h" "--reason" --status stopped --reason quota-5h
+attempt_refuse "stopped with no reason" "--reason" --status stopped
+attempt_refuse "a malformed --run" "--run" --status error --reason quota-5h --run xyz
+attempt_refuse "a malformed --dispatch" "--dispatch" --status error --reason quota-5h --dispatch xyz
+CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status error --reason quota-5h --run "$PR32" --dispatch "$PD64"
+check "QL5 two identical attempt calls write two rows" "$(grep -c '"dispatch":"'"$PD64"'"' "$QL5")" "2"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
