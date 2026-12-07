@@ -1,0 +1,150 @@
+{
+ "pr": [
+  {
+   "id": 1001,
+   "attempt": 1,
+   "branch": "b101",
+   "sha": "s101a",
+   "pr": 101,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T10:00:00Z",
+   "updated": "2026-12-01T10:00:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1002,
+   "attempt": 1,
+   "branch": "b101",
+   "sha": "s101b",
+   "pr": 101,
+   "status": "completed",
+   "conclusion": "success",
+   "created": "2026-12-01T11:00:00Z",
+   "updated": "2026-12-01T11:00:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1003,
+   "attempt": 1,
+   "branch": "b102",
+   "sha": "s102a",
+   "pr": 102,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T10:05:00Z",
+   "updated": "2026-12-01T10:05:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1004,
+   "attempt": 1,
+   "branch": "b102",
+   "sha": "s102b",
+   "pr": 102,
+   "status": "completed",
+   "conclusion": "success",
+   "created": "2026-12-01T11:05:00Z",
+   "updated": "2026-12-01T11:05:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1005,
+   "attempt": 1,
+   "branch": "b103",
+   "sha": "s103a",
+   "pr": 103,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T10:10:00Z",
+   "updated": "2026-12-01T10:10:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1007,
+   "attempt": 1,
+   "branch": "b103",
+   "sha": "s103a",
+   "pr": 103,
+   "status": "completed",
+   "conclusion": "success",
+   "created": "2026-12-01T10:40:00Z",
+   "updated": "2026-12-01T10:40:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1008,
+   "attempt": 1,
+   "branch": "b104",
+   "sha": "s104a",
+   "pr": null,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T10:15:00Z",
+   "updated": "2026-12-01T10:15:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1010,
+   "attempt": 1,
+   "branch": "b104",
+   "sha": "s104b",
+   "pr": 104,
+   "status": "completed",
+   "conclusion": "success",
+   "created": "2026-12-01T12:00:00Z",
+   "updated": "2026-12-01T12:00:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 1009,
+   "attempt": 1,
+   "branch": "b105",
+   "sha": "s105a",
+   "pr": 105,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T10:20:00Z",
+   "updated": "2026-12-01T10:20:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 2001,
+   "attempt": 1,
+   "branch": "b105",
+   "sha": "s105b",
+   "pr": 105,
+   "status": "completed",
+   "conclusion": "success",
+   "created": "2026-12-02T09:00:00Z",
+   "updated": "2026-12-02T09:00:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 3001,
+   "attempt": 1,
+   "branch": "b106",
+   "sha": "s106a",
+   "pr": 106,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-03T09:00:00Z",
+   "updated": "2026-12-03T09:00:00Z",
+   "event": "pull_request"
+  }
+ ],
+ "main": [
+  {
+   "id": 1100,
+   "attempt": 1,
+   "branch": "main",
+   "sha": "m1",
+   "pr": null,
+   "status": "completed",
+   "conclusion": "failure",
+   "created": "2026-12-01T20:00:00Z",
+   "updated": "2026-12-01T20:00:00Z",
+   "event": "push"
+  }
+ ]
+}

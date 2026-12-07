@@ -1,0 +1,3 @@
+2026-12-01T10:00:00.0000000Z Failed suites:
+2026-12-01T10:00:00.0000000Z   scripts/x/test-epsilon.sh (rc=2)
+2026-12-01T10:00:00.0000000Z Disposition: red

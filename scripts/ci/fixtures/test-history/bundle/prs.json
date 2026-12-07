@@ -1,0 +1,40 @@
+{
+ "101": {
+  "merged": true,
+  "files": [
+   "scripts/x/alpha.sh",
+   "scripts/x/test-alpha.sh"
+  ]
+ },
+ "102": {
+  "merged": true,
+  "files": [
+   "scripts/x/test-beta.sh"
+  ]
+ },
+ "103": {
+  "merged": true,
+  "files": [
+   "scripts/x/gamma.sh"
+  ]
+ },
+ "104": {
+  "merged": true,
+  "files": [
+   "scripts/x/delta.sh"
+  ]
+ },
+ "105": {
+  "merged": true,
+  "files": [
+   "scripts/lib/foo.mjs",
+   "scripts/lib/foo.test.mjs"
+  ]
+ },
+ "106": {
+  "merged": false,
+  "files": [
+   "scripts/x/zeta.sh"
+  ]
+ }
+}

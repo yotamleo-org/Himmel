@@ -1,0 +1,1 @@
+FAIL scripts/lib/foo.test.mjs > case one

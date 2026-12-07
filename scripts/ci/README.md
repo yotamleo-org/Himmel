@@ -14,6 +14,15 @@ overrides the per-suite cap for named suites. The checkout is untouched and scra
 or interrupt. Suite runtimes must be installed. CI wiring and PR check posting
 are not included yet.
 
+Standing test history: `python3 -I scripts/ci/test-history.py update --store <dir>`
+reads each finished day of CI runs once and keeps every red suite event in the
+store, so history outlives the 14-day log window; `table` rebuilds `suites.tsv`
+and `always-green.tsv` from it. `regret --cuts <file>` lists later fixes to the
+product files a test cut was about (more than 2 read as regrets in one batch
+exits 3). `local-red sweep` logs suites that were red on a worker's machine from
+the fast-local pre-push record. Nothing here edits a workflow or a hook; the
+nightly run that keeps the store between days is wired separately.
+
 ---
 
 ## Trigger

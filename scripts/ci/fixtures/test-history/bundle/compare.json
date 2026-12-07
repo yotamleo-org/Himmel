@@ -1,0 +1,12 @@
+{
+ "s101a...s101b": [
+  "scripts/x/alpha.sh",
+  "scripts/x/test-alpha.sh"
+ ],
+ "s102a...s102b": [
+  "scripts/x/test-beta.sh"
+ ],
+ "s105a...s105b": [
+  "scripts/lib/foo.mjs"
+ ]
+}
