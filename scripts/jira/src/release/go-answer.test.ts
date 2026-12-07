@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -231,7 +231,9 @@ describe('go-answer: the record', () => {
   });
 
   it('G1c: an agent ancestor by the shared detector is refused as an agent session', () => {
-    const FIX = join(here, '..', '..', '..', 'lib', 'fixtures', 'agy-lane');
+    const FIX = temp('agy-lane-');
+    const gen = join(here, '..', '..', '..', 'lib', 'fixtures', 'agy-lane', 'gen.sh');
+    expect(spawnSync('bash', [gen, FIX]).status).toBe(0);
     const fixtureWalk = (name: string) => {
       const procRoot = temp('go-answer-fixture-');
       cpSync(join(FIX, name), procRoot, { recursive: true, verbatimSymlinks: true });

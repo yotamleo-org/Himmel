@@ -238,7 +238,9 @@ describe('walk: T1e, the host reference', () => {
 });
 
 describe('agyRole and the Antigravity worker fence, over the shared agy-lane fixture', () => {
-  const FIX = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'lib', 'fixtures', 'agy-lane');
+  const FIX = mkdtempSync(join(tmpdir(), 'agy-lane-'));
+  const gen = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'lib', 'fixtures', 'agy-lane', 'gen.sh');
+  if (spawnSync('bash', [gen, FIX]).status !== 0) throw new Error('agy-lane gen.sh failed');
   const cases = readFileSync(join(FIX, 'cases.tsv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split('\t'));
   const fixtureWalk = (name: string) => ({
     procRoot: join(FIX, name), hostNsPath: join(FIX, name, 'no-host-ns'), platform: 'linux' as NodeJS.Platform,
