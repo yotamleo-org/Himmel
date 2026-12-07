@@ -60,6 +60,25 @@ cat > "$FX/scripts/evidence/gate.sh" <<SH
 #!/usr/bin/env bash
 printf 'gate\n' >> "$SUITE/gate-calls.log"
 [ ! -f "$SUITE/gate-hook.sh" ] || . "$SUITE/gate-hook.sh"
+if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
+    rep=""; fb=""; prev=""
+    for a in "\$@"; do
+        case "\$prev" in --report) rep="\$a" ;; --final-body) fb="\$a" ;; esac
+        prev="\$a"
+    done
+    key="\$( (cd "\$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; [ -z "\$fb" ] || sha256sum < "\$fb") | sha256sum | cut -c1-64)"
+    c="$SUITE/gate-cache/\$key"
+    if [ ! -d "\$c" ]; then
+        mkdir -p "\$c.new"
+        bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@" > "\$c.new/out" 2> "\$c.new/err"
+        printf '%s\n' "\$?" > "\$c.new/rc"
+        [ -z "\$rep" ] || [ ! -f "\$rep" ] || cp "\$rep" "\$c.new/report"
+        mv "\$c.new" "\$c"
+    fi
+    cat "\$c/out"; cat "\$c/err" >&2
+    [ -z "\$rep" ] || [ ! -f "\$c/report" ] || cp "\$c/report" "\$rep"
+    exit "\$(cat "\$c/rc")"
+fi
 exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
 SH
 cat > "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh" <<SH
@@ -412,7 +431,23 @@ mbuild() {
     rm -f "$SUITE/gate-calls.log"
 }
 mt() { mbuild "$1" "$SLUG" TEST-1 "" "${2-}" --pin-ref HEAD; }
-mt_ok() { mt "$@"; [ "$RC" -eq 0 ] || bad "fixture build $1 failed (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; }
+mt_ok() {
+    local n="$1"
+    if [ -n "${2-}" ]; then mt "$@"
+    else
+        RC=0
+        if [ ! -d "$STATE/pristine" ]; then
+            mt pristine
+            [ "$RC" -eq 0 ] || rm -rf "$STATE/pristine"
+        fi
+        if [ "$RC" -eq 0 ]; then
+            B="$STATE/$n"; rm -rf "$B"
+            cp -a "$STATE/pristine" "$B"; RC=$?
+            rm -f "$SUITE/gate-calls.log"
+        fi
+    fi
+    [ "$RC" -eq 0 ] || bad "fixture build $n failed (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+}
 
 for variant in run norun; do
     reset; mkgh a
@@ -493,6 +528,7 @@ genv="$(cat "$SUITE/gate-env.log" 2>/dev/null)"
 case "$env_line $genv" in *CODEX_*) bad "(g2) a CODEX name survived: $env_line | $genv" ;; *) [ -n "$env_line" ] && [ -n "$genv" ] && [ "$RC" -eq 0 ] && pass "(g2) the authorized lane re-execs and neither CODEX name reaches EVIDENCE-ENV or the gate" || bad "(g2) (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))" ;; esac
 clean "(g2)"
 
+: > "$SUITE/gate-replay"
 reset; mkgh h; mt_ok h
 printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$BASE40" > "$GH/pr.json"
 tgh
@@ -624,6 +660,7 @@ tgh
 [ "$RC" -eq 1 ] && [ ! -e "$B/published.json" ] && pass "(n) a read-back with author_association NONE exits 1" || bad "(n) association (rc=$RC)"
 clean "(n) association"
 
+rm -f "$SUITE/gate-replay"
 reset; mkgh q; mt_ok q
 printf 'canary-operator-name\ncanary-host\nreleases/download\n' > "$SUITE/identity-q"
 runpub env EVIDENCE_IDENTITY_EXTRA="$SUITE/identity-q" bash "$PUB" --bundle "$B" --test-gh "$GH" --pin-ref HEAD
