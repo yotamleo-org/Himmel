@@ -357,7 +357,7 @@ export function spoolScan(spool, g, at) {
   }
   for (const n of names) {
     let age = 0;
-    try { age = ms(at) - fs.lstatSync(path.join(spool, n)).mtimeMs; } catch { continue; }
+    try { age = ms(at) - fs.lstatSync(path.join(spool, n)).mtimeMs; } catch (e) { if (e.code !== 'ENOENT') out.stale = true; continue; }
     const m = n.match(/^(\d+)-.*\.(obs|tmp|drop)$/);
     if (/^skip\.\d{1,2}$/.test(n)) out.skip++;
     else if (n === 'overflow' || n === 'overflow.claimed') { out.overflow++; out.losses.push(n); } else if (m && m[2] === 'obs') out.obs++;
@@ -400,12 +400,14 @@ function pairsOf(q, g, t, cur) {
 }
 
 export function status(db, at, spool) {
+  const g = Number(dbq(db).get("SELECT value FROM meta WHERE key='generation'")?.value ?? 0);
+  const sp = spoolScan(spool, g, at);
   const own = !db.isTransaction;
   if (own) db.exec('BEGIN');
-  try { return statusRead(db, at, spool); } finally { if (own) db.exec('COMMIT'); }
+  try { return statusRead(db, at, spool, sp); } finally { if (own) db.exec('COMMIT'); }
 }
 
-function statusRead(db, at, spool) {
+function statusRead(db, at, spool, sp) {
   const q = dbq(db);
   const root = path.dirname(spool);
   const meta = metaMap(q);
@@ -414,7 +416,6 @@ function statusRead(db, at, spool) {
   const cur = witness();
   const pairs = pairsOf(q, g, at, cur);
   const active = activeState(root, meta);
-  const sp = spoolScan(spool, g, at);
   const pending = q.all("SELECT subject, pending_since AS since FROM shadow_subjects ORDER BY pending_since, subject");
   const overdue = overdueRows(q, at);
   const open = q.all('SELECT class, subject, since, state FROM shadow_open ORDER BY class, subject');
