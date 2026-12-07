@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 # check-llms-links.sh — the executable half of llms.txt's contract.
-#
-# llms.txt is the machine-readable router an LLM reads when it is pointed at
-# himmel. It ships to the PUBLIC repo, so a relative link that resolves only in
-# the private working tree becomes a 404 for every reader who actually uses it.
-# Three invariants, all mechanical:
-#
-#   1. BUDGET   — <= 60 lines and <= 600 words. A router that grows an essay
-#                 stops being a router; the word cap is the one that bites (the
-#                 current file passed a naive line count while carrying ~600
-#                 words about one subsystem).
-#   2. FORBIDDEN — no private-repo name, no handovers/ path, no absolute
-#                 operator-personal path. These are the leak classes the
-#                 pre-commit gate scans for, restated as a doc rule.
-#   3. LINKS    — every relative link resolves in the PUBLIC projection: the
-#                 path is tracked at HEAD, is not carved out of the public repo
-#                 by scripts/lib/public-clone-paths.sh's PRIVATE_PATHS /
-#                 DETECTOR_DROP, and does not reach into docs/internals/.
-#                 Checking mere on-disk existence would validate against the
-#                 private tree and is worthless — precisely the failure that
-#                 ships a public llms.txt full of 404s. The internals rule lives
-#                 here because it is only decidable after a `../` link has been
-#                 resolved against the document's own directory.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/sed/wc.
-#
-# Usage: bash scripts/docs/check-llms-links.sh [<file>]   (default: llms.txt)
-# Exit:  0 = all invariants hold, 1 = at least one violation (all are printed).
 set -eu
 
 MAX_LINES=60

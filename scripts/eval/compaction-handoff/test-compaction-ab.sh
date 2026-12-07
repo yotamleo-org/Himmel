@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/compaction-handoff/test-compaction-ab.sh - suite for the phase 2 A/B:
-# the three generated tasks and their hidden checks (an untouched workspace fails, a solved one
-# passes), and ab.py run / sweep / judge / score driven by a stub claude and a stub bank
-# preflight. No model call, no live transcript.
+# scripts/eval/compaction-handoff/test-compaction-ab.sh - suite for the phase 2 A/B (generated tasks, ab.py run/sweep/judge/score); stub claude, no model call.
 set -u
 export HIMMEL_BILLED_OK=1
 

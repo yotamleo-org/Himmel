@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
 # Suite for docs/setup/profiles/README.md, the Install profiles page.
-#
-# The page states what each install profile fills in and the commands that
-# move between profiles and scopes. Both drift when scripts/himmelctl/bin.js
-# moves, so every claim is pinned to the code:
-#
-#   1. PROFILES — the page's profile headings are exactly the keys of
-#                 PROFILE_HELP, which are exactly the keys of PROFILE_PRESETS.
-#   2. SEEDS    — each profile's "fills in" bullets carry the values its
-#                 PROFILE_PRESETS row seeds (vault, session notes, always-on,
-#                 scheduled jobs, Telegram bridge, voice-note model).
-#   3. CONTRIBUTE — bin.js offers operator only with --contribute, and the
-#                 page's operator section says so.
-#   4. COMMANDS — every himmelctl command on the page names a command, a
-#                 sub-command and flags that `himmelctl --help` lists.
-#   5. CACHE    — the answers file path on the page is cachePath()'s default.
-#   6. MOVE     — the "Change install profile" section names the starter to
-#                 luna move and no longer says it is "Not yet verified".
-#   7. CONTROL  — fixture pages with a missing profile, a wrong seed, an
-#                 unseeded scheduled job, an unknown command (indented in
-#                 a fence, after a leading flag) and the unverified move text
-#                 fail cases 1, 2, 4 and 6, so none passes vacuously.
-#
-# Usage: bash scripts/docs/test-install-profiles-page.sh [page.md]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

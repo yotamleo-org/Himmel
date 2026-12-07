@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-worker-ledger.sh - hermetic suite for the worker ledgers.
-# Scratch ledgers only; never ~/.himmel. No model call, no bank.
-#  1. record writes one worker-failures row per digest class and one leg-trajectory eval-runs row; both validate;
-#  2. idempotence by session: a second run, and a run after a crash between writes, append only what is missing;
-#  3. the worker-failures validator refuses unknown keys, free-text keys, a bad class and more than five ids;
-#  4. canary: no journal text reaches either ledger or the digest file (spec 6.1);
-#  5. an inconclusive digest still writes a valid eval-runs row; a later ok run supersedes it;
-#  6. backfill --since takes only worker-titled main journals from that date, skips a salus root, and is idempotent;
-#  14. a canary in refusal_line reaches no router ticket, review, notifier line or tool-health output (RED control: a canary in the class does);
-#  15. a salus-rooted session records no refusal_line, in the digest, the ledger, the marker or a backfill.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

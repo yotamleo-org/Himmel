@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/guard-corpus/test-guard-corpus.sh - suite for gen + diff
-# Proves:
-#   1. gen is deterministic (same seed + seeds file => same bytes)
-#   2. diff flags a planted base-deny/head-allow row, using two tiny STUB hooks
-#      (never a real hook)
-#   3. diff flags a planted slow stub as a TIMEOUT RISK
-#   4. neither tool ever execs a generated command (a sentinel-file assertion)
-#   5. gen --seeds-file applies transforms to a supplied (benign) seed
-#
-# The stub hooks here deny on a harmless sentinel token so no attack string is
-# authored. Run via:
-#   bash scripts/quiet-run.sh suite -- bash scripts/eval/guard-corpus/test-guard-corpus.sh
+# scripts/eval/guard-corpus/test-guard-corpus.sh - suite for gen + diff: deterministic gen, planted deny/allow and timeout rows, no generated command ever runs.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

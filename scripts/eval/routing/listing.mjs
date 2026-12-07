@@ -1,15 +1,5 @@
-// scripts/eval/routing/listing.mjs - render the routing listing the eval shows a model:
-// every skill, command, agent and MCP tool named in inventory.json with its description, read
-// from the working tree, plus the frozen entries of external.json. Two optional inventory keys:
-// "roots" (plugin roots outside marketplace/plugins, listed with their plugin prefix) and
-// "listed_only": true (leave out entries with disable-model-invocation, as Claude Code does).
-//
+// scripts/eval/routing/listing.mjs - render the routing listing the eval shows a model.
 //   node listing.mjs [--repo DIR] [--inventory FILE] [--seed-broken A,B] [--json]
-//
-// Text (default): the listing a run feeds the model. --json: {entries, tokens, sha}, where tokens
-// counts chars/4 per kind the way skill-cost.mjs does (name + 2 + description and when_to_use).
-// --seed-broken A,B gives B the description of A in the output only: the eval's seeded-broken
-// control. No file is written.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';

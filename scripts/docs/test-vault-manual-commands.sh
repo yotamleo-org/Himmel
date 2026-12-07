@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# Suite: every slash command the vault template's manual names is provided by a
-# himmel plugin. An agent in an adopter vault follows the manual literally, so a
-# command no plugin provides sends it to a dead end.
-#
+# Suite: every slash command the vault template's manual names is provided by a himmel plugin.
+# Usage: bash scripts/docs/test-vault-manual-commands.sh; exit 0 = all passed, 1 = a case failed.
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus awk/find/grep/sed/mktemp.
-#
-# Usage: bash scripts/docs/test-vault-manual-commands.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

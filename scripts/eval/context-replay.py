@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-# scripts/eval/context-replay.py - replay recorded session JSONL at several
-# context windows and price each with the burn-weights.
-# Local-only: reads ~/.claude/projects/*himmel*/*.jsonl, runs no inference,
-# sends nothing anywhere. Weights mirror scripts/lanes/lib/burn-weights.sh
-# (override with the same WORKER_SESSION_BURN_W_* env vars).
-#
+# scripts/eval/context-replay.py - replay recorded session JSONL at several context windows and price each with the burn-weights.
+# Local-only: reads ~/.claude/projects/*himmel*/*.jsonl, runs no inference, sends nothing anywhere.
 import argparse, glob, json, os, statistics, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))

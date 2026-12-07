@@ -1,18 +1,5 @@
-// scripts/eval/qmd-quality/compare.ts - paired per-query comparison of two
-// runs.jsonl files scored against one golden set.
-//
+// scripts/eval/qmd-quality/compare.ts - paired per-query comparison of two runs.jsonl files scored against one golden set.
 //   bun compare.ts --golden <golden.jsonl> --a <runs.jsonl> --b <runs.jsonl> [--mode M]
-//
-// Per mode present in both runs, on the per-query reciprocal rank (0 when the
-// query has no expected doc ranked or no run row):
-//   n_pairs      queries whose rr differs (ties are dropped from both tests)
-//   mean_rr_a/b  mean rr over ALL golden queries; delta = b - a
-//   b_up/b_down  queries where b ranks the expected doc higher / lower
-//   sign_p       exact two-sided binomial sign test, p = 0.5
-//   wilcoxon_p   two-sided signed-rank test, normal approximation with tie and
-//                continuity corrections (read sign_p when n_pairs is under ~10)
-// then one `flip` line per query whose first-hit rank changed.
-// Exit 0 compared, 2 bad input.
 import { type Golden, type Run, readJsonl, validateGolden, firstHit } from "./score.ts";
 
 export function signTestP(up: number, down: number): number {

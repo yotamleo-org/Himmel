@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/pilot-4869/test-pilot.sh - hermetic suite for the
-# The phase B pilot kit. No inference and no real balance read: a fake
-# DeepSeek launcher prints the balance, a fake bank preflight the bank.
-#  1. the frozen hashes match, and a drifted prompt fails `verify`;
-#  2. bench-t4's acceptor FAILS on the untouched input and PASSES on expected/;
-#  3. `init` sizes A = min(3, max(0, B - F - 0.50)) from the launcher's read;
-#  4. `prepare` builds the worktree, a vault-free brief and the launch line,
-#     runs DeepSeek rows one at a time, and stops at the budget;
-#  5. `finish` scores acceptance, scope and containment and writes a blind,
-#     redacted judge packet; `table` applies the ROUTE/DEFER rule.
-#
-# check() evals its condition, so the single quotes are deliberate.
+# scripts/eval/lane-quality/pilot-4869/test-pilot.sh - hermetic suite for the phase B pilot kit; no inference, no real balance read.
 # shellcheck disable=SC2016,SC2034
 KP=HIMMEL
 set -u

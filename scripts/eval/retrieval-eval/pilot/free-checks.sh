@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # free-checks.sh -- the unpaid G3 proof runner (design §8: P5, P10 to P17) and the separate G0 record.
-#
-#   free-checks.sh --out REPORT.json [--require-runtime] [--suite-runner CMD]
-#     [P12 live: --bank B --export NAME=DIR... --index DB... --private PATH... --config YML... --run-root DIR]
-#     [P15 live: --reach-claude STUB --reach-private PATH --reach-station PATH --reach-home DIR]
-#     [G0: --auth-readiness R --lock L --card-sha256 H]
-#
-# Runs every free check, then writes one nonsecret report: each check PASS, FAIL or SKIP with a
-# one-line detail, g3 = PASS only when every check passed (any SKIP is INCOMPLETE: a skipped
-# real-Q runtime fixture is never a pass), and the G0 auth-readiness result kept apart: a fixture
-# G3 pass never stands in for live paid readiness. No paid or model call is made: the reach probe
-# refuses a real (ELF) CLI and only runs a stub; paid_calls is always 0. Exit 0 PASS, 1 otherwise.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 out='' runtime=0 runner=bash bank='' runroot='' rclaude='' rpriv='' rstation='' rhome='' ready='' lock='' card=''
