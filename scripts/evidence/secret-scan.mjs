@@ -2,7 +2,7 @@
 // secret-scan.mjs - key and identity scanner for PR evidence (D4).
 //
 //   node secret-scan.mjs [--raw] [--driver] [--identity <file>] [--only-view <1|2|3|4a|4b>]
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeSync } from 'node:fs';
 
 const B = '(?<![A-Za-z0-9_])';
 const rx = (src, flags = '') => new RegExp(src, flags);
@@ -65,7 +65,7 @@ const runsHit = (s) => {
     return false;
 };
 
-const die = (msg) => { process.stderr.write(`secret-scan: ${msg}\n`); process.exit(2); };
+const die = (msg) => { writeSync(2, `secret-scan: ${msg}\n`); process.exit(2); };
 
 const args = process.argv.slice(2);
 const opt = { raw: false, driver: false, identity: null, only: null, cols: null, slug: null, host: null };
@@ -245,4 +245,4 @@ for (const file of files) {
     }
     for (const [c, line] of [...hits.values()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))) outLines.push(`${c} ${file}:${line}`);
 }
-if (outLines.length > 0) { process.stdout.write(`${outLines.join('\n')}\n`); process.exit(1); }
+if (outLines.length > 0) { process.stdout.write(`${outLines.join('\n')}\n`); process.exitCode = 1; }
