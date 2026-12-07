@@ -66,17 +66,18 @@ if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
         case "\$prev" in --report) rep="\$a" ;; --final-body) fb="\$a" ;; esac
         prev="\$a"
     done
+    [ -z "\$fb" ] || [ -r "\$fb" ] || exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
     key="\$( (cd "\$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; [ -z "\$fb" ] || sha256sum < "\$fb") | sha256sum | cut -c1-64)"
     c="$SUITE/gate-cache/\$key"
     if [ ! -d "\$c" ]; then
         mkdir -p "\$c.new"
         bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@" > "\$c.new/out" 2> "\$c.new/err"
         printf '%s\n' "\$?" > "\$c.new/rc"
-        [ -z "\$rep" ] || [ ! -f "\$rep" ] || cp "\$rep" "\$c.new/report"
+        [ -z "\$rep" ] || [ ! -f "\$rep" ] || cp "\$rep" "\$c.new/report" || exit 70
         mv "\$c.new" "\$c"
     fi
     cat "\$c/out"; cat "\$c/err" >&2
-    [ -z "\$rep" ] || [ ! -f "\$c/report" ] || cp "\$c/report" "\$rep"
+    [ -z "\$rep" ] || [ ! -f "\$c/report" ] || cp "\$c/report" "\$rep" || exit 70
     exit "\$(cat "\$c/rc")"
 fi
 exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
