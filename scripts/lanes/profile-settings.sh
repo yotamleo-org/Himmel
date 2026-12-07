@@ -34,11 +34,15 @@ MODE=settings
 case "$PROFILE" in
     ''|*[!A-Za-z0-9._-]*) echo "profile-settings: usage: profile-settings.sh <profile> [--mcp-config] (got '${PROFILE}')" >&2; exit 2 ;;
 esac
-case "${2:-}" in
-    '') ;;
-    --mcp-config) MODE=mcp-config ;;
-    *) echo "profile-settings: unknown argument '$2'" >&2; exit 2 ;;
-esac
+ALLOW_MAINTAINER=0
+[ $# -eq 0 ] || shift
+case "${1:-}" in --mcp-config) MODE=mcp-config; shift ;; esac
+case "${1:-}" in --allow-maintainer) ALLOW_MAINTAINER=1; shift ;; esac
+[ $# -eq 0 ] || { echo "profile-settings: unknown argument '$1'" >&2; exit 2; }
+if [ "$ALLOW_MAINTAINER" = 1 ] && [ -n "${CLAUDECODE:-}" ]; then
+    echo "profile-settings: --allow-maintainer refused inside a Claude session" >&2
+    exit 4
+fi
 DIR="${HIMMEL_PROFILE_SETTINGS_DIR:-${HOME:-/tmp}/.himmel/launch-profiles}"
 CWD="${HIMMEL_PROFILE_REPO:-$HERE/../..}"
 mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
@@ -49,7 +53,7 @@ fi
 case "$JSON" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' resolver output is not JSON: $JSON" >&2; exit 2 ;; esac
 printf '%s' "$JSON" | node -e 'process.exit(Object.hasOwn(JSON.parse(require("fs").readFileSync(0, "utf8")), "env") ? 10 : 11)' 2>/dev/null
 case $? in
-    10) echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh launches it, so this path refuses it" >&2; exit 4 ;;
+    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh launches it, so this path refuses it" >&2; exit 4; } ;;
     11) ;;
     *) echo "profile-settings: profile '$PROFILE' settings could not be checked for a maintainer grant" >&2; exit 2 ;;
 esac

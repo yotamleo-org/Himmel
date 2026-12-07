@@ -2,7 +2,7 @@
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
 #
-# Usage: provider-instances.sh [--dry-run | --apply] --settings-file <path>
+# Usage: provider-instances.sh [--dry-run | --apply] [--maintainer-hooks] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
 #              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
 #              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
@@ -58,20 +58,23 @@ EMPTY_OK=",${T3_PI_EMPTY_OK:-operator},"
 MODE=dry-run
 FILE=""
 ONLY=""
+MAINT=0
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=dry-run; shift ;;
         --apply) MODE=apply; shift ;;
+        --maintainer-hooks) MAINT=1; shift ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
     esac
 done
+[ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
@@ -82,7 +85,7 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
-DENIED_ID="^(codex|antigravity|agy)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 
 if [ -n "${T3_PI_PROFILES:-}" ]; then
     PROFILES="$(printf '%s' "$T3_PI_PROFILES" | tr ',' '\n')"
@@ -207,6 +210,15 @@ for p in $PROFILES; do
     [ -n "$mp" ] && args="$args --mcp-config $mp --strict-mcp-config"
     GEN="$(printf '%s' "$GEN" | jq --arg p "$p" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
 done
+MAINT_ARGS=""
+if [ "$MAINT" = 1 ]; then
+    msp="$("$RESOLVER" maintainer-hooks --allow-maintainer 2>/dev/null)"; msp_rc=$?
+    { [ "$msp_rc" = 0 ] && [ -n "$msp" ]; } || die 2 "maintainer-hooks did not resolve to a settings file (nothing written)"
+    mmp="$("$RESOLVER" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null)" || die 2 "maintainer-hooks mcp-config did not resolve (nothing written)"
+    case "$msp$mmp" in *[[:space:]]*) die 2 "maintainer-hooks resolved to a path with whitespace; launchArgs would split it" ;; esac
+    MAINT_ARGS="--settings $msp"
+    [ -z "$mmp" ] || MAINT_ARGS="$MAINT_ARGS --mcp-config $mmp --strict-mcp-config"
+fi
 
 OWNED_RE='^--settings [^ ]*/[0-9a-f]{12}/artifact-deny\.json$'
 USER_ARGS="$(jq -r --arg re "$OWNED_RE" '(.providerInstances.claudeAgent.config.launchArgs // "") | if . == "" or test($re) then "" else . end' "$FILE")" || die 2 "jq failed"
@@ -250,7 +262,8 @@ fi
 RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
-             elif test($denied; "i") then "skip-denied\t" + .
+             elif test($denied; "i") or test("^claudeAgent_maintainer-"; "i")
+                  or ((($pi[.] | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0) then "skip-denied\t" + .
              elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
@@ -278,14 +291,33 @@ BACKSTOPS="$(sed -En 's/^ *"(CLAUDE_CODE_SUBAGENT_(MODEL|EFFORT)=[^"]*)"$/\1/p' 
     | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], value: (.[1:] | join("="))})')" \
     || die 2 "cannot read the helper backstops from $CAPS"
 [ "$(printf '%s' "$BACKSTOPS" | jq 'length')" = 2 ] || die 2 "$CAPS does not carry CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT"
-NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
+# shellcheck disable=SC2016
+BACKSTOP_JQ='
   reduce ((.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and .value.driver == "claudeAgent") | .key) as $id (.;
     .providerInstances[$id].environment = (
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \
+        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
+NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
+# shellcheck disable=SC2016
+MAINT_JQ='def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
+    or (((.value | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0);'
+if [ "$MAINT" = 1 ]; then
+    NEW="$(printf '%s' "$NEW" | jq --arg id claudeAgent_maintainer-hooks --arg a "$MAINT_ARGS" '
+      ((.providerInstances // {})[$id] | if type == "object" then . else {} end) as $old
+      | .providerInstances |= (del(.[$id]) + {($id): ($old
+            | .driver = "claudeAgent"
+            | .displayName //= "Claude (maintainer-hooks, operator only)"
+            | .enabled = (if .enabled == false then false else true end)
+            | .config = (((.config // {}) + {launchArgs: $a}) | .usageLimits //= false))})')" || die 2 "maintainer entry merge failed"
+    NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" || die 2 "maintainer backstop merge failed"
+else
+    NEW="$(printf '%s' "$NEW" | jq --slurpfile orig "$FILE" "$MAINT_JQ"'
+      reduce (($orig[0].providerInstances // {}) | to_entries[] | select(ismaint)) as $e (.; .providerInstances[$e.key] = $e.value)')" \
+        || die 2 "maintainer entry restore failed"
+fi
 
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"

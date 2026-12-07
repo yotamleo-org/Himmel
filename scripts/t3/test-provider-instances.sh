@@ -348,6 +348,114 @@ expect_eq "maintainer profile: the other profile's instance is written" "$(jq -r
 expect_ok "maintainer profile: one stderr line names the skip" grep -q "^provider-instances: skip 'maintainer-hooks'" <<<"$out"
 expect_fail "maintainer profile is not printed as an allowlist id" grep -q '^claudeAgent_maintainer-hooks$' <<<"$out"
 
+MID=claudeAgent_maintainer-hooks
+PI_DIR="$T/pi-profiles"
+sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
+mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" bash "$GEN" "$@"; }
+narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
+S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
+S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
+entry_of() { jq -c --arg id "$MID" '.providerInstances[$id]' "$1"; }
+
+MP="$T/mh-p3.json"; printf '{"providerInstances":{}}' > "$MP"
+MH_S="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks)"
+MH_M="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks --mcp-config)"
+MH_SP="$PI_DIR/$(sha12 "$MH_S")/maintainer-hooks.json"
+MH_MP="$PI_DIR/mcp-$(sha12 "$MH_M")/maintainer-hooks.mcp.json"
+out="$(mh_run --maintainer-hooks --apply --settings-file "$MP" 2>&1)"; rc=$?
+expect_eq "P3 --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P3 launchArgs is the exact line the guard's own-settings rule accepts" "$(launch_args "$MP" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_ok "P3 the settings file exists" test -f "$MH_SP"
+expect_ok "P3 the mcp file exists" test -f "$MH_MP"
+expect_eq "P3 the settings file holds the resolver's maintainer settings" "$(cat "$MH_SP" 2>/dev/null)" "$MH_S"
+expect_eq "P3 entry shape" "$(jq -c --arg id "$MID" '.providerInstances[$id] | {driver, displayName, enabled, usageLimits: .config.usageLimits}' "$MP")" '{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"usageLimits":false}'
+expect_eq "P3 the entry carries no environment grant, only the two helper backstops" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[].name] | sort' "$MP")" '["CLAUDE_CODE_SUBAGENT_EFFORT","CLAUDE_CODE_SUBAGENT_MODEL"]'
+expect_eq "P3 the entry is not in the narrow list" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
+cp "$MP" "$T/mh-p3.after1"
+mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1
+expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
+
+MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
+PI_DIR4="$T/pi-profiles-p4"
+err="$(env CLAUDECODE=1 T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR4" bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
+expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
+expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
+expect_fail "P4 no profile files were written" test -e "$PI_DIR4"
+nbak=0; for f in "$T"/mh-p4.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
+expect_eq "P4 no backup was written" "$nbak" 0
+
+for shape in "$S0_ENTRY" "$S0_OFF"; do
+    MP5="$T/mh-p5.json"
+    jq -cn --argjson e "$shape" '{providerInstances:{"claudeAgent_maintainer-hooks":$e,"mine":{"driver":"codex","enabled":true}}}' > "$MP5"
+    want="$(entry_of "$MP5")"
+    out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" 2>&1)"; rc=$?
+    expect_eq "P5 plain --apply over an existing maintainer entry exits 0" "$rc" 0
+    expect_eq "P5 plain --apply leaves the maintainer entry byte-identical ($(jq -r '.enabled' <<<"$shape"))" "$(entry_of "$MP5")" "$want"
+    expect_eq "P5 the other profile's instance is still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$MP5")" true
+    expect_fail "P5 the present entry is not reported as missing" grep -qiE 'maintainer.*(missing|not provisioned|did not resolve)' <<<"$out"
+    cp "$MP5" "$T/mh-p5.after1"
+    env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" >/dev/null 2>&1
+    expect_ok "P5 a second plain --apply is a no-op" cmp -s "$MP5" "$T/mh-p5.after1"
+done
+MP5="$T/mh-p5-none.json"; printf '{"providerInstances":{}}' > "$MP5"
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" 2>&1)"
+expect_eq "P5 plain --apply with no entry creates none" "$(jq -r --arg id "$MID" '.providerInstances|has($id)' "$MP5")" false
+expect_fail "P5 the absent entry is not reported as missing" grep -qiE 'maintainer.*(missing|not provisioned|did not resolve)' <<<"$out"
+
+MP6="$T/mh-p6.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP6"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_maintainer-hooks"]}}'
+for variant in plain flag; do
+    if [ "$variant" = flag ]; then out="$(mh_run --maintainer-hooks --settings-file "$MP6" 2>&1)"; else out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$MP6" 2>&1)"; fi
+    expect_ok "P6 ($variant) the narrow-list block is printed" grep -q '^# add to \.t3\.instance_narrow' <<<"$out"
+    expect_eq "P6 ($variant) the narrow-list block never prints a maintainer id" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
+done
+rm -f "$CFG"
+
+MP7="$T/mh-p7.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP7"
+env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --dry-run --settings-file "$MP7" >/dev/null 2>&1; rc=$?
+expect_eq "P7 a settings file with the S0 entry: --dry-run exits 0, not 3" "$rc" 0
+
+MP9="$T/mh-p9.json"
+jq -cn --argjson e "$S0_OFF" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP9"
+mh_run --maintainer-hooks --apply --settings-file "$MP9" >/dev/null 2>&1; rc=$?
+expect_eq "P9 --maintainer-hooks --apply over an enabled:false entry exits 0" "$rc" 0
+expect_eq "P9 launchArgs is refreshed" "$(launch_args "$MP9" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_eq "P9 enabled stays false" "$(jq -c --arg id "$MID" '.providerInstances[$id].enabled' "$MP9")" false
+
+MP10="$T/mh-p10.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e,"claudeAgent_zeta":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /z/zeta.json","usageLimits":false}},"mine":{"driver":"codex","enabled":true}}}' > "$MP10"
+mh_run --apply --settings-file "$MP10" >/dev/null 2>&1
+expect_eq "P10 control: a plain run keeps the maintainer entry first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP10")" "$MID"
+others() { jq -c --arg id "$MID" '.providerInstances | to_entries | map(select(.key != $id))' "$1"; }
+others_before="$(others "$MP10")"
+mh_run --maintainer-hooks --apply --settings-file "$MP10" >/dev/null 2>&1; rc=$?
+expect_eq "P10 --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P10 the maintainer entry is now the last providerInstances key" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP10")" "$MID"
+expect_eq "P10 every other entry keeps its order and bytes" "$(others "$MP10")" "$others_before"
+
+RP="$T/mh-relay.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$RP"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_maintainer-hooks","claudeAgent_MAINTAINER-billed"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$RP" 2>&1)"; rc=$?
+expect_eq "P1 relay-listed maintainer entry: apply exits 0" "$rc" 0
+expect_eq "P1 no relay copy of the maintainer entry" "$(jq -r '.providerInstances | has("claudeAgent_maintainer-hooks_relay")' "$RP")" false
+expect_ok "P1 stderr names the denied role" grep -q "skip relay copy of denied role 'claudeAgent_maintainer-hooks'" <<<"$out"
+expect_ok "P1 an upper-case maintainer id is denied too" grep -q "skip relay copy of denied role 'claudeAgent_MAINTAINER-billed'" <<<"$out"
+expect_eq "P1 the entry is unchanged" "$(entry_of "$RP")" "$S0_ENTRY"
+RP2="$T/mh-relay2.json"
+jq -cn '{providerInstances:{"claudeAgent_renamed":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/h/maintainer-hooks.json --mcp-config /x/m/maintainer-hooks.mcp.json --strict-mcp-config"}},"claudeAgent_billed":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /y/h/maintainer-billed.json"}},"claudeAgent_plain":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/h/worker-impl.json"}}}}' > "$RP2"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_renamed","claudeAgent_billed","claudeAgent_plain"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$RP2" 2>&1)"; rc=$?
+expect_eq "P2 renamed maintainer-file instances: apply exits 0" "$rc" 0
+expect_eq "P2 no relay copy of an instance on maintainer-hooks.json" "$(jq -r '.providerInstances | has("claudeAgent_renamed_relay")' "$RP2")" false
+expect_eq "P2 no relay copy of an instance on maintainer-billed.json" "$(jq -r '.providerInstances | has("claudeAgent_billed_relay")' "$RP2")" false
+expect_ok "P2 stderr names the renamed instance" grep -q "skip relay copy of denied role 'claudeAgent_renamed'" <<<"$out"
+expect_eq "P2 control: a worker-impl.json instance still gets its copy" "$(jq -r '.providerInstances | has("claudeAgent_plain_relay")' "$RP2")" true
+rm -f "$CFG"
+
 U="$T/userargs.json"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--model my-own"}}}}' > "$U"
 out="$(env T3_PI_RESOLVER= T3_PI_PROFILES="user" bash "$GEN" --apply --settings-file "$U" 2>&1)"; rc=$?
