@@ -120,6 +120,8 @@ lint "$R/scripts/other/ok.sh"
 want "LG6 explicit clean file passes" 0
 lint "$R/scripts/other/w.sh"
 want "LG6 explicit bad file fails" 1
+lint ./scripts/other/w.sh
+want "LG6 explicit ./ spelling is still scanned" 1
 mkroot
 put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
 put scripts/state/n.sh "$W"
@@ -136,7 +138,7 @@ SEL="$REPO/scripts/cr/impacted-suites.sh"
 printf 'scripts/lint/check-state-db-writes.sh\n' > "$T/p1"
 OUT="$(bash "$SEL" --paths-file "$T/p1" HEAD..HEAD --shell 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && has "scripts/lint/test-check-state-db-writes.sh"; then pass "LG7 the lint selects this suite"; else fail "LG7 the lint selects this suite -> rc=$RC: $OUT"; fi
-printf 'scripts/lint/flag-parity.sh\n' > "$T/p2"
+printf 'scripts/lint/flag-%s\n' 'parity.sh' > "$T/p2"
 OUT="$(bash "$SEL" --paths-file "$T/p2" HEAD..HEAD --shell 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && ! has "test-check-state-db-writes.sh"; then pass "LG7 an unrelated existing path does not select it (CONTROL: the ceiling)"; else fail "LG7 unrelated path -> rc=$RC: $OUT"; fi
 

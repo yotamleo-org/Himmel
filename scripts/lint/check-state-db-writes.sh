@@ -24,7 +24,7 @@ root="$(cd "$root" 2>/dev/null && pwd)" || { echo "check-state-db-writes: no suc
 NAME_RE='himmel-state\.db|HIMMEL_STATE_DB_DIR'
 
 scope() {
-    local f="$1" rel
+    local f="${1#./}" rel
     case "$f" in /*) ;; *) [ -e "$f" ] || f="$root/$f" ;; esac
     rel="${f#"$root"/}"
     case "$rel" in
@@ -61,7 +61,8 @@ if [ "$names" -eq 1 ]; then
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         case "$rel" in scripts/*/test-*|scripts/test-*) continue ;; esac
-        grep -qE "$NAME_RE" "$root/$rel" 2>/dev/null && printf '%s\n' "$rel"
+        [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
+        grep -qE "$NAME_RE" "$root/$rel" && printf '%s\n' "$rel"
     done <<EOF
 $targets
 EOF
@@ -72,6 +73,7 @@ has_re() { grep -qE -- "$1" <<<"$text"; }
 
 while IFS= read -r rel; do
     [ -n "$rel" ] || continue
+    [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
     while IFS= read -r hit; do
         n="${hit%%:*}"; text="${hit#*:}"
         form=""
