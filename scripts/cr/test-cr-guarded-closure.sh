@@ -118,7 +118,17 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
-scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js"
+scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
+scripts/cr/note-polish.sh::\\\$primary/scripts/jira/dist/index\\.js
+scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/cr/file-deferred-issues.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/cr/escape-classes.sh::dirname \"\\\$common\"\\)\" && .*node scripts/jira/dist/index\\.js
+scripts/cr/mark-deferred-escape.sh::dirname \"\\\$common\"\\)\" && .*node scripts/jira/dist/index\\.js
+scripts/cr/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
+scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
+scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
+scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
 closure() {
   local seen="" queue f e
