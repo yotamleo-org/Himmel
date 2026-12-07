@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # billed-exempt: the codex lane launcher; a chief or worker dispatches it as the billed act
-# scripts/codex/dispatch-codex-exec.sh - the codex-exec lane's dispatch
-# chokepoint.
+# scripts/codex/dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
 #
 # WHY: the lane's safety requirements must be structural, not prose (the
 # lanes.json row alone cannot enforce them). This wrapper encodes the

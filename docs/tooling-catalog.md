@@ -2121,4 +2121,15 @@ _Generated from the header comment of each script named in the table by `scripts
 | `scripts/upstreams/apply-drift-bump.sh` | Mechanically apply ONE upstream pin bump. |
 | `scripts/ci/run-shell-tests.sh` | Discover + run himmel's hermetic shell suites. |
 | `scripts/ci/tmp-sweep.sh` | Sweep himmel's own leftover fixture trees out of %TEMP%. |
+| `scripts/ci/orphan-census.sh` | READ-ONLY census of orphaned himmel suite/probe processes. |
+| `scripts/claude-codex` | Claude Code on the codex-subscription lane via a local CLIProxyAPI proxy (bash 3.2-safe). |
+| `scripts/codex/dispatch-codex-exec.sh` | The codex-exec lane's dispatch chokepoint. |
+| `scripts/handover/librarian-cadence.sh` | The cron schedule around scripts/handover/librarian.sh. |
+| `scripts/handover/librarian.sh` | Keep the handover bucket's top level short. |
+| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection and out of the graphify AST corpus. |
+| `scripts/machine-setup/install-code-kit-clis.sh` | Install the CLIs of the opt-in `code` kit (ast-grep, shfmt, bats). |
+| `scripts/memory/audit-memory-capture.sh` | Decoupled audit of the auto-memory capture discipline. |
+| `scripts/memory/memory-snapshot.sh` | Conflict-aware snapshot and rollback of the auto-memory store. |
+| `scripts/upstreams/apply-tool-upgrade.sh` | Upgrade ONE installed vendor CLI that himmel tracks by probe. |
+| `scripts/upstreams/resync-fork.sh` | Mechanically audit (and, on request, push) a rebase of a TRUE FORK's delta onto a newer upstream base. |
 <!-- END GENERATED script-headers -->

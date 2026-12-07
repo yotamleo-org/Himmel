@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Conflict-aware snapshot and rollback of the auto-memory store (himmel-ops:
-# memory-compound runs it around every compaction pass).
+# memory-snapshot.sh — conflict-aware snapshot and rollback of the auto-memory store.
+# The himmel-ops:memory-compound skill runs it around every compaction pass.
 #
 #   memory-snapshot.sh take    <dir>                       copy the store into <dir>
 #   memory-snapshot.sh verify  <dir>                       diff the live store against <dir>
