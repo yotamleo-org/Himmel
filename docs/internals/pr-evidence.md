@@ -12,6 +12,8 @@ Run every entry point from the primary checkout, so the toolchain is the reviewe
 bash <primary checkout>/scripts/evidence/<entry>
 ```
 
+For the `.mjs` entries (`secret-scan.mjs`, `render.mjs`, `compose.mjs`) the same path runs under Node: `node <primary checkout>/scripts/evidence/<entry>`.
+
 Each entry point compares its toolchain files with `refs/remotes/origin/main` and refuses with `EVIDENCE-REFUSED toolchain-not-main <path>` on a difference. A PR that edits a toolchain file therefore records with the `main` copy, while its own driver code still runs inside the sandbox.
 
 ## The commands, in order
@@ -44,7 +46,7 @@ Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
-- **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
+- **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
 
