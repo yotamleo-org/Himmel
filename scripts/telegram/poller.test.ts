@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import type { BridgeSpawn, PermissionMode } from "./run";
-import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, type FetchImageFn } from "./poller";
+import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -16,7 +16,7 @@ const k = (n: number) => `ACME-${n}`;
 
 const madeDirs: string[] = [];
 const mk = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); madeDirs.push(d); return d; };
-afterAll(() => { for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
+afterAll(() => { removePluginProfilesTempDirs(); for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
 const root = () => mk("poller-");
 const allowAll = () => true;
 const spawnHighTriage = async (): Promise<TriageVerdict> => "spawn-high";
@@ -3098,6 +3098,46 @@ test("loadPluginProfilesModule serves the SAME cached import when the file's mti
   await writeFile(fixture, "export function validateRegistry() { return []; }\n");
   const [a, b] = await Promise.all([loadPluginProfilesModule(fixture), loadPluginProfilesModule(fixture)]);
   expect(a).toBe(b);
+});
+
+const cachebustDirs = (tmp: string) => readdirSync(tmp).filter((n) => n.startsWith("plugin-profiles-cachebust-"));
+
+test("removePluginProfilesTempDirs deletes every cachebust copy loadPluginProfilesModule made", async () => {
+  const tmp = mk("poller-cachebust-tmp-");
+  const prior = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try {
+    for (const name of ["a", "b"]) {
+      const fixture = join(mk("plugin-profiles-fixture-"), `${name}.mjs`);
+      await writeFile(fixture, "export function validateRegistry() { return []; }\n");
+      await loadPluginProfilesModule(fixture);
+    }
+    expect(cachebustDirs(tmp).length).toBe(2);
+    removePluginProfilesTempDirs();
+    expect(cachebustDirs(tmp)).toEqual([]);
+  } finally {
+    if (prior === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prior;
+  }
+});
+
+test("a process that loads the plugin-profiles module leaves no cachebust dir behind at exit", () => {
+  const tmp = mk("poller-cachebust-exit-");
+  const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
+  writeFileSync(fixture, "export function validateRegistry() { return []; }\n");
+  const script = `import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)});`;
+  const r = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, TMPDIR: tmp }, encoding: "utf8" });
+  expect(r.status).toBe(0);
+  expect(cachebustDirs(tmp)).toEqual([]);
+});
+
+test("a poller stopped by SIGTERM after loading the plugin-profiles module leaves no cachebust dir behind", () => {
+  const tmp = mk("poller-cachebust-sigterm-");
+  const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
+  writeFileSync(fixture, "export function validateRegistry() { return []; }\n");
+  const script = `import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)}); process.kill(process.pid, "SIGTERM"); await new Promise((r) => setTimeout(r, 5000));`;
+  const r = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, TMPDIR: tmp }, encoding: "utf8" });
+  expect(r.status).toBe(143);
+  expect(cachebustDirs(tmp)).toEqual([]);
 });
 
 test("cold runFn: a registry + validator change under a running poller still validates, with no restart", async () => {
