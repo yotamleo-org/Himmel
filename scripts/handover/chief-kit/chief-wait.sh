@@ -675,6 +675,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit 0; fi
+if [ -n "${REPO+x}" ]; then cw_orig_repo="$REPO"; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
 . "$REPO/scripts/lib/context-defaults-switch.sh"
@@ -789,18 +790,30 @@ carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
 [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] || CHIEF_WAIT_ROOT_PID=$$
 if [ "${CHIEF_WAIT_ROOT_PID:-}" != "$PPID" ] && [ "${CHIEF_WAIT_ROOT_PID:-}" != "$$" ]; then
-    CHIEF_WAIT_ROOT_PID=$$ bash "${BASH_SOURCE[0]}" "$inbox" "$@" <&0 &
+    if [ -n "${cw_orig_repo+x}" ]; then cw_env=(REPO="$cw_orig_repo"); else cw_env=(-u REPO); fi
+    CHIEF_WAIT_ROOT_PID=$$ env "${cw_env[@]}" bash "${BASH_SOURCE[0]}" "$inbox" "$@" <&0 &
     body_pid=$!
+    body_sid="$(ps -o sid= -p "$$" | tr -d ' ')"
     front_sig=""
     # shellcheck disable=SC2329
     front_stop() {
-        local n=0
+        local n=0 k kids
+        front_kids() {
+            local p
+            for p in $(pgrep -P "$1"); do
+                [ "$(ps -o sid= -p "$p" | tr -d ' ')" = "$body_sid" ] || continue
+                printf '%s\n' "$p"
+                front_kids "$p"
+            done
+        }
         front_sig="$2"
+        kids="$(front_kids "$body_pid")"
         kill -"$1" "$body_pid" 2>/dev/null
-        pkill -TERM -P "$body_pid" 2>/dev/null
+        for k in $kids; do kill -TERM "$k" 2>/dev/null; done
         while kill -0 "$body_pid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
         if kill -0 "$body_pid" 2>/dev/null; then
-            pkill -KILL -P "$body_pid" 2>/dev/null
+            kids="$(front_kids "$body_pid")"
+            for k in $kids; do kill -KILL "$k" 2>/dev/null; done
             kill -KILL "$body_pid" 2>/dev/null
         fi
         return 0
