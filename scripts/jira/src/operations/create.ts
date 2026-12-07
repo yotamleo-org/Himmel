@@ -271,9 +271,6 @@ export function readinessIssue(type: string, adf: unknown, fields: Record<string
   };
 }
 
-const SCOPELESS = 'jira: refused: the dispatcher reads no write scope, so this ticket would never reach a worker. '
-  + 'In ## Agent detail add a line "Writes: <repo path>, <repo path>" or "Writes: none (no code)".';
-
 function declaredCurrent(project: string): string | undefined {
   try {
     return declaredFor(project)?.current;
@@ -285,7 +282,7 @@ function declaredCurrent(project: string): string | undefined {
 async function readinessGate(
   type: string, adf: unknown, fields: Record<string, unknown>, links: PlannedLinks, project: string,
   filing: { backlog: boolean; intakeTo: string | undefined },
-): Promise<{ refuse?: string; label?: string; warning?: string }> {
+): Promise<{ label?: string; warning?: string }> {
   if (!/^(bug|task|story)$/i.test(type)) return {};
   let dir: string | undefined;
   try {
@@ -296,8 +293,6 @@ async function readinessGate(
     writeFileSync(bodyFile, renderIssue(readinessIssue(type, adf, fields, links, project), []));
     const got = await runReadiness({ key, bodyFile }, project);
     if (got.warning !== undefined) return { warning: got.warning };
-    const scopeless = got.gates.find((g) => g.name === 'no-scope');
-    if (scopeless) return { refuse: `${SCOPELESS} (gate: ${scopeless.detail})` };
     for (const line of got.lines.filter((l) => l.startsWith(`GATE ${key} `))) console.error(line);
     if (filing.backlog || !got.gates.some((g) => FILER_GATES.has(g.name))) return {};
     const current = declaredCurrent(project);
@@ -316,7 +311,6 @@ async function applyReadiness(
 ): Promise<void> {
   const ready = await readinessGate(options.type, adf, fields, plannedLinks(options), project,
     { backlog: options.backlog === true, intakeTo: intake.proposal ? intake.proposedVersion : undefined });
-  if (ready.refuse !== undefined) throw new CreateRefused(ready.refuse);
   if (ready.warning !== undefined) console.error(`jira: warning: readiness check not run (${ready.warning}); filed without it`);
   if (ready.label !== undefined) fields['labels'] = [...new Set([...((fields['labels'] as string[] | undefined) ?? []), ready.label])];
 }
