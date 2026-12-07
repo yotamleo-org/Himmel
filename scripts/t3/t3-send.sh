@@ -32,7 +32,13 @@
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-BIN="${T3_SEND_BIN:-$HOME/.t3/bin/t3}"
+if [ -n "${T3_SEND_BIN:-}" ]; then
+    BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
+elif [ -x "${T3_ACP_MCP_NODE:-}" ] && [ -r "${T3_ACP_MCP_ENTRYPOINT:-}" ]; then
+    BIN="$T3_ACP_MCP_NODE"; T3CMD=(env ELECTRON_RUN_AS_NODE=1 "$BIN" "$T3_ACP_MCP_ENTRYPOINT")
+else
+    BIN="$HOME/.t3/bin/t3"; T3CMD=("$BIN")
+fi
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/himmel"
 LEDGER="${T3_SEND_LEDGER:-$STATE/t3-send-ledger.jsonl}"
@@ -76,7 +82,7 @@ TMP="$(tmpdir)" || die 1 "mktemp failed"
 trap 'rm -rf "$TMP"' EXIT
 if [ "$MSG" = "-" ]; then cat > "$TMP/msg" || die 2 "cannot read the message"; else cp "$MSG" "$TMP/msg" || die 2 "cannot read the message"; fi
 
-"$BIN" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
+"${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
     || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
 jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
 
@@ -100,7 +106,7 @@ fi
 MSGSHA="$(printf '%s' "$(cat "$TMP/msg")" | sha256_stdin)"
 
 read_run() {
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "$BIN" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
     RUN="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .latestRunId // "none"' "$TMP/list2" 2>/dev/null)" || return 1
     ACTIVE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | ((.status // "") | test("^(running|starting|active)$"))' "$TMP/list2" 2>/dev/null)" || return 1
 }
@@ -140,7 +146,7 @@ user_messages() {
 
 warn_if_retired() {
     local show reply
-    show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 15} "$BIN" thread show "$ID" --json 2>/dev/null)" || return 0
+    show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 15} "${T3CMD[@]}" thread show "$ID" --json 2>/dev/null)" || return 0
     reply="$(printf '%s' "$show" | jq -r '[.messages[]? | select(.role == "assistant")] | last | .text // ""' 2>/dev/null)" || return 0
     case "$reply" in
         RETIRED*) echo "t3-send: WARNING: RETIRED - thread $ID's latest reply starts with RETIRED; it has handed off, so this message may sit unread (the chief owes a successor)" >&2 ;;
@@ -184,7 +190,7 @@ locked_send() {
         return 0
     fi
     warn_if_retired
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT"} "$BIN" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT"} "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
     rc=$?
     if [ "$rc" -eq 0 ]; then
         ledger_add
