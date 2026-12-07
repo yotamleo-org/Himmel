@@ -53,8 +53,9 @@ const REG = () => CRITICS([codex(), rabbit], [gemini(), grok()]);
 function withRegistry(reg, overlay, fn) {
   const base = tmpfile("critics.json", JSON.stringify(reg));
   process.env.CRITICS_BASE_JSON = base;
+  process.env.CRITICS_LOCAL_JSON = overlayPath;
   if (overlay) fs.writeFileSync(overlayPath, JSON.stringify(overlay)); else fs.rmSync(overlayPath, { force: true });
-  try { return fn(base); } finally { delete process.env.CRITICS_BASE_JSON; fs.rmSync(overlayPath, { force: true }); }
+  try { return fn(base); } finally { delete process.env.CRITICS_BASE_JSON; delete process.env.CRITICS_LOCAL_JSON; fs.rmSync(overlayPath, { force: true }); }
 }
 const resolved = () => JSON.parse(sh("bash", ["-c", '. "$1" && critics_config_resolve "$2"', "_", path.join(LIB, "critics-config.sh"), path.join(HERE)]).out);
 function makeContext(reg, overlay, opts) {
@@ -291,7 +292,7 @@ function incompleteFor(label, why, mutate) {
 }
 incompleteFor("the same slug twice", "same-slug", (f) => { const l = newLedger(); ran(l, f.ctx, "codex", "gpt-6.2-sol"); pairRow(l, f.ctx, { second: { slug: "codex", responding_model: "gpt-6.2-sol", family: "openai" } }); return { rows: rowsOf(l) }; });
 incompleteFor("two members of one family", "same-family", (f) => { const l = newLedger(); ran(l, f.ctx, "codex", "gpt-6.2-sol"); ran(l, f.ctx, "gemini-api", "gpt-6.1"); pairRow(l, f.ctx, { second: { slug: "gemini-api", responding_model: "gpt-6.1", family: "openai" } }); return { rows: rowsOf(l) }; });
-incompleteFor("a member in the author family", null, (f) => ({ ctx: Object.assign({}, f.ctx, { authors: ["openai"] }) }));
+incompleteFor("a member in the author family", "first-author-family", () => { const ctx = ctxOf(REG(), null, { authors: ["openai"] }); const l = newLedger(); ran(l, ctx, "codex", "gpt-6.2-sol"); ran(l, ctx, "gemini-api", "gemini-4-neon"); pairRow(l, ctx, {}); return { rows: rowsOf(l), ctx }; });
 incompleteFor("the second's ok row at an older head", "second-avail-not-ok", (f) => { const l = newLedger(); ran(l, f.ctx, "codex", "gpt-6.2-sol"); ran(l, f.ctx, "gemini-api", "gemini-4-neon", { avail: false }); la(l, ["avail", "--branch", BR, "--head", "c".repeat(40), "--model", "gemini-api", "--status", "ok"]); pairRow(l, f.ctx, {}); return { rows: rowsOf(l) }; });
 incompleteFor("a pair row on another branch", null, (f) => { const rows = rowsOf(f.l).map((r) => (r.kind === "pair" ? Object.assign({}, r, { branch: "other" }) : r)); return { rows }; });
 incompleteFor("a slot digest mismatch", "slot-changed", (f) => ({ ctx: Object.assign({}, f.ctx, { slot_sha256: "0".repeat(64) }) }));
@@ -344,10 +345,20 @@ row("QP7 degraded floor-only: no member accepted, the floor recorded, every cand
   const l = newLedger();
   ran(l, ctx, "codex", "", { status: "error", reason: "quota-5h", availReason: "quota-5h" });
   const cands = P.candidates(ctx, []).map((c) => ({ slug: c.slug, family: c.family, dispatch_sha256: c.dispatch_sha256, outcome: "lasting", attempts: [] }));
-  pairRow(l, ctx, { result: "degraded", reason: "floor-only", first: null, second: null, floor: { slug: "claude", responding_model: "claude-opus-5-5" }, candidates: cands });
+  const floor = (extra) => pairRow(l, ctx, Object.assign({ result: "degraded", reason: "floor-only", first: null, second: null, floor: { slug: "claude", responding_model: "claude-opus-5-5" }, candidates: cands }, extra || {}));
+  floor();
+  assert.equal(state(l, ctx).why, "floor-avail-not-ok");
+  la(l, ["avail", "--branch", BR, "--head", "c".repeat(40), "--model", "claude-floor", "--status", "ok"]);
+  assert.equal(state(l, ctx).why, "floor-avail-not-ok");
+  la(l, ["avail", "--branch", BR, "--head", HEAD, "--model", "claude-floor", "--status", "ok"]);
   const s = state(l, ctx);
   assert.equal(s.state, "degraded", JSON.stringify(s));
   assert.equal(s.reason, "floor-only");
+  const other = newLedger();
+  ran(other, ctx, "codex", "", { status: "error", reason: "quota-5h", availReason: "quota-5h" });
+  la(other, ["avail", "--branch", BR, "--head", HEAD, "--model", "claude-floor", "--status", "ok"]);
+  pairRow(other, ctx, { result: "degraded", reason: "floor-only", first: null, second: null, floor: { slug: "codex", responding_model: "gpt-6.2-sol" }, candidates: cands });
+  assert.equal(state(other, ctx).why, "floor-slug-invalid");
 });
 function degradedBad(label, build) {
   row("QP8 incomplete: " + label, () => {
@@ -480,10 +491,36 @@ row("QP12 parseVerdicts: CONFIRM and REFUTE lines; duplicates, unknown ids and m
   assert.deepEqual(Object.keys(json(r).verdicts), ["a1"]);
 });
 
+row("QP19 parseVerdicts keeps a separator dash inside a wrapped quote", () => {
+  const v = P.parseVerdicts('REFUTE a2 src/x.sh:12 "if x — y then z" — the guard on x covers the case the claim names', ["a2"]);
+  assert.equal(v.a2.quote, "if x — y then z");
+  assert.equal(v.a2.reason, "the guard on x covers the case the claim names");
+});
+row("QP19 a malformed overlay does not make the base registry unreadable", () => {
+  withRegistry(REG(), null, () => {
+    fs.writeFileSync(overlayPath, "{not json");
+    assert.deepEqual(P.baseRegistry(path.join(HERE, "..", "..")).panel.map((r) => r.slug), ["codex", "coderabbit"]);
+  });
+});
+row("QP19 a gemini budget must be a positive whole-cent amount", () => {
+  for (const bad of [0.005, 0, -1, "1"]) {
+    assert.throws(() => ctxOf(CRITICS([codex()], [gemini({ max_budget_usd: bad })])), P.ConfigError, String(bad));
+  }
+  for (const good of [1, 1.5, 0.01]) assert.doesNotThrow(() => ctxOf(CRITICS([codex()], [gemini({ max_budget_usd: good })])), String(good));
+});
+row("QP19 a branchless escape amend reaches a branch-scoped finding in either row order", () => {
+  const H = "d".repeat(40);
+  const finding = { kind: "finding", branch: "feat/p", head: H, finding_id: "x-1", file: "unclassified/zzz.txt", text: "the guard skips the empty case", severity: "sug" };
+  const amend = { kind: "amend", branch: "", target_head: H, finding_id: "x-1", set: { fu_class: "escape" } };
+  const branchAmend = { kind: "amend", branch: "feat/p", target_head: H, finding_id: "x-1", set: { fu_class: "hardening" } };
+  assert.equal(P.escapeClasses([finding, amend], { classes: [] }).claims.length, 1);
+  assert.equal(P.escapeClasses([amend, finding], { classes: [] }).claims.length, 1);
+  assert.equal(P.escapeClasses([finding, branchAmend, amend], { classes: [] }).claims.length, 0);
+});
 row("QP12 a large verdicts answer reaches a slow pipe reader whole", () => {
   const ids = Array.from({ length: 6000 }, (_, i) => "a" + i);
   const input = ids.map((i) => "CONFIRM " + i).join("\n") + "\n";
-  const want = JSON.stringify({ verdicts: P.parseVerdicts(input, ids) }).length + 1;
+  const want = ('{"verdicts":{' + ids.map((i) => JSON.stringify(i) + ':{"verdict":"confirm"}').join(",") + "}}").length + 1;
   const r = sh("bash", ["-c", 'node "$0" verdicts --ids "$1" | { sleep 1; wc -c; }', CLI, ids.join(",")], {}, input);
   assert.equal(Number(r.out.trim()), want);
 });
@@ -507,7 +544,22 @@ quoteBad("4 lines away", "quote-not-near", fnd, ref({ line: 1, quote: 'if [ -z "
 quoteBad("41 lines from the finding", "too-far-from-finding", fnd, ref({ line: 47 }));
 quoteBad("another file", "other-file", fnd, ref({ file: "src/y.sh" }));
 quoteBad("an 11-character quote", "quote-short", fnd, ref({ quote: "echo none a" }));
-quoteBad("a quote present only in the working tree", "quote-not-near", fnd, ref({ quote: "working tree only text" }));
+row("QP14 refused: a quote present only in the working tree, through the quote-check CLI", () => {
+  const dir = path.join(W, "qc");
+  fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+  const g = (args) => sh("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.test", "-c", "commit.gpgsign=false", ...args]);
+  assert.equal(g(["init", "-q"]).rc, 0);
+  fs.writeFileSync(path.join(dir, "src", "x.sh"), head + "\n");
+  assert.equal(g(["add", "src/x.sh"]).rc, 0);
+  assert.equal(g(["commit", "-q", "-m", "c"]).rc, 0);
+  const sha = g(["rev-parse", "HEAD"]).out.trim();
+  fs.writeFileSync(path.join(dir, "src", "x.sh"), head.replace('if [ -z "$mode" ]; then', "working tree only text here") + "\n");
+  const check = (r) => json(cli(["quote-check", "--root", dir, "--head", sha, "--finding", JSON.stringify(fnd), "--refutation", JSON.stringify(r)]));
+  const bad = check(ref({ quote: "working tree only text here" }));
+  assert.equal(bad.ok, false);
+  assert.equal(bad.why, "quote-not-near");
+  assert.equal(check(ref()).ok, true);
+});
 quoteBad("a cited file missing at the head", "file-missing", fnd, ref(), null);
 quoteBad("a finding with an empty file", "no-location", { file: "", line: 6, text: "t" }, ref());
 quoteBad("a finding with an empty line", "no-location", { file: "src/x.sh", line: "", text: "t" }, ref());

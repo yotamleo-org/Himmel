@@ -44,7 +44,7 @@ function baseRegistry(anchorDir) {
   let resolved;
   try {
     resolved = JSON.parse(execFileSync("bash", ["-c", '. "$1" && critics_config_resolve "$2"', "_", lib, path.join(anchorDir, "scripts", "cr")],
-      { encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "ignore"] }));
+      { encoding: "utf8", env: Object.assign(gitEnv(), { CRITICS_LOCAL_JSON: "/dev/null/no-overlay" }), stdio: ["ignore", "pipe", "ignore"] }));
   } catch {
     throw new ConfigError("the base registry cannot be resolved");
   }
@@ -105,7 +105,8 @@ function buildRecord(row, originNwo) {
   if (attempts.some((a) => isGemini(a.provider))) {
     if (typeof keep !== "number" || !Number.isFinite(keep) || keep <= 0) throw new ConfigError("row " + row.slug + " needs standby_reserve_usd");
     for (const a of attempts) {
-      if (isGemini(a.provider) && (typeof a.max_budget_usd !== "number" || !(a.max_budget_usd > 0))) {
+      const b = a.max_budget_usd;
+      if (isGemini(a.provider) && !(typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b)) {
         throw new ConfigError("row " + row.slug + " needs max_budget_usd on its gemini-api route");
       }
     }
@@ -312,6 +313,9 @@ function pairState(rows, ctx, scopeLine, reg) {
   } else if (reason === "floor-only") {
     if (!isObj(row.floor) || typeof row.floor.slug !== "string") return bad("floor-missing");
     if (row.first) return bad("floor-only-has-first");
+    if (row.floor.slug !== "claude") return bad("floor-slug-invalid");
+    const fa = effective(rows, ctx.branch, ctx.head, "claude-floor");
+    if (!fa || fa.status !== "ok") return bad("floor-avail-not-ok");
   } else return bad("reason-invalid");
   let want;
   try { want = candidates(ctx, reason === "floor-only" ? [] : tried); } catch { return bad("config-error"); }
@@ -360,8 +364,16 @@ function escapeClasses(rows, catalog) {
   for (const o of live) {
     if (o.kind === "finding") findings.set(key(o.branch, o.head, o.finding_id, o.artifact, o.perspective), { row: o, set: {} });
   }
-  for (const o of live) {
-    if (o.kind !== "amend" || !isObj(o.set)) continue;
+  const amends = live.filter((o) => o.kind === "amend" && isObj(o.set));
+  for (const o of amends) {
+    if (o.branch) continue;
+    for (const [k, v] of findings) {
+      const [, head, id, art, persp] = k.split("\u0001");
+      if (head === o.target_head && id === o.finding_id && art === (o.artifact || "diff") && persp === (o.perspective || "off")) Object.assign(v.set, o.set);
+    }
+  }
+  for (const o of amends) {
+    if (!o.branch) continue;
     const hit = findings.get(key(o.branch, o.target_head, o.finding_id, o.artifact, o.perspective)) ||
       findings.get(key("", o.target_head, o.finding_id, o.artifact, o.perspective));
     if (hit) Object.assign(hit.set, o.set);
@@ -462,9 +474,17 @@ function parseVerdicts(text, ids) {
     const t = line.trim();
     let id = null, v = null, m;
     if ((m = /^CONFIRM\s+(\S+)\s*$/.exec(t))) { id = m[1]; v = { verdict: "confirm" }; }
-    else if ((m = /^REFUTE\s+(\S+)\s+(\S+?):(\d+)\s+(.+?)\s+—\s+(.+)$/.exec(t))) {
-      id = m[1];
-      v = { verdict: "refute", file: m[2], line: Number(m[3]), quote: unquote(m[4].trim()), reason: m[5].trim() };
+    else if ((m = /^REFUTE\s+(\S+)\s+(\S+?):(\d+)\s+(.+)$/.exec(t))) {
+      const rest = m[4], wrapped = /^["'`]/.test(rest);
+      let quote = null, reason = null, s;
+      for (let i = wrapped ? 1 : rest.length; i < rest.length && quote === null; i++) {
+        if (rest[i] === rest[0] && (s = /^\s+—\s+(.+)$/.exec(rest.slice(i + 1)))) { quote = rest.slice(1, i); reason = s[1]; }
+      }
+      if (quote === null && (s = /^(.+?)\s+—\s+(.+)$/.exec(rest))) { quote = unquote(s[1].trim()); reason = s[2]; }
+      if (quote !== null) {
+        id = m[1];
+        v = { verdict: "refute", file: m[2], line: Number(m[3]), quote: quote.trim(), reason: reason.trim() };
+      }
     }
     if (id === null || !known.has(id)) continue;
     if (seen.has(id)) { delete out[id]; continue; }

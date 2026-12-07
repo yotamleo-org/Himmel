@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-pair-scope.sh: rows QS1-QS10 for pair-scope.sh over real git fixtures (a bare origin, a clone holding the code under test, real branches).
+# test-pair-scope.sh: rows QS1-QS11 for pair-scope.sh over real git fixtures (a bare origin, a clone holding the code under test, real branches).
 # Promise: pair-scope.sh answers from the base registry and the anchor's own code, never from the reviewed branch.
 set -uo pipefail
 unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR BASH_ENV
@@ -15,6 +15,7 @@ git config --global init.defaultBranch main
 git config --global protocol.file.allow always
 
 fails=0
+die() { echo "FAIL - setup: $*" >&2; exit 1; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] != [$3]"; fails=$((fails + 1)); fi; }
 
 anchor_copy() {
@@ -54,8 +55,8 @@ branch() {
   local wt="$W/wt-${name//\//-}"
   mkdir -p "$wt/$(dirname "$path")"
   printf '%s\n' "$content" > "$wt/$path"
-  git -C "$wt" add -A
-  git -C "$wt" commit -q -m "$name: $path"
+  git -C "$wt" add -A || return 1
+  git -C "$wt" commit -q -m "$name: $path" || return 1
   git -C "$wt" rev-parse HEAD
 }
 base_of() { git -C "$1" merge-base "$2" refs/remotes/origin/main; }
@@ -66,7 +67,7 @@ scope() {
 F1="$W/f1"; new_fixture f1
 R1="$F1/repo"; PS1="$R1/scripts/lib/pair-scope.sh"
 set_registry "$R1" "{ $REG_BASE }"
-H1=$(branch "$R1" feat/s1 scripts/hooks/x.sh)
+H1=$(branch "$R1" feat/s1 scripts/hooks/x.sh) || die "branch"
 check "QS1 no pair_scope prints single off" "$(scope "$PS1" "$R1" feat/s1 "$H1")" "single off"
 B1=$(base_of "$R1" "$H1")
 
@@ -87,19 +88,23 @@ B3=$(base_of "$R1" "$H3")
 check "QS3 a rename lists the old name" "$(scope "$PS1" "$R1" feat/s3 "$H3")" "pair blast base=$B3 scripts/hooks/old.sh"
 
 set_registry "$R1" "{ \"pair_scope\": \"trust\", $REG_BASE }"
-HT=$(branch "$R1" feat/s4 scripts/lanes/route.mjs)
+HT=$(branch "$R1" feat/s4 scripts/lanes/route.mjs) || die "branch"
 BT=$(base_of "$R1" "$HT")
 check "QS4 trust prints pair trust for a trust-only path" "$(scope "$PS1" "$R1" feat/s4 "$HT")" "pair trust base=$BT scripts/lanes/route.mjs"
 set_registry "$R1" "{ \"pair_scope\": \"blast\", $REG_BASE }"
 check "QS4 blast prints single base for the same branch" "$(scope "$PS1" "$R1" feat/s4 "$HT")" "single base=$BT"
-HD=$(branch "$R1" feat/s5 docs/x.md)
+HC=$(branch "$R1" feat/s11 $'scripts/hooks/n\n') || die "branch"
+BC=$(base_of "$R1" "$HC")
+check "QS11 a hit path ending in a newline is refused as unprintable" "$(scope "$PS1" "$R1" feat/s11 "$HC")" "pair refused base=$BC unprintable-path"
+HD=$(branch "$R1" feat/s5 docs/x.md) || die "branch"
 BD=$(base_of "$R1" "$HD")
 check "QS5 docs-only is single base under blast" "$(scope "$PS1" "$R1" feat/s5 "$HD")" "single base=$BD"
 set_registry "$R1" "{ \"pair_scope\": \"trust\", $REG_BASE }"
 check "QS5 docs-only is single base under trust" "$(scope "$PS1" "$R1" feat/s5 "$HD")" "single base=$BD"
-git -C "$W/wt-feat-s4" rm -q scripts/ci/ci-trust-paths.txt
-git -C "$W/wt-feat-s4" commit -q -m "drop the trust list"
-H9=$(git -C "$W/wt-feat-s4" rev-parse HEAD)
+git -C "$W/wt-feat-s4" rm -q scripts/ci/ci-trust-paths.txt || die "git rm of the trust list"
+git -C "$W/wt-feat-s4" commit -q -m "drop the trust list" || die "commit dropping the trust list"
+H9=$(git -C "$W/wt-feat-s4" rev-parse HEAD) || die "rev-parse H9"
+git -C "$W/wt-feat-s4" cat-file -e "$H9:scripts/ci/ci-trust-paths.txt" 2>/dev/null && die "the trust list is still present at H9"
 check "QS9 a head that deletes the trust rule still prints pair trust" "$(scope "$PS1" "$R1" feat/s4 "$H9" | cut -d' ' -f1-3)" "pair trust base=$BT"
 
 check "QS6 a head object the repo lacks" "$(scope "$PS1" "$R1" feat/s4 "$(printf 'f%.0s' $(seq 1 40))")" "pair refused base=none head-missing"
@@ -147,7 +152,7 @@ BOT=$(base_of "$O/repo" "$HOT")
 check "QS6 a repo with no trust list is not-adopted" "$(scope "$PS1" "$O/repo" feat/o "$HOT")" "pair refused base=$BOT not-adopted"
 
 set_registry "$R1" "{ \"pair_scope\": \"blast\", $REG_BASE }"
-HS=$(branch "$R1" feat/s7 scripts/hooks/y.sh)
+HS=$(branch "$R1" feat/s7 scripts/hooks/y.sh) || die "branch"
 BS=$(base_of "$R1" "$HS")
 WT7="$W/wt-feat-s7"
 printf 'module.exports = { inScope: () => false };\n' > "$WT7/scripts/cr/blast-scope.cjs"
