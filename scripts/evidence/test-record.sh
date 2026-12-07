@@ -1,0 +1,518 @@
+#!/usr/bin/env bash
+# Promise: record.sh runs one committed driver in a sandbox and refuses, with no output kept, every run whose pin, refs, claim, raw output or scratch is wrong.
+# Layer: shell CLI over a fixture git repo, a data-only gh fixture and stubbed chromium and ffmpeg.
+# Nearest test: test-render.sh covers the renderer alone; it never runs a driver, a sandbox or a refusal path of record.sh.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REC_SRC="$ROOT/scripts/evidence/record.sh"
+P=0
+FAILN=0
+SKIPN=0
+pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
+bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
+skip() { SKIPN=$((SKIPN + 1)); printf 'SKIP %s\n' "$1"; }
+
+[ -f "$REC_SRC" ] || { echo "FAIL - $REC_SRC does not exist" >&2; exit 1; }
+
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+tmp_home_dir="$(himmel_tmp_home_root)" || tmp_home_dir=""
+baseline_runs=""
+[ -d "$tmp_home_dir" ] && baseline_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+SUITE="$(himmel_tmp_mkdir test-record)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+OUTSIDE="$(himmel_tmp_mkdir test-record-outside)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+trap 'chmod -R u+rwX "$SUITE" "$OUTSIDE" 2>/dev/null; rm -rf "$SUITE" "$OUTSIDE"' EXIT
+SUITE="$(cd "$SUITE" && pwd -P)"
+export TMPDIR="$SUITE" HOME="$SUITE/home" EVIDENCE_RUN_DIR="$SUITE/run" EVIDENCE_STATE_DIR="$SUITE/state"
+mkdir -p "$HOME/himmel_tmp" "$EVIDENCE_RUN_DIR" "$SUITE/out" && mkdir -m 0700 "$HOME/himmel_tmp/evidence"
+: > "$HOME/himmel_tmp/evidence/.sentinel"
+touch -t 202001020304 "$HOME/himmel_tmp/evidence/.sentinel" "$HOME/himmel_tmp/evidence"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+: > "$SUITE/denylist"
+printf 'canary-operator-name\ncanary-host\n' > "$SUITE/identity"
+export HIMMEL_LEAK_DENYLIST="$SUITE/denylist" EVIDENCE_IDENTITY_EXTRA="$SUITE/identity"
+export EVIDENCE_CANARY_TOKEN="canary-caller-token"
+case "$HOME$EVIDENCE_RUN_DIR$EVIDENCE_STATE_DIR" in *"$SUITE"*"$SUITE"*"$SUITE"*) pass "scratch roots sit under the disk scratch" ;; *) bad "scratch roots" ;; esac
+
+cap_ok=0; gl_ok=0; sb_ok=0
+script_help="$({ /usr/bin/script --help || /bin/script --help; } 2>&1)"
+case "$script_help" in *log-timing*) cap_ok=1 ;; esac
+command -v gitleaks >/dev/null 2>&1 && gl_ok=1
+{ /usr/bin/bwrap --ro-bind / / true || /bin/bwrap --ro-bind / / true; } >/dev/null 2>&1 \
+    && { /usr/bin/systemd-run --user --scope --quiet true || /bin/systemd-run --user --scope --quiet true; } >/dev/null 2>&1 && sb_ok=1
+media_ok=0
+enc_list="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
+command -v ffprobe >/dev/null 2>&1 && case "$enc_list" in *libx264*) media_ok=1 ;; esac
+BASH_BIN="$(command -v bash)"
+
+FIX="$SUITE/fixture"
+GHF="$SUITE/ghfixture"
+BIN="$SUITE/bin"
+mkdir -p "$BIN" "$GHF"
+fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
+TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
+scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh
+scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
+
+build_fixture() {
+    local p
+    rm -rf "$FIX"; mkdir -p "$FIX"
+    git -C "$FIX" init -q -b main
+    for p in $TFILES; do
+        [ -f "$ROOT/$p" ] || continue
+        mkdir -p "$FIX/$(dirname "$p")"; cp "$ROOT/$p" "$FIX/$p"
+    done
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${TMPDIR:-}" >> "%s/spy.log"\nexec bash "%s/scripts/handover/chief-kit/bucket-gitleaks.sh" "$@"\n' "$SUITE" "$ROOT" > "$FIX/scripts/handover/chief-kit/bucket-gitleaks.sh"
+    printf 'v1\n' > "$FIX/app.txt"
+    fg add -A && fg commit -q -m base
+    BASE_SHA="$(fg rev-parse HEAD)"
+}
+
+set_driver() {
+    local n="${2:-1}" d="$FIX/scripts/evidence/drivers/test"
+    mkdir -p "$d"
+    { printf '# evidence: fixture claim\n# not-shown: nothing else\n'; [ -n "${SIZE_LINE:-}" ] && printf '%s\n' "$SIZE_LINE"; printf '%s\n' "$1"; } > "$d/$n.sh"
+    printf 'v%s\n' "$RANDOM" > "$FIX/app.txt"
+    fg add -A && fg commit -q -m "drv $RANDOM"
+    HEAD_SHA="$(fg rev-parse HEAD)"
+    mkpr OPEN false ""
+}
+mkpr() {
+    local merge="null"
+    [ -n "$3" ] && merge="{\"oid\":\"$3\"}"
+    printf '{"state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":%s}\n' "$1" "$2" "$BASE_SHA" "$HEAD_SHA" "$merge" > "$GHF/pr.json"
+    rm -f "$GHF/calls.jsonl"
+}
+BOTH='if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+
+outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
+rec() {
+    local side="$1" r; shift
+    r="$HEAD_SHA"; [ "$side" = before ] && r="$BASE_SHA"
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" "$@" 2>&1)"; RC=$?
+}
+refused() {
+    if [ "$RC" -ne 0 ] && printf '%s\n' "$ROUT" | grep -q "EVIDENCE-REFUSED $2"; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+}
+ok_run() { if [ "$RC" -eq 0 ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi; }
+no_run_dirs() { [ -z "$(find "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'himmel-evidence.*' 2>/dev/null)" ]; }
+no_out() { [ ! -e "$OUTD/frames" ] && [ ! -e "$OUTD/final.txt" ] && [ ! -e "$OUTD/transcript.txt" ] && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/recording.mp4" ]; }
+pieces() {
+    local s="$1" i=0 out=""
+    while [ "$i" -lt "${#s}" ]; do out="$out'${s:$i:4}' "; i=$((i + 4)); done
+    printf '%s' "$out"
+}
+
+cat > "$BIN/ffmpeg" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$SUITE/ffmpeg-stub.log"
+for a; do last="\$a"; done
+printf 'mp4-stub' > "\$last"
+SH
+cat > "$BIN/chromium" <<SH
+#!/usr/bin/env bash
+udd=""; shot=""
+for a; do
+    case "\$a" in --user-data-dir=*) udd="\${a#--user-data-dir=}" ;; --screenshot=*) shot="\${a#--screenshot=}" ;; esac
+done
+n=\$(wc -l < "$SUITE/chrome-stub.log" 2>/dev/null || echo 0)
+rec="\$(env | cut -d= -f1 | sort | tr '\n' ' ') PATH=\$PATH HOME=\$HOME ARGV=\$*"
+printf '%s\n' "\$rec" > "\$udd/chrome-env.log"
+printf '%s\n' "\$rec" >> "$SUITE/chrome-stub.log"
+if [ -f "$SUITE/chrome-mutate" ] && [ "\$n" -eq 0 ]; then printf x >> "\$(cat "$SUITE/chrome-mutate")/final.txt"; fi
+if [ -f "$SUITE/chrome-diff" ] && [ "\$n" -ge 1 ]; then printf 'PNG-STUB-%s' "\$n" > "\$shot"; else printf 'PNG-STUB' > "\$shot"; fi
+SH
+chmod +x "$BIN/ffmpeg" "$BIN/chromium"
+export EVIDENCE_CHROMIUM="$BIN/chromium" EVIDENCE_FFMPEG="$BIN/ffmpeg"
+
+build_fixture
+set_driver "$BOTH"
+
+if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+
+if [ "$sb_ok" -eq 1 ]; then
+    set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
+'"$BOTH"
+    outd a; rec after --no-media
+    want="ENVNAMES: COLUMNS EVIDENCE_REPO EVIDENCE_SIDE HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
+    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    printf 'canary-tmp-secret\n' > "$SUITE/canary-tmp"
+    printf 'canary-home-secret\n' > "$HOME/canary-home"
+    set_driver "p=''; for x in $(pieces "$SUITE/canary-tmp"); do p=\"\$p\$x\"; done
+q=''; for x in $(pieces "$HOME/canary-home"); do q=\"\$q\$x\"; done
+cat \"\$p\" >/dev/null 2>&1; echo \"READ1=\$?\"
+cat \"\$q\" >/dev/null 2>&1; echo \"READ2=\$?\"
+ru=\"/run/\"; ru=\"\${ru}us\"; ru=\"\${ru}er\"
+echo \"RUNUSER=\$(ls \"\$ru\" 2>/dev/null | wc -l)\"
+$BOTH"
+    outd b; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'READ1=1' "$OUTD/transcript.txt" && grep -qx 'READ2=1' "$OUTD/transcript.txt" && grep -qx 'RUNUSER=0' "$OUTD/transcript.txt"; then pass "(b) the planted TMPDIR and HOME canaries and /run/user are invisible inside the sandbox"; else bad "(b) rc=$RC out=$ROUT"; fi
+
+    set_driver 'getent hosts github.com >/dev/null 2>&1; echo "DNS=$?"
+(exec 3<>/dev/tcp/127.0.0.1/80) 2>/dev/null; echo "TCP=$?"
+'"$BOTH"
+    outd c; rec after --no-media
+    if [ "$RC" -eq 0 ] && ! grep -qx 'DNS=0' "$OUTD/transcript.txt" && grep -q '^DNS=' "$OUTD/transcript.txt" && ! grep -qx 'TCP=0' "$OUTD/transcript.txt" && grep -q '^TCP=' "$OUTD/transcript.txt"; then pass "(c) DNS and a /dev/tcp connect both fail"; else bad "(c) rc=$RC out=$ROUT"; fi
+
+    set_driver 'hostname
+[ -e .git ]; echo "GIT=$?"
+'"$BOTH"
+    outd d; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'evidence' "$OUTD/transcript.txt" && grep -qx 'GIT=1' "$OUTD/transcript.txt"; then pass "(d) hostname is evidence and the tree has no .git"; else bad "(d) rc=$RC out=$ROUT"; fi
+
+    set_driver 'yes aaaaaaaaaaaaaaaa | head -c 11534336'
+    outd e; rec after --no-media
+    if refused "(e) 11 MiB of output gives output-cap" output-cap && no_out && no_run_dirs; then :; else bad "(e) leftovers"; fi
+
+    set_driver 'sleep 31337
+'"$BOTH"
+    outd f; EVIDENCE_TIMEOUT=2 rec after --no-media
+    sleep 1
+    if refused "(f) a driver sleeping past EVIDENCE_TIMEOUT gives timeout" timeout && ! pgrep -f 'sleep 31337' >/dev/null && no_run_dirs; then :; else bad "(f) a process or run dir survives"; fi
+
+    set_driver 'printf "sk-%s-%s%s%s%s\n" proj a1B2c3 D4e5F6 g7H8i9 J0k1L2'
+    outd g; rec after --no-media
+    if refused "(g) a fake provider key gives secret-in-raw-output provider-key" 'secret-in-raw-output provider-key:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs; then :; else bad "(g) leftovers (rc=$RC)"; fi
+    if ! printf '%s' "$ROUT" | grep -qF -e 'a1B2c3D4e5F6g7H8i9J0k1L2' -e 'sk-proj-a1B2'; then pass "(u) the refusal output holds no byte of the key"; else bad "(u) key echoed"; fi
+
+    set_driver 'printf "shpat_%s%s%s%s\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d'
+    outd l; rec after --no-media
+    if refused "(l) a gitleaks-only key gives secret-in-raw-output gitleaks:shopify-access-token" 'secret-in-raw-output gitleaks:shopify-access-token$' && [ "$RC" -eq 1 ] && no_out && no_run_dirs; then :; else bad "(l) leftovers (rc=$RC)"; fi
+
+    mkdir -p "$SUITE/evilbin"
+    printf '#!/usr/bin/env bash\necho shim >> "%s/bwrap-shim.log"\nexit 99\n' "$SUITE" > "$SUITE/evilbin/bwrap"; chmod +x "$SUITE/evilbin/bwrap"
+    set_driver "$BOTH"
+    outd l2; PATH="$SUITE/evilbin:$PATH" rec after --no-media
+    if [ "$RC" -eq 0 ] && [ ! -e "$SUITE/bwrap-shim.log" ] && grep -q '"sandbox": "bwrap"' "$OUTD/side.json"; then pass "(l2) a bwrap shim on PATH is never called and the system bwrap runs"; else bad "(l2) rc=$RC out=$ROUT"; fi
+
+    set_driver "$BOTH"
+    M_SHA="$HEAD_SHA"
+    fg update-ref refs/remotes/origin/main "$M_SHA"
+    HEAD_FIRST="$HEAD_SHA"
+    set_driver "$BOTH"
+    M_SHA="$HEAD_SHA"
+    fg update-ref refs/remotes/origin/main "$M_SHA"
+    mkpr MERGED false "$M_SHA"
+    printf '{"state":"MERGED","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$BASE_SHA" "$HEAD_FIRST" "$M_SHA" > "$GHF/pr.json"
+    outd i
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side after --ref "$M_SHA" --driver-ref "$M_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-media 2>&1)"; RC=$?
+    if [ "$RC" -eq 0 ] && grep -q '"mode": "proof"' "$OUTD/side.json"; then pass "(i) proof mode records the merge commit and stamps mode proof"; else bad "(i) rc=$RC out=$ROUT"; fi
+else
+    skip "rows (a)-(g), (i), (l), (l2): no-sandbox-available"
+fi
+
+set_driver "$BOTH"
+proof() {
+    local ref="$1" side="${2:-after}"
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side "$side" --ref "$ref" --driver-ref "$ref" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-media 2>&1)"; RC=$?
+}
+fg update-ref refs/remotes/origin/main "$HEAD_SHA"
+mkpr MERGED false "$HEAD_SHA"
+printf '{"state":"MERGED","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$BASE_SHA" "$BASE_SHA" "$HEAD_SHA" > "$GHF/pr.json"
+outd j1; proof "$BASE_SHA"
+refused "(j) --ref equal to headRefOid gives ref-mismatch" ref-mismatch
+printf '{"state":"MERGED","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$BASE_SHA" "$BASE_SHA" "$HEAD_SHA" > "$GHF/pr.json"
+fg update-ref refs/remotes/origin/main "$BASE_SHA"
+outd j2; proof "$HEAD_SHA"
+refused "(j) an M that is not on origin/main gives ref-mismatch" ref-mismatch
+fg update-ref refs/remotes/origin/main "$HEAD_SHA"
+printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE_SHA" "$HEAD_SHA" > "$GHF/pr.json"
+outd j3; proof "$HEAD_SHA"
+refused "(j) state OPEN gives not-merged" not-merged
+outd j4; proof "$HEAD_SHA" before
+if [ "$RC" -eq 2 ]; then pass "(j) --side before in proof mode exits 2"; else bad "(j) side before (rc=$RC)"; fi
+
+mkpr OPEN false ""
+outd k1; rec after --ref "$BASE_SHA" --no-media
+refused "(k) --side after with the base ref gives ref-mismatch" ref-mismatch
+outd k2; rec after --driver-ref "$BASE_SHA" --no-media
+refused "(k) a driver-ref that is not the head gives ref-mismatch" ref-mismatch
+
+fh_dir() {
+    rm -rf "$GHF"; mkdir -p "$GHF/releases/ev-test-1-aaaaaaaaaaaa"
+    chmod 0755 "$GHF" "$GHF/releases" "$GHF/releases/ev-test-1-aaaaaaaaaaaa"
+    mkpr OPEN true ""
+    printf '{}\n' > "$GHF/releases/ev-test-1-aaaaaaaaaaaa/meta.json"
+    chmod 0644 "$GHF/pr.json" "$GHF/releases/ev-test-1-aaaaaaaaaaaa/meta.json"
+}
+fh_dir
+mkdir -p "$HOME/.config/gh"; printf 'canary-hosts\n' > "$HOME/.config/gh/hosts.yml"
+outd h1; GH_TOKEN=canary GH_CONFIG_DIR="$SUITE/poison-gh" HTTPS_PROXY=http://127.0.0.1:1 rec after --no-media
+if printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED fork-pr' && [ "$(wc -l < "$GHF/calls.jsonl")" -eq 1 ] && grep -q pr_view "$GHF/calls.jsonl" && [ ! -e "$SUITE/poison-gh" ]; then pass "(h) a nested plain-directory fixture passes validation, logs one pr_view and gives fork-pr"; else bad "(h) positive nested fixture (rc=$RC; got: $ROUT)"; fi
+rm -f "$GHF/calls.jsonl"
+outd h2
+ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-media 2>&1)"; RC=$?
+refused "(h) fork-pr is refused in proof mode too" fork-pr
+if ! grep -nE 'child_process|node:net|node:http|node:dgram|node:dns|node:tls|node:worker|fetch\(' "$REC_SRC" >/dev/null; then pass "(h) the in-process transport imports no process or network module"; else bad "(h) forbidden import in record.sh"; fi
+
+try_gh() {
+    local label="$1"; shift
+    outd hx
+    ROUT="$(env "$@" bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$TRY_DIR" --no-media 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED invalid-test-gh' && [ ! -s "$TRY_DIR/calls.jsonl" ] && no_run_dirs; then pass "(h) $label is refused invalid-test-gh"; else bad "(h) $label (rc=$RC; got: $ROUT)"; fi
+}
+mk_try() { TRY_DIR="$1"; rm -rf "$TRY_DIR"; mkdir -p "$TRY_DIR"; printf '{}\n' > "$TRY_DIR/pr.json"; chmod 0644 "$TRY_DIR/pr.json"; }
+mk_try "$OUTSIDE/gh"; try_gh "a dir outside TMPDIR and EVIDENCE_RUN_DIR" "TMPDIR=$TMPDIR"
+mk_try "$SUITE/outer"; mkdir -p "$SUITE/inner"
+try_gh "unset EVIDENCE_RUN_DIR with an unrelated TMPDIR" -u EVIDENCE_RUN_DIR "TMPDIR=$SUITE/inner"
+try_gh "unset TMPDIR with an unrelated EVIDENCE_RUN_DIR" -u TMPDIR "EVIDENCE_RUN_DIR=$SUITE/inner"
+try_gh "both unset" -u TMPDIR -u EVIDENCE_RUN_DIR
+try_gh "TMPDIR=/ with EVIDENCE_RUN_DIR unset" -u EVIDENCE_RUN_DIR TMPDIR=/
+mk_try "$SUITE/g1"; ln -s "$SUITE/g1/pr.json" "$SUITE/g1/link.json"; try_gh "a symlinked file" "TMPDIR=$TMPDIR"
+mk_try "$SUITE/g2"; mkdir "$SUITE/g2/real"; ln -s "$SUITE/g2/real" "$SUITE/g2/linkdir"; try_gh "a symlinked subdir" "TMPDIR=$TMPDIR"
+mk_try "$SUITE/g3"; printf '#!/bin/sh\n' > "$SUITE/g3/gh"; chmod 0755 "$SUITE/g3/gh"; try_gh "an executable gh file" "TMPDIR=$TMPDIR"
+mk_try "$SUITE/g4"; mkfifo "$SUITE/g4/fifo"; try_gh "a fifo" "TMPDIR=$TMPDIR"
+mk_try "$SUITE/g5"; ln -s "$SUITE/g5" "$SUITE/g5-link"; TRY_DIR="$SUITE/g5-link"; try_gh "a symlinked directory argument" "TMPDIR=$TMPDIR"
+
+fh_dir; mkpr OPEN false ""
+set_driver 'echo "benign line"
+if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+mkpr OPEN false ""
+
+mk_leak_driver() {
+    set_driver "m1='# git'; m2='leaks:allow'
+$1
+$BOTH"
+    mkpr OPEN false ""
+}
+: > "$SUITE/spy.log"
+mk_leak_driver 'printf "shpat_%s%s%s%s %s%s\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d "$m1" "$m2"'
+outd l3a; rec after --no-sandbox --no-media
+if refused "(l3) a gitleaks-only key with an allow marker is refused before gitleaks" 'secret-in-raw-output allow-marker:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs && [ ! -s "$SUITE/spy.log" ] && ! printf '%s' "$ROUT" | grep -qF -e 'gitleaks:allow' -e '0a1b2c3d'; then :; else bad "(l3) leftovers or echo"; fi
+mk_leak_driver 'printf "shpat_%s%s%s%s # git\033[0mleaks:allow\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d'
+outd l3b; rec after --no-sandbox --no-media
+if refused "(l3) an SGR-interleaved allow marker is refused too" 'secret-in-raw-output allow-marker:' && no_out && [ ! -s "$SUITE/spy.log" ]; then :; else bad "(l3) SGR marker"; fi
+mkdir -p "$SUITE/glshim"; printf '#!/usr/bin/env bash\nexit 2\n' > "$SUITE/glshim/gitleaks"; chmod +x "$SUITE/glshim/gitleaks"
+set_driver "$BOTH"
+outd l3c; PATH="$SUITE/glshim:$PATH" rec after --no-sandbox --no-media
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED scanner-error' && no_out && no_run_dirs; then pass "(l3) a gitleaks shim exiting 2 refuses scanner-error and keeps no output"; else bad "(l3) scanner error (rc=$RC; got: $ROUT)"; fi
+
+set_driver 'echo "EVIDENCE-CLAIM holds"'
+outd m; rec before --no-sandbox --no-media
+refused "(m) a Before driver that holds gives claim-mismatch" claim-mismatch
+set_driver 'echo "no claim here"; exit 1'
+outd n; rec before --no-sandbox --no-media
+refused "(n) exit 1 without a claim line gives claim-mismatch" claim-mismatch
+
+set_driver 'echo "canary-raw-line"
+echo "EVIDENCE-CLAIM fails: x"; exit 1'
+outd o; rec before --no-sandbox --no-media
+if [ "$RC" -eq 0 ] && node -e '
+const fs = require("node:fs"); const c = require("node:crypto"); const o = process.argv[1];
+const s = JSON.parse(fs.readFileSync(`${o}/side.json`, "utf8"));
+const h = (p) => c.createHash("sha256").update(fs.readFileSync(`${o}/${p}`)).digest("hex");
+const frames = fs.readdirSync(`${o}/frames`).filter((n) => n.endsWith(".txt")).sort();
+const ok = s.schema === 1 && s.mode === "pr" && s.side === "before" && s.exit === 1 && s.claim === "fails: x" && s.sandbox === "none"
+  && s.toolchain === "test" && s.test === true && s.stable === null && s.size === "160x45" && /^[0-9a-f]{40}$/.test(s.ref) && /^[0-9a-f]{40}$/.test(s.driver_blob)
+  && s.driver_path === "scripts/evidence/drivers/test/1.sh" && Array.isArray(s.not_shown) && s.not_shown.length === 1 && Number.isInteger(s.duration_ms) && s.duration_ms >= 0
+  && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(s.recorded_at)
+  && s.text_hashes["final.txt"] === h("final.txt") && Object.keys(s.text_hashes.frames).join() === frames.join()
+  && frames.every((f) => s.text_hashes.frames[f] === h(`frames/${f}`)) && s.files["transcript.txt"] === h("transcript.txt")
+  && s.files["screenshot.png"] === null && s.files["recording.mp4"] === null && !fs.readFileSync(`${o}/transcript.txt`, "utf8").includes("Script started");
+process.exit(ok ? 0 : 1);' "$OUTD"; then pass "(o) a Before claim that fails writes a side.json matching the D2.10 schema"; else bad "(o) side.json (rc=$RC; got: $ROUT)"; fi
+if grep -qx 'canary-raw-line' "$OUTD/transcript.txt" && ! printf '%s' "$ROUT" | grep -q 'canary-raw-line'; then pass "(u) a successful run never echoes the raw driver output"; else bad "(u) raw line echoed or missing"; fi
+
+printf 'BASE DRIVER\n' > "$SUITE/basedrv"
+build_fixture
+mkdir -p "$FIX/scripts/evidence/drivers/test"
+printf '# evidence: base\n# not-shown: x\necho "BASE DRIVER"\necho "EVIDENCE-CLAIM holds"\n' > "$FIX/scripts/evidence/drivers/test/1.sh"
+fg add -A && fg commit -q -m "base driver"; BASE_SHA="$(fg rev-parse HEAD)"
+set_driver "$BOTH"
+outd p1; rec before --no-sandbox --no-media; rb="$RC"
+outd p2; rec after --no-sandbox --no-media; ra="$RC"
+blob="$(fg rev-parse "$HEAD_SHA:scripts/evidence/drivers/test/1.sh")"
+if [ "$rb" -eq 0 ] && [ "$ra" -eq 0 ] && ! grep -q 'BASE DRIVER' "$SUITE/out/p1/transcript.txt" && grep -q "\"driver_blob\": \"$blob\"" "$SUITE/out/p1/side.json" "$SUITE/out/p2/side.json"; then pass "(p) a driver that differs at the base commit is ignored and both sides carry the head blob"; else bad "(p) head driver (rc=$rb/$ra)"; fi
+
+set_driver 'secret-tool lookup x y
+echo "EVIDENCE-CLAIM holds"'
+outd q; rec after --no-sandbox --no-media
+if refused "(q) a driver naming secret-tool gives driver-secret-path" driver-secret-path && no_run_dirs && no_out; then :; else bad "(q) leftovers"; fi
+
+if [ "$media_ok" -eq 1 ]; then
+    set_driver "$BOTH"
+    : > "$SUITE/chrome-stub.log"; rm -f "$SUITE/ffmpeg-stub.log" "$SUITE/chrome-diff" "$SUITE/chrome-mutate"
+    : > "$SUITE/chrome-diff"
+    outd r1; rec after --no-sandbox
+    if refused "(r) PNGs that differ by one byte give unstable-still" unstable-still && no_out; then :; else bad "(r) unstable still"; fi
+    rm -f "$SUITE/chrome-diff"; : > "$SUITE/chrome-stub.log"
+    outd r2; rec after --no-sandbox
+    if [ "$RC" -eq 0 ] && grep -q '"byte_identical": true' "$OUTD/side.json" && grep -q '"captures": 2' "$OUTD/side.json" && grep -q '"gap_ms": 500' "$OUTD/side.json"; then pass "(r) byte-identical PNGs succeed and stamp the stable block"; else bad "(r) stable still (rc=$RC; got: $ROUT)"; fi
+
+    rm -f "$SUITE/ffmpeg-stub.log"; : > "$SUITE/chrome-stub.log"
+    outd s2; rec after --no-sandbox
+    enc="$(grep -c libx264 "$SUITE/ffmpeg-stub.log" 2>/dev/null)"; strip="$(grep -c -e '-c copy' "$SUITE/ffmpeg-stub.log" 2>/dev/null)"
+    if [ "$RC" -eq 0 ] && [ "$enc" -eq 1 ] && [ "$strip" -eq 1 ] && [ "$(wc -l < "$SUITE/chrome-stub.log")" -ge 2 ] && [ -s "$OUTD/recording.mp4" ] && [ -s "$OUTD/screenshot.png" ]; then pass "(s2) a media run logs the encode and strip ffmpeg calls and at least two chromium calls"; else bad "(s2) (rc=$RC enc=$enc strip=$strip; got: $ROUT)"; fi
+
+    if grep -q -e '--headless' "$SUITE/chrome-stub.log"; then
+        line="$(head -n 1 "$SUITE/chrome-stub.log")"
+        names="${line%% PATH=*}"
+        ok_t=1
+        for want in HOME PATH; do case " $names" in *" $want "*) ;; *) ok_t=0 ;; esac; done
+        for n in $names; do case "$n" in HOME|PATH|PWD|SHLVL|_) ;; *) ok_t=0 ;; esac; done
+        case "$line" in *"PATH=/usr/bin:/bin "*) ;; *) ok_t=0 ;; esac
+        for flag in --headless --incognito --disable-extensions --disable-background-networking --no-first-run --disable-gpu --hide-scrollbars '--host-resolver-rules=MAP * ~NOTFOUND' --window-size=1920,1080 --user-data-dir=; do
+            case "$line" in *"$flag"*) ;; *) ok_t=0 ;; esac
+        done
+        [ "$ok_t" -eq 1 ] && pass "(t) chromium runs under env -i with the pinned flags and no caller variable" || bad "(t) chromium isolation: $line"
+    else
+        bad "(t) no chromium call logged"
+    fi
+
+    : > "$SUITE/chrome-stub.log"
+    outd t2; printf '%s' "$OUTD" > "$SUITE/chrome-mutate"
+    rec after --no-sandbox
+    rm -f "$SUITE/chrome-mutate"
+    if refused "(t2) a text change during media rendering gives hash-mismatch" hash-mismatch && no_out; then :; else bad "(t2) leftovers"; fi
+else
+    skip "rows (r), (s2), (t), (t2): media-tool-missing"
+fi
+
+set_driver "$BOTH"
+rm -f "$SUITE/ffmpeg-stub.log"; : > "$SUITE/chrome-stub.log"
+outd s1; rec after --no-sandbox --no-media
+if [ "$RC" -eq 0 ] && [ ! -e "$SUITE/ffmpeg-stub.log" ] && [ ! -s "$SUITE/chrome-stub.log" ] && grep -q '"stable": null' "$OUTD/side.json"; then pass "(s1) --no-media makes no chromium or ffmpeg call and stamps stable null"; else bad "(s1) (rc=$RC; got: $ROUT)"; fi
+
+outd v2; rec after --no-sandbox --no-media
+if [ "$RC" -eq 0 ] && grep -q '"toolchain": "test"' "$OUTD/side.json"; then pass "(v2) the committed toolchain with --pin-ref HEAD records successfully"; else bad "(v2) (rc=$RC; got: $ROUT)"; fi
+
+set_driver 'echo "tail ${TMPDIR##*/} prefix $(basename "$(dirname "$TMPDIR")" | cut -c1-15) fs $(stat -f -c %T "$TMPDIR") host $(basename "$(dirname "$0")")"
+mkdir -p "$HOME/d0/inner" "$HOME/d5/inner" "$TMPDIR/t0/inner" "$TMPDIR/t5/inner"
+echo x > "$HOME/d0/inner/f"; echo y > "$TMPDIR/t0/inner/f"; echo z > "$HOME/d5/inner/f"; echo w > "$TMPDIR/t5/inner/f"
+chmod 0444 "$HOME/d0/inner/f" "$TMPDIR/t0/inner/f" "$HOME/d5/inner/f" "$TMPDIR/t5/inner/f"
+chmod 0000 "$HOME/d0/inner" "$TMPDIR/t0/inner"; chmod 0500 "$HOME/d5/inner" "$TMPDIR/t5/inner" "$HOME/d5" "$TMPDIR/t5"; chmod 0000 "$HOME/d0" "$TMPDIR/t0"
+'"$BOTH"
+: > "$SUITE/spy.log"
+outd x2; rec after --no-sandbox --no-media
+canon_run_root="$(cd "$EVIDENCE_RUN_DIR" && pwd -P)"
+fst="$(sed -n 's/^tail tmp prefix himmel-evidence fs \([^ ]*\) host ev$/\1/p' "$OUTD/transcript.txt" 2>/dev/null)"
+if [ "$RC" -eq 0 ] && no_run_dirs && [ -n "$fst" ] && [ "$fst" != tmpfs ] && [ "$fst" != ramfs ] && grep -q "^$canon_run_root/himmel-evidence\.[A-Za-z0-9]*/scratch\$" "$SUITE/spy.log"; then pass "(x) --no-sandbox runs the host driver with a disk TMPDIR, a gitleaks spy sees <run>/scratch, and 0000/0500 trees are cleaned"; else bad "(x) scratch propagation or cleanup (rc=$RC; got: $ROUT)"; fi
+
+set_driver "$BOTH"
+outd x1; rm -rf "$SUITE/fresh_htmp"
+ROUT="$(env -u EVIDENCE_RUN_DIR HIMMEL_TMP_ROOT="$SUITE/fresh_htmp" bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ -d "$SUITE/fresh_htmp/evidence" ] && [ "$(stat -c %a "$SUITE/fresh_htmp/evidence")" = 700 ] && [ -z "$(find "$SUITE/fresh_htmp/evidence" -maxdepth 1 -name 'himmel-evidence.*')" ]; then pass "(x) an absent default run root is created mode 0700 and the run dir is removed"; else bad "(x) default run root (rc=$RC; got: $ROUT)"; fi # gnu-ok: Linux-only suite
+
+outd x3; HIMMEL_TMP_FSTYPE_UNKNOWN=1 rec after --no-sandbox --no-media
+refused "(x) HIMMEL_TMP_FSTYPE_UNKNOWN=1 refuses scratch-unavailable" scratch-unavailable
+mkdir -p "$SUITE/ro"; chmod 0500 "$SUITE/ro"
+outd x4; EVIDENCE_RUN_DIR="$SUITE/ro/run" rec after --no-sandbox --no-media
+refused "(x) an unwritable EVIDENCE_RUN_DIR refuses scratch-unavailable" scratch-unavailable
+chmod 0700 "$SUITE/ro"
+ram_dir=""
+command -v findmnt >/dev/null 2>&1 && ram_dir="$(findmnt -rn -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+if [ -n "$ram_dir" ]; then
+    outd x5; EVIDENCE_RUN_DIR="$ram_dir/ev-ram" rec after --no-sandbox --no-media
+    refused "(x) a tmpfs EVIDENCE_RUN_DIR refuses scratch-unavailable" scratch-unavailable
+    [ ! -e "$ram_dir/ev-ram" ] && pass "(x) the refusal created nothing on the tmpfs mount" || bad "(x) tmpfs dir created"
+else
+    skip "(x) no-tmpfs-mount"
+fi
+no_run_dirs && pass "(x) every refusal left zero himmel-evidence.* run dirs" || bad "(x) run dirs survive"
+
+NEG="$(sed -n "s/^printf \"\(.*mkdtempSync(join(.*\)\\\\n\" >>.*/\1/p" "$ROOT/scripts/lint/test-check-no-tmp-literal.sh" | head -n 1)"
+if [ -n "$NEG" ]; then
+    LR="$SUITE/lintrepo"; rm -rf "$LR"; mkdir -p "$LR/scripts/lint" "$LR/scripts/evidence"
+    cp "$ROOT/scripts/lint/check-no-tmp-literal.sh" "$ROOT/scripts/lint/no-tmp-literal-allow.tsv" "$LR/scripts/lint/"
+    git -C "$LR" init -q -b main
+    cp "$REC_SRC" "$LR/scripts/evidence/record.sh"
+    git -C "$LR" add -A && git -C "$LR" -c user.name=t -c user.email=t@t.invalid commit -q -m one
+    printf '%s\n' "$NEG" >> "$LR/scripts/evidence/record.sh"
+    git -C "$LR" add -A && git -C "$LR" -c user.name=t -c user.email=t@t.invalid commit -q -m two
+    LOUT="$(cd "$LR" && bash scripts/lint/check-no-tmp-literal.sh --range HEAD~1 2>&1)"; LRC=$?
+    if [ "$LRC" -eq 1 ] && printf '%s\n' "$LOUT" | grep -q 'scripts/evidence/record.sh'; then pass "(x) a literal RAM path appended to record.sh is refused by the lint"; else bad "(x) negative control (rc=$LRC; got: $LOUT)"; fi
+else
+    bad "(x) could not extract the negative-control vector"
+fi
+
+else
+    skip "rows needing capture and gitleaks: capture-tool-missing or scanner-tool-missing"
+fi
+
+build_fixture
+set_driver "$BOTH"
+mkdir -p "$SUITE/pathdir"
+for t in git dirname uname; do ln -sf "$(command -v "$t")" "$SUITE/pathdir/$t"; done
+mkdir -p "$SUITE/path-nonode" "$SUITE/path-nogl"
+for t in git dirname uname; do ln -sf "$(command -v "$t")" "$SUITE/path-nonode/$t"; ln -sf "$(command -v "$t")" "$SUITE/path-nogl/$t"; done
+printf '#!/bin/sh\nexit 0\n' > "$SUITE/path-nonode/gitleaks"; chmod +x "$SUITE/path-nonode/gitleaks"
+ln -sf "$(command -v node)" "$SUITE/path-nogl/node"
+rec_path() {
+    outd w
+    ROUT="$(PATH="$1" "$BASH_BIN" "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" "${@:2}" 2>&1)"; RC=$?
+}
+rec_path "$SUITE/path-nonode" --no-media
+{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing node'; } && pass "(w1) a PATH without node gives tool-missing node" || bad "(w1) node (rc=$RC; got: $ROUT)"
+rec_path "$SUITE/path-nogl" --no-media
+{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing gitleaks'; } && pass "(w1) a PATH without gitleaks gives tool-missing gitleaks" || bad "(w1) gitleaks (rc=$RC; got: $ROUT)"
+
+printf '#!/bin/sh\nexit 0\n' > "$SUITE/path-nogl/gitleaks"; chmod +x "$SUITE/path-nogl/gitleaks"
+mkdir -p "$SUITE/path-noffmpeg" "$SUITE/path-noffprobe"
+for d in path-noffmpeg path-noffprobe; do
+    for t in git dirname uname node gitleaks; do ln -sf "$(command -v "$t" 2>/dev/null || echo "$SUITE/path-nogl/gitleaks")" "$SUITE/$d/$t"; done
+done
+printf '#!/bin/sh\nexit 0\n' > "$SUITE/path-noffmpeg/ffprobe"; printf '#!/bin/sh\nexit 0\n' > "$SUITE/path-noffprobe/ffmpeg"
+chmod +x "$SUITE/path-noffmpeg/ffprobe" "$SUITE/path-noffprobe/ffmpeg"
+if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+    unset EVIDENCE_FFMPEG
+    rec_path "$SUITE/path-noffmpeg" --no-sandbox
+    { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing ffmpeg'; } && pass "(w2) a PATH without ffmpeg gives tool-missing ffmpeg" || bad "(w2) ffmpeg (rc=$RC; got: $ROUT)"
+    rec_path "$SUITE/path-noffprobe" --no-sandbox
+    { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED tool-missing ffprobe'; } && pass "(w2) a PATH without ffprobe gives tool-missing ffprobe" || bad "(w2) ffprobe (rc=$RC; got: $ROUT)"
+    export EVIDENCE_FFMPEG="$BIN/ffmpeg"
+else
+    skip "(w2) capture-tool-missing or scanner-tool-missing"
+fi
+
+build_fixture
+set_driver "$BOTH"
+printf 'x\n' >> "$FIX/scripts/evidence/secret-scan.mjs"
+outd v1a; rec after --no-sandbox --no-media
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/secret-scan.mjs' && no_run_dirs; then pass "(v1) a changed secret-scan.mjs gives toolchain-not-main before any run"; else bad "(v1) scanner (rc=$RC; got: $ROUT)"; fi
+fg checkout -q -- scripts/evidence/secret-scan.mjs
+printf '# x\n' >> "$FIX/.gitleaks.toml"
+outd v1b; rec after --no-sandbox --no-media
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main .gitleaks.toml'; then pass "(v1) a changed .gitleaks.toml gives toolchain-not-main"; else bad "(v1) gitleaks config (rc=$RC; got: $ROUT)"; fi
+fg checkout -q -- .gitleaks.toml
+outd v1c
+ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
+{ [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
+
+if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
+    build_fixture
+    set_driver "$BOTH"
+    outd y
+    unset EVIDENCE_CHROMIUM EVIDENCE_FFMPEG
+    rec after
+    export EVIDENCE_CHROMIUM="$BIN/chromium" EVIDENCE_FFMPEG="$BIN/ffmpeg"
+    chunks="$(node -e 'const b = require("node:fs").readFileSync(process.argv[1]); const t = []; for (let p = 8; p + 8 <= b.length; p += 12 + b.readUInt32BE(p)) t.push(b.subarray(p + 4, p + 8).toString("latin1")); const w = b.readUInt32BE(16), h = b.readUInt32BE(20); process.stdout.write(`${[...new Set(t)].join(" ")} ${w}x${h}`);' "$OUTD/screenshot.png" 2>/dev/null)"
+    probe="$(ffprobe -v error -show_entries stream=codec_name,width,height -show_entries format_tags:stream_tags -of default=nw=1 "$OUTD/recording.mp4" 2>/dev/null)"
+    tags_ok=1
+    for k in $(printf '%s\n' "$probe" | grep '^TAG:' | cut -d: -f2 | cut -d= -f1); do case "$k" in major_brand|minor_version|compatible_brands|language|handler_name|vendor_id) ;; *) tags_ok=0 ;; esac; done
+    if [ "$RC" -eq 0 ] && [ "$chunks" = "IHDR IDAT IEND 1920x1080" ] && printf '%s\n' "$probe" | grep -q 'codec_name=h264' && printf '%s\n' "$probe" | grep -q 'width=1920' && [ "$tags_ok" -eq 1 ]; then pass "(y) live: a sandboxed run gives a 1920x1080 PNG and an h264 MP4 whose tags pass gate check (k)"; else bad "(y) live (rc=$RC chunks=$chunks tags_ok=$tags_ok; got: $ROUT)"; fi
+else
+    skip "(y) live (EVIDENCE_LIVE unset)"
+fi
+
+sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
+[ "$(stat -c %Y "$HOME/himmel_tmp/evidence/.sentinel")" = "$sentinel_want" ] && [ "$(stat -c %Y "$HOME/himmel_tmp/evidence")" = "$sentinel_want" ] && pass "fixture sentinel mtime is intact" || bad "fixture sentinel mtime changed"
+[ ! -e "$HOME/.himmel/state/evidence" ] && pass "no state dir was created" || bad "state dir created"
+left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-evidence.*' 2>/dev/null)"
+[ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
+now_runs=""
+[ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
+[ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
+if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+    bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 && pass "check-no-tmp-literal passes against origin/main" || bad "check-no-tmp-literal failed"
+else
+    skip "check-no-tmp-literal (no origin/main ref)"
+fi
+
+printf '%s passed, %s failed, %s skipped\n' "$P" "$FAILN" "$SKIPN"
+[ "$FAILN" -eq 0 ] && [ "$P" -gt 1 ]

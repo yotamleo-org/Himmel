@@ -268,6 +268,11 @@ judge() {
          show scripts/proof/run.sh | grep -Fx 'CHECKS=scripts/proof/checks' >/dev/null; then
         return 0
       fi
+      local driver_path='^scripts/evidence/drivers/[a-z][a-z0-9]*/[0-9]+[.]sh$'
+      if [[ $p =~ $driver_path ]] &&
+         show scripts/evidence/record.sh | grep -Fx 'DRIVERS=scripts/evidence/drivers' >/dev/null; then
+        return 0
+      fi
       pat="$(bn_re "$b")"; generic_pat=""
       case "$b" in
         *.ts|*.tsx|*.js|*.mjs)
