@@ -32,6 +32,8 @@ exec "$REAL_GIT" "$@"
 SH
 chmod +x "$W/wrap/git"
 export GITLOG="$W/git.log"
+rotate_log() { cat "$GITLOG" >> "$W/all.log"; : > "$GITLOG"; }
+: > "$W/all.log"
 : > "$GITLOG"
 if PATH="$W/bin" command -v gh >/dev/null 2>&1; then fail "the test PATH has no gh"; else pass "the test PATH has no gh"; fi
 
@@ -101,14 +103,18 @@ on_branch "$P" "$(manifest 1.0.1 d x0)"
 printf 'a\nB\nc\nd\ne\n' > "$R/real.txt"; g "$R" add -A; g "$R" commit -q -m "branch real"
 on_main "$P" "$(manifest 1.0.2 d x0)"
 on_main real.txt "$(printf 'a\nM\nc\nd\ne\n')" "main real (#13)"
+pre_sha="$(g "$R" rev-parse HEAD)"
 out="$(run_mf "$R" --)"; rc=$?
 eq "version and real conflict: exit 1" "$rc" 1
 eq "version and real conflict: only the real file is unmerged" "$(unmerged)" "real.txt "
 eq "version and real conflict: the version file is staged with the bump" "$(vline ":$P")" "1.0.3"
 has "version and real conflict: the mechanical line" "$out" "- $P vs #12: version line, 1.0.3 (mechanical)"
 has "version and real conflict: LEFT names the file and its PR" "$out" "LEFT real.txt vs #13"
-eq "version and real conflict: no commit was made" "$(g "$R" rev-parse HEAD)" "$(g "$R" rev-parse feat)"
+eq "version and real conflict: no commit was made" "$(g "$R" rev-parse HEAD)" "$pre_sha"
 if [ -f "$R/.git/MERGE_HEAD" ]; then pass "version and real conflict: the merge is left in progress"; else fail "version and real conflict: the merge is left in progress"; fi
+run_mf "$R" -- >/dev/null; rc=$?
+eq "a merge already in progress: exit 2" "$rc" 2
+eq "a merge already in progress: left as it was" "$(unmerged)" "real.txt "
 
 newrepo r4
 on_branch "$P" "$(manifest 1.0.1 d xb)"
@@ -147,14 +153,14 @@ has "seven '<' in the description: the description is intact" "$(g "$R" show "HE
 newrepo r8
 on_branch "$P" "$(manifest 1.0.1 d x0)"
 on_main "$P" "$(manifest 1.0.2 d x0)"
-: > "$GITLOG"
+rotate_log
 run_mf "$R" -- --no-fetch >/dev/null; rc=$?
 eq "--no-fetch: exit 0" "$rc" 0
 eq "--no-fetch: no fetch call" "$(grep -c '^fetch\|[ ]fetch ' "$GITLOG")" 0
 newrepo r8b
 on_branch "$P" "$(manifest 1.0.1 d x0)"
 on_main "$P" "$(manifest 1.0.2 d x0)"
-: > "$GITLOG"
+rotate_log
 run_mf "$R" -- >/dev/null
 has "without the flag a fetch runs" "$(cat "$GITLOG")" "fetch"
 
@@ -163,7 +169,7 @@ on_branch "$P" "$(manifest 1.0.1 d x0)"
 on_main "$P" "$(manifest 1.0.1 d x0)"
 printf 'dirty\n' >> "$R/real.txt"
 before="$(g "$R" status --porcelain)"; head="$(g "$R" rev-parse HEAD)"
-: > "$GITLOG"
+rotate_log
 run_mf "$R" -- >/dev/null; rc=$?
 eq "uncommitted change: exit 2" "$rc" 2
 eq "uncommitted change: status unchanged" "$(g "$R" status --porcelain)" "$before"
@@ -178,8 +184,9 @@ out="$(run_mf "$R" --)"; rc=$?
 eq "nothing to merge: exit 0" "$rc" 0
 eq "nothing to merge: prints nothing" "$out" ""
 
-eq "no rebase in any git call the script made" "$(grep -c 'rebase' "$GITLOG")" 0
-eq "no push in any git call the script made" "$(grep -c 'push' "$GITLOG")" 0
+rotate_log
+eq "no rebase in any git call the script made" "$(grep -c rebase "$W/all.log")" 0
+eq "no push in any git call the script made" "$(grep -c push "$W/all.log")" 0
 
 echo "RESULT pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

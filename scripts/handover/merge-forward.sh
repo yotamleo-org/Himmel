@@ -26,27 +26,27 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 git symbolic-ref -q HEAD >/dev/null || { echo "merge-forward: HEAD is not on a branch" >&2; exit 2; }
 _st="$(git status --porcelain)" || { echo "merge-forward: git status failed" >&2; exit 2; }
 [ -z "$_st" ] || { echo "merge-forward: uncommitted changes; commit or set them aside first" >&2; exit 2; }
+[ ! -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] || { echo "merge-forward: a merge is already in progress; finish or abort it first" >&2; exit 2; }
 
 if [ "$no_fetch" -eq 0 ]; then
     git fetch --quiet origin main || { echo "merge-forward: git fetch origin main failed" >&2; exit 2; }
 fi
-git rev-parse --verify --quiet origin/main >/dev/null || { echo "merge-forward: no origin/main" >&2; exit 2; }
-_base="$(git merge-base HEAD origin/main)" || { echo "merge-forward: no merge base with origin/main" >&2; exit 2; }
+_main="$(git rev-parse --verify --quiet origin/main)" || { echo "merge-forward: no origin/main" >&2; exit 2; }
+_base="$(git merge-base HEAD "$_main")" || { echo "merge-forward: no merge base with origin/main" >&2; exit 2; }
 
 W="$(mktemp -d -t merge-forward.XXXXXX)" || exit 2  # prim-ok: standalone script, may run where scripts/lib/prim.sh is absent
 trap 'rm -rf "$W"' EXIT
 
-git merge --no-ff --no-commit origin/main >/dev/null 2>&1
+git merge --no-ff --no-commit "$_main" >/dev/null 2>&1
 if [ ! -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
-    git merge-base --is-ancestor origin/main HEAD 2>/dev/null && exit 0
+    git merge-base --is-ancestor "$_main" HEAD 2>/dev/null && exit 0
     echo "merge-forward: git merge did not start" >&2
     exit 2
 fi
 
 prs_for() {
-    [ -f "$CONFLICTS" ] || return 0
-    python3 -I "$CONFLICTS" touched --repo-dir . --base "$_base" --tip origin/main -- "$1" 2>/dev/null \
-        | sed -E 's/[0-9]+/#&/g; s/ /, /g'
+    _o="$(python3 -I "$CONFLICTS" touched --repo-dir . --base "$_base" --tip "$_main" -- "$1")" || return 1
+    printf '%s' "$_o" | sed -E 's/[0-9]+/#&/g; s/ /, /g'
 }
 
 setver() { sed -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*\")[0-9.]*\"/\1$2\"/" "$1"; }
@@ -76,8 +76,8 @@ resolve_version() {
     GIT_INDEX_FILE="$_idx" git read-tree HEAD || return 1
     GIT_INDEX_FILE="$_idx" git update-index --cacheinfo "100644,$_blob,$_p" || return 1
     _tree="$(GIT_INDEX_FILE="$_idx" git write-tree)" || return 1
-    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p origin/main -m merge-forward-check 2>/dev/null)" || return 1  # swallow-ok: a failed commit-tree leaves the path unmerged
-    version_only_resolution "$_c" origin/main HEAD "$_p" || return 1
+    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p "$_main" -m merge-forward-check 2>/dev/null)" || return 1  # swallow-ok: a failed commit-tree leaves the path unmerged
+    version_only_resolution "$_c" "$_main" HEAD "$_p" || return 1
     cp "$W/result" "$_p" || return 1
     git add -- "$_p" || return 1
     printf '%s\n' "$_new" > "$W/result.v"
@@ -88,8 +88,8 @@ _unmerged="$(git diff --name-only --diff-filter=U -z | tr '\0' '\n')" || { echo 
 _resolved="" _left=""
 while IFS= read -r _path; do
     [ -n "$_path" ] || continue
+    _pr="$(prs_for "$_path")" || { git merge --abort >/dev/null 2>&1; echo "merge-forward: conflicts.py touched failed for $_path; merge aborted" >&2; exit 2; }
     if resolve_version "$_path"; then
-        _pr="$(prs_for "$_path")"
         if [ -n "$_pr" ]; then
             _resolved="$_resolved- $_path vs $_pr: version line, $(cat "$W/result.v") (mechanical)
 "
@@ -98,7 +98,6 @@ while IFS= read -r _path; do
 "
         fi
     else
-        _pr="$(prs_for "$_path")"
         if [ -n "$_pr" ]; then _left="${_left}LEFT $_path vs $_pr
 "; else _left="${_left}LEFT $_path
 "; fi
