@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/prune-history.sh - build the pruned arm of the comment-prune A/B.
+# scripts/eval/lane-quality/prune-history.sh - build the pruned arm of the comment-prune A/B (the ceilings ledger replaced the retired marker).
 # Usage: prune-history.sh <repo> <base-sha> [--files N]
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
