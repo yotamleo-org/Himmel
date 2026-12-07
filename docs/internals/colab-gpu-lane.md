@@ -47,10 +47,10 @@ python3 scripts/colab/colab-mcp-stdio.py --delete-all-runtimes
      ```
 
      The literal URL keeps the namespace's provenance independent of what `origin` pointed at. It is not `refs/remotes/origin/*` because a push through a `pushurl` updates that namespace, and `git fetch --prune origin` deletes its `pr/*` refs. Nothing prunes or pushes into `refs/himmel-public/*`.
-  4. **Per-claim secret scan.** Each remote record's encoded line and its decoded free-text fields are staged under `claim-scan/` beside a control token and scanned by gitleaks with `--ignore-gitleaks-allow`. A flagged claim, a missing control finding, a timeout or any unexpected result refuses the whole bundle. The bundle is then written to `colab_export.uncertified/`, scanned again, and renamed to `colab_export/` only if clean. The manifest is written last.
+  4. **Per-claim secret scan.** Each remote record's encoded line and its decoded free-text fields are staged under `claim-scan/` beside a control token and scanned by gitleaks with `--ignore-gitleaks-allow`. A flagged claim is excluded individually and counted in `claim_scan.excluded` and `excluded_secret_scan`; the bundle is refused only when every claim is flagged, or on a missing control finding, a timeout or any unexpected result. The bundle is then written to `colab_export.uncertified/`, scanned again, and renamed to `colab_export/` only if clean. The manifest is written last.
 - Refusal messages carry fixed text, counts, row ids, gitleaks rule ids and verdict words only. They never carry claim text, code context, scanner or git output, evaluator notes or URLs.
 - Remote records carry only the `REMOTE_FIELDS` allowlist in the exporter. Every other ledger field stays local.
-- **Upload rule.** Upload `colab_export/` only beside a manifest whose `claim_scan.flagged` is `0` and whose `claim_scan.scanned` equals `remote_records`. Never upload the local splits, `claim-scan/`, `claim-scan-report.json` or `colab_export.uncertified/`; they hold claim text and stay local.
+- **Upload rule.** Upload `colab_export/` only beside a manifest whose `claim_scan.control` is `true` and whose `claim_scan.scanned - claim_scan.excluded` equals `remote_records`. Never upload the local splits, `claim-scan/`, `claim-scan-report.json` or `colab_export.uncertified/`; they hold claim text and stay local.
 - An empty dataset still produces an empty `colab_export/` and a manifest with `remote_records: 0`; it makes no matrix or git call.
 
 ```bash
@@ -65,6 +65,8 @@ Quantized INT8 ONNX weights live outside git under `~/.himmel/models/cr-prefilte
 - `tokenizer.json` — fast Rust tokenizer vocabulary and merge table (`max_length: 768`).
 - `calibration.json` — `model_id`, `max_length`, and validation-calibrated `threshold` (`>= 95%` recall on rationale-backed `real_defect` rows). Note that uncalibrated dynamic INT8 quantization compresses GeGLU outlier activations on ModernBERT (`r = 0.825` vs bf16 logits), so `calibration.json` must always be calibrated on the exported ONNX artifact's own validation scores (or paired with static calibration / FP16 ONNX when higher precision is required). Without `calibration.json` the scorer still runs with a default threshold, and every annotated row and the summary report `calibration_status: "uncalibrated"`; scored runs with a calibration file report `"calibrated"`, and runs that score nothing report `"not_scored"`.
 - `.venv/` — optional isolated Python environment (`uv venv ~/.himmel/models/cr-prefilter/.venv` with `onnxruntime` and `tokenizers`); `prefilter-rerank.py` automatically re-execs into this interpreter when system Python lacks `onnxruntime`.
+
+`prefilter-rerank.py` calls `tokenizer.no_padding()` after loading `tokenizer.json` and rejects any encoding longer than `max_length` before ONNX inference, so a `tokenizer.json` that persists fixed padding (for example `Fixed: 8000`) cannot inflate the ModernBERT attention memory. A non-positive `max_length` in `calibration.json` fails closed.
 
 Measured single-finding CPU inference latency on an AVX-512 workstation (`CPUExecutionProvider`, 8 intra-op threads, zero GPU VRAM, up to `768` tokens of claim + diff hunk + surrounding function context) is `273.6 ms` p50 and `414.8 ms` p95 (`~2.5–3.5 s` for a typical 8–10 finding PR review round).
 

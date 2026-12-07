@@ -248,6 +248,145 @@ else
     fail "network guard states its real scope and blocks socket.create_connection"
 fi
 
+PAD_DIR="$WORK/pad-model"
+mkdir -p "$PAD_DIR"
+printf '%s\n' '{"padding": {"strategy": {"Fixed": 8000}}, "truncation": null}' > "$PAD_DIR/tokenizer.json"
+printf '%s\n' '{"model_id": "stub", "max_length": 768, "threshold": 0.35}' > "$PAD_DIR/calibration.json"
+if python3 - "$SCORER" "$PAD_DIR" <<'PY'
+import importlib.util, json, os, sys, types
+
+scorer, model_dir = sys.argv[1], sys.argv[2]
+runs = []
+
+
+class Arr:
+    def __init__(self, rows):
+        self.rows = rows
+        self.shape = (len(rows), len(rows[0]) if rows else 0)
+
+
+np_stub = types.ModuleType("numpy")
+np_stub.int64 = "int64"
+np_stub.float64 = "float64"
+np_stub.array = lambda rows, dtype=None: Arr(rows)
+np_stub.zeros_like = lambda a: Arr([[0] * len(a.rows[0])])
+
+
+class Flat:
+    size = 1
+
+    def reshape(self, _n):
+        return self
+
+    def __getitem__(self, _i):
+        return 0.0
+
+
+np_stub.asarray = lambda x, dtype=None: Flat()
+
+ort_stub = types.ModuleType("onnxruntime")
+
+
+class SessionOptions:
+    pass
+
+
+class GraphOptimizationLevel:
+    ORT_ENABLE_ALL = 99
+
+
+class InferenceSession:
+    def __init__(self, *_a, **_k):
+        pass
+
+    def get_inputs(self):
+        return [types.SimpleNamespace(name="input_ids"), types.SimpleNamespace(name="attention_mask")]
+
+    def run(self, _outputs, feed):
+        runs.append({k: v.shape for k, v in feed.items()})
+        return [object()]
+
+
+ort_stub.SessionOptions = SessionOptions
+ort_stub.GraphOptimizationLevel = GraphOptimizationLevel
+ort_stub.InferenceSession = InferenceSession
+
+state = {"misbehave": False, "no_padding_calls": 0}
+
+
+class Encoding:
+    def __init__(self, n_real, n_total):
+        self.ids = [7] * n_total
+        self.attention_mask = [1] * n_real + [0] * (n_total - n_real)
+
+
+class Tokenizer:
+    @classmethod
+    def from_file(cls, path):
+        tok = cls()
+        with open(path, encoding="utf-8") as fh:
+            strategy = (json.load(fh).get("padding") or {}).get("strategy") or {}
+        tok.pad_to = strategy.get("Fixed")
+        tok.max_length = None
+        return tok
+
+    def no_padding(self):
+        state["no_padding_calls"] += 1
+        self.pad_to = None
+
+    def enable_truncation(self, max_length):
+        self.max_length = max_length
+
+    def encode(self, q, d):
+        raw = 1000
+        if state["misbehave"]:
+            return Encoding(self.max_length + 1, self.max_length + 1)
+        n = min(raw, self.max_length) if self.max_length else raw
+        return Encoding(n, self.pad_to or n)
+
+
+tok_stub = types.ModuleType("tokenizers")
+tok_stub.Tokenizer = Tokenizer
+sys.modules.update({"numpy": np_stub, "onnxruntime": ort_stub, "tokenizers": tok_stub})
+
+spec = importlib.util.spec_from_file_location("prefilter_rerank", scorer)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {"file_path": "a.sh", "line": 1, "claim_text": "x", "diff_hunk": "+y"}
+
+backend = mod.OnnxCrossEncoderBackend(model_dir)
+backend.score_one(row)
+assert len(runs) == 1, runs
+for name, shape in runs[0].items():
+    assert shape[1] <= 768, f"{name} reached ONNX padded to {shape[1]} tokens (max_length 768)"
+assert state["no_padding_calls"] == 1, "no_padding() was not called on the loaded tokenizer"
+
+state["misbehave"] = True
+runs.clear()
+try:
+    backend.score_one(row)
+except RuntimeError as exc:
+    assert "max_length" in str(exc), exc
+else:
+    raise AssertionError("oversized encoding did not raise RuntimeError")
+assert runs == [], "InferenceSession.run was invoked for an oversized encoding"
+
+with open(os.path.join(model_dir, "calibration.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"max_length": 0}')
+try:
+    mod.OnnxCrossEncoderBackend(model_dir)
+except (RuntimeError, ValueError) as exc:
+    assert "max_length" in str(exc), exc
+else:
+    raise AssertionError("max_length 0 was accepted")
+PY
+then
+    ok "fixed-padding tokenizer.json is unpadded before ONNX and oversized encodings fail closed"
+else
+    fail "fixed-padding tokenizer.json is unpadded before ONNX and oversized encodings fail closed"
+fi
+
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
 else
