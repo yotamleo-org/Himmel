@@ -124,14 +124,14 @@ EOF
         done
         [ -n "$sid" ] || return 0
         while read -r f; do
-            line="$(grep -F -e "$sid" "$f" | grep -m 1 -F ':thread:')"
+            line="$(grep -F -e "\"sessionId\":\"$sid\"" "$f" | grep -m 1 -F ':thread:')"
             [ -n "$line" ] || continue
             while IFS="$(printf '\t')" read -r enc tid; do
                 case "$line" in *":thread:$enc:"*) printf '%s' "$tid"; return ;; esac
             done <<EOF
 $NOWT
 EOF
-        done < <(grep -l -F -e "$sid" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
+        done < <(grep -l -F -e "\"sessionId\":\"$sid\"" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
     }
 
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
