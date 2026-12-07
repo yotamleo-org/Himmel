@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
 KP=HIMMEL
 tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
