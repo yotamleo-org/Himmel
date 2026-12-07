@@ -1010,7 +1010,9 @@ const pluginProfilesModuleCache = new Map<string, Promise<PluginProfilesModule>>
 const pluginProfilesTempDirs = new Map<string, string>();
 let pluginProfilesExitHook = false;
 export function removePluginProfilesTempDirs(): void {
-  for (const dir of pluginProfilesTempDirs.values()) rmSync(dir, { recursive: true, force: true });
+  for (const dir of pluginProfilesTempDirs.values()) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (err) { console.error(`[poller] could not remove ${dir}: ${err}`); }
+  }
   pluginProfilesTempDirs.clear();
   pluginProfilesModuleCache.clear();
 }
@@ -1018,6 +1020,8 @@ function removePluginProfilesTempDirsOnExit(): void {
   if (pluginProfilesExitHook) return;
   pluginProfilesExitHook = true;
   process.once("exit", removePluginProfilesTempDirs);
+  process.once("SIGTERM", () => process.exit(143));
+  process.once("SIGINT", () => process.exit(130));
 }
 const PLUGIN_PROFILES_LAZY_GRAPH = ["skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/is-main.mjs"];
 export async function loadPluginProfilesModule(modulePath: string = join(REPO_ROOT, "scripts", "lanes", "plugin-profiles.mjs")): Promise<PluginProfilesModule> {

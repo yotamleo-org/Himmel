@@ -3107,10 +3107,12 @@ test("removePluginProfilesTempDirs deletes every cachebust copy loadPluginProfil
   const prior = process.env.TMPDIR;
   process.env.TMPDIR = tmp;
   try {
-    const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
-    await writeFile(fixture, "export function validateRegistry() { return []; }\n");
-    await loadPluginProfilesModule(fixture);
-    expect(cachebustDirs(tmp).length).toBe(1);
+    for (const name of ["a", "b"]) {
+      const fixture = join(mk("plugin-profiles-fixture-"), `${name}.mjs`);
+      await writeFile(fixture, "export function validateRegistry() { return []; }\n");
+      await loadPluginProfilesModule(fixture);
+    }
+    expect(cachebustDirs(tmp).length).toBe(2);
     removePluginProfilesTempDirs();
     expect(cachebustDirs(tmp)).toEqual([]);
   } finally {
@@ -3125,6 +3127,16 @@ test("a process that loads the plugin-profiles module leaves no cachebust dir be
   const script = `import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)});`;
   const r = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, TMPDIR: tmp }, encoding: "utf8" });
   expect(r.status).toBe(0);
+  expect(cachebustDirs(tmp)).toEqual([]);
+});
+
+test("a poller stopped by SIGTERM after loading the plugin-profiles module leaves no cachebust dir behind", () => {
+  const tmp = mk("poller-cachebust-sigterm-");
+  const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
+  writeFileSync(fixture, "export function validateRegistry() { return []; }\n");
+  const script = `import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)}); process.kill(process.pid, "SIGTERM"); await new Promise((r) => setTimeout(r, 5000));`;
+  const r = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, TMPDIR: tmp }, encoding: "utf8" });
+  expect(r.status).toBe(143);
   expect(cachebustDirs(tmp)).toEqual([]);
 });
 
