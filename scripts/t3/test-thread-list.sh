@@ -142,6 +142,25 @@ expect_jq "P1 a worktree-matched thread keeps its own pids" '.threads[0].pids | 
 T3_USERDATA="$T/userdata2" STUB_LIST="$T/twin.json" expect_rc "P2 a registry-named process in a shared worktree still lists" 0 bash "$LIST"
 expect_jq "P2 a process in a worktree two threads share, with no registry name, keeps thread null" '[.owned[] | select(.pid == 202) | .thread]' '[null]'
 
+SID="5e55a0a0-1111-4222-8333-444455556666"
+mkproc 230 claude 100 /elsewhere
+mkproc 231 "bash -c (x)" 230 /elsewhere
+mkproc 232 claude 100 /elsewhere
+mkproc 233 claude 100 /elsewhere
+printf 'claude\0--session-id=%s\0' "$SID" > "$T/proc/230/cmdline"
+printf 'claude\0--session-id=%s\0' "aaaaaaaa-0000-4000-8000-000000000000" > "$T/proc/233/cmdline"
+mkdir -p "$T/userdata3/provider-processes" "$T/userdata3/logs/provider"
+cp "$T/userdata/provider-processes/a.json" "$T/userdata3/provider-processes/a.json"
+echo '{"version":1,"instanceId":"sess","owner":{"pid":100,"startTime":"boot-1:100"},"processes":[{"pid":230,"startTime":"boot-1:230","pgid":230},{"pid":232,"startTime":"boot-1:232","pgid":232},{"pid":233,"startTime":"boot-1:233","pgid":233}]}' > "$T/userdata3/provider-processes/sess.json"
+printf '[2026-12-07T06:24:10.744Z] NTIVE: {"providerSessionId":"provider-session:provider-instance:claudeAgent:thread:thread%%3Adelegated-task%%3Ax:d713e2e6","event":{"payload":{"type":"query.open","options":{"sessionId":"%s"}}}}\n' "$SID" > "$T/userdata3/logs/provider/events.thread-delegated-task-x-0123456789abcdef.log"
+jq -c '. + [{"threadId":"thread:delegated-task:x","title":"Null worktree","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/sess.json"
+echo '{"thread":{"threadId":"thread:delegated-task:x","worktreePath":null},"messages":[]}' > "$T/show-thread:delegated-task:x.json"
+T3_USERDATA="$T/userdata3" STUB_LIST="$T/sess.json" expect_rc "Q1 a null-worktree thread named only by a process session id lists" 0 bash "$LIST"
+expect_jq "Q1 the process and its child belong to the thread its session id names" '[.owned[] | select(.pid == 230 or .pid == 231) | .thread]' '["thread:delegated-task:x","thread:delegated-task:x"]'
+expect_jq "Q1 the thread lists those pids" '.threads[-1].pids | sort' '[230,231]'
+expect_jq "Q1 a process with no session id, or one no log names, keeps thread null" '[.owned[] | select(.pid == 232 or .pid == 233) | .thread]' '[null,null]'
+expect_jq "Q1 a worktree-matched process keeps its own thread" '[.owned[] | select(.pid == 202) | .thread]' '["t-run"]'
+
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
 jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"
 STUB_LIST="$T/secret.json" expect_rc "S1 a thread title holding a token lists" 0 bash "$LIST"
