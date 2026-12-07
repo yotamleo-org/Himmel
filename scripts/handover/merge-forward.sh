@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/merge-forward.sh - merge origin/main into the branch; resolve by code only a plugin manifest whose sole conflict is its version line.
 # Usage: merge-forward.sh [--no-fetch]   (run in a worktree on a branch)
-# Exit 0 merged (or nothing to merge); 1 conflicts left, mechanical ones staged; 2 usage, a failed git read or uncommitted changes. Never rebases or pushes; needs git, python3, node only.
+# Exit 0 merged (or nothing to merge); 1 conflicts left, mechanical ones staged; 2 usage, a failed git read, uncommitted changes or a merge already in progress. Never rebases or pushes; needs git, python3, node only.
 # git-env-ok: runs in the user's own worktree, where GIT_CONFIG_* is theirs and no trust path is crossed
 set -u
 
@@ -88,7 +88,7 @@ _unmerged="$(git diff --name-only --diff-filter=U -z | tr '\0' '\n')" || { echo 
 _resolved="" _left=""
 while IFS= read -r _path; do
     [ -n "$_path" ] || continue
-    _pr="$(prs_for "$_path")" || { git merge --abort >/dev/null 2>&1; echo "merge-forward: conflicts.py touched failed for $_path; merge aborted" >&2; exit 2; }
+    _pr="$(prs_for "$_path")" || { echo "merge-forward: conflicts.py touched failed for $_path" >&2; git merge --abort >/dev/null 2>&1 || echo "merge-forward: git merge --abort failed; the merge is still in progress" >&2; exit 2; }
     if resolve_version "$_path"; then
         if [ -n "$_pr" ]; then
             _resolved="$_resolved- $_path vs $_pr: version line, $(cat "$W/result.v") (mechanical)

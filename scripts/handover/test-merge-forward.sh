@@ -112,9 +112,15 @@ has "version and real conflict: the mechanical line" "$out" "- $P vs #12: versio
 has "version and real conflict: LEFT names the file and its PR" "$out" "LEFT real.txt vs #13"
 eq "version and real conflict: no commit was made" "$(g "$R" rev-parse HEAD)" "$pre_sha"
 if [ -f "$R/.git/MERGE_HEAD" ]; then pass "version and real conflict: the merge is left in progress"; else fail "version and real conflict: the merge is left in progress"; fi
+newrepo r3b
+on_branch real.txt "$(printf 'a\nB\nc\nd\ne\n')"
+on_main real.txt "$(printf 'a\nM\nc\nd\ne\n')" "main real (#13)"
+g "$R" merge origin/main >/dev/null 2>&1
+g "$R" checkout --ours real.txt; g "$R" add real.txt
+eq "a merge in progress with a clean status: the fixture is clean" "$(g "$R" status --porcelain)" ""
 run_mf "$R" -- >/dev/null; rc=$?
 eq "a merge already in progress: exit 2" "$rc" 2
-eq "a merge already in progress: left as it was" "$(unmerged)" "real.txt "
+if [ -f "$R/.git/MERGE_HEAD" ]; then pass "a merge already in progress: left as it was"; else fail "a merge already in progress: left as it was"; fi
 
 newrepo r4
 on_branch "$P" "$(manifest 1.0.1 d xb)"
