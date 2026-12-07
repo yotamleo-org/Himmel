@@ -3068,8 +3068,11 @@ if [ -z "$rs_root" ]; then
 else
     rs_probe "TMPDIR unset" 0 -u TMPDIR
     rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+    [ -n "$rs_ram" ] || rs_ram="$(awk '$3 == "tmpfs" { print $2; exit }' /proc/mounts 2>/dev/null)"
     if [ -n "$rs_ram" ]; then
         rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
+    elif [ "$(uname -s)" = Linux ]; then
+        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor /proc/mounts showed one"
     else
         echo "SKIP: no tmpfs mount found on this host, the RAM TMPDIR case does not apply"
     fi
