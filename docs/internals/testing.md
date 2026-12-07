@@ -761,8 +761,8 @@ its guest preflight over its own known_hosts-pinned ssh. In order:
 
 The lane launches `scripts/claude-codex ... -p --permission-mode auto` on the
 guest, never a skip-permissions flag. Before the session the launcher runs the
-guest preflight and the Codex bank preflight (plus the Claude bank when the
-classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` bank
+guest preflight and the Codex usage preflight (plus the Claude usage when the
+classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` usage
 verdict refuses with exit 2 and no session. A quota or 429 stops the run; there
 is no retry. Every lane, native included, pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in

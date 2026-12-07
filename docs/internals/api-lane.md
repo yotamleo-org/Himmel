@@ -190,7 +190,7 @@ still alerts and the original exit code stands; the alert says which off it was:
 `fallback: off (HIMMEL_API_FALLBACK unset: default off)`,
 `fallback: off (HIMMEL_API_FALLBACK=off)` or
 `fallback: off (HIMMEL_API_FALLBACK=<value> is not on)`. No caller sets `on`.
-When a caller does, the usage preflight remains the gate on the subscription bank.
+When a caller does, the usage preflight remains the gate on the subscription usage.
 
 ## The user's chain
 

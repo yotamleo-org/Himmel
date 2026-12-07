@@ -785,7 +785,7 @@ echo "== BB8: the route doc names the brake field and its one-launch limit =="
 ROUTE_DOC="$REPO_ROOT/docs/internals/bypass-launch-route.md"
 assert_contains "RED BB8: the route doc names brake=off" "brake=off" "$(cat "$ROUTE_DOC")"
 assert_contains "RED BB8: the route doc says one launch" "one launch" "$(tr '\n' ' ' < "$ROUTE_DOC")"
-assert_contains "RED BB8: the route doc says the dry-run runs no bank preflight" "the dry-run runs no bank preflight" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
+assert_contains "RED BB8: the route doc says the dry-run runs no usage preflight" "the dry-run runs no usage preflight" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
 assert_contains "RED BB8: the route doc says a direct launcher run with FLEET_CAP_OK gets exit 96" "a direct launcher run with it gets exit 96" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
 
 echo "== BB9: FLEET_CAP_OK is floor, with or without brake=off =="
