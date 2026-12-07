@@ -10,6 +10,7 @@
 # Usage: bash scripts/cr/test-impacted-suites.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+unset SUITE_LOCK_WAIT
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -2113,6 +2114,7 @@ sed 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' "$REPO_ROOT/scripts/lib/s
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
 suite_sem_acquire() {
     printf 'acquire\n' >> "$FL_FIXTURE_RUNS.mutex"
+    [ -z "${FL_FIXTURE_LOCK_WAIT_LOG:-}" ] || printf '%s\n' "${SUITE_LOCK_WAIT:-}" >> "$FL_FIXTURE_LOCK_WAIT_LOG"
     fl_fixture_sem_acquire "$@"
 }
 EOS
@@ -2870,6 +2872,60 @@ wait "$flr_holder"
 wait "$flr_pid"; rc=$?
 if [ "$rc" -eq 2 ] && [ ! -s "$flr_runs" ]; then pass 'FLC10 dirty tree after mutex wait runs no suite'; else fail "FLC10 dirty tree ran suites: rc=$rc"; fi
 rm -f "$FLR/throwaway"
+
+cp "$IS" "$FLI" || exit 1
+flr_lw_log="$FLH/lock-wait.log"
+flr_case lock-wait-default
+: > "$flr_lw_log"
+flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 600 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header lock_wait 600 'FL-LW1 record lock_wait default 600'
+flr_header deadline 2880 'FL-LW1 record deadline default 2880'
+
+flr_case lock-wait-override
+: > "$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=1800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header lock_wait 1800 'FL-LW2 record lock_wait 1800'
+flr_header deadline 4080 'FL-LW2 record deadline extends to 4080 for 1800s lock wait'
+
+flr_case lock-wait-leading-zero
+: > "$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=01800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header deadline 4080 'FL-LW3 record deadline extends to 4080 for leading-zero 01800'
+
+flr_case lock-wait-smaller
+: > "$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=30 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 30 ]; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header lock_wait 30 'FL-LW4 record lock_wait 30'
+flr_header deadline 2880 'FL-LW4 smaller SUITE_LOCK_WAIT does not shrink deadline below 2880'
+
+for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:1800s' 'overcap:31536001' 'overflow:99999999999999999999'; do
+    fl_lw_tag="${fl_lw_spec%%:*}"
+    fl_lw_val="${fl_lw_spec#*:}"
+    flr_case "lock-wait-bad-$fl_lw_tag"
+    : > "$flr_lw_log"
+    flr_run SUITE_LOCK_WAIT="$fl_lw_val" FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 600"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+    flr_header lock_wait 600 "FL-LW5 record lock_wait 600 for invalid $fl_lw_tag"
+    flr_header deadline 2880 "FL-LW5 record deadline 2880 for invalid $fl_lw_tag"
+done
+
+sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
+flr_case lock-wait-live
+: > "$flr_lw_log"
+(flr_hold_mutex "$FLH/lw-live-ready" 3) &
+flr_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/lw-live-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+wait "$flr_holder"; flr_holder_rc=$?
+if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
 dm_head="$(git -C "$FX" rev-parse HEAD)"
 dm_c="$FX/.git/dm-candidates"

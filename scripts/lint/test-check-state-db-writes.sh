@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Promise: a script outside scripts/state/ that opens the state database for writing is named and refused, its read-only twin passes, and the real tree is clean.
+# Platform guard (posix-bash): POSIX bash 3.2+.
+
+# shellcheck disable=SC2016
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+REPO="$(cd "$SELF_DIR/../.." && pwd)"
+LINT="$SELF_DIR/check-state-db-writes.sh"
+
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
+
+if [ ! -f "$LINT" ]; then
+    echo "FAIL: $LINT does not exist yet (RED)"
+    exit 1
+fi
+
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$REPO/scripts/lib/himmel-tmp.sh" || { echo "cannot load himmel-tmp.sh" >&2; exit 1; }
+T="$(himmel_tmp_mkdir state-db-writes)" || { echo "cannot make a scratch dir" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+export TMPDIR="$T"
+
+N=0
+mkroot() { N=$((N + 1)); R="$T/r$N"; mkdir -p "$R/scripts/other" "$R/scripts/state" "$R/marketplace"; }
+put() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
+lint() { OUT="$(bash "$LINT" --root "$R" "$@" 2>&1)"; RC=$?; }
+has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+want() {
+    if [ "$RC" -eq "$2" ]; then pass "$1"; else fail "$1 -> rc=$RC, wanted $2: $OUT"; fi
+}
+named() {
+    if has "STATE-DB-WRITE $2"; then pass "$1"; else fail "$1 -> not named: $OUT"; fi
+}
+
+DB='"$HOME/.himmel/state/db/himmel-state.db"'
+
+echo "== LG1: sqlite3 CLI =="
+mkroot
+put scripts/other/w.sh "sqlite3 $DB \"INSERT INTO events VALUES (1);\""
+lint
+want "LG1 write exits 1" 1
+named "LG1 write is named" "scripts/other/w.sh:1 sqlite3"
+mkroot
+put scripts/other/r.sh "sqlite3 -readonly $DB \"SELECT 1;\""
+lint
+want "LG1 -readonly twin exits 0" 0
+if has "state-db-writes: ok"; then pass "LG1 twin prints ok"; else fail "LG1 twin prints ok: $OUT"; fi
+
+echo "== LG2: node:sqlite =="
+mkroot
+put scripts/other/w.mjs "const db = new DatabaseSync(join(process.env.HIMMEL_STATE_DB_DIR, 'himmel-state.db'));"
+lint
+want "LG2 write exits 1" 1
+named "LG2 write is named" "scripts/other/w.mjs:1 DatabaseSync"
+mkroot
+put scripts/other/r.mjs "const db = new DatabaseSync(join(process.env.HIMMEL_STATE_DB_DIR, 'himmel-state.db'), { readOnly: true });"
+lint
+want "LG2 readOnly twin exits 0" 0
+
+echo "== LG3: bun:sqlite =="
+mkroot
+put scripts/other/w.ts "const db = new Database(join(process.env.HIMMEL_STATE_DB_DIR!, 'himmel-state.db'));"
+lint
+want "LG3 write exits 1" 1
+named "LG3 write is named" "scripts/other/w.ts:1 Database"
+mkroot
+put scripts/other/r.ts "const db = new Database(join(process.env.HIMMEL_STATE_DB_DIR!, 'himmel-state.db'), { readonly: true });"
+lint
+want "LG3 readonly twin exits 0" 0
+
+echo "== LG4: python sqlite3 =="
+mkroot
+put scripts/other/w.py "db = sqlite3.connect(os.path.join(os.environ['HIMMEL_STATE_DB_DIR'], 'himmel-state.db'))"
+lint
+want "LG4 write exits 1" 1
+named "LG4 write is named" "scripts/other/w.py:1 sqlite3.connect"
+mkroot
+put scripts/other/r.py "db = sqlite3.connect('file:' + os.path.join(os.environ['HIMMEL_STATE_DB_DIR'], 'himmel-state.db') + '?mode=ro', uri=True)"
+lint
+want "LG4 mode=ro twin exits 0" 0
+
+echo "== LG5: the real tree =="
+OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
+want "LG5 real tree exits 0" 0
+OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
+if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists nothing (CONTROL)"; else fail "LG5 --names lists nothing (CONTROL) -> rc=$RC: $OUT"; fi
+
+echo "== LG6: scope =="
+W="sqlite3 $DB \"INSERT INTO events VALUES (1);\""
+mkroot
+put scripts/state/w.sh "$W"
+put scripts/state/tests/fx.sh "$W"
+lint
+want "LG6 writer under scripts/state/ passes" 0
+mkroot
+put scripts/other/w.sh "$W"
+lint
+want "LG6 same file under scripts/other/ fails" 1
+mkroot
+put scripts/other/a.bash "$W"
+put scripts/other/b.js "const db = new DatabaseSync('himmel-state.db');"
+put scripts/other/c.mts "const db = new Database('himmel-state.db');"
+put marketplace/d.py "db = sqlite3.connect('himmel-state.db')"
+lint
+want "LG6 .bash .js .mts and marketplace/ positives fail" 1
+for f in a.bash b.js c.mts; do named "LG6 $f found" "scripts/other/$f:1"; done
+named "LG6 marketplace .py found" "marketplace/d.py:1"
+mkroot
+put scripts/other/notes.md "$W"
+lint
+want "LG6 a .md is not scanned" 0
+mkroot
+put scripts/other/w.sh "$W"
+put scripts/other/ok.sh "echo hi"
+lint "$R/scripts/other/ok.sh"
+want "LG6 explicit clean file passes" 0
+lint "$R/scripts/other/w.sh"
+want "LG6 explicit bad file fails" 1
+lint ./scripts/other/w.sh
+want "LG6 explicit ./ spelling is still scanned" 1
+mkroot
+put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
+put scripts/state/n.sh "$W"
+lint --names
+want "LG6 --names exits 0" 0
+if has "scripts/other/n.sh"; then pass "LG6 --names lists the outside reader"; else fail "LG6 --names lists the outside reader: $OUT"; fi
+if has "scripts/state/n.sh"; then fail "LG6 --names skips scripts/state/: $OUT"; else pass "LG6 --names skips scripts/state/"; fi
+lint --bogus
+want "LG6 unknown flag exits 2" 2
+
+echo "== LG7: impacted selection =="
+cd "$REPO" || exit 1
+SEL="$REPO/scripts/cr/impacted-suites.sh"
+printf 'scripts/lint/check-state-db-writes.sh\n' > "$T/p1"
+OUT="$(bash "$SEL" --paths-file "$T/p1" HEAD..HEAD --shell 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && has "scripts/lint/test-check-state-db-writes.sh"; then pass "LG7 the lint selects this suite"; else fail "LG7 the lint selects this suite -> rc=$RC: $OUT"; fi
+printf 'scripts/lint/flag-%s\n' 'parity.sh' > "$T/p2"
+OUT="$(bash "$SEL" --paths-file "$T/p2" HEAD..HEAD --shell 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && ! has "test-check-state-db-writes.sh"; then pass "LG7 an unrelated existing path does not select it (CONTROL: the ceiling)"; else fail "LG7 unrelated path -> rc=$RC: $OUT"; fi
+
+echo
+echo "state-db-writes suite: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

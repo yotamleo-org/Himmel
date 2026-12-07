@@ -62,6 +62,10 @@ message, `SendMessage` to workers, Artifact publish, and every write to the chie
 doc's Live state. The ops lane relays what a script said; it does not decide
 what it means.
 
+The build and parked pool budget is computed by the read-only primitive
+`node scripts/lanes/pool-budget.mjs plan --state <file> [--ceiling <n>]`; the chief
+reads its decision JSON and acts on it.
+
 ## Trust rules
 
 - The ops lane never rules, never writes a GO file, never mints, rotates or
