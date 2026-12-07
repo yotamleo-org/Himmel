@@ -212,9 +212,13 @@ check "sweep: a Done ticket's stale parked record is cleared by the sweep" "$(jq
 reset "Done"; owned WRAPPED; stale_live
 printf '%s\n' "$K" > "$FX/list.key"; printf '%s\n' ACME > "$FX/list.project"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
-pr 6749 "fix(t3): [SCRUM-20] portable sed and awk regexes for macOS" abc123
-pr 6750 "fix(x): [ACME-9002] own project key" def456
-bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
+pr_rc=0
+pr 6749 "fix(t3): [SCRUM-20] portable sed and awk regexes for macOS" abc123 || pr_rc=$?
+pr 6750 "fix(x): [ACME-9002] own project key" def456 || pr_rc=$?
+check "sweep: the foreign-key PR fixtures were set up" "$pr_rc" 0
+rc=0
+bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 || rc=$?
+check "sweep: the foreign-key sweep exits 0" "$rc" 0
 check "sweep: a PR titled with a foreign project key is no unknown sweep" "$(grep -c 'unknown' "$tmp/out" || true)" 0
 check "sweep: a foreign project key never reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c 'SCRUM-20' || true)" 0
 check "sweep: the project's own PR key still reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c "ACME-9002" || true)" 1
