@@ -2545,7 +2545,13 @@ fm_reg gem "$FM_CODEX,$FM_CR" "$fm_gem_json"
 cat > "$fm/cfp-v.sh" <<'EOS'
 #!/usr/bin/env bash
 case " $* " in
-    *" --slug gemini-api "*) exec bash "$FM_REAL_CFP" "$@" ;;
+    *" --slug gemini-api "*)
+        _e="$(mktemp -t cfp-v-err.XXXXXX)" || exit 70
+        bash "$FM_REAL_CFP" "$@" 2>"$_e"; _rc=$?
+        cat "$_e" >&2
+        cat "$_e" >> "$FM_CFP_ERRLOG"
+        rm -f "$_e"
+        exit "$_rc" ;;
 esac
 exec bash "$FM_CFP_STUB" "$@"
 EOS
@@ -2553,6 +2559,13 @@ cat > "$fm/gem-stub.mjs" <<'EOS'
 import { appendFileSync, readFileSync } from 'node:fs';
 appendFileSync(process.env.FM_GEM_LOG, `${process.argv.slice(2).join(' ')}\n`);
 readFileSync(0, 'utf8');
+const want = ['-p', '--model', process.env.FM_GEM_MODEL, '--max-budget-usd', process.env.FM_GEM_BUDGET,
+    '--corpus', 'himmel-code', '--purpose', 'inference'];
+const got = process.argv.slice(2);
+if (got.length !== want.length || got.some((a, i) => a !== want[i])) {
+    process.stderr.write(`gemini-stub: unexpected launcher arguments: ${got.join(' ')}\n`);
+    process.exit(64);
+}
 if (process.env.FM_GEM_MODE === 'refuse') {
     process.stderr.write('gemini-api: refused: reservation refused: the spend would have exceeded the quota\n');
     process.exit(2);
@@ -2572,10 +2585,10 @@ EOS
 chmod +x "$fm/cfp-v.sh" "$fm/api-trap.sh"
 fm_vrun() {
     local n="$1"; shift
-    : > "$fm/gem-$n.log"; : > "$fm/trap-$n.log"
+    : > "$fm/gem-$n.log"; : > "$fm/trap-$n.log"; : > "$fm/cfperr-$n.log"
     fm_run "$n" CRITIC_FIRST_PASS="$fm/cfp-v.sh" FM_REAL_CFP="$fm/scripts/cr/critic-first-pass.sh" FM_CFP_STUB="$fm/cfp.sh" \
-        CFP_GEMINI_API_LAUNCHER="$fm/gem-stub.mjs" CFP_CLAUDE_API_LAUNCHER="$fm/api-trap.sh" \
-        FM_GEM_LOG="$fm/gem-$n.log" FM_TRAP_LOG="$fm/trap-$n.log" CRITICS_JSON="$fm/reg-gem.json" FM_GEM_MODE=ok "$@"
+        FM_GEM_MODEL="$fm_gem_model" FM_GEM_BUDGET=1.00 CFP_GEMINI_API_LAUNCHER="$fm/gem-stub.mjs" CFP_CLAUDE_API_LAUNCHER="$fm/api-trap.sh" \
+        FM_GEM_LOG="$fm/gem-$n.log" FM_TRAP_LOG="$fm/trap-$n.log" FM_CFP_ERRLOG="$fm/cfperr-$n.log" CRITICS_JSON="$fm/reg-gem.json" FM_GEM_MODE=ok "$@"
 }
 fm_himmel=https://github.com/yotamleo-org/Himmel.git
 
@@ -2612,10 +2625,8 @@ fm_repo "$fm_himmel"; fm_stamp claude-opus-5-5
 fm_vrun v4 FM_BEHAV=codex=quota
 check "V4: exit 0" "$fm_rc" "0"
 check "V4: the Gemini critic runs once" "$(fm_lines "$fm/gem-v4.log")" "1"
-check_contains "V4: the call carries the row's cap" "$(cat "$fm/gem-v4.log")" "--max-budget-usd 1.00"
-check_contains "V4: the call carries the row's model" "$(cat "$fm/gem-v4.log")" "--model $fm_gem_model"
-check_contains "V4: the call carries the himmel-code corpus" "$(cat "$fm/gem-v4.log")" "--corpus himmel-code"
-check_contains "V4: the call carries the inference purpose" "$(cat "$fm/gem-v4.log")" "--purpose inference"
+check "V4: the call is exactly -p, the row's model, its 1.00 cap, the himmel-code corpus and the inference purpose" "$(cat "$fm/gem-v4.log")" "-p --model $fm_gem_model --max-budget-usd 1.00 --corpus himmel-code --purpose inference"
+check "V4: the launcher accepted those arguments" "$(fm_count "$fm/err-v4" 'unexpected launcher arguments')" "0"
 
 check "V5: the shipped standby list is the one gemini-api row" "$(node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby;
@@ -2647,20 +2658,54 @@ node -e '
   const s = JSON.parse("[" + process.argv[1] + "]");
   for (const r of s) delete r.max_budget_usd;
   process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$fm_gem_json" > "$fm/gem-nobudget.json"
+check "V9: the no-cap fixture was written and the gemini-api row has no cap" "$(node -e '
+  const s = JSON.parse("[" + require("fs").readFileSync(process.argv[1], "utf8") + "]");
+  const r = s.find((x) => x.slug === "gemini-api");
+  process.stdout.write(r && !("max_budget_usd" in r) ? "no-cap" : "bad-fixture");' "$fm/gem-nobudget.json" 2>/dev/null)" "no-cap"
 fm_reg gemnb "$FM_CODEX,$FM_CR" "$(cat "$fm/gem-nobudget.json")"
 fm_repo "$fm_himmel"; fm_p14_stamp
 fm_vrun v9 CRITICS_JSON="$fm/reg-gemnb.json"
 check "V9: a row with no cap never reaches the launcher" "$(fm_lines "$fm/gem-v9.log")" "0"
 check_contains "V9: the row reads unavailable" "$(cat "$fm/err-v9")" "gemini-api unavailable"
+check_contains "V9: the diagnostic names the missing cap" "$(cat "$fm/cfperr-v9.log")" "critics row 'gemini-api' has no positive max_budget_usd"
 
 node -e '
   const s = JSON.parse("[" + process.argv[1] + "]");
   for (const r of s) r.max_budget_usd = 0.005;
   process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$fm_gem_json" > "$fm/gem-subcent.json"
+check "V10: the sub-cent fixture was written and the gemini-api row carries cap 0.005" "$(node -e '
+  const s = JSON.parse("[" + require("fs").readFileSync(process.argv[1], "utf8") + "]");
+  const r = s.find((x) => x.slug === "gemini-api");
+  process.stdout.write(r && r.max_budget_usd === 0.005 ? "cap-0.005" : "bad-fixture");' "$fm/gem-subcent.json" 2>/dev/null)" "cap-0.005"
 fm_reg gemsc "$FM_CODEX,$FM_CR" "$(cat "$fm/gem-subcent.json")"
 fm_repo "$fm_himmel"; fm_p14_stamp
 fm_vrun v10 CRITICS_JSON="$fm/reg-gemsc.json"
 check "V10: a cap finer than a cent never reaches the launcher" "$(fm_lines "$fm/gem-v10.log")" "0"
+check_contains "V10: the diagnostic names the rejected cap" "$(cat "$fm/cfperr-v10.log")" "critics row 'gemini-api' has no positive max_budget_usd"
+
+fm_rcpt_spawned() {
+    node -e '
+      const fs = require("fs"), d = process.argv[1];
+      const f = fs.readdirSync(d).filter((n) => /^gemini-api\.\d+\.\d+\.json$/.test(n));
+      process.stdout.write(f.map((n) => { const r = JSON.parse(fs.readFileSync(d + "/" + n, "utf8")); return r.path + ":" + r.spawned + ":" + (r.asked && r.asked.model); }).join(","));' "$1" 2>/dev/null
+}
+fm_repo "$fm_himmel"; fm_p14_stamp
+rm -rf "$fm/rcpt-v11"; mkdir -p "$fm/rcpt-v11"
+fm_vrun v11 CRITIC_LAUNCH_RECEIPTS="$fm/rcpt-v11"
+check "V11: a Gemini call leaves a spawned receipt for the row's model" "$(fm_rcpt_spawned "$fm/rcpt-v11")" "gemini-api:true:$fm_gem_model"
+check "V11: the launch receipt names the model it passed" "$(node -e '
+  const fs = require("fs"), d = process.argv[1];
+  const f = fs.readdirSync(d).find((n) => /^gemini-api\.\d+\.\d+\.launch\.json$/.test(n));
+  const r = f ? JSON.parse(fs.readFileSync(d + "/" + f, "utf8")) : {};
+  process.stdout.write(String(r.spawned) + ":" + (r.passed && r.passed.model));' "$fm/rcpt-v11" 2>/dev/null)" "true:$fm_gem_model"
+fm_repo "$fm_himmel"; fm_p14_stamp
+rm -rf "$fm/rcpt-v11r"; mkdir -p "$fm/rcpt-v11r"
+fm_vrun v11r CRITIC_LAUNCH_RECEIPTS="$fm/rcpt-v11r" FM_GEM_MODE=refuse
+check "V11: a refused Gemini call records spawned false" "$(fm_rcpt_spawned "$fm/rcpt-v11r")" "gemini-api:false:$fm_gem_model"
+fm_repo "$fm_himmel"; fm_p14_stamp
+rm -rf "$fm/rcpt-v11n"; mkdir -p "$fm/rcpt-v11n"
+fm_vrun v11n CRITIC_LAUNCH_RECEIPTS="$fm/rcpt-v11n" CRITICS_JSON="$fm/reg-gemnb.json"
+check "V11: a pre-invocation refusal (no cap) records spawned false" "$(fm_rcpt_spawned "$fm/rcpt-v11n")" "gemini-api:false:$fm_gem_model"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then

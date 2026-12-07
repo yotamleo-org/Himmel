@@ -876,10 +876,24 @@ _cfp_gemini_invoke() {
         echo "critic-first-pass.sh: critics row '$slug' has no positive max_budget_usd - refusing the Gemini call, it would have no per-call cap" >&2
         return 1
     fi
-    _gi_err="$(mktemp "${TMPDIR:-/tmp}/cfp-gemini-err.XXXXXX")" || { echo "critic-first-pass.sh: mktemp failed" >&2; return 1; }
+    _gi_err="$(mktemp -t cfp-gemini-err.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed" >&2; return 1; }
+    if [ -n "$_cfp_rcpt_name" ]; then
+        _gi_passed="$(CFP_R_MODEL="$model" CFP_R_PROVIDER="$provider" node -e '
+          const e = process.env;
+          process.stdout.write(JSON.stringify({ model: e.CFP_R_MODEL, provider: e.CFP_R_PROVIDER, effort: null, profile: null }));' 2>/dev/null)" || _gi_passed=""
+        _cfp_receipt_launch "$_cfp_rcpt_name" "" "$_gi_passed" || { rm -f "$_gi_err"; return 2; }
+    fi
     _gi_rc=0
     node "${CFP_GEMINI_API_LAUNCHER:-$SCRIPT_DIR/../api-lane/gemini-api.mjs}" -p --model "$model" \
         --max-budget-usd "$_gi_budget" --corpus himmel-code --purpose inference < "$pf" 2>"$_gi_err" || _gi_rc=$?
+    if [ -n "$_cfp_rcpt_name" ]; then
+        case "$_gi_rc" in
+            2) _gi_sp=false ;;
+            0|6) _gi_sp=true ;;
+            *) _gi_sp=null ;;
+        esac
+        _cfp_receipt_launch_done "$_cfp_rcpt_name" "$_gi_sp" null null
+    fi
     case "$_gi_rc" in
         0) cat "$_gi_err" >&2; rm -f "$_gi_err" ;;
         2) echo "critic-first-pass.sh: gemini-api critic refused before any call (insufficient balance or a lane refusal); no fallback. Raw output: $_gi_err" >&2 ;;
