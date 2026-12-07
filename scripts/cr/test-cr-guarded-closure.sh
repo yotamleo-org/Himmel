@@ -122,8 +122,8 @@ scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.j
 scripts/cr/note-polish.sh::\\\$primary/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/cr/file-deferred-issues.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
-scripts/cr/escape-classes.sh::dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
-scripts/cr/mark-deferred-escape.sh::dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
+scripts/cr/escape-classes.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
+scripts/cr/mark-deferred-escape.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
 scripts/cr/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
 scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
