@@ -38,6 +38,8 @@ check 'class: default list (tracked) holds yotamleo' "$( (. "$LIB"; unset TICKET
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 WF="$REPO_ROOT/.github/workflows/pr-policy.yml"
 archive_paths=$(sed -n 's/^ *git archive refs\/remotes\/origin\/policy-base \(.*\) | tar -x.*$/\1/p' "$WF")
+check 'workflow archive path list is non-empty' "${archive_paths:+yes}" yes
+unset TICKET_ID_INTERNAL_AUTHORS_FILE
 mkdir -p "$W/base-tools"
 # shellcheck disable=SC2086  # the workflow path list is word-split on purpose
 git -C "$REPO_ROOT" archive HEAD $archive_paths | tar -x -C "$W/base-tools"
