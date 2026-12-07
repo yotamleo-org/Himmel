@@ -882,6 +882,15 @@ mk_marker() {
 }
 # shellcheck disable=SC2317,SC2329  # _as_claude is invoked indirectly, through MOG_WRAP
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
+MOG_AGY_DIR="$MOG_SUITE_TMP/agy-chain"; mkdir -p "$MOG_AGY_DIR"
+cp "$(command -v bash)" "$MOG_AGY_DIR/agy"
+# shellcheck disable=SC2317,SC2329  # _as_agy is invoked indirectly, through MOG_WRAP
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+_as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
+# shellcheck disable=SC2317,SC2329  # the setup hooks are invoked indirectly, through MOG_ANCHOR_SETUP
+mog_nogate_setup() { rm -f "$1/scripts/lib/go-gate.sh"; }
+# shellcheck disable=SC2317,SC2329
+mog_stale_export() { agy_lane_role() { printf none; }; export -f agy_lane_role; }
 go_write() {
     local root="$1" head
     shift
@@ -2618,6 +2627,23 @@ assert_audit_lacks "8918-a4: a bare --go on the PR's own branch still merges, ne
 assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
 GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+[ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
+HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" MOG_WRAP=_as_agy \
+    run_mog 17 "agy-a: an Antigravity worker without --go → exit 17"
+assert_audit_has "agy-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go"
+no_merge_call "agy-a: no merge call"
+MOG_ANCHOR_GIT=1 MOG_WRAP=_as_agy HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "agy-b: an Antigravity worker with a GO for the certified head → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+assert_merge_has "agy-b: merge pins the certified head" "--match-head-commit $GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "agy-c: a scratch anchor without go-gate.sh → exit 17 before any merge"
+no_merge_call "agy-c: no merge call"
+mog_stale_export
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "agy-d: a stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
+no_merge_call "agy-d: no merge call"
+unset -f agy_lane_role
 
 go_write_ct() {
     local ct="$1" root="$2" head

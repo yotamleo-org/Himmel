@@ -283,7 +283,7 @@ expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read th
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
-expect_eq "L1 --list on the shipped registry prints design, creative and worker" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker "
+expect_eq "L1 --list on the shipped registry prints design, creative, worker and chief" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief "
 env T3_AP_REGISTRY="$T/badreg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a malformed registry exits 2" "$rc" 2
 env T3_AP_REGISTRY="$T/none.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -294,7 +294,7 @@ expect_eq "L1 --list on a profile named relay exits 2" "$rc" 2
 printf '{"profiles":{"design":{},"x_relay":{}}}\n' > "$T/reg-relay2.json"
 env T3_AP_REGISTRY="$T/reg-relay2.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a profile ending _relay exits 2" "$rc" 2
-for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay release-manager operator user console-judge; do
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
     jq -n --arg role "$role" '{profiles:{($role):{fromProfiles:["design"]}}}' > "$T/denied-reg.json"
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity registry role $role" "$rc" 2
@@ -708,6 +708,11 @@ env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PR
 expect_eq "41 apply with the design mcpEnv exits 0" "$rc" 0
 expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
+jq '.profiles.design.optionalMcpServers -= ["playwright"] | .profiles.design.catalogMcpServers = ["playwright"]' "$T/registry-sock.json" > "$T/registry-sock-cat.json"
+fresh
+env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock-cat.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 apply with a catalogMcpServers server exits 0" "$rc" 0
+expect_eq "41 the token resolves for a catalogMcpServers server" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
 HT2="$(himmel_tmp_mkdir t3ap-sym)"; sym_ok=no
@@ -826,6 +831,100 @@ if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry
 else
     bad "cannot prepare missing worker skill fixture"
 fi
+
+CHIEF_SKILLS="effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
+for sk in $(printf '%s' "$CHIEF_SKILLS" | tr ',' ' '); do mkskill "$T/plug/h/skills/$sk"; done
+jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),version:"1"}]' "$P/installed_plugins.json" > "$T/installed-chief.json" && cp "$T/installed-chief.json" "$P/installed_plugins.json"
+jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
+jq '{deniedRoles: .deniedRoles, profiles: {chief: .profiles.chief}}' "$REAL_REGISTRY" > "$T/chief-registry.json"
+chief_env() { env T3_AP_REGISTRY="${CHIEF_REG:-$T/chief-registry.json}" T3_AP_PLUGIN_PROFILES="${CHIEF_PP:-$T/pp-chief.json}" "$@"; }
+chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+
+expect_eq "chief-not-denied: chief is not in the shipped deniedRoles" "$(jq -c '.deniedRoles | index("chief")' "$REAL_REGISTRY")" null
+expect_eq "chief-not-denied: the shipped registry names a chief profile" "$(jq -r '.profiles | has("chief")' "$REAL_REGISTRY")" true
+expect_eq "chief-not-denied: --list on the shipped registry names it" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief "
+jq -n '{profiles:{chief:{fromProfiles:["design"]}}}' > "$T/chief-ok-reg.json"
+env T3_AP_REGISTRY="$T/chief-ok-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-not-denied: a registry role chief is accepted" "$rc" 0
+expect_eq "denied-kept: deniedRoles is the base list minus chief" "$(jq -c '.deniedRoles' "$REAL_REGISTRY")" '["signer","maintainer-hooks","chief-relay","t3-relay","release-manager","operator","user","console-judge"]'
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge chief_relay; do
+    jq -n --arg role "$role" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-kept.json"
+    env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied-kept: $role as a fromProfile" "$rc" 2
+    jq -n --arg role "$role" '{profiles:{($role):{fromProfiles:["design"]}}}' > "$T/denied-kept.json"
+    env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied-kept: $role as a registry role" "$rc" 2
+done
+jq -n '{profiles:{worker:{fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
+env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "denied-kept: signer in fromProfiles" "$rc" 2
+for prof in design creative worker other; do
+    jq -n --arg p "$prof" '{profiles:{($p):{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+    env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: profile '$prof' with fromProfiles chief is refused" "$rc" 2
+    jq --arg p "$prof" '.profiles[$p] = {fromProfiles:["chief"]}' "$REAL_REGISTRY" > "$T/chief-only-real.json"
+    env T3_AP_REGISTRY="$T/chief-only-real.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: the shipped registry plus '$prof' fromProfiles chief is refused" "$rc" 2
+done
+jq '.profiles.design.fromProfiles += ["chief"]' "$REAL_REGISTRY" > "$T/chief-only-design.json"
+env T3_AP_REGISTRY="$T/chief-only-design.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the shipped design profile gaining fromProfiles chief is refused" "$rc" 2
+jq -n '{profiles:{chief:{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the profile named chief may use fromProfiles chief" "$rc" 0
+jq -n '{profiles:{chief:{fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the chief profile still refuses a denied role beside chief" "$rc" 2
+
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+chief_env bash "$GEN" --apply --profile chief >/dev/null 2>"$T/chief-err"; rc=$?
+expect_eq "chief-skills: apply exits 0" "$rc" 0
+expect_eq "chief-skills: the home carries exactly the eight chief skills" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_SKILLS"
+jq '.profiles.chief.skillAllow -= ["qmd"]' "$T/chief-registry.json" > "$T/chief-registry-drop.json"
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+CHIEF_REG="$T/chief-registry-drop.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-skills mutation: the drop apply exits 0" "$?" 0
+dropped="$(names_of "$chief_home/config/skills.json")"
+# shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+[ "$dropped" != "$CHIEF_SKILLS" ] && ok "chief-skills mutation: a registry that drops one skill is caught by the exact-list row" || bad "chief-skills mutation: dropping qmd did not change the resolved set"
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-mcp: the apply exits 0" "$?" 0
+REPO_PHYS="$(cd "$HERE/../.." && pwd -P)"
+expect_eq "chief-mcp: mcp_config.json holds only himmel-bus with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{"himmel-bus":{command:"npm",args:["--prefix",($r+"/marketplace/plugins/himmel-bus"),"run","--silent","start"]}}}')"
+# shellcheck disable=SC2016  # a grep pattern: its $ is literal
+expect_eq "chief-mcp: no placeholder is left in the file" "$(grep -c '\${' "$chief_home/config/mcp_config.json" 2>/dev/null)" 0
+chief_env bash "$GEN" --check --profile chief >/dev/null 2>&1; rc=$?
+expect_eq "chief-mcp: --check passes after apply" "$rc" 0
+chief_bad() {
+    local name="$1" reg="$2" pp="$3" rc
+    CHIEF_REG="$reg" CHIEF_PP="$pp" chief_env bash "$GEN" --dry-run --profile chief >/dev/null 2>&1; rc=$?
+    expect_eq "catalog-bad: $name exits 2" "$rc" 2
+}
+jq '.profiles.chief.catalogMcpServers = ["no-such-server"]' "$T/chief-registry.json" > "$T/chief-reg-unknown.json"
+chief_bad "an unknown catalog name" "$T/chief-reg-unknown.json" "$T/pp-chief.json"
+jq '.profiles.chief.catalogMcpServers = "himmel-bus"' "$T/chief-registry.json" > "$T/chief-reg-string.json"
+chief_bad "a string instead of a list" "$T/chief-reg-string.json" "$T/pp-chief.json"
+jq '.mcpCatalog["himmel-bus"].args[1] = "${OTHER}/x"' "$T/pp-chief.json" > "$T/pp-chief-other.json"
+chief_bad "a placeholder other than HIMMEL_REPO" "$T/chief-registry.json" "$T/pp-chief-other.json"
+jq '.profiles.chief.catalogMcpServers = ["bad name"]' "$T/chief-registry.json" > "$T/chief-reg-space.json"
+chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"
+
+jq '.deniedRoles += ["chief"] | del(.profiles.chief)' "$REAL_REGISTRY" > "$T/reg-base-equiv.json"
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/others-pp.json"
+for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill "$T/plug/a/skills/$sk"; done
+for variant in shipped base-equiv; do
+    fresh
+    reg="$REAL_REGISTRY"; [ "$variant" = base-equiv ] && reg="$T/reg-base-equiv.json"
+    env T3_AP_REGISTRY="$reg" T3_AP_PLUGIN_PROFILES="$T/others-pp.json" bash "$GEN" --apply --profile worker >/dev/null 2>&1; expect_eq "others-unchanged: the $variant worker apply exits 0" "$?" 0
+    (cd "$T3CODE_HOME" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum < "$f")"; done) > "$T/others-$variant.sum"
+done
+expect_eq "others-unchanged: the worker home is byte-identical with and without the chief profile in the registry" "$(cksum < "$T/others-shipped.sum")" "$(cksum < "$T/others-base-equiv.sum")"
+# shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+[ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
+write_installed
+
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

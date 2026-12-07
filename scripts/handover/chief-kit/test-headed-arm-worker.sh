@@ -942,6 +942,7 @@ mutant="$mutantdir/scripts/handover/headed-arm.sh"
 # shellcheck disable=SC2016  # literal source-text mutation, not shell expansion
 sed 's/ --autocompact "$AUTOCOMPACT"//' "$HEADED_ARM" > "$mutant"
 cp "$HERE/../../lib/chief-context.sh" "$mutantdir/scripts/lib/chief-context.sh"
+cp "$HERE/../../lib/go-gate.sh" "$mutantdir/scripts/lib/go-gate.sh"
 cp "$HERE/../../lib/claude-version.sh" "$mutantdir/scripts/lib/claude-version.sh"
 cp "$HERE/../../lib/prim.sh" "$mutantdir/scripts/lib/prim.sh"
 chmod 755 "$mutant"
@@ -3042,6 +3043,16 @@ check "54b a shell without the chief marker: exit 2" "$rc" "2"
 contains "54b ... saying only the chief launches it" "$out" "chief"
 rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
+mt_agy_dir="$tmp/mt-agy"; mkdir -p "$mt_agy_dir"
+cp "$(command -v bash)" "$mt_agy_dir/agy"
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+[ "$("$mt_agy_dir/agy" -c '. "$1"; agy_lane_role; :' agy "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
+rc=0
+# shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+out="$("$mt_agy_dir/agy" -c '"$@"; rc=$?; exit $rc' agy env -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE HIMMEL_CONSOLE=1 \
+  bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_hooks_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "54b an Antigravity worker chain, the chief marker typed and no worker marker: exit 2" "$rc" "2"
+contains "54b ... saying only the chief launches it" "$out" "launched only by the chief"
 rc=0; out="$(mt_dry "$mt_hooks_doc" --headless)" || rc=$?
 check "54b --headless: exit 2" "$rc" "2"
 rc=0; out="$(mt_dry "$mt_hooks_doc" --lane claudex)" || rc=$?

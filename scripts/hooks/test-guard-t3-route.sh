@@ -197,8 +197,11 @@ run "a chief-shaped kind the table does not have is refused, not exempted" 2 "un
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
 run "1802: a chief thread on codex gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex reasoningEffort)"
 run "1802: a chief thread on codex gpt-6.2-sol at medium is refused" 2 "effort medium" "$(launch 'ROUTE: chief' gpt-6.2-sol medium codex reasoningEffort)"
-run "1802: a chief thread on antigravity gemini-4-carbon at medium passes" 0 - "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity thought_level)"
-run "1802: a chief thread on antigravity gemini-4-carbon at low is refused" 2 "effort low" "$(launch 'ROUTE: chief' gemini-4-carbon low antigravity thought_level)"
+run "1802: a chief thread on antigravity_chief gemini-4-carbon at medium passes" 0 - "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_chief thought_level)"
+run "1802: a chief thread on antigravity_chief gemini-4-carbon at low is refused" 2 "effort low" "$(launch 'ROUTE: chief' gemini-4-carbon low antigravity_chief thought_level)"
+run "1802: a chief thread on the bare antigravity instance is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity thought_level)"
+run "1802: a chief thread on antigravity_worker is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_worker thought_level)"
+run "antigravity_chief takes no implement thread" 2 "chief-only-instance" "$(launch 'ROUTE: implement' gemini-4-hydrogen medium antigravity_chief thought_level)"
 run "1802: a chief thread on claude-sonnet-5-5 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-5 high)"
 run "leaf caller: HIMMEL_SESSION_CLASS=leaf is refused from delegating" 2 "leaf helpers never delegate" \
     "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)" HIMMEL_SESSION_CLASS=leaf

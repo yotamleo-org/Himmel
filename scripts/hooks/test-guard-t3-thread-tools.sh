@@ -476,6 +476,7 @@ run "an empty second read of T3's settings: every instance id refused" 2 'the dr
 mkdir -p "$TMP/regtree/hooks" "$TMP/regtree/himmelctl/lib"
 cp "$HOOK" "$TMP/regtree/hooks/guard-t3-thread-tools.sh"
 cp -R "$HOOKS/../harnesses" "$TMP/regtree/harnesses"
+cp -R "$HOOKS/../lib" "$TMP/regtree/lib"
 REAL_HOOK="$HOOK" HOOK="$TMP/regtree/hooks/guard-t3-thread-tools.sh"
 printf '{"flags":[{"name":"SKIP_CR"}]}\n' > "$TMP/regtree/himmelctl/lib/bypass-flags.json"
 run "a fixture registry flag: refused" 2 '"skipCr": carries a himmel bypass flag (SKIP_CR)' "$(from_to codex skipCr)"
@@ -676,5 +677,132 @@ if [ -n "$chief_line" ] && [ "$dod10_rc" = 2 ] && grep -qF 'guard-pr-check-liter
     echo "ok   DOD-10 control: the same line from a subdirectory of the worktree is refused"
 else echo "FAIL DOD-10 control: from a subdirectory: rc=$dod10_rc out=$dod10_out"; FAIL=$((FAIL+1)); fi
 
+
+AGYT="$TMP/agy-chain"
+AGY_WORKER_HEX=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
+AGY_CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
+mkdir -p "$AGYT/bin" "$AGYT/home/$AGY_WORKER_HEX" "$AGYT/home/$AGY_CHIEF_HEX"
+cp "$(command -v bash)" "$AGYT/bin/agy"
+cp "$(command -v bash)" "$AGYT/bin/t3code"
+AGY_LIVE=0
+[ "$(uname)" = Linux ] && [ -r /proc/self/status ] && command -v setsid >/dev/null 2>&1 && AGY_LIVE=1
+run_as() {
+    local kind="$1" name="$2" want="$3" grep_for="$4" payload="$5" hook="${6:-$HOOK}" rc out n=0
+    if [ "$kind" = chief ] && [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi
+    N=$((N+1))
+    printf '%s' "$payload" > "$AGYT/payload"
+    rm -f "$AGYT/rc" "$AGYT/err"
+    case "$kind" in
+        none) bash "$hook" < "$AGYT/payload" 2> "$AGYT/err" >/dev/null; echo $? > "$AGYT/rc" ;;
+        worker) "$AGYT/bin/agy" -c 'bash "$1" < "$2" 2> "$3" >/dev/null; echo $? > "$4"' agy "$hook" "$AGYT/payload" "$AGYT/err" "$AGYT/rc" --gemini-dir "$AGYT/home/$AGY_WORKER_HEX" ;;
+        chief)
+            setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2" agy --gemini-dir "$3"; :' \
+                t3code "$AGYT/bin/agy" "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" "$AGYT/home/$AGY_CHIEF_HEX" </dev/null >/dev/null 2>&1
+            while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
+    esac
+    rc=$(cat "$AGYT/rc" 2>/dev/null); out=$(cat "$AGYT/err" 2>/dev/null)
+    if [ "$rc" != "$want" ]; then echo "FAIL $name: rc=$rc want=$want out=$out"; FAIL=$((FAIL+1)); return; fi
+    if [ "$grep_for" = "-" ]; then
+        if [ "$want" = 0 ] && [ -n "$out" ]; then echo "FAIL $name: expected a silent allow, got: $out"; FAIL=$((FAIL+1)); return; fi
+    elif ! grep -qF -- "$grep_for" <<<"$out"; then
+        echo "FAIL $name: stderr lacks '$grep_for': $out"; FAIL=$((FAIL+1)); return
+    fi
+    echo "ok   $name"
+}
+CAL=". '$HOOKS/../lib/go-gate.sh'; agy_lane_role; :"
+cal_w="$("$AGYT/bin/agy" -c "$CAL" agy --gemini-dir "$AGYT/home/$AGY_WORKER_HEX" 2>/dev/null)"
+[ "$cal_w" = worker ] || { echo "FAIL: calibration: the worker chain prints '$cal_w', want worker"; exit 1; }
+if [ "$AGY_LIVE" = 1 ]; then
+rm -f "$AGYT/rc" "$AGYT/out"
+setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2" agy --gemini-dir "$3"; :' \
+    t3code "$AGYT/bin/agy" ". '$HOOKS/../lib/go-gate.sh'; agy_lane_role > '$AGYT/out'; echo \$? > '$AGYT/rc'; :" "$AGYT/home/$AGY_CHIEF_HEX" </dev/null >/dev/null 2>&1
+cal_n=0; while [ ! -s "$AGYT/rc" ] && [ "$cal_n" -lt 100 ]; do sleep 0.1; cal_n=$((cal_n+1)); done
+[ "$(cat "$AGYT/out" 2>/dev/null)" = chief ] || { echo "FAIL: calibration: the detached chief chain prints '$(cat "$AGYT/out" 2>/dev/null)', want chief"; exit 1; }
+fi
+
+rm -f "$HOME/.himmel/config.json"
+CHIEF_SAYS='the operator starts the Antigravity chief thread in T3'
+chief_payload() {
+    case "$1" in
+        launch) printf '{"tool_name":"%st3_thread_launch","tool_input":{"title":"w","message":"go","modelSelection":{"instanceId":"%s","model":"gemini-4-neon"}}}' "$T" "$2" ;;
+        create) printf '{"tool_name":"%screate_threads","tool_input":{"threads":[{"title":"a","target":{"providerInstanceId":"%s"}}]}}' "$T" "$2" ;;
+        configure) printf '{"tool_name":"%st3_thread_configure","tool_input":{"modelSelection":{"instanceId":"%s","model":"gemini-4-neon"}}}' "$T" "$2" ;;
+        delegate) printf '{"tool_name":"%sdelegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"%s"}}}' "$T" "$2" ;;
+    esac
+}
+for narrowing in none list; do
+    if [ "$narrowing" = list ]; then printf '{"t3":{"instance_narrow":["antigravity","codex","antigravity_chief","antigravity_chief_x"]}}\n' > "$HOME/.himmel/config.json"; else rm -f "$HOME/.himmel/config.json"; fi
+    for tool_kind in launch create configure delegate; do
+        for inst in antigravity_chief Antigravity_Chief antigravity_chief_x; do
+            run "chief-instance: $tool_kind naming $inst is refused (narrow list: $narrowing)" 2 "$CHIEF_SAYS" "$(chief_payload "$tool_kind" "$inst")"
+        done
+    done
+done
+rm -f "$HOME/.himmel/config.json"
+run "chief-instance: t3_thread_send to a thread id is allowed" 0 - '{"tool_name":"'$T't3_thread_send","tool_input":{"threadId":"thread-1","message":"hi"}}'
+
+FORK_ID='{"tool_name":"'$T't3_thread_transfer","tool_input":{"action":"fork","threadId":"thread-1"}}'
+FORK_SELF='{"tool_name":"'$T't3_thread_transfer","tool_input":{"action":"fork"}}'
+MERGE_BACK='{"tool_name":"'$T't3_thread_transfer","tool_input":{"action":"merge_back","targetThreadId":"thread-1"}}'
+run_as worker "chief-fork: a fork by thread id under a worker chain is refused" 2 "fork in the T3 UI" "$FORK_ID"
+run_as worker "chief-fork: a self-fork under a worker chain is refused" 2 "fork in the T3 UI" "$FORK_SELF"
+run_as chief "chief-fork: a self-fork under the detached chief chain is refused" 2 "fork in the T3 UI" "$FORK_SELF"
+run_as none "chief-fork: a fork with no chain is refused" 2 "fork in the T3 UI" "$FORK_ID"
+run_as none "chief-fork: a self-fork with no chain is refused" 2 "fork in the T3 UI" "$FORK_SELF"
+run_as worker "chief-fork control: a non-fork transfer under a worker chain is unchanged" 0 - "$MERGE_BACK"
+run_as none "chief-fork control: a non-fork transfer with no chain is unchanged" 0 - "$MERGE_BACK"
+
+DO_DELEGATE='{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"driverKind":"antigravity"}}}'
+DO_LAUNCH_PROVIDER='{"tool_name":"'$T't3_thread_launch","tool_input":{"title":"w","message":"go","modelSelection":{"provider":"antigravity"}}}'
+DO_LAUNCH_MODEL='{"tool_name":"'$T't3_thread_launch","tool_input":{"title":"w","message":"go","modelSelection":{"model":"gemini-4-neon"}}}'
+DO_CREATE='{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","target":{"driverKind":"antigravity"}}]}}'
+DO_CONFIGURE='{"tool_name":"'$T't3_thread_configure","tool_input":{"modelSelection":{"provider":"antigravity","model":"gemini-4-neon"}}}'
+DO_CONFIGURE_MODEL='{"tool_name":"'$T't3_thread_configure","tool_input":{"modelSelection":{"model":"claude-opus-5-5"}}}'
+run_as none "driver-only: delegate_task with the Antigravity driver and no instance id is refused" 2 "name the instance" "$DO_DELEGATE"
+run_as none "driver-only: a provider-only antigravity selection is refused" 2 "name the instance" "$DO_LAUNCH_PROVIDER"
+run_as none "driver-only: a model-only Gemini selection is refused" 2 "name the instance" "$DO_LAUNCH_MODEL"
+run_as none "driver-only: create_threads with the Antigravity driver and no instance is refused" 2 "name the instance" "$DO_CREATE"
+run_as none "driver-only: t3_thread_configure with the antigravity provider and no instance is refused" 2 "name the instance" "$DO_CONFIGURE"
+run_as none "driver-only: t3_thread_configure with a model-only selection is refused for every caller" 2 "name the instance" "$DO_CONFIGURE_MODEL"
+run_as none "driver-only positive control: LAUNCH_PLAIN with no chain is allowed" 0 - "$LAUNCH_PLAIN"
+run_as none "driver-only positive control: delegate_task with a Claude model and no instance is allowed" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"model":"claude-sonnet-5-5"}}}'
+run_as worker "driver-only: LAUNCH_PLAIN under a worker chain is refused" 2 "name the instance" "$LAUNCH_PLAIN"
+run_as worker "driver-only: a launch with no modelSelection under a worker chain is allowed" 0 - \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"title":"w","message":"go"}}'
+WNAMED='"instanceId":"antigravity_worker"'
+run_as none "driver-only: delegate_task naming antigravity_worker is allowed" 0 - '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"driverKind":"antigravity","providerInstanceId":"antigravity_worker"}}}'
+run_as none "driver-only: a launch naming antigravity_worker is allowed" 0 - '{"tool_name":"'$T't3_thread_launch","tool_input":{"title":"w","message":"go","modelSelection":{"provider":"antigravity",'"$WNAMED"',"model":"gemini-4-neon"}}}'
+run_as none "driver-only: create_threads naming antigravity_worker is allowed" 0 - '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","target":{"driverKind":"antigravity","providerInstanceId":"antigravity_worker"}}]}}'
+run_as none "driver-only: t3_thread_configure naming antigravity_worker is allowed" 0 - '{"tool_name":"'$T't3_thread_configure","tool_input":{"modelSelection":{"provider":"antigravity",'"$WNAMED"',"model":"gemini-4-neon"}}}'
+
+INH_LAUNCH='{"tool_name":"'$T't3_thread_launch","tool_input":{"title":"w","message":"go"}}'
+# shellcheck disable=SC2034  # read through indirect expansion
+INH_DELEGATE='{"tool_name":"'$T'delegate_task","tool_input":{"task":"x"}}'
+# shellcheck disable=SC2034  # read through indirect expansion
+INH_CREATE='{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","target":{"providerInstanceId":"antigravity_worker"}},{"title":"b"}]}}'
+# shellcheck disable=SC2034  # read through indirect expansion
+INH_SCHEDULE='{"tool_name":"'$T'schedule_task","tool_input":{"prompt":"x","schedule":{"type":"interval","everyMs":1800000},"bindToCurrentThread":false}}'
+for payload_name in INH_LAUNCH INH_DELEGATE INH_CREATE INH_SCHEDULE; do
+    run_as chief "chief-inherit: $payload_name from the chief is refused with its own text" 2 "name a non-chief instance" "${!payload_name}"
+    run_as worker "chief-inherit control: $payload_name under a worker chain is allowed as on the base" 0 - "${!payload_name}"
+    run_as none "chief-inherit control: $payload_name with no chain is allowed as on the base" 0 - "${!payload_name}"
+done
+run_as chief "chief-inherit: the chief's refusal never says to omit the instance id" 2 "a child of the chief must not inherit antigravity_chief" "$INH_LAUNCH"
+N=$((N+1))
+if grep -qF 'Omit the instance id' "$AGYT/err"; then echo "FAIL chief-inherit: the chief's refusal prints the generic 'Omit the instance id' advice"; FAIL=$((FAIL+1)); else echo "ok   chief-inherit: the generic advice is not printed to the chief"; fi
+run_as chief "chief-inherit: delegate_task naming antigravity_worker is allowed" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"antigravity_worker"}}}'
+
+NOGATE="$TMP/nogate"
+mkdir -p "$NOGATE/scripts/hooks" "$NOGATE/scripts/himmelctl" "$NOGATE/scripts"
+cp -R "$HOOKS/../lib" "$NOGATE/scripts/lib"
+cp -R "$HOOKS/../himmelctl/lib" "$NOGATE/scripts/himmelctl/lib"
+cp -R "$HOOKS/../harnesses" "$NOGATE/scripts/harnesses"
+cp "$HOOK" "$NOGATE/scripts/hooks/guard-t3-thread-tools.sh"
+rm -f "$NOGATE/scripts/lib/go-gate.sh"
+for payload_name in INH_LAUNCH INH_DELEGATE INH_CREATE INH_SCHEDULE; do
+    run_as none "a scratch anchor without go-gate.sh refuses $payload_name from any caller" 2 "go-gate.sh" "${!payload_name}" "$NOGATE/scripts/hooks/guard-t3-thread-tools.sh"
+done
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]

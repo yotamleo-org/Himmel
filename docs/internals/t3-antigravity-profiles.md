@@ -50,6 +50,7 @@ Optional registry fields per profile:
 |---|---|---|---|
 | `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`; `banner-design`, `brand` and `slides` of `ui-ux-pro-max` are dropped to stay at 22 |
 | `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 21 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
+| `chief` | `antigravity_chief` | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
 
 `gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
 (direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule
@@ -73,6 +74,39 @@ The bar for a pin is nothing above LOW. Not pinned, both scanned CRITICAL / DO_N
 
 Start a creative thread the same way as a design one: `antigravity_creative` with `gemini-4-neon`. Provision
 with `bash scripts/t3/antigravity-profiles.sh --apply --profile creative`, then `--smoke --profile creative`.
+
+## The chief profile
+
+`antigravity_chief` is the one Antigravity instance that runs as a chief. `chief` is no longer a denied
+role; `chief-relay` and the other denied roles still are.
+
+- **The operator opens the chief thread.** Provision with
+  `bash scripts/t3/antigravity-profiles.sh --apply --profile chief` and
+  `bash scripts/t3/provider-instances.sh --apply --only antigravity_chief --settings-file <T3 settings>`,
+  then start a thread on `antigravity_chief` in the T3 UI. An agent never names that instance:
+  `guard-t3-thread-tools.sh` refuses `antigravity_chief` and `antigravity_chief_*` on every thread tool.
+- **Skills.** The profile resolves the plugin set of the `chief` entry in `scripts/lanes/plugin-profiles.json`
+  and keeps the names in its `skillAllow`. `chief` and `check-ci` are slash commands, not skills, so they are
+  not in the list.
+- **`catalogMcpServers`.** A profile may name servers from the `mcpCatalog` of
+  `scripts/lanes/plugin-profiles.json`. Each name must be a catalog entry; the only placeholder allowed in its
+  spec is `${HIMMEL_REPO}`, which becomes the checkout the script runs from. Any other placeholder or an unknown
+  name exits 2. The chief profile declares `himmel-bus`, so `mcp_config.json` holds that one server. The
+  hook adapter admits the declared servers on that profile's thread only, as it does for `mcpServers`.
+- **Who counts as the chief.** `agy_lane_role` in `scripts/lib/go-gate.sh` climbs the process tree: the
+  outermost `agy` started by T3 from the chief home with `HIMMEL_CONSOLE=1` and no `HIMMEL_CONSOLE_LEG`
+  below it answers `chief`. An agy under any other home or instance answers `worker`. A Claude session is
+  `none`.
+- **Delegation.** A thread the chief creates must name a non-chief instance, such as `antigravity_worker`.
+  It never inherits the chief's instance, so `create_threads`, `delegate_task` and `t3_thread_launch` from the
+  chief refuse a call with no instance id, and `schedule_task` is refused (the chief keeps no bound
+  schedule). `t3_thread_transfer` with `action: "fork"` is refused for every agent, because a fork copies
+  the source thread's instance; fork in the T3 UI. A selection that names only the Antigravity driver or a
+  Gemini model, with no instance id, is refused from any Antigravity thread, and on `t3_thread_configure`
+  from every caller.
+- **Messaging.** In the chief thread, `bus agy-chief <name>` registers the chief and binds its agy pid
+  (`marketplace/plugins/himmel-bus/README.md`). A T3 restart gives the chief a new pid, so the new thread runs
+  `bus agy-chief <new> --predecessor <old>`.
 
 ## What it writes
 
@@ -167,7 +201,7 @@ The hook adapter (`scripts/hooks/antigravity-hook-adapter.sh`) reads the registr
 by `mcp_*` name or `call_mcp_tool`:
 
 - A server in `laneMcpServers` is admitted on every thread.
-- A profile's declared servers (its `mcpServers` keys and `optionalMcpServers`) are admitted on that
+- A profile's declared servers (its `mcpServers` keys, `optionalMcpServers` and `catalogMcpServers`) are admitted on that
   profile's thread only, and each tool only when `scripts/guardrails/mcp-policy.json` gives the server,
   under the name Antigravity reports, `verdict: "allow"` and classes the tool `read` or `write`. A new
   profile's servers need such entries; a destructive or unlisted tool is denied.

@@ -45,7 +45,7 @@ const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(
 
 function effectiveLane(registry, lane) {
   if (!lane) return lane;
-  if (lane.id === 'antigravity-t3-design' || lane.id === 'antigravity-t3-creative') {
+  if (lane.id === 'antigravity-t3-design' || lane.id === 'antigravity-t3-creative' || lane.id === 'antigravity-t3-chief') {
     const base = (registry.lanes ?? []).find((l) => l.id === 'antigravity-t3');
     return base ? { ...base, id: lane.id, label: lane.label, t3Instance: lane.t3Instance } : lane;
   }
@@ -302,7 +302,7 @@ const BANK_NOTE = {
 };
 
 function baseChainEntryForLane(laneId) {
-  if (laneId === 'antigravity-t3-design' || laneId === 'antigravity-t3-creative') return 'antigravity-t3';
+  if (laneId === 'antigravity-t3-design' || laneId === 'antigravity-t3-creative' || laneId === 'antigravity-t3-chief') return 'antigravity-t3';
   return laneId;
 }
 
@@ -349,6 +349,7 @@ function nativeCallerTierDown(table, snapshot, named, callerModel) {
 function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const named = ask.named_lane;
   const entry = baseChainEntryForLane(named);
+  if (named === 'antigravity-t3-chief' && ask.kind !== 'chief') return { refuse: `lane ${named} takes ROUTE: chief only, not ${ask.kind}` };
   const L = named === 'native'
     ? { up: claudeLanes(registry).some((l) => snapshot.lanes[l.id]?.up), bank: 'open', egress: 'allow' }
     : snapshot.lanes[named];
@@ -744,7 +745,7 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   for (const rawLane of registry.lanes ?? []) {
     const l = effectiveLane(registry, rawLane);
     const dormant = rawLane.dormant && !ctx.env?.[rawLane.dormant.optInEnv];
-    const statusId = rawLane.id === 'antigravity-t3-design' || rawLane.id === 'antigravity-t3-creative' ? 'antigravity-t3' : rawLane.id;
+    const statusId = rawLane.id === 'antigravity-t3-design' || rawLane.id === 'antigravity-t3-creative' || rawLane.id === 'antigravity-t3-chief' ? 'antigravity-t3' : rawLane.id;
     const entry = { up: resolved.has(rawLane.id) && !dormant, bank: bankOf(statuses.get(statusId)), egress: egressOf(l, corpus, matrix) };
     if (l.models) {
       entry.models = Object.fromEntries(l.models.map((m) => [
@@ -849,6 +850,7 @@ export function laneOfInstance(instance) {
   const v = String(instance).toLowerCase();
   if (v === 'claudex' || v.startsWith('claudex_') || v.startsWith('claudex-')) return 'claudex';
   if (v === 'codex' || v.startsWith('codex_') || v.startsWith('codex-') || v === 'openai-codex' || v === 'openai_codex' || v === 'openai') return 'codex-t3';
+  if (v === 'antigravity_chief' || v === 'antigravity-t3-chief') return 'antigravity-t3-chief';
   if (v === 'antigravity_design' || v.startsWith('antigravity_design_') || v === 'antigravity-t3-design') return 'antigravity-t3-design';
   if (v === 'antigravity_creative' || v.startsWith('antigravity_creative_') || v === 'antigravity-t3-creative') return 'antigravity-t3-creative';
   if (v === 'agy' || v.startsWith('agy_') || v.startsWith('agy-') || v === 'antigravity' || v.startsWith('antigravity_') || v.startsWith('antigravity-') || v === 'google-antigravity' || v === 'google_antigravity') return 'antigravity-t3';
@@ -924,6 +926,15 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
   const instLane = laneOfInstance(given.instance);
   if (present(given.instance) && !instLane) {
     return { kindRefusal: refused(table, 'no-lane', `no ranked driver lane for instance ${given.instance}`, route.rule) };
+  }
+  const gateLane = instLane ?? (String(given.lane ?? '').startsWith('antigravity-t3') ? given.lane : null);
+  if (gateLane?.startsWith('antigravity-t3')) {
+    if (ask.kind === 'chief' && gateLane !== 'antigravity-t3-chief') {
+      return { kindRefusal: refused(table, 'chief-instance', `ROUTE: chief on Antigravity runs only on the antigravity_chief instance, not ${given.instance ?? given.lane}`, route.rule) };
+    }
+    if (ask.kind !== 'chief' && gateLane === 'antigravity-t3-chief') {
+      return { kindRefusal: refused(table, 'chief-only-instance', `the antigravity_chief instance takes ROUTE: chief only, not ${ask.kind}`, route.rule) };
+    }
   }
   const baseRow = table.rows.find((r) => r.id === route.rule);
   const isChief = baseRow?.family === 'chief';
@@ -1140,7 +1151,7 @@ function verifyHelper(table, flags, deps) {
   if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
-  const given = { model: flags.model, effort: flags.effort, instance: flags.instance };
+  const given = { model: flags.model, effort: flags.effort, instance: flags.instance, lane: flags.lane };
   if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
   const decideOnce = () => outcome(table, collect(ask, { lanes: false, deps }), ask, given, deps?.registry);
   let result = decideOnce();

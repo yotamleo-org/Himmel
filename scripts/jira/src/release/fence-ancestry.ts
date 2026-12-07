@@ -54,6 +54,64 @@ export interface WalkResult {
   farthest?: number;
 }
 
+export const AGY_CHIEF_HOME = '1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae';
+export const AGY_MARKER = 'ANTIGRAVITY_WORKER';
+export type AgyRole = 'none' | 'worker' | 'chief';
+type HopKind = 'agy' | 'claude' | 't3code' | 'other';
+
+function exeOf(procRoot: string, pid: number): string | null {
+  try {
+    const link = readlinkSync(join(procRoot, String(pid), 'exe'));
+    return link.endsWith(' (deleted)') ? link.slice(0, -' (deleted)'.length) : link;
+  } catch {
+    return null;
+  }
+}
+
+function kindOf(procRoot: string, pid: number): HopKind {
+  const exe = exeOf(procRoot, pid);
+  const base = exe === null ? '' : basename(exe);
+  if (base === 'agy') return 'agy';
+  if (base === 'claude' || exe?.includes('/claude/versions/')) return 'claude';
+  const comm = (read(join(procRoot, String(pid), 'comm')) ?? '').split('\n')[0];
+  if (base === '' && comm === 'agy') return 'agy';
+  if (comm === 'claude') return 'claude';
+  return (base || comm) === 't3code' ? 't3code' : 'other';
+}
+
+const environHas = (raw: string | null, test: (kv: string) => boolean): boolean => raw !== null && raw.split('\0').some(test);
+
+export function agyRole(procRoot: string, start: number): AgyRole {
+  const pids: number[] = [];
+  const kinds: HopKind[] = [];
+  let pid = start;
+  for (let n = 1; ; n++) {
+    const status = read(join(procRoot, String(pid), 'status'));
+    const ppidText = status === null ? null : field(status, 'PPid');
+    if (ppidText === null || !/^\d+$/.test(ppidText)) return 'worker';
+    const ppid = Number(ppidText);
+    pids.push(pid);
+    kinds.push(kindOf(procRoot, pid));
+    if (pid === 1 || ppid === 0) break;
+    if (n >= MAX_HOPS) return 'worker';
+    pid = ppid;
+  }
+  const o = kinds.lastIndexOf('agy');
+  if (o < 0) return 'none';
+  if (o === kinds.length - 1 || kinds[o + 1] !== 't3code') return 'worker';
+  const agyEnv = read(join(procRoot, String(pids[o]), 'environ'));
+  const argv = (read(join(procRoot, String(pids[o]), 'cmdline')) ?? '').split('\0');
+  if (!argv.some((tok, i) => argv[i - 1] === '--gemini-dir' && basename(tok) === AGY_CHIEF_HOME)) return 'worker';
+  if (!environHas(agyEnv, (kv) => kv === 'HIMMEL_CONSOLE=1')) return 'worker';
+  if (kinds.slice(o + 1).some((k) => k === 'agy' || k === 'claude')) return 'worker';
+  for (let i = 0; i <= o; i++) {
+    if (kinds[i] !== 'agy' && kinds[i] !== 'claude') continue;
+    const raw = read(join(procRoot, String(pids[i]), 'environ'));
+    if (raw === null || environHas(raw, (kv) => /^HIMMEL_CONSOLE_LEG=./.test(kv))) return 'worker';
+  }
+  return 'chief';
+}
+
 interface Proc { uid: number | null; ppid: number | null; nspid: number; env: Map<string, string> | null }
 
 function read(path: string): string | null {
@@ -105,6 +163,8 @@ function climb(procRoot: string, start: number, markers: readonly string[] = FEN
       if (argv === null) return stop(`the argv of ancestor ${pid} cannot be read`);
       const name = basename(argv.split('\0')[0]);
       if (commands.includes(name)) return stop(`ancestor ${pid} runs ${name}`);
+      const agent = kindOf(procRoot, pid);
+      if (agent === 'agy' || agent === 'claude') return stop(`ancestor ${pid} runs ${agent}`);
     }
     if (pid === 1) {
       const m = markedBy(p.env, markers);
@@ -182,9 +242,11 @@ export function walk(opts: WalkOpts = {}): WalkResult {
   } else if (!existsSync(procRoot)) {
     return { marker: null, stop: 'allow', why: `no ${procRoot}: the env check alone applies (named residual)` };
   }
-  const t = climb(procRoot, opts.pid ?? selfPid(procRoot), opts.markers, opts.commands);
+  const startPid = opts.pid ?? selfPid(procRoot);
+  const t = climb(procRoot, startPid, opts.markers, opts.commands);
   const res = (why: string): WalkResult => ({ marker: t.marker, stop: 'refuse', why, ...(t.farthest === undefined ? {} : { farthest: t.farthest }) });
   if (t.marker) return res(`${t.marker}=1 in the start-up env of ancestor ${t.farthest}${t.refuse ? `; ${t.refuse}` : ''}`);
+  if (agyRole(procRoot, startPid) === 'worker') return { marker: AGY_MARKER, stop: 'refuse', why: `an Antigravity worker thread is an ancestor${t.refuse ? `; ${t.refuse}` : ''}` };
   if (t.refuse) return res(t.refuse);
   if (opts.disable?.includes('ns')) return { marker: null, stop: 'allow' };
   const ref = read(hostNsPath ?? hostNsFile())?.trim() ?? null;

@@ -346,5 +346,73 @@ a1=$(ackhash); t1=$("$BUS" tip mC 2>&1)
 if [ "$rc" -eq 1 ] && grep -qF "$APPEND_SH" <<< "$out" && [ "$t0" = "$t1" ] && [ "$a0" = "$a1" ] && ! grep -q '"re"' "$ackfile" 2>/dev/null; then pass "C8 a refused --re reply writes neither a record nor an ack"; else fail "C8 (rc=$rc, tip $t0 -> $t1, ack $a0 -> $a1): $out"; fi
 else skip_section "the milestone refusal" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
+echo "== agy-chief: the chief-only verb =="
+if [ "$HAVE_PROC" = 1 ] && command -v setsid >/dev/null 2>&1; then
+AGYT="$tmp/agy-chain"
+CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
+mkdir -p "$AGYT/bin" "$AGYT/home/$CHIEF_HEX"
+cp "$(command -v bash)" "$AGYT/bin/agy"
+cp "$(command -v bash)" "$AGYT/bin/t3code"
+chief_chain() {
+  local n=0
+  rm -f "$AGYT/rc" "$AGYT/out"
+  # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+  setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2; echo \$? > \"$3\"" agy --gemini-dir "$4"; :' \
+    t3code "$AGYT/bin/agy" "{ $1; } > \"$AGYT/out\" 2>&1" "$AGYT/rc" "$AGYT/home/$CHIEF_HEX" </dev/null >/dev/null 2>&1
+  while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+  cat "$AGYT/out" 2>/dev/null
+}
+chief_hold() {
+  local n=0
+  rm -f "$AGYT/rc" "$AGYT/out" "$AGYT/ready" "$AGYT/pid"
+  # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
+  setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2; echo \$? > \"$3\"" agy --gemini-dir "$4"; :' \
+    t3code "$AGYT/bin/agy" "{ $1; echo \$\$ > \"$AGYT/pid\"; echo done > \"$AGYT/ready\"; sleep 25; } > \"$AGYT/out\" 2>&1" "$AGYT/rc" "$AGYT/home/$CHIEF_HEX" </dev/null >/dev/null 2>&1
+  while [ ! -s "$AGYT/ready" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+}
+peer_file() { printf '%s' "$XDG_STATE_HOME/himmel/bus/peers/$1.json"; }
+mkpeer() {
+  lib "await identity.register(root, '$1', { role: 'chief' }); const fs = await import('node:fs/promises'); const f = root + '/peers/$1.json'; const p = JSON.parse(await fs.readFile(f, 'utf8')); await fs.writeFile(f, JSON.stringify({ ...p, ...$2 }) + '\n');"
+}
+[ "$(chief_chain ". '$REPO/scripts/lib/go-gate.sh'; agy_lane_role; :")" = chief ] || { echo "FAIL: calibration: the detached chief chain does not print chief"; exit 1; }
+
+out=$("$BUS" agy-chief neon-x 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$(peer_file neon-x)" ]; then pass "agy-chief outside a chief tree is refused and registers nothing"; else fail "agy-chief outside a chief tree (rc=$rc: $out)"; fi
+
+for bad in neon-register NEON-Bind; do
+  out=$(chief_chain "\"$BUS\" agy-chief $bad; echo rc=\$?")
+  if grep -q 'rc=[1-9]' <<<"$out" && grep -qF 'cannot hold register or bind' <<<"$out" && [ ! -e "$(peer_file "$bad")" ]; then pass "agy-chief refuses the name $bad"; else fail "agy-chief name $bad (out: $out)"; fi
+done
+
+out=$(chief_chain "\"$BUS\" agy-chief neon-2; echo rc1=\$?; \"$BUS\" agy-chief neon-2b; echo rc2=\$?")
+if grep -q 'rc1=0' <<<"$out" && grep -q 'rc2=[1-9]' <<<"$out" && [ ! -e "$(peer_file neon-2b)" ]; then pass "agy-chief registers once; a second one from the same tree is refused"; else fail "agy-chief once per tree (out: $out)"; fi
+rec=$(lib "console.log(JSON.stringify((await identity.loadPeers(root))['neon-2']))")
+case "$rec" in *'"harness":"agy"'*) pass "agy-chief records harness agy on the peer" ;; *) fail "harness stamp: $rec" ;; esac
+case "$rec" in *'"role":"chief"'*'"pid":'*|*'"pid":'*'"role":"chief"'*) pass "agy-chief registers role chief and binds the agy pid" ;; *) fail "chief role and pid: $rec" ;; esac
+
+PAST_ST="$(cut -d' ' -f22 "/proc/$$/stat")"
+mkpeer predDead '{"harness":"agy","pid":999999991,"start":"1"}'
+mkpeer predLive "{\"harness\":\"agy\",\"pid\":$$,\"start\":\"$PAST_ST\"}"
+mkpeer predClaude '{"pid":999999992,"start":"1"}'
+mkpeer predDone '{"harness":"agy","pid":999999993,"start":"1","successor":"someone"}'
+"$BUS" register wkOld --role worker --chief predDead
+"$BUS" register wkNotChief --role worker --chief con
+i=0
+for pair in 'predLive:is still live' 'wkNotChief:is not a chief' 'predClaude:was not registered by agy-chief' 'predDone:already stamped'; do
+  i=$((i + 1))
+  pred=${pair%%:*}
+  out=$(chief_chain "\"$BUS\" agy-chief neon-p$i --predecessor $pred 2>&1; echo rc=\$?")
+  if grep -q 'rc=[1-9]' <<<"$out" && grep -qF -- "$pred ${pair#*:}" <<<"$out" && [ ! -e "$(peer_file "neon-p$i")" ]; then pass "agy-chief --predecessor $pred is refused"; else fail "agy-chief --predecessor $pred (out: $out)"; fi
+done
+
+chief_hold "\"$BUS\" agy-chief neon-3 --predecessor predDead; echo rc=\$? > \"$AGYT/pred-rc\""
+if [ "$(cat "$AGYT/pred-rc" 2>/dev/null)" = "rc=0" ]; then pass "agy-chief --predecessor accepts a dead agy chief with no successor"; else fail "agy-chief --predecessor predDead (rc: $(cat "$AGYT/pred-rc" 2>/dev/null); out: $(cat "$AGYT/out" 2>/dev/null))"; fi
+rec=$(lib "console.log(JSON.stringify((await identity.loadPeers(root))['predDead']))")
+case "$rec" in *'"successor":"neon-3"'*) pass "--predecessor stamps the old chief's successor" ;; *) fail "successor stamp: $rec" ;; esac
+tgt=$(lib "console.log(await identity.deliveryTarget(root, await identity.loadPeers(root), 'wkOld', 'predDead'))")
+if [ "$tgt" = neon-3 ]; then pass "a send to the old agy chief is delivered to the new name"; else fail "delivery target: $tgt"; fi
+[ ! -s "$AGYT/pid" ] || kill "$(cat "$AGYT/pid")" 2>/dev/null
+else skip_section "agy-chief" "$NOPROC_WHY or no setsid"; fi
+
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"

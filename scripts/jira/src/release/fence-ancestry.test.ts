@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { ancestorValue, hostNsFile, walk, MAX_HOPS } from './fence-ancestry.js';
+import { agyRole, ancestorValue, hostNsFile, walk, MAX_HOPS } from './fence-ancestry.js';
 
 vi.unmock('./fence-ancestry.js');
 
@@ -233,5 +234,41 @@ describe('walk: T1e, the host reference', () => {
     vi.stubEnv('HOME', mkdtempSync(join(tmpdir(), 'home-')));
     vi.stubEnv('BRIDGE_ROOT', mkdtempSync(join(tmpdir(), 'bridge-')));
     expect(hostNsFile()).toBe(join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns'));
+  });
+});
+
+describe('agyRole and the Antigravity worker fence, over the shared agy-lane fixture', () => {
+  const FIX = mkdtempSync(join(tmpdir(), 'agy-lane-'));
+  const gen = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'lib', 'fixtures', 'agy-lane', 'gen.sh');
+  if (spawnSync('bash', [gen, FIX]).status !== 0) throw new Error('agy-lane gen.sh failed');
+  const cases = readFileSync(join(FIX, 'cases.tsv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split('\t'));
+  const fixtureWalk = (name: string) => ({
+    procRoot: join(FIX, name), hostNsPath: join(FIX, name, 'no-host-ns'), platform: 'linux' as NodeJS.Platform,
+    execArgv: [] as string[], env: {} as Record<string, string>, disable: ['ns' as const],
+  });
+
+  it('agyRole equals the role column on every case', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(29);
+    for (const [name, start, role] of cases) expect(agyRole(join(FIX, name), Number(start)), name).toBe(role);
+  });
+
+  it('mutation control: the cap is 64 processes, so deep-64 reaches pid 1 and deep-65 does not', () => {
+    expect(MAX_HOPS).toBe(64);
+    expect(agyRole(join(FIX, 'deep-64'), 100)).toBe('none');
+    expect(agyRole(join(FIX, 'deep-65'), 100)).toBe('worker');
+  });
+
+  it('walk refuses on every worker case, naming ANTIGRAVITY_WORKER where nothing else refuses first', () => {
+    const climbRefuses = ['agy-no-environ', 'hop-no-status', 'deep-65'];
+    for (const [name, , role] of cases.filter((c) => c[2] === 'worker')) {
+      const r = walk(fixtureWalk(name));
+      expect(r.stop, name).toBe('refuse');
+      if (!climbRefuses.includes(name) && !name.includes('leg')) expect(r.marker, name).toBe('ANTIGRAVITY_WORKER');
+      expect(role).toBe('worker');
+    }
+  });
+
+  it('walk allows on agy-chief, claude-only and no-agent', () => {
+    for (const name of ['agy-chief', 'claude-only', 'no-agent']) expect(walk(fixtureWalk(name)), name).toEqual({ marker: null, stop: 'allow' });
   });
 });
