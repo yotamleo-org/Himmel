@@ -1,0 +1,357 @@
+#!/usr/bin/env bash
+# Promise: gate.sh passes a clean bundle and names the class of every planted defect, on a read-only snapshot too, without ever printing the planted value.
+# Layer: shell CLI over a fixture bundle built with real ffmpeg media, one planted defect per row.
+# Nearest test: test-secret-scan.sh covers the scanner alone; it never runs the gate's checks, the file-set rules or the manifest hashes.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+GATE="$ROOT/scripts/evidence/gate.sh"
+SCAN="$ROOT/scripts/evidence/secret-scan.mjs"
+P=0
+FAILN=0
+SKIPN=0
+pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
+bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
+skip() { SKIPN=$((SKIPN + 1)); printf 'SKIP %s\n' "$1"; }
+
+[ -f "$GATE" ] || { echo "FAIL - $GATE does not exist" >&2; exit 1; }
+
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+real_root="$(himmel_tmp_home_root)" || real_root=""
+baseline_runs=""
+[ -d "$real_root" ] && baseline_runs="$(find "$real_root" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+SUITE="$(himmel_tmp_mkdir test-gate)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+trap 'chmod -R u+rwX "$SUITE"; rm -rf "$SUITE"' EXIT
+export TMPDIR="$SUITE" HOME="$SUITE/home" EVIDENCE_RUN_DIR="$SUITE/run" EVIDENCE_STATE_DIR="$SUITE/state"
+mkdir -p "$HOME/himmel_tmp" "$EVIDENCE_RUN_DIR" && mkdir -m 0700 "$HOME/himmel_tmp/evidence"
+: > "$HOME/himmel_tmp/evidence/.sentinel"
+touch -t 202001020304 "$HOME/himmel_tmp/evidence/.sentinel" "$HOME/himmel_tmp/evidence"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+: > "$SUITE/denylist"
+printf 'canary-operator-name\ncanary-host\n' > "$SUITE/identity"
+export HIMMEL_LEAK_DENYLIST="$SUITE/denylist" EVIDENCE_IDENTITY_EXTRA="$SUITE/identity"
+case "$HOME$EVIDENCE_RUN_DIR$EVIDENCE_STATE_DIR" in *"$SUITE"*"$SUITE"*"$SUITE"*) pass "scratch roots sit under the disk scratch" ;; *) bad "scratch roots" ;; esac
+
+rep() { printf '%*s' "$2" '' | tr ' ' "$1"; }
+run_gate() { OUT="$(bash "$GATE" "$@" 2>&1)"; RC=$?; }
+finding() {
+    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING $2 ${3-}"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 ${3-}; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+}
+clean_ok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-GATE ok" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi; }
+
+EMPTY="$SUITE/empty-bundle"
+mkdir -p "$EMPTY"
+run_gate
+[ "$RC" -eq 2 ] && pass "(q) no bundle argument exits 2" || bad "(q) no bundle argument"
+run_gate "$SUITE/no-such-bundle"
+[ "$RC" -eq 2 ] && pass "(q) a missing bundle directory exits 2" || bad "(q) missing bundle"
+for drop in gitleaks ffprobe; do
+    BIN="$SUITE/bin-no-$drop"
+    if [ "$drop" = ffprobe ]; then other=gitleaks; else other=ffprobe; fi
+    command -v "$other" >/dev/null 2>&1 || { skip "(q) $drop row needs $other on PATH"; continue; }
+    mkdir -p "$BIN"
+    for t in node git ffprobe gitleaks dirname; do
+        [ "$t" = "$drop" ] && continue
+        src="$(command -v "$t" 2>/dev/null)" || continue
+        ln -s "$src" "$BIN/$t"
+    done
+    OUT="$(PATH="$BIN" "$BASH" "$GATE" "$EMPTY" 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "tool-missing $drop"; then pass "(q) $drop missing from PATH exits 2"; else bad "(q) $drop missing (rc=$RC)"; fi
+done
+OUT="$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unknown filesystem type refuses scratch-unavailable"; else bad "(q) fstype unknown (rc=$RC)"; fi
+if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+    OUT="$(EVIDENCE_IDENTITY_EXTRA="$SUITE" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED identity-unreadable"; then pass "(q) an unreadable identity file refuses identity-unreadable"; else bad "(q) identity file is a directory (rc=$RC)"; fi
+else
+    skip "(q) identity-unreadable row needs gitleaks and ffprobe"
+fi
+mkdir -p "$SUITE/ro"
+chmod 0500 "$SUITE/ro"
+if [ -w "$SUITE/ro" ]; then
+    skip "(q) unwritable scratch (this account ignores directory modes)"
+else
+    OUT="$(TMPDIR="$SUITE/ro/t" HIMMEL_TMP_ROOT="$SUITE/ro/r" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unwritable scratch root refuses scratch-unavailable"; else bad "(q) unwritable scratch (rc=$RC)"; fi
+fi
+chmod 0700 "$SUITE/ro"
+if command -v findmnt >/dev/null 2>&1; then
+    ram_dir="$(findmnt -rn -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+    if [ -n "$ram_dir" ] && [ -d "$ram_dir" ]; then
+        OUT="$(TMPDIR="$ram_dir" HIMMEL_TMP_ROOT="$ram_dir/ev" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
+        if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) a live tmpfs mount refuses scratch-unavailable"; else bad "(q) tmpfs scratch (rc=$RC)"; fi
+    else
+        skip "no-tmpfs-mount"
+    fi
+else
+    skip "no-tmpfs-mount (findmnt absent)"
+fi
+
+MEDIA_OK=1
+encoders=""
+command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
+if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
+
+if [ "$MEDIA_OK" -eq 1 ]; then
+SLUG=fixture-org/fixture-repo
+HOST=fixture-org/fixture-evidence
+HEAD40=a3f9c2e8b1d47065f2a9e3c8d1b4a7f0e6c25d93
+BASE40=0e6c25d93a3f9c2e8b1d47065f2a9e3c8d1b4a7f
+
+MEDIA="$SUITE/media"
+mkdir -p "$MEDIA"
+(
+    cd "$MEDIA" || exit 1
+    ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=1920x1080 -frames:v 1 -y shot.png \
+        && ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=1280x720 -frames:v 1 -y small.png \
+        && printf 'ffconcat version 1.0\nfile shot.png\nduration 0.125\nfile shot.png\nduration 0.125\nfile shot.png\n' > frames.ffconcat \
+        && ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i frames.ffconcat -c:v libx264 -pix_fmt yuv420p -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart -y rec.mp4 \
+        && ffmpeg -hide_banner -loglevel error -i rec.mp4 -c copy -metadata title=x -y tagged.mp4
+) || { echo "FAIL - could not generate the media fixtures" >&2; exit 1; }
+
+cat > "$SUITE/mk.mjs" <<'JS'
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const [dir, slug, host, head, base] = process.argv.slice(2);
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const blob = (b) => createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
+const rd = (p) => readFileSync(`${dir}/${p}`);
+const tag = `ev-test-1-${head.slice(0, 12)}`;
+const sides = {};
+const assets = {};
+for (const side of ['before', 'after']) {
+    const frames = {};
+    for (const n of readdirSync(`${dir}/${side}/frames`).sort()) frames[n] = sha(rd(`${side}/frames/${n}`));
+    const files = {};
+    for (const n of ['screenshot.png', 'recording.mp4', 'transcript.txt']) { files[n] = existsSync(`${dir}/${side}/${n}`) ? sha(rd(`${side}/${n}`)) : null; assets[`${side}-${n}`] = files[n]; }
+    sides[side] = { recorded_at: '2026-12-07T03:00:00Z', ref: side === 'before' ? base : head, driver_blob: blob(rd('driver.sh')), exit: side === 'before' ? 1 : 0, claim: side === 'before' ? 'fails: the thing is missing' : 'holds', size: '160x45', duration_ms: 1000, sandbox: 'bwrap', toolchain: `main@${head}`, test: false, stable: { captures: 2, gap_ms: 500, byte_identical: true }, text_hashes: { 'final.txt': sha(rd(`${side}/final.txt`)), frames }, files };
+}
+assets['driver.sh'] = sha(rd('driver.sh'));
+assets['manifest.json'] = null;
+const m = { schema: 1, kind: 'himmel-pr-evidence', ticket: 'TEST-1', slug, pr: 12, base, head, host, tag, sandbox: 'bwrap', toolchain: `main@${head}`, test: false, driver: { path: 'scripts/evidence/drivers/test/1.sh', blob: blob(rd('driver.sh')), claim: 'the fixture claim' }, not_shown: ['the fixture path'], sides, assets, marker: `<!-- himmel:evidence-${head} -->` };
+writeFileSync(`${dir}/manifest.json`, `${JSON.stringify(m, null, 2)}\n`);
+const dg = sha(readFileSync(`${dir}/manifest.json`));
+const u = (n) => `https://github.com/${host}/releases/download/${tag}/${n}`;
+const body = [
+    '## Evidence', '', 'The fixture claim. One driver ran on both commits in an offline sandbox.', '',
+    '| Before | After |', '| --- | --- |',
+    `| [${base.slice(0, 12)}](https://github.com/${slug}/commit/${base}) | [${head.slice(0, 12)}](https://github.com/${slug}/commit/${head}) |`,
+    `| ![Before: claim](${u('before-screenshot.png')}) | ![After: claim](${u('after-screenshot.png')}) |`,
+    `| [Before recording (MP4)](${u('before-recording.mp4')}) · [Transcript](${u('before-transcript.txt')}) | [After recording (MP4)](${u('after-recording.mp4')}) · [Transcript](${u('after-transcript.txt')}) |`,
+    '', `Driver: [driver.sh](${u('driver.sh')}) · [manifest.json](${u('manifest.json')}) sha256 \`${dg}\`.`, '',
+    '**Not shown:**', '- the fixture path', '', `<!-- himmel:evidence-${head} -->`, ''].join('\n');
+writeFileSync(`${dir}/EVIDENCE.md`, body);
+writeFileSync(`${dir}/release-notes.md`, `Evidence for ${slug}#12 at ${head.slice(0, 12)}.\n`);
+JS
+resync() { node "$SUITE/mk.mjs" "$1" "${2:-$SLUG}" "${3:-$HOST}" "$HEAD40" "$BASE40"; }
+
+CLEAN="$SUITE/clean"
+mk_clean() {
+    local d="$1" side n
+    mkdir -p "$d"
+    printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\necho fixture\n' > "$d/driver.sh"
+    for side in before after; do
+        mkdir -p "$d/$side/frames"
+        cp "$MEDIA/shot.png" "$d/$side/screenshot.png"
+        cp "$MEDIA/rec.mp4" "$d/$side/recording.mp4"
+        if [ "$side" = before ]; then printf 'step one done\nEVIDENCE-CLAIM fails: the thing is missing\n' > "$d/$side/transcript.txt"; else printf 'step one done\nEVIDENCE-CLAIM holds\n' > "$d/$side/transcript.txt"; fi
+        for n in 00000 00001 00002 00003; do printf 'fixture label | fixture claim\nrow two text %s\nrow three text\n' "$n" > "$d/$side/frames/$n.txt"; done
+        printf 'fixture label | fixture claim\nrow two text final\nrow three text\n' > "$d/$side/final.txt"
+    done
+    resync "$d" "${2:-$SLUG}" "${3:-$HOST}"
+}
+mk_clean "$CLEAN"
+work() { W="$SUITE/w.$1"; rm -rf "$W"; cp -R "$CLEAN" "$W"; }
+KEY="sk-proj-$(rep a 20)" # gitleaks:allow
+
+run_gate "$CLEAN"
+clean_ok "baseline: a clean bundle prints EVIDENCE-GATE ok"
+run_gate "$CLEAN" --report "$SUITE/report.json"
+if [ "$RC" -eq 0 ] && node -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(r.kind === "himmel-pr-evidence-gate" && r.ok === true && r.ticket === "TEST-1" && r.pr === 12 && Array.isArray(r.findings) && r.findings.length === 0 ? 0 : 1)' "$SUITE/report.json"; then pass "--report writes the gate.json object"; else bad "--report json"; fi
+
+work a1; printf 'x\n' > "$W/extra.txt"; run_gate "$W"; finding "(a) an unlisted file is stray-file" stray-file extra.txt
+work a2; printf '{"schema":1,"kind":"himmel-pr-evidence-gate","ok":true}\n' > "$W/gate.json"; printf '{"schema":1,"kind":"himmel-pr-evidence-published"}\n' > "$W/published.json"; run_gate "$W"; clean_ok "(a) gate.json and published.json are accepted"
+work a3; mkdir "$W/before/extra"; run_gate "$W"; finding "(a) an extra directory is stray-file" stray-file before/extra
+work a4; ln -s driver.sh "$W/link.txt"; run_gate "$W"; finding "(a) a symlink is stray-file" stray-file link.txt
+
+work b; printf 'ls .himmel\n' >> "$W/driver.sh"; resync "$W"; run_gate "$W"; finding "(b) a driver naming .himmel gives driver-secret-path" driver-secret-path driver.sh
+work b2; printf '#!/usr/bin/env bash\necho x\n' > "$W/driver.sh"; resync "$W"; run_gate "$W"; finding "(b) a driver without headers gives driver-header" driver-header driver.sh
+
+work c; printf 'a\0b\n' >> "$W/before/frames/00001.txt"; resync "$W"; run_gate "$W"; finding "(c) a NUL in a frame text gives nul-byte" nul-byte before/frames/00001.txt
+
+work d; printf '/home/canaryuser/x\n' >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(d) a home path in a transcript gives home-path" home-path after/transcript.txt # leak-allow: home-path
+
+work e1; printf '/home/canaryuser/x | fixture claim\nrow two text\nrow three text\n' > "$W/before/final.txt"; run_gate "$W"; finding "(e) a home path on the header strip gives home-path" home-path before/final.txt:1 # leak-allow: home-path
+finding "(e) the changed final.txt also gives hash-mismatch" hash-mismatch before/final.txt
+work e2; printf 'fixture label | fixture claim\nrow two /home/canaryuser/x\nrow three text\n' > "$W/before/frames/00003.txt"; run_gate "$W"; finding "(e) a home path in a terminal row gives home-path" home-path before/frames/00003.txt:2 # leak-allow: home-path
+finding "(e) the changed frame also gives hash-mismatch" hash-mismatch before/frames/00003.txt
+
+SHP="shp""at_0a1b2c3d0a1b2c3d""0a1b2c3d0a1b2c3d"
+work f; printf '%s\n' "$SHP" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(f) a gitleaks-only key gives gitleaks:shopify-access-token" gitleaks:shopify-access-token after/transcript.txt
+printf '%s\n' "$SHP" > "$SUITE/shp.txt"
+if node "$SCAN" "$SUITE/shp.txt" >/dev/null 2>&1; then pass "(f) secret-scan.mjs alone passes that file, so the gitleaks check is not redundant"; else bad "(f) scanner alone flags the gitleaks-only key"; fi
+
+g_one() {
+    work "g$3"; printf '%s\n' "$KEY" >> "$W/$1"; run_gate "$W"; finding "(g) a key in $1 gives provider-key" provider-key "$1"
+    [ "$2" != hash ] || finding "(g) a key in $1 also gives hash-mismatch" hash-mismatch "$1"
+}
+g_one before/transcript.txt hash 1
+g_one after/transcript.txt hash 2
+g_one before/frames/00003.txt no 3
+g_one after/final.txt no 4
+g_one driver.sh hash 5
+g_one EVIDENCE.md no 6
+work g7; printf '%s\n' "$KEY" > "$W/EVIDENCE.final.md"; run_gate "$W"; finding "(g) a key in EVIDENCE.final.md inside the bundle gives provider-key" provider-key EVIDENCE.final.md
+work g8; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.not_shown = [process.argv[2]]; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json" "$KEY"
+run_gate "$W"; finding "(g) a key in a manifest.json string gives provider-key" provider-key manifest.json
+finding "(g) the changed manifest.json also gives hash-mismatch" hash-mismatch
+SNAP="$SUITE/snap"
+rm -rf "$SNAP"; cp -R "$CLEAN" "$SNAP"
+find "$SNAP" -type d -exec chmod 0500 {} \;
+find "$SNAP" -type f -exec chmod 0444 {} \;
+FINAL_OK="$SUITE/final-ok.md"; FINAL_KEY="$SUITE/final-key.md"; FINAL_BAD="$SUITE/final-bad.md"
+cp "$CLEAN/EVIDENCE.md" "$FINAL_OK"
+{ cat "$CLEAN/EVIDENCE.md"; printf '%s\n' "$KEY"; } > "$FINAL_KEY"
+sed 's/sha256 `[0-9a-f]\{64\}`/sha256 `0000000000000000000000000000000000000000000000000000000000000000`/' "$CLEAN/EVIDENCE.md" > "$FINAL_BAD"
+before_perm="$(stat -c '%a' "$SNAP" "$SNAP/before" "$SNAP/manifest.json" | tr '\n' ' ')" # gnu-ok: Linux-only suite
+snap_list="$(find "$SNAP" -printf '%P %s %T@\n' | sort)"
+run_gate "$SNAP" --final-body "$FINAL_OK" --report "$SUITE/snap-report.json"; clean_ok "(g) a 0500/0444 snapshot with a clean --final-body passes"
+run_gate "$SNAP" --final-body "$FINAL_KEY"; finding "(g) a key in --final-body on a read-only snapshot gives provider-key" provider-key EVIDENCE.final.md
+run_gate "$SNAP" --final-body "$FINAL_BAD"; finding "(g) a wrong manifest sha256 in --final-body gives hash-mismatch" hash-mismatch EVIDENCE.final.md
+[ "$(stat -c '%a' "$SNAP" "$SNAP/before" "$SNAP/manifest.json" | tr '\n' ' ')" = "$before_perm" ] && pass "(g) the snapshot's modes are untouched" || bad "(g) snapshot modes changed" # gnu-ok: Linux-only suite
+[ "$(find "$SNAP" -printf '%P %s %T@\n' | sort)" = "$snap_list" ] && pass "(g) the snapshot gained no file and no file changed" || bad "(g) snapshot written"
+chmod -R u+rwX "$SNAP"
+
+work h1; printf 'canary-operator-name\n' >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(h) the EVIDENCE_IDENTITY_EXTRA canary gives identity" identity after/transcript.txt
+work h2; printf 'by %s here\n' "$(id -un)" >> "$W/before/transcript.txt"; resync "$W"; run_gate "$W"
+if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity before/transcript.txt'; then pass "(h) the live user name gives identity"; else bad "(h) live user name (rc=$RC)"; fi
+
+SP160="$(rep ' ' 147)"
+work i
+{
+    printf 'step one done\n'
+    printf 'canary-operator-name |\n'
+    printf 'canary-operat\n  or-name |\n'
+    printf 'canary-operator -name |\n'
+    printf 'user @ example.com |\n'
+    printf 'canary.ts .net |\n'
+    printf '/hand overs/ |\n'
+    printf 'user@\n  example.com |\n'
+    printf 'canary.ts\n  .net |\n'
+    printf '/hand\n  overs/ |\n'
+} > "$W/before/transcript.txt"
+printf 'fixture label | fixture claim\n%scanary-operat\nor-name\n' "$SP160" > "$W/before/frames/00002.txt"
+printf 'canary-operator-name | fixture claim\nrow two text\nrow three text\n' > "$W/after/final.txt"
+resync "$W"; run_gate "$W"
+if [ "$RC" -eq 1 ]; then
+    miss=""
+    for ln in 2 3 5 6 7 8 9 11 13; do printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING identity before/transcript.txt:$ln\$" || miss="$miss $ln"; done
+    printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity before/frames/00002.txt:2$' || miss="$miss frame"
+    printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity after/final.txt:1$' || miss="$miss final"
+    [ -z "$miss" ] && pass "(i) every identity rule is caught in each of its views through the whole gate" || bad "(i) identity matrix missed:$miss"
+else
+    bad "(i) identity matrix (rc=$RC)"
+fi
+work i2
+{
+    printf 'step one done\n'
+    printf 'canary-operator-nam |\n'
+    printf 'canary-operat\n  or-nam |\n'
+    printf 'canary-operator -nam |\n'
+    printf 'user  example.com |\n'
+    printf 'canary.ts  net |\n'
+    printf '/hand overs |\n'
+    printf 'user\n  example.com |\n'
+    printf 'canary.ts\n  net |\n'
+    printf '/hand\n  overs |\n'
+} > "$W/before/transcript.txt"
+printf 'fixture label | fixture claim\n%scanary-operat\nor-nam\n' "$SP160" > "$W/before/frames/00002.txt"
+printf 'canary-operator-nam | fixture claim\nrow two text\nrow three text\n' > "$W/after/final.txt"
+resync "$W"; run_gate "$W"; clean_ok "(i) the paired clean twin bundle passes"
+
+mk_clean "$SUITE/real" yotamleo-org/Himmel yotamleo-org/himmel-evidence
+printf 'canary-operator-name\ncanary-host\nyotamleo\n' > "$SUITE/identity-j"
+OUT="$(EVIDENCE_IDENTITY_EXTRA="$SUITE/identity-j" bash "$GATE" "$SUITE/real" 2>&1)"; RC=$?; clean_ok "(j) yotamleo-org/Himmel and himmel-evidence links pass with the handle in the identity list"
+work j2; printf 'a yotamleo line\n' >> "$W/after/transcript.txt"; resync "$W"
+OUT="$(EVIDENCE_IDENTITY_EXTRA="$SUITE/identity-j" bash "$GATE" "$W" 2>&1)"; RC=$?; finding "(j) a bare handle line gives identity" identity after/transcript.txt
+
+printf 'canary-deny-word\n' > "$SUITE/denylist-k"
+work k1; printf 'canary-deny-word\n' >> "$W/after/transcript.txt"; resync "$W"
+OUT="$(HIMMEL_LEAK_DENYLIST="$SUITE/denylist-k" bash "$GATE" "$W" 2>&1)"; RC=$?; finding "(k) a denylist line gives identity" identity after/transcript.txt
+work k2; printf 'mail user@example.com now\n' >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(k) an e-mail address gives identity" identity after/transcript.txt
+work k3; printf 'host canary.ts.net up\n' >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(k) canary.ts.net gives identity" identity after/transcript.txt
+
+work l
+{
+    printf 'step one done\n'
+    printf '# leak-allow: home-path |\n'
+    printf '# gitleaks:allow |\n'
+    printf 'secret-scan:ignore |\n'
+    printf 'pragma: allowlist secret |\n'
+    printf '# leak - allow : x |\n'
+    printf '# git leaks : allow |\n'
+    printf 'secret - scan : ignore |\n'
+    printf 'prag ma : allowlist secret |\n'
+} > "$W/before/transcript.txt"
+resync "$W"; run_gate "$W"
+miss=""
+for ln in 2 3 4 5 6 7 8 9; do printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING allow-marker before/transcript.txt:$ln\$" || miss="$miss $ln"; done
+[ -z "$miss" ] && pass "(l) all four markers give allow-marker, plain and split" || bad "(l) markers missed:$miss"
+
+work m; printf 'nonce R-%s\n' "$(rep a 32)" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(m) an R-<32 hex> residue gives redact-residue" redact-residue after/transcript.txt
+
+node -e '
+const fs = require("node:fs"), z = require("node:zlib");
+const b = fs.readFileSync(process.argv[1]);
+const text = Buffer.from("Comment\0hi", "latin1");
+const head = Buffer.alloc(8); head.writeUInt32BE(text.length, 0); head.write("tEXt", 4, "latin1");
+const crc = Buffer.alloc(4); crc.writeUInt32BE(z.crc32(Buffer.concat([Buffer.from("tEXt"), text])) >>> 0, 0);
+fs.writeFileSync(process.argv[2], Buffer.concat([b.subarray(0, 33), head, text, crc, b.subarray(33)]));
+' "$MEDIA/shot.png" "$MEDIA/text.png" 2>/dev/null
+work n1; cp "$MEDIA/text.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a PNG with a tEXt chunk gives png-chunk" png-chunk after/screenshot.png
+work n2; cp "$MEDIA/small.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a 1280x720 PNG gives media-shape" media-shape after/screenshot.png
+
+work o1; cp "$MEDIA/tagged.mp4" "$W/after/recording.mp4"; resync "$W"; run_gate "$W"; finding "(o) an MP4 with a title tag gives media-tag" media-tag after/recording.mp4
+run_gate "$CLEAN"; clean_ok "(o) the recipe MP4 passes"
+
+work p1; printf 'x' >> "$W/before/screenshot.png"; run_gate "$W"; finding "(p) one changed byte in an asset gives hash-mismatch" hash-mismatch before/screenshot.png
+work p2; printf '# one more\n' >> "$W/driver.sh"; run_gate "$W"; finding "(p) a changed driver.sh gives hash-mismatch" hash-mismatch driver.sh
+for side in before after; do
+    work "p3$side"
+    node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.sides[process.argv[2]].driver_blob = "0".repeat(40); fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json" "$side"
+    run_gate "$W"; finding "(p) a changed $side driver_blob gives hash-mismatch" hash-mismatch driver.sh
+done
+work p4; printf 'fixture label | fixture claim\nextra row\nrow three text\n' > "$W/before/frames/00009.txt"; run_gate "$W"; finding "(p) an added frame gives hash-mismatch" hash-mismatch before/frames/00009.txt
+work p5; rm "$W/after/frames/00001.txt"; run_gate "$W"; finding "(p) a removed frame gives hash-mismatch" hash-mismatch after/frames/00001.txt
+work p6; printf 'fixture label | fixture claim\nrow two other\nrow three text\n' > "$W/after/final.txt"; run_gate "$W"; finding "(p) a changed final.txt gives hash-mismatch" hash-mismatch after/final.txt
+work p7; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.pr = 13; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json"; run_gate "$W"; finding "(p) a manifest.json that differs from the quoted sha256 gives hash-mismatch" hash-mismatch EVIDENCE.md
+
+work r; printf '%s\ncanary-operator-name\n/home/canaryuser/x\n%s\n' "$KEY" "$SHP" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W" # leak-allow: home-path
+if [ "$RC" -eq 1 ] && ! printf '%s\n' "$OUT" | grep -qF -e "$KEY" -e "canary-operator-name" -e "canaryuser" -e "$SHP"; then pass "(r) the output names classes and files, never a planted value"; else bad "(r) canary in output or no finding"; fi
+
+leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
+[ -z "$leftover" ] && pass "gate.sh removed its scratch dir, read-only modes included" || bad "gate scratch survives"
+else
+    skip "rows (a)-(p) and (r): media or scanner tool missing"
+fi
+
+sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
+[ "$(stat -c %Y "$HOME/himmel_tmp/evidence/.sentinel")" = "$sentinel_want" ] && [ "$(stat -c %Y "$HOME/himmel_tmp/evidence")" = "$sentinel_want" ] && pass "fixture sentinel mtime is intact" || bad "fixture sentinel mtime changed"
+[ ! -e "$HOME/.himmel/state/evidence" ] && pass "no state dir was created" || bad "state dir created"
+left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-evidence.*' 2>/dev/null)"
+[ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
+now_runs=""
+[ -d "$real_root" ] && now_runs="$(find "$real_root" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
+[ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
+if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+    bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 && pass "check-no-tmp-literal passes against origin/main" || bad "check-no-tmp-literal failed"
+else
+    skip "check-no-tmp-literal (no origin/main ref)"
+fi
+
+printf '%s passed, %s failed, %s skipped\n' "$P" "$FAILN" "$SKIPN"
+[ "$FAILN" -eq 0 ]
