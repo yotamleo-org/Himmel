@@ -15,15 +15,7 @@ from the station on the same date.
 
 | Where | Primitive | Quantum-safe |
 |-------|-----------|--------------|
-| Peer-bridge envelopes (`scripts/peer-bridge/sign.ts`, `#env:v2`) | Hybrid Ed25519 + ML-DSA-44. Both signatures must verify (a mandatory AND). | Yes, via ML-DSA-44 |
 | `/pr-check` floor stamp (`scripts/cr/claude-floor.mjs`) | Ed25519 (`generateKeyPairSync("ed25519")`, `crypto.sign` / `crypto.verify`) | No |
-
-The peer bridge uses ML-DSA-44 rather than ML-DSA-65. An ML-DSA-65
-signature is 4,412 characters in base64url, which is more than Telegram's
-4,096-character message limit. Its human out-of-band pairing fingerprint is
-80 bits (20 hex chars of SHA-256 over both public keys), giving ~40 bits of
-idealized Grover margin for pairing-time verification; that is a separate,
-shorter human check and not the security level of ML-DSA-44 signatures.
 
 The floor stamp is a local, short-lived tamper check on a review artifact. It
 is not stored or sent off the station.
@@ -34,7 +26,6 @@ All are HMAC-SHA256 and quantum-safe.
 
 | Where | Purpose |
 |-------|---------|
-| `scripts/peer-bridge/chain.ts`, `scripts/peer-bridge/digests.ts` | Tap and ack MACs on the peer bridge |
 | `scripts/jira/src/release/ledger.ts` | Release-ledger row MAC |
 | `scripts/cr/ledger-amend-auth.js` | CR ledger amendment authorization |
 | `scripts/lib/go-gate.sh` | Chief GO MAC. HMAC is built by hand (RFC 2104) over `openssl dgst -sha256 -binary`, with a key from `openssl rand -hex 32`. |

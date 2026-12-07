@@ -89,7 +89,7 @@ environment name. `daemon.log` adds ` brake=off` to the `ASK` and `GRANT`
 lines, the `LAUNCHED` line reads `LAUNCHED <brief> (hourly brake off for this
 launch)`, and the result card says `hourly brake off for this launch`.
 
-The lift covers the bank preflight calls of that one launch: the launcher's own
+The lift covers the usage preflight calls of that one launch: the launcher's own
 preflight and the commit preflight of its `headed-arm.sh` hop. It never reaches
 the worker's own session: the worker's environment carries neither
 `CADENCE_USAGE_BURST_CAP` nor `HEADED_ARM_BRAKE_OFF`. The request ends `.done`
@@ -183,7 +183,7 @@ operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 primary checkout, which holds the daemon and the live hooks) and
 `UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind
 it relies on, so a go would grant the other floor guards' targets by a padded
-path) and `FLEET_CAP_OK` (a seam of the bank preflight, so a go-launched
+path) and `FLEET_CAP_OK` (a seam of the usage preflight, so a go-launched
 preflight refuses it beside the launcher's own marker; ruling b). Seven more floor rows
 name switches outside the registry: `GH_ADMIN_MERGE_OK`,
 `GRAPHIFY_SALUS_LOCAL_OK`, `PROMPT_TARGET_OK` and the four offline-mode switches
@@ -230,7 +230,7 @@ does, the command waits for the operator.
   floor, `none`, unknown or sixth flag refuses the request before any ask. A
   decision flag, the billed one included, without a numeric `decision=` is
   refused the same way. `FLEET_CAP_OK` is floor because it is a seam of the
-  bank preflight: a direct launcher run with it gets exit 96 from the seam
+  usage preflight: a direct launcher run with it gets exit 96 from the seam
   guard at the preflight, and the launch is refused.
 - **Only the operator's reply counts.** The go must come from the operator's
   own chat (`from` and `chat_id` both equal `allowFrom[0]` of the bridge's
@@ -266,8 +266,8 @@ does, the command waits for the operator.
   ask, the daemon runs the launcher's own `headed-arm-worker.sh --dry-run` with
   the request's brief, model, chief and fleet manifest, in the launch's
   environment: the admission a real launch makes (fleet manifest rows, a
-  paused fleet, the fleet cap), except the bank: the dry-run runs no bank
-  preflight, so a bank or hourly brake that would block shows only at the real
+  paused fleet, the fleet cap), except usage: the dry-run runs no usage
+  preflight, so a usage or hourly brake that would block shows only at the real
   launch. Nothing is claimed or started. On a
   refusal it logs `REFUSED-PREFLIGHT <brief> rc=<n> <reason>`, appends the
   same line to the chief's console inbox

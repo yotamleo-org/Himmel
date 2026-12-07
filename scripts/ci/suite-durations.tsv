@@ -1479,10 +1479,6 @@ scripts/lint/test-check-operator-voice.sh	1
 scripts/luna/test-clip-relevance-cadence.sh	2
 scripts/luna/test-clip-relevance-collect.sh	1
 scripts/luna/test-post-merge-refresh.sh	33
-scripts/peer-bridge/test-desk.sh	1
-scripts/peer-bridge/test-job-entry.sh	5
-scripts/peer-bridge/test-peer-bridge-macos.sh	0
-scripts/peer-bridge/test-peer-units.sh	0
 scripts/remote-setup/test-remote-setup-guide.sh	2
 scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0

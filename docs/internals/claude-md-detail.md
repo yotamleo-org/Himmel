@@ -151,17 +151,17 @@ it cannot run, records one row per thread in the route ledger, and is allowed wi
 Antigravity (`lane-parity.md`).
 [enforced: guard-t3-route]
 
-**The think chain falls back to Antigravity only on a spent Claude bank (decision 1618, rule 7).**
-When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move
+**The think chain falls back to Antigravity only on spent Claude usage (decision 1618, rule 7).**
+When Claude usage reads spent, a spec, design, audit or docs T3 thread may move
 to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
 ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-4-hydrogen standard)
-whose own bank reads open. Builds stay on Claude; Codex stays by name only until it
-is measured. A Claude outage with bank left does not move the thread. The router
-(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the bank reading
+whose own usage reads open. Builds stay on Claude; Codex stays by name only until it
+is measured. A Claude outage with usage left does not move the thread. The router
+(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the usage reading
 `scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
-runs only while a Claude bank reads spent; all Gemini models draw one quota group, so
-one reading covers each of them. An unknown or empty Gemini bank keeps the thread on
-Claude: an unknown bank is never chosen automatically.
+runs only while Claude usage reads spent; all Gemini models draw one quota group, so
+one reading covers each of them. An unknown or empty Gemini usage keeps the thread on
+Claude: unknown usage is never chosen automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 

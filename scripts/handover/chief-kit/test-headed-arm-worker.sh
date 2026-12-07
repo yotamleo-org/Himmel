@@ -3102,8 +3102,8 @@ if command -v flock >/dev/null 2>&1; then
   chmod 755 "$live_census"
   rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
     WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?
-  check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
-  not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
+  check 'live worker: the fleet rows pass under a simulated worker environment' 0 "$rc"
+  not_contains 'live worker: no fleet row fails under a simulated worker environment' "$out" 'FAIL - fleet'
 fi
 prefacecontent55="$(cat "$preface17b" 2>/dev/null || true)"
 contains "55 R3 the composed preface says to search with Grep/Glob when the tools list them" "$prefacecontent55" \

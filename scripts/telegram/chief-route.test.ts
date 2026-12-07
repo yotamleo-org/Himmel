@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -10,7 +10,14 @@ import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn 
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
-const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
+const tmpDirs: string[] = [];
+function makeTmpDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tmpDirs.push(dir);
+  return dir;
+}
+afterAll(() => { for (const dir of tmpDirs) rmSync(dir, { recursive: true, force: true }); });
+const root = () => makeTmpDir("chief-route-");
 const NAME = "HIMMEL-nextleg-2026-09-21V-chief";
 
 test("judge: lockdown blocks already-pending work at the real agent boundary", async () => {
@@ -663,7 +670,7 @@ const CLI = join(import.meta.dir, "chief-route.ts");
 const DO_STEP = " Do: ask a reviewer for the one approval GitHub still wants";
 type Ran = { code: number; out: string; err: string; r: string; home: string };
 async function route(args: string[], o: { r?: string; env?: Record<string, string>; table?: string; access?: object } = {}): Promise<Ran> {
-  const r = o.r ?? root(); const home = mkdtempSync(join(tmpdir(), "chief-route-home-"));
+  const r = o.r ?? root(); const home = makeTmpDir("chief-route-home-");
   const access = join(home, "access.json"); writeFileSync(access, JSON.stringify(o.access ?? { allowFrom: ["7"] }));
   const p = Bun.spawn(["bun", CLI, "reply", ...args], {
     env: { ...process.env, BRIDGE_ROOT: r, HOME: home, HIMMEL_TEST_FIXTURE: "1", HIMMEL_JIRA_MIRROR: FIX_MIRROR, HIMMEL_MESSAGE_CLASSES: o.table ?? TABLE, TELEGRAM_ACCESS_PATH: access, ...o.env },
@@ -726,7 +733,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
   for (const row of before.kinds) { if (row.kind === "hold-ask-chief" || row.kind === "denial-page") row.class = "escalate"; }
-  const dir = mkdtempSync(join(tmpdir(), "chief-route-table-")); const s1Table = join(dir, "s1.json"); writeFileSync(s1Table, JSON.stringify(before));
+  const dir = makeTmpDir("chief-route-table-"); const s1Table = join(dir, "s1.json"); writeFileSync(s1Table, JSON.stringify(before));
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
   expect(operatorOutbox(s1)).toHaveLength(7);
@@ -948,7 +955,7 @@ test("R1.10 --chief X --kind Y and --kind Y --satellite Z both parse; operator r
 
 test("R1.11 an internal error puts the raw uncut text in the operator outbox, prints escalate and exits 0", async () => {
   if (process.getuid?.() !== 0) {
-    const mirror = mkdtempSync(join(tmpdir(), "chief-route-mirror-")); cpSync(FIX_MIRROR, join(mirror, "ACME"), { recursive: true });
+    const mirror = makeTmpDir("chief-route-mirror-"); cpSync(FIX_MIRROR, join(mirror, "ACME"), { recursive: true });
     chmodSync(join(mirror, "ACME", "ACME-9012.md"), 0);
     const raw = "A worker on ACME-9012 needs a file. Blocks: that worker. Do: run it";
     const x = await route(["--kind", "merge-blocked", "operator", raw], { env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } });
@@ -976,7 +983,7 @@ test("R1.12 a CLI reply with a sandbox BRIDGE_ROOT and HOME writes route.log und
   expect(walk(x.home).filter((p) => p.endsWith("route.log"))).toEqual([]);
 });
 
-const cliStub = (name: string, body: string): string => { const f = join(mkdtempSync(join(tmpdir(), "chief-route-cli-")), name); writeFileSync(f, body); return f; };
+const cliStub = (name: string, body: string): string => { const f = join(makeTmpDir("chief-route-cli-"), name); writeFileSync(f, body); return f; };
 const DEAD_CLI = cliStub("dead.js", `process.stderr.write("jira: 401\\n"); process.exit(1);`);
 const HANG_CLI = cliStub("hang.js", `setInterval(() => {}, 1000);`);
 const MIXED_CLI = cliStub("mixed.js", `if (process.argv[3] === "ACME-7002") process.exit(1); setInterval(() => {}, 1000);`);
@@ -2738,7 +2745,7 @@ esac
 const LIB_DIR = join(import.meta.dir, "../lib");
 
 function approveEnv(liveHead = H1) {
-  const home = mkdtempSync(join(tmpdir(), "approve-home-"));
+  const home = makeTmpDir("approve-home-");
   const bin = join(home, "bin"); mkdirSync(bin);
   writeFileSync(join(bin, "gh"), GH_STUB); chmodSync(join(bin, "gh"), 0o755);
   const access = join(home, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
@@ -6099,7 +6106,7 @@ const b1Summary = async (f: any, scratch: string, key: string) => {
     decision: f.decision ? b1Rel(scratch, f.decision) : null, keys: f.keys ?? null, anchor: f.anchor ?? null, members: f.members ?? null };
 };
 const b1Lint = (f: { spec: string; plan: string; specsRoot: string }) => {
-  const scratch = dirname(f.specsRoot); const home = mkdtempSync(join(tmpdir(), "b1-home-"));
+  const scratch = dirname(f.specsRoot); const home = makeTmpDir("b1-home-");
   expect(Bun.spawnSync(["git", "init", "-q", scratch]).exitCode).toBe(0);
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, NODE_ENV: "test", LANG: "C.UTF-8" };
   const run = (script: string, ...args: string[]) => {
@@ -10085,7 +10092,7 @@ const KG_REPLY = -1008;
 
 type KgOpts = { conf?: string; local?: string; env?: Record<string, string>; config?: string; groups?: Record<string, object> };
 async function kindGroups<T>(o: KgOpts, run: (r: string, dir: string) => Promise<T>): Promise<T> {
-  const dir = mkdtempSync(join(tmpdir(), "kg-conf-"));
+  const dir = makeTmpDir("kg-conf-");
   if (o.conf !== undefined) writeFileSync(join(dir, "himmel.conf"), o.conf);
   if (o.local !== undefined) writeFileSync(join(dir, "himmel.conf.local"), o.local);
   if (o.config !== undefined) writeFileSync(join(dir, "config.json"), o.config);
@@ -10221,7 +10228,7 @@ test("an owed chief-ask already queued to the DM stays there when a needs-you gr
 });
 
 test("an owed chief-ask whose expanded ticket title names salus stays in the DM", async () => {
-  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, KP));
+  const mirror = makeTmpDir("kg-mirror-"); mkdirSync(join(mirror, KP));
   writeFileSync(join(mirror, KP, `${KP}-9990.md`), `---\nkey: "${KP}-9990"\n---\n\n# ${KP}-9990: Salus export: the record bundle\n`);
   await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } }, async (r) => {
     const res = await routeReply(r, KG_DM, `Needs you: approve ${KP}-9990. Blocks: the cut.`, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc s" });
@@ -10285,7 +10292,7 @@ test("kind groups K9: a re-routed row keeps its chief binding and kind, so a rep
 test("kind groups K10: the process environment never sets a group chat", () => kindGroups({ env: { TELEGRAM_ALERTS_CHAT_ID: String(KG_ALERTS) } }, async (r) => {
   await kgSend(r, "recover-failed");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
-  expect(readKindGroupKeys(mkdtempSync(join(tmpdir(), "kg-empty-")))).toEqual({});
+  expect(readKindGroupKeys(makeTmpDir("kg-empty-"))).toEqual({});
   expect(kindChat("token-in-output", KG_DM, "x", { table: null, access: { allowFrom: [String(KG_DM)] }, routes: { chats: {}, defaultChief: null, problem: null } }).chat).toBe(KG_DM);
 }));
 
@@ -10768,7 +10775,7 @@ test("an owed ask whose first attempt queued nothing follows the group set at it
 });
 
 test("a retry of an owed ask whose title gained a salus marker stays in the chat it was queued to and queues nothing twice", async () => {
-  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, KP));
+  const mirror = makeTmpDir("kg-mirror-"); mkdirSync(join(mirror, KP));
   const ask = `Needs you: approve ${KP}-9991. Blocks: the cut.`;
   let r = "";
   await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } }, async (first) => {
@@ -11271,7 +11278,7 @@ describe("T3 chief delivery", () => {
 describe("spawnT3Send watchdog", () => {
   const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
   test("a send killed at the wrapper deadline is reported as write-state unknown, and a missing thread id never spawns", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "t3-watchdog-"));
+    const dir = makeTmpDir("t3-watchdog-");
     writeFileSync(join(dir, "t3"), "#!/usr/bin/env bash\nexec sleep 30\n", { mode: 0o755 });
     const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
     const saved = keys.map((k) => process.env[k]);

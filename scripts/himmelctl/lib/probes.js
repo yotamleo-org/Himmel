@@ -2521,107 +2521,6 @@ function probeBridgePersistence(item, ctx) {
   };
 }
 
-const REMOTE_PEER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const REMOTE_PEER_UNIT = 'himmel-peer-bridge.service';
-const REMOTE_PEER_LABEL = 'com.himmel.peer-bridge';
-
-function remotePeerRead(home) {
-  const file = path.join(home, '.himmel', 'remote-setup', 'peers-confirmed.json');
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (e) {
-    return e && e.code === 'ENOENT' ? { state: 'none' } : { state: 'bad' };
-  }
-  let doc;
-  try { doc = JSON.parse(raw); } catch (_e) { return { state: 'bad' }; }
-  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.peers)) return { state: 'bad' };
-  const names = [];
-  for (const e of doc.peers) {
-    const okEntry = e && typeof e === 'object'
-      && typeof e.name === 'string' && REMOTE_PEER_NAME_RE.test(e.name)
-      && /^[0-9]{1,15}$/.test(String(e.peerBotId))
-      && /^-[0-9]{1,15}$/.test(String(e.chatId));
-    if (!okEntry) return { state: 'bad' };
-    names.push(e.name);
-  }
-  return { state: 'ok', names };
-}
-
-const REMOTE_PEER_STEPS = [
-  ['ourStationName', 'our station name'],
-  ['ourStationKey', 'our station key'],
-  ['groupChat', 'the group chat'],
-  ['operatorChat', 'your chat with the peer bridge bot'],
-  ['theirKey', 'their key'],
-];
-
-function remotePairingRead(home) {
-  const file = path.join(home, '.himmel', 'remote-setup', 'pairing.json');
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (e) {
-    return e && e.code === 'ENOENT' ? { state: 'none' } : { state: 'bad' };
-  }
-  let doc;
-  try { doc = JSON.parse(raw); } catch (_e) { return { state: 'bad' }; }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || Object.keys(doc).join() !== 'peers' || !Array.isArray(doc.peers)) return { state: 'bad' };
-  const wanted = ['name'].concat(REMOTE_PEER_STEPS.map((s) => s[0])).sort().join();
-  const next = new Map();
-  for (const row of doc.peers) {
-    const okRow = row && typeof row === 'object' && !Array.isArray(row)
-      && Object.keys(row).sort().join() === wanted
-      && typeof row.name === 'string' && REMOTE_PEER_NAME_RE.test(row.name)
-      && REMOTE_PEER_STEPS.every((s) => typeof row[s[0]] === 'boolean');
-    if (!okRow) return { state: 'bad' };
-    const missing = REMOTE_PEER_STEPS.find((s) => !row[s[0]]);
-    next.set(row.name, missing ? `next pairing step: ${missing[1]}` : 'every pairing step done');
-  }
-  return { state: 'ok', next };
-}
-
-function probeRemotePeer(item, ctx) {
-  const env = ctx.env || process.env;
-  const home = env.HOME || os.homedir();
-  const platform = ctx.platform || process.platform;
-  if (platform !== 'linux' && platform !== 'darwin') {
-    return { actual: 'degraded', detail: `remote-peer check not implemented on '${platform}' — Linux/macOS only today` };
-  }
-  const unitFile = platform === 'darwin'
-    ? path.join(home, 'Library', 'LaunchAgents', `${REMOTE_PEER_LABEL}.plist`)
-    : path.join(home, '.config', 'systemd', 'user', REMOTE_PEER_UNIT);
-  const unitInstalled = fs.existsSync(unitFile);
-  const rec = remotePeerRead(home);
-  if (rec.state === 'bad') {
-    return { actual: 'degraded', detail: 'the list of set-up peers could not be read — run: bash scripts/remote-setup/remote-setup.sh peer' };
-  }
-  const names = rec.state === 'ok' ? rec.names : [];
-  if (names.length === 0 && !unitInstalled) {
-    return { actual: 'absent', detail: 'no peer bridge has been set up with remote-setup', cleanAbsence: true };
-  }
-  if (names.length === 0) {
-    return { actual: 'degraded', detail: 'the peer poller is installed, but no peer is recorded as set up — run: bash scripts/remote-setup/remote-setup.sh peer' };
-  }
-  const pairing = remotePairingRead(home);
-  if (pairing.state === 'bad') {
-    return { actual: 'degraded', detail: 'the pairing steps record could not be read — the next setup.ts pairing step rewrites it' };
-  }
-  const pairingNote = (n) => (pairing.state === 'ok' && pairing.next.has(n) ? `, ${pairing.next.get(n)}` : '');
-  const probeArgs = platform === 'darwin'
-    ? ['launchctl', ['print', `gui/${process.getuid()}/${REMOTE_PEER_LABEL}`]]
-    : ['systemctl', ['--user', 'is-active', REMOTE_PEER_UNIT]];
-  const r = spawnProbeSync(probeArgs[0], probeArgs[1], { env, encoding: 'utf8', timeout: 5000, stdio: ['ignore', platform === 'darwin' ? 'pipe' : 'ignore', 'ignore'] });
-  if (r.error || r.status === null) {
-    return { actual: 'degraded', detail: 'the peer poller state could not be read (systemctl or launchctl did not answer)' };
-  }
-  const running = platform === 'darwin' ? /^\s*pid = [0-9]+\s*$/m.test(String(r.stdout || '')) : true;
-  if (r.status === 0 && running) {
-    return { actual: 'present', detail: names.map((n) => `${n}: set up, poller running${pairingNote(n)}`).join('; ') };
-  }
-  return { actual: 'degraded', detail: names.map((n) => `${n}: poller stopped${pairingNote(n)}`).join('; ') };
-}
-
 function probeObservabilityStack(item, ctx) {
   const env = ctx.env || process.env;
   let config;
@@ -2689,7 +2588,6 @@ const PROBES = {
   'engine-allowlist': probeEngineAllowlist,
   'bridge-health': probeBridgeHealth,
   'bridge-persistence': probeBridgePersistence,
-  'remote-peer': probeRemotePeer,
   'observability-stack': probeObservabilityStack,
   'observability-grafana': (item, ctx) => require('./probes-observability.js').probeObservabilityGrafana(item, ctx, { scopeConfigPathToCtx, spawnBashProbe, probeTimeoutSecs }),
 };

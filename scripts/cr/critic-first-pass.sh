@@ -205,6 +205,7 @@ _cfp_launch_path() {
     case "$provider" in
         claude-api) _cfp_path="claude-api" ;;
         claude-subscription) _cfp_path="claude-cli" ;;
+        gemini-api) _cfp_path="gemini-api" ;;
         *) _cfp_path="hermes" ;;
     esac
 }
@@ -294,6 +295,7 @@ _cfp_claude_effort() {
 }
 _cfp_launch_effort() {
     _cfp_effort=""
+    [ "$_cfp_path" != gemini-api ] || return 0
     if [ "$_cfp_path" != hermes ]; then
         _cfp_effort="$(_cfp_claude_effort)"
         return 0
@@ -851,8 +853,59 @@ _cfp_claude_invoke() {
     return "$_cc_urc"
 }
 
+_cfp_gemini_budget() {
+    command -v node >/dev/null 2>&1 || return 0
+    _gb_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _gb_reg=""  # swallow-ok: falls back to the base file below
+    if [ -z "$_gb_reg" ]; then
+        # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's max_budget_usd is read from it
+        _gb_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves no budget, which refuses the call
+    fi
+    printf '%s' "$_gb_reg" | GB_SLUG="$slug" node -e '
+      try {
+        const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+        const rows = [].concat(j.standby || [], j.panel || []);
+        const r = rows.find((x) => x && !x.drop && x.slug === process.env.GB_SLUG);
+        const b = r && r.max_budget_usd;
+        if (typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b) process.stdout.write(b.toFixed(2));
+      } catch (e) {}' 2>/dev/null || true  # swallow-ok: an unreadable row leaves no budget, which refuses the call
+}
+
+_cfp_gemini_invoke() {
+    _gi_budget="$(_cfp_gemini_budget)"
+    if [ -z "$_gi_budget" ]; then
+        echo "critic-first-pass.sh: critics row '$slug' has no positive max_budget_usd - refusing the Gemini call, it would have no per-call cap" >&2
+        return 1
+    fi
+    _gi_err="$(mktemp -t cfp-gemini-err.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed" >&2; return 1; }
+    if [ -n "$_cfp_rcpt_name" ]; then
+        _gi_passed="$(CFP_R_MODEL="$model" CFP_R_PROVIDER="$provider" node -e '
+          const e = process.env;
+          process.stdout.write(JSON.stringify({ model: e.CFP_R_MODEL, provider: e.CFP_R_PROVIDER, effort: null, profile: null }));' 2>/dev/null)" || _gi_passed=""
+        _cfp_receipt_launch "$_cfp_rcpt_name" "" "$_gi_passed" || { rm -f "$_gi_err"; return 2; }
+    fi
+    _gi_rc=0
+    node "${CFP_GEMINI_API_LAUNCHER:-$SCRIPT_DIR/../api-lane/gemini-api.mjs}" -p --model "$model" \
+        --max-budget-usd "$_gi_budget" --corpus himmel-code --purpose inference < "$pf" 2>"$_gi_err" || _gi_rc=$?
+    if [ -n "$_cfp_rcpt_name" ]; then
+        case "$_gi_rc" in
+            2) _gi_sp=false ;;
+            0|6) _gi_sp=true ;;
+            *) _gi_sp=null ;;
+        esac
+        _cfp_receipt_launch_done "$_cfp_rcpt_name" "$_gi_sp" null null
+    fi
+    case "$_gi_rc" in
+        0) cat "$_gi_err" >&2; rm -f "$_gi_err" ;;
+        2) echo "critic-first-pass.sh: gemini-api critic refused before any call (insufficient balance or a lane refusal); no fallback. Raw output: $_gi_err" >&2 ;;
+        6) echo "critic-first-pass.sh: gemini-api critic unauthorized: the account's key was rejected. Raw output: $_gi_err" >&2 ;;
+        *) cat "$_gi_err" >&2; rm -f "$_gi_err" ;;
+    esac
+    return "$_gi_rc"
+}
+
 _cfp_invoke() {
     case "$provider" in claude-api|claude-subscription) _cfp_claude_invoke; return $? ;; esac
+    case "$provider" in gemini-api) _cfp_gemini_invoke; return $? ;; esac
     _ci_rc=0
     _cfp_hermes_invoke || _ci_rc=$?
     [ "$_ci_rc" -eq 5 ] && return 1
@@ -957,6 +1010,10 @@ while [ "$_attempt" -lt 3 ]; do
     [ "$rc" -eq 5 ] && exit 5
     [ "$provider" = claude-api ] && [ "$rc" -eq 10 ] && exit 10
     [ -e "$pf.sub-used" ] && exit 1
+    if [ "$provider" = gemini-api ] && [ "$rc" -ne 0 ]; then
+        [ "$rc" -eq 124 ] && exit 124
+        break
+    fi
     _trimmed="$(printf '%s' "$raw" | tr -d '[:space:]')"
     if [ "$rc" -eq 0 ] && [ -n "$_trimmed" ]; then
         break

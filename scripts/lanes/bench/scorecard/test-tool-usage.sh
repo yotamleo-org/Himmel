@@ -65,7 +65,7 @@ check_not_contains "basic: a bracketed test-output tag without the classifier wr
     "$OUT" "classifier=[FAIL]"
 check_contains "basic: transcript coverage triple beside the scan" \
     "$OUT" "coverage: roots=1 discovered=2 parsed=2 skipped=0"
-check_contains "basic: per-role split shows worker for the worker session" \
+check_contains "basic: per-role split shows worker for the worker" \
     "$OUT" "role=worker skill=himmel-ops:stuck-playbook count=1"
 check_contains "basic: per-role split shows chief for the chief session" \
     "$OUT" "role=chief skill=himmel-ops:stuck-playbook count=1"

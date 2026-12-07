@@ -181,7 +181,7 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     {
         printf -- '---\ntype: proposal\nsource: steering-cull-cadence\ndate: %s\n---\n\n' "$date"
         printf '# Steering-file cull proposal %s\n\n' "$date"
-        printf -- '- low: %s (repo-file cuts, safe to batch into one PR)\n- escalated: %s (medium, or any live-file cut; supervisor session decides)\n\n' "$low" "$esc"
+        printf -- '- low: %s (repo-file cuts, safe to batch into one PR)\n- escalated: %s (medium, or any live-file cut; the chief decides)\n\n' "$low" "$esc"
         printf '%s\n' "$result"
     } > "$doc" || return 2
 

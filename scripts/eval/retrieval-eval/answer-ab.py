@@ -4,7 +4,7 @@
 retrieval-eval.py scores what a retrieval arm returns. This asks what it costs a
 small answerer to name a gold file with it: the question goes to a haiku
 session with the arm's output pasted in, and the session's total tokens are
-counted. The realistic arms (below) ask the same of a real worker session.
+counted. The realistic arms (below) ask the same of a real worker.
 
   run  --questions Q --out DIR [--repo R] [--arms A,B] [--pool 20] [--n 15]
        [--k 5] [--model claude-haiku-5-5] [--max-usd 3] [--timeout 180]
@@ -28,7 +28,7 @@ Steps:
                 graphify   graphify query
                 fused      grep + qmd-hybrid + graphify outputs, as the combined arm reads them
               The default --arms are these six. The four realistic arms are opt-in (--arms):
-                vanilla       a worker session: the himmel worker preface, the repo CLAUDE.md and
+                vanilla       a worker: the himmel worker preface, the repo CLAUDE.md and
                               hooks (cwd = a bank-free export of --repo), tools Read, Grep, Glob only,
                               an empty MCP config
                 fused-cached  the same session plus ONE tool, route, that returns grep + qmd

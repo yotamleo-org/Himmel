@@ -12,7 +12,7 @@
 RS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 RS_ROOT_GUESS=$(cd "$RS_LIB_DIR/../.." && pwd -P)
 
-RS_ITEMS_SHIPPED="bridge-health bridge-persistence distinct-tokens remote-peer"
+RS_ITEMS_SHIPPED="bridge-health bridge-persistence distinct-tokens"
 
 RS_PART=""
 RS_N=0
@@ -363,36 +363,6 @@ rs_json_edit() {
     fi
     (umask 077; mkdir -p "$(dirname "$f")") || return 1
     printf '%s\n' "$out" | rs_atomic_write "$f"
-}
-
-rs_peer_name_for() {
-    local user=$1 base cand n=2 sfx room t taken
-    shift
-    base=$(printf '%s' "$user" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-    case "$base" in
-        *_bot) base=${base%_bot} ;;
-        *bot) base=${base%bot} ;;
-    esac
-    base=$(printf '%s' "$base" | LC_ALL=C sed 's/[^a-z0-9-]/-/g')
-    base=${base:0:32}
-    while [ "${base%-}" != "$base" ]; do base=${base%-}; done
-    [ -n "$base" ] || base=peer
-    cand=$base
-    while :; do
-        taken=0
-        for t in "$@"; do
-            [ "$t" = "$cand" ] && taken=1
-        done
-        [ "$taken" = 0 ] && break
-        sfx="-$n"
-        room=$((32 - ${#sfx}))
-        cand=${base:0:$room}
-        while [ "${cand%-}" != "$cand" ]; do cand=${cand%-}; done
-        cand="$cand$sfx"
-        n=$((n + 1))
-    done
-    [[ $cand =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || return 1
-    printf '%s\n' "$cand"
 }
 
 rs_stored_token() {

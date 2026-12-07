@@ -46,7 +46,7 @@ markdown-only `correct` skill; the isolated wrapper refused both provider
 routes because neither key was exported. This is an explicit waiver, not a
 scan pass, and does not change the re-vendor scan rule for other skills.
 The deterministic lane-quality acceptance controls pass; the live A/B
-runner stopped before inference because the subscription bank was stale.
+runner stopped before inference because the subscription usage was stale.
 
 The historical correction case is
 `scripts/eval/lane-quality/tasks/pstack-correct-12190`: the shared classifier
