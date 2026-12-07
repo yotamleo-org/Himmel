@@ -130,7 +130,7 @@ SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
 while an open RESUME doc's ticket has no live worker, no open PR and no
 `pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
 
-Supervisor sessions (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
+Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
 
 next leaves a marker beside the outgoing console's inbox; its chief-wait.sh waiter
@@ -144,7 +144,7 @@ once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (defaul
 next appends the outgoing shift's load row to the bucket's load record
 (chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
---name on next selects which supervisor-session succession to continue; defaults to the name
+--name on next selects which chief succession to continue; defaults to the name
 implied by --doc's own basename when --doc is given and --name is not,
 else "chief". A name must be "chief" or end in "-chief".
 --date on next overrides the day used for the successor's own name and
@@ -156,7 +156,7 @@ rolled over since.
 (plugin /chief from any repo); bucket/prefix derive from it instead of
 himmel's own repo basename/JIRA_PROJECT_KEY. The console session itself
 always stays in this himmel checkout -- --project is recorded as data in
-the console doc, and a worker session for the project is dispatched into it explicitly
+the console doc, and a worker for the project is dispatched into it explicitly
 with WORKER_SESSION_REPO=<path>.
 --bucket/--prefix still override it when given.
 USAGE

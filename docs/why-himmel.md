@@ -18,7 +18,7 @@ session, and himmel governs those sessions rather than replacing it. Each
 failure mode below is fixed at the lowest layer that can fix it. A guarded
 session fixes the forgotten rule, and handover fixes the context that dies
 with the session. At the top, an optional coordinating session, the chief,
-hands a queue of tickets to guarded worker sessions, and a change merges after
+hands a queue of tickets to guarded workers, and a change merges after
 review and the chief's signed approval
 ([jarvis-subsystems.md](jarvis-subsystems.md)). Runs on Claude
 Code today; under Codex the guardrails fire through the hook adapter and

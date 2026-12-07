@@ -202,7 +202,7 @@ function RunStrip({ view, now, only, onPick }: { view: View; now: number; only: 
   );
 }
 
-const ROLE: Record<Agent["role"], string> = { console: "supervisor session", worker: "worker session", judge: "judge", critic: "critic", subagent: "subagent", agent: "agent" };
+const ROLE: Record<Agent["role"], string> = { console: "chief", worker: "worker", judge: "judge", critic: "critic", subagent: "subagent", agent: "agent" };
 const model = (m?: string) => m?.replace(/^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/, "$1 $2.$3");
 
 function NowPanel({ view, now, only, onOnly }: { view: View; now: number; only: string | null; onOnly: (id: string | null) => void }) {

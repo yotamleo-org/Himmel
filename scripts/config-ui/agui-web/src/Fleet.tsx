@@ -98,7 +98,7 @@ export function useFilters(): [ViewFilters, (f: ViewFilters) => void] {
   }];
 }
 export const filtering = (f: Filters) => f.lanes.length > 0 || f.states.length > 0 || f.text.trim() !== "";
-export const roleLabel = (role: string) => role === "console" ? "supervisor session" : role === "worker" ? "worker session" : role;
+export const roleLabel = (role: string) => role === "console" ? "chief" : role === "worker" ? "worker" : role;
 
 function Section({ id, title, count, initial, force = false, className, children }: { id: string; title: string; count: number; initial: boolean; force?: boolean; className?: string; children: ReactNode }) {
   const [open, setOpen] = useOpen(id, initial);
@@ -171,7 +171,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {unavailable && <p className="run-error" role="alert">The process census failed: this list is not the fleet.</p>}
         {fleet?.census === "degraded" && <p className="quiet">Some sessions could not be read; the list may be incomplete.</p>}
         {!fleet && !error && <div className="fleet-skel" aria-hidden="true"><i /><i /><i /></div>}
-        {selected && fleet && !known && <p className="quiet">Supervisor session not found: {selected}. <a href={`#t=${encodeURIComponent(token)}`}>The whole fleet</a></p>}
+        {selected && fleet && !known && <p className="quiet">Chief not found: {selected}. <a href={`#t=${encodeURIComponent(token)}`}>The whole fleet</a></p>}
         <div className="bd-tr">
           <nav className="bd-tabs" aria-label="Fleet views">
             {(["fleet", "trends"] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t === "fleet" ? "Fleet" : "Trends"}</button>)}
@@ -324,7 +324,7 @@ function Orphans({ sessions, procs, unread, token, now }: { sessions: ReturnType
         <td className="fleet-action">{p.kind === "stuck" ? "its pgrep -f pattern matches this wrapper, so the wait never ends; " : ""}{p.owner === "orphan" ? `close: kill ${p.pid}` : "ask the owning session to TaskStop"}</td>
       </tr>)}</tbody>
     </table>}
-    {procs.length > 0 && <p className="quiet">Shell-tool wrappers older than 30 minutes (TICK_ORPHAN_MIN), as the supervisor-session tick reports them.</p>}
+    {procs.length > 0 && <p className="quiet">Shell-tool wrappers older than 30 minutes (TICK_ORPHAN_MIN), as the chief tick reports them.</p>}
     {unread && <p className="quiet">The process-orphan inventory could not be read this poll.</p>}
   </>;
 }
@@ -373,7 +373,7 @@ function Finished({ entries, token, now }: { entries: ReturnType<typeof fleetSec
       return <li key={r.name} className={`fleet-row finished ${CLS[r.state]}`} id={rowId(r.name)} tabIndex={-1}>
         <span className="fleet-who">
           <NameLink row={r} token={token} />
-          <span className="fleet-role">{[r.role === "console" && hops.length > 0 ? "supervisor sessions" : roleLabel(r.role), r.ticket].filter(Boolean).join(" · ")}</span>
+          <span className="fleet-role">{[r.role === "console" && hops.length > 0 ? "chiefs" : roleLabel(r.role), r.ticket].filter(Boolean).join(" · ")}</span>
           {hops.length > 0 && <span className="fleet-hops">{`${hops.length + 1} hops: `}{hops.map((h, i) => <span key={h.name}>{i > 0 && ", "}<HopLink row={h} token={token} /></span>)}</span>}
         </span>
         <span className="fleet-meta">
@@ -494,7 +494,7 @@ function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops
           {row.usage?.fill != null
             ? <span className="fleet-context">{`context ${row.usage.fill}% of ${k(row.usage.ceiling)}`}<Meter fill={row.usage.fill} /></span>
             : <span className="fleet-context">{row.cloud ? "tokens not measured (cloud)" : row.usage ? "context unknown (no trusted window)" : "context not measured"}</span>}
-          {row.role === "worker" && <a className="fleet-link" href={pageHref({ here: "agui", token, id: "health" })}>worker sessions and usage budget on Health</a>}
+          {row.role === "worker" && <a className="fleet-link" href={pageHref({ here: "agui", token, id: "health" })}>workers and usage budget on Health</a>}
           <details className="fleet-more">
             <summary>{[row.agents.length > 0 && plural(row.agents.length, "subagent"), "usage"].filter(Boolean).join(" · ")}</summary>
             {row.agents.length > 0 && (

@@ -266,7 +266,7 @@ hermetic shell suites measured at 15 seconds or less at the merge-base
 `LOCAL-FAST`. Run `impacted-suites.sh --fast-local <base>..<head>` on the clean
 worktree at the named head before the other local suites. It uses the existing
 runner under the HOME canary with stop-on-fail off, one station-wide mutex,
-and at most two parallel suites in a worker session. Confirmed failures are
+and at most two parallel suites in a worker. Confirmed failures are
 repeated in isolation and, when still red, at the merge-base.
 The plan's CI count includes the ordinary impacted fast-local suites; the
 separate fast-local count can also include suites outside that list when CI

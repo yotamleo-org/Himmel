@@ -88,7 +88,7 @@ wenv_quiet() {
 mkdir -p "$S/slow"
 {
     printf '%s\n' '#!/usr/bin/env bash'
-    printf '%s\n' 'case "$(cat "${2:-/dev/null}" 2>/dev/null)" in *" exit=signal-"*) sleep "$(cat "$S/slow.hold")" && printf "%s\n" "$PPID" > "$S/slow.held" ;; esac'  # read-sink-ok: the test's mv shim reads only the heartbeat temp file the waiter under test hands mv
+    printf '%s\n' 'case "$(cat "${2:-/dev/null}" 2>/dev/null)" in *" exit=signal-"*) sleep "$(cat "$S/slow.hold")" && sed -n "s/.* pid=\([0-9]*\) .*/\1/p" "$2" > "$S/slow.held" ;; esac'  # read-sink-ok: the test's mv shim reads only the heartbeat temp file the waiter under test hands mv
     printf '%s\n' 'PATH="${PATH#"$S/slow:"}"; exec mv "$@"'
 } > "$S/slow/mv"
 chmod +x "$S/slow/mv"; printf '3\n' > "$S/slow.hold"

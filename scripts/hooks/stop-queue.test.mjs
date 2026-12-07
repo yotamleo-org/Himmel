@@ -1555,9 +1555,9 @@ test("the extra-names hatch carries the enqueuing session's own value", () => {
   assert.equal(snap.ODD_PLATFORM_TOKEN, undefined, 'the hatch wrote a credential into an entry on disk');
   const worker = { PATH: '/a', ODD_PLATFORM_ROOT: '/theirs', HIMMEL_STOP_QUEUE_ENV_EXTRA: 'ODD_PLATFORM_ROOT' };
   assert.equal(jobEnv(snap, worker).ODD_PLATFORM_ROOT, '/mine',
-    "the worker session's value reached another session's job");
+    "the worker's value reached another session's job");
   assert.equal(jobEnv({ PATH: '/b' }, worker).ODD_PLATFORM_ROOT, undefined,
-    "the worker session's hatch widened another session's job");
+    "the worker's hatch widened another session's job");
   assert.equal(
     snapshotEnv({ HIMMEL_STOP_QUEUE_ENV_EXTRA: 'odd_platform_root', ODD_PLATFORM_ROOT: '/mine' }).ODD_PLATFORM_ROOT,
     '/mine',

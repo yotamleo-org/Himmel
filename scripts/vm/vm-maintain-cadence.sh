@@ -91,7 +91,7 @@ cmd_run() {
     if ! live="$(live_workers)"; then
         say "DEFERRED station-update: the live-worker census failed, so a worker may be live; the next pass retries"
     elif [ -n "$live" ]; then
-        say "DEFERRED station-update: worker sessions are live; the next pass retries"
+        say "DEFERRED station-update: workers are live; the next pass retries"
         printf '  %s\n' "$live"
     else
         if [ -n "${VMCAD_UPDATE_CMD:-}" ]; then out="$("$VMCAD_UPDATE_CMD" 2>&1)"; rc=$?

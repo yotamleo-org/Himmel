@@ -82,7 +82,7 @@ echo "R4: a changed ask is sent again"
 run chief-sid "Needs you: approve the bypass for the station restart, now for two hosts."
 check "R4 changed ask posts" "$(ncalls)" "1"
 
-echo "R5: a worker session posts nothing"
+echo "R5: a worker posts nothing"
 run worker-sid "Needs you: something a worker wrote."
 check "R5 worker posts nothing" "$(ncalls)" "0"
 run judge-sid "Needs you: something a judge wrote."
