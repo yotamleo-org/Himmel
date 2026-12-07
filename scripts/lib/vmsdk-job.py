@@ -393,7 +393,7 @@ class TartJobBackend:
         try:
             st = f.lstat()
         except FileNotFoundError:
-            raise Refused(f"no guest credential: {f} is missing (see the runner section of docs/internals/peer-bridge.md)")
+            raise Refused(f"no guest credential: {f} is missing")
         if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
             raise Refused(f"{f} must be a regular file with mode 600")
         return str(f)
