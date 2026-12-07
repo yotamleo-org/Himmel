@@ -3,6 +3,7 @@
 write one exclusive ledger file per merged PR.
 
   detect   --repo-dir R --head SHA --base-ref REF [--pr N]
+  touched  --repo-dir R --base COMMIT --tip REF -- FILE
   record   --snapshot FILE --repo-dir R --base-ref REF [--ledger-dir L] [--source S]
   backfill --since ISO --repo-dir R --base-ref REF [--ledger-dir L]
 
@@ -32,6 +33,9 @@ named for context only; a later bug is a <ledger>/bug-origin row whose origin is
 not conflict-classed. harm: lists a PR only for a revert or for a bug-origin row classed trigger:conflict or trigger:merge-skew.
 week exits 0 whatever its counts: nothing reads them to refuse, hold or wake.
 
+touched prints the PR numbers (space-separated) of the squash commits in BASE..TIP that changed FILE, or nothing; it reads git
+only (no ledger, no Jira, no gh). detect calls the same function.
+
 parse_body(text) is the one reader of the PR body's `## Conflicts resolved` section, shared with ready-check (S5) and
 merge-on-green (S4): [(path, [pr numbers], note)].
 
@@ -46,8 +50,17 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "judge-accuracy"))
-import judge_accuracy  # noqa: E402
+judge_accuracy = None
+
+
+def load_judge_accuracy():
+    """judge_accuracy resolves the Jira mirror when imported, so the verbs that need no ledger (detect, touched) never import it."""
+    global judge_accuracy
+    if judge_accuracy is None:
+        sys.path.insert(0, os.path.join(HERE, "..", "judge-accuracy"))
+        import judge_accuracy as ja
+        judge_accuracy = ja
+    return judge_accuracy
 
 SUBDIR = "conflicts"
 MAX_MERGES = 20
@@ -112,6 +125,12 @@ def have(repo, sha):
         return False
 
 
+def touched(repo, base, tip, path):
+    """PR numbers of the squash commits in base..tip that changed path, sorted. Reads git only."""
+    subjects = text(repo, "log", "--format=%s", "%s..%s" % (base, tip), "--", path).split("\n")
+    return sorted({int(n) for s in subjects for n in SQUASH_PR.findall(s)})
+
+
 def detect(repo, head, base, pr=None):
     try:
         if not have(repo, head) and pr:
@@ -133,8 +152,7 @@ def detect(repo, head, base, pr=None):
             names = [n.decode("utf-8", "replace") for n in out.split(b"\0")[1:] if n]
             mb = text(repo, "merge-base", p1, p2)
             for f in names:
-                subjects = text(repo, "log", "--format=%s", "%s..%s" % (mb, p2), "--", f).split("\n")
-                others = sorted({int(n) for s in subjects for n in SQUASH_PR.findall(s)})
+                others = touched(repo, mb, p2, f)
                 if f in rows:
                     rows[f]["other_prs"] = sorted(set(rows[f]["other_prs"]) | set(others))
                     continue
@@ -192,8 +210,9 @@ def repo_slug(repo):
 def ledger_root(repo, override):
     if override:
         return os.path.join(override, SUBDIR)
-    judge_accuracy.LEDGER_SUBDIR = SUBDIR
-    return judge_accuracy.ledger_dir(repo)
+    ja = load_judge_accuracy()
+    ja.LEDGER_SUBDIR = SUBDIR
+    return ja.ledger_dir(repo)
 
 
 def write_exclusive(path, data):
@@ -272,6 +291,15 @@ def cmd_detect(a):
     return 0
 
 
+def cmd_touched(a):
+    try:
+        print(" ".join(str(n) for n in touched(a.repo_dir, a.base, a.tip, a.file)))
+    except Unknown as e:
+        sys.stderr.write("conflicts: touched: %s\n" % e)
+        return 2
+    return 0
+
+
 def cmd_record(a):
     try:
         snap = json.load(open(a.snapshot, encoding="utf-8"))
@@ -284,6 +312,7 @@ def cmd_record(a):
 
 
 def cmd_backfill(a):
+    load_judge_accuracy()
     d = judge_accuracy.when(a.since)
     if d is None:
         sys.stderr.write("conflicts: --since is not an ISO time: %s\n" % a.since)
@@ -305,6 +334,7 @@ def cmd_backfill(a):
 
 
 def read_ledger_rows(root, cutoff):
+    load_judge_accuracy()
     rows = []
     if not root or not os.path.isdir(root):
         return rows
@@ -385,6 +415,7 @@ def red_main_prs(repo, rows):
 
 
 def cmd_week(a):
+    load_judge_accuracy()
     cutoff = datetime.now(timezone.utc) - timedelta(days=a.days)
     if a.ledger_dir:
         root, bug_dir = os.path.join(a.ledger_dir, SUBDIR), os.path.join(a.ledger_dir, "bug-origin")
@@ -446,6 +477,11 @@ def main(argv=None):
     d.add_argument("--head", required=True)
     d.add_argument("--base-ref", required=True)
     d.add_argument("--pr", type=int)
+    t = sub.add_parser("touched")
+    t.add_argument("--repo-dir", required=True)
+    t.add_argument("--base", required=True)
+    t.add_argument("--tip", required=True)
+    t.add_argument("file", metavar="FILE")
     r = sub.add_parser("record")
     r.add_argument("--snapshot", required=True)
     r.add_argument("--repo-dir", required=True)
@@ -463,7 +499,7 @@ def main(argv=None):
     w.add_argument("--base-ref", default="origin/main")
     w.add_argument("--ledger-dir")
     a = p.parse_args(argv)
-    return {"detect": cmd_detect, "record": cmd_record, "backfill": cmd_backfill, "week": cmd_week}[a.verb](a)
+    return {"detect": cmd_detect, "touched": cmd_touched, "record": cmd_record, "backfill": cmd_backfill, "week": cmd_week}[a.verb](a)
 
 
 if __name__ == "__main__":
