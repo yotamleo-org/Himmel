@@ -4245,7 +4245,7 @@ def main():
         fails, dt = run_row(OPT.inner)
         report(OPT.inner, fails, dt)
         return 1 if fails else 0
-    if OPT.rows:
+    if OPT.rows is not None:
         want = [x.strip() for x in OPT.rows.split(",") if x.strip()]
         bad = [x for x in want if x not in ROWS]
         if bad or not want:
