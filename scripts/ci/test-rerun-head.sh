@@ -11,6 +11,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT/scripts/ci/rerun-head.sh"
 TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-rerun-head.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(cd "$TMP" && pwd -P)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 
 fails=0

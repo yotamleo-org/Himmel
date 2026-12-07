@@ -17,6 +17,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci/escape-report.sh"
 REAL="$ROOT/scripts/ci/test-escape-report-fixtures"
 TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-escape-report.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(cd "$TMP" && pwd -P)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 
 fails=0

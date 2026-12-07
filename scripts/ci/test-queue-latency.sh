@@ -7,6 +7,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${QUEUE_LATENCY_SCRIPT:-$ROOT/scripts/ci/queue-latency.sh}"
 TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-queue-latency.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(cd "$TMP" && pwd -P)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=../lib/timeout-bin.sh
 . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
