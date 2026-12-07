@@ -429,6 +429,7 @@ rb_resolve() {
     ct=$(sg log -1 --format=%ct "$BC" 2> /dev/null) || ct=""
     case "$cts$ct" in ''|*[!0-9]*) rb_fail claim-after-run; return 1 ;; esac
     [ "$ct" -le "$cts" ] || { rb_fail claim-after-run; return 1; }
+    rb_tick || return 1
     RB_BC="$BC"
     return 0
 }
@@ -449,7 +450,7 @@ resolve_b0() {
 edge_list() {
     local n out
     n=$(grep -c . "$1") || n=0
-    out=$(head -n 10 "$1" | paste -sd, -)
+    out=$(head -n 10 "$1" | paste -sd, -)  # read-sink-ok: callers pass only the helper's own scratch lists
     [ "$n" -le 10 ] || out="$out,+$((n - 10))"
     printf '%s' "$out"
 }
