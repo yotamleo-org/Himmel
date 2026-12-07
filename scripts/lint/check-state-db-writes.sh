@@ -68,18 +68,20 @@ EOF
     exit 0
 fi
 
+has_re() { grep -qE -- "$1" <<<"$text"; }
+
 while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     while IFS= read -r hit; do
         n="${hit%%:*}"; text="${hit#*:}"
         form=""
-        if printf '%s\n' "$text" | grep -qE 'sqlite3[[:space:]]' && ! printf '%s\n' "$text" | grep -qE -- '-readonly'; then
+        if has_re 'sqlite3[[:space:]]' && ! has_re '-readonly'; then
             form="sqlite3"
-        elif printf '%s\n' "$text" | grep -qE 'DatabaseSync[[:space:]]*\(' && ! printf '%s\n' "$text" | grep -qE 'readOnly:[[:space:]]*true'; then
+        elif has_re 'DatabaseSync[[:space:]]*\(' && ! has_re 'readOnly:[[:space:]]*true'; then
             form="DatabaseSync"
-        elif printf '%s\n' "$text" | grep -qE '(^|[^A-Za-z0-9_])Database[[:space:]]*\(' && ! printf '%s\n' "$text" | grep -qE 'readonly:[[:space:]]*true'; then
+        elif has_re '(^|[^A-Za-z0-9_])Database[[:space:]]*\(' && ! has_re 'readonly:[[:space:]]*true'; then
             form="Database"
-        elif printf '%s\n' "$text" | grep -qE 'sqlite3\.connect[[:space:]]*\(' && ! printf '%s\n' "$text" | grep -qE 'mode=ro'; then
+        elif has_re 'sqlite3\.connect[[:space:]]*\(' && ! has_re 'mode=ro'; then
             form="sqlite3.connect"
         fi
         if [ -n "$form" ]; then
