@@ -269,6 +269,71 @@ else
   bad "S7: short bug key rc=$rc" "$out"
 fi
 
+cp -R "$STATE" "$TMP/state-s10"
+cp "$TMP/state-s10/events.jsonl" "$TMP/events.s10"
+held=$(python3 -I -c "
+import fcntl, subprocess, sys
+f = open(sys.argv[1] + '/.collect.lock', 'w')
+fcntl.flock(f, fcntl.LOCK_EX)
+p = subprocess.run(['python3', '-I', sys.argv[2], 'collect', '--state', sys.argv[1], '--since', '2026-12-02', '--until', '2026-12-03',
+                    '--repo-dir', sys.argv[3], '--fixture', sys.argv[4]], capture_output=True, text=True)
+print(p.returncode)
+print(p.stdout + p.stderr)" "$TMP/state-s10" "$SCRIPT" "$REPO" "$FX")
+if [ "$(head -1 <<< "$held")" = 3 ] && grepq "$held" 'locked' && cmp -s "$TMP/events.s10" "$TMP/state-s10/events.jsonl"; then
+  ok "S10: a collect on a state another collect holds is refused (rc 3) and writes nothing"
+else
+  bad "S10: lock rc=$(head -1 <<< "$held")" "$held"
+fi
+out=$(st collect --state "$TMP/state-s10" --since 2026-12-02 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then ok "S10: control: the same collect runs once the lock is free"; else bad "S10: free-lock collect rc=$rc" "$out"; fi
+
+out=$(st local-reds --ledger "$TMP/no-such-ledger.jsonl" --repo-dir "$REPO" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'no-such-ledger'; then
+  ok "S10: a --ledger that does not exist is refused, not read as no red runs"
+else
+  bad "S10: missing ledger rc=$rc" "$out"
+fi
+out=$(st table --state "$STATE" --repo-dir "$REPO" --ledger "$TMP/no-such-ledger.jsonl" 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then ok "S10: table refuses a missing --ledger too"; else bad "S10: table missing ledger rc=$rc" "$out"; fi
+out=$(HIMMEL_SUITE_LEDGER="$TMP/no-such-ledger.jsonl" st local-reds --repo-dir "$REPO" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" '^# 0 red local runs'; then
+  ok "S10: control: a missing default ledger is still no red runs"
+else
+  bad "S10: default ledger rc=$rc" "$out"
+fi
+
+mkdir -p "$TMP/state-bad"
+printf 'not json\n' > "$TMP/state-bad/events.jsonl"
+out=$(st table --state "$TMP/state-bad" --repo-dir "$REPO" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && ! grepq "$out" 'Traceback'; then
+  ok "S10: a corrupt state file exits 2 with a message, not a traceback"
+else
+  bad "S10: corrupt state rc=$rc" "$out"
+fi
+out=$(st regret --cuts "$TMP/no-such-cuts.tsv" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && ! grepq "$out" 'Traceback'; then
+  ok "S10: a --cuts file that does not exist exits 2 with a message"
+else
+  bad "S10: missing cuts rc=$rc" "$out"
+fi
+
+mkdir -p "$TMP/fx-late"
+python3 -I -c "
+import json, sys
+h = json.load(open(sys.argv[1]))
+h['runs']['pull_request'] = [r for r in h['runs']['pull_request'] if r['id'] != 8]
+h['runs']['pull_request'].append(dict(id=10, attempt=1, branch='b103', sha='D1', pr=103, status='completed', conclusion='success',
+                                      created='2026-12-03T09:00:00Z', updated='2026-12-03T09:20:00Z', event='pull_request'))
+json.dump(h, open(sys.argv[2], 'w'))" "$FX/history.json" "$TMP/fx-late/history.json"
+st collect --state "$TMP/state-late" --since 2026-12-01 --until 2026-12-02 --repo-dir "$REPO" --fixture "$TMP/fx-late" > /dev/null 2>&1; rc=$?
+out=$(st collect --state "$TMP/state-late" --since 2026-12-03 --until 2026-12-03 --repo-dir "$REPO" --fixture "$TMP/fx-late" 2>&1); rc2=$?
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(n_out "$TMP/state-late" scripts/foo/test-d.sh rerun)" = 1 ] \
+  && [ "$(n_out "$TMP/state-late" scripts/foo/test-d.sh no-next-push)" = 0 ]; then
+  ok "S10: a pending red whose head passes on a later day becomes a rerun"
+else
+  bad "S10: later-day rerun rc=$rc rc2=$rc2" "$out"
+fi
+
 WF="$ROOT/.github/workflows/standing-table-nightly.yml"
 if [ -f "$WF" ] && grep -q '^  schedule:' "$WF" && grep -q '^  workflow_dispatch:' "$WF" && grep -q 'since_days' "$WF"; then
   ok "S9: the nightly workflow has a schedule and a workflow_dispatch with since_days"

@@ -616,6 +616,51 @@ class TestRoundOneFixes(unittest.TestCase):
         with self.assertRaises(self.bridge.ColabMcpError):
             sess.list_runtimes()
 
+    def test_list_runtimes_empty_protobuf_json_dict_is_zero_runtimes(self):
+        for text in ("{}", ""):
+            client = type("C", (), {"call_tool": lambda s, n, a=None, t=text: {"content": [{"type": "text", "text": t}]}})()
+            sess = self.bridge.ColabRuntimeSession.__new__(self.bridge.ColabRuntimeSession)
+            sess.client = client
+            self.assertEqual(sess.list_runtimes(), [])
+
+    def test_list_runtimes_still_rejects_nonempty_unrecognized_and_scalars(self):
+        for text in ('{"unexpected": 1}', '{"error": "oops"}', '{"unknown": []}', '"ok"', "42", "null"):
+            client = type("C", (), {"call_tool": lambda s, n, a=None, t=text: {"content": [{"type": "text", "text": t}]}})()
+            sess = self.bridge.ColabRuntimeSession.__new__(self.bridge.ColabRuntimeSession)
+            sess.client = client
+            with self.subTest(text=text), self.assertRaises(self.bridge.ColabMcpError):
+                sess.list_runtimes()
+
+    def test_close_with_empty_dict_inventory_after_delete_records_deleted(self):
+        entry = {"pid": os.getpid(), "request_id": "r-empty", "runtime_name": "runtimes/rt-own", "status": "active"}
+        deleted = []
+
+        class FakeClient:
+            def call_tool(self, name, arguments=None, on_notification=None):
+                if name == "delete_runtime":
+                    deleted.append(arguments["name"])
+                    return {}
+                return {"content": [{"type": "text", "text": "{}"}]}
+
+            def list_tools(self):
+                return []
+
+            def ensure_initialized(self):
+                return None
+
+        state_file = os.path.join(tempfile.mkdtemp(), "state.json")
+        with open(state_file, "w", encoding="utf-8") as fh:
+            json.dump({"entries": [entry]}, fh)
+        sess = self.bridge.ColabRuntimeSession(
+            FakeClient(), state_file=state_file, reconcile_on_enter=False, retry_delay_s=0.01
+        )
+        sess.request_id = "r-empty"
+        sess.runtime_id = "runtimes/rt-own"
+        sess.close()
+        self.assertEqual(deleted, ["runtimes/rt-own"])
+        with open(state_file, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["entries"], [])
+
     def _fake_session(self, inventory, state_entries, delete_noop=False, create_error=None):
         bridge = self.bridge
         deleted = []
