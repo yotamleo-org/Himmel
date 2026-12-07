@@ -19,9 +19,9 @@ a leg whose Writes is `none named` and sets no search_symbol gets no graph looku
 adopted repo, which also gets no jira-himmel search),
 writes (a string copied from the ticket's Writes text;
 ONLY this field supplies the brief's Writes paths, never scope or prior. An absolute path under --handover-root (a bucket file)
-stays on the line; any other absolute path is dropped. Missing writes leaves an
-empty Writes line, which the brief-lint run below refuses; `none named` explicitly
-means no writes. scope and prior also appear on Writes note, which holds nothing), hook (true: the brief
+stays on the line; any other absolute path is dropped. Missing or empty writes gives
+the line `none named`, which brief-lint passes; the ticket need not name a file. A declared
+list that names no path (a bare glob) stays empty, which brief-lint refuses. scope and prior also appear on Writes note, which holds nothing), hook (true: the brief
 names profile maintainer-hooks and the hook-edit Maintainer line, and the launcher arms that profile,
 which carries the hook-integrity bypass; brief-lint refuses a brief whose Writes
 name a file the pinned guards run unless hook is true; default false), judge (true: the
@@ -888,12 +888,13 @@ def under_root(p, hroot):
 
 
 def write_paths(scope, hroot=None):
+    declared = bool(scope.strip())
     scope = _writes_scope(scope)
     out = []
     for _kind, p in holds.parse_text(holds.WRITES_LEAD + ' ' + scope):
         if p not in out and (not os.path.isabs(p) or under_root(p, hroot)):
             out.append(p)
-    return ' '.join(out) or ('none named' if scope.strip() == 'none named' else '')
+    return ' '.join(out) or ('' if declared and scope.strip() != 'none named' else 'none named')
 
 
 def _writes_scope(scope):

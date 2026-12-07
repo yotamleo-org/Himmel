@@ -1595,7 +1595,7 @@ hh_same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$3' got '$2
 hh_issue() {
     printf '%s\n' '---' "key: \"$1\"" 'type: "Bug"' 'status: "To Do"' 'statusCategory: "To Do"' "priority: \"$2\"" "labels: [$3]" "fixVersions: [$4]" "created: \"$(date -u -d "-$5 days" +%Y-%m-%dT%H:%M:%S.000+0000)\"" '---' '' "# $1: t" '' '## Description' '' 'x' > "$hh/mirror/HIMMEL/$1.md"
 }
-hh_scope() { printf 'NEEDS-CHIEF-NOTE %s: no readable scope: its description names no file, needs a chief note before it is dispatched\n' "$1"; }
+hh_scope() { printf 'NEEDS-CHIEF-NOTE %s: merged PR #7 has no Remaining: line and no deferred line under ## Ticket coverage, needs a chief note before it is dispatched\n' "$1"; }
 hh_tick() {
     local state="$hh/state-$1" rows="$2"
     shift 2
@@ -1611,22 +1611,22 @@ hh_one() {
 }
 hh_issue $KP-1 High '' '' 2
 out="$(hh_one t1 "$KP-1")"
-contains '(10944 T1) a held High no-scope key is on the tick line' "$out" ' held-hi='"$KP"'-1'
-contains '(10944 T1) and has its section line' "$out" '# held-hi '"$KP"'-1 no-scope prio=High age=2d ver=-'
+contains '(10944 T1) a held High merged-no-remainder key is on the tick line' "$out" ' held-hi='"$KP"'-1'
+contains '(10944 T1) and has its section line' "$out" '# held-hi '"$KP"'-1 merged-no-remainder prio=High age=2d ver=-'
 hh_issue $KP-2 Medium '' '' 10
 out="$(hh_one t2 "$KP-2")"
 not_contains '(10944 T2) a Medium versionless key 10 days old prints no held-hi' "$out" 'held-hi'
 contains '(10944 T2) control: the snapshot was read' "$out" ' pool='
 hh_issue $KP-3 Medium '' '"v1"' 40
 out="$(hh_one t3 "$KP-3")"
-contains '(10944 T3) a Medium key with a fixVersion 40 days old is held' "$out" '# held-hi '"$KP"'-3 no-scope prio=Medium age=40d ver=v1'
+contains '(10944 T3) a Medium key with a fixVersion 40 days old is held' "$out" '# held-hi '"$KP"'-3 merged-no-remainder prio=Medium age=40d ver=v1'
 out="$(TICK_HELD_OLD_DAYS=60 hh_one t3b "$KP-3")"
 not_contains '(10944 T3) TICK_HELD_OLD_DAYS raises the age bound' "$out" 'held-hi'
 hh_issue $KP-4 Low '"operator-directed"' '' 1
 out="$(hh_one t4 "$KP-4")"
 contains '(10944 T4) an operator-directed versionless key is held' "$out" ' held-hi='"$KP"'-4'
 out="$(hh_one t5 "$KP-5")"
-contains '(10944 T5) a key whose mirror file is missing is held with prio=?' "$out" '# held-hi '"$KP"'-5 no-scope prio=? age=?d ver=-'
+contains '(10944 T5) a key whose mirror file is missing is held with prio=?' "$out" '# held-hi '"$KP"'-5 merged-no-remainder prio=? age=?d ver=-'
 hh_one t6 $KP-1 > /dev/null
 touch -d '2 hours ago' "$hh"/state-t6/tick-pool-*.rows
 out="$(TICK_POOL_MIN_SECS=999999 hh_tick t6 "$hh/t6.rows")"
@@ -1659,6 +1659,7 @@ hh_got="$(printf '%s\n' "$out" | tr ' ' '\n' | sed -n 's/^held-hi=//p' | tr ',' 
 hh_same "(10944 T10) the tick's priority set is the dispatcher's rank 1 or better" "$hh_got" "$(printf '%s\n' "${hh_want[@]}" | LC_ALL=C sort | tr '\n' ' ')"
 mkdir -p "$hh/t8-mirror/HIMMEL" "$hh/t8-workers"
 cp "$hh/mirror/HIMMEL/${KP}-1.md" "$hh/t8-mirror/HIMMEL/"
+printf '\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' >> "$hh/t8-mirror/HIMMEL/${KP}-1.md"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$hh/gh-empty"; chmod +x "$hh/gh-empty"
 mkdir -p "$hh/t8-git" "$hh/t8-jira"
 git -C "$hh/t8-git" init -q -b main
@@ -1670,9 +1671,15 @@ else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(
 STUB
 NEXT_DISPATCH_JIRA_CLI="$hh/t8-jira/index.js" NEXT_DISPATCH_GIT_DIR="$hh/t8-git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off \
     NEXT_DISPATCH_MIRROR="$hh/t8-mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$hh/gh-empty" bash "$HERE/next-dispatchable.sh" --dispositions --top 1000 --workers-dir "$hh/t8-workers" --no-classify > "$hh/t8.rows" 2>/dev/null
-contains '(10944 T8) control: the real dispatcher holds the key' "$(cat "$hh/t8.rows")" 'NEEDS-CHIEF-NOTE '"$KP"'-1: no readable scope'
+contains '(10944 T8) control: the real dispatcher lists the ticket naming no file with an unknown scope' "$(cat "$hh/t8.rows")" "$KP-1"$'\t'
+contains '(10944 T8) and its row ends in files=?' "$(grep -F "$KP-1"$'\t' "$hh/t8.rows")" 'files=?'
+not_contains '(10944 T8) the real dispatcher raises no chief note for a ticket naming no file' "$(cat "$hh/t8.rows")" 'NEEDS-CHIEF-NOTE'
 out="$(hh_tick t8 "$hh/t8.rows")"
-contains '(10944 T8) the tick reads the real dispatcher line' "$out" ' held-hi='"$KP"'-1'
+not_contains '(10944 T8) so the tick holds no key and has no no-scope class' "$out" 'held-hi'
+printf 'NEEDS-CHIEF-NOTE '"$KP"'-1: no readable scope: its description names no file, needs a chief note before it is dispatched\n' > "$hh/t8-old.rows"
+out="$(hh_tick t8old "$hh/t8-old.rows")"
+not_contains '(11834 P2) an old no-readable-scope line is no held-hi class' "$out" 'held-hi'
+not_contains '(11834 P2) and the tick prints no no-scope word' "$out" 'no-scope'
 git init -q -b main "$hh/repo"
 printf '# disposition '"$KP"'-101 blocker '"$KP"'-103 (In Progress, live), '"$KP"'-102 (To Do, live)\n# disposition '"$KP"'-104 blocker '"$KP"'-102 (To Do); blocker-unknown '"$KP"'-109\n# disposition '"$KP"'-105 blocker '"$KP"'-10 (To Do)\n' > "$hh/c.rows"
 GIT_CONFIG_GLOBAL=/dev/null git -C "$hh/repo" -c user.name=t -c user.email=t@e.x commit -q --allow-empty -m "$(printf 'feat: x\n\n## Ticket coverage\n- %s-102 the thing: done\n- %s-103 the other: done\n- %s-100 not ten: done\n' "$KP" "$KP" "$KP")"
@@ -1708,6 +1715,13 @@ out="$(TICK_POOL_MIN_SECS=999999 hh_tick c1 "$hh/c.rows")"
 not_contains '(10944 C7) a scan that dies leaves no older candidate beside the new rows' "$out" 'close-cand'
 contains '(10944 C7) control: the rows were still published' "$out" ' pool=3/'
 hh_same '(10944 C7) control: the killed scan really ran' "$([ -s "$hh/killed" ] && echo ran)" 'ran'
+: > "$hh/p250.rows"
+for hh_n in $(seq 1 200); do printf 'LOCAL\t%s-%s\tMedium\tv1\trow\tfiles=r%s.sh\n' "$KP" "$((8000 + hh_n))" "$hh_n" >> "$hh/p250.rows"; done
+for hh_n in $(seq 201 250); do printf 'LOCAL\t%s-%s\tMedium\tv1\trow\tfiles=?\n' "$KP" "$((8000 + hh_n))" >> "$hh/p250.rows"; done
+out="$(TICK_STATE_DIR="$hh/state-p250" bash "$hh_kit/tick.sh" --pool-dispositions < "$hh/p250.rows" 2>/dev/null)"
+hh_same '(11834 P2) a snapshot of 250 listed rows, 50 with an unknown scope, is 250 dispatchable keys' "$(printf '%s\n' "$out" | grep -c '^# pool-dispatchable ')" '250'
+not_contains '(11834 P2) and none of it is a no-scope key' "$out" 'no-scope'
+not_contains '(11834 P2) and none of it is a held-hi key' "$out" 'held-hi'
 GIT_CONFIG_GLOBAL=/dev/null git -C "$hh/repo" -c user.name=t -c user.email=t@e.x commit -q --allow-empty -m "$(printf 'feat: y\n\n## Ticket coverage\n- APP2-10 the thing: done\n')"
 git -C "$hh/repo" update-ref refs/remotes/origin/main HEAD
 printf '# disposition APP2-11 blocker APP2-10 (To Do)\n' > "$hh/c9.rows"

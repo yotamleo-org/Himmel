@@ -125,7 +125,7 @@ merged_none() { printf '{"event":"merge","result":"moved","key":"%s","pr":"%s","
 fresh; tkt SCOPE-702; row SCOPE-702 '[]'
 run; check 'A2 rc0' 0 "$RC"; has 'A2 an empty writes is SKIPPED empty' "$OUT" 'SKIPPED SCOPE-702 empty'
 check 'A2 no post' 0 "$(posts)"; [ ! -e "$B/batch.jsonl.posted" ] && pass 'A2 no sidecar' || fail 'A2 sidecar written'
-has 'A2 ND still gates no-scope' "$(nd_why SCOPE-702)" 'GATE SCOPE-702 no-scope:'
+has 'A2 ND reads no scope for it' "$(nd_why SCOPE-702)" '# scope SCOPE-702 unknown'
 
 fresh; tkt SCOPE-703; row SCOPE-703 '["scripts/lib/a.sh"]' '[]' no
 run; has 'A3a a row left at approve other than yes is SKIPPED' "$OUT" 'SKIPPED SCOPE-703 approve'; check 'A3a no post' 0 "$(posts)"
@@ -148,7 +148,7 @@ has 'A8 the line carries ND scope source' "$OUT" 'scripts/lib/other.sh'; check '
 check 'A8 the mirror file is byte-unchanged' "$before" "$(cksum < "$M/SCOPE-711.md")"
 
 fresh; tkt SCOPE-712 'Writes: scripts/lib/other.sh'; merged_none SCOPE-712 7012; row SCOPE-712 '["scripts/lib/a.sh"]'
-has 'A18 pre-check: ND gates no-scope for the merged PR whatever the ticket scope' "$(nd_why SCOPE-712)" 'GATE SCOPE-712 no-scope: merged PR #7012 records no remainder'
+has 'A18 pre-check: ND gates no-remainder for the merged PR whatever the ticket scope' "$(nd_why SCOPE-712)" 'GATE SCOPE-712 no-remainder: merged PR #7012 records no remainder'
 before="$(cksum < "$M/SCOPE-712.md")"
 run; has 'A18 a ticket that has scope and the merged-PR gate is SKIPPED scoped' "$OUT" 'SKIPPED SCOPE-712 scoped'; check 'A18 no post' 0 "$(posts)"
 check 'A18 the mirror file is byte-unchanged' "$before" "$(cksum < "$M/SCOPE-712.md")"
@@ -240,7 +240,7 @@ fresh; tkt SCOPE-723; row SCOPE-723 '["scripts/lib/a.sh"]'; : > "$ST/mirror-fail
 run; has 'A19 a failed refresh makes every posted key UNKNOWN' "$OUT" 'UNKNOWN SCOPE-723'; check 'A19 exit 1' 1 "$RC"
 
 fresh; tkt SCOPE-724; merged_none SCOPE-724 7024; row SCOPE-724 '["scripts/lib/a.sh"]'
-has 'A11 pre-check: ND gates no-scope for the merged PR' "$(nd_why SCOPE-724)" 'GATE SCOPE-724 no-scope: merged PR #7024 records no remainder'
+has 'A11 pre-check: ND gates no-remainder for the merged PR' "$(nd_why SCOPE-724)" 'GATE SCOPE-724 no-remainder: merged PR #7024 records no remainder'
 run; check 'A11 posted' 1 "$(posts)"; has 'A11 a still-gated partial-merge ticket is STAYS' "$OUT" 'STAYS SCOPE-724'; check 'A11 exit 1' 1 "$RC"
 
 usage_line='scope-approve.sh [--dry-run | --verify] --chief <session> <batch-file>'

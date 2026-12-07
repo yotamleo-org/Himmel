@@ -645,7 +645,7 @@ has "the duty still says never rebase" "$OV1" 'never rebase'
 lacks "the duty asks for no hand-written Results bullet" "$OV1" 'Append the same lines as one Results bullet'
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0].pop("writes",None); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/wr-empty.json"
 python3 "$SUT" "$WORK/wr-empty.json" --base 4ccb59d --chief BZ --bucket "$WORK/wr-empty" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/wr-empty.err"; wr_rc=$?
-[ "$wr_rc" = 1 ] && grep -q "Writes" "$WORK/wr-empty.err" && ! find "$WORK/wr-empty" -name '*.md' 2>/dev/null | grep -q . && pass "missing writes is refused by the brief-lint run, never inferred holds, and no brief is kept" || fail "missing writes rc=$wr_rc: $(cat "$WORK/wr-empty.err")"
+[ "$wr_rc" = 0 ] && grep -q '^> \*\*Writes:\*\* none named$' "$WORK"/wr-empty/*.md && pass "missing writes gives Writes none named, never inferred holds" || fail "missing writes rc=$wr_rc: $(cat "$WORK/wr-empty.err")"
 ct_count() { printf '%s\n' "$1" | grep -c '^> \*\*Completes ticket:\*\* '; }
 ct_no="$(ct_brief 'one PR. completes-ticket: no' "$WORK/ct1")"
 has "scope ending completes-ticket: no writes the no line" "$ct_no" "> **Completes ticket:** no"
@@ -1541,7 +1541,7 @@ for pw in absent nonamed; do
     has "$pw: the report names the rule" "$pso" "warning: worker N921 Writes name no file tracked at base"
 done
 pso="$(psrun emptyw)"; rc=$?
-[ "$rc" = 1 ] && has "size estimate: an empty Writes list is refused by brief-lint, not the size check" "$pso" "brief-lint refuses the brief" || fail "emptyw: rc=$rc: $pso"
+[ "$rc" = 0 ] && has "size estimate: an empty Writes list is reported like none named, not refused" "$pso" "warning: worker N921 Writes name no file tracked at base" || fail "emptyw: rc=$rc: $pso"
 lacks "emptyw: the size check does not refuse it" "$pso" "hard max"
 has "emptyw: the report names the rule" "$pso" "warning: worker N921 Writes name no file tracked at base"
 
@@ -2131,8 +2131,11 @@ gen98 "$WORK/e98t.json" "$WORK/be98t"; rc=$?
 
 mk98 'w["keys"]=["'"$KP"'-9801"]; w.pop("writes")' "$WORK/f98.json"
 gen98 "$WORK/f98.json" "$WORK/bf98"; rc=$?
-[ "$rc" != 0 ] && has "9598 f: a brief with an empty Writes line is refused by the lint gen-briefs runs" "$(cat "$WORK/g98.err")" "brief-lint" || fail "9598 f: empty-Writes brief generated, rc=$rc"
-[ ! -e "$WORK/bf98/launch-N901.sh" ] && ! ls "$WORK/bf98"/*.md >/dev/null 2>&1 && pass "9598 f: neither a launcher nor a brief is left for it" || fail "9598 f: files left in $WORK/bf98: $(ls "$WORK/bf98" 2>&1)"
+F98="$WORK/bf98/$KP-9801-N901-plain-fix-2026-10-08.md"
+[ "$rc" = 0 ] && pass "9598 f: a non-proof worker with no writes generates" || fail "9598 f: rc=$rc: $(cat "$WORK/g98.err")"
+has "9598 f: its Writes line reads none named" "$(cat "$F98" 2>/dev/null)" "> **Writes:** none named"
+HANDOVER_DIR="$WORK/handovers" bash "$HERE/brief-lint.sh" "$F98" 2>"$WORK/f98.lint"; rc=$?
+[ "$rc" = 0 ] && pass "9598 f: that brief passes brief-lint.sh" || fail "9598 f: brief-lint rc=$rc: $(cat "$WORK/f98.lint")"
 
 cat > "$WORK/lintfail.py" <<'PYEOF'
 import importlib.util, os, subprocess, sys

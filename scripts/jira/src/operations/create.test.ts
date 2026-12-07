@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 vi.mock('../client.js', async (orig) => ({
   ...(await orig<typeof import('../client.js')>()),
@@ -147,14 +148,16 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
     });
   });
 
-  it('10944 R1 a ticket the dispatcher reads no scope from is refused with the fix, and nothing is posted', async () => {
+  it('10944 R1 a draft the dispatcher still reports as no-scope is filed, and nothing is refused', async () => {
     const stub = gated('no-scope');
-    const run = runCreate(task());
-    await expect(run).rejects.toBeInstanceOf(CreateRefused);
-    await expect(run).rejects.toThrow('Writes: none (no code)');
-    await expect(run).rejects.toThrow('(gate: x)');
-    expect(posts()).toEqual([]);
+    await runCreate(task());
+    expect(posts()).toHaveLength(1);
     expect(stub.calls()).toHaveLength(1);
+  });
+
+  it('10944 R1.src the source holds no SCOPELESS refusal', () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'create.ts'), 'utf8');
+    expect(src).not.toMatch(/SCOPELESS/);
   });
 
   it('10944 R1.ctl the same ticket is posted when the dispatcher passes it', async () => {
@@ -223,10 +226,10 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
   it.each([
     ['R4.bl-scope', 'a backlog filing', () => task()],
     ['R4.park', 'a parked filing', () => task({ labels: 'standalone,placeholder' })],
-  ])('10944 %s %s with no scope is refused too', async (_row, _what, filing) => {
+  ])('10944 %s %s with no scope is filed too', async (_row, _what, filing) => {
     gated('no-scope');
-    await expect(runCreate(filing())).rejects.toBeInstanceOf(CreateRefused);
-    expect(posts()).toEqual([]);
+    await runCreate(filing());
+    expect(posts()).toHaveLength(1);
   });
 
   it('10944 R4.link the dispatcher sees the links the filing will create', async () => {
@@ -255,7 +258,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
       return runCreate(task({ project: 'ZZTEST' }));
     }],
   ])('10944 R5 %s runs no check', async (_what, filing) => {
-    const stub = gated('no-scope');
+    const stub = gated('no-proof');
     await filing().catch((e: Error) => { throw new Error(`filing failed: ${e.message}`); });
     expect(stub.calls()).toEqual([]);
   });
@@ -276,9 +279,9 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
     expect(argAfter(stub.calls()[0]!.argv, '--mirror')).toBe(join(root, 'moved-mirror'));
   });
 
-  it('10944 R6 a dry run is refused before it reports checked', async () => {
+  it('10944 R6 a dry run reports checked for a draft the dispatcher still reports as no-scope', async () => {
     gated('no-scope');
-    await expect(runCreate(task(), { check: true })).rejects.toBeInstanceOf(CreateRefused);
+    await expect(runCreate(task(), { check: true })).resolves.toMatchObject({ disposition: 'checked' });
   });
 });
 
@@ -294,6 +297,7 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     return runReadiness({ key: 'ACME-0', bodyFile }, 'ACME', undefined, fixture);
   }
   const names = (r: { gates: Array<{ name: string }> }) => r.gates.map((g) => g.name);
+  const noScope = (r: { lines: string[] }) => r.lines.includes('# scope ACME-0 unknown');
 
   it('10944 R9 outside a test run the environment cannot swap the check script', async () => {
     const passes = makeNdStub();
@@ -304,24 +308,25 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     vi.stubEnv('NODE_ENV', 'production');
     const got = await runReadiness({ key: 'ACME-0', bodyFile }, 'ACME', undefined, fixture);
     expect(passes.calls()).toEqual([]);
-    expect(names(got)).toContain('no-scope');
+    expect(noScope(got)).toBe(true);
   });
 
-  it('10944 R8 a Writes line that markdown joined to the line above is read, and without it the ticket is scopeless', async () => {
+  it('10944 R8 a Writes line that markdown joined to the line above is read, and without it the scope is unknown and no gate is raised', async () => {
     const [scoped, bare] = await Promise.all([judge('Follow-up of X\nWrites: specs/audits/x.md'), judge('Follow-up of X')]);
     expect(scoped).toMatchObject({ exit: 0, gates: [] });
     expect(scoped.warning).toBeUndefined();
-    expect(names(bare)).toContain('no-scope');
+    expect(noScope(bare)).toBe(true);
+    expect(bare).toMatchObject({ exit: 0, gates: [] });
   });
 
   it('10944 R8.hint the unedited hint is never read as a scope line', async () => {
     const [prose, mentioned, read] = await Promise.all(
       ['Some prose.', 'see specs/audits/x.md', 'scripts/lib/a.sh'].map((next) => judge(`${hint}\n${next}`)),
     );
-    expect(names(prose!)).toContain('no-scope');
-    expect(names(mentioned!)).toContain('no-scope');
+    expect(noScope(prose!)).toBe(true);
+    expect(noScope(mentioned!)).toBe(true);
     expect(read!.warning).toBeUndefined();
-    expect(names(read!)).not.toContain('no-scope');
+    expect(noScope(read!)).toBe(false);
     const scope = read!.lines.filter((l) => l.startsWith('# scope '));
     expect(scope).toEqual([expect.stringMatching(/^# scope ACME-0 description: scripts\/lib\/a\.sh /)]);
     expect(scope[0]).not.toMatch(/Writes:| nowrite/);

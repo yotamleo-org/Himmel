@@ -486,12 +486,12 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
       vi.stubEnv('JIRA_READINESS_CHECK', DISPATCHER);
       const got = await runReadiness({ key: KEY }, 'ACME', undefined, fixture);
       expect(got.warning).toBeUndefined();
-      return got.gates.map((g) => g.name);
+      return got.lines.includes(`# scope ${KEY} unknown`);
     };
     ticket([comment('readiness: ruled Writes: scripts/lib/a.sh', '2026-10-21T00:00:00.000Z'), posted]);
-    expect(await judge()).not.toContain('no-scope');
+    expect(await judge()).toBe(false);
     ticket([posted]);
-    expect(await judge()).toContain('no-scope');
+    expect(await judge()).toBe(true);
   });
 
   it('10944 A6 a port that cannot add labels still gets the comment, and the note names the label', async () => {

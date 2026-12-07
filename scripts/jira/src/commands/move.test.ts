@@ -285,18 +285,17 @@ describe('jira move into a version, for operator work', () => {
     expect(operatorDecisions()).toEqual([]);
   });
 
-  it('10944 R7 a move whose target the dispatcher reads no scope from is refused and the source is untouched', async () => {
+  it('10944 R7 a move whose target the dispatcher reads no scope from still succeeds', async () => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
     writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
     const stub = makeNdStub({ lines: ['GATE ACME-0 no-scope: x'], exit: 1 });
     vi.stubEnv('JIRA_READINESS_CHECK', stub.path);
-    await expect(move()).rejects.toThrow(/^exit /);
-    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n'))
-      .toMatch(/the target create was refused, nothing was written: .*Writes: none \(no code\)/);
-    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
-    expect(stub.calls()).toHaveLength(1);
+    await move();
+    expect(posted()).toBe(true);
+    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n')).not.toMatch(/refused/);
+    expect(stub.calls().length).toBeGreaterThan(0);
   });
 
   it('an operator-directed move --proposed-version with --decision and --words still records them', async () => {

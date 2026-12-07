@@ -266,13 +266,12 @@ r_chain() {
 }
 
 r_dispatch() {
-    local -a words=(blocker blocker partial-merge resume-brief no-scope proof label type platform residual-depth cloud-only classifier classifier owed stackable unowned)
+    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth cloud-only classifier classifier owed stackable unowned)
     local -a texts=(
         'blocker '"$KP"'-1 (To Do, live)'
         'blocker '"$KP"'-1 (To Do, live); blocker-unknown '"$KP"'-2'
         'partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)'
         'resume-brief (a wrapped worker resumes it: RESUME row)'
-        'no-scope (nothing says what it writes: a chief question)'
         'proof missing: DoD, Proof (the ticket-standard checker could not pass it)'
         'label held'
         'type Epic'
@@ -291,8 +290,8 @@ r_dispatch() {
     ks+=("$KP-200"); ds+=("$(d "$P-200" 'listed RESUME')" 'NEEDS-CHIEF-NOTE '"$KP"'-200: merged PR #5 has no Remaining: line')
     snap "${ds[@]}"; keys "${ks[@]}"; bucket_in "${ks[@]}"; run_case
     for i in "${!texts[@]}"; do expect "HIMMEL-$((101 + i))" "dispatch:${words[$i]}" "${texts[$i]:0:60}"; done
-    expect $KP-113 dispatch:classifier
-    expect $KP-114 dispatch:owed chief
+    expect $KP-112 dispatch:classifier
+    expect $KP-113 dispatch:owed chief
     expect $KP-200 dispatch:needs-chief-note 'NEEDS-CHIEF-NOTE '"$KP"'-200:'
 }
 
@@ -480,7 +479,7 @@ FILES = {'dispatcher': 'scripts/handover/chief-kit/next-dispatchable.sh', 'tick'
          'bucket': 'scripts/jira/src/release/operator-acts.ts', 'rounds': 'scripts/telegram/chief-route.ts'}
 WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable core-check-failed core-unknown
 spec-signer-unknown classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
-needs-chief-note blocker partial-merge resume-brief no-scope proof-missing label type platform residual-depth cloud-only
+needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth cloud-only
 classification-blocked owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
 lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line

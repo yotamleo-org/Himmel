@@ -623,8 +623,8 @@ there is none and nothing is unchecked. The tick carries it after pool-parked= (
 from pool-holds=<unhandled>/<total>, which counts holds rows, invalid and unchecked included. When the holds file it
 reads (within its 30 min bound and for the doc's release) carries "mirror_fresh": false, a slice line whose target
 names a project key is unchecked (`the Jira mirror is stale or incomplete`); a missing file or key is no verdict.
-held-hi=<KEY>,... names the keys the same snapshot holds on a `NEEDS-CHIEF-NOTE` line (no readable scope, or a merged
-PR with no remainder) that are High or above or operator-directed, in any version, or carry a fixVersion and were created
+held-hi=<KEY>,... names the keys the same snapshot holds on a `NEEDS-CHIEF-NOTE` line (a merged PR with no
+remainder) that are High or above or operator-directed, in any version, or carry a fixVersion and were created
 TICK_HELD_OLD_DAYS (default 30) or more days ago; each has one `# held-hi <KEY> <class> prio=<p|?> age=<d>d ver=<v|->`
 line, sorted by priority then oldest first. A key whose mirror file is unreadable is kept as prio=?. `?` = the snapshot is
 stale, quota-paused or gh-stalled, never an all-clear; absent when the set is empty. The waiter wakes `held-priority`.
@@ -3685,10 +3685,10 @@ RANK = {'Highest': 0, 'Blocker': 0, 'Critical': 0, 'High': 1, 'Medium': 2, 'Low'
 now = datetime.datetime.now(datetime.timezone.utc)
 held = {}
 for line in rows:
-    m = re.match(r'NEEDS-CHIEF-NOTE ([A-Z][A-Z0-9]*-\d+): (no readable scope|merged PR )', line)
+    m = re.match(r'NEEDS-CHIEF-NOTE ([A-Z][A-Z0-9]*-\d+): merged PR ', line)
     if not m or m[1] in held:
         continue
-    key, cls = m[1], 'no-scope' if m[2] == 'no readable scope' else 'merged-no-remainder'
+    key, cls = m[1], 'merged-no-remainder'
     try:
         fm = re.match(r'---\n(.*?)\n---\n', open(os.path.join(mirror, key + '.md'), encoding='utf-8').read(), re.S)[1]
     except (OSError, UnicodeError, TypeError):
