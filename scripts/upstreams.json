@@ -23,7 +23,7 @@
     ]
   },
   "forks": [
-    { "fork_repo": "yotamleo-org/effective-html", "branch": "himmel-main", "hold-reason": "env-literal-ok: fork identity registry; pinned by marketplace.json at e4b08eb as the carrier of upstream plannotator/effective-html#31 (next 16.4.1); re-pin to upstream once #31 merges" },
+    { "fork_repo": "yotamleo-org/effective-html", "branch": "himmel-main", "hold-reason": "env-literal-ok: fork identity registry; pinned by marketplace.json at 7aa4900 (upstream 5ce160a plus our one next 16.4.1 commit) as the carrier of upstream plannotator/effective-html#31 (next 16.4.1); re-pin to upstream once #31 merges" },
     { "fork_repo": "yotamleo-org/graphify", "branch": "himmel-main", "hold-reason": "env-literal-ok: fork identity registry; himmel-main move to cc8c2b66926757fc25997b9a78dcd3cbd9809533 owed (operator); rebased tip on branch himmel-main-upstream-0.9.127, tag himmel-pin/0.9.127-himmel.1" },
     { "fork_repo": "yotamleo-org/obsidian-skills", "branch": "himmel-main", "hold-reason": "env-literal-ok: fork identity registry; himmel-main move to 3c53ed4a0ad62d319b53af7d9c996b30eccdb151 owed (operator); rebased tip on branch himmel-main-upstream-9c9560a, tag himmel-pin/9c9560a-himmel.1, old tip d87067765dc2 kept as tag himmel-presync/himmel-main-d87067765dc2" },
     { "fork_repo": "yotamleo-org/core", "branch": "dev", "exclude": true, "reason": "env-literal-ok: fork identity registry; Home Assistant voice fork belongs to the voice add-on, not a himmel version" },
