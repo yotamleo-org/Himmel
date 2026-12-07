@@ -162,6 +162,7 @@ on a slow host, capped inside that ceiling. Every deny path stays. Detail:
 - **Only `scripts/state/` opens the unified state database for writing.**
   Before adding a script that touches `himmel-state.db`, run `bash scripts/lint/check-state-db-writes.sh`; it names every
   other script that writes it, and `--names` lists every other file that mentions it (expected: none).
+  The store core is `scripts/state/db.mjs` (opens, transact, replay) and `scripts/state/reducers.mjs` (event reducers), run by `bash scripts/state/test-state-core.sh`.
 
 ## 5. Tests that can actually fail
 
