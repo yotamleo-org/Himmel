@@ -2355,6 +2355,10 @@ def row_eb59():
         eq(r.rc, 0, "an unregistered key is written: %r" % r)
         s = e.snapshot()
         ok("CHIEF_DESIGNATED_ABSENT" in s.out, "snapshot reports CHIEF_DESIGNATED_ABSENT: %r" % s.out[-300:])
+        r = eb_tty(e, ["designate", "--chief=neon"])
+        eq(r.rc, 0, "designate with the equals form: %r" % r)
+        d = json.load(open(os.path.join(e.cp, "brake-designated.json")))
+        eq(d["chiefs"], ["neon"], "equals form writes the same list")
     finally:
         e.cleanup()
 
@@ -4194,8 +4198,6 @@ def row_eb69():
         ok(r.rc in (1, 3, 5), "hard-kill returns: %r" % r)
     finally:
         e.cleanup()
-
-
 
 
 def run_row(name):

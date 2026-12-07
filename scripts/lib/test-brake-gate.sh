@@ -899,6 +899,9 @@ def main():
         return 0
     if argv[:1] == ["--rows"]:
         names = [n for n in argv[1].split(",") if n in ROWS]
+        if not names or len(names) != len(argv[1].split(",")):
+            print("brake-gate: unknown or empty --rows selection: %s" % argv[1])
+            return 2
     for n in names:
         CUR["fails"] = []
         t0 = time.time()

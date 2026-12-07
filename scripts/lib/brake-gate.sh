@@ -61,7 +61,7 @@ _bg_observe() {
     sz="${sz//[[:space:]]/}"
     case "$sz" in ''|*[!0-9]*) echo broken; return 0 ;; esac
     [ "$sz" -le 8192 ] || { echo broken; return 0; }
-    c1="$(cat -- "$halt" 2>/dev/null; printf x)" || { echo broken; return 0; }
+    c1="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo broken; return 0; }
     [ -n "$c1" ] || { echo broken; return 0; }
     c1="${c1%x}"
     [ "$(LC_ALL=C; printf '%s' "${#c1}")" = "$sz" ] || { echo broken; return 0; }
@@ -70,8 +70,9 @@ _bg_observe() {
     [[ "$c1" =~ $re_v ]] && [[ "$c1" =~ $re_g ]] || { echo broken; return 0; }
     _bg_valid_halt "$c1" || { echo broken; return 0; }
     if [ "$(printf '%s' "$c1" | jq -r 'if .tier == "hard_kill" then "hard" else "soft" end' 2>/dev/null)" = hard ]; then
-        c2="$(cat -- "$halt" 2>/dev/null; printf x)" || { echo retry; return 0; }
+        c2="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo retry; return 0; }
         c2="${c2%x}"
+        [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$sz" ] || { echo retry; return 0; }
         [ "$c1" = "$c2" ] && echo hard || echo retry
         return 0
     fi
@@ -79,12 +80,13 @@ _bg_observe() {
     id="$(printf '%s' "$c1" | jq -r '.id' 2>/dev/null)"
     if [ "$pa" = 1 ]; then
         _bg_regular_owned "$cp/PAUSE" || { echo broken; return 0; }
-        pause_c="$(cat -- "$cp/PAUSE" 2>/dev/null; printf x)" || { echo broken; return 0; }
+        pause_c="$(cat -- "$cp/PAUSE" 2>/dev/null && printf x)" || { echo broken; return 0; }
         [ "$pause_c" = "$id"$'\n'x ] || { echo broken; return 0; }
         pause_present=1
     fi
-    c2="$(cat -- "$halt" 2>/dev/null; printf x)" || { echo retry; return 0; }
+    c2="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo retry; return 0; }
     c2="${c2%x}"
+    [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$sz" ] || { echo retry; return 0; }
     [ "$c1" = "$c2" ] || { echo retry; return 0; }
     local hf pf
     hf="$(printf '%s' "$c1" | jq -r 'if .hold_merges then 1 else 0 end' 2>/dev/null)" || { echo broken; return 0; }

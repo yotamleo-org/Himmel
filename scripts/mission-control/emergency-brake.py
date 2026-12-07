@@ -3228,7 +3228,10 @@ def parse_args(argv):
                 name, val = name.split("=", 1)
                 argv = argv[:i + 1] + argv[i + 1:]
                 if name in VALUE_FLAGS:
-                    opts[name] = val
+                    if name == "chief":
+                        opts.setdefault("chief", []).append(val)
+                    else:
+                        opts[name] = val
                     i += 1
                     continue
             if name in BOOL_FLAGS:
