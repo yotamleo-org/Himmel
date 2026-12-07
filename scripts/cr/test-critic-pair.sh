@@ -43,7 +43,6 @@ let seq = 0;
 const tmpfile = (name, text) => { const f = path.join(W, (seq++) + "-" + name); fs.writeFileSync(f, text); return f; };
 const overlayPath = path.join(process.env.HOME, ".claude", "himmel", "critics.local.json");
 
-// ---- registries -----------------------------------------------------------------------------------------------------
 const codex = (extra) => Object.assign({ slug: "codex", model: "gpt-6.2-sol", provider: "openai-codex", route_provider: "openai-codex", effort: "high", mode: "hard", required: true }, extra || {});
 const gemini = (extra) => Object.assign({ slug: "gemini-api", model: "gemini-4-neon", provider: "gemini-api", route_provider: "gemini-api", max_budget_usd: 1, origin_nwo: "yotamleo-org/himmel", standby_reserve_usd: 25, roles: ["standby", "pair"] }, extra || {});
 const grok = (extra) => Object.assign({ slug: "grok-x", model: "grok-4", provider: "hermes", route_provider: "openrouter", effort: "low", roles: ["pair"] }, extra || {});
@@ -67,7 +66,6 @@ function makeContext(reg, overlay, opts) {
 }
 const ctxOf = (reg, overlay, opts) => makeContext(reg || REG(), overlay, opts);
 
-// ---- ledger fixtures --------------------------------------------------------------------------------------------------
 let ledgerSeq = 0;
 function newLedger() { const f = path.join(W, "ledger-" + (ledgerSeq++) + ".jsonl"); fs.writeFileSync(f, ""); return f; }
 const la = (ledger, args) => { const r = sh("bash", [LA, ...args], { CR_LEDGER: ledger }); if (r.rc !== 0) throw new Error("ledger-append " + args.slice(0, 2).join(" ") + " rc=" + r.rc + " " + r.err.trim().slice(0, 200)); return r; };
@@ -105,7 +103,6 @@ function pairRow(ledger, ctx, o) {
 const LINE = "pair blast base=" + BASE + " scripts/hooks/x.sh";
 const state = (ledger, ctx, line) => P.pairState(rowsOf(ledger), ctx, line || LINE);
 
-// ====================================================================================================================
 row("QP1 roles: hard, standby, pair, standby+pair", () => {
   const reg = CRITICS([codex()], [{ slug: "s1", model: "gemini-4-neon", provider: "gemini-api" }, grok(), gemini()]);
   assert.deepEqual(P.roles({ slug: "codex" }, reg), ["hard"]);
@@ -213,7 +210,6 @@ row("QP2 context on the live registry's shape: exit 0, base_all and base_rows, d
   assert.deepEqual(promoted.base_all, ["codex", "gemini-api"]);
 });
 
-// ---- the outcome table -----------------------------------------------------------------------------------------------
 function outcomeFor(attempts, o) {
   const opt = Object.assign({ avail: "unavailable", reg: CRITICS([codex({ fallback_models: ["gpt-6.1"], fallback_trigger: "quota" })], []) }, o || {});
   const ctx = ctxOf(opt.reg);
@@ -269,7 +265,6 @@ row("QP4 effective: the latest avail row at the branch and full head; null after
   assert.equal(P.effective(rowsOf(m), BR, HEAD, "codex"), null);
 });
 
-// ---- pairState -------------------------------------------------------------------------------------------------------
 function metFixture() {
   const ctx = ctxOf();
   const l = newLedger();
