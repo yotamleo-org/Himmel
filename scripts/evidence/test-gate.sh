@@ -336,6 +336,31 @@ work p7; node -e 'const fs = require("node:fs"); const p = process.argv[1]; cons
 work r; printf '%s\ncanary-operator-name\n/home/canaryuser/x\n%s\n' "$KEY" "$SHP" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W" # leak-allow: home-path
 if [ "$RC" -eq 1 ] && ! printf '%s\n' "$OUT" | grep -qF -e "$KEY" -e "canary-operator-name" -e "canaryuser" -e "$SHP"; then pass "(r) the output names classes and files, never a planted value"; else bad "(r) canary in output or no finding"; fi
 
+work s1; printf '%s\n' "$KEY" > "$W/before/frames/00001.txt"$'\nd\tbefore'; run_gate "$W"; finding "(s) a file name with a newline and a tab gives stray-file, never ok" stray-file '<unsafe-name>'
+work s2; printf '%s\n' "$KEY" > "$W/after/final.txt"$'\t'; run_gate "$W"; finding "(s) a file name ending in a tab gives stray-file, never ok" stray-file '<unsafe-name>'
+
+work t1; ln -s "$SUITE/outside.json" "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
+if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ ! -e "$SUITE/outside.json" ]; then pass "(t) a gate.json symlink in the bundle is refused and its target is not written"; else bad "(t) gate.json symlink (rc=$RC)"; fi
+work t2; before_sum="$(cksum < "$W/driver.sh")"; ln -s "$W/driver.sh" "$SUITE/report-link.json"; run_gate "$W" --report "$SUITE/report-link.json"
+if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a --report symlink to driver.sh is refused and driver.sh is untouched"; else bad "(t) report symlink to driver.sh (rc=$RC)"; fi
+work t3; before_sum="$(cksum < "$W/driver.sh")"; run_gate "$W" --report "$W/driver.sh"
+if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) --report naming a bundle input other than gate.json is refused"; else bad "(t) report into the bundle (rc=$RC)"; fi
+
+SHIM="$SUITE/shim"
+mkdir -p "$SHIM"
+cat > "$SHIM/node" <<'SH'
+#!/usr/bin/env bash
+if [ "${SHIM_SUB:-}" = scan ]; then case "${1:-}" in *secret-scan.mjs) exit 1 ;; esac; fi
+if [ -n "${SHIM_SUB:-}" ] && [ "${2:-}" = "$SHIM_SUB" ]; then exit 3; fi
+exec "$REAL_NODE" "$@"
+SH
+chmod +x "$SHIM/node"
+REAL_NODE="$(command -v node)"
+for sub in meta shape redact scan; do
+    OUT="$(PATH="$SHIM:$PATH" REAL_NODE="$REAL_NODE" SHIM_SUB="$sub" bash "$GATE" "$CLEAN" 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scanner-error"; then pass "(u) a failing $sub step refuses scanner-error"; else bad "(u) failing $sub step (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+done
+
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dir, read-only modes included" || bad "gate scratch survives"
 else

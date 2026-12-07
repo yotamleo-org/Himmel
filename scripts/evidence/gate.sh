@@ -60,7 +60,7 @@ mkdir "$tree" "$tree/b" "$tree/f" || refuse "scratch-unavailable"
 : > "$FIND"
 
 cat > "$HELP" <<'JS'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 const [cmd, ...a] = process.argv.slice(2);
@@ -73,7 +73,21 @@ const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const PNG_OK = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'sRGB', 'gAMA', 'cHRM', 'pHYs']);
 const MP4_FMT = new Set(['major_brand', 'minor_version', 'compatible_brands']);
 const MP4_STREAM = { language: 'und', handler_name: 'VideoHandler', vendor_id: '[0][0][0][0]' };
-if (cmd === 'shape') {
+if (cmd === 'list') {
+    const SAFE = /^[A-Za-z0-9._-]+$/;
+    const rows = [];
+    const walk = (rel) => {
+        for (const e of readdirSync(rel ? `${a[0]}/${rel}` : a[0], { withFileTypes: true })) {
+            const r = rel ? `${rel}/${e.name}` : e.name;
+            const typ = e.isSymbolicLink() ? 'l' : e.isDirectory() ? 'd' : e.isFile() ? 'f' : 'x';
+            if (!SAFE.test(e.name)) rows.push('u\t-');
+            else rows.push(`${typ}\t${r}`);
+            if (typ === 'd' && SAFE.test(e.name)) walk(r);
+        }
+    };
+    walk('');
+    out.push(...rows.sort());
+} else if (cmd === 'shape') {
     for (const f of a) {
         const b = rd(f);
         if (!b) continue;
@@ -177,7 +191,7 @@ if (cmd === 'shape') {
     const list = readFileSync(findings, 'utf8').split('\n').filter(Boolean).map((l) => { const [c, f, n] = l.split('\t'); return { class: c, file: f, line: n ? Number(n) : null }; });
     const str = (v) => (typeof v === 'string' ? v : '');
     const rep = { schema: 1, kind: 'himmel-pr-evidence-gate', ticket: str(m.ticket), slug: str(m.slug), pr: Number.isInteger(m.pr) ? m.pr : 0, base: str(m.base), head: str(m.head), ok: ok === '1', checked_at: new Date().toISOString().replace(/\.[0-9]+Z$/, 'Z'), findings: list };
-    writeFileSync(dest, `${JSON.stringify(rep, null, 2)}\n`);
+    writeFileSync(dest, `${JSON.stringify(rep, null, 2)}\n`, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, mode: 0o644 });
 }
 process.stdout.write(out.length ? `${out.join('\n')}\n` : '');
 JS
@@ -223,8 +237,9 @@ allowed_file() {
 }
 TEXTS="$gate_tmp/texts.list"
 : > "$TEXTS"
-find "$bundle" -mindepth 1 -printf '%y\t%P\n' > "$gate_tmp/entries.raw" 2>/dev/null || refuse "scratch-unavailable" # gnu-ok: Linux-only gate
-sort -k2 "$gate_tmp/entries.raw" > "$gate_tmp/entries.list" || refuse "scratch-unavailable"
+list_out="$(helper list "$bundle")" || refuse "scanner-error"
+: > "$gate_tmp/entries.list"
+[ -z "$list_out" ] || printf '%s\n' "$list_out" > "$gate_tmp/entries.list" || refuse "scratch-unavailable"
 while IFS="$(printf '\t')" read -r typ rel; do
     case "$typ" in
         d) case "$rel" in before|after|before/frames|after/frames) ;; *) add_finding stray-file "$rel" ;; esac ;;
@@ -236,6 +251,7 @@ while IFS="$(printf '\t')" read -r typ rel; do
                     printf 'b/%s\n' "$rel" >> "$TEXTS" || refuse "scratch-unavailable" ;;
                 esac
             fi ;;
+        u) add_finding stray-file "<unsafe-name>" ;;
         *) add_finding stray-file "$rel" ;;
     esac
 done < "$gate_tmp/entries.list"
