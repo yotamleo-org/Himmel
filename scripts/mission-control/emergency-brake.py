@@ -5,6 +5,7 @@ Build F (freeze-only): this file contains no process-signalling call. `designate
 is refused (SIGNALS_NOT_BUILT). The one writer of the brake files under ~/.himmel/state/cp.
 Linux only for the brake verbs; `bridge-txn` also runs on macOS. Stdlib only.
 """
+# billed-exempt: the launch seam paths below are strings the brake gates, it makes no model call
 import errno
 import fcntl
 import hashlib
