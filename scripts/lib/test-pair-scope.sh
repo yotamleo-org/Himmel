@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-pair-scope.sh: rows QS1-QS11 for pair-scope.sh over real git fixtures (a bare origin, a clone holding the code under test, real branches).
 # Promise: pair-scope.sh answers from the base registry and the anchor's own code, never from the reviewed branch.
 set -uo pipefail
 unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR BASH_ENV GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT

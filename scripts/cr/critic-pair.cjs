@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// critic-pair.cjs: the one owner of every pair question (roles, dispatch record, candidates, outcome, pairState, agree, split, verifier checks).
 // Usage: critic-pair.cjs context|dispatch|candidates|state|split|quote-check|verdicts ...; one JSON line on stdout, exit 0, 1 read or config failure, 2 usage.
 "use strict";
 

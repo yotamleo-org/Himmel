@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # pair-scope.sh: prints one scope line for a head (single off, single base=<B>, pair blast|trust base=<B> <path>, pair refused base=<B>|none <why>).
-# Usage: pair-scope.sh --root <checkout> --branch <b> --head <full sha> --default <name>
 set -uo pipefail
 _ps_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
