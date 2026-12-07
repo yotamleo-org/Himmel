@@ -113,7 +113,7 @@ grep -Fx 'T3-CTX-SKIPPED rc=124' "$work/relay.out" || { cat "$work/relay.out"; e
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)" || exit 1
 chk() { local name=$1; shift; "$@" > /dev/null 2>&1 || { printf 'FAIL: %s\n' "$name" >&2; [ ! -f "$work/out" ] || cat "$work/out" >&2; exit 1; }; }
 nchk() { local name=$1; shift; if "$@" > /dev/null 2>&1; then printf 'FAIL: %s\n' "$name" >&2; [ ! -f "$work/out" ] || cat "$work/out" >&2; exit 1; fi; }
-count() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+count() { case "$1" in "$work"/*) if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi ;; *) echo 0 ;; esac; }
 LEGACY='WAKE t3-ctx ACME-1 t1 pth=p1 model=codex/model role=codex_worker used=260000 limit=250000 reread=10'
 ADV1='WAKE t3-ctx ACME-9 c1 pth=p1 k=0 action=unmeasured budget_role=grok_worker driver=cursor limit=180000'
 cat > "$work/compact" <<'EOF' || exit 1
