@@ -865,6 +865,7 @@ same TC12-rotated "$(inv turns ro | cut -f3 | sort | tr '\n' ' ')" 'ro_new ro_ol
 check TC12-listed bash -c 'for t in zt un sec; do grep -q "^[a-z]*	$t	" "$1" || exit 1; done' _ "$work/inv.tsv"
 check TC12-untimed bash -c '[ "$(awk -F"\t" '"'"'$1 == "turns" && $2 == "un" { print $9 }'"'"' "$1")" -ge 1 ]' _ "$work/inv.tsv"
 check TC12-codex-only bash -c '! cut -f2 "$1" | grep -qx cxo' _ "$work/inv.tsv"
+check TC12-exclude jq -e 'any(.[]; .thread == "sec") | not' <(on win --inventory $F $T --instance codex_worker --exclude-project second --json)
 check TC12-fields awk -F'\t' 'NF != 9 { bad = 1 } END { exit bad }' "$work/inv.tsv"
 check TC12-space grep -q "${TAB}codex%20worker${TAB}" <(on win --inventory $F $T --instance 'codex worker')
 check TC12-json jq -e 'any(.[]; .kind == "state" and .thread == "sa" and .active_instance == "codex")' <(on win --inventory $F $T --instance codex_worker --json)
@@ -884,8 +885,12 @@ rc=$?
 same TC13-conflict "$(cat "$work/r.err")" 'roster: conflicting key thr-a'
 same TC13-conflict-rc "$rc" 2
 roster "$fx/r3" > /dev/null 2> "$work/r.err"
+rc=$?
+same TC13-truncated-rc "$rc" 2
 same TC13-truncated "$(cat "$work/r.err")" "roster: bad manifest $fx/r3/trunc.fleet.json"
 roster "$fx/r4" > /dev/null 2> "$work/r.err"
+rc=$?
+same TC13-string-rc "$rc" 2
 same TC13-string "$(cat "$work/r.err")" "roster: bad manifest $fx/r4/str.fleet.json"
 same TC13-legs "$(roster "$fx/r5" 2> /dev/null)" "thr-l${TAB}ACME-12"
 same TC13-snapshots "$(roster "$fx/S1" "$fx/S2" 2> /dev/null)" "e1${TAB}ACME-2

@@ -502,7 +502,9 @@ def run_roster(args):
     found = {}
     for top in args.roster:
         paths = []
-        for base, dirs, files in os.walk(top, followlinks=False):
+        def unreadable(error):
+            die(f"roster: bad manifest {error.filename}")
+        for base, dirs, files in os.walk(top, followlinks=False, onerror=unreadable):
             dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(base, d)))
             paths += [os.path.join(base, f) for f in sorted(files)
                       if f.endswith(".fleet.json") and not os.path.islink(os.path.join(base, f))]
@@ -828,6 +830,8 @@ def run_inventory(args):
     for tid in sorted(world):
         t = world[tid]
         active = t["active_pth"]
+        if t["project"] in args.exclude_project:
+            continue
         rows = []
         for p in sorted(t["pths"], key=lambda p: p["pid"]):
             timed, untimed = counts.get(p["pid"], (0, 0))
