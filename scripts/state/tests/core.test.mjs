@@ -1,4 +1,3 @@
-// SC1 to SC23: the unified state DB store core (Slice A).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

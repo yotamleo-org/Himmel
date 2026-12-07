@@ -1,5 +1,3 @@
-// Reducers and body allowlists for the 28 Phase 1 event kinds.
-// A reducer reads the event row and, when it folds, earlier events of the same subject; it never reads the clock, the environment or a file.
 
 const EXIT = { containment: 2, 'schema-too-new': 3, 'migration-pending': 3 };
 

@@ -1,5 +1,3 @@
-// The unified state database core: containment, opens, migrate, locks, transact with its fence, replay.
-// Only code under scripts/state/ opens the DB for writing.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
