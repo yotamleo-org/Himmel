@@ -610,6 +610,7 @@ GHBIN="$TOP/ghbin"; mkdir -p "$GHBIN"
   cat <<'GHSTUB2'
 printf '%s\n' "$*" >> "$GHD/calls"
 [ ! -f "$GHD/sleep" ] || sleep 30
+[ ! -f "$GHD/delay" ] || sleep "$(cat "$GHD/delay")"
 key=$(printf '%s' "$2" | tr -c 'A-Za-z0-9' '_')
 [ -f "$GHD/$key" ] || exit 1
 cat "$GHD/$key"
@@ -956,6 +957,327 @@ contains "CB20 machine suite kept" "$(kv floor)" scripts/hooks/test-inv.sh
 contains "CB20 added suite" "$(kv floor)" scripts/x/test-extra.sh
 hx status 1 "$H" --judge q1
 check "CB20 status needs-proof" "$RC" 1; contains "CB20 status disposition" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+
+echo "== CB21 status log and in-band evidence =="
+TB=$'\t'
+ILOG="$HANDOVER_DIR/.locks/interaction"
+EV="$TOP/ev"
+PG="$TOP/pgids"
+sha_in() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
+sf() { awk -F'\t' -v n="$1" -v f="$2" 'NR == n { print $f }' "$ILOG/status.log"; }
+evl() { sed -n "$1p" "$EV"; }
+nlines() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
+slog_reset() { rm -rf "$ILOG/status.log" "$ILOG/status.log.lock" "$ILOG/status.log.next" "$ILOG"/status.log.2* "$ILOG/floors"; }
+stall_run() {
+  : > "$EV"; slog_reset
+  HIMMEL_INTERACTION_ANCHOR="$ANCHOR" HIMMEL_TEST=1 INTERACTION_TEST_STALL="$1" INTERACTION_EVIDENCE_FD=3 bash "$HELPER" status 1 "$H" 3> "$EV" > /dev/null 2>&1 &
+  SP=$!
+  w=0; while [ "$w" -lt 300 ] && [ "$(nlines "$EV")" -lt "$2" ]; do sleep 0.1; w=$((w + 1)); done
+  sleep 1
+  kill -STOP "$SP"
+  pkill -KILL -P "$SP"
+  kill -KILL "$SP"
+  { wait "$SP"; } 2> /dev/null
+}
+witness_pair
+slog_reset
+FSHA=$(printf 'scripts/hooks/test-inv.sh\n' | sha_in)
+INTERACTION_VIA=merge-on-green INTERACTION_EVAL=1700000000.42.1 INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3> "$EV"
+check "CB21 status exit" "$RC" 1
+check "CB21 one status-log line" "$(nlines "$ILOG/status.log")" 1
+check "CB21 eighteen fields" "$(awk -F'\t' 'NR == 1 { print NF }' "$ILOG/status.log")" 18
+check "CB21 pr" "$(sf 1 2)" 1
+check "CB21 head" "$(sf 1 3)" "$H"
+check "CB21 live base" "$(sf 1 4)" "$B"
+check "CB21 b0 source" "$(sf 1 6)" "merge-base:no-nwo"
+check "CB21 class" "$(sf 1 8)" INTERACTION
+check "CB21 disposition" "$(sf 1 9)" needs-proof
+check "CB21 combined tree is a tree id" "$(sf 1 10 | grep -cE '^[0-9a-f]{40}$')" 1
+check "CB21 floor hash" "$(sf 1 11)" "$FSHA"
+check "CB21 floor list" "$(sf 1 12)" scripts/hooks/test-inv.sh
+check "CB21 proof" "$(sf 1 13)" -
+check "CB21 carried_from" "$(sf 1 14)" -
+check "CB21 role chief" "$(sf 1 15)" chief
+check "CB21 via echoes merge-on-green" "$(sf 1 16)" merge-on-green
+check "CB21 eval echoes" "$(sf 1 17)" 1700000000.42.1
+SID1=$(sf 1 18)
+check "CB21 sid shape" "$(printf '%s' "$SID1" | grep -cE '^[0-9]+\.[0-9]+\.[0-9a-f]{8}$')" 1
+check "CB21 floors file holds the list" "$(cat "$ILOG/floors/$FSHA")" scripts/hooks/test-inv.sh
+check "CB21 four evidence lines" "$(nlines "$EV")" 4
+check "CB21 evidence-start" "$(evl 1)" "evidence-start=$SID1"
+check "CB21 evidence-classify" "$(evl 2)" "evidence-classify=$SID1"
+check "CB21 evidence-class" "$(evl 3)" "evidence-class=${SID1}${TB}INTERACTION${TB}${FSHA}${TB}scripts/hooks/test-inv.sh"
+check "CB21 evidence end" "$(evl 4)" "evidence=${SID1}${TB}INTERACTION${TB}needs-proof${TB}${FSHA}${TB}${B}${TB}-${TB}1${TB}interaction"
+INTERACTION_VIA=bogus INTERACTION_EVAL=x HIMMEL_CONSOLE_LEG=1 hx status 1 "$H"
+check "CB21 bogus via is direct" "$(sf 2 16)" direct
+check "CB21 bad eval is a dash" "$(sf 2 17)" -
+check "CB21 worker role" "$(sf 2 15)" worker
+check "CB21 two calls differ in sid" "$([ "$(sf 2 18)" != "$SID1" ] && echo differ)" differ
+check "CB21 no adjacent tabs in the log or the evidence" "$(cat "$ILOG/status.log" "$EV" | grep -c "$TB$TB")" 0
+hx status 1 "$H" --bogus
+check "CB21 a usage error exits 2" "$RC" 2
+check "CB21 a usage error appends none" "$(nlines "$ILOG/status.log")" 2
+
+: > "$EV"; slog_reset
+INTERACTION_EVIDENCE_FD=7 hx status 1 "$H"
+check "CB21 a closed descriptor changes nothing" "$RC" 1
+check "CB21 a closed descriptor prints no error" "$ERR" ""
+check "CB21 a closed descriptor still logs" "$(nlines "$ILOG/status.log")" 1
+slog_reset
+HIMMEL_TEST=0 INTERACTION_TEST_FAIL_WRITE=class INTERACTION_TEST_STALL=after-class INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3> "$EV"
+check "CB21 the seams are ignored without HIMMEL_TEST=1" "$RC:$(nlines "$EV")" "1:4"
+slog_reset
+INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3< /dev/null
+check "CB21 a read-only descriptor exits 2" "$RC" 2
+contains "CB21 a read-only descriptor names the reason" "$OUT" "blocked-retry:evidence"
+check "CB21 a read-only descriptor logs nothing" "$(nlines "$ILOG/status.log")" 0
+slog_reset
+HIMMEL_TEST=1 INTERACTION_TEST_FAIL_WRITE=class INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3> "$EV"
+check "CB21 a failed class write exits 2" "$RC" 2
+contains "CB21 a failed class write names the reason" "$OUT" "blocked-retry:evidence"
+check "CB21 a failed class write leaves start and classify" "$(nlines "$EV")" 2
+check "CB21 a failed class write logs nothing" "$(nlines "$ILOG/status.log")" 0
+check "CB21 a failed class write writes no floors file" "$([ -d "$ILOG/floors" ] && echo present || echo absent)" absent
+
+stall_run before-class 1
+check "CB21 before-class holds only the start line" "$(nlines "$EV")" 1
+stall_run in-classify 2
+check "CB21 in-classify holds start and classify" "$(nlines "$EV")" 2
+stall_run after-class 3
+check "CB21 after-class holds start, classify and class" "$(nlines "$EV")" 3
+check "CB21 after-class has no status-log line yet" "$(nlines "$ILOG/status.log")" 0
+check "CB21 after-class has no floors file yet" "$([ -d "$ILOG/floors" ] && echo present || echo absent)" absent
+stall_run after-log 3
+check "CB21 after-log has no end line" "$(nlines "$EV")" 3
+check "CB21 after-log has the status-log line" "$(nlines "$ILOG/status.log")" 1
+check "CB21 after-log has the floors file" "$(cat "$ILOG/floors/$FSHA")" scripts/hooks/test-inv.sh
+
+OLDH="$H"
+git -C "$ANCHOR" remote set-url origin "$FX/missing.git"
+slog_reset
+INTERACTION_EVIDENCE_FD=3 hx status 1 "$OLDH" 3> "$EV"
+git -C "$ANCHOR" remote set-url origin "$ORIGIN"
+SIDF=$(evl 1); SIDF="${SIDF#evidence-start=}"
+check "CB21 a failed scratch fetch exits 2" "$RC" 2
+contains "CB21 a failed scratch fetch disposition" "$OUT" "INTERACTION-DISPOSITION unproven:blocked-retry:fetch"
+check "CB21 a failed scratch fetch writes start and end only" "$(nlines "$EV")" 2
+check "CB21 its end line is dashes" "$(evl 2)" "evidence=${SIDF}${TB}-${TB}-${TB}-${TB}-${TB}-${TB}2${TB}blocked-retry:fetch"
+check "CB21 a failed scratch fetch appends no status-log line" "$(nlines "$ILOG/status.log")" 0
+
+fx_co pr1x; fx_append scripts/x/other.sh '# moved'; fx_pr 1
+slog_reset
+INTERACTION_EVIDENCE_FD=3 hx status 1 "$OLDH" 3> "$EV"
+SIDM=$(evl 1); SIDM="${SIDM#evidence-start=}"
+check "CB21 a moved head exits 2" "$RC" 2
+check "CB21 a moved head writes four lines" "$(nlines "$EV")" 4
+check "CB21 a moved head class line" "$(evl 3)" "evidence-class=${SIDM}${TB}UNKNOWN${TB}-${TB}-"
+check "CB21 a moved head end line" "$(evl 4)" "evidence=${SIDM}${TB}UNKNOWN${TB}unproven:blocked-retry:fetch${TB}-${TB}-${TB}-${TB}2${TB}blocked-retry:fetch"
+check "CB21 a moved head writes one status-log line" "$(nlines "$ILOG/status.log")" 1
+check "CB21 a moved head class" "$(sf 1 8)" UNKNOWN
+check "CB21 a moved head disposition" "$(sf 1 9)" "unproven:blocked-retry:fetch"
+check "CB21 a moved head names the call's head" "$(sf 1 3)" "$OLDH"
+check "CB21 a moved head leaves every unknown field a dash" "$(awk -F'\t' '{ print $4 $5 $6 $7 $10 $11 $12 $13 $14 }' "$ILOG/status.log")" "---------"
+G push -q -f origin "$OLDH:refs/pull/1/head"
+
+fx_new
+fx_put scripts/cfg/state.txt "$(printf 'a\nb\nc\nd\ne\nf')"
+fx_seal
+fx_co pr1; fx_append scripts/cfg/state.txt '# h'; fx_pr 1
+fx_main; mid_m scripts/cfg/state.txt; fx_push_main "main edits state"
+slog_reset
+INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3> "$EV"
+check "CB21 an empty floor is still INTERACTION" "$(sf 1 8)" INTERACTION
+check "CB21 an empty floor hash is a dash" "$(sf 1 11)" -
+check "CB21 an empty floor list is a dash" "$(sf 1 12)" -
+check "CB21 an empty floor writes no floors file" "$([ -d "$ILOG/floors" ] && echo present || echo absent)" absent
+SIDE=$(sf 1 18)
+check "CB21 an empty floor class line" "$(evl 3)" "evidence-class=${SIDE}${TB}INTERACTION${TB}-${TB}-"
+
+fx_new
+LD=$(printf 'd%.0s' $(seq 1 100))
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do fx_put "scripts/x/$LD/$LD/$LD/test-long$n.sh" 'a
+b
+c
+d
+e
+f
+'; done
+fx_seal
+fx_co pr1; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do fx_append "scripts/x/$LD/$LD/$LD/test-long$n.sh" '# h'; done; fx_pr 1
+fx_main; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do mid_m "scripts/x/$LD/$LD/$LD/test-long$n.sh"; done; fx_push_main "main edits twelve suites"
+slog_reset
+INTERACTION_EVIDENCE_FD=3 hx status 1 "$H" 3> "$EV"
+BIGSHA=$(sf 1 11)
+check "CB21 a long floor writes the hash reference" "$(sf 1 12)" "@$BIGSHA"
+check "CB21 the floors file holds twelve suites" "$(nlines "$ILOG/floors/$BIGSHA")" 12
+check "CB21 the floors file hashes to the reference" "$(sha_in < "$ILOG/floors/$BIGSHA")" "$BIGSHA"
+check "CB21 the status line stays under 4 KiB" "$([ "$(wc -c < "$ILOG/status.log")" -lt 4096 ] && echo under)" under
+check "CB21 the class line carries the full list" "$(evl 3 | cut -f4 | tr ',' '\n' | grep -c .)" 12
+check "CB21 the full list matches the floors file" "$(evl 3 | cut -f4)" "$(paste -sd, "$ILOG/floors/$BIGSHA")"
+
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/other.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/y/b.sh '# b'; fx_push_main "main edits b.sh"
+slog_reset; mkdir -p "$ILOG"
+hx status 1 "$H"
+check "CB21 an unrelated call exits 0" "$RC" 0
+check "CB21 an unrelated call class" "$(sf 1 8)" DISJOINT
+check "CB21 an unrelated call disposition" "$(sf 1 9)" unrelated
+slog_reset; mkdir -p "$ILOG"
+yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
+PRE_SHA=$(sha_in < "$ILOG/status.log"); PRE_LINES=$(wc -l < "$ILOG/status.log" | tr -d ' ')
+hx status 1 "$H"
+GEN=$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | head -n 1)
+check "CB21 rotation renames the log once" "$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | wc -l | tr -d ' ')" 1
+check "CB21 the renamed generation is the old bytes" "$(sha_in < "$GEN")" "$PRE_SHA"
+check "CB21 the chain header names it" "$(sed -n 1p "$ILOG/status.log")" "# prev=$(basename "$GEN") lines=$PRE_LINES sha256=$PRE_SHA"
+check "CB21 the record is the second line" "$(awk -F'\t' 'NR == 2 { print NF ":" $2 }' "$ILOG/status.log")" "18:1"
+check "CB21 no lock or next file remains" "$([ -e "$ILOG/status.log.lock" ] || [ -e "$ILOG/status.log.next" ] && echo left || echo none)" none
+slog_reset; mkdir -p "$ILOG"
+yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
+PRE_SHA=$(sha_in < "$ILOG/status.log"); PRE_LINES=$(wc -l < "$ILOG/status.log" | tr -d ' ')
+for i in $(seq 1 20); do HIMMEL_INTERACTION_ANCHOR="$ANCHOR" bash "$HELPER" status 1 "$H" > /dev/null 2> "$TOP/conc.$i" & done
+wait
+GEN=$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | head -n 1)
+check "CB21 twenty concurrent calls rotate once" "$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | wc -l | tr -d ' ')" 1
+check "CB21 every record sits in exactly one generation" "$(cat "$ILOG/status.log" "$GEN" | awk -F'\t' 'NF == 18 && $2 == 1 { print $18 }' | sort -u | wc -l | tr -d ' ')" 20
+check "CB21 no record is duplicated" "$(cat "$ILOG/status.log" "$GEN" | awk -F'\t' 'NF == 18 && $2 == 1' | wc -l | tr -d ' ')" 20
+check "CB21 the chain header matches under concurrency" "$(sed -n 1p "$ILOG/status.log")" "# prev=$(basename "$GEN") lines=$PRE_LINES sha256=$PRE_SHA"
+check "CB21 no concurrent call warned" "$(cat "$TOP"/conc.* | grep -c warning)" 0
+slog_reset; mkdir -p "$ILOG/status.log.lock"
+hx status 1 "$H"
+check "CB21 a held lock leaves the exit" "$RC" 0
+contains "CB21 a held lock leaves stdout" "$OUT" "INTERACTION-DISPOSITION unrelated"
+check "CB21 a held lock warns once" "$(grep -c warning <<< "$ERR")" 1
+check "CB21 a held lock appends nothing" "$(nlines "$ILOG/status.log")" 0
+check "CB21 a held lock is not removed while young" "$([ -d "$ILOG/status.log.lock" ] && echo held)" held
+HIMMEL_TEST=1 INTERACTION_TEST_NOW=$(( $(date +%s) + 400 )) hx status 1 "$H"
+check "CB21 a stale lock is removed once" "$(nlines "$ILOG/status.log"):$([ -d "$ILOG/status.log.lock" ] && echo held || echo free)" "1:free"
+check "CB21 a stale lock does not warn" "$(grep -c warning <<< "$ERR")" 0
+slog_reset; mkdir -p "$ILOG"; mkfifo "$ILOG/status.log"; : > "$PG"
+HIMMEL_TEST=1 INTERACTION_TEST_PGID_FILE="$PG" hx status 1 "$H"
+check "CB21 a blocked append leaves the exit" "$RC" 0
+contains "CB21 a blocked append leaves stdout" "$OUT" "INTERACTION-DISPOSITION unrelated"
+check "CB21 a blocked append warns once" "$(grep -c warning <<< "$ERR")" 1
+check "CB21 the append step ran inline" "$(awk '{ print $1 }' "$PG")" inline
+check "CB21 the inline step shares the caller's process group" "$(awk '{ print $3 }' "$PG")" "$(ps -o pgid= -p $$ | tr -d ' ')"
+check "CB21 no process of the step remains" "$(kill -0 "$(awk '{ print $2 }' "$PG")" 2> /dev/null && echo alive || echo gone)" gone
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+  check "CB21 the TERM trap released the lock during the blocked open" "$([ -d "$ILOG/status.log.lock" ] && echo held || echo free)" free
+fi
+rm -f "$ILOG/status.log"; rm -rf "$ILOG/status.log.lock"
+if [ "$(id -u)" -ne 0 ]; then
+  slog_reset; mkdir -p "$ILOG"; chmod 555 "$ILOG"
+  hx status 1 "$H"
+  chmod 755 "$ILOG"
+  check "CB21 a read-only log directory leaves the exit" "$RC" 0
+  contains "CB21 a read-only log directory leaves stdout" "$OUT" "INTERACTION-DISPOSITION unrelated"
+  check "CB21 a read-only log directory warns once" "$(grep -c warning <<< "$ERR")" 1
+fi
+
+echo "== CB22 replay with a CI-tested base =="
+fx_new; fx_seal; A0=$MAIN0
+at() { export GIT_COMMITTER_DATE="$1 +0000"; }
+T0=$(( $(date +%s) + 10000 ))
+fx_co pr1; inv_h; fx_pr 1; H1=$H
+fx_main; at $((T0 + 100)); inv_m; fx_push_main "ci base one"; BC1=$B
+at $((T0 + 150)); fx_append scripts/y/b.sh '# later one'; fx_push_main "later one"; BL1=$B
+at $((T0 + 400)); fx_push_main "squash one (#1)"; P1=$B
+fx_co pr2 main; fx_append scripts/x/other.sh '# h2'; fx_pr 2; H2=$H
+fx_main; at $((T0 + 500)); fx_append scripts/y/b.sh '# ci base two'; fx_push_main "ci base two"; BC2=$B
+at $((T0 + 550)); fx_append scripts/y/b.sh '# later two'; fx_push_main "later two"
+at $((T0 + 900)); fx_push_main "squash two (#2)"
+fx_co pr3 main; fx_append scripts/x/other.sh '# h3'; fx_pr 3; H3=$H
+fx_main; at $((T0 + 1000)); fx_append scripts/y/b.sh '# later three'; fx_push_main "later three"
+at $((T0 + 1300)); fx_push_main "squash three (#3)"
+unset GIT_COMMITTER_DATE
+GHD="$TOP/gh.replay"; rm -rf "$GHD"; mkdir -p "$GHD"
+rm -rf "$ILOG"
+H="$H1"; jruns 1 "$(jrun 5001 completed success "$(iso $((T0 + 300)))" "$(iso $((T0 + 200)))")" | gput "$(runs_path 1)"; gput_run 5001 9001 "$BC1"
+H="$H2"; jruns 2 "$(jrun 6001 completed success "$(iso $((T0 + 700)))" "$(iso $((T0 + 600)))")" "$(jrun 6002 completed success "$(iso $((T0 + 1200)))" "$(iso $((T0 + 950)))")" | gput "$(runs_path 1)"; gput_run 6001 9101 "$BC2"; mklog "$CIM" "$H2" "$BC2" 2 | gput "repos/o/n/actions/jobs/9101/logs"
+H="$H3"; jruns 0 | gput "$(runs_path 1)"
+refs_before=$(git -C "$ANCHOR" for-each-ref | cksum)
+objs_before=$(git -C "$ANCHOR" count-objects -v | cksum)
+cx replay --b0 merge-base --witness none --recall off
+M12=$(printf '%s' "$OUT" | sed -n 's/^replay main=\([0-9a-f]*\) .*/\1/p')
+MB="$ILOG/replay-$M12.tsv"; CI="$ILOG/replay-$M12.ci.tsv"
+contains "CB22 merge-base mode counts three pairs" "$OUT" "pairs N=3"
+check "CB22 merge-base mode writes the plain file" "$([ -f "$MB" ] && echo yes)" yes
+check "CB22 merge-base mode writes no ci file" "$([ -f "$CI" ] && echo yes || echo no)" no
+check "CB22 pair 1 is INTERACTION under merge-base" "$(awk -F'\t' '$1 == 1 { print $4 }' "$MB")" INTERACTION
+check "CB22 the header has fourteen columns" "$(sed -n 1p "$MB" | awk -F'\t' '{ print NF }')" 14
+check "CB22 merge-base columns 11-14 are A, merge-base, 0 and a dash" "$(awk -F'\t' '$1 == 1 { print ($11 == $2) ":" $12 ":" $13 ":" $14 }' "$MB")" "1:merge-base:0:-"
+contains "CB22 merge-base T2" "$OUT" "T2 no-rebase share 3/3"
+contains "CB22 merge-base T3" "$OUT" "T3 false positives 0/3"
+contains "CB22 merge-base reports the resolved count" "$OUT" "ci_base_resolved=0/3"
+cx replay --b0 ci --witness "$H1" "$BL1" "$BC1" scripts/hooks/test-inv.sh --recall off
+check "CB22 ci mode writes the ci file" "$([ -f "$CI" ] && echo yes)" yes
+check "CB22 ci mode leaves the merge-base file as it was" "$([ -f "$MB" ] && echo yes)" yes
+contains "CB22 ci mode counts three pairs" "$OUT" "pairs N=3"
+check "CB22 pair 1 is DISJOINT under ci" "$(awk -F'\t' '$1 == 1 { print $4 }' "$CI")" DISJOINT
+check "CB22 pair 1 resolved its CI base" "$(awk -F'\t' '$1 == 1 { print ($11 == "'"$BC1"'") ":" $12 ":" $14 }' "$CI")" "1:ci:5001.1"
+check "CB22 pair 2 used the run completed before its merge" "$(awk -F'\t' '$1 == 2 { print ($11 == "'"$BC2"'") ":" $12 ":" $14 }' "$CI")" "1:ci:6001.1"
+check "CB22 pair 3 fell back" "$(awk -F'\t' '$1 == 3 { print ($11 == $2) ":" $12 ":" $14 }' "$CI")" "1:merge-base:no-completed-run:-"
+contains "CB22 resolved count" "$OUT" "ci_base_resolved=2/3"
+contains "CB22 ci T2" "$OUT" "T2 no-rebase share 3/3"
+contains "CB22 ci T3" "$OUT" "T3 false positives 0/3"
+contains "CB22 the read cost is printed" "$OUT" "up to 7 per pair"
+check "CB22 columns 1-10 keep their shape in both modes" "$(awk -F'\t' 'NR > 1 { print $1 ":" $2 ":" $3 }' "$MB" | sort)" "$(awk -F'\t' 'NR > 1 { print $1 ":" $2 ":" $3 }' "$CI" | sort)"
+WIT="$ILOG/replay-$M12.ci.witness.tsv"
+check "CB22 the witness file has one row" "$(nlines "$WIT")" 2
+check "CB22 the witness row has b0_source witness" "$(awk -F'\t' 'NR == 2 { print $1 ":" $12 }' "$WIT")" "witness:witness"
+contains "CB22 the witness row reaches stdout" "$OUT" "T1 witness row"
+check "CB22 a plain ci run leaves no ci-base cache" "$([ -d "$ILOG/ci-base" ] && echo present || echo absent)" absent
+check "CB22 replay leaves the anchor refs unchanged" "$(git -C "$ANCHOR" for-each-ref | cksum)" "$refs_before"
+check "CB22 replay leaves the anchor object store unchanged" "$(git -C "$ANCHOR" count-objects -v | cksum)" "$objs_before"
+H="$H2"; jruns 3 "$(jrun 6001 completed success "$(iso $((T0 + 700)))" "$(iso $((T0 + 600)))")" "$(jrun 6002 completed success "$(iso $((T0 + 1200)))" "$(iso $((T0 + 950)))")" "$(jrun 6003 completed success "$(iso $((T0 + 1100)))" "$(iso $((T0 + 650)))")" | gput "$(runs_path 1)"
+cx replay --b0 ci --witness none --recall off
+check "CB22 a run created before and completed after the merge is in progress" "$(awk -F'\t' '$1 == 2 { print $12 }' "$CI")" "merge-base:run-in-progress"
+contains "CB22 resolved count after the in-progress run" "$OUT" "ci_base_resolved=1/3"
+printf '2\n' > "$GHD/delay"
+cx replay --b0 ci --limit 1 --witness none --recall off
+check "CB22 column 13 holds the resolver seconds" "$([ "$(awk -F'\t' '$1 == 3 { print $13 }' "$CI")" -ge 2 ] && echo slow)" slow
+check "CB22 column 10 covers the resolver" "$([ "$(awk -F'\t' '$1 == 3 { print $10 - $13 }' "$CI")" -ge 0 ] && [ "$(awk -F'\t' '$1 == 3 { print $10 }' "$CI")" -ge 2 ] && echo covers)" covers
+rm -f "$GHD/delay"
+cx replay --b0 bogus --witness none --recall off
+check "CB22 an unknown --b0 exits 2" "$RC" 2
+
+echo "== CB25 the anchor is never written =="
+ci_fx
+refs_before=$(git -C "$ANCHOR" for-each-ref | cksum)
+objs_before=$(git -C "$ANCHOR" count-objects -v | cksum)
+cx classify 1 "$H"
+cx status 1 "$H"
+cx prove 1 "$H"
+contains "CB25 the stub log shows the resolver ran" "$(cat "$GHD/calls")" "actions/runs?head_sha=$H"
+check "CB25 the anchor refs are identical" "$(git -C "$ANCHOR" for-each-ref | cksum)" "$refs_before"
+check "CB25 the anchor object store is identical" "$(git -C "$ANCHOR" count-objects -v | cksum)" "$objs_before"
+
+echo "== CB16g an older B0 that adds no floor suite is still refused =="
+caller_edit() { fx_append scripts/x/test-caller.sh '# h'; }
+ci_unrel() { fx_append scripts/y/b.sh '# ci base'; }
+ci_fx caller_edit ci_unrel b_helperlib
+cx prove 1 "$H"; check "CB16g prove" "$(kv result)" PASS
+fx_append scripts/y/b.sh '# unrelated after proof'; fx_push_main "unrelated after proof"
+cx status 1 "$H"; check "CB16g the record carries with the CI base" "$RC" 0
+mv "$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')" "$TOP/p1.keep"
+cx classify 1 "$H"
+check "CB16g the floor is unchanged under the older B0" "$(kv floor)" scripts/x/test-caller.sh
+check "CB16g B0 fell back to an ancestor of the record's b0" "$(kv b0)" "$A0"
+cx status 1 "$H"
+check "CB16g an older B0 is needs-proof although the floor is covered" "$RC" 1
+contains "CB16g disposition" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+mv "$TOP/p1.keep" "$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')"
+
+echo "== INTERACTION_GH is a test seam =="
+ci_fx
+printf '[url "%s"]\n\tinsteadOf = https://github.com/o/n.git\n' "$ORIGIN" > "$TOP/gh.gitconfig"
+git -C "$ANCHOR" remote set-url origin https://github.com/o/n.git
+: > "$GHD/calls"
+GIT_CONFIG_GLOBAL="$TOP/gh.gitconfig" GH_READ_ENV_ROOT="$TOP" GH_READ_OFF=1 INTERACTION_GH="$GHBIN/gh" GHD="$GHD" hx classify 1 "$H"
+git -C "$ANCHOR" remote set-url origin "$ORIGIN"
+check "CB-GH an override without HIMMEL_TEST=1 is ignored" "$(kv ci_base)" "unresolved:gh-failed"
+check "CB-GH the override stub was never called" "$(nlines "$GHD/calls")" 0
 
 echo "== caller refusal =="
 witness_pair
