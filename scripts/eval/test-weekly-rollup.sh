@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-weekly-rollup.sh - weekly-rollup.py: a four-week fixture produces one row
-# per week with the right counts and deltas, version rows from tags, a null
-# column when a source is absent, an idempotent re-run, and the review lines.
-# Hermetic: the git repo, the self-review stub, the cache history and the flake
-# ledger all live in a mktemp dir. Never calls a model or the network.
+# test-weekly-rollup.sh - suite for weekly-rollup.py on a four-week fixture; hermetic, never calls a model or the network.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 KP=ACME

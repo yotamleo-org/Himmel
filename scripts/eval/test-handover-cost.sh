@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-handover-cost.sh - hermetic suite for handover-cost.py.
-# Fixture: scripts/eval/fixtures/handover-cost/ (two chiefs P -> S, a new and an old worker),
-# every turn costs 250 (100 input + 1000 cache_read x 0.1 + 10 output x 5). No model call, no bank.
-#  1. the P -> S pair prints a known turn count and cost per piece (prep, relay, action zero, worker);
-#  2. net counts only the turns that touch the handover scripts, gross counts them all;
-#  3. --workers-after drops workers launched before the cutoff (F-L9);
-#  4. a repeated message id is one turn; an empty or missing dir exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

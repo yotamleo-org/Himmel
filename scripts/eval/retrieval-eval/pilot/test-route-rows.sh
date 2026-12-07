@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-route-rows.sh -- B3 of the RAG pilot: arm-tagged trace/route rows from a session
-# transcript plus the host broker's private events, and the shared design section 5
-# skip/service classifier. Fixture transcripts only (fixtures/route/build.py): no session,
-# no model, no network.
-#
+# test-route-rows.sh -- B3 of the RAG pilot: arm-tagged trace/route rows from a transcript plus broker events, and the skip/service classifier.
 # Platform guard: any bash with python3.
 set -uo pipefail
 

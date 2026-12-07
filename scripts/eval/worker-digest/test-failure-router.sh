@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-failure-router.sh - hermetic suite for the failure router (P5).
-# Scratch state, log, inbox and a stub Jira only; never ~/.himmel, never a real Jira write. No model call.
-# The spec 7 row P5 proof, end to end over a fixture ledger:
-#  a. denied/guard-pr-check-literal with identical retry in 2 distinct workers files exactly ONE ticket,
-#     whose body passes the alphabet check and carries no canary;
-#  b. a third worker adds one comment and no ticket; a run with no new worker writes nothing;
-#  d. a denied/classifier:* recurrence writes one memory-inbox candidate;
-#  e. two chained sessions of one worker (N500 + N500b) do not trip recurrence;
-#  f. every decision has exactly one decision-log line.
-# Plus: route --dry-run writes nothing and calls no Jira; never-routed classes log nothing; a Done ticket is
-# never re-filed; an unreadable state file, a search error or a bad body file nothing; the role and window filters.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034,SC2012  # check() evals single-quoted asserts that read these vars
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

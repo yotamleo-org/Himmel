@@ -1,47 +1,5 @@
 #!/usr/bin/env python3
-# scripts/eval/compaction-handoff/compaction-defects.py - what a compaction
-# costs a worker: the defects in the turns after each compact_boundary, against a
-# control window of the same length before it, plus the per-turn cost-eq and
-# context size on both sides. Local-only: reads Claude Code session JSONL, runs
-# no inference, sends nothing anywhere.
-#
-#   compaction-defects.py [--projects <dir>] [--since-days N] [--window N]
-#                         [--json] [--evidence] [--simulate CEILING]...
-#
-# A worker transcript is one whose customTitle is a worker doc stem
-# (TICKET-N<k>[x]-...). A turn is one assistant API call (rows deduped by
-# message id). The post window is the N turns after a boundary, clipped at the
-# next one. The control window is the N turns before it, scored against the
-# history before IT; it is used only when it holds no boundary and N turns of
-# history precede it. Defect classes, each counted per window:
-#   reread         a Read, or a cat/sed -n/head Bash read, of a path read
-#                  before the window and not written since (Edit/Write, or any
-#                  Bash call naming the path; a git pull/merge/rebase/checkout/
-#                  reset/switch clears every read); once per path, and never a
-#                  task output or log, which grows on its own
-#   denied_repeat  a call identical to one denied earlier (hook or permission
-#                  denial), denied again
-#   nonce          a RETASK-shaped token (ABC-N123-<hex>) the worker writes that no
-#                  user row or tool result has shown it, or a SendMessage asking
-#                  for a token or ruling again (resend / remind / re-confirm)
-#   verdict        a judge dispatch (Agent whose type or description names a
-#                  judge) whose prompt repeats an earlier judge prompt
-#   redo           a state-changing call (commit, push, PR write, Jira write,
-#                  ledger or Results append, SendMessage, Write) identical to an
-#                  earlier one that succeeded; one without its own payload
-#                  (git push, clear-cr-marker, write-verdicts --from-file)
-#                  counts only when no file write or commit came between
-# Cost: cost-eq per turn uses the weights of scripts/eval/autocompact-ab.py
-# (cache_read x0.1). A compaction call is not in the transcript; its cost is
-# estimated as preTokens read from cache plus the summary (chars / 4) as output.
-# --simulate C replays each worker at a ceiling C: the context it would have held
-# (actual context plus the tokens every earlier compaction dropped), with a
-# succession hand-off (arm b: restart at the worker's first-turn context plus
-# --resume-tokens) or a compaction (arm c: back to the median post-compaction
-# context) whenever it reaches C. A cache-miss turn (cache_create above half
-# the context) re-creates the simulated context; the rest of the context is
-# priced as cache_read.
-#
+# scripts/eval/compaction-handoff/compaction-defects.py - defects after each compact_boundary vs a control window; local-only, no inference.
 import argparse, datetime, glob, importlib.util, json, os, re, statistics, sys, time
 
 _ab_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "autocompact-ab.py")

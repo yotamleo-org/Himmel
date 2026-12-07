@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# Suite for docs/guide/how-a-change-ships.html, the delivery graph page, and
-# its data file docs/guide/how-a-change-ships/graph.json.
-#
-# The data file names, for every node of the graph, its reach, its loop and the
-# chains of checks that decide each move, each check citing the file and the
-# exact string (refusal, exit row, outcome) it stands for. The page is the same
-# content as static HTML. Cases:
-#
-#   1. DATA    — the data file parses; every node, chain row and edge has its
-#                fields; ids are unique; every edge joins known nodes.
-#   2. SOURCES — every cited file exists in the tree and still holds its cited
-#                string. A moved line is only noted: the string is the claim.
-#   3. REACH   — "in your project" sources are in scripts/adopt.sh
-#                PORTABLE_FILES, "from your himmel clone" sources are not, and
-#                "on by default" sources are plugin files.
-#   4. PAGE    — with JS off (no scripts, nothing hidden), every node is a
-#                <details> holding its label, reach, loop and every chain text,
-#                and every edge and node is drawn in the graph.
-#   5. SELECT  — every cited file's basename is named on a `# selector: names`
-#                line below, so scripts/cr/impacted-suites.sh runs this suite when
-#                it changes.
-#   6. CONTROL — on a temp copy: a renamed source file and a reworded refusal
-#                string fail case 2, a source moved into PORTABLE_FILES fails
-#                case 3, and a page missing one chain row fails case 4, so no
-#                case passes vacuously.
-#
-# Cited files (basenames, for impacted-suites.sh):
+# Suite for docs/guide/how-a-change-ships.html and its data file how-a-change-ships/graph.json.
 # selector: names adopt.sh usage-preflight.sh headed-arm-worker.sh _new-worktree.sh
 # selector: names check-worktree-isolation.sh check-commit-msg.sh block-edit-on-main.sh
 # selector: names block-read-secrets.sh block-destructive-commands.sh auto-approve-safe-bash.sh
@@ -34,10 +8,7 @@
 # selector: names check-ci.sh pr-check.md review-round.sh clear-review-marker.sh
 # selector: names check-cr-marker-on-pr-create.sh review-merge-gate.sh ci-green-gate.sh
 # selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh
-#
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-# Usage: bash scripts/docs/test-how-a-change-ships.sh [repo-root]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

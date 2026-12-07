@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/fold-vs-keep/test-fold-vs-keep.sh - suite for the fold-vs-keep eval: the
-# frozen task sets and key, fvk.py's run parser, leak scan, publisher rows and decision
-# rule, and run.sh driven by a stub claude and a stub bank-preflight on a throwaway git
-# repo. No model call, no VM, no live transcript.
+# scripts/eval/fold-vs-keep/test-fold-vs-keep.sh - suite for the fold-vs-keep eval; stub claude, no model call, no VM.
 set -u
 export HIMMEL_BILLED_OK=1
 

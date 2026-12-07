@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# check-doc-terms.sh — the two prose invariants of the v1 adopter docs
-# (llms.txt, docs/setup/install.md, docs/setup/migrating.md).
-#
-#   1. QUALIFIED "PROFILE". "Profile" names three unrelated things in himmel —
-#      the INSTALL profile (which manifest items are desired), the SAVED
-#      install-profile file (*.install-profile.json, a preset of wizard
-#      answers), and the PLUGIN profile (lean|full marketplace sets). An
-#      adopter who reads a bare "profile" has no way to know which. So in these
-#      docs every prose occurrence must be qualified: install / saved / plugin.
-#      Code spans, fenced blocks and link targets are exempt — a flag really is
-#      spelled `--profile` and a directory really is `docs/setup/profiles/`;
-#      the rule is about sentences, not identifiers.
-#
-#   2. REFERENCES EXIST. Every repo path and every env var these docs name in a
-#      code span has to be real. A checklist that tells an adopter to set a
-#      flag that no longer exists is worse than no checklist.
-#
+# check-doc-terms.sh — the two prose invariants of the v1 adopter docs (llms.txt, docs/setup/install.md, docs/setup/migrating.md).
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/sed/awk.
-#
-# Usage: bash scripts/docs/check-doc-terms.sh [<file> ...]
-#        (default: the three v1 docs)
-# Exit:  0 = both invariants hold, 1 = at least one violation (all are printed).
 set -eu
 
 repo_root() {

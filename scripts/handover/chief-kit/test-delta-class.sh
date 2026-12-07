@@ -297,6 +297,74 @@ J=$J8
 git checkout -q "$base_branch"
 mkv GO 'finding: src/a.txt:3-4'
 
+git checkout -q -b base13 "$J8"
+mkdir -p lib marketplace/plugins/vp/.claude-plugin
+seq 1 5 > lib/x.sh
+mkman() { printf '{\n  "name": "vp",\n  "version": "%s",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "description": "%s",\n  "d": 4,\n  "e": 5,\n  "f": 6,\n  "homepage": "%s"\n}\n' "$1" "${2:-d0}" "${3:-h0}" > marketplace/plugins/vp/.claude-plugin/plugin.json; }
+mkman 1.0.0; B13=$(step manifest-base)
+v13_open() {
+    git checkout -q -b "main13$1" "$B13"; mkman "$2" "${4:-d0}" "${5:-h0}"; [ -z "${6:-}" ] || edit '$0==3{print "main3"; next} {print}' lib/x.sh; M13=$(step "main-$1")
+    git checkout -q -b "pr13$1" "$B13"; mkman "$3" "${7:-d0}" "${8:-h0}"; [ -z "${9:-}" ] || edit '$0==3{print "pr3"; next} {print}' lib/x.sh; Jp=$(step "pr-$1")
+    git update-ref refs/remotes/origin/main "$M13"
+    git merge -q --no-edit "main13$1" >/dev/null 2>&1
+}
+v13_close() { git update-ref -d refs/remotes/origin/main; J=$J8; git checkout -q "$base_branch"; }
+v13_judge() { J=$Jp; mkv GO 'finding: src/a.txt:3-4'; }
+
+v13_open a 1.0.2 1.0.1; mkman 1.0.3; N=$(step resolved); v13_judge
+check "13a: a merge resolved to main's version plus one -> none" "$(cls "$N")" none
+v13_close
+v13_open b 1.0.1 1.1.0; mkman 1.1.0; N=$(step resolved); v13_judge
+check "13b: a merge resolved to the branch's own higher version -> none" "$(cls "$N")" none
+v13_close
+v13_open c 1.0.2 1.0.1; mkman 1.0.2; N=$(step resolved); v13_judge
+check "13c: a merge resolved to a version equal to main's -> finding" "$(cls "$N")" finding
+v13_close
+v13_open d 1.0.2 1.1.0; mkman 1.0.5; N=$(step resolved); v13_judge
+check "13d: a merge resolved lower than the branch's own version -> finding" "$(cls "$N")" finding
+v13_close
+v13_open e 1.0.2 1.0.1 d0 h0 code d0 h0 code; mkman 1.0.3; printf '1\n2\nresolved3\n4\n5\n' > lib/x.sh; N=$(step resolved); v13_judge
+check "13e: a version line plus a hand-resolved code line -> finding" "$(cls "$N")" finding
+v13_close
+v13_open f 1.0.2 1.0.1 dmain h0 "" dpr h0; mkman 1.0.3 dresolved; N=$(step resolved); v13_judge
+check "13f: a manifest whose second field was resolved by hand -> finding" "$(cls "$N")" finding
+v13_close
+v13_open g 1.0.2 1.0.1 d0 hmain "" d0 h0; mkman 1.0.3 d0 hmain; N=$(step resolved); v13_judge
+check "13g: a second manifest field carried cleanly, version resolved -> none" "$(cls "$N")" none
+v13_close
+v13_open h 1.0.2 1.0.1; mkman 1.0.3; echo "mainx" > scripts/ci/x.sh; N=$(step resolved-trust); v13_judge
+check "13h: a version line plus a changed trust-path file -> trust" "$(cls "$N")" trust
+v13_close
+
+git checkout -q -b main13i "$B13"; mkman 1.0.2; M13=$(step main-i)
+git checkout -q -b pr13i "$B13"; mkman 1.0.1; Jp=$(step pr-i)
+git update-ref refs/remotes/origin/main "$M13"
+git merge -q --no-edit main13i >/dev/null 2>&1; mkman 1.0.3; N=$(step first-merge)
+git checkout -q main13i; edit '$0==3{print "main3"; next} {print}' lib/x.sh; M13=$(step main-i2)
+git update-ref refs/remotes/origin/main "$M13"
+git checkout -q pr13i; edit '$0==3{print "pr3"; next} {print}' lib/x.sh; step pr-i2 >/dev/null
+git merge -q --no-edit main13i >/dev/null 2>&1; printf '1\n2\nresolved3\n4\n5\n' > lib/x.sh; N=$(step second-merge); v13_judge
+check "13i: two merges, one version-only and one that hand-resolves code -> finding" "$(cls "$N")" finding
+v13_close
+
+git checkout -q -b main13j "$B13"; mkman 1.0.2; M13=$(step main-j)
+git checkout -q -b pr13j "$B13"; mkman 1.0.1; Jp=$(step pr-j)
+git update-ref refs/remotes/origin/main "$M13"
+git merge -q --no-edit main13j >/dev/null 2>&1; mkman 1.0.3; N=$(step resolved); v13_judge
+check "13j: the merge made one way round (branch checked out) -> none" "$(cls "$N")" none
+git checkout -q -b rev13j main13j; git merge -q --no-edit "$Jp" >/dev/null 2>&1; mkman 1.0.3; N=$(step resolved-reverse)
+check "13j: the same merge made the other way round (main checked out) -> none" "$(cls "$N")" none
+v13_close
+
+git checkout -q -b side13k "$B13"; mkman 1.0.2; step side-k >/dev/null
+git checkout -q -b pr13k "$B13"; mkman 1.0.1; Jp=$(step pr-k)
+git checkout -q -b main13k "$B13"; echo "mk" > docs/k.md; M13=$(step main-k)
+git update-ref refs/remotes/origin/main "$M13"
+git checkout -q pr13k; git merge -q --no-edit side13k >/dev/null 2>&1; mkman 1.0.3; N=$(step resolved); v13_judge
+check "13k: a version-only merge of two branches neither on main -> finding" "$(cls "$N")" finding
+v13_close
+mkv GO 'finding: src/a.txt:3-4'
+
 J10=$J
 printf 'judged\n' >> docs/c.md; Jr=$(step rewritten-judged)
 back

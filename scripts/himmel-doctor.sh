@@ -1847,6 +1847,26 @@ check_c125_pr_poll() {
     fi
 }
 
+check_c126_worktree_ceiling() {
+    local lib="$REPO_ROOT/scripts/lib/worktree-ceiling.sh" ceiling alarm live
+    [ -f "$lib" ] || return 0
+    ceiling="$(bash "$lib" ceiling 2>/dev/null)" || ceiling=""
+    alarm="$(bash "$lib" alarm 2>/dev/null)" || alarm=""
+    live="$(bash "$lib" count --primary "$REPO_ROOT" 2>/dev/null)" || live=""
+    case "$ceiling" in ''|*[!0-9]*) ceiling="" ;; esac
+    case "$alarm" in ''|*[!0-9]*) alarm="" ;; esac
+    case "$live" in ''|*[!0-9]*) live="" ;; esac
+    if [ -z "$ceiling" ] || [ -z "$live" ]; then
+        emit INFO C126-worktree-ceiling "the live worktree count or the ceiling could not be read" "bash scripts/lib/worktree-ceiling.sh count --primary $REPO_ROOT"
+    elif [ "$live" -ge "$ceiling" ]; then
+        emit WARN C126-worktree-ceiling "$live live worktrees, ceiling $ceiling (alarm ${alarm:-unreadable}): every worktree launch (Claude, T3, lane) is refused" "/clean, or raise .policy.HIMMEL_WORKTREE_CEILING in ~/.himmel/config.json (takes effect on the next launch)"
+    elif [ -n "$alarm" ] && [ "$live" -ge "$alarm" ]; then
+        emit WARN C126-worktree-ceiling "$live live worktrees, past the alarm $alarm (ceiling $ceiling)" "/clean, or raise .policy.HIMMEL_WORKTREE_ALARM in ~/.himmel/config.json"
+    else
+        emit OK C126-worktree-ceiling "$live live worktrees (alarm ${alarm:-unreadable}, ceiling $ceiling)"
+    fi
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -5543,6 +5563,7 @@ run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
 run_check C125 check_c125_pr_poll
+run_check C126 check_c126_worktree_ceiling
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

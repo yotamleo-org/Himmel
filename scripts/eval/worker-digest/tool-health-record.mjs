@@ -1,9 +1,4 @@
 // The daily tool-health record: one UTC day of the Tool health page's counts as the body of an eval-run row.
-//
-// The counts are the page's own (rollupToolHealth over a one-day window), so the page and the eval share one counting
-// implementation. This module is pure: it reads nothing and writes nothing. tool_health_record.py wraps the body in the
-// validated eval-runs envelope and appends it once per day. Record first, audit read-only: no rule reads this eval, so
-// nothing changes because of it.
 import { OUTCOMES, rollupToolHealth } from './tool-health.mjs';
 
 export const RECORD_VERSION = 2;

@@ -1,10 +1,5 @@
 # shellcheck shell=bash
 # _lib.sh - shared helpers for the fold arm's VM proof scripts. Sourced, never run.
-# Each proof script runs from the primary checkout root (run.sh does the cd), drives
-# one himmel-ar clone through vmsdk.py and guest-exec.sh only, and ends with one
-# `PROOF: PASS|FAIL` line. run.sh holds the vm-lock for the VM around the call.
-# ponytail: one fixed VM per run, set FVK_VM for another clone (fold arm only: the keep
-# briefs name himmel-ar-2 and suite-ready-v4, so the snapshot is fixed for both arms).
 set -uo pipefail
 
 VM="${FVK_VM:-himmel-ar-2}"

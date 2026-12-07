@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/sandbox-poc/test-probe.sh - suite for probe.sh.
-# Rows: a RED control (expect=blocked against an UNSANDBOXED run must fail on
-# every escape row), the open control (expect=open unsandboxed all PASS), and,
-# when bubblewrap can make a user namespace here, the same escape rows under a
-# real bwrap bind layout (the kernel mechanism the Claude Code sandbox uses).
 set -u
 export GIT_TEMPLATE_DIR=/nonexistent
 

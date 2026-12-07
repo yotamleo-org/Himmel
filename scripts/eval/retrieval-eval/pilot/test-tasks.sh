@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-tasks.sh -- B8 of the RAG pilot: the 40-task schema/seal check and the local question
-# miner, on a synthetic fixture world (fixtures/tasks/build.py). No real task, no real
-# transcript, no search.
-#
+# test-tasks.sh -- B8 of the RAG pilot: the 40-task schema/seal check and the local question miner, on a synthetic fixture world.
 # Platform guard: any bash with python3 and git.
 set -uo pipefail
 

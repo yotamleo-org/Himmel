@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-identity-retention.sh -- B5 of the RAG pilot: the canonical nonsecret experiment identity
-# (experiment-identity.py) and durable content-addressed retention (retain-run.py): forward
-# identity changes with shaper/dirty bytes at the same commit, missing fields make comparability
-# unknown, only the named treatment may differ inside one comparable group, no secret enters
-# the identity; retention is private, scrubbed, idempotent, never auto-deleted, reproduces a
-# score after the scratch copy is gone, and shows a missing legacy artifact as unavailable.
-#
+# test-identity-retention.sh -- B5 of the RAG pilot: experiment identity (experiment-identity.py) and content-addressed retention (retain-run.py).
 # Platform guard: any bash with python3 and git.
 set -uo pipefail
 

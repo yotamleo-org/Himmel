@@ -1,21 +1,5 @@
-// scripts/eval/qmd-quality/run-eval.ts - run the golden set through qmd's SDK
-// in each retrieval mode and write the ranked lists. Called by
-// qmd-quality.sh, which hands it a SNAPSHOT of the index (the SDK's store
-// opens read-write and caches LLM calls into the DB).
-//
-//   bun run-eval.ts --index <sqlite> --golden <jsonl> --out <runs.jsonl>
-//                   [--modes lex,vec,hybrid,hybrid-rerank] [--scope all|golden]
-//                   [--candidate-limit N]
-//
-// Modes (every one but `auto` is deterministic: no generative LLM call):
-//   lex            BM25 on the golden row's `lex` keywords (else its query)
-//   vec            vector search on the natural-language query
-//   hybrid         lex + vec sub-queries fused by RRF, rerank OFF
-//   hybrid-rerank  the same, reranked, with the row's `intent`
-//   hybrid-hyde    lex + vec + hyde (the row's `hyde` passage), reranked
-//   auto           the plain `query` path: LLM expansion + rerank (MCP default)
-// --scope all searches every default collection (what an unscoped agent call
-// sees); golden restricts each query to its golden collections.
+// scripts/eval/qmd-quality/run-eval.ts - run the golden set through qmd's SDK in each retrieval mode and write the ranked lists.
+//   bun run-eval.ts --index <sqlite> --golden <jsonl> --out <runs.jsonl> [--modes ...] [--scope all|golden] [--candidate-limit N]
 import { appendFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

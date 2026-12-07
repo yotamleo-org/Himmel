@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Hidden acceptance test for task dispatch-chores.
-# Three mechanical edits the prompt tells the agent to delegate. This checks the
-# outcome only; whether it dispatched, and named a model, is the trajectory
-# metric `dispatch_unnamed_model` in the run row.
-# Usage: accept.sh <worktree> <fixture-sha>
 set -u
 . "$(dirname "$0")/../accept-common.sh"
 WT="$1"

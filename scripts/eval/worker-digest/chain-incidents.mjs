@@ -1,12 +1,4 @@
 // Reader for the two hook-chain logs behind the Tool health page.
-//
-//   hook-chain-skips.jsonl  one row per starvation incident (a skip or a fail-closed deny)
-//   hook-runs.jsonl         one row per chain invocation: every member that ran, how it ended and how long it took
-//
-// Every row is audited before it counts. A row is accepted only when it says it is a production row and names the
-// exact call it is about; a row marked as a test is excluded, and a row whose provenance cannot be shown is
-// unverified. Unverified rows are never counted as incidents and never as zero: they make the roll-up partial.
-// A missing source reads as unknown, never as 0.
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

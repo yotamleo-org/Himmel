@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
 # judge-accuracy-cadence.sh — the weekly judge-accuracy run and review-page render on a schedule.
-#
-# WHY: judge_accuracy.py (the weekly judge-outcome job) and review-page.py (the readable page) were
-# built to run weekly, but nothing ran them. This is the weekly run. It draws no model and no bank:
-# gh reads PR and main-run state, judge_accuracy.py appends one ledger row and queues new
-# adjudication candidates for a judge-ro call to rule, decision-158-answers.py appends the answer row
-# for the five open questions, and review-page.py writes the page the
-# config-ui serves at GET /api/reviewers.
-#
-#   judge-accuracy-cadence.sh run --verdicts DIR [--mirror DIR]   one pass (what cron fires)
-#   judge-accuracy-cadence.sh arm --verdicts DIR [--day 0-6] [--time HH:MM] [--force] [--dry-run]
-#   judge-accuracy-cadence.sh status
-#   judge-accuracy-cadence.sh disarm [--dry-run]
-#
-# `run` reads gh from the PRIMARY checkout (the runner bakes that path), and on a failure alerts
-# through scripts/luna/cadence-alert.sh; a clean run clears that alert. Default: Monday 07:30.
-#
-# Seams (tests): JUDGEACC_CRONTAB, JUDGEACC_RUNNER_DIR, JUDGEACC_GH, REVIEW_PAGE_FILE, plus the
-# ledger and queue paths judge_accuracy.py and review-page.py read.
-# Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-JudgeAccuracy"

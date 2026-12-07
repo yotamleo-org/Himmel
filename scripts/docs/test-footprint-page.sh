@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
-# Suite for the footprint page, docs/setup/footprint.md ("What changes on your
-# machine").
-#
-# The page lists what an install writes and what uninstall does with each
-# item. The uninstaller reads scripts/install/uninstall-manifest.tsv, so the
-# page is checked against that file: a manifest row the page neither shows nor
-# names as left out fails, and so does a page row the manifest does not have.
-#
-#   1. ROWS     — every id in the page's "Row" column is a manifest id, and
-#                 none is listed twice.
-#   2. COMPLETE — every manifest id is on the page or in LEFT_OUT below, never
-#                 both, and every LEFT_OUT id is still a manifest row.
-#   3. CLASS    — each row's "Uninstall" cell agrees with the manifest class:
-#                 a state row says --purge-state removes it, them or what
-#                 the install created, a keep row starts with
-#                 "Kept" or "Never touched", a code row starts with neither.
-#   4. UNDO     — the page links to updating.md#undo, and updating.md carries
-#                 an id="undo" anchor.
-#   5. CONTROL  — a manifest with an extra row fails case 2, a page with an
-#                 unknown id fails case 1, and a state row whose cell drops,
-#                 negates or empties --purge-state fails case 3, so none can
-#                 pass vacuously.
-#
+# Suite for the footprint page, docs/setup/footprint.md, checked against scripts/install/uninstall-manifest.tsv.
 # Platform guard (posix-bash): POSIX bash 3.2+ plus python3.
-#
-# Usage: bash scripts/docs/test-footprint-page.sh [page.md [manifest.tsv]]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

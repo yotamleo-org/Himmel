@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # export-copies.sh <repo> <commit> <dest> <manifest> [exclude-path]...
-# Exports <repo> at <commit> with `git archive` (never the working tree) into the empty or
-# absent <dest>, minus each exclude path (the himmel pilot dir, luna handovers/), then writes
-# <manifest>: every file's sha256/size, every symlink's target, the count and the manifest's
-# own canonical sha256. Refuses (exit 3) when a symlink points outside the export, an excluded
-# path survives, or the file count is not the git tree's count minus the exclusions.
 set -uo pipefail
 [ $# -ge 4 ] || { echo "usage: export-copies.sh <repo> <commit> <dest> <manifest> [exclude]..." >&2; exit 2; }
 repo=$1 commit=$2 dest=$3 manifest=$4; shift 4

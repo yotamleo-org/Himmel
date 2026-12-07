@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-retrieval-eval.sh -- arms, scoring, ledger row and the census of the
-# retrieval eval. No real qmd or graphify call: both are stub commands, and
-# grep runs over a scratch git repo.
-#
+# test-retrieval-eval.sh -- arms, scoring, ledger row and census of the retrieval eval; qmd and graphify are stubs over a scratch git repo.
 # Platform guard: Linux/macOS bash; the eval is operator-run on a station.
 set -uo pipefail
 KP=HIMMEL

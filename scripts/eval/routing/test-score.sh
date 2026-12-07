@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/routing/test-score.sh - suite for the routing eval: the listing renderer, the
-# case lint, the scorer's known scores, the seeded-broken control and run.sh, driven by a stub
-# claude (a lexical router: it picks the entry whose description shares the most words with
-# the request, the first listed on a tie, none on no overlap) and a stub bank-preflight over a
-# fixture listing. No model call.
+# scripts/eval/routing/test-score.sh - suite for the routing eval (listing, case lint, scorer, run.sh) driven by a stub claude; no model call.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1
 

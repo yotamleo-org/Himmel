@@ -1,25 +1,5 @@
 #!/usr/bin/env bash
 # Suite for docs/guide/second-model-review.md, the user page on the review.
-#
-# The page states review rules and where the review runs. Both drift when the
-# code moves, so every claim is pinned to the tree:
-#
-#   1. CITES   — every rule bullet under "What a finding does" carries a
-#                <!-- source: ... --> comment, and every path any source
-#                comment names is a file inside the tree.
-#   2. NOW     — the page text carries no "for now" reach tag.
-#   3. REACH   — "In your own project" holds while scripts/adopt.sh
-#                PORTABLE_FILES copies in the merge gate's reviewer check;
-#                "ships with the himmel checkout, not your project" holds while
-#                it does not copy .claude/commands/pr-check.md; the HIMMEL_REPO
-#                claim holds while pr-check-context.sh has the adopter lane.
-#   4. CONTROL — fixture pages citing a missing script or a file outside the
-#                tree fail case 1, one with a "for now" tag fails case 2, and a
-#                commented-out adopter lane fails case 3, so none passes
-#                vacuously.
-#
-# Usage: bash scripts/docs/test-second-model-review-page.sh [page.md]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,36 +1,5 @@
 #!/usr/bin/env bash
-# qmd-quality-cadence.sh — run the qmd retrieval-quality eval weekly, append the
-# metrics to a log and tell the operator when MRR drops.
-#
-# WHY: retrieval quality drifts silently (a model swap, a reindex, a changed
-# chunker) and nobody reruns qmd-quality.sh by hand. This keeps one metrics
-# row per mode per run so drift is visible, and alerts through the
-# path (scripts/luna/cadence-alert.sh) when a mode regresses.
-#
-#   qmd-quality-cadence.sh run --golden <file> --index <file>   (what cron fires)
-#   qmd-quality-cadence.sh arm --golden <file> [--index <file>] [--day 0-6]
-#                              [--time HH:MM] [--force] [--dry-run]
-#   qmd-quality-cadence.sh status
-#   qmd-quality-cadence.sh disarm [--dry-run]
-#
-# `run` calls qmd-quality.sh (--scope golden) into a fresh run dir and ALWAYS
-# deletes that run's ~1.8 GB index snapshot afterwards. State under
-# ~/.himmel/state/qmd-quality/:
-#   runs/<UTC ts>/   eval.log, scores.tsv, runs.jsonl ... (newest 8 kept)
-#   metrics.tsv      "ts mode n hit@1 hit@5 mrr" per mode per run (the ALL rows)
-# A mode whose mrr fell by MORE than QMD_QUALITY_DRIFT_MRR (default 0.05) since
-# its previous row alerts; a mode with no previous row is a baseline. A failed
-# eval or an empty scores.tsv alerts too.
-#
-#
-# OFF by default: only `arm` installs it; arming on a station is an operator
-# step after a VM proof. It is in no registry or wizard.
-#
-# Seams (tests): QMD_QUALITY_STATE_DIR, QMD_QUALITY_EVAL_CMD (replaces
-# qmd-quality.sh, same arguments), QMD_QUALITY_TS (the run timestamp),
-# QMD_QUALITY_KEEP_RUNS, QMD_QUALITY_DRIFT_MRR, QMDQUAL_CRONTAB,
-# QMDQUAL_RUNNER_DIR, plus cadence-alert.sh's own CADENCE_ALERT_* seams.
-# Platform: cron (Linux/macOS). Windows development is parked.
+# qmd-quality-cadence.sh — run the qmd retrieval-quality eval weekly, append metrics to a log and alert when MRR drops.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-Qmd-Quality"

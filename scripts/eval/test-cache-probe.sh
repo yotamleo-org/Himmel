@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-cache-probe.sh - suite for scripts/eval/cache-probe.sh
-# Every scenario is a fixture directory under
-# fixtures/cache-probe/<scenario>/*.jsonl plus ONE `scenario` line below; the
-# fixtures carry synthetic token counts only (no transcript content). The
-# scenario names are what docs/internals/prompt-cache.md's `eval:` column cites.
-#
-# Fixture clock: event = 2026-01-01T00:10:00Z = epoch 1767226200.
+# scripts/eval/test-cache-probe.sh - suite for scripts/eval/cache-probe.sh over fixtures/cache-probe/<scenario>/*.jsonl (synthetic token counts only).
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
