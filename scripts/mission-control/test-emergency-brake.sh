@@ -938,6 +938,7 @@ class Barrier(object):
         if stdin is not None:
             self.p.stdin.write(stdin.encode())
         self.p.stdin.close()
+        self.p.stdin = None
 
     def wait_point(self, timeout=20):
         end = time.time() + timeout
@@ -991,6 +992,7 @@ def eb_traced(env, args, stdin=None, extra_env=None, wait_s=60):
     if stdin is not None:
         p.stdin.write(stdin.encode())
     p.stdin.close()
+    p.stdin = None
 
     def exited():
         for o in trace_events(log, ("started", "exit")):
@@ -2162,6 +2164,7 @@ def row_eb44():
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 p.stdin.write(inp.encode())
                 p.stdin.close()
+                p.stdin = None
                 procs.append(p)
             rcs = []
             for p in procs:
@@ -4198,6 +4201,54 @@ def row_eb69():
         ok(r.rc in (1, 3, 5), "hard-kill returns: %r" % r)
     finally:
         e.cleanup()
+
+
+@row("EB70", "RED")
+def row_eb70():
+    e, root = txn_env("eb70")
+    try:
+        op = {"op": "issue", "update_id": 10, "kind": "resume", "chat": 1, "user": 2, "digest": "d",
+              "receipt": rid_of(1), "reason": "r"}
+        r1 = txn(e, root, op)
+        code = (r1.j or {}).get("code")
+        ok(code, "first issue returns a code: %r" % r1)
+        r2 = txn(e, root, op)
+        eq((r2.j or {}).get("outcome"), "replay", "a second issue for the same update is a replay: %r" % r2)
+        ok("code" not in (r2.j or {}), "the replay returns no code")
+        r3 = txn(e, root, {"op": "confirm", "update_id": 11, "kind": "resume", "chat": 1, "user": 2, "code": code})
+        eq((r3.j or {}).get("outcome"), "ok", "the first code still confirms: %r" % r3)
+    finally:
+        e.cleanup()
+
+
+@row("EB71", "RED")
+def row_eb71():
+    e = std_env("eb71a")
+    try:
+        doc = json.loads(json.dumps({"v": 1, "gen": 1, "id": rid_of(1), "tier": "soft", "state": "active",
+                                     "ts": "2026-12-07T00:00:00Z", "actor": "cli:t", "source": "cli", "message": "m",
+                                     "pause_launches": False, "hold_merges": True, "receipt": None,
+                                     "escalated_from": None}))
+        raw = json.dumps(doc).replace('"message": "m"', '"message": "\\ud800"')
+        write_cp(e, "HALT.json", raw)
+        r = e.status()
+        ok("INTERNAL" not in r.out + r.err, "a lone surrogate in the message is invalid, not an internal error: %r" % r)
+        eq(e.gate_state(), "broken", "the gate refuses it too")
+    finally:
+        e.cleanup()
+    e = std_env("eb71b")
+    try:
+        doc = {"v": 1, "gen": 1, "id": rid_of(1), "tier": "soft", "state": "active", "ts": "2026-12-07T00:00:00Z",
+               "actor": "cli:t", "source": "cli", "message": "m", "pause_launches": False, "hold_merges": True,
+               "receipt": None, "escalated_from": None}
+        raw = json.dumps(doc).replace('"v": 1', '"v": 1, "v": 1.0', 1)
+        write_cp(e, "HALT.json", raw)
+        r = e.status()
+        ok("broken" in r.out, "a duplicate key reads as broken: %r" % r)
+        eq(e.gate_state(), "broken", "the gate agrees")
+    finally:
+        e.cleanup()
+
 
 
 def run_row(name):

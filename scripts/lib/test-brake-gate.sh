@@ -590,6 +590,7 @@ def barrier_run(t, args, stdin, point, expect_tokens, expect_rcs):
     if stdin is not None:
         p.stdin.write(stdin.encode())
     p.stdin.close()
+    p.stdin = None
     got = None
     end = time.time() + 30
     while time.time() < end and got is None:
@@ -886,6 +887,33 @@ def bg16():
             eq(t.state()[0], want, "%s gives %s" % (label, want))
         finally:
             t.cleanup()
+
+
+@row("BG17")
+def bg17():
+    good = json.dumps(halt(1, hold_merges=True, pause_launches=False))
+    t = Tree("bg17a")
+    try:
+        t.put_halt(good.replace('"v": 1', '"v": 1, "v": 1.0', 1))
+        eq(t.state()[0], "broken", "a duplicate v key")
+    finally:
+        t.cleanup()
+    t = Tree("bg17b")
+    try:
+        o = halt(1, hold_merges=False, pause_launches=True)
+        t.put_halt(o)
+        t.put("PAUSE", o["id"].encode() + b"\x00\n")
+        eq(t.state()[0], "broken", "a NUL byte inside PAUSE")
+    finally:
+        t.cleanup()
+    t = Tree("bg17c")
+    try:
+        p = os.path.join(t.home, ".himmel")
+        open(p, "w").close()
+        os.chmod(p, 0o700)
+        eq(t.state()[0], "broken", "a file where the state directory should be")
+    finally:
+        t.cleanup()
 
 
 def main():

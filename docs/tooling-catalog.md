@@ -2104,7 +2104,7 @@ Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googlea
 
 ## Emergency brake (`scripts/mission-control/emergency-brake.py`, `scripts/lib/brake-gate.sh`)
 
-`scripts/mission-control/emergency-brake.py` is the one writer of the brake files under `$HOME/.himmel/state/cp/`: soft halt and lift, a freeze-only hard kill (build F: it records the census and writes the freeze, and never signals a process), resume, clear, designation, chief binding and the Telegram transaction log. `scripts/lib/brake-gate.sh` is the fail-closed reader that merge and launch chokepoints source: `brake_gate_check merge|launch` returns 97 on any doubt. Tests: `scripts/mission-control/test-emergency-brake.sh`, `scripts/lib/test-brake-gate.sh`. Verbs, states and the resume entry table: `scripts/mission-control/README.md`.
+`scripts/mission-control/emergency-brake.py` is the one writer of the brake files under `$HOME/.himmel/state/cp/`: soft halt and lift, a freeze-only hard kill (build F: it records the census and writes the freeze, and never signals a process), resume, clear, designation, chief binding and the Telegram transaction log. `scripts/lib/brake-gate.sh` is the fail-closed reader for merge and launch chokepoints: `brake_gate_check merge|launch` returns 97 on any doubt. In build F no merge or launch path calls it, so live admission is unchanged until Slice B wires it in. Tests: `scripts/mission-control/test-emergency-brake.sh`, `scripts/lib/test-brake-gate.sh`. Verbs, states and the resume entry table: `scripts/mission-control/README.md`.
 
 ---
 

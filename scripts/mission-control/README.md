@@ -1,11 +1,12 @@
 # Mission control: emergency brake (build F, freeze-only)
 
 `emergency-brake.py` is the one writer of the brake files under `$HOME/.himmel/state/cp/`.
-`scripts/lib/brake-gate.sh` is the fail-closed reader that merge and launch chokepoints source.
+`scripts/lib/brake-gate.sh` is the fail-closed reader for merge and launch chokepoints. In build F no merge or launch path
+sources it, so live admission is unchanged until Slice B.
 
 - `python3 -I scripts/mission-control/emergency-brake.py <verb>`
 - `bash scripts/mission-control/test-emergency-brake.sh` (executor rows H1-H9, EB1-EB68 of build F)
-- `bash scripts/lib/test-brake-gate.sh` (gate rows BG1-BG15; `--emit-corpus <dir>` writes the shared corpus)
+- `bash scripts/lib/test-brake-gate.sh` (gate rows BG1-BG17; `--emit-corpus <dir>` writes the shared corpus)
 
 ## Verbs
 
@@ -31,8 +32,8 @@ The gate returns 97 for a refused class (`merge` or `launch`) and 2 for an unkno
 ## Builds and the signals switch
 
 This is build F: the executor never signals a process.
-`hard-kill` freezes the gates, records the census and the digest, and returns rc 5
-(`SIGNALS_DISABLED`).
+`hard-kill` writes the freeze, records the census and the digest, and returns rc 5 with the outcome
+`NOT_ACTIVATED` when an enforcement probe fails and `SIGNALS_DISABLED` otherwise.
 `designate --signals on` refuses with `SIGNALS_NOT_BUILT`. Live worker signalling (R-6) is not granted
 and is not built.
 

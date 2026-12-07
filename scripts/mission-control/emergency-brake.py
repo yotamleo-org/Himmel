@@ -474,7 +474,12 @@ def valid_halt(o):
         return False
     if o["source"] not in ("cli", "telegram") or not o["actor"].startswith(o["source"] + ":"):
         return False
-    if not (isinstance(o["message"], str) and len(o["message"].encode()) <= 1000):
+    if not isinstance(o["message"], str):
+        return False
+    try:
+        if len(o["message"].encode()) > 1000:
+            return False
+    except UnicodeEncodeError:
         return False
     if not (isinstance(o["pause_launches"], bool) and isinstance(o["hold_merges"], bool)):
         return False
@@ -484,6 +489,15 @@ def valid_halt(o):
         if not em or int(em.group(1)) >= o["gen"]:
             return False
     return True
+
+
+def _no_dup_keys(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate key %s" % k)
+        d[k] = v
+    return d
 
 
 def _read_file_checked(path, maxlen=8192):
@@ -508,7 +522,7 @@ def derive_state():
         if _present(nxt):
             p = nxt
             continue
-        if os.access(p, os.X_OK):
+        if os.path.isdir(p) and os.access(p, os.X_OK):
             return {"token": "none", "halt": None, "reason": ""}
         return {"token": "broken", "halt": None, "reason": "unsearchable parent"}
     if not (os.path.isdir(p) and os.access(p, os.X_OK)):
@@ -528,7 +542,7 @@ def _observe_once():
         return {"token": "none", "halt": None, "reason": ""}
     try:
         b1 = _read_file_checked(halt)
-        o = json.loads(b1.decode())
+        o = json.loads(b1.decode(), object_pairs_hook=_no_dup_keys)
     except (OSError, ValueError, UnicodeDecodeError) as e:
         return {"token": "broken", "halt": None, "reason": "HALT.json: %s" % e}
     if not valid_halt(o):
@@ -1236,12 +1250,12 @@ def wake_text(event, rid, gen, ts, lines, extra):
         body += ["do not launch or merge", "task_cancel your delegates",
                  "run protect after any restart: python3 -I scripts/mission-control/emergency-brake.py protect --thread <your threadId>"]
     else:
-        body += ["launches and merges may resume"]
+        body += ["launches and merges may resume once status shows no active halt"]
     return ("\n".join(body) + "\n").encode()
 
 
-def send_wake(event, rid, gen, lines, extra, warnings):
-    ts = now_ts()
+def send_wake(event, rid, gen, lines, extra, warnings, ts=None):
+    ts = ts or now_ts()
     ensure_dir(cp("brake"))
     base = cp("brake", "%s.%s" % (rid, event))
     targets = wake_targets()
@@ -1343,10 +1357,11 @@ def verb_soft_halt(opts, warnings):
         audit(dict({"verb": "soft-halt", "actor": actor, "id": rid, "gen": a.gen, "result": "ok",
                     "state": after["token"], "pause_launches": pause, "hold_merges": hold}, **audit_extra))
         extra = audit_extra
+        wake_ts = now_ts()
     probes = run_probes()
     d0 = d0_lines(probes, warnings)
     wk = send_wake("soft-halt", rid, a.gen, d0,
-                   ["trigger: %s" % actor, "paths: %s" % cp(), "message: %s" % message], warnings)
+                   ["trigger: %s" % actor, "paths: %s" % cp(), "message: %s" % message], warnings, wake_ts)
     res = {"ok": True, "verb": "soft-halt", "id": rid, "gen": a.gen, "state": after["token"],
            "commit_integrity": commit_integrity(after), "lines": d0, "wake": wk, "barrier_events": events}
     res.update(extra)
@@ -1374,7 +1389,8 @@ def verb_lift(opts, warnings):
             audit({"verb": "lift", "actor": actor, "id": rid, "result": "partial", "step": e.step})
             raise Refuse("WRITE_FAILED", RC_PARTIAL, "step=%s path=%s err=%s" % (e.step, e.path, e.err))
         audit({"verb": "lift", "actor": actor, "id": rid, "gen": gen, "result": "ok"})
-    wk = send_wake("soft-lift", rid, gen, [], ["trigger: %s" % actor], warnings)
+        wake_ts = now_ts()
+    wk = send_wake("soft-lift", rid, gen, [], ["trigger: %s" % actor], warnings, wake_ts)
     return {"ok": True, "verb": "lift", "id": rid, "gen": gen, "state": derive_state()["token"], "wake": wk,
             "barrier_events": events, "summary": "soft halt %s lifted" % rid}, RC_OK
 
@@ -2192,6 +2208,13 @@ def verb_protect(opts, warnings):
 
 
 
+def _proc_cwd(pid):
+    try:
+        return os.readlink("/proc/%d/cwd" % pid)
+    except OSError:
+        return None
+
+
 def lock_scan(dirs, recorded):
     reasons, commons, locks = [], set(), []
     for d in dirs:
@@ -2478,8 +2501,7 @@ def verb_hard_kill(opts, warnings):
         pre = [{"name": "probes", "result": "failed" if failed_probe else "ok", "detail": note},
                {"name": "signals", "result": "not-built" if BUILD != "S" else "disabled"}]
         scan = lock_scan([repo_root()] + [x["checkout"] for x in c["merge_operations"]] +
-                         [os.readlink("/proc/%d/cwd" % x["pid"]) if os.path.exists("/proc/%d/cwd" % x["pid"]) else None
-                          for x in c["roots"]], [])
+                         [_proc_cwd(x["pid"]) for x in c["roots"]], [])
         reasons = list(c["incomplete"]) + ["signals not sent: %s" % code]
         receipt.update({
             "state": "partial" if (c["confirmed"] or c["incomplete"]) else "complete", "ts_end": now_ts(),
@@ -2807,14 +2829,17 @@ def verb_resume(opts, warnings):
         if token_id:
             src = cp("brake-auth", rid + ".json")
             used = cp("brake-auth", "%s.used-%s" % (rid, token_id))
-            try:
-                os.rename(src, used)
-            except OSError:
-                return refuse("TOKEN_CONSUME_FAILED", RC_REFUSED, lines2)
-            try:
-                fsync_dir(cp("brake-auth"))
-            except OSError:
-                return refuse("TOKEN_CONSUME_UNCONFIRMED", RC_REFUSED, lines2)
+            with Lock(_txn_paths(opts.get("root") or bridge_root())["lock"], 2.0):
+                try:
+                    if read_receipt_file(src).get("token_id") != token_id:
+                        return refuse("TOKEN_CONSUME_FAILED", RC_REFUSED, lines2)
+                    os.rename(src, used)
+                except (OSError, ValueError):
+                    return refuse("TOKEN_CONSUME_FAILED", RC_REFUSED, lines2)
+                try:
+                    fsync_dir(cp("brake-auth"))
+                except OSError:
+                    return refuse("TOKEN_CONSUME_UNCONFIRMED", RC_REFUSED, lines2)
         status, rc, final = release_steps(rid, ds2["halt"], receipt2, events, entry,
                                           "token" if token_id else "station", overrides)
         audit({"verb": "resume", "id": rid, "entry": entry, "authorization": auth_kind, "result": status,
@@ -2979,7 +3004,8 @@ def apply_effect(P, e):
     elif k == "floor":
         ensure_dir(P["claims"])
         v = max(read_floor(P), int(e["value"]))
-        replace(P["floor"], ("%d\n" % v).encode())
+        if replace(P["floor"], ("%d\n" % v).encode()) != "durable":
+            raise StepError("fsync-dir", OSError("claim floor directory sync unconfirmed"), True, P["floor"])
     elif k == "prune":
         floor = read_floor(P)
         for n in e["ids"]:
@@ -3059,6 +3085,8 @@ def txn_plan(P, op, warnings):
             eff.append({"kind": "prune", "ids": [n for n in pr if n != uid]})
         return eff, "claimed", {"ok": True, "outcome": "claimed"}
     if k == "issue":
+        if os.path.lexists(os.path.join(P["pending"], "%s.json" % uid)):
+            return [], "replay", {"ok": False, "outcome": "replay"}
         code = os.urandom(4).hex()
         doc = {"v": 1, "update_id": uid, "kind": op.get("kind"), "chat": op.get("chat"), "user": op.get("user"),
                "code_sha256": code_hash(code), "digest": op.get("digest"), "receipt": op.get("receipt"),

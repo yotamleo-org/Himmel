@@ -43,7 +43,8 @@ _bg_valid_halt() {
     local gen
     gen="$(printf '%s' "$1" | jq -s '.[0].gen // 0' 2>/dev/null)" || return 1
     case "$gen" in ''|*[!0-9]*) gen=0 ;; esac
-    printf '%s' "$1" | jq -e -s --argjson gen "$gen" "$_BG_JQ_PROGRAM" >/dev/null 2>&1
+    printf '%s' "$1" | jq -e -s --argjson gen "$gen" "$_BG_JQ_PROGRAM" >/dev/null 2>&1 || return 1
+    printf '%s' "$1" | jq -e -n --stream '[inputs | select(length == 2 and (.[0] | length) == 1) | .[0][0]] | length == (unique | length)' >/dev/null 2>&1
 }
 
 _bg_observe() {
@@ -82,6 +83,7 @@ _bg_observe() {
         _bg_regular_owned "$cp/PAUSE" || { echo broken; return 0; }
         pause_c="$(cat -- "$cp/PAUSE" 2>/dev/null && printf x)" || { echo broken; return 0; }
         [ "$pause_c" = "$id"$'\n'x ] || { echo broken; return 0; }
+        [ "$(wc -c < "$cp/PAUSE" 2>/dev/null | tr -d '[:space:]')" = "$((${#id} + 1))" ] || { echo broken; return 0; }
         pause_present=1
     fi
     c2="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo retry; return 0; }
@@ -101,7 +103,7 @@ _bg_cp_kind() {
     for comp in .himmel state cp; do
         next="$p/$comp"
         if _bg_present "$next"; then p="$next"; continue; fi
-        if [ -x "$p" ]; then echo absent; else echo broken; fi
+        if [ -d "$p" ] && [ -x "$p" ]; then echo absent; else echo broken; fi
         return 0
     done
     if [ -d "$p" ] && [ -x "$p" ]; then echo present; else echo broken; fi
