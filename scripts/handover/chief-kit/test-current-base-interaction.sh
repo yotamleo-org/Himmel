@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016  # A && B || C is the check idiom; fixture suite bodies are single-quoted on purpose
+# shellcheck disable=SC2015,SC2016,SC2329  # A && B || C is the check idiom; fixture suite bodies are single-quoted on purpose
 # scripts/handover/chief-kit/test-current-base-interaction.sh - suite for
 # current-base-interaction.sh (classify, prove, status): the one-hop interaction
 # classifier, the combined-tree floor and the paired-control proof executor,
@@ -601,6 +601,359 @@ check "(ad) replay leaves the anchor refs unchanged" "$(git -C "$ANCHOR" for-eac
 check "(ad) replay leaves the anchor object store unchanged" "$(git -C "$ANCHOR" count-objects -v | cksum)" "$objs_before"
 HIMMEL_CONSOLE_LEG=1 hx replay --witness none --recall off
 check "(ad) a console leg cannot replay" "$RC" 3
+
+. "$SRC/scripts/lib/go-gate.sh"
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+GHBIN="$TOP/ghbin"; mkdir -p "$GHBIN"
+{
+  printf '%s\n' '#!/usr/bin/env bash'
+  cat <<'GHSTUB2'
+printf '%s\n' "$*" >> "$GHD/calls"
+[ ! -f "$GHD/sleep" ] || sleep 30
+key=$(printf '%s' "$2" | tr -c 'A-Za-z0-9' '_')
+[ -f "$GHD/$key" ] || exit 1
+cat "$GHD/$key"
+GHSTUB2
+} > "$GHBIN/gh"
+chmod +x "$GHBIN/gh"
+cx() { HIMMEL_TEST=1 INTERACTION_NWO=o/n INTERACTION_GH="$GHBIN/gh" GHD="$GHD" hx "$@"; }
+gput() { cat > "$GHD/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"; }
+gdel() { rm -f "$GHD/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"; }
+runs_path() { printf 'repos/o/n/actions/runs?head_sha=%s&event=pull_request&per_page=100&page=%s' "$H" "${1:-1}"; }
+jrun() {
+  local c='"success"'; [ "${3:-}" = null ] && c=null || { [ -z "${3:-}" ] || c="\"$3\""; }
+  printf '{"id":%s,"run_attempt":1,"path":"%s","head_sha":"%s","event":"pull_request","status":"%s","conclusion":%s,"created_at":"%s","updated_at":"%s","repository":{"full_name":"o/n"}}' \
+    "$1" "${6:-.github/workflows/ci.yml}" "$H" "${2:-completed}" "$c" "${5:-$CREATED}" "${4:-2026-12-07T10:00:00Z}"
+}
+jruns() { local t="$1" out="" sep=""; shift; for r in "$@"; do out="$out$sep$r"; sep=","; done; printf '{"total_count":%s,"workflow_runs":[%s]}' "$t" "$out"; }
+mklog() {
+  local t=2026-12-07T13:41 m="$1" h="$2" b="$3" n="${4:-1}"
+  printf '\xef\xbb\xbf%s:27.0389646Z Current runner version: %s\n' "$t" "'2.338.2'"
+  printf '%s:27.6783438Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n%s:27.6784701Z with:\n%s:27.6785293Z   fetch-depth: 0\n' "$t" "$t" "$t"
+  printf '%s:38.5019675Z  * [new tag]             v1.1.1        -> v1.1.1\n' "$t"
+  printf '%s:38.5020613Z  * [new ref]             %s -> pull/%s/merge\n%s:38.5022023Z ##[endgroup]\n' "$t" "$m" "$n" "$t"
+  printf '%s:39.2897556Z HEAD is now at %s Merge %s into %s\n%s:39.2954636Z ##[endgroup]\n' "$t" "${m:0:9}" "$h" "$b" "$t"
+  printf '%s:39.4644742Z ##[group]Run set -o pipefail\n%s:40.0000000Z \033[36;1mgit fetch\033[0m\n%s:54.7798921Z Post job cleanup.\n' "$t" "$t" "$t"
+}
+okjobs() { printf '{"total_count":2,"jobs":[{"id":9001,"name":"plan","status":"completed","conclusion":"success"},{"id":9002,"name":"lint","status":"completed","conclusion":"success"}]}'; }
+gput_run() {
+  local rid="$1" pj="$2" bci="$3" m t
+  m=$(G merge-tree --write-tree --no-messages "$bci" "$H" | head -n 1)
+  t="$m"; m=$(G commit-tree "$t" -p "$bci" -p "$H" -m ci)
+  okjobs | sed "s/9001/$pj/" | gput "repos/o/n/actions/runs/$rid/attempts/1/jobs?per_page=100"
+  mklog "$m" "$H" "$bci" > "$TOP/log.$rid"; gput "repos/o/n/actions/jobs/$pj/logs" < "$TOP/log.$rid"
+  printf '{"sha":"%s","tree":{"sha":"%s"},"parents":[{"sha":"%s"},{"sha":"%s"}]}' "$m" "$t" "$bci" "$H" | gput "repos/o/n/git/commits/$m"
+  CIM="$m" CIT="$t"
+}
+pr_h() { inv_h; }
+b_later() { fx_append scripts/y/b.sh '# later'; }
+ci_fx() {
+  fx_new; fx_seal; A0=$MAIN0
+  fx_co pr1; "${1:-pr_h}"; fx_pr 1
+  fx_main; "${2:-inv_m}"; fx_push_main "ci base"; BCI=$B
+  "${3:-b_later}"; fx_push_main "later main"
+  GHD="$TOP/gh.$RANDOM"; mkdir -p "$GHD"
+  rm -rf "$HANDOVER_DIR/.locks/interaction"
+  CREATED=$(iso $(( $(date +%s) + 3600 )))
+  jruns 1 "$(jrun 5001)" | gput "$(runs_path 1)"
+  gput_run 5001 9001 "$BCI"; M1="$CIM"; T1="$CIT"
+}
+ckb() {
+  cx classify 1 "$H"
+  check "$1 ci_base" "$(kv ci_base)" "$2"
+  case "$2" in unresolved:*) check "$1 falls back to A" "$(kv b0)" "$A0"; check "$1 source" "$(kv b0_source)" "merge-base:${2#unresolved:}" ;; esac
+}
+
+echo "== CB1 the CI base is the diff base =="
+ci_fx
+cx classify 1 "$H"
+check "CB1 b0 is B_ci" "$(kv b0)" "$BCI"
+check "CB1 b0_source" "$(kv b0_source)" ci
+check "CB1 ci_run" "$(kv ci_run)" 5001.1
+check "CB1 class" "$(kv class)" DISJOINT
+check "CB1 disposition" "$(kv disposition)" unrelated
+check "CB1 ci_base" "$(kv ci_base)" "$BCI"
+cx classify 1 "$H" --since merge-base
+check "CB23 --since merge-base class" "$(kv class)" INTERACTION
+check "CB23 --since merge-base b0" "$(kv b0)" "$A0"
+contains "CB23 --since merge-base floor" "$(kv floor)" scripts/hooks/test-inv.sh
+cx classify 1 "$H" --since "$A0"
+check "CB23 --since sha source" "$(kv b0_source)" explicit
+check "CB23 --since sha class" "$(kv class)" INTERACTION
+contains "CB23 --since sha edges" "$(kv edges)" "X1:"
+
+echo "== CB2-CB5 enumeration outcomes =="
+ci_fx; jruns 1 "$(jrun 5001 completed failure)" | gput "$(runs_path 1)"; ckb CB2 unresolved:newest-run-not-green
+check "CB2 disposition" "$(kv disposition)" needs-proof
+ci_fx; gput_run 5002 9101 "$BCI"; jruns 2 "$(jrun 5001)" "$(jrun 5002 completed success 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"
+cx classify 1 "$H"; check "CB3 newer green run" "$(kv ci_run)" 5002.1; check "CB3 b0" "$(kv b0)" "$BCI"
+ci_fx; jruns 2 "$(jrun 5001)" "$(jrun 5002 completed failure 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"; ckb CB4 unresolved:newest-run-not-green
+ci_fx; jruns 1 "$(jrun 5001 completed success 2026-12-07T10:00:00Z "$CREATED" .github/workflows/other.yml)" | gput "$(runs_path 1)"; ckb "CB5 path" unresolved:no-completed-run
+ci_fx; jruns 1 "$(jrun 5001 | sed 's/"event":"pull_request"/"event":"push"/')" | gput "$(runs_path 1)"; ckb "CB5 event" unresolved:no-completed-run
+ci_fx; jruns 1 "$(jrun 5001 | sed 's#"full_name":"o/n"#"full_name":"x/y"#')" | gput "$(runs_path 1)"; ckb "CB5 repo" unresolved:no-completed-run
+
+echo "== CB6 jobs =="
+ci_fx; okjobs | sed '0,/"success"/s//"failure"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 failed" unresolved:plan-not-success
+ci_fx; okjobs | sed '0,/"success"/s//"skipped"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 skipped" unresolved:plan-not-success
+ci_fx; okjobs | sed 's/"plan"/"other"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 none" unresolved:no-plan-job
+ci_fx; okjobs | sed 's/"lint"/"plan"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 two" unresolved:ambiguous-plan-job
+ci_fx; okjobs | sed 's/"total_count":2/"total_count":3/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 count" unresolved:inconsistent-jobs
+ci_fx; okjobs | sed 's/9002/9001/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 repeated id" unresolved:inconsistent-jobs
+ci_fx; okjobs | sed 's/"name":"lint"/"nom":"lint"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 no name" unresolved:inconsistent-jobs
+ci_fx; okjobs | sed 's/"id":9002/"id":"x"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 id type" unresolved:inconsistent-jobs
+ci_fx; okjobs | sed 's/"name":"lint","status":"completed","conclusion":"success"/"name":"lint","status":"completed","conclusion":"ok"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 conclusion set" unresolved:inconsistent-jobs
+ci_fx; okjobs | sed 's/"name":"lint","status":"completed","conclusion":"success"/"name":"lint","status":"completed","conclusion":null/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 null completed" unresolved:inconsistent-jobs
+
+echo "== CB7 checkout record =="
+LOGP="repos/o/n/actions/jobs/9001/logs"
+ci_fx; sed 's/\[new ref\]/[new tag]/' "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 no record" unresolved:no-checkout-record
+ci_fx
+{ sed -n 1,9p "$TOP/log.5001"; sed -n '1,9p' "$TOP/log.5001" | sed 1d; sed -n '10,$p' "$TOP/log.5001"; } | gput "$LOGP"; ckb "CB7 ambiguous" unresolved:ambiguous-checkout-record
+ci_fx; gdel "$LOGP"; ckb "CB7 failed read" unresolved:log-unavailable
+ci_fx; : | gput "$LOGP"; ckb "CB7 empty body" unresolved:log-unavailable
+ci_fx; sed 's/^[^ ]* //; s/ \{1,\}/\t/' "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 tab columns" unresolved:no-checkout-record
+ci_fx; sed '/^[^ ]* ##\[group\]Run actions\/checkout@/s/actions\/checkout@[0-9a-f]*/git fetch/' "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 later step" unresolved:no-checkout-record
+ci_fx; { sed '/Post job cleanup/q' "$TOP/log.5001" | sed 's/##\[group\]Run actions\/checkout@.*/##[group]Run echo/'; sed -n '4,7p' "$TOP/log.5001" | sed 's/^/2026-12-07T13:41:59.0Z /' ; } | gput "$LOGP"; ckb "CB7 after cleanup" unresolved:no-checkout-record
+ci_fx; sed 's/\[new ref\] /[new ref]     /; s/ Merge / Merge   /' "$TOP/log.5001" | gput "$LOGP"
+cx classify 1 "$H"; check "CB7 runs of blanks resolve" "$(kv ci_base)" "$BCI"
+
+echo "== CB8 CB9 CB10 provenance =="
+ci_fx; sed 's#pull/1/merge#pull/2/merge#' "$TOP/log.5001" | gput "$LOGP"; ckb CB8-pr unresolved:pr-mismatch
+ci_fx; sed "s/Merge $H/Merge $(printf '%040d' 7)/" "$TOP/log.5001" | gput "$LOGP"; ckb CB8-head unresolved:head-mismatch
+ci_fx; printf '{"sha":"%s","tree":{"sha":"%s"},"parents":[{"sha":"%s"},{"sha":"%s"}]}' "$M1" "$T1" "$H" "$BCI" | gput "repos/o/n/git/commits/$M1"; ckb CB9-parents unresolved:merge-object-mismatch
+ci_fx; printf '{"sha":"%s","tree":{"sha":"%s"},"parents":[{"sha":"%s"},{"sha":"%s"}]}' "$M1" "$(printf '%040d' 5)" "$BCI" "$H" | gput "repos/o/n/git/commits/$M1"; ckb CB9-tree unresolved:tree-mismatch
+ci_fx; gdel "repos/o/n/git/commits/$M1"; ckb CB9-unavailable unresolved:merge-object-unavailable
+ci_fx
+G checkout -q -B side "$A0"; fx_append scripts/x/other.sh '# side'; fx_commit side; SIDE=$(G rev-parse HEAD); G push -q origin side; git -C "$ANCHOR" fetch -q origin
+gput_run 5001 9001 "$SIDE"; ckb CB10-not-ancestor unresolved:not-ancestor
+ci_fx
+G checkout -q -B side2 "$A0"; fx_append scripts/x/other.sh '# side2'; fx_commit side2; SIDE2=$(G rev-parse HEAD); G push -q origin side2
+G checkout -q main; G merge -q --no-ff -m "merge side2" "$SIDE2"; G push -q origin HEAD:main; B=$(G rev-parse HEAD); git -C "$ANCHOR" pull -q --ff-only
+gput_run 5001 9001 "$SIDE2"; ckb CB10-not-first-parent unresolved:not-first-parent
+ci_fx; jruns 1 "$(jrun 5001 completed success 2026-12-07T10:00:00Z "$(iso $(( $(date +%s) - 7200 )))")" | gput "$(runs_path 1)"; ckb CB10-claim-after-run unresolved:claim-after-run
+
+echo "== CB11 the resolver is bounded =="
+ci_fx; : > "$GHD/sleep"
+cx classify 1 "$H"
+check "CB11 timeout" "$(kv ci_base)" unresolved:timeout
+[ "$(kv ci_base_secs)" -le 11 ] && echo "ok - CB11 ci_base_secs at most 11" || { echo "FAIL - CB11 ci_base_secs $(kv ci_base_secs)"; fails=$((fails+1)); }
+check "CB11 class still printed" "$(kv class)" INTERACTION
+
+echo "== CB12 cache =="
+CACHE="$HANDOVER_DIR/.locks/interaction/ci-base"
+ci_fx; cx classify 1 "$H"
+[ "$(find "$CACHE" -type f | wc -l | tr -d ' ')" = 1 ] && echo "ok - CB12 cache written" || { echo "FAIL - CB12 cache not written"; fails=$((fails+1)); }
+gdel "repos/o/n/git/commits/$M1"; gdel "$LOGP"; gdel "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"
+cx classify 1 "$H"; check "CB12a cache serves a failing log, commit and jobs" "$(kv ci_base)" "$BCI"
+gdel "$(runs_path 1)"; ckb CB12b unresolved:gh-failed
+jruns 1 "$(jrun 5001 | sed 's/"head_sha":"[0-9a-f]*"/"head_sha":"abc"/')" | gput "$(runs_path 1)"; ckb CB12f unresolved:inconsistent-enumeration
+ci_fx; cx classify 1 "$H"; gput_run 5002 9101 "$BCI"; jruns 2 "$(jrun 5001)" "$(jrun 5002 completed success 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"
+cx classify 1 "$H"; check "CB12c newer run" "$(kv ci_run)" 5002.1
+[ -f "$CACHE/1.$H.5002.1" ] && echo "ok - CB12c wrote its own entry" || { echo "FAIL - CB12c no entry"; fails=$((fails+1)); }
+ci_fx; cx classify 1 "$H"; sed -i.bak 's/^ci_base=.*/ci_base=0000000000000000000000000000000000000001/' "$CACHE/1.$H.5001.1"; rm -f "$CACHE/1.$H.5001.1.bak"; : > "$GHD/calls"
+cx classify 1 "$H"; check "CB12e a corrupt entry is ignored" "$(kv ci_base)" "$BCI"
+contains "CB12e the API path ran" "$(cat "$GHD/calls")" "attempts/1/jobs"
+ci_fx; G checkout -q -B side3 "$A0"; fx_append scripts/x/other.sh '# side3'; fx_commit side3; SIDE3=$(G rev-parse HEAD); G push -q origin side3
+G checkout -q main; G merge -q --no-ff -m "merge side3" "$SIDE3"; G push -q origin HEAD:main; git -C "$ANCHOR" pull -q --ff-only
+gput_run 5001 9001 "$SIDE3"; cx classify 1 "$H"
+gdel "repos/o/n/git/commits/$CIM"; gdel "$LOGP"; gdel "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"
+ckb CB12d unresolved:not-first-parent
+
+echo "== CB26 enumeration =="
+fill() { jq -n --argjson from "$1" --argjson to "$2" --arg c "$CREATED" '[range($from; $to) | {id: ., run_attempt: 1, path: ".github/workflows/other.yml", head_sha: ("a" * 40), event: "pull_request", status: "completed", conclusion: "success", created_at: $c, updated_at: "2026-12-07T09:00:00Z", repository: {full_name: "o/n"}}]'; }
+big_fx() {
+  ci_fx
+  local real; real=$(jrun 5001 completed success 2026-12-07T10:00:00Z)
+  { printf '{"total_count":150,"workflow_runs":'; fill 1 101; printf '}'; } | gput "$(runs_path 1)"
+  { printf '{"total_count":150,"workflow_runs":'; { fill 101 150 | jq -c '.[]'; printf '%s\n' "$real"; } | jq -s -c '.'; printf '}'; } | gput "$(runs_path 2)"
+}
+big_fx; cx classify 1 "$H"
+check "CB26 150 runs, newest on page 2" "$(kv b0)" "$BCI"; check "CB26 source" "$(kv b0_source)" ci; check "CB26 run" "$(kv ci_run)" 5001.1
+big_fx; jq -c '.workflow_runs |= .[0:20]' "$GHD/$(printf '%s' "$(runs_path 2)" | tr -c 'A-Za-z0-9' '_')" | gput "$(runs_path 2)"; ckb "CB26 short page 2" unresolved:inconsistent-enumeration
+big_fx; P2="$GHD/$(printf '%s' "$(runs_path 2)" | tr -c 'A-Za-z0-9' '_')"; P1="$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')"
+jq -c --slurpfile p1 "$P1" '.workflow_runs |= ($p1[0].workflow_runs[0:10] + .[10:])' "$P2" | gput "$(runs_path 2)"; ckb "CB26 repeated ids" unresolved:inconsistent-enumeration
+jq -c '.total_count = 151' "$P2" | gput "$(runs_path 2)"; ckb "CB26 other total_count" unresolved:inconsistent-enumeration
+for mut in 'del(.updated_at)' '.updated_at="2026-12-07 10:00"' '.head_sha=(.head_sha[0:39])' '.head_sha=(.head_sha|ascii_upcase)' '.run_attempt=0' '.run_attempt="1"' '.status="done"' '.conclusion="ok"' '.conclusion=null' 'del(.repository)' '.repository.full_name="himmel"' '.event=null'; do
+  big_fx; jq -c ".workflow_runs[0] |= ($mut)" "$P1" | gput "$(runs_path 1)"; ckb "CB26 [$mut]" unresolved:inconsistent-enumeration
+done
+big_fx; jq -c '.total_count = 301' "$P1" | gput "$(runs_path 1)"; ckb "CB26 301" unresolved:too-many-runs
+ci_fx; jruns 2 "$(jrun 5001)" "$(jrun 5002 completed success 2026-12-07T10:00:00Z)" | gput "$(runs_path 1)"; ckb "CB26 tie" unresolved:ambiguous-newest-run
+ci_fx; jruns 2 "$(jrun 5001)" "$(jrun 5002 in_progress null 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"; ckb "CB26 in progress" unresolved:run-in-progress
+
+echo "== CB13 v3 proofs =="
+inv_helper() { fx_append scripts/x/test-caller.sh '# h'; inv_h; }
+b_helperlib() { fx_append scripts/lib/helper-lib.sh 'W=1'; }
+ci_fx inv_helper inv_m b_helperlib
+cx classify 1 "$H"
+check "CB13 CI floor is the caller only" "$(kv floor)" scripts/x/test-caller.sh
+cx prove 1 "$H"
+check "CB13a prove PASS" "$(kv result)" PASS
+REC="$(recpath 1 "$H" "$B")"
+contains "CB13a v3 schema" "$(cat "$REC")" "schema=himmel-interaction-proof-v3"
+contains "CB13a record b0" "$(cat "$REC")" "b0=$BCI"
+contains "CB13a record b0_source" "$(cat "$REC")" "b0_source=ci"
+cx status 1 "$H"
+check "CB13a status exit" "$RC" 0
+contains "CB13a compatible" "$OUT" "INTERACTION-DISPOSITION compatible"
+PSHA=$( { sha256sum "$REC" 2>/dev/null || shasum -a 256 "$REC"; } | cut -d' ' -f1)
+contains "CB13a proof sha printed" "$OUT" "proof=$PSHA"
+rec_rewrite() { local f="$1" body mac; shift; body=$(sed '/^mac=/d' "$f" | sed "$@"); mac=$(go_msg_mac himmel-interaction-v1 "$body"); printf '%s\nmac=%s\n' "$body" "$mac" > "$f"; }
+cp "$REC" "$TOP/rec.keep"
+rec_rewrite "$REC" "s/^b0=.*/b0=$A0/"
+cx status 1 "$H"; check "CB13b another b0 is needs-proof" "$RC" 1; contains "CB13b disposition" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+cp "$TOP/rec.keep" "$REC"; rec_rewrite "$REC" 's/^schema=.*/schema=himmel-interaction-proof-v2/'
+cx status 1 "$H"; check "CB13c a v2 record at live B needs a proof" "$RC" 1; contains "CB13c disposition" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+PSHA=$( { sha256sum "$REC" 2>/dev/null || shasum -a 256 "$REC"; } | cut -d' ' -f1)
+cx status 1 "$H" --b0 "$B" --proof "proof:$PSHA"
+check "CB13d explicit accepts a v2 record" "$RC" 0; contains "CB13d compatible" "$OUT" "INTERACTION-DISPOSITION compatible"
+cp "$TOP/rec.keep" "$REC"; PSHA=$( { sha256sum "$REC" 2>/dev/null || shasum -a 256 "$REC"; } | cut -d' ' -f1)
+cx status 1 "$H" --b0 "$B" --proof "proof:$PSHA"
+check "CB13d explicit accepts a v3 record proved at an older B0" "$RC" 0
+cx status 1 "$H" --b0 "$B" --proof proof:0000
+check "CB13d wrong hash exits 1" "$RC" 1; contains "CB13d proof-mismatch" "$OUT" "INTERACTION-DISPOSITION unproven:proof-mismatch"
+
+echo "== CB16 carried proofs =="
+cp "$TOP/rec.keep" "$REC"
+fx_append scripts/y/b.sh '# unrelated'; fx_push_main "unrelated after proof"; B2=$B
+cx status 1 "$H"
+check "CB16a carried exit" "$RC" 0; contains "CB16a compatible" "$OUT" "INTERACTION-DISPOSITION compatible"
+contains "CB16a primary class" "$OUT" "base=$B2 class=INTERACTION"
+mv "$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')" "$TOP/p1.keep"
+cx status 1 "$H"; check "CB16b B0 older than the record's b0" "$RC" 1; contains "CB16b needs-proof" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+mv "$TOP/p1.keep" "$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')"
+cp "$REC" "$TOP/rec.pass"
+rec_rewrite "$REC" 's/^floor=.*/floor=scripts\/x\/test-other-suite.sh/'
+cx status 1 "$H"; check "CB16d a floor suite absent from the record" "$RC" 1; contains "CB16d needs-proof" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+cp "$TOP/rec.pass" "$REC"
+fx_append scripts/lib/helper-lib.sh 'X=1'; fx_push_main "interacting increment"
+cx status 1 "$H"; check "CB16e an interacting increment" "$RC" 1; contains "CB16e needs-proof" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+
+echo "== CB16c a newer CI base still a descendant of the record's b0 =="
+b_u1_e() { fx_append scripts/y/b.sh '# u1'; fx_commit u1; U1=$(G rev-parse HEAD); fx_append scripts/lib/helper-lib.sh 'W=1'; }
+ci_fx inv_helper inv_m b_u1_e
+cx prove 1 "$H"; check "CB16c prove" "$(kv result)" PASS
+fx_append scripts/y/b.sh '# u2'; fx_push_main "unrelated u2"; B2=$B
+gput_run 5002 9101 "$U1"
+jruns 2 "$(jrun 5001)" "$(jrun 5002 completed success 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"
+cx classify 1 "$H"; check "CB16c the newer run resolves U1" "$(kv b0)" "$U1"
+cx status 1 "$H"
+check "CB16c carried across a newer B_ci" "$RC" 0; contains "CB16c compatible" "$OUT" "INTERACTION-DISPOSITION compatible"
+contains "CB16c primary class" "$OUT" "base=$B2 class=INTERACTION"
+
+echo "== CB14 CB15 CB17 dispositions =="
+witness_pair
+hx prove 1 "$H"
+hx status 1 "$H"
+check "CB14 exit 1" "$RC" 1; contains "CB14 material" "$OUT" "INTERACTION-DISPOSITION material"
+witness_pair
+hx status 1 "$H"
+check "CB17 no record exit" "$RC" 1; contains "CB17 needs-proof" "$OUT" "INTERACTION-DISPOSITION needs-proof"
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/other.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/y/b.sh '# b'; fx_push_main "main edits b.sh"
+hx status 1 "$H"
+check "CB15 exit 0" "$RC" 0; contains "CB15 unrelated" "$OUT" "INTERACTION-DISPOSITION unrelated"
+check "CB15 no record written" "$(find "$HANDOVER_DIR/.locks/interaction" -maxdepth 1 -name "1.$H*" 2>/dev/null | grep -c .)" 0
+fx_new; fx_seal
+fx_co pr1; printf 'echo h\n' > "$SEED/scripts/x/other.sh"; fx_pr 1
+fx_main; printf 'echo m\n' > "$SEED/scripts/x/other.sh"; fx_push_main "main edits other.sh"
+hx status 1 "$H"
+check "CB17 conflict exit" "$RC" 5; contains "CB17 conflict" "$OUT" "INTERACTION-DISPOSITION conflict"
+fx_new; fx_suite scripts/x/test-env.sh - 1; fx_seal
+fx_co pr1; fx_append scripts/x/test-env.sh '# h'; fx_pr 1
+fx_main; mid_m scripts/x/test-env.sh; fx_push_main "main edits test-env"
+hx prove 1 "$H"; hx status 1 "$H"
+check "CB17 blocked env exit" "$RC" 1; contains "CB17 blocked-env" "$OUT" "INTERACTION-DISPOSITION unproven:blocked-env"
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/test-caller.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/lib/helper-lib.sh 'W=1'; fx_push_main "main edits helper-lib"; B1=$B
+hx prove 1 "$H"; check "CB17 explicit fixture proves" "$(kv result)" PASS
+PSHA=$( { sha256sum "$(recpath 1 "$H" "$B1")" 2>/dev/null || shasum -a 256 "$(recpath 1 "$H" "$B1")"; } | cut -d' ' -f1)
+fx_append scripts/y/b.sh '# later'; fx_push_main "unrelated"
+hx status 1 "$H" --b0 "$B1" --proof "proof:$PSHA"
+check "CB17 matching explicit proof" "$RC" 0; contains "CB17 compatible" "$OUT" "INTERACTION-DISPOSITION compatible"
+hx status 1 "$H" --b0 "$B1" --proof "proof:$(printf '%064d' 3)"
+check "CB17 wrong explicit proof" "$RC" 1; contains "CB17 proof-mismatch" "$OUT" "INTERACTION-DISPOSITION unproven:proof-mismatch"
+
+echo "== CB18 refusal dispositions =="
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/other.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/ci/run-shell-tests.sh '# wiring change'; fx_push_main_stale "main edits the runner"
+hx status 1 "$H"
+check "CB18 anchor-stale exit 2" "$RC" 2; contains "CB18 anchor-stale disposition" "$OUT" "INTERACTION-DISPOSITION unproven:blocked-retry:anchor-stale"
+fx_new
+printf '#!/usr/bin/env bash\ncase "${1:-}" in --lister-id) echo stub; exit 0 ;; --direct-match) sleep 5; exit 0 ;; esac\nexit 0\n' > "$SEED/scripts/cr/impacted-suites.sh"
+fx_seal
+fx_co pr1; fx_append scripts/x/test-caller.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/lib/helper-lib.sh 'W=1'; fx_push_main "main edits helper-lib"
+INTERACTION_CLASSIFY_TIMEOUT=1 hx status 1 "$H"
+check "CB18 ceiling exit 2" "$RC" 2; contains "CB18 ceiling disposition" "$OUT" "INTERACTION-DISPOSITION unproven:blocked-retry:ceiling"
+fx_new
+for n in 1 2 3 4 5 6 7 8 9 10 11; do fx_put "scripts/x/test-hub$n.sh" '#!/usr/bin/env bash
+bash scripts/lib/hub.sh
+exit 0
+'; done
+fx_put scripts/lib/hub.sh 'a
+b
+c
+d
+e
+f
+'
+fx_seal
+fx_co pr1; fx_append scripts/lib/hub.sh '# h'; fx_pr 1
+fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"
+hx prove 1 "$H"; hx status 1 "$H"
+check "CB18 budget exit 1" "$RC" 1; contains "CB18 budget disposition" "$OUT" "INTERACTION-DISPOSITION unproven:blocked-budget"
+
+echo "== CB19 edge detail =="
+witness_pair
+hx classify 1 "$H"
+contains "CB19 x1_paths" "$(kv x1_paths)" scripts/hooks/test-inv.sh
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/test-caller.sh '# h edit'; fx_pr 1
+fx_main; fx_append scripts/lib/helper-lib.sh 'W=1'; fx_push_main "main edits helper-lib"
+hx classify 1 "$H"
+contains "CB19 x2_pairs" "$(kv x2_pairs)" ">"
+contains "CB19 x2_pairs names the caller" "$(kv x2_pairs)" scripts/x/test-caller.sh
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/cfg/a.json '{"h":1}'; fx_pr 1
+fx_main; fx_append scripts/cfg/b.json '{"b":1}'; fx_push_main "main edits b.json"
+hx classify 1 "$H"
+check "CB19 x3_suites" "$(kv x3_suites)" scripts/lint/test-scan.sh
+fx_new
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do fx_put "scripts/cfg/f$n.txt" 'a
+b
+c
+d
+e
+f
+'; done
+fx_seal
+fx_co pr1; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do fx_append "scripts/cfg/f$n.txt" '# h'; done; fx_pr 1
+fx_main; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do mid_m "scripts/cfg/f$n.txt"; done; fx_push_main "main edits twelve"
+hx classify 1 "$H"
+check "CB19 ten paths printed" "$(kv x1_paths | tr ',' '\n' | grep -c 'cfg/f')" 10
+contains "CB19 the rest is counted" "$(kv x1_paths)" "+2"
+
+echo "== CB20 a verdict never sets the disposition =="
+fx_new
+cat >> "$SEED/scripts/lib/go-gate.sh" <<'OVR'
+go_trust_verdict() { return 0; }
+go_verdict_scope() { printf 'u/b'; }
+OVR
+fx_suite scripts/x/test-extra.sh
+fx_seal
+fx_co pr1; inv_h; fx_pr 1
+fx_main; inv_m; fx_push_main "main adds b"
+mkdir -p "$HANDOVER_DIR/u/b/verdicts/q1"
+printf '## Verdict\n\n**GO** for head `%s`\n\npr: 1\n\ndisposition: compatible\ninteraction-drop: scripts/hooks/test-inv.sh\ninteraction-add: scripts/x/test-extra.sh\n' "$H" > "$HANDOVER_DIR/u/b/verdicts/q1/v.md"
+hx classify 1 "$H" --judge q1
+check "CB20 disposition stays needs-proof" "$(kv disposition)" needs-proof
+contains "CB20 machine suite kept" "$(kv floor)" scripts/hooks/test-inv.sh
+contains "CB20 added suite" "$(kv floor)" scripts/x/test-extra.sh
+hx status 1 "$H" --judge q1
+check "CB20 status needs-proof" "$RC" 1; contains "CB20 status disposition" "$OUT" "INTERACTION-DISPOSITION needs-proof"
 
 echo "== caller refusal =="
 witness_pair

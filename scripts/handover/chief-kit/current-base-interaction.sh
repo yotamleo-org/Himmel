@@ -3,7 +3,7 @@
 # break the main it merges into? A one-hop classifier, a machine floor of suites, and the
 # paired-control executor that proves the floor on a scratch combined tree.
 #
-#   current-base-interaction.sh classify <pr> <head> [--since <B0>] [--judge <qid>]
+#   current-base-interaction.sh classify <pr> <head> [--since ci|merge-base|<B0>] [--judge <qid>]
 #   current-base-interaction.sh prove    <pr> <head> [--judge <qid>]
 #   current-base-interaction.sh status   <pr> <head> [--b0 <sha> --proof <none|disjoint|proof:sha>] [--judge <qid>]
 #   current-base-interaction.sh replay   [--limit <n>] [--witness <h> <b> <inc> <suite>|none] [--recall on|off]
@@ -54,6 +54,9 @@ fi
 S="" W=""
 CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0
 T="" TP="" A="" B="" H="" B0="" DEADLINE=0
+B0_SOURCE="" CI_BASE="" CI_RUN="" CI_SECS=0 X1P="" X2P="" X3S="" DISP="" CID="" RB_DEADLINE=0 RB_WHY="" RB_RID="" RB_ATT="" RB_CREATED="" RB_NEED_CACHE=0
+INTERACTION_GH="${INTERACTION_GH:-$LIB/gh-read.sh}"
+RB_MAX_SECS=10
 
 sg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
 sgt() { GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 300} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
@@ -250,9 +253,202 @@ provable_reason() {
     return 0
 }
 
+RB_ISO='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+RB_ST='"queued","in_progress","completed","waiting","requested","pending"'
+RB_CONC='"success","failure","cancelled","skipped","timed_out","action_required","neutral","stale","startup_failure"'
+RB_POS='(type == "number" and . == floor and . >= 1)'
+RB_STATE='((.status | type == "string" and IN('"$RB_ST"')) and ((.conclusion == null and .status != "completed") or (.conclusion | type == "string" and IN('"$RB_CONC"'))))'
+RB_RUN_OK='((.id | '"$RB_POS"') and (.run_attempt | '"$RB_POS"') and (.path | type == "string" and length > 0) and (.head_sha | type == "string" and test("^[0-9a-f]{40}$")) and (.event | type == "string" and length > 0) and '"$RB_STATE"' and (.created_at | type == "string" and test("'"$RB_ISO"'")) and (.updated_at | type == "string" and test("'"$RB_ISO"'")) and (.repository | type == "object" and (.full_name | type == "string" and test("^[^/]+/[^/]+$"))))'
+RB_JOB_OK='((.id | '"$RB_POS"') and (.name | type == "string" and length > 0) and '"$RB_STATE"')'
+
+rb_nwo() {
+    local url
+    if [ "${HIMMEL_TEST:-}" = 1 ] && [ -n "${INTERACTION_NWO:-}" ]; then printf '%s' "$INTERACTION_NWO"; return 0; fi
+    url=$(ag config --local remote.origin.url 2>/dev/null) || return 1  # swallow-ok: no origin url means no nwo
+    case "$url" in
+        https://github.com/*|http://github.com/*|git@github.com:*|ssh://git@github.com/*) ;;
+        *) return 1 ;;
+    esac
+    url="${url%.git}"; url="${url#*github.com[:/]}"
+    printf '%s\n' "$url" | grep -qE '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || return 1
+    printf '%s' "$url"
+}
+
+rb_fail() { RB_WHY="$1"; return 1; }
+
+rb_gh() {
+    local out="$1" pid left lim n=0
+    shift
+    left=$((RB_DEADLINE - SECONDS))
+    if [ "$left" -lt 1 ]; then RB_WHY=timeout; return 1; fi
+    lim=$((left * 10))
+    "$INTERACTION_GH" "$@" > "$out" 2> /dev/null < /dev/null &
+    pid=$!
+    while kill -0 "$pid" 2> /dev/null; do
+        if [ "$n" -ge "$lim" ]; then
+            pkill -TERM -P "$pid" 2> /dev/null || true  # swallow-ok: no child left to end
+            kill -TERM "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
+            n=0
+            while kill -0 "$pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 0.1; n=$((n + 1)); done
+            kill -KILL "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
+            { wait "$pid"; } 2> /dev/null || true  # swallow-ok: reaping the killed job
+            RB_WHY=timeout
+            return 1
+        fi
+        sleep 0.1
+        n=$((n + 1))
+    done
+    { wait "$pid"; } 2> /dev/null || { RB_WHY=gh-failed; return 1; }
+    return 0
+}
+
+rb_read() {
+    rb_gh "$@" && return 0
+    [ "$RB_WHY" = timeout ] || RB_WHY=gh-failed
+    return 1
+}
+
+rb_cache_valid() {
+    local f="$1" k
+    rec_mac_ok "$f" || return 1
+    [ "$(rec_field "$f" schema)" = himmel-interaction-ci-base-v1 ] || return 1
+    [ "$(rec_field "$f" pr)" = "$PR" ] && [ "$(rec_field "$f" head_sha)" = "$H" ] || return 1
+    [ "$(rec_field "$f" run_id)" = "$RB_RID" ] && [ "$(rec_field "$f" run_attempt)" = "$RB_ATT" ] || return 1
+    for k in merge_sha ci_base tree_sha; do rec_field "$f" "$k" | grep -qE '^[0-9a-f]{40}$' || return 1; done
+    rec_field "$f" plan_job_id | grep -qE '^[1-9][0-9]*$' || return 1
+    [ "$(rec_field "$f" run_created_at)" = "$RB_CREATED" ]
+}
+
+rb_checkout_record() {
+    LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e $'s/\r$//' -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' "$1" | awk '
+        !/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / { next }
+        { sub(/^[^ ]+ /, "") }
+        /^##\[group\]Run actions\/checkout@/ { inco = 1; next }
+        /^##\[group\]Run / || $0 == "Post job cleanup." { inco = 0; next }
+        !inco { next }
+        { gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, "") }
+        /^\* \[new ref\] [0-9a-f]+ -> pull\/[0-9]+\/merge$/ { print "NEW " $0; next }
+        /^HEAD is now at [0-9a-f]+ Merge [0-9a-f]+ into [0-9a-f]+$/ { print "HEAD " $0 }'
+}
+
+rb_resolve() {
+    local d="$W/rb" nwo p total got n newest second conc line pjid="" M="" BC="" TREE="" LTREE cache cts ct nref hnow npr hh pfx
+    local t tq
+    tq=$(printf '\t')
+    command -v jq > /dev/null 2>&1 || { rb_fail jq-missing; return 1; }
+    nwo=$(rb_nwo) || { rb_fail no-nwo; return 1; }
+    rb_read "$d/p1" api "repos/$nwo/actions/runs?head_sha=$H&event=pull_request&per_page=100&page=1" || return 1
+    total=$(jq -r 'if (.total_count | type == "number" and . == floor and . >= 0) then .total_count else empty end' "$d/p1" 2> /dev/null)
+    [ -n "$total" ] || { rb_fail inconsistent-enumeration; return 1; }
+    [ "$total" -le 300 ] || { rb_fail too-many-runs; return 1; }
+    got=$(jq -r '.workflow_runs | length' "$d/p1" 2> /dev/null) || got=""
+    case "$got" in ''|*[!0-9]*) rb_fail inconsistent-enumeration; return 1 ;; esac
+    p=1 n=$got
+    while [ "$n" -ge 100 ] && [ "$got" -lt "$total" ] && [ "$p" -lt 3 ]; do
+        p=$((p + 1))
+        rb_read "$d/p$p" api "repos/$nwo/actions/runs?head_sha=$H&event=pull_request&per_page=100&page=$p" || return 1
+        n=$(jq -r '.workflow_runs | length' "$d/p$p" 2> /dev/null) || n=""
+        case "$n" in ''|*[!0-9]*) rb_fail inconsistent-enumeration; return 1 ;; esac
+        got=$((got + n))
+    done
+    jq -s -e --argjson total "$total" '
+        all(.[]; (.total_count == $total) and (.workflow_runs | type == "array") and all(.workflow_runs[]; '"$RB_RUN_OK"'))
+        and ([.[].workflow_runs[].id] | length == $total and (unique | length) == $total)' "$d"/p[0-9] > /dev/null 2>&1 || { rb_fail inconsistent-enumeration; return 1; }
+    jq -s -r --arg h "$H" --arg nwo "$nwo" '.[].workflow_runs[]
+        | select(.path == ".github/workflows/ci.yml" and .head_sha == $h and .event == "pull_request" and (.repository.full_name | ascii_downcase) == ($nwo | ascii_downcase))
+        | [.id, .run_attempt, .updated_at, .created_at, .status, (.conclusion // "-")] | @tsv' "$d"/p[0-9] > "$d/eligible.tsv" 2> /dev/null || { rb_fail inconsistent-enumeration; return 1; }
+    [ -s "$d/eligible.tsv" ] || { rb_fail no-completed-run; return 1; }
+    if awk -F'\t' '$5 != "completed" { f = 1 } END { exit !f }' "$d/eligible.tsv"; then rb_fail run-in-progress; return 1; fi
+    LC_ALL=C sort -t "$tq" -k3,3r "$d/eligible.tsv" > "$d/sorted.tsv"
+    newest=$(sed -n 1p "$d/sorted.tsv"); second=$(sed -n 2p "$d/sorted.tsv")
+    if [ -n "$second" ] && [ "$(printf '%s' "$newest" | cut -f3)" = "$(printf '%s' "$second" | cut -f3)" ]; then rb_fail ambiguous-newest-run; return 1; fi
+    conc=$(printf '%s' "$newest" | cut -f6)
+    [ "$conc" = success ] || { rb_fail newest-run-not-green; return 1; }
+    RB_RID=$(printf '%s' "$newest" | cut -f1); RB_ATT=$(printf '%s' "$newest" | cut -f2); RB_CREATED=$(printf '%s' "$newest" | cut -f4)
+    cache="$(rec_dir)/ci-base/$PR.$H.$RB_RID.$RB_ATT"
+    RB_NEED_CACHE=0
+    if [ -f "$cache" ] && [ ! -L "$cache" ] && rb_cache_valid "$cache"; then
+        pjid=$(rec_field "$cache" plan_job_id); M=$(rec_field "$cache" merge_sha); BC=$(rec_field "$cache" ci_base); TREE=$(rec_field "$cache" tree_sha)
+    else
+        rb_read "$d/jobs" api "repos/$nwo/actions/runs/$RB_RID/attempts/$RB_ATT/jobs?per_page=100" || return 1
+        jq -e '(.total_count | type == "number" and . == floor and . >= 0) and (.jobs | type == "array") and all(.jobs[]; '"$RB_JOB_OK"')
+            and ((.jobs | length) == .total_count) and (([.jobs[].id] | unique | length) == (.jobs | length))' "$d/jobs" > /dev/null 2>&1 || { rb_fail inconsistent-jobs; return 1; }
+        n=$(jq -r '[.jobs[] | select(.name == "plan")] | length' "$d/jobs")
+        [ "$n" -ne 0 ] || { rb_fail no-plan-job; return 1; }
+        [ "$n" -eq 1 ] || { rb_fail ambiguous-plan-job; return 1; }
+        line=$(jq -r '.jobs[] | select(.name == "plan") | [.id, .status, (.conclusion // "-")] | @tsv' "$d/jobs")
+        pjid=$(printf '%s' "$line" | cut -f1)
+        [ "$(printf '%s' "$line" | cut -f2)" = completed ] && [ "$(printf '%s' "$line" | cut -f3)" = success ] || { rb_fail plan-not-success; return 1; }
+        if ! rb_gh "$d/log" api "repos/$nwo/actions/jobs/$pjid/logs" --allow-escape-sequences; then
+            [ "$RB_WHY" = timeout ] || RB_WHY=log-unavailable
+            return 1
+        fi
+        [ -s "$d/log" ] || { rb_fail log-unavailable; return 1; }
+        rb_checkout_record "$d/log" > "$d/checkout.rec"
+        nref=$(grep -c '^NEW ' "$d/checkout.rec") || nref=0
+        hnow=$(grep -c '^HEAD ' "$d/checkout.rec") || hnow=0
+        if [ "$nref" -gt 1 ] || [ "$hnow" -gt 1 ]; then rb_fail ambiguous-checkout-record; return 1; fi
+        if [ "$nref" -eq 0 ] || [ "$hnow" -eq 0 ]; then rb_fail no-checkout-record; return 1; fi
+        M=$(sed -n 's/^NEW \* \[new ref\] \([0-9a-f]*\) -> pull\/[0-9]*\/merge$/\1/p' "$d/checkout.rec")
+        npr=$(sed -n 's/^NEW .* -> pull\/\([0-9]*\)\/merge$/\1/p' "$d/checkout.rec")
+        pfx=$(sed -n 's/^HEAD HEAD is now at \([0-9a-f]*\) Merge .*/\1/p' "$d/checkout.rec")
+        hh=$(sed -n 's/^HEAD HEAD is now at [0-9a-f]* Merge \([0-9a-f]*\) into .*/\1/p' "$d/checkout.rec")
+        BC=$(sed -n 's/^HEAD HEAD is now at [0-9a-f]* Merge [0-9a-f]* into \([0-9a-f]*\)$/\1/p' "$d/checkout.rec")
+        [ "$npr" = "$PR" ] || { rb_fail pr-mismatch; return 1; }
+        [ "${#M}" -eq 40 ] && [ "${#hh}" -eq 40 ] && [ "${#BC}" -eq 40 ] && [ "$hh" = "$H" ] || { rb_fail head-mismatch; return 1; }
+        case "$M" in "$pfx"*) ;; *) rb_fail merge-object-mismatch; return 1 ;; esac
+        if ! rb_gh "$d/commit" api "repos/$nwo/git/commits/$M"; then
+            [ "$RB_WHY" = timeout ] || RB_WHY=merge-object-unavailable
+            return 1
+        fi
+        jq -e --arg m "$M" '(.sha == $m) and (.tree.sha | type == "string" and test("^[0-9a-f]{40}$")) and (.parents | type == "array")' "$d/commit" > /dev/null 2>&1 || { rb_fail merge-object-unavailable; return 1; }
+        jq -e --arg b "$BC" --arg h "$H" '[.parents[].sha] == [$b, $h]' "$d/commit" > /dev/null 2>&1 || { rb_fail merge-object-mismatch; return 1; }
+        TREE=$(jq -r '.tree.sha' "$d/commit")
+        RB_NEED_CACHE=1
+    fi
+    sg cat-file -e "$BC^{commit}" 2> /dev/null || { rb_fail not-ancestor; return 1; }
+    LTREE=$(sg merge-tree --write-tree --no-messages "$BC" "$H" 2> /dev/null) || { rb_fail tree-mismatch; return 1; }
+    [ "$LTREE" = "$TREE" ] || { rb_fail tree-mismatch; return 1; }
+    if [ "$RB_NEED_CACHE" = 1 ]; then
+        t=$(printf 'schema=himmel-interaction-ci-base-v1\npr=%s\nhead_sha=%s\nrun_id=%s\nrun_attempt=%s\nrun_created_at=%s\nplan_job_id=%s\nmerge_sha=%s\nci_base=%s\ntree_sha=%s' "$PR" "$H" "$RB_RID" "$RB_ATT" "$RB_CREATED" "$pjid" "$M" "$BC" "$TREE")
+        record_write "$cache" "$t" || true  # swallow-ok: an unwritable cache only costs the next resolution its API reads
+    fi
+    sg merge-base --is-ancestor "$BC" "$B" 2> /dev/null || { rb_fail not-ancestor; return 1; }
+    sg rev-list --first-parent "$B" 2> /dev/null | grep -qxF -- "$BC" || { rb_fail not-first-parent; return 1; }
+    sg merge-base --is-ancestor "$A" "$BC" 2> /dev/null || { rb_fail not-ancestor; return 1; }
+    cts=$(printf '"%s"' "$RB_CREATED" | jq -r 'fromdateiso8601' 2> /dev/null) || cts=""
+    ct=$(sg log -1 --format=%ct "$BC" 2> /dev/null) || ct=""
+    case "$cts$ct" in ''|*[!0-9]*) rb_fail claim-after-run; return 1 ;; esac
+    [ "$ct" -le "$cts" ] || { rb_fail claim-after-run; return 1; }
+    RB_BC="$BC"
+    return 0
+}
+
+resolve_b0() {
+    local t0=$SECONDS
+    RB_WHY="" RB_RID="" RB_ATT="" RB_CREATED="" RB_BC=""
+    RB_DEADLINE=$((SECONDS + RB_MAX_SECS))
+    if mkdir -p "$W/rb" && rb_resolve; then
+        B0="$RB_BC" B0_SOURCE=ci CI_BASE="$RB_BC" CI_RUN="$RB_RID.$RB_ATT"
+    else
+        [ -n "$RB_WHY" ] || RB_WHY=scratch
+        B0="$A" B0_SOURCE="merge-base:$RB_WHY" CI_BASE="unresolved:$RB_WHY" CI_RUN=-
+    fi
+    CI_SECS=$((SECONDS - t0))
+}
+
+edge_list() {
+    local n out
+    n=$(grep -c . "$1") || n=0
+    out=$(head -n 10 "$1" | paste -sd, -)
+    [ "$n" -le 10 ] || out="$out,+$((n - 10))"
+    printf '%s' "$out"
+}
+
 classify_core() {
     local since="$1" judge="$2" n1 n2 n3 f
-    CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0 T="" TP=""
+    CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0 T="" TP="" X1P="" X2P="" X3S=""
+    B0_SOURCE="" CI_BASE="-" CI_RUN="-" CI_SECS=0
     H=$(sg rev-parse --verify -q refs/h) || { uk fetch; return 1; }
     B=$(sg rev-parse --verify -q refs/b) || { uk fetch; return 1; }
     [ "$H" = "$HEAD_ARG" ] || { uk fetch; return 1; }
@@ -260,7 +456,12 @@ classify_core() {
     if [ "${INTERACTION_REPLAY:-0}" != 1 ] && wiring_stale; then uk anchor-stale; return 1; fi
     DEADLINE=$((SECONDS + CLASSIFY_LIMIT))
     A=$(sg merge-base "$B" "$H" 2>/dev/null) || { uk missing-object; return 1; }  # swallow-ok: failure is UNKNOWN missing-object
-    B0="${since:-$A}"
+    case "$since" in
+        ""|ci) resolve_b0 ;;
+        merge-base) B0="$A" B0_SOURCE="merge-base:requested" ;;
+        *) B0="$since" B0_SOURCE=explicit ;;
+    esac
+    DEADLINE=$((SECONDS + CLASSIFY_LIMIT))
     sg cat-file -e "$B0^{commit}" 2>/dev/null || { uk missing-object; return 1; }
     if [ "$B" = "$B0" ] || sg diff --quiet "$B0" "$B" 2>/dev/null; then CLASS=NONE; return 0; fi
     T=$(sg merge-tree --write-tree --no-messages refs/b refs/h 2>/dev/null)  # swallow-ok: the exit code is branched on below
@@ -294,6 +495,10 @@ classify_core() {
     EDGES="X1:$n1,X2:$n2,X3:$n3"
     if [ "$((n1 + n2 + n3))" -eq 0 ]; then CLASS=DISJOINT; return 0; fi
     CLASS=INTERACTION
+    X1P=$(edge_list "$W/x1")
+    tr '\t' '>' < "$W/x2.pairs" > "$W/x2.fmt"
+    X2P=$(edge_list "$W/x2.fmt")
+    X3S=$(edge_list "$W/x3.hit")
     sg ls-tree -r --name-only "$TP" > "$W/tp.tree"
     grep -E "$SUITE_RE" "$W/tp.tree" > "$W/tp.suites" || : > "$W/tp.suites"
     : > "$W/floor.raw"
@@ -331,13 +536,24 @@ classify_core() {
     return 0
 }
 
+classify_disposition() {
+    case "$CLASS" in
+        NONE|DISJOINT) printf 'unrelated' ;;
+        INTERACTION) printf 'needs-proof' ;;
+        CONFLICT) printf 'conflict' ;;
+        *) printf 'unproven:%s' "$REASON" ;;
+    esac
+}
+
 classify_print() {
     printf 'class=%s\n' "$CLASS"
     printf 'head=%s\nbase=%s\nmerge_base=%s\nb0=%s\n' "$H" "$B" "$A" "$B0"
+    printf 'b0_source=%s\nci_base=%s\nci_run=%s\nci_base_secs=%s\n' "${B0_SOURCE:--}" "${CI_BASE:--}" "${CI_RUN:--}" "$CI_SECS"
+    printf 'disposition=%s\n' "$(classify_disposition)"
     [ -z "$REASON" ] || printf 'reason=%s\n' "$REASON"
     case "$CLASS" in
         INTERACTION)
-            printf 'edges=%s\nfloor=%s\nfloor_provable=%s\ncombined_tree=%s\ncombined_commit=%s\n' "$EDGES" "$FLOOR" "$PROVABLE" "$T" "$TP" ;;
+            printf 'edges=%s\nx1_paths=%s\nx2_pairs=%s\nx3_suites=%s\nfloor=%s\nfloor_provable=%s\ncombined_tree=%s\ncombined_commit=%s\n' "$EDGES" "$X1P" "$X2P" "$X3S" "$FLOOR" "$PROVABLE" "$T" "$TP" ;;
         DISJOINT)
             printf 'edges=%s\nfloor=\n' "$EDGES" ;;
     esac
@@ -364,7 +580,7 @@ run_classify() {
     CSECS=0
     scratch_init || { CLASS=UNKNOWN; REASON=fetch; return 1; }
     if ! scratch_fetch "$PR"; then CLASS=UNKNOWN REASON=fetch; return 1; fi
-    if [ -n "$since" ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
+    if [ -n "$since" ] && [ "$since" != ci ] && [ "$since" != merge-base ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
         GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true  # swallow-ok: a failed top-up fetch surfaces as a missing object later
     fi
     classify_core "$since" "$judge" || true
@@ -391,20 +607,48 @@ rec_field() { sed -n "s/^$2=//p" "$1" | head -n 1; }
 
 floor_sha() { LC_ALL=C sort "$W/floor" | sha256_stdin; }
 
-rec_matches() {
-    local f="$1" base="$2" judge="${3:--}" cid
+rec_core() {
+    local f="$1" base="$2" judge="${3:--}" want="$4" sch
     rec_mac_ok "$f" || return 1
-    [ "$(rec_field "$f" schema)" = himmel-interaction-proof-v2 ] || return 1
+    sch=$(rec_field "$f" schema)
+    case "$want:$sch" in
+        v3:himmel-interaction-proof-v3|any:himmel-interaction-proof-v3|any:himmel-interaction-proof-v2) ;;
+        *) return 1 ;;
+    esac
     [ "$(rec_field "$f" head_sha)" = "$H" ] && [ "$(rec_field "$f" pr)" = "$PR" ] || return 1
     [ "$(rec_field "$f" base_sha)" = "$base" ] || return 1
     [ "$(rec_field "$f" judge_qid)" = "$judge" ] || return 1
-    cid=$(classifier_id) || return 1
-    [ "$(rec_field "$f" classifier_id)" = "$cid" ] || return 1
-    if [ "$base" = "$B" ] && [ -n "$T" ]; then
-        [ "$(rec_field "$f" combined_tree_sha)" = "$T" ] || return 1
-        [ "$(rec_field "$f" floor_sha256)" = "$(floor_sha)" ] || return 1
+    [ -n "$CID" ] || CID=$(classifier_id) || return 1
+    [ "$(rec_field "$f" classifier_id)" = "$CID" ]
+}
+
+rec_explicit() { rec_core "$1" "$2" "${3:--}" any && [ "$(rec_field "$1" result)" = PASS ]; }
+
+rec_fresh() {
+    local f="$1" judge="${2:--}"
+    rec_core "$f" "$B" "$judge" v3 || return 1
+    [ "$(rec_field "$f" b0)" = "$B0" ] || return 1
+    [ "$(rec_field "$f" combined_tree_sha)" = "$T" ] || return 1
+    [ "$(rec_field "$f" floor_sha256)" = "$(floor_sha)" ]
+}
+
+rec_carried() {
+    local f="$1" judge="${2:--}" b1 rb0 s rfl
+    b1=$(rec_field "$f" base_sha)
+    [ -n "$b1" ] && [ "$b1" != "$B" ] || return 1
+    rec_core "$f" "$b1" "$judge" v3 && [ "$(rec_field "$f" result)" = PASS ] || return 1
+    sg cat-file -e "$b1^{commit}" 2>/dev/null && sg merge-base --is-ancestor "$b1" "$B" 2>/dev/null || return 1
+    rb0=$(rec_field "$f" b0)
+    printf '%s\n' "$rb0" | grep -qE '^[0-9a-f]{40}$' || return 1
+    if [ "$rb0" != "$B0" ]; then
+        sg cat-file -e "$rb0^{commit}" 2>/dev/null && sg merge-base --is-ancestor "$rb0" "$B0" 2>/dev/null || return 1
     fi
-    return 0
+    rfl=",$(rec_field "$f" floor),"
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        case "$rfl" in *",$s,"*) ;; *) return 1 ;; esac
+    done < "$W/floor"
+    carry_disjoint "$b1"
 }
 
 caller_refused() {
@@ -643,8 +887,8 @@ cmd_prove() {
     lines=$(cat "$W/suites.out")
     rcs=$(awk '{ for (i = 1; i <= NF; i++) if (index($i, "rc=") == 1) printf "%s%s", (n++ ? "," : ""), substr($i, 4) }' "$W/suites.out")
     n=$(wc -l < "$W/suites.out" | tr -d ' ')
-    body=$(printf 'schema=himmel-interaction-proof-v2\npr=%s\nhead_sha=%s\nbase_sha=%s\nmerge_base=%s\ncombined_tree_sha=%s\ncombined_commit_sha=%s\nclass=INTERACTION\nedges=%s\nfloor=%s\nfloor_sha256=%s\njudge_qid=%s\n%s\nsuites_run=%s\nexit_codes=%s\nresult=%s\nkind=%s\nreason=%s\nclassifier_id=%s\nrunner=current-base-interaction.sh@%s\nsigner=chief\nfamily=%s\nat=%s' \
-        "$PR" "$H" "$B" "$A" "$T" "$TP" "$EDGES" "$FLOOR" "$fsha" "${judge:--}" "$lines" "$n" "$rcs" "$res" "$kind" "$reason" "$cid" "$(ag rev-parse HEAD 2>/dev/null)" "${HIMMEL_VERDICT_MODEL:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")  # swallow-ok: the record head is advisory
+    body=$(printf 'schema=himmel-interaction-proof-v3\nb0=%s\nb0_source=%s\nci_run=%s\npr=%s\nhead_sha=%s\nbase_sha=%s\nmerge_base=%s\ncombined_tree_sha=%s\ncombined_commit_sha=%s\nclass=INTERACTION\nedges=%s\nfloor=%s\nfloor_sha256=%s\njudge_qid=%s\n%s\nsuites_run=%s\nexit_codes=%s\nresult=%s\nkind=%s\nreason=%s\nclassifier_id=%s\nrunner=current-base-interaction.sh@%s\nsigner=chief\nfamily=%s\nat=%s' \
+        "$B0" "$B0_SOURCE" "$CI_RUN" "$PR" "$H" "$B" "$A" "$T" "$TP" "$EDGES" "$FLOOR" "$fsha" "${judge:--}" "$lines" "$n" "$rcs" "$res" "$kind" "$reason" "$cid" "$(ag rev-parse HEAD 2>/dev/null)" "${HIMMEL_VERDICT_MODEL:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")  # swallow-ok: the record head is advisory
     record_write "$rec" "$body" || { echo "current-base-interaction: cannot write the proof record $rec" >&2; exit 2; }
     printf 'result=%s\nkind=%s\nreason=%s\nrecord=%s\nbase=%s\n' "$res" "$kind" "$reason" "$rec" "$B"
     printf '%s\n' "$lines"
@@ -657,7 +901,7 @@ cmd_prove() {
     esac
 }
 
-status_refuse() { printf 'INTERACTION-REFUSED reason=%s\n' "$1"; [ -z "${2:-}" ] || printf 'NEXT: %s\n' "$2"; exit "${3:-1}"; }
+status_refuse() { printf 'INTERACTION-DISPOSITION %s\n' "$DISP"; printf 'INTERACTION-REFUSED reason=%s\n' "$1"; [ -z "${2:-}" ] || printf 'NEXT: %s\n' "$2"; exit "${3:-1}"; }
 
 cmd_status() {
     local pr="$1" head="$2" b0="" proof="" judge="" f b1 res kind psha prove_cmd
@@ -674,49 +918,52 @@ cmd_status() {
     prove_cmd="bash $ANCHOR/scripts/handover/chief-kit/current-base-interaction.sh prove $PR $HEAD_ARG${judge:+ --judge $judge}"
     run_classify "$b0" "$judge" || true
     case "$CLASS" in
-        UNKNOWN) status_refuse "blocked-retry:$REASON" "re-run status (anchor-stale: update the anchor checkout to origin main first)" 2 ;;
-        CONFLICT) status_refuse conflict "the PR is behind main with a conflict: merge main in" 5 ;;
+        UNKNOWN) DISP="unproven:blocked-retry:$REASON"; status_refuse "blocked-retry:$REASON" "re-run status (anchor-stale: update the anchor checkout to origin main first)" 2 ;;
+        CONFLICT) DISP=conflict; status_refuse conflict "the PR is behind main with a conflict: merge main in" 5 ;;
         NONE|DISJOINT)
             case "$proof" in
                 proof:*)
                     f="$(rec_dir)/$PR.$H.$b0"
                     psha=$(sha256_stdin < "$f" 2>/dev/null) || psha=""  # swallow-ok: an unreadable file is an unmatched proof
-                    if [ "$psha" != "${proof#proof:}" ] || ! rec_matches "$f" "$b0" "${judge:--}" || [ "$(rec_field "$f" result)" != PASS ]; then status_refuse "proof" "$prove_cmd" 1; fi
+                    if [ "$psha" != "${proof#proof:}" ] || ! rec_explicit "$f" "$b0" "${judge:--}"; then DISP="unproven:proof-mismatch"; status_refuse "proof" "$prove_cmd" 1; fi
+                    printf 'INTERACTION-DISPOSITION compatible\n'
                     printf 'INTERACTION base=%s class=%s proof=%s\n' "$B" "$CLASS" "${proof#proof:}"; exit 0 ;;
             esac
+            printf 'INTERACTION-DISPOSITION unrelated\n'
             printf 'INTERACTION base=%s class=%s proof=-\n' "$B" "$CLASS"; exit 0 ;;
     esac
     f="$(rec_dir)/$PR.$H.$B"
-    if [ -f "$f" ] && rec_matches "$f" "$B" "${judge:--}"; then
+    if [ -f "$f" ] && rec_fresh "$f" "${judge:--}"; then
         res=$(rec_field "$f" result); kind=$(rec_field "$f" kind)
         case "$res" in
-            PASS) printf 'INTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0 ;;
-            FAIL) status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
+            PASS) printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0 ;;
+            FAIL) DISP=material; status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
             BLOCKED)
+                DISP="unproven:blocked-$kind"
                 [ "$kind" != budget ] || status_refuse blocked-budget "the floor is over budget: merge main into the branch, then re-run its checks" 1
                 status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
-            *) status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
+            *) DISP="unproven:blocked-$kind"; status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
         esac
     fi
     for f in "$(rec_dir)/$PR.$H".*; do
         [ -f "$f" ] || continue
-        b1=$(rec_field "$f" base_sha)
-        [ -n "$b1" ] && [ "$b1" != "$B" ] || continue
-        rec_matches "$f" "$b1" "${judge:--}" && [ "$(rec_field "$f" result)" = PASS ] || continue
-        sg merge-base --is-ancestor "$b1" "$B" 2>/dev/null || continue
-        sg cat-file -e "$b1^{commit}" 2>/dev/null || continue
-        if carry_disjoint "$b1"; then
-            printf 'INTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0  # read-sink-ok: $f is a record under the handover lock dir, matched by rec_matches before this read
+        if rec_carried "$f" "${judge:--}"; then
+            printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0  # read-sink-ok: $f is a record under the handover lock dir, verified by rec_carried before this read
         fi
     done
+    DISP=needs-proof
     status_refuse interaction "$prove_cmd" 1
 }
 
 carry_disjoint() {
-    local b1="$1" saved_b0="$B0" cls
+    local b1="$1" sW="$W" sC="$CLASS" sR="$REASON" sE="$EDGES" sF="$FLOOR" sP="$PROVABLE" sRT="$RTOUCH" sCE="$CEIL"
+    local sT="$T" sTP="$TP" sB0="$B0" sS="$B0_SOURCE" sCB="$CI_BASE" sCR="$CI_RUN" sCS="$CI_SECS" sX1="$X1P" sX2="$X2P" sX3="$X3S" sDL="$DEADLINE" cls
+    W="$sW/carry"
+    mkdir -p "$W" || { W="$sW"; return 1; }
     classify_core "$b1" "$judge" || true
     cls="$CLASS"
-    B0="$saved_b0"
+    W="$sW" CLASS="$sC" REASON="$sR" EDGES="$sE" FLOOR="$sF" PROVABLE="$sP" RTOUCH="$sRT" CEIL="$sCE"
+    T="$sT" TP="$sTP" B0="$sB0" B0_SOURCE="$sS" CI_BASE="$sCB" CI_RUN="$sCR" CI_SECS="$sCS" X1P="$sX1" X2P="$sX2" X3S="$sX3" DEADLINE="$sDL"
     [ "$cls" = NONE ] || [ "$cls" = DISJOINT ]
 }
 
@@ -753,7 +1000,7 @@ replay_one() {
     sg update-ref refs/h "$h" && sg update-ref refs/b "$b" || return 1
     rm -rf "$W"; mkdir -p "$W"
     t0=$SECONDS
-    classify_core "" "" || true
+    classify_core merge-base "" || true
     R_CSECS=$((SECONDS - t0))
     R_CLASS="$CLASS" R_EDGES="${EDGES:--}" R_A="${A:--}"
     if [ "$pr" = witness ]; then cp "$W/x2.pairs" "$S/x2.wit" 2>/dev/null || true; fi  # swallow-ok: a missing pair list only thins the diagnostic
