@@ -64,7 +64,7 @@ handovers/auto-arm-status-*.md
 # the himmel handovers/ stub as untracked clutter; observed staged on main,
 # same class as the auto-arm-status snapshots above.
 handovers/.locks/
-# Overnight-mode reports/recovery artifacts — auto-generated session state
+# AFK-mode reports/recovery artifacts — auto-generated session state
 # (morning-report.sh et al.) that belongs in the state repo, not the himmel
 # handovers/ stub. Archived copies live in <state-repo> handovers/yotamleo/himmel/.
 handovers/overnight-report-*.md
@@ -89,7 +89,7 @@ handovers/overnight-recovery-*.md
 # Legacy /improve disk artifacts (command removed). Kept so a
 # clone that still holds saved drafts never sweeps them up with `git add -A`.
 /.improve/
-# overnight-mode Mode A (no HANDOVER_DIR) regenerates plans under
+# AFK-mode Mode A (no HANDOVER_DIR) regenerates plans under
 # docs/superpowers/plans/ — keep those local, never track the folder into
 # the public repo.
 /docs/superpowers/

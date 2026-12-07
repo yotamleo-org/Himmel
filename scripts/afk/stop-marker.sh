@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# overnight/stop-marker — graceful-halt marker for /afk-shift sessions.
+# afk/stop-marker — graceful-halt marker for /afk-shift sessions.
 #
 # The marker file is what `/afk-shift`
-# (and the overnight-mode runbook Phase 3 impl loop) polls between
+# (and the AFK-mode runbook Phase 3 impl loop) polls between
 # dispatches. When set, the dispatcher finishes the in-flight subagent +
 # halts before starting the next one. No subprocess kills — graceful only.
 # `/stop --hard` is a Claude-side action handled in the slash command body
