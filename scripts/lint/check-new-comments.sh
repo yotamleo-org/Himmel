@@ -28,7 +28,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-usage() { echo "usage: check-new-comments.sh --staged | --range <base> [--tip <ref>] | --write-baseline" >&2; exit 2; }
+usage() { echo "usage: check-new-comments.sh --staged | --range <base> [--tip <ref>] | --write-baseline | --proposed <path> <file> | --code-re" >&2; exit 2; }
 die() { echo "check-new-comments: $1, cannot evaluate" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 count_ok() { case "$1" in ''|*[!0-9]*|??????????*) return 1 ;; esac; }
@@ -79,18 +79,22 @@ rules="$here/ticket-ref-allow.tsv"
 BL=scripts/lint/comment-baseline.tsv
 CODE_RE='\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts)$'
 
-mode="" arg="" tip="HEAD"
+mode="" arg="" tip="HEAD" arg2=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --staged) [ -z "$mode" ] || usage; mode="staged"; shift ;;
         --range)  [ $# -ge 2 ] && [ -z "$mode" ] || usage; mode="range"; arg="$2"; shift 2 ;;
         --write-baseline) [ -z "$mode" ] || usage; mode="write"; shift ;;
+        --proposed) [ $# -ge 3 ] && [ -z "$mode" ] || usage; mode="proposed"; arg="$2"; arg2="$3"; shift 3 ;;
+        --code-re) [ -z "$mode" ] || usage; mode="code-re"; shift ;;
         --tip)    [ $# -ge 2 ] || usage; tip="$2"; shift 2 ;;
         *)        usage ;;
     esac
 done
 [ -n "$mode" ] || usage
 if [ "$tip" != "HEAD" ] && [ "$mode" != "range" ]; then usage; fi
+if [ "$mode" = "code-re" ]; then printf '%s\n' "$CODE_RE"; exit 0; fi
+case "$arg2" in ""|/*) ;; *) arg2="$PWD/$arg2" ;; esac
 
 for f in "$classifier" "$exempt_awk" "$rules"; do
     [ -s "$f" ] || die "cannot read $f"
@@ -108,6 +112,109 @@ judged() {
     awk -f "$exempt_awk" -v allow="$rules" -v mode=comment-exempt "$W/code" > "$W/exempt" || die "the rule list did not load"
     awk 'FILENAME == ARGV[1] { x[$0] = 1; next } !($0 in x)' "$W/exempt" "$W/code" > "$2" || die "awk failed"
 }
+
+count_of() {
+    local c
+    c="$(awk -f "$3" -v mode=count -v path="$1" "$2")" || die "the classifier failed on $1"
+    count_ok "$c" || die "the classifier printed no count for $1"
+    printf '%s\n' "$c"
+}
+
+base_max() {
+    local best=0 parent was src src_key budget pm
+    for parent in "$base" ${parents[@]+"${parents[@]}"}; do
+        was="$(awk -F'\t' -v p="$1" -v parent="$parent" '$1 == p && $3 == parent { print $2; exit }' "$W/renames")" || die "cannot look up rename source"
+        src="${was:-$2}"
+        if [ "${#parents[@]}" -gt 0 ] && [ -n "$was" ] && [ "${kind-}" = B ] && has_at "$parent" "$BL"; then
+            src_key=$(printf '%s' "$was" | git hash-object --stdin) || die "cannot hash $was"
+            budget=$(git show "$parent:$BL" | awk -F'\t' -v key="$src_key" '$1 == key { n = $2 } END { print n + 0 }') || die "cannot read rename allowance at $parent"
+            if gt "$budget" "$best"; then best=$budget; fi
+        fi
+        if ! has_at "$parent" "$src"; then
+            src="$1"
+            has_at "$parent" "$src" || continue
+        fi
+        git show "$parent:$src" > "$W/blob" || die "cannot read $src at the base"
+        pm="$(count_of "$1" "$W/blob" "$3")" || exit 2
+        if gt "$pm" "$best"; then best="$pm"; fi
+    done
+    printf '%s\n' "$best"
+}
+
+remedy() {
+    echo "check-new-comments: a new code comment outside the keep list is refused." >&2
+    echo "  Delete it and let a name, a type or a test say it. A constraint forced by an external" >&2
+    echo "  dependency, platform or protocol stays when the comment carries its link." >&2
+    echo "  A rationale goes in the commit message body (or the PR body); a decision worth keeping is a record in the state repo's specs/decisions/." >&2
+    if [ "${moved:-0}" -eq 1 ]; then
+        echo "  A renamed file's baseline row moves with it, in the PR that renames the file (never in a sweep PR): run bash scripts/lint/check-new-comments.sh --write-baseline." >&2
+    fi
+    echo "  The baseline only goes down. Policy: docs/internals/code-comments.md." >&2
+}
+
+added_ranges() {
+    if [ "${#parents[@]}" -gt 0 ] && [ "$mode" != proposed ]; then
+        git --literal-pathspecs -c core.quotePath=false diff --cached "$base" -U0 --text --no-color --no-ext-diff --dst-prefix=b/ -- "$1" > "$W/diff" || return 2
+    fi
+    awk -v want="$1" '
+        /^\+\+\+ / { on = (substr($0, 7) == want); next }
+        on && /^@@ / {
+            r = $0; sub(/^@@ -[0-9,]+ \+/, "", r); sub(/ .*/, "", r)
+            n = split(r, ab, ","); if (n < 2) ab[2] = 1
+            if (ab[2] > 0) out = out (out == "" ? "" : ",") ab[1] ":" ab[2]
+        }
+        END { print out }
+    ' "$W/diff"
+}
+
+proposed() {
+    local p="$1" file="$2" src="$1" n m before ranges limit key merge_file
+    printf '%s\n' "$p" > "$W/one"
+    judged "$W/one" "$W/one.j"
+    [ -s "$W/one.j" ] || exit 0
+    git rev-parse -q --verify "HEAD^{commit}" >/dev/null || die "cannot read HEAD"
+    base=HEAD
+    parents=()
+    merge_file=$(git rev-parse --git-path MERGE_HEAD) || die "cannot locate MERGE_HEAD"
+    if [ -f "$merge_file" ]; then
+        while IFS= read -r key || [ -n "$key" ]; do
+            case "$key" in ''|*[!0-9a-f]*) die "invalid merge parent in $merge_file" ;; esac
+            parents+=("$key")
+        done < "$merge_file"
+    fi
+    git -c core.quotePath=false diff --cached --find-renames --name-status HEAD > "$W/status" || die "git diff failed"
+    awk -F'\t' -v p="$p" '$1 ~ /^R/ && $3 == p { print $3 "\t" $2 "\tHEAD"; exit }' "$W/status" > "$W/renames" || die "cannot list renames"
+    if [ -s "$W/renames" ]; then src="$(awk -F'\t' '{ print $2 }' "$W/renames")"; fi
+    n="$(count_of "$p" "$file" "$classifier")" || exit 2
+    if [ -f "$p" ]; then
+        before="$(count_of "$p" "$p" "$classifier")" || exit 2
+    else
+        before=0
+    fi
+    m="$(base_max "$p" "$src" "$classifier")" || exit 2
+    if ! has_at HEAD "$BL"; then
+        git show ":$BL" > "$W/index.tsv" 2>/dev/null || die "$BL is absent at HEAD and in the index"
+        key="$(printf '%s' "$p" | git hash-object --stdin)" || die "cannot hash $p"
+        limit="$(awk -F'\t' -v key="$key" '$1 == key { n = $2 } END { print n + 0 }' "$W/index.tsv")" || die "awk failed"
+        if gt "$limit" "$m"; then m="$limit"; fi
+    fi
+    gt "$n" "$m" || exit 0
+    gt "$n" "$before" || exit 0
+    mkdir -p "$W/a/$(dirname "$p")" "$W/b/$(dirname "$p")" || die "mkdir failed"
+    if [ -f "$p" ]; then cp "$p" "$W/a/$p" || die "cp failed"; else : > "$W/a/$p"; fi
+    cp "$file" "$W/b/$p" || die "cp failed"
+    (cd "$W" && git diff --no-index -U0 --text --no-color --no-ext-diff --no-prefix "a/$p" "b/$p" > "$W/diff")
+    [ $? -le 1 ] || die "cannot diff the proposed content"
+    echo "$p: $n comment lines outside the keep list, the base's version of the file holds $m"
+    ranges="$(added_ranges "$p")" || die "cannot read added lines"
+    if [ -n "$ranges" ]; then
+        awk -f "$classifier" -v mode=list -v ranges="$ranges" -v path="$p" "$file" | sed 's/^/  /'
+    fi
+    remedy
+    exit 1
+}
+
+if [ "$mode" = "proposed" ]; then proposed "$arg" "$arg2"; fi
 
 if [ "$mode" = "write" ]; then
     git -c core.quotePath=false ls-files > "$W/all" || die "git ls-files failed"
@@ -243,8 +350,7 @@ judged "$W/touched.u" "$W/paths"
 while IFS= read -r p; do
     if ! has_at "$tiprev" "$p"; then printf '%s\t0\n' "$p" >> "$W/counts"; continue; fi
     git show "$tipspec$p" > "$W/blob" || die "cannot read $p at the tip"
-    n="$(awk -f "$classifier" -v mode=count -v path="$p" "$W/blob")" || die "the classifier failed on $p"
-    count_ok "$n" || die "the classifier printed no count for $p"
+    n="$(count_of "$p" "$W/blob" "$classifier")" || exit 2
     printf '%s\t%s\n' "$p" "$n" >> "$W/counts"
 done < "$W/paths"
 
@@ -268,26 +374,9 @@ awk -F'\t' '{ printf "B\trow %s, which names no file at the tip or the base,\t%d
 : > "$W/findings"
 while IFS="$(printf '\t')" read -r kind p n lim; do
     if [ "$kind" != "B" ] && ! listed "$p" "$W/indiff"; then continue; fi
-    m=0
-    for parent in "$base" ${parents[@]+"${parents[@]}"}; do
-        was="$(awk -F'\t' -v p="$p" -v parent="$parent" '$1 == p && $3 == parent { print $2; exit }' "$W/renames")" || die "cannot look up rename source"
-        src="${was:-$p}"
-        if [ "${#parents[@]}" -gt 0 ] && [ -n "$was" ] && [ "$kind" = B ] && has_at "$parent" "$BL"; then
-            src_key=$(printf '%s' "$was" | git hash-object --stdin) || die "cannot hash $was"
-            budget=$(git show "$parent:$BL" | awk -F'\t' -v key="$src_key" '$1 == key { n = $2 } END { print n + 0 }') || die "cannot read rename allowance at $parent"
-            if gt "$budget" "$m"; then m=$budget; fi
-        fi
-        if ! has_at "$parent" "$src"; then
-            src="$p"
-            has_at "$parent" "$src" || continue
-        fi
-        git show "$parent:$src" > "$W/blob" || die "cannot read $src at the base"
-        capper="$classifier"
-        if [ "$recount" -eq 1 ] && ! listed "$p" "$W/indiff"; then capper="$W/tip.awk"; fi
-        pm="$(awk -f "$capper" -v mode=count -v path="$p" "$W/blob")" || die "the classifier failed on $p"
-        count_ok "$pm" || die "the classifier printed no count for $p"
-        if gt "$pm" "$m"; then m="$pm"; fi
-    done
+    capper="$classifier"
+    if [ "$recount" -eq 1 ] && ! listed "$p" "$W/indiff"; then capper="$W/tip.awk"; fi
+    m="$(base_max "$p" "$p" "$capper")" || exit 2
     gt "$n" "$m" || continue
     if [ "$kind" = "B" ] && gt "$m" "$lim"; then lim="$m"; fi
     if [ "$kind" = "T" ]; then lim="$m"; fi
@@ -295,21 +384,6 @@ while IFS="$(printf '\t')" read -r kind p n lim; do
 done < "$W/raw"
 
 [ -s "$W/findings" ] || exit 0
-
-added_ranges() {
-    if [ "${#parents[@]}" -gt 0 ]; then
-        git --literal-pathspecs -c core.quotePath=false diff --cached "$base" -U0 --text --no-color --no-ext-diff --dst-prefix=b/ -- "$1" > "$W/diff" || return 2
-    fi
-    awk -v want="$1" '
-        /^\+\+\+ / { on = (substr($0, 7) == want); next }
-        on && /^@@ / {
-            r = $0; sub(/^@@ -[0-9,]+ \+/, "", r); sub(/ .*/, "", r)
-            n = split(r, ab, ","); if (n < 2) ab[2] = 1
-            if (ab[2] > 0) out = out (out == "" ? "" : ",") ab[1] ":" ab[2]
-        }
-        END { print out }
-    ' "$W/diff"
-}
 
 moved=0
 while IFS="$(printf '\t')" read -r kind p n lim; do
@@ -330,11 +404,5 @@ while IFS="$(printf '\t')" read -r kind p n lim; do
     if grep -q "^$(printf '%s' "$p" | sed 's/[][\.*^$]/\\&/g')$(printf '\t')" "$W/renames"; then moved=1; fi
 done < "$W/findings"
 
-echo "check-new-comments: a new code comment outside the keep list is refused." >&2
-echo "  Delete it and let a name, a type or a test say it. A constraint forced by an external" >&2
-echo "  dependency, platform or protocol stays when the comment carries its link." >&2
-if [ "$moved" -eq 1 ]; then
-    echo "  A renamed file's baseline row moves with it, in the PR that renames the file (never in a sweep PR): run bash scripts/lint/check-new-comments.sh --write-baseline." >&2
-fi
-echo "  The baseline only goes down. Policy: docs/internals/code-comments.md." >&2
+remedy
 exit 1
