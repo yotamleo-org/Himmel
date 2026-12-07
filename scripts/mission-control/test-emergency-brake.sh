@@ -486,7 +486,6 @@ def sh(cmd, **kw):
     return p
 
 
-# ---------------------------------------------------------------- namespace oracles
 
 NS_FLAGS = {
     "map-root": ["--user", "--map-root-user"],
@@ -613,7 +612,6 @@ def fs_records(log):
     return out
 
 
-# ---------------------------------------------------------------- fixture environment
 
 class R(object):
     def __init__(self, rc, out, err):
@@ -1054,7 +1052,6 @@ def ordered(recs, steps):
     return True
 
 
-# ---------------------------------------------------------------- A0 rows: harness oracles
 
 NS_SNIPPET_H1 = ("import os,sys\nhost=sys.argv[1]\nself_ns=os.readlink('/proc/self/ns/pid')\n"
                  "pids=[int(x) for x in os.listdir('/proc') if x.isdigit()]\n"
@@ -1358,7 +1355,6 @@ def row_h9():
     print("H9: run --feasibility <chief threadId> <delegate threadId> on the station to record it")
 
 
-# ---------------------------------------------------------------- A1 rows: soft verbs, wake, coverage
 
 def std_env(name, **kw):
     e = Env(name, **kw)
@@ -4200,9 +4196,7 @@ def row_eb69():
         e.cleanup()
 
 
-# @@PYNEXT@@
 
-# ---------------------------------------------------------------- runner
 
 def run_row(name):
     CUR["fails"] = []
