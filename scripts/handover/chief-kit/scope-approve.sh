@@ -143,7 +143,7 @@ post_check() {
     sl="$(scope_line_of "$key")"
     files="$(printf '%s\n' "$sl" | sed -nE "s/^# scope $key readiness comment [^ ]+: (.*) reads=.*$/\\1/p")"
     if has_gate "$key"; then word STAYS "$key" "(next-dispatchable.sh still gates it on no-scope)"; return; fi
-    if [ "$sl" = "# scope $key description: - reads=-" ]; then word STAYS "$key" "(next-dispatchable.sh still reads no scope)"; return; fi
+    if [ "$sl" = "# scope $key unknown" ]; then word STAYS "$key" "(next-dispatchable.sh still reads no scope)"; return; fi
     if [ -n "$files" ] && [ "$(printf '%s' "$files" | sorted_set)" = "$(printf '%s\n' "$want" | tr '\n' ',' | sorted_set)" ]; then
         word CLEARED "$key"
     else
@@ -187,7 +187,7 @@ else
         nd_run "$key"
         case "$ND_RC" in 0|1) ;; *) word REFUSED "$key" unknown; continue ;; esac
         sl="$(scope_line_of "$key")"
-        if [ "$sl" != "# scope $key description: - reads=-" ]; then
+        if [ "$sl" != "# scope $key unknown" ]; then
             word SKIPPED "$key" "scoped (${sl#"# scope $key "})"; continue
         fi
         bad=0

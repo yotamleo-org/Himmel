@@ -2347,7 +2347,10 @@ def why_ticket(i):
                 gates['core-no-spec'].append(design[key])
     if role is not None and key in fo_parked:
         gates['fill-order-parked'].append(fo_reason(key))
-    lines = ['# scope %s %s: %s reads=%s' % (key, i['src'], ','.join(i['files']) or '-', ','.join(i['reads']) or '-')]
+    if i['no_scope'] and not i['files'] and not i['reads'] and not i.get('nowrite'):
+        lines = ['# scope %s unknown' % key]
+    else:
+        lines = ['# scope %s %s: %s reads=%s' % (key, i['src'], ','.join(i['files']) or '-', ','.join(i['reads']) or '-')]
     for tag in order:
         if gates[tag]:
             lines.append('GATE %s %s: %s' % (key, tag, ' '.join(', '.join(gates[tag]).split())))

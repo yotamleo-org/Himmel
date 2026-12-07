@@ -125,7 +125,7 @@ merged_none() { printf '{"event":"merge","result":"moved","key":"%s","pr":"%s","
 fresh; tkt SCOPE-702; row SCOPE-702 '[]'
 run; check 'A2 rc0' 0 "$RC"; has 'A2 an empty writes is SKIPPED empty' "$OUT" 'SKIPPED SCOPE-702 empty'
 check 'A2 no post' 0 "$(posts)"; [ ! -e "$B/batch.jsonl.posted" ] && pass 'A2 no sidecar' || fail 'A2 sidecar written'
-has 'A2 ND reads no scope for it' "$(nd_why SCOPE-702)" '# scope SCOPE-702 description: - reads=-'
+has 'A2 ND reads no scope for it' "$(nd_why SCOPE-702)" '# scope SCOPE-702 unknown'
 
 fresh; tkt SCOPE-703; row SCOPE-703 '["scripts/lib/a.sh"]' '[]' no
 run; has 'A3a a row left at approve other than yes is SKIPPED' "$OUT" 'SKIPPED SCOPE-703 approve'; check 'A3a no post' 0 "$(posts)"
