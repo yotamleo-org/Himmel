@@ -3178,16 +3178,16 @@ flq_rank_case 'env digit' - 3 env HIMMEL_TRACK_RANK=3
 flq_rank_case 'env invalid' - 9 default HIMMEL_TRACK_RANK=x
 if [ "$(grep -c '^WARN fast-local: HIMMEL_TRACK_RANK=x' <<<"$out")" -eq 1 ]; then pass 'FLQ3 an invalid HIMMEL_TRACK_RANK warns once'; else fail "FLQ3 invalid rank warning: $out"; fi
 flq_mkrec "$FLH/fo-plan.jsonl" "$flq_plan"
-flq_rank_case 'lower-case branch key in plan bucket 1' fix/${flq_b}901-x 2 fill-order "HIMMEL_FILL_ORDER=$FLH/fo-plan.jsonl"
+flq_rank_case 'lower-case branch key in plan bucket 1' fix/${flq_b}901-x 2 fill-order "FL_RANK_RECORD=$FLH/fo-plan.jsonl"
 flq_mkrec "$FLH/fo-overlay.jsonl" "$flq_overlay"
-flq_rank_case 'key in the overlay' fix/${flq_b}901-x 0 fill-order "HIMMEL_FILL_ORDER=$FLH/fo-overlay.jsonl"
+flq_rank_case 'key in the overlay' fix/${flq_b}901-x 0 fill-order "FL_RANK_RECORD=$FLH/fo-overlay.jsonl"
 flq_mkrec "$FLH/fo-other.jsonl" "$flq_other"
-flq_rank_case 'key not listed' fix/${flq_b}901-x 9 fill-order "HIMMEL_FILL_ORDER=$FLH/fo-other.jsonl"
+flq_rank_case 'key not listed' fix/${flq_b}901-x 9 fill-order "FL_RANK_RECORD=$FLH/fo-other.jsonl"
 flq_mkrec "$FLH/fo-stale.jsonl" "$flq_plan" 'this second line is corrupt'
-flq_rank_case 'stale record, line 1 decides' fix/${flq_b}901-x 2 fill-order "HIMMEL_FILL_ORDER=$FLH/fo-stale.jsonl"
+flq_rank_case 'stale record, line 1 decides' fix/${flq_b}901-x 2 fill-order "FL_RANK_RECORD=$FLH/fo-stale.jsonl"
 printf 'not a revision\n' > "$FLH/fo-bad.jsonl"
-flq_rank_case 'record line 1 is not a revision' fix/${flq_b}901-x 9 default "HIMMEL_FILL_ORDER=$FLH/fo-bad.jsonl"
-flq_rank_case 'branch with no key' feature/no-key-here 9 default "HIMMEL_FILL_ORDER=$FLH/fo-plan.jsonl"
+flq_rank_case 'record line 1 is not a revision' fix/${flq_b}901-x 9 default "FL_RANK_RECORD=$FLH/fo-bad.jsonl"
+flq_rank_case 'branch with no key' feature/no-key-here 9 default "FL_RANK_RECORD=$FLH/fo-plan.jsonl"
 mkdir -p "$FLH/handover-root"
 flq_rank_case 'fixture mode never reads the live record' fix/${flq_b}901-x 9 default "HANDOVER_DIR=$FLH/handover-root"
 git -C "$FLR" checkout -q "$flq_orig_branch" 2>/dev/null || git -C "$FLR" checkout -q --detach

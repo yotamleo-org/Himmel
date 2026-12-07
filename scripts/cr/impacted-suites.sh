@@ -2083,9 +2083,10 @@ fl_resolve_rank() {
     branch=$(git symbolic-ref --short -q HEAD 2>/dev/null) || branch='' # swallow-ok: a detached HEAD has no branch key, so the rank is the default
     keys=$(printf '%s\n' "$branch" | grep -oiE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]' | tr '\n' ' ') || keys=''
     [ -n "$keys" ] || return 0
-    record="${HIMMEL_FILL_ORDER:-}"
-    if [ -z "$record" ]; then
-        [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
+    record=''
+    if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then
+        record="${FL_RANK_RECORD:-}"
+    else
         [ -f "$is_dir/../handover/chief-kit/priority.sh" ] || return 0
         record=$(bash "$is_dir/../handover/chief-kit/priority.sh" path 2>/dev/null) || record='' # swallow-ok: an unreadable record falls back to the default rank
     fi
