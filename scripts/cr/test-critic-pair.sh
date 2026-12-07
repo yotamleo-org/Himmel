@@ -31,7 +31,7 @@ function row(name, fn) {
   try { fn(); console.log("ok - " + name); } catch (e) { fails++; console.log("FAIL - " + name + ": " + String(e.message).split("\n").slice(0, 6).join(" | ")); }
 }
 const sh = (file, args, env, input) => {
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") || ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_CONFIG_GLOBAL"].includes(k)));
   const r = cp.spawnSync(file, args, { encoding: "utf8", env: Object.assign(clean, env || {}), input });
   return { rc: r.status, out: r.stdout, err: r.stderr };
 };
