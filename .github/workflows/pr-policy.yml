@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/policy-base"
           mkdir -p "$RUNNER_TEMP/base-tools"
-          git archive refs/remotes/origin/policy-base scripts/lib scripts/hooks scripts/ci/codeowner-review-gate.mjs scripts/check-plugin-drift.sh | tar -x -C "$RUNNER_TEMP/base-tools"
+          git archive refs/remotes/origin/policy-base scripts/lib scripts/hooks scripts/ci/codeowner-review-gate.mjs scripts/ci/ticket-id-internal-authors.txt scripts/check-plugin-drift.sh | tar -x -C "$RUNNER_TEMP/base-tools"
       - name: Lint the PR title
         if: github.event.pull_request.user.login != 'yotamleo'
         env:

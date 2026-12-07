@@ -35,5 +35,18 @@ note=$( (. "$LIB"; TICKET_ID_INTERNAL_AUTHORS_FILE="$W/list" ticket_id_author_is
 case "$note" in *"NOTE ticket-id: 'Goomal' is not an internal committer"*) r=yes ;; *) r=no ;; esac
 check 'is_external: still prints its NOTE on stderr' "$r" yes
 check 'class: default list (tracked) holds yotamleo' "$( (. "$LIB"; unset TICKET_ID_INTERNAL_AUTHORS_FILE; ticket_id_author_class yotamleo); echo $?)" 1
+REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
+WF="$REPO_ROOT/.github/workflows/pr-policy.yml"
+archive_paths=$(sed -n 's/^ *git archive refs\/remotes\/origin\/policy-base \(.*\) | tar -x.*$/\1/p' "$WF")
+check 'workflow archive path list is non-empty' "${archive_paths:+yes}" yes
+unset TICKET_ID_INTERNAL_AUTHORS_FILE
+mkdir -p "$W/base-tools"
+# shellcheck disable=SC2086  # the workflow path list is word-split on purpose
+git -C "$REPO_ROOT" archive HEAD $archive_paths | tar -x -C "$W/base-tools"
+title_rc() { TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL TICKET_ID_AUTHOR="$1" TICKET_ID_TRUSTED_AUTHOR="$1" bash "$W/base-tools/scripts/lib/check-pr-title.sh" "$2" >/dev/null 2>&1; echo $?; }
+check 'archived tools: external author with a non-HIMMEL key passes' "$(title_rc goomal 'fix(t3): [SCRUM-20] portable sed and awk regexes for macOS')" 0
+check 'archived tools: external author with no key passes' "$(title_rc goomal 'fix(t3): portable sed and awk regexes for macOS')" 0
+check 'archived tools: external author still needs a conventional shape' "$(title_rc goomal 'not a conventional title')" 1
+check 'archived tools: internal author still needs HIMMEL-<n>' "$(title_rc yotamleo 'fix(t3): [SCRUM-20] portable sed and awk regexes for macOS')" 1
 [ "$fails" -eq 0 ] || { printf '%s FAILED\n' "$fails"; exit 1; }
 printf 'ALL PASS\n'
