@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# compact-thread.sh - the wake-only context advisor for a chief's T3 fleet workers; it never posts and runs no t3 command.
+# compact-thread.sh - the wake-only context advisor for a chief's T3 fleet workers.
 # Usage: compact-thread.sh --doc <chief-doc> [--manifest <fleet>] (--scan [--now <epoch>] | --status --thread <id> | --disposition --thread <id> --pth <pth> --instance <i>) | --codex-prompt
 # Exit: 0 done, 1 any other failure, 2 usage, 3 or 4 from the table, 10 the context-defaults switch is on (nothing read, written or printed).
 set -uo pipefail
