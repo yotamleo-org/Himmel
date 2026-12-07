@@ -88,8 +88,8 @@ export function validateBody(kind, body) {
   const out = {};
   for (const k of Object.keys(body)) {
     const v = body[k];
-    if (v === undefined || v === null) continue;
     if (!sp.req.includes(k) && !sp.opt.includes(k)) throw new StateDbError('bad-body', `${kind}: unknown key ${k}`);
+    if (v === undefined || v === null) continue;
     if (INTS.has(k) ? !Number.isSafeInteger(v) : ARRS.has(k) ? !Array.isArray(v) : OBJS.has(k) ? typeof v !== 'object' || Array.isArray(v) : BOOLS.has(k) ? typeof v !== 'boolean' : typeof v !== 'string') {
       throw new StateDbError('bad-body', `${kind}: ${k} has the wrong type`);
     }
@@ -171,7 +171,7 @@ const ticketOf = (branch) => branch.match(/[a-z][a-z0-9]*-[0-9]+/i)?.[0].toUpper
 
 function foldHolds(tx, row) {
   const t = row.subject;
-  const evs = tx.all("SELECT id, kind, body FROM events WHERE subject=? AND kind IN ('ticket.held','ticket.hold-released') AND id<=? ORDER BY ts, id", [t, row.id]);
+  const evs = tx.all("SELECT id, kind, body FROM events WHERE subject=? AND kind IN ('ticket.held','ticket.hold-released') AND id<=? ORDER BY julianday(ts), id", [t, row.id]);
   const out = [];
   let open = null;
   for (const e of evs) {
@@ -300,6 +300,7 @@ export const reducers = {
   },
   'shadow.pending'(tx, row) {
     const b = row.body;
+    if (b.op !== 'open' && b.op !== 'done') throw new StateDbError('bad-body', 'shadow.pending: op must be open or done');
     if (b.op === 'open') tx.run('INSERT OR IGNORE INTO shadow_subjects(class,subject,pending_since,event_id) VALUES (?,?,?,?)', [b.class, b.subject, b.since ?? row.ts, row.id]);
     else tx.run('DELETE FROM shadow_subjects WHERE class=? AND subject=?', [b.class, b.subject]);
   },

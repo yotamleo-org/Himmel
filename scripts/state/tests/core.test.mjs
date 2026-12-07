@@ -150,12 +150,26 @@ test('SC3 tx.append, tx.scoped, rollback and cache-only', () => {
   assert.equal(count(db, "SELECT count(*) c FROM tickets WHERE key='PROJ-2'"), 0);
   assert.equal(count(db, 'SELECT count(*) c FROM pr_seen'), 0);
   assert.throws(() => M.transact(db, (tx) => tx.cache("INSERT INTO tickets(key,state,record_present,event_id) VALUES ('X','live',1,1)"), { fence }), codeOf('cache-only'));
+  assert.throws(() => M.transact(db, (tx) => tx.get("WITH x AS (SELECT 1) INSERT INTO meta(key,value) VALUES ('k','v')"), { fence }));
+  assert.equal(meta(db, 'k'), undefined);
+  assert.throws(() => M.transact(db, (tx) => {
+    tx.append(ev('ticket.record', 'PROJ-3', { key: 'PROJ-3', state: 'live', record_present: 1 }));
+    try { tx.append(ev('queue.held', 'nodoc', { doc: 'nodoc', name: 'n' })); } catch (e) { assert.equal(e.code, 'bad-body'); }
+  }, { fence }));
+  assert.equal(count(db, "SELECT count(*) c FROM tickets WHERE key='PROJ-3'"), 0);
+  let held;
+  M.transact(db, (tx) => { held = tx; }, { fence });
+  assert.throws(() => held.append(ev('ticket.record', 'PROJ-4', { key: 'PROJ-4', state: 'live', record_present: 1 })));
+  assert.throws(() => M.transact(db, (tx) => tx.append(ev('ticket.record', 'PROJ-5', { key: 'PROJ-5', state: 'live', record_present: 1 }, { pid: '7' })), { fence }), codeOf('bad-body'));
 });
 
 test('SC4 events are append-only', () => {
   const { db } = opened();
   assert.throws(() => db.exec("UPDATE events SET actor='x'"), /events are append-only/);
   assert.throws(() => db.exec('DELETE FROM events'), /events are append-only/);
+  const first = db.prepare('SELECT * FROM events WHERE id=1').get();
+  const cols = Object.keys(first);
+  assert.throws(() => db.prepare(`INSERT OR REPLACE INTO events(${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((c) => first[c])), /events are append-only/);
 });
 
 test('SC5 verifyChain names the first bad row', () => {
@@ -173,6 +187,8 @@ test('SC5 verifyChain names the first bad row', () => {
   db.prepare('UPDATE events SET body=? WHERE id=5').run(body);
   assert.equal(M.verifyChain(db).ok, true);
   db.prepare("UPDATE events SET prev='broken' WHERE id=5").run();
+  assert.deepEqual({ ...M.verifyChain(db) }, { ok: false, firstBad: 5 });
+  db.prepare('UPDATE events SET body=?, prev=? WHERE id=5').run('{"x":1.5}', db.prepare('SELECT hash FROM events WHERE id=4').get().hash);
   assert.deepEqual({ ...M.verifyChain(db) }, { ok: false, firstBad: 5 });
 });
 
@@ -397,6 +413,9 @@ test('SC13 disabled, wrong generation, bad-call; nothing created without a file'
   const nofile = path.join(root, 'nofile.db');
   assert.throws(() => M.openWriter(nofile));
   assert.equal(fs.existsSync(nofile), false);
+  const { db: wdb } = opened();
+  wdb.exec("UPDATE meta SET value='2' WHERE key='writer_min_version'");
+  assert.throws(() => lifecycle(wdb, ev('state.cache-reset', 'state', { reason: 'x' })), codeOf('schema-too-new'));
 });
 
 test('SC14 schema floor and pending migration', () => {

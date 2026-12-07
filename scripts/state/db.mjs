@@ -120,14 +120,14 @@ export function resolveRoot({ create = false } = {}) {
       if (k === 'HIMMEL_JIRA_MIRROR') mirror = r; else stateDir = r;
     }
     override = true;
-    if (create) mkdirs(scratch, root);
     checkChain(scratch, root, { [root]: 0o700 });
+    if (create) { mkdirs(scratch, root); checkChain(scratch, root, { [root]: 0o700 }); }
   } else {
     if (process.env.HOME !== home) throw contain(`HOME (${process.env.HOME}) is not the passwd home`);
     root = path.join(home, '.himmel', 'state', 'db');
     noGit(root);
-    if (create) mkdirs(home, root);
     checkChain(home, root, { [root]: 0o700 });
+    if (create) { mkdirs(home, root); checkChain(home, root, { [root]: 0o700 }); }
   }
   if (create) for (const d of ['spool', 'snap']) mkdir700(path.join(root, d));
   for (const f of FILE_CHILDREN) checkFileChild(path.join(root, f));
@@ -142,7 +142,7 @@ export function resolveRoot({ create = false } = {}) {
 }
 
 function mkdir700(p) {
-  if (!fs.existsSync(p)) { fs.mkdirSync(p, { mode: 0o700 }); fs.chmodSync(p, 0o700); }
+  try { fs.mkdirSync(p, { mode: 0o700 }); fs.chmodSync(p, 0o700); } catch (e) { if (e.code !== 'EEXIST') throw e; }
 }
 function mkdirs(base, target) {
   for (const p of chainOf(base, target).slice(1)) mkdir700(p);
@@ -274,6 +274,7 @@ export function openWriter(dbPath, { create = false } = {}) {
   }
   db.exec('PRAGMA synchronous=FULL');
   db.exec('PRAGMA foreign_keys=ON');
+  db.exec('PRAGMA recursive_triggers=ON');
   return db;
 }
 
@@ -333,7 +334,7 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
     const todo = files.filter((f) => f.n > cur);
     const applied = [];
     if (todo.length) {
-      const { tx } = makeTx(db, reducers);
+      const { tx, life } = makeTx(db, reducers);
       let from = cur;
       for (const f of todo) {
         db.exec(f.sql);
@@ -345,6 +346,7 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
         from = f.n;
       }
       db.exec("DELETE FROM cache_meta WHERE key='lease'");
+      if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed during migration');
     }
     db.exec('COMMIT');
     return { applied };
@@ -368,33 +370,43 @@ const CACHE_WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(
 
 function makeTx(db, registry) {
   const ids = [];
+  const life = { closed: false, poisoned: false };
   let savepoints = 0;
   const rtx = {
     get: (sql, p) => plain(db.prepare(sql).get(...argsOf(p))),
     all: (sql, p) => db.prepare(sql).all(...argsOf(p)).map(plain),
     run: (sql, p) => db.prepare(sql).run(...argsOf(p)),
   };
-  const readOnly = (sql) => {
-    if (!/^\s*(select|with)\b/i.test(sql)) throw new StateDbError('bad-call', 'tx.get and tx.all read only');
+  const live = () => {
+    if (life.closed) throw new StateDbError('bad-call', 'the transaction is over');
+    if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
+  };
+  const readOnly = (fn) => {
+    db.exec('PRAGMA query_only=1');
+    try { return fn(); } finally { db.exec('PRAGMA query_only=0'); }
   };
   const tx = {
-    get(sql, p) { readOnly(sql); return rtx.get(sql, p); },
-    all(sql, p) { readOnly(sql); return rtx.all(sql, p); },
+    get(sql, p) { live(); return readOnly(() => rtx.get(sql, p)); },
+    all(sql, p) { live(); return readOnly(() => rtx.all(sql, p)); },
     cache(sql, p) {
+      live();
       const m = CACHE_WRITE.exec(sql);
       if (!m || !CACHE_TABLES.includes(m[1]) || /;\s*\S/.test(sql)) throw new StateDbError('cache-only', 'tx.cache writes cache tables only');
       return rtx.run(sql, p);
     },
     scoped(fn) {
-      const name = `scoped_${++savepoints}`, n = ids.length;
+      live();
+      const name = `scoped_${++savepoints}`, n = ids.length, wasPoisoned = life.poisoned;
       db.exec(`SAVEPOINT ${name}`);
       try { return fn(tx); } finally {
         db.exec(`ROLLBACK TO ${name}`);
         db.exec(`RELEASE ${name}`);
         ids.length = n;
+        life.poisoned = wasPoisoned;
       }
     },
     append(event) {
+      live();
       if (!event || typeof event !== 'object') throw new StateDbError('bad-call', 'tx.append needs an event');
       const reducer = registry[event.kind];
       if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
@@ -408,18 +420,21 @@ function makeTx(db, registry) {
         trust: event.trust, source: event.source ?? 'state', source_key: sourceKey, writer_head: event.writer_head ?? null,
         pid: event.pid ?? process.pid, host: event.host ?? os.hostname(), body,
       };
+      if (row.pid !== null && !Number.isSafeInteger(row.pid)) throw new StateDbError('bad-body', 'event.pid must be an integer');
+      for (const k of ['ts', 'source', 'host']) if (typeof row[k] !== 'string') throw new StateDbError('bad-body', `event.${k} must be a string`);
+      if (row.writer_head !== null && typeof row.writer_head !== 'string') throw new StateDbError('bad-body', 'event.writer_head must be a string');
       const prev = last ? last.hash : GENESIS;
       const hash = sha256(`${prev}\n${canonical(row)}`);
       db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(row.id, row.ts, row.kind, row.subject, row.actor, row.actor_role, row.trust, row.source, row.source_key, row.writer_head, row.pid, row.host,
           JSON.stringify(sortKeys(body)), prev, hash);
-      reducer(rtx, { ...row, prev, hash });
+      try { reducer(rtx, { ...row, prev, hash }); } catch (e) { life.poisoned = true; throw e; }
       ids.push(row.id);
       seam('after-append');
       return { id: row.id, hash };
     },
   };
-  return { tx, rtx, ids };
+  return { tx, rtx, ids, life };
 }
 
 function readState(db) {
@@ -451,16 +466,20 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
   try {
     seam('after-begin');
     const state = readState(db);
-    if (!lifecycle) {
+    if (lifecycle) {
+      if (Number(state.meta.writer_min_version ?? 1) > SCHEMA_MAX) throw new StateDbError('schema-too-new', `writer_min_version ${state.meta.writer_min_version} is above ${SCHEMA_MAX}`);
+    } else {
       gateSchema(state, schemaDir);
       const skipped = state.meta.enabled !== '1' ? 'disabled'
         : Number(state.meta.generation) !== fence.generation ? 'wrong-generation'
           : state.lease?.run !== fence.run ? 'fenced' : null;
       if (skipped) { db.exec('ROLLBACK'); return { ids: [], txnMs: performance.now() - t0, skipped }; }
     }
-    const { tx, ids } = makeTx(db, reducers);
-    const out = build(tx);
+    const { tx, ids, life } = makeTx(db, reducers);
+    let out;
+    try { out = build(tx); } finally { life.closed = true; }
     if (out && typeof out.then === 'function') throw new StateDbError('bad-call', 'build must be synchronous');
+    if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
     seam('before-commit');
     db.exec('COMMIT');
@@ -510,7 +529,9 @@ export function canonical(row) {
 export function verifyChain(db) {
   let prev = GENESIS;
   for (const r of db.prepare('SELECT * FROM events ORDER BY id').iterate()) {
-    if (r.prev !== prev || r.hash !== sha256(`${r.prev}\n${canonical(r)}`)) return { ok: false, firstBad: r.id };
+    let good = r.prev === prev;
+    if (good) { try { good = r.hash === sha256(`${r.prev}\n${canonical(r)}`); } catch { good = false; } }
+    if (!good) return { ok: false, firstBad: r.id };
     prev = r.hash;
   }
   return { ok: true, firstBad: null };
@@ -521,6 +542,8 @@ export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers 
   const ddb = typeof dst === 'string' ? openWriter(dst, { create: true }) : dst;
   if (ddb.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().c) throw new StateDbError('bad-call', 'replay needs an empty destination');
   const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
+  const ownSnapshot = !sdb.isTransaction;
+  if (ownSnapshot) sdb.exec('BEGIN');
   const version = Number(metaOf('schema_version'));
   ddb.exec('BEGIN IMMEDIATE');
   try {
@@ -541,5 +564,5 @@ export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers 
       reducer(rtx, { ...r, body: JSON.parse(r.body) });
     }
     ddb.exec('COMMIT');
-  } catch (e) { rollback(ddb); throw wrap(e); }
+  } catch (e) { rollback(ddb); throw wrap(e); } finally { if (ownSnapshot) rollback(sdb); }
 }
