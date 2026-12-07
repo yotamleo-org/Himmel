@@ -54,10 +54,16 @@ test("worktree limits: the fleet cap card shows both limits read-only with their
 });
 
 test("worktree limits: the card carries the live count, read by the helper every launch path refuses through", () => {
-  const root = join(import.meta.dir, "..", "..", "..");
-  const w = (readCap(join(root, ".env"), env).body as { worktree: { live?: number } }).worktree;
-  expect(Number.isInteger(w.live)).toBe(true);
-  expect(w.live).toBeGreaterThanOrEqual(0);
+  const repo = join(dir, "repo");
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.email=t@t.t", "-c", "user.name=t", ...args], { cwd: repo, env: clean });
+  mkdirSync(repo);
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("worktree", "add", "-q", "-b", "a", join(repo, ".claude", "worktrees", "a"));
+  git("worktree", "add", "-q", "-b", "b", join(repo, ".claude", "worktrees", "b"));
+  const w = (readCap(join(repo, ".env"), env).body as { worktree: { live?: number } }).worktree;
+  expect(w.live).toBe(2);
   const worktree = { ceiling: { value: 1000, default: 100, source: "config.json" }, alarm: { value: 70, default: 70, source: "default" }, live: 155 };
   const card = { cap: 4, min: 1, max: 50, default: 4, source: "default", configFile: "/h/.himmel/config.json", envFile: "/h/.env", edit: "x", worktree };
   expect(renderFleetCap({ data: card, error: null })).toContain("live worktrees now: 155 of 1000");
