@@ -317,7 +317,7 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 
 > **Merging is opt-in.** None of the four interactive auto-ship steps
 > merges. The full grammar does include `merge` and `public` auto-ship steps,
-> used by the overnight profile or an explicit subset. Know what `merge`
+> used by the AFK profile or an explicit subset. Know what `merge`
 > means before enabling it: **the auto-ship step itself authorizes an autonomous private
 > merge**. `ARMAUTOMERGE` only selects *which* merge path it takes; it is not
 > an extra on/off gate. To turn merging off, do not enable the step. The merge
@@ -343,8 +343,8 @@ are in [configuration.md](configuration.md#41-env--the-file-based-config).
 **Most people should leave the aggressive auto-ship steps OFF.** It is the
 default because auto-opening PRs and transitioning tickets is a lot of
 initiative. If you want some of it, start conservative (`prcheck`, or
-`prcheck,handover`) and reserve `all` (or the overnight profile) for
-trusted/overnight contexts.
+`prcheck,handover`) and reserve `all` (or the AFK profile) for
+trusted/AFK contexts.
 
 **Per-project override (user default + per-repo tightening).** Beyond the
 launching-shell variable, you can set it via the `env` block in

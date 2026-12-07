@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# overnight/build-plan — emit a plan.md for /afk-shift.
+# afk/build-plan — emit a plan.md for /afk-shift.
 #
 # Queries jira for tickets matching the operator's filter, then prints a
 # dispatch plan to stdout (or `--out` file). The plan is what the
