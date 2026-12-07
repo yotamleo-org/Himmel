@@ -284,6 +284,10 @@ telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
 unchanged.
 If the mutex wait expires, the attempt is recorded without replacing an
 existing standing record for the same head.
+Waiters for the mutex queue by track rank (`HIMMEL_TRACK_RANK`, else the
+fill-order record, else 9); the oldest waiter is guaranteed a grant by the 5th
+counted grant at the latest. Each attempt also logs a `fast-local-lock` line
+with `lock_wait_s` and `hold_s`.
 
 For operator-run dependency measurements, run
 `python3 -I scripts/cr/suite-file-resolver.py --repo . --ref HEAD` to emit the

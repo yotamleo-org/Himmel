@@ -240,6 +240,8 @@ class OnnxCrossEncoderBackend:
 
         self.model_id = cal.get("model_id", "local-int8-onnx")
         self.max_length = int(cal.get("max_length", 768))
+        if self.max_length < 1:
+            raise RuntimeError(f"calibration max_length must be >= 1, got {self.max_length}")
         self.threshold = (
             float(threshold_override)
             if threshold_override is not None
@@ -249,6 +251,7 @@ class OnnxCrossEncoderBackend:
         tok_path = os.path.join(model_dir, "tokenizer.json")
         onnx_path = os.path.join(model_dir, "model_int8.onnx")
         self.tokenizer = Tokenizer.from_file(tok_path)
+        self.tokenizer.no_padding()
         self.tokenizer.enable_truncation(max_length=self.max_length)
 
         opts = ort.SessionOptions()
@@ -266,6 +269,12 @@ class OnnxCrossEncoderBackend:
         np = self._np
         q, d = format_encoder_inputs(row)
         enc = self.tokenizer.encode(q, d)
+        n_ids, n_mask = len(enc.ids), len(enc.attention_mask)
+        if n_ids > self.max_length or n_mask > self.max_length or n_ids != n_mask:
+            raise RuntimeError(
+                f"tokenizer encoding exceeds max_length={self.max_length} "
+                f"(ids={n_ids}, attention_mask={n_mask}); refusing to run ONNX"
+            )
         ids = np.array([enc.ids], dtype=np.int64)
         mask = np.array([enc.attention_mask], dtype=np.int64)
         feed = {"input_ids": ids}
