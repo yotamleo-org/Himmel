@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Promise: a diff that adds a retired name is refused and the same line with the new name passes, a baseline row that rises is refused, a change touching no such file passes, and the registry and do-not-rename names are skipped.
 
 set -uo pipefail
 
