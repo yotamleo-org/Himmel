@@ -52,3 +52,14 @@ test("worktree limits: the fleet cap card shows both limits read-only with their
   expect(plain).toContain("1000");
   expect(renderFleetCap({ data: { ...card, worktree: undefined }, error: null })).toContain("HIMMEL_FLEET_CAP");
 });
+
+test("worktree limits: the card carries the live count, read by the helper every launch path refuses through", () => {
+  const root = join(import.meta.dir, "..", "..", "..");
+  const w = (readCap(join(root, ".env"), env).body as { worktree: { live?: number } }).worktree;
+  const counted = Bun.spawnSync(["bash", join(root, "scripts", "lib", "worktree-ceiling.sh"), "count", "--primary", root], { env: { ...process.env, HOME: dir }, stdout: "pipe" });
+  expect(w.live).toBe(Number(counted.stdout.toString().trim()));
+  const worktree = { ceiling: { value: 1000, default: 100, source: "config.json" }, alarm: { value: 70, default: 70, source: "default" }, live: 155 };
+  const card = { cap: 4, min: 1, max: 50, default: 4, source: "default", configFile: "/h/.himmel/config.json", envFile: "/h/.env", edit: "x", worktree };
+  expect(renderFleetCap({ data: card, error: null })).toContain("live worktrees now: 155 of 1000");
+  expect(renderFleetCap({ data: card, error: null }, true)).toContain("worktrees in use now: 155 of 1000");
+});

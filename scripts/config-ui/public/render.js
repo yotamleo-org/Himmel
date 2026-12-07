@@ -250,7 +250,8 @@ const WT_LIMIT_ROWS = [["ceiling", "HIMMEL_WORKTREE_CEILING", "worktree ceiling"
 const WT_SOURCE = { "config.json": "set in the machine settings", env: "set in the launching shell; the machine settings win when they set it", default: "not set" };
 function worktreeLimitRows(wt, plain) {
   if (!wt) return "";
-  return WT_LIMIT_ROWS.map(([k, key, label, why]) => {
+  const live = typeof wt.live === "number" ? `<div class="ro">${plain ? "worktrees in use now" : "live worktrees now"}: ${esc(wt.live)}${wt.ceiling ? ` of ${esc(wt.ceiling.value)}` : ""}.</div>` : "";
+  return live + WT_LIMIT_ROWS.map(([k, key, label, why]) => {
     const d = wt[k];
     if (!d) return "";
     const ro = `now: ${esc(d.value)} · default: ${esc(d.default)} · ${esc(WT_SOURCE[d.source] || d.source)}.`;

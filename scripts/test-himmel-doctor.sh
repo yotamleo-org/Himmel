@@ -2748,6 +2748,18 @@ out="$(c125_run)"
 if grepq "$out" -F 'WARN C125-pr-poll-watchdog' && grepq "$out" -F 'enable --now himmel-pr-poll-watchdog.timer'; then pass "C125 missing watchdog timer -> WARN with the enable command"; else fail "C125 no watchdog timer -> $(printf '%s' "$out" | head -5)"; fi
 rm -rf "$t"
 
+echo "== C126: the worktree ceiling and the live count =="
+t="$(mktemp -d -t himmel-doctor-c126.XXXXXX)" || exit 1; mkdir -p "$t/cfg"
+c126_live="$(HOME="$t/home" bash "$REPO_ROOT/scripts/lib/worktree-ceiling.sh" count --primary "$REPO_ROOT")"
+c126_run() { printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s,"HIMMEL_WORKTREE_ALARM":%s}}\n' "$1" "$2" > "$t/cfg/config.json"; HOME="$t/home" HIMMEL_CONFIG_DIR="$t/cfg" bash "$DOC" --root "$REPO_ROOT" --no-color --only C126 2>&1; }
+out="$(c126_run $((c126_live + 10)) $((c126_live + 5)))"
+if grepq "$out" -F "OK   C126-worktree-ceiling" && grepq "$out" -F "$c126_live live worktrees (alarm $((c126_live + 5)), ceiling $((c126_live + 10)))"; then pass "C126 under the alarm -> OK naming the live count, alarm and ceiling"; else fail "C126 healthy -> $(printf '%s' "$out" | head -4)"; fi
+out="$(c126_run $((c126_live + 10)) "$c126_live")"
+if grepq "$out" -F "WARN C126-worktree-ceiling" && grepq "$out" -F "past the alarm $c126_live"; then pass "C126 at the alarm -> WARN"; else fail "C126 alarm -> $(printf '%s' "$out" | head -4)"; fi
+out="$(c126_run "$c126_live" "$c126_live")"
+if grepq "$out" -F "WARN C126-worktree-ceiling" && grepq "$out" -F "$c126_live live worktrees, ceiling $c126_live: every launch" && grepq "$out" -F 'HIMMEL_WORKTREE_CEILING'; then pass "C126 at the ceiling -> WARN naming the key to raise"; else fail "C126 ceiling -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$t"
+
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
     if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
