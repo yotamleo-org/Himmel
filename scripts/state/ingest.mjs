@@ -487,7 +487,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
   const R = resolveRoot();
   const rootDir = typeof root === 'string' ? root : root?.root ?? R.root;
   if (rootDir !== R.root) throw new StateDbError('containment', `${rootDir} is not the resolved root`);
-  const A = { pair() {}, afterScan() {}, onScopes() {}, observation: () => 'published', mirror() {}, ...assess };
+  const A = { pair() {}, afterScan() {}, onScopes() {}, observation: () => 'stopped', mirror() {}, ...assess };
   const out = { run: null, kind: 'incremental', outcome: null, inputsComplete: 0, selected: 0, discarded: {}, drops: 0, skips: 0, staleAssessments: 0, maxTxnMs: 0, busyMs: 0 };
   if (lockIngest(rootDir) !== 'ok') return { ...out, busy: true };
 
@@ -735,6 +735,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       if (gen > g) continue;
       let d = {};
       try { const r = readSmall(p, 64 * KB); if (r && !r.over) d = JSON.parse(r.bytes.toString('utf8')); } catch { d = {}; }
+      if (d === null || typeof d !== 'object') d = {};
       const at = typeof d.at === 'string' && ISO_RE.test(d.at) ? d.at : typeof d.at === 'number' && Number.isFinite(d.at) ? iso(d.at) : holdAt;
       const scopes = Array.isArray(d.scopes) ? d.scopes.filter((s) => typeof s === 'string' && s && s.length <= 1024).slice(0, 256) : [];
       const reason = typeof d.reason === 'string' && d.reason ? d.reason.slice(0, 64) : 'drop';
@@ -816,7 +817,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
     let fd;
     try { fd = openNoFollow(logPath); } catch (e) {
       if (e.code !== 'ENOENT') throw e;
-      if (cur) disc('missing', 'log-missing');
+      if (cur) disc('missing', 'log-missing'); else if (hasGen) disc('cursor-lost');
       return;
     }
     try {
@@ -1041,7 +1042,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
         setWindow(tx, e.queueScope, e.obs, e.lo, e.hi);
       }
       if (real) { applyPopulation(tx, e.repo, prs.rows, loIso); setWindow(tx, e.prsScope, e.obs, e.lo, e.hi); }
-      A.pair(tx, 'a', e.prsScope, !!prs.complete, loIso, prs.complete ? (wLow ?? myWitness()) : wPrFail());
+      if (!repoWin || e.lo > repoWin.hi) A.pair(tx, 'a', e.prsScope, !!prs.complete, loIso, prs.complete ? (wLow ?? myWitness()) : wPrFail());
       const phase = { prs: 'assessed', queue: 'applied', why: null };
       if (e.queueScope) {
         if (docFailure) {

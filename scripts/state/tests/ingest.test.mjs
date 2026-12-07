@@ -834,6 +834,12 @@ test('IG15 markers: drops, overflow claims, skips, identity across crashes and t
   at(min(11));
   const r2 = await goc(w);
   assert.deepEqual(r2.calls.find((c) => c.name === 'onScopes').scopes, ['prs:unknown/x']);
+  fs.writeFileSync(path.join(w.spool, '2-n.drop'), 'null');
+  at(min(12));
+  const rNull = await goc(w);
+  assert.equal(rNull.out.drops, 1);
+  assert.equal(fs.existsSync(path.join(w.spool, '2-n.drop')), false);
+  at(min(11));
   const faultDrop = path.join(w.spool, '2-f.drop');
   fs.writeFileSync(faultDrop, dropBody());
   at(min(12));
