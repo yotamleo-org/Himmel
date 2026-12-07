@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/eval/chief-load-inventory.py - which chief jobs recur, and what they cost.
 
-Read-only, deterministic, no model call. Parses chief (supervisor-session)
+Read-only, deterministic, no model call. Parses chief
 transcripts and attributes every API request to a trigger class (the last
 non-tool-result user turn: a worker message, a task notification, the operator)
 and an action class (what its tool calls did), then costs it.

@@ -104,7 +104,7 @@ has "gh failure prints STALL-UNKNOWN" '^STALL-UNKNOWN gh failed' "$out"
 run --notify > /dev/null
 run --notify > /dev/null
 check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-has "notify targets the worker session and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
+has "notify targets the worker and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
 
 mkdir -p "$WORK/noflock"
 for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do

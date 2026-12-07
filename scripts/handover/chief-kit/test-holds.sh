@@ -1009,7 +1009,7 @@ contains "C4 ... the refusal says a ! line is no operator terminal" "$ERR" "not 
 contains "C4 ... and sends the operator in a Claude window to the chief" "$ERR" "the operator asks the chief, who stamps the grant"
 same "C4 ... and writes no grant" "$([ -e "$(grantf scripts/check-ci.sh PROJ-9205)" ] && echo grant || echo none)" none
 run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" grant --key PROJ-9206 --repo "$R" --chief-doc "$DCH" scripts/check-ci.sh
-same "C5 a worker session naming a held chief doc is still refused" "$RC" 1
+same "C5 a worker naming a held chief doc is still refused" "$RC" 1
 run hp grant --key PROJ-9207 --repo "$R" --chief-doc "$DCH" .claude/settings.json
 same "C6 the chief cannot grant a settings path" "$RC" 1
 contains "C6 ... the refusal says the operator grants it at a terminal" "$ERR" "operator"
@@ -1032,7 +1032,7 @@ same "O3 ... and writes no grant" "$([ -e "$(grantf scripts/check-ci.sh PROJ-921
 tty_run scripts/check-ci.sh env CLAUDECODE=1 python3 -I "$SUT" grant --key PROJ-9211 --repo "$R" scripts/check-ci.sh
 same "O4 a terminal inside a Claude Code session (CLAUDECODE set) is no operator: refused" "$RC" 1
 tty_run scripts/check-ci.sh env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" grant --key PROJ-9212 --repo "$R" scripts/check-ci.sh
-same "O5 a worker session at a terminal is refused" "$RC" 1
+same "O5 a worker at a terminal is refused" "$RC" 1
 tty_run scripts/check-ci.sh env CLAUDE_CODE_ENTRYPOINT=cli python3 -I "$SUT" grant --key PROJ-9220 --repo "$R" scripts/check-ci.sh
 same "O6 a terminal carrying a CLAUDE_CODE_* marker is no operator: refused" "$RC" 1
 OUT=$(printf 'scripts/check-ci.sh\n' | noclaude python3 -I "$SUT" grant --key PROJ-9221 --repo "$R" scripts/check-ci.sh 2>&1); RC=$?
@@ -1178,7 +1178,7 @@ same "10017 recommend --no logs one recommend row for the audit trail" "$RC:$(ta
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "10017 ... and the ask drops out of the paste-ready list" "$RC:$OUT" "0:"
 run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" recommend --repo "$R10" --key PROJ-10017 --yes scripts/ci/rec-10017.sh
-same "10017 recommend is refused for a worker session" "$RC" 1
+same "10017 recommend is refused for a worker" "$RC" 1
 run hp recommend --repo "$R10" --key PROJ-10017 --no scripts/ci/rec-10017.sh
 same "10017 recommend --no without a reason is refused" "$RC" 2
 before="$(ev_count)"

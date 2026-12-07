@@ -242,7 +242,7 @@
 #      the warning text (paste it into the worker's first message per ruling
 #      66) instead of refusing.
 #   22 fleet-size cap refused — scripts/lib/usage-preflight.sh
-#      reported SKIPPED-FLEET: the number of live WORKER sessions is already at
+#      reported SKIPPED-FLEET: the number of live workers is already at
 #      or above HIMMEL_FLEET_CAP (default 4; concurrency, not bank
 #      exhaustion, burned the fleet on 2026-09-07). Checked at
 #      ARM time (before the scheduler entry is created), --dry-run exempt.
