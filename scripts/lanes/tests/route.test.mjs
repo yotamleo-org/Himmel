@@ -1603,6 +1603,10 @@ test('ROUTE: chief on Antigravity verifies only on antigravity_chief, and that i
     const r = v(kind, 'antigravity_chief');
     assert.deepEqual([r.ok, r.route.refusal], [false, 'chief-only-instance'], kind);
   }
+  const bare = out(helperCli(['--route-line', 'ROUTE: chief', '--model', 'gemini-4-neon', '--effort', 'high', '--lane', 'antigravity-t3-design', '--role', 't3'], env));
+  assert.deepEqual([bare.ok, bare.route.refusal], [false, 'chief-instance']);
+  const named = out(rcli(['ask', '--kind', 'build', '--lane', 'antigravity-t3-chief'], env));
+  assert.deepEqual([named.refusal, named.next], ['no-lane', 'lane antigravity-t3-chief takes ROUTE: chief only, not build']);
   assert.equal(laneOfInstance('antigravity_chief'), 'antigravity-t3-chief');
   assert.equal(laneOfInstance('antigravity-t3-chief'), 'antigravity-t3-chief');
   assert.notEqual(laneOfInstance('antigravity_chief_x'), 'antigravity-t3-chief');

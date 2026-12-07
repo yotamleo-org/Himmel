@@ -988,7 +988,8 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
      CADENCE_USAGE_LANE=claudex CADENCE_USAGE_STATUS_CMD="$_new_stub" bash "$SUT" </dev/null 2>"$W/err.log")"
 _agy_pay() {
   printf '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"}]}]}}}' "$1" "$1" > "$W/agy-usage.json"
-  printf '#!/bin/sh\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
+  # shellcheck disable=SC2016  # the stub body is written literally
+  printf '#!/bin/sh\n[ "$1" = -p ] && [ "$2" = /usage ] && [ "$3" = --output-format ] && [ "$4" = json ] || exit 64\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
 }
 for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
   _agy_pay "${_agy_pair%%:*}"

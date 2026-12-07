@@ -370,7 +370,7 @@ build_mcp_json() {
     local tmp_root=""
     if jq -e --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof | ($pp[0].mcpCatalog // {}) as $cat
-        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + (($prof.mcpServers // {}) | keys)) as $on
+        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + ($prof.catalogMcpServers // []) + (($prof.mcpServers // {}) | keys)) as $on
         | [($prof.mcpEnv // {}) | to_entries[] | select(.key as $k | ($on | index($k)) != null) | .value[]] | any(contains("@HIMMEL_TMP@"))' "$REGISTRY" >/dev/null 2>&1; then
         local sock_probe
         # shellcheck source=../lib/himmel-tmp.sh

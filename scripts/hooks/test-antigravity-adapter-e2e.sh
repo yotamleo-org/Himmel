@@ -903,9 +903,9 @@ if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | j
 else
     bad "run_command bus agy-chief with a bind in the name (rc=$bus_rc out=<$bus_out>)"
 fi
-assert_deny "run_command gh pr merge reaches block-unresolved-cr-merge on the chain" "" \
+assert_deny "run_command gh pr merge is denied on the chain by block-terminal-write-fence" "block-terminal-write-fence" \
     "$(make_pre run_command "$(jq -cn --arg c "gh pr merge 1 --squash" '{CommandLine:$c}')")"
-if grep -qF block-unresolved-cr-merge.sh "$ADAPTER"; then ok "the adapter run_command chain names block-unresolved-cr-merge.sh"; else bad "the adapter run_command chain lacks block-unresolved-cr-merge.sh"; fi
+if grep -qE '^[[:space:]]+block-unresolved-cr-merge\.sh \\$' "$ADAPTER"; then ok "the adapter run_command chain names block-unresolved-cr-merge.sh"; else bad "the adapter run_command chain lacks block-unresolved-cr-merge.sh"; fi
 ARTIFACT_DIR="$DESIGN_ART"
 cp "$TMP/fr-registry.saved" "$FR_REG"
 t8_profiles="$(jq -r '.profiles | to_entries[] | select((((.value.mcpServers // {}) | length) + ((.value.optionalMcpServers // []) | length)) > 0) | .key' "$REG")"

@@ -1273,20 +1273,25 @@ chain_chief() {
     while [ ! -s "$AT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
     [ -f "$AT/out" ] && cat "$AT/out"
 }
+AGY_LIVE=0
+[ "$(uname)" = Linux ] && [ -r /proc/self/status ] && command -v setsid >/dev/null 2>&1 && AGY_LIVE=1
 GG_CALL=". '$GO_GATE_SRC'; agy_lane_role; :"
 cal_w=$(chain_worker "$GG_CALL" 2>/dev/null)
-cal_c=$(chain_chief "$GG_CALL" 2>/dev/null)
-cal_x=$(chain_chief "$GG_CALL" t3codex 2>/dev/null)
+cal_c=chief; cal_x=worker
+if [ "$AGY_LIVE" = 1 ]; then
+    cal_c=$(chain_chief "$GG_CALL" 2>/dev/null)
+    cal_x=$(chain_chief "$GG_CALL" t3codex 2>/dev/null)
+fi
 [ "$cal_w" = worker ] || fail "calibration: the worker chain prints '$cal_w', want worker"
 [ "$cal_c" = chief ] || fail "calibration: the detached chief chain prints '$cal_c', want chief"
 [ "$cal_x" = worker ] || fail "calibration: the renamed-parent control prints '$cal_x', want worker"
 [ "$(bash -c ". '$GO_GATE_SRC'; agy_lane_role; :" 2>/dev/null)" = none ] || fail "agy-none: a plain shell is not 'none'"
 [ "$(bash -c ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = N ] || fail "chief_worker-none: a plain shell is a chief worker"
 [ "$(chain_worker ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = W ] || fail "chief_worker-worker: a worker chain with an empty env is not a chief worker"
-[ "$(chain_chief ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = N ] || fail "chief_worker-chief: the chief chain is a chief worker"
+[ "$AGY_LIVE" != 1 ] || [ "$(chain_chief ". '$GO_GATE_SRC'; chief_worker && echo W || echo N; :" 2>/dev/null)" = N ] || fail "chief_worker-chief: the chief chain is a chief worker"
 [ "$(bash -c "unset BASHPID; . '$GO_GATE_SRC'; agy_lane_role; :" 2>/dev/null)" = none ] || fail "agy-bash32: no BASHPID is not 'none'"
 # shellcheck disable=SC1090  # the sourced path is a variable
-[ "$(. "$GO_GATE_SRC" 2>/dev/null; printf '%s' "${_GO_AGY_CHIEF_HOME:-}")" = "$(printf antigravity_chief | sha256sum | cut -d' ' -f1)" ] || fail "agy-const: _GO_AGY_CHIEF_HOME is not sha256 of antigravity_chief"
+[ "$(. "$GO_GATE_SRC" 2>/dev/null; printf '%s' "${_GO_AGY_CHIEF_HOME:-}")" = "$(printf antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)" ] || fail "agy-const: _GO_AGY_CHIEF_HOME is not sha256 of antigravity_chief"
 
 PSV="$AT/ps-stub"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell

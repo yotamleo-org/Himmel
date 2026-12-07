@@ -349,6 +349,7 @@ function nativeCallerTierDown(table, snapshot, named, callerModel) {
 function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const named = ask.named_lane;
   const entry = baseChainEntryForLane(named);
+  if (named === 'antigravity-t3-chief' && ask.kind !== 'chief') return { refuse: `lane ${named} takes ROUTE: chief only, not ${ask.kind}` };
   const L = named === 'native'
     ? { up: claudeLanes(registry).some((l) => snapshot.lanes[l.id]?.up), bank: 'open', egress: 'allow' }
     : snapshot.lanes[named];
@@ -926,11 +927,12 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
   if (present(given.instance) && !instLane) {
     return { kindRefusal: refused(table, 'no-lane', `no ranked driver lane for instance ${given.instance}`, route.rule) };
   }
-  if (instLane?.startsWith('antigravity-t3')) {
-    if (ask.kind === 'chief' && instLane !== 'antigravity-t3-chief') {
-      return { kindRefusal: refused(table, 'chief-instance', `ROUTE: chief on Antigravity runs only on the antigravity_chief instance, not ${given.instance}`, route.rule) };
+  const gateLane = instLane ?? (String(given.lane ?? '').startsWith('antigravity-t3') ? given.lane : null);
+  if (gateLane?.startsWith('antigravity-t3')) {
+    if (ask.kind === 'chief' && gateLane !== 'antigravity-t3-chief') {
+      return { kindRefusal: refused(table, 'chief-instance', `ROUTE: chief on Antigravity runs only on the antigravity_chief instance, not ${given.instance ?? given.lane}`, route.rule) };
     }
-    if (ask.kind !== 'chief' && instLane === 'antigravity-t3-chief') {
+    if (ask.kind !== 'chief' && gateLane === 'antigravity-t3-chief') {
       return { kindRefusal: refused(table, 'chief-only-instance', `the antigravity_chief instance takes ROUTE: chief only, not ${ask.kind}`, route.rule) };
     }
   }
@@ -1149,7 +1151,7 @@ function verifyHelper(table, flags, deps) {
   if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
-  const given = { model: flags.model, effort: flags.effort, instance: flags.instance };
+  const given = { model: flags.model, effort: flags.effort, instance: flags.instance, lane: flags.lane };
   if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
   const decideOnce = () => outcome(table, collect(ask, { lanes: false, deps }), ask, given, deps?.registry);
   let result = decideOnce();

@@ -708,6 +708,11 @@ env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PR
 expect_eq "41 apply with the design mcpEnv exits 0" "$rc" 0
 expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
+jq '.profiles.design.optionalMcpServers -= ["playwright"] | .profiles.design.catalogMcpServers = ["playwright"]' "$T/registry-sock.json" > "$T/registry-sock-cat.json"
+fresh
+env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock-cat.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 apply with a catalogMcpServers server exits 0" "$rc" 0
+expect_eq "41 the token resolves for a catalogMcpServers server" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
 HT2="$(himmel_tmp_mkdir t3ap-sym)"; sym_ok=no
@@ -833,7 +838,7 @@ jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),ve
 jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
 jq '{deniedRoles: .deniedRoles, profiles: {chief: .profiles.chief}}' "$REAL_REGISTRY" > "$T/chief-registry.json"
 chief_env() { env T3_AP_REGISTRY="${CHIEF_REG:-$T/chief-registry.json}" T3_AP_PLUGIN_PROFILES="${CHIEF_PP:-$T/pp-chief.json}" "$@"; }
-chief_hex="$(printf '%s' antigravity_chief | sha256sum | cut -d' ' -f1)"
+chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
 
 expect_eq "chief-not-denied: chief is not in the shipped deniedRoles" "$(jq -c '.deniedRoles | index("chief")' "$REAL_REGISTRY")" null
 expect_eq "chief-not-denied: the shipped registry names a chief profile" "$(jq -r '.profiles | has("chief")' "$REAL_REGISTRY")" true
@@ -879,13 +884,13 @@ expect_eq "chief-skills: the home carries exactly the eight chief skills" "$(nam
 jq '.profiles.chief.skillAllow -= ["qmd"]' "$T/chief-registry.json" > "$T/chief-registry-drop.json"
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
-CHIEF_REG="$T/chief-registry-drop.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1
+CHIEF_REG="$T/chief-registry-drop.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-skills mutation: the drop apply exits 0" "$?" 0
 dropped="$(names_of "$chief_home/config/skills.json")"
 # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
 [ "$dropped" != "$CHIEF_SKILLS" ] && ok "chief-skills mutation: a registry that drops one skill is caught by the exact-list row" || bad "chief-skills mutation: dropping qmd did not change the resolved set"
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
-chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1
+chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-mcp: the apply exits 0" "$?" 0
 REPO_PHYS="$(cd "$HERE/../.." && pwd -P)"
 expect_eq "chief-mcp: mcp_config.json holds only himmel-bus with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{"himmel-bus":{command:"npm",args:["--prefix",($r+"/marketplace/plugins/himmel-bus"),"run","--silent","start"]}}}')"
 # shellcheck disable=SC2016  # a grep pattern: its $ is literal
@@ -912,7 +917,7 @@ for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill 
 for variant in shipped base-equiv; do
     fresh
     reg="$REAL_REGISTRY"; [ "$variant" = base-equiv ] && reg="$T/reg-base-equiv.json"
-    env T3_AP_REGISTRY="$reg" T3_AP_PLUGIN_PROFILES="$T/others-pp.json" bash "$GEN" --apply --profile worker >/dev/null 2>&1
+    env T3_AP_REGISTRY="$reg" T3_AP_PLUGIN_PROFILES="$T/others-pp.json" bash "$GEN" --apply --profile worker >/dev/null 2>&1; expect_eq "others-unchanged: the $variant worker apply exits 0" "$?" 0
     (cd "$T3CODE_HOME" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum < "$f")"; done) > "$T/others-$variant.sum"
 done
 expect_eq "others-unchanged: the worker home is byte-identical with and without the chief profile in the registry" "$(cksum < "$T/others-shipped.sum")" "$(cksum < "$T/others-base-equiv.sum")"

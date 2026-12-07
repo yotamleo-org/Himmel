@@ -276,23 +276,28 @@ export async function registerAgyChief(root, name, { predecessor, proc = '/proc'
   if (/register|bind/i.test(name)) throw new Error(`a chief name cannot hold register or bind: ${name}`);
   const found = await nearestAgent(proc, pid);
   if (found?.harness !== 'agy') throw new Error('agy-chief runs only from inside the Antigravity chief thread');
-  await unclaimed(root, name, found.pid, found.start);
-  if (predecessor !== undefined) {
-    checkName(predecessor);
-    const old = await readPeer(root, predecessor);
-    if (!old) throw new Error(`unknown session: ${predecessor}`);
-    if (old.role !== 'chief') throw new Error(`${predecessor} is not a chief`);
-    if (old.harness !== 'agy') throw new Error(`${predecessor} was not registered by agy-chief`);
-    if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
-    if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
-  }
   const peer = { n: name, role: 'chief', harness: 'agy', launched: new Date().toISOString(), pid: found.pid, start: found.start };
   if (predecessor !== undefined) peer.predecessor = predecessor;
-  const path = await temp(root, name, { ...peer, role: stored(peer.role) });
-  try { await link(path, peerFile(root, name)); }
-  catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
-  finally { await unlink(path).catch(() => {}); }
-  if (predecessor !== undefined) await succeed(root, predecessor, name);
+  await withChainLock(registryLock(root), async () => {
+    await unclaimed(root, name, found.pid, found.start);
+    if (predecessor !== undefined) {
+      checkName(predecessor);
+      const old = await readPeer(root, predecessor);
+      if (!old) throw new Error(`unknown session: ${predecessor}`);
+      if (old.role !== 'chief') throw new Error(`${predecessor} is not a chief`);
+      if (old.harness !== 'agy') throw new Error(`${predecessor} was not registered by agy-chief`);
+      if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
+      if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
+    }
+    const path = await temp(root, name, { ...peer, role: stored(peer.role) });
+    try { await link(path, peerFile(root, name)); }
+    catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
+    finally { await unlink(path).catch(() => {}); }
+  });
+  if (predecessor !== undefined) {
+    try { await succeed(root, predecessor, name); }
+    catch (error) { await unlink(peerFile(root, name)).catch(() => {}); throw error; }
+  }
   return peer;
 }
 

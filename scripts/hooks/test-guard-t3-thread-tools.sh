@@ -684,8 +684,11 @@ AGY_CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 mkdir -p "$AGYT/bin" "$AGYT/home/$AGY_WORKER_HEX" "$AGYT/home/$AGY_CHIEF_HEX"
 cp "$(command -v bash)" "$AGYT/bin/agy"
 cp "$(command -v bash)" "$AGYT/bin/t3code"
+AGY_LIVE=0
+[ "$(uname)" = Linux ] && [ -r /proc/self/status ] && command -v setsid >/dev/null 2>&1 && AGY_LIVE=1
 run_as() {
     local kind="$1" name="$2" want="$3" grep_for="$4" payload="$5" hook="${6:-$HOOK}" rc out n=0
+    if [ "$kind" = chief ] && [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi
     N=$((N+1))
     printf '%s' "$payload" > "$AGYT/payload"
     rm -f "$AGYT/rc" "$AGYT/err"
@@ -709,11 +712,13 @@ run_as() {
 CAL=". '$HOOKS/../lib/go-gate.sh'; agy_lane_role; :"
 cal_w="$("$AGYT/bin/agy" -c "$CAL" agy --gemini-dir "$AGYT/home/$AGY_WORKER_HEX" 2>/dev/null)"
 [ "$cal_w" = worker ] || { echo "FAIL: calibration: the worker chain prints '$cal_w', want worker"; exit 1; }
+if [ "$AGY_LIVE" = 1 ]; then
 rm -f "$AGYT/rc" "$AGYT/out"
 setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2" agy --gemini-dir "$3"; :' \
     t3code "$AGYT/bin/agy" ". '$HOOKS/../lib/go-gate.sh'; agy_lane_role > '$AGYT/out'; echo \$? > '$AGYT/rc'; :" "$AGYT/home/$AGY_CHIEF_HEX" </dev/null >/dev/null 2>&1
 cal_n=0; while [ ! -s "$AGYT/rc" ] && [ "$cal_n" -lt 100 ]; do sleep 0.1; cal_n=$((cal_n+1)); done
 [ "$(cat "$AGYT/out" 2>/dev/null)" = chief ] || { echo "FAIL: calibration: the detached chief chain prints '$(cat "$AGYT/out" 2>/dev/null)', want chief"; exit 1; }
+fi
 
 rm -f "$HOME/.himmel/config.json"
 CHIEF_SAYS='the operator starts the Antigravity chief thread in T3'

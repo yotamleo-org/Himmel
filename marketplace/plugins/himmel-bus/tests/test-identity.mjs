@@ -656,6 +656,15 @@ test('AGY5 rebind of a chief name is refused after an agy bind', async t => {
   await assert.rejects(identity.rebind(root, 'neon', 101, { proc, caller: 100 }), /cannot be rebound/);
 });
 
+test('AGY5b two agy-chief registrations of different names from one agy pid race: exactly one is published', async t => {
+  const { root } = await fixture(t);
+  const proc = join(agyFix, 'agy-chief');
+  const runs = await Promise.allSettled(['neon-a', 'neon-b'].map(n => identity.registerAgyChief(root, n, { proc, pid: 100 })));
+  assert.equal(runs.filter(r => r.status === 'fulfilled').length, 1);
+  const bound = Object.values(await identity.loadPeers(root)).filter(p => p.pid === 101);
+  assert.equal(bound.length, 1);
+});
+
 test('AGY6 mutation control: the cap is 64 processes, so a claude at the 64th is found and one at the 65th is not', async t => {
   const chainTo = n => [P(1, 0, 'init', 1), ...Array.from({ length: n }, (_, i) => P(1000 + i, i === n - 1 ? 1 : 1001 + i, i === n - 1 ? 'claude' : 'bash', 5000 + i))];
   const at64 = await fakeProc(t, chainTo(64));
