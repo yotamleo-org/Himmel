@@ -3067,7 +3067,15 @@ if [ -z "$rs_root" ]; then
     fail "--run scratch: no disk temp root on this host"
 else
     rs_probe "TMPDIR unset" 0 -u TMPDIR
-    rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR=/dev/shm
+    rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+    if [ -n "$rs_ram" ]; then
+        rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
+    else
+        echo "SKIP: no tmpfs mount found on this host, the RAM TMPDIR case does not apply"
+    fi
+    rm -f "$FX/probe-out"
+    rs_out="$( cd "$FX" && env HIMMEL_TMP_ROOT=rel/tmp PROBE_OUT="$FX/probe-out" PROBE_RC=0 bash "$IS" --run scripts/test-scratch-probe.sh 2>&1 )"; rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$rs_out" 'no usable disk temp root' && [ ! -e "$FX/probe-out" ] && [ ! -e "$FX/rel" ]; then pass "--run scratch: a refused HIMMEL_TMP_ROOT fails closed with rc 2 and runs nothing"; else fail "--run scratch refused root: rc=$rc out=$rs_out"; fi
     rs_outer="$(himmel_tmp_mkdir run)" || rs_outer=""
     if [ -z "$rs_outer" ]; then
         fail "--run scratch: cannot make the nested outer run dir"

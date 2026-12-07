@@ -656,7 +656,7 @@ if [ -n "$run_path" ]; then
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
     if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
-        echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
+        echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
     trap 'rm -rf "$run_tmp"' EXIT
