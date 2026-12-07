@@ -60,8 +60,12 @@ for drop in gitleaks ffprobe; do
     OUT="$(PATH="$BIN" "$BASH" "$GATE" "$EMPTY" 2>&1)"; RC=$?
     if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "tool-missing $drop"; then pass "(q) $drop missing from PATH exits 2"; else bad "(q) $drop missing (rc=$RC)"; fi
 done
-OUT="$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
-if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unknown filesystem type refuses scratch-unavailable"; else bad "(q) fstype unknown (rc=$RC)"; fi
+if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+    OUT="$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unknown filesystem type refuses scratch-unavailable"; else bad "(q) fstype unknown (rc=$RC)"; fi
+else
+    skip "(q) unknown-fstype row needs gitleaks and ffprobe"
+fi
 if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
     OUT="$(EVIDENCE_IDENTITY_EXTRA="$SUITE" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
     if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED identity-unreadable"; then pass "(q) an unreadable identity file refuses identity-unreadable"; else bad "(q) identity file is a directory (rc=$RC)"; fi

@@ -233,7 +233,7 @@ while IFS="$(printf '\t')" read -r typ rel; do
             else
                 case "$rel" in *.png|*.mp4) ;; *)
                     mkdir -p "$tree/b/$(dirname "$rel")" && cat "$bundle/$rel" > "$tree/b/$rel" 2>/dev/null || refuse "scratch-unavailable"
-                    printf 'b/%s\n' "$rel" >> "$TEXTS" ;;
+                    printf 'b/%s\n' "$rel" >> "$TEXTS" || refuse "scratch-unavailable" ;;
                 esac
             fi ;;
         *) add_finding stray-file "$rel" ;;
@@ -248,7 +248,7 @@ for side in before after; do
     if [ -f "$bundle/$side/screenshot.png" ] && [ ! -L "$bundle/$side/screenshot.png" ]; then
         mkdir -p "$tree/b/$side"
         helper_ingest png "$bundle/$side/screenshot.png" "$side/screenshot.png" "$tree/b/$side/screenshot.png"
-        printf 'b/%s/screenshot.png\n' "$side" >> "$TEXTS"
+        printf 'b/%s/screenshot.png\n' "$side" >> "$TEXTS" || refuse "scratch-unavailable"
     fi
     if [ -f "$bundle/$side/recording.mp4" ] && [ ! -L "$bundle/$side/recording.mp4" ]; then
         mkdir -p "$tree/b/$side"
@@ -258,7 +258,7 @@ for side in before after; do
             : > "$tree/b/$side/recording.mp4"
             add_finding media-shape "$side/recording.mp4"
         fi
-        printf 'b/%s/recording.mp4\n' "$side" >> "$TEXTS"
+        printf 'b/%s/recording.mp4\n' "$side" >> "$TEXTS" || refuse "scratch-unavailable"
     fi
 done
 
@@ -346,7 +346,7 @@ idf="$gate_tmp/identity.txt"
     dl="${HIMMEL_LEAK_DENYLIST:-${HOME:-}/.claude/himmel-leak-denylist.txt}"
     [ -r "$dl" ] && grep -v '^[[:space:]]*\(#\|$\)' "$dl"
     [ -n "${EVIDENCE_IDENTITY_EXTRA:-}" ] && [ -r "$EVIDENCE_IDENTITY_EXTRA" ] && cat "$EVIDENCE_IDENTITY_EXTRA"
-} 2>/dev/null | awk 'NF' > "$idf"
+} 2>/dev/null | awk 'NF' > "$idf" || refuse "scratch-unavailable"
 run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"}
 run_scan --identity "$idf" --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan --identity "$idf" --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
@@ -366,6 +366,8 @@ FIND="$gate_tmp/findings.uniq"
 ok=1
 [ -s "$FIND" ] && ok=0
 if [ -n "$report" ]; then
+    report_dir="$(cd "$(dirname "$report")" 2>/dev/null && pwd -P)" || refuse "report-unwritable"
+    case "$report_dir/$(basename "$report")" in "$bundle/gate.json") ;; "$bundle"/*) refuse "report-unwritable" ;; esac
     node "$HELP" report "$bundle/manifest.json" "$FIND" "$ok" "$report" 2>/dev/null || refuse "report-unwritable"
 fi
 if [ "$ok" -eq 1 ]; then
