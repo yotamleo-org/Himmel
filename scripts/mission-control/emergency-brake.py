@@ -696,8 +696,13 @@ def alloc_generation():
     halt = cp("HALT.json")
     if _present(halt):
         try:
-            with open(halt, "rb") as f:
-                o = json.loads(f.read(1 << 20).decode())
+            hfd = os.open(halt, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                if not stat.S_ISREG(os.fstat(hfd).st_mode):
+                    raise ValueError("not a regular file")
+                o = json.loads(os.read(hfd, 1 << 20).decode())
+            finally:
+                os.close(hfd)
             g = o.get("gen") if isinstance(o, dict) else None
             if isinstance(g, int):
                 best = max(best, g)
@@ -2950,8 +2955,10 @@ def read_floor(P):
     try:
         with open(P["floor"]) as f:
             return int(f.read().strip() or 0)
-    except (OSError, ValueError):
+    except (FileNotFoundError, PermissionError):
         return 0
+    except (OSError, ValueError):
+        raise Refuse("BRIDGE_STATE_UNCERTAIN", RC_PARTIAL, "claim floor unreadable")
 
 
 def apply_effect(P, e):
@@ -3134,6 +3141,8 @@ def verb_bridge_txn(opts, warnings):
     if not root:
         raise Refuse("BAD_ARGS", RC_USAGE, "--root required")
     op = read_stdin_json()
+    if isinstance(op, dict) and op.get("op") in ("issue", "confirm", "retire") and (not boot() or uptime_ms() < 0):
+        raise Refuse("BRIDGE_STATE_UNCERTAIN", RC_PARTIAL, "boot clock unavailable")
     P = _txn_paths(root)
     events = []
     with Lock(P["lock"], 2.0):

@@ -868,6 +868,26 @@ def bg15():
         shutil.rmtree(base, ignore_errors=True)
 
 
+@row("BG16")
+def bg16():
+    good = json.dumps(halt(1, hold_merges=True, pause_launches=False))
+    base = json.loads(good)
+    cases = [
+        ("float v", good.replace('"v": 1', '"v": 1.0'), "broken"),
+        ("float gen", good.replace('"gen": 1', '"gen": 1.0'), "broken"),
+        ("exponent gen", good.replace('"gen": 1', '"gen": 1e0'), "broken"),
+        ("nul in message", json.dumps(dict(base, message="a\\u0000b")).replace("\\u0000", "\x00"), "broken"),
+        ("spaced json", good, "soft:1:0:0"),
+    ]
+    for label, body, want in cases:
+        t = Tree("bg16")
+        try:
+            t.put_halt(body)
+            eq(t.state()[0], want, "%s gives %s" % (label, want))
+        finally:
+            t.cleanup()
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] == ["--emit-corpus"]:

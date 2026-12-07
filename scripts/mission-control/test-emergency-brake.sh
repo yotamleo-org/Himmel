@@ -2383,7 +2383,7 @@ def row_eb63():
             e.cleanup()
 
 
-@row("EB64", "RED")
+@row("EB64", "RED", ns="map-current")
 def row_eb64():
     for kind in MANUAL_KINDS:
         e = std_env("eb64")
@@ -2457,7 +2457,7 @@ def fresh_hard(e, name="eb"):
     return json.load(open(os.path.join(e.cp, "HALT.json")))["id"]
 
 
-@row("EB57", "RED")
+@row("EB57", "RED", ns="map-current")
 def row_eb57():
     e = std_env("eb57")
     srv = fixture_server(e)
@@ -2504,7 +2504,7 @@ def checks(r):
     return [l for l in r.out.splitlines() if l.startswith("check ")]
 
 
-@row("EB49", "RED")
+@row("EB49", "RED", ns="map-current")
 def row_eb49():
     e = std_env("eb49")
     srv = fixture_server(e)
@@ -2565,7 +2565,7 @@ def row_eb49():
         e.cleanup()
 
 
-@row("EB50", "RED")
+@row("EB50", "RED", ns="map-current")
 def row_eb50():
     e = std_env("eb50")
     srv = fixture_server(e)
@@ -2603,7 +2603,7 @@ def row_eb50():
         e.cleanup()
 
 
-@row("EB51", "RED")
+@row("EB51", "RED", ns="map-current")
 def row_eb51():
     e = std_env("eb51")
     srv = fixture_server(e)
@@ -2648,7 +2648,7 @@ def row_eb51():
         e.cleanup()
 
 
-@row("EB52", "RED")
+@row("EB52", "RED", ns="map-current")
 def row_eb52():
     e = std_env("eb52")
     srv = fixture_server(e)
@@ -2670,7 +2670,7 @@ def row_eb52():
         e.cleanup()
 
 
-@row("EB54", "RED")
+@row("EB54", "RED", ns="map-current")
 def row_eb54():
     e = std_env("eb54")
     srv = fixture_server(e)
@@ -2717,7 +2717,7 @@ def row_eb54():
         e.cleanup()
 
 
-@row("EB56", "RED")
+@row("EB56", "RED", ns="map-current")
 def row_eb56():
     for point, remaining in (("release:1", {"MERGE_FREEZE", "PAUSE", "HALT.json"}),
                              ("release:2", {"PAUSE", "HALT.json"}), ("release:3", {"HALT.json"}),
@@ -3670,7 +3670,7 @@ def resume_env(name, mode_srv=True):
     return e, srv, rid, root
 
 
-@row("EB54t", "RED")
+@row("EB54t", "RED", ns="map-current")
 def row_eb54t():
     e, srv, rid, root = resume_env("eb54t")
     try:
@@ -3849,7 +3849,7 @@ def row_eb55():
         e.cleanup()
 
 
-@row("EB68b", "RED")
+@row("EB68b", "RED", ns="map-current")
 def row_eb68b():
     e, srv, rid, root = resume_env("eb68b")
     try:
@@ -4015,7 +4015,7 @@ def rel_case(label, directive, want, halt_after, cont_args=(), prep=None, first_
         e.cleanup()
 
 
-@row("EB56b", "RED")
+@row("EB56b", "RED", ns="map-current")
 def row_eb56b():
     rel_case("4.1 before rename", "eio:os.fsync:*/.tmp-HALT.json.*", "release: incomplete 4.1", "frozen")
     rel_case("4.1 dir fsync", "eio:os.fsync:%s#1" % "*/state/cp", "release: incomplete 4.1", "releasing", cont_args=("--continue",))
@@ -4127,7 +4127,7 @@ def row_eb66c():
         e.cleanup()
 
 
-@row("EB68c", "RED")
+@row("EB68c", "RED", ns="map-current")
 def row_eb68c():
     e, srv, rid, root = resume_env("eb68o")
     try:
@@ -4151,7 +4151,7 @@ def row_eb68c():
         e.cleanup()
 
 
-@row("EB64b", "RED")
+@row("EB64b", "RED", ns="map-current")
 def row_eb64b():
     e = std_env("eb64t")
     try:
@@ -4170,6 +4170,32 @@ def row_eb64b():
         manual_state(e, "receipt-mismatch")
         r = eb_tty(e, ["clear", "--station", "--why", "t"])
         eq(r.rc, 0, "the halt/receipt id mismatch state clears: %r" % r)
+    finally:
+        e.cleanup()
+
+
+@row("EB69", "RED")
+def row_eb69():
+    e, root = txn_env("eb69")
+    try:
+        cl = os.path.join(root, "brake-claims")
+        os.makedirs(cl)
+        open(os.path.join(cl, ".floor"), "w").write("garbage\n")
+        r = txn(e, root, {"op": "claim", "update_id": 5})
+        eq(r.rc, 3, "a corrupt claim floor refuses: %r" % r)
+        ok("BRIDGE_STATE_UNCERTAIN" in r.out + r.err, "BRIDGE_STATE_UNCERTAIN")
+        ok(not os.path.exists(os.path.join(cl, "5")), "no claim created")
+    finally:
+        e.cleanup()
+    e = std_env("eb69f")
+    try:
+        os.makedirs(e.cp, exist_ok=True)
+        fifo = os.path.join(e.cp, "HALT.json")
+        os.mkfifo(fifo)
+        t0 = time.time()
+        r = e.hard(timeout=30)
+        ok(time.time() - t0 < 25, "hard-kill does not hang on a FIFO HALT.json (%.1fs)" % (time.time() - t0))
+        ok(r.rc in (1, 3, 5), "hard-kill returns: %r" % r)
     finally:
         e.cleanup()
 
