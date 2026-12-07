@@ -108,7 +108,7 @@ def git(code, *args):
 
 
 class BundleSource:
-    """A recorded CI bundle: runs.json, jobs.json, logs/<job id>.txt, prs.json, compare.json, branches.json."""
+    """A recorded CI bundle: th-runs.json, th-jobs.json, th-logs/<job id>.txt, th-prs.json, th-compare.json, th-branches.json."""
 
     calls = 0
 
@@ -121,11 +121,11 @@ class BundleSource:
                 return json.load(f)
 
         self.d = d
-        self._runs = load("runs.json", {"pr": [], "main": []})
-        self._jobs = load("jobs.json", {})
-        self._prs = load("prs.json", {})
-        self._cmp = load("compare.json", {})
-        self._br = load("branches.json", {})
+        self._runs = load("th-runs.json", {"pr": [], "main": []})
+        self._jobs = load("th-jobs.json", {})
+        self._prs = load("th-prs.json", {})
+        self._cmp = load("th-compare.json", {})
+        self._br = load("th-branches.json", {})
 
     def runs(self, kind, day):
         return [r for r in self._runs.get(kind, []) if r["created"][:10] == day]
@@ -134,7 +134,7 @@ class BundleSource:
         return self._jobs.get(str(rid))
 
     def log(self, jid):
-        p = os.path.join(self.d, "logs", "%d.txt" % jid)
+        p = os.path.join(self.d, "th-logs", "%d.txt" % jid)
         return open(p, errors="replace").read() if os.path.isfile(p) else None
 
     def pr(self, n):
