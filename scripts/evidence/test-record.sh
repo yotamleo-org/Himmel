@@ -100,7 +100,7 @@ refused() {
 }
 ok_run() { if [ "$RC" -eq 0 ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi; }
 no_run_dirs() { [ -z "$(find "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'himmel-evidence.*' 2>/dev/null)" ]; }
-no_out() { [ ! -e "$OUTD/frames" ] && [ ! -e "$OUTD/final.txt" ] && [ ! -e "$OUTD/transcript.txt" ] && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/recording.mp4" ]; }
+no_out() { [ ! -e "$OUTD/frames" ] && [ ! -e "$OUTD/final.txt" ] && [ ! -e "$OUTD/transcript.txt" ] && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/recording.mp4" ] && [ ! -e "$OUTD/screenshot.png" ]; }
 pieces() {
     local s="$1" i=0 out=""
     while [ "$i" -lt "${#s}" ]; do out="$out'${s:$i:4}' "; i=$((i + 4)); done
@@ -317,6 +317,9 @@ const ok = s.schema === 1 && s.mode === "pr" && s.side === "before" && s.exit ==
   && s.files["screenshot.png"] === null && s.files["recording.mp4"] === null && !fs.readFileSync(`${o}/transcript.txt`, "utf8").includes("Script started");
 process.exit(ok ? 0 : 1);' "$OUTD"; then pass "(o) a Before claim that fails writes a side.json matching the D2.10 schema"; else bad "(o) side.json (rc=$RC; got: $ROUT)"; fi
 if grep -qx 'canary-raw-line' "$OUTD/transcript.txt" && ! printf '%s' "$ROUT" | grep -q 'canary-raw-line'; then pass "(u) a successful run never echoes the raw driver output"; else bad "(u) raw line echoed or missing"; fi
+printf 'stale\n' > "$OUTD/frames/99999.txt"
+rec before --no-sandbox --no-media
+if [ "$RC" -eq 0 ] && [ ! -e "$OUTD/frames/99999.txt" ] && [ -f "$OUTD/side.json" ]; then pass "(o2) a re-record into a used out dir drops the earlier frames first"; else bad "(o2) stale frame kept (rc=$RC; got: $ROUT)"; fi
 
 printf 'BASE DRIVER\n' > "$SUITE/basedrv"
 build_fixture

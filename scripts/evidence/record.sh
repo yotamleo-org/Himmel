@@ -65,7 +65,7 @@ for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
     [ "$here_has" -eq 0 ] && [ -z "$pin_blob" ] && continue
     [ "$here_has" -eq 1 ] && [ -n "$pin_blob" ] || refuse "toolchain-not-main $p"
-    [ "$(git -C "$ROOT" hash-object -- "$ROOT/$p" 2>/dev/null)" = "$pin_blob" ] || refuse "toolchain-not-main $p"
+    [ "$(git -C "$ROOT" hash-object --no-filters -- "$ROOT/$p" 2>/dev/null)" = "$pin_blob" ] || refuse "toolchain-not-main $p"
 done
 if [ -n "$pin_ref" ] && [ "$pin_ref" != "$default_pin" ]; then toolchain="test"; else toolchain="main@$pin_commit"; fi
 test_flag=false
@@ -279,7 +279,7 @@ if [ "$no_sandbox" -eq 0 ]; then
     wrap=("$SYSTEMD_RUN" --user --scope --quiet -p TasksMax=512 -p MemoryMax=4G --)
     sandbox=bwrap
 else
-    inner="cd $run/work && stty cols $cols rows $rows; exec bash $run/ev/driver.sh"
+    inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
     cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TERM=xterm-256color \
         "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
@@ -346,11 +346,12 @@ want_claim=holds
 claim_kind="${claim%%:*}"
 [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
 
-mkdir -p "$out/frames" || refuse "scratch-unavailable"
 out_dirty=1
+drop_out
+mkdir -p "$out/frames" || refuse "scratch-unavailable"
 cp "$run/render/transcript.txt" "$run/render/final.txt" "$out/" || refuse "scratch-unavailable"
 cp "$run"/render/frames/*.txt "$out/frames/" || refuse "scratch-unavailable"
-hashes_before="$(node "$run/scratch/evh.mjs" hash "$out")"
+hashes_before="$(node "$run/scratch/evh.mjs" hash "$out")" || refuse "scratch-unavailable"
 
 stable=0
 if [ "$no_media" -eq 0 ]; then
