@@ -967,6 +967,8 @@ sha_in() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
 sf() { awk -F'\t' -v n="$1" -v f="$2" 'NR == n { print $f }' "$ILOG/status.log"; }
 evl() { sed -n "$1p" "$EV"; }
 nlines() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
+ngens() { local n=0 f; for f in "$ILOG"/status.log.2*; do [ -e "$f" ] && n=$((n + 1)); done; printf '%s' "$n"; }
+firstgen() { local f; for f in "$ILOG"/status.log.2*; do [ -e "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
 slog_reset() { rm -rf "$ILOG/status.log" "$ILOG/status.log.lock" "$ILOG/status.log.next" "$ILOG"/status.log.2* "$ILOG/floors"; }
 stall_run() {
   : > "$EV"; slog_reset
@@ -1127,8 +1129,8 @@ slog_reset; mkdir -p "$ILOG"
 yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
 PRE_SHA=$(sha_in < "$ILOG/status.log"); PRE_LINES=$(wc -l < "$ILOG/status.log" | tr -d ' ')
 hx status 1 "$H"
-GEN=$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | head -n 1)
-check "CB21 rotation renames the log once" "$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | wc -l | tr -d ' ')" 1
+GEN=$(firstgen)
+check "CB21 rotation renames the log once" "$(ngens)" 1
 check "CB21 the renamed generation is the old bytes" "$(sha_in < "$GEN")" "$PRE_SHA"
 check "CB21 the chain header names it" "$(sed -n 1p "$ILOG/status.log")" "# prev=$(basename "$GEN") lines=$PRE_LINES sha256=$PRE_SHA"
 check "CB21 the record is the second line" "$(awk -F'\t' 'NR == 2 { print NF ":" $2 }' "$ILOG/status.log")" "18:1"
@@ -1138,8 +1140,8 @@ yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
 PRE_SHA=$(sha_in < "$ILOG/status.log"); PRE_LINES=$(wc -l < "$ILOG/status.log" | tr -d ' ')
 for i in $(seq 1 20); do HIMMEL_INTERACTION_ANCHOR="$ANCHOR" bash "$HELPER" status 1 "$H" > /dev/null 2> "$TOP/conc.$i" & done
 wait
-GEN=$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | head -n 1)
-check "CB21 twenty concurrent calls rotate once" "$(find "$ILOG" -maxdepth 1 -name "status.log.2*" | wc -l | tr -d ' ')" 1
+GEN=$(firstgen)
+check "CB21 twenty concurrent calls rotate once" "$(ngens)" 1
 check "CB21 every record sits in exactly one generation" "$(cat "$ILOG/status.log" "$GEN" | awk -F'\t' 'NF == 18 && $2 == 1 { print $18 }' | sort -u | wc -l | tr -d ' ')" 20
 check "CB21 no record is duplicated" "$(cat "$ILOG/status.log" "$GEN" | awk -F'\t' 'NF == 18 && $2 == 1' | wc -l | tr -d ' ')" 20
 check "CB21 the chain header matches under concurrency" "$(sed -n 1p "$ILOG/status.log")" "# prev=$(basename "$GEN") lines=$PRE_LINES sha256=$PRE_SHA"
