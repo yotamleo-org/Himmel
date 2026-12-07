@@ -290,6 +290,10 @@ test('SC8 all 28 kinds, replay: owned tables and meta byte-equal, caches empty',
   assert.deepEqual([...kinds].sort(), [...KINDS].sort());
   const dstRoot = newRoot();
   const dst = M.openWriter(dstRoot.dbPath, { create: true });
+  dst.exec('BEGIN');
+  assert.throws(() => M.replay(src.db, dst));
+  assert.equal(dst.isTransaction, true);
+  dst.exec('ROLLBACK');
   M.replay(src.db, dst);
   for (const t of OWNED) { assert.deepEqual(dump(dst, t), dump(src.db, t), t); }
   assert.equal(count(src.db, 'SELECT count(*) c FROM pr_seen'), 1);

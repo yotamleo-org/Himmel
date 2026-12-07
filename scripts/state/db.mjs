@@ -547,9 +547,11 @@ export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers 
   const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
   const ownSnapshot = !sdb.isTransaction;
   if (ownSnapshot) sdb.exec('BEGIN');
+  let began = false;
   try {
     const version = Number(metaOf('schema_version'));
     ddb.exec('BEGIN IMMEDIATE');
+    began = true;
     for (const f of listMigrations(dir)) if (f.n <= version) ddb.exec(f.sql);
     const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setMeta.run('schema_version', String(version));
@@ -567,5 +569,5 @@ export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers 
       reducer(rtx, { ...r, body: JSON.parse(r.body) });
     }
     ddb.exec('COMMIT');
-  } catch (e) { rollback(ddb); throw wrap(e); } finally { if (ownSnapshot) rollback(sdb); }
+  } catch (e) { if (began) rollback(ddb); throw wrap(e); } finally { if (ownSnapshot) rollback(sdb); }
 }
