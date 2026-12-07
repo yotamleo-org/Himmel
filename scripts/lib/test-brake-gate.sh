@@ -923,6 +923,44 @@ def bg17():
         t.cleanup()
 
 
+@row("BG18")
+def bg18():
+    soft = json.dumps(halt(1, hold_merges=False, pause_launches=False))
+    for nm, enc in (("lone-low-dc00", '\\udc00'), ("lone-low-dfff", '\\udfff'), ("lone-high-d800", '\\ud800'),
+                    ("lone-high-then-text", '\\ud83dx'), ("escaped-slash-then-lone-low", '\\\\\\udc00'),
+                    ("high-after-escaped-slash", '\\ud83d\\\\\\ude00')):
+        t = Tree("bg18a")
+        try:
+            t.put_halt(soft.replace('"message": "m"', '"message": "%s"' % enc).encode())
+            eq(t.rcs(), (97, 97), "%s refuses both" % nm)
+            eq(t.state()[0], "broken", "%s is broken" % nm)
+        finally:
+            t.cleanup()
+    for nm, raw in (("raw-ff", b"\xff"), ("raw-cesu-ed-b0-80", b"\xed\xb0\x80"), ("raw-cesu-high", b"\xed\xa0\x80"),
+                    ("raw-overlong", b"\xc0\x80"), ("raw-truncated", b"\xc3")):
+        t = Tree("bg18b")
+        try:
+            t.put_halt(soft.encode().replace(b'"message": "m"', b'"message": "' + raw + b'"'))
+            eq(t.rcs(), (97, 97), "%s refuses both" % nm)
+            eq(t.state()[0], "broken", "%s is broken" % nm)
+        finally:
+            t.cleanup()
+    for nm, enc in (("valid-pair", '\\ud83d\\ude00'), ("escaped-backslash-text", '\\\\ud800'),
+                    ("escaped-backslash-pair-text", '\\\\\\\\udc00'), ("bmp-escape", '\\u00e9')):
+        t = Tree("bg18c")
+        try:
+            t.put_halt(soft.replace('"message": "m"', '"message": "%s"' % enc).encode())
+            eq(t.rcs(), (0, 0), "%s is accepted (control)" % nm)
+        finally:
+            t.cleanup()
+    t = Tree("bg18d")
+    try:
+        t.put_halt(soft.encode().replace(b'"message": "m"', b'"message": "' + "héllo \U0001f600".encode() + b'"'))
+        eq(t.rcs(), (0, 0), "valid raw UTF-8 is accepted (control)")
+    finally:
+        t.cleanup()
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] == ["--emit-corpus"]:

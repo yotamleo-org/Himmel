@@ -1825,7 +1825,12 @@ def row_eb13():
             summary = [ln for ln in j.get("lines", []) if ln.startswith("Tier 1 probes")][0]
             if variant == "probe-ok":
                 ok(all(x["tag"] == "enforced: runtime-probe" for x in probe_rows), "every runtime-probe row enforced")
-                ok(all(x["tag"] == "implemented: test-pinned" for x in pinned), "every test-pinned row implemented")
+                unwired = {"scripts/merge-public-on-green.sh", "scripts/telegram/poller.ts"}
+                ok(all(x["tag"] == "implemented: test-pinned" for x in pinned if x["entry"] not in unwired),
+                   "every wired test-pinned row implemented")
+                ok({x["entry"] for x in pinned if x["tag"].startswith("not active: not wired until")} == unwired,
+                   "the unwired merge-public-on-green and poller rows are not tagged implemented")
+                ok(not any(x["entry"] in unwired and "implemented" in x["tag"] for x in rows), "no implemented tag on an unwired entry")
                 eq(summary, "Tier 1 probes: all refused [enforced: runtime-probe]", "summary line")
                 ok("enforcement not active" not in j.get("warnings", []), "no warning in probe-ok")
             else:
@@ -4237,6 +4242,20 @@ def row_eb71():
         eq(e.gate_state(), "broken", "the gate refuses it too")
     finally:
         e.cleanup()
+    for nm, enc in (("lone-low-dc00", b"\\udc00"), ("lone-low-dfff", b"\\udfff"), ("raw-ff", b"\xff"),
+                    ("raw-cesu", b"\xed\xb0\x80")):
+        e = std_env("eb71c")
+        try:
+            doc = {"v": 1, "gen": 1, "id": rid_of(1), "tier": "soft", "state": "active", "ts": "2026-12-07T00:00:00Z",
+                   "actor": "cli:t", "source": "cli", "message": "m", "pause_launches": False, "hold_merges": False,
+                   "receipt": None, "escalated_from": None}
+            write_cp(e, "HALT.json", json.dumps(doc).encode().replace(b'"message": "m"', b'"message": "' + enc + b'"'))
+            r = e.status()
+            ok("INTERNAL" not in r.out + r.err, "%s is not an internal error: %r" % (nm, r))
+            ok("broken" in r.out, "%s: the executor reads it as broken: %r" % (nm, r))
+            eq(e.gate_state(), "broken", "%s: the gate agrees" % nm)
+        finally:
+            e.cleanup()
     e = std_env("eb71b")
     try:
         doc = {"v": 1, "gen": 1, "id": rid_of(1), "tier": "soft", "state": "active", "ts": "2026-12-07T00:00:00Z",
@@ -4249,6 +4268,33 @@ def row_eb71():
         eq(e.gate_state(), "broken", "the gate agrees")
     finally:
         e.cleanup()
+
+
+@row("EB72", "RED")
+def row_eb72():
+    import importlib.util
+    import subprocess
+    spec = importlib.util.spec_from_file_location("ebmod72", EXECUTOR_SRC)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    d = tempfile.mkdtemp(dir=FIX, prefix="eb72.")
+    link = os.path.join(os.fsencode(d), b"zz\xffzz")
+    os.symlink(shutil.which("sleep").encode(), link)
+    p = subprocess.Popen([link, "30"])
+    try:
+        deadline = time.time() + 5
+        st = None
+        while st is None and time.time() < deadline:
+            st = mod.read_stat(p.pid)
+            time.sleep(0.05)
+        ok(st is not None, "a live process with a non-UTF-8 comm is read")
+        ok(st is not None and st[0].startswith("zz") and st[0].endswith("zz"), "comm survives decoding: %r" % (st,))
+        ok(p.pid in mod.proc_table(), "it stays in the process table")
+        ok(mod.read_stat(2 ** 22 + 12345) is None, "an absent pid still reads None")
+    finally:
+        p.kill()
+        p.wait()
+        shutil.rmtree(d, ignore_errors=True)
 
 
 

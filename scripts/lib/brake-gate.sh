@@ -47,8 +47,21 @@ _bg_valid_halt() {
     printf '%s' "$1" | jq -e -n --stream '[inputs] | all(.[]; (.[0] | length) == 1 and (length == 1 or (.[1] | type | IN("object", "array") | not))) and ([.[] | select(length == 2) | .[0][0]] | length == (unique | length))' >/dev/null 2>&1
 }
 
+_bg_utf8_ok() {
+    local LC_ALL=C t="$1"
+    if [ -n "${t//[[:print:][:space:]]/}" ]; then
+        command -v iconv >/dev/null 2>&1 || return 1
+        printf '%s' "$t" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || return 1
+        [[ "$t" == *$'\xed'[$'\xa0'-$'\xbf']* ]] && return 1
+    fi
+    t="${t//\\\\/.}"
+    t="${t//\\u[dD][89abAB][[:xdigit:]][[:xdigit:]]\\u[dD][cdefCDEF][[:xdigit:]][[:xdigit:]]/.}"
+    [[ "$t" == *\\u[dD][89abcdefABCDEF][[:xdigit:]][[:xdigit:]]* ]] && return 1
+    return 0
+}
+
 _bg_observe() {
-    local cp="$1" halt c1 c2 sz id pause_c pause_present=0 mf=0 pa=0
+    local cp="$1" halt c1 c2 sz id pause_c pause_present=0 mf=0 pa=0 re_v re_g
     halt="$cp/HALT.json"
     _bg_present "$cp/MERGE_FREEZE" && mf=1
     _bg_present "$cp/PAUSE" && pa=1
@@ -63,9 +76,9 @@ _bg_observe() {
     case "$sz" in ''|*[!0-9]*) echo broken; return 0 ;; esac
     [ "$sz" -le 8192 ] || { echo broken; return 0; }
     c1="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo broken; return 0; }
-    [ -n "$c1" ] || { echo broken; return 0; }
     c1="${c1%x}"
     [ "$(LC_ALL=C; printf '%s' "${#c1}")" = "$sz" ] || { echo broken; return 0; }
+    _bg_utf8_ok "$c1" || { echo broken; return 0; }
     re_v='"v"[[:space:]]*:[[:space:]]*1[[:space:]]*[,}]'
     re_g='"gen"[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]*[,}]'
     [[ "$c1" =~ $re_v ]] && [[ "$c1" =~ $re_g ]] || { echo broken; return 0; }

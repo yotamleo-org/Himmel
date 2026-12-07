@@ -808,14 +808,14 @@ def boot():
 def read_stat(pid):
     """(comm, state, ppid, pgrp, session, starttime) or None."""
     try:
-        with open("/proc/%d/stat" % pid) as f:
+        with open("/proc/%d/stat" % pid, "rb") as f:
             s = f.read()
     except (OSError, ValueError):
         return None
     try:
-        lp, rp = s.index("("), s.rindex(")")
-        rest = s[rp + 2:].split()
-        return (s[lp + 1:rp], rest[0], int(rest[1]), int(rest[2]), int(rest[3]), int(rest[19]))
+        lp, rp = s.index(b"("), s.rindex(b")")
+        rest = s[rp + 2:].decode("ascii").split()
+        return (s[lp + 1:rp].decode("utf-8", "replace"), rest[0], int(rest[1]), int(rest[2]), int(rest[3]), int(rest[19]))
     except (ValueError, IndexError):
         return None
 
@@ -1152,13 +1152,13 @@ def coverage_rows(probes):
                  "boundary": "pre-dispatch", "evidence": "test-pinned",
                  "tag": tag_pinned(["forge_pr_merge github", "forge_pr_merge bitbucket"]), "followup": "Slice B"})
     rows.append({"op": "merge", "entry": "scripts/merge-public-on-green.sh", "site": "before gh pr merge",
-                 "boundary": "pre-submit", "evidence": "test-pinned", "tag": tag_pinned(["brake_gate_check merge"]),
+                 "boundary": "pre-submit", "evidence": "test-pinned", "tag": "not active: not wired until Slice B",
                  "followup": "Slice B"})
     rows.append({"op": "merge", "entry": "scripts/lib/brake-gate.sh", "site": "brake_gate_check merge",
                  "boundary": "-", "evidence": "runtime-probe", "tag": tag_probe("brake_gate_check merge"),
                  "followup": "-"})
     rows.append({"op": "telegram", "entry": "scripts/telegram/poller.ts", "site": "lockedNow", "boundary": "-",
-                 "evidence": "test-pinned", "tag": tag_pinned(["brake_gate_check merge"]), "followup": "Slice C"})
+                 "evidence": "test-pinned", "tag": "not active: not wired until Slice C", "followup": "Slice C"})
     return rows, all_ok
 
 
