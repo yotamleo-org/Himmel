@@ -1009,7 +1009,7 @@ for (repo, branch), reason in sorted(targets.items()):
     if (repo, branch) in expiry:
         print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
         status |= 1
-    if reason:
+    if reason and (repo, branch) not in expiry:
         print(f'  {name}: HELD ({" ".join(reason.split())})')
         continue
     try:
@@ -1033,9 +1033,12 @@ for (repo, branch), reason in sorted(targets.items()):
             print(f'  {name}: CURRENT  ({detail})')
         for plugin, pin in pins.get(repo, []):
             try:
-                lag = gh('api', f'repos/{repo}/compare/{pin}...{quote(branch, safe="")}')['ahead_by']
-                if type(lag) is not int or lag < 0:
+                pin_cmp = gh('api', f'repos/{repo}/compare/{pin}...{quote(branch, safe="")}')
+                lag, diverged = pin_cmp['ahead_by'], pin_cmp['behind_by']
+                if any(type(n) is not int or n < 0 for n in (lag, diverged)):
                     raise ValueError('invalid comparison counts')
+                if diverged:
+                    continue
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 unchecked(f'{name} pin {plugin}', 'pin-vs-fork-branch comparison unavailable')
                 continue
