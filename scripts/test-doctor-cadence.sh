@@ -775,6 +775,36 @@ SH
         pass "a grep error fails the negative assertion" || fail "a grep error fails the negative assertion"
 fi
 
+WT_SH="$P/scripts/worktree.sh"; export GC_STUB_LOG="$GC_LOG"
+cat > "$WT_SH" <<'SH'
+#!/usr/bin/env bash
+echo "wt $*" >> "$GC_STUB_LOG"
+echo "pruned something"
+exit "${WT_STUB_RC:-0}"
+SH
+gc_reset
+run_cad_ok "a run with worktree.sh present"
+check "the run prunes once, with the plain prune verb and a time budget only, before the doctor" "wt prune --time-budget 240
+doctor" "$(cat "$GC_LOG")"
+case "$(cat "$STATE/worktree-prune.log")" in *"rc 0"*"pruned something"*) pass "the prune log keeps the rc and the output" ;; *) fail "the prune log keeps the rc and the output ($(cat "$STATE/worktree-prune.log" 2>/dev/null))" ;; esac
+gc_reset
+DOCTORCAD_WORKTREE_PRUNE_BUDGET=50 run_cad_ok "a run with a set prune budget"
+check "the prune budget is env-tunable" "wt prune --time-budget 50
+doctor" "$(cat "$GC_LOG")"
+gc_reset
+WT_STUB_RC=3 run_cad_ok "a run whose prune fails"
+check "a failing prune never fails the run: the doctor still ran" "wt prune --time-budget 240
+doctor" "$(cat "$GC_LOG")"
+case "$(cat "$STATE/worktree-prune.log")" in *"rc 3"*) pass "a failing prune is logged with its rc" ;; *) fail "a failing prune is logged with its rc ($(cat "$STATE/worktree-prune.log" 2>/dev/null))" ;; esac
+gc_reset
+DOCTORCAD_WORKTREE_PRUNE=off run_cad_ok "a run with the prune turned off"
+check "DOCTORCAD_WORKTREE_PRUNE=off skips the prune" "doctor" "$(cat "$GC_LOG")"
+gc_reset
+mv "$WT_SH" "$WT_SH.off"
+run_cad_ok "a run whose primary has no worktree.sh"
+check "no worktree.sh: no prune call, the doctor still ran" "doctor" "$(cat "$GC_LOG")"
+rm -f "$WT_SH.off"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "test-doctor-cadence: all passed"; exit 0; fi
 echo "test-doctor-cadence: $FAILED failed"; exit 1

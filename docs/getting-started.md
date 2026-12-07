@@ -275,11 +275,9 @@ bash scripts/clean.sh        # prune merged-PR worktrees
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
 > `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> this repo's bucket of the store you chose. In a himmel checkout with the inline
-> folder, the note lands in a `handover/<slug>` worktree off `main`, not in the
-> folder you are in, and `/handover-resume` sees it from that worktree, or from the
-> main folder once the branch merges. With `HANDOVER_DIR`, the note goes under that
-> folder.
+> this repo's bucket of the store you chose. Where a note lands and how
+> `/handover-resume` reads it are in
+> [the daily-loop handover step](daily-loop.md#10-handover).
 
 **How to tell it's working:** if you try to edit a file on `main` you'll get a
 `block-edit-on-main` message pointing you back into a worktree
@@ -321,15 +319,11 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 > merges. The full grammar does include `merge` and `public` auto-ship steps,
 > used by the overnight profile or an explicit subset. Know what `merge`
 > means before enabling it: **the auto-ship step itself authorizes an autonomous private
-> merge**. `ARMAUTOMERGE` only selects *which* merge path it takes (the
-> CI-certified sanctioned script vs a plain squash-merge); it is not an extra
-> on/off gate. To turn merging off, do not enable the step. With `ARMAUTOMERGE=1` that
-> script can also merge the one configured public origin, but only after a live read
-> shows branch protection with `enforce_admins` and a non-empty required-status-checks
-> list; any other public repo, or an unreadable protection read, is refused. The
-> `public` auto-ship step is retired and does nothing. See
-> [configuration.md](configuration.md) for the complete grammar and gate
-> conditions. The directive also can't relax any safety rail. Every gate in
+> merge**. `ARMAUTOMERGE` only selects *which* merge path it takes; it is not
+> an extra on/off gate. To turn merging off, do not enable the step. The merge
+> paths and the retired `public` step are in
+> [configuration.md](configuration.md#41-env--the-file-based-config). The
+> directive also can't relax any safety rail. Every gate in
 > [configuration.md](configuration.md) still applies: the review-owed marker
 > still gates `gh pr create`, the attestation commit-lines
 > (`Platforms tested:` / `Security reviewed:`) are still required, and
@@ -342,14 +336,9 @@ HIMMEL_INITIATIVE=all claude        # the four interactive steps
 HIMMEL_INITIATIVE=prcheck,pr claude # just CR + open the PR
 ```
 
-Grammar: a master switch `1`/`true`/`on`/`yes`/`all` (= the four auto-ship steps above),
-or a comma-separated subset of the full vocabulary
-`plan,execute,prcheck,pr,ticket,merge,public,handover`. Case-insensitive,
-whitespace-tolerant; an unset/falsy/typo value is **OFF** (the default), a
-byte-identical no-op. A separate afk profile (`HIMMEL_AFK` +
-`HIMMEL_INITIATIVE_AFK`) widens `all` to six auto-ship steps for
-unattended runs. Grammar, per-step semantics, and profiles are in
-[configuration.md](configuration.md).
+An unset, falsy or typo value is **OFF** (the default). The full grammar (a
+comma-subset of eight steps), the per-step semantics and the unattended profile
+are in [configuration.md](configuration.md#41-env--the-file-based-config).
 
 **Most people should leave the aggressive auto-ship steps OFF.** It is the
 default because auto-opening PRs and transitioning tickets is a lot of

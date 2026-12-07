@@ -69,6 +69,22 @@ else
     ok "template .gitignore does not ignore verdict files"
 fi
 
+EV=handovers/u/b/specs/audits/2026-11-16-recovery-evidence
+for f in "$EV/t5-predicate/station-copy/mirror/X.md" "$EV/station-copy/state/run.log"; do
+    if git -C "$WORK/repo" check-ignore -v "$f" >"$WORK/ci.out"; then
+        ok "template .gitignore matches bulk evidence $f ($(cut -f1 "$WORK/ci.out"))"
+    else
+        bad "template .gitignore does NOT match bulk evidence $f"
+    fi
+done
+for f in "$EV/RESULT.md" "$EV/README.md" "$EV/t5-core-acceptance/DISPOSITIONS.md" "$EV/station-copy.md" "$EV/my-station-copy/X.md"; do
+    if git -C "$WORK/repo" check-ignore -q "$f"; then
+        bad "template .gitignore wrongly ignores curated evidence $f"
+    else
+        ok "template .gitignore does not ignore curated evidence $f"
+    fi
+done
+
 if ! command -v gitleaks >/dev/null 2>&1; then
     skip "gitleaks not on PATH — nonce-allowlist rows not run"
 elif ! command -v jq >/dev/null 2>&1; then

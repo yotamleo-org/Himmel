@@ -316,7 +316,7 @@ _lr_json() {
 # shellcheck disable=SC2329  # called by the EXIT trap and the attempt start
 _lr_phase() {
     case "$1" in
-        brief-lint|chief-mismatch|denial-unacked|handover-root|unguarded-checkout|worktree-missing) echo brief-validation ;;
+        brief-lint|chief-mismatch|denial-unacked|handover-root|stamp-failed|unguarded-checkout|worktree-missing) echo brief-validation ;;
         bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused|seam-guard) echo usage-preflight ;;
         bus-register|bus-name-too-long) echo bus-registration ;;
         headed-arm|dedup-indeterminate|konsole-up-claude-unseen|signal|start-signal) echo handoff ;;
@@ -1326,6 +1326,9 @@ fi
 _rm_doc=""
 [ "$RM" -eq 1 ] && { _rm_doc="$(_worker_phys_path "$DOC")" || _rm_doc=""; }
 unset -f _worker_phys_path
+_stamp_wt=""
+[ "$READONLY_ROLE" -eq 0 ] && [ "$RELAY" -eq 0 ] && [ "$RM" -eq 0 ] && [ "$READINESS" -eq 0 ] && [ "$_worker_rc_scratch" -eq 0 ] \
+    && _stamp_wt="$_worker_rcwd_phys"
 unset -v _worker_rcwd _worker_rcwd_phys _worker_rcwd_shape _worker_rcwd_failed _worker_rc_scratch _worker_rc_claude _worker_rc_top _worker_vroot _worker_vroot_phys _worker_wt_base
 _lg_dir="${WORKER_SESSION_REPO:-${HEADED_ARM_REPO:-$HERE/../../..}}"
 _lg_phys="$(cd -P -- "$_lg_dir" 2>/dev/null && pwd -P)" || _lg_phys=""  # swallow-ok: an unresolvable folder is passed raw, the check then exits 2 and refuses
@@ -2531,6 +2534,25 @@ EOF_WORKER_DRY_LINES
     fi
     exit 0
 fi
+
+if [ -n "$_stamp_wt" ]; then
+    _stamp_key=0
+    # shellcheck source=scripts/lib/load-dotenv.sh
+    # swallow-ok: a policy that cannot be read counts as set, so the launch refuses rather than going unstamped
+    ( . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && load_policy --root "$(_load_dotenv_primary_for "$HERE/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null && [ "${CR_IMPL_FAMILY_SINCE+set}" != set ] ) || _stamp_key=1
+    _stamp_rc=0
+    bash "$HERE/../../cr/set-impl-family.sh" --model "$MODEL" --source headed-arm --actor launcher --worktree "$_stamp_wt" >/dev/null 2>&1 </dev/null || _stamp_rc=$?
+    if [ "$_stamp_rc" -ne 0 ]; then
+        if [ "$_stamp_key" -eq 1 ]; then
+            _launch_refusal_note stamp-failed "set-impl-family exit $_stamp_rc for $_stamp_wt (CR_IMPL_FAMILY_SINCE is set)"
+            echo "headed-arm-worker: refusing to launch $NAME: could not stamp the author model $MODEL on $_stamp_wt (set-impl-family exit $_stamp_rc) and CR_IMPL_FAMILY_SINCE is set. Fix the worktree or the model (detached HEAD 11, bad path 12, unmappable model 10, no signing key 14), or run: bash scripts/cr/set-impl-family.sh --model <id> --actor chief --source headed-arm --worktree <path>" >&2
+            exit 2
+        fi
+        echo "headed-arm-worker: WARN could not stamp the author model $MODEL on $_stamp_wt (set-impl-family exit $_stamp_rc); launching anyway, CR_IMPL_FAMILY_SINCE is unset" >&2
+    fi
+    unset -v _stamp_key _stamp_rc
+fi
+unset -v _stamp_wt
 
 _checkpoint_gate=0
 if [ -n "$PROFILE" ]; then

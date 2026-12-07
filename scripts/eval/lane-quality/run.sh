@@ -315,15 +315,23 @@ judge() {
 }
 
 judge_family() {
-  local m; m="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  printf '%s\n' "$m" | grep -Eo 'opus|sonnet|haiku|fable|gpt|codex|gemini|glm|deepseek|kimi|qwen|llama|mistral' | head -1 | grep . || printf '%s\n' "$m"
+  local f t="" rc=0
+  f="$(node "$HERE/../../lib/model-family.cjs" family "$1")" || rc=$?
+  case "$rc" in
+    0) [ "$f" != anthropic ] || t="$(printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | grep -Eo 'opus|sonnet|haiku|fable' | head -1)"
+       printf '%s\n' "$f${t:+:$t}" ;;
+    3) printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' ;;
+    *) echo "lane-quality: model-family.cjs failed (rc $rc) on '$1'" >&2; return 1 ;;
+  esac
 }
 
 refuse_same_judge() {
-  local j="$1" m; shift
+  local j="$1" m jf mf; shift
+  jf="$(judge_family "$j")" || die "cannot map judge '$j' to a model family"
   for m in "$@"; do
     [ -n "$m" ] || continue
-    [ "$(judge_family "$j")" != "$(judge_family "$m")" ] \
+    mf="$(judge_family "$m")" || die "cannot map model '$m' to a model family"
+    [ "$jf" != "$mf" ] \
       || die "judge '$j' is in the same model family as the model under test '$m'; pick a judge from another family"
   done
 }
@@ -725,8 +733,8 @@ cmd_run() {
   case "$ON_TIMEOUT" in stop|record) ;; *) die "--on-timeout must be stop or record" ;; esac
   [ "$LANE" = api ] || [ -z "$GRANT_FILE$GRANT_BUCKET" ] || die "--grant-file and --grant-bucket are for the api lane only"
   [ "$LANE" = api ] || [ "$ON_TIMEOUT" = stop ] || die "--on-timeout record is for the api lane only"
-  [ "$NO_JUDGE" -eq 1 ] || refuse_same_judge "$JUDGE_MODEL" "$MODEL"
   [ "$DRY_RUN" -eq 1 ] || need_billed "run"
+  [ "$NO_JUDGE" -eq 1 ] || refuse_same_judge "$JUDGE_MODEL" "$MODEL"
   case "$LANE" in
     native|openrouter) ;;
     api)

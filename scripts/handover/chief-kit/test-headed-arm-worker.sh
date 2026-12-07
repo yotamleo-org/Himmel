@@ -3194,6 +3194,88 @@ check "56 C3 judge preface holds no channel block" \
 for t56 in SendMessage ListAgents "S1 relay" "SUCCESSION accepted:"; do
   contains "56 C1 composed native worker has $t56" "$(cat "$p56_native")" "$t56"
 done
+h57="$tmp/h57"; mkdir -p "$h57/ws" "$HOME/.config/himmel"
+git -c init.defaultBranch=main init -q "$h57/repo"
+git -C "$h57/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+h57_ledger="$h57/repo/.git/cr-critic-scores.jsonl"
+h57_wt() { git -C "$h57/repo" worktree add -q -b "feat/h57-$1" "$h57/wt-$1"; }
+h57_key() { mkdir -p "$HOME/.himmel"; printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"%s"}}\n' "$1" > "$HOME/.himmel/config.json"; }
+h57_nokey() { rm -f "$HOME/.himmel/config.json"; }
+h57_sign() { printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"; }
+h57_rows() { { jq -r 'select(.kind == "lineage") | "\(.branch) \(.family) \(.model) \(.actor) \(.source)"' "$h57_ledger" 2>/dev/null || true; } | { grep -F -e "$1" || true; }; }
+h57_run() {
+  local tag="$1" wt="$2" model="$3" args="${4-}" d="$tmp/h57-$1" n="PROJ-1205-$1"
+  mk_launch_stubs "$d" "$n"
+  printf -- '---\nresume_cwd: %s\ndescription: x\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n> **Tier:** opus — design: multi-step design\n' "$wt" > "$d.md"
+  H57_RC=0
+  some_doc="$d.md" RUN_WORKER_ARGS="${args:---no-profile}" RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" run_worker "$d" "$h57/ws" "$n" "$model" >/dev/null 2>"$d/err" || H57_RC=$?
+  wait_record "$d" || true
+  H57_REC="$(cat "$d/record" 2>/dev/null || true)"; H57_ERR="$(cat "$d/err" 2>/dev/null || true)"
+}
+h57_sign; h57_key 2026-12-01
+h57_wt h1; h57_run h1 "$h57/wt-h1" claude-opus-5-5
+check "57 H1 key set, native launch at claude-opus-5-5: exit 0" "$H57_RC" "0"
+check "57 H1 ... appends anthropic with actor launcher from source headed-arm" "$(h57_rows feat/h57-h1)" "feat/h57-h1 anthropic claude-opus-5-5 launcher headed-arm"
+h57_wt h1x; h57_run h1x "$h57/wt-h1x" "" "--lane claudex --no-profile"
+check "57 H1 key set, claudex launch (default model): exit 0" "$H57_RC" "0"
+check "57 H1 ... appends openai gpt-6.1-sol with actor launcher" "$(h57_rows feat/h57-h1x)" "feat/h57-h1x openai gpt-6.1-sol launcher headed-arm"
+h57_wt h1y; h57_run h1y "$h57/wt-h1y" "claude-opus-5-5[1m]"
+check "57 H1 ... a [1m] suffix still maps to anthropic" "$(h57_rows feat/h57-h1y)" "feat/h57-h1y anthropic claude-opus-5-5[1m] launcher headed-arm"
+h57_wt h1z; h57_run h1z "$h57/wt-h1z" claude-opus-5-5
+h57_run h1z2 "$h57/wt-h1z" claude-opus-5-5
+check "57 H1 ... a relaunch at the same model appends no second row" "$(h57_rows feat/h57-h1z | wc -l | tr -d ' ')" "1"
+
+h57_wt h2
+h57_run h2j "$h57/wt-h2" claude-opus-5-5 "--judge"
+check "57 H2 a judge launch is not refused" "$H57_RC" "0"
+mkdir -p "$h57/scratch/.cache/himmel/verdicts/Q57/scratch"
+h57_run h2s "$h57/scratch/.cache/himmel/verdicts/Q57/scratch" claude-opus-5-5 "--judge"
+check "57 H2 a verdicts scratch launch is not refused" "$H57_RC" "0"
+check "57 H2 judge and scratch launches appended nothing (a consult shares the judge's READONLY_ROLE gate)" "$(h57_rows feat/h57-h2)" ""
+
+h57_refuses() {
+  local why="$1"
+  check "57 $why: refused with exit 2" "$H57_RC" "2"
+  check "57 $why: the launch never reached konsole" "$H57_REC" ""
+  contains "57 $why: the refusal names the stamp" "$H57_ERR" "could not stamp the author model"
+}
+git -C "$h57/repo" worktree add -q --detach "$h57/wt-det"
+h57_run h3d "$h57/wt-det" claude-opus-5-5
+h57_refuses "H3 key set, detached HEAD"
+h57_run h3m "$h57/wt-h1" "mystery-model-9"
+h57_refuses "H3 key set, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h3k; h57_run h3k "$h57/wt-h3k" claude-opus-5-5
+h57_refuses "H3 key set, no signing key"
+h57_sign
+h57_key not-a-date
+h57_run h3bd "$h57/wt-det" claude-opus-5-5
+h57_refuses "H3b invalid key counts as set, detached HEAD"
+h57_run h3bm "$h57/wt-h1" "mystery-model-9"
+h57_refuses "H3b invalid key counts as set, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h3bk; h57_run h3bk "$h57/wt-h3bk" claude-opus-5-5
+h57_refuses "H3b invalid key counts as set, no signing key"
+h57_sign
+
+h57_nokey
+h57_warns() {
+  local why="$1"
+  check "57 $why: launches, exit 0" "$H57_RC" "0"
+  contains "57 $why: the launch reached konsole" "$H57_REC" "--autocompact"
+  check "57 $why: exactly one warning line" "$(printf '%s\n' "$H57_ERR" | grep -c 'could not stamp the author model')" "1"
+}
+h57_run h4d "$h57/wt-det" claude-opus-5-5
+h57_warns "H4 key unset, detached HEAD"
+h57_run h4m "$h57/wt-h1" "mystery-model-9"
+h57_warns "H4 key unset, an unmappable model"
+rm -f "$HOME/.config/himmel/go-hmac.key"
+h57_wt h4k; h57_run h4k "$h57/wt-h4k" claude-opus-5-5
+h57_warns "H4 key unset, no signing key"
+h57_sign
+h57_run h4n "$tmp/h57-no-such-dir" claude-opus-5-5
+check "57 H4 key unset, a resume_cwd that is gone still launches" "$H57_RC" "0"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

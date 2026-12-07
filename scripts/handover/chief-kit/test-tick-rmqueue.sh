@@ -557,6 +557,11 @@ check 'S4: both fields are absent at zero' '|' "$(field unplaced "$out")|$(field
 printf 'K-6\tserious-later\n0\npending=0 legacy=0 stale-label=0 serious-later=1\n' > "$W/unplaced.out"
 out="$(tick)"
 check 'S4: a serious-later ticket alone prints serious-later= and no unplaced=' '|1:K-6' "$(field unplaced "$out")|$(field serious-later "$out")"
+for k in APP2 MY_APP; do
+    printf '%s-6\tserious-later\n0\npending=0 legacy=0 stale-label=0 serious-later=1\n' "$k" > "$W/unplaced.out"
+    out="$(tick)"
+    check "S4: (10306) the oldest serious-later key may carry a digit or an underscore ($k)" "1:$k-6" "$(field serious-later "$out")"
+done
 reset; rm -f "$W/unplaced-asked"; statel '[]' '[]' '[]' DEGRADED
 out="$(tick)"
 check 'S4: a state that is not OK prints neither field and asks nothing' '||no' "$(field unplaced "$out")|$(field serious-later "$out")|$([ -e "$W/unplaced-asked" ] && echo asked || echo no)"

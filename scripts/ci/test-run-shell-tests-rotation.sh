@@ -33,6 +33,7 @@ set -uo pipefail
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
+unset SUITE_ROTATE SUITE_JOBS
 
 echo "== Case 17: resume rotation (17a-17f) =="
 sb17=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-rotate.XXXXXX") || {

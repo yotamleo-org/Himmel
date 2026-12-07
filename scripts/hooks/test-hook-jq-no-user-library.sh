@@ -190,6 +190,7 @@ scripts/lib/guard-empty-expansion.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
+scripts/lib/pr-poll-own-comment.sh	pending	-	-
 scripts/lib/provenance-identity.sh	pending	-	-
 scripts/lib/provenance.sh	pending	-	-
 scripts/lib/qmd-bin.sh	pending	-	-
@@ -219,6 +220,7 @@ scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:20
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
+scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98

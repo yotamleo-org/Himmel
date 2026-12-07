@@ -99,7 +99,7 @@
 # wrapped, and the keys the Jira search finds in a ladder status. Log-based
 # classes look at the last 500 rows only, except the partial PRs an UNOWNED row names: those come from
 # the whole log, read once per pass. The whole pass is cut off at
-# TICKET_STATUS_DRIFT_BUDGET seconds (default 90).
+# TICKET_STATUS_DRIFT_BUDGET seconds (default 150).
 #
 #
 # Env: STATUS_DRIFT_T3_LIST (the thread list reader, default scripts/t3/thread-list.sh) and STATUS_DRIFT_T3_TIMEOUT
@@ -168,8 +168,8 @@ origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "status-drift: '$REPO' is not an owner/repo" >&2; exit 2; }
 export GH_REPO="$REPO"
 
-BUDGET="${TICKET_STATUS_DRIFT_BUDGET:-90}"
-case "$BUDGET" in ''|*[!0-9]*) BUDGET=90 ;; esac
+BUDGET="${TICKET_STATUS_DRIFT_BUDGET:-150}"
+case "$BUDGET" in ''|*[!0-9]*) BUDGET=150 ;; esac
 if [ -z "${TICKET_STATUS_DRIFT_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
     TICKET_STATUS_DRIFT_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 "$BUDGET" bash "${BASH_SOURCE[0]}" --repo "$REPO" ${DOCS:+--docs-dir "$DOCS"} ${SNAP:+--snapshot "$SNAP"} ${OBUCKET:+--owed-bucket "$OBUCKET"} || rc=$?

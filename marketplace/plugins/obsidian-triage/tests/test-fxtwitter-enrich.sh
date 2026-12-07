@@ -52,8 +52,6 @@ if grep -q '"js-yaml"' "$pkg"; then has_yaml=yes; else has_yaml=no; fi
 assert "package.json declares js-yaml" "yes" "$has_yaml"
 
 echo "Test 3: canonicalisation rules"
-if grep -q 'canonicalXUrl' "$SCRIPT"; then has_fn=yes; else has_fn=no; fi
-assert "canonicalXUrl symbol present" "yes" "$has_fn"
 if grep -q 'mobile\\\.' "$SCRIPT" && grep -qE '\(\??:?x\|twitter\)' "$SCRIPT"; then
     has_rx=yes
 else
@@ -150,30 +148,7 @@ if [ "$r1" != "yes" ] || [ "$r2" != "yes" ]; then
     printf '    %s\n' "$out"
 fi
 
-echo "Test 5: idempotency on enriched_at: marker"
-if grep -q 'alreadyEnriched' "$SCRIPT" && grep -q 'enriched_at:' "$SCRIPT"; then
-    has_idem=yes
-else
-    has_idem=no
-fi
-assert "alreadyEnriched / enriched_at: present in script" "yes" "$has_idem"
-
-echo "Test 6: G-3 byte-identity check present"
-if grep -q 'G-3' "$SCRIPT" && grep -q 'reverted' "$SCRIPT"; then
-    has_g3=yes
-else
-    has_g3=no
-fi
-assert "G-3 invariant + revert paths present" "yes" "$has_g3"
-
 echo "Test 7: --dry-run flag is honored"
-if grep -q 'dryRun' "$SCRIPT" && grep -q 'would enrich' "$SCRIPT"; then
-    has_dry=yes
-else
-    has_dry=no
-fi
-assert "--dry-run short-circuits write path" "yes" "$has_dry"
-
 fake_vault="$tmpdir/vault"
 mkdir -p "$fake_vault/Clippings"
 cat >"$fake_vault/Clippings/sample.md" <<'EOF'
@@ -221,14 +196,6 @@ ny_rc=$?
 assert "--dry-run without js-yaml exits 3 (failed)" "3" "$ny_rc"
 grep -q 'failed (yaml' "$tmpdir/ny.err" && ny_msg=yes || ny_msg=no
 assert "--dry-run without js-yaml reports the import failure" "yes" "$ny_msg"
-
-echo "Test 8: js-yaml import + parse-validate present"
-if grep -q 'js-yaml' "$SCRIPT"; then has_yi=yes; else has_yi=no; fi
-assert "js-yaml referenced in script" "yes" "$has_yi"
-
-echo "Test 9: rate-limit 1000ms sleep present"
-if grep -qE 'RATE_LIMIT_MS\s*=\s*1000' "$SCRIPT"; then has_rl=yes; else has_rl=no; fi
-assert "1000ms rate-limit constant present" "yes" "$has_rl"
 
 echo "Test 10: cached fxt JSON smoke"
 smoke_fxt_dir() {

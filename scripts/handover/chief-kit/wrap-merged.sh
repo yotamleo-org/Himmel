@@ -278,8 +278,8 @@ remaining_refresh
 focus_refresh() {
     local tmo got rc budget
     focus_owned || { echo "focus=skip"; return 0; }
-    budget="${FOCUS_REFRESH_BUDGET:-420}"
-    case "$budget" in '' | *[!0-9]*) budget=420 ;; esac
+    budget="${FOCUS_REFRESH_BUDGET:-480}"
+    case "$budget" in '' | *[!0-9]*) budget=480 ;; esac
     tmo="${WM_FOCUS_TIMEOUT:-$((10#$budget + 30))}"
     # swallow-ok: only the focus= line and the exit code decide; a missing line prints FAILED:rc<n>
     got="$(timeout -k 5 "$tmo" "${FOCUS[@]}" --doc "$DOC" ${MIRROR_FRESH:+--mirror-fresh "$MIRROR_FRESH"} 2>/dev/null)"; rc=$?  # gnu-ok: Linux-only kit

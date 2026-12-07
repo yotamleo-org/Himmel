@@ -45,7 +45,10 @@
 #             that follows a move, so it sees the mirror the render reads. A failure is not a FAILED stage:
 #             the page is still published and the run ends `focus=WARN:drift <why>` (exit 0), why being timeout,
 #             rc<n>, budget (its own cut-off), gh, jira, no-sdrift or unknown. A report the pass printed itself
-#             is published; a pass that printed none leaves the last focus-drift.txt as it was.
+#             is published; a pass that printed none leaves the last focus-drift.txt as it was. A budget cut-off
+#             also leaves it as it was while it holds a real sdrift and is under FOCUS_DRIFT_KEEP_S old (default
+#             21600), so a slow pass does not overwrite a healthy file with sdrift=unknown. The pass is bounded at its own
+#             TICKET_STATUS_DRIFT_BUDGET (default 150) plus 30 s.
 #   stale     the STALE feed: drift-summary.mjs --json over the staged report when the pass printed
 #             one, else over the published focus-drift.txt, bounded 30 s. Its `unowned` keys go to <stage>/stale.tsv
 #             (line 1 `state<TAB>complete|partial|unknown`, then one key a line) and to focus-state's stale= line.
@@ -76,7 +79,7 @@
 # --status prints focus=ok | focus=DIRTY:<minutes>m | focus=FAILED:<stage> |
 # focus=WARN:<warn> (a good run whose chains or drift stage failed, or whose version holds a loop or an unreadable link); focus=skip; --mark-dirty marks a ship event the refresh
 # has not yet seen.
-# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 420) and reads
+# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 480) and reads
 # FAILED:timeout. Any FAILED run keeps the last good pass's fields and marks them `fields-stale=1`;
 # `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
 #
@@ -209,8 +212,8 @@ failed() {
     exit 1
 }
 
-BUDGET="${FOCUS_REFRESH_BUDGET:-420}"
-case "$BUDGET" in '' | *[!0-9]*) BUDGET=420 ;; esac
+BUDGET="${FOCUS_REFRESH_BUDGET:-480}"
+case "$BUDGET" in '' | *[!0-9]*) BUDGET=480 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
 mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
@@ -383,7 +386,12 @@ if [ -n "$CHAINS_INTEGRITY" ]; then
 fi
 
 rc=0 DRIFT_WARN="" DRIFT_PUBLISH=""
-bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
+DRIFT_BOUND="${TICKET_STATUS_DRIFT_BUDGET:-150}"
+case "$DRIFT_BOUND" in '' | *[!0-9]*) DRIFT_BOUND=150 ;; esac
+DRIFT_BOUND=$((10#$DRIFT_BOUND + 30))
+DRIFT_KEEP="${FOCUS_DRIFT_KEEP_S:-21600}"
+case "$DRIFT_KEEP" in '' | *[!0-9]*) DRIFT_KEEP=21600 ;; esac
+bounded "$DRIFT_BOUND" "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
 sdrift=unknown
 case "$rc" in
     0)
@@ -392,7 +400,13 @@ case "$rc" in
             sdrift=unknown)
                 DRIFT_PUBLISH=1
                 case "$(grep -m 1 '^HEALTH - ' "$stage/drift.txt")" in
-                    'HEALTH - drift:'*) DRIFT_WARN=budget ;;
+                    'HEALTH - drift:'*)
+                        DRIFT_WARN=budget
+                        prev=""
+                        [ ! -f "$DIR/focus-drift.txt" ] || prev=$(tail -n 1 "$DIR/focus-drift.txt") || prev=""
+                        case "$prev" in sdrift=unknown | sdrift= | '') ;; sdrift=?*)
+                            [ -z "$(find "$DIR/focus-drift.txt" -mmin "-$(( (10#$DRIFT_KEEP + 59) / 60 ))")" ] || DRIFT_PUBLISH="" ;;
+                        esac ;;
                     'HEALTH - gh:'*) DRIFT_WARN=gh ;;
                     'HEALTH - jira:'*) DRIFT_WARN=jira ;;
                     *) DRIFT_WARN=unknown ;;

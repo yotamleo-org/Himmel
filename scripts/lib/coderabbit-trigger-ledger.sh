@@ -194,6 +194,14 @@ cr_trigger_rate_limited() {
     return 0
 }
 
+cr_trigger_record_own_comment() {
+    local out="$1" pr="$2" helper
+    helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-poll-own-comment.sh"
+    if [ -n "$out" ] && [ -r "$helper" ]; then
+        bash "$helper" record "$out" cr-trigger "$pr" >/dev/null || true
+    fi
+}
+
 cr_trigger_post_review() {
     local sha="$1" num="$2" repo_path="$3" scan_existing="$4" existing
 
@@ -226,7 +234,9 @@ cr_trigger_post_review() {
         fi
     fi
 
-    if "${GH_CMD:-gh}" pr comment "$num" --repo "$repo_path" --body "@coderabbitai review" >/dev/null 2>&1; then
+    local posted
+    if posted=$("${GH_CMD:-gh}" pr comment "$num" --repo "$repo_path" --body "@coderabbitai review" 2>/dev/null); then
+        cr_trigger_record_own_comment "$posted" "$num"
         cr_trigger_ledger_record "$repo_path" "$num" "$sha" \
             || warn "WARNING: posted the trigger but could not record head ${sha} in the ledger — a later event may re-post it"
         echo "posted @coderabbitai review on PR #$num ($repo_path) for head ${sha}" >&2

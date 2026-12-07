@@ -1164,7 +1164,7 @@ ph_state() {
     jq -n --argjson w "$1" --argjson a "$2" --arg s "${3:-OK}" --arg t "${4:-$(ph_now)}" \
         '{ts: $t, status: $s, words_records: $w, asks_operator_keys: $a}' > "$PH/state/release-state-$PH_STEM.json"
 }
-ph_words='[{"id":"O-v1.1.3-0001","decision":"9","keys":["'"$KP"'-46","'"$KP"'-47","'"$KP"'-48","'"$KP"'-49","'"$KP"'-50","'"$KP"'-51","'"$KP"'-53"],"op":"none","verbatim":"Approved one more round"}]'
+ph_words='[{"id":"O-v1.1.3-0001","decision":"9","keys":["'"$KP"'-46","'"$KP"'-47","'"$KP"'-48","'"$KP"'-49","'"$KP"'-50","'"$KP"'-51","'"$KP"'-53","APP2-46","MY_APP-46"],"op":"none","verbatim":"Approved one more round"}]'
 ph_mk() { printf '%s\n' '# chief' '' '## Live state' "$@" '' '## Results' > "$ph_doc"; }
 ph_env() { HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$PH/state" "$@"; }
 ph_holds() { ph_env bash "$SUT" --pool-holds --doc "$ph_doc" 2>/dev/null; }
@@ -1173,6 +1173,7 @@ ph_file="$PH/state/pool-holds-$PH_STEM.json"
 ph_class() { jq -r --arg k "HIMMEL-$1" '.rows[] | select(.key == $k) | .class' "$ph_file" 2>/dev/null; }
 ph_unres() { printf '%s\n' "$1" | grep "^# pool-unresolved [a-z-]* HIMMEL-$2 "; }
 for n in 4 41 42 43 44 45 46 47 48 49 50 51 52 53 54 8 55; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$n"; done > "$PH/rows"
+for n in APP2-46 MY_APP-46 APP2-54 MY_APP-54; do printf '# disposition %s listed LOCAL\n' "$n"; done >> "$PH/rows"
 ph_mk 'release: v1.1.3' \
     'pool-disposition: '"$KP"'-4 question operator decision 268' \
     'pool-disposition: '"$KP"'-41 close the ticket is obsolete' \
@@ -1190,6 +1191,10 @@ ph_mk 'release: v1.1.3' \
     'pool-disposition: '"$KP"'-53 question a legacy row authority=O-v1.1.3-0002' \
     'pool-disposition: '"$KP"'-54 slice '"$KP"'-900' \
     'pool-disposition: '"$KP"'-8 slice '"$KP"'-900' \
+    'pool-disposition: APP2-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: MY_APP-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: APP2-54 slice APP2-900' \
+    'pool-disposition: MY_APP-54 slice MY_APP-900' \
     'pool-disposition: '"$KP"'-77 park the operator asked for it' \
     'pool-disposition: '"$KP"'-78 park not asked'
 ph_state "$ph_words" '["'"$KP"'-77"]'
@@ -1213,6 +1218,13 @@ contains 'and the invalid line is unresolved with its reason' "$ph_pdo" '# pool-
 same 'a legacy O- row is not authority' "$(ph_class 53)" invalid
 same 'a slice naming a key reads unchecked when the step had no mirror (mirror_fresh false)' \
     "$(ph_unres "$ph_pdo" 54)" '# pool-unresolved unchecked '"$KP"'-54 the Jira mirror is stale or incomplete: '"$KP"'-54 slice '"$KP"'-900'
+ph_kclass() { jq -r --arg k "$1" '.rows[] | select(.key == $k) | .class' "$ph_file" 2>/dev/null; }
+for kg in APP2 MY_APP; do
+    same "(10306) $kg: a close line with an authority= record naming its key is handled" "$(ph_kclass "$kg-46")" authority
+    same "(10306) $kg: a slice naming a key of its own project is not a give-up line" "$(ph_kclass "$kg-54")" ''
+    same "(10306) $kg: a slice naming a key reads unchecked when the step had no mirror" \
+        "$(printf '%s\n' "$ph_pdo" | grep "^# pool-unresolved [a-z-]* $kg-54 ")" "# pool-unresolved unchecked $kg-54 the Jira mirror is stale or incomplete: $kg-54 slice $kg-900"
+done
 contains 'a free-text slice needs a form' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-45 '
 contains 'an off-pool operator key is checked' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-77 '
 contains 'an off-pool key the operator did not ask for stays invalid as today' "$ph_pdo" '# pool-unresolved invalid '"$KP"'-78 malformed, duplicate or unknown'
@@ -1327,7 +1339,12 @@ ph_mk 'release: v1.1.3' \
     'pool-disposition: '"$KP"'-46 close obsolete authority=O-v1.1.3-0001 wake=date:2026-13-45' \
     "pool-disposition: $KP-73 park for now authority=bogus wake=date:$(ph_day '+3 days')" \
     'pool-disposition: '"$KP"'-74 hold waits on PR 4761 wake=pr:4761' \
-    'pool-disposition: '"$KP"'-75 park soon wake=sometime'
+    'pool-disposition: '"$KP"'-75 park soon wake=sometime' \
+    'pool-disposition: APP2-65 hold after it wake=done:APP2-902' \
+    'pool-disposition: MY_APP-65 hold after it wake=done:MY_APP-902'
+for kg in APP2 MY_APP; do
+    printf -- '---\nkey: "%s-902"\ntype: "Task"\nstatus: "Done"\nstatusCategory: "Done"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\n---\n\n# %s-902: t\n' "$kg" "$kg" > "$PHM/$kg-902.md"
+done
 : > "$PH/gh.log"
 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
 same 'a near date holds nothing (decisions 1281, 1282)' "$(ph_class 60)|$(ph_field 60 reason)" 'no-authority|wake=date holds nothing: no live holder (decisions 1281, 1282)'
@@ -1337,6 +1354,9 @@ same 'done: with no owner found and no fleet manifest read is unchecked, never n
 same 'done: on a key an open PR'"'"'s head branch names is handled' "$(ph_class 64)" wake
 same 'done: on a Done key is fired, never invalid' "$(ph_class 65)|$(ph_field 65 fired)" 'no-authority|true'
 same 'done: on a key only in the current version is no owner: unchecked with no manifest read' "$(ph_class 66)" unchecked
+for kg in APP2 MY_APP; do
+    same "(10306) $kg: done: on a Done key with a digit or an underscore is fired" "$(ph_kclass "$kg-65")|$(jq -r --arg k "$kg-65" '.rows[] | select(.key == $k) | .fired | tostring' "$ph_file")" 'no-authority|true'
+done
 same 'file: with a relative path is invalid' "$(ph_class 67)" invalid
 same 'file: outside the handover root and the state dir is invalid' "$(ph_class 68)" invalid
 same 'file: with a .. segment is invalid' "$(ph_class 69)" invalid

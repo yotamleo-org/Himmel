@@ -38,6 +38,8 @@ QL="$REPO/scripts/handover/queue-lock.sh"
 AR="$CK/append-results.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ck-e2e.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
+mkdir -p "$W/home" || exit 1
+export HOME="$W/home" XDG_CACHE_HOME="$W/home/.cache" XDG_CONFIG_HOME="$W/home/.config" XDG_STATE_HOME="$W/home/.local/state"
 export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 PIDS=""
 cleanup() {
@@ -53,6 +55,8 @@ fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: [$2] != [$3]"; fi; }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1: missing [$3] in [$2]" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1: unexpected [$3] in [$2]" ;; *) pass "$1" ;; esac; }
+case "$HOME" in "$W"/*) home_scope=temp ;; *) home_scope="$HOME" ;; esac
+check "tick runs under a temporary HOME" temp "$home_scope"
 
 export HANDOVER_DIR="$W/root" TICKET_STATUS_STATE_DIR="$W/ts-state"
 B="$W/root/u/himmel"
