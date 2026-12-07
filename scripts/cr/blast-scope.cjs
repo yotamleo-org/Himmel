@@ -8,6 +8,11 @@
 // else `untouched`; exit 2 when stdin cannot be read.
 "use strict";
 
+const EXACT_FILES = [
+  "scripts/lib/pair-scope.sh",
+  "scripts/cr/critic-pair.cjs",
+];
+
 const SCOPE = [
   /^scripts\/hooks\//,
   /^scripts\/ci\/check-/,
@@ -21,6 +26,7 @@ const SCOPE = [
   /^scripts\/lib\/model-family\.cjs$/,
   /^scripts\/lib\/review-merge-gate\.sh$/,
   /^scripts\/t3\/impl-family-sweep\.sh$/,
+  ...EXACT_FILES.map((p) => new RegExp("^" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$")),
 ];
 
 function inScope(p) {
