@@ -437,7 +437,7 @@ the state repo's `specs/research/` bundle.
 
 | Work type | Verdict | Evidence |
 |---|---|---|
-| Automated review-fix and sibling-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
+| Automated review-fix and variant-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
 | One guard-shaped command (`guard-cmd`) | ROUTE to Haiku 5.5 | 2/2 accepted, 0 hook denials, $0.009 per run |
 | Codex as an implementor | Not preferred on quality | no pass-rate gain over Haiku, 2.7x slower, lowest judge test quality; use it for usage budget diversification, not for fit |
 | Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |

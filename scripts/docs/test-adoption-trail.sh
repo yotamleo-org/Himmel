@@ -75,6 +75,8 @@ for f in "$LEVELS" "$QUESTIONS"; do [ -f "$f" ] && all_pages+=("$f"); done
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/adoption-trail.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/home" || exit 1
+export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/.cache" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" XDG_STATE_HOME="$tmp/home/.local/state"
 
 have_data=1
 if [ -f "$DATA" ] && jq -e '(.modules | length > 0) and (.tracks | length > 0)' "$DATA" >/dev/null 2>&1; then

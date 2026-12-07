@@ -136,7 +136,7 @@ test('the think chain falls to the outside lane only when the native bank is spe
   assert.equal(decide(FIXTURE, nativeSpent('open'), { kind: 'thinker', role: 't3' }).lane, 'ext-a');
   assert.equal(decide(FIXTURE, nativeSpent('unknown'), { kind: 'thinker', role: 't3' }).lane, 'opus', 'an unknown bank is never chosen automatically');
   assert.equal(decide(FIXTURE, snap({ lanes: { ...snap().lanes, ...ext('open') } }), { kind: 'thinker', role: 't3' }).lane, 'opus', 'an open native bank never moves the thread');
-  assert.equal(decide(FIXTURE, nativeSpent('open'), { kind: 'thinker' }).lane, 'opus', 'a worker session stays native');
+  assert.equal(decide(FIXTURE, nativeSpent('open'), { kind: 'thinker' }).lane, 'opus', 'a worker stays native');
 });
 
 test('a leaf route is refused for a trust, vault or PHI session, and a Sonnet kind is the control', () => {
@@ -243,7 +243,7 @@ test('Claude bank spent and a Gemini bank open moves a design thread to the Anti
   assert.equal(r.model, 'gemini-4-neon');
   assert.equal(r.class, 'deep', 'the fallback keeps the class');
   assert.equal(decide(loadTable(), s, { kind: 'build', role: 't3' }).lane, 'sonnet', 'a build stays on Claude');
-  assert.equal(decide(loadTable(), s, { kind: 'design' }).lane, 'opus', 'a worker session stays native');
+  assert.equal(decide(loadTable(), s, { kind: 'design' }).lane, 'opus', 'a worker stays native');
 });
 
 test('Claude bank spent and the Gemini bank unknown or empty keeps a design thread on Claude', () => {

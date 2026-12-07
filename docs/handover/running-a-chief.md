@@ -899,7 +899,7 @@ whose launcher refuses on its usage (exit 11, for example OpenRouter credit unde
 `OPENROUTER_MIN_CREDIT_USD`) reports FAIL, not SKIP: read the detail column
 before treating it as a lane defect.
 
-**Worker tabs** (on by default): every worker session a chief dispatches, judges
+**Worker tabs** (on by default): every worker a chief dispatches, judges
 and resumes included, opens as a tab in one Konsole host window per chief instead
 of a separate window each. To turn tabs off for the whole station, add the line
 `worker_tabs=off` to `~/.himmel/himmel.conf.local` (or `~/.himmel/himmel.conf`).

@@ -72,7 +72,7 @@ else
       if [ -f "$f" ]; then target="$f"; break; fi
     done
   fi
-  [ -n "$target" ] || { echo "worker-budget: cannot resolve the worker session (set CONTEXT_FILL_TRANSCRIPT, --title, or CLAUDE_CODE_SESSION_ID)" >&2; exit 2; }
+  [ -n "$target" ] || { echo "worker-budget: cannot resolve the worker's session (set CONTEXT_FILL_TRANSCRIPT, --title, or CLAUDE_CODE_SESSION_ID)" >&2; exit 2; }
 
   errf="$(mktemp "${TMPDIR:-/tmp}/worker-budget.XXXXXX")" || { echo "worker-budget: cannot create a scratch file" >&2; exit 2; }
   burn="$(bash "$HERE/../../lanes/worker-burn.sh" "$target" 2>"$errf")" || {

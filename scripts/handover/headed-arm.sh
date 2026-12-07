@@ -1233,8 +1233,8 @@ if [ "$ALLOW_TICKET_DUP" != 1 ] && [ "$HEADLESS" != 1 ] && [[ "$NAME" =~ ^([A-Z]
         done
     fi
     if [ -n "$TICKET_RIVAL" ]; then
-        echo "headed-arm: refusing to arm $NAME: $TICKET_KEY already has a live worker session ($TICKET_RIVAL). One worker per ticket. Only the operator, from the shell that launches the chief, can allow a second worker on it" >&2
-        echo "$(date +%F_%T) REFUSED: $TICKET_KEY already has a live worker session $TICKET_RIVAL - not launching $NAME" >> "$LOG"
+        echo "headed-arm: refusing to arm $NAME: $TICKET_KEY already has a live worker ($TICKET_RIVAL). One worker per ticket. Only the operator, from the shell that launches the chief, can allow a second worker on it" >&2
+        echo "$(date +%F_%T) REFUSED: $TICKET_KEY already has a live worker $TICKET_RIVAL - not launching $NAME" >> "$LOG"
         rm -rf "$LOCK" 2>/dev/null
         exit 16
     fi
