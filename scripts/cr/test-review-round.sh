@@ -2043,6 +2043,61 @@ assert_eq "$cf_rc" 8 "CF.10 --cross-family still vetoes on unsuperseded defect N
 assert_has "$cf_out" "vetoed by judge NO-GO" "CF.10 refusal names judge NO-GO veto"
 rm -rf "$cf_tmp"
 
+vb_repo="$tmp/vbrepo"
+mkdir -p "$vb_repo"
+vb_res="$(
+    cd "$vb_repo" || exit 1
+    git -c init.defaultBranch=main init -q || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    mkdir -p marketplace/plugins/vp/.claude-plugin
+    mkman() { printf '{\n  "name": "vp",\n  "version": "%s",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "description": "%s",\n  "d": 4,\n  "e": 5,\n  "f": 6,\n  "homepage": "%s"\n}\n' "$1" "${2:-d0}" "${3:-h0}" > marketplace/plugins/vp/.claude-plugin/plugin.json; }
+    step() { git add -A && git commit -qm "$1" && git rev-parse HEAD; }
+    mkman 1.0.0; base="$(step base)"
+    . "$HERE/../lib/version-bump-only.sh" || exit 1
+    vbrow() {
+        git checkout -q -B "vm-$1" "$base"; mkman "$2" "${5:-d0}" "${6:-h0}"; vm="$(step "main $1")"
+        git checkout -q -B "vb-$1" "$base"; mkman "$3" "${7:-d0}" "${8:-h0}"; vbr="$(step "branch $1")"
+        git merge -q --no-edit "vm-$1" >/dev/null 2>&1
+        mkman "$4" "${9:-d0}" "${10:-h0}"; vn="$(step "resolved $1")"
+        vo="$(git merge-tree --write-tree --name-only --no-messages "$vbr" "$vm" 2>/dev/null)"; vrc=$?
+        if version_only_merge "$vbr" "$vm" "$vn" "$vo" "$vrc"; then echo "$1=yes"; else echo "$1=no"; fi
+    }
+    vbrow plusone 1.0.2 1.0.1 1.0.3
+    vbrow branchhigher 1.0.2 1.1.0 1.1.0
+    vbrow equalmain 1.0.2 1.0.1 1.0.2
+    vbrow belowbranch 1.0.2 1.1.0 1.0.5
+    vbrow handfield 1.0.2 1.0.1 1.0.3 dmain h0 dbranch h0 dresolved h0
+    vbrow carried 1.0.2 1.0.1 1.0.3 d0 hmain d0 h0 d0 hmain
+)"
+for vb_row in plusone:yes branchhigher:yes equalmain:no belowbranch:no handfield:no carried:yes; do
+    case "$vb_res" in
+        *"${vb_row%%:*}=${vb_row##*:}"*) pass "R.vb-${vb_row%%:*}: version_only_merge says ${vb_row##*:}" ;;
+        *) fail "R.vb-${vb_row%%:*}: version_only_merge should say ${vb_row##*:} (got: $vb_res)" ;;
+    esac
+done
+
+vb_bare="$tmp/vbbare"
+mkdir -p "$vb_bare/scripts/cr" "$vb_bare/scripts/lib" "$vb_bare/repo"
+cp "$HERE/review-round.sh" "$HERE/anchor-handoff.sh" "$vb_bare/scripts/cr/"
+vb_bare_res="$(
+    cd "$vb_bare/repo" || exit 1
+    git -c init.defaultBranch=main init -q || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    mkdir -p marketplace/plugins/vp/.claude-plugin tests
+    printf '{\n  "name": "vp",\n  "version": "1.0.0"\n}\n' > marketplace/plugins/vp/.claude-plugin/plugin.json
+    git add -A && git commit -qm base && vb_old="$(git rev-parse HEAD)"
+    printf '{\n  "name": "vp",\n  "version": "1.0.1"\n}\n' > marketplace/plugins/vp/.claude-plugin/plugin.json
+    printf 'echo t\n' > tests/t.sh
+    git add -A && git commit -qm bump && vb_new="$(git rev-parse HEAD)"
+    vb_err="$(bash "$vb_bare/scripts/cr/review-round.sh" trivial-descendant --tests-only "$vb_old" "$vb_new" 2>&1 >/dev/null)"; vb_rc=$?
+    printf 'missing rc=%s err=%s\n' "$vb_rc" "$vb_err"
+    cp "$HERE/../lib/version-bump-only.sh" "$vb_bare/scripts/lib/"
+    bash "$vb_bare/scripts/cr/review-round.sh" trivial-descendant --tests-only "$vb_old" "$vb_new" >/dev/null 2>&1; printf 'present rc=%s\n' "$?"
+)"
+assert_has "$vb_bare_res" "missing rc=2" "R.vb-bare: a bare copy that reaches a manifest rule without the lib stops, rc 2"
+assert_has "$vb_bare_res" "$vb_bare/scripts/cr/../lib/version-bump-only.sh" "R.vb-bare: the refusal names the lib's path"
+assert_has "$vb_bare_res" "present rc=0" "R.vb-bare: with the lib copied beside it the same call passes"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1
