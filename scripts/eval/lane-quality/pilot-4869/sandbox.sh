@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/pilot-4869/sandbox.sh - the bubblewrap jail a pilot row runs in (empty /home, /tmp, /run; only the row's own dirs put back).
+# scripts/eval/lane-quality/pilot-4869/sandbox.sh - the bubblewrap jail a pilot row runs in (empty /home and /run; only the row's own dirs put back).
 set -u
 die() { echo "pilot-sandbox: $*" >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
