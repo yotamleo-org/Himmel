@@ -853,7 +853,8 @@ fx_co pr1; fx_append scripts/x/other.sh '# h'; fx_pr 1
 fx_main; fx_append scripts/y/b.sh '# b'; fx_push_main "main edits b.sh"
 hx status 1 "$H"
 check "CB15 exit 0" "$RC" 0; contains "CB15 unrelated" "$OUT" "INTERACTION-DISPOSITION unrelated"
-check "CB15 no record written" "$(find "$HANDOVER_DIR/.locks/interaction" -maxdepth 1 -name "1.$H*" 2>/dev/null | grep -c .)" 0
+CB15N=0; for f in "$HANDOVER_DIR/.locks/interaction/1.$H"*; do [ -e "$f" ] && CB15N=$((CB15N+1)); done
+check "CB15 no record written" "$CB15N" 0
 fx_new; fx_seal
 fx_co pr1; printf 'echo h\n' > "$SEED/scripts/x/other.sh"; fx_pr 1
 fx_main; printf 'echo m\n' > "$SEED/scripts/x/other.sh"; fx_push_main "main edits other.sh"

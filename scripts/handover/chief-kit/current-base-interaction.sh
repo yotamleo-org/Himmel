@@ -414,7 +414,8 @@ rb_resolve() {
         record_write "$cache" "$t" || true  # swallow-ok: an unwritable cache only costs the next resolution its API reads
     fi
     sg merge-base --is-ancestor "$BC" "$B" 2> /dev/null || { rb_fail not-ancestor; return 1; }
-    sg rev-list --first-parent "$B" 2> /dev/null | grep -qxF -- "$BC" || { rb_fail not-first-parent; return 1; }
+    LTREE=$(sg rev-list --first-parent "$B" 2> /dev/null | grep -xF -- "$BC")
+    [ -n "$LTREE" ] || { rb_fail not-first-parent; return 1; }
     sg merge-base --is-ancestor "$A" "$BC" 2> /dev/null || { rb_fail not-ancestor; return 1; }
     cts=$(printf '"%s"' "$RB_CREATED" | jq -r 'fromdateiso8601' 2> /dev/null) || cts=""
     ct=$(sg log -1 --format=%ct "$BC" 2> /dev/null) || ct=""
