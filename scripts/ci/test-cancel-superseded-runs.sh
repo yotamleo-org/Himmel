@@ -7,7 +7,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci/cancel-superseded-runs.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-test-cancel-superseded.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-cancel-superseded.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 
 fails=0
