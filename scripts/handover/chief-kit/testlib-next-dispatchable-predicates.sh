@@ -230,7 +230,7 @@ q7_one() {
 q7_never() {
     local w body
     body="$(printf '%s\n' "$Q6_OUT" | sed 1d | grep -v '^# stale-gh ')"
-    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' '# scope-batch' 'open PRs unknown'; do
+    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' 'open PRs unknown'; do
         lacks "10222 $1: no $w" "$body" "$w"
     done
 }
@@ -272,9 +272,8 @@ q7_three stale-quota
 check "10222 stale-quota: line 1 keeps its bytes" "$q7_quota_line" "$(q7line 1)"
 check "10222 stale-quota: no gh call but the probes" 0 "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")"
 
-q7run hung-after-probe NEXT_DISPATCH_DEADLINE=20 NEXT_DISPATCH_STALE_BUDGET=8 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-cut.txt"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=20 NEXT_DISPATCH_STALE_BUDGET=8 -- --priority-pool-only --dispositions
 q7_three stale-cut
-[ ! -e "$Q7/batch-cut.txt" ] && pass "10222 stale-cut: a run cut at the PR read wrote no batch" || fail "10222 stale-cut: a run cut at the PR read wrote no batch"
 has "10222 stale-cut: the cut names the GitHub pass's bound" "$(q7line 1)" "after 12s"
 [ "$Q6_SECS" -le 25 ] && pass "10222 stale-cut: ends inside 25s (${Q6_SECS}s)" || fail "10222 stale-cut: ends inside 25s (${Q6_SECS}s)"
 q7run hung-after-probe NEXT_DISPATCH_DEADLINE=10 -- --priority-pool-only
@@ -291,14 +290,12 @@ has "10222 stale-floor: d=1 never cuts below 1s" "$(q7line 1)" "after 1s"
 check "10222 stale-floor: d=1 has no time for a stale pass" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
 q7run gql-out Q_RESET=1 NEXT_DISPATCH_DEADLINE=0 -- --priority-pool-only
 q7_three stale-nodeadline
-q7run gql-out Q_RESET=1 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-pre.txt"
+q7run gql-out Q_RESET=1 -- --priority-pool-only --dispositions
 q7_three stale-dispo-pre
 q7_never stale-dispo-pre
-[ ! -e "$Q7/batch-pre.txt" ] && pass "10222 stale-dispo-pre: the stale pass writes no batch" || fail "10222 stale-dispo-pre: the stale pass writes no batch"
-q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-mid.txt"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions
 q7_three stale-dispo-mid
 q7_never stale-dispo-mid
-[ -e "$Q7/batch-mid.txt" ] && pass "10222 stale-dispo-mid: the flagged GitHub pass had written its batch, as before" || fail "10222 stale-dispo-mid: the flagged GitHub pass had written its batch"
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --why-ticket HIMMEL-9811
 lacks "10222 stale-why-ticket: --why-ticket has no stale pass" "$Q6_OUT" "stale-gh"
 
@@ -2549,55 +2546,13 @@ LONG107="$(printf 'z%.0s' $(seq 1 700))"
     mk "$KP-10700" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, no scope" "$LONG107"
 )
 run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
-B107="$WORK/b107"; mkdir -p "$B107"
-require_ok "scope batch listing" run107 --why || exit 1
-want107=$(awk -F'\t' 'n < 25 { for (f = 1; f <= NF; f++) if ($f == "files=?") { print $2; n++; break } }' <<< "$RESULT_OUT") || exit 1
-b1="$(run107 --scope-batch "$B107/batch.jsonl")"; b1rc=$?
-check "10774 B1: --scope-batch exits 0" "0" "$b1rc"
-has "10774 B1: prints the written line" "$b1" "# scope-batch 25 written to $B107/batch.jsonl"
-batch_keys=$(jq -r .key "$B107/batch.jsonl") || { fail "could not read batch_keys (rc=$?)"; exit 1; }
-check "10774 B1: 25 rows, the keys in the order the listing prints them" "$want107" "$batch_keys"
-require_ok expected_ranks seq 1 25 || exit 1
-expected_ranks=$RESULT_OUT
-batch_ranks=$(jq -r .rank "$B107/batch.jsonl") || { fail "could not read batch_ranks (rc=$?)"; exit 1; }
-check "10774 B1: ranks run 1 to 25" "$expected_ranks" "$batch_ranks"
-batch_ids=$(jq -sr --arg first "${want107%%$'\n'*}" '
-    [.[].batch] | "\([.[] | select(test("^[0-9]{8}T[0-9]{4}-" + $first + "$"))] | length) \(unique | length)"
-' "$B107/batch.jsonl") || { fail "could not read batch_ids (rc=$?)"; exit 1; }
-check "10774 B1: one batch id on every row, <UTC yyyymmddThhmm>-<first key>" "25 1" "$batch_ids"
-valid_rows=$(jq -sr '[.[] | select(keys == ["batch","excerpt","key","rank","title"])] | length' "$B107/batch.jsonl") || { fail "could not read valid_rows (rc=$?)"; exit 1; }
-check "10774 B1: each row carries exactly the five fields" "25" "$valid_rows"
-in_work_rows=$(jq -sr --arg k "$KP-10700" '[.[] | select(.key == $k)] | length' "$B107/batch.jsonl") || { fail "could not read in_work_rows (rc=$?)"; exit 1; }
-check "10774 B1: the in-work ticket is in the batch by its rank" "1" "$in_work_rows"
-excerpt=$(jq -r --arg k "$KP-10700" 'select(.key == $k) | .excerpt' "$B107/batch.jsonl") || { fail "could not read excerpt (rc=$?)"; exit 1; }
-check "10774 B1: its excerpt is the first 600 characters of the description" $'\n'"${LONG107:0:599}" "$excerpt"
-batch_title=$(jq -r --arg k "$KP-10701" 'select(.key == $k) | .title' "$B107/batch.jsonl") || { fail "could not read batch_title (rc=$?)"; exit 1; }
-check "10774 B1: the title is the ticket title" "no scope 1" "$batch_title"
-rm -f "$B107/batch.jsonl"
-b1n="$(run107 --scope-batch "$B107/n3.jsonl" --batch-size 3)" || exit 1
-require_ok batch_count grep_matches -c . "$B107/n3.jsonl" || exit 1
-batch_count=$RESULT_OUT
-check "10774 B1: --batch-size 3 writes 3 rows" "3" "$batch_count"
-has "10774 B1: and says so" "$b1n" "# scope-batch 3 written to $B107/n3.jsonl"
-find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.before"
-run107 --scope-batch "$B107/b6.jsonl" > /dev/null
-find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.after"
-check "10774 B6: the only new path is FILE" "$B107/b6.jsonl" "$(comm -13 "$B107.before" "$B107.after")"
-printf 'keep\n' > "$B107/exists.jsonl"
-run107 --scope-batch "$B107/exists.jsonl" > "$B107/b2.out"; b2rc=$?
-check "10774 B2: an existing FILE exits 2" "2" "$b2rc"
-check "10774 B2: and stays unchanged" "keep" "$(cat "$B107/exists.jsonl")"
-check "10774 B2: and nothing was listed" "0" "$(grep -c . "$B107/b2.out")"
-run107 --why-ticket "$KP-10701" --scope-batch "$B107/b3.jsonl" > /dev/null; b3rc=$?
-check "10774 B3: --why-ticket with --scope-batch exits 2" "2" "$b3rc"
-check "10774 B3: and writes no file" "no" "$([ -e "$B107/b3.jsonl" ] && echo yes || echo no)"
-lacks "10774 B4: no row asks a chief note for a missing scope" "$(run107)" "no readable scope"
-for bs in 0 51 abc 007; do
-    run107 --scope-batch "$B107/b5-$bs.jsonl" --batch-size "$bs" > /dev/null; b5rc=$?
-    check "10774 B5: --batch-size $bs exits 2" "2" "$b5rc"
+for flag_args in "--scope-batch $WORK/b107-never.jsonl" "--batch-size 3" "--scope-batch $WORK/b107-never.jsonl --batch-size 3"; do
+    # shellcheck disable=SC2086
+    run107 $flag_args > /dev/null; b1rc=$?
+    check "11839: the removed flags ($flag_args) exit 2 as a usage error" "2" "$b1rc"
 done
-run107 --batch-size 5 > /dev/null; check "10774 B5: --batch-size without --scope-batch exits 2" "2" "$?"
-check "10774 B5: and no refused run wrote a file" "0" "$(find "$B107" -name 'b5-*' | grep -c .)"
+check "11839: and no refused run wrote a batch file" "no" "$([ -e "$WORK/b107-never.jsonl" ] && echo yes || echo no)"
+lacks "10774 B4: no row asks a chief note for a missing scope" "$(run107)" "no readable scope"
 
 V69='[]'
 nm69() {
