@@ -4,6 +4,7 @@
 # Nearest test: scripts/handover/chief-kit/test-redact.sh covers the console redactor; it has no views, no rule matrix and no identity rules.
 # shellcheck disable=SC2015,SC2016,SC2086
 set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCAN="$ROOT/scripts/evidence/secret-scan.mjs"
@@ -39,19 +40,20 @@ LISTS="$SUITE/lists"
 mkdir -p "$LISTS"
 addl() { printf '%s\t%s\n' "$2" "$3" >> "$LISTS/$1"; }
 hit_batch() {
-    local label="$1" args="$2" l files="" c p n=0 miss=0 out
+    local label="$1" args="$2" l files="" c p n=0 miss=0 out rc
     shift 2
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do files="$files $p"; done < "$LISTS/$l"
     done
     # shellcheck disable=SC2086
-    out="$(node "$SCAN" $args $files 2>&1)"
+    out="$(node "$SCAN" $args $files 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] || { miss=$((miss + 1)); printf 'FAIL - %s: scanner exit %s, wanted 1\n' "$label" "$rc" >&2; }
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do
             n=$((n + 1))
-            printf '%s\n' "$out" | grep -q "^$c $p:" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s for %s\n' "$label" "$c" "${p#"$F"/}" >&2; }
+            printf '%s\n' "$out" | grep -qx "$c $p:2" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s at %s:2\n' "$label" "$c" "${p#"$F"/}" >&2; }
         done < "$LISTS/$l"
     done
     if [ "$miss" -eq 0 ] && [ "$n" -gt 0 ]; then pass "$label ($n fixtures hit)"; else bad "$label ($miss of $n missed)"; fi
@@ -242,6 +244,19 @@ done
     printf '?access_tok en=abcd efg "\nFOO_TOKEN = "abcd efg" ;\n'
 } > "$F/controls4b.txt"
 if node "$SCAN" --only-view 4b "$F/controls4b.txt" >/dev/null 2>&1; then pass "(k) split boundary controls are clean in view 4b"; else bad "(k) split controls: $(node "$SCAN" --only-view 4b "$F/controls4b.txt" 2>&1 | head -3)"; fi
+
+bnd() {
+    local id="$1" cls="$2" pos="$3" neg="$4"
+    printf 'header line\n%s\n' "$pos" > "$F/bnd-$id.pos"
+    printf 'header line\n%s\n' "$neg" > "$F/bnd-$id.neg"
+    has "$cls" --only-view 4b "$F/bnd-$id.pos" && pass "(k) 4b left boundary: $id split at a real boundary is caught" || bad "(k) 4b boundary $id positive"
+    node "$SCAN" --only-view 4b "$F/bnd-$id.neg" >/dev/null 2>&1 && pass "(k) 4b left boundary: $id inside a word is not caught" || bad "(k) 4b boundary $id negative"
+    node "$SCAN" "$F/bnd-$id.neg" >/dev/null 2>&1 && pass "(k) 4b left boundary: $id inside a word is clean in every view" || bad "(k) boundary $id negative, all views"
+}
+bnd sk provider-key 'sk-aaaaaaaaaa aaaaaaaaaa' 'retask-aaaaaaaaaa aaaaaaaaaa' # gitleaks:allow
+bnd fc provider-key "fc-$(rep 0 16) $(rep 1 16)" "rfc-$(rep 0 16) $(rep 1 16)" # gitleaks:allow
+bnd tg provider-key "12345678:$(rep t 17) $(rep t 18)" "12345678901:$(rep t 17) $(rep t 18)" # gitleaks:allow
+bnd assign secret-assignment 'FOO_TOKEN=abcd efgh' 'xFOO_TOKEN=abcd efgh'
 
 printf '%s\n%s\n' "$(rep a 40)" "$(rep b 64)" > "$F/hex.txt"
 if node "$SCAN" "$F/hex.txt" >/dev/null 2>&1; then pass "(h) a 40-hex SHA and a 64-hex sha256 pass"; else bad "(h) hex"; fi

@@ -13,7 +13,7 @@ const rules = [
     { c: 'allow-marker', re: rx('secret-scan\\s*:\\s*ignore', 'i'), r4: rx('secret-scan:ignore', 'ig') },
     { c: 'allow-marker', re: rx('pragma\\s*:\\s*allowlist\\s+secret', 'i'), r4: rx('pragma:allowlistsecret', 'ig') },
     { c: 'provider-key', re: rx(B + 'sk-(?:ant-|proj-)[A-Za-z0-9_-]{20,}'), r4: rx('sk-(?:ant-|proj-)[A-Za-z0-9_-]{20,}', 'g') },
-    { c: 'provider-key', re: rx(B + 'sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}'), r4: rx(B + 'sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}', 'g') },
+    { c: 'provider-key', re: rx(B + 'sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}'), lb: 'w', r4: rx('sk-(?!ant-|proj-)[A-Za-z0-9_-]{20,}', 'g') },
     { c: 'provider-key', re: rx(B + 'AIza[0-9A-Za-z_-]{35}'), r4: rx('AIza[0-9A-Za-z_-]{35}', 'g') },
     { c: 'provider-key', re: rx(B + 'gh[pousr]_[0-9A-Za-z]{36,}'), r4: rx('gh[pousr]_[0-9A-Za-z]{36,}', 'g') },
     { c: 'provider-key', re: rx(B + 'github_pat_[0-9A-Za-z_]{22,}'), r4: rx('github_pat_[0-9A-Za-z_]{22,}', 'g') },
@@ -24,21 +24,21 @@ const rules = [
     { c: 'provider-key', re: rx(B + 'r8_[0-9A-Za-z]{30,}'), r4: rx('r8_[0-9A-Za-z]{30,}', 'g') },
     { c: 'provider-key', re: rx(B + 'gsk_[0-9A-Za-z]{30,}'), r4: rx('gsk_[0-9A-Za-z]{30,}', 'g') },
     { c: 'provider-key', re: rx(B + 'tvly-[0-9A-Za-z]{20,}'), r4: rx('tvly-[0-9A-Za-z]{20,}', 'g') },
-    { c: 'provider-key', re: rx(B + 'fc-[0-9a-f]{32}'), r4: rx(B + 'fc-[0-9a-f]{32}', 'g') },
+    { c: 'provider-key', re: rx(B + 'fc-[0-9a-f]{32}'), lb: 'w', r4: rx('fc-[0-9a-f]{32}', 'g') },
     { c: 'provider-key', re: rx(B + 'BSA[0-9A-Za-z_-]{20,}'), r4: rx('BSA[0-9A-Za-z_-]{20,}', 'g') },
     { c: 'provider-key', re: rx(B + 'npm_[0-9A-Za-z]{36}'), r4: rx('npm_[0-9A-Za-z]{36}', 'g') },
     { c: 'provider-key', re: rx(B + 'pypi-[0-9A-Za-z_-]{50,}'), r4: rx('pypi-[0-9A-Za-z_-]{50,}', 'g') },
     { c: 'provider-key', re: rx(B + 'glpat-[0-9A-Za-z_-]{20}'), r4: rx('glpat-[0-9A-Za-z_-]{20}', 'g') },
     { c: 'provider-key', re: rx(B + 'ya29\\.[0-9A-Za-z_-]{20,}'), r4: rx('ya29\\.[0-9A-Za-z_-]{20,}', 'g') },
-    { c: 'provider-key', re: rx(B + '(?:bot)?[0-9]{8,10}:[0-9A-Za-z_-]{35}'), r4: rx('(?:bot|(?<![0-9]))[0-9]{8,10}:[0-9A-Za-z_-]{35}', 'g') },
+    { c: 'provider-key', re: rx(B + '(?:bot)?[0-9]{8,10}:[0-9A-Za-z_-]{35}'), lb: 'd', r4: rx('(?:bot)?[0-9]{8,10}:[0-9A-Za-z_-]{35}', 'g') },
     { c: 'private-key', re: rx('-----BEGIN\\s+(?:[A-Z]+\\s+)*PRIVATE\\s+KEY-----'), r4: rx('-----BEGIN[A-Z]*PRIVATEKEY-----', 'g') },
     { c: 'jwt', re: rx(B + 'eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}'), r4: rx('eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}', 'g') },
     { c: 'auth-header', re: rx('authorization:\\s*(?:bearer|basic|token)\\s+["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('authorization:(?:bearer|basic|token)["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
     { c: 'auth-header', re: rx('x-api-key:\\s*["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('x-api-key:["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
     { c: 'url-credential', re: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
     { c: 'secret-query', re: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&\\s"\'()<>\\[\\]]{8,}', 'i'), r4: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&"\'()<>\\[\\]]{8,}', 'ig') },
-    { c: 'secret-assignment', re: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), r4: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
-    { c: 'secret-assignment', re: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), r4: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
+    { c: 'secret-assignment', re: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
+    { c: 'secret-assignment', re: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[a-z0-9_]*_(?:key|token|secret|password)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
 ];
 
 const ENTROPY_MIN = 4.2;
@@ -175,12 +175,25 @@ function scanText(text, add) {
         const starts = lineStartsOf(text);
         const toks = [];
         const offs = [];
+        const origIdx = [];
         let acc = 0;
-        for (const m of text.matchAll(/\S+/g)) { toks.push(m[0]); offs.push([acc, m.index]); acc += m[0].length; }
+        for (const m of text.matchAll(/\S+/g)) { toks.push(m[0]); offs.push([acc, m.index]); acc += m[0].length; for (let k = 0; k < m[0].length; k++) origIdx.push(m.index + k); }
         const coll = toks.join('');
         const lineOfColl = (p) => { let lo = 0, hi = offs.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (offs[mid][0] <= p) lo = mid; else hi = mid - 1; } return lineAt(starts, offs[lo][1] + (p - offs[lo][0])); };
         if (content) {
-            for (const r of rules) for (const m of coll.matchAll(r.r4)) add(r.c, lineOfColl(m.index));
+            for (const r of rules) {
+                const re = new RegExp(r.r4.source, r.r4.flags);
+                for (let m = re.exec(coll); m !== null; m = re.exec(coll)) {
+                    if (r.lb) {
+                        const o = origIdx[m.index];
+                        const cls = r.lb === 'd' ? /[0-9]/ : /[A-Za-z0-9_]/;
+                        const ok = o === 0 || (r.lb === 'd' && m[0].startsWith('bot')) || !cls.test(text[o - 1]);
+                        if (!ok) { re.lastIndex = m.index + 1; continue; }
+                    }
+                    add(r.c, lineOfColl(m.index));
+                    if (m[0].length === 0) re.lastIndex++;
+                }
+            }
         } else {
             let s = coll;
             for (const x of STRIP) s = s.split(x).join('');

@@ -113,8 +113,19 @@ if (cmd === 'list') {
         if (t === 'IHDR' && len >= 8) { w = b.readUInt32BE(p + 8); h = b.readUInt32BE(p + 12); }
         p += 12 + len;
     }
-    if (ok && (p !== b.length || types[types.length - 1] !== 'IEND')) ok = false;
-    writeFileSync(listOut, `${types.join('\n')}\n`);
+    if (ok && (p !== b.length || types[types.length - 1] !== 'IEND' || !types.includes('IDAT'))) ok = false;
+    const printable = (x) => Array.from(x, (c) => (c >= 32 && c <= 126 ? String.fromCharCode(c) : ' ')).join('');
+    const texts = [];
+    if (b) {
+        for (let q = 8; q + 8 <= b.length;) {
+            const len = b.readUInt32BE(q);
+            if (q + 12 + len > b.length) break;
+            if (b.subarray(q + 4, q + 8).toString('latin1') === 'PLTE') texts.push(printable(b.subarray(q + 8, q + 8 + len)));
+            q += 12 + len;
+        }
+        for (const m of b.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) texts.push(m[0]);
+    }
+    writeFileSync(listOut, `${[...types, ...texts].join('\n')}\n`);
     if (!ok) emit('media-shape', shown);
     else {
         if (types.some((t) => !PNG_OK.has(t))) emit('png-chunk', shown);
@@ -124,7 +135,7 @@ if (cmd === 'list') {
     const [src, shown] = a;
     let j = null;
     try { j = JSON.parse(readFileSync(src, 'utf8')); } catch { j = null; }
-    if (!j || !Array.isArray(j.streams) || j.streams.length === 0) emit('media-shape', shown);
+    if (!j || !Array.isArray(j.streams) || j.streams.length === 0 || !String((j.format && j.format.format_name) || '').split(',').includes('mp4')) emit('media-shape', shown);
     else {
         if (Object.keys((j.format && j.format.tags) || {}).some((k) => !MP4_FMT.has(k))) emit('media-tag', shown);
         for (const s of j.streams) {
@@ -372,7 +383,7 @@ run_scan --identity "$idf" --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 [ "${#FILES[@]}" -eq 0 ] || helper_ingest redact "$ROOT/scripts/handover/chief-kit/redact.mjs" "${FILES[@]}"
 
 if [ -f "$bundle/manifest.json" ]; then
-    hash_out="$(node "$HELP" hash "$bundle" ${final_body:+"$final_body"} 2>/dev/null)" || refuse "scanner-error"
+    hash_out="$(node "$HELP" hash "$bundle" ${final_body:+"$tree/f/EVIDENCE.final.md"} 2>/dev/null)" || refuse "scanner-error"
     printf '%s\n' "$hash_out" | ingest
 else
     add_finding hash-mismatch manifest.json

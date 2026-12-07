@@ -4,6 +4,7 @@
 # Nearest test: test-secret-scan.sh covers the scanner alone; it never runs the gate's checks, the file-set rules or the manifest hashes.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 GATE="$ROOT/scripts/evidence/gate.sh"
@@ -306,7 +307,7 @@ work l
 resync "$W"; run_gate "$W"
 miss=""
 for ln in 2 3 4 5 6 7 8 9; do printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING allow-marker before/transcript.txt:$ln\$" || miss="$miss $ln"; done
-[ -z "$miss" ] && pass "(l) all four markers give allow-marker, plain and split" || bad "(l) markers missed:$miss"
+[ -z "$miss" ] && [ "$RC" -eq 1 ] && pass "(l) all four markers give allow-marker, plain and split" || bad "(l) markers missed:$miss (rc=$RC)"
 
 work m; printf 'nonce R-%s\n' "$(rep a 32)" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(m) an R-<32 hex> residue gives redact-residue" redact-residue after/transcript.txt
 
@@ -320,7 +321,19 @@ fs.writeFileSync(process.argv[2], Buffer.concat([b.subarray(0, 33), head, text, 
 ' "$MEDIA/shot.png" "$MEDIA/text.png" 2>/dev/null
 work n1; cp "$MEDIA/text.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a PNG with a tEXt chunk gives png-chunk" png-chunk after/screenshot.png
 work n2; cp "$MEDIA/small.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a 1280x720 PNG gives media-shape" media-shape after/screenshot.png
+node -e '
+const fs = require("node:fs"), z = require("node:zlib");
+const b = fs.readFileSync(process.argv[1]);
+fs.writeFileSync(process.argv[2], Buffer.concat([b.subarray(0, 33), b.subarray(b.length - 12)]));
+const pay = Buffer.from(process.argv[4], "latin1");
+const head = Buffer.alloc(8); head.writeUInt32BE(pay.length, 0); head.write("PLTE", 4, "latin1");
+const crc = Buffer.alloc(4); crc.writeUInt32BE(z.crc32(Buffer.concat([Buffer.from("PLTE"), pay])) >>> 0, 0);
+fs.writeFileSync(process.argv[3], Buffer.concat([b.subarray(0, 33), head, pay, crc, b.subarray(33)]));
+' "$MEDIA/shot.png" "$MEDIA/noidat.png" "$MEDIA/plte.png" "$KEY" 2>/dev/null
+work n3; cp "$MEDIA/noidat.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a PNG with IHDR and IEND but no IDAT gives media-shape" media-shape after/screenshot.png
+work n4; cp "$MEDIA/plte.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a key inside a PLTE chunk of a 1920x1080 PNG gives provider-key" provider-key after/screenshot.png
 
+work o2; ffmpeg -hide_banner -loglevel error -i "$MEDIA/rec.mp4" -c copy -bsf:v h264_mp4toannexb -f h264 -y "$MEDIA/raw.h264" 2>/dev/null; cp "$MEDIA/raw.h264" "$W/before/recording.mp4"; resync "$W"; run_gate "$W"; finding "(o) a raw .h264 stream named recording.mp4 gives media-shape" media-shape before/recording.mp4
 work o1; cp "$MEDIA/tagged.mp4" "$W/after/recording.mp4"; resync "$W"; run_gate "$W"; finding "(o) an MP4 with a title tag gives media-tag" media-tag after/recording.mp4
 run_gate "$CLEAN"; clean_ok "(o) the recipe MP4 passes"
 
