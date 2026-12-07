@@ -1854,10 +1854,10 @@ check_c126_worktree_ceiling() {
     alarm="$(bash "$lib" alarm 2>/dev/null)" || alarm=""
     live="$(bash "$lib" count --primary "$REPO_ROOT" 2>/dev/null)" || live=""
     case "$ceiling$alarm$live" in *[!0-9]*) live="" ;; esac
-    if [ -z "$ceiling" ] || [ -z "$live" ]; then
-        emit INFO C126-worktree-ceiling "the live worktree count or the ceiling could not be read" "bash scripts/lib/worktree-ceiling.sh count --primary $REPO_ROOT"
+    if [ -z "$ceiling" ] || [ -z "$alarm" ] || [ -z "$live" ]; then
+        emit INFO C126-worktree-ceiling "the live worktree count, the alarm or the ceiling could not be read" "bash scripts/lib/worktree-ceiling.sh count --primary $REPO_ROOT"
     elif [ "$live" -ge "$ceiling" ]; then
-        emit WARN C126-worktree-ceiling "$live live worktrees, ceiling $ceiling: every launch (Claude, T3, lane) is refused" "/clean, or raise .policy.HIMMEL_WORKTREE_CEILING in ~/.himmel/config.json (takes effect on the next launch)"
+        emit WARN C126-worktree-ceiling "$live live worktrees, ceiling $ceiling (alarm $alarm): every worktree launch (Claude, T3, lane) is refused" "/clean, or raise .policy.HIMMEL_WORKTREE_CEILING in ~/.himmel/config.json (takes effect on the next launch)"
     elif [ "$live" -ge "$alarm" ]; then
         emit WARN C126-worktree-ceiling "$live live worktrees, past the alarm $alarm (ceiling $ceiling)" "/clean, or raise .policy.HIMMEL_WORKTREE_ALARM in ~/.himmel/config.json"
     else

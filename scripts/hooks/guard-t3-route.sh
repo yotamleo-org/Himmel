@@ -240,18 +240,19 @@ creates_worktree() {
 }
 
 worktree_ceiling_denial() {
-    local primary="${payload_cwd:-$PWD}" msg
+    local primary="${payload_cwd:-$PWD}" msg reason=worktree-ceiling
     creates_worktree || return 0
     if ! { [ -r "$repo/scripts/lib/git-clean.sh" ] && . "$repo/scripts/lib/git-clean.sh"; } 2>/dev/null; then
-        warn "worktree ceiling could not be checked (git-clean.sh missing); allowed"
-        return 0
+        msg="worktree ceiling cannot be checked: scripts/lib/git-clean.sh is missing from this checkout; restore it"
+        reason=worktree-ceiling-unchecked
+    else
+        git_env_scrub
+        git -C "$primary" rev-parse --git-common-dir >/dev/null 2>&1 || return 0  # swallow-ok: a launch from outside a repository has no worktree list to count
+        msg=$(bash "$repo/scripts/lib/worktree-ceiling.sh" check --primary "$primary" --label guard-t3-route 2>&1 >/dev/null) && return 0
     fi
-    git_env_scrub
-    git -C "$primary" rev-parse --git-common-dir >/dev/null 2>&1 || return 0  # swallow-ok: a launch from outside a repository has no worktree list to count
-    msg=$(bash "$repo/scripts/lib/worktree-ceiling.sh" check --primary "$primary" --label guard-t3-route 2>&1 >/dev/null) && return 0
     denials="- ${msg#ERR }"$'\n'
     over='ROUTE_GUARD_OK does not lift the worktree ceiling; raise it in the himmel config.'
-    record_launch refused "${tool_use_id:-none}:1" "" "" "" "" "" worktree-ceiling
+    record_launch refused "${tool_use_id:-none}:1" "" "" "" "" "" "$reason"
     flush_launches
     emit_deny_and_exit
 }
