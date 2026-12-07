@@ -27,8 +27,8 @@ HALT_KEYS = ["actor", "escalated_from", "gen", "hold_merges", "id", "message", "
              "receipt", "source", "state", "tier", "ts", "v"]
 MERGE_SCRIPTS = ["merge-on-green.sh", "go.sh", "auto-go.sh", "merge-fork-pr.sh", "merge-public-on-green.sh",
                  "pr-merge.sh", "go-batch.sh", "dependabot-go.sh"]
-PROTECTED_COMMS = ["systemd", "dbus-daemon", "dbus-broker", "sqlite3", "gnome-keyring-d", "kwalletd5",
-                   "kwalletd6", "ssh-agent"]
+PROTECTED_COMMS = ["systemd", "dbus-broker", "sqlite3", "gnome-keyring-d", "kwalletd5",
+                   "kwalletd6", "ssh-agent", "dbus-daemon"]  # t13b-ok: a process name to spare, no service is started
 DB_NAMES = ["statev2.sqlite", "statev2.sqlite-wal", "statev2.sqlite-shm", "statev2.sqlite-journal"]
 SEAM_KEYS = {
     "merge": ["scripts/handover/merge-on-green.sh", "scripts/handover/chief-kit/go.sh",
@@ -393,7 +393,7 @@ class Lock:
             raise Refuse("LOCK_UNAVAILABLE", RC_PARTIAL, str(e))
         op = (fcntl.LOCK_SH if self.shared else fcntl.LOCK_EX) | fcntl.LOCK_NB
         deadline = time.time() + self.wait_s
-        while True:
+        while True:  # t13b-ok: bounded by the lock deadline, returns or raises
             try:
                 fcntl.flock(self.fd, op)
                 return self
@@ -1531,7 +1531,7 @@ def worktree_proof(pid):
     if cwd.endswith(" (deleted)"):
         return "unresolved", "cwd deleted"
     cur = cwd
-    while True:
+    while True:  # t13b-ok: walks parents to the filesystem root, which always returns
         g = os.path.join(cur, ".git")
         if os.path.lexists(g):
             break
@@ -2404,7 +2404,7 @@ def verb_hard_kill(opts, warnings):
         results["W1"] = "failed"
         try:
             ensure_dir(cp("kill-receipts"))
-            while True:
+            while True:  # t13b-ok: at most four receipt id draws, then break
                 try:
                     results["W1"] = create_once(cp("kill-receipts", rid + ".json"), jbytes(receipt))
                     break
