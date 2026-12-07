@@ -328,7 +328,7 @@ fi
 cp -- "$run/scratch/artifact.md" "$art.new.$$" && mv -f -- "$art.new.$$" "$art" || { rm -f -- "$art.new.$$"; refuse "scratch-unavailable"; }
 
 if [ -n "$bucket" ]; then
-    mkdir -p -- "$bucket/evidence" && cp -- "$art" "$bucket/evidence/proof-$key-$merge12.md" || refuse "scratch-unavailable"
+    mkdir -p -- "$bucket/evidence" && cp -- "$run/scratch/artifact.md" "$bucket/evidence/proof-$key-$merge12.md" || refuse "scratch-unavailable"
     printf 'PROVE-BUCKET %s\n' "$bucket/evidence/proof-$key-$merge12.md"
 fi
 if [ "$verdict" = CLOSE ]; then
