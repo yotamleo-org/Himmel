@@ -261,7 +261,8 @@ later steps), and `3` means the live-HOME safety fence refused a wet run.
 Under the hood it derives + confirms, then execs
 [`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of
 what `setup.sh`/`adopt` onboard. `bash scripts/uninstall.sh --help` states each step, the six
-rows a provenance ledger protects from guessing, and every flag. Invoke
+rows a provenance ledger protects from guessing, and every flag. Telegram pairing + bridge
+state go only with `--purge-state`, and never while the bridge is still running. Invoke
 `uninstall.sh` directly for the manual or CI path, and skip steps with `--skip-plugins` /
 `--skip-hooks` / `--skip-tasks` / `--skip-settings`. A real run on a home folder that holds
 your Claude login, an SSH key or `~/.gitconfig` refuses (exit 3) unless
