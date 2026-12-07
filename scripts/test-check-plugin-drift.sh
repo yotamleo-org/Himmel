@@ -1502,6 +1502,7 @@ case "$*" in
   'api repos/yotamleo/current/compare/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...main')
     printf '{"behind_by":0,"ahead_by":0}\n' ;;
   'api repos/yotamleo/current/compare/cccccccccccccccccccccccccccccccccccccccc...main')
+    echo diverged-pin-compared >> "$(dirname "$0")/pin-calls"
     printf '{"behind_by":2,"ahead_by":5}\n' ;;
   'api repos/yotamleo/'*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
@@ -1608,10 +1609,10 @@ hold_out="$(fork_run)"
 if grepq "$hold_out" 'PIN-BEHIND' || grepq "$hold_out" 'pin cur: .*UNCHECKED'; then bad "fork pin: an aligned pin was flagged or unchecked; $hold_out"; else ok "fork pin: an aligned pin is not flagged"; fi
 printf '{"plugins":[{"name":"cur","source":{"source":"url","url":"https://github.com/yotamleo/current.git","sha":"cccccccccccccccccccccccccccccccccccccccc"}}]}' > "$W17/m.json"
 hold_out="$(fork_run)"
-if grepq "$hold_out" 'PIN-BEHIND' || grepq "$hold_out" 'pin cur: .*UNCHECKED'; then bad "fork pin: a pin on another branch was flagged; $hold_out"; else ok "fork pin: a pin diverged from the branch is not flagged"; fi
+if ! grep -q diverged-pin-compared "$W17/bin/pin-calls" 2>/dev/null; then bad "fork pin: the diverged pin comparison never ran"; elif grepq "$hold_out" 'PIN-BEHIND' || grepq "$hold_out" 'pin cur: .*UNCHECKED'; then bad "fork pin: a pin on another branch was flagged; $hold_out"; else ok "fork pin: a pin diverged from the branch is not flagged"; fi
 printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"undated"},{"fork_repo":"yotamleo/current","hold-reason":"dated","hold-until":"2020-01-01"}]}' > "$W17/reg.json"
 hold_out="$(fork_run)"
-if grepq "$hold_out" 'yotamleo/current@main: HELD'; then bad "hold-until: an expired duplicate still read HELD; $hold_out"; else ok "hold-until: an expired duplicate declaration never reads HELD"; fi
+if grepq "$hold_out" 'yotamleo/current@main: HELD' || ! grepq "$hold_out" 'yotamleo/current@main: HOLD EXPIRED'; then bad "hold-until: an expired duplicate still read HELD or never expired; $hold_out"; else ok "hold-until: an expired duplicate declaration never reads HELD"; fi
 printf '{"plugins":[]}' > "$W17/m.json"
 python3 - "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17/adapters.json" <<'PY'
 import json, sys
