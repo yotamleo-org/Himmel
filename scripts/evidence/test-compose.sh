@@ -1,0 +1,532 @@
+#!/usr/bin/env bash
+# Promise: compose.mjs builds a hashed bundle from two recorded sides and refuses, before the gate runs, every side pair, stamp, output directory or toolchain that is wrong.
+# Layer: shell CLI over hand-written fixture side dirs in a fixture git repo, with real ffmpeg media and the real gate for the full-build rows.
+# Nearest test: test-gate.sh covers the gate alone; it never builds a bundle or judges the stamps.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+P=0
+FAILN=0
+SKIPN=0
+pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
+bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
+skip() { SKIPN=$((SKIPN + 1)); printf 'SKIP %s\n' "$1"; }
+
+[ -f "$ROOT/scripts/evidence/compose.mjs" ] || { echo "FAIL - scripts/evidence/compose.mjs does not exist" >&2; exit 1; }
+
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+tmp_home_dir="$(himmel_tmp_home_root)" || tmp_home_dir=""
+baseline_runs=""
+[ -d "$tmp_home_dir" ] && baseline_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+SUITE="$(himmel_tmp_mkdir test-compose)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+trap 'chmod -R u+rwX "$SUITE"; rm -rf "$SUITE"' EXIT
+export TMPDIR="$SUITE" HOME="$SUITE/home" EVIDENCE_RUN_DIR="$SUITE/run" EVIDENCE_STATE_DIR="$SUITE/state"
+mkdir -p "$HOME/himmel_tmp" "$EVIDENCE_RUN_DIR" && mkdir -m 0700 "$HOME/himmel_tmp/evidence"
+: > "$HOME/himmel_tmp/evidence/.sentinel"
+touch -t 202001020304 "$HOME/himmel_tmp/evidence/.sentinel" "$HOME/himmel_tmp/evidence"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+: > "$SUITE/denylist"
+printf 'canary-operator-name\ncanary-host\n' > "$SUITE/identity"
+export HIMMEL_LEAK_DENYLIST="$SUITE/denylist" EVIDENCE_IDENTITY_EXTRA="$SUITE/identity"
+case "$HOME$EVIDENCE_RUN_DIR$EVIDENCE_STATE_DIR" in *"$SUITE"*"$SUITE"*"$SUITE"*) pass "scratch roots sit under the disk scratch" ;; *) bad "scratch roots" ;; esac
+STATE="$EVIDENCE_STATE_DIR"
+mkdir -p "$STATE"
+
+SLUG=fixture-org/fixture-repo
+HOST=fixture-org/fixture-evidence
+FX="$SUITE/fx"
+FXJ="$SUITE/fx.mjs"
+CMP="$FX/scripts/evidence/compose.mjs"
+fg() { git -C "$FX" -c user.name=t -c user.email=t@t.invalid "$@"; }
+TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh scripts/evidence/compose.mjs
+scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh
+scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
+mkdir -p "$FX"
+git -C "$FX" init -q -b main
+for p in $TFILES; do
+    [ -f "$ROOT/$p" ] || continue
+    mkdir -p "$FX/$(dirname "$p")"; cp "$ROOT/$p" "$FX/$p"
+done
+printf 'v1\n' > "$FX/app.txt"
+fg add -A && fg commit -q -m base
+BASE40="$(fg rev-parse HEAD)"
+DRV=scripts/evidence/drivers/test/1.sh
+mkdir -p "$FX/scripts/evidence/drivers/test"
+printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\necho fixture\n' > "$FX/$DRV"
+fg add -A && fg commit -q -m driver
+HEAD40="$(fg rev-parse HEAD)"
+HEAD12="${HEAD40:0:12}"
+BLOB="$(fg rev-parse "HEAD:$DRV")"
+fg update-ref refs/remotes/origin/main "$HEAD40"
+OTHER40=1111111111111111111111111111111111111111
+export FX_BASE="$BASE40" FX_HEAD="$HEAD40" FX_BLOB="$BLOB" FX_DRIVER="$DRV"
+PIN=(--pin-ref HEAD)
+
+cat > "$FXJ" <<'JS'
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const rj = (p) => JSON.parse(readFileSync(p, 'utf8'));
+const wj = (p, j) => writeFileSync(p, `${JSON.stringify(j, null, 2)}\n`);
+const [cmd, ...a] = process.argv.slice(2);
+const E = process.env;
+const body = (m) => {
+    const u = (n) => `{{asset:${n}}}`;
+    return ['## Evidence', '', 'The fixture claim. One driver ran on both commits in an offline Linux sandbox.', '',
+        '| Before | After |', '| --- | --- |',
+        `| [${m.base.slice(0, 12)}](https://github.com/${m.slug}/commit/${m.base}) | [${m.head.slice(0, 12)}](https://github.com/${m.slug}/commit/${m.head}) |`,
+        `| ![Before: claim](${u('before-screenshot.png')}) | ![After: claim](${u('after-screenshot.png')}) |`,
+        `| [Before recording (MP4)](${u('before-recording.mp4')}) · [Transcript](${u('before-transcript.txt')}) | [After recording (MP4)](${u('after-recording.mp4')}) · [Transcript](${u('after-transcript.txt')}) |`,
+        '', `Driver: [driver.sh](${u('driver.sh')}) · [manifest.json](${u('manifest.json')}) sha256 \`DIGEST\`.`, '',
+        '**Not shown:**', '- the fixture path', '', m.marker, ''].join('\n');
+};
+if (cmd === 'side') {
+    const [d, side, over] = a;
+    const s = { ref: side === 'before' ? E.FX_BASE : E.FX_HEAD, blob: E.FX_BLOB, driverPath: E.FX_DRIVER, sandbox: 'bwrap', toolchain: 'test', test: true, mode: 'pr', notShown: ['the fixture path'], ...JSON.parse(over || '{}') };
+    const before = side === 'before';
+    mkdirSync(`${d}/frames`, { recursive: true });
+    const frames = {};
+    for (const n of ['00000', '00001', '00002', '00003']) {
+        const t = `fixture label | fixture claim\nrow two text ${n}\nrow three text\n`;
+        writeFileSync(`${d}/frames/${n}.txt`, t);
+        frames[`${n}.txt`] = sha(t);
+    }
+    const fin = 'fixture label | fixture claim\nrow two text final\nrow three text\n';
+    writeFileSync(`${d}/final.txt`, fin);
+    const tr = s.transcript ?? (before ? 'step one done\nEVIDENCE-CLAIM fails: the thing is missing\n' : 'step one done\nEVIDENCE-CLAIM holds\n');
+    writeFileSync(`${d}/transcript.txt`, tr);
+    if (s.media) { copyFileSync(`${s.media}/shot.png`, `${d}/screenshot.png`); copyFileSync(`${s.media}/rec.mp4`, `${d}/recording.mp4`); }
+    else { writeFileSync(`${d}/screenshot.png`, `placeholder-shot-${side}\n`); writeFileSync(`${d}/recording.mp4`, `placeholder-rec-${side}\n`); }
+    const h = (f) => sha(readFileSync(`${d}/${f}`));
+    wj(`${d}/side.json`, {
+        schema: 1, mode: s.mode, side, recorded_at: '2026-12-07T03:00:00Z', ref: s.ref, driver_path: s.driverPath, driver_blob: s.blob, not_shown: s.notShown,
+        exit: s.exit ?? (before ? 1 : 0), claim: s.claim ?? (before ? 'fails: the thing is missing' : 'holds'), duration_ms: 1000, size: '160x45',
+        sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: { captures: 2, gap_ms: 500, byte_identical: true },
+        text_hashes: { 'final.txt': sha(fin), frames }, files: { 'transcript.txt': h('transcript.txt'), 'screenshot.png': h('screenshot.png'), 'recording.mp4': h('recording.mp4') },
+    });
+} else if (cmd === 'bundle') {
+    const [d, bdir, adir, slug, host, driver] = a;
+    mkdirSync(d, { recursive: true });
+    const sides = {};
+    const assets = {};
+    for (const [name, src] of [['before', bdir], ['after', adir]]) {
+        mkdirSync(`${d}/${name}/frames`, { recursive: true });
+        const s = rj(`${src}/side.json`);
+        for (const f of ['screenshot.png', 'recording.mp4', 'transcript.txt', 'final.txt']) copyFileSync(`${src}/${f}`, `${d}/${name}/${f}`);
+        for (const f of readdirSync(`${src}/frames`)) copyFileSync(`${src}/frames/${f}`, `${d}/${name}/frames/${f}`);
+        sides[name] = { recorded_at: s.recorded_at, ref: s.ref, driver_blob: s.driver_blob, exit: s.exit, claim: s.claim, size: s.size, duration_ms: s.duration_ms, sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: s.stable, text_hashes: s.text_hashes, files: s.files };
+        for (const f of ['screenshot.png', 'recording.mp4', 'transcript.txt']) assets[`${name}-${f}`] = s.files[f];
+    }
+    copyFileSync(driver, `${d}/driver.sh`);
+    assets['driver.sh'] = sha(readFileSync(driver));
+    assets['manifest.json'] = null;
+    const b = sides.before;
+    const m = { schema: 1, kind: 'himmel-pr-evidence', ticket: 'TEST-1', slug, pr: 12, base: E.FX_BASE, head: E.FX_HEAD, host, tag: `ev-test-1-${E.FX_HEAD.slice(0, 12)}`, sandbox: b.sandbox, toolchain: b.toolchain, test: b.test, driver: { path: E.FX_DRIVER, blob: E.FX_BLOB, claim: 'the fixture claim' }, not_shown: ['the fixture path'], sides, assets, marker: `<!-- himmel:evidence-${E.FX_HEAD} -->` };
+    wj(`${d}/manifest.json`, m);
+    writeFileSync(`${d}/release-notes.md`, `Evidence for ${slug}#12 at ${E.FX_HEAD.slice(0, 12)}.\n`);
+    writeFileSync(`${d}/EVIDENCE.md`, body(m).replace('DIGEST', sha(readFileSync(`${d}/manifest.json`))));
+} else if (cmd === 'resync') {
+    const [d] = a;
+    const dg = sha(readFileSync(`${d}/manifest.json`));
+    for (const n of ['EVIDENCE.md', 'EVIDENCE.final.md']) {
+        if (existsSync(`${d}/${n}`)) writeFileSync(`${d}/${n}`, readFileSync(`${d}/${n}`, 'utf8').replace(/(manifest\.json\]\([^)]*\) sha256 `)[0-9a-f]{64}`/, `$1${dg}\``));
+    }
+} else if (cmd === 'final') {
+    const [d] = a;
+    const m = rj(`${d}/manifest.json`);
+    writeFileSync(`${d}/EVIDENCE.final.md`, readFileSync(`${d}/EVIDENCE.md`, 'utf8').replace(/\{\{asset:([^}]+)\}\}/g, (_, n) => `https://github.com/${m.host}/releases/download/${m.tag}/${n}`));
+} else if (cmd === 'patch') {
+    const [f, expr] = a;
+    const j = rj(f);
+    new Function('j', expr)(j);
+    wj(f, j);
+}
+JS
+fxj() { node "$FXJ" "$@"; }
+mkside() { fxj side "$1" "$2" "${3-}"; }
+pair() {
+    local n="$1"
+    BF="$SUITE/p.$n/before"; AF="$SUITE/p.$n/after"; OD="$STATE/$n"
+    OUTA=(--out "$OD")
+    rm -rf "$SUITE/p.$n" "$OD"
+    mkside "$BF" before "${2-}"; mkside "$AF" after "${3-}"
+}
+OUTA=()
+cb() { OUT="$(node "$CMP" build --ticket TEST-1 --pr 12 --slug "$SLUG" --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" "${OUTA[@]}" "$@" 2>&1)"; RC=$?; }
+vf() { OUT="$(node "$CMP" verify "$@" 2>&1)"; RC=$?; }
+refused() {
+    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3" && [ ! -e "$OD/gate.json" ]; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+}
+vrefused() {
+    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+}
+vok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-VERIFY ok" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi; }
+
+OUT="$(node "$CMP" --help 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q -- '--test-mode' && printf '%s\n' "$OUT" | grep -qF -- '--pin-ref <ref>'; then pass "--help documents --test-mode and --pin-ref <ref>"; else bad "--help (rc=$RC)"; fi
+OUT="$(node "$CMP" frobnicate 2>&1)"; RC=$?
+[ "$RC" -eq 2 ] && pass "an unknown command exits 2" || bad "unknown command (rc=$RC)"
+OUT="$(node "$CMP" build --ticket TEST-1 2>&1)"; RC=$?
+[ "$RC" -eq 2 ] && pass "build without its required options exits 2" || bad "build usage (rc=$RC)"
+
+pair a1 '{"notShown":[]}' '{"notShown":[]}'
+cb "${PIN[@]}"
+refused "(a) no not-shown line refuses before the gate" 1 not-shown
+pair a2 '{"notShown":["one"]}' '{"notShown":["two"]}'
+cb "${PIN[@]}"
+refused "(a) differing not-shown lines refuse before the gate" 1 not-shown
+
+pair b1 '{"exit":0,"claim":"holds"}' '{}'
+cb "${PIN[@]}"
+refused "(b) a Before that holds (exit 0) refuses before the gate" 1 claim-mismatch
+pair b2 '{}' '{"exit":1,"claim":"fails: still broken"}'
+cb "${PIN[@]}"
+refused "(b) an After that fails (exit 1) refuses before the gate" 1 claim-mismatch
+pair b3 '{"exit":1,"claim":"holds"}' '{}'
+cb "${PIN[@]}"
+refused "(b) a claim contradicting its exit refuses before the gate" 1 claim-mismatch
+pair b4 '{"mode":"proof"}' '{"mode":"proof"}'
+cb "${PIN[@]}"
+refused "(b) mode proof refuses before the gate" 1 mode-mismatch
+
+pair c1 '{}' '{"blob":"2222222222222222222222222222222222222222"}'
+cb "${PIN[@]}"
+refused "(c) a differing driver_blob across the sides refuses before the gate" 1 driver-mismatch
+pair c2 '{"blob":"2222222222222222222222222222222222222222"}' '{"blob":"2222222222222222222222222222222222222222"}'
+cb "${PIN[@]}"
+refused "(c) driver.sh bytes disagreeing with driver_blob refuse before the gate" 1 hash-mismatch
+pair c3 '{"driverPath":"scripts/evidence/drivers/test/9.sh"}' '{"driverPath":"scripts/evidence/drivers/test/9.sh"}'
+cb "${PIN[@]}"
+refused "(c) a driver missing at --head refuses before the gate" 1 driver-missing
+
+pair h1
+printf 'x' >> "$BF/final.txt"
+cb "${PIN[@]}"
+refused "(c2) a changed final.txt refuses hash-mismatch before the gate" 1 hash-mismatch
+pair h2
+printf 'x' >> "$AF/frames/00002.txt"
+cb "${PIN[@]}"
+refused "(c2) a changed frame text refuses hash-mismatch before the gate" 1 hash-mismatch
+pair h3
+printf 'extra\n' > "$BF/frames/00009.txt"
+cb "${PIN[@]}"
+refused "(c2) an extra frame file refuses hash-mismatch before the gate" 1 hash-mismatch
+pair h4
+rm "$AF/frames/00000.txt"
+cb "${PIN[@]}"
+refused "(c2) a missing frame file refuses hash-mismatch before the gate" 1 hash-mismatch
+pair h5
+printf 'x' >> "$AF/transcript.txt"
+cb "${PIN[@]}"
+refused "(c2) a changed transcript refuses hash-mismatch before the gate" 1 hash-mismatch
+pair h6
+printf 'x' >> "$BF/screenshot.png"
+cb "${PIN[@]}"
+refused "(c2) a changed screenshot refuses hash-mismatch before the gate" 1 hash-mismatch
+
+pair d1 '{}' '{"sandbox":"none"}'
+cb "${PIN[@]}"
+refused "(d) differing sandbox across the sides refuses stamp-mismatch" 1 stamp-mismatch
+pair d2 '{}' "{\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb "${PIN[@]}"
+refused "(d) differing toolchain across the sides refuses stamp-mismatch" 1 stamp-mismatch
+pair d3 '{}' '{"test":false}'
+cb "${PIN[@]}"
+refused "(d) differing test across the sides refuses stamp-mismatch" 1 stamp-mismatch
+pair d4 "{\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb "${PIN[@]}"
+refused "(d) --pin-ref on main@-stamped sides refuses stamp-mismatch" 1 stamp-mismatch
+pair d5 "{\"sandbox\":\"none\",\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{\"sandbox\":\"none\",\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb
+refused "(d) sandbox none with test false refuses stamp-mismatch" 1 stamp-mismatch
+pair d6
+cb
+refused "(d) toolchain test sides without --pin-ref refuse toolchain-test" 1 toolchain-test
+pair d7 "{\"toolchain\":\"main@$OTHER40\",\"test\":false}" "{\"toolchain\":\"main@$OTHER40\",\"test\":false}"
+cb
+refused "(d) a main@ stamp for another commit refuses stamp-mismatch" 1 stamp-mismatch
+
+pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
+cb "${PIN[@]}"
+refused "(e1) two sandbox none sides without --allow-unsandboxed refuse unsandboxed" 1 unsandboxed
+
+pair m1 "{\"ref\":\"$OTHER40\"}" '{}'
+cb "${PIN[@]}"
+refused "(m) a Before ref that is not --base refuses ref-mismatch" 1 ref-mismatch
+pair m2 '{}' "{\"ref\":\"$OTHER40\"}"
+cb "${PIN[@]}"
+refused "(m) an After ref that is not --head refuses ref-mismatch" 1 ref-mismatch
+
+J="$SUITE/j"
+mkside "$J/before" before
+mkside "$J/after" after
+VALID="$J/valid"
+fxj bundle "$VALID" "$J/before" "$J/after" "$SLUG" "$HOST" "$FX/$DRV"
+vf "$VALID" --test-mode --pin-ref HEAD
+vok "(j) a hand-assembled valid bundle verifies with --test-mode --pin-ref HEAD"
+vf "$VALID" --pin-ref HEAD
+[ "$RC" -eq 2 ] && pass "(j) --pin-ref without --test-mode exits 2" || bad "(j) --pin-ref alone (rc=$RC)"
+vf "$VALID" --test-mode --pin-ref HEAD extra-arg
+[ "$RC" -eq 2 ] && pass "(j) a second positional argument exits 2" || bad "(j) extra positional (rc=$RC)"
+
+jb() { rm -rf "${J:?}/$1"; cp -R "$VALID" "$J/$1"; JB="$J/$1"; }
+jstamp() {
+    fxj patch "$JB/manifest.json" "j.sandbox=$1;j.toolchain=$2;j.test=$3;for (const s of ['before','after']) { j.sides[s].sandbox=$1;j.sides[s].toolchain=$2;j.sides[s].test=$3; }"
+    fxj resync "$JB"
+}
+jb s1a; fxj patch "$JB/manifest.json" 'j.test=true;j.sides.before.test=false'; fxj resync "$JB"
+vf "$JB"; vrefused "(j.1) manifest.test true with sides.before.test false refuses stamp-mismatch" 1 stamp-mismatch
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j.1) the same bundle refuses stamp-mismatch in --test-mode" 1 stamp-mismatch
+jb s1b; fxj patch "$JB/manifest.json" 'j.test=false;j.sides.after.test=true'; fxj resync "$JB"
+vf "$JB"; vrefused "(j.1) sides.after.test true with manifest.test false refuses stamp-mismatch" 1 stamp-mismatch
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j.1) the same bundle refuses stamp-mismatch in --test-mode" 1 stamp-mismatch
+jb s1c; fxj patch "$JB/manifest.json" 'j.sides.after.sandbox="none"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j.1) a discordant sandbox refuses stamp-mismatch before unsandboxed" 1 stamp-mismatch
+jb s1d; fxj patch "$JB/manifest.json" 'j.sides.before.toolchain="main@'"$HEAD40"'"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j.1) a discordant toolchain refuses stamp-mismatch" 1 stamp-mismatch
+jb s2; jstamp '"none"' '"test"' true
+vf "$JB"; vrefused "(j.2) concordant sandbox none refuses unsandboxed in default verify" 1 unsandboxed
+vf "$JB" --test-mode --pin-ref HEAD; vok "(j.2) concordant sandbox none with test true passes verify --test-mode"
+jb s2b; jstamp '"none"' '"test"' false
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j.2) sandbox none with test false refuses unsandboxed even in --test-mode" 1 unsandboxed
+jb s3; jstamp '"bwrap"' '"test"' true
+vf "$JB"; vrefused "(j.3) concordant bwrap, test, true refuses toolchain-test in default verify" 1 toolchain-test
+jb s4; jstamp '"bwrap"' "\"main@$HEAD40\"" true
+vf "$JB"; vrefused "(j.4) concordant bwrap, main@, test true refuses test-bundle in default verify" 1 test-bundle
+vf "$JB" --test-mode; vok "(j.4) the same bundle passes verify --test-mode"
+jb s5; jstamp '"bwrap"' "\"main@$HEAD40\"" false
+vf "$JB"; vok "(j) a real-shaped bundle (bwrap, main@, test false) verifies in default mode"
+
+jb t1; printf 'x' >> "$JB/before/screenshot.png"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed asset byte fails verify" 1 hash-mismatch
+jb t2; printf 'x' >> "$JB/after/frames/00001.txt"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed frame text fails verify" 1 hash-mismatch
+jb t3; printf 'extra\n' > "$JB/before/frames/00009.txt"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) an added frame text fails verify" 1 hash-mismatch
+jb t4; rm "$JB/after/frames/00003.txt"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a removed frame text fails verify" 1 hash-mismatch
+jb t5; printf 'x' >> "$JB/before/final.txt"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed final.txt fails verify" 1 hash-mismatch
+jb t6; printf 'x' >> "$JB/driver.sh"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed driver.sh fails verify" 1 hash-mismatch
+jb t7; fxj patch "$JB/manifest.json" 'j.driver.blob="2222222222222222222222222222222222222222"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed manifest.driver.blob fails verify" 1 hash-mismatch
+jb t8; fxj patch "$JB/manifest.json" 'j.sides.before.driver_blob="2222222222222222222222222222222222222222"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed sides.before.driver_blob fails verify" 1 hash-mismatch
+jb t9; fxj patch "$JB/manifest.json" 'j.sides.after.driver_blob="2222222222222222222222222222222222222222"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed sides.after.driver_blob fails verify" 1 hash-mismatch
+jb t10; fxj patch "$JB/manifest.json" 'j.ticket="TEST-2"'
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a manifest.json that no longer matches EVIDENCE.md's sha256 fails verify" 1 hash-mismatch
+jb t11; fxj final "$JB"; sed -i 's/sha256 `[0-9a-f]\{64\}`/sha256 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`/' "$JB/EVIDENCE.final.md" # gnu-ok: Linux-only suite
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) an EVIDENCE.final.md quoting another digest fails verify" 1 "hash-mismatch EVIDENCE.final.md"
+jb t13; ln -s EVIDENCE.md "$JB/EVIDENCE.final.md"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a symlinked EVIDENCE.final.md fails verify instead of being skipped" 1 "hash-mismatch EVIDENCE.final.md"
+jb t14; fxj patch "$JB/manifest.json" "j.sides.before.ref=\"$OTHER40\""; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a side ref that is not manifest.base fails verify" 1 ref-mismatch
+jb t15; fxj patch "$JB/manifest.json" 'j.sides.after.stable.gap_ms=0'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a stable block without two captures 500 ms apart fails verify" 1 unstable-still
+jb t12; fxj final "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vok "(j) an EVIDENCE.final.md quoting the same digest verifies"
+
+STATE_SRC="$STATE/src"
+mkdir -p "$STATE_SRC"
+pair k1
+rm -rf "$STATE_SRC/before" "$STATE_SRC/after"
+BF="$STATE_SRC/before"; AF="$STATE_SRC/after"
+mkside "$BF" before; mkside "$AF" after
+MARK='{"schema":1,"kind":"himmel-pr-evidence","ticket":"TEST-1","slug":"'"$SLUG"'","pr":12,"base":"'"$BASE40"'","head":"'"$HEAD40"'"}'
+GMARK='{"schema":1,"kind":"himmel-pr-evidence-gate","ticket":"TEST-1","slug":"'"$SLUG"'","pr":12,"base":"'"$BASE40"'","head":"'"$HEAD40"'","ok":true,"checked_at":"2026-12-07T03:00:00Z","findings":[]}'
+printf '%s\n' "$MARK" > "$SUITE/valid-marker.json"
+mkdir -p "$SUITE/elsewhere"; printf 'keep\n' > "$SUITE/elsewhere/keep.txt"
+ln -s "$SUITE/elsewhere" "$STATE/linkout"
+mkdir -p "$STATE/non-bundle" "$STATE/other-bundle" "$STATE/other-gate" "$STATE/git-bundle/.git" "$STATE/symlink-marker" "$STATE/symlink-gate" "$STATE/nonreg-manifest/manifest.json" "$STATE/nonreg-gate/gate.json" "$STATE/fifo-marker"
+for d in non-bundle other-bundle other-gate git-bundle symlink-marker symlink-gate nonreg-manifest nonreg-gate fifo-marker; do printf 'keep\n' > "$STATE/$d/keep.txt"; done
+printf '{"schema":1}\n' > "$STATE/non-bundle/gate.json"
+printf '%s\n' "${MARK/TEST-1/TEST-2}" > "$STATE/other-bundle/manifest.json"
+printf '%s\n' "${GMARK/$HEAD40/$OTHER40}" > "$STATE/other-gate/gate.json"
+printf '%s\n' "$MARK" > "$STATE/git-bundle/manifest.json"
+ln -s "$SUITE/valid-marker.json" "$STATE/symlink-marker/manifest.json"
+printf '%s\n' "$GMARK" > "$SUITE/valid-gate.json"
+ln -s "$SUITE/valid-gate.json" "$STATE/symlink-gate/gate.json"
+printf 'inner\n' > "$STATE/nonreg-manifest/manifest.json/inner.txt"
+printf 'inner\n' > "$STATE/nonreg-gate/gate.json/inner.txt"
+fifo_ok=0
+mkfifo "$STATE/fifo-marker/manifest.json" 2>/dev/null && fifo_ok=1
+fp() { { find "$STATE" "$HOME" "$FX" ! -path "$FX/.git/*" -printf '%y %p %l\n' | sort; find "$STATE" "$HOME" -type f -exec sha256sum {} + | sort; } | sha256sum; }
+k1row() {
+    local label="$1" out="$2" before after
+    before="$(fp)"
+    OD="$out"
+    cb --out "$out" "${PIN[@]}"
+    after="$(fp)"
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-REFUSED unsafe-out-dir' && [ "$before" = "$after" ]; then pass "(k1) $label refuses unsafe-out-dir and touches nothing"; else bad "(k1) $label (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+}
+k1row "--out \$HOME" "$HOME"
+k1row "--out the fixture repo" "$FX"
+k1row "--out \$EVIDENCE_STATE_DIR itself" "$STATE"
+k1row "a symlink --out" "$STATE/linkout"
+k1row "--out equal to --before" "$BF"
+k1row "--out an ancestor of --before" "$STATE_SRC"
+k1row "--out a subdirectory of --after" "$AF/sub"
+k1row "a non-empty dir with a generic schema-1 gate.json" "$STATE/non-bundle"
+k1row "another bundle's manifest.json" "$STATE/other-bundle"
+k1row "another bundle's gate.json" "$STATE/other-gate"
+k1row "a matching bundle that holds .git" "$STATE/git-bundle"
+k1row "a symlinked manifest.json" "$STATE/symlink-marker"
+k1row "a symlinked gate.json" "$STATE/symlink-gate"
+k1row "a manifest.json that is a directory" "$STATE/nonreg-manifest"
+k1row "a gate.json that is a directory" "$STATE/nonreg-gate"
+if [ "$fifo_ok" -eq 1 ]; then k1row "a manifest.json that is a FIFO" "$STATE/fifo-marker"; else skip "(k1) FIFO row (mkfifo unavailable)"; fi
+[ "$(cat "$STATE/non-bundle/keep.txt")" = keep ] && [ -d "$STATE/git-bundle/.git" ] && [ -f "$STATE/nonreg-manifest/manifest.json/inner.txt" ] && pass "(k1) keep.txt, inner.txt and .git are intact" || bad "(k1) files were removed"
+
+pair n1
+cp "$FX/scripts/evidence/gate.sh" "$SUITE/gate.sh.orig"
+printf '\n' >> "$FX/scripts/evidence/gate.sh"
+cb "${PIN[@]}"
+refused "(n) an uncommitted change to gate.sh refuses build toolchain-not-main" 2 "toolchain-not-main scripts/evidence/gate.sh"
+vf "$VALID" --test-mode --pin-ref HEAD
+vrefused "(n) the same change refuses verify toolchain-not-main" 2 "toolchain-not-main scripts/evidence/gate.sh"
+cp "$SUITE/gate.sh.orig" "$FX/scripts/evidence/gate.sh"
+vf "$VALID" --test-mode --pin-ref HEAD
+vok "(n) restoring the file lets verify pass again"
+vf "$VALID" --test-mode --pin-ref refs/heads/no-such-ref
+vrefused "(n) an unresolvable pin refuses toolchain-not-main" 2 toolchain-not-main
+
+L1="$J/l1"
+rm -rf "$L1"; mkdir -p "$L1/s"
+mkside "$L1/s/before" before; mkside "$L1/s/after" after
+fxj bundle "$L1/fixture" "$L1/s/before" "$L1/s/after" "$SLUG" "$HOST" "$FX/$DRV"
+fxj bundle "$L1/real" "$L1/s/before" "$L1/s/after" yotamleo-org/Himmel yotamleo-org/himmel-evidence "$FX/$DRV"
+for b in fixture real; do
+    fxj final "$L1/$b"
+    if [ "$b" = fixture ]; then sl="$SLUG"; ho="$HOST"; else sl=yotamleo-org/Himmel; ho=yotamleo-org/himmel-evidence; fi
+    OUT="$(node "$FX/scripts/evidence/secret-scan.mjs" --slug "$sl" --host "$ho" "$L1/$b/EVIDENCE.md" "$L1/$b/EVIDENCE.final.md" "$L1/$b/manifest.json" 2>&1)"; RC=$?
+    [ "$RC" -eq 0 ] && pass "(l1) the scanner reports 0 hits on the $b-name bundle's comment, final comment and manifest" || bad "(l1) $b bundle (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+done
+
+MEDIA_OK=1
+encoders=""
+command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
+if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
+
+if [ "$MEDIA_OK" -eq 1 ]; then
+MEDIA="$SUITE/media"
+mkdir -p "$MEDIA"
+(
+    cd "$MEDIA" || exit 1
+    ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=1920x1080 -frames:v 1 -y shot.png \
+        && printf 'ffconcat version 1.0\nfile shot.png\nduration 0.125\nfile shot.png\nduration 0.125\nfile shot.png\n' > frames.ffconcat \
+        && ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i frames.ffconcat -c:v libx264 -pix_fmt yuv420p -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart -y raw.mp4 \
+        && ffmpeg -y -v error -i raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -metadata:s:v:0 encoder= -fflags +bitexact -movflags +faststart rec.mp4 \
+        && rm -f raw.mp4
+) || { echo "FAIL - could not generate the media fixtures" >&2; exit 1; }
+MJ="\"media\":\"$MEDIA\""
+
+pair e2a "{$MJ,\"sandbox\":\"none\"}" "{$MJ,\"sandbox\":\"none\"}"
+cb "${PIN[@]}" --allow-unsandboxed
+if [ "$RC" -eq 0 ] && node -e 'const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(m.sandbox === "none" && m.test === true && m.sides.before.sandbox === "none" && m.sides.after.sandbox === "none" && m.sides.before.test === true && m.sides.after.test === true ? 0 : 1)' "$OD/manifest.json"; then pass "(e2) --allow-unsandboxed writes concordant sandbox none and test true"; else bad "(e2) unsandboxed build (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode --pin-ref HEAD
+vok "(e2) the sandbox none bundle passes verify --test-mode"
+pair e2b "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb --allow-unsandboxed
+if [ "$RC" -eq 0 ] && node -e 'const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(m.sandbox === "bwrap" && m.test === true && m.sides.before.test === true && m.sides.after.test === true ? 0 : 1)' "$OD/manifest.json"; then pass "(e2) --allow-unsandboxed on bwrap main@ sides propagates effective test true to all three positions"; else bad "(e2) effective test (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode
+vok "(e2) the propagated bundle passes verify --test-mode without stamp-mismatch"
+vf "$OD"
+vrefused "(e2) the propagated bundle refuses default verify with test-bundle" 1 test-bundle
+
+pair f "{$MJ}" "{$MJ}"
+cb "${PIN[@]}"
+B="$OD"
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-BUILD ok"; then pass "(f) a full build exits 0 through the real gate"; else bad "(f) build (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+vf "$B" --test-mode --pin-ref HEAD
+vok "(f) the built bundle verifies with --test-mode --pin-ref HEAD"
+cat > "$SUITE/chk.mjs" <<'JS'
+import { readFileSync, readdirSync } from 'node:fs';
+const [dir, slug, host, head, base, blob] = process.argv.slice(2);
+const m = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
+const g = JSON.parse(readFileSync(`${dir}/gate.json`, 'utf8'));
+const fail = (w) => { console.error(`bad: ${w}`); process.exit(1); };
+const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+if (m.schema !== 1 || m.kind !== 'himmel-pr-evidence' || m.ticket !== 'TEST-1' || m.slug !== slug || m.pr !== 12 || m.base !== base || m.head !== head || m.host !== host) fail('identity');
+if (m.tag !== `ev-test-1-${head.slice(0, 12)}` || m.marker !== `<!-- himmel:evidence-${head} -->`) fail('tag or marker');
+for (const k of ['sandbox', 'toolchain', 'test']) if (m[k] !== m.sides.before[k] || m[k] !== m.sides.after[k]) fail(`stamp ${k}`);
+if (m.driver.blob !== blob || m.sides.before.driver_blob !== blob || m.sides.after.driver_blob !== blob) fail('driver blob');
+for (const s of ['before', 'after']) {
+    const x = m.sides[s];
+    if (x.stable.byte_identical !== true || x.stable.captures !== 2 || x.stable.gap_ms !== 500) fail('stable');
+    if (Object.keys(x.text_hashes.frames).length === 0 || !/^[0-9a-f]{64}$/.test(x.text_hashes['final.txt'])) fail('text_hashes');
+    if (Object.keys(x.files).sort().join() !== 'recording.mp4,screenshot.png,transcript.txt') fail('files');
+}
+if (Object.keys(m.assets).sort().join() !== [...names].sort().join() || m.assets['manifest.json'] !== null) fail('assets');
+if (m.not_shown.length < 1 || typeof m.driver.claim !== 'string' || !m.driver.claim) fail('driver or not_shown');
+if (g.schema !== 1 || g.kind !== 'himmel-pr-evidence-gate' || g.ticket !== 'TEST-1' || g.slug !== slug || g.pr !== 12 || g.base !== base || g.head !== head || g.ok !== true || !Array.isArray(g.findings) || typeof g.checked_at !== 'string') fail('gate.json');
+const top = readdirSync(dir).sort().join();
+if (top !== 'EVIDENCE.md,after,before,driver.sh,gate.json,manifest.json,release-notes.md') fail(`top-level files ${top}`);
+JS
+OUT="$(node "$SUITE/chk.mjs" "$B" "$SLUG" "$HOST" "$HEAD40" "$BASE40" "$BLOB" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && pass "(f) manifest.json and gate.json match the D7 schemas with eight flattened assets" || bad "(f) schema check ($OUT)"
+
+last="$(grep -v '^[[:space:]]*$' "$B/EVIDENCE.md" | tail -n 1)"
+[ "$last" = "<!-- himmel:evidence-$HEAD40 -->" ] && [ "$(grep -cF "<!-- himmel:evidence-$HEAD40 -->" "$B/EVIDENCE.md")" -eq 1 ] && pass "(g) the last non-empty line is the one marker" || bad "(g) marker (got: $last)"
+want="$(sha256sum "$B/manifest.json" | cut -d' ' -f1)"
+grep -qF "sha256 \`$want\`" "$B/EVIDENCE.md" && pass "(g) EVIDENCE.md carries the manifest sha256" || bad "(g) manifest digest line"
+
+ok=1
+for needle in "https://github.com/$SLUG/commit/$BASE40" "https://github.com/$SLUG/commit/$HEAD40" '{{asset:before-screenshot.png}}' '{{asset:after-screenshot.png}}' '{{asset:before-recording.mp4}}' '{{asset:after-recording.mp4}}' '{{asset:before-transcript.txt}}' '{{asset:after-transcript.txt}}' '{{asset:driver.sh}}' '{{asset:manifest.json}}' '(MP4)' 'byte-identical'; do
+    grep -qF -- "$needle" "$B/EVIDENCE.md" || { ok=0; bad "(h) EVIDENCE.md lacks: $needle"; }
+done
+[ "$ok" -eq 1 ] && pass "(h) the table holds the commit links, every asset placeholder, the (MP4) and byte-identical wording"
+
+pair i "{$MJ}" "{$MJ,\"transcript\":\"step one done\\n/home/canaryuser/x\\nEVIDENCE-CLAIM holds\\n\"}" # leak-allow: home-path
+cb "${PIN[@]}"
+if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING home-path after/transcript.txt' && node -e 'const g = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(g.schema === 1 && g.kind === "himmel-pr-evidence-gate" && g.ok === false && g.findings.some((f) => f.class === "home-path") ? 0 : 1)' "$OD/gate.json"; then pass "(i) a planted home path makes the real gate exit 1 and gate.json ok false"; else bad "(i) planted home path (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+
+rm -rf "$STATE/TEST-1"
+pair k2 "{$MJ}" "{$MJ}"
+OUTA=()
+cb "${PIN[@]}"
+D="$STATE/TEST-1/$HEAD12"
+if [ "$RC" -eq 0 ] && [ -f "$D/manifest.json" ] && [ -f "$D/gate.json" ]; then pass "(k2) the default path is \$EVIDENCE_STATE_DIR/TEST-1/<head12>/"; else bad "(k2) default path (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+printf '{}\n' > "$D/published.json"; printf 'stale\n' > "$D/EVIDENCE.final.md"; printf 'stale\n' > "$D/zz-stale.txt"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && [ ! -e "$D/published.json" ] && [ ! -e "$D/EVIDENCE.final.md" ] && [ ! -e "$D/zz-stale.txt" ] && [ -f "$D/manifest.json" ]; then pass "(k2) a matching manifest.json lets a rebuild clear the stale files"; else bad "(k2) rebuild over manifest.json (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+rm -f "$D/manifest.json"; printf '{}\n' > "$D/published.json"; printf 'stale\n' > "$D/EVIDENCE.final.md"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && [ ! -e "$D/published.json" ] && [ ! -e "$D/EVIDENCE.final.md" ] && [ -f "$D/manifest.json" ]; then pass "(k2) a matching gate.json alone also lets a rebuild clear the stale files"; else bad "(k2) rebuild over gate.json (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+pair l2a "{$MJ}" "{$MJ}"
+cb "${PIN[@]}"
+OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
+if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$OUT2" = "EVIDENCE-GATE ok" ]; then pass "(l2) the gate passes the fixture-slug bundle"; else bad "(l2) fixture bundle (rc=$RC/$RC2; got: $(printf '%s' "$OUT$OUT2" | head -3 | tr '\n' '|'))"; fi
+pair l2b "{$MJ}" "{$MJ}"
+OUT="$(node "$CMP" build --ticket TEST-1 --pr 12 --slug yotamleo-org/Himmel --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" --out "$OD" "${PIN[@]}" 2>&1)"; RC=$?
+OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
+if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$OUT2" = "EVIDENCE-GATE ok" ] && grep -q '"host": "yotamleo-org/himmel-evidence"' "$OD/manifest.json"; then pass "(l2) the gate passes the real-name bundle"; else bad "(l2) real-name bundle (rc=$RC/$RC2; got: $(printf '%s' "$OUT$OUT2" | head -3 | tr '\n' '|'))"; fi
+leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
+[ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
+else
+    skip "rows (e2), (f)-(i), (k2) and (l2): media or scanner tool missing"
+fi
+
+sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
+[ "$(stat -c %Y "$HOME/himmel_tmp/evidence/.sentinel")" = "$sentinel_want" ] && [ "$(stat -c %Y "$HOME/himmel_tmp/evidence")" = "$sentinel_want" ] && pass "fixture sentinel mtime is intact" || bad "fixture sentinel mtime changed"
+[ ! -e "$HOME/.himmel/state/evidence" ] && pass "no home state dir was created" || bad "home state dir created"
+left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-evidence.*' 2>/dev/null)"
+[ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
+now_runs=""
+[ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
+[ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
+if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+    bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 && pass "check-no-tmp-literal passes against origin/main" || bad "check-no-tmp-literal failed"
+else
+    skip "check-no-tmp-literal (no origin/main ref)"
+fi
+
+printf '%s passed, %s failed, %s skipped\n' "$P" "$FAILN" "$SKIPN"
+[ "$FAILN" -eq 0 ]
