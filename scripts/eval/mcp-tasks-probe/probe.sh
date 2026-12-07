@@ -2,6 +2,7 @@
 # scripts/eval/mcp-tasks-probe/probe.sh - which Claude launch modes get MCP tasks and elicitation.
 # RUN ON THE TEST VM ONLY (risky-commands rule); the host only runs `summarize`.
 # billed-opt-in: --billed
+# launch-profile-ok-file: the probe measures what a plain claude session of each launch mode gets, so a worker profile would change the measured condition
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
