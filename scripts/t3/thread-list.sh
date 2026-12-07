@@ -32,7 +32,13 @@ case "${1:-}" in
     *) echo "thread-list: usage: thread-list.sh [--no-procs|--project]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project]" >&2; exit 2; }
-BIN="${T3_SEND_BIN:-$HOME/.t3/bin/t3}"
+if [ -n "${T3_SEND_BIN:-}" ]; then
+    BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
+elif [ -x "${T3_ACP_MCP_NODE:-}" ] && [ -r "${T3_ACP_MCP_ENTRYPOINT:-}" ]; then
+    BIN="$T3_ACP_MCP_NODE"; T3CMD=(env ELECTRON_RUN_AS_NODE=1 "$BIN" "$T3_ACP_MCP_ENTRYPOINT")
+else
+    BIN="$HOME/.t3/bin/t3"; T3CMD=("$BIN")
+fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 USERDATA="${T3_USERDATA:-$HOME/.t3/userdata}"
@@ -49,7 +55,7 @@ die() { echo "thread-list: $(redact_high "$2")" >&2; exit "$1"; }
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 if [ "$NOPROCS" = 1 ] && ! command -v "$BIN" >/dev/null 2>&1; then die 3 "the T3 CLI is not installed"; fi
-LIST="$("$BIN" thread list --json --project "$PROJECT" 2>&1)" || die 2 "thread list failed: $LIST"
+LIST="$("${T3CMD[@]}" thread list --json --project "$PROJECT" 2>&1)" || die 2 "thread list failed: $LIST"
 printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 || die 2 "thread list did not print a JSON array"
 
 if [ "$NOPROCS" != 1 ]; then
@@ -109,15 +115,38 @@ EOF
         done
     }
 
+    session_thread() {
+        local cur="$1" n=0 sid="" f line enc tid
+        while [ -n "$cur" ] && [ "$cur" != 0 ] && [ "$n" -lt 64 ]; do
+            sid="$( { tr '\0' '\n' < "$PROC/$cur/cmdline" | sed -n 's/^--session-id=\([0-9A-Za-z-]*\)$/\1/p' | head -n 1; } 2>/dev/null)"
+            [ -n "$sid" ] && break
+            cur="$(ppid_of "$cur")"; n=$((n+1))
+        done
+        [ -n "$sid" ] || return 0
+        while read -r f; do
+            line="$(grep -F -e "\"sessionId\":\"$sid\"" "$f" | grep -m 1 -F ':thread:')"
+            [ -n "$line" ] || continue
+            while IFS="$(printf '\t')" read -r enc tid; do
+                case "$line" in *":thread:$enc:"*) printf '%s' "$tid"; return ;; esac
+            done <<EOF
+$NOWT
+EOF
+        done < <(grep -l -F -e "\"sessionId\":\"$sid\"" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
+    }
+
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
     WT=""
     for id in $(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId'); do
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "$BIN" thread show "$id" --json > "$SHOWDIR/show" 2>/dev/null || continue
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "${T3CMD[@]}" thread show "$id" --json > "$SHOWDIR/show" 2>/dev/null || continue
         p="$(jq -r '.thread.worktreePath // empty' "$SHOWDIR/show" 2>/dev/null)"
         [ -n "$p" ] && WT="$WT$id	$p
 "
     done
+
+    NOWT="$(printf '%s' "$LIST" | jq -r --arg wt "$WT" '
+        ($wt | split("\n") | map(select(length > 0) | split("\t") | .[0])) as $with
+        | .[] | select(.settled != true and (.threadId | IN($with[]) | not)) | [(.threadId | @uri), .threadId] | @tsv')"
 
     OWNJ="[]"
     for pid in $OWNED; do
@@ -131,6 +160,7 @@ $WT
 EOF
         fi
         [ "$hits" -eq 1 ] || tid="$(tag_of "$pid")"
+        [ -n "$tid" ] || tid="$(session_thread "$pid")"
         OWNJ="$(printf '%s' "$OWNJ" | jq -c --argjson p "$pid" --arg t "$tid" '. + [{pid: $p, thread: (if $t == "" then null else $t end)}]')"
     done
 else

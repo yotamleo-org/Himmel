@@ -9,14 +9,6 @@ misreporting as an unmatched registry entry. A planned follow-up replaces it
 with jq, restoring the pure bash+gh+jq contract.) Armed via `scripts/upstreams/upstream-watch-cadence.sh` (one
 daily scheduled task, default 06:00 local).
 
-Each run builds the inventory of open PRs/issues authored by the operator
-(across every tracked repo, excluding the operator's own), enriches every
-item (comments, reviews, CI conclusion at the current head SHA, mergeable
-state), diffs the result against the previous run's
-snapshot (`$STATE_DIR/last_seen.json`), and — only on a delta — writes a
-dated report and sends one Telegram line. A no-delta run touches nothing but
-the state file and costs zero tokens.
-
 ## Report location
 
 The report lands at:

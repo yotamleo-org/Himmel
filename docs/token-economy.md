@@ -157,7 +157,7 @@ perturbs the auto-ship step set. This is the same listing-sum method as the
 |---|---:|---:|---:|
 | `prcheck,pr` | 1,707 | 350 | −1,357 (−80%) |
 | `all` (interactive: 4 auto-ship steps) | 1,803 | 366 | −1,437 (−80%) |
-| `all` (overnight: 6 auto-ship steps) | 2,477 | 376 | −2,101 (−85%) |
+| `all` (AFK: 6 auto-ship steps) | 2,477 | 376 | −2,101 (−85%) |
 | all 8 auto-ship steps (widest) | 3,155 | 378 | −2,777 (−88%) |
 
 After-figures are for a **canonical install** (a primary checkout, whose
@@ -175,7 +175,7 @@ fixed content at `400 − 74 = 326 B`, so a canonical install always fits the
 unusually long path stays visible without failing the budget.
 
 Paid on **both** harnesses, on every session start the gate is on, whether or not
-a completion point is ever reached, so the operator's overnight profile saves
+a completion point is ever reached, so the operator's AFK profile saves
 ~2.2 KB × 2 per session. The step bodies moved to
 [`scripts/hooks/initiative-runbook.md`](../scripts/hooks/initiative-runbook.md);
 the enforcement sentence and the no-merge guard stayed inline because a rail is

@@ -76,7 +76,7 @@ file at the cited line. The verification protocol:
      `verify-before-critical: cited content not in diff`.
    - **Do NOT report the finding at Critical severity even if you
      "remember" or "infer" the issue should be there.** Fabricated
-     Critical findings cause overnight-mode fix batches to do nothing
+     Critical findings cause AFK-mode fix batches to do nothing
      — operator + Claude burn tokens chasing issues that don't exist.
 
 **Why this rule exists:** work on the PR-opening finisher surfaced two CR
@@ -88,7 +88,7 @@ hallucinations:
   variable being undefined that was actually defined upstream).
 
 At low-volume review (1 reviewer × 1 PR), these are noise. At
-overnight-mode scale (~6 reviewers/PR × 50-60 dispatches/session),
+AFK-mode scale (~6 reviewers/PR × 50-60 dispatches/session),
 fabricated Criticals derail fix batches: operator + Claude follow
 the finding into the code, fail to find the issue, and spend tokens
 debating whether the reviewer is right or wrong rather than fixing

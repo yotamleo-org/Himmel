@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# qmd-burst-proof.sh — time a burst of parallel vec queries against the qmd daemon.
-#
-# Run it:   bash qmd-burst-proof.sh
-#   Fires QMD_BURST_N (default 10) vec queries at once (rerank off, limit 1,
-#   default scope) at the daemon's MCP endpoint, times each, prints a table and
-#   one verdict line:
-#     BURST-PASS  every call got a result or a Busy reply within QMD_BURST_BUSY_MAX
-#                 seconds (2), and no result took over QMD_BURST_LIMIT seconds (60)
-#     BURST-FAIL  otherwise; the line names the first offending call
-#   exit 0 pass, 1 fail, 2 no daemon, an unreadable or refused reply, or a bearer
-#   token with a non-loopback URL (no verdict line).
-#
-# Env: QMD_MCP_URL (default http://localhost:8181/mcp), QMD_BURST_N, QMD_BURST_LIMIT,
-# QMD_BURST_BUSY_MAX, QMD_BURST_CURL_CAP (per-call curl -m, default LIMIT + 30),
-# QMD_HTTP_AUTH_FILE (bearer-token file, as qmd-auth-headers.sh reads it).
-#
-# The bearer token goes to curl as a config on stdin, never argv, and only to a
-# loopback host. Replies are classified, never printed, so the token cannot reach
-# the output. Milliseconds come from `date +%s%N` and bash arithmetic.
-#
+# qmd-burst-proof.sh — time a burst of parallel vec queries against the qmd daemon; BURST-PASS or BURST-FAIL verdict.
+# Env: QMD_MCP_URL (default http://localhost:8181/mcp), QMD_BURST_N, QMD_BURST_LIMIT, QMD_BURST_BUSY_MAX, QMD_BURST_CURL_CAP, QMD_HTTP_AUTH_FILE.
 # Platform guard: POSIX bash 3.2+ with GNU date (%N); curl and jq required.
 
 set -u

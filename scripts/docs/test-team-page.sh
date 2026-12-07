@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# Suite for docs/team.md, the "Meet the team" page, and its generator
-# scripts/docs/gen-team-page.sh.
-#
-#   1. FRESH   — the committed page equals what the generator builds from the
-#                role sources (gen-team-page.sh --check exits 0).
-#   2. PLANTED — a fixture tree with an extra .claude/agents role and no card
-#                fails, naming the source.
-#   3. GONE    — a fixture tree with a card's role source deleted fails,
-#                naming it.
-#   4. STALE   — a fixture tree whose page was edited by hand fails.
-#   5. DRIFT   — a fixture tree whose source lost a card's anchor (the judge's
-#                `model:` line) fails.
-#   6. NO JS   — the page is one plain <details> with a <summary> per card and
-#                carries no script.
-#   7. CONTROL — an untouched fixture copy passes, so 2 to 5 fail for their
-#                planted cause and not for the copy.
-#   8. NO MODEL — a critics.json panel row with neither a model nor a
-#                provider fails, naming the row.
-#   9. SYMLINK — write mode refuses a docs/team.md that is a symlink and
-#                leaves the link's target untouched.
-#
-# Usage: bash scripts/docs/test-team-page.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# Suite for docs/team.md, the "Meet the team" page, and its generator scripts/docs/gen-team-page.sh.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

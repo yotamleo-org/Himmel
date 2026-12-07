@@ -226,7 +226,7 @@ function quotaHtml(health) {
   return `<div class="card" id="quota"><h3>Subscription usage budget windows</h3>${body}</div>`;
 }
 
-const fleetLink = (view) => `<p class="ro"><a href="${esc(view.fleetHref || "/agui/")}" target="_blank" rel="noopener noreferrer">open Fleet ▸</a> for the worker sessions.</p>`;
+const fleetLink = (view) => `<p class="ro"><a href="${esc(view.fleetHref || "/agui/")}" target="_blank" rel="noopener noreferrer">open Fleet ▸</a> for the workers.</p>`;
 
 const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(1) + "M" : a >= 1e4 ? Math.round(n / 1e3) + "k" : String(Math.round(n * 100) / 100); };
 const signed = (n) => (n > 0 ? "+" : "") + compact(n);

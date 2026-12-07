@@ -89,7 +89,7 @@ EXCLUSION_OUT=$("$OVER_BY_DAY" --since 2026-01-01T00:00:00Z 2>/dev/null)
 check_exit "exclusion: exits 0" "$?" "0"
 check "exclusion: only the worker-titled (both schemes), non-subagent transcripts are bucketed" \
     "$(printf '%s\n' "$EXCLUSION_OUT" | awk '{s+=$1} END{print s+0}')" "2"
-check_contains "exclusion: the surviving row is the worker sessions' day/class" \
+check_contains "exclusion: the surviving row is the workers' day/class" \
     "$EXCLUSION_OUT" "2026-08-10 under"
 check "exclusion: coverage names what was skipped and why" \
     "$(printf '%s\n' "$EXCLUSION_OUT" | grep '^coverage:')" \

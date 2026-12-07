@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# test-harness-run.sh — harness-run.py must leave NO descendant
-# alive: not the direct child, not a grandchild in the child's process group,
-# and not a grandchild that escaped into its own session (setsid /
-# Popen(start_new_session=True) — the shape that left eight hook copies
-# spinning for hours). Every process here is started by this suite and lives
-# under its own temp dir; nothing else is read or signalled.
-#
+# test-harness-run.sh — harness-run.py must leave NO descendant alive, including a grandchild that escaped into its own session.
 # PLATFORM GUARD: the runner is Linux-only
-# (PR_SET_CHILD_SUBREAPER, /proc), like the judge harnesses it wraps.
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then

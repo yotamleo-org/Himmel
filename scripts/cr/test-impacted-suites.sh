@@ -2067,7 +2067,10 @@ if grepq "$out" '^LOCAL-FAST scripts/test-fl-fast\.sh '; then fail 'FL1g3 head C
 FLV="$FLX/verdicts"
 printf '%s\n' 'SUITE scripts/test-fl-fast.sh = CI' 'SUITE scripts/test-fl-slow.sh = CI' 'SUITE scripts/test-fl-missing.sh = CI' 'SUITE scripts/test-fl-quarantine.sh = CI' 'SUITE scripts/test-fl-invariant.sh = CI' 'SUITE scripts/test-fl-vm.sh = PASS' 'SUITE scripts/test-fl-changed.sh = PASS' > "$FLV"
 out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLV" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" 'CI NOT ACCEPTED scripts/test-fl-fast.sh.*SKIP_LIST' && grepq "$out" 'MISSING VERDICT scripts/test-fl-fast.sh'; then pass 'FL1g3 head CI skip refuses CI verdict'; else fail "FL1g3 head CI skip rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -E 'CI NOT ACCEPTED scripts/test-fl-fast.sh \((fast-local: missing|.*SKIP_LIST)' && grepq "$out" 'MISSING VERDICT scripts/test-fl-fast.sh'; then pass 'FL1g3 head CI skip refuses CI verdict'; else fail "FL1g3 head CI skip rc=$rc out=$out"; fi
+sed 's/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=shadow/' "$IS" > "$FLX/scripts/cr/impacted-suites.sh" || exit 1
+out=$(cd "$FLX" && bash "$FLX/scripts/cr/impacted-suites.sh" --check "$fl_base..HEAD" --from-file "$FLV" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'CI NOT ACCEPTED scripts/test-fl-fast.sh.*SKIP_LIST'; then pass 'FL1g3 head CI skip keeps its SKIP_LIST refusal'; else fail "FL1g3 SKIP_LIST refusal rc=$rc out=$out"; fi
 rm -f "$FLV"
 git -C "$FLX" reset -q --hard "$fl_base"
 for s in impacted-selection suite-coverage; do
@@ -2585,6 +2588,17 @@ for phase in shadow enforce; do
         flr_check_expect "$bad_ci_rc" 'FAST-LOCAL WIRING REMOVED' "FL5i $phase removed $wiring"
     done
 done
+if [ "$(sed -n 's/^FAST_LOCAL_PHASE=//p' "$IS")" = enforce ]; then pass 'FL8a committed phase is enforce'; else fail 'FL8a committed phase must be enforce'; fi
+sed "s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI" || exit 1
+grep -q '^FAST_LOCAL_PHASE=enforce$' "$FLI" || fail 'FL8a fixture copy is not the committed enforce script'
+flr_case check-committed-phase
+flr_check a CI
+flr_check_expect 1 'CI NOT ACCEPTED.*scripts/test-fl-a.sh' 'FL8b committed script refuses CI for a fast suite with no record'
+flr_case check-committed-phase-red; flr_scenario=reds; flr_run
+flr_check a CI
+flr_check_expect 1 'CI NOT ACCEPTED.*scripts/test-fl-a.sh' 'FL8c committed script refuses CI for a fast suite recorded red'
+flr_check a PASS
+flr_check_expect 1 'PASS NOT ACCEPTED' 'FL8d committed script refuses PASS for a fast suite recorded red'
 flr_phase enforce
 flr_case check-stale; flr_run
 if [ -f "$flr_rec" ]; then
@@ -3026,6 +3040,55 @@ else
     nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
     nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
+fi
+
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
+rs_root="$(himmel_tmp_root)" || rs_root=""
+rs_probe() {
+    local label="$1" want="$2" rc v a="" b="" c=""
+    shift 2
+    rm -f "$FX/probe-out"
+    ( cd "$FX" && env "$@" PROBE_OUT="$FX/probe-out" PROBE_RC="$want" bash "$IS" --run scripts/test-scratch-probe.sh >/dev/null 2>&1 ); rc=$?
+    if [ "$rc" -eq "$want" ]; then pass "--run scratch ($label): suite exit $want propagates"; else fail "--run scratch ($label): rc=$rc, wanted $want"; fi
+    { read -r a; read -r b; read -r c; } < "$FX/probe-out" 2>/dev/null
+    for v in "$a" "$b" "$c"; do
+        case "$v" in
+            "$rs_root"/run.*) ;;
+            *) fail "--run scratch ($label): child scratch '$v' is not under ${rs_root}/run.*"; return ;;
+        esac
+    done
+    if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
+    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+}
+if [ -z "$rs_root" ]; then
+    fail "--run scratch: no disk temp root on this host"
+else
+    rs_probe "TMPDIR unset" 0 -u TMPDIR
+    rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+    [ -n "$rs_ram" ] || rs_ram="$(awk '$3 == "tmpfs" { print $2; exit }' /proc/mounts 2>/dev/null)"
+    if [ -n "$rs_ram" ]; then
+        rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
+    elif [ "$(uname -s)" = Linux ]; then
+        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor /proc/mounts showed one"
+    else
+        echo "SKIP: no tmpfs mount found on this host, the RAM TMPDIR case does not apply"
+    fi
+    rm -f "$FX/probe-out"
+    rs_out="$( cd "$FX" && env HIMMEL_TMP_ROOT=rel/tmp PROBE_OUT="$FX/probe-out" PROBE_RC=0 bash "$IS" --run scripts/test-scratch-probe.sh 2>&1 )"; rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$rs_out" 'no usable disk temp root' && [ ! -e "$FX/probe-out" ] && [ ! -e "$FX/rel" ]; then pass "--run scratch: a refused HIMMEL_TMP_ROOT fails closed with rc 2 and runs nothing"; else fail "--run scratch refused root: rc=$rc out=$rs_out"; fi
+    rs_outer="$(himmel_tmp_mkdir run)" || rs_outer=""
+    if [ -z "$rs_outer" ]; then
+        fail "--run scratch: cannot make the nested outer run dir"
+    else
+        rs_saved="$rs_root"; rs_root="$rs_outer"
+        rs_probe "nested in a run.* dir" 0 TMPDIR="$rs_outer" HIMMEL_TMP_ROOT="$rs_outer"
+        rs_root="$rs_saved"
+        if [ -d "$rs_outer" ] && [ -z "$(ls -A "$rs_outer")" ]; then pass "--run scratch: a nested run leaves the outer run dir intact and empty"; else fail "--run scratch: the outer run dir was removed or holds leftovers"; fi
+        rm -rf "$rs_outer"
+    fi
 fi
 
 echo

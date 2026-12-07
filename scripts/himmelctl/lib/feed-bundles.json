@@ -25,7 +25,7 @@
       "id": "bridge",
       "title": "Telegram bridge",
       "rows": [
-        "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens", "remote-peer",
+        "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens",
         "doctor:C30-bridge-liveness", "probe-disagree:C30-bridge-liveness", "doctor:C77-bridge-stale",
         "doctor:C117-telegram-old-keys", "doctor:C118-sudo-chat",
         "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN",
@@ -112,7 +112,7 @@
       "rows": [
         "observability-stack", "observability-grafana", "doctor:C19-observability", "probe-disagree:C19-observability",
         "doctor:run", "doctor:C16-status", "probe-disagree:C16-status",
-        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C124-vm-orphan", "doctor:C125-pr-poll", "doctor:C125-pr-poll-watchdog","doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
+        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C124-vm-orphan", "doctor:C125-pr-poll", "doctor:C125-pr-poll-watchdog", "doctor:C126-worktree-ceiling","doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
         "doctor:C48-tmp-usage", "doctor:C54-hook-copy-reaper", "doctor:C64-vm-runner", "doctor:C68-konsole-dbus"
       ]
     },

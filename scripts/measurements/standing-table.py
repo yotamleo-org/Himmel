@@ -10,6 +10,7 @@
 import argparse
 import collections
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -527,7 +528,18 @@ def write_state(state, events, meta):
         os.replace(tmp, os.path.join(state, name))
 
 
+def lock_state(state):
+    os.makedirs(state, exist_ok=True)
+    f = open(os.path.join(state, ".collect.lock"), "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        die("%s is locked by another collect; nothing was written" % state, 3)
+    return f
+
+
 def cmd_collect(a):
+    lock = lock_state(a.state)
     old, meta = read_state(a.state)
     if meta["until"] and not a.allow_gap:
         one = dt.timedelta(days=1)
@@ -579,6 +591,8 @@ def read_tsv_map(path, col=1, num=False):
 
 
 def local_ledger_path(a):
+    if a.ledger and not os.path.exists(a.ledger):
+        die("--ledger %s does not exist" % a.ledger)
     return a.ledger or os.environ.get("HIMMEL_SUITE_LEDGER") or os.path.join(os.path.expanduser("~"), ".himmel/state/suite-runs.jsonl")
 
 
@@ -817,7 +831,10 @@ def main(argv=None):
     for k in ("since", "until"):
         if getattr(a, k, None) and not re.fullmatch(r"\d{4}-\d\d-\d\d", getattr(a, k)):
             die("--%s needs YYYY-MM-DD" % k)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except (OSError, ValueError) as e:
+        die("cannot read an input: %s" % e)
 
 
 if __name__ == "__main__":

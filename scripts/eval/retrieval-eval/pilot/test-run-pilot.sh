@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-run-pilot.sh -- B4 of the RAG pilot: the three-arm runner state machine, the capped
-# ledger (P16), the sealed balanced schedule, the stop/finalization states (D1), crash and
-# resume accounting, the V/S/Q launch argv/prompt/profile (P14), the real per-session bwrap
-# namespace driven with a stub CLI (P15) and the G0 auth-readiness checklist (P17). Claude,
-# usage, quota and probes are mocks (fixtures/run/scenarios.py); no session starts, nothing is
-# billed, HIMMEL_BILLED_OK is never set. Fixtures prove logic, never live readiness.
-#
+# test-run-pilot.sh -- B4 of the RAG pilot: runner state machine, capped ledger, sealed schedule, stop states, bwrap namespace; all mocks, nothing billed.
 # Platform guard: Linux bash (bwrap rows SKIP loudly without an unprivileged bwrap).
 set -uo pipefail
 

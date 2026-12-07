@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # q-index.sh -- build, finalize and seal the local Q master from the S master's survivors (B10).
-#
-#   q-index.sh --s-master M --s-seal SEAL --config-dir QCFG --qmd QMD --models-dir MD \
-#              --vec0 VEC0 --llama-gpu cuda|vulkan --collection name=root [--collection ...] --out DIR [--no-embed]
-# (--llama-gpu is the locked QMD_LLAMA_GPU of the Q treatment: never auto, so a backend that
-# cannot load fails loudly as a CPU fallback instead of silently picking another device)
-#
-# 1. the S master's surviving document/file-hash list is the common source manifest;
-# 2. the pinned qmd indexes the exports with the locked local-Q config, inside a network
-#    namespace with the GPU device nodes bound (no remote URL can be reached, no download);
-# 3. every Q row outside the S survivors is pruned, and a survivor missing from Q refuses;
-# 4. the Q vectors are embedded locally (timed), unless --no-embed (lightweight fixture builds,
-#    whose Q-ready manifest is marked embedded=false and can never pass a runtime check);
-# 5. pins.py finalizes and seals the Q master (pinned open, config sync, cache clear, digest);
-# 6. q-ready.json records both source-manifest hashes (they must be equal), the separate Q
-#    corpus digest, the config identity, every pinned weight file's sha256 and the timings.
-# Exit 0 ok, 3 refusal.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 smaster='' sseal='' cfg='' qmd='' models='' vec0='' out='' gpumode='' embed=1 colls=()

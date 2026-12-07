@@ -159,7 +159,7 @@ accept it. Never amend.
 
 ## Symptom: a PR merge was blocked (`--admin` / approval gate)
 
-Overnight Phase 9 used to merge with `gh pr merge --squash --admin`. `--admin`
+AFK Phase 9 used to merge with `gh pr merge --squash --admin`. `--admin`
 exists to **bypass branch protection** — but this repo has none (the protection
 API returns 403 on a free private repo; PR `reviewDecision` is empty). So
 `--admin` bypasses nothing useful, yet the auto-mode classifier reads it as

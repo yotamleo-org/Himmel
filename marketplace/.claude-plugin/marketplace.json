@@ -206,7 +206,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/yotamleo-org/effective-html.git",
-        "sha": "e4b08eb3168a14d6c3957ea13ba71376c6a9448e"
+        "sha": "7aa4900cb2ca4765e09a23b6438550f1101dcc9f"
       },
       "description": "[plannotator, himmel fork yotamleo-org/effective-html pending upstream PR https://github.com/plannotator/effective-html/pull/31 (next 16.4.1 bump); no other carried delta] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to a fork commit SHA per himmel supply-chain policy; re-pin to upstream once #31 merges. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
       "author": {
@@ -221,7 +221,7 @@
         "source": "git-subdir",
         "url": "https://github.com/pbakaus/impeccable.git",
         "path": "plugin",
-        "ref": "skill-v4.12.1"
+        "ref": "skill-v4.13.2"
       },
       "description": "[pbakaus/impeccable, vendor + attribution only, no carried delta] Design fluency for frontend work: 1 skill with 23 commands and 4 agents. Upstream's own marketplace.json declares source ./plugin, so the entry is a git-subdir source on that path (a url source with a path caches the WHOLE repo in Claude Code, so plugin/ agents and hooks never loaded; git-subdir caches only plugin/). Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to an immutable tag per himmel supply-chain policy. Enabled only by the `design` lane profile.",
       "author": {

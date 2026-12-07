@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-graph-use-report.sh - hermetic suite for graph-use-report.sh.
-# fixtures/graph-use holds two journal roots, claude/projects and claude-codex/projects:
-#   claude, project -x-himmel: s1 explain+path(fails)+git grep, s2 three bare queries + one worker-graph.sh explain, s2/subagents/a1 one
-#     explain (a subagent journal), s3 one mcp call, s4 rg only;
-#   claude, project -x-other: s5 Read only, s6 a git grep that merely names "graphify query", s7 a bad line + a wrapper explain;
-#   claude-codex, project -x-himmel: c1 two leg-graph.sh calls (the second fails), c2 no tool at all.
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016
 set -u
 unset HANDOVER_DIR

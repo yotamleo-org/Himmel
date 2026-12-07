@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-#
-# gen-tooling-catalog.sh [--check] [--root <dir>] — rebuild the generated blocks
-# of docs/tooling-catalog.md from the files that define each tool. Everything
-# outside a block is hand-written and is never touched. The generator only
-# reads: manifests, the plugin registry, SKILL.md and command frontmatter,
-# hooks.json, .claude/settings.json and script header comments. It runs no
-# script and edits no source.
-#
-#   (default)  rewrite each generated block in <root>/docs/tooling-catalog.md
-#   --check    write nothing; exit 1 when a block differs from what the sources
-#              say, or a block marker is missing
-#   --root     the tree to read and write (default: this checkout)
-#
-# A block sits between `<!-- BEGIN GENERATED <id> -->` and
-# `<!-- END GENERATED <id> -->`; the first line inside it is a visible line
-# naming the block's sources.
-#
-# Exit: 0 written or up to date; 1 stale block, missing marker, missing source
-# or a source the generator cannot describe; 2 usage.
+# gen-tooling-catalog.sh [--check] [--root <dir>] — rebuild the generated blocks of docs/tooling-catalog.md.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -61,6 +43,17 @@ SCRIPTS = [
     "scripts/upstreams/apply-drift-bump.sh",
     "scripts/ci/run-shell-tests.sh",
     "scripts/ci/tmp-sweep.sh",
+    "scripts/ci/orphan-census.sh",
+    "scripts/claude-codex",
+    "scripts/codex/dispatch-codex-exec.sh",
+    "scripts/handover/librarian-cadence.sh",
+    "scripts/handover/librarian.sh",
+    "scripts/luna/luna-index-hygiene.sh",
+    "scripts/machine-setup/install-code-kit-clis.sh",
+    "scripts/memory/audit-memory-capture.sh",
+    "scripts/memory/memory-snapshot.sh",
+    "scripts/upstreams/apply-tool-upgrade.sh",
+    "scripts/upstreams/resync-fork.sh",
 ]
 
 problems = []
@@ -342,7 +335,7 @@ def header(path):
     while i < len(lines) and lines[i].startswith("#"):
         hdr.append(re.sub(r"^#\s?", "", lines[i]).rstrip())
         i += 1
-    hdr = [h for h in hdr if not re.match(r"(selector:|Platform guard|shellcheck )", h)]
+    hdr = [h for h in hdr if not re.match(r"(selector:|Platform guard|shellcheck |billed-exempt:)", h)]
     paras, cur = [], []
     for h in hdr:
         if h.strip():
@@ -355,7 +348,7 @@ def header(path):
     if not paras:
         problems.append(f"no header comment in {path}")
         return None
-    purpose = first_sentence(re.sub(r"^[\w./-]+\.sh\s+[—-]+\s+", "", paras[0]))
+    purpose = first_sentence(re.sub(r"^[\w./-]+\s+[—-]+\s+", "", paras[0]))
     return purpose[:1].upper() + purpose[1:]
 
 def block_scripts():
@@ -403,6 +396,15 @@ for bid, build in BLOCKS:
     head, rest = page.split(begin, 1)
     _, tail = rest.split(end, 1)
     page = head + begin + "\n" + "\n".join(body) + "\n" + end + tail
+
+if not problems:
+    named = set()
+    for m in re.finditer(r"(?:(?<![\w./}$-])|(?<=\.\./))((?:\./)?scripts/[\w./-]+)([*?{<\[$]?)", page):
+        if not m.group(2):
+            named.add(m.group(1).rstrip(".,"))
+    for path in sorted(named):
+        if not os.path.exists(os.path.join(root, path)):
+            problems.append(f"{PAGE} names {path}, which does not exist")
 
 if problems:
     for p in problems:

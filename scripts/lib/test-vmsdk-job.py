@@ -545,10 +545,7 @@ class TestTartArgv(unittest.TestCase):
         (self.tart_home / "vms/sequoia-base/disk.img").write_bytes(b"changed")
         self.assertNotEqual(self.cli("golden-record", "--print").stdout, r.stdout)
 
-    def test_darwin_runner_unit_selects_the_tart_backend(self):
-        plist = (HERE.parent / "peer-bridge" / "units" / "com.himmel.peer-runner.plist").read_text()
-        self.assertRegex(plist, r"<key>PEER_JOB_BACKEND</key>\s*<string>tart</string>")
-        self.assertRegex(plist, r"<key>PATH</key>\s*<string>[^<]*/opt/homebrew/bin")
+    def test_sweep_lists_the_local_tart_vms(self):
         self.assertEqual(self.cli("vm-sweep").returncode, 0)
         self.assertIn("list --source local -q", self.tart())
 

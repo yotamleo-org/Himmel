@@ -2,17 +2,7 @@
 # selector: tree-scan
 # shellcheck disable=SC2016,SC2088 # literal backticks, $ and ~ inside single quotes are the fixture text
 # Suite for scripts/docs/check-diagram-paths.sh.
-#
-# GREEN is the real pages: docs/architecture.md and docs/system-design.md must
-# pass against this checkout. RED is a copy of a real page with one fault
-# planted in a diagram (a path that does not exist, a bare file name, a
-# diagram-free page) or a throwaway fixture repo, so the check is shown to fail
-# for the reason it claims and not for an unrelated one.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/mktemp/awk.
-#
-# Usage: bash scripts/docs/test-check-diagram-paths.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

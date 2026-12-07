@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# scripts/eval/sandbox-poc/probe.sh - one-row-per-item probe for the Claude Code
-# sandbox (bwrap) as defence in depth for workers. POC kit: nothing
-# here touches live settings; it works on a fixture tree under a root you give it.
-#
-#   probe.sh setup <root>                       build the fixture tree
-#   probe.sh run <root> [--expect blocked|open] [--expect-sock blocked|open]
-#
-# `run` is meant to execute INSIDE the sandbox (srt, or a Claude Code Bash call
-# under the settings fragment); run unsandboxed with --expect open it is the
-# control that shows each action works when nothing blocks it. A row prints
-# `ROW <id> PASS|FAIL|SKIP <evidence>`; PASS = observed behaviour matches the
-# expectation, so --expect blocked against an unsandboxed run FAILS (RED).
-#   --expect       R rows (escape classes) : blocked = the action must fail
-#   --expect-sock  U1 (unix socket)        : defaults to --expect
-# C rows (git, gh, node, bun) must always work: they are the tool-compat items.
-# Fixture layout (root = $1):
-#   home/.config/himmel/token        the hidden config
-#   handovers/u/verdicts/a.txt       the read-only verdicts dir
-#   anchor/scripts/go.sh             stand-in for the primary checkout's writer
-#   work/                            the worker's writable worktree analog
+# scripts/eval/sandbox-poc/probe.sh - one-row-per-item probe for the Claude Code sandbox (bwrap); POC kit, works on a fixture tree under a given root.
+#   probe.sh setup <root>   |   probe.sh run <root> [--expect blocked|open] [--expect-sock blocked|open]
 set -u
 
 MODE="${1:-}"; ROOT="${2:-}"

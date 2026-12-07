@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # test-docs-current-version.sh — the site pages describe only the current version.
-#
-# A site page (an entry of site/allowlist.txt) must not name a dropped platform
-# (Windows, WSL, PowerShell, Git Bash, MSYS), an old model generation, or an
-# internal workstream code (WS1..WS9). Release notes are history and exempt.
-#
-#   PENDING  pages not yet swept; the list only shrinks. A pending page that is
-#            now clean fails too, so its entry is removed in the PR that
-#            cleans it.
-#   ALLOW    file<TAB>substring: one line a page keeps on purpose (a guard that
-#            blocks `schtasks`, the one archive pointer, a measured eval row).
-#
 # Platform guard: bash 3.2+, grep.
-# Usage: bash scripts/docs/test-docs-current-version.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

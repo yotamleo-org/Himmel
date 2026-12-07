@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-answer-ab.sh -- the tokens-per-file-hit A/B: the closed-book
-# screen, the arms, the token accounting and the billing stops. No real claude, qmd or
-# graphify call: all three are stub commands, and grep runs over a scratch git repo.
-#
+# test-answer-ab.sh -- the tokens-per-file-hit A/B: closed-book screen, arms, token accounting and billing stops; claude, qmd and graphify are stubs.
 # Platform guard: Linux/macOS bash; the eval is operator-run on a station.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1

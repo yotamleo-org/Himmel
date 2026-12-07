@@ -360,47 +360,12 @@ plugin_json_path() {
     case "$_pj_name" in ''|*/*) return 1 ;; esac
     return 0
 }
-# shellcheck disable=SC2016  # JavaScript source is literal here
-plugin_version() {
-    [ "$(awk '/"version"[[:space:]]*:/ { n++ } END { print n + 0 }' "$1")" = "1" ] || return 1
-    _pv_v="$(sed -n -E 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})"[[:space:]]*,?[[:space:]]*$/\1/p' "$1")"
-    [ -n "$_pv_v" ] || return 1
-    PV_FILE="$1" PV_WANT="$_pv_v" node -e '
-const fs = require("fs"), e = process.env;
-const o = JSON.parse(fs.readFileSync(e.PV_FILE, "utf8"));
-process.exit(o && typeof o === "object" && !Array.isArray(o) && o.version === e.PV_WANT ? 0 : 1);
-' 2>/dev/null || return 1
-    printf '%s\n' "$_pv_v"
-}
-semver_gt() {
-    _sg_a="$1"; _sg_b="$2"
-    for _sg_i in 1 2 3; do
-        _sg_x="${_sg_a%%.*}"; _sg_y="${_sg_b%%.*}"
-        _sg_a="${_sg_a#*.}"; _sg_b="${_sg_b#*.}"
-        [ "$((10#$_sg_x))" -gt "$((10#$_sg_y))" ] && return 0
-        [ "$((10#$_sg_x))" -lt "$((10#$_sg_y))" ] && return 1
-    done
-    return 1
-}
-version_bump_only() {
-    _vb_tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-round.XXXXXX")" || return 1  # prim-ok: the same idiom version_only_merge uses; this script does not source prim.sh
-    _vb_ok=1
-    for _vb_side in "$1:old" "$2:new"; do
-        _vb_c="${_vb_side%:*}"; _vb_n="${_vb_side##*:}"
-        if [ "$(git ls-tree "$_vb_c" -- "$3" 2>/dev/null | cut -c1-6)" != "100644" ] \
-            || ! git cat-file blob "$_vb_c:$3" > "$_vb_tmp/$_vb_n" 2>/dev/null \
-            || ! plugin_version "$_vb_tmp/$_vb_n" > "$_vb_tmp/$_vb_n.v" \
-            || ! sed -E 's/^([[:space:]]*"version"[[:space:]]*:[[:space:]]*")[0-9.]*"/\1"/' \
-                "$_vb_tmp/$_vb_n" > "$_vb_tmp/$_vb_n.n"; then
-            _vb_ok=0; break
-        fi
-    done
-    if [ "$_vb_ok" -eq 1 ]; then
-        semver_gt "$(cat "$_vb_tmp/new.v")" "$(cat "$_vb_tmp/old.v")" \
-            && cmp -s "$_vb_tmp/old.n" "$_vb_tmp/new.n" || _vb_ok=0
-    fi
-    rm -rf "$_vb_tmp"
-    [ "$_vb_ok" -eq 1 ]
+_version_lib() {
+    _vl_f="$SCRIPT_DIR/../lib/version-bump-only.sh"
+    [ -f "$_vl_f" ] || { echo "review-round: the version rules library $_vl_f is missing - refusing" >&2; exit 2; }
+    # shellcheck source=scripts/lib/version-bump-only.sh
+    # shellcheck disable=SC1091
+    . "$_vl_f" || exit 2
 }
 
 trivial_descendant() {
@@ -418,6 +383,7 @@ tests_only_paths() {
     _td_tests=0
     while IFS= read -r _td_p; do
         if plugin_json_path "$_td_p"; then
+            _version_lib
             version_bump_only "$1" "$2" "$_td_p" || { _td_ok=0; break; }
         elif test_path_p "$_td_p"; then
             _td_tests=1
@@ -652,7 +618,7 @@ increment_class() {
     elif comment_only_diff "$inc_l" "$2"; then
         inc_class=comments
     elif [ "$inc_merge" -eq 1 ] && merge_forward_shape "$1" "$2" \
-        && { inc_resolution_only "$2" || version_only_merge "$1" "$inc_b" "$2" "$inc_mt_out" "$inc_mt_rc"; }; then
+        && { inc_resolution_only "$2" || { _version_lib; version_only_merge "$1" "$inc_b" "$2" "$inc_mt_out" "$inc_mt_rc"; }; }; then
         inc_class=merge-resolution
     elif increment_touches_only_open_finding_files "$1" "$2"; then
         inc_class=fix
@@ -1241,48 +1207,6 @@ charged_refuse() {
     [ -n "$gb_line" ] || return 1
     echo "review-round: the give-back on $snap_head for $branch is charged but unfinished - re-run review-round.sh abort --unanswered --branch $branch --head $snap_head" >&2
     return 0
-}
-
-version_only_merge() {
-    _vo_out="$4" _vo_rc="$5"
-    [ "$_vo_rc" -eq 0 ] || [ "$_vo_rc" -eq 1 ] || return 1
-    _vo_tree="$(printf '%s\n' "$_vo_out" | sed -n '1p')"
-    _vo_new_tree="$(git rev-parse --verify --quiet "$3^{tree}" 2>/dev/null)" || return 1
-    _vo_changed="$(git diff-tree -r --name-only --no-renames "$_vo_tree" "$_vo_new_tree" 2>/dev/null)" || return 1
-    _vo_paths="$( { printf '%s\n' "$_vo_out" | sed '1d'; printf '%s\n' "$_vo_changed"; } | sed '/^$/d' | sort -u)"
-    [ -n "$_vo_paths" ] || return 1
-    _vo_mb="$(git merge-base --all "$1" "$2" 2>/dev/null)" || return 1
-    case "$_vo_mb" in ''|*"
-"*) return 1 ;; esac
-    _vo_tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-round.XXXXXX")" || return 1  # prim-ok: test-pr-check-rounds and test-panel-first-pass run fixture copies of this script with no scripts/lib
-    _vo_ok=0
-    while IFS= read -r _vo_p; do
-        _vo_ok=1
-        plugin_json_path "$_vo_p" || { _vo_ok=0; break; }
-        for _vo_side in "$_vo_mb:base" "$1:ours" "$2:theirs" "$3:new"; do
-            _vo_c="${_vo_side%:*}"
-            if [ "${_vo_side##*:}" != base ] \
-                && [ "$(git ls-tree "$_vo_c" -- "$_vo_p" 2>/dev/null | cut -c1-6)" != "100644" ]; then
-                _vo_ok=0; break
-            fi
-            git cat-file blob "$_vo_c:$_vo_p" > "$_vo_tmp/${_vo_side##*:}" 2>/dev/null || { _vo_ok=0; break; }
-            plugin_version "$_vo_tmp/${_vo_side##*:}" > "$_vo_tmp/${_vo_side##*:}.v" || { _vo_ok=0; break; }
-            sed -E 's/^([[:space:]]*"version"[[:space:]]*:[[:space:]]*")[0-9.]*"/\1"/' \
-                "$_vo_tmp/${_vo_side##*:}" > "$_vo_tmp/${_vo_side##*:}.n" || { _vo_ok=0; break; }
-        done
-        [ "$_vo_ok" -eq 1 ] || break
-        _vo_vn="$(cat "$_vo_tmp/new.v")"
-        if ! semver_gt "$_vo_vn" "$(cat "$_vo_tmp/ours.v")" \
-            || ! semver_gt "$_vo_vn" "$(cat "$_vo_tmp/theirs.v")" \
-            || ! git merge-file -p "$_vo_tmp/ours.n" "$_vo_tmp/base.n" "$_vo_tmp/theirs.n" > "$_vo_tmp/merged.n" 2>/dev/null \
-            || ! cmp -s "$_vo_tmp/merged.n" "$_vo_tmp/new.n"; then
-            _vo_ok=0; break
-        fi
-    done <<EOF
-$_vo_paths
-EOF
-    rm -rf "$_vo_tmp"
-    [ "$_vo_ok" -eq 1 ]
 }
 
 # shellcheck disable=SC2016  # JavaScript template fields are literal here

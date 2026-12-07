@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-codex — Claude Code on the codex-subscription lane via a local CLIProxyAPI proxy. bash 3.2-safe.
+# claude-codex — Claude Code on the codex-subscription lane via a local CLIProxyAPI proxy (bash 3.2-safe).
 # shellcheck disable=SC1091  # load-dotenv.sh path issue
 set -u
 

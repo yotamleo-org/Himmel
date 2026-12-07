@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decoupled audit of the auto-memory capture discipline.
+# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline.
 #
 # Runs OFF the compound cadence on purpose: compound now runs weeks-to-months
 # apart, so a detector riding it would grow its own latency in proportion to

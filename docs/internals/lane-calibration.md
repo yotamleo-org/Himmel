@@ -6,7 +6,7 @@
 > here (effort equivalences, quota posture) is not a fact about your own model.
 > Route only to what `/lanes` lists on this machine.
 
-When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own bank reads open; builds stay on Claude (decision 1618).
+When Claude usage reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own usage reads open; builds stay on Claude (decision 1618).
 
 Reference detail for the delegation policy. The **directives** (name an explicit
 model, raise effort before tier, the env-capped spawn depth + concurrency,
@@ -187,7 +187,7 @@ can inherit into the child.
 
 The lane list (`scripts/lanes/lanes.json`) decides which model of each provider fills each class on each chain: a model carries `model_class`, `chains`, `efforts` and `evidence`, and a lane carries its `provider` and, where its effort knob has another name, an `effort_map`. The router chain table (`scripts/lanes/routing-table.json`) decides which lanes serve a chain and in what order. `node scripts/lanes/route.mjs table --lint` fails when the two disagree, and when a ranked model has no evidence or no chain.
 
-`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. Unflagged `route.mjs ask` keeps `native` (or `parent` on `helper`) first and falls back on `think` when the native bank reads spent. When a caller pins `--lane` or `--provider`, the router resolves strictly within that lane or provider using each model's effort-qualified `class_efforts` and task-kind bounds, refusing (`no-model-for-class` or `bank-spent`) rather than silently downgrading class, effort or provider. An unranked model runs only when its `named_only` lane and model are named, and the route and the cost page record it as unranked. An effort above a model's ceiling for a class is clamped down, never below the class floor. The relay (rule W9) resolves on the `impl` chain, where Haiku, Luna and Hydrogen (`low`) fill `leaf`.
+`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. Unflagged `route.mjs ask` keeps `native` (or `parent` on `helper`) first and falls back on `think` when native usage reads spent. When a caller pins `--lane` or `--provider`, the router resolves strictly within that lane or provider using each model's effort-qualified `class_efforts` and task-kind bounds, refusing (`no-model-for-class` or `bank-spent`) rather than silently downgrading class, effort or provider. An unranked model runs only when its `named_only` lane and model are named, and the route and the cost page record it as unranked. An effort above a model's ceiling for a class is clamped down, never below the class floor. The relay (rule W9) resolves on the `impl` chain, where Haiku, Luna and Hydrogen (`low`) fill `leaf`.
 
 **Capability floor vs. Himmel role qualification.** Presence in a provider catalog is distinct from router eligibility, and a router capability floor is distinct from live Himmel role-eval qualification. The `class_efforts` floors below combine external benchmark comparisons (Decision 1328), vendor effort/price structure, and task-kind bounds (`gpt-6.1-terra` restricted to `ui-implement`/`browser-check`; `gemini-4-hydrogen` excluded from open-ended `build`, critics, `judge` and `chief*`).
 Live Himmel task-set qualification (`scripts/eval/lane-quality/run.sh`, CBS critic scoring, and native judge transcript verification in `scripts/lib/verify-judge-route.mjs`) remains tracked separately per lane.
@@ -437,7 +437,7 @@ the state repo's `specs/research/` bundle.
 
 | Work type | Verdict | Evidence |
 |---|---|---|
-| Automated review-fix and sibling-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
+| Automated review-fix and variant-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
 | One guard-shaped command (`guard-cmd`) | ROUTE to Haiku 5.5 | 2/2 accepted, 0 hook denials, $0.009 per run |
 | Codex as an implementor | Not preferred on quality | no pass-rate gain over Haiku, 2.7x slower, lowest judge test quality; use it for usage budget diversification, not for fit |
 | Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
@@ -503,7 +503,7 @@ rows below use. `claudex` is the exception: a live implementation lane with no
 | `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
-| `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-bank chores on non-vault corpora |
+| `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-usage chores on non-vault corpora |
 
 **`claudex` chief reachability:** a claudex worker has no
 `ListAgents`/`SendMessage` path to a native session, so a chief ruling
@@ -1496,10 +1496,10 @@ sweep), so the repriced cost carries a 1.2 markup.
 **Live.** `--lane claudex` is a live lane. It bills the codex usage budget,
 so the sweep exits 3 unless `CLAUDEX_LANE_OK=1` is on the command. The sweep
 preflights every call, the claudex agent included, against the native Claude
-budget, so a low Claude bank stops a claudex sweep; do not select claudex
+budget, so low Claude usage stops a claudex sweep; do not select claudex
 for the preflight with `CADENCE_USAGE_LANE=claudex` or, when that is unset,
 `WORKER_SESSION_LANE=claudex`: either selection also moves the native
-judge's gate to the codex bank.
+judge's gate to the codex usage.
 
 **Not enabled.** `--lane deepseek` exits 3.
 - DeepSeek also needs the station opt-in `HIMMEL_DEEPSEEK_INFERENCE_OK=1`,

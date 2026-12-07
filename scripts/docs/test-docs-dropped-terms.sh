@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-docs-dropped-terms.sh — user docs name only the models, platforms and
-# lanes true today.
-#
-# Scope: every user page (docs/ outside docs/internals/, site/, README.md) and
-# each docs/internals/ page a user page names. Release notes and the rename
-# table are history and exempt. A page fails when a line names a dropped
-# platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
-# GLM or kimi lane, or a model that is no longer current.
-#
-#   PENDING  pages held for a later sweep; the list only shrinks. A pending
-#            page that is now clean fails too, so its entry is removed in the
-#            PR that cleans it.
-#   ALLOW    file<TAB>line: the whole of one line a page keeps on purpose (a
-#            dated measurement, a guard that still parses the spelling, a
-#            sentence saying the platform or lane is dropped). An entry no
-#            line carries any more fails, so an edited kept line is reviewed
-#            again.
-#
-# Lowercase wsl, powershell and git-bash are matched; lowercase "windows" is
-# not, since pages use it for time and terminal windows.
-#
+# test-docs-dropped-terms.sh — user docs name only the models, platforms and lanes true today.
 # Platform guard: bash 3.2+, git, grep, awk.
-# Usage: bash scripts/docs/test-docs-dropped-terms.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -148,7 +127,7 @@ docs/internals/enforcement.md	cross-platform-sensitive path (`*.sh`, `*.bash`, `
 docs/internals/enforcement.md	`pwsh`. Empty (`Platforms tested:`) and unrecognised
 docs/internals/enforcement.md	**Bash-only.** There is no PowerShell execution path for
 docs/internals/enforcement.md	(`'VAR': 1`, `VAR: '1'`) and PowerShell `$env:VAR = 1`, and only exactly `1` (not
-docs/internals/enforcement.md	| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker session (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
+docs/internals/enforcement.md	| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
 docs/internals/enforcement.md	**Both fences in the file are fixed, by ONE shared joiner.** The GLM-lane
 docs/internals/enforcement.md	The GLM lane is currently **dropped**; that is recorded as a fact, and it is
 docs/internals/enforcement.md	   and the GLM-lane shape matchers (round 5).

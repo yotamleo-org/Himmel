@@ -1,37 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/pilot-4869/sandbox.sh - the bubblewrap jail a
-# pilot row runs in. A third-party model must never reach the vaults, PHI, the
-# operator's memory, the bank state, a real handover root or a host service,
-# so the row sees an empty /home, /tmp, /run and /var/log with only these put
-# back:
-#   read-write  the row's worktree and its git admin dir, a per-row git object
-#               dir (the shared object store is read-only behind it), the row
-#               doc dir, the row's OWN lane config dir mounted at the lane's
-#               config path, and the row's transcript dir as its projects/;
-#   read-only   a clean export of the repo's tracked files (never the primary
-#               checkout: its untracked MCP profiles, local settings and logs
-#               stay out), the row's run dir, the ~/.claude items the lane
-#               mirror seeds from (user settings with every plugin and MCP
-#               server removed), the lane's egress config, and the toolchain
-#               on PATH under $HOME.
-# The network is a fresh namespace with only loopback. A launch adds ONE
-# tunnel: a socat on the host forwards a unix socket to the lane's endpoint
-# (api.deepseek.com:443, or the local cliproxy for claudex) and a socat inside
-# listens on that port on 127.0.0.1; /etc/hosts maps the API host there. TLS
-# stays end to end. Host loopback services (qmd, the obsidian APIs, docker)
-# are unreachable. The lane key is read OUTSIDE the jail and passed in the
-# environment, so no dotenv file is visible. /run/lq-pilot-jail exists only in
-# the jail; the row's worktree settings refuse every prompt and tool without it.
-#
-# Usage:
-#   sandbox.sh argv <row-env>              print the launch argv, one word per line
-#   sandbox.sh run <row-env> <cmd...>      run <cmd> in the row's jail, no network (probes)
-#   sandbox.sh check <row-env> <cmd...>    run <cmd> in the acceptor jail: any lane, no lane
-#                                          config, no key, no network, the eval kit read-only
-#   sandbox.sh launch <row-env> <args...>  run the lane launcher in the jail with its tunnel
-# The row's <row>.sandbox wrapper (written by `pilot.sh prepare`) calls
-# `launch`; headed-arm-worker.sh reaches it through HEADED_ARM_WORKER_<LANE>_BIN.
-# Test seam: PILOT_SANDBOX_TUNNEL_TARGET replaces the host side of the tunnel.
+# scripts/eval/lane-quality/pilot-4869/sandbox.sh - the bubblewrap jail a pilot row runs in (empty /home and /run; only the row's own dirs put back).
 set -u
 die() { echo "pilot-sandbox: $*" >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -61,6 +61,15 @@ cat "$STUB/t3-list.out" 2>/dev/null || echo '{"threads":[],"owned":[]}'
 EOF
 chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta" "$STUB/t3-list"
 export PATH="$STUB/bin:$PATH"
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
+cat > "$STUB/t3-canary" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/t3-canary-calls"
+exit 1
+EOF
+chmod +x "$STUB/t3-canary"
+: > "$STUB/t3-canary-calls"
+export T3_SEND_BIN="$STUB/t3-canary" CHIEF_DUTY_SWEEP_T3_LIST="$STUB/t3-list"
 
 world() {
     rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/go/.locks/go" "$WORK/w/state" "$WORK/w/mirror"
@@ -1092,6 +1101,7 @@ has "D1: a thread list that times out prints one visible unstamped line" "DUTY u
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"
+check "no call reaches the live T3 CLI" "" "$(cat "$STUB/t3-canary-calls")"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

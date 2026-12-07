@@ -2,7 +2,7 @@
 
 himmel is a control plane for coding agents, on Claude Code today. **Jarvis**
 is the optional part that runs several sessions as one team: a coordinating
-session, the chief, plans the work, hands each ticket to a worker session in
+session, the chief, plans the work, hands each ticket to a worker in
 its own worktree, has the result judged, and merges it. You give the chief
 the queue and make the calls it escalates; the sessions run the commands. You
 watch and steer from **the surface**: the himmel UI and the other views of the

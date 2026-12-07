@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/docs-review/run.sh - isolated docs-reviewer runs, one billed api-lane call per case.
-# Each case runs in a fresh fixture: a `git archive` export of its head with every CLAUDE.md, AGENTS.md,
-# .claude/ and .agents/ removed, plus REVIEW-INPUT/ (the base...head diff, the cut remarks table, and the
-# PR comments made by the head's time when the case allows them). CLAUDE_CONFIG_DIR is a fresh empty dir,
-# so no user hook, plugin, skill or memory file loads; HOME stays real for the api lane's bank gate.
-# Before each billed call a free canary (dummy key, a local fake API) runs the same CLI flags on the same
-# fixture and config dir; any hook event, tool beyond Read/Glob/Grep, MCP server, non-builtin plugin or
-# memory-file text in the request aborts the whole batch, with no retry. After each call the transcript
-# is audited for tool paths that leave the fixture, and the answer is held to its 3 KB contract by fit_answer.py.
-#
-# usage: run.sh --out <dir> [--model <m>] [--cap-usd <n>] [--canary-only] <case>...
-#   cases from cases.json; C is refused (its learn step needs Edit).
-#   --cap-usd   per-run --max-budget-usd (default 6); the batch refuses past $24.
-#   --canary-only  build the fixtures and run the canaries, never the billed call.
-#   Without --canary-only the run needs HIMMEL_BILLED_OK=1 and HIMMEL_API_ACCOUNT=<letter> (never auto).
-# Exit: 0 every case ran; 2 usage or setup; 3 a canary, the bank gate, an api call or an answer over 3 KB
-# stopped the batch.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

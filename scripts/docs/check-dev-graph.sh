@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# scripts/docs/check-dev-graph.sh — fail when docs/guide/dev-graph/graph.json no
-# longer matches the code it names.
-#
-#
+# check-dev-graph.sh — fail when docs/guide/dev-graph/graph.json no longer matches the code it names.
 # Usage: check-dev-graph.sh [--graph <file>] [--root <dir>] [--suite <file>] [--table]
-#   --graph  default <root>/docs/guide/dev-graph/graph.json
-#   --root   default the repo root; every source file is resolved under it
-#   --suite  default scripts/docs/test-dev-graph.sh; a `# selector: names` line of
-#            it must name every source basename (impacted-suites.sh selects a
-#            suite by basename and reads no other comment line)
-#   --table  also print the resolved `id  file:line  anchor` table for reviewers
-# Exit: 0 clean, 1 drift (every failure printed as `FAIL <id> <file>: why`),
-#       2 usage or unreadable graph.
-#
-# Anchors are fixed strings (grep -F) without backslash or tab. Line numbers are
-# resolved here and never committed.
-#
 # Platform guard: bash 3.2+, jq, awk, grep, sort, comm.
 set -u
 

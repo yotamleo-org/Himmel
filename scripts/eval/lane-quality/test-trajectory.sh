@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-trajectory.sh - hermetic suite for the
-# trajectory scorer. Every field has a positive and a negative
-# synthetic fixture under fixtures/trajectory/; no model call, no bank.
-#  1. `score` gives the expected four fields on each fixture;
-#  2. an unreadable or empty transcript scores null, never a crash;
-#  3. `rescore` reads a stored run dir and finds each transcript by session id;
-#  4. the lane adapter turns the per-task fields into ledger metrics.
-#
-# check() evals its condition, so the single quotes are deliberate.
+# scripts/eval/lane-quality/test-trajectory.sh - hermetic suite for the trajectory scorer over synthetic fixtures; no model call, no bank.
 # shellcheck disable=SC2016
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

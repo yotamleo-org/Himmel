@@ -1,38 +1,6 @@
 #!/usr/bin/env bash
 # check-version-timing-words.sh — refuses a version name used as a timing word.
-#
-# A version is a set of promises cut when it is true, not a date. A sentence
-# that waits "until" or "after" a named version tells a reader nothing about
-# what must be true, and it lets a ticket wait on a date that never comes. Name
-# the condition instead.
-#
-# A hit is a version name (vN.N or vN.N.N, optional letter suffix) written
-# straight after a timing word: until, till, after, before, following, by,
-# once, "at the close of", "at the end of", "by the close of", "by the end of",
-# the prefix "post-", or a version name followed by close / closes / closed /
-# closing / ship / ships ("at the vN.N close"). An undotted version (vN) is a
-# hit only after deferred / postponed / pushed / punted to (or until), or
-# before follow-up / follow-ups. A version used only as a name does not match.
-#
-# Exempt (a version name is a name there): the version field of a ticket (a
-# line naming fixVersion / "fix version" / "version field"), a tag (a line
-# naming `git tag` or refs/tags), release notes (CHANGELOG*, release-notes*,
-# docs/release/v*-notes.md). A line that orders versions rather than waits on
-# one (a sort-order case) ends with `version-timing-ok` and is skipped.
-#
-# Modes:
-#   check-version-timing-words.sh <file> ...      scan those files whole
-#   check-version-timing-words.sh --added <base>  scan only the lines added
-#                                                  since <base> (git diff)
-#   check-version-timing-words.sh                  scan every tracked file under
-#                                                  docs/ and scripts/, the root
-#                                                  *.md and llms.txt (the
-#                                                  census: lists today's hits)
-#
 # Platform guard (posix-bash): POSIX bash 3.2+ plus git/grep/awk.
-# Exit: 0 = no hit, 1 = at least one hit (each printed as path:line: text),
-#       2 = usage error, a named file that does not exist, or a base that could
-#       not be diffed (never a silent pass).
 set -uo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)

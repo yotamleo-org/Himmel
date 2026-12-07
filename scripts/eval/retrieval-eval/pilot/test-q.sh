@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-q.sh -- B10 of the RAG pilot, lightweight: the Q master built from the S survivors
-# (q-index.sh --no-embed), the Q readiness checks (q-lists.py check) and the matched S/Q fixed
-# lists (matched-lists.py) on a synthetic 40-task fixture world. The lists run through the real
-# s-qmd wrapper and broker against a fake qmd (fixtures/q/fake-qmd-lists): no model, no network,
-# no key. S mode is exercised only for its refusal and through the library with the fixture
-# booking adapter; HIMMEL_BILLED_OK is never set. The real-weights proof is test-q-runtime.sh.
-#
+# test-q.sh -- B10 of the RAG pilot, lightweight: the Q master, readiness checks and matched S/Q lists on a synthetic fixture world; no model, no network.
 # Platform guard: Linux bash (bwrap, SO_PEERCRED); SKIPs loudly without the pinned qmd.
 set -uo pipefail
 

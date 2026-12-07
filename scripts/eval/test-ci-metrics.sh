@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-ci-metrics.sh - suite for scripts/eval/ci-metrics.sh
-# No live API: fixtures/ci-metrics/ is a recording of the real
-# yotamleo/Himmel data (runs list + GraphQL checkRuns + the REST step count of
-# cancelled jobs, as the script fetches it, trimmed to the fields it reads),
-# taken 2026-10-14 17:24Z. It holds every run of one PR branch (CI runs cancelled
-# by newer pushes, a green CI run, title-lint and review-gate runs) plus one
-# cancelled scheduled CI run with no newer sibling. Fixture clock:
-# --now 2026-10-14T12:00:00Z --days 3.
+# scripts/eval/test-ci-metrics.sh - suite for scripts/eval/ci-metrics.sh against recorded fixtures; no live API.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

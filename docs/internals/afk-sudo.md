@@ -223,11 +223,6 @@ broker's pending payload, not next to the record.
   larger file is hashed only (`shown: false`). A file the operator could not read
   themselves (not world-readable, not theirs) is hashed and never copied. File bodies
   therefore live in root-only state, never in the ledger.
-- Stdin is read from the helper's stdin, at most 64 KiB (`stdin-too-large`).
-- Root runs use cwd `/`. Env values are computed by the executor (HOME from passwd,
-  USER, LOGNAME, the fixed PATH, `LANG=C.UTF-8`, `XDG_RUNTIME_DIR`,
-  `DBUS_SESSION_BUS_ADDRESS`), never taken from the caller.
-- At most the last 20 finished ids keep their record, copies and result.
 
 ## What runs after the code is accepted
 
@@ -244,9 +239,6 @@ goes through `setpriv --reuid --regid --init-groups --no-new-privs --inh-caps=-a
 (`no-setpriv` at request time and again at exec when it is missing); a root run executes
 directly. `--no-new-privs` also means a setuid or setgid tool (`crontab`, `sudo`) fails
 closed in an operator-mode run.
-Output is captured to 256 KiB per stream (the rest is counted and hashed), the
-timeout is `run.timeout_s` (default 300, max 1800; exit 124), and the result lands in
-`STATE/results/<id>.json` for `run-result`.
 
 The code is spent whatever happens next: a refusal after the code still consumed it.
 

@@ -266,7 +266,7 @@ hermetic shell suites measured at 15 seconds or less at the merge-base
 `LOCAL-FAST`. Run `impacted-suites.sh --fast-local <base>..<head>` on the clean
 worktree at the named head before the other local suites. It uses the existing
 runner under the HOME canary with stop-on-fail off, one station-wide mutex,
-and at most two parallel suites in a worker session. Confirmed failures are
+and at most two parallel suites in a worker. Confirmed failures are
 repeated in isolation and, when still red, at the merge-base.
 The plan's CI count includes the ordinary impacted fast-local suites; the
 separate fast-local count can also include suites outside that list when CI
@@ -277,9 +277,11 @@ binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
 `partial` or `invalid`; per-suite outcomes are `pass`, `fail`, `flaky`,
 `timeout`, `skip`, `unrun` and `pre-existing-base-fail`. Only a standing
 `pass` supports a fast-local `= PASS`. Deferrals use `= CI`; a fast-local
-SKIP requires a chief ruling. The shadow pre-push gate warns on missing,
-stale, invalid or failing records, and logs telemetry to
-`~/.himmel/state/fast-local-gate.jsonl`. CI continues to run unchanged.
+SKIP requires a chief ruling. The pre-push gate runs in the enforce phase: a
+missing, stale, invalid or failing record refuses the push, and `--check`
+refuses `= CI` for a fast-local suite with no deferral status. It logs
+telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
+unchanged.
 If the mutex wait expires, the attempt is recorded without replacing an
 existing standing record for the same head.
 
@@ -759,8 +761,8 @@ its guest preflight over its own known_hosts-pinned ssh. In order:
 
 The lane launches `scripts/claude-codex ... -p --permission-mode auto` on the
 guest, never a skip-permissions flag. Before the session the launcher runs the
-guest preflight and the Codex bank preflight (plus the Claude bank when the
-classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` bank
+guest preflight and the Codex usage preflight (plus the Claude usage when the
+classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` usage
 verdict refuses with exit 2 and no session. A quota or 429 stops the run; there
 is no retry. Every lane, native included, pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in

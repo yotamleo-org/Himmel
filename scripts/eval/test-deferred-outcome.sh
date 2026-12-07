@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-deferred-outcome.sh - suite for deferred-outcome.py: CR-ledger findings left deferred
-# to a follow-up ticket, joined to that ticket's state in a fixture Jira mirror (fixed later, still open,
-# disproved), overall and per critic, and the eval-runs row it records. Fixtures only: no model, no
-# network, never the live ledgers.
+# scripts/eval/test-deferred-outcome.sh - suite for deferred-outcome.py over a fixture Jira mirror; no model, no network, never the live ledgers.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

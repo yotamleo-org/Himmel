@@ -44,6 +44,7 @@ cp "$HERE/pr-check-step0-head.sh" "$fx/scripts/cr/pr-check-step0-head.sh"
 cp "$HERE/anchor-handoff.sh" "$fx/scripts/cr/anchor-handoff.sh"
 cp "$HERE/base-resolver.sh" "$fx/scripts/cr/base-resolver.sh"
 cp "$HERE/review-round.sh" "$fx/scripts/cr/review-round.sh"
+cp "$HERE/../lib/version-bump-only.sh" "$fx/scripts/lib/version-bump-only.sh"
 cp "$HERE/note-polish.sh" "$fx/scripts/cr/note-polish.sh"
 cp "$HERE/ledger-append.sh" "$fx/scripts/cr/ledger-append.sh"
 cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
@@ -1866,6 +1867,13 @@ assert_has "$pv1_out" "pr-check: delta round 3 on pvconflict (from " "version-on
 assert_eq "$(cat "$git_dir/cr-review-rounds/pvconflict.free")" "$cap_r3_head $plugin_head merge-resolution" "version-only conflict resolution is recorded as a free merge-resolution round"
 if [ -e "$git_dir/cr-review-rounds/pvconflict.delta" ]; then fail "a version-only conflict resolution leaves the delta round unspent"; else pass "a version-only conflict resolution leaves the delta round unspent"; fi
 
+plugin_case pvhigh 0.1.1 0.1.2 main-bumps
+write_plugin pvhigh 0.1.2
+plugin_merge_commit
+pvh_out="$(cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$plugin_head" --branch pvhigh 2>&1)"; pvh_rc=$?
+assert_eq "$pvh_rc" "0" "a version-only conflict resolution to the branch's own higher version gets the merge-forward delta round ($pvh_out)"
+assert_eq "$(cat "$git_dir/cr-review-rounds/pvhigh.free")" "$cap_r3_head $plugin_head merge-resolution" "resolving to the branch's own higher version is recorded as a free merge-resolution round"
+
 plugin_case pvclean 0.1.0 0.1.2
 write_plugin pvclean 0.1.10
 plugin_merge_commit
@@ -1902,10 +1910,10 @@ plugin_merge_commit
 assert_eq "$pv4_rc" "8" "a version bump plus an edit to another file gets no merge-forward delta round"
 
 plugin_case pvequal 0.1.1 0.1.2 main-bumps
-write_plugin pvequal 0.1.2
+write_plugin pvequal 0.1.1
 plugin_merge_commit
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvequal >/dev/null 2>&1); pv5_rc=$?
-assert_eq "$pv5_rc" "8" "a resolved version equal to a parent's gets no merge-forward delta round"
+assert_eq "$pv5_rc" "8" "a resolved version equal to main's gets no merge-forward delta round"
 plugin_case pvlower 0.1.5 0.1.2 main-bumps
 write_plugin pvlower 0.1.4
 plugin_merge_commit

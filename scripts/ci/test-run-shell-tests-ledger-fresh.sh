@@ -282,7 +282,7 @@ scripts/statusline/test-usage-cache-producer.sh	22
 scripts/telegram/test-dispatch-lane.sh	39
 scripts/telegram/test-restart-bridge.sh	65
 scripts/test-adopt-features.sh	302
-scripts/test-adopt-hooks-chain.sh	520
+scripts/test-adopt-hooks-chain.sh	490
 scripts/test-adopt-hooks-gates.sh	92
 scripts/test-adopt-merge-gate.sh	110
 scripts/test-adopt-provenance.sh	195
@@ -328,7 +328,6 @@ scripts/test-worktree-verbs.sh	17
 scripts/testing/test-documented-commands.sh	115
 scripts/upstreams/test-upstream-watch.sh	17
 scripts/usage/test-usage.sh	20
-scripts/vm/test-adopted-features-stage.sh	32
 scripts/vm/test-after-report.sh	28
 scripts/vm/test-assert-provenance.sh	19
 scripts/vm/test-ci-runner.sh	11

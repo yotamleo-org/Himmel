@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/prose-ablation/test-prose-ablation.sh - suite for the prose-cut tools: the marks
-# builder, the lister, the applier and the four gates (lane guard, cut bounds, evidence, second
-# read). Each gate must refuse a planted violation and pass the clean case. Fixture repos only:
-# no network, no model, no live ledger.
+# scripts/eval/prose-ablation/test-prose-ablation.sh - suite for the prose-cut tools and their four gates; fixture repos only, no network, no model.
 # shellcheck disable=SC2016  # fixture rows quote backticks that must not expand
 set -u
 

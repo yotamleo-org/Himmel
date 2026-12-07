@@ -1,7 +1,6 @@
 {
   "telegram": [
-    "scripts/telegram",
-    "scripts/peer-bridge"
+    "scripts/telegram"
   ],
   "config-ui": [
     "scripts/luna-vitals",

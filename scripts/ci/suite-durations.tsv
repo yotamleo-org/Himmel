@@ -1220,7 +1220,6 @@ scripts/upstreams/test-update-marketplaces.sh	0
 scripts/upstreams/test-upstream-watch-cadence.sh	2
 scripts/upstreams/test-upstream-watch.sh	17
 scripts/usage/test-usage.sh	28
-scripts/vm/test-adopted-features-stage.sh	33
 scripts/vm/test-after-report.sh	28
 scripts/vm/test-assert-provenance.sh	19
 scripts/vm/test-ci-runner.sh	11
@@ -1480,10 +1479,6 @@ scripts/lint/test-check-operator-voice.sh	1
 scripts/luna/test-clip-relevance-cadence.sh	2
 scripts/luna/test-clip-relevance-collect.sh	1
 scripts/luna/test-post-merge-refresh.sh	33
-scripts/peer-bridge/test-desk.sh	1
-scripts/peer-bridge/test-job-entry.sh	5
-scripts/peer-bridge/test-peer-bridge-macos.sh	0
-scripts/peer-bridge/test-peer-units.sh	0
 scripts/remote-setup/test-remote-setup-guide.sh	2
 scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0
@@ -1499,5 +1494,4 @@ scripts/test-adopt-claude-only-gate.sh	124
 scripts/test-himmel-update-t3-providers.sh	2
 scripts/test-new-worktree-jira-reuse.sh	1
 scripts/test-worktree-resume.sh	64
-scripts/vm/test-graph-choices-e2e-stage.sh	53
 scripts/handover/chief-kit/test-file-slices.sh	12

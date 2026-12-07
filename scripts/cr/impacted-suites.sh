@@ -180,7 +180,7 @@ set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
-FAST_LOCAL_PHASE=shadow
+FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=600
 FL_SUITE_CAP=60
 FL_INFLIGHT=120
@@ -295,8 +295,6 @@ runner_for() {
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
         scripts/telegram/*.test.mjs|scripts/telegram/*.test.js|scripts/telegram/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
-        scripts/peer-bridge/*.test.ts)
-            printf 'bun test %q --dots\n' "$path" ;;
         scripts/vault/tests/*.test.mjs|scripts/vault/tests/*.test.js|scripts/vault/tests/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
         scripts/config-ui/tests/*.test.mjs|scripts/config-ui/tests/*.test.js|scripts/config-ui/tests/*.test.ts)
@@ -321,7 +319,6 @@ hook-lib-suites|hook-lib|check-hook-lib-suites.sh
 matrix-npm-test|npm-test|npm test
 luna-vitals|bun-test|scripts/luna-vitals && bun install
 telegram-suites|bun-test|scripts/telegram --dots
-peer-bridge-suites|bun-test|scripts/peer-bridge --dots
 vault-suites|bun-test|scripts/vault/tests --dots
 config-ui-suites|bun-test|scripts/config-ui --dots
 luna-correlate|bun-test|marketplace/plugins/luna-correlate && bun install
@@ -652,6 +649,18 @@ fi
 if [ -n "$run_path" ]; then
     top=$(git rev-parse --show-toplevel) || { echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2; }
     cd "$top" || exit 2
+    run_tmp=""
+    # shellcheck source=scripts/lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+        echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
+        exit 2
+    fi
+    trap 'rm -rf "$run_tmp"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    export TMPDIR="$run_tmp" TMP="$run_tmp" TEMP="$run_tmp" HIMMEL_TMP_ROOT="$run_tmp"
     run_suite "$run_path"
     exit $?
 fi

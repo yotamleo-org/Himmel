@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
 # failure-review-cadence.sh — the daily failure review on a schedule.
-#
-# WHY: the failure loop records failures on every worker close and the router (failure_router.py) turns
-# recurring classes into tickets, but nothing ran the router or showed the operator what failed.
-# This is the daily run; failure_review.py is the work. No model is ever run.
-#
-#   failure-review-cadence.sh run                      one pass (what cron fires)
-#   failure-review-cadence.sh arm [--time HH:MM] [--vault PATH] [--live] [--force] [--dry-run]
-#   failure-review-cadence.sh status
-#   failure-review-cadence.sh disarm [--dry-run]
-#
-# DRY-RUN BY DEFAULT: a scheduled run passes the router's dry-run, so it files nothing and calls no
-# Jira. Live routing is an install-time opt-in: `arm --live` bakes --live into the runner, and
-# `arm --force` without it goes back to dry-run. The digest names the mode on every run.
-# `arm --live` also bakes the current JIRA_PROJECT_KEY into the runner (cron has none) and refuses
-# when it is unset or not a project key; dry-run needs no key.
-#
-# `run` asks scripts/lib/usage-preflight.sh first, like every pipeline cadence worker, and branches on
-# its verdict token: SKIPPED-BANK skips the night (logged, rc 0); every other verdict runs. It then
-# runs failure_review.py from the PRIMARY checkout (the runner bakes that path) and, on a router
-# failure, alerts through scripts/luna/cadence-alert.sh; a clean run clears that alert.
-#
-# `arm` and `disarm` touch only the one exact tagged, uncommented crontab row; every other line (a
-# commented row, a lookalike tag, blank lines) stays byte-for-byte. `arm` exits 0 ok, 1 or 2 usage or
-# environment, 3 already armed (no --force), 4 crontab or runner write failed, 5 more than one live
-# tagged row (refused, crontab untouched), 77 test-run guard refusal.
-#
-# Seams (tests): FAILREV_CRONTAB, FAILREV_RUNNER_DIR, FAILURE_REVIEW_PREFLIGHT, plus
-# failure_review.py's own (HIMMEL_FAILURE_REVIEW_DIR, FAILURE_REVIEW_NOTIFY_CMD) and the router's.
-# Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-FailureReview"
