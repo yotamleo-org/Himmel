@@ -485,6 +485,14 @@ row("QP12 parseVerdicts: CONFIRM and REFUTE lines; duplicates, unknown ids and m
   assert.deepEqual(Object.keys(json(r).verdicts), ["a1"]);
 });
 
+row("QP12 a large verdicts answer reaches a slow pipe reader whole", () => {
+  const ids = Array.from({ length: 6000 }, (_, i) => "a" + i);
+  const input = ids.map((i) => "CONFIRM " + i).join("\n") + "\n";
+  const want = JSON.stringify({ verdicts: P.parseVerdicts(input, ids) }).length + 1;
+  const r = sh("bash", ["-c", 'node "$0" verdicts --ids "$1" | { sleep 1; wc -c; }', CLI, ids.join(",")], {}, input);
+  assert.equal(Number(r.out.trim()), want);
+});
+
 const head = ["#!/bin/sh", "set -u", "a=1", "b=2", "c=3", 'if [ -z "$mode" ]; then', "  echo none", "fi", "d=4", "e=5", "f=6"].join("\n");
 const fnd = { file: "src/x.sh", line: 6, text: "parseMode skips the empty-mode guard in src/x.sh" };
 const ref = (o) => Object.assign({ file: "src/x.sh", line: 6, quote: 'if [ -z "$mode" ]; then', reason: "parseMode is guarded by the empty check on the mode variable right here" }, o);

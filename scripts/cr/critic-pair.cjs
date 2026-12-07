@@ -577,7 +577,7 @@ module.exports = { ConfigError, context, roles, dispatch, candidates, outcome, e
 
 if (require.main === module) {
   try {
-    process.exit(main(process.argv.slice(2)));
+    process.exitCode = main(process.argv.slice(2));
   } catch (e) {
     if (e instanceof UsageError) { process.stderr.write("critic-pair: " + e.message + "\n"); process.exit(2); }
     process.stderr.write("critic-pair: " + (e && e.message ? e.message : String(e)) + "\n");
