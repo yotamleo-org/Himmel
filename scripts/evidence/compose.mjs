@@ -203,7 +203,7 @@ function hostFor(slug) {
     return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
 }
 
-function evidenceBody(m, claim, size) {
+function evidenceBody(m, claim, size, digest) {
     const [cols, rows] = size.split('x');
     const cl = (s) => s.replaceAll('|', '\\|');
     const c = cl(claim);
@@ -219,13 +219,14 @@ function evidenceBody(m, claim, size) {
         `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
         `| [Before recording (MP4)](${a('before-recording.mp4')}) · [Transcript](${a('before-transcript.txt')}) | [After recording (MP4)](${a('after-recording.mp4')}) · [Transcript](${a('after-transcript.txt')}) |`,
         `| exit ${before.exit}: ${cl(before.claim)} | exit ${after.exit}: ${cl(after.claim)} |`, '',
-        `Driver: [driver.sh](${a('driver.sh')}) · [manifest.json](${a('manifest.json')}) sha256 \`MANIFEST_SHA\`. Each still is rendered from the final terminal frame; two renders 500 ms apart were byte-identical.`, '',
+        `Driver: [driver.sh](${a('driver.sh')}) · [manifest.json](${a('manifest.json')}) sha256 \`${digest}\`. Each still is rendered from the final terminal frame; two renders 500 ms apart were byte-identical.`, '',
         '**Not shown:**', ...m.not_shown.map((x) => `- ${x}`), '', m.marker, '',
     ].join('\n');
 }
 
 function build(argv) {
-    const { opt } = parseArgs(argv, { val: ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after', '--out', '--pin-ref'], bool: ['--allow-unsandboxed'] });
+    const { opt, pos } = parseArgs(argv, { val: ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after', '--out', '--pin-ref'], bool: ['--allow-unsandboxed'] });
+    if (pos.length > 0) usage('build takes no positional arguments');
     const need = ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after'];
     for (const k of need) if (!opt[k]) usage(`${k} is required`);
     if (!TICKET.test(opt['--ticket'])) usage('--ticket must be a Jira key');
@@ -306,7 +307,7 @@ function build(argv) {
     const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
     writeFileSync(join(bundle, 'manifest.json'), manifestText);
     writeFileSync(join(bundle, 'release-notes.md'), `Evidence for ${slug}#${pr} at ${head.slice(0, 12)}.\n`);
-    writeFileSync(join(bundle, 'EVIDENCE.md'), evidenceBody(manifest, manifest.driver.claim, before.size).replace('MANIFEST_SHA', sha256(manifestText)));
+    writeFileSync(join(bundle, 'EVIDENCE.md'), evidenceBody(manifest, manifest.driver.claim, before.size, sha256(manifestText)));
 
     const gate = spawnSync('bash', [join(root, 'scripts', 'evidence', 'gate.sh'), bundle, '--report', join(bundle, 'gate.json')], { stdio: 'inherit', env: process.env });
     if (gate.status !== 0) {
@@ -354,7 +355,8 @@ function verify(argv) {
 
     const { before, after } = m.sides;
     if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
-    if (before.stable.byte_identical !== true || after.stable.byte_identical !== true) refuse('unstable-still');
+    for (const s of [before, after]) if (s.stable.byte_identical !== true || s.stable.captures !== 2 || s.stable.gap_ms !== 500) refuse('unstable-still');
+    if (before.ref !== m.base || after.ref !== m.head) refuse('ref-mismatch');
     if (m.driver.blob !== before.driver_blob || m.driver.blob !== after.driver_blob) refuse('hash-mismatch manifest.json');
 
     const fileSha = (rel) => {
@@ -387,7 +389,9 @@ function verify(argv) {
     for (const name of ['EVIDENCE.md', 'EVIDENCE.final.md']) {
         const b = fileSha(name);
         if (b === null) {
-            if (name === 'EVIDENCE.md') refuse('hash-mismatch EVIDENCE.md');
+            let present = true;
+            try { lstatSync(join(bundle, name)); } catch { present = false; }
+            if (name === 'EVIDENCE.md' || present) refuse(`hash-mismatch ${name}`);
             continue;
         }
         const text = b.toString('utf8');

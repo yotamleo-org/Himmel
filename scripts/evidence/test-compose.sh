@@ -320,8 +320,14 @@ jb t9; fxj patch "$JB/manifest.json" 'j.sides.after.driver_blob="222222222222222
 vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed sides.after.driver_blob fails verify" 1 hash-mismatch
 jb t10; fxj patch "$JB/manifest.json" 'j.ticket="TEST-2"'
 vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a manifest.json that no longer matches EVIDENCE.md's sha256 fails verify" 1 hash-mismatch
-jb t11; fxj final "$JB"; printf 'x' >> "$JB/EVIDENCE.final.md"; fxj patch "$JB/manifest.json" 'j.ticket="TEST-2"'
-vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a manifest.json that no longer matches EVIDENCE.final.md's sha256 fails verify" 1 hash-mismatch
+jb t11; fxj final "$JB"; sed -i 's/sha256 `[0-9a-f]\{64\}`/sha256 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`/' "$JB/EVIDENCE.final.md" # gnu-ok: Linux-only suite
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) an EVIDENCE.final.md quoting another digest fails verify" 1 "hash-mismatch EVIDENCE.final.md"
+jb t13; ln -s EVIDENCE.md "$JB/EVIDENCE.final.md"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a symlinked EVIDENCE.final.md fails verify instead of being skipped" 1 "hash-mismatch EVIDENCE.final.md"
+jb t14; fxj patch "$JB/manifest.json" "j.sides.before.ref=\"$OTHER40\""; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a side ref that is not manifest.base fails verify" 1 ref-mismatch
+jb t15; fxj patch "$JB/manifest.json" 'j.sides.after.stable.gap_ms=0'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a stable block without two captures 500 ms apart fails verify" 1 unstable-still
 jb t12; fxj final "$JB"
 vf "$JB" --test-mode --pin-ref HEAD; vok "(j) an EVIDENCE.final.md quoting the same digest verifies"
 
