@@ -104,7 +104,8 @@ while kill -0 "$tp" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); do
 if kill -0 "$tp" 2>/dev/null; then fail 'a waiter inside a slow foreground read outlived TERM by 3 s'; kill -KILL "$tp" 2>/dev/null; else pass 'TERM ends a waiter that sits inside a slow foreground read within 3 s'; fi
 wait "$tp" 2>/dev/null; trc=$?
 if [ "$trc" -eq 143 ]; then pass 'the TERM exit status is 143'; else fail "the TERM exit status was $trc, not 143"; fi
-if kill -0 "$(cat "$STUB/slow.pid")" 2>/dev/null; then fail 'a process of the stopped foreground read is still running'; kill "$(cat "$STUB/slow.pid")" 2>/dev/null; else pass 'TERM ends the whole foreground read, not only the waiter'; fi
+case "$(ps -o stat= -p "$(cat "$STUB/slow.pid")")" in ''|Z*) slow_gone=1 ;; *) slow_gone=0 ;; esac
+if [ "$slow_gone" -eq 0 ]; then fail 'a process of the stopped foreground read is still running'; kill "$(cat "$STUB/slow.pid")" 2>/dev/null; else pass 'TERM ends the whole foreground read, not only the waiter'; fi
 if kill -0 "$(cat "$STUB/slow.det")" 2>/dev/null; then pass 'a launch detached into its own session outlives the stopped waiter'; kill "$(cat "$STUB/slow.det")" 2>/dev/null; else fail 'TERM killed a launch detached into its own session'; fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
