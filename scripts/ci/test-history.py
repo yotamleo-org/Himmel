@@ -970,6 +970,7 @@ def cmd_regret(a):
     return 3 if stops else 0
 
 
+SUITE_ROW = re.compile(r"(^|/)test-[^/]+\.sh$")
 HEX = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 
 
@@ -985,7 +986,9 @@ def record_local(store, head, branch, path):
         if not l.strip() or l.startswith("#"):
             continue
         f = l.split("\t")
-        if len(f) < 3 or not f[0].strip():
+        if not SUITE_ROW.search(f[0]):
+            continue
+        if len(f) < 3:
             bad += 1
             continue
         suite, outcome, detail = f[0], f[1], f[2]

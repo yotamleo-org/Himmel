@@ -98,7 +98,7 @@ OUT="$WORK/out"
 LR="$WORK/lr"
 mkdir -p "$LR"
 HEAD1="1111111111111111111111111111111111111111"
-printf 'scripts/x/test-alpha.sh\tfail\tbase-differs\ta\tb\tc\nscripts/x/test-beta.sh\tpass\t\ta\tb\tc\nscripts/x/test-gamma.sh\tflaky\tretry\ta\tb\tc\nscripts/x/test-delta.sh\tskip\tno tool\ta\tb\tc\nscripts/x/test-epsilon.sh\tunrun\tdeadline\ta\tb\tc\nscripts/x/test-zeta.sh\ttimeout\tcap\ta\tb\tc\nbroken-row\n' > "$LR/$HEAD1.tsv"
+printf 'scripts/x/test-alpha.sh\tfail\tbase-differs\ta\tb\tc\nscripts/x/test-beta.sh\tpass\t\ta\tb\tc\nscripts/x/test-gamma.sh\tflaky\tretry\ta\tb\tc\nscripts/x/test-delta.sh\tskip\tno tool\ta\tb\tc\nscripts/x/test-epsilon.sh\tunrun\tdeadline\ta\tb\tc\nscripts/x/test-zeta.sh\ttimeout\tcap\ta\tb\tc\nscripts/x/test-broken.sh\nschema\t2\nstatus\tcomplete\n' > "$LR/$HEAD1.tsv"
 th local-red record --store "$S" --head "$HEAD1" --branch b101 --from "$LR/$HEAD1.tsv" > "$WORK/lr1.out" 2> "$WORK/lr1.err"
 eq "L1 local-red record exits 0" "$?" 0
 eq "L2 three red rows are logged (fail, flaky, timeout)" "$(nlines "$S/local-red.jsonl")" 3
