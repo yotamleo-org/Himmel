@@ -618,6 +618,8 @@ GHSTUB2
 chmod +x "$GHBIN/gh"
 cx() { HIMMEL_TEST=1 INTERACTION_NWO=o/n INTERACTION_GH="$GHBIN/gh" GHD="$GHD" hx "$@"; }
 gput() { cat > "$GHD/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"; }
+gfile() { printf '%s/%s' "$GHD" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"; }
+gmut() { local f x; f=$(gfile "$1"); x=$(jq -c "${@:2}" "$f") && printf '%s' "$x" > "$f"; }
 gdel() { rm -f "$GHD/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"; }
 runs_path() { printf 'repos/o/n/actions/runs?head_sha=%s&event=pull_request&per_page=100&page=%s' "$H" "${1:-1}"; }
 jrun() {
@@ -693,8 +695,8 @@ ci_fx; jruns 1 "$(jrun 5001 | sed 's/"event":"pull_request"/"event":"push"/')" |
 ci_fx; jruns 1 "$(jrun 5001 | sed 's#"full_name":"o/n"#"full_name":"x/y"#')" | gput "$(runs_path 1)"; ckb "CB5 repo" unresolved:no-completed-run
 
 echo "== CB6 jobs =="
-ci_fx; okjobs | sed '0,/"success"/s//"failure"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 failed" unresolved:plan-not-success
-ci_fx; okjobs | sed '0,/"success"/s//"skipped"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 skipped" unresolved:plan-not-success
+ci_fx; okjobs | sed 's/"name":"plan","status":"completed","conclusion":"success"/"name":"plan","status":"completed","conclusion":"failure"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 failed" unresolved:plan-not-success
+ci_fx; okjobs | sed 's/"name":"plan","status":"completed","conclusion":"success"/"name":"plan","status":"completed","conclusion":"skipped"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 skipped" unresolved:plan-not-success
 ci_fx; okjobs | sed 's/"plan"/"other"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 none" unresolved:no-plan-job
 ci_fx; okjobs | sed 's/"lint"/"plan"/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 two" unresolved:ambiguous-plan-job
 ci_fx; okjobs | sed 's/"total_count":2/"total_count":3/' | gput "repos/o/n/actions/runs/5001/attempts/1/jobs?per_page=100"; ckb "CB6 count" unresolved:inconsistent-jobs
@@ -711,9 +713,9 @@ ci_fx
 { sed -n 1,9p "$TOP/log.5001"; sed -n '1,9p' "$TOP/log.5001" | sed 1d; sed -n '10,$p' "$TOP/log.5001"; } | gput "$LOGP"; ckb "CB7 ambiguous" unresolved:ambiguous-checkout-record
 ci_fx; gdel "$LOGP"; ckb "CB7 failed read" unresolved:log-unavailable
 ci_fx; : | gput "$LOGP"; ckb "CB7 empty body" unresolved:log-unavailable
-ci_fx; sed 's/^[^ ]* //; s/ \{1,\}/\t/' "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 tab columns" unresolved:no-checkout-record
+ci_fx; sed "s/^[^ ]* //; s/ \{1,\}/$(printf '\t')/" "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 tab columns" unresolved:no-checkout-record
 ci_fx; sed '/^[^ ]* ##\[group\]Run actions\/checkout@/s/actions\/checkout@[0-9a-f]*/git fetch/' "$TOP/log.5001" | gput "$LOGP"; ckb "CB7 later step" unresolved:no-checkout-record
-ci_fx; { sed '/Post job cleanup/q' "$TOP/log.5001" | sed 's/##\[group\]Run actions\/checkout@.*/##[group]Run echo/'; sed -n '4,7p' "$TOP/log.5001" | sed 's/^/2026-12-07T13:41:59.0Z /' ; } | gput "$LOGP"; ckb "CB7 after cleanup" unresolved:no-checkout-record
+ci_fx; { grep -v 'new ref\]\|HEAD is now at' "$TOP/log.5001"; grep 'new ref\]\|HEAD is now at' "$TOP/log.5001"; } | gput "$LOGP"; ckb "CB7 after cleanup" unresolved:no-checkout-record
 ci_fx; sed 's/\[new ref\] /[new ref]     /; s/ Merge / Merge   /' "$TOP/log.5001" | gput "$LOGP"
 cx classify 1 "$H"; check "CB7 runs of blanks resolve" "$(kv ci_base)" "$BCI"
 
@@ -769,14 +771,13 @@ big_fx() {
 }
 big_fx; cx classify 1 "$H"
 check "CB26 150 runs, newest on page 2" "$(kv b0)" "$BCI"; check "CB26 source" "$(kv b0_source)" ci; check "CB26 run" "$(kv ci_run)" 5001.1
-big_fx; jq -c '.workflow_runs |= .[0:20]' "$GHD/$(printf '%s' "$(runs_path 2)" | tr -c 'A-Za-z0-9' '_')" | gput "$(runs_path 2)"; ckb "CB26 short page 2" unresolved:inconsistent-enumeration
-big_fx; P2="$GHD/$(printf '%s' "$(runs_path 2)" | tr -c 'A-Za-z0-9' '_')"; P1="$GHD/$(printf '%s' "$(runs_path 1)" | tr -c 'A-Za-z0-9' '_')"
-jq -c --slurpfile p1 "$P1" '.workflow_runs |= ($p1[0].workflow_runs[0:10] + .[10:])' "$P2" | gput "$(runs_path 2)"; ckb "CB26 repeated ids" unresolved:inconsistent-enumeration
-jq -c '.total_count = 151' "$P2" | gput "$(runs_path 2)"; ckb "CB26 other total_count" unresolved:inconsistent-enumeration
+big_fx; gmut "$(runs_path 2)" '.workflow_runs |= .[0:20]'; ckb "CB26 short page 2" unresolved:inconsistent-enumeration
+big_fx; gmut "$(runs_path 2)" --slurpfile p1 "$(gfile "$(runs_path 1)")" '.workflow_runs |= ($p1[0].workflow_runs[0:10] + .[10:])'; ckb "CB26 repeated ids" unresolved:inconsistent-enumeration
+big_fx; gmut "$(runs_path 2)" '.total_count = 151'; ckb "CB26 other total_count" unresolved:inconsistent-enumeration
 for mut in 'del(.updated_at)' '.updated_at="2026-12-07 10:00"' '.head_sha=(.head_sha[0:39])' '.head_sha=(.head_sha|ascii_upcase)' '.run_attempt=0' '.run_attempt="1"' '.status="done"' '.conclusion="ok"' '.conclusion=null' 'del(.repository)' '.repository.full_name="himmel"' '.event=null'; do
-  big_fx; jq -c ".workflow_runs[0] |= ($mut)" "$P1" | gput "$(runs_path 1)"; ckb "CB26 [$mut]" unresolved:inconsistent-enumeration
+  big_fx; gmut "$(runs_path 1)" ".workflow_runs[0] |= ($mut)"; ckb "CB26 [$mut]" unresolved:inconsistent-enumeration
 done
-big_fx; jq -c '.total_count = 301' "$P1" | gput "$(runs_path 1)"; ckb "CB26 301" unresolved:too-many-runs
+big_fx; gmut "$(runs_path 1)" '.total_count = 301'; ckb "CB26 301" unresolved:too-many-runs
 ci_fx; jruns 2 "$(jrun 5001)" "$(jrun 5002 completed success 2026-12-07T10:00:00Z)" | gput "$(runs_path 1)"; ckb "CB26 tie" unresolved:ambiguous-newest-run
 ci_fx; jruns 2 "$(jrun 5001)" "$(jrun 5002 in_progress null 2026-12-07T11:00:00Z)" | gput "$(runs_path 1)"; ckb "CB26 in progress" unresolved:run-in-progress
 

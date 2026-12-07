@@ -302,6 +302,12 @@ rb_gh() {
     return 0
 }
 
+rb_tick() {
+    [ "$SECONDS" -lt "$RB_DEADLINE" ] && return 0
+    RB_WHY=timeout
+    return 1
+}
+
 rb_read() {
     rb_gh "$@" && return 0
     [ "$RB_WHY" = timeout ] || RB_WHY=gh-failed
@@ -384,7 +390,7 @@ rb_resolve() {
             return 1
         fi
         [ -s "$d/log" ] || { rb_fail log-unavailable; return 1; }
-        rb_checkout_record "$d/log" > "$d/checkout.rec"
+        rb_checkout_record "$d/log" > "$d/checkout.rec" || { rb_fail no-checkout-record; return 1; }
         nref=$(grep -c '^NEW ' "$d/checkout.rec") || nref=0
         hnow=$(grep -c '^HEAD ' "$d/checkout.rec") || hnow=0
         if [ "$nref" -gt 1 ] || [ "$hnow" -gt 1 ]; then rb_fail ambiguous-checkout-record; return 1; fi
@@ -406,6 +412,7 @@ rb_resolve() {
         TREE=$(jq -r '.tree.sha' "$d/commit")
         RB_NEED_CACHE=1
     fi
+    rb_tick || return 1
     sg cat-file -e "$BC^{commit}" 2> /dev/null || { rb_fail not-ancestor; return 1; }
     LTREE=$(sg merge-tree --write-tree --no-messages "$BC" "$H" 2> /dev/null) || { rb_fail tree-mismatch; return 1; }
     [ "$LTREE" = "$TREE" ] || { rb_fail tree-mismatch; return 1; }
@@ -413,6 +420,7 @@ rb_resolve() {
         t=$(printf 'schema=himmel-interaction-ci-base-v1\npr=%s\nhead_sha=%s\nrun_id=%s\nrun_attempt=%s\nrun_created_at=%s\nplan_job_id=%s\nmerge_sha=%s\nci_base=%s\ntree_sha=%s' "$PR" "$H" "$RB_RID" "$RB_ATT" "$RB_CREATED" "$pjid" "$M" "$BC" "$TREE")
         record_write "$cache" "$t" || true  # swallow-ok: an unwritable cache only costs the next resolution its API reads
     fi
+    rb_tick || return 1
     sg merge-base --is-ancestor "$BC" "$B" 2> /dev/null || { rb_fail not-ancestor; return 1; }
     LTREE=$(sg rev-list --first-parent "$B" 2> /dev/null | grep -xF -- "$BC")
     [ -n "$LTREE" ] || { rb_fail not-first-parent; return 1; }
