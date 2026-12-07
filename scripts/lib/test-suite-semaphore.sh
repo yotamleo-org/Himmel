@@ -1331,10 +1331,22 @@ sq4r() {
     rq_end
 }
 
+rq_unsignalable_pid() {
+    local p err
+    for p in $(ps -e -o pid= 2>/dev/null); do
+        err=$(LC_ALL=C kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
+            *"not permitted"*) printf '%s\n' "$p"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
 sq4u() {
     rq_new SQ4u; rq_mut ''
+    local victim
+    victim=$(rq_unsignalable_pid)
     mkdir -p "$QD"
-    printf 'pid=1\nidentity=%s\n' 'posix:not init' >"$QD/t.0.0000000001.eperm-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$victim" 'posix:not that process' >"$QD/t.0.0000000001.eperm-1-1"
     rq_start W 9
     rq_until rq_ticket_exists W
     sleep 4
@@ -1624,7 +1636,7 @@ rq_pass_row "SQ4p-a tomb revalidation: the target vanishes" sq4p_a
 rq_pass_row "SQ4p-b tomb revalidation: an in-place rewrite is restored" sq4p_b
 rq_control SQ4p reap-without-reread sq4p_b "$MUT_REAPDEL"
 rq_pass_row "SQ4r a reused pid is reaped" sq4r
-if [ "$SQ_ROOT" = 1 ]; then skip "SQ4u root"; else rq_pass_row "SQ4u an inconclusive probe keeps the ticket until the lease ends" sq4u; fi
+if [ "$SQ_ROOT" = 1 ]; then skip "SQ4u root"; elif ! rq_unsignalable_pid >/dev/null; then skip "SQ4u no unsignalable process on this host"; else rq_pass_row "SQ4u an inconclusive probe keeps the ticket until the lease ends" sq4u; fi
 rq_pass_row "SQ5 a stalled ticket is ignored, kept, and listed again once touched" sq5
 rq_pass_row "SQ6 malformed tickets are ignored and kept" sq6
 rq_pass_row "SQ7 the deadline gives 75, one busy report, one queue line" sq7
