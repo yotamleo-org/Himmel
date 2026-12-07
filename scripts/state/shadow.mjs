@@ -289,8 +289,7 @@ export function classifyDepartures(tx, h, tickSet, dbSet) {
   return out;
 }
 
-export function classA(h, tx) {
-  const oracle = runOracle(h);
+export function classA(h, tx, oracle = runOracle(h)) {
   if (!oracle.ok) return { ok: false, why: oracle.why };
   const expected = new Set(oracle.unmapped), dbSet = new Set(h.dbUnowned ?? []);
   const doc = h.doc;
@@ -313,7 +312,8 @@ function observation(db, h) {
     const r = transact(db, (tx) => { recordPair(tx, 'a', qs, false, loIso, w); }, { fence });
     return r.skipped ? 'fenced' : 'published';
   }
-  const oracle = classA(h, null);
+  const raw = runOracle(h);
+  const oracle = classA(h, null, raw);
   const wAfter = witness();
   let stale = false;
   const r = transact(db, (tx) => {
@@ -325,7 +325,7 @@ function observation(db, h) {
       recordPair(tx, 'a', qs, false, loIso, wAfter);
       return;
     }
-    const cls = classA(h, tx);
+    const cls = classA(h, tx, raw);
     const open = new Set(tx.all("SELECT subject FROM shadow_open WHERE class='a'").map((x) => x.subject));
     for (const s of cls.subjects) {
       if (!s.match && !open.has(s.subject)) {
@@ -351,7 +351,10 @@ export function makeAssess(db) {
 export function spoolScan(spool, g, at) {
   const out = { obs: 0, tmp: 0, drop: 0, skip: 0, overflow: 0, losses: [], stale: false };
   let names = [];
-  try { names = fs.readdirSync(spool); } catch { return out; }
+  try { names = fs.readdirSync(spool); } catch (e) {
+    if (e.code !== 'ENOENT') out.stale = true;
+    return out;
+  }
   for (const n of names) {
     let age = 0;
     try { age = ms(at) - fs.lstatSync(path.join(spool, n)).mtimeMs; } catch { continue; }
@@ -397,6 +400,12 @@ function pairsOf(q, g, t, cur) {
 }
 
 export function status(db, at, spool) {
+  const own = !db.isTransaction;
+  if (own) db.exec('BEGIN');
+  try { return statusRead(db, at, spool); } finally { if (own) db.exec('COMMIT'); }
+}
+
+function statusRead(db, at, spool) {
   const q = dbq(db);
   const root = path.dirname(spool);
   const meta = metaMap(q);
