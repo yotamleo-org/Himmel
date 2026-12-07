@@ -114,6 +114,18 @@ out="$(det "$r" "$(g "$r" rev-parse B)")"
 eq "detect over 20 merges" "$out" "unknown (over 20 merges)"
 hasnt "over 20 merges lists no file" "$out" "f.sh"
 
+build t-touch merged
+tr="$TMP/t-touch"
+g "$tr" checkout -q main
+printf 'M2\nb\nc\n' > "$tr/f.sh"; g "$tr" commit -q -am "again (#13)"
+mbase="$(g "$tr" rev-list --max-parents=0 main)"
+mkdir -p "$TMP/home-empty" "$TMP/nogh"
+for t in git python3; do ln -sf "$(command -v "$t")" "$TMP/nogh/$t"; done
+out="$(env -i HOME="$TMP/home-empty" PATH="$TMP/nogh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$(command -v python3)" -I "$CONF" touched --repo-dir "$tr" --base "$mbase" --tip main -- f.sh 2>&1)"
+eq "touched names both squash PRs, no HOME state, no gh, no JIRA" "$out" "12 13"
+out="$(python3 -I "$CONF" touched --repo-dir "$tr" --base "$mbase" --tip main -- nope.txt 2>&1)"
+eq "touched on an untouched file prints nothing" "$out" ""
+
 build fork merged
 g "$TMP/fork" update-ref refs/pull/7/head "$(g "$TMP/fork" rev-parse B)"
 R2="$TMP/fork2"
