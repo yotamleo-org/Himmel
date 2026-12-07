@@ -349,7 +349,7 @@ export function makeAssess(db) {
 }
 
 export function spoolScan(spool, g, at) {
-  const out = { obs: 0, tmp: 0, drop: 0, skip: 0, overflow: 0, losses: [], stale: false };
+  const out = { obs: 0, tmp: 0, drop: 0, skip: 0, overflow: 0, losses: [], drops: [], stale: false };
   let names = [];
   try { names = fs.readdirSync(spool); } catch (e) {
     if (e.code !== 'ENOENT') out.stale = true;
@@ -361,7 +361,7 @@ export function spoolScan(spool, g, at) {
     const m = n.match(/^(\d+)-.*\.(obs|tmp|drop)$/);
     if (/^skip\.\d{1,2}$/.test(n)) out.skip++;
     else if (n === 'overflow' || n === 'overflow.claimed') { out.overflow++; out.losses.push(n); } else if (m && m[2] === 'obs') out.obs++;
-    else if (m && m[2] === 'drop') { out.drop++; if (Number(m[1]) === g) out.losses.push(n); } else if (m || (n.startsWith('.') && n.includes('drop'))) {
+    else if (m && m[2] === 'drop') { out.drop++; out.drops.push({ n, gen: Number(m[1]) }); if (Number(m[1]) === g) out.losses.push(n); } else if (m || (n.startsWith('.') && n.includes('drop'))) {
       out.tmp++;
       if (age > 10 * MIN) out.stale = true;
     }
@@ -407,11 +407,13 @@ export function status(db, at, spool) {
   try { return statusRead(db, at, spool, sp); } finally { if (own) db.exec('COMMIT'); }
 }
 
-function statusRead(db, at, spool, sp) {
+function statusRead(db, at, spool, scan) {
   const q = dbq(db);
   const root = path.dirname(spool);
   const meta = metaMap(q);
   const g = Number(meta.generation ?? 0);
+  const dropNames = new Set(scan.drops.map((d) => d.n));
+  const sp = { ...scan, losses: [...scan.losses.filter((n) => !dropNames.has(n)), ...scan.drops.filter((d) => d.gen === g).map((d) => d.n)] };
   const enabled = meta.enabled === '1';
   const cur = witness();
   const pairs = pairsOf(q, g, at, cur);

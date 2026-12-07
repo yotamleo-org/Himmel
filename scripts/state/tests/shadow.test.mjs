@@ -969,6 +969,22 @@ test('SD12 sample-time freshness and stale spool temp entries', () => {
   assert.equal(stat(s2.w).clean_days, 1);
 });
 
+test('SD12 an unreadable spool entry marks the scan stale and a drop is judged by the snapshot generation', (t) => {
+  const dir = fs.mkdtempSync(path.join(SCRATCH, 'spoolscan.'));
+  fs.writeFileSync(path.join(dir, '2-a.drop'), '');
+  const scan = S.spoolScan(dir, 1, new Date(ORIGIN).toISOString());
+  assert.deepEqual(scan.losses, []);
+  assert.deepEqual(scan.drops, [{ n: '2-a.drop', gen: 2 }]);
+  assert.equal(scan.stale, false);
+  if (process.getuid && process.getuid() === 0) { t.skip('root reads through a mode 0 directory'); return; }
+  fs.chmodSync(dir, 0o444);
+  try {
+    assert.equal(S.spoolScan(dir, 1, new Date(ORIGIN).toISOString()).stale, true);
+  } finally { fs.chmodSync(dir, 0o700); }
+  assert.equal(S.spoolScan(path.join(dir, 'missing'), 1, new Date(ORIGIN).toISOString()).stale, false);
+  assert.equal(S.spoolScan(path.join(dir, '2-a.drop', 'x'), 1, new Date(ORIGIN).toISOString()).stale, true);
+});
+
 test('SD13 mirror bounds, deferral, held label without a hold and a wrong project', () => {
   const w = world();
   seedEpoch(w);
