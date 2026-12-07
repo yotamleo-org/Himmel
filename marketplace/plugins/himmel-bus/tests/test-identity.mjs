@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, symlink, rm, readFile, stat } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const store = await import(new URL('../lib/store.mjs', import.meta.url));
 const identity = await import(new URL('../lib/identity.mjs', import.meta.url));
@@ -607,7 +608,8 @@ test('a 100-character session name registers, loads, formats and shows in the fl
 
 const agyFix = await mkdtemp(join(tmpdir(), 'agy-lane-'));
 process.on('exit', () => spawnSync('rm', ['-rf', agyFix]));
-assert.equal(spawnSync('bash', [new URL('../../../../scripts/lib/fixtures/agy-lane/gen.sh', import.meta.url).pathname, agyFix]).status, 0);
+const resolvedBash = createRequire(import.meta.url)('../../../../scripts/hooks/run-hook-with-bash.js').resolveBash();
+assert.equal(spawnSync(resolvedBash, [new URL('../../../../scripts/lib/fixtures/agy-lane/gen.sh', import.meta.url).pathname, agyFix]).status, 0);
 const agyCases = (await readFile(join(agyFix, 'cases.tsv'), 'utf8')).trim().split('\n').slice(1).map(l => l.split('\t'));
 const kindOf = found => (found === null ? 'null' : found.harness === 'agy' ? 'agy' : 'claude');
 
