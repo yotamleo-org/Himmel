@@ -2954,9 +2954,15 @@ def move_file(src, dst_dir):
 def read_floor(P):
     try:
         with open(P["floor"]) as f:
-            return int(f.read().strip() or 0)
-    except (FileNotFoundError, PermissionError):
+            return int(f.read().strip())
+    except FileNotFoundError:
         return 0
+    except PermissionError:
+        try:
+            os.lstat(P["floor"])
+        except OSError:
+            return 0
+        raise Refuse("BRIDGE_STATE_UNCERTAIN", RC_PARTIAL, "claim floor unreadable")
     except (OSError, ValueError):
         raise Refuse("BRIDGE_STATE_UNCERTAIN", RC_PARTIAL, "claim floor unreadable")
 
