@@ -1154,6 +1154,10 @@ check "CB21 an incomplete rotation leaves the exit" "$RC" 0
 check "CB21 an incomplete rotation warns once" "$(grep -c warning <<< "$ERR")" 1
 check "CB21 an incomplete rotation appends no unchained record" "$([ -e "$ILOG/status.log" ] && echo present || echo absent)" absent
 check "CB21 an incomplete rotation leaves the next file for the next writer" "$([ -e "$ILOG/status.log.next" ] && echo kept)" kept
+PATH="$TOP/mvshim:$PATH" hx status 1 "$H"
+check "CB21 a failed recovery warns once" "$(grep -c warning <<< "$ERR")" 1
+check "CB21 a failed recovery creates no unchained log" "$([ -e "$ILOG/status.log" ] && echo present || echo absent)" absent
+check "CB21 a failed recovery keeps the next file" "$([ -e "$ILOG/status.log.next" ] && echo kept)" kept
 hx status 1 "$H"
 check "CB21 the next writer completes the rotation" "$(sed -n 1p "$ILOG/status.log" | cut -c1-10)" "# prev=sta"
 check "CB21 the completed rotation holds the new record second" "$(awk -F'\t' 'NR == 2 { print NF }' "$ILOG/status.log")" 18

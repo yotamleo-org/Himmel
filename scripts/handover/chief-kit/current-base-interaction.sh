@@ -1000,7 +1000,15 @@ st_log_step() {
     done
     have=1
     if [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_STALL:-}" = status-log-hold ]; then trap '' TERM; sleep 60; fi
-    if [ ! -e "$logf" ] && [ -e "$nx" ]; then mv "$nx" "$logf"; elif [ -e "$logf" ] && [ -e "$nx" ]; then rm -f "$nx"; fi
+    if [ ! -e "$logf" ] && [ -e "$nx" ]; then
+        if ! mv "$nx" "$logf"; then
+            printf 'log rotation incomplete' > "$why"
+            rmdir "$lk"
+            return 1
+        fi
+    elif [ -e "$logf" ] && [ -e "$nx" ]; then
+        rm -f "$nx"
+    fi
     if [ -f "$logf" ] && [ ! -L "$logf" ]; then
         sz=$(wc -c < "$logf" | tr -d ' ')
         stamp=$(date -u +%Y%m%dT%H%M%SZ)
