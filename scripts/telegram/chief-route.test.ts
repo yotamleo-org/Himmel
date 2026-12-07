@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -10,13 +10,20 @@ import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn 
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
-const tmpDirs: string[] = [];
+const testTmpDirs: string[] = [];
+const sharedTmpDirs: string[] = [];
+let sharedDepth = 0;
+let inTest = false;
 function makeTmpDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  tmpDirs.push(dir);
+  (inTest && sharedDepth === 0 ? testTmpDirs : sharedTmpDirs).push(dir);
   return dir;
 }
-afterAll(() => { for (const dir of tmpDirs) rmSync(dir, { recursive: true, force: true }); });
+const sharedFixture = async <T>(build: () => Promise<T>): Promise<T> => { sharedDepth++; try { return await build(); } finally { sharedDepth--; } };
+const removeAll = (dirs: string[]) => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); };
+beforeEach(() => { inTest = true; });
+afterEach(() => { inTest = false; removeAll(testTmpDirs); });
+afterAll(() => { removeAll(testTmpDirs); removeAll(sharedTmpDirs); });
 const root = () => makeTmpDir("chief-route-");
 const NAME = "HIMMEL-nextleg-2026-09-21V-chief";
 
@@ -6438,7 +6445,7 @@ const t2Build = async () => {
   const one = t2Clone(good, p => { p.keys = [f.anchor]; p.pins = p.pins.filter((x: any) => x.role !== "member-absence"); });
   return { f, good, one };
 };
-const t2Group = () => { t2Cache ??= t2Build(); return t2Cache; };
+const t2Group = () => { t2Cache ??= sharedFixture(t2Build); return t2Cache; };
 const t2Pin = (p: any, role: string) => p.pins.findIndex((x: any) => x.role === role);
 
 test("S4 dispatcher: a stored v1 proof from the real verifier is valid and equals the shipped validator's answer; a v1 body stays strict", async () => {

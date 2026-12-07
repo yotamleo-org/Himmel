@@ -224,7 +224,8 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
-- The himmel download, its `.env`, your worktrees and handover notes.
+- The himmel download, its `.env`, your worktrees and handover notes (the
+  state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
 
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
@@ -261,8 +262,7 @@ Under the hood it derives + confirms, then execs
 [`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of
 what `setup.sh`/`adopt` onboard. `bash scripts/uninstall.sh --help` states each step, the six
 rows a provenance ledger protects from guessing, and every flag. Telegram pairing + bridge
-state go only with `--purge-state`, and never while the bridge is still running. The run is
-destructive and fail-closed (a non-interactive run aborts without `--yes`). Invoke
+state go only with `--purge-state`, and never while the bridge is still running. Invoke
 `uninstall.sh` directly for the manual or CI path, and skip steps with `--skip-plugins` /
 `--skip-hooks` / `--skip-tasks` / `--skip-settings`. A real run on a home folder that holds
 your Claude login, an SSH key or `~/.gitconfig` refuses (exit 3) unless
@@ -281,9 +281,7 @@ The paths it acts on are listed in
 (the script reads it); after the settings step it re-reads the file and prints
 `verified: no himmel wiring left in <file>`.
 
-It deliberately leaves the himmel clone, your `.env`, worktrees, handover state
-outside the bridge root, and non-himmel `settings.json` keys untouched. **hermes
-is not torn down**: it installs outside the repo (`~/.hermes` or
+**hermes is not torn down**: it installs outside the repo (`~/.hermes` or
 `$HERMES_HOME`); stop its gateway and remove that directory by hand if you are
 decommissioning it (see the [hermes runbook](../hermes-runbook.md)).
 

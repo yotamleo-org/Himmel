@@ -137,6 +137,10 @@ EOF
   seed
   (cd "$bproj" && NODE_ENV=production bun test >"$tmp/bun-b.log" 2>&1); rc=$?
   if [ "$rc" -eq 0 ] && [ "$(canary)" = SURVIVED ]; then pass "bun test with NODE_ENV=production: canary SURVIVED"; else fail "bun test with NODE_ENV=production: rc=$rc canary $(canary) (log $tmp/bun-b.log)"; fi
+  leak="$tmp/leak"; mkdir -p "$leak" || fail "cannot create the leak-check temp dir $leak"
+  (cd "$bproj" && TMPDIR="$leak" bun test >"$tmp/bun-leak.log" 2>&1); rc=$?
+  left=0; for d in "$leak"/jira-test-*; do [ -e "$d" ] && left=$((left+1)); done
+  if [ "$rc" -eq 0 ] && [ "$left" = 0 ]; then pass "bun test with the root bunfig.toml leaves no jira-test-* temp dir"; else fail "bun test left $left jira-test-* temp dir(s), rc=$rc (log $tmp/bun-leak.log)"; fi
 elif [ "${HIMMEL_REQUIRE_BUN_TEST:-}" = 1 ]; then
   fail "bun test cases cannot run: bun is missing and HIMMEL_REQUIRE_BUN_TEST=1"
 else

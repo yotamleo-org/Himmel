@@ -1,5 +1,5 @@
 import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, readlink, mkdtemp, copyFile, rm, open, appendFile } from "node:fs/promises";
-import { existsSync, readFileSync, constants } from "node:fs";
+import { existsSync, readFileSync, rmSync, constants } from "node:fs";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { homedir, tmpdir } from "node:os";
@@ -1008,6 +1008,21 @@ const TELEGRAM_PROFILE = "telegram";
 type PluginProfilesModule = typeof import("../lanes/plugin-profiles.mjs");
 const pluginProfilesModuleCache = new Map<string, Promise<PluginProfilesModule>>();
 const pluginProfilesTempDirs = new Map<string, string>();
+let pluginProfilesExitHook = false;
+export function removePluginProfilesTempDirs(): void {
+  for (const dir of pluginProfilesTempDirs.values()) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (err) { console.error(`[poller] could not remove ${dir}: ${err}`); }
+  }
+  pluginProfilesTempDirs.clear();
+  pluginProfilesModuleCache.clear();
+}
+function removePluginProfilesTempDirsOnExit(): void {
+  if (pluginProfilesExitHook) return;
+  pluginProfilesExitHook = true;
+  process.once("exit", removePluginProfilesTempDirs);
+  process.once("SIGTERM", () => process.exit(143));
+  process.once("SIGINT", () => process.exit(130));
+}
 const PLUGIN_PROFILES_LAZY_GRAPH = ["skill-listing.mjs", "role-requires.mjs", "skill-cost.mjs", "../lib/is-main.mjs"];
 export async function loadPluginProfilesModule(modulePath: string = join(REPO_ROOT, "scripts", "lanes", "plugin-profiles.mjs")): Promise<PluginProfilesModule> {
   const mtimeMs = (await stat(modulePath)).mtimeMs;
@@ -1022,6 +1037,7 @@ export async function loadPluginProfilesModule(modulePath: string = join(REPO_RO
     cached = (async () => {
       const dir = await mkdtemp(join(tmpdir(), "plugin-profiles-cachebust-"));
       pluginProfilesTempDirs.set(cacheKey, dir);
+      removePluginProfilesTempDirsOnExit();
       const lanes = join(dir, "lanes");
       const dest = join(lanes, `plugin-profiles.${mtimeMs}.mjs`);
       await mkdir(lanes);

@@ -28,22 +28,7 @@ The numbered sequence (fetch, `built_at_commit` from the shipped blob, `rev-list
 
 ## Where it runs — the dedicated worktree
 
-`graph-publish.sh` does `git checkout -B chore/graph-publish-<corpus> ...`
-in whatever repo it is invoked from, and `ast-update.sh` writes tracked
-`graphify-out/*` files into whatever corpus root it is given. Firing either
-against the primary checkout from cron would switch the branch of a repo
-live agent sessions are working in and leave its tracked `graphify-out/`
-dirty — exactly the temptation that produced the manual bare commits this
-ticket exists to stop.
-
-So every mutating step runs inside `~/.claude/graph-cadence/<corpus-slug>`
-(himmel → `himmel`), created on demand via `git worktree add` off the
-primary and force-synced to `origin/main` (`checkout -B` + `reset --hard` +
-`clean -fdx`) at the start of every run. A worktree has its own HEAD/index
-and never touches the primary's checked-out branch or working tree — proven
-by `test-graph-cadence.sh`'s own primary-untouched assertion (branch, HEAD,
-`git status --porcelain`, and `git worktree list`'s row for the primary
-itself, all asserted byte-identical before/after a full run).
+Why every mutating step runs in the dedicated worktree `~/.claude/graph-cadence/<corpus-slug>`, how it is synced to `origin/main` and the proof that the primary checkout stays untouched: the `WHY A DEDICATED WORKTREE` block in the header of `scripts/graphify/graph-cadence.sh` and test 6 of `test-graph-cadence.sh`.
 
 **Never `/tmp`**: a cleanup sweep reaping a live worktree registration out
 from under git's `.git/worktrees/<name>` bookkeeping leaves the primary
@@ -63,32 +48,13 @@ what `graph-publish.sh` actually creates.
 
 ## Arm / inspect / remove
 
-Same three verbs as every sibling cadence, via the shared
-`graphmap-cadence.sh` entry point — there is no separate arm command for
-this step:
-
-```bash
-bash scripts/luna/graphmap-cadence.sh arm        # registers the himmel tasks (the Luna tasks are off by default)
-bash scripts/luna/graphmap-cadence.sh arm --with-publish  # also registers the publish task (opt-in)
-bash scripts/luna/graphmap-cadence.sh arm --force  # replace an existing himmel arm
-bash scripts/luna/graphmap-cadence.sh arm --luna-only  # opt in to the Luna tasks (decision 449: off until graphify beats qmd on Luna)
-bash scripts/luna/graphmap-cadence.sh status     # per-task ARMED/not-armed + run log
-bash scripts/luna/graphmap-cadence.sh disarm     # removes every task; disarm --luna-only removes the Luna ones alone
-```
+Arm, inspect and remove go through the shared `scripts/luna/graphmap-cadence.sh` (there is no separate arm command for this step); its `--help` usage text lists `arm`, `status`, `disarm` and `post-merge` with every flag.
 
 The Luna graph tasks (`HIMMEL-GraphMap-Luna`, `HIMMEL-GraphMapAst-Luna`,
 `HIMMEL-GraphSemantic-Luna`) are off by default: a bare `arm`
 neither adds nor replaces them, a fresh install registers none (so doctor C24
 expects none), and `himmel-update`'s `arm --rewrite-armed` only rewrites runners
 that already exist, so it can never re-arm a disarmed Luna task.
-
-The himmel semantic runner (`HIMMEL-GraphMap-Himmel`) runs on the `claude-api` backend with
-the API lane env (`HIMMEL_API_LANE=on`, the auto account walk) baked in, only on a station that opted in
-(`graphify.semantic_api_ok`); background LLM jobs never draw the subscription. A runner armed
-before that default keeps its baked `--backend claude-cli` until it is regenerated:
-`status` flags it, and `bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed` rewrites
-the runner file in place, touching no crontab row, no Luna row and no task that is not already
-armed. The Luna map runner stays on `claude-cli`: a Luna run never walks the auto account list.
 
 The publish task is opt-in: `arm` registers `HIMMEL-GraphPublish-Himmel`
 only with `--with-publish`. It is grouped with the free structural (AST) pair for
@@ -137,10 +103,8 @@ bash scripts/luna/graphmap-cadence.sh post-merge both    # code graph and keywor
 bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and registrations removed
 ```
 
-- **One row, nothing else.** The verb writes only `HIMMEL-PostMergeRefresh` at `*/5 * * * *` and every other crontab row back unchanged. The row sits outside the arm family: `arm` and `arm --force` leave it alone, a full `disarm` removes it with its runner and registrations, `disarm --luna-only` leaves it, and `status` lists it with its mode.
 - **A bare runner.** `~/.claude/graphmap-cadence/post-merge-refresh.sh` appends to `post-merge-refresh.log` beside it (checked before each fire and moved to `.prev` once it passes 1 MB, so the live log can pass 1 MB by one fire's output), writes no flow rows and never clears an alert (the tick clears `post-merge-tick` itself on a clean pass). When the tick exits non-zero it raises `post-merge-tick` through `cadence-alert.sh`.
 - **What cron does not carry.** The runner pins at arm time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Arming refuses when `graphify` is not an absolute executable on `PATH`.
-- **The mode** is one generated line in the runner, `# himmel-post-merge-mode: graph` (or `both`). `arm --rewrite-armed` reads it, rewrites the runner only when one exists, and refuses with exit 2, rewriting nothing, when the line is absent, repeated or in any other form. It never adds the tick.
 - **Registration.** The task `HIMMEL-PostMergeRefresh` and the flows `post-merge-graph` (and `post-merge-keyword` in `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
 - **Lock alerts name the holder.** The 30-minute lock alert gives the pid of the live holder, since lock liveness is by pid alone.
 
@@ -162,18 +126,7 @@ Two ledgers, both written every run:
    `published-channel` row sets all three from the commit the publish carried;
    see [How far behind the published graph is](#how-far-behind-the-published-graph-is).
 
-   `action` is one of `skipped | failed | refreshed | published | published-channel | merged` —
-   `published-channel` means the run pushed its graph to the `graph-data`
-   branch, or found the branch already holding that exact graph (see [Sharing the graph](#sharing-the-graph--the-graph-data-branch)).
-   For the other actions,
-   see `graph-cadence.sh`'s header for the full classification (in short:
-   `published`, not `failed`, ONLY when `merge-on-green.sh` exits with a
-   documented time-resolving deferral — check-ci gate not green, or an
-   indeterminate/retryable merge attempt (its own exit codes 14/15). Any
-   OTHER non-zero `merge-on-green.sh` exit — a missing tool, an unwritable
-   audit sink, a misconfigured base/privacy binding — is `failed`, not
-   `published`: not every non-landing merge is a benign "not yet", and a
-   permanently broken merge step must not read as healthy forever).
+   `action` is one of `skipped | failed | refreshed | published | published-channel | merged`; the `ACTION CLASSIFICATION` block in the header of `scripts/graphify/graph-cadence.sh` defines each; `published-channel` is the graph-data publish (see [Sharing the graph](#sharing-the-graph--the-graph-data-branch)).
 
 2. **The standard flow-run ledger** (`~/.himmel/flow-runs.jsonl` by default,
    `scripts/lib/flow-run-ledger.sh`) — a `start`/`end` row pair under flow
@@ -306,71 +259,7 @@ explicit `GRAPHIFY_MAX_CONCURRENCY` wins, and an ollama-cloud model keeps 6.
 One station pays for the semantic pass. Every other station gets the result
 for free.
 
-**Publishing (the one station).** Two fires reach
-`scripts/graphify/publish-graph-channel.sh`: a graph-cadence.sh run with its
-semantic step that promotes its graph, and any fire (paused or not, with or
-without the semantic step) whose
-live graph in the primary's `graphify-out/` is newer than the `graph-data` tip
-and carries a semantic layer. The second publishes with no model call: the four
-files are copied under the promote lock, so the hourly AST pass cannot rewrite
-them mid-copy, and pushed from that copy. `graph-data-status.sh` is the one
-definition of "newer" (the tip's `built_at_commit` is an ancestor of the live
-graph's, read from local refs only); a lock still held after the wait
-(`GRAPH_CADENCE_PROMOTE_LOCK_WAIT`, default 300 s) skips the publish with a
-warning and the next fire retries. `/graph-publish` runs the same cadence by
-hand. The script publishes
-four files to the `graph-data` branch: `graph.json`, `GRAPH_REPORT.md`,
-`manifest.json`, and a one-line `built_at_commit`. Nothing else is
-published: no `graph.html`, no cache, no run log. The branch holds one commit
-with no parent, and each publish replaces it (`--force-with-lease`). An
-identical graph is not pushed again: when the four files are byte for byte the
-ones in the `graph-data` tip (the script compares the git trees, and fetches the
-tip first when this checkout does not hold it), the script prints
-`publish-graph-channel: graph-data unchanged at <tip> (built at <commit>)`,
-clears its alert and exits 0 with no push. The comparison is on the bytes, not
-on `built_at_commit`, because a semantic merge can change `graph.json` under the
-same build commit. Either way the ledger row reads `action=published-channel`
-with `graph_head` set to the build commit `graph-data` carries.
-
-The script refuses to publish when:
-
-- one of the files is missing;
-- `graph.json` names no exact commit;
-- the graph has no semantic layer, meaning `semantic-manifest.json` is
-  missing or lists no files.
-
-**The scan.** Before it pushes, the script scans the exact bytes it is about
-to push, in two ways:
-
-- gitleaks, with the repo's `.gitleaks.toml`;
-- a pattern for host paths, such as home folders, user-profile folders and
-  session scratch folders.
-
-Any hit blocks the push. If gitleaks is missing or errors, the push is
-blocked too. A blocked push fails the run with `action=failed` and exit 3.
-
-**The alert.** Every refusal raises a cadence alert on the worker
-`graph-channel-publish`. The alert and the ledger name the file and the
-rule, for example `file=graph.json rule=host-path`, and never the matched
-text. The next clean publish clears the alert.
-
-**The lag alert.** On every fire of the no-tracked-graph path the cadence
-asks `graph-data-status.sh` (himmel-doctor's `C70-graph-data` row asks the same
-script) whether the `graph-data` tip is behind the live graph. A tip older than
-`GRAPH_CADENCE_DATA_MAX_AGE_DAYS` (default 2) while the live graph is newer
-raises one alert on the worker `graph-data-<corpus-slug>`, whose cause names
-what the script can see: the operator's pause marker (`semantic.paused` in
-`${GRAPHMAP_BAT_DIR:-~/.claude/graphmap-cadence}`, which only the operator
-removes) and a live graph with no semantic layer. A tip that caught up clears
-it. The alert never changes the run's exit code or ledger row.
-
-**The held alert.** A file the semantic shrink guard refused in two merge runs
-in a row, and that is still stuck on it, raises one alert on
-`graph-semantic-<corpus-slug>-held`, naming the file and the new and old node
-counts (never matched text). The guard counts a file as shrunk only when its new
-extraction holds under half of the old nodes and at least one old label is
-missing from the new text; a second extraction of unchanged content that is
-refused once is accepted, so a file is never paid for a third time.
+**Publishing (the one station).** The headers of `scripts/graphify/publish-graph-channel.sh` (the two fires that reach it, what it publishes, when it refuses, the scan, the alert, the unchanged-graph skip), `graph-data-status.sh` (the lag test) and `graph-cadence.sh` (the lag and held alerts, the promote-lock wait) say the rest. `/graph-publish` runs the same cadence by hand.
 
 **Fetching (every other station).** `himmel-update.sh` runs `sync_graph`
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
@@ -488,32 +377,7 @@ that, replay it:
 python3 scripts/graphify/graph-lag-report.py --ledger <handover-root>/.graph-cadence/ledger.jsonl --repo <himmel checkout> --days 14
 ```
 
-The report needs no network and writes nothing. For each hour of the window the
-published graph is the latest `published-channel` row at or before it; failed
-and skipped fires leave it where it was, so a run of them shows as a growing
-gap. The lag at an hour is the number of commits on `origin/main` (else `main`)
-made by then that the build commit does not contain. It prints:
-
-- `p50`, `p90` and `max` over the window's hours;
-- the hours over the limit adopters refuse the graph at, read from
-  `GRAPH_MAX_BEHIND` in `scripts/himmel-update.sh`;
-- the hours over 40 and over 100, and the target: `p90` at most 40 and `max`
-  at most 100.
-
-Hours before the first `published-channel` row have no baseline
-(`no-baseline-hours`), and hours after a publish whose build commit the
-checkout cannot read, or that names none, are `unknown-hours`: the report leaves
-both out of the figures and never reads them as an older graph's lag.
-
-The target reads `HOLDS` or `BREACHED` only when every hour of the window has a
-figure. Otherwise it reads `INCOMPLETE covered=<n>/<total>` whatever the
-figures say, so 14 days of `--days` over a ledger that is 2 hours old is never a
-passed window. When no hour has a figure (an empty ledger, no
-`published-channel` row, or only unreadable ones) the report exits 3; exit 2 is
-bad input. It also prints the commit time of the ref it measured against, and a
-`WARN` when that is more than 6 hours older than the window's end, since a stale
-checkout makes the lag read too low.
-`--now` ends the window at a fixed time instead of the present.
+The docstring of `graph-lag-report.py` defines what it reads, the figures it prints, the target and its exit codes; `--help` lists `--now` and `--ref`.
 
 ### The daily graph pass
 

@@ -115,6 +115,25 @@ EOF
         done
     }
 
+    session_thread() {
+        local cur="$1" n=0 sid="" f line enc tid
+        while [ -n "$cur" ] && [ "$cur" != 0 ] && [ "$n" -lt 64 ]; do
+            sid="$( { tr '\0' '\n' < "$PROC/$cur/cmdline" | sed -n 's/^--session-id=\([0-9A-Za-z-]*\)$/\1/p' | head -n 1; } 2>/dev/null)"
+            [ -n "$sid" ] && break
+            cur="$(ppid_of "$cur")"; n=$((n+1))
+        done
+        [ -n "$sid" ] || return 0
+        while read -r f; do
+            line="$(grep -F -e "\"sessionId\":\"$sid\"" "$f" | grep -m 1 -F ':thread:')"
+            [ -n "$line" ] || continue
+            while IFS="$(printf '\t')" read -r enc tid; do
+                case "$line" in *":thread:$enc:"*) printf '%s' "$tid"; return ;; esac
+            done <<EOF
+$NOWT
+EOF
+        done < <(grep -l -F -e "\"sessionId\":\"$sid\"" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
+    }
+
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
     WT=""
@@ -124,6 +143,10 @@ EOF
         [ -n "$p" ] && WT="$WT$id	$p
 "
     done
+
+    NOWT="$(printf '%s' "$LIST" | jq -r --arg wt "$WT" '
+        ($wt | split("\n") | map(select(length > 0) | split("\t") | .[0])) as $with
+        | .[] | select(.settled != true and (.threadId | IN($with[]) | not)) | [(.threadId | @uri), .threadId] | @tsv')"
 
     OWNJ="[]"
     for pid in $OWNED; do
@@ -137,6 +160,7 @@ $WT
 EOF
         fi
         [ "$hits" -eq 1 ] || tid="$(tag_of "$pid")"
+        [ -n "$tid" ] || tid="$(session_thread "$pid")"
         OWNJ="$(printf '%s' "$OWNJ" | jq -c --argjson p "$pid" --arg t "$tid" '. + [{pid: $p, thread: (if $t == "" then null else $t end)}]')"
     done
 else

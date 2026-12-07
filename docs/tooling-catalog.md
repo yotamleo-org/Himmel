@@ -151,7 +151,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.17` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.207` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.208` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `e4b08eb316` | ON-DEMAND | `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
@@ -2121,4 +2121,15 @@ _Generated from the header comment of each script named in the table by `scripts
 | `scripts/upstreams/apply-drift-bump.sh` | Mechanically apply ONE upstream pin bump. |
 | `scripts/ci/run-shell-tests.sh` | Discover + run himmel's hermetic shell suites. |
 | `scripts/ci/tmp-sweep.sh` | Sweep himmel's own leftover fixture trees out of %TEMP%. |
+| `scripts/ci/orphan-census.sh` | READ-ONLY census of orphaned himmel suite/probe processes. |
+| `scripts/claude-codex` | Claude Code on the codex-subscription lane via a local CLIProxyAPI proxy (bash 3.2-safe). |
+| `scripts/codex/dispatch-codex-exec.sh` | The codex-exec lane's dispatch chokepoint. |
+| `scripts/handover/librarian-cadence.sh` | The cron schedule around scripts/handover/librarian.sh. |
+| `scripts/handover/librarian.sh` | Keep the handover bucket's top level short. |
+| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection and out of the graphify AST corpus. |
+| `scripts/machine-setup/install-code-kit-clis.sh` | Install the CLIs of the opt-in `code` kit (ast-grep, shfmt, bats). |
+| `scripts/memory/audit-memory-capture.sh` | Decoupled audit of the auto-memory capture discipline. |
+| `scripts/memory/memory-snapshot.sh` | Conflict-aware snapshot and rollback of the auto-memory store. |
+| `scripts/upstreams/apply-tool-upgrade.sh` | Upgrade ONE installed vendor CLI that himmel tracks by probe. |
+| `scripts/upstreams/resync-fork.sh` | Mechanically audit (and, on request, push) a rebase of a TRUE FORK's delta onto a newer upstream base. |
 <!-- END GENERATED script-headers -->
