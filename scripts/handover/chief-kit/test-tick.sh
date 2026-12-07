@@ -1659,6 +1659,7 @@ hh_got="$(printf '%s\n' "$out" | tr ' ' '\n' | sed -n 's/^held-hi=//p' | tr ',' 
 hh_same "(10944 T10) the tick's priority set is the dispatcher's rank 1 or better" "$hh_got" "$(printf '%s\n' "${hh_want[@]}" | LC_ALL=C sort | tr '\n' ' ')"
 mkdir -p "$hh/t8-mirror/HIMMEL" "$hh/t8-workers"
 cp "$hh/mirror/HIMMEL/${KP}-1.md" "$hh/t8-mirror/HIMMEL/"
+printf '\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' >> "$hh/t8-mirror/HIMMEL/${KP}-1.md"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$hh/gh-empty"; chmod +x "$hh/gh-empty"
 mkdir -p "$hh/t8-git" "$hh/t8-jira"
 git -C "$hh/t8-git" init -q -b main
@@ -1670,6 +1671,8 @@ else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(
 STUB
 NEXT_DISPATCH_JIRA_CLI="$hh/t8-jira/index.js" NEXT_DISPATCH_GIT_DIR="$hh/t8-git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off \
     NEXT_DISPATCH_MIRROR="$hh/t8-mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$hh/gh-empty" bash "$HERE/next-dispatchable.sh" --dispositions --top 1000 --workers-dir "$hh/t8-workers" --no-classify > "$hh/t8.rows" 2>/dev/null
+contains '(10944 T8) control: the real dispatcher lists the ticket naming no file with an unknown scope' "$(cat "$hh/t8.rows")" "$KP-1"$'\t'
+contains '(10944 T8) and its row ends in files=?' "$(grep -F "$KP-1"$'\t' "$hh/t8.rows")" 'files=?'
 not_contains '(10944 T8) the real dispatcher raises no chief note for a ticket naming no file' "$(cat "$hh/t8.rows")" 'NEEDS-CHIEF-NOTE'
 out="$(hh_tick t8 "$hh/t8.rows")"
 not_contains '(10944 T8) so the tick holds no key and has no no-scope class' "$out" 'held-hi'
@@ -1717,7 +1720,8 @@ for hh_n in $(seq 1 200); do printf 'LOCAL\t%s-%s\tMedium\tv1\trow\tfiles=r%s.sh
 for hh_n in $(seq 201 250); do printf 'LOCAL\t%s-%s\tMedium\tv1\trow\tfiles=?\n' "$KP" "$((8000 + hh_n))" >> "$hh/p250.rows"; done
 out="$(TICK_STATE_DIR="$hh/state-p250" bash "$hh_kit/tick.sh" --pool-dispositions < "$hh/p250.rows" 2>/dev/null)"
 hh_same '(11834 P2) a snapshot of 250 listed rows, 50 with an unknown scope, is 250 dispatchable keys' "$(printf '%s\n' "$out" | grep -c '^# pool-dispatchable ')" '250'
-not_contains '(11834 P2) and no key of it is a no-scope or held-hi key' "$out" 'no-scope'
+not_contains '(11834 P2) and none of it is a no-scope key' "$out" 'no-scope'
+not_contains '(11834 P2) and none of it is a held-hi key' "$out" 'held-hi'
 GIT_CONFIG_GLOBAL=/dev/null git -C "$hh/repo" -c user.name=t -c user.email=t@e.x commit -q --allow-empty -m "$(printf 'feat: y\n\n## Ticket coverage\n- APP2-10 the thing: done\n')"
 git -C "$hh/repo" update-ref refs/remotes/origin/main HEAD
 printf '# disposition APP2-11 blocker APP2-10 (To Do)\n' > "$hh/c9.rows"
