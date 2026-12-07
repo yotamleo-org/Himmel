@@ -289,10 +289,11 @@ done
 
 slug="" host="" bcols=160 acols=160
 if [ -f "$bundle/manifest.json" ]; then
+    meta_out="$(helper meta "$bundle/manifest.json")" || refuse "scanner-error"
     while IFS='=' read -r k v; do
         case "$k" in slug) slug="$v" ;; host) host="$v" ;; bcols) bcols="$v" ;; acols) acols="$v" ;; esac
     done <<EOF
-$(helper meta "$bundle/manifest.json")
+$meta_out
 EOF
 fi
 sh_args=()
