@@ -192,6 +192,23 @@ FL_P3_BUDGET=180
 FL_KILL_GRACE=30
 FL_SETUP=180
 FL_DEADLINE=2880
+case "${SUITE_LOCK_WAIT:-}" in
+    ''|*[!0-9]*) ;;
+    *)
+        _fl_lw_zeros="${SUITE_LOCK_WAIT%%[!0]*}"
+        _fl_lw_canon="${SUITE_LOCK_WAIT#"$_fl_lw_zeros"}"
+        if [ -n "$_fl_lw_canon" ] && [ "${#_fl_lw_canon}" -le 8 ]; then
+            _fl_lw=$((10#$_fl_lw_canon))
+            if [ "$_fl_lw" -gt 0 ] && [ "$_fl_lw" -le 31536000 ]; then
+                FL_LOCK_WAIT="$_fl_lw"
+            fi
+        fi
+        unset _fl_lw _fl_lw_canon _fl_lw_zeros
+        ;;
+esac
+if [ "$FL_LOCK_WAIT" -gt 600 ]; then
+    FL_DEADLINE=$((FL_DEADLINE + FL_LOCK_WAIT - 600))
+fi
 fl_invocation_start=$SECONDS
 is_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
