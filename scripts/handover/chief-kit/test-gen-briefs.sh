@@ -640,7 +640,8 @@ EOF
 ovgen "$WORK/ov-gh.sh" "$WORK/ov-fork.json" "$WORK/wr.json" "$WORK/ov6"
 has "a fork PR on the same branch name still counts as an overlap" "$(cat "$WORK"/ov6/*-N901-plain-fix-*.md 2>/dev/null)" 'PR #4260 (outside contributor) also changes scripts/wr/a.sh'
 has "the brief carries the Conflicts resolved duty" "$OV1" '## Conflicts resolved'
-has "the duty says to merge forward and never rebase" "$OV1" 'git merge origin/main'
+has "the duty names the merge-forward script" "$OV1" 'scripts/handover/merge-forward.sh'
+has "the duty still says never rebase" "$OV1" 'never rebase'
 lacks "the duty asks for no hand-written Results bullet" "$OV1" 'Append the same lines as one Results bullet'
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0].pop("writes",None); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/wr-empty.json"
 python3 "$SUT" "$WORK/wr-empty.json" --base 4ccb59d --chief BZ --bucket "$WORK/wr-empty" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/wr-empty.err"; wr_rc=$?

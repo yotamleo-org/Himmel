@@ -1,0 +1,571 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, sortKeys } from './reducers.mjs';
+
+export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
+export const SCHEMA_MAX = 1;
+export const SCHEMA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema');
+export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'open', 'gaps', 'roster'];
+export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
+
+const DB_FILE = 'himmel-state.db';
+const GENESIS = '0'.repeat(64);
+const POINTS = ['before-begin', 'after-begin', 'after-append', 'before-commit', 'after-commit', 'before-hint', 'hint-after-read', 'purge-after-read',
+  'after-lease', 'after-read', 'before-tmp', 'before-rename', 'after-final-check', 'between-txn', 'after-claim', 'after-claim-line', 'after-marker-commit'];
+const NOW_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/;
+const MONO_RE = /^[A-Za-z0-9-]{1,64}:\d{1,12}$/;
+const BUDGET_RE = /^[1-9]\d*,[1-9]\d*$/;
+const O = fs.constants;
+
+export const hooks = {
+  fstat: (fd) => fs.fstatSync(fd),
+  lstat: (p) => fs.lstatSync(p),
+  home: () => os.userInfo().homedir,
+  uid: () => process.getuid(),
+};
+
+const contain = (msg) => new StateDbError('containment', msg);
+const within = (child, parent) => child === parent || child.startsWith(parent.endsWith('/') ? parent : `${parent}/`);
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+
+function realLoose(p) {
+  let cur = p;
+  const rest = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...rest.reverse()); } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+      rest.push(path.basename(cur));
+      const up = path.dirname(cur);
+      if (up === cur) return p;
+      cur = up;
+    }
+  }
+}
+
+function chainOf(base, target) {
+  const rel = path.relative(base, target);
+  const out = [base];
+  let cur = base;
+  for (const part of rel ? rel.split(path.sep) : []) { cur = path.join(cur, part); out.push(cur); }
+  return out;
+}
+
+function checkChain(base, target, exact = {}) {
+  for (const [i, p] of chainOf(base, target).entries()) {
+    let st;
+    try { st = hooks.lstat(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    if (st.isSymbolicLink()) throw contain(`${p} is a symlink`);
+    if (!st.isDirectory()) throw contain(`${p} is not a directory`);
+    if (st.uid !== hooks.uid()) throw contain(`${p} is not owned by the uid`);
+    if (i > 0 && (st.mode & 0o022)) throw contain(`${p} is group or other writable`);
+    if (exact[p] !== undefined && (st.mode & 0o777) !== exact[p]) throw contain(`${p} is not mode ${exact[p].toString(8)}`);
+  }
+}
+
+function noGit(p) {
+  for (let d = p; ; d = path.dirname(d)) {
+    try { hooks.lstat(path.join(d, '.git')); throw contain(`${d} holds a .git entry`); } catch (e) {
+      if (e instanceof StateDbError) throw e;
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+    }
+    if (path.dirname(d) === d) return;
+  }
+}
+
+function checkFileChild(p) {
+  let st;
+  try { st = hooks.lstat(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (!st.isFile()) throw contain(`${p} is not a regular file`);
+  if (st.uid !== hooks.uid()) throw contain(`${p} is not owned by the uid`);
+  if ((st.mode & 0o777) !== 0o600) throw contain(`${p} is not mode 0600`);
+}
+
+const FILE_CHILDREN = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'active', 'spool.lock', 'drain.lock', 'ingest.lock', 'ingest.err', 'ingest.err.1'];
+const DIR_CHILDREN = ['spool', 'snap', 'test-release'];
+
+export function resolveRoot({ create = false } = {}) {
+  const home = hooks.home();
+  const ov = process.env.HIMMEL_STATE_DB_DIR;
+  let root, override = false, srcHome = home, scratch = null, stateDir = null, mirror = null;
+  if (ov) {
+    if (!path.isAbsolute(ov)) throw contain('HIMMEL_STATE_DB_DIR is not absolute');
+    scratch = path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(home, 'himmel_tmp'));
+    const rScratch = realLoose(scratch);
+    if (rScratch !== scratch) throw contain(`the scratch root ${scratch} is a symlink or has one in its path`);
+    checkChain(within(scratch, home) ? home : scratch, scratch);
+    try { hooks.lstat(scratch); } catch { throw contain(`the scratch root ${scratch} does not exist`); }
+    root = path.resolve(ov);
+    if (realLoose(root) !== root) throw contain(`${root} is a symlink or has one in its path`);
+    if (root === scratch || !within(root, scratch)) throw contain(`${root} is outside the scratch root`);
+    const hh = path.join(home, '.himmel');
+    if (within(root, hh) || within(hh, root)) throw contain(`${root} overlaps ${hh}`);
+    noGit(root);
+    const envHome = process.env.HOME;
+    if (!envHome || !path.isAbsolute(envHome) || envHome === scratch || !within(realLoose(envHome), scratch)) throw contain('HOME is outside the scratch root');
+    srcHome = realLoose(envHome);
+    for (const k of ['TICKET_STATUS_STATE_DIR', 'HIMMEL_JIRA_MIRROR']) {
+      const v = process.env[k];
+      if (!v) continue;
+      const r = path.resolve(v);
+      if (realLoose(r) !== r || r === scratch || !within(r, scratch)) throw contain(`${k} is outside the scratch root`);
+      if (k === 'HIMMEL_JIRA_MIRROR') mirror = r; else stateDir = r;
+    }
+    override = true;
+    checkChain(scratch, root, { [root]: 0o700 });
+    if (create) { mkdirs(scratch, root); checkChain(scratch, root, { [root]: 0o700 }); }
+  } else {
+    if (process.env.HOME !== home) throw contain(`HOME (${process.env.HOME}) is not the passwd home`);
+    root = path.join(home, '.himmel', 'state', 'db');
+    noGit(root);
+    checkChain(home, root, { [root]: 0o700 });
+    if (create) { mkdirs(home, root); checkChain(home, root, { [root]: 0o700 }); }
+  }
+  if (create) for (const d of ['spool', 'snap']) mkdir700(path.join(root, d));
+  for (const f of FILE_CHILDREN) checkFileChild(path.join(root, f));
+  for (const d of DIR_CHILDREN) checkChain(root, path.join(root, d), { [path.join(root, d)]: 0o700 });
+  stateDir ??= path.join(srcHome, '.himmel', 'state');
+  mirror ??= path.join(stateDir, 'jira-mirror', process.env.JIRA_PROJECT_KEY || 'HIMMEL');
+  return {
+    root, dbPath: path.join(root, DB_FILE), override, home,
+    sources: { stateDir, statusLog: path.join(stateDir, 'status-events.jsonl'), workers: path.join(stateDir, 'workers'),
+      holds: path.join(srcHome, '.himmel', 'state', 'holds'), mirror },
+  };
+}
+
+function mkdir700(p) {
+  try { fs.mkdirSync(p, { mode: 0o700 }); fs.chmodSync(p, 0o700); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+}
+function mkdirs(base, target) {
+  for (const p of chainOf(base, target).slice(1)) mkdir700(p);
+}
+
+export function checkSourceDir(p, base) {
+  const abs = path.resolve(p);
+  const b = base ?? (seamState().ok && within(abs, seamState().scratch) ? seamState().scratch : hooks.home());
+  if (!within(abs, b)) throw contain(`${abs} is outside ${b}`);
+  for (const d of chainOf(b, abs)) {
+    const st = hooks.lstat(d);
+    if (st.isSymbolicLink()) throw contain(`${d} is a symlink`);
+    if (!st.isDirectory()) throw contain(`${d} is not a directory`);
+    if (st.uid !== hooks.uid()) throw contain(`${d} is not owned by the uid`);
+  }
+  return abs;
+}
+
+export function openChecked(p, maxBytes) {
+  let fd;
+  try { fd = fs.openSync(p, O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); } catch (e) {
+    if (e.code === 'ENOENT') throw e;
+    throw contain(`${p}: ${e.code}`);
+  }
+  try {
+    const st = hooks.fstat(fd);
+    if (!st.isFile()) throw contain(`${p} is not a regular file`);
+    if (st.uid !== hooks.uid()) throw contain(`${p} is not owned by the uid`);
+    if (st.size > maxBytes) throw contain(`${p} is over ${maxBytes} bytes`);
+    const buf = Buffer.alloc(st.size);
+    let n = 0;
+    while (n < buf.length) {
+      const r = fs.readSync(fd, buf, n, buf.length - n, n);
+      if (r === 0) break;
+      n += r;
+    }
+    return { bytes: buf.subarray(0, n), ident: { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, devIno: `${st.dev}:${st.ino}` } };
+  } finally { fs.closeSync(fd); }
+}
+
+function checkDbFiles(dbPath) {
+  for (const suffix of ['', '-wal', '-shm']) {
+    let fd;
+    try { fd = fs.openSync(dbPath + suffix, O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); } catch (e) {
+      if (e.code === 'ENOENT') { if (suffix === '') return false; continue; }
+      throw contain(`${dbPath + suffix}: ${e.code}`);
+    }
+    try {
+      const st = hooks.fstat(fd);
+      if (!st.isFile()) throw contain(`${dbPath + suffix} is not a regular file`);
+      if (st.uid !== hooks.uid()) throw contain(`${dbPath + suffix} is not owned by the uid`);
+      if ((st.mode & 0o777) !== 0o600) throw contain(`${dbPath + suffix} is not mode 0600`);
+    } finally { fs.closeSync(fd); }
+  }
+  return true;
+}
+
+
+let seamCache = { key: null, val: null };
+function seamState() {
+  const key = [process.env.HIMMEL_STATE_DB_DIR, process.env.HOME, process.env.HIMMEL_TMP_ROOT, hooks.home()].join('\0');
+  if (seamCache.key === key) return seamCache.val;
+  let val = { ok: false, root: null, scratch: null };
+  if (process.env.HIMMEL_STATE_DB_DIR) {
+    try {
+      const r = resolveRoot();
+      val = { ok: r.override, root: r.root, scratch: path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(hooks.home(), 'himmel_tmp')) };
+    } catch { }
+  }
+  seamCache = { key, val };
+  return val;
+}
+
+const validNow = () => { const v = process.env.HIMMEL_STATE_NOW; return v && NOW_RE.test(v) && Number.isFinite(Date.parse(v)) ? v : null; };
+
+export function now() {
+  const v = validNow();
+  return v && seamState().ok ? new Date(v).toISOString() : new Date().toISOString();
+}
+
+let frozen = null;
+function realWitness() {
+  const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+  const up = fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0];
+  return { boot, mono: Math.floor(Number(up) * 100) };
+}
+export function witness() {
+  const m = process.env.HIMMEL_STATE_MONO;
+  if ((m || process.env.HIMMEL_STATE_NOW) && seamState().ok) {
+    if (m && MONO_RE.test(m)) { const i = m.lastIndexOf(':'); return { boot: m.slice(0, i), mono: Number(m.slice(i + 1)) }; }
+    if (validNow()) return (frozen ??= realWitness());
+  }
+  return realWitness();
+}
+
+export function testBudget() {
+  const v = process.env.HIMMEL_STATE_TEST_BUDGET;
+  if (!v || !BUDGET_RE.test(v) || !seamState().ok) return null;
+  const [budgetMs, shareMs] = v.split(',').map(Number);
+  return { budgetMs, shareMs };
+}
+
+export function seam(point) {
+  if (!POINTS.includes(point)) throw new StateDbError('bad-call', `unknown seam point ${point}`);
+  const fault = process.env.HIMMEL_STATE_TEST_FAULT, pause = process.env.HIMMEL_STATE_TEST_PAUSE;
+  if (fault !== point && pause !== point) return;
+  const st = seamState();
+  if (!st.ok) return;
+  if (fault === point) {
+    process.kill(process.pid, 'SIGKILL');
+    for (;;) sleepSync(1000);
+  }
+  const rel = path.join(st.root, 'test-release', point);
+  while (!fs.existsSync(rel)) sleepSync(10);
+}
+
+
+export function openWriter(dbPath, { create = false } = {}) {
+  if (!checkDbFiles(dbPath)) {
+    if (!create) throw new StateDbError('bad-call', `no database at ${dbPath}`);
+    try { fs.closeSync(fs.openSync(dbPath, O.O_WRONLY | O.O_CREAT | O.O_EXCL | O.O_NOFOLLOW, 0o600)); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    fs.chmodSync(dbPath, 0o600);
+    checkDbFiles(dbPath);
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout=10000');
+  for (let i = 0; ; i++) {
+    try { db.exec('PRAGMA journal_mode=WAL'); break; } catch (e) { if (i >= 50 || !/locked|busy/i.test(e.message)) throw e; sleepSync(20); }
+  }
+  db.exec('PRAGMA synchronous=FULL');
+  db.exec('PRAGMA foreign_keys=ON');
+  db.exec('PRAGMA recursive_triggers=ON');
+  return db;
+}
+
+export function openReader(dbPath) {
+  if (!checkDbFiles(dbPath)) throw new StateDbError('bad-call', `no database at ${dbPath}`);
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  db.exec('PRAGMA busy_timeout=2000');
+  db.exec('PRAGMA query_only=1');
+  return db;
+}
+
+const heldLocks = new Map();
+export function lockIngest(root) {
+  if (heldLocks.has(root)) return 'ok';
+  const p = path.join(root, 'ingest.lock');
+  let fd;
+  try { fd = fs.openSync(p, O.O_RDWR | O.O_CREAT | O.O_EXCL | O.O_NOFOLLOW, 0o600); fs.fchmodSync(fd, 0o600); } catch (e) {
+    if (e.code !== 'EEXIST') throw contain(`${p}: ${e.code}`);
+    checkFileChild(p);
+    try { fd = fs.openSync(p, O.O_RDWR | O.O_NOFOLLOW); } catch (e2) { throw contain(`${p}: ${e2.code}`); }
+  }
+  const r = spawnSync('flock', ['-n', '-E', '75', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+  if (r.status === 0) { heldLocks.set(root, fd); return 'ok'; }
+  fs.closeSync(fd);
+  if (r.status === 75) return 'busy';
+  throw new StateDbError('bad-call', `flock failed: ${r.error?.message ?? r.status}`);
+}
+
+
+const migrationCache = new Map();
+function listMigrations(dir) {
+  const stamp = fs.statSync(dir).mtimeMs;
+  const hit = migrationCache.get(dir);
+  if (hit?.stamp === stamp) return hit.files;
+  const files = readMigrations(dir);
+  migrationCache.set(dir, { stamp, files });
+  return files;
+}
+function readMigrations(dir) {
+  return fs.readdirSync(dir).map((f) => {
+    const m = f.match(/^(\d{3})-.*\.sql$/);
+    if (!m) return null;
+    const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+    const min = sql.split('\n', 10).join('\n').match(/^--\s*writer_min_version:\s*(\d+)/m);
+    return { n: Number(m[1]), file: f, sql, min: min ? Number(min[1]) : 1 };
+  }).filter(Boolean).sort((a, b) => a.n - b.n);
+}
+
+const SYSTEM = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'state' };
+
+export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
+  const files = listMigrations(dir);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const hasMeta = db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='meta'").get();
+    const cur = hasMeta ? Number(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()?.value ?? 0) : 0;
+    const todo = files.filter((f) => f.n > cur);
+    const applied = [];
+    if (todo.length) {
+      const { tx, life } = makeTx(db, reducers);
+      let from = cur;
+      for (const f of todo) {
+        db.exec(f.sql);
+        db.prepare("INSERT INTO meta(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(f.n));
+        const minNow = Number(db.prepare("SELECT value FROM meta WHERE key='writer_min_version'").get()?.value ?? 0);
+        db.prepare("INSERT INTO meta(key,value) VALUES ('writer_min_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(Math.max(minNow, f.min)));
+        tx.append({ ...SYSTEM, kind: 'state.migrate', subject: 'state', body: { from, to: f.n, file: f.file } });
+        applied.push(f.file);
+        from = f.n;
+      }
+      db.exec("DELETE FROM cache_meta WHERE key='lease'");
+      if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed during migration');
+    }
+    db.exec('COMMIT');
+    return { applied };
+  } catch (e) {
+    rollback(db);
+    throw wrap(e);
+  }
+}
+
+
+function rollback(db) { try { if (db.isTransaction) db.exec('ROLLBACK'); } catch { } }
+function wrap(e) {
+  if (e instanceof StateDbError) return e;
+  if (e?.code === 'ERR_SQLITE_ERROR' && (e.errcode & 0xff) === 19) return new StateDbError('bad-body', e.message);
+  return e;
+}
+
+const argsOf = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
+const plain = (r) => (r ? { ...r } : undefined);
+const CACHE_WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)"?/i;
+
+function makeTx(db, registry) {
+  const ids = [];
+  const life = { closed: false, poisoned: false };
+  let savepoints = 0;
+  const rtx = {
+    get: (sql, p) => plain(db.prepare(sql).get(...argsOf(p))),
+    all: (sql, p) => db.prepare(sql).all(...argsOf(p)).map(plain),
+    run: (sql, p) => db.prepare(sql).run(...argsOf(p)),
+  };
+  const live = () => {
+    if (life.closed) throw new StateDbError('bad-call', 'the transaction is over');
+    if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
+  };
+  const readOnly = (fn, sql) => {
+    if (!/^\s*(select|with|values)\b/i.test(sql)) throw new StateDbError('bad-call', 'tx.get and tx.all take a single read statement');
+    db.exec('PRAGMA query_only=1');
+    try { return fn(); } finally { db.exec('PRAGMA query_only=0'); }
+  };
+  const tx = {
+    get(sql, p) { live(); return readOnly(() => rtx.get(sql, p), sql); },
+    all(sql, p) { live(); return readOnly(() => rtx.all(sql, p), sql); },
+    cache(sql, p) {
+      live();
+      const m = CACHE_WRITE.exec(sql);
+      if (!m || !CACHE_TABLES.includes(m[1]) || /;\s*\S/.test(sql)) throw new StateDbError('cache-only', 'tx.cache writes cache tables only');
+      return rtx.run(sql, p);
+    },
+    scoped(fn) {
+      live();
+      const name = `scoped_${++savepoints}`, n = ids.length, wasPoisoned = life.poisoned;
+      db.exec(`SAVEPOINT ${name}`);
+      try { return fn(tx); } finally {
+        db.exec(`ROLLBACK TO ${name}`);
+        db.exec(`RELEASE ${name}`);
+        ids.length = n;
+        life.poisoned = wasPoisoned;
+      }
+    },
+    append(event) {
+      live();
+      if (!event || typeof event !== 'object') throw new StateDbError('bad-call', 'tx.append needs an event');
+      const reducer = registry[event.kind];
+      if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
+      for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
+      const body = validateBody(event.kind, event.body);
+      const sourceKey = event.source_key ?? null;
+      if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
+      if (sourceKey !== null && db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(sourceKey)) return { duplicate: true };
+      const last = db.prepare('SELECT id, hash FROM events ORDER BY id DESC LIMIT 1').get();
+      const row = {
+        id: last ? last.id + 1 : 1, ts: event.ts ?? now(), kind: event.kind, subject: event.subject, actor: event.actor, actor_role: event.actor_role,
+        trust: event.trust, source: event.source ?? 'state', source_key: sourceKey, writer_head: event.writer_head ?? null,
+        pid: event.pid ?? process.pid, host: event.host ?? os.hostname(), body,
+      };
+      if (row.pid !== null && !Number.isSafeInteger(row.pid)) throw new StateDbError('bad-body', 'event.pid must be an integer');
+      for (const k of ['ts', 'source', 'host']) if (typeof row[k] !== 'string') throw new StateDbError('bad-body', `event.${k} must be a string`);
+      if (row.writer_head !== null && typeof row.writer_head !== 'string') throw new StateDbError('bad-body', 'event.writer_head must be a string');
+      const prev = last ? last.hash : GENESIS;
+      const hash = sha256(`${prev}\n${canonical(row)}`);
+      db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(row.id, row.ts, row.kind, row.subject, row.actor, row.actor_role, row.trust, row.source, row.source_key, row.writer_head, row.pid, row.host,
+          JSON.stringify(sortKeys(body)), prev, hash);
+      try { reducer(rtx, { ...row, prev, hash }); } catch (e) { life.poisoned = true; throw e; }
+      ids.push(row.id);
+      seam('after-append');
+      return { id: row.id, hash };
+    },
+  };
+  return { tx, rtx, ids, life };
+}
+
+function readState(db) {
+  let rows;
+  try { rows = db.prepare('SELECT key, value FROM meta').all(); } catch (e) {
+    if (/no such table/i.test(e.message)) throw new StateDbError('migration-pending', 'the database is not migrated');
+    throw e;
+  }
+  const meta = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const lease = db.prepare("SELECT value FROM cache_meta WHERE key='lease'").get()?.value;
+  return { meta, lease: lease ? JSON.parse(lease) : null };
+}
+
+function gateSchema(state, dir) {
+  if (Number(state.meta.writer_min_version ?? 1) > SCHEMA_MAX) throw new StateDbError('schema-too-new', `writer_min_version ${state.meta.writer_min_version} is above ${SCHEMA_MAX}`);
+  const cur = Number(state.meta.schema_version ?? 0);
+  if (listMigrations(dir).some((f) => f.n > cur)) throw new StateDbError('migration-pending', 'a schema migration is pending');
+}
+
+function badFence(fence) {
+  return !fence || !Number.isSafeInteger(fence.generation) || typeof fence.run !== 'string' || !fence.run;
+}
+
+export function transact(db, build, { lifecycle = false, fence, reducers = defaultReducers, schemaDir = SCHEMA_DIR } = {}) {
+  if (!lifecycle && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
+  seam('before-begin');
+  const t0 = performance.now();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    seam('after-begin');
+    const state = readState(db);
+    if (lifecycle) {
+      if (Number(state.meta.writer_min_version ?? 1) > SCHEMA_MAX) throw new StateDbError('schema-too-new', `writer_min_version ${state.meta.writer_min_version} is above ${SCHEMA_MAX}`);
+    } else {
+      gateSchema(state, schemaDir);
+      const skipped = state.meta.enabled !== '1' ? 'disabled'
+        : Number(state.meta.generation) !== fence.generation ? 'wrong-generation'
+          : state.lease?.run !== fence.run ? 'fenced' : null;
+      if (skipped) { db.exec('ROLLBACK'); return { ids: [], txnMs: performance.now() - t0, skipped }; }
+    }
+    const { tx, ids, life } = makeTx(db, reducers);
+    let out;
+    try { out = build(tx); } finally { life.closed = true; }
+    if (out && typeof out.then === 'function') out.then(undefined, () => {});
+    if (out && typeof out.then === 'function') throw new StateDbError('bad-call', 'build must be synchronous');
+    if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
+    if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
+    seam('before-commit');
+    db.exec('COMMIT');
+    const txnMs = performance.now() - t0;
+    seam('after-commit');
+    return { ids, txnMs };
+  } catch (e) {
+    rollback(db);
+    throw wrap(e);
+  }
+}
+
+export function write(db, events, opts = {}) {
+  return transact(db, (tx) => { for (const e of events) tx.append(e); }, opts);
+}
+
+function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const state = readState(db);
+    gateSchema(state, schemaDir);
+    fn(state);
+    db.exec('COMMIT');
+  } catch (e) { rollback(db); throw wrap(e); }
+}
+
+export function acquireLease(db, run, { schemaDir } = {}) {
+  if (typeof run !== 'string' || !run) throw new StateDbError('bad-call', 'acquireLease needs a run id');
+  leaseTx(db, () => {
+    db.prepare("INSERT INTO cache_meta(key,value) VALUES ('lease',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .run(JSON.stringify({ run, pid: process.pid, host: os.hostname() }));
+    db.prepare("INSERT INTO ingest_runs(run,started,kind) VALUES (?,?,'incremental') ON CONFLICT(run) DO UPDATE SET started=excluded.started").run(run, now());
+  }, schemaDir);
+}
+
+export function releaseLease(db, run) {
+  leaseTx(db, (state) => { if (state.lease?.run === run) db.exec("DELETE FROM cache_meta WHERE key='lease'"); });
+}
+
+
+export function canonical(row) {
+  const body = typeof row.body === 'string' ? JSON.parse(row.body) : row.body;
+  return JSON.stringify([row.id, row.ts, row.kind, row.subject, row.actor, row.actor_role, row.trust, row.source, row.source_key ?? null,
+    row.writer_head ?? null, row.pid ?? null, row.host, sortKeys(body)]);
+}
+
+export function verifyChain(db) {
+  let prev = GENESIS;
+  for (const r of db.prepare('SELECT * FROM events ORDER BY id').iterate()) {
+    let good = r.prev === prev;
+    if (good) { try { good = r.hash === sha256(`${r.prev}\n${canonical(r)}`); } catch { good = false; } }
+    if (!good) return { ok: false, firstBad: r.id };
+    prev = r.hash;
+  }
+  return { ok: true, firstBad: null };
+}
+
+export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
+  const sdb = typeof src === 'string' ? openReader(src) : src;
+  const ddb = typeof dst === 'string' ? openWriter(dst, { create: true }) : dst;
+  if (ddb.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().c) throw new StateDbError('bad-call', 'replay needs an empty destination');
+  const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
+  const ownSnapshot = !sdb.isTransaction;
+  if (ownSnapshot) sdb.exec('BEGIN');
+  let began = false;
+  try {
+    const version = Number(metaOf('schema_version'));
+    ddb.exec('BEGIN IMMEDIATE');
+    began = true;
+    for (const f of listMigrations(dir)) if (f.n <= version) ddb.exec(f.sql);
+    const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    setMeta.run('schema_version', String(version));
+    setMeta.run('writer_min_version', metaOf('writer_min_version') ?? '1');
+    const rtx = {
+      get: (sql, p) => plain(ddb.prepare(sql).get(...argsOf(p))),
+      all: (sql, p) => ddb.prepare(sql).all(...argsOf(p)).map(plain),
+      run: (sql, p) => ddb.prepare(sql).run(...argsOf(p)),
+    };
+    const ins = ddb.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    for (const r of sdb.prepare('SELECT * FROM events ORDER BY id').iterate()) {
+      ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
+      const reducer = reducers[r.kind];
+      if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
+      reducer(rtx, { ...r, body: JSON.parse(r.body) });
+    }
+    ddb.exec('COMMIT');
+  } catch (e) { if (began) rollback(ddb); throw wrap(e); } finally { if (ownSnapshot) rollback(sdb); }
+}
