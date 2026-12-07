@@ -4248,8 +4248,8 @@ def main():
     if OPT.rows:
         want = [x.strip() for x in OPT.rows.split(",") if x.strip()]
         bad = [x for x in want if x not in ROWS]
-        if bad:
-            print("unknown rows: %s" % ",".join(bad))
+        if bad or not want:
+            print("unknown or empty rows: %s" % ",".join(bad or [OPT.rows]))
             return 2
         names = want
     for name in names:
