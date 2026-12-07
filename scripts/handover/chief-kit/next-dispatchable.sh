@@ -2655,7 +2655,7 @@ if inci_keys and not (pr_unknown or owners_unknown):
 
 # In-work tickets nobody holds (and wrapped To Do ones): no worker, no open PR, not parked or blocked.
 needs_note = []  # (key, partial PR numbers that record no remainder) of in-work tickets that need a chief note first
-scope_questions = []  # keys of tickets nothing says the write scope of: listed with files=?, read only by --scope-batch
+scope_questions = []
 handed_off = []  # (key, tickets) of in-work tickets whose every partial PR hands its remainder to other tickets
 owed_rows = []  # (key, pr, who, date) of in-work tickets whose newest clear partial PR records a step owed to the chief or operator by a date
 
