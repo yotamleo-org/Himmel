@@ -2068,7 +2068,80 @@ fl_jobs() {
 fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    suite_sem_acquire fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha"
+    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank"
+}
+
+fl_resolve_rank() {
+    local branch keys record out='' lister
+    fl_rank=9; fl_rank_source=default
+    if [ -n "${HIMMEL_TRACK_RANK:-}" ]; then
+        case "$HIMMEL_TRACK_RANK" in
+            [0-9]) fl_rank="$HIMMEL_TRACK_RANK"; fl_rank_source='env'; return 0 ;;
+            *) printf 'WARN fast-local: HIMMEL_TRACK_RANK=%s is not a single digit 0-9; ignoring it\n' "$HIMMEL_TRACK_RANK" >&2 ;;
+        esac
+    fi
+    branch=$(git symbolic-ref --short -q HEAD 2>/dev/null) || branch='' # swallow-ok: a detached HEAD has no branch key, so the rank is the default
+    keys=$(printf '%s\n' "$branch" | grep -oiE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]' | tr '\n' ' ') || keys=''
+    [ -n "$keys" ] || return 0
+    record="${HIMMEL_FILL_ORDER:-}"
+    if [ -z "$record" ]; then
+        [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
+        [ -f "$is_dir/../handover/chief-kit/priority.sh" ] || return 0
+        record=$(bash "$is_dir/../handover/chief-kit/priority.sh" path 2>/dev/null) || record='' # swallow-ok: an unreadable record falls back to the default rank
+    fi
+    [ -n "$record" ] || return 0
+    lister="$is_dir/../handover/chief-kit/fill_order.py"
+    [ -f "$lister" ] || return 0
+    # shellcheck disable=SC2086  # $keys is a space-separated key list
+    out=$(python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("fill_order", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+order = mod.load(sys.argv[2])
+if order.state not in ("ok", "stale"):
+    sys.exit(0)
+for key in sys.argv[3:]:
+    if key in order.rank:
+        level, bucket = order.rank[key][0], order.rank[key][1]
+        print(0 if level == 0 else 1 + min(bucket, 7))
+        sys.exit(0)
+print(9)
+' "$lister" "$record" $keys 2>/dev/null) || out=''
+    case "$out" in
+        [0-9]) fl_rank="$out"; fl_rank_source=fill-order ;;
+    esac
+    return 0
+}
+
+fl_lock_outcome=''; fl_lock_acquire_rc=0; fl_lock_hold_start=''; fl_lock_written=0
+fl_lock_run_status=''; fl_lock_run_reason=''
+fl_lock_telemetry() {
+    local path state host hold='null' wait_s status_arg='null' reason_arg='null'
+    [ "$fl_lock_written" -eq 0 ] || return 0
+    fl_lock_written=1
+    path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}"
+    if [ -z "$path" ]; then
+        [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
+        state="${fl_state_dir:-$HOME/.himmel/state}"
+        path="$state/fast-local-gate.jsonl"
+    fi
+    [ ! -L "$path" ] || return 0
+    mkdir -p "$(dirname "$path")" 2>/dev/null || return 0
+    host=$(hostname 2>/dev/null) || host=unknown # swallow-ok: the host is a label on a best-effort telemetry line
+    if [ -n "$fl_lock_hold_start" ]; then hold=$((SECONDS - fl_lock_hold_start)); fi
+    wait_s="${SUITE_SEM_WAITED:-0}"
+    case "$wait_s" in ''|*[!0-9]*) wait_s=0 ;; esac
+    if [ "$fl_lock_outcome" = run ]; then
+        status_arg="\"$fl_lock_run_status\""; reason_arg="\"$fl_lock_run_reason\""
+    fi
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "${host:-unknown}" --arg head "${head_sha:-}" \
+        --arg run_id "${fl_run_id:-}" --argjson rank "${fl_rank:-9}" --arg rank_source "${fl_rank_source:-default}" \
+        --arg grant "${SUITE_SEM_GRANT:-error}" --argjson acquire_rc "$fl_lock_acquire_rc" --argjson lock_wait_s "$wait_s" \
+        --argjson hold_s "$hold" --arg outcome "${fl_lock_outcome:-setup-error}" \
+        --argjson run_status "$status_arg" --argjson run_reason "$reason_arg" \
+        '{v:1,ts:$ts,host:$host,source:"impacted-suites",kind:"fast-local-lock",head:$head,run_id:$run_id,rank:$rank,rank_source:$rank_source,grant:$grant,acquire_rc:$acquire_rc,lock_wait_s:$lock_wait_s,hold_s:$hold_s,outcome:$outcome,run_status:$run_status,run_reason:$run_reason}' \
+        2>/dev/null >> "$path" || return 0
 }
 
 fl_mark() {
@@ -2413,6 +2486,7 @@ fl_cleanup() {
         [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
     fi
     suite_sem_release
+    fl_lock_telemetry
     rm -rf -- "$work"
 }
 
@@ -2509,6 +2583,7 @@ fl_interrupt() {
         if ! fl_process_running "$fl_child"; then wait "$fl_child" 2>/dev/null || :; fi
     fi
     fl_status=invalid fl_reason=interrupted
+    fl_lock_outcome=interrupted
     fl_write_record || :
     exit 130
 }
@@ -2548,21 +2623,26 @@ fl_fast_local() {
     fl_base_wt="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/base"
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
+    fl_resolve_rank
     fl_mutex_acquire || rc=$?
+    fl_lock_acquire_rc="$rc"
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 75 ]; then fl_status=partial; fl_reason=lock-wait-expired
-        else fl_status=invalid; fl_reason=mutex-error; fi
+        if [ "$rc" -eq 75 ]; then fl_status=partial; fl_reason=lock-wait-expired; fl_lock_outcome=expired
+        else fl_status=invalid; fl_reason=mutex-error; fl_lock_outcome=mutex-error; fi
+        fl_lock_telemetry
         fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || return 2
         fl_write_record if-absent || return 2
         fl_summary "$fl_published_record"
         return 2
     fi
+    fl_lock_hold_start=$SECONDS
     if ! fl_interrupted_guard; then
-        fl_status=invalid; fl_reason='interrupted-survivors'
-        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { suite_sem_release; return 2; }
-        fl_write_record if-absent || { suite_sem_release; return 2; }
+        fl_status=invalid; fl_reason='interrupted-survivors'; fl_lock_outcome=survivors
+        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { suite_sem_release; fl_lock_telemetry; return 2; }
+        fl_write_record if-absent || { suite_sem_release; fl_lock_telemetry; return 2; }
         fl_summary "$fl_published_record"
         suite_sem_release
+        fl_lock_telemetry
         return 2
     fi
     trap fl_cleanup EXIT
@@ -2570,6 +2650,7 @@ fl_fast_local() {
     fl_prune
     if ! fl_tree_clean; then
         fl_record_written=1
+        fl_lock_outcome=dirty
         rmdir "$fl_run_dir" || :
         fl_cleanup
         trap - EXIT
@@ -2583,6 +2664,7 @@ fl_fast_local() {
         LC_ALL=C comm -23 "$fl_class" "$work/fl.final.paths" > "$todo" || return 2
         if [ ! -s "$todo" ]; then
             fl_record_written=1
+            fl_lock_outcome=reused
             fl_summary "$work/fl.record"
             rc=0
             fl_result_rc "$work/fl.cached" || rc=$?
@@ -2638,6 +2720,7 @@ fl_fast_local() {
     fl_write_record || return 2
     fl_summary "$fl_rec"
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
+    fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
     fl_cleanup
     trap - EXIT
     return "$rc"
