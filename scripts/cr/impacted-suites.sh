@@ -2092,7 +2092,6 @@ fl_resolve_rank() {
     [ -n "$record" ] || return 0
     lister="$is_dir/../handover/chief-kit/fill_order.py"
     [ -f "$lister" ] || return 0
-    # shellcheck disable=SC2086  # $keys is a space-separated key list
     out=$(python3 -I -c '
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("fill_order", sys.argv[1])
@@ -2101,13 +2100,13 @@ spec.loader.exec_module(mod)
 order = mod.load(sys.argv[2])
 if order.state not in ("ok", "stale"):
     sys.exit(0)
-for key in sys.argv[3:]:
+for key in sys.argv[3].split():
     if key in order.rank:
         level, bucket = order.rank[key][0], order.rank[key][1]
         print(0 if level == 0 else 1 + min(bucket, 7))
         sys.exit(0)
 print(9)
-' "$lister" "$record" $keys 2>/dev/null) || out=''
+' "$lister" "$record" "$keys" 2>/dev/null) || out=''
     case "$out" in
         [0-9]) fl_rank="$out"; fl_rank_source=fill-order ;;
     esac
