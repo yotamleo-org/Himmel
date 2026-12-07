@@ -28,6 +28,8 @@
 # guard is the per-PR check .github/workflows/lockfile-release-age.yml, which runs
 # scripts/ci/check-lockfile-release-age.mjs on every lockfile entry a PR adds; a
 # security fix younger than 3 days goes in scripts/ci/release-age-allow.txt.
+# Groups: the npm, github-actions and both pip entries batch minor and patch
+# bumps into one PR per entry (npm: per directory); majors still open one PR each.
 # Labels: every entry sets labels: [] so a Dependabot PR opens unlabeled;
 # its default labels would fire labeled-event CI runs that shadow the green run and
 # leave the PR BLOCKED. check-manifest-coverage.sh fails an entry without it.
@@ -79,6 +81,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # Digest bumps of the CI image's ubuntu:24.04 base only: a release jump
   # (24.10, 26.04) is a deliberate Dockerfile change, not a weekly bump.
@@ -108,6 +115,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # The obsidian-triage tools' hashed requirements (requirements-scrapling.txt,
   # requirements-whisper.txt), installed outside CI by the operator's venv / `uv run`.
@@ -120,6 +132,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # patchright 1.64.4 needs pyee<15,>=13: lift this ignore when patchright lifts its pin.
       - dependency-name: "pyee"
