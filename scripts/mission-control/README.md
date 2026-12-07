@@ -5,7 +5,7 @@
 sources it, so live admission is unchanged until Slice B.
 
 - `python3 -I scripts/mission-control/emergency-brake.py <verb>`
-- `bash scripts/mission-control/test-emergency-brake.sh` (executor rows H1-H9, EB1-EB68 of build F)
+- `bash scripts/mission-control/test-emergency-brake.sh` (executor rows H1-H9, EB1-EB71 of build F)
 - `bash scripts/lib/test-brake-gate.sh` (gate rows BG1-BG17; `--emit-corpus <dir>` writes the shared corpus)
 
 ## Verbs

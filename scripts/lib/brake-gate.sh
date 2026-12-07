@@ -44,7 +44,7 @@ _bg_valid_halt() {
     gen="$(printf '%s' "$1" | jq -s '.[0].gen // 0' 2>/dev/null)" || return 1
     case "$gen" in ''|*[!0-9]*) gen=0 ;; esac
     printf '%s' "$1" | jq -e -s --argjson gen "$gen" "$_BG_JQ_PROGRAM" >/dev/null 2>&1 || return 1
-    printf '%s' "$1" | jq -e -n --stream '[inputs | select(length == 2 and (.[0] | length) == 1) | .[0][0]] | length == (unique | length)' >/dev/null 2>&1
+    printf '%s' "$1" | jq -e -n --stream '[inputs] | all(.[]; (.[0] | length) == 1 and (length == 1 or (.[1] | type | IN("object", "array") | not))) and ([.[] | select(length == 2) | .[0][0]] | length == (unique | length))' >/dev/null 2>&1
 }
 
 _bg_observe() {

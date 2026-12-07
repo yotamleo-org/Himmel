@@ -898,6 +898,12 @@ def bg17():
         eq(t.state()[0], "broken", "a duplicate v key")
     finally:
         t.cleanup()
+    t = Tree("bg17d")
+    try:
+        t.put_halt(good.replace('"v": 1', '"v": {"x": 1}, "v": 1', 1))
+        eq(t.state()[0], "broken", "a nested value under a duplicated v key")
+    finally:
+        t.cleanup()
     t = Tree("bg17b")
     try:
         o = halt(1, hold_merges=False, pause_launches=True)

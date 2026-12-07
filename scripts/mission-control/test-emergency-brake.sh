@@ -4233,6 +4233,7 @@ def row_eb71():
         write_cp(e, "HALT.json", raw)
         r = e.status()
         ok("INTERNAL" not in r.out + r.err, "a lone surrogate in the message is invalid, not an internal error: %r" % r)
+        ok("broken" in r.out, "the executor reads it as broken: %r" % r)
         eq(e.gate_state(), "broken", "the gate refuses it too")
     finally:
         e.cleanup()
