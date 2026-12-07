@@ -93,7 +93,7 @@ add_thread cm1 'ACME-50 cursor worker' cursor cursor 0 - 1
 doc="$work/himmel/chief.md"
 touch "$doc" "$work/other/chief.md" || exit 1
 mrow() { printf '{"doc":"%s","label":"%s","lane":"t3","t3_thread":"%s"%s}' "$2" "$1" "$1" "${3:+,$3}"; }
-rows=""
+rows="$(mrow t3c ACME-98-ask.md '"t3_kind":"ask"'),"
 for spec in c1:ACME-12 cl1:ACME-13 cx1:ACME-14 ag1:ACME-15 m1:ACME-16 n1:ACME-17 g1:ACME-18 t3c:ACME-19 t3cl:ACME-20 \
     r3:ACME-21 k2:ACME-22 o2:ACME-29 o3:ACME-30 o4:ACME-31 s1:ACME-33 ar1:ACME-34 chf:ACME-40 crd:ACME-41 dsg:ACME-42 \
     dfl:ACME-43 cch:ACME-44 dg:ACME-45 u2:ACME-46; do
@@ -258,6 +258,9 @@ eq 'CT11 records unchanged' "$want_sha" "$(sha "$rf")"
 out="$(bash "$CT" --doc "$work/other/chief.md" --scan 2> /dev/null)"; rc=$?
 eq 'CT11 exit 4 from the table (off bucket)' 4 "$rc"
 eq 'CT11 nothing printed off bucket' '' "$out"
+: > "$work/not-a-dir"
+XDG_STATE_HOME="$work/not-a-dir" bash "$CT" --doc "$doc" --scan > /dev/null 2>&1
+eq 'CT11 an unwritable records file exits 1' 1 "$?"
 
 n=$(calls)
 out="$(status zz9)"; rc=$?

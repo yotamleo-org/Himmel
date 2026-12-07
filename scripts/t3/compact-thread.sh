@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # compact-thread.sh - the wake-only context advisor for a chief's T3 fleet workers; it never posts and runs no t3 command.
 # Usage: compact-thread.sh --doc <chief-doc> [--manifest <fleet>] (--scan [--now <epoch>] | --status --thread <id> | --disposition --thread <id> --pth <pth> --instance <i>) | --codex-prompt
-# Exit: 0 done, 2 usage, 3 or 4 from the table, 10 the context-defaults switch is on (nothing read, written or printed).
+# Exit: 0 done, 1 any other failure, 2 usage, 3 or 4 from the table, 10 the context-defaults switch is on (nothing read, written or printed).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 REPO="$(cd "$HERE/../.." && pwd -P)" || exit 1
@@ -106,7 +106,7 @@ def read_workers(opts):
 
 def doc_key(workers, thread):
     for row in workers:
-        if row.get("t3_thread") == thread and isinstance(row.get("doc"), str):
+        if row.get("t3_thread") == thread and row.get("t3_kind") != "ask" and isinstance(row.get("doc"), str):
             found = KEY.match(os.path.basename(row["doc"]))
             return found[0].upper() if found else "-"
     return "-"
@@ -199,10 +199,10 @@ def main():
             wakes.append(f"WAKE t3-ctx {doc_key(workers, thread)} {thread} pth={row['provider_thread_id']} "
                          f"k={row['compactions']} action={action}{' reason=' + reason if reason else ''} "
                          f"budget_role={row['budget_role']} driver={row['driver']} limit={row['budget_limit']}")
+        if wakes:
+            print("\n".join(wakes), flush=True)
         if records != before:
             write_records(path, records)
-        if wakes:
-            print("\n".join(wakes))
         return 0
     thread = opts["thread"]
     row = snapshot.get(thread)
