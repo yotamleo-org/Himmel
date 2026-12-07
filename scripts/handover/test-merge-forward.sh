@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: merge-forward.sh merges origin/main into the branch, resolves only a plugin version line, and never rebases, pushes or reads a marker.
-# Runs in throwaway repos with a bare origin, an empty HOME, no JIRA_* variable and no gh on PATH (spec I9, I13).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -126,7 +126,6 @@ def have(repo, sha):
 
 
 def touched(repo, base, tip, path):
-    """PR numbers of the squash commits in base..tip that changed path, sorted. Reads git only."""
     subjects = text(repo, "log", "--format=%s", "%s..%s" % (base, tip), "--", path).split("\n")
     return sorted({int(n) for s in subjects for n in SQUASH_PR.findall(s)})
 
