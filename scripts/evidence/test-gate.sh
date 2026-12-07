@@ -19,9 +19,9 @@ skip() { SKIPN=$((SKIPN + 1)); printf 'SKIP %s\n' "$1"; }
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$ROOT/scripts/lib/himmel-tmp.sh"
-real_root="$(himmel_tmp_home_root)" || real_root=""
+tmp_home_dir="$(himmel_tmp_home_root)" || tmp_home_dir=""
 baseline_runs=""
-[ -d "$real_root" ] && baseline_runs="$(find "$real_root" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+[ -d "$tmp_home_dir" ] && baseline_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
 SUITE="$(himmel_tmp_mkdir test-gate)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
 trap 'chmod -R u+rwX "$SUITE"; rm -rf "$SUITE"' EXIT
 export TMPDIR="$SUITE" HOME="$SUITE/home" EVIDENCE_RUN_DIR="$SUITE/run" EVIDENCE_STATE_DIR="$SUITE/state"
@@ -173,6 +173,7 @@ KEY="sk-proj-$(rep a 20)" # gitleaks:allow
 
 run_gate "$CLEAN"
 clean_ok "baseline: a clean bundle prints EVIDENCE-GATE ok"
+[ "$RC" -eq 0 ] || ffprobe -v error -show_format -show_streams -of json "$CLEAN/before/recording.mp4" | node -e 'const j = JSON.parse(require("node:fs").readFileSync(0, "utf8")); console.error("ffprobe format.tags", JSON.stringify((j.format || {}).tags || {}), "streams.tags", JSON.stringify((j.streams || []).map((s) => s.tags || {})));'
 run_gate "$CLEAN" --report "$SUITE/report.json"
 if [ "$RC" -eq 0 ] && node -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(r.kind === "himmel-pr-evidence-gate" && r.ok === true && r.ticket === "TEST-1" && r.pr === 12 && Array.isArray(r.findings) && r.findings.length === 0 ? 0 : 1)' "$SUITE/report.json"; then pass "--report writes the gate.json object"; else bad "--report json"; fi
 
@@ -373,7 +374,7 @@ sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
 left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-evidence.*' 2>/dev/null)"
 [ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
 now_runs=""
-[ -d "$real_root" ] && now_runs="$(find "$real_root" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+[ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
 new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
 [ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
 if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
