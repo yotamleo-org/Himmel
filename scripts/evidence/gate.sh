@@ -362,6 +362,7 @@ idf="$gate_tmp/identity.txt"
     bash "$ROOT/scripts/handover/chief-kit/vault-status.sh" --path 2>/dev/null
     dl="${HIMMEL_LEAK_DENYLIST:-${HOME:-}/.claude/himmel-leak-denylist.txt}"
     [ -r "$dl" ] && grep -v '^[[:space:]]*\(#\|$\)' "$dl"
+    # read-sink-ok: local identity-canary list for redaction matcher; contents are never printed or exported
     [ -n "${EVIDENCE_IDENTITY_EXTRA:-}" ] && [ -r "$EVIDENCE_IDENTITY_EXTRA" ] && cat "$EVIDENCE_IDENTITY_EXTRA"
 } 2>/dev/null | awk 'NF' > "$idf" || refuse "scratch-unavailable"
 run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"}
