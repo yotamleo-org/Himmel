@@ -36,32 +36,32 @@ scope_json="${registry#set$'\t'}"
 git -C "$root" cat-file -e "$head^{commit}" 2>/dev/null || say "pair refused base=none head-missing"
 origin_ref="refs/remotes/origin/$default"
 origin_sha=$(git -C "$root" rev-parse --verify -q "$origin_ref^{commit}" 2>/dev/null) || say "pair refused base=none origin-ref-missing"
-base=$(git -C "$root" merge-base "$head" "$origin_sha" 2>/dev/null) || base=""
-printf '%s' "$base" | grep -qE '^[0-9a-f]{40}$' || say "pair refused base=none no-merge-base"
+mbase=$(git -C "$root" merge-base "$head" "$origin_sha" 2>/dev/null) || mbase=""
+printf '%s' "$mbase" | grep -qE '^[0-9a-f]{40}$' || say "pair refused base=none no-merge-base"
 
 case "$scope_json" in
   '"blast"') scope=blast ;;
   '"trust"') scope=trust ;;
-  *) say "pair refused base=$base invalid-pair-scope" ;;
+  *) say "pair refused base=$mbase invalid-pair-scope" ;;
 esac
 
-found=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only -z "$base" "$head" 2>/dev/null \
+found=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only -z "$mbase" "$head" 2>/dev/null \
   | "$node" -e '
     const { inScope } = require(process.argv[1]);
     const paths = require("fs").readFileSync(0, "utf8").split("\0").filter(Boolean);
     const hit = paths.find(inScope);
     process.stdout.write(hit === undefined ? "none" : /[\x00-\x1f\x7f-\x9f]/.test(hit) ? "ctl" : "hit\t" + hit);
-  ' "$_ps_dir/../cr/blast-scope.cjs" 2>/dev/null) || say "pair refused base=$base diff-failed"
+  ' "$_ps_dir/../cr/blast-scope.cjs" 2>/dev/null) || say "pair refused base=$mbase diff-failed"
 case "$found" in
-  ctl) say "pair refused base=$base unprintable-path" ;;
-  "hit"$'\t'*) say "pair blast base=$base ${found#hit$'\t'}" ;;
+  ctl) say "pair refused base=$mbase unprintable-path" ;;
+  "hit"$'\t'*) say "pair blast base=$mbase ${found#hit$'\t'}" ;;
 esac
 
-[ "$scope" = trust ] || say "single base=$base"
+[ "$scope" = trust ] || say "single base=$mbase"
 
 local_sha=$(git -C "$root" rev-parse --verify -q "refs/heads/$default^{commit}" 2>/dev/null) || local_sha=""
-[ "$local_sha" = "$origin_sha" ] || say "pair refused base=$base default-ref-differs"
-git_common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || say "pair refused base=$base no-common-dir"
+[ "$local_sha" = "$origin_sha" ] || say "pair refused base=$mbase default-ref-differs"
+git_common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || say "pair refused base=$mbase no-common-dir"
 answer=$( (
   # shellcheck source=scripts/lib/go-gate.sh
   . "$_ps_dir/go-gate.sh" >/dev/null 2>&1 || exit 97
@@ -70,12 +70,12 @@ answer=$( (
 ) ) && rc=0 || rc=$?
 if [ "$rc" -eq 0 ]; then
   case "$answer" in
-    none) say "single base=$base" ;;
-    not-adopted) say "pair refused base=$base not-adopted" ;;
+    none) say "single base=$mbase" ;;
+    not-adopted) say "pair refused base=$mbase not-adopted" ;;
     "hit "?*)
       hit="${answer#hit }"
-      case "$hit" in *[[:cntrl:]]*) say "pair refused base=$base unprintable-path" ;; esac
-      say "pair trust base=$base $hit" ;;
+      case "$hit" in *[[:cntrl:]]*) say "pair refused base=$mbase unprintable-path" ;; esac
+      say "pair trust base=$mbase $hit" ;;
   esac
 fi
-say "pair refused base=$base trust-check-refused"
+say "pair refused base=$mbase trust-check-refused"
