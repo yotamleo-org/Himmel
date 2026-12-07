@@ -95,8 +95,9 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
 jq -e '(.profiles | type) == "object"' "$REGISTRY" >/dev/null 2>&1 || die 2 "registry is not a JSON object with an object .profiles: $REGISTRY"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
-denied_role="$(jq -r --arg re "^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$" '
-    .profiles | to_entries[] | (.key, (.value.fromProfiles // [])[]) | select(test($re; "i"))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
+denied_role="$(jq -r --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$" '
+    .profiles | to_entries[] | .key as $k | (.key, (.value.fromProfiles // [])[])
+    | select(test($re; "i") and (. == "chief" and $k == "chief" | not))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
 [ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
 if [ "$MODE" = list ]; then
     [ -z "$SELECTED" ] || die 2 "--list takes no --profile"

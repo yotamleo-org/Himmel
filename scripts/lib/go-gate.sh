@@ -68,20 +68,20 @@ _go_agy_home_ok() {
     while IFS= read -r -d '' tok || [ -n "$tok" ]; do
         [ "$prev" = --gemini-dir ] && [ "${tok##*/}" = "$_GO_AGY_CHIEF_HOME" ] && ok=0
         prev="$tok"
-    done < "$1" 2>/dev/null
+    done < "$1" 2>/dev/null  # read-sink-ok: $1 is only ever a /proc/<pid>/cmdline path built by _go_agy_role_at, parsed for --gemini-dir, never emitted
     return "$ok"
 }
 
 _go_agy_role_at() {
-    local root="$1" pid="$2" n=0 ppid="" line="" i o=-1
+    local root="$1" pid="$2" n=0 ppid="" st="" i o=-1
     local pids=() kinds=()
     while :; do
         n=$((n + 1))
         ppid=""
-        [ -r "$root/$pid/status" ] || { printf worker; return 0; }
-        while IFS= read -r line; do
-            case "$line" in PPid:*) ppid="${line#PPid:}"; ppid="${ppid//[[:space:]]/}" ;; esac
-        done < "$root/$pid/status" 2>/dev/null
+        { st=$(<"$root/$pid/status"); } 2>/dev/null || { printf worker; return 0; }
+        case "$st" in
+            *$'\n'PPid:*) ppid="${st#*$'\n'PPid:}"; ppid="${ppid%%$'\n'*}"; ppid="${ppid//[[:space:]]/}" ;;
+        esac
         case "$ppid" in ''|*[!0-9]*) printf worker; return 0 ;; esac
         pids[n]="$pid"
         kinds[n]=$(_go_agy_kind "$root" "$pid")

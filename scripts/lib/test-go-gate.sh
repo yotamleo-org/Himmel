@@ -1206,7 +1206,7 @@ ct_verify || fail "ct-10: a legacy v2 GO no longer verifies"
 ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=maybe\n'
 ! ct_verify || fail "ct-11: a GO with a contract that is neither yes nor no verifies"
 
-AT=$(mktemp -d "${TMPDIR:-/tmp}/go-gate-agy.XXXXXX") || exit 1
+AT=$(mktemp -d "$ROOT/go-gate-agy.XXXXXX") || exit 1
 trap 'rm -rf "$ROOT" "$AT"' EXIT
 FIX="$AT/fix"
 bash "$HERE/fixtures/agy-lane/gen.sh" "$FIX" || fail "agy-fixture: gen.sh could not build the fixture trees"
@@ -1214,7 +1214,41 @@ CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 WORKER_HEX=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
 
 # shellcheck disable=SC1090  # the sourced path is a variable
-role_at() { ( . "${1:-$GO_GATE_SRC}" 2>/dev/null && _go_agy_role_at "$2" "$3" ) 2>/dev/null; }
+role_at() { ( . "${1:-$GO_GATE_SRC}" 2>/dev/null && _go_agy_role_at "$2" "$3" ) 2>/dev/null; }  # read-sink-ok: test helper sources the repo go-gate.sh (or a mutant of it) and walks a fixture /proc root under the test temp dir
+
+SH="$AT/shift"; mkdir -p "$SH/100" "$SH/1"
+printf 'Name:\tbash\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t100\nNgid:\t0\nPid:\t100\nPPid:\t1\nTracerPid:\t0\n' > "$SH/100/status"
+printf 'Name:\tsystemd\nState:\tS (sleeping)\nPid:\t1\nPPid:\t0\n' > "$SH/1/status"
+printf 'bash\n' > "$SH/100/comm"; printf 'systemd\n' > "$SH/1/comm"
+flip_role_at() {
+    # shellcheck disable=SC1090  # the sourced path is a variable
+    ( . "$1" 2>/dev/null || exit 9  # read-sink-ok: sources the repo go-gate.sh (or the saved pre-fix copy) named by this suite
+      FLIP=0
+      # shellcheck disable=SC2329,SC2162  # invoked by the sourced function through the shadow; the caller's own flags pass through
+      read() {
+          if [ "$FLIP" = 0 ]; then FLIP=1; sed 's/S (sleeping)/R (running)/' "$SH/100/status" > "$SH/100/s.tmp"
+          else FLIP=0; sed 's/R (running)/S (sleeping)/' "$SH/100/status" > "$SH/100/s.tmp"; fi
+          cat "$SH/100/s.tmp" > "$SH/100/status"
+          builtin read "$@"
+      }
+      _go_agy_role_at "$SH" 100 ) 2>/dev/null
+}
+[ "$(flip_role_at "$GO_GATE_SRC")" = none ] || fail "agy-flip: a State width flip between reads makes a plain tree answer '$(flip_role_at "$GO_GATE_SRC")', want none"
+printf 'Name:\tbash\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t100\nNgid:\t0\nPid:\t100\nPPid:\t1\nTracerPid:\t0\n' > "$SH/100/status"
+old_ppid() {
+    ( FLIP=0
+      # shellcheck disable=SC2329,SC2162  # invoked by the loop below through the shadow; the caller's own flags pass through
+      read() {
+          if [ "$FLIP" = 0 ]; then FLIP=1; sed 's/S (sleeping)/R (running)/' "$SH/100/status" > "$SH/100/s.tmp"
+          else FLIP=0; sed 's/R (running)/S (sleeping)/' "$SH/100/status" > "$SH/100/s.tmp"; fi
+          cat "$SH/100/s.tmp" > "$SH/100/status"
+          builtin read "$@"
+      }
+      pp=""
+      while IFS= read -r line; do case "$line" in PPid:*) pp="${line#PPid:}" ;; esac; done < "$SH/100/status"
+      printf '%s' "$pp" ) 2>/dev/null
+}
+[ -z "$(old_ppid)" ] || fail "agy-flip-control: the per-line read loop no longer loses PPid under a State flip, so agy-flip proves nothing"
 
 while IFS=$'\t' read -r c start want _nearest; do
     [ "$c" = case ] && continue

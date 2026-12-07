@@ -853,6 +853,23 @@ done
 jq -n '{profiles:{worker:{fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
 env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "denied-kept: signer in fromProfiles" "$rc" 2
+for prof in design creative worker other; do
+    jq -n --arg p "$prof" '{profiles:{($p):{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+    env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: profile '$prof' with fromProfiles chief is refused" "$rc" 2
+    jq --arg p "$prof" '.profiles[$p] = {fromProfiles:["chief"]}' "$REAL_REGISTRY" > "$T/chief-only-real.json"
+    env T3_AP_REGISTRY="$T/chief-only-real.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: the shipped registry plus '$prof' fromProfiles chief is refused" "$rc" 2
+done
+jq '.profiles.design.fromProfiles += ["chief"]' "$REAL_REGISTRY" > "$T/chief-only-design.json"
+env T3_AP_REGISTRY="$T/chief-only-design.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the shipped design profile gaining fromProfiles chief is refused" "$rc" 2
+jq -n '{profiles:{chief:{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the profile named chief may use fromProfiles chief" "$rc" 0
+jq -n '{profiles:{chief:{fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the chief profile still refuses a denied role beside chief" "$rc" 2
 
 fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"

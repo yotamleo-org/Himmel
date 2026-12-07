@@ -6,7 +6,7 @@ CHIEF=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 OTHER=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
 CLAUDE_EXE=/home/u/.local/share/claude/versions/2.1.337
 AGY_EXE=/home/u/.local/bin/agy
-T3_EXE=/tmp/.mount_T3-x/t3code
+T3_EXE=/opt/.mount_T3-x/t3code
 printf 'case\tstart\trole\tnearest\n' > "$HERE/cases.tsv"
 
 put() {
