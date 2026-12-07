@@ -2546,12 +2546,13 @@ LONG107="$(printf 'z%.0s' $(seq 1 700))"
     mk "$KP-10700" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, no scope" "$LONG107"
 )
 run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
-for flag_args in "--scope-batch $WORK/b107-never.jsonl" "--batch-size 3" "--scope-batch $WORK/b107-never.jsonl --batch-size 3"; do
-    # shellcheck disable=SC2086
-    run107 $flag_args > /dev/null; b1rc=$?
-    check "11839: the removed flags ($flag_args) exit 2 as a usage error" "2" "$b1rc"
+gone107="$WORK/b107-never.jsonl"
+for flag_args in "--scope-batch|$gone107" "--batch-size|3" "--scope-batch|$gone107|--batch-size|3"; do
+    IFS='|' read -r -a flag_arr <<< "$flag_args"
+    run107 "${flag_arr[@]}" > /dev/null; b1rc=$?
+    check "11839: the removed flags (${flag_args//|/ }) exit 2 as a usage error" "2" "$b1rc"
 done
-check "11839: and no refused run wrote a batch file" "no" "$([ -e "$WORK/b107-never.jsonl" ] && echo yes || echo no)"
+check "11839: and no refused run wrote a batch file" "no" "$([ -e "$gone107" ] && echo yes || echo no)"
 require_ok "10774 B4 listing" run107 || exit 1
 lacks "10774 B4: no row asks a chief note for a missing scope" "$RESULT_OUT" "no readable scope"
 
