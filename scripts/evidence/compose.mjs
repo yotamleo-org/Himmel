@@ -1,0 +1,420 @@
+#!/usr/bin/env node
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const HEX40 = /^[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
+const FRAME = /^[0-9]{5}\.txt$/;
+const SIZE = /^([1-9][0-9]*)x([1-9][0-9]*)$/;
+const DEFAULT_PIN = 'refs/remotes/origin/main';
+const TOOLCHAIN_SET = [
+    'scripts/evidence/record.sh', 'scripts/evidence/render.mjs', 'scripts/evidence/secret-scan.mjs', 'scripts/evidence/gate.sh',
+    'scripts/evidence/compose.mjs', 'scripts/evidence/publish.sh', 'scripts/evidence/prove.sh',
+    'scripts/handover/chief-kit/redact.mjs', 'scripts/handover/chief-kit/bucket-gitleaks.sh', 'scripts/guardrails/leak-classes.sh',
+    'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml',
+];
+const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh'];
+const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
+
+const HELP = `usage:
+  compose.mjs build  --ticket <KEY> --pr <N> --slug <owner/name> --base <40 hex> --head <40 hex> --before <dir> --after <dir> [--out <bundle>] [--allow-unsandboxed] [--pin-ref <ref>]
+  compose.mjs verify <bundle> [--test-mode] [--pin-ref <ref>]
+
+verify options:
+  --test-mode        accept test-stamped bundles; required for --pin-ref
+  --pin-ref <ref>    toolchain pin to check against instead of ${DEFAULT_PIN} (needs --test-mode)
+`;
+
+class Refusal extends Error {
+    constructor(text, code = 1) { super(text); this.code = code; }
+}
+const refuse = (text, code = 1) => { throw new Refusal(text, code); };
+const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+const blobId = (b) => createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
+const git = (root, args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const sameSet = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const overlaps = (a, b) => a === b || a.startsWith(b + sep) || b.startsWith(a + sep);
+
+function usage(text) {
+    process.stderr.write(`${text ? `${text}\n` : ''}${HELP}`);
+    process.exit(2);
+}
+
+function parseArgs(argv, spec) {
+    const out = {};
+    const pos = [];
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '--help' || a === '-h') { process.stdout.write(HELP); process.exit(0); }
+        if (spec.bool.includes(a)) { out[a] = true; continue; }
+        if (spec.val.includes(a)) {
+            if (i + 1 >= argv.length) usage(`${a} needs a value`);
+            out[a] = argv[++i];
+            continue;
+        }
+        if (a.startsWith('-')) usage(`unknown option ${a}`);
+        pos.push(a);
+    }
+    return { opt: out, pos };
+}
+
+function pinCheck(pinRef) {
+    let root;
+    try { root = git(HERE, ['rev-parse', '--show-toplevel']); } catch { refuse('toolchain-not-main scripts/evidence/compose.mjs', 2); }
+    const pin = pinRef || DEFAULT_PIN;
+    let pinCommit;
+    try { pinCommit = git(root, ['rev-parse', `${pin}^{commit}`]); } catch { refuse(`toolchain-not-main ${pin}`, 2); }
+    for (const p of TOOLCHAIN_SET) {
+        const here = existsSync(join(root, p));
+        let blob = '';
+        try { blob = git(root, ['rev-parse', '-q', '--verify', `${pinCommit}:${p}`]); } catch { blob = ''; }
+        if (!here && !blob) continue;
+        if (!here || !blob) refuse(`toolchain-not-main ${p}`, 2);
+        let mine = '';
+        try { mine = git(root, ['hash-object', '--no-filters', '--', join(root, p)]); } catch { mine = ''; }
+        if (mine !== blob) refuse(`toolchain-not-main ${p}`, 2);
+    }
+    return { root, pinCommit, toolchain: pinRef && pinRef !== DEFAULT_PIN ? 'test' : `main@${pinCommit}` };
+}
+
+function stampRefusal(m, testMode) {
+    const { before, after } = m.sides;
+    for (const k of ['sandbox', 'toolchain', 'test']) {
+        if (m[k] !== before[k] || m[k] !== after[k]) return 'stamp-mismatch';
+    }
+    if (m.sandbox !== 'bwrap' && !(testMode && m.test === true)) return 'unsandboxed';
+    if (!testMode && !/^main@[0-9a-f]{40}$/.test(m.toolchain)) return 'toolchain-test';
+    if (!testMode && m.test !== false) return 'test-bundle';
+    return null;
+}
+
+function readJson(path) {
+    try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
+}
+
+function sideJsonShape(s) {
+    return isObj(s) && s.schema === 1 && typeof s.mode === 'string' && typeof s.side === 'string' && typeof s.recorded_at === 'string'
+        && HEX40.test(s.ref ?? '') && typeof s.driver_path === 'string' && HEX40.test(s.driver_blob ?? '')
+        && Array.isArray(s.not_shown) && s.not_shown.every((x) => typeof x === 'string')
+        && Number.isInteger(s.exit) && typeof s.claim === 'string' && Number.isInteger(s.duration_ms) && s.duration_ms >= 0
+        && typeof s.size === 'string' && SIZE.test(s.size) && ['bwrap', 'none'].includes(s.sandbox)
+        && typeof s.toolchain === 'string' && /^(test|main@[0-9a-f]{40})$/.test(s.toolchain) && typeof s.test === 'boolean'
+        && isObj(s.text_hashes) && HEX64.test(s.text_hashes['final.txt'] ?? '') && isObj(s.text_hashes.frames)
+        && Object.entries(s.text_hashes.frames).every(([k, v]) => FRAME.test(k) && HEX64.test(v))
+        && isObj(s.files);
+}
+
+function readSide(dir, name) {
+    const s = readJson(join(dir, 'side.json'));
+    if (!sideJsonShape(s)) refuse(`side-shape ${name}`);
+    if (s.mode !== 'pr') refuse(`mode-mismatch ${name}`);
+    if (s.side !== name) refuse(`side-shape ${name}`);
+    if (s.files['screenshot.png'] === null || s.files['recording.mp4'] === null) refuse(`side-shape ${name}`);
+    for (const f of SIDE_FILES) if (!HEX64.test(s.files[f] ?? '')) refuse(`side-shape ${name}`);
+    if (!isObj(s.stable) || s.stable.byte_identical !== true || s.stable.captures !== 2 || s.stable.gap_ms !== 500) refuse(`side-shape ${name}`);
+    if (Object.keys(s.text_hashes.frames).length === 0) refuse(`side-shape ${name}`);
+    return s;
+}
+
+function readSideBytes(dir, side, name) {
+    const files = {};
+    const check = (rel, want) => {
+        const p = join(dir, rel);
+        let st;
+        try { st = lstatSync(p); } catch { refuse(`hash-mismatch ${name}/${rel}`); }
+        if (!st.isFile() || st.isSymbolicLink()) refuse(`hash-mismatch ${name}/${rel}`);
+        const b = readFileSync(p);
+        if (sha256(b) !== want) refuse(`hash-mismatch ${name}/${rel}`);
+        files[rel] = b;
+    };
+    check('final.txt', side.text_hashes['final.txt']);
+    const wantFrames = Object.keys(side.text_hashes.frames).sort();
+    let have = [];
+    try { have = readdirSync(join(dir, 'frames')).sort(); } catch { refuse(`hash-mismatch ${name}/frames`); }
+    if (!sameSet(have, wantFrames)) refuse(`hash-mismatch ${name}/frames`);
+    for (const f of wantFrames) check(`frames/${f}`, side.text_hashes.frames[f]);
+    for (const f of SIDE_FILES) check(f, side.files[f]);
+    return files;
+}
+
+function stateDir() {
+    const given = process.env.EVIDENCE_STATE_DIR;
+    if (given) return resolve(given);
+    let home = '';
+    try { home = userInfo().homedir; } catch { home = homedir(); }
+    return join(home, '.himmel', 'state', 'evidence');
+}
+
+function resolveBundle(out, defaultRel, before, after, root, ident) {
+    const lexState = stateDir();
+    mkdirSync(lexState, { recursive: true });
+    const realState = realpathSync(lexState);
+    const lexBundle = out ? resolve(out) : join(lexState, defaultRel);
+    const unsafe = () => refuse('unsafe-out-dir', 2);
+    let rel = null;
+    for (const prefix of [lexState, realState]) {
+        if (lexBundle.startsWith(prefix + sep)) { rel = lexBundle.slice(prefix.length + 1).split(sep).filter(Boolean); break; }
+    }
+    if (rel === null || rel.length === 0) unsafe();
+    let cur = lexBundle.startsWith(lexState + sep) ? lexState : realState;
+    for (const comp of rel) {
+        cur = join(cur, comp);
+        let st;
+        try { st = lstatSync(cur); } catch (e) { if (e.code === 'ENOENT') break; throw e; }
+        if (st.isSymbolicLink()) unsafe();
+    }
+    const realBundle = join(realState, ...rel);
+    const home = (() => { try { return realpathSync(process.env.HOME || homedir()); } catch { return ''; } })();
+    const realRoot = realpathSync(root);
+    if (realBundle === sep || realBundle === realState || realBundle === realRoot || (home && realBundle === home)) unsafe();
+    if (overlaps(realBundle, before) || overlaps(realBundle, after)) unsafe();
+    let st;
+    try { st = lstatSync(realBundle); } catch (e) { if (e.code === 'ENOENT') return realBundle; throw e; }
+    if (st.isSymbolicLink() || !st.isDirectory()) unsafe();
+    const entries = readdirSync(realBundle);
+    if (entries.includes('.git')) unsafe();
+    if (entries.length === 0) return realBundle;
+    const markers = { 'manifest.json': 'himmel-pr-evidence', 'gate.json': 'himmel-pr-evidence-gate' };
+    let valid = 0;
+    for (const [name, kind] of Object.entries(markers)) {
+        if (!entries.includes(name)) continue;
+        const p = join(realBundle, name);
+        const mst = lstatSync(p);
+        if (!mst.isFile() || mst.isSymbolicLink()) unsafe();
+        const j = readJson(p);
+        if (!isObj(j) || j.kind !== kind) unsafe();
+        for (const k of ['ticket', 'slug', 'pr', 'base', 'head']) if (j[k] !== ident[k]) unsafe();
+        valid++;
+    }
+    if (valid === 0) unsafe();
+    return realBundle;
+}
+
+function hostFor(slug) {
+    const owner = slug.split('/')[0];
+    return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
+}
+
+function evidenceBody(m, claim, size) {
+    const [cols, rows] = size.split('x');
+    const cl = (s) => s.replaceAll('|', '\\|');
+    const c = cl(claim);
+    const { before, after } = m.sides;
+    const b12 = m.base.slice(0, 12);
+    const h12 = m.head.slice(0, 12);
+    const a = (n) => `{{asset:${n}}}`;
+    return [
+        '## Evidence', '',
+        `${c}. One driver ran on both commits in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        '| Before | After |', '| --- | --- |',
+        `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
+        `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
+        `| [Before recording (MP4)](${a('before-recording.mp4')}) · [Transcript](${a('before-transcript.txt')}) | [After recording (MP4)](${a('after-recording.mp4')}) · [Transcript](${a('after-transcript.txt')}) |`,
+        `| exit ${before.exit}: ${cl(before.claim)} | exit ${after.exit}: ${cl(after.claim)} |`, '',
+        `Driver: [driver.sh](${a('driver.sh')}) · [manifest.json](${a('manifest.json')}) sha256 \`MANIFEST_SHA\`. Each still is rendered from the final terminal frame; two renders 500 ms apart were byte-identical.`, '',
+        '**Not shown:**', ...m.not_shown.map((x) => `- ${x}`), '', m.marker, '',
+    ].join('\n');
+}
+
+function build(argv) {
+    const { opt } = parseArgs(argv, { val: ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after', '--out', '--pin-ref'], bool: ['--allow-unsandboxed'] });
+    const need = ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after'];
+    for (const k of need) if (!opt[k]) usage(`${k} is required`);
+    if (!TICKET.test(opt['--ticket'])) usage('--ticket must be a Jira key');
+    if (!/^[1-9][0-9]*$/.test(opt['--pr'])) usage('--pr must be a positive integer');
+    if (!SLUG.test(opt['--slug'])) usage('--slug must be owner/name');
+    if (!HEX40.test(opt['--base']) || !HEX40.test(opt['--head'])) usage('--base and --head must be 40 hex');
+    const ticket = opt['--ticket'];
+    const pr = Number(opt['--pr']);
+    const slug = opt['--slug'];
+    const base = opt['--base'];
+    const head = opt['--head'];
+    const pinRef = opt['--pin-ref'] || '';
+    const allow = opt['--allow-unsandboxed'] === true;
+    const { root, toolchain: pinToolchain } = pinCheck(pinRef);
+
+    let realBefore;
+    let realAfter;
+    try { realBefore = realpathSync(opt['--before']); realAfter = realpathSync(opt['--after']); } catch { usage('--before and --after must be directories'); }
+    if (!lstatSync(realBefore).isDirectory() || !lstatSync(realAfter).isDirectory()) usage('--before and --after must be directories');
+
+    const before = readSide(realBefore, 'before');
+    const after = readSide(realAfter, 'after');
+    if (before.not_shown.length === 0 || after.not_shown.length === 0 || !sameSet(before.not_shown, after.not_shown)) refuse('not-shown');
+    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
+    if (before.driver_path !== after.driver_path) refuse('driver-mismatch');
+    if (before.driver_blob !== after.driver_blob) refuse('driver-mismatch');
+    if (before.ref !== base || after.ref !== head) refuse('ref-mismatch');
+
+    for (const k of ['sandbox', 'toolchain', 'test']) if (before[k] !== after[k]) refuse('stamp-mismatch');
+    if (pinRef) {
+        if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
+    } else if (before.toolchain === 'test') {
+        refuse('toolchain-test');
+    } else if (before.toolchain !== pinToolchain) {
+        refuse('stamp-mismatch');
+    }
+    if (before.sandbox === 'none') {
+        if (before.test !== true) refuse('stamp-mismatch');
+        if (!allow) refuse('unsandboxed');
+    }
+    const effectiveTest = before.test || Boolean(pinRef) || allow;
+
+    let driver;
+    try { driver = execFileSync('git', ['-C', root, 'show', `${head}:${before.driver_path}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 }); } catch { refuse(`driver-missing ${before.driver_path}`); }
+    if (blobId(driver) !== before.driver_blob) refuse('hash-mismatch driver.sh');
+    const claimLine = driver.toString('utf8').split('\n').map((l) => /^# evidence:\s*(.*)$/.exec(l)).find(Boolean);
+    if (!claimLine || !claimLine[1].trim()) refuse('driver-header');
+
+    const bundle = resolveBundle(opt['--out'], `${ticket}/${head.slice(0, 12)}`, realBefore, realAfter, root, { ticket, slug, pr, base, head });
+    const bytes = { before: readSideBytes(realBefore, before, 'before'), after: readSideBytes(realAfter, after, 'after') };
+
+    mkdirSync(bundle, { recursive: true });
+    for (const e of readdirSync(bundle)) rmSync(join(bundle, e), { recursive: true, force: true });
+    const assets = {};
+    for (const [name, side] of [['before', before], ['after', after]]) {
+        mkdirSync(join(bundle, name, 'frames'), { recursive: true });
+        for (const [rel, b] of Object.entries(bytes[name])) writeFileSync(join(bundle, name, rel), b);
+        for (const f of SIDE_FILES) assets[`${name}-${f}`] = side.files[f];
+    }
+    writeFileSync(join(bundle, 'driver.sh'), driver);
+    assets['driver.sh'] = sha256(driver);
+    assets['manifest.json'] = null;
+
+    const sideEntry = (s) => ({
+        recorded_at: s.recorded_at, ref: s.ref, driver_blob: s.driver_blob, exit: s.exit, claim: s.claim, size: s.size, duration_ms: s.duration_ms,
+        sandbox: s.sandbox, toolchain: s.toolchain, test: effectiveTest,
+        stable: { captures: 2, gap_ms: 500, byte_identical: true },
+        text_hashes: { 'final.txt': s.text_hashes['final.txt'], frames: s.text_hashes.frames },
+        files: { 'screenshot.png': s.files['screenshot.png'], 'recording.mp4': s.files['recording.mp4'], 'transcript.txt': s.files['transcript.txt'] },
+    });
+    const manifest = {
+        schema: 1, kind: 'himmel-pr-evidence', ticket, slug, pr, base, head, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${head.slice(0, 12)}`,
+        sandbox: before.sandbox, toolchain: before.toolchain, test: effectiveTest,
+        driver: { path: before.driver_path, blob: before.driver_blob, claim: claimLine[1].trim() },
+        not_shown: before.not_shown, sides: { before: sideEntry(before), after: sideEntry(after) }, assets,
+        marker: `<!-- himmel:evidence-${head} -->`,
+    };
+    const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+    writeFileSync(join(bundle, 'manifest.json'), manifestText);
+    writeFileSync(join(bundle, 'release-notes.md'), `Evidence for ${slug}#${pr} at ${head.slice(0, 12)}.\n`);
+    writeFileSync(join(bundle, 'EVIDENCE.md'), evidenceBody(manifest, manifest.driver.claim, before.size).replace('MANIFEST_SHA', sha256(manifestText)));
+
+    const gate = spawnSync('bash', [join(root, 'scripts', 'evidence', 'gate.sh'), bundle, '--report', join(bundle, 'gate.json')], { stdio: 'inherit', env: process.env });
+    if (gate.status !== 0) {
+        if (gate.status === 1) return 1;
+        refuse('gate-error', 2);
+    }
+    process.stdout.write(`EVIDENCE-BUILD ok ${bundle}\n`);
+    return 0;
+}
+
+function manifestShape(m) {
+    const side = (s) => isObj(s) && HEX40.test(s.ref ?? '') && HEX40.test(s.driver_blob ?? '') && Number.isInteger(s.exit) && typeof s.claim === 'string'
+        && typeof s.size === 'string' && isObj(s.stable) && isObj(s.text_hashes) && isObj(s.text_hashes.frames) && HEX64.test(s.text_hashes['final.txt'] ?? '')
+        && isObj(s.files) && SIDE_FILES.every((f) => HEX64.test(s.files[f] ?? ''));
+    return m.schema === 1 && m.kind === 'himmel-pr-evidence' && typeof m.ticket === 'string' && SLUG.test(m.slug ?? '') && Number.isInteger(m.pr)
+        && HEX40.test(m.base ?? '') && HEX40.test(m.head ?? '') && SLUG.test(m.host ?? '') && typeof m.tag === 'string'
+        && isObj(m.driver) && typeof m.driver.path === 'string' && HEX40.test(m.driver.blob ?? '')
+        && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
+        && side(m.sides.before) && side(m.sides.after)
+        && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '')) && m.assets['manifest.json'] === null
+        && m.marker === `<!-- himmel:evidence-${m.head} -->`;
+}
+
+function verify(argv) {
+    const { opt, pos } = parseArgs(argv, { val: ['--pin-ref'], bool: ['--test-mode'] });
+    if (pos.length !== 1) usage('verify needs one <bundle>');
+    const testMode = opt['--test-mode'] === true;
+    const pinRef = opt['--pin-ref'] || '';
+    if (pinRef && !testMode) usage('--pin-ref needs --test-mode');
+    pinCheck(testMode ? pinRef : '');
+    let bundle;
+    try { bundle = realpathSync(pos[0]); } catch { usage('bundle is not a directory'); }
+    if (!lstatSync(bundle).isDirectory()) usage('bundle is not a directory');
+    const mp = join(bundle, 'manifest.json');
+    const mraw = (() => { try { return readFileSync(mp); } catch { return null; } })();
+    if (mraw === null) refuse('manifest-shape');
+    let m;
+    try { m = JSON.parse(mraw.toString('utf8')); } catch { refuse('manifest-shape'); }
+    const stampOk = isObj(m) && isObj(m.sides) && isObj(m.sides.before) && isObj(m.sides.after)
+        && [m, m.sides.before, m.sides.after].every((x) => typeof x.sandbox === 'string' && typeof x.toolchain === 'string' && typeof x.test === 'boolean');
+    if (!stampOk) refuse('manifest-shape');
+    const stamp = stampRefusal(m, testMode);
+    if (stamp) refuse(stamp);
+    if (!manifestShape(m)) refuse('manifest-shape');
+
+    const { before, after } = m.sides;
+    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
+    if (before.stable.byte_identical !== true || after.stable.byte_identical !== true) refuse('unstable-still');
+    if (m.driver.blob !== before.driver_blob || m.driver.blob !== after.driver_blob) refuse('hash-mismatch manifest.json');
+
+    const fileSha = (rel) => {
+        const p = join(bundle, rel);
+        let st;
+        try { st = lstatSync(p); } catch { return null; }
+        if (!st.isFile() || st.isSymbolicLink()) return null;
+        return readFileSync(p);
+    };
+    for (const [name, s] of [['before', before], ['after', after]]) {
+        const finalBytes = fileSha(`${name}/final.txt`);
+        if (finalBytes === null || sha256(finalBytes) !== s.text_hashes['final.txt']) refuse(`hash-mismatch ${name}/final.txt`);
+        let have = [];
+        try { have = readdirSync(join(bundle, name, 'frames')).sort(); } catch { refuse(`hash-mismatch ${name}/frames`); }
+        const want = Object.keys(s.text_hashes.frames).sort();
+        if (want.length === 0 || !sameSet(have, want)) refuse(`hash-mismatch ${name}/frames`);
+        for (const f of want) {
+            const b = fileSha(`${name}/frames/${f}`);
+            if (b === null || sha256(b) !== s.text_hashes.frames[f]) refuse(`hash-mismatch ${name}/frames/${f}`);
+        }
+        for (const f of SIDE_FILES) {
+            const b = fileSha(`${name}/${f}`);
+            if (b === null || sha256(b) !== s.files[f] || m.assets[`${name}-${f}`] !== s.files[f]) refuse(`hash-mismatch ${name}/${f}`);
+        }
+    }
+    const drv = fileSha('driver.sh');
+    if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
+
+    const want = sha256(mraw);
+    for (const name of ['EVIDENCE.md', 'EVIDENCE.final.md']) {
+        const b = fileSha(name);
+        if (b === null) {
+            if (name === 'EVIDENCE.md') refuse('hash-mismatch EVIDENCE.md');
+            continue;
+        }
+        const text = b.toString('utf8');
+        const q = /manifest\.json\]\([^)]*\) sha256 `([0-9a-f]{64})`/.exec(text);
+        if (!q || q[1] !== want) refuse(`hash-mismatch ${name}`);
+        const lines = text.split('\n').filter((l) => l.trim() !== '');
+        if (lines[lines.length - 1] !== m.marker || text.split(m.marker).length !== 2) refuse(`marker ${name}`);
+    }
+    process.stdout.write('EVIDENCE-VERIFY ok\n');
+    return 0;
+}
+
+function main() {
+    const [cmd, ...rest] = process.argv.slice(2);
+    try {
+        if (cmd === '--help' || cmd === '-h') { process.stdout.write(HELP); return 0; }
+        if (cmd === 'build') return build(rest);
+        if (cmd === 'verify') return verify(rest);
+        usage(cmd ? `unknown command ${cmd}` : '');
+    } catch (e) {
+        if (e instanceof Refusal) {
+            process.stderr.write(`EVIDENCE-REFUSED ${e.message}\n`);
+            return e.code;
+        }
+        throw e;
+    }
+    return 2;
+}
+
+process.exitCode = main();
