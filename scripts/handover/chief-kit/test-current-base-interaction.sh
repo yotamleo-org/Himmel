@@ -1146,6 +1146,17 @@ check "CB21 every record sits in exactly one generation" "$(cat "$ILOG/status.lo
 check "CB21 no record is duplicated" "$(cat "$ILOG/status.log" "$GEN" | awk -F'\t' 'NF == 18 && $2 == 1' | wc -l | tr -d ' ')" 20
 check "CB21 the chain header matches under concurrency" "$(sed -n 1p "$ILOG/status.log")" "# prev=$(basename "$GEN") lines=$PRE_LINES sha256=$PRE_SHA"
 check "CB21 no concurrent call warned" "$(cat "$TOP"/conc.* | grep -c warning)" 0
+slog_reset; mkdir -p "$ILOG" "$TOP/mvshim"
+yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
+printf '#!/bin/sh\n[ "${1##*/}" = status.log.next ] && exit 1\nexec %s "$@"\n' "$(command -v mv)" > "$TOP/mvshim/mv"; chmod +x "$TOP/mvshim/mv"
+PATH="$TOP/mvshim:$PATH" hx status 1 "$H"
+check "CB21 an incomplete rotation leaves the exit" "$RC" 0
+check "CB21 an incomplete rotation warns once" "$(grep -c warning <<< "$ERR")" 1
+check "CB21 an incomplete rotation appends no unchained record" "$([ -e "$ILOG/status.log" ] && echo present || echo absent)" absent
+check "CB21 an incomplete rotation leaves the next file for the next writer" "$([ -e "$ILOG/status.log.next" ] && echo kept)" kept
+hx status 1 "$H"
+check "CB21 the next writer completes the rotation" "$(sed -n 1p "$ILOG/status.log" | cut -c1-10)" "# prev=sta"
+check "CB21 the completed rotation holds the new record second" "$(awk -F'\t' 'NR == 2 { print NF }' "$ILOG/status.log")" 18
 slog_reset; mkdir -p "$ILOG/status.log.lock"
 hx status 1 "$H"
 check "CB21 a held lock leaves the exit" "$RC" 0

@@ -957,9 +957,7 @@ st_pre_classify() {
 st_post_classify() {
     PF_SHA=- PF_LIST=-
     if [ "$CLASS" = INTERACTION ] && [ -s "$W/floor" ]; then
-        LC_ALL=C sort "$W/floor" > "$W/floor.primary"
-        PF_SHA=$(sha256_stdin < "$W/floor.primary")
-        PF_LIST=$(paste -sd, "$W/floor.primary")
+        if ! { LC_ALL=C sort "$W/floor" > "$W/floor.primary" && PF_SHA=$(sha256_stdin < "$W/floor.primary") && PF_LIST=$(paste -sd, "$W/floor.primary") && [ -n "$PF_SHA" ] && [ -n "$PF_LIST" ]; }; then ev_abort; fi
     fi
     EV_CLASSED=1
     if [ "$EV_ON" -eq 1 ] && [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_FAIL_WRITE:-}" = class ]; then ev_abort; fi
@@ -1010,7 +1008,11 @@ st_log_step() {
         if [ "$sz" -gt 5242880 ] && [ ! -e "$gen" ]; then
             lines=$(wc -l < "$logf" | tr -d ' ')
             sha=$(sha256_stdin < "$logf")
-            printf '# prev=%s lines=%s sha256=%s\n' "status.log.$stamp" "$lines" "$sha" > "$nx" && mv "$logf" "$gen" && mv "$nx" "$logf"
+            if ! { printf '# prev=%s lines=%s sha256=%s\n' "status.log.$stamp" "$lines" "$sha" > "$nx" && mv "$logf" "$gen" && mv "$nx" "$logf"; }; then
+                printf 'log rotation incomplete' > "$why"
+                rmdir "$lk"
+                return 1
+            fi
         fi
     fi
     if ! printf '%s\n' "$line" >> "$logf"; then printf 'log append failed' > "$why"; rc=1; fi
