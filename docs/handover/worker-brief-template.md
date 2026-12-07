@@ -309,10 +309,11 @@ template_version: 3
 >    `JUDGE-REQUEST` head. Do not run the `docs-reviewer` skill yourself: the
 >    judge runs it once at your `JUDGE-REQUEST` head, and a BLOCKING finding comes back
 >    as a NO-GO line to fix.
->    **When main has moved and your PR conflicts, merge forward** (`git fetch origin main`
->    then `git merge origin/main`; never rebase, never force-push). Resolve each file,
->    run the impacted suites again, push, and add one line per conflicted file under
->    `## Conflicts resolved` in the PR body: `- <path> vs #<other pr>: <what you kept and why>`.
+>    **When main has moved and your PR conflicts, merge forward** (run
+>    `bash scripts/handover/merge-forward.sh`; never rebase, never force-push). Resolve
+>    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed
+>    lines under `## Conflicts resolved` in the PR body, with one line per file you resolved:
+>    `- <path> vs #<other pr>: <what you kept and why>`.
 >    ready-check item 20 finds conflicted merges from git and refuses READY until each
 >    file has its line; merge-on-green records them in the ledger and in your chief's doc.
 >    **A review round past the cap** (`chief-route.ts round-status` says a writer round
