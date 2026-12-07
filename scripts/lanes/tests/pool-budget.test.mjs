@@ -1,4 +1,3 @@
-// Promise: a wrong floor, loan, fairness, park or drain decision, or any IO outside resolveCaps, would fail here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
