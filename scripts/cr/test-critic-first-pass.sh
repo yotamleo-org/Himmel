@@ -1327,15 +1327,21 @@ check "QF1: the prompt holds the untrusted-data rule text" "$(grepq "$qf1_prompt
 check "QF1: the prompt states the answer format" "$(grepq "$qf1_prompt" -F 'REFUTE <id> <file>:<line>' && grepq "$qf1_prompt" -F 'CONFIRM <id>' && echo yes || echo no)" "yes"
 check "QF1: the verifier's lines are the ones parseVerdicts accepts" "$(printf '%s\n' "$pv_out" | node "$HERE/critic-pair.cjs" verdicts --ids codex-1,claude-2 | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).verdicts;process.stdout.write(v["codex-1"].verdict+":"+v["claude-2"].verdict+":"+v["claude-2"].file+":"+v["claude-2"].line)')" "confirm:refute:bar.sh:9"
 
+pv_reset
+pv_verify --context-file "$PV" >/dev/null 2>"$PV/qf1dir.err"; qf1dir_rc=$?
+check "QF1: a context file that is a directory exits 2 and launches nothing" "$qf1dir_rc:$(grep -c 'context file unreadable' "$PV/qf1dir.err"):$(pv_calls)" "2:1:0"
+
 PV_LEDGER="$PV/usage.jsonl"; rm -f "$PV_LEDGER"
 pv_reset
 CR_USAGE_LOG=1 pv_review --dispatch-file "$REC_GEM" --attempt 1 >/dev/null 2>&1; qf2_rc=$?
 check "QF2: the review call exits 0" "$qf2_rc" "0"
 qf2_scores="$(pv_rows '"kind":"score"')"
-CR_USAGE_LOG=1 pv_verify >/dev/null 2>&1
+CR_USAGE_LOG=1 pv_verify >/dev/null 2>&1; qf2_v1_rc=$?
+check "QF2: the first verify call exits 0" "$qf2_v1_rc" "0"
 check "QF2: a review then a verify call leave exactly two usage rows" "$(pv_rows '"kind":"usage"')" "2"
 check "QF2: the two usage rows carry the diff and pair-verify artifacts" "$(grep '"kind":"usage"' "$PV_LEDGER" | node -e 'const r=require("fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse);process.stdout.write(r.map(x=>x.artifact).sort().join(","))')" "diff,pair-verify"
-CR_USAGE_LOG=1 pv_verify >/dev/null 2>&1
+CR_USAGE_LOG=1 pv_verify >/dev/null 2>&1; qf2_v2_rc=$?
+check "QF2: the second verify call exits 0" "$qf2_v2_rc" "0"
 check "QF2: a second verify call at the same head leaves two usage rows" "$(pv_rows '"kind":"usage"')" "2"
 check "QF2: neither verify call added a score row" "$(pv_rows '"kind":"score"')" "$qf2_scores"
 check "QF2: neither verify call added a finding row" "$(pv_rows '"kind":"finding"')" "0"
@@ -1345,9 +1351,13 @@ pv_review --dispatch-file "$REC_GEM" --attempt 1 >/dev/null 2>&1
 check "QF3: a review call with a record passes the record's budget and keep headroom" "$(grepq "$(cat "$GL_ARGS")" -F '[--max-budget-usd][1.00][--keep-headroom-usd][25]' && echo yes || echo no)" "yes"
 pv_verify >/dev/null 2>&1
 check "QF3: a verify call with a record passes the same two values" "$(grepq "$(cat "$GL_ARGS")" -F '[--max-budget-usd][1.00][--keep-headroom-usd][25]' && echo yes || echo no)" "yes"
-PV_ATT=2 PV_MODEL="$GEM2" pv_verify >/dev/null 2>&1
+pv_reset
+PV_ATT=2 PV_MODEL="$GEM2" pv_verify >/dev/null 2>&1; qf3_a2v_rc=$?
+check "QF3: the attempt 2 verify call exits 0 and launches once" "$qf3_a2v_rc:$(pv_calls)" "0:1"
 check "QF3: attempt 2 passes its own model with the same two values" "$(grepq "$(cat "$GL_ARGS")" -F "[--model][$GEM2]" && grepq "$(cat "$GL_ARGS")" -F '[--max-budget-usd][1.00][--keep-headroom-usd][25]' && echo yes || echo no)" "yes"
-PV_MODEL="$GEM2" pv_review --dispatch-file "$REC_GEM" --attempt 2 >/dev/null 2>&1
+pv_reset
+PV_MODEL="$GEM2" pv_review --dispatch-file "$REC_GEM" --attempt 2 >/dev/null 2>&1; qf3_a2r_rc=$?
+check "QF3: the attempt 2 review call exits 0 and launches once" "$qf3_a2r_rc:$(pv_calls)" "0:1"
 check "QF3: a review call on attempt 2 passes its own model with the same two values" "$(grepq "$(cat "$GL_ARGS")" -F "[--model][$GEM2]" && grepq "$(cat "$GL_ARGS")" -F '[--max-budget-usd][1.00][--keep-headroom-usd][25]' && echo yes || echo no)" "yes"
 
 QF7_REG="$PV/qf7.json"

@@ -457,7 +457,7 @@ _cfp_verify_prompt() {
 }
 if [ -n "$verify_file" ]; then
     [ -r "$SCRIPT_DIR/perspectives/pair-verifier.md" ] || { echo "critic-first-pass.sh: the verifier prompt is missing" >&2; exit 2; }
-    if [ -n "$context_file" ] && [ ! -r "$context_file" ]; then
+    if [ -n "$context_file" ] && { [ ! -f "$context_file" ] || [ ! -r "$context_file" ]; }; then
         echo "critic-first-pass.sh: context file unreadable: $context_file" >&2
         exit 2
     fi
