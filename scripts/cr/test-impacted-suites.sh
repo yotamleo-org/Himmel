@@ -2110,13 +2110,36 @@ sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-sui
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
-sed 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
+sed -e 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' -e 's/^suite_sem_acquire_ranked()/fl_fixture_sem_acquire_ranked()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
 suite_sem_acquire() {
     printf 'acquire\n' >> "$FL_FIXTURE_RUNS.mutex"
     [ -z "${FL_FIXTURE_LOCK_WAIT_LOG:-}" ] || printf '%s\n' "${SUITE_LOCK_WAIT:-}" >> "$FL_FIXTURE_LOCK_WAIT_LOG"
     fl_fixture_sem_acquire "$@"
 }
+suite_sem_acquire_ranked() {
+    printf 'acquire\n' >> "$FL_FIXTURE_RUNS.mutex"
+    [ -z "${FL_FIXTURE_LOCK_WAIT_LOG:-}" ] || printf '%s\n' "${SUITE_LOCK_WAIT:-}" >> "$FL_FIXTURE_LOCK_WAIT_LOG"
+    fl_fixture_sem_acquire_ranked "$@"
+}
+EOS
+mkdir -p "$FLA/scripts/handover/chief-kit"
+cp "$REPO_ROOT/scripts/handover/chief-kit/fill_order.py" "$FLA/scripts/handover/chief-kit/"
+cat > "$FLH/holder.sh" <<'EOS'
+#!/usr/bin/env bash
+# usage: holder.sh <name> <rank> <lock dir> <ready file> <release file>   (env FLA)
+# Takes the fast-local slot through the fixture anchor's real ranked entry and
+# holds it until the release file appears; it never writes the run markers.
+set -u
+unset HIMMEL_SUITE_SLOT_HELD
+# shellcheck disable=SC1091
+. "$FLA/scripts/lib/suite-semaphore.sh"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$3" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=60 HIMMEL_SUITE_SLOT_POLL=1
+fl_fixture_sem_acquire_ranked fixture-holder "holder $1" "$2" || exit 3
+: > "$4"
+i=0
+while [ ! -e "$5" ] && [ "$i" -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
+suite_sem_release
 EOS
 cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$FLA/scripts/ci/"
 printf '\n' > "$FLA/scripts/ci/tree-invariant-suites.txt"
@@ -2169,6 +2192,7 @@ case "$phase_dir" in "$fixture_common/fast-local/"*/P1|"$fixture_common/fast-loc
 phase="${phase_dir##*/}"
 scenario="$FL_FIXTURE_SCENARIO"
 printf '%s\t%s\t%s\n' "$phase" "$SUITE_JOBS" "$HOME" >> "$FL_FIXTURE_RUNS"
+printf '%s %s\n' "$phase" "$(git rev-parse HEAD)" >> "$FL_FIXTURE_RUNS.heads"
 for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_LOCK_DIR SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
     [ -z "${!var+x}" ] || exit 2
 done
@@ -2926,6 +2950,262 @@ flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 wait "$flr_holder"; flr_holder_rc=$?
 if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
+
+flq_t=HIMMEL-; flq_b=himmel-
+echo "== fast-local ranked queue and per-attempt lock telemetry =="
+FLQ_BAR="$FLH/bar"
+mkdir -p "$FLQ_BAR"
+flq_tel="$FLH/lock.jsonl"
+flq_orig_branch=$(git -C "$FLR" symbolic-ref --short -q HEAD || echo detached)
+flq_env=(HIMMEL_TRACK_RANK=4 "HIMMEL_FAST_LOCAL_TELEMETRY=$flq_tel")
+
+flq_lines() { jq -c 'select(.kind=="fast-local-lock")' "$flq_tel" 2>/dev/null; }
+flq_expect() {
+    local label="$1" outcome="$2" arc="$3" hold="$4" grant="$5" st="$6" rs="$7" want_rc="$8" n json
+    n=$(flq_lines | wc -l | tr -d ' ')
+    json=$(flq_lines | tail -1)
+    if [ "$n" -ne 1 ]; then fail "$label: want exactly one fast-local-lock line, got $n"; return; fi
+    if jq -e --arg o "$outcome" --argjson a "$arc" --arg h "$hold" --arg g "$grant" --arg st "$st" --arg rs "$rs" '
+        .kind=="fast-local-lock" and .v==1 and .source=="impacted-suites" and .rank==4 and .rank_source=="env"
+        and ((.lock_wait_s|type)=="number") and (.lock_wait_s==(.lock_wait_s|floor))
+        and .outcome==$o and .acquire_rc==$a and ((.hold_s|type)==$h) and .grant==$g
+        and ((.run_status // "null")==$st) and ((.run_reason // "null")==$rs)
+        and (.run_id|test("^[0-9]{8}T[0-9]{6}Z-[0-9]+$")) and ((.head|length)>=12)' <<<"$json" >/dev/null; then
+        if [ "$rc" = "$want_rc" ]; then pass "$label"; else fail "$label: run exit $rc, want $want_rc"; fi
+    else
+        fail "$label: line $json"
+    fi
+}
+
+if grep -q '^suite_sem_acquire_ranked()' "$FLA/scripts/lib/suite-semaphore.sh" \
+   && grep -q '^fl_fixture_sem_acquire_ranked()' "$FLA/scripts/lib/suite-semaphore.sh" \
+   && [ -f "$FLA/scripts/handover/chief-kit/fill_order.py" ] && [ -f "$FLH/holder.sh" ] \
+   && grep -q '^FL_LOCK_WAIT=1$' "$FLI"; then
+    pass 'FLQ0 migrated anchor: ranked-entry wrapper, copied fill_order.py, holder driver, 12407 lock-wait line'
+else
+    fail 'FLQ0 the fixture anchor is not migrated to the ranked entry'
+fi
+
+export FLA
+flr_case flq1-l; flq_head_l=$flr_head
+flr_case flq1-a; flq_head_a=$flr_head
+git -C "$FLR" worktree add -q --detach "$FLH/wt-l" "$flq_head_l" || exit 1
+git -C "$FLR" worktree add -q --detach "$FLH/wt-a" "$flq_head_a" || exit 1
+flr_runs="$FLH/flq1.runs"; : > "$flr_runs"
+flq_bg() {
+    local tag="$1" wt="$2" head="$3"; shift 3
+    (cd "$wt" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$FLH/ledger" FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" "$@" bash "$FLI" --fast-local "$flr_base..$head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/$tag.out" 2>&1 &
+    flq_pid=$!
+}
+flq_wait_file() {
+    local i
+    for (( i=0; i<300; i++ )); do
+        [ ! -e "$1" ] || return 0
+        sleep .1
+    done
+    return 1
+}
+bash "$FLH/holder.sh" H 0 "$FLH/mutex" "$FLH/q1-ready" "$FLH/q1-release" &
+flq_holder=$!
+flq_wait_file "$FLH/q1-ready" || fail 'FLQ1 holder never took the slot'
+flq_bg q1-l "$FLH/wt-l" "$flq_head_l" HIMMEL_TRACK_RANK=9 SUITE_LOCK_WAIT=60 HIMMEL_SUITE_SEM_BARRIER="$FLQ_BAR" HIMMEL_SUITE_SEM_BARRIER_POINTS=enqueued
+flq_pid_l=$flq_pid
+flq_wait_file "$FLQ_BAR/$flq_pid_l.enqueued.1" || fail 'FLQ1 run L never reached enqueued'
+: > "$FLQ_BAR/$flq_pid_l.enqueued.1.go"
+printf '1\n' > "$FLQ_BAR/$flq_pid_l.enqueued.open"
+flq_bg q1-a "$FLH/wt-a" "$flq_head_a" HIMMEL_TRACK_RANK=0 SUITE_LOCK_WAIT=60 HIMMEL_SUITE_SEM_BARRIER="$FLQ_BAR" HIMMEL_SUITE_SEM_BARRIER_POINTS=enqueued
+flq_pid_a=$flq_pid
+flq_wait_file "$FLQ_BAR/$flq_pid_a.enqueued.1" || fail 'FLQ1 run A never reached enqueued'
+: > "$FLQ_BAR/$flq_pid_a.enqueued.1.go"
+printf '1\n' > "$FLQ_BAR/$flq_pid_a.enqueued.open"
+flq_ts() { [ "$(find "$FLH/mutex/queue" -maxdepth 1 -name 't.*' 2>/dev/null | wc -l | tr -d ' ')" -ge 2 ]; }
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do flq_ts && break; sleep .1; done
+: > "$FLH/q1-release"
+wait "$flq_pid_l"; flq_rc_l=$?
+wait "$flq_pid_a"; flq_rc_a=$?
+wait "$flq_holder"
+flq_first=$(awk '$1=="P1"{print $2}' "$flr_runs.heads" 2>/dev/null | sed -n '1p')
+flq_second=$(awk '$1=="P1"{print $2}' "$flr_runs.heads" 2>/dev/null | sed -n '2p')
+if [ "$flq_rc_l" -eq 0 ] && [ "$flq_rc_a" -eq 0 ] && [ "$flq_first" = "$flq_head_a" ] && [ "$flq_second" = "$flq_head_l" ]; then
+    pass 'FLQ1 rank 0 run A executes before rank 9 run L (both rc 0)'
+else
+    fail "FLQ1 order: rc L=$flq_rc_l A=$flq_rc_a first=$flq_first second=$flq_second (want A=$flq_head_a then L=$flq_head_l)"
+fi
+git -C "$FLR" worktree remove --force "$FLH/wt-l" 2>/dev/null
+git -C "$FLR" worktree remove --force "$FLH/wt-a" 2>/dev/null
+
+flq_hdr_keys() { awk '/^scripts\//{exit} {print $1}' "$1" | LC_ALL=C sort | tr '\n' ' '; }
+flr_case flq2-run; : > "$flq_tel"
+flr_run "${flq_env[@]}"
+flq_expect 'FLQ2 normal run' run 0 number uncontended complete - 0
+flq_run_id=$(awk '$1=="run_id"{print $2}' "$flr_rec")
+if [ -n "$flq_run_id" ] && [ "$(flq_lines | jq -r .run_id)" = "$flq_run_id" ]; then pass 'FLQ2 normal run: run_id is the run record run_id'; else fail "FLQ2 run_id mismatch record=$flq_run_id line=$(flq_lines)"; fi
+flq_hdr_run=$(flq_hdr_keys "$flr_rec")
+flq_q6_ok=1
+[ -z "$(find "$FLH/mutex/queue" -maxdepth 1 \( -name 't.*' -o -name '.tomb.*' \) 2>/dev/null)" ] || flq_q6_ok=0
+grep -Eq '^[0-9]+ ' "$FLH/mutex/queue/streak" 2>/dev/null || flq_q6_ok=0
+if [ "$flq_q6_ok" -eq 1 ]; then pass 'FLQ6 a normal run leaves no ticket or tomb and a well-formed streak'; else fail 'FLQ6 normal run left queue state'; fi
+: > "$flq_tel"
+flr_run "${flq_env[@]}"
+flq_expect 'FLQ2 no-todo reuse' reused 0 number uncontended null null 0
+
+flr_case flq2-expired; flr_scenario=budget; flr_run
+flr_before=$(git hash-object "$flr_rec")
+(flr_hold_mutex "$FLH/q-exp-ready" 6) &
+flr_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/q-exp-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+: > "$flq_tel"
+flr_run "${flq_env[@]}" SUITE_LOCK_WAIT=1
+flq_expect 'FLQ2 lock-preserve expired attempt' expired 75 null expired null null 2
+if [ "$(git hash-object "$flr_rec")" = "$flr_before" ]; then pass 'FLQ2 expired attempt keeps the standing record'; else fail 'FLQ2 expired attempt replaced the standing record'; fi
+wait "$flr_holder"
+flq_q6_ok=1
+[ -z "$(find "$FLH/mutex/queue" -maxdepth 1 \( -name 't.*' -o -name '.tomb.*' \) 2>/dev/null)" ] || flq_q6_ok=0
+if [ "$flq_q6_ok" -eq 1 ]; then pass 'FLQ6 an expired attempt leaves no ticket or tomb'; else fail 'FLQ6 expired attempt left a ticket'; fi
+
+flr_case flq2-lockfile; : > "$FLH/lockfile"; : > "$flq_tel"
+out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO="$flr_scenario" FL_FIXTURE_RUNS="$flr_runs" "${flq_env[@]}" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/lockfile" 2>&1); rc=$?
+flq_expect 'FLQ2 --lock-dir naming a regular file' mutex-error 2 null error null null 2
+
+flr_case flq2-survivor
+flq_survivor_pid=''
+sleep 60 & flq_survivor_pid=$!
+printf '%s\n' "$flq_survivor_pid" > "$FLH/mutex/interrupted.tsv"
+: > "$flq_tel"
+flr_run "${flq_env[@]}"
+flq_expect 'FLQ2 survivor refusal' survivors 0 number uncontended null null 2
+if grepq "$out" 'interrupted-survivors' || grepq "$record" -E '^reason[[:space:]]+interrupted-survivors$'; then pass 'FLQ5 a live survivor refuses the ranked run with interrupted-survivors'; else fail "FLQ5 survivor not refused: rc=$rc out=$out"; fi
+if [ -z "$(find "$FLH/mutex/queue" -maxdepth 1 -name 't.*' 2>/dev/null)" ] && [ ! -d "$FLH/mutex/slot-1" ]; then pass 'FLQ5 the refused run leaves no ticket and no slot'; else fail 'FLQ5 refused run left a ticket or slot'; fi
+kill -KILL "$flq_survivor_pid" 2>/dev/null; wait "$flq_survivor_pid" 2>/dev/null
+rm -f "$FLH/mutex/interrupted.tsv"
+
+flr_case flq2-dirty
+(flr_hold_mutex "$FLH/q-dirty-ready" 0 "$FLH/q-dirty-release") &
+flr_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/q-dirty-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+: > "$flq_tel"
+(cd "$FLR" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" "${flq_env[@]}" SUITE_LOCK_WAIT=30 bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/q-dirty.out" 2>&1 &
+flr_pid=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -s "$flr_runs.mutex" ] && [ -d "$FLH/mutex/queue" ] && [ -n "$(find "$FLH/mutex/queue" -maxdepth 1 -name 't.*' 2>/dev/null)" ]; then break; fi
+    kill -0 "$flr_pid" 2>/dev/null || break
+    sleep .1
+done
+touch "$FLR/throwaway"
+touch "$FLH/q-dirty-release"
+wait "$flr_holder"
+wait "$flr_pid"; rc=$?
+rm -f "$FLR/throwaway"
+flq_expect 'FLQ2 dirty tree after acquire' dirty 0 number uncontended null null 2
+
+flr_case flq2-setup
+mkdir -p "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
+: > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
+: > "$flq_tel"
+flr_run "${flq_env[@]}"
+flq_expect 'FLQ2 setup error under the EXIT trap (fl_tmp is a regular file)' setup-error 0 number uncontended null null 2
+rm -f "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
+
+flr_case flq2-interrupt
+: > "$flq_tel"
+(cd "$FLR" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=interrupt FL_FIXTURE_RUNS="$flr_runs" "${flq_env[@]}" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/q-int.out" 2>&1 &
+flr_pid=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$flr_runs.started" ] || ! kill -0 "$flr_pid" 2>/dev/null; then break; fi
+    sleep .1
+done
+if [ -e "$flr_runs.started" ]; then kill -TERM "$flr_pid"; fi
+wait "$flr_pid"; rc=$?
+flq_expect 'FLQ2 interrupt' interrupted 0 number uncontended null null 130
+
+flr_case flq2-telok; : > "$flq_tel"
+flr_run "${flq_env[@]}"
+flq_out_ok=$out; flq_rc_ok=$rc
+flr_case flq2-teldir; mkdir -p "$FLH/teldir"
+flr_run HIMMEL_TRACK_RANK=4 "HIMMEL_FAST_LOCAL_TELEMETRY=$FLH/teldir"
+flq_norm() { sed -E 's/[0-9a-f]{12,40}/H/g; s/[0-9]{8}T[0-9]{6}Z(-[0-9]+)?/T/g; s/flq2-[a-z]+/C/g; s/[0-9]+s/Ns/g' <<<"$1"; }
+if [ "$rc" -eq "$flq_rc_ok" ] && [ "$(flq_norm "$out")" = "$(flq_norm "$flq_out_ok")" ] && [ -d "$FLH/teldir" ] && [ -z "$(ls -A "$FLH/teldir")" ]; then
+    pass 'FLQ2 a directory telemetry path writes nothing and leaves the run unchanged'
+else
+    fail "FLQ2 directory telemetry path changed the run: rc=$rc want $flq_rc_ok out=$out ok=$flq_out_ok"
+fi
+flq_hdr_dir=$(flq_hdr_keys "$flr_rec")
+if [ "$flq_hdr_dir" = "$flq_hdr_run" ] && [ -n "$flq_hdr_run" ]; then pass 'FLQ2 the record header key set is unchanged by lock telemetry'; else fail "FLQ2 record header keys differ: [$flq_hdr_dir] vs [$flq_hdr_run]"; fi
+flr_case flq2-quiet; rm -f "$FLH/state/fast-local-gate.jsonl"
+flr_run
+if [ "$rc" -eq 0 ] && [ ! -e "$FLH/state/fast-local-gate.jsonl" ]; then pass 'FLQ2 a fixture run without the override writes no telemetry'; else fail "FLQ2 fixture run wrote telemetry rc=$rc"; fi
+
+flq_rec_tool="$FLH/mkrec.py"
+cat > "$flq_rec_tool" <<'EOS'
+import hashlib, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('fill_order', sys.argv[1])
+fo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fo)
+cand = json.loads(sys.argv[3])
+rec = {'rev': 1, 'prev': '', 'confirm': fo.confirm_code(0, cand), 'at': '2026-12-07T00:00:00Z', 'by': 'fixture',
+       'decision': 1, 'words': 'w', 'yes': 'y', 'plan': cand['plan'], 'overlay': cand['overlay']}
+text = json.dumps(rec, sort_keys=True)
+with open(sys.argv[2], 'w') as fh:
+    fh.write(text + '\n')
+    if len(sys.argv) > 4:
+        fh.write(sys.argv[4] + '\n')
+EOS
+flq_mkrec() { python3 -I "$flq_rec_tool" "$FLA/scripts/handover/chief-kit/fill_order.py" "$@"; }
+flq_plan='{"plan":{"buckets":[{"id":"b0","title":"zero","waves":[["'"$flq_t"'100"]]},{"id":"b1","title":"one","waves":[["'"$flq_t"'901"]]}]},"overlay":null}'
+flq_overlay='{"plan":{"buckets":[{"id":"b0","title":"zero","waves":[["'"$flq_t"'100"]]}]},"overlay":{"kind":"hotfix","title":"fix","opened":"2026-12-07","buckets":[{"id":"ov","title":"over","waves":[["'"$flq_t"'901"]]}]}}'
+flq_other='{"plan":{"buckets":[{"id":"b0","title":"zero","waves":[["'"$flq_t"'100"]]}]},"overlay":null}'
+flq_rank_case() {
+    local label="$1" branch="$2" want="$3" src="$4" n json; shift 4
+    if [ "$branch" != - ]; then git -C "$FLR" checkout -q -B "$branch"; fi
+    flr_case "flq3-${label// /-}"
+    : > "$flq_tel"
+    flr_run "HIMMEL_FAST_LOCAL_TELEMETRY=$flq_tel" "$@"
+    n=$(flq_lines | wc -l | tr -d ' ')
+    json=$(flq_lines | tail -1)
+    if [ "$n" -eq 1 ] && [ "$(jq -r .rank <<<"$json")" = "$want" ] && [ "$(jq -r .rank_source <<<"$json")" = "$src" ]; then
+        pass "FLQ3 $label: rank $want ($src)"
+    else
+        fail "FLQ3 $label: want rank $want ($src), got lines=$n $json"
+    fi
+}
+flq_rank_case 'env digit' - 3 env HIMMEL_TRACK_RANK=3
+flq_rank_case 'env invalid' - 9 default HIMMEL_TRACK_RANK=x
+if [ "$(grep -c '^WARN fast-local: HIMMEL_TRACK_RANK=x' <<<"$out")" -eq 1 ]; then pass 'FLQ3 an invalid HIMMEL_TRACK_RANK warns once'; else fail "FLQ3 invalid rank warning: $out"; fi
+flq_mkrec "$FLH/fo-plan.jsonl" "$flq_plan"
+flq_rank_case 'lower-case branch key in plan bucket 1' fix/${flq_b}901-x 2 fill-order "FL_RANK_RECORD=$FLH/fo-plan.jsonl"
+flq_mkrec "$FLH/fo-overlay.jsonl" "$flq_overlay"
+flq_rank_case 'key in the overlay' fix/${flq_b}901-x 0 fill-order "FL_RANK_RECORD=$FLH/fo-overlay.jsonl"
+flq_mkrec "$FLH/fo-other.jsonl" "$flq_other"
+flq_rank_case 'key not listed' fix/${flq_b}901-x 9 fill-order "FL_RANK_RECORD=$FLH/fo-other.jsonl"
+flq_mkrec "$FLH/fo-stale.jsonl" "$flq_plan" 'this second line is corrupt'
+flq_rank_case 'stale record, line 1 decides' fix/${flq_b}901-x 2 fill-order "FL_RANK_RECORD=$FLH/fo-stale.jsonl"
+printf 'not a revision\n' > "$FLH/fo-bad.jsonl"
+flq_rank_case 'record line 1 is not a revision' fix/${flq_b}901-x 9 default "FL_RANK_RECORD=$FLH/fo-bad.jsonl"
+flq_rank_case 'branch with no key' feature/no-key-here 9 default "FL_RANK_RECORD=$FLH/fo-plan.jsonl"
+mkdir -p "$FLH/handover-root"
+flq_rank_case 'fixture mode never reads the live record' fix/${flq_b}901-x 9 default "HANDOVER_DIR=$FLH/handover-root"
+git -C "$FLR" checkout -q "$flq_orig_branch" 2>/dev/null || git -C "$FLR" checkout -q --detach
+
+flr_case flq4-queue-fault
+mv "$FLH/mutex/queue" "$FLH/mutex/queue.keep"
+: > "$FLH/mutex/queue"
+: > "$flq_tel"
+flr_run "${flq_env[@]}"
+rm -f "$FLH/mutex/queue"
+mv "$FLH/mutex/queue.keep" "$FLH/mutex/queue"
+if [ "$rc" -eq 0 ] && [ "$(grep -c 'queue unavailable' <<<"$out")" -eq 1 ] && [ "$(flq_lines | jq -r '.grant + " " + .outcome')" = 'fallback run' ]; then
+    pass 'FLQ4 an unusable queue falls back: run completes, one warning, grant fallback'
+else
+    fail "FLQ4 queue fault: rc=$rc out=$out line=$(flq_lines)"
+fi
+
+if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
 
 dm_head="$(git -C "$FX" rev-parse HEAD)"
 dm_c="$FX/.git/dm-candidates"
