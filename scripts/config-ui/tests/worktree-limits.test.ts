@@ -55,8 +55,11 @@ test("worktree limits: the fleet cap card shows both limits read-only with their
 
 test("worktree limits: the card carries the live count, read by the helper every launch path refuses through", () => {
   const repo = join(dir, "repo");
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
-  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.email=t@t.t", "-c", "user.name=t", ...args], { cwd: repo, env: clean });
+  const clean = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+  const git = (...args: string[]) => {
+    const r = Bun.spawnSync(["git", "-c", "user.email=t@t.t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: clean });
+    expect(r.exitCode).toBe(0);
+  };
   mkdirSync(repo);
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "init");
