@@ -37,7 +37,7 @@ scope_json="${registry#set$'\t'}"
 git -C "$root" cat-file -e "$head^{commit}" 2>/dev/null || say "pair refused base=none head-missing"
 origin_ref="refs/remotes/origin/$default"
 origin_sha=$(git -C "$root" rev-parse --verify -q "$origin_ref^{commit}" 2>/dev/null) || say "pair refused base=none origin-ref-missing"
-base=$(git -C "$root" merge-base "$head" "$origin_ref" 2>/dev/null) || base=""
+base=$(git -C "$root" merge-base "$head" "$origin_sha" 2>/dev/null) || base=""
 printf '%s' "$base" | grep -qE '^[0-9a-f]{40}$' || say "pair refused base=none no-merge-base"
 
 case "$scope_json" in
@@ -64,12 +64,12 @@ esac
 
 local_sha=$(git -C "$root" rev-parse --verify -q "refs/heads/$default^{commit}" 2>/dev/null) || local_sha=""
 [ "$local_sha" = "$origin_sha" ] || say "pair refused base=$base default-ref-differs"
-common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || say "pair refused base=$base no-common-dir"
+git_common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || say "pair refused base=$base no-common-dir"
 answer=$( (
   # shellcheck source=scripts/lib/go-gate.sh
   . "$_ps_dir/go-gate.sh" >/dev/null 2>&1 || exit 97
   declare -F trust_path_check >/dev/null 2>&1 || exit 97
-  trust_path_check "local:$common" "br-$branch" "$head" "$default" "$anchor" 2>/dev/null
+  trust_path_check "local:$git_common" "br-$branch" "$head" "$default" "$anchor" 2>/dev/null
 ) ) && rc=0 || rc=$?
 if [ "$rc" -eq 0 ]; then
   case "$answer" in
