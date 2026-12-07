@@ -954,6 +954,10 @@ def interpret_recovery(locked):
         out["uncertain"].append("kill-receipts unreadable: %s" % e.strerror)
         return out
     lockfree = True if locked else lock_free_probe(cp("brake.lock"))
+    halt_id = None
+    ds0 = derive_state()
+    if ds0.get("token") == "hard" and ds0.get("halt"):
+        halt_id = ds0["halt"].get("id")
     for n in names:
         m = RECEIPT_NAME_RE.match(n)
         if not m:
@@ -968,6 +972,8 @@ def interpret_recovery(locked):
             out["uncertain"].append("receipt %s invalid" % rid)
             continue
         if r["id"] != rid:
+            if halt_id != rid:
+                out["uncertain"].append("receipt %s id mismatch" % rid)
             continue
         state = r["state"]
         out["receipts"][rid] = {"state": state, "superseded_by": r.get("superseded_by")}
@@ -2636,6 +2642,9 @@ def build_entry(ds, receipt, opts, rec, rid):
 def run_checks(rid, receipt, opts, rec, auth_kind, token_id, c, with_list, warnings, with_sudo):
     lines = []
     s1 = check1(rid, receipt, rec, bool(opts.get("accept-incomplete")))
+    reg_bad = [u for u in c["uncertain"] if u.startswith("registry:")]
+    if s1[0] == "PASS" and reg_bad:
+        s1 = ("UNKNOWN", "provider registry unreadable: " + "; ".join(reg_bad[:2]))
     s2 = check2(receipt, bool(opts.get("accept-server-restart")), warnings, with_list)
     extra = [m["checkout"] for m in c["merge_operations"] if m.get("checkout") and m["checkout"] != "unresolved"]
     unresolved = any(m.get("checkout") == "unresolved" for m in c["merge_operations"])
@@ -2781,10 +2790,10 @@ def verb_resume(opts, warnings):
             return refuse("STATE_CHANGED", RC_REFUSED, lines)
         if jbytes(receipt2) != jbytes(receipt):
             return refuse("STATE_CHANGED", RC_REFUSED, lines)
-        barrier("r2-rechecks", events)
         rec2 = interpret_recovery(True)
         c2 = census(*designation_read())
         lines2, ok2 = run_checks(rid, receipt2, opts, rec2, auth_kind, token_id, c2, False, warnings, False)
+        barrier("r2-rechecks", events)
         if (time.time() - t0) * 1000 > bound:
             return refuse("R2_BOUND_EXCEEDED", RC_REFUSED, lines2)
         if not ok2:

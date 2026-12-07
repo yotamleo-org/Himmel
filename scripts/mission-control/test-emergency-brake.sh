@@ -3504,6 +3504,676 @@ def row_eb53():
         e.cleanup()
 
 
+def chief_entry(epoch=4, mode="t3", state="active", thread=None):
+    return {"nwo": "acme/x", "mode": mode, "state": state, "epoch": epoch, "primary": True,
+            "threadId": thread or CHIEF_T, "registered_at": "2026-12-07T00:00:00Z"}
+
+
+def bound_chief(e, wt, procs):
+    write_cp(e, "brake-designated.json", json.dumps({"v": 1, "chiefs": ["neon"], "signals": {"enabled": False},
+                                                     "at": "2026-12-07T00:00:00Z", "actor": "cli:t"}))
+    p = provider_shell(e, "s1", wt)
+    procs.append(p)
+    owner = register(e, [(p, None)])
+    procs.append(owner)
+    event_log(e, [("s1", [CHIEF_T])])
+    time.sleep(0.4)
+    r = run_under(p, e, ["protect", "--thread", CHIEF_T], "c")
+    nonce, _ = nonce_from_stub(e)
+    r = run_under(p, e, ["protect", "--thread", CHIEF_T, "--answer", nonce or "x"], "a")
+    ok(r.rc == 0, "binding written: %r" % r)
+    return p
+
+
+def chief_code(e):
+    s = snap_json(e)
+    return (s.get("chiefs") or {}).get("code"), s
+
+
+@row("EB21", "RED", ns="map-current")
+def row_eb21():
+    def fresh():
+        e, wt = protect_env("eb21")
+        procs = []
+        return e, wt, procs
+
+    def run_case(n, label, want, mutate):
+        e, wt, procs = fresh()
+        try:
+            p = bound_chief(e, wt, procs)
+            code0, _ = chief_code(e)
+            ok(code0 is None, "%s: the bound baseline verifies, got %r" % (label, code0))
+            mutate(e, wt, procs, p)
+            code, s = chief_code(e)
+            eq(code, want, "case %d %s" % (n, label))
+            ds = [d.get("key") for d in (s.get("chiefs") or {}).get("designated", [])]
+            if want not in ("CHIEF_TARGET_UNKNOWN", "CHIEF_DESIGNATION_MISSING") and "without an entry" not in label:
+                ok("neon" in ds, "case %d prints each designated key: %r" % (n, ds))
+                ok("designated neon thread" in e.snapshot().out, "case %d prints the designated key with its thread id" % n)
+        finally:
+            reap(procs)
+            e.cleanup()
+
+    ctp = lambda e: os.path.join(e.cp, "chief-target.json")
+
+    def m1(e, wt, procs, p):
+        os.unlink(ctp(e))
+
+    def m2(e, wt, procs, p):
+        os.chmod(ctp(e), 0)
+        ok(denied(ctp(e)), "denial proven")
+
+    def m3(e, wt, procs, p):
+        e.chief_target({"neon": chief_entry(state="inactive")})
+
+    def m4(e, wt, procs, p):
+        os.unlink(os.path.join(e.cp, "brake-designated.json"))
+
+    def m4b(e, wt, procs, p):
+        write_cp(e, "brake-designated.json", json.dumps({"v": 1, "chiefs": [], "signals": {"enabled": False},
+                                                         "at": "t", "actor": "cli:t"}))
+
+    def m5(e, wt, procs, p):
+        e.chief_target({"neon": chief_entry(mode="inbox"), "alt": chief_entry(thread="alt-thread")})
+
+    def m5b(e, wt, procs, p):
+        write_cp(e, "brake-designated.json", json.dumps({"v": 1, "chiefs": ["ghost"], "signals": {"enabled": False},
+                                                         "at": "t", "actor": "cli:t"}))
+
+    def m6(e, wt, procs, p):
+        os.unlink(os.path.join(e.cp, "brake-protected.json"))
+
+    def m6b(e, wt, procs, p):
+        e.chief_target({"neon": chief_entry(), "alt": chief_entry(thread="alt-thread")})
+
+    def m7(e, wt, procs, p):
+        e.chief_target({"neon": chief_entry(epoch=5)})
+
+    def m8(e, wt, procs, p):
+        p.kill()
+        p.wait()
+        p2 = provider_shell(e, "s1", wt)
+        procs.append(p2)
+        register(e, [(p2, None)], name="r1")
+
+    def m9(e, wt, procs, p):
+        shutil.rmtree(os.path.join(e.ud, "logs"))
+        event_log(e, [("zz", ["unrelated"])])
+
+    def m10(e, wt, procs, p):
+        f = os.path.join(e.cp, "brake-protected.json")
+        d = json.load(open(f))
+        d["bindings"].append(dict(d["bindings"][0]))
+        open(f, "w").write(json.dumps(d))
+
+    def m11(e, wt, procs, p):
+        event_log(e, [("s1", ["other-thread"])], n=2)
+
+    def m12(e, wt, procs, p):
+        f = os.path.join(e.cp, "brake-protected.json")
+        d = json.load(open(f))
+        d["bindings"][0]["thread"] = "W-worker"
+        open(f, "w").write(json.dumps(d))
+
+    def m13(e, wt, procs, p):
+        q = subprocess.Popen(["sleep", "3000"], cwd=wt, stdin=subprocess.DEVNULL)
+        procs.append(q)
+        own = register(e, [(p, None), (q, CHIEF_T)], name="r1")
+        procs.append(own)
+
+    def m14(e, wt, procs, p):
+        own = register(e, [(p, "U-other")], name="r1")
+        procs.append(own)
+
+    cases = [(1, "no chief-target.json", "CHIEF_TARGET_UNKNOWN", m1),
+             (2, "unreadable chief-target.json", "CHIEF_TARGET_UNKNOWN", m2),
+             (3, "no active t3 chief", "CHIEF_TARGET_UNKNOWN", m3),
+             (4, "no designation file", "CHIEF_DESIGNATION_MISSING", m4),
+             (4, "empty designation list", "CHIEF_DESIGNATION_MISSING", m4b),
+             (5, "designated entry in inbox mode", "CHIEF_DESIGNATED_ABSENT", m5),
+             (5, "designated key without an entry", "CHIEF_DESIGNATED_ABSENT", m5b),
+             (6, "no binding", "CHIEF_UNVERIFIED", m6),
+             (6, "active non-designated chief without a binding", "CHIEF_UNVERIFIED", m6b),
+             (7, "epoch bumped after binding", "CHIEF_UNVERIFIED", m7),
+             (8, "restarted chief", "CHIEF_UNVERIFIED", m8),
+             (9, "event log lines removed", "CHIEF_UNVERIFIED", m9),
+             (10, "two bindings", "CHIEF_AMBIGUOUS", m10),
+             (11, "session maps to two threads", "CHIEF_AMBIGUOUS", m11),
+             (12, "forged binding naming a worker", "CHIEF_CONTRADICTED", m12),
+             (13, "registry tag naming T outside the provider subtree", "CHIEF_CONTRADICTED", m13),
+             (14, "registry tag naming U on the provider chain", "CHIEF_CONTRADICTED", m14)]
+    for n, label, want, mut in cases:
+        run_case(n, label, want, mut)
+
+
+def mint_token(e, root, rid, uid=100):
+    code = (txn(e, root, {"op": "issue", "update_id": uid, "kind": "resume", "chat": 1, "user": 2, "digest": "d",
+                          "receipt": rid, "reason": "r"}).j or {}).get("code")
+    r = txn(e, root, {"op": "confirm", "update_id": uid + 1, "kind": "resume", "chat": 1, "user": 2, "code": code})
+    return (r.j or {}).get("token_id")
+
+
+def token_path(e, rid):
+    return os.path.join(e.cp, "brake-auth", rid + ".json")
+
+
+def tok_resume(e, rid, tid, **kw):
+    return e.eb("resume", "--telegram-token", tid, "--receipt", rid, **kw)
+
+
+def resume_env(name, mode_srv=True):
+    e = std_env(name)
+    srv = fixture_server(e)
+    rid = fresh_hard(e)
+    root = os.path.join(e.root, "bridge-route")
+    os.makedirs(root, exist_ok=True)
+    return e, srv, rid, root
+
+
+@row("EB54t", "RED")
+def row_eb54t():
+    e, srv, rid, root = resume_env("eb54t")
+    try:
+        tid = mint_token(e, root, rid)
+        ok(tid, "token minted")
+        b = Barrier(e, ["r1-done"], ["resume", "--telegram-token", tid, "--receipt", rid, "--json"])
+        eq(b.wait_point(), "r1-done", "R1 reached")
+        ok(os.path.exists(token_path(e, rid)), "the token is still present after R1")
+        b.ack()
+        r = b.finish()
+        eq(r.rc, 0, "resume with a valid token: %r" % r)
+        ok(not os.path.exists(token_path(e, rid)), "the token file is gone after R2")
+        ok(os.path.exists(os.path.join(e.cp, "brake-auth", "%s.used-%s" % (rid, tid))), "renamed to .used-<token_id>")
+        eq(e.gate_state(), "none", "state none")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+    other = rid_of(9, "beef")
+    cases = [("another receipt", lambda d, tid: d.update(receipt=other)),
+             ("another gen", lambda d, tid: d.update(gen=d["gen"] + 1)),
+             ("another boot", lambda d, tid: d.update(issued_boot_id="00000000-0000-0000-0000-000000000000")),
+             ("uptime -1", lambda d, tid: d.update(issued_uptime_ms=d["issued_uptime_ms"] + 10 ** 9)),
+             ("uptime 60001", lambda d, tid: d.update(issued_uptime_ms=d["issued_uptime_ms"] - 60001)),
+             ("different value", None), ("no token", None)]
+    for label, mut in cases:
+        e, srv, rid, root = resume_env("eb54u")
+        try:
+            tid = mint_token(e, root, rid)
+            tp = token_path(e, rid)
+            use = tid
+            if label == "different value":
+                use = os.urandom(16).hex()
+            elif label == "no token":
+                os.unlink(tp)
+            else:
+                d = json.load(open(tp))
+                mut(d, tid)
+                open(tp, "w").write(json.dumps(d))
+            before = e.files()
+            r = tok_resume(e, rid, use)
+            ok(r.rc == 1 and "REFUSED" in r.out, "%s refused: %r" % (label, r))
+            eq(e.files(), before, "%s: state and token kept" % label)
+        finally:
+            srv.kill()
+            srv.wait()
+            e.cleanup()
+    e, srv, rid, root = resume_env("eb54v")
+    try:
+        tid = mint_token(e, root, rid)
+        logp = os.path.join(e.logs, "audit54.log")
+        r = tok_resume(e, rid, tid) if False else e.eb("resume", "--telegram-token", tid, "--receipt", rid, "--accept-incomplete", "x",
+                                                       wrap=["--audit", logp])
+        eq(r.rc, 2, "token with an override: rc 2: %r" % r)
+        opens = [x for x in fs_records(logp) if "open" in json.dumps(x) and e.cp in json.dumps(x)]
+        eq(opens, [], "no open event under $CP before the refusal")
+        wrap = ["--fs", os.path.join(e.logs, "fs54a.log"), "--directive", "eio:os.rename:*.used-*"]
+        before = {k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}
+        r = tok_resume(e, rid, tid, wrap=wrap)
+        ok(r.rc == 1 and "TOKEN_CONSUME_FAILED" in r.out, "rename failing: TOKEN_CONSUME_FAILED: %r" % r)
+        ok(os.path.exists(token_path(e, rid)), "token present")
+        eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, before, "nothing released")
+        wrap = ["--fs", os.path.join(e.logs, "fs54b.log"), "--directive", "eio:os.fsync:*brake-auth"]
+        r = tok_resume(e, rid, tid, wrap=wrap)
+        ok(r.rc == 1 and "TOKEN_CONSUME_UNCONFIRMED" in r.out, "dir fsync failing: TOKEN_CONSUME_UNCONFIRMED: %r" % r)
+        eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, before, "nothing released")
+        ok(os.path.exists(os.path.join(e.cp, "brake-auth", "%s.used-%s" % (rid, tid))), "the token is .used-<token_id>")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB54f", "RED", ns="map-auto")
+def row_eb54f():
+    e, srv, rid, root = resume_env("eb54f")
+    try:
+        tid = mint_token(e, root, rid)
+        os.chown(token_path(e, rid), 1, 1)
+        before = e.files()
+        r = tok_resume(e, rid, tid)
+        ok(r.rc == 1, "a foreign-uid token is refused: %r" % r)
+        ok(os.path.exists(token_path(e, rid)), "the token is kept")
+        eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")},
+           {k: v for k, v in before.items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, "nothing released")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB55", "RED", ns="map-current")
+def row_eb55():
+    def case(label, mutate, expect):
+        e, srv, rid, root = resume_env("eb55")
+        procs = []
+        try:
+            tid = mint_token(e, root, rid)
+            b = Barrier(e, ["r1-done"], ["resume", "--telegram-token", tid, "--receipt", rid, "--json"])
+            eq(b.wait_point(), "r1-done", "%s: R1 reached" % label)
+            holder = {"srv": srv}
+            mutate(e, rid, tid, procs, holder)
+            before = {k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}
+            b.ack()
+            r = b.finish()
+            ok(r.rc == 1, "%s: rc 1: %r" % (label, r))
+            ok(expect in r.out, "%s: output carries %r: %r" % (label, expect, r.out[-300:]))
+            if label != "escalate":
+                eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, before, "%s: state kept" % label)
+            if label != "delete token":
+                ok(os.path.exists(token_path(e, rid)) or label == "escalate", "%s: token kept" % label)
+        finally:
+            reap(procs)
+            holder["srv"].kill()
+            holder["srv"].wait()
+            e.cleanup()
+
+    def escalate(e, rid, tid, procs, h):
+        e.hard("again")
+
+    def lock(e, rid, tid, procs, h):
+        open(os.path.join(e.chk, ".git", "index.lock"), "w").close()
+
+    def journal(e, rid, tid, procs, h):
+        old = rid_of(2)
+        write_cp(e, "kill-receipts/%s.json" % old, json.dumps(fresh_receipt(old, 2, "partial")))
+        j = write_cp(e, "kill-receipts/%s.signals.jsonl" % old, '{"pid":1}\n')
+        os.chmod(j, 0)
+        ok(denied(j), "denial proven")
+
+    def registry(e, rid, tid, procs, h):
+        d = os.path.join(e.ud, "provider-processes")
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "bad.json"), "w").write("{")
+
+    def server(e, rid, tid, procs, h):
+        h["srv"].kill()
+        h["srv"].wait()
+        h["srv"] = fixture_server(e)
+
+    def merge(e, rid, tid, procs, h):
+        sc = os.path.join(e.chk, "scripts/handover")
+        os.makedirs(sc, exist_ok=True)
+        open(os.path.join(sc, "merge-on-green.sh"), "w").write("#!/usr/bin/env bash\nsleep 300 & wait\n")
+        procs.append(subprocess.Popen(["bash", os.path.join(sc, "merge-on-green.sh"), "5"], cwd=e.chk,
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        time.sleep(0.5)
+
+    def deltok(e, rid, tid, procs, h):
+        os.unlink(token_path(e, rid))
+
+    case("escalate", escalate, "STATE_CHANGED")
+    case("planted lock", lock, "check 3 FAIL")
+    case("unreadable journal", journal, "check 1 UNKNOWN")
+    case("unparsable registry", registry, "check 1 UNKNOWN")
+    case("replaced server", server, "check 2 FAIL")
+    case("live merge process", merge, "check 4 FAIL")
+    case("delete token", deltok, "check 5 FAIL")
+    e, srv, rid, root = resume_env("eb55b")
+    try:
+        tid = mint_token(e, root, rid)
+        b = Barrier(e, ["r2-rechecks"], ["resume", "--telegram-token", tid, "--receipt", rid, "--json"],
+                    extra_env={"EMERGENCY_BRAKE_R2_BOUND_MS": "100"})
+        eq(b.wait_point(), "r2-rechecks", "r2-rechecks reached")
+        time.sleep(0.5)
+        before = {k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}
+        b.ack()
+        r = b.finish()
+        ok(r.rc == 1 and "R2_BOUND_EXCEEDED" in r.out, "a held R2 barrier exceeds the bound: %r" % r)
+        eq(len([l for l in (r.j or {}).get("checks", [])]), 5, "five check lines")
+        eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, before, "nothing removed")
+        ok(os.path.exists(token_path(e, rid)), "the token is kept")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB68b", "RED")
+def row_eb68b():
+    e, srv, rid, root = resume_env("eb68b")
+    try:
+        tid = mint_token(e, root, rid)
+        b = Barrier(e, ["r2-rechecks"], ["resume", "--telegram-token", tid, "--receipt", rid, "--json"])
+        eq(b.wait_point(), "r2-rechecks", "r2-rechecks reached with the token validated")
+        before = {k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}
+        r = txn(e, root, {"op": "retire", "receipt": rid, "token_id": tid})
+        eq((r.j or {}).get("outcome"), "retired", "retire renames B to .stale")
+        b.ack()
+        r = b.finish()
+        ok(r.rc == 1 and "TOKEN_CONSUME_FAILED" in r.out, "the consume rename fails with ENOENT: %r" % r)
+        eq({k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}, before, "files byte-identical")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+    e, srv, rid, root = resume_env("eb68c")
+    try:
+        tid = mint_token(e, root, rid)
+        r = tok_resume(e, rid, tid)
+        eq(r.rc, 0, "consume first: %r" % r)
+        r = txn(e, root, {"op": "retire", "receipt": rid, "token_id": tid})
+        eq((r.j or {}).get("outcome"), "retire-noop", "retire after consume logs retire-noop")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+def cp_files3(e):
+    return {k: v for k, v in e.files().items() if k in ("HALT.json", "MERGE_FREEZE", "PAUSE")}
+
+
+@row("EB27b", "RED")
+def row_eb27b():
+    e = std_env("eb27d")
+    try:
+        os.makedirs(e.cp, exist_ok=True)
+        open(os.path.join(e.cp, "brake-ledger.jsonl"), "w").close()
+        wrap = ["--fs", os.path.join(e.logs, "fs27.log"), "--directive", "eio:os.fsync:%s#4" % e.cp]
+        r = e.hard(wrap=wrap)
+        eq(r.rc, 3, "durability unconfirmed: rc 3: %r" % r)
+        ok("freeze PARTIAL: failed none; unconfirmed HALT.json; admission: merge refused, launch refused (hard)" in r.out,
+           "reply text: %r" % r.out[-400:])
+        h = json.load(open(os.path.join(e.cp, "HALT.json")))
+        eq(h["state"], "frozen", "HALT.json reads frozen")
+        eq(load_receipt(e, h["id"])["state"], "freeze_incomplete", "receipt freeze_incomplete")
+    finally:
+        e.cleanup()
+    for suffixes, want_ok in (("aaaa,bbbb", True), ("aaaa,aaaa,aaaa,aaaa", False)):
+        e = std_env("eb27r")
+        try:
+            rd = os.path.join(e.cp, "kill-receipts")
+            os.makedirs(rd, mode=0o700)
+            now = int(time.time())
+            for dt in range(-5, 6):
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now + dt))
+                open(os.path.join(rd, "brk-1-%s-aaaa.json" % stamp), "w").close()
+            os.chmod(rd, 0o300)
+            ok(denied(rd, "list"), "denial of listing proven")
+            r = e.hard(env={"EMERGENCY_BRAKE_TEST_SUFFIXES": suffixes})
+            os.chmod(rd, 0o700)
+            if want_ok:
+                ok(r.rc in (3, 5), "redraw run finishes: %r" % r)
+                h = json.load(open(os.path.join(e.cp, "HALT.json")))
+                ok(h["id"].endswith("-bbbb"), "W1 redrew to bbbb: %s" % h["id"])
+                eq(load_receipt(e, h["id"])["id_unverified"], "kill-receipts", "id_unverified: kill-receipts")
+            else:
+                eq(r.rc, 3, "every draw collides: rc 3: %r" % r)
+                ok("RECEIPT_UNWRITABLE" in r.out + r.err, "RECEIPT_UNWRITABLE: %r" % r.out[-300:])
+        finally:
+            e.cleanup()
+
+
+@row("EB27c", "RED", ns="map-root")
+def row_eb27c():
+    e = std_env("eb27m")
+    try:
+        os.makedirs(e.cp, exist_ok=True)
+        open(os.path.join(e.cp, "brake.lock"), "w").close()
+        subprocess.run(["mount", "--bind", e.cp, e.cp], check=True)
+        subprocess.run(["mount", "-o", "remount,bind,ro", e.cp], check=True)
+        r = e.hard()
+        eq(r.rc, 3, "read-only CP: rc 3: %r" % r)
+        ok("freeze FAILED: no write of this run became visible; admission: merge open, launch open (none)" in r.out,
+           "reply text: %r" % r.out[-400:])
+        ok(any(a and a.get("ledger_append_failed") for a in e.audit_lines()), "ledger_append_failed audited")
+        subprocess.run(["umount", e.cp])
+    finally:
+        subprocess.run(["umount", e.cp], stderr=subprocess.DEVNULL)
+        e.cleanup()
+    e = std_env("eb27n")
+    try:
+        os.makedirs(e.cp, exist_ok=True)
+        subprocess.run(["mount", "--bind", e.cp, e.cp], check=True)
+        subprocess.run(["mount", "-o", "remount,bind,ro", e.cp], check=True)
+        r = e.hard()
+        eq(r.rc, 3, "read-only CP without a lock file: rc 3: %r" % r)
+        ok("freeze NOT ATTEMPTED: lock" in r.out, "reply text: %r" % r.out[-300:])
+        ok("LOCK_UNAVAILABLE" in r.err + r.out, "BRAKE-ERR LOCK_UNAVAILABLE")
+        subprocess.run(["umount", e.cp])
+        eq([x for x in os.listdir(e.cp) if x != "chief-target.json"], [], "nothing written")
+    finally:
+        subprocess.run(["umount", e.cp], stderr=subprocess.DEVNULL)
+        e.cleanup()
+
+
+@row("EB52b", "RED", ns="map-root")
+def row_eb52b():
+    e = std_env("eb52b")
+    srv = fixture_server(e)
+    procs = []
+    try:
+        rid = fresh_hard(e)
+        rc = load_receipt(e, rid)
+        rc["repos_scanned"] = [os.path.join(e.repos, "gone-root")]
+        save_receipt(e, rid, rc)
+        r = rsm(e, rid)
+        ok(r.rc == 1 and "check 3 UNKNOWN" in r.out, "a recorded root deleted gives check 3 UNKNOWN: %r" % r)
+        rc["repos_scanned"] = []
+        save_receipt(e, rid, rc)
+        tmpd = os.path.join(e.repos, "gone2")
+        shutil.copytree(e.chk, tmpd)
+        os.makedirs(os.path.join(tmpd, "scripts/handover"), exist_ok=True)
+        open(os.path.join(tmpd, "scripts/handover/merge-on-green.sh"), "w").write("#!/usr/bin/env bash\nsleep 300 & wait\n")
+        procs.append(subprocess.Popen(["bash", "scripts/handover/merge-on-green.sh", "9"], cwd=tmpd, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        time.sleep(0.5)
+        shutil.rmtree(tmpd)
+        time.sleep(0.3)
+        r = rsm(e, rid)
+        ok(r.rc == 1 and "check 3 UNKNOWN" in r.out, "an unresolved merge checkout gives check 3 UNKNOWN: %r" % r)
+    finally:
+        reap(procs)
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+def rel_case(label, directive, want, halt_after, cont_args=(), prep=None, first_args=()):
+    e = std_env("eb56r")
+    srv = fixture_server(e)
+    try:
+        rid = fresh_hard(e)
+        if prep:
+            prep(e, rid)
+        wrap = ["--fs", os.path.join(e.logs, "fs56x.log"), "--directive", directive.replace("<rid>", rid)]
+        r = eb_tty(e, ["resume", "--station", "--receipt", rid] + list(first_args), wrap=wrap)
+        ok(want in r.out, "%s: %r in the output: %r" % (label, want, r.out[-300:]))
+        eq(r.rc, 3, "%s: rc 3" % label)
+        st = os.path.exists(os.path.join(e.cp, "HALT.json")) and json.load(open(os.path.join(e.cp, "HALT.json")))["state"]
+        eq(st, halt_after, "%s: HALT.json state" % label)
+        if halt_after:
+            eq((e.gate("merge"), e.gate("launch")), (97, 97), "%s: both classes refused" % label)
+        r2 = eb_tty(e, ["resume", "--station", "--receipt", rid] + list(cont_args))
+        ok(r2.rc == 0 and "RESUMED" in r2.out, "%s: the follow-up finishes: %r" % (label, r2))
+        eq(e.gate_state(), "none", "%s: final state none" % label)
+        eq(load_receipt(e, rid)["release"]["durable"], True, "%s: durable true" % label)
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB56b", "RED")
+def row_eb56b():
+    rel_case("4.1 before rename", "eio:os.fsync:*/.tmp-HALT.json.*", "release: incomplete 4.1", "frozen")
+    rel_case("4.1 dir fsync", "eio:os.fsync:%s#1" % "*/state/cp", "release: incomplete 4.1", "releasing", cont_args=("--continue",))
+    rel_case("4.2", "eio:os.unlink:*MERGE_FREEZE", "release: incomplete 4.2", "releasing", cont_args=("--continue",))
+    rel_case("4.3", "eio:os.unlink:*PAUSE", "release: incomplete 4.3", "releasing", cont_args=("--continue",))
+    rel_case("4.4", "eio:os.rename:*kill-receipts/<rid>.json#2", "release: incomplete 4.4", "releasing", cont_args=("--continue",))
+    rel_case("4.5 unlink", "eio:os.unlink:*HALT.json", "release: incomplete 4.5", "releasing", cont_args=("--continue",))
+
+    e = std_env("eb56d")
+    srv = fixture_server(e)
+    try:
+        rid = fresh_hard(e)
+        wrap = ["--fs", os.path.join(e.logs, "fs56y.log"), "--directive", "eio:os.fsync:%s#4" % e.cp]
+        r = eb_tty(e, ["resume", "--station", "--receipt", rid], wrap=wrap)
+        eq(r.rc, 3, "4.5 dir fsync: rc 3: %r" % r)
+        ok("release: visible, durability unconfirmed" in r.out, "visible, durability unconfirmed")
+        eq(e.gate_state(), "none", "state none")
+        eq(load_receipt(e, rid)["release"]["durable"], False, "release.durable false")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+    e = std_env("eb56e")
+    srv = fixture_server(e)
+    try:
+        rid = fresh_hard(e)
+        rc = load_receipt(e, rid)
+        rc["state"] = "freeze_incomplete"
+        save_receipt(e, rid, rc)
+        wrap = ["--fs", os.path.join(e.logs, "fs56z.log"), "--directive", "eio:os.fsync:*/.tmp-HALT.json.*"]
+        r = eb_tty(e, ["resume", "--station", "--receipt", rid, "--from-incomplete-freeze", "why"], wrap=wrap)
+        eq(r.rc, 3, "incomplete-freeze entry, 4.1 failing: rc 3: %r" % r)
+        j = write_cp(e, "kill-receipts/%s.signals.jsonl" % rid,
+                     '{"pid":1,"start":"b:1","sig":19,"ts":1,"phase":"stop","kind":"intent"}\n')
+        r = eb_tty(e, ["resume", "--station", "--receipt", rid, "--continue"])
+        ok(r.rc != 0 and "RESUMED" not in r.out, "a --continue re-applies the entry conditions: a non-empty journal is refused: %r" % r)
+        os.unlink(j)
+        r = eb_tty(e, ["resume", "--station", "--receipt", rid, "--from-incomplete-freeze", "why"])
+        ok(r.rc == 0 and "RESUMED" in r.out, "the station path finishes with an empty journal: %r" % r)
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB65b", "RED")
+def row_eb65b():
+    e, root = txn_env("eb65k")
+    try:
+        wrap = ["--fs", os.path.join(e.logs, "fs65k.log"), "--directive", "kill-after:os.link:*brake-pending/10.json"]
+        r = txn(e, root, {"op": "issue", "update_id": 10, "kind": "resume", "chat": 1, "user": 2, "digest": "d",
+                          "receipt": rid_of(1), "reason": "r"}, wrap=wrap)
+        ok(r.rc != 0, "killed after the pending link: %r" % r)
+        ok(os.path.exists(os.path.join(root, "brake-pending", "10.json")), "the pending file is on disk")
+        eq(log_lines(root)[-1]["t"], "intent", "the intent stays uncommitted")
+        r = txn(e, root, {"op": "claim", "update_id": 1})
+        eq(r.rc, 0, "next op recovers: %r" % r)
+        ok(not os.path.exists(os.path.join(root, "brake-pending", "10.json")), "the pending file is rolled back")
+        ok(os.path.exists(os.path.join(root, "brake-pending", "consumed", "10.json")), "moved to consumed/")
+    finally:
+        e.cleanup()
+    e, root = txn_env("eb65m")
+    rid = rid_of(1)
+    try:
+        code = (txn(e, root, {"op": "issue", "update_id": 10, "kind": "resume", "chat": 1, "user": 2, "digest": "d",
+                              "receipt": rid, "reason": "r"}).j or {}).get("code")
+        wrap = ["--fs", os.path.join(e.logs, "fs65m.log"), "--directive", "kill-after:os.link:*brake-auth/*.json"]
+        r = txn(e, root, {"op": "confirm", "update_id": 11, "kind": "resume", "chat": 1, "user": 2, "code": code}, wrap=wrap)
+        ok(r.rc != 0, "killed after the token link: %r" % r)
+        tp = os.path.join(e.cp, "brake-auth", rid + ".json")
+        ok(os.path.exists(tp), "the token is on disk")
+        tid = json.load(open(tp))["token_id"]
+        r = txn(e, root, {"op": "claim", "update_id": 2})
+        eq(r.rc, 0, "next op recovers: %r" % r)
+        ok(not os.path.exists(tp), "the token is rolled back")
+        ok(os.path.exists(os.path.join(e.cp, "brake-auth", "%s.stale-%s" % (rid, tid))), "renamed to .stale-<token_id>")
+    finally:
+        e.cleanup()
+    e, root = txn_env("eb65r")
+    try:
+        wrap = ["--fs", os.path.join(e.logs, "fs65r.log"), "--directive", "kill-after:os.link:*brake-claims/7"]
+        r = txn(e, root, {"op": "claim", "update_id": 7}, wrap=wrap)
+        ok(r.rc != 0, "killed after the claim link: %r" % r)
+        r = txn(e, root, {"op": "claim", "update_id": 7})
+        eq((r.j or {}).get("outcome"), "replay", "the claim survived the crash")
+    finally:
+        e.cleanup()
+
+
+@row("EB66c", "RED")
+def row_eb66c():
+    e, root = txn_env("eb66c")
+    try:
+        cl = os.path.join(root, "brake-claims")
+        os.makedirs(cl)
+        for i in range(1, 1001):
+            open(os.path.join(cl, str(i)), "w").close()
+        wrap = ["--fs", os.path.join(e.logs, "fs66.log"), "--directive", "kill-after:os.rename:*brake-claims/.floor"]
+        r = txn(e, root, {"op": "claim", "update_id": 2000}, wrap=wrap)
+        ok(r.rc != 0, "killed after the .floor rename: %r" % r)
+        ok(os.path.exists(os.path.join(cl, ".floor")), ".floor is on disk")
+        floor = int(open(os.path.join(cl, ".floor")).read().split()[0])
+        r = txn(e, root, {"op": "claim", "update_id": 2001})
+        eq(r.rc, 0, "next op recovers and finishes the prune: %r" % r)
+        left = [n for n in os.listdir(cl) if n.isdigit() and int(n) <= floor]
+        eq(left, [], "no claim at or below the floor remains")
+        eq(int(open(os.path.join(cl, ".floor")).read().split()[0]), floor, "the floor never moves backwards")
+    finally:
+        e.cleanup()
+
+
+@row("EB68c", "RED")
+def row_eb68c():
+    e, srv, rid, root = resume_env("eb68o")
+    try:
+        tidA = mint_token(e, root, rid, 10)
+        tp = token_path(e, rid)
+        d = json.load(open(tp))
+        d["issued_uptime_ms"] -= 60001
+        open(tp, "w").write(json.dumps(d))
+        tidB = mint_token(e, root, rid, 30)
+        ok(tidB and tidB != tidA, "B minted after A expired")
+        r = txn(e, root, {"op": "retire", "receipt": rid, "token_id": tidA})
+        eq((r.j or {}).get("outcome"), "retire-mismatch", "retiring A is a no-op")
+        r = tok_resume(e, rid, tidA)
+        ok(r.rc == 1 and "REFUSED" in r.out, "A is refused: %r" % r)
+        r = tok_resume(e, rid, tidB)
+        eq(r.rc, 0, "B still resumes: %r" % r)
+        eq(e.gate_state(), "none", "state none")
+    finally:
+        srv.kill()
+        srv.wait()
+        e.cleanup()
+
+
+@row("EB64b", "RED")
+def row_eb64b():
+    e = std_env("eb64t")
+    try:
+        manual_state(e, "lone-mf")
+        os.makedirs(os.path.join(e.cp, "kill-receipts"), exist_ok=True)
+        old, other = rid_of(2), rid_of(3, "beef")
+        write_cp(e, "kill-receipts/%s.json" % old, json.dumps(fresh_receipt(other, 3, "partial")))
+        before = e.files()
+        r = eb_tty(e, ["clear", "--station", "--why", "t"])
+        ok(r.rc != 0 and "check 2" in r.out and "FAIL" in r.out, "a tampered unrelated receipt refuses clear: %r" % r)
+        eq(e.files(), before, "state kept")
+    finally:
+        e.cleanup()
+    e = std_env("eb64u")
+    try:
+        manual_state(e, "receipt-mismatch")
+        r = eb_tty(e, ["clear", "--station", "--why", "t"])
+        eq(r.rc, 0, "the halt/receipt id mismatch state clears: %r" % r)
+    finally:
+        e.cleanup()
+
+
 # @@PYNEXT@@
 
 # ---------------------------------------------------------------- runner
