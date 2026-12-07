@@ -51,7 +51,7 @@ found=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only -z 
     const { inScope } = require(process.argv[1]);
     const paths = require("fs").readFileSync(0, "utf8").split("\0").filter(Boolean);
     const hit = paths.find(inScope);
-    process.stdout.write(hit === undefined ? "none" : /[\x00-\x1f\x7f]/.test(hit) ? "ctl" : "hit\t" + hit);
+    process.stdout.write(hit === undefined ? "none" : /[\x00-\x1f\x7f-\x9f]/.test(hit) ? "ctl" : "hit\t" + hit);
   ' "$_ps_dir/../cr/blast-scope.cjs" 2>/dev/null) || say "pair refused base=$base diff-failed"
 case "$found" in
   ctl) say "pair refused base=$base unprintable-path" ;;

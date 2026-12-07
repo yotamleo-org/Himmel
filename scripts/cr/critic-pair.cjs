@@ -107,7 +107,7 @@ function buildRecord(row, originNwo) {
     for (const a of attempts) {
       const b = a.max_budget_usd;
       if (isGemini(a.provider) && !(typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b)) {
-        throw new ConfigError("row " + row.slug + " needs max_budget_usd on its gemini-api route");
+        throw new ConfigError("row " + row.slug + " needs a finite positive max_budget_usd in whole cents on its gemini-api route");
       }
     }
   }

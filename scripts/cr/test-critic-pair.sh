@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-critic-pair.sh: rows QP1-QP18 for critic-pair.cjs over the real ledger-append.sh and fixture registries.
+# test-critic-pair.sh: rows QP1-QP19 for critic-pair.cjs over the real ledger-append.sh and fixture registries.
 # Promise: every pair question has one owner, and a pair row certifies only a completed run whose identities still match the ledger.
 set -uo pipefail
 unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR BASH_ENV CR_CLAUDE_CRITIC_EFFORT CR_LEDGER
@@ -31,7 +31,8 @@ function row(name, fn) {
   try { fn(); console.log("ok - " + name); } catch (e) { fails++; console.log("FAIL - " + name + ": " + String(e.message).split("\n").slice(0, 6).join(" | ")); }
 }
 const sh = (file, args, env, input) => {
-  const r = cp.spawnSync(file, args, { encoding: "utf8", env: Object.assign({}, process.env, env || {}), input });
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const r = cp.spawnSync(file, args, { encoding: "utf8", env: Object.assign(clean, env || {}), input });
   return { rc: r.status, out: r.stdout, err: r.stderr };
 };
 const cli = (args, env, input) => sh("node", [CLI, ...args], env, input);
