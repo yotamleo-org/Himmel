@@ -1,0 +1,332 @@
+// Reducers and body allowlists for the 28 Phase 1 event kinds.
+// A reducer reads the event row and, when it folds, earlier events of the same subject; it never reads the clock, the environment or a file.
+
+const EXIT = { containment: 2, 'schema-too-new': 3, 'migration-pending': 3 };
+
+export class StateDbError extends Error {
+  constructor(code, message) {
+    super(message ?? code);
+    this.name = 'StateDbError';
+    this.code = code;
+    this.exitCode = EXIT[code] ?? 1;
+  }
+}
+
+export const CACHE_TABLES = ['skip_seen', 'ingest_runs', 'ingest_obs', 'scope_obs', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'cache_meta'];
+export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_seq', 'source', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'status_log_generation'];
+
+
+const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
+  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to']);
+const ARRS = new Set(['scopes', 'covers', 'flags']);
+const OBJS = new Set(['witness']);
+const BOOLS = new Set(['overflow', 'rebase']);
+const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
+const DEFAULT_CAP = 1024;
+
+const spec = (s) => {
+  const req = [], opt = [];
+  for (const t of s.split(/\s+/).filter(Boolean)) (t.endsWith('!') ? req : opt).push(t.replace('!', ''));
+  return { req, opt };
+};
+export const BODY_SPECS = {
+  'state.enable': spec('generation! scopes project'),
+  'state.disable': spec('generation! reason'),
+  'state.migrate': spec('from! to! file'),
+  'state.cache-reset': spec('reason'),
+  'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
+  'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),
+  'ticket.hold-released': spec('ticket! reason line_sha rebase flags'),
+  'pr.seen': spec('repo! number! branch! author! is_draft! is_fork! created_at! gh_state head slice'),
+  'pr.gone': spec('repo! number!'),
+  'hold.row': spec('slug! name! kind! ticket label doc source pr granted_at grantor session bytes_sha'),
+  'hold.gone': spec('slug! name!'),
+  'queue.doc': spec('doc! repo! state!'),
+  'queue.held': spec('doc! name!'),
+  'queue.unheld': spec('doc! name!'),
+  'ingest.cursor-generation': spec('status_log_generation!'),
+  'ingest.discontinuity': spec('source! reason! offset detail'),
+  'ingest.rebase': spec('source! reason! status_log_generation! matched ambiguous history'),
+  'ingest.dropped': spec('covers! reason! scopes overflow id at witness'),
+  'shadow.scope-add': spec('scope! class! reason'),
+  'shadow.scope-retire': spec('scope! reason'),
+  'shadow.roster-confirm': spec('generation! scopes! reason'),
+  'shadow.pending': spec('class! subject! op! since'),
+  'shadow.diff': spec('class! subject! since detail'),
+  'shadow.clear': spec('class! subject!'),
+  'shadow.explain': spec('class! subject! reason!'),
+  'shadow.gap-open': spec('scope! why! since! until witness'),
+  'shadow.gap-close': spec('scope! witness'),
+  'shadow.clock-start': spec('generation'),
+};
+
+const CTRL = /[\u0000-\u001f\u007f]/g;
+function clean(v, key, kind) {
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    const s = v.replace(CTRL, '');
+    const cap = CAPS[key] ?? DEFAULT_CAP;
+    return s.length > cap ? s.slice(0, cap) : s;
+  }
+  if (typeof v === 'number') {
+    if (!Number.isSafeInteger(v)) throw new StateDbError('bad-body', `${kind}: ${key} is not a safe integer`);
+    return v;
+  }
+  if (Array.isArray(v)) return v.map((x) => clean(x, key, kind));
+  if (typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) if (v[k] !== undefined) o[k] = clean(v[k], k, kind);
+    return o;
+  }
+  throw new StateDbError('bad-body', `${kind}: ${key} has an unsupported value`);
+}
+
+export function validateBody(kind, body) {
+  const sp = BODY_SPECS[kind];
+  if (!sp) throw new StateDbError('unknown-kind', `no body allowlist for ${kind}`);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new StateDbError('bad-body', `${kind}: body is not an object`);
+  const out = {};
+  for (const k of Object.keys(body)) {
+    const v = body[k];
+    if (v === undefined || v === null) continue;
+    if (!sp.req.includes(k) && !sp.opt.includes(k)) throw new StateDbError('bad-body', `${kind}: unknown key ${k}`);
+    if (INTS.has(k) ? !Number.isSafeInteger(v) : ARRS.has(k) ? !Array.isArray(v) : OBJS.has(k) ? typeof v !== 'object' || Array.isArray(v) : BOOLS.has(k) ? typeof v !== 'boolean' : typeof v !== 'string') {
+      throw new StateDbError('bad-body', `${kind}: ${k} has the wrong type`);
+    }
+    out[k] = clean(v, k, kind);
+  }
+  for (const k of sp.req) if (out[k] === undefined) throw new StateDbError('bad-body', `${kind}: missing ${k}`);
+  return out;
+}
+
+export function sortKeys(v) {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+  if (typeof v === 'number') {
+    if (!Number.isSafeInteger(v)) throw new StateDbError('bad-body', 'canonical encoding refuses a non-integer number');
+    return v;
+  }
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v).sort()) if (v[k] !== undefined) o[k] = sortKeys(v[k]);
+    return o;
+  }
+  throw new StateDbError('bad-body', 'canonical encoding got an unsupported value');
+}
+
+
+const getMeta = (tx, k) => tx.get('SELECT value FROM meta WHERE key=?', [k])?.value ?? null;
+const setMeta = (tx, k, v) => tx.run('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [k, String(v)]);
+const delMeta = (tx, k) => tx.run('DELETE FROM meta WHERE key=?', [k]);
+
+function later(a, b) {
+  if (a == null) return b;
+  if (b == null) return a;
+  const x = Date.parse(a), y = Date.parse(b);
+  if (Number.isFinite(x) && Number.isFinite(y) && x !== y) return x > y ? a : b;
+  return a >= b ? a : b;
+}
+const setClean = (tx, ts) => setMeta(tx, 'clean_since', later(getMeta(tx, 'clean_since'), ts));
+
+export function scopeClass(scope) {
+  if (scope.startsWith('prs:') || scope.startsWith('queue:')) return 'a';
+  if (scope === 'status-log') return 'd';
+  if (scope === 'workers') return 'b';
+  if (scope === 'holds-register') return 'g';
+  if (scope.startsWith('jira-mirror:')) return 'c';
+  return 'a';
+}
+
+function ensureScope(tx, row, scope, cls, dirty, revive = false) {
+  const cur = tx.get('SELECT state FROM roster WHERE scope=?', [scope]);
+  if (!cur) {
+    tx.run("INSERT INTO roster(scope,class,state,event_id) VALUES (?,?,'required',?)", [scope, cls ?? scopeClass(scope), row.id]);
+    if (dirty) setMeta(tx, 'roster_dirty', '1');
+  } else if (cur.state === 'retired' && revive) {
+    tx.run("UPDATE roster SET state='required', class=?, event_id=? WHERE scope=?", [cls ?? scopeClass(scope), row.id, scope]);
+    setMeta(tx, 'roster_dirty', '1');
+  }
+}
+
+function mergeWitness(curJson, w) {
+  const o = curJson ? JSON.parse(curJson) : {};
+  if (w && typeof w.boot === 'string' && Number.isSafeInteger(w.mono)) o[w.boot] = Math.max(o[w.boot] ?? -Infinity, w.mono);
+  const keys = Object.keys(o).sort();
+  if (!keys.length) return null;
+  return JSON.stringify(Object.fromEntries(keys.map((k) => [k, o[k]])));
+}
+
+function openGap(tx, row, scope, since, why, until, witness) {
+  const cur = tx.get('SELECT until, until_mono FROM open_gaps WHERE scope=?', [scope]);
+  if (!cur) {
+    tx.run('INSERT INTO open_gaps(scope,since,why,until,until_mono,event_id) VALUES (?,?,?,?,?,?)',
+      [scope, since, why, until ?? null, mergeWitness(null, witness), row.id]);
+    return;
+  }
+  const nu = until == null ? cur.until : later(cur.until, until);
+  tx.run('UPDATE open_gaps SET until=?, until_mono=? WHERE scope=?', [nu ?? null, mergeWitness(cur.until_mono, witness), scope]);
+}
+
+const ticketOf = (branch) => branch.match(/[a-z][a-z0-9]*-[0-9]+/i)?.[0].toUpperCase() ?? null;
+
+function foldHolds(tx, row) {
+  const t = row.subject;
+  const evs = tx.all("SELECT id, kind, body FROM events WHERE subject=? AND kind IN ('ticket.held','ticket.hold-released') AND id<=? ORDER BY ts, id", [t, row.id]);
+  const out = [];
+  let open = null;
+  for (const e of evs) {
+    if (e.kind === 'ticket.held') {
+      if (open) open.released_event = e.id;
+      open = { event_id: e.id, released_event: null, b: JSON.parse(e.body) };
+      out.push(open);
+    } else if (open) {
+      open.released_event = e.id;
+      open = null;
+    }
+  }
+  tx.run('DELETE FROM ticket_holds WHERE ticket=?', [t]);
+  for (const h of out) {
+    const b = h.b;
+    tx.run('INSERT INTO ticket_holds(ticket,kind,on_key,thread,reason,owner,set_at,until_date,review_by,review_synthetic,released_event,event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      [t, b.kind, b.on ?? null, b.thread ?? null, b.reason, b.owner, b.set_at, b.until_date ?? null, b.review_by, b.review_synthetic, h.released_event, h.event_id]);
+  }
+}
+
+function gapScopes(tx, b) {
+  if (!b.overflow && b.scopes?.length) return b.scopes;
+  return tx.all("SELECT scope FROM roster WHERE class='a' AND state='required' ORDER BY scope").map((r) => r.scope);
+}
+
+
+export const reducers = {
+  'state.enable'(tx, row) {
+    const b = row.body;
+    setMeta(tx, 'enabled', '1');
+    setMeta(tx, 'generation', b.generation);
+    setMeta(tx, 'lifecycle_seq', Number(getMeta(tx, 'lifecycle_seq') ?? 0) + 1);
+    for (const k of ['clock_start', 'clean_since', 'roster_confirmed']) delMeta(tx, k);
+    setMeta(tx, 'roster_dirty', '0');
+    for (const t of ['assessment', 'scope_obs', 'pending_assess', 'cache_meta']) tx.run(`DELETE FROM ${t}`);
+    for (const s of b.scopes ?? []) ensureScope(tx, row, s.scope, s.class, false);
+  },
+  'state.disable'(tx) {
+    setMeta(tx, 'enabled', '0');
+    setMeta(tx, 'lifecycle_seq', Number(getMeta(tx, 'lifecycle_seq') ?? 0) + 1);
+  },
+  'state.migrate'(tx, row) {
+    if (getMeta(tx, 'created') !== null) return;
+    setMeta(tx, 'created', row.ts);
+    for (const [k, v] of [['enabled', '0'], ['generation', '0'], ['lifecycle_seq', '0'], ['source', 'files'], ['status_log_generation', '1'], ['roster_dirty', '0']]) setMeta(tx, k, v);
+  },
+  'state.cache-reset'(tx) {
+    for (const t of CACHE_TABLES) tx.run(`DELETE FROM ${t}`);
+  },
+  'ticket.record'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO tickets(key,leg,doc,state,raw_state,malformed,lock_seen,lock_gone_sweeps,record_present,event_id) VALUES (?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(key) DO UPDATE SET leg=excluded.leg, doc=excluded.doc, state=excluded.state, raw_state=excluded.raw_state, malformed=excluded.malformed,
+      lock_seen=excluded.lock_seen, lock_gone_sweeps=excluded.lock_gone_sweeps, record_present=excluded.record_present, event_id=excluded.event_id`,
+    [b.key, b.leg ?? null, b.doc ?? null, b.state, b.raw_state ?? null, b.malformed ?? 0, b.lock_seen ?? null, b.lock_gone_sweeps ?? null, b.record_present, row.id]);
+  },
+  'ticket.held': foldHolds,
+  'ticket.hold-released': foldHolds,
+  'pr.seen'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO prs(repo,number,branch,ticket,author,head,gh_state,is_draft,is_fork,created_at,slice,event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(repo,number) DO UPDATE SET branch=excluded.branch, ticket=excluded.ticket, author=excluded.author, head=excluded.head, gh_state=excluded.gh_state,
+      is_draft=excluded.is_draft, is_fork=excluded.is_fork, created_at=excluded.created_at, slice=excluded.slice, event_id=excluded.event_id`,
+    [b.repo, b.number, b.branch, ticketOf(b.branch), b.author, b.head ?? null, b.gh_state ?? 'open', b.is_draft, b.is_fork, b.created_at, b.slice ?? null, row.id]);
+  },
+  'pr.gone'(tx, row) {
+    tx.run("UPDATE prs SET gh_state='gone', event_id=? WHERE repo=? AND number=?", [row.id, row.body.repo, row.body.number]);
+  },
+  'hold.row'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO holds(slug,name,kind,ticket,label,doc,source,pr,granted_at,grantor,session,bytes_sha,event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(slug,name) DO UPDATE SET kind=excluded.kind, ticket=excluded.ticket, label=excluded.label, doc=excluded.doc, source=excluded.source, pr=excluded.pr,
+      granted_at=excluded.granted_at, grantor=excluded.grantor, session=excluded.session, bytes_sha=excluded.bytes_sha, event_id=excluded.event_id`,
+    [b.slug, b.name, b.kind, b.ticket ?? null, b.label ?? null, b.doc ?? null, b.source ?? null, b.pr ?? null, b.granted_at ?? null, b.grantor ?? null, b.session ?? null, b.bytes_sha ?? null, row.id]);
+  },
+  'hold.gone'(tx, row) {
+    tx.run('DELETE FROM holds WHERE slug=? AND name=?', [row.body.slug, row.body.name]);
+  },
+  'queue.doc'(tx, row) {
+    const b = row.body;
+    tx.run('INSERT INTO queue_docs(doc,repo,state,event_id) VALUES (?,?,?,?) ON CONFLICT(doc) DO UPDATE SET repo=excluded.repo, state=excluded.state, event_id=excluded.event_id',
+      [b.doc, b.repo, b.state, row.id]);
+  },
+  'queue.held'(tx, row) {
+    const b = row.body;
+    if (!tx.get('SELECT 1 x FROM queue_docs WHERE doc=?', [b.doc])) throw new StateDbError('bad-body', `queue.held: unknown doc ${b.doc}`);
+    tx.run('INSERT INTO queue_holds(doc,name,event_id) VALUES (?,?,?) ON CONFLICT(doc,name) DO UPDATE SET event_id=excluded.event_id', [b.doc, b.name, row.id]);
+  },
+  'queue.unheld'(tx, row) {
+    tx.run('DELETE FROM queue_holds WHERE doc=? AND name=?', [row.body.doc, row.body.name]);
+  },
+  'ingest.cursor-generation'(tx, row) {
+    setMeta(tx, 'status_log_generation', row.body.status_log_generation);
+  },
+  'ingest.discontinuity'() {},
+  'ingest.rebase'(tx, row) {
+    setMeta(tx, 'status_log_generation', row.body.status_log_generation);
+  },
+  'ingest.dropped'(tx, row) {
+    const b = row.body;
+    for (const scope of gapScopes(tx, b)) {
+      ensureScope(tx, row, scope, null, true);
+      if (tx.get('SELECT state FROM roster WHERE scope=?', [scope]).state !== 'required') continue;
+      openGap(tx, row, scope, b.covers[0], b.reason, b.covers[1], b.witness);
+    }
+  },
+  'shadow.scope-add'(tx, row) {
+    ensureScope(tx, row, row.body.scope, row.body.class, true, true);
+    setMeta(tx, 'roster_dirty', '1');
+  },
+  'shadow.scope-retire'(tx, row) {
+    const s = row.body.scope;
+    if (!tx.get('SELECT 1 x FROM roster WHERE scope=?', [s])) tx.run("INSERT INTO roster(scope,class,state,event_id) VALUES (?,?,'retired',?)", [s, scopeClass(s), row.id]);
+    else tx.run("UPDATE roster SET state='retired', event_id=? WHERE scope=?", [row.id, s]);
+    if (tx.get('SELECT 1 x FROM open_gaps WHERE scope=?', [s])) {
+      tx.run('DELETE FROM open_gaps WHERE scope=?', [s]);
+      setClean(tx, row.ts);
+    }
+    if (s.startsWith('queue:')) tx.run("UPDATE queue_docs SET state='retired', event_id=? WHERE doc=?", [row.id, s.slice(6)]);
+    setMeta(tx, 'roster_dirty', '1');
+  },
+  'shadow.roster-confirm'(tx, row) {
+    setMeta(tx, 'roster_confirmed', row.ts);
+    setMeta(tx, 'roster_dirty', '0');
+    setClean(tx, row.ts);
+  },
+  'shadow.pending'(tx, row) {
+    const b = row.body;
+    if (b.op === 'open') tx.run('INSERT OR IGNORE INTO shadow_subjects(class,subject,pending_since,event_id) VALUES (?,?,?,?)', [b.class, b.subject, b.since ?? row.ts, row.id]);
+    else tx.run('DELETE FROM shadow_subjects WHERE class=? AND subject=?', [b.class, b.subject]);
+  },
+  'shadow.diff'(tx, row) {
+    const b = row.body;
+    tx.run("INSERT OR IGNORE INTO shadow_open(class,subject,since,state,event_id) VALUES (?,?,?,'open',?)", [b.class, b.subject, b.since ?? row.ts, row.id]);
+  },
+  'shadow.clear'(tx, row) {
+    tx.run('DELETE FROM shadow_open WHERE class=? AND subject=?', [row.body.class, row.body.subject]);
+    setClean(tx, row.ts);
+  },
+  'shadow.explain'(tx, row) {
+    tx.run("UPDATE shadow_open SET state='explained', event_id=? WHERE class=? AND subject=?", [row.id, row.body.class, row.body.subject]);
+    setClean(tx, row.ts);
+  },
+  'shadow.gap-open'(tx, row) {
+    const b = row.body;
+    ensureScope(tx, row, b.scope, null, true);
+    if (tx.get('SELECT state FROM roster WHERE scope=?', [b.scope]).state !== 'required') return;
+    openGap(tx, row, b.scope, b.since, b.why, b.until, b.witness);
+  },
+  'shadow.gap-close'(tx, row) {
+    tx.run('DELETE FROM open_gaps WHERE scope=?', [row.body.scope]);
+    setClean(tx, row.ts);
+  },
+  'shadow.clock-start'(tx, row) {
+    setMeta(tx, 'clock_start', row.ts);
+    setClean(tx, row.ts);
+  },
+};
