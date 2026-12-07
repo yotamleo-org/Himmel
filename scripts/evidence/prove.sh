@@ -75,6 +75,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$bundle" ] || usage
+[ "$tmode" -eq 0 ] || [ -n "$test_gh" ] || refuse "invalid-test-gh"
 [ -z "$pin_ref" ] || [ -n "$test_gh" ] || usage
 [ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
 
@@ -320,11 +321,13 @@ art_dir="$state_root/$key"
 art="$art_dir/proof-$key-$merge12.md"
 (umask 077 && mkdir -p "$art_dir") 2>/dev/null || refuse "scratch-unavailable"
 nj artifact "$bundle" "$merge" "$verdict" "$run/scratch/artifact.md" || refuse "scratch-unavailable"
-cp -- "$run/scratch/artifact.md" "$art.new" && mv -f -- "$art.new" "$art" || { rm -f -- "$art.new"; refuse "scratch-unavailable"; }
+if [ -n "$bucket" ]; then
+    gl="$(bash "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$ROOT/.gitleaks.toml" "$run/scratch/artifact.md" 2>/dev/null)"; gl_rc=$?
+    [ "$gl_rc" -eq 0 ] && [ "$gl" = "GITLEAKS ok" ] || reject "secret-in-proof-artifact"
+fi
+cp -- "$run/scratch/artifact.md" "$art.new.$$" && mv -f -- "$art.new.$$" "$art" || { rm -f -- "$art.new.$$"; refuse "scratch-unavailable"; }
 
 if [ -n "$bucket" ]; then
-    gl="$(bash "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$ROOT/.gitleaks.toml" "$art" 2>/dev/null)"; gl_rc=$?
-    [ "$gl_rc" -eq 0 ] && [ "$gl" = "GITLEAKS ok" ] || reject "secret-in-proof-artifact"
     mkdir -p -- "$bucket/evidence" && cp -- "$art" "$bucket/evidence/proof-$key-$merge12.md" || refuse "scratch-unavailable"
     printf 'PROVE-BUCKET %s\n' "$bucket/evidence/proof-$key-$merge12.md"
 fi

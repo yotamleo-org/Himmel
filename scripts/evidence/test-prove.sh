@@ -310,6 +310,7 @@ mkgh c0o; cp -R "$GH/." "$OUTSIDE/gh/"
 inv "a --test-gh dir outside both TMPDIR and EVIDENCE_RUN_DIR" bash "$PRV" --bundle "$B" --test-gh "$OUTSIDE/gh" --pin-ref HEAD
 inv "an unset EVIDENCE_RUN_DIR with a narrower TMPDIR" env -u EVIDENCE_RUN_DIR TMPDIR="$SUITE/inner" bash "$PRV" --bundle "$B" --test-gh "$GHO" --pin-ref HEAD
 inv "an unset TMPDIR with a narrower EVIDENCE_RUN_DIR" env -u TMPDIR EVIDENCE_RUN_DIR="$SUITE/inner" bash "$PRV" --bundle "$B" --test-gh "$GHO" --pin-ref HEAD
+inv "an empty --test-gh value" bash "$PRV" --bundle "$B" --test-gh "" --pin-ref HEAD
 inv "both bases unset" env -u TMPDIR -u EVIDENCE_RUN_DIR bash "$PRV" --bundle "$B" --test-gh "$GHO" --pin-ref HEAD
 inv "an unset EVIDENCE_RUN_DIR with TMPDIR=/" env -u EVIDENCE_RUN_DIR TMPDIR=/ bash "$PRV" --bundle "$B" --test-gh "$GHO" --pin-ref HEAD
 mkgh c0s; GH2="$GH"
