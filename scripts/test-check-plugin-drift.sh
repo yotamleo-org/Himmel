@@ -1497,6 +1497,10 @@ case "$*" in
     printf '[{"nameWithOwner":"yotamleo/fast"},{"nameWithOwner":"yotamleo/carried"},{"nameWithOwner":"yotamleo/held"},{"nameWithOwner":"yotamleo/current"},{"nameWithOwner":"yotamleo/renamed"}]\n' ;;
   "repo list ${FORK_OWNER:-none} --fork "*)
     printf '[{"nameWithOwner":"%s/%s"}]\n' "$FORK_OWNER" "${FORK_NAME:-disc}" ;;
+  'api repos/yotamleo/current/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...main')
+    printf '{"behind_by":0,"ahead_by":3}\n' ;;
+  'api repos/yotamleo/current/compare/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...main')
+    printf '{"behind_by":0,"ahead_by":0}\n' ;;
   'api repos/yotamleo/'*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
   "api repos/${FORK_OWNER:-none}/obsidian-skills")
@@ -1578,6 +1582,29 @@ if grepq "$fork_out" 'yotamleo/fast@himmel/registry: BEHIND.*behind=7 ahead=1'; 
 if grepq "$fork_out" 'yotamleo/offlist@himmel/pin: BEHIND.*behind=7 ahead=1'; then ok "fork-behind: plugin fork block checked outside discovered inventory"; else bad "fork-behind: plugin fork block ignored"; fi
 fork_out="$(FORK_BAD_COUNTS=1 fork_run)"; fork_rc=$?
 if grepq "$fork_out" 'yotamleo/fast@himmel/pin: .*UNCHECKED' && ! grepq "$fork_out" 'yotamleo/fast@himmel/pin: BEHIND'; then ok "fork-behind: malformed counts never claim a comparison"; else bad "fork-behind: malformed counts were trusted"; fi
+hold_run() {
+  printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"reviewed hold"%s}]}' "$1" > "$W17/reg.json"
+  fork_run
+}
+hold_out="$(hold_run ',"hold-until":"2020-01-01"')"; hold_rc=$?
+if grepq "$hold_out" 'yotamleo/current@main: HOLD EXPIRED' && ! grepq "$hold_out" 'yotamleo/current@main: HELD' && [ "$hold_rc" -eq 2 ]; then ok "hold-until: an expired fork hold is flagged as drift, not held"; else bad "hold-until: expired hold passed silently (rc=$hold_rc); $hold_out"; fi
+hold_out="$(hold_run ',"hold-until":"2999-01-01"')"
+if grepq "$hold_out" 'yotamleo/current@main: HELD (reviewed hold)' && ! grepq "$hold_out" 'HOLD EXPIRED'; then ok "hold-until: a future fork hold still suppresses"; else bad "hold-until: future hold not honoured; $hold_out"; fi
+hold_out="$(hold_run ',"hold-until":"soon"')"
+if grepq "$hold_out" 'yotamleo/current@main: ? unreadable hold-until.*UNCHECKED' && ! grepq "$hold_out" 'yotamleo/current@main: HELD'; then ok "hold-until: a malformed date fails closed"; else bad "hold-until: malformed date read as a hold; $hold_out"; fi
+hold_out="$(hold_run '')"
+if grepq "$hold_out" 'yotamleo/current@main: HELD (reviewed hold)'; then ok "hold-until: a hold without a date is unchanged"; else bad "hold-until: dateless hold regressed; $hold_out"; fi
+printf '{"plugins":[{"name":"cur","source":{"source":"url","url":"https://github.com/yotamleo/current.git","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]}' > "$W17/m.json"
+printf '{"entries":[],"forks":[]}' > "$W17/reg.json"
+hold_out="$(fork_run)"; hold_rc=$?
+if grepq "$hold_out" 'yotamleo/current@main: PIN-BEHIND.*lags the fork branch by 3' && [ "$hold_rc" -eq 2 ]; then ok "fork pin: a pin lagging its fork branch is flagged"; else bad "fork pin: lagging pin not caught (rc=$hold_rc); $hold_out"; fi
+hold_out="$(hold_run ',"hold-until":"2999-01-01"')"
+if grepq "$hold_out" 'PIN-BEHIND'; then bad "fork pin: a valid hold did not suppress the pin check"; else ok "fork pin: a valid hold suppresses the pin check"; fi
+printf '{"plugins":[{"name":"cur","source":{"source":"url","url":"https://github.com/yotamleo/current.git","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}' > "$W17/m.json"
+printf '{"entries":[],"forks":[]}' > "$W17/reg.json"
+hold_out="$(fork_run)"
+if grepq "$hold_out" 'PIN-BEHIND'; then bad "fork pin: an aligned pin was flagged"; else ok "fork pin: an aligned pin is not flagged"; fi
+printf '{"plugins":[]}' > "$W17/m.json"
 python3 - "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17/adapters.json" <<'PY'
 import json, sys
 rows = json.load(open(sys.argv[1]))
