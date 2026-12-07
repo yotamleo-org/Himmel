@@ -381,13 +381,14 @@ function makeTx(db, registry) {
     if (life.closed) throw new StateDbError('bad-call', 'the transaction is over');
     if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
   };
-  const readOnly = (fn) => {
+  const readOnly = (fn, sql) => {
+    if (!/^\s*(select|with|values)\b/i.test(sql)) throw new StateDbError('bad-call', 'tx.get and tx.all take a single read statement');
     db.exec('PRAGMA query_only=1');
     try { return fn(); } finally { db.exec('PRAGMA query_only=0'); }
   };
   const tx = {
-    get(sql, p) { live(); return readOnly(() => rtx.get(sql, p)); },
-    all(sql, p) { live(); return readOnly(() => rtx.all(sql, p)); },
+    get(sql, p) { live(); return readOnly(() => rtx.get(sql, p), sql); },
+    all(sql, p) { live(); return readOnly(() => rtx.all(sql, p), sql); },
     cache(sql, p) {
       live();
       const m = CACHE_WRITE.exec(sql);
@@ -413,6 +414,7 @@ function makeTx(db, registry) {
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
       const body = validateBody(event.kind, event.body);
       const sourceKey = event.source_key ?? null;
+      if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
       if (sourceKey !== null && db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(sourceKey)) return { duplicate: true };
       const last = db.prepare('SELECT id, hash FROM events ORDER BY id DESC LIMIT 1').get();
       const row = {
@@ -478,6 +480,7 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
+    if (out && typeof out.then === 'function') out.then(undefined, () => {});
     if (out && typeof out.then === 'function') throw new StateDbError('bad-call', 'build must be synchronous');
     if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
@@ -544,9 +547,9 @@ export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers 
   const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
   const ownSnapshot = !sdb.isTransaction;
   if (ownSnapshot) sdb.exec('BEGIN');
-  const version = Number(metaOf('schema_version'));
-  ddb.exec('BEGIN IMMEDIATE');
   try {
+    const version = Number(metaOf('schema_version'));
+    ddb.exec('BEGIN IMMEDIATE');
     for (const f of listMigrations(dir)) if (f.n <= version) ddb.exec(f.sql);
     const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setMeta.run('schema_version', String(version));

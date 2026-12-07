@@ -152,6 +152,8 @@ test('SC3 tx.append, tx.scoped, rollback and cache-only', () => {
   assert.throws(() => M.transact(db, (tx) => tx.cache("INSERT INTO tickets(key,state,record_present,event_id) VALUES ('X','live',1,1)"), { fence }), codeOf('cache-only'));
   assert.throws(() => M.transact(db, (tx) => tx.get("WITH x AS (SELECT 1) INSERT INTO meta(key,value) VALUES ('k','v')"), { fence }));
   assert.equal(meta(db, 'k'), undefined);
+  assert.throws(() => M.transact(db, (tx) => tx.get('COMMIT'), { fence }), codeOf('bad-call'));
+  assert.throws(() => M.transact(db, (tx) => tx.append(ev('ticket.record', 'PROJ-6', { key: 'PROJ-6', state: 'live', record_present: 1 }, { source_key: 7 })), { fence }), codeOf('bad-body'));
   assert.throws(() => M.transact(db, (tx) => {
     tx.append(ev('ticket.record', 'PROJ-3', { key: 'PROJ-3', state: 'live', record_present: 1 }));
     try { tx.append(ev('queue.held', 'nodoc', { doc: 'nodoc', name: 'n' })); } catch (e) { assert.equal(e.code, 'bad-body'); }
