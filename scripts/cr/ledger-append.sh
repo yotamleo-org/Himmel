@@ -73,7 +73,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage"
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair"
 case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
 case " $la_kinds batch " in
   *" $_kind_chk "*) ;;
@@ -88,6 +88,7 @@ target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
 suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
+run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
   --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
@@ -122,6 +123,18 @@ while [ $# -gt 0 ]; do case "$1" in
       exit 2
     fi
     case "$1" in --kind-of) lineage_kind="$2" ;; --family) family="$2" ;; --actor) actor="$2" ;; esac
+    shift 2;;
+  --run|--dispatch|--result|--base|--diff-sha256|--context-sha256|--slot-sha256|--authors|--first|--second|--floor|--candidates|--verify|--paid-calls)
+    if [ "$#" -lt 2 ] || { [ "$kind" != pair ] && { [ "$kind" != attempt ] || { [ "$1" != --run ] && [ "$1" != --dispatch ]; }; }; }; then
+      echo "ledger-append.sh: $1 requires a value and the pair kind (the attempt kind takes --run and --dispatch)" >&2
+      exit 2
+    fi
+    case "$1" in
+      --run) run_id="$2" ;; --dispatch) dispatch_sha="$2" ;; --result) pair_result="$2" ;; --base) pair_base="$2" ;;
+      --diff-sha256) diff_sha="$2" ;; --context-sha256) ctx_sha="$2" ;; --slot-sha256) slot_sha="$2" ;;
+      --authors) authors_csv="$2" ;; --first) first_j="$2" ;; --second) second_j="$2" ;; --floor) floor_j="$2" ;;
+      --candidates) cands_j="$2" ;; --verify) verify_j="$2" ;; --paid-calls) paid_j="$2" ;;
+    esac
     shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
   --scope) scope="$2"; shift 2;; --base-sha) base_sha="$2"; shift 2;; --from) from_sha="$2"; shift 2;;
@@ -168,6 +181,83 @@ if [ "$kind" = lineage ]; then
       console.error("ledger-append.sh: lineage cannot be signed (no readable GO key)");
       process.exit(14);
     }
+    fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
+    process.stdout.write(JSON.stringify(row) + "\n");
+  '
+  exit $?
+fi
+
+if [ "$kind" = pair ]; then
+  _pr_die() { echo "ledger-append.sh: pair $1 - NOTHING was written" >&2; exit 2; }
+  _pr_hex() { LC_ALL=C expr "$2" : "^[0-9a-f]\{$1\}\$" >/dev/null 2>&1; }
+  pair_hit="${hit_pairs%$'\n'}"; pair_hit="${pair_hit##*$'\n'}"
+  { [ -n "$branch" ] && git check-ref-format "refs/heads/$branch" >/dev/null 2>&1; } || _pr_die "needs a valid --branch"
+  _pr_hex 40 "$head" || _pr_die "--head must be a full 40-hex sha (got '$head')"
+  _pr_hex 32 "$run_id" || _pr_die "--run must be 32 hex (got '$run_id')"
+  case "$scope" in blast|trust|refused) ;; *) _pr_die "--scope must be blast|trust|refused (got '$scope')" ;; esac
+  case "$pair_result" in met|degraded|incomplete) ;; *) _pr_die "--result must be met|degraded|incomplete (got '$pair_result')" ;; esac
+  [ -z "$pair_base" ] || _pr_hex 40 "$pair_base" || _pr_die "--base must be a full 40-hex sha (got '$pair_base')"
+  for _pr_d in "--diff-sha256:$diff_sha" "--context-sha256:$ctx_sha" "--slot-sha256:$slot_sha"; do
+    [ -z "${_pr_d#*:}" ] || _pr_hex 64 "${_pr_d#*:}" || _pr_die "${_pr_d%%:*} must be 64 hex (got '${_pr_d#*:}')"
+  done
+  case "$pair_result" in
+    incomplete)
+      case "$reason" in
+        no-base|inputs-changed|pair-row-disabled|none-accepted|unfinished|config-error) ;;
+        *) _pr_die "--reason must be no-base|inputs-changed|pair-row-disabled|none-accepted|unfinished|config-error for an incomplete record (got '$reason')" ;;
+      esac ;;
+    met|degraded)
+      for _pr_f in "--hit:$pair_hit" "--base:$pair_base" "--diff-sha256:$diff_sha" "--context-sha256:$ctx_sha" "--slot-sha256:$slot_sha" \
+                   "--authors:$authors_csv" "--candidates:$cands_j" "--verify:$verify_j" "--paid-calls:$paid_j"; do
+        [ -n "${_pr_f#*:}" ] || _pr_die "a $pair_result row needs ${_pr_f%%:*}"
+      done
+      if [ "$pair_result" = met ]; then
+        [ -n "$first_j" ] || _pr_die "a met row needs --first"
+        [ -n "$second_j" ] || _pr_die "a met row needs --second"
+      else
+        [ -z "$second_j" ] || _pr_die "a degraded row takes no --second"
+        case "$reason" in
+          one-family|members-failed) [ -n "$first_j" ] || _pr_die "a degraded $reason row needs --first" ;;
+          floor-only) [ -n "$floor_j" ] || _pr_die "a degraded floor-only row needs --floor" ;;
+          *) _pr_die "--reason must be one-family|members-failed|floor-only for a degraded row (got '$reason')" ;;
+        esac
+      fi ;;
+  esac
+  case "$pair_hit" in *[[:cntrl:]]*) _pr_die "--hit holds a control character" ;; esac
+  common=""
+  if [ -z "${CR_LEDGER:-}" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+  fi
+  LEDGER="${CR_LEDGER:-$common/cr-critic-scores.jsonl}" BRANCH="$branch" HEAD_="$head" RUN="$run_id" SCOPE="$scope" HIT="$pair_hit" \
+    BASE="$pair_base" DIFF="$diff_sha" CTX="$ctx_sha" SLOT="$slot_sha" AUTHORS="$authors_csv" FIRST="$first_j" SECOND="$second_j" \
+    FLOOR="$floor_j" CANDS="$cands_j" VERIFY="$verify_j" PAID="$paid_j" RESULT="$pair_result" REASON="$reason" node -e '
+    const fs = require("node:fs"), e = process.env;
+    const die = (m) => { console.error("ledger-append.sh: pair " + m + " - NOTHING was written"); process.exit(2); };
+    const json = (flag, text, ok, what) => {
+      if (text === "") return undefined;
+      let v;
+      try { v = JSON.parse(text); } catch { die(flag + " is not valid JSON"); }
+      if (!ok(v)) die(flag + " must be " + what);
+      return v;
+    };
+    const member = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.slug === "string" && v.slug !== "";
+    const row = { kind: "pair", ts: new Date().toISOString().replace(/\.\d+Z$/, "Z"), branch: e.BRANCH, head: e.HEAD_,
+      run: e.RUN, scope: e.SCOPE };
+    const set = (k, v) => { if (v !== undefined && v !== "") row[k] = v; };
+    set("hit", e.HIT); set("base", e.BASE); set("diff_sha256", e.DIFF); set("context_sha256", e.CTX); set("slot_sha256", e.SLOT);
+    if (e.AUTHORS !== "") {
+      const a = e.AUTHORS.split(",");
+      if (a.some((x) => !/^[A-Za-z0-9._-]+$/.test(x))) die("--authors must be a comma list of family names");
+      row.authors = a;
+    }
+    set("first", json("--first", e.FIRST, member, "an object with a slug"));
+    set("second", json("--second", e.SECOND, member, "an object with a slug"));
+    set("floor", json("--floor", e.FLOOR, member, "an object with a slug"));
+    set("candidates", json("--candidates", e.CANDS, Array.isArray, "a JSON array"));
+    set("verify", json("--verify", e.VERIFY, (v) => v !== null && typeof v === "object", "a JSON array or object"));
+    set("paid_calls", json("--paid-calls", e.PAID, (v) => v !== null && typeof v === "object", "a JSON object or array"));
+    row.result = e.RESULT;
+    set("reason", e.REASON);
     fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
     process.stdout.write(JSON.stringify(row) + "\n");
   '
@@ -259,7 +349,11 @@ if [ -n "$head" ]; then
   fi
 fi
 
-case "$artifact" in diff|spec|plan) ;; *) echo "ledger-append.sh: --artifact must be diff|spec|plan" >&2; exit 2;; esac
+case "$artifact" in
+  diff|spec|plan) ;;
+  pair-verify) [ "$kind" = usage ] || { echo "ledger-append.sh: --artifact must be diff|spec|plan (pair-verify is for usage rows only)" >&2; exit 2; } ;;
+  *) echo "ledger-append.sh: --artifact must be diff|spec|plan" >&2; exit 2;;
+esac
 case "$perspective" in on|off) ;; *) echo "ledger-append.sh: --perspective must be on|off" >&2; exit 2;; esac
 for _round_value in "$round" "$disposition_round"; do
   if [ -n "$_round_value" ] && ! expr "$_round_value" : '^[1-9][0-9]*$' >/dev/null 2>&1; then
@@ -581,8 +675,19 @@ if [ "$kind" = "attempt" ]; then
   [ -n "$model" ] || { echo "ledger-append.sh: attempt requires --model" >&2; exit 2; }
   case "$status" in
     ok|timeout|error|skipped) ;;
-    *) echo "ledger-append.sh: attempt --status must be ok|timeout|error|skipped (got '$status')" >&2; exit 2;;
+    stopped)
+      case "$reason" in
+        panel-deadline|fallback-budget) ;;
+        *) echo "ledger-append.sh: attempt --status stopped needs --reason panel-deadline|fallback-budget (got '$reason') - NOTHING was written" >&2; exit 2;;
+      esac ;;
+    *) echo "ledger-append.sh: attempt --status must be ok|timeout|error|skipped|stopped (got '$status')" >&2; exit 2;;
   esac
+  if [ -n "$run_id" ] && ! LC_ALL=C expr "$run_id" : '^[0-9a-f]\{32\}$' >/dev/null 2>&1; then
+    echo "ledger-append.sh: attempt --run must be 32 hex (got '$run_id') - NOTHING was written" >&2; exit 2
+  fi
+  if [ -n "$dispatch_sha" ] && ! LC_ALL=C expr "$dispatch_sha" : '^[0-9a-f]\{64\}$' >/dev/null 2>&1; then
+    echo "ledger-append.sh: attempt --dispatch must be 64 hex (got '$dispatch_sha') - NOTHING was written" >&2; exit 2
+  fi
   if [ -n "$attempt_num" ] && ! expr "$attempt_num" : '^[0-9][0-9]*$' > /dev/null 2>&1; then
     echo "ledger-append.sh: attempt --attempt must be a non-negative integer (got '$attempt_num')" >&2; exit 2
   fi
@@ -663,7 +768,7 @@ FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan}=new Function(e.DISPROVAL_JS+"; return {measured,scan};")();
@@ -1342,6 +1447,9 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     if(e.ATTEMPT_NUM) rec.attempt=Number(e.ATTEMPT_NUM);
     if(e.DURATION_SECS!=="") rec.duration_secs=Number(e.DURATION_SECS)||0;
     if(e.DETAIL) rec.detail=e.DETAIL;
+    if(e.RUN_ID) rec.run=e.RUN_ID;
+    if(e.DISPATCH_SHA) rec.dispatch=e.DISPATCH_SHA;
+    if(e.REASON) rec.reason=e.REASON;
     dup=false;
   } else if(e.KIND==="score"){
     // One row per COMPLETED critic run. Never deduped: each run

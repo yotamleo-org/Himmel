@@ -45,6 +45,10 @@ check scripts/t3/impl-family-sweep.sh true true
 check scripts/t3/impl-family-sweep.sh.bak false false
 check scripts/guardrails/egress-matrix.json.bak false false
 check scripts/api-lane-extra/gemini-api.mjs false false
+check scripts/lib/pair-scope.sh true true
+check scripts/cr/critic-pair.cjs true true
+check scripts/lib/test-pair-scope.sh false false
+check scripts/cr/test-critic-pair.sh false false
 
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
