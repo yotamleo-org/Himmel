@@ -456,6 +456,14 @@ CHIEF_WAIT_WAKE_CAP=2048 arm "$I" "$WORK/ddwf.out" 8
 carried="$(sed '1,2d' "$WORK/ddwf.out" | wc -c)"
 check "(11942) an unwritable block file still leaves the wake under the cap" "0:yes" "$rc:$([ "$carried" -le 2048 ] && echo yes)"
 rm -f "$STUB/pool.rows"
+: > "$STUB/pool.rows"
+for n in $(seq 100 299); do printf 'LOCAL\t'"${KP}"'-9%s\tMedium\tv1\trow %s\tfiles=r%s.sh\n' "$n" "$n" "$n" >> "$STUB/pool.rows"; done
+for n in $(seq 300 349); do printf 'LOCAL\t'"${KP}"'-9%s\tMedium\tv1\trow %s\tfiles=?\n' "$n" "$n" >> "$STUB/pool.rows"; done
+I="$(new_inbox pool250)"
+CHIEF_WAIT_WAKE_CAP=2048 arm "$I" "$WORK/pool250.out" 8
+check "(11834 P2) 250 listed rows wake the pool and keep every row in the full block" "0:250" "$rc:$(grep -c '^LOCAL' "$I.wait.pool-block" 2>/dev/null)"
+check "(11834 P2) and the unknown-scope rows are carried like the rest" "50" "$(grep -c 'files=?$' "$I.wait.pool-block" 2>/dev/null)"
+rm -f "$STUB/pool.rows"
 
 rm -f "$STUB/pool.rows"
 : > "$STUB/dispositions"
@@ -1405,7 +1413,8 @@ hh_line() {
         [ "$#" -eq 0 ] || printf '%s\n' "$@"
     } > "$STUB/tick.line"
 }
-hh_s1='# held-hi '"$KP"'-1 no-scope prio=High age=2d ver=-'
+hh_s1='# held-hi '"$KP"'-1 merged-no-remainder prio=High age=2d ver=-'
+hh_s0='# held-hi '"$KP"'-9 no-scope prio=High age=2d ver=-'
 hh_s2='# held-hi '"$KP"'-2 merged-no-remainder prio=High age=2d ver=-'
 hh_wakes() { grep -c '^WAKE held-priority' "$1" 2>/dev/null; }
 hh_quiet() { if [ -e "$1" ]; then echo present; else echo absent; fi; }
@@ -1416,17 +1425,18 @@ hh_first() {
 }
 hh_first w1
 check '(10944 W1) at full capacity a held key wakes' '0:WAKE held-priority n=1 '"$KP"'-1' "$rc:$(grep '^WAKE ' "$WORK/hh-w1.first" | head -n 1)"
-check '(10944 W1) the wake names the no-scope fix' 1 "$(grep -c '^fix no-scope: a readiness: comment with a Writes: line, or close; --why-ticket <KEY> names every gate$' "$WORK/hh-w1.first")"
+check '(10944 W1) the wake names the merged-no-remainder fix' 1 "$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w1.first")"
+check '(11834 P2) and no wake text names a no-scope fix' 0 "$(grep -c 'fix no-scope' "$WORK/hh-w1.first")"
 check '(10944 W1) and writes neither the housekeeping buffer nor the digest' 'absent:absent' "$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
 arm_quiet "$I" "$WORK/hh-w2.out" 8
 check '(10944 W2) the same set inside the window does not wake' '124:0:absent:absent' "$rc:$(hh_wakes "$WORK/hh-w2.out"):$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
 CHIEF_WAIT_HELDHI_REWAKE_MIN=0 arm "$I" "$WORK/hh-w3.out" 20
 check '(10944 W3) past the rewake window the same set wakes again' '0:1' "$rc:$(hh_wakes "$WORK/hh-w3.out")"
 hh_first w4
-hh_line FULL 'held-hi='"$KP"'-1,'"$KP"'-2' "$hh_s1" "$hh_s2"
+hh_line FULL 'held-hi='"$KP"'-1,'"$KP"'-2' "$hh_s1" "$hh_s2" "$hh_s0"
 arm "$I" "$WORK/hh-w4.out" 20
 check '(10944 W4) a key new to the set wakes at once' '0:WAKE held-priority n=2 '"$KP"'-1,'"$KP"'-2' "$rc:$(grep '^WAKE ' "$WORK/hh-w4.out" | head -n 1)"
-check '(10944 W9) a set with both classes prints both fix lines' '1:1' "$(grep -c '^fix no-scope: ' "$WORK/hh-w4.out"):$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w4.out")"
+check '(10944 W9) a snapshot line of the retired no-scope class prints no no-scope fix line' '0:1' "$(grep -c '^fix no-scope: ' "$WORK/hh-w4.out"):$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w4.out")"
 touch -d '5 minutes ago' "$I.wait.heldhi"
 hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 for hh_set in $KP-2,$KP-1 $KP-1; do

@@ -159,7 +159,6 @@ MARKERS = {
     'blocker': ('dispatcher', 'blocker ', ("'blocker ' + ', '.join(known)",)),
     'partial-merge': ('dispatcher', 'partial-merge', ("r = 'partial-merge (",)),
     'resume-brief': ('dispatcher', 'resume-brief', ("r = 'resume-brief (",)),
-    'no-scope': ('dispatcher', 'no-scope', ("'no-scope (nothing says what it writes: a chief question)'",)),
     'proof-missing': ('dispatcher', 'proof missing', ("'proof missing: ' + miss",)),
     'label': ('dispatcher', 'label ', ("'label ' + ','.join(",)),
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
@@ -306,7 +305,7 @@ def read_snapshot(now):
 
 KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
-            ('no-scope', 'no-scope'), ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
+            ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
             ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('cloud-only', 'cloud-only'),
             ('classification-blocked', 'classifier'), ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))

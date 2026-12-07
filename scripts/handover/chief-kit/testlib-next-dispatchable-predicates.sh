@@ -216,12 +216,12 @@ q7run() { local mode="$1"; shift; q6run "$mode" NEXT_DISPATCH_MIRROR="$Q7M" "$@"
 q7line() { printf '%s\n' "$Q6_OUT" | sed -n "$1p"; }
 q7rows() { printf '%s\n' "$Q6_OUT" | grep -c "$(printf '\tstale-gh$')"; }
 q7keys() { printf '%s\n' "$Q6_OUT" | grep "$(printf '\tstale-gh$')" | cut -f2 | sort | tr '\n' ' '; }
-Q7_THREE='HIMMEL-9811 HIMMEL-9812 HIMMEL-9813 '
-Q7_SKIPPED='# stale-gh rows=3 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none'
+Q7_THREE="$KP-9811 $KP-9812 $KP-9813 $KP-9814 "
+Q7_SKIPPED='# stale-gh rows=4 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none'
 q7_three() {
     check "10222 $1: rc 0" 0 "$Q6_RC"
     check "10222 $1: line 2 names the stale pass" "$Q7_SKIPPED" "$(q7line 2)"
-    check "10222 $1: exactly the three startable tickets" "$Q7_THREE" "$(q7keys)"
+    check "10222 $1: exactly the four startable tickets" "$Q7_THREE" "$(q7keys)"
 }
 q7_one() {
     check "10222 $1: rc 0" 0 "$Q6_RC"
@@ -242,9 +242,9 @@ check "10222 stale-off: budget 0 prints exactly today's one line" "$q7_stall_lin
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only
 q7_three stale-stall
 check "10222 stale-stall: line 1 keeps its bytes" "$q7_stall_line" "$(q7line 1)"
-check "10222 stale-stall: three rows end stale-gh" 3 "$(q7rows)"
+check "10222 stale-stall: four rows end stale-gh" 4 "$(q7rows)"
 has "10222 stale-stall: a LOCAL? row" "$Q6_OUT" "LOCAL?	HIMMEL-9811	"
-check "10222 stale-noscope: no scope and a mirror blocker list nothing, the scoped tickets list" "$Q7_THREE" "$(q7keys)"
+check "10222 stale-noscope: a mirror blocker lists nothing, the scoped tickets and the one with an unknown scope list" "$Q7_THREE" "$(q7keys)"
 check "10222 stale-order: line 3 is the mirror age" '# source mirror_age_min=' "$(q7line 3 | sed 's/[-0-9]*$//')"
 check "10222 stale-order: one stale-gh header line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c '^# stale-gh ')"
 check "10222 stale-nogh: no gh call after the stalled one" 1 "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")"
@@ -377,7 +377,7 @@ check "10222 stale-nojira: no live read" "" "$(cat "$Q7/jira.calls")"
 q7run healthy NEXT_DISPATCH_JIRA_CMD="$Q7/jira-live" -- --priority-pool-only
 has "10222 stale-nojira control: a healthy run reads the blocker" "$(cat "$Q7/jira.calls")" "HIMMEL-9815"
 
-Q7E="$WORK/q7e/HIMMEL"; mkdir -p "$Q7E"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7e/HIMMEL.versions.tsv"; cp "$Q7M/HIMMEL-9814.md" "$Q7E/"
+Q7E="$WORK/q7e/HIMMEL"; mkdir -p "$Q7E"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7e/HIMMEL.versions.tsv"; M="$Q7E"; MK_BARE=1 mk $KP-9818 "To Do" High '[]' '["v1.0.1"]' '[]' "no proof" "Edit scripts/q7/g.sh only."; M="$Q7M"
 q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_MIRROR="$Q7E" -- --priority-pool-only
 has "10222 stale-empty: rows=0" "$(q7line 2)" "# stale-gh rows=0 "
 q7_never stale-empty
@@ -438,7 +438,7 @@ q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
 check "10222 snap-replace: with the lock free a newer run replaces it" True "$(snapget "d['at'] > $q7at")"
 snapput 60
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only --dispositions
-check "10222 snap-own: the key an open PR names is not listed" "HIMMEL-9812 HIMMEL-9813 " "$(q7keys)"
+check "10222 snap-own: the key an open PR names is not listed" "$KP-9812 $KP-9813 $KP-9814 " "$(q7keys)"
 check "10222 snap-own: line 2 says the snapshot's age" 1 "$(q7line 2 | grep -cE 'prs=snapshot:[0-9]+s$')"
 q7_never snap-noresume
 has "10222 snap-overlap: the snapshot's files overlap" "$Q6_OUT" "# overlap HIMMEL-9812 scripts/q7/b.sh with open PR 4602"
@@ -688,7 +688,7 @@ p_verdict() {
 }
 p_reset; MK_BARE=1 p_mk HIMMEL-11001 'To Do' 'Nothing is scoped'
 p_run --why-ticket HIMMEL-11001; p_verdict P1 1
-has 'P1 all gates no-scope' "$P_OUT" 'GATE HIMMEL-11001 no-scope:'
+lacks 'P1 no no-scope gate' "$P_OUT" 'no-scope'
 has 'P1 all gates no-proof' "$P_OUT" 'GATE HIMMEL-11001 no-proof: missing DoD, Proof'
 p_reset; p_mk HIMMEL-11001
 cat > "$P/fail-gh" <<'EOF'
@@ -846,8 +846,8 @@ p_run --why-ticket HIMMEL-11001; p_verdict P3 0; has 'P3 predicate readiness sco
 p_list; has 'P3 listing readiness scope' "$P_OUT" 'files=scripts/lib/rd.sh'
 for marker in $'Readiness ruling: scoped\nWrites: scripts/lib/rd.sh' $'ordinary note\nWrites: scripts/lib/rd.sh'; do
     p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'; p_comment "$marker"
-    p_run --why-ticket HIMMEL-11001; p_verdict "P4(a/b) predicate $marker" 1; has 'P4(a/b) predicate no scope' "$P_OUT" 'no-scope:'
-    p_list; has 'P4(a/b) listing guard' "$P_OUT" 'NEEDS-CHIEF-NOTE HIMMEL-11001'
+    p_run --why-ticket $KP-11001; p_verdict "P4(a/b) predicate $marker" 0; lacks 'P4(a/b) predicate raises no scope gate' "$P_OUT" 'no-scope'
+    p_list; has 'P4(a/b) listing is an unknown scope' "$P_OUT" 'files=?'; lacks 'P4(a/b) listing asks no chief note' "$P_OUT" "NEEDS-CHIEF-NOTE $KP-11001"
 done
 p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'
 p_comment $'readiness: old\nWrites: scripts/lib/old.sh'
@@ -1826,8 +1826,8 @@ has "9335 SB2.d: the drop reason is owner unknown" "$ow_sb2d" "# drop HIMMEL-90 
 OW_M="$ow_u1m"
 ow_mk HIMMEL-92 "To Do" High '[]' '["v1.0.1"]' '[]' "To Do whose body names no file" "Nothing in this body names a file."
 ow_h3a="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
-has "9335 U3.h3a: a ticket with no scope keeps the no-scope reason" "$ow_h3a" "# drop HIMMEL-92 no-scope"
-lacks "9335 U3.h3a: a ticket with no scope is not dropped as owner unknown" "$ow_h3a" "# drop HIMMEL-92 owner unknown"
+lacks "9335 U3.h3a: a ticket with no scope is no longer dropped for it" "$ow_h3a" "# drop $KP-92 no-scope"
+has "9335 U3.h3a: with a worker doc unreadable it is withheld as owner unknown, like any ticket" "$ow_h3a" "# drop $KP-92 owner unknown"
 ow_mk HIMMEL-62 "To Do" High '[]' '["v1.0.1"]' '[]' "To Do whose key an absent doc holds" "Edit scripts/lib/s62.sh only."
 ow_h3b="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
 has "9335 U3.h3b: a key held by the doc's file name keeps its owned reason" "$ow_h3b" "# drop HIMMEL-62 owned by live worker N11"
@@ -2551,7 +2551,7 @@ LONG107="$(printf 'z%.0s' $(seq 1 700))"
 run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
 B107="$WORK/b107"; mkdir -p "$B107"
 require_ok "scope batch listing" run107 --why || exit 1
-want107=$(awk '/^NEEDS-CHIEF-NOTE / && n < 25 { split($2, k, ":"); print k[1]; n++ }' <<< "$RESULT_OUT") || exit 1
+want107=$(awk -F'\t' 'n < 25 { for (f = 1; f <= NF; f++) if ($f == "files=?") { print $2; n++; break } }' <<< "$RESULT_OUT") || exit 1
 b1="$(run107 --scope-batch "$B107/batch.jsonl")"; b1rc=$?
 check "10774 B1: --scope-batch exits 0" "0" "$b1rc"
 has "10774 B1: prints the written line" "$b1" "# scope-batch 25 written to $B107/batch.jsonl"
@@ -2579,24 +2579,6 @@ require_ok batch_count grep_matches -c . "$B107/n3.jsonl" || exit 1
 batch_count=$RESULT_OUT
 check "10774 B1: --batch-size 3 writes 3 rows" "3" "$batch_count"
 has "10774 B1: and says so" "$b1n" "# scope-batch 3 written to $B107/n3.jsonl"
-BASE_TREE="$WORK/nd-base"
-BASE_ND="$BASE_TREE/scripts/handover/chief-kit/next-dispatchable.sh"
-mkdir -p "$BASE_TREE"
-if git -C "$HERE/../../.." archive origin/main scripts/lib scripts/handover 2>/dev/null | tar -x -C "$BASE_TREE" 2>/dev/null && [ -s "$BASE_ND" ]; then
-    require_ok ctl_new run107 --why || exit 1
-    ctl_new=$RESULT_OUT
-    NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" require_ok ctl_base bash "$BASE_ND" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" --why || exit 1
-    ctl_base=$RESULT_OUT
-    norm107() { sed -e 's/, or batch it: --scope-batch FILE (docs\/handover\/chief-sections\/scope-helper.md)//' -e 's/ (a unique file name or Writes: specs\/\.\.\. also count)//' -e's/^\(# source mirror_age_min=\).*/\1/' -e '/^# resume=[0-9]*$/d'; }
-    require_ok norm_base norm107 <<< "$ctl_base" || exit 1
-    norm_base=$RESULT_OUT
-    require_ok norm_new norm107 <<< "$ctl_new" || exit 1
-    norm_new=$RESULT_OUT
-    check "10774 B1.ctl: without the flag the listing is the base listing, the remedy suffix aside" "$norm_base" "$norm_new"
-else
-    echo "SKIP: 10774 B1.ctl: no origin/main ref to read the base script from"
-fi
-rm -rf "$BASE_TREE"
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.before"
 run107 --scope-batch "$B107/b6.jsonl" > /dev/null
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.after"
@@ -2609,7 +2591,7 @@ check "10774 B2: and nothing was listed" "0" "$(grep -c . "$B107/b2.out")"
 run107 --why-ticket "$KP-10701" --scope-batch "$B107/b3.jsonl" > /dev/null; b3rc=$?
 check "10774 B3: --why-ticket with --scope-batch exits 2" "2" "$b3rc"
 check "10774 B3: and writes no file" "no" "$([ -e "$B107/b3.jsonl" ] && echo yes || echo no)"
-has "10774 B4: the no-scope row prints the remedy suffix" "$(run107 | grep -m1 '^NEEDS-CHIEF-NOTE ')" "to clear it add a Writes: line to the ticket (a unique file name or Writes: specs/... also count), or say no code, or batch it: --scope-batch FILE (docs/handover/chief-sections/scope-helper.md)"
+lacks "10774 B4: no row asks a chief note for a missing scope" "$(run107)" "no readable scope"
 for bs in 0 51 abc 007; do
     run107 --scope-batch "$B107/b5-$bs.jsonl" --batch-size "$bs" > /dev/null; b5rc=$?
     check "10774 B5: --batch-size $bs exits 2" "2" "$b5rc"
@@ -2884,7 +2866,7 @@ s44() { NEXT_DISPATCH_GIT_DIR="${GD44:-$SG}" NEXT_DISPATCH_MIRROR="$M44" NEXT_DI
 l44="$(s44 --top 100)"
 w44() { s44 --why-ticket "$KP-$1"; }
 row44() { printf '%s\n' "$l44" | grep -F "	$KP-$1	"; }
-note44() { printf '%s\n' "$2" | grep -F "NEEDS-CHIEF-NOTE $KP-$1: no readable scope"; }
+note44() { printf '%s\n' "$2" | grep -F "	$KP-$1	" | grep -F 'files=?'; }
 CK44=scripts/handover/chief-kit
 has "10944 N1: a basename present once on main is the ticket's file" "$(row44 4401)" "files=$CK44/zz-arm-worker.sh"
 has "10944 N1.ctl: a basename present twice stays held" "$(note44 4402 "$l44")" "$KP-4402"
@@ -2980,15 +2962,15 @@ sc43() { w43 "$1" | grep -F "# scope $KP-$1 "; }
 has "11430 C1: a path a follow-up line only cites is no write" "$(sc43 4301)" "# scope $KP-4301 description: scripts/lib/c1-own.sh reads=-"
 has "11430 C2: a bare name a follow-up line only cites is no write" "$(sc43 4302)" "# scope $KP-4302 description: scripts/lib/c2-own.sh reads=-"
 has "11430 C3: a Files: value's no-change clause is no write" "$(sc43 4303)" "# scope $KP-4303 Files: line: scripts/lib/c3-own.sh reads=-"
-has "11430 C4: a Files: line that only cites leaves the ticket no-scope" "$(w43 4304)" "GATE $KP-4304 no-scope:"
+lacks "11430 C4: a Files: line that only cites leaves the ticket no-scope" "$(w43 4304)" "GATE $KP-4304 no-scope:"
 has "11430 C5: a path named as a trust-list reason is no write" "$(sc43 4305)" "# scope $KP-4305 description: scripts/lib/c5-own.sh reads=-"
 has "11430 C6: a trust-list file by bare name is no write" "$(sc43 4306)" "# scope $KP-4306 description: scripts/lib/c6-own.sh reads=-"
-has "11430 C7: a ticket that only cites prior work is no-scope" "$(w43 4307)" "GATE $KP-4307 no-scope:"
-has "11430 C7b: a no-write phrase inside the cite does not make it a no-write ticket" "$(w43 4308)" "GATE $KP-4308 no-scope:"
-has "11430 C8: a wholly cited Files: line never falls through to a prose path" "$(w43 4309)" "GATE $KP-4309 no-scope:"
+lacks "11430 C7: a ticket that only cites prior work is no-scope" "$(w43 4307)" "GATE $KP-4307 no-scope:"
+lacks "11430 C7b: a no-write phrase inside the cite does not make it a no-write ticket" "$(w43 4308)" "GATE $KP-4308 no-scope:"
+lacks "11430 C8: a wholly cited Files: line never falls through to a prose path" "$(w43 4309)" "GATE $KP-4309 no-scope:"
 lacks "11430 C8: and no prose path is its file" "$(sc43 4309)" "c8-prose.sh"
 has "11430 C8b: one wholly cited marker line voids no other marker line" "$(sc43 4310)" "# scope $KP-4310 Files: line: scripts/lib/c8b-a.sh reads=-"
-has "11430 C8c: a state-repo verdict lost inside a cite leaves it no-scope" "$(w43 4311)" "GATE $KP-4311 no-scope:"
+lacks "11430 C8c: a state-repo verdict lost inside a cite leaves it no-scope" "$(w43 4311)" "GATE $KP-4311 no-scope:"
 lacks "11430 C8c: and no prose path is its file" "$(sc43 4311)" "c8c.sh"
 has "11430 K1: a file a step is headed by is a write, so a later run line does not make it a read" "$(sc43 4312)" "# scope $KP-4312 description: scripts/lib/k1.sh reads=-"
 has "11430 K3: a list item that points at path:line is no headed step, so a run line keeps the path a read" "$(sc43 4323)" "# scope $KP-4323 description: - reads=scripts/lib/k3.sh"

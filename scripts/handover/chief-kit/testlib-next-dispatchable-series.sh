@@ -924,6 +924,12 @@ mk HIMMEL-9607 "To Do" Medium '[]' '["v1.0.1"]' '[]' "a plain description names 
 mk HIMMEL-9608 "To Do" Medium '[]' '["v1.0.1"]' '[]' "paths only in comments" "$(cat <<'MARKDOWN'
 Nothing about files here.
 
+DoD
+- the row is green
+
+Proof
+- a RED row that fails before the change
+
 ## Comments
 
 ### a — 2026-11-01
@@ -946,7 +952,7 @@ mk HIMMEL-9614 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "the remainder is vag
 mk HIMMEL-9615 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "an older missing remainder" "Edit scripts/lib/nd91-h1.sh."
 mk HIMMEL-9616 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "a newer missing remainder" "Edit scripts/lib/nd91-h2.sh."
 mk HIMMEL-9617 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "an older missing remainder, the newer hands off" "Edit scripts/lib/nd91-h3.sh."
-mk HIMMEL-9618 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work, no readable scope" "Keep the thing going."
+mk $KP-9618 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work, nothing named" "Keep the thing going."
 mk HIMMEL-9619 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "an older remainder, the newer hands off" "Edit scripts/lib/nd91-h4.sh."
 M="$M_SAVE"
 printf 'Remaining: S7 (the chief-run station first run on live state, no code).\n' > "$PR_BODY_DIR/9611"
@@ -985,24 +991,24 @@ has "a Writes: line naming a held file prints an overlap" "$r91" "# overlap HIMM
 has "--why names the Writes: line as the source" "$(row91 overlap 9606)" "(from Writes: line)"
 has "a description naming a held file prints an overlap" "$r91" "# overlap HIMMEL-9607 scripts/himmel-doctor.sh with "
 has "--why names the description as the source" "$(row91 overlap 9607)" "(from description)"
-lacks "a ticket with paths only in comments is not listed" "$r91" "LOCAL	HIMMEL-9608	"
-has "and is a chief question" "$r91" "NEEDS-CHIEF-NOTE HIMMEL-9608: no readable scope"
-has "and its drop says so" "$r91" "# drop HIMMEL-9608 no-scope"
-lacks "a ticket with no path anywhere is not listed" "$r91" "LOCAL	HIMMEL-9609	"
-has "and is a chief question" "$r91" "NEEDS-CHIEF-NOTE HIMMEL-9609: no readable scope"
+has "a ticket with paths only in comments is listed" "$r91" "LOCAL	$KP-9608	"
+has "and its scope is unknown" "$(row91 LOCAL 9608)" "files=?"
+lacks "and it carries no proof field" "$(row91 LOCAL 9608)" "	proof"
+lacks "and it has no overlap line" "$r91" "# overlap $KP-9608 "
+lacks "and no drop names it" "$r91" "# drop $KP-9608 "
+has "a ticket with no path anywhere is listed" "$r91" "LOCAL	$KP-9609	"
+has "and its scope is unknown too" "$(row91 LOCAL 9609)" "files=?"
 has "a ticket that says it writes no code stays listed" "$(row91 LOCAL 9610)" "files=-"
-has "an in-work ticket with no readable scope is a chief question" "$r91" "NEEDS-CHIEF-NOTE HIMMEL-9618: no readable scope"
-lacks "and is no RESUME row" "$r91" "RESUME	HIMMEL-9618	"
+has "an in-work ticket with no readable scope is a RESUME row" "$r91" "RESUME	$KP-9618	"
+has "and its scope is unknown" "$(row91 RESUME 9618)" "files=?"
+lacks "and no chief question is raised for it" "$r91" "NEEDS-CHIEF-NOTE $KP-9618"
 has "a newer hand-off supersedes an older remainder" "$r91" "HANDED-OFF HIMMEL-9619: remainder on HIMMEL-9998"
 lacks "and the older remainder holds no file" "$r91" "RESUME-HELD HIMMEL-9619"
 has "--resume-only still counts it as an orphan, dispatching nothing" "$(run91 --resume-only)" "RESUME	HIMMEL-9618	"
-r91top="$(run91 --top 1)" || exit 1
-has "the question rows stop at --top and count the rest" "$r91top" "# no readable scope: 2 more ticket(s) not shown, --why names them"
-require_ok "scope-note count" grep_matches -cF 'no readable scope: its description' <<< "$r91top" || exit 1
-check "and only that many are printed" 1 "$RESULT_OUT"
+lacks "no row prints the words no readable scope" "$r91" "no readable scope"
 r91why="$(run91 --top 1 --why)" || exit 1
-require_ok "scope-note count with --why" grep_matches -cF 'no readable scope: its description' <<< "$r91why" || exit 1
-check "--why names every one" 3 "$RESULT_OUT"
+lacks "--why prints none either" "$r91why" "no readable scope"
+has "--why says the scope of $KP-9608 is unknown" "$(row91 scope 9608)" "# scope $KP-9608 unknown"
 has "a partly merged ticket whose remainder needs no code is not dropped on a path only its finished slice names" "$r91" "RESUME	HIMMEL-9611	"
 lacks "and it is no RESUME-HELD row" "$r91" "RESUME-HELD HIMMEL-9611"
 has "and its row names no file" "$(row91 RESUME 9611)" "files=-"

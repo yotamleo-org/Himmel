@@ -14,7 +14,7 @@
 # keys, then plan keys, each by bucket, wave and position), in the plain and the pool listing, --resume-only included, and
 # every key outside the record keeps the order it has in the same listing with the record's keys removed. A key of a held
 # bucket that no live worker or open PR owns is never listed: a RESUME, IN CI or MERGED-NOT-CLOSED one prints
-# `# pool-gated <KEY> held by fill-order r<N>: bucket <id> (<wake>)`, a To Do one (design, no-scope, stackable and series
+# `# pool-gated <KEY> held by fill-order r<N>: bucket <id> (<wake>)`, a To Do one (design, stackable and series
 # sub-task rows too) is dropped with the same reason, `--dispositions` prints that reason, and --why-ticket names the gate
 # `fill-order-parked`. A normal listing ends with `# fill-order r<N> <path> overlay=<kind|none>` (or `absent`, `stale r<N>`,
 # `unreadable`); the stale pass, a pause and a stall print none. With neither flag nor line, no record is read and the
@@ -120,8 +120,8 @@
 # remark, a `Read-only inputs:` clause or a trust-list reason (`is in ci-trust-paths.txt`), unless an edit or defect word sits in it or the
 # clause after it. The core gate still gets the paths the old reading held (core_paths), so a ticket that only cites a core file stays gated.
 # A list item headed by a path (`1. scripts/x.sh: install ...`) writes that path, so a later `run x.sh` line does not make it a read.
-# A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement prints `NEEDS-CHIEF-NOTE <KEY>: no readable scope` and
-# is not listed; those rows stop at --top, best ranked first, and --why prints them all. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
+# A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement is listed like any other, with `files=?`
+# (its scope is unknown: no `proof` field, no overlap), and --why prints `# scope <KEY> unknown` for it. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
 # and `(from <source>)` on an `# overlap` line. A ticket whose next step is stated to write nothing (a `Writes:` line with no path and
 # that statement, or a remainder with no path and that statement) lists with files=- and a trailing `proof` field, and --why adds ` nowrite` after its source.
 #
@@ -954,6 +954,9 @@ def staging_of(i):
                                 chief_owed=[], chief_invalid=[], owed_lines=[]))
         _staged[k] = needs(txt, answers, unread, os.environ['ND_TICKET_POLICY_CLI'])
     return _staged[k]
+
+def files_col(i):
+    return 'files=?' if i['no_scope'] and not i['files'] else 'files=' + (','.join(i['files']) or '-')
 
 def proof_field(i):
     n = staging_of(i)
@@ -2291,7 +2294,7 @@ def prose_deps(i):
 
 def why_ticket(i):
     key = i['key']
-    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec', 'fill-order-parked')
+    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-remainder', 'no-proof', 'core-no-spec', 'fill-order-parked')
     gates = {tag: [] for tag in order}
     role = role_of(i)
     if status_unreadable and role in ('To Do', 'RESUME') and not (role == 'To Do' and merged_on_main(key)):
@@ -2333,9 +2336,7 @@ def why_ticket(i):
                 gates['drop'].append('remainder on ' + ', '.join(k for p in parts for k in p['handed']))
         for part in parts:
             if part['kind'] == 'none':
-                gates['no-scope'].append('merged PR #%s records no remainder' % part['pr'])
-        if i['no_scope'] and key not in briefs:
-            gates['no-scope'].append('nothing says what it writes: no Remaining: text, no readiness: Writes line, no Writes:/Files: line, no path in the description')
+                gates['no-remainder'].append('merged PR #%s records no remainder' % part['pr'])
         if role == 'To Do':
             missing = proof_missing(i)
             if missing:
@@ -2654,7 +2655,7 @@ if inci_keys and not (pr_unknown or owners_unknown):
 
 # In-work tickets nobody holds (and wrapped To Do ones): no worker, no open PR, not parked or blocked.
 needs_note = []  # (key, partial PR numbers that record no remainder) of in-work tickets that need a chief note first
-scope_questions = []  # keys of tickets nothing says the write scope of: a chief question, never silently free
+scope_questions = []  # keys of tickets nothing says the write scope of: listed with files=?, read only by --scope-batch
 handed_off = []  # (key, tickets) of in-work tickets whose every partial PR hands its remainder to other tickets
 owed_rows = []  # (key, pr, who, date) of in-work tickets whose newest clear partial PR records a step owed to the chief or operator by a date
 
@@ -2842,9 +2843,8 @@ for i in () if gh_stale else issues.values():
     if pool_kind:
         pool_named.append((i, pool_kind))
         continue
-    if i['no_scope'] and i['key'] not in briefs and not resume_only:  # a wrapped worker's brief carries its own Writes line; --resume-only counts orphans, dispatching nothing
+    if i['no_scope'] and i['key'] not in briefs and not resume_only:
         scope_questions.append(i['key'])
-        continue
     resume.append(i)
 
 def rrank(i):  # plain listings: the record's RESUME rows first, in record order, then the rest by rank
@@ -2873,7 +2873,7 @@ for i in cands:
     if i['key'] in worker_keys or i['key'] in pr_keys:  # a live worker or an open PR already owns the ticket
         drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))
         continue
-    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, no-scope, stackable and proof branches
+    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, stackable and proof branches
         parked_why[i['key']] = fo_reason(i['key'])
         drop(i, parked_why[i['key']])
         continue
@@ -2890,8 +2890,6 @@ for i in cands:
         continue
     if i['no_scope']:
         scope_questions.append(i['key'])
-        drop(i, 'no-scope (nothing says what it writes: a chief question)')
-        continue
     if named_unknown and (gh_stale or not pr_unknown):
         drop(i, OWNER_UNKNOWN_DROP_NONE if sourceless else OWNER_UNKNOWN_DROP)
         continue
@@ -2952,11 +2950,6 @@ for k, prs in needs_note:
 if gh_stale:
     del scope_questions[:], series_orphans[:]
 scope_questions.sort(key=lambda k: ranked(issues[k]))
-scope_shown = scope_questions if os.environ.get('ND_WHY') == '1' else scope_questions[:top]
-for k in scope_shown:
-    print('NEEDS-CHIEF-NOTE %s: no readable scope: its description names no file, needs a chief note before it is dispatched; to clear it add a Writes: line to the ticket (a unique file name or Writes: specs/... also count), or say no code, or batch it: --scope-batch FILE (docs/handover/chief-sections/scope-helper.md)' % k)
-if len(scope_questions) > len(scope_shown):
-    print('# no readable scope: %d more ticket(s) not shown, --why names them' % (len(scope_questions) - len(scope_shown)))
 if os.environ.get('ND_SCOPE_BATCH'):
     batch_keys = scope_questions[:int(os.environ['ND_BATCH_SIZE'])]
     if not batch_keys:
@@ -3132,6 +3125,9 @@ def drop_summary():
                 print('# why %s listed %s tier %d' % (k, lane_of[k], tier_of(issues[k])))
         for k in sorted(lane_of, key=lambda k: int(k.split('-')[1])):
             if k in issues:
+                if issues[k]['no_scope'] and not issues[k]['files'] and not issues[k]['reads'] and not issues[k].get('nowrite'):
+                    print('# scope %s unknown' % k)
+                    continue
                 print('# scope %s %s%s: %s%s' % (k, issues[k]['src'], ' nowrite' if issues[k].get('nowrite') else '', ','.join(issues[k]['files']) or '-', ' reads=' + ','.join(issues[k]['reads']) if issues[k]['reads'] else ''))
                 if issues[k].get('nowrite'):
                     staging_why(issues[k])
@@ -3220,7 +3216,7 @@ def emit_resume(rows, cap=None):
         done += 1
         if i['merged']:
             lane_of[i['key']] = 'MERGED-NOT-CLOSED'
-            say('\t'.join(['MERGED-NOT-CLOSED', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-'), 'status=' + i['status'], 'last=' + (i['last'] or '-')]))
+            say('\t'.join(['MERGED-NOT-CLOSED', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i), 'status=' + i['status'], 'last=' + (i['last'] or '-')]))
             n += 1
             continue
         say_overlaps(i, against_listed=not resume_only)
@@ -3232,7 +3228,7 @@ def emit_resume(rows, cap=None):
 def list_resume(i):
     emitted.append(i)
     lane_of[i['key']] = 'RESUME'
-    say('\t'.join(['RESUME', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-'), 'status=' + i['status'], 'last=' + (i['last'] or '-')] + (['brief=' + briefs[i['key']]] if i['status'] == 'To Do' and i['key'] in briefs else [])
+    say('\t'.join(['RESUME', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i), 'status=' + i['status'], 'last=' + (i['last'] or '-')] + (['brief=' + briefs[i['key']]] if i['status'] == 'To Do' and i['key'] in briefs else [])
                   + ['partial=PR #%s merged, Remaining: %s' % (pr, text) for pr, text in i.get('partial', [])]
                   + ([proof_field(i)] if i.get('nowrite') else [])))
 
@@ -3322,7 +3318,7 @@ def emit_free(rows):
             if i['key'] in design:  # the design dispatch: no lane, and it holds no files against the rest of the list
                 emitted.append(i)
                 lane_of[i['key']] = 'DESIGN'
-                say('\t'.join(['DESIGN', i['key'], design[i['key']], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')] + stale_field()))
+                say('\t'.join(['DESIGN', i['key'], design[i['key']], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + stale_field()))
                 n += 1
                 if n >= top:
                     break
@@ -3334,7 +3330,7 @@ def emit_free(rows):
             if picked_hit(i) and stacked and not held_back_hit(i) and join_series(i, lane, c):
                 continue
             say_overlaps(i)
-            list_free(i, lane, c, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')] + (['hook'] if c == 'HOOK-BYPASS' and not i.get('nowrite') else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
+            list_free(i, lane, c, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + (['hook'] if c == 'HOOK-BYPASS' and not i.get('nowrite') else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
             n += 1
             if n >= top:
                 break
@@ -3391,7 +3387,7 @@ if pool_only:
         print('POOL-EMPTY')
         # the next tier, in rank order and unclassified: for the chief to read, never to dispatch
         for i in [i for i in next_tier if i['key'] not in worker_keys and i['key'] not in pr_keys and not named_unknown][:top]:
-            print('\t'.join(['NEXT-TIER', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')]))
+            print('\t'.join(['NEXT-TIER', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)]))
     warn_missing()
     if not resume_only:
         drop_summary()
@@ -3464,7 +3460,7 @@ if [ -n "$why_ticket" ]; then
     if ! awk -v key="$why_ticket" -v rc="$nd_rc" '
         /^#/ { next }
         $0 == "READY " key { ready++; next }
-        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
+        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-remainder|no-proof|core-no-spec|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
         index($0, "UNKNOWN " key ": ") == 1 && $0 ~ /^UNKNOWN [A-Z]+-[0-9]+: [^ \t].*$/ { unknown++; next }
         { bad++ }
         END { exit !(!bad && ((rc == 0 && ready == 1 && !gate && !unknown) || (rc == 1 && gate && !ready && !unknown) || (rc == 3 && unknown == 1 && !ready && !gate))) }

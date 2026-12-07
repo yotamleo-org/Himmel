@@ -2122,9 +2122,6 @@ held_hi_wake() {
     shown="$(printf '%s\n' "$keys" | head -n 10 | paste -sd, -)"
     [ "$n" -le 10 ] || shown="$shown +$((n - 10)) more"
     printf 'WAKE held-priority n=%s %s\n' "$n" "$shown"
-    if grep -q '^# held-hi [^ ]* no-scope ' "$hb_file.tickout"; then
-        printf 'fix no-scope: a readiness: comment with a Writes: line, or close; --why-ticket <KEY> names every gate\n'
-    fi
     if grep -q '^# held-hi [^ ]* merged-no-remainder ' "$hb_file.tickout"; then
         printf "fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close\n"
     fi
