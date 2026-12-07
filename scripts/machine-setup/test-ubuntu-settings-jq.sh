@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# test-ubuntu-settings-jq.sh — fixture regression tests for the
-# settings.json jq transforms in scripts/machine-setup/ubuntu.sh
-#
-# ubuntu.sh is interactive (read -r -p prompts) and mutates
-# ~/.claude/settings.json, so it cannot be executed end-to-end here.
-# Instead the jq filters are MIRRORED below and each mirror is pinned to
-# the source with a literal drift-guard grep: if ubuntu.sh's filter
-# changes, the corresponding grep fails and forces this test back in
-# sync.
-#
-# Covers:
-#   1. Swap filter (bug fix): a settings.json holding BOTH a
-#      guard entry AND a bare `rtk hook claude` entry → the bare one is
-#      swapped, the guard one untouched.
-#   2. Idempotency: after the swap, BARE_COUNT is 0 and the
-#      "already swapped" detection fires — a re-run changes nothing.
-#   3. Bare-entry regex: extra flags (`rtk hook claude --foo`) still
-#      count as bare; `rtk-hook-guard.sh` and unrelated commands don't.
-#   4. Template patch (<himmel-path> resolution): running the
-#      patch filter against docs/setup/settings-template.json leaves no
-#      `<himmel-path>` in the output, drops SessionEnd, and appends the
-#      check-hookspath SessionStart entry.
+# test-ubuntu-settings-jq.sh — fixture regression tests for the settings jq transforms in scripts/machine-setup/ubuntu.sh
+# The jq filters are mirrored here and pinned to the source by drift-guard greps, since ubuntu.sh is interactive.
 
 set -euo pipefail
 

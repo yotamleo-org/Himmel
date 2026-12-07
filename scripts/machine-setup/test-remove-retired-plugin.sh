@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # test-remove-retired-plugin.sh — hermetic tests for
 # scripts/machine-setup/remove-retired-plugin.sh.
-#
-# One case per branch of the contract: absent -> silent; present + "y" -> both
-# removal commands, in order; present + "n" -> neither; non-TTY -> advisory only.
-# The `claude` CLI is a PATH-less stub addressed via HIMMEL_UPDATE_CLAUDE_BIN
-# that appends every invocation to a log — the real CLI is never touched.
-#
 # Usage: bash scripts/machine-setup/test-remove-retired-plugin.sh
-# Bash 3.2 compatible.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"

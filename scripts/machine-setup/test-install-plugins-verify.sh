@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
 # test-install-plugins-verify.sh — hermetic test for the post-install
 # PRESENCE verification in scripts/machine-setup/install-plugins.sh.
-#
-# Stubs the `claude` CLI on PATH so nothing touches the operator's real plugin
-# set, then drives the real script against a temp template and asserts:
-#   1. every template plugin present → exit 0 + "All N enabled plugins present"
-#   2. one template plugin absent    → exit 1, naming the absent plugin
-#   3. --dry-run                     → exit 0, verify skipped
-#   4. false-flagged entry           → NOT installed / not in the verify set
-#      (follow-up: install-plugins.sh must honor enabledPlugins'
-#      boolean value, not install every key regardless)
-#
+# Stubs the CLI on PATH and drives the real script against a temp template.
 
 set -uo pipefail
 

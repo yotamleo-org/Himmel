@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # test-install-plugins-scope.sh — smoke tests for the --scope flag added to
 # scripts/machine-setup/install-plugins.sh (dual-scope install).
-#
-# Drives the real script in --dry-run so no plugin is actually installed,
-# and asserts the chosen scope threads through to BOTH the
-# `claude plugin marketplace add` and `claude plugin install` calls.
-#
-# Covers:
-#   1. Default (no flag) → `--scope user` on install + marketplace add.
-#   2. `--scope project` → `--scope project` on both.
-#   3. Invalid `--scope bogus` → exit 2 (validation rejects before preflight).
-#   4. autoUpdate patch → dry-run emits the autoUpdate intent for a
-#      template-flagged marketplace, targeting the scope-correct settings file.
+# Drives the real script in --dry-run and asserts the scope hits both marketplace add and install.
 
 set -euo pipefail
 

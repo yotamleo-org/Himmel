@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# setup-statechart.sh — the opt-in installer for the pstack statechart check.
-#
-#   --check    (default) read-only: no network, no writes. Reports the Java and
-#              the TLC jar it finds and exits 0 only when both verify and the
-#              env file names them.
-#   --install  verifies Java (never installs it), reuses an already-correct jar
-#              or fetches the pinned jar over https into a temp file in the
-#              same directory, verifies its sha256, and only then moves it into
-#              place. A failed download or a checksum mismatch keeps any
-#              previous jar and exits non-zero. Then writes the verified
-#              absolute JAVA and TLA2TOOLS paths to the env file.
-#
-# Data (outside the checkout, never ~/.himmel/himmel.conf):
-#   ${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart/<version>/tla2tools.jar
-#   ${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart/env
-#     (JAVA='<abs path>' and TLA2TOOLS='<abs path>' lines, for non-interactive runners)
-#
-# Java: $JAVA if set, else `java` on PATH; must be Java 11+. Pins: installer-pins.sh.
-#
-# usage: bash scripts/machine-setup/setup-statechart.sh [--check|--install]
+# setup-statechart.sh — the opt-in installer for the pstack statechart check (Java 11+ and the pinned TLC jar).
+# Usage: bash setup-statechart.sh [--check|--install]
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

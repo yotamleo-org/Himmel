@@ -1,49 +1,7 @@
 #!/usr/bin/env bash
 # test-machine-setup-hermetic.sh — structural guard: no machine-setup suite may
 # reach a REAL user settings.json write.
-#
-# WHY this exists: the install-plugins verify/diagnostics suites drove
-# install-plugins -Scope user with no settings pin. install-plugins had
-# NO -Settings seam at all, so `user` scope always resolved to the operator's
-# real $HOME/.claude/settings.json — and on a verify-FAIL case, control still
-# reached the reconcile step (gated by HIMMEL_RECONCILE_PLUGINS, which
-# is `1` in the operator's live env), silently rewriting real enabledPlugins down
-# to the fixture floor. The fix teaches install-plugins.sh the same
-# CLAUDE_CONFIG_DIR idiom the sibling reconcile-enabled-plugins.sh and
-# remove-retired-plugin.sh already use, and the two leaking suites now pin it.
-#
-# WHY behavioral, not textual: a static grep for "does this suite mention
-# CLAUDE_CONFIG_DIR" has idiom blind spots — a sibling HIMMEL worker's own textual
-# guard missed an in-process invocation this exact way. Instead, each suite
-# under test is run as a CHILD with HOME, USERPROFILE and CLAUDE_CONFIG_DIR all
-# pointed at a fresh sandbox holding a canary .claude/settings.json of known
-# content. A properly hermetic suite pins its own temp settings and never
-# touches the sandbox canary; a suite that resolves `user` scope for real
-# writes the canary and is caught by a sha256 mismatch. This observes the
-# WRITE, not the source text, so it can't be fooled by an idiom it doesn't
-# recognize.
-#
-# Positive control (mandatory — a guard that cannot fail is
-# worthless): before touching any real suite, a deliberately NON-hermetic
-# fixture ("$HOME/.claude/settings.json" writer) is generated and run through
-# the same canary check, which must report it FAILED. If it doesn't, the
-# guard's own instrument is broken and this script aborts loudly rather than
-# silently passing everything downstream.
-#
-# EXPANSION: CLAUDE_CONFIG_DIR is PRODUCTION behavior
-# in install-plugins.sh now, not test-only scaffolding, so two more
-# properties are proven directly against the installer (not its test
-# suites):
-#   - unset-path negative control: with CLAUDE_CONFIG_DIR UNSET, `user` scope
-#     must still resolve to (a sandboxed) $HOME/.claude/settings.json exactly
-#     as before this ticket — proven by observing a real write land there.
-#   - set-path case: with CLAUDE_CONFIG_DIR set, the installer writes there
-#     and leaves $HOME/.claude alone.
-#
-# Scope: only the suites that can actually reach a plugin-settings write are
-# driven here (kept fast — this does not run the whole directory).
-#
-# Usage: bash scripts/machine-setup/test-machine-setup-hermetic.sh
+# Runs each suite as a child under a sandbox HOME holding a canary settings file; a sha256 mismatch fails it.
 
 set -uo pipefail
 

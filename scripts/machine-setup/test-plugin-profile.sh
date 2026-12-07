@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# test-plugin-profile.sh — hermetic tests for the two-tier plugin profile
-# toggle engine, scripts/machine-setup/plugin-profile.sh.
-#
-# Stubs the `claude` CLI on PATH so nothing touches the operator's real
-# plugin set: `claude plugin list` prints a stanza per spec named in
-# $STUB_LIVE ("<spec> <enabled|disabled>", newline-separated; a spec absent
-# from $STUB_LIVE is reported [absent] by the script under test), matching
-# the ❯/Scope:/Status: shape plugin-profile.sh's own awk parser expects.
-# `claude plugin enable|disable <spec> --scope user` appends its argv to
-# $CALL_LOG instead of touching anything real, so a case can assert EXACTLY
-# which writes happened (or that none did).
-#
+# test-plugin-profile.sh — hermetic tests for the two-tier plugin profile toggle engine, scripts/machine-setup/plugin-profile.sh.
 # Platform guard: any POSIX bash 3.2+.
-# Stubs the claude CLI and relies on git, jq, and temporary directories.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
