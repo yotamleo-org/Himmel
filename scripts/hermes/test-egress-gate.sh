@@ -19,6 +19,8 @@ FAILED=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/egress-gate-test.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 TMP="$(cd -P "$TMP" && pwd -P)" || { echo "FAIL resolve TMP"; exit 1; }
+mkdir -p "$TMP/home" || exit 1
+export HOME="$TMP/home" XDG_CACHE_HOME="$TMP/home/.cache" XDG_CONFIG_HOME="$TMP/home/.config" XDG_DATA_HOME="$TMP/home/.local/share" XDG_STATE_HOME="$TMP/home/.local/state"
 
 check() {
     if [ "$2" = "$3" ]; then echo "PASS $1"

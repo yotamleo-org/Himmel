@@ -14,6 +14,8 @@ bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/parity-probe-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/home" || exit 1
+export HOME="$TMP/home" XDG_CACHE_HOME="$TMP/home/.cache" XDG_CONFIG_HOME="$TMP/home/.config" XDG_DATA_HOME="$TMP/home/.local/share" XDG_STATE_HOME="$TMP/home/.local/state"
 mkdir -p "$TMP/bin"; printf '#!/bin/sh\n[ "$*" = "-V" ] || { echo "unexpected at arguments: $*" >&2; exit 2; }\necho "at version 0.0-stub"\n' > "$TMP/bin/at"; chmod +x "$TMP/bin/at"
 export PATH="$TMP/bin:$PATH"
 
