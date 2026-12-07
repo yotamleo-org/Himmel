@@ -3045,7 +3045,7 @@ fi
 # shellcheck source=scripts/lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
-mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker"; exit "${PROBE_RC:-0}"'
+mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
 rs_root="$(himmel_tmp_root)" || rs_root=""
 rs_probe() {
     local label="$1" want="$2" rc v a="" b="" c=""
