@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
 # check-diagram-paths.sh — every repo path a docs diagram names must exist.
-#
-# docs/architecture.md and docs/system-design.md draw the system in mermaid
-# blocks. A box that names a file is a promise that the file can be opened; a
-# renamed script silently turns the picture into a lie. Two invariants, both
-# mechanical:
-#
-#   1. DIAGRAM — each page holds at least one ```mermaid block. A design page
-#                with no picture is the failure this check exists to stop.
-#   2. PATHS   — every repo path named inside a mermaid block resolves. A token
-#                is a repo path when it starts with a repo root (scripts/,
-#                .claude/, .github/, marketplace/, docs/, site/, tests/) or is
-#                a root-level file with a source extension. It must exist as a
-#                file or directory; a glob (scripts/handover/resume*.sh) must
-#                match at least one entry. A path whose first segment is not a
-#                repo root, or a bare file name with an extension, is refused as
-#                unanchored: name the full path so this check can see it.
-#
-# Not paths, so not checked: tokens that start with ~, $ or / (a user-scope
-# file, a variable, a slash command) and tokens holding a <placeholder>.
-# GENERATED lists build artifacts a clean checkout lacks; the page says so in
-# its prose.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/awk/sed/grep.
-#
-# Usage: bash scripts/docs/check-diagram-paths.sh [<page.md> ...]
-#        (default: docs/architecture.md docs/system-design.md)
-# Exit:  0 = every diagram path resolves, 1 = a violation (all are printed),
-#        2 = a named page does not exist.
 set -uf
 
 ROOTS='scripts .claude .github marketplace docs site tests templates packaging plugins policy .agents .codex'

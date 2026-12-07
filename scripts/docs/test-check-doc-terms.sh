@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/docs/check-doc-terms.sh.
-#
-# Each case builds a throwaway git repo and points the script at it through
-# CLAUDE_PROJECT_DIR, which is how repo_root() resolves ROOT. Both invariants
-# need a repo rather than a bare file: the reference check asks `git ls-files`
-# and `git grep` whether a path or an env var is real.
-#
-# The exemptions carry as much weight as the violations here. A "profile" rule
-# that also fires on `--profile` or on a fenced example would be turned off
-# within a week, so the code-span, fenced-block and path-shaped-link-text
-# exemptions each get a case, as does the hard-wrap carry that keeps
-# "plugin\nprofile" from reading as a violation.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/mktemp.
-#
-# Usage: bash scripts/docs/test-check-doc-terms.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

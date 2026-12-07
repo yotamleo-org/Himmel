@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-worktree-latency-curve.sh: worktree-latency-curve.sh prints one TSV row
-# per step with numeric latencies, refuses a --max below the largest step, and
-# leaves no scratch behind. Scratch repo + scratch HOME; no network.
-#
-# Bash 3.2-safe; shellcheck-clean.
+# test-worktree-latency-curve.sh: worktree-latency-curve.sh prints one TSV row per step, refuses a --max below the largest step, leaves no scratch behind.
 
 set -euo pipefail
 

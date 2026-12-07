@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# Suite for the generated plugin blocks of docs/tooling-catalog.md and their
-# generator scripts/docs/gen-tooling-catalog.sh.
-#
-# Usage: bash scripts/docs/test-tooling-catalog.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# Suite for the generated plugin blocks of docs/tooling-catalog.md and their generator gen-tooling-catalog.sh.
+# Usage: bash scripts/docs/test-tooling-catalog.sh; exit 0 = every case passed, 1 = at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

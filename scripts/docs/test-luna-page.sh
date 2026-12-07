@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
 # Suite for the luna "Second brain" page, docs/luna/README.md.
-#
-# The page teaches commands a user types. A renamed skill flag or qmd verb
-# would ship a page that teaches a command nothing runs, so every command on
-# the user part of the page (above "## For maintainers") is read back from its
-# source: the named skill's frontmatter, or `qmd --help`.
-#
-#   1. HEADINGS — the page has a "## For maintainers" H2, the first H2 comes
-#                 before it, and the path-titled heading and the file-placement
-#                 table sit below it.
-#   2. SKILLS   — every slash command names a skill with a SKILL.md, and every
-#                 --flag beside it is in that skill's frontmatter (its SKILL.md
-#                 or its .claude/commands/<name>.md wrapper).
-#   3. QMD      — every `qmd <verb>` and each of its flags is in `qmd --help`
-#                 (SKIP, not pass, when qmd is not installed).
-#   4. OTHER    — no other command appears in a code block of the user part.
-#   5. IMAGE    — the star map is embedded with alt text, the SVG has a title
-#                 and a description, a text caption follows it, and neither
-#                 the page nor the SVG names a home or vault path.
-#   6. CONTROL  — fixture pages with a made-up skill flag (also in a span that
-#                 wraps a line), an unchecked command and a vault path fail
-#                 cases 2, 4 and 5, so none of them can pass vacuously; a
-#                 made-up qmd flag fails case 3 and a real lone qmd flag passes
-#                 it when qmd is installed.
-#
 # Platform guard (posix-bash): POSIX bash 3.2+ plus python3.
-#
-# Usage: bash scripts/docs/test-luna-page.sh [page.md]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

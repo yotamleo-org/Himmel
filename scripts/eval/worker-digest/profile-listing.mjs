@@ -1,7 +1,4 @@
 // Unbilled estimate of the Skill listing each launch profile pays per session, {profile: {Skill: tokens}}.
-// Same method as the per-profile tool evals table: scan the installed plugin skills (characters over 4, uncapped;
-// the live listing is capped by the listing budget) and sum them over the plugins a profile enables.
-// Never spawns claude. MCP tool schemas have no source yet, so MCP tools carry no cost.
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { loadRegistry, resolveProfile, validateRegistry } from '../../lanes/plugin-profiles.mjs';

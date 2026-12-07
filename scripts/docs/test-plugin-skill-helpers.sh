@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus awk/sed/grep.
-# Usage: bash scripts/docs/test-plugin-skill-helpers.sh
-# Prints one `FAIL <skill>: (<rule>) <detail>` line per violation, then
-# `scanned=<n> compared=<m> blocks=<k>`; `ok` and exit 0 when no FAIL.
-# Exit:  0 = every rule held, 1 = at least one FAIL (all are reported).
+# Usage: bash scripts/docs/test-plugin-skill-helpers.sh — one `FAIL <skill>: (<rule>) <detail>` line per violation, else `ok`.
+# Exit: 0 = every rule held, 1 = at least one FAIL.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/prune-history.sh - build the pruned arm of the
-# comment-prune A/B.
-#
-# prune-history.sh <repo> <base-sha> [--files N]
-#
-# Cuts a detached worktree at <base-sha>, deletes the whole-line history
-# comments (the same patterns as scripts/lint/check-history-comments.sh: a Jira
-# key, a fix note, a review round, a judge qid; a line carrying the retired ceiling
-# marker (the ceilings ledger now holds those) keeps its key)
-# from the N code files that carry the most of them, commits the result with a
-# fixed author and date, and prints the new commit sha on stdout. The count of
-# removed lines goes to stderr. Run the same task set at <base-sha> and at the
-# printed sha, then compare with `run.sh pair`.
-#
-# Sample, never the whole repo: N defaults to 40. Fixtures, vendored trees and
-# generated output are skipped, as the gate skips them.
+# scripts/eval/lane-quality/prune-history.sh - build the pruned arm of the comment-prune A/B (the ceilings ledger replaced the retired marker).
+# Usage: prune-history.sh <repo> <base-sha> [--files N]
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 

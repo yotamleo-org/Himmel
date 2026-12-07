@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-s-tools.sh -- B2 of the RAG pilot: the shared S/Q tools (s-qmd, s-graph, the note), the
-# two locked qmd configs, the N2-r config preflight, the runtime/output contract, the shared
-# skip classifier and evidence integrity. Unbilled: most rows drive s-qmd against a fake qmd
-# (fixtures/s-tools/fake-qmd); the P13-S rows run the REAL pinned qmd hybrid query against
-# the local stub endpoint inside a network namespace. No model, no network, no real key.
-# Hosts without the pinned qmd (its config loader) or bwrap SKIP those rows loudly.
-#
+# test-s-tools.sh -- B2 of the RAG pilot: the shared S/Q tools, locked qmd configs, runtime contract and skip classifier; unbilled, no network.
 # Platform guard: Linux bash (SO_PEERCRED, bwrap network namespaces).
 set -uo pipefail
 

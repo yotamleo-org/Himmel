@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# docs/ui.md must describe the writes the local UI really makes: every POST route the
-# config server accepts is named in the page, and no blanket read-only claim survives.
-#
-# Usage: bash scripts/docs/test-ui-doc-actions.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# docs/ui.md must describe the writes the local UI really makes: every POST route the config server accepts is named.
+# Usage: bash scripts/docs/test-ui-doc-actions.sh; exit 0 = every case passed, 1 = at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

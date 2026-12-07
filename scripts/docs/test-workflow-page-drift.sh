@@ -1,40 +1,5 @@
 #!/usr/bin/env bash
-# Drift guard for docs/guide/how-a-change-ships.html, the Workflow page, against
-# the ship-loop code it describes.
-#
-# test-how-a-change-ships.sh checks the page against its data file and that each
-# cited string still exists. This suite checks what the page CLAIMS about the
-# code: the scripts, commands and switches it names exist, the order it shows is
-# the order the code runs, and each behaviour it states is what the code says.
-# Cases:
-#
-#   1. NAMES — every script (<code>x.sh</code>) and slash command (/name) the
-#              page names is a file in the tree.
-#   2. FLAGS — every environment switch the page names (<code>NAME=1</code> or
-#              <code>NAME</code>) and every check-ci exit code it names appears
-#              in the code: scripts/, marketplace/ or .claude/, tests excluded.
-#   3. ORDER — in a chain the page shows as an order, rows citing the same file
-#              follow that file's line order.
-#   4. FACTS — each stated behaviour: the code still holds the lines that state
-#              it, and the page says it (and not its known wrong wording). A
-#              fact pins an executable line where one carries the behaviour,
-#              else the script's own contract comment: this guards the page's
-#              wording, it does not run the code.
-#   5. CONTROL — on a temp copy, a script name the tree lacks fails case 1,
-#              the ceiling check moved after the merged-PR check fails case 3,
-#              and a changed chief hand-over threshold fails case 4.
-#   6. SOURCES — in the workflow model (docs/guide/dev-graph/graph.json), each
-#              step with no `sources` and each `m.` move carries either `source`
-#              ({file, line, text}: that line of that file still holds the text)
-#              or `noSource` (why no code stands behind it). The line is strict:
-#              a shifted citation fails and names the line to write. Each cited
-#              basename is named on a `# selector: names` line below, so a change
-#              to the file selects this suite.
-#   7. CONTROL — on a temp copy, a reworded cited line and a shifted cited line
-#              fail case 6 for a step and for a move, and a step with neither
-#              field fails it.
-#
-# Cited files (basenames, for impacted-suites.sh):
+# Drift guard for docs/guide/how-a-change-ships.html (the Workflow page) against the ship-loop code it describes.
 # selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh
 # selector: names wire-pretooluse-hooks.sh review-merge-gate.sh headed-arm-worker.sh
 # selector: names usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
@@ -42,10 +7,7 @@
 # selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
 # selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
 # selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh
-#
 # Platform guard (posix-bash): POSIX bash 3.2+, python3, git.
-# Usage: bash scripts/docs/test-workflow-page-drift.sh [repo-root]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
