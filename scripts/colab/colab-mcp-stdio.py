@@ -958,6 +958,8 @@ class ColabRuntimeSession:
         """Return active runtime records reported by list_runtimes."""
         res = self.client.call_tool("list_runtimes", {})
         parsed = extract_json_content(res)
+        if parsed == {}:
+            return []
         if isinstance(parsed, dict):
             for key in ("runtimes", "items", "instances", "sessions", "endpoints"):
                 if key in parsed:
