@@ -3042,6 +3042,44 @@ else
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker"; exit "${PROBE_RC:-0}"'
+rs_root="$(himmel_tmp_root)" || rs_root=""
+rs_probe() {
+    local label="$1" want="$2" rc v a="" b="" c=""
+    shift 2
+    rm -f "$FX/probe-out"
+    ( cd "$FX" && env "$@" PROBE_OUT="$FX/probe-out" PROBE_RC="$want" bash "$IS" --run scripts/test-scratch-probe.sh >/dev/null 2>&1 ); rc=$?
+    if [ "$rc" -eq "$want" ]; then pass "--run scratch ($label): suite exit $want propagates"; else fail "--run scratch ($label): rc=$rc, wanted $want"; fi
+    { read -r a; read -r b; read -r c; } < "$FX/probe-out" 2>/dev/null
+    for v in "$a" "$b" "$c"; do
+        case "$v" in
+            "$rs_root"/run.*) ;;
+            *) fail "--run scratch ($label): child scratch '$v' is not under ${rs_root}/run.*"; return ;;
+        esac
+    done
+    if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
+    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+}
+if [ -z "$rs_root" ]; then
+    fail "--run scratch: no disk temp root on this host"
+else
+    rs_probe "TMPDIR unset" 0 -u TMPDIR
+    rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR=/dev/shm
+    rs_outer="$(himmel_tmp_mkdir run)" || rs_outer=""
+    if [ -z "$rs_outer" ]; then
+        fail "--run scratch: cannot make the nested outer run dir"
+    else
+        rs_saved="$rs_root"; rs_root="$rs_outer"
+        rs_probe "nested in a run.* dir" 0 TMPDIR="$rs_outer" HIMMEL_TMP_ROOT="$rs_outer"
+        rs_root="$rs_saved"
+        if [ -d "$rs_outer" ] && [ -z "$(ls -A "$rs_outer")" ]; then pass "--run scratch: a nested run leaves the outer run dir intact and empty"; else fail "--run scratch: the outer run dir was removed or holds leftovers"; fi
+        rm -rf "$rs_outer"
+    fi
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"

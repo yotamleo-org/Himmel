@@ -652,6 +652,19 @@ fi
 if [ -n "$run_path" ]; then
     top=$(git rev-parse --show-toplevel) || { echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2; }
     cd "$top" || exit 2
+    case "${BASH_SOURCE[0]}" in */*) _is_d="${BASH_SOURCE[0]%/*}" ;; *) _is_d=. ;; esac
+    run_tmp=""
+    # shellcheck source=scripts/lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    if ! { [ -r "$_is_d/../lib/himmel-tmp.sh" ] && . "$_is_d/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+        echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
+        exit 2
+    fi
+    trap 'rm -rf "$run_tmp"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    export TMPDIR="$run_tmp" TMP="$run_tmp" TEMP="$run_tmp" HIMMEL_TMP_ROOT="$run_tmp"
     run_suite "$run_path"
     exit $?
 fi
