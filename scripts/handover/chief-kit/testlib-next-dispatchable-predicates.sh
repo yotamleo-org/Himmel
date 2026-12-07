@@ -2552,7 +2552,8 @@ for flag_args in "--scope-batch $WORK/b107-never.jsonl" "--batch-size 3" "--scop
     check "11839: the removed flags ($flag_args) exit 2 as a usage error" "2" "$b1rc"
 done
 check "11839: and no refused run wrote a batch file" "no" "$([ -e "$WORK/b107-never.jsonl" ] && echo yes || echo no)"
-lacks "10774 B4: no row asks a chief note for a missing scope" "$(run107)" "no readable scope"
+require_ok "10774 B4 listing" run107 || exit 1
+lacks "10774 B4: no row asks a chief note for a missing scope" "$RESULT_OUT" "no readable scope"
 
 V69='[]'
 nm69() {
