@@ -81,6 +81,7 @@ function parseArgs(argv) {
       if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) o.prompt = argv[++i];
     } else if (a === '--model') o.model = value(i++, a);
     else if (a === '--max-budget-usd') o.budget = value(i++, a);
+    else if (a === '--keep-headroom-usd') o.keep = value(i++, a);
     else if (a === '--corpus') o.corpora.push(value(i++, a));
     else if (a === '--purpose') o.purpose = value(i++, a);
     else if (a === '--output-format') o.format = value(i++, a);
@@ -96,6 +97,7 @@ function parseArgs(argv) {
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
   checkModel(o.model);
   o.budgetMicro = parseBudget(o.budget);
+  if (o.keep !== undefined && !/^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/.test(o.keep)) refuse('--keep-headroom-usd must be a non-negative decimal with at most 6 places');
   return o;
 }
 
@@ -671,7 +673,7 @@ async function main() {
   if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
-  reserve(ledgerEnv, jobId, o.budgetMicro);
+  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
 
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };

@@ -63,6 +63,7 @@ usage() {
     cat >&2 <<'EOF'
 Usage: git diff origin/HEAD...HEAD | critic-first-pass.sh --model <name> [--slug <s>] [--perspective-file <f>] [--context-file <f>] [--print-prompt]
        (origin/HEAD resolves to the default branch — main OR master)
+       critic-first-pass.sh --verify-file <json> --dispatch-file <json> --attempt <n> --model <m> --provider <p> --slug <s> [--context-file <f>]
 
 --context-file <f>: code beyond the diff the critic may cite. Header = one
 JSON line per range, {"range": [path, start, end]}, then a blank line, then
@@ -75,6 +76,12 @@ findings in the /pr-check heading contract (stable [<slug>-N] IDs). The review
 prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 --print-prompt builds + prints the family-adapted prompt and exits WITHOUT
 invoking hermes (tests/debug).
+--dispatch-file <json> --attempt <n>: the per-attempt record from critic-pair.cjs dispatch. Model, provider, effort,
+max budget and keep headroom then come from attempts[n-1] and the record only; a --slug, --model or --provider that
+differs, a bad --attempt or an unreadable record exits 2 with dispatch-mismatch. A Gemini launcher refusal naming
+ledger: reserve-floor prints pair-reserve and exits 12.
+--verify-file <json> (needs --dispatch-file): the pair verifier. No diff on stdin; prints the model's verdict lines raw
+and writes no score or finding row. Exit 0 answered, 1 failed, 2 usage, 5 skipped, 12 reserve refusal.
 --print-launch prints one JSON line, {"path","provider","profile","profile_passed",
 "effort"}: the launch this --model / --provider / --slug would get. profile is the
 one asked for; profile_passed, present for a hermes launch only, is the one invoke.sh
@@ -101,6 +108,12 @@ perspective_file=""
 perspective_text=""
 persp_block=""
 context_file=""
+dispatch_file=""
+dispatch_attempt=""
+dispatch_effort=""
+dispatch_budget=""
+dispatch_keep=""
+verify_file=""
 print_prompt=0
 print_launch=0
 while [ $# -gt 0 ]; do
@@ -125,6 +138,15 @@ while [ $# -gt 0 ]; do
         --context-file)
             [ $# -ge 2 ] || { echo "critic-first-pass.sh: --context-file requires a value" >&2; exit 2; }
             context_file="$2"; shift 2 ;;
+        --dispatch-file)
+            [ $# -ge 2 ] || { echo "critic-first-pass.sh: --dispatch-file requires a value" >&2; exit 2; }
+            dispatch_file="$2"; shift 2 ;;
+        --attempt)
+            [ $# -ge 2 ] || { echo "critic-first-pass.sh: --attempt requires a value" >&2; exit 2; }
+            dispatch_attempt="$2"; shift 2 ;;
+        --verify-file)
+            [ $# -ge 2 ] || { echo "critic-first-pass.sh: --verify-file requires a value" >&2; exit 2; }
+            verify_file="$2"; shift 2 ;;
         --print-prompt)
             print_prompt=1; shift ;;
         --print-launch)
@@ -164,10 +186,53 @@ if [ -n "$perspective_file" ] && [ "${CRITIC_PERSPECTIVES:-1}" != "0" ]; then
 Reviewer perspective (an analytical lens applied IN ADDITION to the rules above, which keep final authority on output format):
 $perspective_text"
 fi
+if [ -n "$verify_file" ] && { [ "$artifact_mode" -eq 1 ] || [ -n "$charter_file" ] || [ -n "$perspective_file" ]; }; then
+    echo "critic-first-pass.sh: --verify-file cannot be combined with --artifact-mode, --charter-file or --perspective-file" >&2
+    exit 2
+fi
+if [ -n "$verify_file" ] && [ -z "$dispatch_file" ]; then
+    echo "critic-first-pass.sh: dispatch-mismatch: --verify-file needs --dispatch-file" >&2
+    exit 2
+fi
+if [ -n "$dispatch_attempt" ] && [ -z "$dispatch_file" ]; then
+    echo "critic-first-pass.sh: --attempt needs --dispatch-file" >&2
+    exit 2
+fi
+_cfp_dispatch_load() {
+    _dl_out="$(CFP_D_FILE="$dispatch_file" CFP_D_ATT="$dispatch_attempt" CFP_D_SLUG="$slug" CFP_D_MODEL="$model" CFP_D_PROVIDER="$provider" node -e '
+      const e = process.env;
+      const fail = (why) => { process.stderr.write("critic-first-pass.sh: dispatch-mismatch: " + why + "\n"); process.exit(1); };
+      let rec;
+      try { rec = JSON.parse(require("fs").readFileSync(e.CFP_D_FILE, "utf8")); } catch (err) { fail("the dispatch record is unreadable"); }
+      if (!rec || typeof rec !== "object" || Array.isArray(rec) || typeof rec.slug !== "string" || !Array.isArray(rec.attempts)) fail("the dispatch record has no slug or attempts");
+      if (!/^[1-9][0-9]{0,5}$/.test(e.CFP_D_ATT || "")) fail("--attempt is missing or not a positive number");
+      const n = Number(e.CFP_D_ATT);
+      if (n > rec.attempts.length) fail("--attempt " + n + " is outside the record");
+      const a = rec.attempts[n - 1];
+      if (!a || typeof a !== "object" || typeof a.model !== "string" || typeof a.provider !== "string") fail("attempt " + n + " has no model or provider");
+      if (e.CFP_D_SLUG !== rec.slug) fail("--slug differs from the record");
+      if (e.CFP_D_MODEL !== a.model) fail("--model differs from attempt " + n);
+      if (e.CFP_D_PROVIDER !== a.provider) fail("--provider differs from attempt " + n);
+      if (a.effort !== null && typeof a.effort !== "string") fail("attempt " + n + " has an unusable effort");
+      let budget = "", keep = "";
+      if (a.provider === "gemini-api") {
+        const b = a.max_budget_usd, k = rec.keep_usd;
+        if (!(typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b)) fail("a gemini-api attempt needs max_budget_usd");
+        if (!(typeof k === "number" && Number.isFinite(k) && k >= 0 && /^[0-9]+(\.[0-9]{1,6})?$/.test(String(k)))) fail("a gemini-api record needs keep_usd");
+        budget = b.toFixed(2);
+        keep = String(k);
+      }
+      process.stdout.write((a.effort || "") + "\n" + budget + "\n" + keep + "\n");')" || return 1
+    { IFS= read -r dispatch_effort; IFS= read -r dispatch_budget; IFS= read -r dispatch_keep; } <<< "$_dl_out"
+    return 0
+}
+if [ -n "$dispatch_file" ]; then
+    _cfp_dispatch_load || exit 2
+fi
 known_block=""
 _cfp_slug_arg="${slug:-}"
 _cfp_launch_provider() {
-    if [ -z "$provider" ] && command -v node >/dev/null 2>&1; then
+    if [ -z "$dispatch_file" ] && [ -z "$provider" ] && command -v node >/dev/null 2>&1; then
         _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""  # swallow-ok: falls back to the base file below
         _cfp_base_only=0
         if [ -z "$_cfp_reg" ]; then
@@ -296,6 +361,13 @@ _cfp_claude_effort() {
 _cfp_launch_effort() {
     _cfp_effort=""
     [ "$_cfp_path" != gemini-api ] || return 0
+    if [ -n "$dispatch_file" ]; then
+        _cfp_effort="$dispatch_effort"
+        if [ "$_cfp_path" != hermes ]; then
+            case "$_cfp_effort" in low|medium|high|xhigh|max) ;; *) _cfp_effort=medium ;; esac
+        fi
+        return 0
+    fi
     if [ "$_cfp_path" != hermes ]; then
         _cfp_effort="$(_cfp_claude_effort)"
         return 0
@@ -359,9 +431,42 @@ if [ -z "${slug:-}" ]; then
     [ -n "$slug" ] || slug="critic"
 fi
 
-diff_in="$(cat)"
+_cfp_verify_data() {
+    CFP_V_FILE="$verify_file" node -e '
+      const fs = require("fs");
+      let j;
+      try { j = JSON.parse(fs.readFileSync(process.env.CFP_V_FILE, "utf8")); } catch (err) { j = null; }
+      const rows = j && Array.isArray(j.findings) ? j.findings : [];
+      const str = (v) => typeof v === "string" && v !== "";
+      const posint = (v) => Number.isInteger(v) && v > 0;
+      if (rows.length === 0 || !rows.every((f) => f && str(f.id) && str(f.file) && posint(f.line) && str(f.severity) && str(f.text) && typeof f.excerpt === "string" && posint(f.excerpt_start))) {
+        process.stderr.write("critic-first-pass.sh: the verify file is unreadable or holds no usable finding (each needs id, file, line, severity, text, excerpt and excerpt_start)\n");
+        process.exit(1);
+      }
+      const out = rows.map((f) => {
+        const body = f.excerpt.replace(/\n$/, "").split("\n").map((l, i) => (f.excerpt_start + i) + "| " + l).join("\n");
+        return "FINDING " + f.id + " (" + f.severity + ") " + f.file + ":" + f.line + "\nCLAIM: " + f.text + "\nHEAD EXCERPT of " + f.file + ":\n" + body;
+      });
+      process.stdout.write(out.join("\n\n") + "\n");'
+}
+_cfp_verify_prompt() {
+    printf '%s\n\n<findings>\n%s\n</findings>' "$(cat "$SCRIPT_DIR/perspectives/pair-verifier.md")" "$diff_in"
+    if [ -n "$context_file" ]; then
+        printf '\n\n<context>\n%s\n</context>' "$(cat "$context_file")"
+    fi
+}
+if [ -n "$verify_file" ]; then
+    [ -r "$SCRIPT_DIR/perspectives/pair-verifier.md" ] || { echo "critic-first-pass.sh: the verifier prompt is missing" >&2; exit 2; }
+    if [ -n "$context_file" ] && [ ! -r "$context_file" ]; then
+        echo "critic-first-pass.sh: context file unreadable: $context_file" >&2
+        exit 2
+    fi
+    diff_in="$(_cfp_verify_data)" || exit 2
+else
+    diff_in="$(cat)"
+fi
 _kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/cr/known-findings\.(json|sh)$')"
-if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
+if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
     _known_text="$(bash "$SCRIPT_DIR/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""
     [ -n "$_known_text" ] && known_block="
 $_known_text"
@@ -371,7 +476,7 @@ if [ -z "$diff_in" ]; then
     usage
     exit 2
 fi
-if [ "$artifact_mode" -eq 0 ]; then
+if [ "$artifact_mode" -eq 0 ] && [ -z "$verify_file" ]; then
     case "$diff_in" in
         "diff --git "*|*"
 diff --git "*) : ;;
@@ -384,7 +489,7 @@ fi
 
 truncated=0
 diff_bytes="$(printf '%s\n' "$diff_in" | wc -c | tr -d '[:space:]')"
-if [ "$diff_bytes" -gt "$CAP_BYTES" ]; then
+if [ "$diff_bytes" -gt "$CAP_BYTES" ] && [ -z "$verify_file" ]; then
     truncated=1
     cut="$(printf '%s\n' "$diff_in" | awk -v cap="$CAP_BYTES" '
         {
@@ -454,7 +559,7 @@ fi
 
 ctx_block=""
 ctx_ranges_file=""
-if [ -n "$context_file" ] && [ "$artifact_mode" -eq 0 ]; then
+if [ -n "$context_file" ] && [ "$artifact_mode" -eq 0 ] && [ -z "$verify_file" ]; then
     ctx_ranges_file="$(mktemp -t cfp-ctx.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
     ctx_snap="$(mktemp -t cfp-ctxsnap.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
     if ! cp -- "$context_file" "$ctx_snap" 2>/dev/null || ! CTX="$ctx_snap" OUT="$ctx_ranges_file" node -e '
@@ -605,6 +710,10 @@ $trunc_note$ctx_block
 $open_data_label
 $diff_in" ;;
 esac
+
+if [ -n "$verify_file" ]; then
+    role_prompt="$(_cfp_verify_prompt)"
+fi
 
 if [ "$print_prompt" -eq 1 ]; then
     printf '%s\n' "$role_prompt"
@@ -871,7 +980,13 @@ _cfp_gemini_budget() {
 }
 
 _cfp_gemini_invoke() {
-    _gi_budget="$(_cfp_gemini_budget)"
+    _gi_keep=""
+    if [ -n "$dispatch_file" ]; then
+        _gi_budget="$dispatch_budget"
+        _gi_keep="$dispatch_keep"
+    else
+        _gi_budget="$(_cfp_gemini_budget)"
+    fi
     if [ -z "$_gi_budget" ]; then
         echo "critic-first-pass.sh: critics row '$slug' has no positive max_budget_usd - refusing the Gemini call, it would have no per-call cap" >&2
         return 1
@@ -885,7 +1000,7 @@ _cfp_gemini_invoke() {
     fi
     _gi_rc=0
     node "${CFP_GEMINI_API_LAUNCHER:-$SCRIPT_DIR/../api-lane/gemini-api.mjs}" -p --model "$model" \
-        --max-budget-usd "$_gi_budget" --corpus himmel-code --purpose inference < "$pf" 2>"$_gi_err" || _gi_rc=$?
+        --max-budget-usd "$_gi_budget" ${_gi_keep:+--keep-headroom-usd "$_gi_keep"} --corpus himmel-code --purpose inference < "$pf" 2>"$_gi_err" || _gi_rc=$?
     if [ -n "$_cfp_rcpt_name" ]; then
         case "$_gi_rc" in
             2) _gi_sp=false ;;
@@ -896,7 +1011,12 @@ _cfp_gemini_invoke() {
     fi
     case "$_gi_rc" in
         0) cat "$_gi_err" >&2; rm -f "$_gi_err" ;;
-        2) echo "critic-first-pass.sh: gemini-api critic refused before any call (insufficient balance or a lane refusal); no fallback. Raw output: $_gi_err" >&2 ;;
+        2) if [ -n "$dispatch_file" ] && grep -q 'ledger: reserve-floor' "$_gi_err" 2>/dev/null; then
+               rm -f "$_gi_err"
+               echo "critic-first-pass.sh: pair-reserve: the Gemini standby reserve refused this pair call" >&2
+               return 12
+           fi
+           echo "critic-first-pass.sh: gemini-api critic refused before any call (insufficient balance or a lane refusal); no fallback. Raw output: $_gi_err" >&2 ;;
         6) echo "critic-first-pass.sh: gemini-api critic unauthorized: the account's key was rejected. Raw output: $_gi_err" >&2 ;;
         *) cat "$_gi_err" >&2; rm -f "$_gi_err" ;;
     esac
@@ -985,7 +1105,9 @@ _cfp_record_score() {
     _crs_s="$(_crs_n 'Suggestions' found)"
     _crs_d="$(_crs_n 'Dropped Citations' dropped)"
     _crs_effort="$_cfp_effort"
-    case "$provider" in claude-api|claude-subscription) _crs_effort="$(_cfp_claude_effort)" ;; esac
+    if [ -z "$dispatch_file" ]; then
+        case "$provider" in claude-api|claude-subscription) _crs_effort="$(_cfp_claude_effort)" ;; esac
+    fi
     CR_LEDGER="$_crs_ledger" bash "$SCRIPT_DIR/ledger-append.sh" score \
         --branch "${CR_TARGET_BRANCH:-$(git branch --show-current 2>/dev/null || true)}" \
         --head "$_crs_head" --model "$slug" --responding-model "$model" \
@@ -1008,6 +1130,7 @@ while [ "$_attempt" -lt 3 ]; do
     rc=$?
     [ -z "$_cfp_rcpt_name" ] || _cfp_receipt_publish "$_cfp_rcpt_name" "$rc"
     [ "$rc" -eq 5 ] && exit 5
+    [ "$provider" = gemini-api ] && [ "$rc" -eq 12 ] && exit 12
     [ "$provider" = claude-api ] && [ "$rc" -eq 10 ] && exit 10
     [ -e "$pf.sub-used" ] && exit 1
     if [ "$provider" = gemini-api ] && [ "$rc" -ne 0 ]; then
@@ -1046,8 +1169,13 @@ if [ "${CR_USAGE_LOG:-0}" = "1" ]; then
         _u_rc="$(printf '%s' "$raw" | wc -c | tr -d '[:space:]')"
         bash "$SCRIPT_DIR/ledger-append.sh" usage \
             --branch "$_u_branch" --head "$_u_head" --model "$slug" \
-            --prompt-chars "${_u_pc:-0}" --response-chars "${_u_rc:-0}" >/dev/null 2>&1 || true
+            --prompt-chars "${_u_pc:-0}" --response-chars "${_u_rc:-0}" ${verify_file:+--artifact pair-verify} >/dev/null 2>&1 || true
     fi
+fi
+
+if [ -n "$verify_file" ]; then
+    printf '%s\n' "$raw"
+    exit 0
 fi
 
 final="$(printf '%s\n' "$raw" | awk -v rf="$ranges_file" -v cf="$ctx_ranges_file" -v hf="$headings_file" -v nsf="$newside_file" -v mode="$artifact_mode" -v trunc="$truncated" -v slug="$slug" '
