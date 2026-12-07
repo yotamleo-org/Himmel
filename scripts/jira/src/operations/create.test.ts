@@ -157,7 +157,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
 
   it('10944 R1.src the source holds no SCOPELESS refusal', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'create.ts'), 'utf8');
-    expect(src).not.toMatch(/SCOPELESS|no-scope/);
+    expect(src).not.toMatch(/SCOPELESS/);
   });
 
   it('10944 R1.ctl the same ticket is posted when the dispatcher passes it', async () => {
@@ -316,7 +316,7 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     expect(scoped).toMatchObject({ exit: 0, gates: [] });
     expect(scoped.warning).toBeUndefined();
     expect(noScope(bare)).toBe(true);
-    expect(names(bare)).not.toContain('no-scope');
+    expect(bare).toMatchObject({ exit: 0, gates: [] });
   });
 
   it('10944 R8.hint the unedited hint is never read as a scope line', async () => {

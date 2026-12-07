@@ -1521,7 +1521,11 @@ check "size estimate: a count a chief record covers writes no row" 0 "$(sel_coun
 for sh in "glob:41 files" "mixed:44 files" "rootglob:41 files" "treeglob:41 files" "ddglob:41 files" "hlglob:41 files" "qglob:41 files" "dotslash:41 files" "slashglob:41 files" "new41:41 files"; do
     pw="${sh%%:*}"; pc="${sh#*:}"
     pso="$(psrun "$pw")"; rc=$?
-    [ "$rc" = 0 ] && pass "size estimate: the $pw Writes list is estimated, not refused (rc 0)" || fail "$pw: rc=$rc: $pso"
+    case "$pw" in
+        rootglob|dotslash)
+            [ "$rc" = 1 ] && has "size estimate: the $pw brief is refused by brief-lint, not by the size check" "$pso" "brief-lint refuses the brief" || fail "$pw: rc=$rc: $pso" ;;
+        *) [ "$rc" = 0 ] && pass "size estimate: the $pw Writes list is estimated, not refused (rc 0)" || fail "$pw: rc=$rc: $pso" ;;
+    esac
     has "size estimate: the $pw warning counts $pc" "$pso" "$pc"
     has "size estimate: the $pw warning names the hard max" "$pso" "hard max"
 done

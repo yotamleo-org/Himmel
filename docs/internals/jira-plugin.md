@@ -260,7 +260,7 @@ and stays in full; one sentence is enough only when it is clear on its own
 - **Proof:** the named evidence, per kind: an end-to-end run or a POC for a
   feature, a RED row plus a negative control for a guard, the check that would
   have caught it for hygiene.
-- **Agent detail:** the repo paths the work writes, on a line that starts with `Writes:` when known (`Writes: none (no code)` when it writes no code; a ticket with no such line is still filed and listed with an unknown scope), then contract and suites.
+- **Agent detail:** the repo paths the work writes, on a line that starts with `Writes:` when known (`Writes: none (no code)` when it writes no code; a ticket whose text names no file is still filed and listed with an unknown scope), then contract and suites.
 
 A follow-up ticket (from a review, a deferral or a worker) names its source PR or
 ticket in Why, and its DoD must differ from the parent's.
