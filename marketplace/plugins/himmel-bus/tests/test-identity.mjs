@@ -605,7 +605,9 @@ test('a 100-character session name registers, loads, formats and shows in the fl
   assert.ok(events.some(e => e.delta[0].path === '/bus/msgs/ID1'));
 });
 
-const agyFix = new URL('../../../../scripts/lib/fixtures/agy-lane/', import.meta.url).pathname;
+const agyFix = await mkdtemp(join(tmpdir(), 'agy-lane-'));
+process.on('exit', () => spawnSync('rm', ['-rf', agyFix]));
+assert.equal(spawnSync('bash', [new URL('../../../../scripts/lib/fixtures/agy-lane/gen.sh', import.meta.url).pathname, agyFix]).status, 0);
 const agyCases = (await readFile(join(agyFix, 'cases.tsv'), 'utf8')).trim().split('\n').slice(1).map(l => l.split('\t'));
 const kindOf = found => (found === null ? 'null' : found.harness === 'agy' ? 'agy' : 'claude');
 

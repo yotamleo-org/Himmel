@@ -1206,9 +1206,10 @@ ct_verify || fail "ct-10: a legacy v2 GO no longer verifies"
 ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=maybe\n'
 ! ct_verify || fail "ct-11: a GO with a contract that is neither yes nor no verifies"
 
-FIX="$HERE/fixtures/agy-lane"
 AT=$(mktemp -d "${TMPDIR:-/tmp}/go-gate-agy.XXXXXX") || exit 1
 trap 'rm -rf "$ROOT" "$AT"' EXIT
+FIX="$AT/fix"
+bash "$HERE/fixtures/agy-lane/gen.sh" "$FIX" || fail "agy-fixture: gen.sh could not build the fixture trees"
 CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 WORKER_HEX=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
 
