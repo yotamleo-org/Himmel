@@ -2359,6 +2359,10 @@ def row_eb59():
         eq(r.rc, 0, "designate with the equals form: %r" % r)
         d = json.load(open(os.path.join(e.cp, "brake-designated.json")))
         eq(d["chiefs"], ["neon"], "equals form writes the same list")
+        r = eb_tty(e, ["designate", "--chief=a", "--chief", "b", "--chief=c"])
+        eq(r.rc, 0, "designate with mixed forms: %r" % r)
+        d = json.load(open(os.path.join(e.cp, "brake-designated.json")))
+        eq(d["chiefs"], ["a", "b", "c"], "mixed forms accumulate in order")
     finally:
         e.cleanup()
 

@@ -72,7 +72,7 @@ _bg_observe() {
     if [ "$(printf '%s' "$c1" | jq -r 'if .tier == "hard_kill" then "hard" else "soft" end' 2>/dev/null)" = hard ]; then
         c2="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo retry; return 0; }
         c2="${c2%x}"
-        [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$sz" ] || { echo retry; return 0; }
+        [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$(wc -c < "$halt" 2>/dev/null | tr -d '[:space:]')" ] || { echo retry; return 0; }
         [ "$c1" = "$c2" ] && echo hard || echo retry
         return 0
     fi
@@ -86,7 +86,7 @@ _bg_observe() {
     fi
     c2="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo retry; return 0; }
     c2="${c2%x}"
-    [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$sz" ] || { echo retry; return 0; }
+    [ "$(LC_ALL=C; printf '%s' "${#c2}")" = "$(wc -c < "$halt" 2>/dev/null | tr -d '[:space:]')" ] || { echo retry; return 0; }
     [ "$c1" = "$c2" ] || { echo retry; return 0; }
     local hf pf
     hf="$(printf '%s' "$c1" | jq -r 'if .hold_merges then 1 else 0 end' 2>/dev/null)" || { echo broken; return 0; }

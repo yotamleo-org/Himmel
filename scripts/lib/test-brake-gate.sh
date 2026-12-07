@@ -898,9 +898,10 @@ def main():
         print("\n".join(names))
         return 0
     if argv[:1] == ["--rows"]:
-        names = [n for n in argv[1].split(",") if n in ROWS]
-        if not names or len(names) != len(argv[1].split(",")):
-            print("brake-gate: unknown or empty --rows selection: %s" % argv[1])
+        want = argv[1].split(",") if len(argv) > 1 else []
+        names = [n for n in want if n in ROWS]
+        if not names or len(names) != len(want):
+            print("brake-gate: unknown or empty --rows selection: %s" % ",".join(want))
             return 2
     for n in names:
         CUR["fails"] = []
