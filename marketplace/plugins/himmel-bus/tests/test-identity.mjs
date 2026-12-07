@@ -700,6 +700,16 @@ test('AGY5c two agy-chief candidates of different names racing to succeed one de
   }
 });
 
+test('AGY5d a candidate whose name is already taken leaves the dead predecessor unstamped', async t => {
+  const { root } = await fixture(t);
+  await identity.registerAgyChief(root, 'neon-old', { proc: await agyTree(t, 1500), pid: 100 });
+  await identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1600), pid: 100 });
+  await assert.rejects(
+    identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1700), pid: 100, predecessor: 'neon-old' }),
+    /name already registered: neon-a/);
+  assert.equal((await identity.loadPeers(root))['neon-old'].successor, undefined);
+});
+
 test('AGY6 mutation control: the cap is 64 processes, so a claude at the 64th is found and one at the 65th is not', async t => {
   const chainTo = n => [P(1, 0, 'init', 1), ...Array.from({ length: n }, (_, i) => P(1000 + i, i === n - 1 ? 1 : 1001 + i, i === n - 1 ? 'claude' : 'bash', 5000 + i))];
   const at64 = await fakeProc(t, chainTo(64));
