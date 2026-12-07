@@ -113,13 +113,17 @@ async function temp(root, name, data) {
   return path;
 }
 
+async function replace(root, name, next) {
+  const path = await temp(root, name, { ...next, role: stored(next.role) });
+  try { await rename(path, peerFile(root, name)); } catch (error) { await unlink(path).catch(() => {}); throw error; }
+}
+
 async function update(root, name, change) {
   return withChainLock(registryLock(root), async () => {
     const peer = await readPeer(root, name);
     if (!peer) throw new Error(`unknown session: ${name}`);
     const next = await change(peer);
-    const path = await temp(root, name, { ...next, role: stored(next.role) });
-    try { await rename(path, peerFile(root, name)); } catch (error) { await unlink(path).catch(() => {}); throw error; }
+    await replace(root, name, next);
     return next;
   });
 }
@@ -280,24 +284,25 @@ export async function registerAgyChief(root, name, { predecessor, proc = '/proc'
   if (predecessor !== undefined) peer.predecessor = predecessor;
   await withChainLock(registryLock(root), async () => {
     await unclaimed(root, name, found.pid, found.start);
+    let old;
     if (predecessor !== undefined) {
       checkName(predecessor);
-      const old = await readPeer(root, predecessor);
+      old = await readPeer(root, predecessor);
       if (!old) throw new Error(`unknown session: ${predecessor}`);
       if (old.role !== 'chief') throw new Error(`${predecessor} is not a chief`);
       if (old.harness !== 'agy') throw new Error(`${predecessor} was not registered by agy-chief`);
       if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
       if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
+      await replace(root, predecessor, { ...old, successor: name });
     }
     const path = await temp(root, name, { ...peer, role: stored(peer.role) });
     try { await link(path, peerFile(root, name)); }
-    catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
+    catch (error) {
+      if (old) await replace(root, predecessor, old);
+      throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error;
+    }
     finally { await unlink(path).catch(() => {}); }
   });
-  if (predecessor !== undefined) {
-    try { await succeed(root, predecessor, name); }
-    catch (error) { await unlink(peerFile(root, name)).catch(() => {}); throw error; }
-  }
   return peer;
 }
 
