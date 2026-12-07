@@ -774,7 +774,7 @@ def _stage_write(path, data):
 
 
 def scan_claims(remote_lines, remote_records, out_dir):
-    """Scan each remote claim's encoded line and decoded text fields; return the count scanned."""
+    """Scan each remote claim's encoded line and decoded text fields; return (count scanned, {position: rule ids})."""
     unavailable = ExportError("Colab export refused: per-claim secret scan unavailable")
     scan_dir = os.path.join(out_dir, "claim-scan")
     report_path = os.path.join(out_dir, "claim-scan-report.json")
@@ -827,13 +827,7 @@ def scan_claims(remote_lines, remote_records, out_dir):
         flagged.setdefault(int(m.group(1)), set()).add(re.sub(r"[^A-Za-z0-9_.-]", "", str(item.get("RuleID") or "")))
     if not control_seen:
         raise unavailable
-    if flagged:
-        where = " ".join(f"{remote_records[p]['row_id']}@{p}" for p in sorted(flagged))
-        rules = ",".join(sorted(set().union(*flagged.values())))
-        raise ExportError(
-            f"Colab export refused: per-claim secret scan flagged {len(flagged)} claim(s): {where} (rules: {rules})"
-        )
-    return len(remote_records)
+    return len(remote_records), {p: sorted(r) for p, r in flagged.items()}
 
 
 def default_paths():
@@ -1143,7 +1137,17 @@ def export_dataset(
                 "no exported claim is on a published commit; fetch the public refs first"
             )
         remote_lines = [json.dumps(p, ensure_ascii=False) for p in remote]
-        scanned = scan_claims(remote_lines, remote, out_dir)
+        scanned, flagged = scan_claims(remote_lines, remote, out_dir)
+        flagged_rules = sorted({rule for rules in flagged.values() for rule in rules})
+        if flagged:
+            kept = [(p, ln) for pos, (p, ln) in enumerate(zip(remote, remote_lines)) if pos not in flagged]
+            remote = [p for p, _ in kept]
+            remote_lines = [ln for _, ln in kept]
+            stats["excluded_secret_scan"] = len(flagged)
+        if not remote:
+            raise ExportError(
+                f"Colab export refused: per-claim secret scan flagged all {scanned} claim(s) (rules: {','.join(flagged_rules)})"
+            )
 
         staging_dir = os.path.join(out_dir, "colab_export.uncertified")
         os.mkdir(staging_dir, mode=0o700)
@@ -1161,7 +1165,8 @@ def export_dataset(
             "remote_excluded_unpublished_base": excluded_base,
             "egress": {"corpus": LEDGER_CORPUS, "provider": "google-colab", "purpose": "training",
                        "verdict": "allow", "decision": "1945"},
-            "claim_scan": {"scanner": "gitleaks", "scanned": scanned, "flagged": 0, "control": True},
+            "claim_scan": {"scanner": "gitleaks", "scanned": scanned, "flagged": len(flagged),
+                           "excluded": len(flagged), "rules": flagged_rules, "control": True},
         }
 
     manifest = {
@@ -1176,6 +1181,7 @@ def export_dataset(
         "excluded_missing_commit": stats["excluded_missing_commit"],
         "excluded_thread_inferred": stats["excluded_thread_inferred"],
         "excluded_undecided_or_deferred": stats["excluded_undecided_or_deferred"],
+        "excluded_secret_scan": stats["excluded_secret_scan"],
         "gitleaks_verified": bool(run_gitleaks),
         **extra,
     }
