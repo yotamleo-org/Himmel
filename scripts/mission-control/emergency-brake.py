@@ -21,9 +21,9 @@ import time
 BUILD = "F"
 RC_OK, RC_REFUSED, RC_USAGE, RC_PARTIAL, RC_BUSY, RC_FROZEN = 0, 1, 2, 3, 4, 5
 
-ID_RE = re.compile(r"^brk-(\d+)-(\d{8}T\d{6}Z)-([0-9a-f]{4})$")
-TS_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-ACTOR_RE = re.compile(r"^(cli:[a-z0-9_.-]{1,64}|telegram:\d{1,20})$")
+ID_RE = re.compile(r"^brk-([0-9]+)-([0-9]{8}T[0-9]{6}Z)-([0-9a-f]{4})\Z")
+TS_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
+ACTOR_RE = re.compile(r"^(cli:[a-z0-9_.-]{1,64}|telegram:[0-9]{1,20})\Z")
 HALT_KEYS = ["actor", "escalated_from", "gen", "hold_merges", "id", "message", "pause_launches",
              "receipt", "source", "state", "tier", "ts", "v"]
 MERGE_SCRIPTS = ["merge-on-green.sh", "go.sh", "auto-go.sh", "merge-fork-pr.sh", "merge-public-on-green.sh",

@@ -965,6 +965,45 @@ def bg18():
         t.cleanup()
 
 
+@row("BG19")
+def bg19():
+    soft = json.dumps(halt(1, hold_merges=False, pause_launches=False))
+    ident = rid_of(1)
+    cases = [
+        ("bom", lambda s: "﻿" + s),
+        ("gen-01", lambda s: s.replace('"gen": 1', '"gen": 01')),
+        ("gen-001", lambda s: s.replace('"gen": 1', '"gen": 001')),
+        ("gen-00", lambda s: s.replace('"gen": 1', '"gen": 00')),
+        ("gen-plus", lambda s: s.replace('"gen": 1', '"gen": +1')),
+        ("gen-trailing-dot", lambda s: s.replace('"gen": 1', '"gen": 1.')),
+        ("gen-leading-dot", lambda s: s.replace('"gen": 1', '"gen": .5')),
+        ("v-01", lambda s: s.replace('"v": 1', '"v": 01')),
+        ("v-plus", lambda s: s.replace('"v": 1', '"v": +1')),
+        ("id-trailing-newline", lambda s: s.replace(ident, ident + "\\n")),
+        ("ts-trailing-newline", lambda s: s.replace("00:00:00Z", "00:00:00Z\\n")),
+        ("actor-trailing-newline", lambda s: s.replace("cli:test", "cli:test\\n")),
+        ("id-arabic-digit", lambda s: s.replace("brk-1-", "brk-١-")),
+        ("ts-arabic-digit", lambda s: s.replace("2026-12-07", "٢٠٢٦-12-07")),
+        ("actor-arabic-digit", lambda s: s.replace('"cli:test"', '"telegram:١"').replace('"source": "cli"', '"source": "telegram"')),
+    ]
+    for nm, fn in cases:
+        t = Tree("bg19")
+        try:
+            raw = fn(soft)
+            ok(raw != soft, "%s mutates the record" % nm)
+            t.put_halt(raw.encode("utf-8"))
+            eq(t.rcs(), (97, 97), "%s refuses both" % nm)
+            eq(t.state()[0], "broken", "%s is broken" % nm)
+        finally:
+            t.cleanup()
+    t = Tree("bg19c")
+    try:
+        t.put_halt(soft.replace('"gen": 1', '"gen": 1 ').replace('"v": 1', '"v": 1 ').encode())
+        eq(t.rcs(), (0, 0), "spaced integers are accepted (control)")
+    finally:
+        t.cleanup()
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] == ["--emit-corpus"]:

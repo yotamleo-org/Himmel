@@ -17,7 +17,7 @@ _bg_regular_owned() {
 
 # shellcheck disable=SC2016
 _BG_JQ_PROGRAM='
-def idre: test("^brk-[0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$");
+def idre: test("^brk-[0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}\\z");
 def idgen: capture("^brk-(?<g>[0-9]+)-") | .g | tonumber;
 length == 1 and (.[0] |
   type == "object"
@@ -28,8 +28,8 @@ length == 1 and (.[0] |
   and ((.id | idgen) == .gen)
   and (.tier == "soft" or .tier == "hard_kill")
   and ((.tier == "soft" and .state == "active") or (.tier == "hard_kill" and (.state == "freezing" or .state == "frozen" or .state == "releasing")))
-  and (.ts | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
-  and (.actor | type == "string" and test("^(cli:[a-z0-9_.-]{1,64}|telegram:[0-9]{1,20})$"))
+  and (.ts | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z"))
+  and (.actor | type == "string" and test("^(cli:[a-z0-9_.-]{1,64}|telegram:[0-9]{1,20})\\z"))
   and (.source == "cli" or .source == "telegram")
   and ((.source == "cli" and (.actor | startswith("cli:"))) or (.source == "telegram" and (.actor | startswith("telegram:"))))
   and (.message | type == "string" and utf8bytelength <= 1000)
@@ -82,9 +82,10 @@ _bg_observe() {
     c1="$(cat -- "$halt" 2>/dev/null && printf x)" || { echo broken; return 0; }
     c1="${c1%x}"
     [ "$(LC_ALL=C; printf '%s' "${#c1}")" = "$sz" ] || { echo broken; return 0; }
+    [[ "$c1" == $'\xef\xbb\xbf'* ]] && { echo broken; return 0; }
     _bg_utf8_ok "$c1" || { echo broken; return 0; }
     re_v='"v"[[:space:]]*:[[:space:]]*1[[:space:]]*[,}]'
-    re_g='"gen"[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]*[,}]'
+    re_g='"gen"[[:space:]]*:[[:space:]]*[1-9][0-9]*[[:space:]]*[,}]'
     [[ "$c1" =~ $re_v ]] && [[ "$c1" =~ $re_g ]] || { echo broken; return 0; }
     _bg_valid_halt "$c1" || { echo broken; return 0; }
     if [ "$(printf '%s' "$c1" | jq -r 'if .tier == "hard_kill" then "hard" else "soft" end' 2>/dev/null)" = hard ]; then

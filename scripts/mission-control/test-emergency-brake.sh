@@ -4270,6 +4270,36 @@ def row_eb71():
         e.cleanup()
 
 
+@row("EB73", "RED")
+def row_eb73():
+    ident = rid_of(1)
+    doc = {"v": 1, "gen": 1, "id": ident, "tier": "soft", "state": "active", "ts": "2026-12-07T00:00:00Z",
+           "actor": "cli:t", "source": "cli", "message": "m", "pause_launches": False, "hold_merges": False,
+           "receipt": None, "escalated_from": None}
+    soft = json.dumps(doc)
+    cases = [
+        ("bom", "﻿" + soft),
+        ("gen-01", soft.replace('"gen": 1', '"gen": 01')),
+        ("gen-001", soft.replace('"gen": 1', '"gen": 001')),
+        ("v-01", soft.replace('"v": 1', '"v": 01')),
+        ("id-trailing-newline", soft.replace(ident, ident + "\\n")),
+        ("ts-trailing-newline", soft.replace("00:00:00Z", "00:00:00Z\\n")),
+        ("actor-trailing-newline", soft.replace("cli:t", "cli:t\\n")),
+        ("id-arabic-digit", soft.replace("brk-1-", "brk-١-")),
+        ("ts-arabic-digit", soft.replace("2026-12-07", "٢٠٢٦-12-07")),
+    ]
+    for nm, raw in cases:
+        e = std_env("eb73")
+        try:
+            write_cp(e, "HALT.json", raw.encode("utf-8"))
+            r = e.status()
+            ok("INTERNAL" not in r.out + r.err, "%s is not an internal error: %r" % (nm, r))
+            ok("broken" in r.out, "%s: the executor reads it as broken: %r" % (nm, r))
+            eq(e.gate_state(), "broken", "%s: the gate agrees" % nm)
+        finally:
+            e.cleanup()
+
+
 @row("EB72", "RED")
 def row_eb72():
     import importlib.util
