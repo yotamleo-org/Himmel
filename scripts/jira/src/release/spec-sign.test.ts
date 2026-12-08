@@ -360,7 +360,7 @@ describe('signed minerva specs', () => {
   });
 
   describe('latest-round verdicts beside the spec', () => {
-    const put =(path: string, last: string): string => {
+    const put = (path: string, last: string): string => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `the critic's return\n\n${last}\n`);
       return path;
