@@ -33,7 +33,8 @@ exit 2
 EOF
 chmod +x "$STUB/jira"
 export GUARD_FP_JIRA="$STUB/jira"
-unset GUARD_FP_EPIC JIRA_PROJECT_KEY
+unset GUARD_FP_EPIC
+export JIRA_PROJECT_KEY=TST
 NOW="2026-12-08T12:00:00Z"
 run() { node "$EVAL" --now "$NOW" --claude-dir "$1/claude" --log "$1/hook-runs.jsonl" "${@:2}"; }
 
@@ -85,6 +86,15 @@ check "a failing Jira search also exits 4 in dry-run" '[ "$RC" -eq 4 ] && grep -
 OUT="$(run "$TMP/dirty" --dryrun 2>&1)"; RC=$?
 check "an unknown argument exits 1 and calls no Jira" '[ "$RC" -eq 1 ] && grep -q "unknown argument: --dryrun" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
 
+OUT="$(unset JIRA_PROJECT_KEY; run "$TMP/dirty" 2>&1)"; RC=$?
+check "a live run without JIRA_PROJECT_KEY exits 2 before any Jira call" '[ "$RC" -eq 2 ] && grep -q "JIRA_PROJECT_KEY is not set" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
+OUT="$(unset JIRA_PROJECT_KEY; run "$TMP/dirty" --dry-run 2>&1)"; RC=$?
+check "a dry-run without JIRA_PROJECT_KEY still works" '[ "$RC" -eq 0 ] && grep -q "DRY would file" <<<"$OUT"'
+: >"$TMP/jira-calls"
+OUT="$(run "$TMP/dirty" --epic 2>&1)"; RC=$?
+check "a flag without its value exits 1 and calls no Jira" '[ "$RC" -eq 1 ] && grep -q "missing value" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
+ESCAPED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("A_TOKEN=\"ab\\\"cd ef\"gh tail --secret \"x\\\"y z\"")))')"
+check "redaction handles escaped quotes inside a quoted secret" '[ "$ESCAPED" = "A_TOKEN=[redacted] tail --secret [redacted]" ]'
 REDACTED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("X_API_TOKEN=\"a b c\" run --password '"'"'p q'"'"' end")))')"
 check "redaction removes quoted secret values that hold whitespace" '[ "$REDACTED" = "X_API_TOKEN=[redacted] run --password [redacted] end" ]'
 

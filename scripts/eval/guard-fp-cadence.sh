@@ -75,7 +75,7 @@ cmd_arm() {
     done
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR guard-fp-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR guard-fp-cadence: --day must be 0-6, got: $day" >&2; return 1; }
-    [ -z "${JIRA_PROJECT_KEY:-}" ] || [[ "$JIRA_PROJECT_KEY" =~ ^[A-Z][A-Z0-9]+$ ]] || { echo "ERR guard-fp-cadence: JIRA_PROJECT_KEY must be a project key (got: $JIRA_PROJECT_KEY)" >&2; return 2; }
+    [[ "${JIRA_PROJECT_KEY:-}" =~ ^[A-Z][A-Z0-9]+$ ]] || { echo "ERR guard-fp-cadence: arm needs JIRA_PROJECT_KEY set to a project key (got: ${JIRA_PROJECT_KEY:-<unset>})" >&2; return 2; }
     [ -z "$epic" ] || [[ "$epic" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "ERR guard-fp-cadence: --epic must be a ticket key, got: $epic" >&2; return 1; }
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR guard-fp-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR guard-fp-cadence: cannot resolve the primary checkout" >&2; return 2; }

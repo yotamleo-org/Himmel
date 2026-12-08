@@ -22,8 +22,8 @@ const SECRET_SHAPES = [
   [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g, '[redacted]'],
   [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, '[redacted]'],
   [/\b(authorization|bearer|basic)(:\s*|\s+)\S+(\s+\S+)?/gi, '$1 [redacted]'],
-  [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)[A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S+)/gi, '$1=[redacted]'],
-  [/--(token|password|passwd|secret|api-key|apikey)([= ])(?:"[^"]*"|'[^']*'|\S+)/gi, '--$1$2[redacted]'],
+  [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)[A-Za-z0-9_]*)=(?:"(?:\\.|[^"\\])*"\S*|'(?:\\.|[^'\\])*'\S*|\S+)/gi, '$1=[redacted]'],
+  [/--(token|password|passwd|secret|api-key|apikey)([= ])(?:"(?:\\.|[^"\\])*"\S*|'(?:\\.|[^'\\])*'\S*|\S+)/gi, '--$1$2[redacted]'],
   [/(?<![A-Za-z0-9+_=-])(?=[A-Za-z0-9+_=-]*\d)(?=[A-Za-z0-9+_=-]*[A-Za-z])[A-Za-z0-9+_=-]{32,}/g, '[redacted]'],
 ];
 
@@ -157,8 +157,10 @@ export function evaluate(env, { repoRoot = null, claudeDir, logs = null, now = D
 
 export function unknownArg(argv) {
   for (let i = 0; i < argv.length; i++) {
-    if (VALUE_FLAGS.has(argv[i])) i++;
-    else if (argv[i] !== '--dry-run') return argv[i];
+    if (VALUE_FLAGS.has(argv[i])) {
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) return `${argv[i]} (missing value)`;
+      i++;
+    } else if (argv[i] !== '--dry-run') return argv[i];
   }
   return null;
 }
@@ -186,9 +188,10 @@ function main(argv, env) {
   const flagged = r.guards.filter((g) => g.verdict === 'harmful');
   if (!flagged.length) { console.log('no guard flagged; nothing to file'); return 0; }
 
+  const project = env.JIRA_PROJECT_KEY || null;
+  if (!dry && !project) { console.error('guard-fp-eval: JIRA_PROJECT_KEY is not set; a live run needs it so the open-ticket search stays in one project'); return 2; }
   const transcripts = findTranscripts(r.sessions_list, claudeDir);
   const jira = jiraRunner(env, repoRoot);
-  const project = env.JIRA_PROJECT_KEY || null;
   let failed = 0;
   const scratch = mkdtempSync(join(env.TMPDIR || tmpdir(), 'guard-fp-eval-'));
   try {

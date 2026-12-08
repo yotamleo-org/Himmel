@@ -13,8 +13,8 @@ It prints the last 7 days of per-guard refusals, the share followed by a reshape
 
 Summarise the table, then each FLAGGED guard with its numbers and the 5 sample refused commands (secret-shaped values are already redacted; never paste a deny line). The dry run files nothing and says whether it would comment on an open ticket or file a new one.
 
-Run without `--dry-run` only when the user asks to file. It then comments on the open ticket whose summary names the guard (or that carries the `guard-fp-tuning` label), else files one Task, under `--epic <KEY>` (or `GUARD_FP_EPIC`) when given, else standalone. Exit 3 means no hook-runs log was readable; exit 4 means a Jira call failed.
+Run without `--dry-run` only when the user asks to file. It then comments on the open ticket whose summary names the guard (or that carries the `guard-fp-tuning` label), else files one Task, under `--epic <KEY>` (or `GUARD_FP_EPIC`) when given, else standalone. A live run needs `JIRA_PROJECT_KEY` set (exit 2 otherwise). Exit 1 is a bad argument, exit 3 means no hook-runs log was readable, and exit 4 means a Jira call failed.
 
 The eval only reads logs and writes tickets. It never edits, relaxes or rewires a guard: a flagged guard is tuned by a separate ticket, with deny controls.
 
-The weekly schedule is `bash scripts/eval/guard-fp-cadence.sh arm [--epic <KEY>]` (Monday 08:00; `status`, `disarm`).
+The weekly schedule is `bash scripts/eval/guard-fp-cadence.sh arm [--epic <KEY>]` (Monday 08:00; needs `JIRA_PROJECT_KEY` set; `status`, `disarm`).
