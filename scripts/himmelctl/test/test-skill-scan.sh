@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
+# Promise: himmelctl skill-scan routes arguments, exits cleanly on clean/flagged scans, and surfaces help/error output accurately.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 bin="$root/scripts/himmelctl/bin.js"
-work="$(mktemp -d "${TMPDIR:-/tmp}/test-skill-scan.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$root/scripts/lib/himmel-tmp.sh"
+work="$(himmel_tmp_mkdir test-skill-scan)" || { echo "FAIL - mktemp"; exit 1; }
 trap 'rm -rf "$work"' EXIT
 
 fails=0
