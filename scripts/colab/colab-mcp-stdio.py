@@ -1063,14 +1063,15 @@ def watch_job_progress(
 ):
     """Wait on probe() -> (done, marker); a changed marker is progress.
 
-    Warns every warn_after_s; aborts only after stall_abort_s without progress (None: never).
+    Warns every warn_after_s; aborts only after stall_abort_s without progress.
     """
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
     marker = None
     seen = False
     next_warn = float(warn_after_s)
-    while True:  # t13b-ok: foreground wait that ends when the probe reports done or the stall window passes
+    done = False
+    while not done:
         failed = False
         try:
             done, current = probe()
@@ -1078,13 +1079,13 @@ def watch_job_progress(
             done, current, failed = False, marker, True
         now = clock()
         if done:
-            return current
+            break
         if not failed and (not seen or current != marker):
             seen = True
             last_progress = now
             marker = current
         idle = now - last_progress
-        if stall_abort_s is not None and idle >= stall_abort_s:
+        if idle >= stall_abort_s:
             raise ColabJobStalledError(
                 f"Colab job made no progress for {int(idle)}s (stall window {int(stall_abort_s)}s)"
             )
@@ -1093,6 +1094,7 @@ def watch_job_progress(
             state = "progress observed, still waiting" if idle < warn_after_s else f"no progress for {int(idle)}s"
             warn(f"Colab job running {int(now - start)}s: {state}")
         sleep(poll_s)
+    return current
 
 
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):

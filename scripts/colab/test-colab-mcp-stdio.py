@@ -1213,15 +1213,16 @@ class TestJobHeartbeat(unittest.TestCase):
         result, _ = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
         self.assertEqual(result, 3)
 
-    def test_without_a_stall_window_a_long_run_is_never_killed(self):
+    def test_a_progressing_run_far_past_the_stall_window_is_never_killed(self):
         steps = iter(range(1, 1000))
 
         def probe():
             step = next(steps)
-            return step >= 500, 0
+            return step >= 500, step
 
-        result, warnings = self._watch(probe, warn_after_s=1800.0, stall_abort_s=None)
-        self.assertEqual(result, 0)
+        result, warnings = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
+        self.assertEqual(result, 500)
+        self.assertGreater(self.clock.now, 300.0 * 50)
         self.assertTrue(warnings)
 
 
