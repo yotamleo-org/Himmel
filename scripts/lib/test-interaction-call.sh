@@ -108,6 +108,9 @@ cl call 08
 check "IC1 leading-zero bound rc" "$RC" 0
 check "IC1 leading-zero bound result" "$IC_RESULT" pass
 check "IC1 leading-zero bound stderr" "$ERR" ""
+cl call 0000005
+check "IC1 zero-padded bound rc" "$RC" 0
+check "IC1 zero-padded bound stderr" "$ERR" ""
 INTERACTION_CALL_TIMEOUT=09 cl call 30
 check "IC1 leading-zero timeout rc" "$RC" 0
 check "IC1 leading-zero timeout stderr" "$ERR" ""

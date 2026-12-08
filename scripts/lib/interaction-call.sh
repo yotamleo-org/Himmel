@@ -331,7 +331,11 @@ EOF
     while ! mkdir "$lk" 2> /dev/null; do
         if [ "$stale" -eq 0 ]; then
             stale=1
-            if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; continue; fi
+            if _ic_lock_stale "$lk" && mkdir "$lk.rec" 2> /dev/null; then
+                if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; fi
+                rmdir "$lk.rec" 2> /dev/null
+                continue
+            fi
         fi
         n=$((n + 1))
         if [ "$n" -gt 25 ]; then return 2; fi
@@ -732,9 +736,17 @@ _ic_finish() {
     return "$_IC_RC"
 }
 
+_ic_dec() {
+    local v="$1"
+    case "$v" in ''|*[!0-9]*) return 1 ;; esac
+    while [ "${#v}" -gt 1 ] && [ "${v#0}" != "$v" ]; do v=${v#0}; done
+    [ "${#v}" -le 6 ] || return 1
+    printf '%s' "$v"
+}
+
 _ic_bound() {
-    local b="${1:-}"
-    case "$b" in ''|*[!0-9]*|???????*) b=300 ;; *) b=$((10#$b)) ;; esac
+    local b
+    b=$(_ic_dec "${1:-}") || b=300
     [ "$b" -ge 1 ] && [ "$b" -le 300 ] || b=300
     printf '%s' "$b"
 }
@@ -746,7 +758,7 @@ interaction_call() {
     _ic_next_eval "$_IC_RUN"
     bound=$(_ic_bound "${8:-}")
     b=$bound
-    case "${INTERACTION_CALL_TIMEOUT:-}" in ''|*[!0-9]*|???????*) ;; *) t=$((10#$INTERACTION_CALL_TIMEOUT)); [ "$t" -eq 0 ] || [ "$t" -ge "$b" ] || b=$t ;; esac
+    if t=$(_ic_dec "${INTERACTION_CALL_TIMEOUT:-}"); then [ "$t" -eq 0 ] || [ "$t" -ge "$b" ] || b=$t; fi
     start=$(_ic_now)
     _IC_TEND=$((start + bound + 15))
     IC_PHASE=unknown IC_TARGET=unknown _IC_GRP=U0

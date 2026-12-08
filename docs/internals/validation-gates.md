@@ -465,8 +465,7 @@ time limit. `interaction_call` runs one bounded evaluation and `interaction_tip_
 re-reads the base tip just before a merge. `interaction_receipt` records the outcome of a
 merge command and `interaction_confirm` reads the merged state back. Each step runs in its own
 process group, so a hung `git` or `gh` is killed with its children when the call's one deadline
-(the bound plus 15 seconds) passes. A call never reads a log, so a log never changes a gate
-decision: it appends one 21-field line to the gate log under
+(the bound plus 15 seconds) passes. A call never consults a log for its decision: it appends one 21-field line to the gate log under
 `<handover root>/.locks/interaction/`, taken under a lock, rotated at 5 MiB with a hash
 chain. The append is best effort, and a call that cannot write its line says so on stderr and
 keeps its result. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller.
