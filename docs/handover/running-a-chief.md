@@ -1163,7 +1163,7 @@ round**, even a one-line fix after a judge's NO-GO. A ruling of "no new
 script refuses when no critic answered at that head. Word the ruling as "one
 `/pr-check` round at the new head; only Critical or Important findings block".
 
-A PR on one of the five cost-reduction levers (the console-arm autocompact
+A PR on one of the five cost-reduction levers (the chief-arm autocompact
 default and the four others) is READY only if its body cites the cost-reduction
 program ticket's line `"GATE <previous lever> PASS <date>"` (for the autocompact
 lever: `P0 EXIT <date>`; this line carries no separate status word, and its mere

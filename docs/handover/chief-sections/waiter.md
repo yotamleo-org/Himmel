@@ -275,7 +275,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     blocker is Done (Jira mirror) or its PR merged or closed, or when its hold line's `pr:` or `done:` wake fired
     or it waits on an outside PR (below). A date never fires (decisions 1281, 1282): a give-up line with no
     live holder is not stale but `# pool-unresolved no-authority` and listed in `pool-unheld=` (below). The PR states come from the pool-holds file, filled by one GraphQL
-    query that names exactly the cited PR numbers, however old, on the read token; a wave label such as
+    query that names exactly the cited PR numbers, however old, on the read token; a parallel wave label such as
     `ZA-1` is text, not a ticket. `?` in the list marks a target it could not read (an issue number, a
     number GitHub cannot resolve, a failed read), never a stale one. `tick.sh --pool-stale --doc <doc>`
     also prints one `STALE-DISPOSITION <KEY> line=<hash> <target>=<state> ...` line per stale key,
@@ -547,7 +547,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     interval plus the pass (and starts a tick that fell due within the same), and a loop inside a
     sample after the rest of the sample in progress.
     The master plan's 30-second bar is the bar of the stubbed 50-event test, where the tick is
-    instant; it is not a promise about a real wave. The waiter records the real numbers: every
+    instant; it is not a promise about a real parallel wave. The waiter records the real numbers: every
     `worker-event` call appends one line to `<inbox>.wait.relaylog`
     (`start=<epoch> label=<l> marker=<m> pending=<s> handler=<s> rc=<rc>`), also for a refused
     attempt that will be retried; an idle pass writes nothing, and past 1 MiB the file is renamed

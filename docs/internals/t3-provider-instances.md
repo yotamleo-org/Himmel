@@ -80,7 +80,7 @@ the Claude entries go ahead.
 - **`--only <id>`** (repeatable) adds or edits only the named ids and leaves every other entry and key
   byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
   bare `antigravity` instance.
-- **Effect of the LEG marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
+- **Effect of the worker marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
   himmel check: it needs its chief's GO to merge and writes no verdict or disposition. The adapter-chain hooks
   that key on the marker newly apply to it, including on the bare instance the operator uses interactively:
   `read-clamp.sh` on `read_file` and the raw VM ssh deny of `block-destructive-commands.sh`.
