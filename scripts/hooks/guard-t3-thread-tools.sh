@@ -279,9 +279,9 @@ chief_gate() {
     local rc
     t3m_require_telegram; rc=$?
     case "$rc" in
-        0) refuse "$tool by the chief (rule maintainer-chief-escalation)" "the operator closed the chief's direct route to claudeAgent_maintainer-hooks (.t3.maintainer_hooks_require_telegram is true). Escalate through the bypass daemon: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-escalation ;;
+        0) refuse "$tool by the chief (rule maintainer-chief-escalation)" "the operator closed the chief's direct route to claudeAgent_maintainer-hooks (.t3.maintainer_hooks_require_telegram is true). Escalate through the bypass queue: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-escalation ;;
         1) ;;
-        *) refuse "$tool by the chief (rule maintainer-chief-config-unreadable)" "\$HOME/.himmel/config.json cannot be read as one JSON document with an optional boolean .t3.maintainer_hooks_require_telegram, so the chief's direct route is closed. Escalate through the bypass daemon: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-config-unreadable ;;
+        *) refuse "$tool by the chief (rule maintainer-chief-config-unreadable)" "\$HOME/.himmel/config.json cannot be read as one JSON document with an optional boolean .t3.maintainer_hooks_require_telegram, so the chief's direct route is closed. Escalate through the bypass queue: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-config-unreadable ;;
     esac
     t3m_instance_ok "$MAINT_ID" \
         || refuse "$tool by the chief (rule maintainer-chief-instance)" "claudeAgent_maintainer-hooks is not present, enabled and verified (its settings files must hash to their resolved names)." maintainer-chief-instance
