@@ -1,66 +1,7 @@
 #!/usr/bin/env bash
-# WS5 Task 5 invariants test. Assertion-only: greps the
-# integrated WS5 branch diff (git diff <base>...HEAD) for the four locks that
-# make lane parity durable without growing always-on surface or root-doctrine
-# bloat.
-#
-#   T12 no-bloat     -- root CLAUDE.md does not grow on net (add-del <=1);
-#                       pure churn (net 0) or shrinkage passes. (A net-growth
-#                       cap, not a symmetric per-side one: the per-side form
-#                       failed ordinary rewordings, add=2 del=2, and even pure
-#                       deletions, neither of which is the rule-block bloat
-#                       this check exists to catch.)
-#   T13 no-always-on -- no new SessionStart/PreToolUse hook registration in
-#                       .claude/settings.json or any */hooks.json (except an
-#                       explicit path+event allowlist at T13(a) below,
-#                       VENDORED.md does NOT exempt a hook), and no
-#                       unbounded-loop / background-service / JS-timer marker
-#                       in the SHIPPED source the diff adds (test fixtures are
-#                       excluded: a harness loop is not runtime surface; a
-#                       VENDORED.md tree is excluded too: it is
-#                       upstream content this repo mirrors, not himmel's own
-#                       surface -- see the corpus loop below). The daemon
-#                       marker skips prose -- *.md and comment lines --
-#                       and adds service-creation shapes (rules at
-#                       T13(b) below). A lexical read-only-lookup
-#                       carve-out (pgrep / `pkill -0` / `ps ... | grep`) was
-#                       tried and removed after adversarial review proved a
-#                       Critical bypass (a shell function or alias shadowing
-#                       one of those names); the ONLY exemption now is a
-#                       trailing same-line `# t13b-ok: <reason>` -- exact
-#                       spacing, a non-trivial reason -- for that one line,
-#                       T13(b) only (rules at T13(b) below).
-#   T14 locks        -- no per-token-lane wiring in shipped source; the
-#                       gemini/copilot/cursor index rows stay deferred.
-#                       (The former T14(a) claude-codex-launcher prohibition
-#                       was retired 2026-07-13.)
-#
-# Public propagation-snapshot guard: T12/T13 assume
-# $BASE...HEAD is a normal feature-branch diff -- what one PR authored. A
-# public re-baseline (propagate-public.sh's `snapshot`/`reship` modes) breaks
-# that assumption: it re-projects the ENTIRE private tree onto the public
-# repo's main in one commit, so hundreds of scripts the private repo has
-# carried for months read as brand-new relative to PUBLIC's own git history.
-# T14 is untouched by this (T14(c) reads a doc directly, not diff-scoped) and
-# keeps running -- and keeps failing -- on every diff, snapshot or not; only
-# T12/T13 are SKIPPED (never silently, always with a named reason), so a
-# snapshot that genuinely breaks T14 still fails the suite. Two EARLIER
-# revisions of this guard inferred "is this a snapshot" from added-file volume
-# and, later, volume PLUS scripts/lib/public-clone-paths.sh's absence -- both
-# were heuristics, and a critic panel found a hole in each. The guard now
-# checks one thing: whether propagate-public.sh itself wrote
-# `.himmel-public-projection` into this tree (see the check right after BASE
-# resolves, below, and propagate-public.sh's snapshot_core/reship for the
-# write side). No inference, no threshold.
-#
+# WS5 invariants: greps the branch diff for T12 no-bloat, T13 no-always-on and T14 lane locks; T12/T13 skip a public projection.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git + grep over the branch diff.
-#
-# Usage:
-#   bash scripts/parity/test-ws5-invariants.sh [--base <ref>]
-#     --base <ref>   diff base (defaults to origin/main); HEAD is the tip.
-#
-# Exit codes: 0 = PASS, 1 = FAIL.
+# Usage: bash scripts/parity/test-ws5-invariants.sh [--base <ref>]; exit 0 PASS, 1 FAIL.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

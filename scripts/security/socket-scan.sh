@@ -1,34 +1,6 @@
 #!/usr/bin/env bash
-# socket-scan.sh — run ONE Socket dependency scan over the manifest and lock files in a change
-# set, and nothing when the change set holds none.
-#
-#   socket-scan.sh --files <list> [--root <dir>] [--repo <name>] [--branch <name>]
-#
-# <list> holds one changed path per line (relative to --root, default the cwd). A path counts
-# when its file name is a dependency manifest or lock file, it sits outside the directories the
-# Snyk scan also leaves out (node_modules, fixtures, worktrees, graphify-out, .venv), and the
-# file still exists (a deleted lock file adds nothing to scan). Those paths are the targets of a
-# single `socket scan create --report` call (1 quota unit; the free plan is a small quota, so a
-# change set never fans out into one scan per file).
-#
-# Exit: 0 scan passed or skipped, 1 socket exited 1 (a policy violation: always red, the report
-# is printed, never a skip), 2 usage or scan error (socket exited with any other code and no quota reply).
-# A skip is always exit 0 with a named reason on stdout and in $GITHUB_STEP_SUMMARY:
-#   SKIP no-manifest  the change set holds no manifest or lock file; nothing runs, no key is read
-#   SKIP no-key       SOCKET_DEV_API_KEY is not set and the secrets resolver serves none
-#   SKIP quota        socket exited with a code other than 0 or 1 and answered with a quota or
-#                     rate-limit reply (HTTP 429, "Insufficient quota for API route"); that is the
-#                     plan running out, not a finding. The reply text is read only for an rc other
-#                     than 0/1, because an rc 1 report can name a path or package that looks like
-#                     one. Cost: if Socket exits 1 on a 429 the check goes red, the safe direction
-#                     on a non-required check.
-#
-# The key: SOCKET_DEV_API_KEY from the environment (the repo secret in CI), else the himmel
-# secrets resolver without its .env fallback (.env feeds only jira). It reaches socket as
-# SOCKET_CLI_API_TOKEN in the child's environment only, never as an argument, and any copy of it
-# in socket's own output is replaced before the output is printed.
-#
-# Seams (tests): SOCKET_BIN (the socket CLI), SOCKET_SCAN_SECRETS_BIN (the secrets resolver).
+# socket-scan.sh: run ONE Socket scan over the manifest and lock files in a change set, nothing when it holds none.
+# Usage: socket-scan.sh --files <list> [--root <dir>] [--repo <name>] [--branch <name>]; exit 0 passed or skipped, 1 policy violation, 2 usage or scan error.
 # Platform: Linux or macOS runner, bash.
 set -uo pipefail
 

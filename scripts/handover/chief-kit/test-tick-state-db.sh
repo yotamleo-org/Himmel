@@ -1,0 +1,982 @@
+#!/usr/bin/env bash
+# Promise: the tick's end-of-tick state DB hook spools one bounded observation per tick through observe.sh, drains it detached, and never changes the tick's printed bytes, exit status or deadline.
+# Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
+# shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
+set -uo pipefail
+
+if [ "$(uname -s)" != Linux ]; then
+    echo "SKIP - the tick state DB hook needs flock and /proc (Linux)"
+    exit 0
+fi
+if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
+    echo "SKIP - the suite reads EPOCHREALTIME and needs bash 5"
+    exit 0
+fi
+
+SUITE_HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="${TK_TREE:-$(cd "$SUITE_HERE/../../.." && pwd)}"
+BASE_SHA=b3135fe81b
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$SRC/scripts/lib/himmel-tmp.sh"
+SCR="$(himmel_tmp_mkdir tk8523)" || { echo "FAIL - himmel_tmp_mkdir"; exit 1; }
+export TMPDIR="$SCR" LC_ALL=C
+# shellcheck source=tick-test-fixture.sh
+. "$SUITE_HERE/tick-test-fixture.sh"
+trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
+
+REAL_NODE="$(command -v node)"
+ran_rows=" "
+want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
+
+export GH_REPO=o/n
+export HIMMEL_STATE_DB_DIR="$W/db" TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_JIRA_MIRROR="$W/mirror"
+DB="$HIMMEL_STATE_DB_DIR"
+mkdir -p "$TICKET_STATUS_STATE_DIR"
+unset HIMMEL_STATE_NOW HIMMEL_STATE_MONO HIMMEL_STATE_TEST_PAUSE HIMMEL_STATE_TEST_FAULT HIMMEL_STATE_TEST_BUDGET
+
+PRIM="$SCR/primary"
+WT="$SCR/wt"
+BASE="$SCR/base"
+mkdir -p "$PRIM" "$BASE"
+tar -C "$SRC" --exclude=node_modules -cf - scripts | tar -x -C "$PRIM"
+git -C "$PRIM" init -q 2>/dev/null
+git -C "$PRIM" remote add origin https://github.com/o/n.git
+git -C "$PRIM" add -A >/dev/null 2>&1
+git -C "$PRIM" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false commit -qm base >/dev/null 2>&1
+git -C "$PRIM" worktree add -q "$WT" -b wt >/dev/null 2>&1
+SUT="$WT/scripts/handover/chief-kit/tick.sh"
+OBSERVE_REAL="$PRIM/scripts/state/observe.real.sh"
+cp "$PRIM/scripts/state/observe.sh" "$OBSERVE_REAL" 2>/dev/null
+HAVE_BASE=0
+if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+    git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
+fi
+BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
+
+GHLOG="$W/gh.calls"
+mv "$W/bin/gh" "$W/bin/gh.fixture"
+cat > "$W/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = list ]; then
+    printf '%s\n' "$(date +%s.%N)" >> "$GH_CALL_LOG"
+    [ -z "${GH_PR_HOOK:-}" ] || "$GH_PR_HOOK"
+fi
+exec "$(dirname "$0")/gh.fixture" "$@"
+STUB
+chmod +x "$W/bin/gh"
+export GH_CALL_LOG="$GHLOG"
+: > "$GHLOG"
+HEX40=$(printf 'a%.0s' $(seq 40))
+pr_row() { printf '%s\tfeat/%s\tfalse\tme\tfalse\t2026-12-01T09:00:00Z\t0\t%s\t2026-11-30T09:00:00Z\t\n' "$1" "$2" "$HEX40"; }
+export STUB_PR_ROWS="$(pr_row 12 a | sed 's/\t/\\t/g; s/$/\\n/')"
+DOC="$W/handover/chief.md"
+printf '%s\n' '# chief' '## Live state' 'queue:' '## Next' 'x' > "$DOC"
+export DOC
+
+st() { "$REAL_NODE" "$SRC/scripts/state/himmel-state.mjs" "$@"; }
+q() {
+    SQL="$1" DBFILE="$DB/himmel-state.db" "$REAL_NODE" --no-warnings -e '
+const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.env.DBFILE, { readOnly: true });
+for (const r of db.prepare(process.env.SQL).all()) console.log(Object.values(r).join("|"));' 2>/dev/null
+}
+ago() { date -u -d "-$1 sec" +%Y-%m-%dT%H:%M:%S.000Z; }
+same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
+ok() { if [ "$2" = 1 ]; then pass "$1"; else fail "$1"; fi; }
+upcs() { local u; read -r u _ </proc/uptime; echo "$((10#${u/./}))"; }
+nowms() { local us="${EPOCHREALTIME/./}"; echo "${us%???}"; }
+
+fresh_db() {
+    rm -rf "$DB"
+    HIMMEL_STATE_NOW="$(ago 120)" st enable >/dev/null 2>&1
+    HIMMEL_STATE_NOW="$(ago 100)" st ingest >/dev/null 2>&1
+}
+set_observe() {
+    local f="$PRIM/scripts/state/observe.sh"
+    case "$1" in
+        real) cp "$OBSERVE_REAL" "$f" ;;
+        sleep10) printf '#!/usr/bin/env bash\n%s\nsleep 10\n' "$MARK_CMD" > "$f" ;;
+        exit1) printf '#!/usr/bin/env bash\n%s\nexit 1\n' "$MARK_CMD" > "$f" ;;
+        marker) { printf '#!/usr/bin/env bash\n%s\nexec bash %q "$@"\n' "$MARK_CMD" "$OBSERVE_REAL"; } > "$f" ;;
+        term-deaf) printf '#!/usr/bin/env bash\n%s\ntrap "" TERM\nsleep 30\n' "$MARK_CMD" > "$f" ;;
+    esac
+}
+# shellcheck disable=SC2016
+MARK_CMD='{ printf "%s %s %s\n" "$(stat -c %s "$TK_OUT" 2>/dev/null)" "$(stat -c %s "$TK_ERR" 2>/dev/null)" "$EPOCHREALTIME"; } > "$TK_MARK"'  # gnu-ok: the chief kit is Linux-only
+export MARK_CMD
+
+run_tick() {
+    local pre="$1" sut="${2:-$SUT}" t0 t1
+    export TK_OUT="$pre.out" TK_ERR="$pre.err" TK_MARK="$pre.mark"
+    rm -f "$pre.mark"
+    t0="$EPOCHREALTIME"
+    bash "$sut" >"$pre.out" 2>"$pre.err"
+    echo "$?" > "$pre.rc"
+    t1="$EPOCHREALTIME"
+    echo "$t0 $t1" > "$pre.times"
+}
+qhas() { [ -n "$(q "$1")" ]; }
+wait_for() { local n="$1" i=0; shift; while [ "$i" -lt $((n * 20)) ]; do "$@" && return 0; sleep 0.05; i=$((i + 1)); done; return 1; }
+settled() {
+    ! pgrep -f "$DB/drain.lock" >/dev/null 2>&1 && ! pgrep -f "_ $DB " >/dev/null 2>&1 && ! pgrep -f "himmel-state.mjs ingest" >/dev/null 2>&1
+}
+
+wrapper_gone() { ! pgrep -f "_ $DB " >/dev/null 2>&1; }
+drained() { sleep 0.7; wait_for 60 settled; }
+walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
+within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
+streams_final_equal() {
+    local pre="$1" s1 s2
+    [ -f "$pre.mark" ] || return 1
+    read -r s1 s2 _ < "$pre.mark"
+    [ "$s1" = "$(stat -c %s "$pre.out")" ] && [ "$s2" = "$(stat -c %s "$pre.err")" ]  # gnu-ok: the chief kit is Linux-only
+}
+hook_started_ms() { local t; read -r _ _ t < "$1.mark"; t="${t/./}"; echo "${t%???}"; }
+
+if want_row TK1; then
+    echo "# TK1 enabled and healthy, the real detached path"
+    fresh_db
+    set_observe marker
+    mkdir -p "$W/cap"; rm -f "$W/cap/"* 2>/dev/null
+    mkdir -p "$W/capbin"
+    printf '#!/usr/bin/env bash\ncp -a "%s"/spool/*.obs "%s/cap/" 2>/dev/null\nexec "%s" "$@"\n' "$DB" "$W" "$REAL_NODE" > "$W/capbin/node"
+    chmod +x "$W/capbin/node"
+    : > "$GHLOG"
+    t_before="$(nowms)"
+    OLDPATH="$PATH"; PATH="$W/capbin:$PATH"
+    run_tick "$W/tk1"
+    PATH="$OLDPATH"
+    wait_for 40 qhas "SELECT 1 FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'"
+    t_after="$(nowms)"
+    e="$(ls -d "$W/cap/"*.obs 2>/dev/null | head -n 1)"
+    if [ -n "$e" ]; then
+        m="$(cat "$e/meta.json")"
+        lo="$(sed -n 's/.*"lo":\([0-9]*\),.*/\1/p' <<<"$m")"; hi="$(sed -n 's/.*"hi":\([0-9]*\),.*/\1/p' <<<"$m")"
+        m0="$(sed -n 's/.*"mono0":\([0-9]*\),.*/\1/p' <<<"$m")"; m1="$(sed -n 's/.*"mono1":\([0-9]*\),.*/\1/p' <<<"$m")"
+        same 'TK1 lo = hi - (mono1 - mono0) - 1 s' "$lo" "$((hi - (m1 - m0) * 10 - 1000))"
+        read -r ts0 ts1 < "$W/tk1.times"
+        ts0ms="${ts0/./}"; ts0ms="${ts0ms%???}"
+        ok 'TK1 lo is at or before the tick start' "$([ "$lo" -le "$ts0ms" ] && echo 1 || echo 0)"
+        ok "TK1 hi is at or after the hook's start" "$([ "$hi" -ge "$(hook_started_ms "$W/tk1")" ] && echo 1 || echo 0)"
+    else
+        fail 'TK1 a spooled entry was captured at the drain'
+    fi
+    same 'TK1 prs:o/n read complete' "$(st status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.sources["prs:o/n"]?.complete)')" true
+    same 'TK1 queue:<doc> read complete' "$(st status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.sources["queue:'"$DOC"'"]?.complete)')" true
+    same 'TK1 class (a) assessed with no manual ingest' "$(q "SELECT phase FROM ingest_obs WHERE scope='queue:$DOC' ORDER BY lo DESC LIMIT 1")" assessed
+    same 'TK1 exactly one pr list call' "$(wc -l < "$GHLOG")" 1
+fi
+
+if want_row TK2; then
+    echo "# TK2 the hook never changes the tick's streams or status, and costs at most 3.5 s"
+    NONODE="$W/nonode"
+    mkdir -p "$NONODE"
+    IFS=: read -r -a pdirs <<<"$PATH"
+    for d in "${pdirs[@]}"; do
+        [ -d "$d" ] && [ "$d" != "$W/bin" ] && [ "$d" != "${HIMMEL_SUITE_SHIM_DIR:-}" ] || continue
+        for f in "$d"/*; do [ -x "$f" ] && [ "${f##*/}" != node ] && [ ! -e "$NONODE/${f##*/}" ] && ln -s "$f" "$NONODE/${f##*/}"; done
+    done
+    run_case() {
+        local name="$1" kind="$2" pth="${3:-$PATH}" op="$PATH"
+        set_observe "$kind"
+        PATH="$pth"; run_tick "$W/tk2-$name"; PATH="$op"
+    }
+    : > "$GHLOG"
+    rm -rf "$DB"
+    run_case ref marker
+    ref_rc="$(cat "$W/tk2-ref.rc")"; ref_wall="$(walltime "$W/tk2-ref")"
+    ok 'TK2 no DB: no state root is created' "$([ ! -e "$DB" ] && echo 1 || echo 0)"
+    run_case refnonode marker "$W/nonode:$W/bin"
+    refnn_rc="$(cat "$W/tk2-refnonode.rc")"; refnn_wall="$(walltime "$W/tk2-refnonode")"
+    check_case() {
+        local n="$1"
+        ok "TK2 $n: the hook ran and both streams were final at its first action" "$(streams_final_equal "$W/tk2-$n" && echo 1 || echo 0)"
+        same "TK2 $n: exit status equals the no-DB run" "$(cat "$W/tk2-$n.rc")" "$2"
+        ok "TK2 $n: wall time is at most 3.5 s over the no-DB run" "$(within_by "$(walltime "$W/tk2-$n")" "$3" 3.5)"
+    }
+    fresh_db
+    run_case enabled marker; check_case enabled "$ref_rc" "$ref_wall"
+    drained
+    fresh_db
+    holder_ready="$W/holder.ready"; rm -f "$holder_ready"
+    DBFILE="$DB/himmel-state.db" READY="$holder_ready" "$REAL_NODE" --no-warnings -e '
+const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.env.DBFILE);
+db.exec("BEGIN IMMEDIATE");
+require("fs").writeFileSync(process.env.READY, "1");
+setTimeout(() => {}, 25000);' &
+    holder=$!
+    wait_for 10 test -f "$holder_ready"
+    ok 'TK2 locked: the lock holder holds the write lock before the tick runs' "$([ -f "$holder_ready" ] && echo 1 || echo 0)"  # vacuous-path-ok: the holder writes the marker only after BEGIN IMMEDIATE
+    run_case locked marker; check_case locked "$ref_rc" "$ref_wall"
+    kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+    drained
+    fresh_db
+    run_case sleep10 sleep10; check_case sleep10 "$ref_rc" "$ref_wall"
+    run_case exit1 exit1; check_case exit1 "$ref_rc" "$ref_wall"
+    run_case nonode marker "$W/nonode:$W/bin"; check_case nonode "$refnn_rc" "$refnn_wall"
+    drained
+    fresh_db
+    st disable >/dev/null 2>&1
+    before="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
+    run_case disabled marker; check_case disabled "$ref_rc" "$ref_wall"
+    sleep 1
+    after="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
+    same 'TK2 disabled: spool listing, events, ingest_runs and ingest_obs are unchanged' "$after" "$before"
+    st enable >/dev/null 2>&1
+    HIMMEL_STATE_NOW="$(ago 100)" st ingest >/dev/null 2>&1
+    run_case after-enable marker
+    wait_for 40 qhas "SELECT 1 FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'"
+    ok 'TK2 enable then one more tick: its observation is applied through the detached drain' "$([ -n "$(q "SELECT 1 FROM ingest_obs WHERE phase='assessed'")" ] && echo 1 || echo 0)"  # vacuous-path-ok: PATH was restored before this assertion
+    drained
+    set_observe real
+fi
+
+if want_row TK8; then
+    echo "# TK8 tick.sh differs from the pinned base by exactly the witness line and the hook block"
+    if [ "$HAVE_BASE" = 1 ]; then
+        d="$(diff -U0 "$BASE_SUT" "$SUT")"
+        same 'TK8 exactly two hunks' "$(grep -c '^@@' <<<"$d")" 2
+        base_last="$(wc -l < "$BASE_SUT")"
+        first="$(grep '^@@' <<<"$d" | sed -n 1p)"; second="$(grep '^@@' <<<"$d" | sed -n 2p)"
+        same 'TK8 hunk 1 inserts one line after base line 24' "${first%% +*}" '@@ -24,0'
+        same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
+        same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
+        same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
+    else
+        skip "TK8 base commit $BASE_SHA is absent from this clone"
+    fi
+fi
+
+if want_row TK3; then
+    echo "# TK3 with no DB the tick's stdout is byte-equal to the pinned base"
+    if [ "$HAVE_BASE" = 1 ]; then
+        norm() { sed -E 's/(unowned-prs=[^ ]*:)[0-9]+m/\1Nm/g; s/(dependabot=)[0-9]+:[0-9]+m:[0-9]+m/\1N:Nm:Nm/g' "$1" | sed -e "s#$BASE#TREE#g" -e "s#$WT#TREE#g"; }
+        rm -rf "$DB"
+        run_tick "$W/tk3-base" "$BASE_SUT"
+        run_tick "$W/tk3-head"
+        same 'TK3 stdout is byte-equal (normalized minutes-since fields)' "$(norm "$W/tk3-head.out" | cksum)" "$(norm "$W/tk3-base.out" | cksum)"
+        same 'TK3 exit status equals the base run' "$(cat "$W/tk3-head.rc")" "$(cat "$W/tk3-base.rc")"
+    else
+        skip "TK3 base commit $BASE_SHA is absent from this clone"
+    fi
+fi
+
+if want_row TK4; then
+    echo "# TK4 past the deadline the hook does not run, and an unsampled pair reads stale"
+    fresh_db
+    set_observe marker
+    before="$(ls "$DB/spool" | tr '\n' ' ')"
+    export STUB_PR_SLEEP=2
+    export TICK_DEADLINE_SEC=1
+    run_tick "$W/tk4"
+    unset STUB_PR_SLEEP TICK_DEADLINE_SEC
+    ok 'TK4 SECONDS past the deadline: the hook did not run' "$([ ! -f "$W/tk4.mark" ] && echo 1 || echo 0)"
+    same 'TK4 the spool is unchanged' "$(ls "$DB/spool" | tr '\n' ' ')" "$before"
+    drained
+    run_tick "$W/tk4b"
+    wait_for 40 qhas "SELECT 1 FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'"
+    drained
+    boot="$(cat /proc/sys/kernel/random/boot_id)"
+    later_now="$(date -u -d '+16 min' +%Y-%m-%dT%H:%M:%S.000Z)"
+    later_mono="$boot:$(( $(upcs) + 16 * 60 * 100 ))"
+    ss="$(HIMMEL_STATE_NOW="$later_now" HIMMEL_STATE_MONO="$later_mono" st shadow-status --json)"
+    same 'TK4 the queue pair is stale 16 minutes later' "$(printf '%s' "$ss" | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.pairs.filter(p=>p.scope.startsWith("queue:")).map(p=>p.fresh).join(","))')" false
+    same 'TK4 clean_days is 0' "$(printf '%s' "$ss" | "$REAL_NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(0)).clean_days)')" 0
+    set_observe real
+fi
+
+if want_row TK5; then
+    echo "# TK5 nothing wakes on the DB, and only the allowed files name himmel-state"
+    same 'TK5 wake-rules.tsv names no state-db' "$(grep -c 'state-db' "$SUITE_HERE/wake-rules.tsv")" 0
+    rules_out="$(bash "$SUITE_HERE/chief-wait.sh" --rules 2>/dev/null)"; rules_rc=$?
+    ok 'TK5 chief-wait.sh --rules runs and prints rules' "$([ "$rules_rc" -eq 0 ] && [ -n "$rules_out" ] && echo 1 || echo 0)"
+    same 'TK5 chief-wait.sh --rules lists none' "$(printf '%s\n' "$rules_out" | grep -c 'state-db')" 0
+    if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+        grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
+        ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test aside)' "$names" ''
+    else
+        skip 'TK5 the git grep half needs a git checkout'
+    fi
+fi
+
+pr_row 12 a > "$W/rows.tsv"
+GATE_PID=""
+DGATE_PID=""
+GATE_DRAIN=""
+gate_on() {
+    rm -f "$W/gate.held" "$W/dgate.held"
+    flock "$DB/ingest.lock" bash -c ': > "$1"; exec sleep 600' _ "$W/gate.held" &
+    GATE_PID=$!
+    wait_for 60 test -e "$W/gate.held"
+    [ -z "$GATE_DRAIN" ] && return 0
+    ( cd "$DB" && exec flock drain.lock bash -c ': > "$1"; exec sleep 600' _ "$W/dgate.held" ) &
+    DGATE_PID=$!
+    wait_for 60 test -e "$W/dgate.held"
+}
+kill_tree() { pkill -P "$1" 2>/dev/null; kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
+gate_off() {
+    [ -z "$DGATE_PID" ] || { kill_tree "$DGATE_PID"; DGATE_PID=""; }
+    [ -z "$GATE_PID" ] || { kill_tree "$GATE_PID"; GATE_PID=""; }
+}
+obs_run() {
+    local m0 doc="$DOC"
+    read -r m0 _ </proc/uptime
+    bash "$OBSERVE_REAL" --repo-dir "$W/repo" --read-ok 1 --limit 200 --tick-elapsed 0 --mono0 "$m0" --doc "$doc" --grace 10 \
+        --tick-unowned none --owner-keys " " --cloud-tsv "$W/none.tsv" "$@" < "${OBS_ROWS:-$W/rows.tsv}"
+}
+skips_are() { [ "$(skip_total)" = "$1" ]; }
+no_obs_left() { [ "$(spool_n '\.obs$')" = 0 ]; }
+skip_total() { echo $(( $(spool_n '^skip\.[0-9]+$') + $(q 'SELECT coalesce(sum(skips),0) FROM ingest_runs') )); }
+spool_n() { local n; n="$(ls "$DB/spool" 2>/dev/null | grep -c -E "$1")"; echo "${n:-0}"; }
+gen_now() { cut -d' ' -f1 "$DB/active"; }
+mkrel() { mkdir -p -m 700 "$DB/test-release"; }
+release() { mkrel; : > "$DB/test-release/$1"; }
+big_rows() {
+    awk -v want="$(( $1 * 1024 ))" -v h="$HEX40" 'BEGIN { while (bytes < want) { i++; l = sprintf("%d\tfeat/b%d\tfalse\tme\tfalse\t2026-12-01T09:00:00Z\t0\t%s\t2026-11-30T09:00:00Z\t\n", i + 1000, i, h); printf "%s", l; bytes += length(l) } }' > "$2"
+}
+mk_drop() {
+    printf '{"generation":%s,"at":"%s","boot":"%s","mono":%s,"reason":"test","scopes":["prs:o/n"]}' "$(gen_now)" "$(ago 0)" "$(cat /proc/sys/kernel/random/boot_id)" "$(upcs)" > "$DB/spool/$1.drop"
+}
+fill_obs() {
+    local i
+    for i in $(seq "$1"); do obs_run >/dev/null 2>&1; done
+}
+reset_spool() { rm -rf "$DB/spool/"* "$DB/spool/".[!.]* 2>/dev/null; }
+mkdir -p "$W/repo"
+pass_through() { :; }
+
+if want_row TK7; then
+    echo "# TK7 admission bounds through the real observe.sh"
+    fresh_db
+    gate_on
+    g="$(gen_now)"
+    fill_obs 49
+    same 'TK7 49 entries admitted' "$(spool_n '\.obs$')" 49
+    obs_run >/dev/null 2>&1 &
+    ra=$!
+    obs_run >/dev/null 2>&1 &
+    rb=$!
+    wait "$ra" "$rb" 2>/dev/null
+    same 'TK7 two producers racing at 49 entries leave exactly 50 .obs' "$(spool_n '\.obs$')" 50
+    same 'TK7 and exactly one .drop' "$(spool_n '\.drop$')" 1
+    ok 'TK7 the drop reason is full' "$(grep -l '"reason":"full"' "$DB/spool/"*.drop >/dev/null 2>&1 && echo 1 || echo 0)"
+    same 'TK7 every entry and drop name starts with its generation' "$(ls "$DB/spool" | grep -v -e "^$g-" -e '^skip\.[0-9]*$' -e '^overflow' | tr '\n' ' ')" ''
+    reset_spool
+    fill_obs 48
+    first="$(ls "$DB/spool" | sed -n 1p)"
+    cp -a "$DB/spool/$first" "$DB/spool/$g-$g-1-1-aaaaaaa1.tmp"; cp -a "$DB/spool/$first" "$DB/spool/$g-$g-1-2-aaaaaaa2.tmp"
+    obs_run >/dev/null 2>&1
+    same 'TK7 48 .obs and two .tmp/: the next entry is a drop, not admitted' "$(spool_n '\.obs$')" 48
+    ok 'TK7 that drop is a full drop' "$(grep -l '"reason":"full"' "$DB/spool/"*.drop >/dev/null 2>&1 && echo 1 || echo 0)"
+    reset_spool
+    fill_obs 1
+    first="$(ls "$DB/spool" | sed -n 1p)"
+    head -c $((15 * 1024 * 1024 + 900 * 1024)) /dev/zero > "$DB/spool/$first/pad"
+    big_rows 400 "$W/rows400.tsv"
+    OBS_ROWS="$W/rows400.tsv" obs_run >/dev/null 2>&1
+    ok 'TK7 15.9 MiB present: a 400 KiB entry becomes a full drop (prospective bytes)' "$(grep -l '"reason":"full"' "$DB/spool/"*.drop >/dev/null 2>&1 && [ "$(spool_n '\.obs$')" = 1 ] && echo 1 || echo 0)"
+    reset_spool
+    big_rows 600 "$W/rows600.tsv"
+    OBS_ROWS="$W/rows600.tsv" obs_run >/dev/null 2>&1
+    ok 'TK7 a 600 KiB entry becomes a size drop' "$(grep -l '"reason":"size"' "$DB/spool/"*.drop >/dev/null 2>&1 && [ "$(spool_n '\.obs$')" = 0 ] && echo 1 || echo 0)"
+    reset_spool
+    for i in $(seq 500); do mk_drop "$g-$g-5-$i-bbbbbbbb"; done
+    OBS_ROWS="$W/rows600.tsv" obs_run >/dev/null 2>&1
+    same 'TK7 at 500 .drop markers the next creates overflow' "$(spool_n '^overflow$')" 1
+    same 'TK7 and no 501st drop' "$(spool_n '\.drop$')" 500
+    reset_spool
+    flock "$DB/spool.lock" sleep 3 &
+    lockpid=$!
+    sleep 0.2
+    obs_run >/dev/null 2>&1 &
+    p1=$!
+    obs_run >/dev/null 2>&1 &
+    p2=$!
+    obs_run >/dev/null 2>&1 &
+    p3=$!
+    wait "$p1" "$p2" "$p3" "$lockpid" 2>/dev/null
+    same 'TK7 spool.lock held 3 s, three producers: exactly one overflow' "$(spool_n '^overflow$')" 1
+    same 'TK7 and no .drop and no entry' "$(( $(spool_n '\.drop$') + $(spool_n '\.obs$') ))" 0
+    mkrel
+    for shift in 60000 -60000 0; do
+        reset_spool
+        rm -f "$DB/test-release/before-rename"
+        HIMMEL_STATE_TEST_PAUSE=before-rename obs_run >/dev/null 2>&1 &
+        pp=$!
+        wait_for 10 sh -c "ls '$DB/spool'/*.tmp >/dev/null 2>&1"
+        t="$(ls -d "$DB/spool"/*.tmp | head -n 1)"
+        if [ "$shift" != 0 ]; then
+            hi="$(sed -n 's/.*"hi":\([0-9]*\),.*/\1/p' "$t/meta.json")"
+            sed -i "s/\"hi\":$hi,/\"hi\":$((hi + shift)),/" "$t/meta.json"  # gnu-ok: the chief kit is Linux-only
+        fi
+        release before-rename
+        wait "$pp" 2>/dev/null
+        if [ "$shift" = 0 ]; then
+            same 'TK7 the unmodified case admits its entry' "$(spool_n '\.obs$')" 1
+        else
+            same "TK7 a staged hi moved by $shift ms: not admitted, the .tmp/ is gone" "$(spool_n '\.tmp$')|$(spool_n '\.obs$')" '0|0'
+            ok "TK7 one drop with reason clock naming its scopes (shift $shift)" "$(grep -l '"reason":"clock".*prs:o/n' "$DB/spool/"*.drop >/dev/null 2>&1 && [ "$(spool_n '\.drop$')" = 1 ] && echo 1 || echo 0)"
+        fi
+    done
+    gate_off
+    drained
+fi
+
+if want_row TK9; then
+    echo "# TK9 the final-drain race"
+    fresh_db
+    mkrel
+    PAUSED="$DB/test-release/after-final-check.paused"
+    rm -f "$DB/test-release/after-final-check" "$PAUSED"
+    HIMMEL_STATE_TEST_PAUSE=after-final-check obs_run >/dev/null 2>&1
+    wait_for 40 test -e "$PAUSED"
+    for k in 1 2 3 4; do
+        sleep 1.3
+        obs_run >/dev/null 2>&1
+        wait_for 20 skips_are "$k"
+        same "TK9 round $k: the launch exited 75 and recorded one more skip (a skip file, or one already imported)" "$(skip_total)" "$k"
+        same "TK9 round $k: the entry waits while the holder is paused" "$(spool_n '\.obs$')" 1
+        rm -f "$PAUSED"
+        release after-final-check
+        if [ "$k" -le 3 ]; then
+            wait_for 40 test -e "$PAUSED"
+            same "TK9 round $k: the relaunch applied the entry with no further tick" "$(spool_n '\.obs$')" 0
+        else
+            drained
+        fi
+    done
+    same 'TK9 with the cap of 3 relaunches spent, the fourth entry stays in the spool' "$(spool_n '\.obs$')" 1
+    sleep 1.3
+    obs_run >/dev/null 2>&1
+    wait_for 60 no_obs_left
+    drained
+    same "TK9 the next tick's launch applies it" "$(spool_n '\.obs$')" 0
+    metrics_json="$(st metrics --since "$(ago 600)" --json)"
+    same 'TK9 metrics reports exactly the skip count (four launches exited 75)' "$(printf '%s' "$metrics_json" | "$REAL_NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(0)).skips)')" 4
+    same 'TK9 metrics discards equal the discards by reason recorded in ingest_obs' \
+        "$(printf '%s' "$metrics_json" | "$REAL_NODE" -e 'const d=JSON.parse(require("fs").readFileSync(0)).discards;console.log(Object.keys(d).sort().map(k=>k+"="+d[k]).join(","))')" \
+        "$(q "SELECT why || '=' || count(DISTINCT obs) FROM ingest_obs WHERE phase='discarded' GROUP BY why ORDER BY why" | tr '\n' ',' | sed 's/,$//')"
+fi
+
+mk_path_without() {
+    local d f dir="$1" tool="$2"
+    mkdir -p "$dir"
+    local -a pd
+    IFS=: read -r -a pd <<<"$PATH"
+    for d in "${pd[@]}"; do
+        [ -d "$d" ] && [ "$d" != "$W/bin" ] && [ "$d" != "${HIMMEL_SUITE_SHIM_DIR:-}" ] || continue
+        for f in "$d"/*; do [ -x "$f" ] && [ "${f##*/}" != "$tool" ] && [ ! -e "$dir/${f##*/}" ] && ln -s "$f" "$dir/${f##*/}"; done
+    done
+    return 0
+}
+iso_plus() { date -u -d "+$1 sec" +%Y-%m-%dT%H:%M:%S.000Z; }
+mono_plus() { echo "$(cat /proc/sys/kernel/random/boot_id):$(( $(upcs) + $1 * 100 ))"; }
+last_obs_dir() { ls -d "$DB/spool"/*.obs 2>/dev/null | sort | tail -n 1; }
+meta_of() { sed -n "s/.*\"$2\":\\([0-9]*\\),.*/\\1/p" "$1/meta.json"; }
+meta_str() { sed -n "s/.*\"$2\":\"\\([^\"]*\\)\".*/\\1/p" "$1/meta.json"; }
+healthy_tick() {
+    local n0
+    n0="$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")"
+    run_tick "$1"
+    wait_for 60 more_assessed "$n0"
+    drained
+}
+more_assessed() { [ "$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")" -gt "$1" ]; }
+queue_fresh_at_plus() {
+    HIMMEL_STATE_NOW="$(iso_plus "$1")" HIMMEL_STATE_MONO="$(mono_plus "$1")" st shadow-status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.pairs.filter(p=>p.scope.startsWith("queue:")).map(p=>p.fresh).join(",")+"|"+s.clean_days)'
+}
+MARK_PATH_CMD='printf "%s\n" "$0" > "$TK_MARK.path"'
+
+if want_row TK6; then
+    echo "# TK6 the primary checkout's observe.sh runs from a worktree; the entry holds the queue line only; mono2 follows the doc read"
+    fresh_db
+    gate_on
+    d6="$W/handover/chief6.md"
+    printf '%s\n' '# chief' '## Live state' 'queue: N5 live' '## Secrets' 'SECRETTEXT-9f3a' > "$d6"
+    printf '#!/usr/bin/env bash\n: > "%s/wt-observe-ran"\n' "$W" > "$WT/scripts/state/observe.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\n%s\n%s\nexec bash %q "$@"\n' "$MARK_CMD" "$MARK_PATH_CMD" "$OBSERVE_REAL" > "$PRIM/scripts/state/observe.sh"
+    rm -f "$W/wt-observe-ran"
+    mkdir -p "$W/cap"; rm -rf "$W/cap/"*
+    REAL_HOME="$(getent passwd "$(id -un)" | cut -d: -f6)"
+    real_db_mtime="$(stat -c %Y "$REAL_HOME/.himmel/state/db" 2>/dev/null || echo absent)"  # gnu-ok: the chief kit is Linux-only
+    export STUB_PR_ROWS="$(printf '12\tfeat/a\tfalse\tme\tfalse\t2026-12-01T09:00:00Z\t0\t%s\t2026-11-30T09:00:00Z\tlab1,lab2\n' "$HEX40" | sed 's/\t/\\t/g; s/$/\\n/')"
+    DOC="$d6" run_tick "$W/tk6"
+    export STUB_PR_ROWS="$(pr_row 12 a | sed 's/\t/\\t/g; s/$/\\n/')"
+    ok "TK6 the primary checkout's observe.sh ran (its marker names its path)" "$([ "$(cat "$W/tk6.mark.path" 2>/dev/null)" = "$PRIM/scripts/state/observe.sh" ] && echo 1 || echo 0)"
+    ok "TK6 the worktree's observe.sh did not run" "$([ ! -e "$W/wt-observe-ran" ] && echo 1 || echo 0)"
+    e="$(last_obs_dir)"
+    if [ -n "$e" ]; then
+        same 'TK6 the entry holds the queue line' "$(cat "$e/queue.line")" 'queue: N5 live'
+        same 'TK6 no other doc text is in the entry' "$(grep -r -l SECRETTEXT "$e" | wc -l)" 0
+        same 'TK6 the labels column is empty' "$(awk -F'\t' '{ print NF ":" $10 }' "$e/prs.tsv")" '10:'
+        same 'TK6 the entry names the requested doc' "$(meta_str "$e" doc)" "$d6"
+    else
+        fail 'TK6 the tick spooled an entry'
+    fi
+    same 'TK6 the real ~/.himmel state root was not touched' "$(stat -c %Y "$REAL_HOME/.himmel/state/db" 2>/dev/null || echo absent)" "$real_db_mtime"  # gnu-ok: the chief kit is Linux-only
+    cp "$OBSERVE_REAL" "$PRIM/scripts/state/observe.sh"
+    cp "$SRC/scripts/state/observe.sh" "$WT/scripts/state/observe.sh" 2>/dev/null
+    reset_spool
+    ln -s "$d6" "$W/handover/link6.md"
+    obs_run --doc "$W/handover/link6.md" >/dev/null 2>&1
+    e="$(last_obs_dir)"
+    same 'TK6 a symlinked doc: doc_read error' "$(meta_str "$e" doc_read)" error
+    same 'TK6 a symlinked doc: the entry still carries the requested doc' "$(meta_str "$e" doc)" "$W/handover/link6.md"
+    reset_spool
+    { printf '## Live state\nqueue: N5 live\n'; head -c $((5 * 1024 * 1024)) /dev/zero | tr '\0' 'x'; printf '\n'; } > "$W/handover/big6.md"
+    obs_run --doc "$W/handover/big6.md" >/dev/null 2>&1
+    e="$(last_obs_dir)"
+    same 'TK6 a 5 MiB doc: doc_read error' "$(meta_str "$e" doc_read)" error
+    same 'TK6 a 5 MiB doc: the entry still carries the requested doc' "$(meta_str "$e" doc)" "$W/handover/big6.md"
+    REAL_GETENT="$(command -v getent)"; REAL_STAT="$(command -v stat)"; REAL_AWK="$(command -v awk)"
+    SHIMBIN="$W/shimbin"; mkdir -p "$SHIMBIN"
+    cat > "$SHIMBIN/getent" <<SHIM
+#!/usr/bin/env bash
+sleep 0.5
+"$REAL_GETENT" "\$@"; rc=\$?
+read -r u _ </proc/uptime; echo "getent \${u/./}" >> "\$SHIMLOG"
+exit \$rc
+SHIM
+    cat > "$SHIMBIN/stat" <<SHIM
+#!/usr/bin/env bash
+last="\${*: -1}"
+if [ "\$last" = "\$SHIM_DOC" ]; then
+    sleep 0.5
+    out="\$("$REAL_STAT" "\$@")"; rc=\$?
+    printf '%s\n' "\$out"
+    read -r u _ </proc/uptime; echo "stat \$* | \$out | \${u/./}" >> "\$SHIMLOG"
+    exit \$rc
+fi
+exec "$REAL_STAT" "\$@"
+SHIM
+    cat > "$SHIMBIN/awk" <<SHIM
+#!/usr/bin/env bash
+"$REAL_AWK" "\$@"; rc=\$?
+read -r u _ </proc/uptime; echo "awk \${u/./} \$(printf '%s' "\$*" | cut -c1-100)" >> "\$SHIMLOG"
+exit \$rc
+SHIM
+    chmod +x "$SHIMBIN/"*
+    place_run() {
+        local doc="$1" op="$PATH" pp
+        reset_spool; mkrel
+        rm -f "$DB/test-release/before-tmp" "$DB/test-release/before-tmp.paused"
+        : > "$W/shim.log"
+        PATH="$SHIMBIN:$PATH" SHIMLOG="$W/shim.log" SHIM_DOC="$doc" HIMMEL_STATE_TEST_PAUSE=before-tmp obs_run --doc "$doc" >/dev/null 2>&1 &
+        pp=$!
+        PATH="$op"
+        wait_for 30 test -e "$DB/test-release/before-tmp.paused"
+        sleep 0.2
+        t_pause="$(upcs)"
+        release before-tmp
+        wait "$pp" 2>/dev/null
+    }
+    place_run "$W/handover/big6.md"
+    e="$(last_obs_dir)"
+    getent_cs="$(sed -n 's/^getent \([0-9]*\)$/\1/p' "$W/shim.log" | head -n 1)"
+    stat_line="$(grep '^stat ' "$W/shim.log" | head -n 1)"
+    stat_cs="${stat_line##* }"
+    same 'TK6 the 5 MiB case ran the failing path: exactly one doc stat call' "$(grep -c '^stat ' "$W/shim.log")" 1
+    ok 'TK6 its logged size is over 4 MiB' "$([ "$(grep '^stat ' "$W/shim.log" | awk -F' [|] ' '{ n = split($2, a, "|"); print a[3] }')" -gt 4194304 ] 2>/dev/null && echo 1 || echo 0)"
+    same 'TK6 the entry carries doc_read error' "$(meta_str "$e" doc_read)" error
+    m1="$(meta_of "$e" mono1)"; m2="$(meta_of "$e" mono2)"
+    ok 'TK6 mono1 < the getent exit < the doc stat exit <= mono2 <= the time read at the pause' \
+        "$([ "$m1" -lt "$((10#$getent_cs))" ] && [ "$((10#$getent_cs))" -lt "$((10#$stat_cs))" ] && [ "$((10#$stat_cs))" -le "$m2" ] && [ "$m2" -le "$t_pause" ] && echo 1 || echo 0)"
+    place_run "$d6"
+    e="$(last_obs_dir)"
+    stat_cs="$(grep '^stat ' "$W/shim.log" | head -n 1)"; stat_cs="${stat_cs##* }"
+    awk_cs="$(grep '^awk .*queue:' "$W/shim.log" | head -n 1 | cut -d' ' -f2)"
+    m2="$(meta_of "$e" mono2)"
+    same 'TK6 a healthy doc reads ok' "$(meta_str "$e" doc_read)" ok
+    ok 'TK6 mono2 is at least the exit times of the doc stat call and of the awk call that extracted the queue line' \
+        "$([ -n "$awk_cs" ] && [ "$m2" -ge "$((10#$stat_cs))" ] && [ "$m2" -ge "$((10#$awk_cs))" ] && echo 1 || echo 0)"
+    gate_off
+    drained
+fi
+
+if want_row TK10; then
+    echo "# TK10 termination on both sides of the admission boundary"
+    mk_path_without "$W/nosetsid" setsid
+    fresh_db
+    set_observe real
+    healthy_tick "$W/tk10a"
+    HIMMEL_STATE_TEST_FAULT=before-tmp run_tick "$W/tk10b"
+    sleep 1
+    same 'TK10 before-tmp: the spool is unchanged, no marker' "$(ls -A "$DB/spool" | tr '\n' ' ')" ''
+    same 'TK10 before-tmp: the pair goes stale after 15 minutes' "$(queue_fresh_at_plus 960)" 'false|0'
+    HIMMEL_STATE_TEST_FAULT=before-rename run_tick "$W/tk10c"
+    sleep 1
+    same 'TK10 before-rename: a .tmp/ is left' "$(spool_n '\.tmp$')" 1
+    HIMMEL_STATE_NOW="$(iso_plus 660)" obs_run >/dev/null 2>&1
+    wait_for 30 qhas "SELECT 1 FROM open_gaps"
+    drained
+    ok 'TK10 the next admission after 10 minutes expired it into a tmp-expired drop whose ingest opened a gap' "$([ -n "$(q 'SELECT 1 FROM open_gaps')" ] && [ "$(spool_n '\.tmp$')" = 0 ] && echo 1 || echo 0)"  # vacuous-path-ok: PATH was restored before this assertion
+    same 'TK10 and clean_days reads 0' "$(HIMMEL_STATE_NOW="$(iso_plus 660)" st shadow-status --json | "$REAL_NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(0)).clean_days)')" 0
+    fresh_db
+    gate_on
+    fill_obs 45
+    for i in 1 2 3 4 5; do HIMMEL_STATE_TEST_FAULT=before-rename obs_run >/dev/null 2>&1; done
+    same 'TK10 five killed producers leave five .tmp/' "$(spool_n '\.tmp$')" 5
+    obs_run >/dev/null 2>&1
+    same 'TK10 the 45 entries and the 5 .tmp/ fill the 50 cap: the next entry is dropped' "$(spool_n '\.obs$')" 45
+    HIMMEL_STATE_NOW="$(iso_plus 660)" obs_run >/dev/null 2>&1
+    same 'TK10 after 10 minutes all five expired into drops' "$(grep -l '"reason":"tmp-expired"' "$DB/spool/"*.drop 2>/dev/null | wc -l)" 5
+    same 'TK10 and no .tmp/ is left' "$(spool_n '\.tmp$')" 0
+    gate_off
+    drained
+    fresh_db
+    OLDPATH="$PATH"; PATH="$W/nosetsid"; export PATH
+    obs_run >/dev/null 2>&1
+    PATH="$OLDPATH"; export PATH
+    same 'TK10 after the rename (no launch happened): the entry is in the spool' "$(spool_n '\.obs$')" 1
+    earlier_dir="$(ls "$DB/spool" | grep '\.obs$' | head -n 1)"
+    earlier_obs="${earlier_dir#*-}"; earlier_obs="${earlier_obs%.obs}"
+    sleep 1.3
+    obs_run >/dev/null 2>&1
+    wait_for 40 no_obs_left
+    drained
+    ok "TK10 the next launch applied the earlier entry" "$([ -n "$earlier_obs" ] && [ "$(q "SELECT count(*) FROM ingest_obs WHERE obs='$earlier_obs' AND scope LIKE 'queue:%'")" -ge 1 ] && [ "$(spool_n '\.obs$')" = 0 ] && echo 1 || echo 0)"
+fi
+
+if want_row TK12; then
+    echo "# TK12 marker concurrency"
+    fresh_db
+    set_observe real
+    healthy_tick "$W/tk12a"
+    mkrel
+    rm -f "$DB/test-release/after-claim"
+    : > "$DB/spool/overflow"
+    HIMMEL_STATE_TEST_PAUSE=after-claim st ingest >/dev/null 2>&1 &
+    ing=$!
+    wait_for 30 test -e "$DB/spool/overflow.claimed"
+    same 'TK12 an ingest paused at after-claim holds overflow.claimed' "$(spool_n '^overflow\.claimed$')" 1
+    obs_run >/dev/null 2>&1
+    same 'TK12 a producer whose lock wait expired created a new plain overflow' "$(spool_n '^overflow$')" 1
+    sleep 0.7
+    ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 wrapper_gone && echo 1 || echo 0)"
+    : > "$DB/test-release/after-claim"
+    wait "$ing" 2>/dev/null
+    rm -f "$DB/test-release/after-claim"
+    same 'TK12 on release the claimed overflow was imported and deleted' "$(spool_n '^overflow\.claimed$')" 0
+    same 'TK12 the plain one survives' "$(spool_n '^overflow$')" 1
+    same 'TK12 one ingest.dropped so far' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped'")" 1
+    drained
+    st ingest >/dev/null 2>&1
+    same 'TK12 the next run imports it as a second ingest.dropped' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped'")" 2
+    same 'TK12 its gap stays open until a later sample' "$(q "SELECT count(*) FROM open_gaps WHERE scope='prs:o/n'")" 1
+    sleep 4
+    healthy_tick "$W/tk12b"
+    same 'TK12 a later healthy sample closes it' "$(q "SELECT count(*) FROM open_gaps WHERE scope='prs:o/n'")" 0
+    fresh_db
+    max_plain=0; max_claimed=0; killed_ok=1
+    for i in 1 2 3; do
+        ( set -C; : > "$DB/spool/overflow" ) 2>/dev/null
+        HIMMEL_STATE_TEST_FAULT=after-claim st ingest >/dev/null 2>&1
+        frc=$?
+        p="$(spool_n '^overflow$')"; c="$(spool_n '^overflow\.claimed$')"
+        [ "$p" -le 1 ] && [ "$c" -le 1 ] || max_plain=99
+        [ "$frc" -ne 0 ] && [ "$c" = 1 ] || killed_ok=0
+    done
+    ok 'TK12 each faulted ingest was killed and left an overflow.claimed' "$killed_ok"
+    ok 'TK12 after every killed run the spool holds at most one plain and one claimed overflow' "$([ "$max_plain" = 0 ] && echo 1 || echo 0)"
+    for i in 1 2 3; do st ingest >/dev/null 2>&1; done
+    same 'TK12 the final runs left no overflow file' "$(( $(spool_n '^overflow$') + $(spool_n '^overflow\.claimed$') ))" 0
+    same 'TK12 each overflow identity was imported exactly once' "$(q "SELECT count(*) - count(DISTINCT source_key) FROM events WHERE kind='ingest.dropped'")" 0
+    ok 'TK12 at least one overflow event was imported' "$([ "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped'")" -ge 1 ] && echo 1 || echo 0)"
+    fresh_db
+    mkrel
+    for i in $(seq 0 97); do : > "$DB/spool/skip.$i"; done
+    ( umask 077; : > "$DB/drain.lock" )
+    flock "$DB/drain.lock" sleep 25 &
+    dl=$!
+    sleep 0.2
+    rm -f "$DB/test-release/after-lease"
+    HIMMEL_STATE_TEST_PAUSE=after-lease st ingest >/dev/null 2>&1 &
+    ing=$!
+    sleep 1
+    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
+    wait $(jobs -p | grep -v -e "^$dl$" -e "^$ing$") 2>/dev/null
+    sleep 1
+    same 'TK12 five wrappers whose launches all exit 75 race: exactly 100 skip files exist' "$(spool_n '^skip\.[0-9]+$')" 100
+    : > "$DB/test-release/after-lease"
+    wait "$ing" 2>/dev/null
+    rm -f "$DB/test-release/after-lease"
+    same 'TK12 on release the run imported and deleted the skip files it listed' "$(spool_n '^skip\.[0-9]+$')" 0
+    same 'TK12 skips counts each once' "$(q "SELECT skips FROM ingest_runs ORDER BY started DESC LIMIT 1")" 100
+    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
+    wait $(jobs -p | grep -v -e "^$dl$") 2>/dev/null
+    sleep 1
+    ok 'TK12 the slots refill, at most 100' "$([ "$(spool_n '^skip\.[0-9]+$')" -le 100 ] && [ "$(spool_n '^skip\.[0-9]+$')" -ge 1 ] && echo 1 || echo 0)"
+    kill_tree "$dl"
+    drained
+fi
+
+phase_wait() {
+    local f
+    while :; do f="${EPOCHREALTIME#*.}"; case "$f" in "$1"*) return 0 ;; esac; sleep 0.002; done
+}
+ms_of() { local s="${1%.*}" f="${1#*.}"; echo "$((10#$s${f:0:3}))"; }
+iso_of_ms() { printf '%s.%03dZ' "$(date -u -d "@$(( $1 / 1000 ))" +%Y-%m-%dT%H:%M:%S)" "$(( $1 % 1000 ))"; }
+epoch_ms_of_iso() { local t; t="$(date -u -d "$1" +%s%3N)"; echo "$t"; }
+write_drop_at() {
+    local at="$1" mono="$2" g name scopes="" s
+    shift 2
+    g="$(gen_now)"
+    for s in "$@"; do scopes="${scopes:+$scopes,}\"$s\""; done
+    name="$g-$g-$at-77-abcdef12"
+    printf '{"generation":%s,"at":"%s","boot":"%s","mono":%s,"reason":"test","scopes":[%s]}' "$g" "$(iso_of_ms "$at")" "$(cat /proc/sys/kernel/random/boot_id)" "$mono" "$scopes" > "$DB/spool/$name.drop"
+    echo "$name"
+}
+prime_state() {
+    local hi
+    drained
+    fresh_db
+    set_observe real
+    healthy_tick "$W/prime"
+    hi="$(q "SELECT hi FROM scope_obs WHERE scope='prs:o/n'")"
+    PRIME_HI="$hi"
+    ok 'priming: the priming entry is assessed in the roster' "$([ -n "$(q "SELECT 1 FROM ingest_obs WHERE phase='assessed' AND scope='prs:o/n'")" ] && [ -n "$(q "SELECT 1 FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")" ] && echo 1 || echo 0)"  # vacuous-path-ok: PATH was restored before this assertion
+    EPOCH_MS="$(epoch_ms_of_iso "$(q "SELECT value FROM cache_meta WHERE key='epoch'")")"
+    while [ "$(nowms)" -lt $((hi + 10200)) ]; do sleep 0.1; done
+}
+REAL_GIT="$(command -v git)"
+mkdir -p "$W/gitshim"
+cat > "$W/gitshim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-}" = -C ] && [ "\${2:-}" = "\$SHIM_CK" ] && [ "\${3:-}" = rev-parse ]; then
+    sleep 1.7
+    echo "\$EPOCHREALTIME \$*" >> "\$SHIM_GITLOG"
+fi
+exec "$REAL_GIT" "\$@"
+SHIM
+chmod +x "$W/gitshim/git"
+
+if want_row TK11; then
+    echo "# TK11 the hook never crosses the deadline, a TERM-ignoring observe included"
+    rm -rf "$DB"
+    f="$PRIM/scripts/state/observe.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\n%s\nprintf "%%s\\n" "$*" > "$TK_MARK.args"\ntrap "" TERM\nsleep 30\n' "$MARK_CMD" > "$f"
+    export STUB_PR_SLEEP=2
+    run_tick "$W/tk11-ref"
+    ref_rc="$(cat "$W/tk11-ref.rc")"
+    fresh_db
+    export TICK_DEADLINE_SEC=90
+    run_tick "$W/tk11-cal"
+    e0="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-cal.mark.args")"
+    ok 'TK11 the calibration run reached the hook' "$([ -n "$e0" ] && echo 1 || echo 0)"
+    sweep() {
+        local lbl="$1" ph="$2" d ran_n=0 absent_n=0 left_ok=1 tstart e hook_ms t1_ms
+        for d in 5 6 7 8; do
+            rm -f "$W/tk11-$lbl-$d.mark" "$W/tk11-$lbl-$d.mark.args"
+            export TICK_DEADLINE_SEC="$d"
+            [ -z "$ph" ] || phase_wait "$ph"
+            tstart="$(nowms)"
+            run_tick "$W/tk11-$lbl-$d"
+            if [ -f "$W/tk11-$lbl-$d.mark" ]; then
+                ran_n=$((ran_n + 1))
+                e="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-$lbl-$d.mark.args")"
+                [ $((d - e)) -ge 5 ] || left_ok=0
+                hook_ms="$(hook_started_ms "$W/tk11-$lbl-$d")"
+                read -r _ t1 < "$W/tk11-$lbl-$d.times"; t1_ms="$(ms_of "$t1")"
+                ok "TK11 $lbl D=$d: from hook entry to the tick's exit is at most 3.5 s (with the TERM-deaf child killed by its 1 s grace)" "$([ $((t1_ms - hook_ms)) -le 3500 ] && echo 1 || echo 0)"
+                ok "TK11 $lbl D=$d: the tick exits before the real deadline" "$([ "$t1_ms" -lt $((tstart + d * 1000)) ] && echo 1 || echo 0)"
+                ok "TK11 $lbl D=$d: the streams were final at hook entry" "$(streams_final_equal "$W/tk11-$lbl-$d" && echo 1 || echo 0)"
+            else
+                absent_n=$((absent_n + 1))
+            fi
+            same "TK11 $lbl D=$d: exit status equals the no-DB run" "$(cat "$W/tk11-$lbl-$d.rc")" "$ref_rc"
+        done
+        ok "TK11 $lbl: whenever the hook ran, at least 5 s of the deadline remained" "$([ "$left_ok" = 1 ] && echo 1 || echo 0)"
+        ok "TK11 $lbl: with less than 5 s left the hook did not run (some deadline in the sweep skipped it)" "$([ "$absent_n" -ge 1 ] && echo 1 || echo 0)"
+        ok "TK11 $lbl: some deadline in the sweep ran the hook" "$([ "$ran_n" -ge 1 ] && echo 1 || echo 0)"
+    }
+    sweep plain ''
+    sweep adverse 95
+    unset STUB_PR_SLEEP TICK_DEADLINE_SEC
+    set_observe real
+    drained
+fi
+
+if want_row TK13; then
+    echo "# TK13 window provenance with a delayed anchor, the assessor reached"
+    GATE_DRAIN=1
+    prime_state
+    mkrel
+    attempts=0; r6_ok=0
+    while [ "$attempts" -lt 3 ] && [ "$r6_ok" = 0 ]; do
+        attempts=$((attempts + 1))
+        reset_spool
+        gate_on
+        : > "$GHLOG"; : > "$W/gitshim.log"
+        phase_wait 02
+        t_start="$(nowms)"
+        PATH="$W/gitshim:$PATH" SHIM_CK="$WT/scripts/handover/chief-kit" SHIM_GITLOG="$W/gitshim.log" run_tick "$W/tk13"
+        read_ms="$(ms_of "$(head -n 1 "$GHLOG")")"
+        e="$(last_obs_dir)"
+        if [ -z "$e" ]; then gate_off; continue; fi
+        lo="$(meta_of "$e" lo)"; hi="$(meta_of "$e" hi)"; el="$(meta_of "$e" elapsed)"
+        r6=$((hi - (el + 1) * 1000))
+        if [ "$r6" -gt "$read_ms" ]; then r6_ok=1; else gate_off; fi
+    done
+    ok 'TK13 the r6 bound hi - (--tick-elapsed + 1) s is strictly after the read' "$r6_ok"
+    same 'TK13 exactly one delayed git -C <chief-kit> rev-parse' "$(wc -l < "$W/gitshim.log")" 1
+    ok 'TK13 the entry lo is at or before both the recorded start and the read' "$([ "$lo" -le "$t_start" ] && [ "$lo" -le "$read_ms" ] && echo 1 || echo 0)"
+    ok 'TK13 the entry lo is after the priming hi and the epoch' "$([ "$lo" -gt "$PRIME_HI" ] && [ "$lo" -gt "$EPOCH_MS" ] && echo 1 || echo 0)"
+    ok 'TK13 hi is after the read' "$([ "$hi" -gt "$read_ms" ] && echo 1 || echo 0)"
+    at_ms=$(( (read_ms + r6) / 2 ))
+    mono_at=$(( $(upcs) - ($(nowms) - at_ms) / 10 ))
+    write_drop_at "$at_ms" "$mono_at" "queue:$DOC" >/dev/null
+    closes0="$(q "SELECT count(*) FROM events WHERE kind='shadow.gap-close'")"
+    drained
+    gate_off
+    st ingest >/dev/null 2>&1
+    same "TK13 the entry's ingest_obs phase is assessed" "$(q "SELECT phase FROM ingest_obs WHERE scope='queue:$DOC' ORDER BY lo DESC LIMIT 1")" assessed
+    same "TK13 the queue assessment has last_ok = the entry's lo and ok 0" "$(q "SELECT last_ok || '|' || ok FROM assessment WHERE scope='queue:$DOC'")" "$(iso_of_ms "$lo")|0"
+    same 'TK13 the owned gap has until = the drop at' "$(q "SELECT until FROM open_gaps WHERE scope='queue:$DOC'")" "$(iso_of_ms "$at_ms")"
+    same 'TK13 no shadow.gap-close was appended' "$(q "SELECT count(*) FROM events WHERE kind='shadow.gap-close'")" "$closes0"
+    sleep 3
+    healthy_tick "$W/tk13b"
+    same 'TK13 a later healthy tick (no shim) closes the gap' "$(q "SELECT count(*) FROM open_gaps WHERE scope='queue:$DOC'")" 0
+    GATE_DRAIN=""
+fi
+
+if want_row TK15; then
+    echo "# TK15 a forward wall-clock step before the observer"
+    GATE_DRAIN=1
+    prime_state
+    mkrel
+    reset_spool
+    rm -f "$DB/test-release/before-tmp" "$DB/test-release/before-tmp.paused"
+    gate_on
+    : > "$GHLOG"
+    HIMMEL_STATE_NOW="$(iso_plus 600)" HIMMEL_STATE_TEST_PAUSE=before-tmp run_tick "$W/tk15" &
+    tpid=$!
+    wait_for 60 test -e "$DB/test-release/before-tmp.paused"
+    read_ms="$(ms_of "$(head -n 1 "$GHLOG")")"
+    at_ms="$(nowms)"; mono_at="$(upcs)"
+    write_drop_at "$at_ms" "$mono_at" "queue:$DOC" >/dev/null
+    release before-tmp
+    wait "$tpid" 2>/dev/null
+    e="$(last_obs_dir)"
+    m0="$(meta_of "$e" mono0)"; lo="$(meta_of "$e" lo)"
+    ok "TK15 the entry's mono0 precedes the drop's witness" "$([ "$m0" -lt "$mono_at" ] && echo 1 || echo 0)"
+    ok "TK15 the entry's lo is not after the read plus 10 minutes" "$([ "$lo" -le $((read_ms + 600000)) ] && echo 1 || echo 0)"
+    ok "TK15 the entry's lo is later than the drop's at (the stepped clock)" "$([ "$lo" -gt "$at_ms" ] && echo 1 || echo 0)"
+    drained
+    mv "$e" "$W/held-entry"
+    gate_off
+    st ingest >/dev/null 2>&1
+    ok 'TK15 the drop was imported and opened a gap on queue:<doc>' "$([ "$(q "SELECT count(*) FROM open_gaps WHERE scope='queue:$DOC'")" = 1 ] && echo 1 || echo 0)"
+    mv "$W/held-entry" "$e"
+    HIMMEL_STATE_NOW="$(iso_plus 610)" st ingest >/dev/null 2>&1
+    same "TK15 the entry is assessed" "$(q "SELECT phase FROM ingest_obs WHERE scope='queue:$DOC' ORDER BY lo DESC LIMIT 1")" assessed
+    same 'TK15 the queue:<doc> row has ok 0' "$(q "SELECT ok FROM assessment WHERE scope='queue:$DOC'")" 0
+    same 'TK15 and its gap stays open although the entry lo is later than the drop at' "$(q "SELECT count(*) FROM open_gaps WHERE scope='queue:$DOC'")" 1
+    same 'TK15 prs:o/n is renewed with ok_mono = mono0' "$(q "SELECT ok_mono FROM assessment WHERE scope='prs:o/n'")" "$m0"
+    boot="$(cat /proc/sys/kernel/random/boot_id)"
+    fresh_false="$(HIMMEL_STATE_NOW="$(iso_of_ms $((lo + 840000)))" HIMMEL_STATE_MONO="$boot:$((m0 + 90100))" st shadow-status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.pairs.filter(p=>p.scope==="prs:o/n").map(p=>p.fresh).join(","))')"
+    same 'TK15 shadow-status 14 minutes after lo but 15 minutes and 1 s after mono0 reads prs:o/n fresh false' "$fresh_false" false
+    sleep 3
+    HIMMEL_STATE_NOW="$(iso_plus 600)" healthy_tick "$W/tk15b"
+    same 'TK15 a later healthy tick under the same stepped clock closes the gap' "$(q "SELECT count(*) FROM open_gaps WHERE scope='queue:$DOC'")" 0
+    GATE_DRAIN=""
+fi
+
+if want_row TK14; then
+    echo "# TK14 bounds across generations through the real T path"
+    : > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"; chmod 600 "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
+    mkdir -p -m 700 "$TICKET_STATUS_STATE_DIR/workers" "$HIMMEL_JIRA_MIRROR" "$W/home/.himmel/state/holds"
+    printf -- '---\nkey: "%s-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nlinks:\n  blocks: []\n---\n\n# %s-1: s\n' "$fx_kp" "$fx_kp" > "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
+    touch -d '-1 hour' "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
+    printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}' "$(ago 5)" > "$HIMMEL_JIRA_MIRROR/.cursor.json"; chmod 600 "$HIMMEL_JIRA_MIRROR/.cursor.json"
+    fresh_db
+    st disable >/dev/null 2>&1
+    st enable >/dev/null 2>&1
+    HIMMEL_STATE_NOW="$(ago 100)" st ingest >/dev/null 2>&1
+    set_observe real
+    healthy_tick "$W/tk14a"
+    st ingest >/dev/null 2>&1
+    same 'TK14 the roster holds the six scopes' "$(q "SELECT scope FROM roster WHERE state='required' ORDER BY scope" | tr '\n' ' ')" "holds-register jira-mirror:HIMMEL prs:o/n queue:$DOC status-log workers "
+    same 'TK14 all six are assessed' "$(q "SELECT count(*) FROM assessment WHERE ok=1")" 6
+    same 'TK14 and gap-free' "$(q "SELECT count(*) FROM open_gaps")" 0
+    g2="$(gen_now)"
+    mkrel
+    for i in $(seq 0 99); do : > "$DB/spool/skip.$i"; done
+    : > "$DB/spool/overflow"
+    for i in $(seq 498); do
+        printf '{"generation":%s,"at":"%s","boot":"%s","mono":%s,"reason":"test","scopes":["queue:%s"]}' "$g2" "$(ago 0)" "$(cat /proc/sys/kernel/random/boot_id)" "$(upcs)" "$DOC" > "$DB/spool/$g2-$g2-5-$i-cccccccc.drop"
+    done
+    mkdir -m 700 "$DB/spool/$g2-$g2-1000-1-dddddddd.obs"
+    rm -f "$DB/test-release/after-lease"
+    HIMMEL_STATE_TEST_PAUSE=after-lease st ingest >/dev/null 2>&1 &
+    holder=$!
+    wait_for 30 qhas "SELECT 1 FROM ingest_runs WHERE ended IS NULL"
+    st disable >/dev/null 2>&1
+    ok 'TK14 disable committed and its purge was left to the next run' "$([ "$(spool_n '^2-.*\.drop$')" = 498 ] && echo 1 || echo 0)"
+    st enable >/dev/null 2>&1
+    g3="$(gen_now)"
+    same 'TK14 enable created generation 3' "$g3" 3
+    seq3="$(cut -d' ' -f2 "$DB/active")"
+    enable3_id="$(q "SELECT max(id) FROM events WHERE kind='state.enable'")"
+    enable3_ts="$(q "SELECT ts FROM events WHERE id=$enable3_id")"
+    bounds_ok() {
+        [ "$(( $(spool_n '\.obs$') + $(spool_n '\.tmp$') ))" -le 50 ] && [ "$(( $(spool_n '\.drop$') + $(ls -A "$DB/spool" | grep -c '^\..*drop\.tmp$') ))" -le 500 ] \
+            && [ "$(spool_n '^overflow$')" -le 1 ] && [ "$(spool_n '^overflow\.claimed$')" -le 1 ] && [ "$(spool_n '^skip\.[0-9]+$')" -le 100 ]
+    }
+    big_rows 600 "$W/rows600.tsv"
+    ( umask 077; : > "$DB/drain.lock" )
+    flock "$DB/drain.lock" sleep 60 &
+    dl=$!
+    sleep 0.2
+    OBS_ROWS="$W/rows600.tsv" obs_run >/dev/null 2>&1
+    d3="$(ls "$DB/spool" | grep '^3-.*\.drop$' | head -n 1)"
+    d3_at="$(sed -n 's/.*"at":"\([^"]*\)".*/\1/p' "$DB/spool/$d3")"
+    ok 'TK14 the generation-3 producer admitted a drop (the 499th)' "$([ -n "$d3" ] && [ "$(spool_n '\.drop$')" = 499 ] && echo 1 || echo 0)"
+    ok 'TK14 bounds hold after D3' "$(bounds_ok && echo 1 || echo 0)"
+    cp "$DB/active" "$W/active.keep"
+    printf '2 %s\n' "$seq3" > "$DB/active"
+    for i in 1 2 3; do OBS_ROWS="$W/rows600.tsv" obs_run >/dev/null 2>&1 & done
+    sleep 0.5
+    cp "$W/active.keep" "$DB/active"
+    for i in 1 2 3 4 5 6; do OBS_ROWS="$W/rows600.tsv" obs_run >/dev/null 2>&1 & done
+    wait $(jobs -p | grep -v -e "^$dl$" -e "^$holder$") 2>/dev/null
+    sleep 1
+    ok 'TK14 the spool stays within every bound after the race' "$(bounds_ok && echo 1 || echo 0)"
+    same 'TK14 500 drops at most' "$(spool_n '\.drop$')" 500
+    kill_tree "$dl"
+    : > "$DB/test-release/after-lease"
+    wait "$holder" 2>/dev/null
+    rm -f "$DB/test-release/after-lease"
+    drained
+    st ingest --json > "$W/tk14.ingest.json" 2>&1
+    same 'TK14 no generation-2 drop or entry is left' "$(spool_n '^2-')" 0
+    ok 'TK14 the generation-2 drops and entries were counted as wrong-generation' "$([ "$(q "SELECT coalesce(sum(json_extract(discarded, '\$.\"wrong-generation\"')),0) FROM ingest_runs")" -ge 499 ] && echo 1 || echo 0)"
+    same 'TK14 no ingest.dropped event names a generation-2 drop' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped' AND source_key LIKE 'drop:2-%'")" 0
+    same 'TK14 the overflow was imported once' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped' AND source_key LIKE 'overflow:%'")" 1
+    same "TK14 its covers start at the generation-3 enable time" "$(q "SELECT json_extract(body, '\$.covers[0]') FROM events WHERE kind='ingest.dropped' AND source_key LIKE 'overflow:%'")" "$enable3_ts"
+    same 'TK14 it opened gaps on exactly the PR and queue scopes' "$(q "SELECT scope FROM open_gaps ORDER BY scope" | tr '\n' ' ')" "prs:o/n queue:$DOC "
+    same 'TK14 no ingest.dropped names status-log, workers, holds-register or jira-mirror' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped' AND (body LIKE '%status-log%' OR body LIKE '%workers%' OR body LIKE '%holds-register%' OR body LIKE '%jira-mirror%')")" 0
+    same 'TK14 those four scopes got a first-coverage gap-open and gap-close each' "$(q "SELECT count(*) FROM events WHERE id > $enable3_id AND kind IN ('shadow.gap-open','shadow.gap-close') AND subject IN ('status-log','workers','holds-register','jira-mirror:HIMMEL')")" 8
+    same 'TK14 D3 appended one ingest.dropped with its source_key' "$(q "SELECT count(*) FROM events WHERE kind='ingest.dropped' AND source_key='drop:${d3%.drop}'")" 1
+    same 'TK14 whose covers are [at, at]' "$(q "SELECT json_extract(body, '\$.covers[0]') = json_extract(body, '\$.covers[1]') FROM events WHERE source_key='drop:${d3%.drop}'")" 1
+    ovl_end="$(q "SELECT json_extract(body, '\$.covers[1]') FROM events WHERE kind='ingest.dropped' AND source_key LIKE 'overflow:%'")"
+    want_until="$ovl_end"
+    [ "$(epoch_ms_of_iso "$d3_at")" -le "$(epoch_ms_of_iso "$ovl_end")" ] || want_until="$d3_at"
+    same "TK14 the owned gap on queue:<doc> has until = the later of the overflow's covers end and D3's at" "$(q "SELECT until FROM open_gaps WHERE scope='queue:$DOC'")" "$want_until"
+    same 'TK14 every skip is counted once' "$(q "SELECT coalesce(sum(skips),0) FROM ingest_runs")" 100
+fi
+
+for row in ${TK_ROWS:-}; do
+    case "$ran_rows" in *" $row "*) ;; *) fail "TK_ROWS names $row, which no row in this suite runs" ;; esac
+done
+
+if [ "$fails" -eq 0 ]; then
+    printf '%s\n' 'PASS - test-tick-state-db.sh'
+    exit 0
+fi
+printf 'FAIL - test-tick-state-db.sh (%s failure(s))\n' "$fails"
+exit 1

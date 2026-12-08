@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# test-snyk-scan.sh - snyk-scan.sh: preflight, the Open Source + Code run, the
-# state-repo JSON + summary, the High/Critical exit code and the monthly quota
-# guard. Hermetic: snyk is a stub on PATH, HOME, state and output dirs live in
-# a mktemp dir; the real Snyk API is never called.
-# Fixtures: fixtures/snyk-os-*.json are the real `snyk test --all-projects --json`
-# output (lodash 4.17.15, trimmed to one vulnerability, org and path
-# anonymised); fixtures/snyk-code-*.json follow the SARIF 2.1.0 shape Snyk
-# documents, because the station org has Snyk Code switched off.
+# test-snyk-scan.sh: snyk-scan.sh preflight, Open Source + Code run, summary, exit codes and quota guard; hermetic, snyk is a stub.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
