@@ -1952,6 +1952,7 @@ _py_body_readonly() {
                 chk=${ob/"${vassigns[$vi]}"/ }
                 rvread="open[[:space:]]*\([[:space:]]*${vn}[[:space:]]*(,[^()]*)?\)"
                 while [[ $chk =~ $rvread ]]; do chk=${chk/"${BASH_REMATCH[0]}"/ x }; done
+                chk=$(printf '%s' "$chk" | sed -E "s/'[^']*'|\"[^\"]*\"/S/g")
                 rvword="(^|[^A-Za-z0-9_])${vn}([^A-Za-z0-9_]|\$)"
                 [[ $chk =~ $rvword ]] && return 1
                 vi=$((vi + 1))
