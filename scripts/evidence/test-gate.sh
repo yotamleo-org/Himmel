@@ -366,8 +366,8 @@ if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" &&
 rm -f "$SUITE/report-hard.json"
 work t5; before_sum="$(cksum < "$W/driver.sh")"; ln "$W/driver.sh" "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
 if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a bundle gate.json hardlinked to driver.sh is refused and driver.sh is untouched"; else bad "(t) gate.json hardlink to driver.sh (rc=$RC)"; fi
-work t6; run_gate "$W" --report "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
-if [ "$RC" -eq 0 ] && [ -f "$W/gate.json" ]; then pass "(t) an existing single-link gate.json is rewritten"; else bad "(t) rewrite of gate.json (rc=$RC)"; fi
+work t6; printf 'stale stale stale stale stale stale stale stale stale stale\n' > "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
+if [ "$RC" -eq 0 ] && node -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.exit(r.kind === "himmel-pr-evidence-gate" && r.ok === true ? 0 : 1)' "$W/gate.json"; then pass "(t) an existing single-link gate.json is rewritten"; else bad "(t) rewrite of gate.json (rc=$RC)"; fi
 
 work v1; : > "$W/$KEY"; run_gate "$W" --report "$SUITE/v1-report.json"
 if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING stray-file <unsafe-name>$' <<< "$OUT" && ! grep -qF -e "$KEY" <<< "$OUT" && ! grep -qF -e "$KEY" "$SUITE/v1-report.json"; then pass "(v) a key-shaped stray file name is redacted in the output and the report"; else bad "(v) key-shaped file name echoed (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
@@ -396,6 +396,7 @@ for (let y = 0; y < 1080; y++) c.randomFillSync(raw, y * 1921 + 1, 1920);
 fs.writeFileSync(process.argv[1], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
 fs.writeFileSync(process.argv[2], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(Buffer.from(process.argv[3]), { level: 0 })), chunk("IEND", Buffer.alloc(0))]));
 ' "$MEDIA/noise.png" "$MEDIA/idat-key.png" "$KEY" 2>/dev/null
+[ -s "$MEDIA/noise.png" ] && [ -s "$MEDIA/idat-key.png" ] || { echo "FAIL - could not generate the noise and IDAT-key PNG fixtures" >&2; exit 1; }
 work n5; cp "$MEDIA/noise.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; clean_ok "(n) a pure random-noise 1920x1080 PNG passes"
 work n6; cp "$MEDIA/idat-key.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a key stored uncompressed in an IDAT chunk gives provider-key" provider-key after/screenshot.png
 

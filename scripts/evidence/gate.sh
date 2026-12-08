@@ -60,7 +60,7 @@ mkdir "$tree" "$tree/b" "$tree/f" "$tree/n" || refuse "scratch-unavailable"
 : > "$FIND"
 
 cat > "$HELP" <<'JS'
-import { readFileSync, readdirSync, writeFileSync, openSync, closeSync, fstatSync, ftruncateSync, writeSync, constants } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, openSync, closeSync, fstatSync, ftruncateSync, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 const [cmd, ...a] = process.argv.slice(2);
@@ -134,10 +134,9 @@ if (cmd === 'list') {
             q += 12 + len;
         }
         const rest = Buffer.from(b);
-        for (const [s, e] of idat) {
-            for (const m of b.subarray(s, e).toString('latin1').matchAll(/[\x20-\x7e]{16,}/g)) idatTexts.push(m[0]);
-            rest.fill(0, s, e);
-        }
+        for (const [s, e] of idat) rest.fill(0, s, e);
+        const stream = Buffer.concat(idat.map(([s, e]) => b.subarray(s, e)));
+        for (const m of stream.toString('latin1').matchAll(/[\x20-\x7e]{16,}/g)) idatTexts.push(m[0]);
         for (const m of rest.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) texts.push(m[0]);
     }
     writeFileSync(listOut, `${[...types, ...texts].join('\n')}\n`);
@@ -223,7 +222,7 @@ if (cmd === 'list') {
         const st = fstatSync(fd);
         if (!st.isFile() || st.nlink !== 1) throw new Error('report target is not a single-link regular file');
         ftruncateSync(fd, 0);
-        writeSync(fd, `${JSON.stringify(rep, null, 2)}\n`);
+        writeFileSync(fd, `${JSON.stringify(rep, null, 2)}\n`);
     } finally { closeSync(fd); }
 }
 process.stdout.write(out.length ? `${out.join('\n')}\n` : '');
