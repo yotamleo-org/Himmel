@@ -378,7 +378,8 @@ for l in ${FILES[@]+"${FILES[@]}"}; do
     rc="$(cat "$gate_tmp/gl.$gl_n.rc" 2>/dev/null)"; g="$(cat "$gate_tmp/gl.$gl_n.out" 2>/dev/null)"
     case "$rc" in
         0) ;;
-        1) for r in $(printf '%s\n' "${g#GITLEAKS FINDING }" | tr ',' ' '); do add_finding "gitleaks:$r" "${l#?/}"; done ;;
+        1) case "$g" in "GITLEAKS FINDING "?*) ;; *) refuse "scanner-error" ;; esac
+           for r in $(printf '%s\n' "${g#GITLEAKS FINDING }" | tr ',' ' '); do add_finding "gitleaks:$r" "${l#?/}"; done ;;
         *) refuse "tool-missing gitleaks" ;;
     esac
 done
