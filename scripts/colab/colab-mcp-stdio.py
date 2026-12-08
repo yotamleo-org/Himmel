@@ -130,15 +130,27 @@ def _pid_is_alive(pid):
 
 
 def _load_state_entries(state_file):
-    if not state_file or not os.path.isfile(state_file):
+    if not state_file:
         return []
     try:
         with open(state_file, encoding="utf-8") as fh:
             doc = json.load(fh)
-        entries = doc.get("entries") if isinstance(doc, dict) else None
-        return [e for e in (entries or []) if isinstance(e, dict)]
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise ColabMcpError(f"Colab runtime journal {state_file} is unreadable: {exc}") from exc
+    except ValueError:
+        doc = None
+    entries = doc.get("entries", []) if isinstance(doc, dict) else None
+    if not isinstance(entries, list):
+        aside = f"{state_file}.corrupt-{time.time_ns()}-{os.getpid()}"
+        try:
+            os.replace(state_file, aside)
+        except OSError as exc:
+            raise ColabMcpError(f"Colab runtime journal {state_file} is corrupt and could not be set aside: {exc}") from exc
+        sys.stderr.write(f"colab-mcp-stdio: corrupt runtime journal kept as {aside}; starting a fresh journal\n")
+        return []
+    return [e for e in entries if isinstance(e, dict)]
 
 
 @contextlib.contextmanager
@@ -868,7 +880,15 @@ class ColabRuntimeSession:
                 with _NO_REDIRECT_OPENER.open(dir_req, timeout=60) as resp:
                     resp.read()
             except urllib.error.HTTPError as exc:
-                exc.close()
+                detail = ""
+                try:
+                    detail = exc.read(4096).decode("utf-8", errors="replace")
+                finally:
+                    exc.close()
+                if exc.code != 409:
+                    raise ColabMcpHttpError(
+                        exc.code, redact_secrets(detail, extra_tokens=(proxy_tok,))
+                    ) from None
 
         chunk_size = 20 * 1024 * 1024
         if len(data_bytes) <= chunk_size:
@@ -1019,9 +1039,62 @@ class ColabRuntimeSession:
     def __exit__(self, exc_type, exc, tb):
         try:
             self.close()
-        except ColabMcpError:
+        except ColabMcpError as teardown_exc:
             if exc is None:
                 raise
+            sys.stderr.write(
+                "colab-mcp-stdio: teardown failed after a job error; a runtime may still be active: "
+                f"{redact_secrets(teardown_exc)}\n"
+            )
+
+
+class ColabJobStalledError(ColabMcpError):
+    pass
+
+
+def watch_job_progress(
+    probe,
+    warn_after_s=1800.0,
+    stall_abort_s=1800.0,
+    poll_s=30.0,
+    clock=time.monotonic,
+    sleep=time.sleep,
+    warn=None,
+):
+    """Wait on probe() -> (done, marker); a changed marker is progress.
+
+    Warns every warn_after_s; aborts only after stall_abort_s without progress.
+    """
+    warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
+    start = last_progress = clock()
+    marker = None
+    seen = False
+    next_warn = float(warn_after_s)
+    done = False
+    while not done:
+        failed = False
+        try:
+            done, current = probe()
+        except ColabMcpError:
+            done, current, failed = False, marker, True
+        now = clock()
+        if done:
+            break
+        if not failed and (not seen or current != marker):
+            seen = True
+            last_progress = now
+            marker = current
+        idle = now - last_progress
+        if idle >= stall_abort_s:
+            raise ColabJobStalledError(
+                f"Colab job made no progress for {int(idle)}s (stall window {int(stall_abort_s)}s)"
+            )
+        if now - start >= next_warn:
+            next_warn += float(warn_after_s)
+            state = "progress observed, still waiting" if idle < warn_after_s else f"no progress for {int(idle)}s"
+            warn(f"Colab job running {int(now - start)}s: {state}")
+        sleep(poll_s)
+    return current
 
 
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):

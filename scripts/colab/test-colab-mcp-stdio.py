@@ -27,6 +27,13 @@ def load_bridge_module():
     return mod
 
 
+def _isolate_timeout_env(case):
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    os.environ.pop("COLAB_MCP_TIMEOUT_S", None)
+
+
 class MockColabServer:
     """Local HTTP server simulating colaboratory.googleapis.com/mcp."""
 
@@ -95,6 +102,7 @@ class MockColabServer:
 
 class TestColabMcpStdio(unittest.TestCase):
     def setUp(self):
+        _isolate_timeout_env(self)
         self.mod = load_bridge_module()
         self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self.fake_proxy_token = "colab_proxy_secret_tok_1122334455"
@@ -830,6 +838,7 @@ class RecordingResponse:
 
 class TestHardening(unittest.TestCase):
     def setUp(self):
+        _isolate_timeout_env(self)
         self.mod = load_bridge_module()
         self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-hardening.")
@@ -1027,6 +1036,194 @@ class TestHardening(unittest.TestCase):
             rc = self.mod.main(["--url", "http://127.0.0.1:9/mcp", "--list-tools"])
         self.assertEqual(rc, 1)
         self.assertIn("https", err.getvalue())
+
+    def test_corrupt_journal_is_quarantined_not_silently_discarded(self):
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        err = io.StringIO()
+        sess = self.mod.ColabRuntimeSession(object(), state_file=self.state_file, reconcile_on_enter=False)
+        with mock.patch.object(self.mod.sys, "stderr", err):
+            sess._record_state("active", runtime_name="runtimes/rt-1")
+        kept = [n for n in os.listdir(self._tmpdir.name) if ".corrupt" in n]
+        self.assertEqual(len(kept), 1, os.listdir(self._tmpdir.name))
+        with open(os.path.join(self._tmpdir.name, kept[0]), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "{not json")
+        self.assertIn("corrupt", err.getvalue())
+        self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
+
+    def test_falsey_malformed_entries_are_quarantined_too(self):
+        for body in ('{"entries": false}', '{"entries": null}', '{"entries": {}}', "[]"):
+            with self.subTest(body=body):
+                with open(self.state_file, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                with mock.patch.object(self.mod.sys, "stderr", io.StringIO()):
+                    self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+                self.assertFalse(os.path.exists(self.state_file))
+        kept = [n for n in os.listdir(self._tmpdir.name) if ".corrupt" in n]
+        self.assertEqual(len(kept), 4, kept)
+
+    def test_an_empty_object_or_missing_file_is_an_empty_journal_not_corrupt(self):
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        self.assertTrue(os.path.exists(self.state_file))
+
+    def test_unreadable_journal_fails_loud_and_is_not_overwritten(self):
+        self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
+        real_open = open
+
+        def deny(path, *args, **kwargs):
+            if path == self.state_file:
+                raise PermissionError("denied")
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", side_effect=deny):
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod._load_state_entries(self.state_file)
+        self.assertEqual([e["request_id"] for e in self._read_journal()], ["r-old"])
+
+    def _upload_session(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.runtime_info = {"connectionInfo": {"url": "https://rt.example.invalid", "token": "proxy-tok-1"}}
+        return sess
+
+    def _http_error(self, code):
+        import urllib.error
+
+        return urllib.error.HTTPError("https://rt.example.invalid", code, "x", {}, io.BytesIO(b"detail"))
+
+    def test_upload_ignores_only_an_existing_directory_response_during_setup(self):
+        calls = []
+
+        def fake_open(req, timeout=None):
+            calls.append((req.method, req.full_url))
+            if req.full_url.endswith("/api/contents/d"):
+                raise self._http_error(409)
+            return RecordingResponse()
+
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            self._upload_session().upload_bytes("/d/f.bin", b"x")
+        self.assertEqual(len(calls), 2)
+
+    def test_upload_surfaces_a_real_directory_setup_failure(self):
+        def fake_open(req, timeout=None):
+            if req.full_url.endswith("/api/contents/d"):
+                raise self._http_error(403)
+            return RecordingResponse()
+
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            with self.assertRaises(self.mod.ColabMcpHttpError) as cm:
+                self._upload_session().upload_bytes("/d/f.bin", b"x")
+        self.assertEqual(cm.exception.status, 403)
+
+    def test_teardown_failure_is_reported_alongside_a_job_exception(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.close = mock.Mock(side_effect=self.mod.ColabMcpError("delete_runtime failed for rt-1"))
+        err = io.StringIO()
+        with mock.patch.object(self.mod.sys, "stderr", err):
+            self.assertFalse(sess.__exit__(RuntimeError, RuntimeError("job"), None))
+        self.assertIn("delete_runtime failed for rt-1", err.getvalue())
+        self.assertIn("may still be active", err.getvalue())
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class TestJobHeartbeat(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_bridge_module()
+        self.clock = FakeClock()
+
+    def _watch(self, probe, **kwargs):
+        warnings = []
+        kwargs.setdefault("poll_s", 60.0)
+        result = self.mod.watch_job_progress(
+            probe, clock=self.clock, sleep=self.clock.sleep, warn=warnings.append, **kwargs
+        )
+        return result, warnings
+
+    def test_progress_observed_warns_but_keeps_waiting_past_the_warn_and_stall_windows(self):
+        steps = iter(range(1, 100))
+
+        def probe():
+            step = next(steps)
+            return step >= 10, step
+
+        result, warnings = self._watch(probe, warn_after_s=180.0, stall_abort_s=300.0)
+        self.assertEqual(result, 10)
+        self.assertGreaterEqual(self.clock.now, 540.0)
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("progress observed" in w for w in warnings), warnings)
+
+    def test_no_progress_warns_then_hard_aborts_after_the_stall_window(self):
+        def probe():
+            return False, "step-1"
+
+        warnings = []
+        with self.assertRaises(self.mod.ColabJobStalledError) as cm:
+            self.mod.watch_job_progress(
+                probe, warn_after_s=120.0, stall_abort_s=300.0, poll_s=60.0,
+                clock=self.clock, sleep=self.clock.sleep, warn=warnings.append,
+            )
+        self.assertIsInstance(cm.exception, self.mod.ColabMcpError)
+        self.assertIn("300", str(cm.exception))
+        self.assertLessEqual(self.clock.now, 300.0 + 60.0)
+        self.assertTrue(warnings)
+        self.assertTrue(all("no progress" in w for w in warnings), warnings)
+
+    def test_probe_errors_count_as_no_progress(self):
+        def probe():
+            raise self.mod.ColabMcpError("probe failed")
+
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self._watch(probe, warn_after_s=120.0, stall_abort_s=300.0)
+
+    def test_a_slow_failed_first_probe_does_not_extend_the_stall_deadline(self):
+        def probe():
+            self.clock.now += 130.0
+            raise self.mod.ColabMcpError("probe failed")
+
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self._watch(probe, warn_after_s=1800.0, stall_abort_s=120.0)
+        self.assertEqual(self.clock.now, 130.0)
+
+    def test_a_job_that_finishes_before_the_warn_window_never_warns(self):
+        calls = iter([(False, 1), (True, 2)])
+        result, warnings = self._watch(lambda: next(calls), warn_after_s=1800.0, stall_abort_s=1800.0)
+        self.assertEqual(result, 2)
+        self.assertEqual(warnings, [])
+
+    def test_progress_resets_the_stall_clock(self):
+        markers = iter([1, 1, 1, 1, 2, 2, 2, 2, 3])
+
+        def probe():
+            m = next(markers)
+            return m == 3, m
+
+        result, _ = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
+        self.assertEqual(result, 3)
+
+    def test_a_progressing_run_far_past_the_stall_window_is_never_killed(self):
+        steps = iter(range(1, 1000))
+
+        def probe():
+            step = next(steps)
+            return step >= 500, step
+
+        result, warnings = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
+        self.assertEqual(result, 500)
+        self.assertGreater(self.clock.now, 300.0 * 50)
+        self.assertTrue(warnings)
 
 
 if __name__ == "__main__":
