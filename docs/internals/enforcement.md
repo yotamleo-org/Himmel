@@ -7152,3 +7152,14 @@ and every red job it summarises is itself proven inherited. It still refuses whe
 
 Rows: `scripts/handover/test-merge-forward-check.sh` (a `PATH` git stub logs every git call, proving no
 fetch runs under `--no-fetch` and that the default path still runs one).
+
+## `report-fault.sh` — structured agent fault telemetry
+
+A worker that hits a broken tool, a guard that fires wrongly or a model refusal runs
+`chief-kit/report-fault.sh --kind env|credential|tool-silent|guard-fp|safety-refusal --surface <name> --summary <text>`
+instead of a free-text FINDING bullet. It appends one redacted JSONL row (lane, model, session, ticket, kind,
+surface, summary, ts) to `~/.himmel/state/agent-faults.jsonl`. The surface is a plain name, never a path; the
+summary goes through `scripts/lib/redact.sh` and every word holding a `/` becomes `[path]`. A repeat of the same
+kind and surface within 60 seconds is dropped. `report-fault.sh --count` prints the 24-hour count per kind.
+
+Rows: `chief-kit/test-report-fault.sh`.

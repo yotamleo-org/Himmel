@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains() and the summary line, as in test-append-results.sh
+# Promise: a fault report writes one redacted JSONL row per closed kind (no secret, no path), refuses an unknown kind, dedupes within 60s, and never touches the real state file.
+# Hermetic: temp dir only, HIMMEL_AGENT_FAULTS_FILE seam. Platform guard: POSIX bash 3.2+.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$HERE/report-fault.sh"
+
+tmp="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/report-fault-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails+1)) ;; esac; }
+lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
+
+export HIMMEL_AGENT_FAULTS_FILE="$tmp/state/agent-faults.jsonl"
+export HIMMEL_FAULT_NOW=1800000000
+F="$HIMMEL_AGENT_FAULTS_FILE"
+tk=HIMMEL
+
+i=0
+for k in env credential tool-silent guard-fp safety-refusal; do
+    i=$((i+1))
+    out=$(bash "$SCRIPT" --kind "$k" --surface "surf$i" --summary "broke $i" --ticket "$tk-1" --lane codex --model m1 --session s1 2>&1); rc=$?
+    check "kind $k rc" "$rc" 0
+    contains "kind $k reported" "$out" "reported $k surf$i"
+done
+check "five rows" "$(wc -l < "$F" | tr -d ' ')" 5
+row=$(head -n 1 "$F")
+for f in '"ts":1800000000' '"lane":"codex"' '"model":"m1"' '"session":"s1"' "\"ticket\":\"$tk-1\"" '"kind":"env"' '"surface":"surf1"'; do
+    contains "row has $f" "$row" "$f"
+done
+
+before=$(wc -l < "$F" | tr -d ' ')
+bash "$SCRIPT" --kind bogus --surface x --summary y >/dev/null 2>&1; check "unknown kind rc" "$?" 2
+bash "$SCRIPT" --kind env --surface /etc/passwd --summary y >/dev/null 2>&1; check "path surface rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x >/dev/null 2>&1; check "missing summary rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x --summary y --ticket nope >/dev/null 2>&1; check "bad ticket rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x --summary y --bogus >/dev/null 2>&1; check "unknown flag rc" "$?" 2
+check "refusals write nothing" "$(wc -l < "$F" | tr -d ' ')" "$before"
+
+export HIMMEL_FAULT_NOW=1800000100
+bash "$SCRIPT" --kind credential --surface gh-cli --summary "token ghp_abcdefghijklmnopqrstuvwx failed reading /home/u/salus/key.txt" >/dev/null
+last=$(tail -n 1 "$F")
+lacks "secret removed" "$last" "ghp_abcdefghijklmnopqrstuvwx"
+lacks "path removed" "$last" "/home/u/salus"
+contains "path marker" "$last" "[path]"
+
+bash "$SCRIPT" --kind tool-silent --surface quoter --summary 'said "hi" \ there' >/dev/null
+last=$(tail -n 1 "$F")
+contains "quote escaped" "$last" 'said \"hi\" \\ there'
+
+export HIMMEL_FAULT_NOW=1800000130
+before=$(wc -l < "$F" | tr -d ' ')
+out=$(bash "$SCRIPT" --kind credential --surface gh-cli --summary again)
+check "dedupe message" "$out" deduped
+check "dedupe writes nothing" "$(wc -l < "$F" | tr -d ' ')" "$before"
+export HIMMEL_FAULT_NOW=1800000200
+out=$(bash "$SCRIPT" --kind credential --surface gh-cli --summary again)
+contains "after 60s writes" "$out" "reported credential gh-cli"
+
+export HIMMEL_FAULT_NOW=1800000300
+cnt=$(bash "$SCRIPT" --count)
+contains "count env" "$cnt" "env=1"
+contains "count credential" "$cnt" "credential=3"
+export HIMMEL_FAULT_NOW=1800200000
+cnt=$(bash "$SCRIPT" --count)
+contains "old rows age out" "$cnt" "env=0"
+
+mkdir -p "$tmp/home"
+export HOME="$tmp/home"
+unset HIMMEL_AGENT_FAULTS_FILE
+HIMMEL_FAULT_NOW=1800000000 bash "$SCRIPT" --kind env --surface s --summary t >/dev/null
+check "default path under HOME" "$([ -f "$tmp/home/.himmel/state/agent-faults.jsonl" ] && echo yes || echo no)" yes
+
+[ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
