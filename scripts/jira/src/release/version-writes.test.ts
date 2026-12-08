@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { WRITER_TABLE, versionWriteScope } from './version-writes.js';
+import { WRITER_TABLE, versionWriteScope, versionWriteSites } from './version-writes.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'repair');
 
@@ -80,7 +80,6 @@ const READ_ONLY = [
   'scripts/handover/chief-kit/intake-backfill.sh',
   'scripts/handover/chief-kit/next-dispatchable.sh',
   'scripts/handover/chief-kit/priority-prune.sh',
-  'scripts/handover/chief-kit/readiness-tools.mjs',
   'scripts/handover/chief-kit/readiness.sh',
   'scripts/handover/chief-kit/stuck-scan.sh',
   'scripts/handover/chief-kit/tick.sh',
@@ -112,11 +111,24 @@ const READ_ONLY = [
 
 const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/)/;
 
+const repoRoot = (): string => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim();
+
 function writingFiles(): string[] {
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim();
-  const out = execFileSync('git', ['grep', '-lE', 'fix-version|fixVersions|setFixVersion|addFixVersionGated', '--', 'scripts/'], { cwd: root, encoding: 'utf8' });
-  return out.split('\n').filter((f) => f && !NOT_SOURCE.test(f)).sort();
+  const root = repoRoot();
+  const out = execFileSync('git', ['grep', '-lIE', '[A-Za-z]', '--', 'scripts/'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+  return out.split('\n').filter((f) => f && !NOT_SOURCE.test(f) && versionWriteSites(readFileSync(join(root, f), 'utf8')).length > 0).sort();
 }
+
+const READ_CALLS: Record<string, string[]> = {
+  'scripts/handover/chief-kit/readiness-tools.mjs': [
+    "if (!Array.isArray(f.fixVersions) || f.fixVersions.some((v) => typeof v?.name !== 'string')) return null;",
+    'fixVersions: f.fixVersions.map((v) => v.name).filter(Boolean),',
+    "issue.issue_sha256 = createHash('sha256').update(JSON.stringify([issue.key, issue.summary, issue.status, issue.type, issue.labels, issue.fixVersions, issue.description_sha256])).digest('hex');",
+    "const authoritative = ['key', 'status', 'type', 'labels', 'fixVersions', 'description_sha256', 'issue_sha256'];",
+  ],
+};
+
+const TOKEN = /fix-version|fixVersions|setFixVersion|addFixVersionGated/;
 
 const unlisted = (files: string[]): string[] => files.filter((f) => !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f));
 
@@ -152,6 +164,25 @@ describe('writer table', () => {
 
   it('a new writing file fails the enumeration', () => {
     expect(unlisted([...writingFiles(), 'scripts/jira/src/commands/new-writer.ts'])).toEqual(['scripts/jira/src/commands/new-writer.ts']);
+  });
+
+  it('readiness-tools is exempt call by call, not as a whole file', () => {
+    const file = 'scripts/handover/chief-kit/readiness-tools.mjs';
+    expect(READ_ONLY).not.toContain(file);
+    const hits = readFileSync(join(repoRoot(), file), 'utf8').split('\n').map((l) => l.trim()).filter((l) => TOKEN.test(l));
+    expect(hits).toEqual(READ_CALLS[file]);
+    expect(versionWriteSites(hits.join('\n'))).toEqual([]);
+  });
+
+  it('finds a write by what it does: a renamed writer call, a held key, a flag', () => {
+    expect(versionWriteSites("import { setFixVersion as stamp } from './versions.js';\nawait stamp(key, 'add', v);")).toEqual(["await stamp(key, 'add', v);"]);
+    expect(versionWriteSites("const w = setFixVersion;\nawait w(key, 'add', v);")).toEqual(["await w(key, 'add', v);"]);
+    expect(versionWriteSites("const F = 'fixVersions';\nawait put(k, { update: { [F]: [{ add: { name: v } }] } });")).toEqual(['await put(k, { update: { [F]: [{ add: { name: v } }] } });']);
+    expect(versionWriteSites('node "$JIRA" edit "$k" --add-fix-version "$v"')).toHaveLength(1);
+  });
+
+  it('control: a read of the field and an unrelated call are not writes', () => {
+    expect(versionWriteSites("const names = got.fields.fixVersions.map((v) => v.name);\nawait stamp(key);\nget(`/issue/${k}?fields=fixVersions`);")).toEqual([]);
   });
 
   it('create-rules is a journal writer in create.ts with machine false, so a lost record is held for the chief (I9)', () => {

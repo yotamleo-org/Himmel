@@ -215,6 +215,41 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id) });
 }
 
+const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
+const IDENT = '[A-Za-z_$][\\w$]*';
+const escId = (n: string): string => n.replace(/\$/g, '\\$');
+
+/** Names a file can call a writer by: the writer itself, `import { w as x }` and `const x = w`, followed to a fixed point. */
+function aliasesOf(text: string, bases: string[]): string[] {
+  const out = new Set(bases);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const b of [...out]) {
+      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]`, 'g');
+      for (const m of text.matchAll(re)) {
+        const a = m[1] ?? m[2];
+        if (!out.has(a)) {
+          out.add(a);
+          grew = true;
+        }
+      }
+    }
+  }
+  return [...out];
+}
+
+const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
+const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b/;
+
+/** The lines of a file that write Fix Versions, found by what they do: a call to a writer under any alias, a request body whose Fix Versions key (or a variable holding that key) is given a value, or a write flag. A read of the field is not a write. */
+export function versionWriteSites(text: string): string[] {
+  const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
+  const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
+  const keys = ['[\'"`]?fixVersions[\'"`]?', ...keyVars.map((k) => `\\[\\s*${k}\\s*\\]`)];
+  const body = new RegExp(`(?:${keys.join('|')})\\s*:\\s*(?:\\[|\\$\\()`);
+  return text.split('\n').filter((l) => !DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l))).map((l) => l.trim());
+}
+
 /** Every well-formed row, oldest first; a bad line is skipped and reads as unbound. */
 export function readVersionWrites(path: string): VersionWriteRow[] {
   if (!existsSync(path)) return [];
