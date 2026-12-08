@@ -377,12 +377,13 @@ expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
 expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
 
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
-PI_DIR4="$T/pi-profiles-p4"
-err="$(env CLAUDECODE=1 T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR4" bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
+nprof4="$(nprof)"
+err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
 expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
 expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
 expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
-expect_fail "P4 no profile files were written" test -e "$PI_DIR4"
+expect_eq "P4 no profile files were written" "$(nprof)" "$nprof4"
 nbak=0; for f in "$T"/mh-p4.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
 expect_eq "P4 no backup was written" "$nbak" 0
 
