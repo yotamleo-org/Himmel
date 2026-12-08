@@ -3276,8 +3276,9 @@ crp_prior "$DR_REPO" "$OD_RANGE_BODY"
 assert_rc 0 "CRT12c after the severity amend alone, check-ci exits 0 (the corrected severity is imp)"
 
 dr_repo
+crt12d_dest="$DR_REPO/.git/cr-critic-scores.jsonl"
 jq -nc --arg h "${DR_P:0:7}" --arg r "fixed in $DR_F" --arg id "$OD_SUG_ID" --arg f "$OD_SUG_FILE" \
-    '{kind:"finding",ts:"2026-12-09T00:00:00Z",branch:"feat/x",head:$h,model:"coderabbit-outside",finding_id:$id,severity:"imp",file:$f,line:459,verdict:"fixed",artifact:"diff",perspective:"off",reason:$r,text:"t"}' >> "$DR_REPO/.git/cr-critic-scores.jsonl"
+    '{kind:"finding",ts:"2026-12-09T00:00:00Z",branch:"feat/x",head:$h,model:"coderabbit-outside",finding_id:$id,severity:"imp",file:$f,line:459,verdict:"fixed",artifact:"diff",perspective:"off",reason:$r,text:"t"}' >> "$crt12d_dest"
 crp_prior "$DR_REPO" "$OD_BQ_BODY"
 assert_rc 3 "CRT12d a legacy short-head row is read as the reader reads it and reports the mismatch"
 assert_err_has "--head ${DR_P:0:7} " "CRT12d the printed commands carry the 7-hex head"
