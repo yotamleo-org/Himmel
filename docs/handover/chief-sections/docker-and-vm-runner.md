@@ -19,7 +19,7 @@ Two VirtualBox VMs (`himmel-ci-1`, `himmel-ci-2`, cloned from the
 shell-unit shards. The chief drives them with one script, each form a bare
 relative literal pre-approved in `.claude/settings.json`:
 
-```
+```bash
 bash scripts/handover/chief-kit/vm-runner.sh on            # both VMs
 bash scripts/handover/chief-kit/vm-runner.sh on --vms 1    # or --vms 2
 bash scripts/handover/chief-kit/vm-runner.sh off           # kill switch
