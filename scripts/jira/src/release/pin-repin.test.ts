@@ -330,6 +330,24 @@ describe('recorded renumbers (read-only, no file renames)', () => {
     expect(r.lines.find((l) => l.startsWith('PIN NUMBER 7'))).toMatch(/resolves=none \(renumbered to verbatim-decision-70-go\.txt, which is missing/);
   });
 
+  it('passes when both ledgers agree on an existing target and an unrelated renumber conflicts', () => {
+    writeFileSync(target(), 'the renumbered file');
+    writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
+    rulings(moved, { id: 90, line: 'unrelated (renumbered from 55)', path: 'specs/decisions/verbatim-decision-90-a.txt' }, { id: 91, line: 'unrelated (renumbered from 55)', path: 'specs/decisions/verbatim-decision-91-b.txt' });
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(true);
+    expect(r.lines).toContain('PIN NUMBER 7 resolves=verbatim-decision-70-go.txt (renumbered from 7)');
+  });
+
+  it('fails closed when the two ledgers name different files for one pinned number', () => {
+    writeFileSync(target(), 'x');
+    writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
+    rulings({ ...moved, path: 'specs/decisions/verbatim-decision-70-other.txt' });
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(false);
+    expect(r.lines.some((l) => l.startsWith('PIN RENUMBER 7 conflicting targets'))).toBe(true);
+  });
+
   it('fails the number check when a renumbered.jsonl record names a target that is not on disk', () => {
     writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
     const r = pinCheck(ctx);
