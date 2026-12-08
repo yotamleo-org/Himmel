@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # followup-report.sh -- per-version follow-up report. Read-only.
-#
-# Usage: followup-report.sh --version <fixVersion> [--store <usage dir>]
-#                           [--project KEY] [--cap-pct N]
-#
-# Prints, for one fixVersion (see docs/release/follow-up-triage.md):
-#   - follow-ups created/done per class (labels fu-escape, fu-hardening, fu-polish)
-#   - follow-ups with no class label yet (unclassified-followups): an ESTIMATE,
-#     found by summary keyword (follow-up, deferred, residual); there is no
-#     explicit marker yet, so load is an estimate too
-#   - deferred escapes (label deferred-escape): claim B's countable signal
-#   - hardening share of the version's load against the cap
-#   - claim A: mean CR rounds and token sums over the version's tickets, from
-#     the usage records (scripts/usage/usage-read.sh, read only)
-#
-# Jira is read through FOLLOWUP_JIRA_CMD (default: the primary checkout's jira
-# CLI); the usage store through usage-read.sh. Exit 0 report printed, 1 usage,
-# 2 the Jira read failed (never an empty report).
-#
 # Platform guard: bash 3.2-safe + jq + awk.
 set -euo pipefail
 

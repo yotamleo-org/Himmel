@@ -1,41 +1,6 @@
 #!/usr/bin/env bash
 # reap-mcp-orphans.sh — find (and optionally kill) MCP/LSP children that
 # outlived their claude session.
-#
-# WHY. Nothing structurally guarantees a claude session's MCP servers / LSP
-# stacks die with it. A crash path can leave them running, each ~130-400 MB.
-# This is insurance against that failure mode.
-#
-# PREDICATE. A process is an ORPHAN when ALL hold:
-#   1. its PROGRAM matches an MCP/LSP signature (context7-mcp, graphify-mcp,
-#      tsserver, typescript-language-server, typingsInstaller, a claude
-#      plugin-cache path). The program is argv0, or the script argument when
-#      argv0 is an interpreter (node, bun, python...): a signature that only
-#      appears further along the command line (rg context7-mcp, less
-#      <plugin-cache file>) never selects the process, and
-#   2. it is not a whitelisted intentional daemon (qmd --http, telegram
-#      supervisor/poller, hermes gateway, flow-exporter, openrgb-bridge,
-#      ggs bridges), and
-#   3. every ancestor up to pid 1 is itself an MCP/LSP program match. Any other
-#      live ancestor (claude, codex, an editor, a shell, a service manager)
-#      may own the child, so the child is left alone. No process name is
-#      special-cased: that is what keeps this safe for every harness.
-# An orphan is reparented to init, so "parent is dead" is not directly
-# observable; "chain of signature matches ending at pid 1" is.
-#
-# DEFAULT IS REPORT-ONLY: it logs what WOULD be killed. Arm with --kill after a
-# report-only soak. Both the SessionEnd hook and a daily cadence invoke this
-# same script (wiring is separate from this script). Only the caller's own
-# processes are considered.
-#
-# TEST SEAM. REAP_ORPHANS_INPUT=<file> substitutes a canned table, one record
-# per line: pid|ppid|command line. --kill refuses it unless
-# REAP_ORPHANS_TEST_KILL=1 (the kill path still re-verifies each live pid).
-#
-# Usage: bash scripts/cleanup/reap-mcp-orphans.sh [--kill]
-# Env:   REAP_ORPHANS_LOG  log file (default ~/.cache/himmel/reap-mcp-orphans.log)
-# Exit:  0 done; 1 a kill failed or the log is not writable; 2 usage error /
-#        no way to enumerate / --kill on the seam.
 set -uo pipefail
 set -f
 

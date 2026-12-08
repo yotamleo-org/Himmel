@@ -4,31 +4,6 @@
 # Nearest: scripts/ci/test-suite-ledger.sh covers writing the local ledger rows; it does not read them back as pre-push reds, and nothing else reads CI history.
 # Seen failing: one rule broken at a time in standing-table.py, each turned a case red: the stickiness guard (S3), the failed-suites parser (S1, S2, S3, S6), the named-file match, the fix-title match and the after-the-cut date test (all S7).
 # Deterministic: no fixed wait, no network, no wall clock (--now and fixed timestamps), scratch dirs under the himmel temp root, same result from a worktree or the main checkout.
-#
-# Tests for scripts/measurements/standing-table.py. `collect --fixture` reads
-# standing-table-fixtures/history.json instead of GitHub.
-#
-#   S1  collect: one run per outcome sorted (catch-candidate, test-only, rerun,
-#       no-next-push, flake); a failed non-suite job makes no event
-#   S2  a later collect resolves the no-next-push event; re-running it adds nothing
-#   S3  RED control: re-reading a run whose next push is out of window never turns
-#       a resolved event back into no-next-push
-#   S4  RED control: without the "Failed suites" block the suite is not named
-#   S5  a --since beyond the recorded window is refused; --allow-gap accepts it
-#   S5b a request that ends before the recorded window starts is refused too
-#   S5c a run still unresolved is read again even when --since is past its day
-#   S5d collect without --repo-dir is refused
-#   S5e a second attempt of an already-read run is read again
-#   S6  table: per-suite counts, tier, seconds, always_green, local red runs
-#   S7  regret: fix PRs after a cut that touch the files it was about; a feature
-#       PR, a fix before the cut and a fix of an unnamed file are not listed;
-#       a bug-key PR is listed only with --bug-keys
-#   S8  local-reds: red runs with branch, green-after vs still-red, window by --days
-#   S9  .github/workflows/standing-table-nightly.yml: schedule + workflow_dispatch, no secrets,
-#       pinned actions, off the red list and ci.yml, runs collect then table, uploads an artifact
-#
-# Usage: bash scripts/measurements/test-standing-table.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -1,37 +1,6 @@
 #!/usr/bin/env node
 // qmd-jina-gate.mjs - refuse a remote qmd model for any index that
 // holds a collection the egress matrix denies for that provider.
-//
-// qmd's model config is per INDEX (index.yml `models:`), not per collection, so
-// "salus stays local" holds only if salus lives in its own index. This gate
-// checks one index.yml: for every remote role (an `openai:` model URI that is
-// not a loopback endpoint) x every collection in that index, the matrix must
-// allow <corpus> x <provider> x <purpose>, where each collection maps to its
-// corpora through qmd-collection-corpus.json. A collection with no mapping is
-// denied. The matrix is evaluated by the shared egress-matrix-eval.mjs, never
-// re-implemented here.
-//
-// A provider in PINNED additionally accepts only its pinned model per role.
-//
-// Names are not enough: a collection is also refused when its path overlaps a
-// PHI root (equal, inside, or containing one), so a collection called
-// "himmel" that points at the salus vault cannot ride an allowed name. PHI
-// roots are the graphify fence lists (phi-roots, egress-denylist under
-// CLAUDE_GLM_CONFIG_DIR, default ~/.config/claude-glm), a `.salus` marker at
-// the path or any ancestor, and the path of every salus collection in the
-// sibling index configs next to the checked one.
-//
-// Usage: node qmd-jina-gate.mjs [--resolve] <index.yml> [<index.sqlite>]
-//        node qmd-jina-gate.mjs --provider <index.yml>
-// Exit 0 allowed (also when no role is remote), 3 refused, 2 usage/unreadable.
-// --provider checks nothing: it prints the provider this gate resolves for the base URL
-// (openrouter, jina, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>
-// or <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
-// qmd reads the config first and these environment variables only when the
-// config sets nothing: QMD_EMBED_MODEL, QMD_RERANK_MODEL, QMD_GENERATE_MODEL,
-// QMD_OPENAI_BASE_URL. The gate does not rely on that order for the models: a
-// role is remote when EITHER the config or the environment names a remote model.
-// The base URL is resolved config-first, as qmd does.
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";

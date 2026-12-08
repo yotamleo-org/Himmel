@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/ci-minutes.sh -- CI billed minutes per run, beside wall minutes.
-# The one writer of <store>/ci-minutes.jsonl; one JSON row per Actions run,
-# the run id is the key. A run listed again at a higher run_attempt (a rerun)
-# replaces its row: the timing endpoint is cumulative over attempts (billed),
-# the run list shows the latest attempt (wall), so the new answer is stored
-# whole, never added to the old. A row without run_attempt is attempt 1.
-#
-# Usage:
-#   ci-minutes.sh write  --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]
-#   ci-minutes.sh report --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]
-#
-# Source: GET /repos/{repo}/actions/runs?status=completed&created=<from>..<to>
-# for the run list and wall time (run_started_at to updated_at), and
-# GET /repos/{repo}/actions/runs/{id}/timing for billing: .billable.<OS>.total_ms,
-# summed over every OS and stored as billed_min. A billing answer that is
-# absent (HTTP 404/410, or no .billable entry) is stored as the string
-# "unknown", never 0; an answer of 0 ms is a real 0. Any other gh failure
-# (rate limit, auth, network) aborts the run; rows already written stay.
-#
-# The API returns at most 1,000 rows for a filtered window however large
-# total_count is, so a window whose listing is short of total_count is halved
-# until each half is complete; a single second that still holds more than it
-# returns fails closed. Nothing is ever silently truncated.
-#
+# scripts/usage/ci-minutes.sh -- CI billed minutes per run, beside wall minutes. The one writer of <store>/ci-minutes.jsonl;
+# one row per Actions run keyed by run id; a rerun (higher run_attempt) replaces its row.
 # Platform guard: pure bash 3.2-safe + jq.
 set -uo pipefail
 

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/usage-read.sh -- read CLI for the per-ticket usage store
 # Consumers use this instead of touching transcript JSONL.
-#
-# Usage:
-#   usage-read.sh [--store <dir>] [--ticket KEY] [--all]
-#   usage-read.sh [--store <dir>] --phase-cost [--day YYYY-MM-DD] [--all]
-#
-# Prints JSONL: the LATEST record per ticket (or of --ticket), or with --all
-# every stored version in append order. Rows with no ticket (the `phase-cost`
-# kind) are not ticket records and are skipped.
-# --phase-cost prints the phase-cost rows instead: the LATEST row per (day,
-# session, phase) in key order (of --day only, when given), or with --all every
-# stored version in append order. It does not combine with --ticket.
-# Schema: docs/internals/usage-records.md.
-#
 # Platform guard: bash 3.2-safe + jq.
 set -euo pipefail
 

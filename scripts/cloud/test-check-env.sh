@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# test-check-env.sh — scripts/cloud/check-env.sh. Hermetic: a
-# fixture repo root (HIMMEL_CLOUD_ROOT), a fixture marker path, env -i for the
-# "session" environment. The contract: the environment's variables and the
-# setup script that ran are compared against the repo's declaration, and a
-# mismatch names itself and exits 1.
+# test-check-env.sh — scripts/cloud/check-env.sh. Hermetic: fixture repo root and marker, env -i session.
+# Contract: the session's variables and setup script are compared to the repo's declaration; a mismatch names itself and exits 1.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2329  # the do_* verbs and their helpers run through with_lock
 # scripts/ledger/ceiling-add.sh - the only writer of the ceilings ledger.
-#
-# Usage:
-#   ceiling-add.sh add --file <path> --anchor <name> --ceiling <text> --trigger <text> [--ticket <key>] [--pr <n>] [--note <text>]
-#   ceiling-add.sh set --id <C-n> --state open|lifted|obsolete|dropped --note <text> [--pr <n>]
-#   ceiling-add.sh import --check <draft.tsv>
-#   ceiling-add.sh import --pr <n> <draft.tsv>
-#
-# add appends one open row and prints its id. set appends a copy of the id's
-# newest row with the new state, note, date and PR. import --check validates a
-# draft (columns file, anchor, ceiling, trigger, ticket, state, note; an
-# optional header row) and appends nothing; import --pr validates it, then
-# appends every row not already in the ledger in one lock hold, keyed on
-# file + anchor + sha256 of ceiling, and prints
-#   import: <n> rows (open a, lifted b, dropped c), skipped <k> already in the ledger
-#
-# Rules (ledger-lib.sh has the ledger path and row format): no tab or newline
-# in a field; an open row's file exists at the cwd checkout's HEAD and its
-# anchor is found there with grep -F (obsolete and dropped rows are exempt);
-# trigger non-empty for open; a closing state needs a note; ticket key-shaped
-# when present; pr digits when present. The ceiling is at most 300 characters
-# for add and for a draft row, 2000 for a draft row whose note starts
-# `migration: `. The ledger is only ever appended to.
-#
-# Exit: 0 written or checked; 1 a row refused (each reason named); 2 usage, no
-# ledger path, or the lock could not be taken.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/ledger/ledger-lib.sh

@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/memory/memory-snapshot.sh (take | verify | restore --expect).
-#
-# Synthetic fixtures only, in a sandbox store; nothing here reads or writes a
-# real memory dir. Every run of the script under test sees a PATH WITHOUT
-# sha256sum plus a `shasum -a 256` shim (the stock-macOS shape), so the suite
-# also proves the hashing goes through scripts/lib/sha256-bin.sh.
-#
-# Roles in restore: B = the before-snapshot, C = the checkpoint (--expect),
-# L = the live store.
 set -uo pipefail
 
 SNAPSHOT="$(cd "$(dirname "$0")" && pwd)/memory-snapshot.sh"

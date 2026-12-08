@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
-# usage-cache-producer.sh
-#
-# Single-writer producer for Claude usage state. Invoked ONCE per statusline
-# render (no daemon, no loop, no detached spawn). Reads the Claude Code
-# statusline stdin JSON and maintains TWO files:
-#
-#   A. consumer cache  ($CLAUDE_USAGE_CACHE, default /tmp/claude/statusline-usage-cache.json)
-#      himmel schema for cap-guards:
-#        {"five_hour":{"utilization":<num>,"resets_at":<str>},
-#         "seven_day":{...same...},"extra_usage":{...},"oauth_checked_at":<epoch>}
-#      five_hour/seven_day are ALWAYS JSON objects (resume-slot shape guard).
-#
-#   B. hud snapshot    ($HUD_USAGE_SNAPSHOT, default /tmp/claude/hud-usage-snapshot.json)
-#      claude-hud externalUsagePath schema:
-#        {"updated_at":<iso>,
-#         "five_hour":{"used_percentage":<int 0-100>,"resets_at":<str>},
-#         "seven_day":{...same 2 keys...},"balance_label":<str, optional>}
-#      five_hour/seven_day carry EXACTLY 2 keys (hud write-throttle enforces it).
-#
-# Branches:
-#   * stdin HAS rate_limits -> mirror them into both files (free, no network).
-#   * stdin has NO rate_limits -> query the OAuth seam; fetched primary keys win,
-#     with existing five_hour/seven_day fields as fallback for absent keys
-#     (so a thin fetch keeps prior reset times and other omitted fields).
-#
-# Throttle (dual TTL, env-tunable):
-#   USAGE_CACHE_TTL (300s) — a fresher consumer cache short-circuits the rates
-#                            rewrite (no work when nothing changed).
-#   USAGE_OAUTH_TTL (3540s) — the OAuth query is skipped when the cache's
-#                             extra_usage (oauth_checked_at) is fresher.
-#
-# Force-refresh lever: USAGE_FORCE_REFRESH=1 bypasses
-# BOTH throttles above for this one invocation, re-deriving now and stamping
-# a fresh derived_at. Idempotent (a second forced run just re-derives again)
-# and safe to run concurrently with a live statusline — it is the SAME
-# single-writer path (same account-pinning gate, same atomic write), just
-# with the "nothing changed, skip" shortcuts disabled for one call:
-#   USAGE_FORCE_REFRESH=1 bash scripts/statusline/usage-cache-producer.sh <<< '{}'
-#
-# Parsing idioms (token resolution, curl headers, atomic tmp+mv, stat mtime,
-# object-shape guard) are lifted from scripts/statusline/bin/statusline.sh
-# (lines 288-427). Statusline must NEVER break: any failure keeps the previous
-# cache intact, emits a stderr WARN, and exits 0.
+# usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render.
+# Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT).
 set -u
 
 CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"

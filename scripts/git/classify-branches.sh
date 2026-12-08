@@ -2,34 +2,6 @@
 # classify-branches.sh - decide, per branch, whether its content is already in
 # main. REPORT ONLY: this script never deletes, never pushes, never writes to
 # the repo (first orchestration-MVP phase, Track 7.1).
-#
-# WHY THIS EXISTS
-# The estate is unknowable: 321 local branches against 486 open tickets, and the
-# two obvious tools both LIE about squash merges. `git log main..B` and
-# `git cherry` each report a fully-landed branch as unlanded, because a squash
-# merge rewrites every patch-id.
-# Until a branch can be classified correctly, nothing can be pruned safely.
-#
-# ALGORITHM
-#   1. PR merge state is PRIMARY. A merged PR whose head is this branch means
-#      LANDED, full stop -- no content comparison needed. This resolves most of
-#      the estate in one `gh` call.
-#   2. The fallback is TIME-FREE, deliberately. An earlier draft proposed
-#      "content-compare against main as of the branch's merge time", which is
-#      circular: a merge time exists only for merged PRs -- exactly the
-#      population step 1 already resolved. The fallback population is (a)
-#      branches with no PR at all and (b) closed-unmerged-but-landed-via-another-PR
-#      (this repo did that: public #551/#552 closed, content shipped in #553).
-#      Neither has a time anchor, so we ask a question that needs none: does
-#      every blob the branch introduced appear ANYWHERE in main's history?
-#
-# EXIT: 0 when the report was produced (whatever it says). Non-zero only on
-# usage/environment errors -- a branch being AHEAD is a finding, not a failure.
-
-# pipefail is load-bearing here, not decoration: several checks below read the
-# status of a PIPELINE whose failure is the signal. Without it the pipeline
-# reports the status of its LAST stage only, and a `|| sentinel` fallback
-# becomes dead code that silently never fires.
 set -uo pipefail
 
 BASE="main"

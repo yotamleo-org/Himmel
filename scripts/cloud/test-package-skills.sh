@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-package-skills.sh — scripts/cloud/package-skills.sh.
-# The bundle is what the operator uploads to claude.ai, so the contract is: one
-# zip per listed skill, SKILL.md at <skill>/SKILL.md inside it, nothing from a
-# skill the list does not name, and a hard refusal on a missing skill.
+# test-package-skills.sh — scripts/cloud/package-skills.sh. Contract: one zip per listed skill with
+# <skill>/SKILL.md inside, nothing from an unlisted skill, a hard refusal on a missing skill.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

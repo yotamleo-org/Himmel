@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# test-setup-env.sh — scripts/cloud/setup-env.sh. Hermetic: every
-# case runs --dry-run or a stubbed PATH, so nothing is installed and no network
-# is touched. The script is a paste-in for a claude.ai cloud environment, so the
-# contract worth pinning is: it plans every step, skips what is already present,
-# changes nothing in dry-run, rejects flags it does not know, and never lets the
-# plugin step fail the run.
+# test-setup-env.sh — scripts/cloud/setup-env.sh. Hermetic: every case runs --dry-run or a stubbed PATH.
+# Contract: plans every step, skips what is present, changes nothing in dry-run, rejects unknown flags, never fails the run on the plugin step.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
