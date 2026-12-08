@@ -48,10 +48,10 @@ done
 case " $KINDS " in *" $kind "*) ;; *) die "--kind must be one of: $KINDS" ;; esac
 [ -n "$surface" ] || die "--surface is required"
 [ -n "$summary" ] || die "--summary is required"
-printf '%s' "$surface" | grep -Eq '^[A-Za-z0-9._:-]{1,64}$' || die "--surface must be a short name (letters, digits, . _ : -), not a path"
-[ -z "$ticket" ] || printf '%s' "$ticket" | grep -Eq '^[A-Z][A-Z0-9]*-[0-9]+$' || die "--ticket must look like KEY-123"
+[[ $surface =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "--surface must be a short name (letters, digits, . _ : -), not a path"
+[ -z "$ticket" ] || [[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "--ticket must look like KEY-123"
 for v in "$lane" "$model" "$session"; do
-    printf '%s' "$v" | grep -Eq '^[A-Za-z0-9._:@+-]{1,64}$' || die "--lane, --model and --session take a short plain name"
+    [[ $v =~ ^[A-Za-z0-9._:@+-]{1,64}$ ]] || die "--lane, --model and --session take a short plain name"
 done
 
 # shellcheck source=../../lib/redact.sh
