@@ -281,18 +281,45 @@ expect_eq "18 a pinned checkout whose state cannot be read exits 2" "$rc" 2
 expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read the state of pinned checkout' <<<"$out"
 
 fresh
-bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "19 the setup apply exits 0" "$?" 0
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P1 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
 MARK="$T/fsmonitor-ran-$N"
 printf '#!/bin/sh\ntouch "%s"\nexit 0\n' "$MARK" > "$T/fsmon-$N.sh"; chmod +x "$T/fsmon-$N.sh"
-git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" config core.fsmonitor "$T/fsmon-$N.sh"
-git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" status --porcelain >/dev/null 2>&1
-expect_ok "19 control: the hostile core.fsmonitor does run under plain git" test -e "$MARK"
+git -C "$PINDIR" config core.fsmonitor "$T/fsmon-$N.sh"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P1 control: the hostile core.fsmonitor does run under plain git" test -e "$MARK"
 rm -f "$MARK"
 bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
-expect_eq "19 a hostile core.fsmonitor in a cache checkout still passes the check" "$rc" 0
-expect_ok "19 a hostile core.fsmonitor in a cache checkout runs no code" test ! -e "$MARK"
-bash "$GEN" --check --profile design >/dev/null 2>&1
-expect_ok "19 a hostile core.fsmonitor runs no code on --check either" test ! -e "$MARK"
+expect_eq "P1 a hostile core.fsmonitor in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor in a cache checkout runs no code" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 a hostile core.fsmonitor is refused on --check" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor runs no code on --check either" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P2 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/filter-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/filt-$N.sh"; chmod +x "$T/filt-$N.sh"
+git -C "$PINDIR" config filter.x.clean "$T/filt-$N.sh"
+printf '* filter=x\n' > "$PINDIR/.git/info/attributes"
+touch -d '2001-01-01' "$PINDIR/skills/gemini-frontend-design/SKILL.md"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P2 control: the planted clean filter does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter plus info/attributes is refused on apply" "$rc" 2
+expect_ok "P2 the planted filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter is refused on --check" "$rc" 2
+expect_ok "P2 the planted filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P3 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+printf '* text\n' > "$PINDIR/.git/info/attributes"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P3 a non-empty info/attributes alone is refused" "$rc" 2
 
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0

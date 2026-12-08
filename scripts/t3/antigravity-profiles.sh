@@ -296,6 +296,25 @@ pin_git() {
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
+pin_config_check() {
+    local dir="$1" keys key attrs
+    [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] || die 2 "pinned checkout $dir has no plain .git directory"
+    keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git config --file "$dir/.git/config" --list --name-only 2>/dev/null)" || die 2 "cannot read the config of pinned checkout $dir"
+    while IFS= read -r key; do
+        case "$key" in
+            ''|core.repositoryformatversion|core.filemode|core.bare|core.logallrefupdates|core.ignorecase|core.precomposeunicode|core.symlinks) ;;
+            remote.*.url|remote.*.fetch|branch.*) ;;
+            *) die 2 "pinned checkout $dir carries local git config $key; refusing to run git there" ;;
+        esac
+    done <<EOF
+$keys
+EOF
+    attrs="$dir/.git/info/attributes"
+    if [ -e "$attrs" ] || [ -L "$attrs" ]; then
+        [ -f "$attrs" ] && [ ! -L "$attrs" ] && [ ! -s "$attrs" ] || die 2 "pinned checkout $dir carries .git/info/attributes; refusing to run git there"
+    fi
+}
+
 fetch_pin() {
     local repo="$1" commit="$2" dir="$3" tmp
     mkdir -p "$CACHE_ROOT" || die 2 "cannot create $CACHE_ROOT"
@@ -342,6 +361,7 @@ EOF
                 continue
             fi
         fi
+        pin_config_check "$dir"
         [ "$(pin_git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
         pin_state="$(pin_git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
         [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"

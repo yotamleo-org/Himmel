@@ -220,8 +220,8 @@ export function readEnabledPluginIds(home, cwd, configDir) {
   return [...ids];
 }
 
-const OPERATOR_INSTANCE_RE = /^[A-Za-z0-9._-]+$/;
-const within = (root, p) => { const r = resolve(root); const x = resolve(p); return x === r || x.startsWith(r + '/'); };
+const OPERATOR_INSTANCE_RE = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+const within = (root, p) => { if (!isAbsolute(p)) return false; const r = resolve(root); const x = resolve(p); return x === r || x.startsWith(r + '/'); };
 
 export function assertOperatorInputs({ home, configDir, anchor }) {
   const readJson = (f) => {
@@ -230,6 +230,8 @@ export function assertOperatorInputs({ home, configDir, anchor }) {
     catch (e) { throw new Error(`plugin-profiles: ${f} is unreadable/unparseable (${e?.message ?? e})`); }
   };
   const pluginsDir = join(configDir || join(home, '.claude'), 'plugins');
+  const sharedPluginsDir = join(home, '.claude', 'plugins');
+  const inStore = (p) => within(pluginsDir, p) || within(sharedPluginsDir, p);
   const cfgFile = join(home, '.himmel', 'config.json');
   const t3 = readJson(cfgFile)?.t3;
   for (const key of ['relay_instances', 'instance_narrow']) {
@@ -247,8 +249,8 @@ export function assertOperatorInputs({ home, configDir, anchor }) {
       if (id === 'version') continue;
       if (!ID_RE.test(id)) throw new Error(`plugin-profiles: ${installedFile} id "${id}" is not a plugin@marketplace id`);
       for (const row of Array.isArray(rows) ? rows : []) {
-        if (typeof row?.installPath === 'string' && !within(pluginsDir, row.installPath)) {
-          throw new Error(`plugin-profiles: ${installedFile} "${id}" installPath ${row.installPath} is outside ${pluginsDir}`);
+        if (typeof row?.installPath === 'string' && !inStore(row.installPath)) {
+          throw new Error(`plugin-profiles: ${installedFile} "${id}" installPath ${row.installPath} is outside ${pluginsDir} and ${sharedPluginsDir}`);
         }
       }
     }
@@ -259,8 +261,8 @@ export function assertOperatorInputs({ home, configDir, anchor }) {
     for (const [name, row] of Object.entries(markets)) {
       const loc = row?.installLocation;
       if (typeof loc !== 'string') continue;
-      if (!within(pluginsDir, loc) && !(anchor && within(anchor, loc))) {
-        throw new Error(`plugin-profiles: ${marketsFile} "${name}" installLocation ${loc} is outside ${pluginsDir} and the primary checkout`);
+      if (!inStore(loc) && !(anchor && within(anchor, loc))) {
+        throw new Error(`plugin-profiles: ${marketsFile} "${name}" installLocation ${loc} is outside ${pluginsDir}, ${sharedPluginsDir} and the primary checkout`);
       }
     }
   }
@@ -848,7 +850,7 @@ export function collectMcpServerDefs(names, { homeConfigPath, repoMcpPath, marke
     let def;
     const manifestPath = join(marketplaceDir, name, '.mcp.json');
     const manifest = readDefs(manifestPath);
-    const owned = Object.hasOwn(manifest, name);
+    const owned = Object.hasOwn(manifest, name) || Object.hasOwn(mcpCatalog, name);
     if (!owned && Object.hasOwn(home, name)) { def = home[name]; }
     else if (!owned && Object.hasOwn(repo, name)) { def = repo[name]; }
     else {
