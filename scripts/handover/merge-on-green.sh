@@ -1866,7 +1866,7 @@ worktree_has_live_suite_run() {
             argc=$((argc + 1))
             if [ -z "$runner" ]; then
                 case "$arg" in
-                    run-shell-tests.sh|*/run-shell-tests.sh) runner=run-shell-tests.sh ;;
+                    run-shell-tests.sh|*/run-shell-tests.sh) runner='run-shell-tests.sh' ;;
                     quiet-run.sh|*/quiet-run.sh)             runner=quiet-run.sh ;;
                 esac
             fi

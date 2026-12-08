@@ -179,8 +179,8 @@ tip check has a fixed 10 s bound. On a retry both are shortened so a call cannot
 the restart wait's own deadline, and when no time is left the run ends as `restart-deadline`.
 Each run writes one receipt naming the result (`merged`, `not-merged` or `unconfirmed`)
 and the reason, for every exit after the first merge call and every restart termination.
-The static re-check's base is passed to the gate (`INTERACTION_STATIC_BASE`), so the gate
-judges the same base the static re-check saw. Under enforce a refused call, an
+The static re-check's base (`INTERACTION_STATIC_BASE`) is recorded as a column of the gate
+log; the gate itself judges the live tip. Under enforce a refused call, an
 unanswerable call (gate or library unavailable, timeout, malformed answer) or a tip that
 moved after the last gate result exits 30 with nothing merged; under shadow the answer is
 audited and the merge goes on. A `--dry-run` marks the call dry and never merges. The
