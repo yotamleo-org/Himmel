@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-quality-sample.sh — the REAL graphify and qmd on a 50-file sample.
-#
-# WHY: the stub suites prove each script's branches; none proves the output stays
-# GOOD. A refresh that exits 0 on degraded output (batch 1 of 2026-10-16: 8 of 9 semantic
-# chunks died, exit 0) passes every stub row. Here the real tools run on a copy of
-# 50 tracked files (36 code, 14 docs) in a scratch dir — never a live vault, never
-# a full index — and the suite asserts:
-#   1. graph refresh keeps node and edge counts at 0.9 x baseline or better;
-#   2. a known graph query returns a known file;
-#   3. a failed semantic chunk exits non-zero (RED control: semantic-update.sh before its exit-5 fix exits 0);
-#   4. qmd reindex keeps the indexed document count at 0.9 x the sample, and a
-#      known lex query (scripts/lib/qmd-bounded.sh) returns the file it was planted in;
-#   5. qmd update / embed failures and an incomplete embed exit 3 / 4 / 5.
+# test-quality-sample.sh — the REAL graphify and qmd on a 50-file scratch sample: refresh keeps node/edge counts at 0.9 x baseline, a known query returns a known file, a failed semantic chunk exits non-zero, qmd reindex keeps its document count.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
