@@ -199,7 +199,8 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
     echo "WARN check-commit-msg: ${SESSION_LANE_LIB} is missing; the model Co-Authored-By check is skipped." >&2
   elif [ -n "${CLAUDECODE:-}" ] || session_lane_signal >/dev/null || [ -n "${T3_THREAD_ID:-}" ] || [ -n "${T3_ACP_MCP_NODE:-}" ]; then
     MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
-    if ! printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Eiq "${MODEL_TRAILER_RE}" && ! scripted_committer_ok; then
+    MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
+    if [ -z "${MODEL_TRAILER_HIT}" ] && ! scripted_committer_ok; then
       if [ "$ATTEST_REFUSE" -eq 1 ]; then
         echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
         echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2
