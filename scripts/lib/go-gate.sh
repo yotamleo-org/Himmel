@@ -658,8 +658,10 @@ go_trust_policy() (
         printf 'origin/main differs from the own checkout\n'
         return 1
     fi
-    work=$(grep -vE '^[[:space:]]*(#|$)' "$own/scripts/ci/ci-trust-paths.txt" 2>/dev/null)
-    main=$(git_clean -C "$own" show "$own_main:scripts/ci/ci-trust-paths.txt" 2>/dev/null | grep -vE '^[[:space:]]*(#|$)')
+    work=$(cat "$own/scripts/ci/ci-trust-paths.txt" 2>/dev/null) || work=""
+    main=$(git_clean -C "$own" show "$own_main:scripts/ci/ci-trust-paths.txt" 2>/dev/null) || main=""
+    work=$(grep -vE '^[[:space:]]*(#|$)' <<< "$work")
+    main=$(grep -vE '^[[:space:]]*(#|$)' <<< "$main")
     if [ -z "$work" ] || [ -z "$main" ]; then
         printf 'trust policy unreadable: a trust list source is unreadable or empty\n'
         return 1
@@ -674,6 +676,7 @@ go_delta_anchor_ok() (
     local LC_ALL=C snap="$1" anchor="$2" head="$3" checkout="${4:-}" amode="${5:-}"
     local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
     local -a vfiles=()
+    local sdir="" nsnap=0
     depth=${GO_DELTA_DEPTH:-0}
     case "$depth" in ''|*[!0-9]*) depth=8 ;; esac
     if [ "$depth" -ge 8 ]; then
@@ -701,7 +704,9 @@ go_delta_anchor_ok() (
     j=${ask%% *}; q=${ask#* }
     case "$q" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'no qualifying anchor record: reserved qid %s\n' "$q"; return 1 ;; esac
     pol=$(go_trust_policy "$checkout") || { printf '%s\n' "$pol"; return 1; }
-    trap 'rm -f "$pol"' EXIT
+    trap 'rm -rf "$pol" "$sdir"' EXIT
+    sdir="$pol.d"
+    mkdir -m 700 "$sdir" || { printf 'cannot create a private snapshot directory\n'; return 1; }
     if ! git_clean -C "$checkout" cat-file -e "$j^{commit}" 2>/dev/null || ! git_clean -C "$checkout" cat-file -e "$head^{commit}" 2>/dev/null \
         || ! git_clean -C "$checkout" merge-base --is-ancestor "$j" "$head" 2>/dev/null; then
         printf 'the anchor %s is not an ancestor of %s\n' "${j:0:8}" "${head:0:8}"
@@ -732,7 +737,9 @@ go_delta_anchor_ok() (
             case "$rwhy" in *'anchor recursion past 8'*) deep=1 ;; esac
             continue
         fi
-        vfiles+=(--verdict-file "$f")
+        nsnap=$((nsnap + 1))
+        printf '%s' "$rsnap" > "$sdir/$nsnap.md" || continue
+        vfiles+=(--verdict-file "$sdir/$nsnap.md")
         ok=1
     done
     if [ "$ok" -ne 1 ]; then
@@ -1145,8 +1152,11 @@ go_cf_noop_root() (
         elif [ "$cpr" != "$pr" ]; then why='root names another PR'
         elif ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$cname"; then why='root carries no valid mac'
         else
-            why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout") && why=""
-            [ -z "$why" ] || why="root fails the cross-family check: $why"
+            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout"); then
+                why=""
+            else
+                why="root fails the cross-family check: ${why:-the route verifier refused without a reason}"
+            fi
         fi
         if [ -z "$why" ]; then
             passes=$((passes + 1)); pname=$cname; psha=$csha

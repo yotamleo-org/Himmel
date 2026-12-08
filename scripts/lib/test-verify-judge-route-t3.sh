@@ -417,6 +417,12 @@ out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonne
 check "DJ4. a --delta-verified J differing from the asks exits 2" "$rc" 2
 has "DJ4. refusal names judged_head mismatch" "$out" "judged_head mismatch"
 
+ask_row aaaaaaaaaaf1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q1
+ask_row aaaaaaaaaaf1 standard re-judge finding "$SHA_GEMINI" "$DJ_J" dj-q2
+out="$(dj_verify aaaaaaaaaaf1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+check "DJ10. asks disagreeing on prior_qid refuse --delta-verified at the final verifier" "$rc" 2
+has "DJ10. refusal names the prior_qid disagreement" "$out" "asks disagree on prior_qid"
+
 ask_row aaaaaaaaaac1 deep re-judge trust "$SHA_GEMINI" "$DJ_J" dj-q1
 ask_row aaaaaaaaaac2 deep first trust "$SHA_GEMINI"
 ask_row aaaaaaaaaac3 deep re-judge none "$SHA_GEMINI" "$DJ_J" dj-q1

@@ -429,6 +429,7 @@ function verify(argv) {
     if (asks.some(row => row.asked.judged_head !== opts['delta-verified'])) {
       throw new RouteRefusal('judged_head mismatch');
     }
+    deltaAnchor(asks, head);
     required = Math.max(...ranks.slice(1));
   }
   if (isNative) {
