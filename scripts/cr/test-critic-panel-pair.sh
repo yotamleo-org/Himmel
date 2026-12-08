@@ -265,7 +265,7 @@ sug_review='## Critical Issues (0 found)
 
 ## Suggestions (1 found)
 - [x-2]: sug tidy the helper name [scripts/hooks/guard.sh:70]'
-norm_led() { sed -E 's/"ts":"[^"]*",?//; s/"lineage_id":"[0-9a-f]*"/"lineage_id":"-"/; s/"lineage_mac":"[0-9a-f]*"/"lineage_mac":"-"/' "$LEDGER" | sort; }
+norm_led() { sed -E 's/"ts":"[^"]*",?//; s/"(duration_secs|hour_utc)":("[^"]*"|[0-9.]+),?//g; s/"lineage_id":"[0-9a-f]*"/"lineage_id":"-"/; s/"lineage_mac":"[0-9a-f]*"/"lineage_mac":"-"/' "$LEDGER" | sort; }
 compare_base() {
     local name="$1" regname="$2" a b
     new_repo scope; stamp claude-opus-5-5; review_file codex "$sug_review"
