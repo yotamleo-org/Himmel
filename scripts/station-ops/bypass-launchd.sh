@@ -711,7 +711,8 @@ ut_record_grant() {
 
 ut_write_union() {
     local old=""
-    [ ! -f "$1" ] || old=$(cat "$1") || return 1 # read-sink-ok: reads approved/<sid>, whose name is grammar-checked and which ut_approve proved a regular file in a real directory
+    case $1 in "$PEERS"/approved/*) ;; *) return 1 ;; esac
+    [ ! -f "$1" ] || old=$(cat "$1") || return 1
     { printf '%s\n' "$old" | grep -E '^[0-9a-f]{16} [0-9a-f]{16}$'; printf '%s\n' "$AK_PAIRS"; } | LC_ALL=C sort -u >"$2" && mv -f -- "$2" "$1"
 }
 
