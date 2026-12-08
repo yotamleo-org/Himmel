@@ -983,7 +983,7 @@ scripts/lib/test-session-note.sh	0
 scripts/lib/test-setup-wire.sh	3
 scripts/lib/test-sha256-bin.sh	0
 scripts/lib/test-shared-branch-lock.sh	1
-scripts/lib/test-suite-semaphore.sh	11
+scripts/lib/test-suite-semaphore.sh	300
 scripts/lib/test-telemetry.sh	0
 scripts/lib/test-ticket-id-internal.sh	0
 scripts/lib/test-ticket-status.sh	42
