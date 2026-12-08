@@ -20,7 +20,8 @@ node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/dirty"
 node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/clean" clean
 node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/leaks" leaks
 
-STUB="$TMP/stub"; mkdir -p "$STUB"
+STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home"
+export HOME="$TMP/home"
 cat >"$STUB/jira" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$TMP/jira-calls"
