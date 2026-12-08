@@ -1586,7 +1586,7 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: JS suite report dir
-        if: ${{ matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ (matrix.pkg == 'jira' || matrix.pkg == 'jira-node22-floor') && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1595,14 +1595,29 @@ jobs:
       - if: ${{ matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/js-suite-report/vitest.json"
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
-      - if: ${{ (matrix.pkg == 'himmel-bus' || matrix.pkg == 'luna-mcp') && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
+      - name: luna-mcp build with source maps
+        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: node_modules/.bin/tsc --sourceMap
+        working-directory: ${{ matrix.dir }}
+      - name: luna-mcp node tests
+        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" --test-reporter=spec --test-reporter-destination=stdout 'dist/tests/*.test.js'
+        working-directory: ${{ matrix.dir }}
+      - name: luna-mcp shell tests
+        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp-shell -- bash tests/test-luna-mcp.sh
+        working-directory: ${{ matrix.dir }}
       - name: JS suite manifest
         if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: JS suite manifest (luna-mcp)
+        if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-node-suites-${{ matrix.pkg }}

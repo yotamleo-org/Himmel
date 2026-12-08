@@ -76,6 +76,9 @@ put bun/mixed.test.ts "import { describe, test } from 'bun:test'; describe('o', 
 put bunflaky/flaky.test.ts "import { test } from 'bun:test'; import { existsSync, writeFileSync } from 'node:fs'; test('flaky', () => { const m = process.env.FLAKY_MARKER as string; if (!existsSync(m)) { writeFileSync(m, '1'); throw new Error('first attempt'); } });"
 put bunflaky/always.test.ts "import { test, expect } from 'bun:test'; test('always', () => { expect(1).toBe(2); });"
 for f in passed failed skipped crash mixed skipif-todo; do put "vitest-capture/$f.test.ts" "// fixture named by the captured report"; done
+put pkg/tests/a.test.ts "// tracked source a"
+put pkg/tests/b.test.ts "// tracked source b"
+put other/z.test.ts "// tracked source outside the report cwd"
 commit_all || bad "fixture repo commit failed"
 
 node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null) || node_major=0
@@ -187,6 +190,60 @@ rc=0; node "$T/m8.mjs" > "$T/m8.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c . "$T/m8.out")" = 1 ] && grep -q '"file":"/x/a.test.mjs"' "$T/m8.out"; then
   ok "M8: malformed and unknown events write nothing, never throw, and the readable event keeps its line"
 else bad "M8: rc=$rc output: $(head -3 "$T/m8.out")"; fi
+
+m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
+m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }
+m10_rc0() { if [ "$wrc" = 0 ]; then ok "$1: writer exit 0"; else bad "$1: writer exit $wrc: $(head -3 "$2")"; fi; }
+m10_good_map a
+m10_good_map b
+m10_event a.test.js false > "$T/m10a.jsonl"
+write_manifest "$T/m10a.txt" --report node "$T/m10a.jsonl" pkg
+m10_rc0 M10a "$T/m10a.txt.stdout"
+same_lines "M10a: a passing compiled test maps through its single-source map to the tracked source" "$T/m10a.txt" "ran 0 pkg/tests/a.test.ts"
+m10_event a.test.js true > "$T/m10b.jsonl"
+write_manifest "$T/m10b.txt" --report node "$T/m10b.jsonl" pkg
+m10_rc0 M10b "$T/m10b.txt.stdout"
+same_lines "M10b: a failing compiled test reads ran 1 on the tracked source" "$T/m10b.txt" "ran 1 pkg/tests/a.test.ts"
+
+m10_event nomap.test.js false > "$T/m11a.jsonl"
+write_manifest "$T/m11a.txt" --report node "$T/m11a.jsonl" pkg
+m10_rc0 M11a "$T/m11a.txt.stdout"
+same_lines "M11a: a compiled test with no map gives no line" "$T/m11a.txt"
+
+put pkg/dist/tests/a.test.js.map '{"version":3,"sourceRoot":"","sources":["../../tests/a.test.ts","../../tests/b.test.ts"]}'
+write_manifest "$T/m11b.txt" --report node "$T/m10a.jsonl" pkg
+m10_rc0 M11b "$T/m11b.txt.stdout"
+same_lines "M11b: a map naming two tracked sources gives no line" "$T/m11b.txt"
+
+put pkg/dist/tests/a.test.js.map '{"version":3,"sourceRoot":"","sources":["../../tests/untracked.test.ts"]}'
+write_manifest "$T/m11c.txt" --report node "$T/m10a.jsonl" pkg
+m10_rc0 M11c "$T/m11c.txt.stdout"
+same_lines "M11c: a map whose single source is untracked gives no line" "$T/m11c.txt"
+
+put pkg/dist/tests/a.test.js.map 'this is not json'
+write_manifest "$T/m11d.txt" --report node "$T/m10a.jsonl" pkg
+m10_rc0 M11d "$T/m11d.txt.stdout"
+same_lines "M11d: a map that is not JSON gives no line" "$T/m11d.txt"
+if grep -q '^::warning' "$T/m11d.txt.stdout"; then bad "M11d: a bad map raised a ::warning"; else ok "M11d: a bad map raises no ::warning"; fi
+
+put pkg/dist/tests/a.test.js.map '{"version":3,"sourceRoot":"","sources":["../../../other/z.test.ts"]}'
+write_manifest "$T/m11e.txt" --report node "$T/m10a.jsonl" pkg
+m10_rc0 M11e "$T/m11e.txt.stdout"
+same_lines "M11e: a map whose single source is tracked but outside the report's cwd gives no line" "$T/m11e.txt"
+
+{ m10_event a.test.js false; m10_event b.test.js false; } > "$T/m11f.jsonl"
+for badmap in 'null' '{"sources":"x"}' '{"sources":null}'; do
+  put pkg/dist/tests/a.test.js.map "$badmap"
+  write_manifest "$T/m11f.txt" --report node "$T/m11f.jsonl" pkg
+  m10_rc0 "M11f ($badmap)" "$T/m11f.txt.stdout"
+  same_lines "M11f ($badmap): one file's wrong-shape map never removes another file's line" "$T/m11f.txt" "ran 0 pkg/tests/b.test.ts"
+done
+
+m10_good_map a
+ln -s "$REPO/pkg" "$T/pkglink"
+write_manifest "$T/m11g.txt" --report node "$T/m10a.jsonl" "$T/pkglink"
+m10_rc0 M11g "$T/m11g.txt.stdout"
+same_lines "M11g: a report cwd reached through a symlink still contains the mapped source" "$T/m11g.txt" "ran 0 pkg/tests/a.test.ts"
 
 stripped="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$CI_YML")"
 job_block() { awk -v j="$1" '$0 == "  " j ":" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f' <<< "$stripped"; }
@@ -439,6 +496,49 @@ print(f"ok - W4 eight functional suites run exactly once; only {witness} repeats
 PY
 then ok "W4 Bun split coverage and manifest execution"
 else bad "W4 Bun split coverage or manifest execution failed"; fi
+
+m12_if() { sed -n 's/^[[:space:]]*\(- \)\{0,1\}if:[[:space:]]*//p' <<< "$1" | head -n 1; }
+m12_lines() { job_block node-suites | grep -F -- "$1" | grep -F -- "$2"; }
+m12_gate() { printf "\${{ matrix.pkg == '%s' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}" "$1"; }
+m12_step_exact() {
+  job_block node-suites | awk -v want="$1" '
+    /^      - / { if (hit) exit; buf = "" }
+    { buf = buf $0 "\n"; t = $0; sub(/^[[:space:]]+/, "", t); sub(/^- /, "", t); if (t == want) hit = 1 }
+    END { if (hit) printf "%s", buf }'
+}
+lm_pkg="$ROOT/marketplace/plugins/luna-mcp/package.json"
+lm_test=$(node -p "require('$lm_pkg').scripts.test" 2>/dev/null) || lm_test=""
+if [ "$lm_test" = 'node --test dist/tests/*.test.js && bash tests/test-luna-mcp.sh' ]; then ok "M12a: the luna-mcp test script is the one the job mirrors"
+else bad "M12a: the luna-mcp test script changed: $lm_test"; fi
+b_line=$(m12_lines 'node-luna-mcp.jsonl' "'dist/tests/*.test.js'" | grep -F 'run:')
+if [ "$(grep -c . <<< "$b_line")" = 1 ]; then ok "M12b: one run line runs node --test on dist/tests/*.test.js with the luna-mcp report"
+else bad "M12b: want one run line holding node-luna-mcp.jsonl and 'dist/tests/*.test.js', got [$b_line]"; fi
+c_line=$(m12_lines '--label node-suites/luna-mcp-shell -- bash tests/test-luna-mcp.sh' 'run:')
+if [ "$(grep -c . <<< "$c_line")" = 1 ]; then ok "M12c: one run line still runs tests/test-luna-mcp.sh"
+else bad "M12c: want one run line for tests/test-luna-mcp.sh, got [$c_line]"; fi
+d_line=$(m12_lines 'manifest-js-node-suites-luna-mcp.txt --report node' 'run:')
+if [ "$(grep -c . <<< "$d_line")" = 1 ]; then ok "M12d: one run line writes the luna-mcp manifest from a node report"
+else bad "M12d: want one run line writing manifest-js-node-suites-luna-mcp.txt, got [$d_line]"; fi
+want_lm=$(m12_gate luna-mcp)
+for needle in 'node_modules/.bin/tsc --sourceMap' '--label node-suites/luna-mcp -- node --test' '--label node-suites/luna-mcp-shell'; do
+  got=$(m12_if "$(step_of node-suites "$needle")")
+  if [ "$got" = "$want_lm" ]; then ok "M12e: the step holding '$needle' runs only for luna-mcp when run_node_suites is not false"
+  else bad "M12e: the step holding '$needle' has if [$got], want [$want_lm]"; fi
+done
+dstep=$(step_of node-suites 'manifest-js-node-suites-luna-mcp.txt')
+if grep -qF '!cancelled()' <<< "$(m12_if "$dstep")" && grep -qF "matrix.pkg == 'luna-mcp'" <<< "$(m12_if "$dstep")" && grep -qF "$nodecond" <<< "$(m12_if "$dstep")" \
+   && grep -qF '|| echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"' <<< "$dstep"; then
+  ok "M12f: the luna-mcp manifest step runs for luna-mcp under !cancelled() and the gate, and ends in || echo ::warning"
+else bad "M12f: the luna-mcp manifest step lacks its guard or its || echo ::warning tail: [$dstep]"; fi
+rep_dest=$(grep -oE -- '--test-reporter-destination="[^"]*node-luna-mcp\.jsonl"' <<< "$b_line" | head -n 1 | sed 's/^[^=]*=//' | unquote)
+rep_read=$(grep -oE -- '--report node ("[^"]*"|[^ ]+)' <<< "$d_line" | sed 's/^--report node //' | unquote)
+if [ -n "$rep_dest" ] && [ "$rep_dest" = "$rep_read" ]; then ok "M12g: the manifest reads the report path the node --test step writes"
+else bad "M12g: report destination [$rep_dest] differs from the manifest's --report path [$rep_read]"; fi
+bus_run='run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test'
+bus_lines=$(job_block node-suites | sed 's/^[[:space:]]*//' | grep -cxF "$bus_run")
+bus_if=$(m12_if "$(m12_step_exact "$bus_run")")
+if [ "$bus_lines" = 1 ] && [ "$bus_if" = "$(m12_gate himmel-bus)" ]; then ok "M12h: himmel-bus keeps its own bare npm test step, gated on himmel-bus alone"
+else bad "M12h: himmel-bus npm test step: $bus_lines line(s), if [$bus_if]"; fi
 
 trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/ci-trust-paths.txt")
 if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-suites.sh"; then

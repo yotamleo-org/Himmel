@@ -17,10 +17,10 @@
 //           or disabled skips; "failed", or a file status "failed", fails.
 // Then: any failure is `ran 1`, a counted pass `ran 0` (with a skip too, also a
 // `::notice title=js-suite-mixed::<path>` on stdout), only skips `skip`, else no
-// line. A path resolves against its report's <cwd> and is kept only when
-// `git ls-files` lists it. A missing or unreadable report prints a ::warning and
-// gives no lines. Exit 0 once the arguments parse: a writer fault means fewer
-// lines, so suites go local, never a red CI step.
+// line. A path resolves against its report's <cwd>, kept only when `git ls-files`
+// lists it or its single-source .map names a tracked file inside <cwd>. A bad
+// report prints a ::warning and gives no lines. Exit 0 once the arguments parse:
+// a writer fault means fewer lines, so suites go local, never a red CI step.
 import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -48,9 +48,11 @@ function warn(msg) {
   process.stdout.write(`::warning title=js-suite-manifest::${msg}\n`);
 }
 
+let reportCwd = '';
+
 function count(tally, absPath, kind, n = 1) {
   if (!absPath || n <= 0) return;
-  const t = tally.get(absPath) || { pass: 0, skip: 0, fail: 0 };
+  const t = tally.get(absPath) || { pass: 0, skip: 0, fail: 0, cwd: reportCwd };
   t[kind] += n;
   tally.set(absPath, t);
 }
@@ -155,6 +157,23 @@ function safeRealpath(p) {
   }
 }
 
+function sourceOf(abs, cwd) {
+  try {
+    const map = JSON.parse(readFileSync(`${abs}.map`, 'utf8'));
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return '';
+    if (!Array.isArray(map.sources) || map.sources.length !== 1 || typeof map.sources[0] !== 'string') return '';
+    if ('sourceRoot' in map && typeof map.sourceRoot !== 'string') return '';
+    const src = resolve(dirname(abs), map.sourceRoot || '', map.sources[0]);
+    const realSrc = safeRealpath(src);
+    const realCwd = safeRealpath(cwd);
+    if (!realSrc || !realCwd) return '';
+    const rel = relative(realCwd, realSrc);
+    return rel && !rel.startsWith('..') && !isAbsolute(rel) ? src : '';
+  } catch {
+    return '';
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args) {
@@ -178,14 +197,19 @@ function main() {
         continue;
       }
       try {
-        READERS[r.kind](text, resolve(r.cwd), tally);
+        reportCwd = resolve(r.cwd);
+        READERS[r.kind](text, reportCwd, tally);
       } catch {
         warn(`cannot parse the ${r.kind} report ${r.file}, so its suites go local`);
       }
     }
     const byPath = new Map();
     for (const [abs, t] of tally) {
-      const rel = repoRelative(root, tracked, abs);
+      let rel = repoRelative(root, tracked, abs);
+      if (!rel) {
+        const src = sourceOf(abs, t.cwd);
+        rel = src ? repoRelative(root, tracked, src) : '';
+      }
       if (!rel) continue;
       const s = byPath.get(rel) || { pass: 0, skip: 0, fail: 0 };
       s.pass += t.pass;
