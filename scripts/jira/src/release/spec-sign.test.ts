@@ -38,6 +38,8 @@ vi.mock('node:fs', async (orig) => {
   }) as typeof m.openSync };
 });
 
+const ledgerVerify = vi.hoisted(() => ({ real: false }));
+
 const cappedCalls = vi.hoisted(() => [] as string[][]);
 
 const cappedSpawn = vi.hoisted(() => ({ fn: null as null | ((args: string[], options: unknown) => string), options: [] as unknown[], attempts: [] as string[][] }));
@@ -50,6 +52,7 @@ vi.mock('node:child_process', async (orig) => {
       && args[1] === dirname(fileURLToPath(import.meta.url)) && args.at(-1) === '--git-common-dir') {
       return m.execFileSync('git', ['-C', sourceFixture.primary, ...args.slice(2)], a[2]);
     }
+    if (args?.[1] === 'ledger-verify' && !ledgerVerify.real) return '' as never;
     if (args?.[1] === 'capped-fold') cappedSpawn.attempts.push([...args]);
     if (cappedSpawn.fn && args?.[1] === 'capped-fold' && args.includes('--keys')) { cappedSpawn.options.push(a[2]); cappedCalls.push([...args]); return cappedSpawn.fn([...args], a[2]) as never; }
     const r = m.execFileSync(...a);
@@ -295,8 +298,69 @@ describe('signed minerva specs', () => {
     expect(readOperatorRecords('spec', specEnv())).toEqual([]);
   });
 
+  describe('the signature checks the round ledger', () => {
+    const HERE = dirname(fileURLToPath(import.meta.url));
+    const ROUTE = join(HERE, '..', '..', '..', 'telegram', 'chief-route.ts');
+    const SEAL = join(HERE, '..', '..', '..', 'handover', 'chief-kit', 'critic-seal.sh');
+    const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
+    const KEY = 'ACME-9701';
+    const ret = (verdict: string, ...lines: string[]) => `the critic's return\n${lines.map((l) => `${l}\n`).join('')}${verdict}\n`;
+    const named = (p: string, kind: 'spec' | 'plan', n: number) => `${p}.critic-${kind}-r${n}.md`;
+    function seeded(specReturn: [string, ...string[]], body: string[] = []): { p: string; verdicts: string[] } {
+      const p = spec(`${KEY}-fixture.md`, join(root, 'specs', 'designs'), ['# K: a fixture design', ...body]);
+      const v = [named(p, 'spec', 2), named(p, 'plan', 2)];
+      writeFileSync(v[0], ret(...specReturn));
+      writeFileSync(v[1], ret('PLAN CLEAN'));
+      execFileSync('bun', [ROUTE, 'round-seed', '--all', join(root, 'specs')], { encoding: 'utf8', stdio: 'pipe' });
+      return { p, verdicts: v };
+    }
+    const sealRound3 = (p: string) => {
+      const other = join(dirname(p), `${KEY}-other.md.critic-spec-r3.md`);
+      const read = join(dirname(p), `${KEY}-other.md`);
+      const text = `---\ntickets: ${KEY}\n---\n# another design\n`;
+      writeFileSync(read, text);
+      writeFileSync(other, ret('SPEC CLEAN', `read ${sha256(text)}`));
+      execFileSync('bash', [SEAL, other, read, sha256(text)], { encoding: 'utf8', stdio: 'pipe' });
+    };
+    const refusal = (fn: () => unknown): string => { try { fn(); } catch (e) { return (e as Error).message; } return ''; };
+    beforeEach(() => { ledgerVerify.real = true; });
+    afterEach(() => { ledgerVerify.real = false; });
+    const critic = ['', '## Critic rounds', '', '- Round 2 (spec critic)', '  - R2-o1: fixed'];
+
+    it('R17 a round-2 verdict beside the spec is refused while the ledger holds a round-3 return sealed under another name', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC CLEAN']);
+      sealRound3(p);
+      const msg = refusal(() => sign(sctx(), [KEY], p, { verdicts }));
+      expect(msg).toMatch(/^release operator spec: /);
+      expect(msg).toMatch(/latest spec round \(round 3 is /);
+      expect(readOperatorRecords('spec', specEnv())).toEqual([]);
+    });
+
+    it('R17 (control) the same tree signs when its latest verdicts are the ledger\'s', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC CLEAN']);
+      const r = sign(sctx(), [KEY], p, { verdicts });
+      expect(check([KEY])).toEqual([`SPEC ok ${KEY} ${p} ${r.id}`]);
+    });
+
+    it('R20-sign an open operator-critical finding blocks the signature', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC FINDINGS 1', '- **o1** (minor; operator-critical: spend-grant) a spend'], critic);
+      const msg = refusal(() => sign(sctx(), [KEY], p, { verdicts }));
+      expect(msg).toContain(`${KEY} has open operator-critical findings: o1 (spend-grant)`);
+      expect(readOperatorRecords('spec', specEnv())).toEqual([]);
+    });
+
+    it('R20-sign (control) the same finding without the operator-critical tag signs', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC FINDINGS 1', '- **o1** (minor) a note'], critic);
+      expect(() => sign(sctx(), [KEY], p, { verdicts })).not.toThrow();
+    });
+  });
+
   describe('latest-round verdicts beside the spec', () => {
-    const put = (path: string, last: string): string => {
+    const put =(path: string, last: string): string => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `the critic's return\n\n${last}\n`);
       return path;
