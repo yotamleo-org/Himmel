@@ -11362,3 +11362,11 @@ test("a reply to a bridge-sent message keeps its quote=", async () => {
   const line = await answer(r, f, "ok", { reply_to_message_id: 4243, reply_to_bot: true, reply_to_text: "Needs you: sign it" });
   expect(line).toContain('quote="Needs you: sign it"');
 });
+
+test("a sent-ledger record for the same message id in another chat does not authorize quote=", async () => {
+  const r = root(); const f = armInbox(r);
+  await rememberSent(r, 2, 4244, { text: NONCE_CARD });
+  const line = await answer(r, f, "ok", { reply_to_message_id: 4244, reply_to_bot: true, reply_to_text: NONCE_CARD });
+  expect(line).toContain("reply_to=4244");
+  expect(line).not.toContain("quote=");
+});
