@@ -79,7 +79,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   and in `owed=` while it is open. The waiter wakes you (`WAKE tick changed=owed`) when that stale
   count rises; closing the row ends it, and the age or an open row that is not stale never wakes.
 - **A wrap that leaves its ticket open writes no owed row.** A `WRAPPED` whose worker doc says
-  `Completes ticket: no` (a partial merge or a design leg) adds nothing to the ledger: only a real
+  `Completes ticket: no` (a partial merge or a design worker) adds nothing to the ledger: only a real
   proof, ruling or operator ask is owed. A started ticket with no worker, no
   open PR, no open row and no `queue:` entry is named in the tick's `unowned=<n>:<KEY>,...` field, which
   wakes the waiter.
