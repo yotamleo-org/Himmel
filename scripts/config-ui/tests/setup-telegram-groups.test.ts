@@ -1,3 +1,4 @@
+// Promise: Setup page saves only the chosen Telegram group id and refuses malformed ids.
 // the Setup page's Telegram groups: one row per routing group read from telegram.chats in ~/.himmel/config.json, a save
 // that writes only that group's id back, and a malformed id refused before anything is written.
 import { test, expect, afterEach } from "bun:test";
