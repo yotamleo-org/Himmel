@@ -229,6 +229,51 @@ The terminal command `scripts/peer-bridge/untaint.sh` stays as it is. Its clears
 are not durable: a resume can taint the session again, and the operator follows
 it with a go-code clear or a `/clear` of the session.
 
+## Hook workers in T3 Code: launch and send on a go
+
+Two request kinds put a hook-edit worker, or a message to one, into T3 Code on the operator's go code. Both run on the
+`claudeAgent_maintainer-hooks` instance and need `scripts/hooks/t3-maintainer-lib.sh` committed at HEAD. The daemon reads
+the lib from its HEAD blob (a copy in its work dir), never from the working tree, so a change to it puts a running daemon
+on hold like the script and tier file. `.loaded` and `bypass-service.sh restart-if-changed` still compare the three older
+blob ids, so a lib-only change reaches the unit through the hold card and `himmelctl bypass restart`.
+
+**When a chief files one.** The chief's direct route (`t3_thread_launch`, `delegate_task`, `t3_thread_send`) needs no go
+while `.t3.maintainer_hooks_require_telegram` is unset. File these kinds when the flag is `true` (or `config.json` is
+unreadable), or when the chief is not one the guard verifies.
+
+**Pre-check.** `bypass-launchd.sh --check --bucket <bucket> --request <file>` runs the request check, probe included.
+A daemon that predates these kinds refuses them (`unknown kind`); it never asks them as a Konsole launch. Any other
+non-empty `kind=` is refused the same way.
+
+**`kind=t3-maintainer-launch`.** Fields: `ticket`, `brief` (directly in the bucket), `model`, `effort`, `branch`,
+`chief`, `recommend`, and optionally `blocks` and `decision`. A `flags=` line is refused. The brief must have `ROUTE:` as
+its first line, a `> **Maintainer:** hook-edit — <reason>` line in its first 60 lines, the ticket key of `ticket=` in its
+file name, at most 100,000 bytes, and this line exactly:
+
+```
+> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread
+```
+
+The branch must not exist locally or on origin. The instance must verify, launch preflight must pass and the T3 server
+must answer a `t3 thread list` within 10 s. The ask names the instance, the branch, `origin/<default>` and its sha, and
+the brief's sha. After the go the daemon re-checks the files, the request hash and the code, and runs
+one `t3 thread start --worktree <the asked sha> --branch <b> …` with the byte copy on stdin. The thread id comes from
+`--json` `threadId`. When the call times out or fails, it waits `BYPASSD_T3_SETTLE` and reads the thread list back
+(title, instance, `createdAt` at or after the go, and the branch). `LAUNCHED (read back)`, `LAUNCH-FAILED` (the call exited
+alone with an error and nothing appeared) or `LAUNCH-UNKNOWN` (check the T3 UI before filing again).
+
+**`kind=t3-maintainer-send`.** Fields: `ticket`, `thread`, `message` (directly in the bucket, 1 to 100,000 bytes),
+`chief`, `recommend`, optionally `decision`. The thread must be on the maintainer-hooks instance, on a linked worktree,
+with a branch. The ask shows the thread, branch, worktree name and the message sha. If the thread's branch or worktree
+changes before the go, the go is refused. One `t3 thread send <thread> -` follows, with `SENT`, `SEND-FAILED` or
+`SEND-UNKNOWN` (check the T3 thread before filing again).
+
+**Guarantees.** The daemon calls `t3` with no `*_OK` or `*BYPASS*` name, runs every call in its own process group (the
+`t3` wrapper ignores TERM, so a call past its bound gets TERM, then KILL to the group, logged as `KILLED-GROUP`), makes at
+most one start or send per go, and never retries. A restart after `granted_at=` ends the request `.failed` and tells you to
+check T3 first. `BYPASSD_T3_BIN`, `BYPASSD_T3_PROJECT`, `BYPASSD_T3_SETTLE`, `BYPASSD_T3_TIMEOUT`, `T3M_DB`,
+`T3CODE_HOME` and `HIMMEL_PROFILE_SETTINGS_DIR` are ignored under the unit.
+
 ## How the flag list is built
 
 The list of hook flags is `scripts/himmelctl/lib/bypass-flags.json`, the
