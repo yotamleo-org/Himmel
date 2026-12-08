@@ -541,6 +541,7 @@ check "P1: gpt-6.2-sol default diff prompt carries the three gate markers" "$(ma
 check "P2: claude-opus-5-5 default diff prompt carries the three gate markers" "$(markers_in "$pp_claude")" "3"
 check "P2: x/y default diff prompt carries the three gate markers" "$(markers_in "$pp_open")" "3"
 check "P3: artifact-mode prompt carries none of the gate markers" "$(markers_in "$pp_art")" "0"
+check "FP1: gate asks for (3) impact" "$(grepq "$pp_gpt" -F '(3) impact: who is affected and how often' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER' && echo yes || echo no)" "yes"
 check "P4: gate keeps 'do NOT withhold'" "$(grepq "$pp_gpt" -F 'do NOT withhold' && echo yes || echo no)" "yes"
 check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
@@ -814,9 +815,9 @@ index 0000000..2222222 100644
 +two"
 golden_small(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$DIFF" | CRITIC_KNOWN_FINDINGS=0 bash "$CFP" --model "$m" --print-prompt "$@"; done | h256; }
 golden_big(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$BIG" | CRITIC_KNOWN_FINDINGS=0 CRITIC_FIRST_PASS_CAP_BYTES=200 bash "$CFP" --model "$m" --print-prompt; done | h256; }
-check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "28a1d1e7fc3c00c6a8ece4ec91d0473d15fe20cabe80e4c8298bd523bc0e3db5"
-check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "0f2ff5682f6ac76099fcb6e43ac06cd983164ef86182b3972666f64beb015992"
-check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "28a1d1e7fc3c00c6a8ece4ec91d0473d15fe20cabe80e4c8298bd523bc0e3db5"
+check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "ca3604ea20919f9249c50e061a27be1b1005be62580ec7341658840d786bf954"
+check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "db834ee9be671ca954e42c88ef7b79eb23e792a6b8e19ccc379c521048c5cd3e"
+check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "ca3604ea20919f9249c50e061a27be1b1005be62580ec7341658840d786bf954"
 
 ctx="$tmp/ctx.txt"
 printf '%s\n' '{"range": ["lib/util.sh", 40, 50]}' '{"range": ["foo.sh", 1, 5]}' '' 'function helper() {' '  return 1' '}' > "$ctx"
