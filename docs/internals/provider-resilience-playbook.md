@@ -37,7 +37,7 @@ the lane inventory is `scripts/lanes/lanes.json`; the chains are in
 
 ### Resilience gate
 
-```
+```bash
 node scripts/lanes/route.mjs table --check-resilience
 ```
 
