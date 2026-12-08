@@ -66,21 +66,22 @@ log_run() {
   [ -z "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || origin="test"
   end_ms="$(now_ms)"
   inv="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  [ -n "$inv" ] || return 0
   mkdir -p "$(dirname "$file")" || return 0
   printf '%s' "$input" | jq -c --arg members "$run_members" --arg origin "$origin" \
     --arg inv "$inv" --argjson start "$run_start_ms" --argjson end "$end_ms" \
     --argjson code "$exit_code" '
     def ident($re): if type == "string" and test($re) then . else null end;
-    (.tool_use_id | ident("^[A-Za-z0-9_.:-]{1,128}$")) as $call
+    (.tool_use_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) as $call
     | if $call == null and $origin == "production" then empty else
       {
         ts: (($start / 1000 | floor | strftime("%Y-%m-%dT%H:%M:%S")) + "." + ((($start % 1000) + 1000) | tostring | .[1:]) + "Z"),
         v: 1,
         origin: $origin,
-        event: (.hook_event_name | ident("^[A-Za-z]{1,40}$")),
-        session: ((.session_id | ident("^[A-Za-z0-9_.:-]{1,128}$")) // "unknown"),
+        event: (.hook_event_name | ident("\\A[A-Za-z]{1,40}\\z")),
+        session: ((.session_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) // "unknown"),
         callId: $call,
-        tool: (.tool_name | ident("^[A-Za-z0-9_.:-]{1,160}$")),
+        tool: (.tool_name | ident("\\A[A-Za-z0-9_.:-]{1,160}\\z")),
         invocation: $inv,
         exit: $code,
         elapsed: ($end - $start),

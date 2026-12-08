@@ -21,6 +21,7 @@ cp "$REPO/.codex/run-hook.sh" "$REPO/.codex/codex-hook-adapter.sh" "$T/.codex/"
 printf 'cat >/dev/null\nexit 0\n' > "$T/scripts/hooks/allow.sh"
 printf 'cat >/dev/null\necho "denied-by-fixture" >&2\nexit 2\n' > "$T/scripts/hooks/deny.sh"
 printf 'cat >/dev/null\nexit 7\n' > "$T/scripts/hooks/odd.sh"
+unset RUN_HOOK_CHAIN_RUN_LOG RUN_HOOK_CHAIN_SKIP_LOG
 LOG="$T/.claude/logs/hook-runs.jsonl"
 PRE='{"hook_event_name":"PreToolUse","session_id":"sess-1","tool_use_id":"call_abc123","tool_name":"Bash","tool_input":{"command":"echo hi"}}'
 
@@ -62,6 +63,9 @@ check "repeated member counts occurrences" '[.members[].occurrence] == [1,2]'
 before="$(rows)"
 STDIN='{"hook_event_name":"PreToolUse","tool_name":"Bash"}' run allow.sh >/dev/null
 is "$(rows)" "$before" "no tool_use_id -> no row (same rule as the Claude runner)"
+
+STDIN='{"hook_event_name":"PreToolUse","tool_use_id":"call_1\n","tool_name":"Bash"}' run allow.sh >/dev/null
+is "$(rows)" "$before" "a tool_use_id with a trailing newline is not logged"
 
 printf '%s' "$PRE" | RUN_HOOK_CHAIN_SKIP_LOG=1 bash "$T/.codex/run-hook.sh" --sandbox allow.sh >/dev/null 2>&1
 is "$(rows)" "$before" "RUN_HOOK_CHAIN_SKIP_LOG suppresses the row"
