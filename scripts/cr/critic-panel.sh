@@ -231,6 +231,658 @@ _resolve_member_timeout() {
     echo "$CRITIC_TIMEOUT_SECS"
 }
 
+_PAIR=0
+_PM_REC=""
+_PM_ATT=1
+_PM_DISP=""
+_PM_RUN=""
+_PM_XARGS=()
+
+_pair_resolve_anchor() {
+    _pair_anchor_ok=0
+    _pair_own="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+    _pair_anchor=""
+    if [ -n "${HIMMEL_REPO:-}" ]; then
+        case "$HIMMEL_REPO" in
+            /*)
+                if [ -f "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ]; then
+                    _pair_anchor="$HIMMEL_REPO"
+                    _pair_anchor_ok=1
+                fi
+                ;;
+        esac
+    elif [ -f "$SCRIPT_DIR/../lib/pair-scope.sh" ]; then
+        _pair_anchor="$_pair_own"
+        _pair_anchor_ok=1
+    fi
+    [ -n "$_pair_anchor" ] || _pair_anchor="$_pair_own"
+    _PAIR_PY="$_pair_anchor/scripts/cr/critic-pair.cjs"
+}
+
+_pair_sha256() {
+    local _ps_d
+    _ps_d="$(sha256sum "$1" 2>/dev/null | awk '{print $1}')"  # swallow-ok: an empty digest is rejected by the caller
+    grep -qE '^[0-9a-f]{64}$' <<< "$_ps_d" || _ps_d="$(shasum -a 256 "$1" 2>/dev/null | awk '{print $1}')"  # swallow-ok: an empty digest is rejected by the caller
+    printf '%s' "$_ps_d"
+}
+IFS= read -r -d '' _PAIR_JS <<'PAIRJS'
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), cp = require("child_process");
+const e = process.env;
+const verb = process.argv[1];
+const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+const readRows = (f) => {
+  try {
+    return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (err) { return null; } }).filter(Boolean);
+  } catch (err) { return []; }
+};
+const sha = (t) => crypto.createHash("sha256").update(t, "utf8").digest("hex");
+const out = (v) => process.stdout.write(typeof v === "string" ? v : JSON.stringify(v) + "\n");
+const ws = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+const gitShow = (root, head, file) => {
+  try {
+    return cp.execFileSync("git", ["-C", root, "show", head + ":" + file], { encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "ignore"] });
+  } catch (err) { return null; }
+};
+const lineNo = (f) => {
+  const n = typeof f.line === "number" ? f.line : /^[0-9]+$/.test(String(f.line == null ? "" : f.line)) ? Number(f.line) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+const verbs = {
+  slotdig() {
+    const ctx = readJson(e.CTX);
+    out(ctx.base_all.map((s) => {
+      const r = ctx.base_rows.find((x) => x.slug === s);
+      const eq = !ctx.slots[s] || ctx.slots[s].base_equal !== false;
+      return s + "\t" + (r && eq ? r.dispatch.sha256 : "-");
+    }).join("\n") + "\n");
+  },
+  rec() {
+    const r = readJson(e.REC), a = r.attempts;
+    out([a[0].model, a[0].provider, a.length > 1 ? a.slice(1).map((x) => x.model).join(",") : "-", a.length > 1 ? a[1].provider : "-",
+      r.fallback_trigger || "-", r.sha256].join("\t") + "\n");
+  },
+  rowinfo() {
+    const P = require(e.PY), b = P.baseRegistry(e.ANCHOR);
+    const row = (Array.isArray(b.panel) ? b.panel : []).concat(Array.isArray(b.standby) ? b.standby : []).find((r) => r && r.slug === e.SLUG) || {};
+    out([row.perspective || "-", row.timeout_secs || "-"].join("\t") + "\n");
+  },
+  candslugs() {
+    const j = JSON.parse(fs.readFileSync(0, "utf8"));
+    out(j.candidates.map((c) => c.slug).join("\n") + "\n");
+  },
+  decide() {
+    const P = require(e.PY);
+    const MF = require(path.join(path.dirname(e.PY), "..", "lib", "model-family.cjs"));
+    const ctx = readJson(e.CTX), rows = readRows(e.LEDGER), A = JSON.parse(e.A || "[]");
+    const floor = e.FLOOR ? JSON.parse(e.FLOOR) : null;
+    const member = (m) => (m ? { slug: m.slug, responding_model: m.responding_model, family: MF.familyOf(m.responding_model) } : null);
+    let cands;
+    try { cands = P.candidates(ctx, A); } catch (err) {
+      out({ result: "incomplete", reason: /disabled by the overlay/.test(err.message) ? "pair-row-disabled" : "config-error", why: [err.message],
+        first: member(A[0]), second: member(A[1]), floor, candidates: [], paid: {} });
+      return;
+    }
+    const outs = cands.map((c) => {
+      const o = P.outcome(c.slug, e.RUN, rows, ctx);
+      return { slug: c.slug, family: c.family, dispatch_sha256: c.dispatch_sha256, outcome: o.class, attempts: o.attempts };
+    });
+    const lasting = outs.every((o) => o.outcome === "lasting");
+    let result, reason;
+    if (A.length >= 2) { result = "met"; reason = ""; }
+    else if (A.length === 1) {
+      if (cands.length === 0) { result = "degraded"; reason = "one-family"; }
+      else if (lasting) { result = "degraded"; reason = "members-failed"; }
+      else { result = "incomplete"; reason = "unfinished"; }
+    } else if (floor) {
+      if (lasting) { result = "degraded"; reason = "floor-only"; } else { result = "incomplete"; reason = "unfinished"; }
+    } else { result = "incomplete"; reason = "none-accepted"; }
+    if (e.KIND === "refused" && result === "degraded") { result = "incomplete"; reason = "unfinished"; }
+    const paid = {};
+    const slugs = new Set(A.map((m) => m.slug).concat(cands.map((c) => c.slug)));
+    for (const s of slugs) {
+      let rec;
+      try { rec = P.dispatch(ctx, s); } catch (err) { continue; }
+      let review = 0, refusals = 0;
+      for (const o of rows) {
+        if (o.kind !== "attempt" || o.run !== e.RUN || o.model !== s || o.dispatch !== rec.sha256) continue;
+        const a = rec.attempts[(Number(o.attempt) || 1) - 1];
+        if (a && a.provider === "gemini-api") { review++; if (o.reason === "pair-reserve") refusals++; }
+      }
+      if (review) paid[s] = { review, verify: 0, refusals };
+    }
+    out({ result, reason, why: outs.map((o) => o.slug + "=" + o.outcome), first: member(A[0]), second: member(A[1]), floor, candidates: outs, paid });
+  },
+  splitwrite() {
+    const P = require(e.PY);
+    const FP = require(path.join(path.dirname(e.PY), "finding-fingerprint.js"));
+    const catalog = readJson(e.CATALOG);
+    const enriched = readRows(e.ENRICHED);
+    const findings = enriched.map((r) => Object.assign({}, r, { slug: r.model, dispositioned: r.verdict !== undefined && r.verdict !== "" }));
+    const sp = P.split(findings, e.ACCEPTED.split(",").filter(Boolean), P.escapeClasses(readRows(e.LEDGER), catalog), catalog);
+    fs.writeFileSync(e.SPLITOUT, JSON.stringify(sp));
+    const lines = sp.advisory.map((f) => JSON.stringify({
+      id: sha([e.BRANCH, e.HEAD, f.slug, f.id].join("\u0001")), branch: e.BRANCH, head: e.HEAD, run: e.RUN, slug: f.slug, finding_id: f.id,
+      severity: f.severity, file: f.file, line: lineNo(f) === null ? f.line : lineNo(f), text: f.text,
+      key: FP.normalizeFileAnchor(f.file) + "\u001f" + FP.normalizeClaim(f.text), class: null }));
+    if (lines.length === 0) { out({ withheld: 0, wrote: true }); return; }
+    try {
+      fs.mkdirSync(path.dirname(e.SIDE), { recursive: true });
+      fs.appendFileSync(e.SIDE, lines.join("\n") + "\n");
+    } catch (err) { out({ withheld: 0, wrote: false, error: String(err.message) }); return; }
+    const drop = new Set(sp.advisory.map((f) => f.slug + "\u0001" + f.id));
+    const keep = enriched.filter((r) => !drop.has(r.model + "\u0001" + r.id));
+    fs.writeFileSync(e.ENRICHED, keep.length ? keep.map((r) => JSON.stringify(r)).join("\n") + "\n" : "");
+    fs.writeFileSync(e.WITHHELD, sp.advisory.map((f) => f.id).join("\n") + "\n");
+    out({ withheld: sp.advisory.length, wrote: true });
+  },
+  vprep() {
+    const sp = readJson(e.SPLITOUT);
+    const members = [e.FIRST, e.SECOND];
+    const lines = [];
+    for (const raiser of members) {
+      const verifier = members.find((m) => m !== raiser);
+      const mine = sp.singletons.filter((f) => f.slug === raiser);
+      if (mine.length === 0) continue;
+      const items = [];
+      for (const f of mine) {
+        const n = lineNo(f);
+        if (typeof f.file !== "string" || f.file === "" || n === null) continue;
+        const text = gitShow(e.ROOT, e.HEAD, f.file);
+        if (text === null) continue;
+        const all = text.split("\n");
+        const start = Math.max(1, n - 40), end = Math.min(all.length, n + 40);
+        items.push({ id: f.id, file: f.file, line: n, severity: f.severity, text: f.text, excerpt: all.slice(start - 1, end).join("\n"), excerpt_start: start });
+      }
+      let file = "", digest = "";
+      if (items.length) {
+        file = path.join(e.DIR, "verify-" + raiser.replace(/[^A-Za-z0-9._-]/g, "_") + ".json");
+        fs.writeFileSync(file, JSON.stringify({ findings: items }));
+        digest = sha(fs.readFileSync(file, "utf8"));
+      }
+      lines.push([raiser, verifier, mine.length, items.length, file || "-", digest || "-", items.map((i) => i.id).join(",") || "-"].join("\t"));
+    }
+    out(lines.length ? lines.join("\n") + "\n" : "");
+  },
+  vparse() {
+    const P = require(e.PY);
+    const MF = require(path.join(path.dirname(e.PY), "..", "lib", "model-family.cjs"));
+    const sp = readJson(e.SPLITOUT);
+    const ids = e.IDS.split(",").filter(Boolean);
+    const fam = MF.familyOf(e.RESP);
+    const authors = e.AUTHORS.split(",").filter(Boolean);
+    if (!fam || authors.includes(fam) || fam === e.RAISER_FAMILY) { out(""); return; }
+    const text = fs.existsSync(e.VOUT) ? fs.readFileSync(e.VOUT, "utf8") : "";
+    const verdicts = P.parseVerdicts(text, ids);
+    const refuted = [];
+    for (const id of ids) {
+      const v = verdicts[id];
+      if (!v || v.verdict !== "refute") continue;
+      const f = sp.singletons.find((x) => x.id === id);
+      if (!f) continue;
+      const headText = gitShow(e.ROOT, e.HEAD, String(v.file).replace(/^\.\//, ""));
+      const q = P.quoteOk(headText, f, v), r = P.reasonOk(f, v);
+      if (!q.ok || !r.ok) continue;
+      refuted.push({ id, reason: ws("pair-verifier run=" + e.RUN + " " + e.VERIFIER + " (" + e.RESP + "): " + v.file + ":" + v.line +
+        " sha256=" + sha(ws(v.quote)) + ": " + v.reason) });
+    }
+    out(refuted.length ? refuted.map((r) => r.id + "\t" + r.reason).join("\n") + "\n" : "");
+  },
+  jget() {
+    const j = readJson(e.FILE);
+    const v = e.KEY.split(".").reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), j);
+    if (v === undefined || v === null) return;
+    out(typeof v === "string" ? v : JSON.stringify(v));
+  },
+  vfinal() {
+    const sides = readRows(e.VSIDES);
+    const failed = new Set(fs.existsSync(e.AMENDFAIL) ? fs.readFileSync(e.AMENDFAIL, "utf8").split("\n").filter(Boolean) : []);
+    const verify = sides.map((s) => {
+      const failedHere = s.refuted_ids.filter((i) => failed.has(i)).length;
+      const o = { verifier_slug: s.verifier_slug, responding_model: s.responding_model, input_sha256: s.input_sha256, sent: s.sent,
+        refuted: s.refuted_ids.length, kept: s.total - (s.refuted_ids.length - failedHere), amend_failed: failedHere };
+      if (s.reason) o.reason = s.reason;
+      return o;
+    });
+    const paid = JSON.parse(e.PAID || "{}");
+    for (const s of sides) {
+      if (!s.paid) continue;
+      const p = paid[s.verifier_slug] || { review: 0, verify: 0, refusals: 0 };
+      p.verify += s.paid_calls || 0;
+      p.refusals += s.refused ? 1 : 0;
+      paid[s.verifier_slug] = p;
+    }
+    out({ verify, paid });
+  },
+};
+if (!verbs[verb]) { process.stderr.write("critic-panel.sh: unknown pair helper " + verb + "\n"); process.exit(2); }
+verbs[verb]();
+PAIRJS
+
+_NL=$'\n'
+_TAB=$'\t'
+_PAIR_A=""
+_PAIR_TRIED=""
+_PAIR_CFG=""
+_PAIR_CFG_WHY=""
+_PAIR_INPUTS_BAD=0
+_PAIR_SNAP=0
+_PAIR_BASE=""
+_PAIR_KIND=""
+_PAIR_HIT=""
+_PAIR_RUN=""
+_PAIR_CTX=""
+_PAIR_DIFF_SHA=""
+_PAIR_CTX_SHA=""
+_PAIR_WITHHELD=0
+_PAIR_MET=0
+_PAIR_FLOOR=""
+_PAIR_SPLIT=0
+
+_pair_js() {
+    node -e "$_PAIR_JS" "$@"
+}
+
+_pair_jget() {
+    FILE="$1" KEY="$2" _pair_js jget
+}
+
+_pair_a_count() {
+    printf '%s' "$_PAIR_A" | grep -c .
+}
+
+_pair_a_add() {
+    _PAIR_A="${_PAIR_A:+$_PAIR_A$_NL}$1$_TAB$2"
+}
+
+_pair_a_arg() {
+    printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { printf "%s%s=%s", (n++ ? "," : ""), $1, $2 }'
+}
+
+_pair_a_json() {
+    printf '%s\n' "$_PAIR_A" | tr -d '\\"' | awk -F '\t' 'BEGIN { printf "[" } NF { printf "%s{\"slug\":\"%s\",\"responding_model\":\"%s\"}", (n++ ? "," : ""), $1, $2 } END { printf "]" }'
+}
+
+_pair_a_model() {
+    printf '%s\n' "$_PAIR_A" | awk -F '\t' -v s="$1" '$1 == s { print $2; exit }'
+}
+
+_pair_family_of() {
+    node "$SCRIPT_DIR/../lib/model-family.cjs" family "$1" 2>/dev/null
+}
+
+_pair_excluded() {
+    local _pe_f="$1" _pe_a _pe_m
+    if grep -qxF -- "$_pe_f" <<< "$(printf '%s\n' "$_fm_families" | tr ',' '\n')"; then return 0; fi
+    while IFS="$_TAB" read -r _pe_a _pe_m; do
+        [ -n "$_pe_a" ] || continue
+        [ "$(_pair_family_of "$_pe_m")" = "$_pe_f" ] && return 0
+    done <<< "$_PAIR_A"
+    return 1
+}
+
+_pair_slot_digest() {
+    awk -F '\t' -v s="$1" '$1 == s && $2 != "-" { print $2; exit }' "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null
+}
+
+_pair_in_base() {
+    awk -F '\t' -v s="$1" '$1 == s { f = 1 } END { exit f ? 0 : 1 }' "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null
+}
+
+_pair_tried_add() {
+    _PAIR_TRIED="${_PAIR_TRIED:+$_PAIR_TRIED$_NL}$1"
+}
+
+_pair_inputs_ok() {
+    [ "$_PAIR_SNAP" = 1 ] || return 0
+    [ "$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")" = "$_PAIR_DIFF_SHA" ] \
+        && [ "$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")" = "$_PAIR_CTX_SHA" ]
+}
+
+_pair_setup() {
+    local _ps_line="" _ps_rest _ps_ctx_src _ps_origin
+    _PAIR=0
+    _pair_resolve_anchor
+    if [ "$_pair_anchor_ok" = 1 ]; then
+        _ps_line="$(bash "$_pair_anchor/scripts/lib/pair-scope.sh" --root "$REVIEW_ROOT" --branch "$REVIEW_BRANCH" \
+            --head "$REVIEW_HEAD" --default "$_fm_default" 2>/dev/null)" || _ps_line=""
+        case "$_ps_line" in *"$_NL"*) _ps_line="" ;; esac
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<< "$_ps_line" || _ps_line=""
+    fi
+    [ -n "$_ps_line" ] || _ps_line="pair refused base=none anchor-unavailable"
+    case "$_ps_line" in
+        "single off"|"single base="*) return 0 ;;
+        "pair refused base="*)
+            _PAIR_KIND=refused
+            _ps_rest="${_ps_line#pair refused base=}"
+            ;;
+        "pair blast base="*) _PAIR_KIND=blast; _ps_rest="${_ps_line#pair blast base=}" ;;
+        "pair trust base="*) _PAIR_KIND=trust; _ps_rest="${_ps_line#pair trust base=}" ;;
+        *) return 0 ;;
+    esac
+    _PAIR_BASE="${_ps_rest%% *}"
+    _PAIR_HIT="${_ps_rest#* }"
+    [ "$_PAIR_BASE" != none ] || _PAIR_BASE=""
+    _PAIR=1
+    _PAIR_RUN="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"  # swallow-ok: a short run id falls back to a hash
+    grep -qE '^[0-9a-f]{32}$' <<< "$_PAIR_RUN" || _PAIR_RUN="$(printf '%s%s' "$$" "$(date +%s)" | sha256sum | cut -c1-32)"
+    _PM_RUN="$_PAIR_RUN"
+
+    _ps_ctx_src="${CTX_ARGS[1]:-}"
+    if [ -n "$_PAIR_BASE" ]; then
+        if git -C "$REVIEW_ROOT" diff --no-color --no-ext-diff --no-textconv --no-renames --full-index \
+            "$_PAIR_BASE" "$REVIEW_HEAD" > "$PANEL_SPOOL_DIR/input.diff" 2>/dev/null && [ -s "$PANEL_SPOOL_DIR/input.diff" ]; then
+            if [ -n "$_ps_ctx_src" ]; then
+                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" || : > "$PANEL_SPOOL_DIR/input.context"
+            else
+                : > "$PANEL_SPOOL_DIR/input.context"
+            fi
+            _PAIR_DIFF_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")"
+            _PAIR_CTX_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")"
+            _PAIR_SNAP=1
+            _tmp_orig="$tmp"
+            tmp="$PANEL_SPOOL_DIR/input.diff"
+            if [ -s "$PANEL_SPOOL_DIR/input.context" ]; then
+                CTX_ARGS=(--context-file "$PANEL_SPOOL_DIR/input.context")
+            fi
+        else
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="the pinned review input could not be built"
+        fi
+    fi
+
+    _PAIR_CTX="$PANEL_SPOOL_DIR/ctx.json"
+    declare -F critics_config_resolve >/dev/null 2>&1 || . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null
+    _ps_origin="$(git -C "$REVIEW_ROOT" config --get remote.origin.url 2>/dev/null)" || _ps_origin=""  # swallow-ok: an empty origin fails the context verb closed
+    if [ -z "$_PAIR_CFG" ]; then
+        if critics_config_resolve "$SCRIPT_DIR" > "$PANEL_SPOOL_DIR/slot.json" 2>/dev/null \
+            && node "$_PAIR_PY" context --root "$REVIEW_ROOT" --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
+                --slot-json "$PANEL_SPOOL_DIR/slot.json" --families "$_fm_families" --origin "$_ps_origin" \
+                --anchor "$_pair_anchor" > "$_PAIR_CTX" 2> "$PANEL_SPOOL_DIR/ctx.err"; then
+            CTX="$_PAIR_CTX" _pair_js slotdig > "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null || : > "$PANEL_SPOOL_DIR/slotdig.tsv"
+        else
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/ctx.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+        fi
+    fi
+    return 0
+}
+
+_pair_seed() {
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] || return 0
+    _pair_in_base "$1" || return 0
+    _pair_a_add "$1" "$2"
+}
+
+_pair_loop() {
+    local _pl_list _pl_next _pl_s _pl_untried _pl_acc _pl_rec _pl_info _pl_model _pl_prov _pl_chain _pl_fbprov _pl_trig _pl_disp
+    local _pl_persp _pl_rtimeout _pl_mt _pl_secs _pl_start _pl_rc _pl_row _pl_status _pl_resp _pl_fam _pl_detail _pl_spool _pl_to
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] || return 0
+    while [ "$(_pair_a_count)" -lt 2 ]; do
+        if ! _pair_inputs_ok; then
+            _PAIR_INPUTS_BAD=1
+            echo "critic-panel.sh: the pinned review input changed during the run; no further pair dispatch" >&2
+            break
+        fi
+        _pl_acc="$(_pair_a_arg)"
+        if ! _pl_list="$(node "$_PAIR_PY" candidates --context "$_PAIR_CTX" --accepted "$_pl_acc" 2> "$PANEL_SPOOL_DIR/cand.err" | _pair_js candslugs)" \
+            || [ -s "$PANEL_SPOOL_DIR/cand.err" ]; then
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/cand.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            case "$_PAIR_CFG_WHY" in
+                *"disabled by the overlay"*) _PAIR_CFG="pair-row-disabled" ;;
+                *) _PAIR_CFG="config-error" ;;
+            esac
+            echo "critic-panel.sh: $_PAIR_CFG: ${_PAIR_CFG_WHY:-the pair candidates could not be computed}" >&2
+            break
+        fi
+        _pl_next=""
+        _pl_untried=0
+        while IFS= read -r _pl_s; do
+            [ -n "$_pl_s" ] || continue
+            if ! grep -qxF -- "$_pl_s" <<< "$_PAIR_TRIED"; then
+                [ -n "$_pl_next" ] || _pl_next="$_pl_s"
+                _pl_untried=$((_pl_untried + 1))
+            fi
+        done <<< "$_pl_list"
+        [ -n "$_pl_next" ] || break
+        _pair_tried_add "$_pl_next"
+        _pl_rec="$PANEL_SPOOL_DIR/rec-${_pl_next//\//_}.json"
+        if ! node "$_PAIR_PY" dispatch --context "$_PAIR_CTX" --slug "$_pl_next" > "$_pl_rec" 2> "$PANEL_SPOOL_DIR/disp.err"; then
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/disp.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            echo "critic-panel.sh: config-error: ${_PAIR_CFG_WHY:-no dispatch record for $_pl_next}" >&2
+            break
+        fi
+        IFS="$_TAB" read -r _pl_model _pl_prov _pl_chain _pl_fbprov _pl_trig _pl_disp <<< "$(REC="$_pl_rec" _pair_js rec)"
+        IFS="$_TAB" read -r _pl_persp _pl_rtimeout <<< "$(PY="$_PAIR_PY" ANCHOR="$_pair_anchor" SLUG="$_pl_next" _pair_js rowinfo 2>/dev/null)"  # swallow-ok: empty row info keeps the defaults
+        [ "$_pl_chain" = "-" ] && _pl_chain=""
+        [ "$_pl_fbprov" = "-" ] && _pl_fbprov=""
+        [ "$_pl_trig" = "-" ] && _pl_trig=""
+        [ "$_pl_persp" = "-" ] && _pl_persp=""
+        [ "$_pl_rtimeout" = "-" ] && _pl_rtimeout=""
+        _pl_mt="$(_resolve_member_timeout "$_pl_next" "$_pl_rtimeout")"
+        _pl_secs=$(( $(_clamp_to_panel_budget "$((_pl_mt * _pl_untried))") / _pl_untried ))
+        if _panel_deadline_passed || { [ "$_pl_secs" -lt "$_pl_mt" ] && [ "$_pl_secs" -lt "$SLOT_MIN_SECS" ]; }; then
+            _fm_skip "$_pl_next" standby-skipped deadline
+            continue
+        fi
+        total=$((total + 1))
+        rm -f "$PANEL_SPOOL_DIR/avail.${_pl_next//\//_}"
+        _pl_start="$(date +%s)"
+        _pl_to=()
+        [ -z "$_TIMEOUT_BIN" ] || _pl_to=("$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_pl_secs")
+        _pl_out="$(mktemp -t critic-panel-pair.XXXXXX)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+        _pl_err="$(mktemp -t critic-panel-pair-err.XXXXXX)" || { rm -f "$_pl_out"; echo "critic-panel: mktemp failed" >&2; exit 2; }
+        if [ -n "$_pl_persp" ]; then
+            ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+                --dispatch-file "$_pl_rec" --attempt 1 --perspective-file "$SCRIPT_DIR/$_pl_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
+            _pl_rc=$?
+        else
+            ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+                --dispatch-file "$_pl_rec" --attempt 1 ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
+            _pl_rc=$?
+        fi
+        _PM_REC="$_pl_rec"
+        _PM_DISP="$_pl_disp"
+        process_member "$_pl_next" "$_pl_out" "$_pl_rc" "$_pl_err" "$_pl_chain" "$_pl_persp" "$_pl_model" "$_pl_fbprov" "$_pl_trig" "$_pl_secs" "$(( $(date +%s) - _pl_start ))"
+        _PM_REC=""
+        _PM_DISP=""
+        rm -f "$_pl_out" "$_pl_err"
+        _pl_spool="$PANEL_SPOOL_DIR/avail.${_pl_next//\//_}"
+        _pl_row="$(tail -n 1 "$_pl_spool" 2>/dev/null)"  # swallow-ok: an empty row reads as not ok
+        _pl_status="$(printf '%s' "$_pl_row" | awk -F '\034' '{print $2}')"
+        [ "$_pl_status" = ok ] || continue
+        _pl_resp="$(printf '%s' "$_pl_row" | awk -F '\034' '{print $3}')"
+        _pl_fam="$(_pair_family_of "$_pl_resp")"
+        if [ -n "$_pl_fam" ] && ! _pair_excluded "$_pl_fam"; then
+            _pair_a_add "$_pl_next" "$_pl_resp"
+            [ -n "$_fm_accepted" ] || _fm_accepted="$_pl_next"
+            continue
+        fi
+        if [ -n "$_pl_fam" ]; then _pl_detail="excluded-family:$_pl_fam"; else _pl_detail="unknown-family"; fi
+        echo "panel-availability: $_pl_next unavailable reason=not-accepted ($_pl_detail)" >&2
+        grep -vF -- "$_pl_row" "$_pl_spool" > "$_pl_spool.tmp" 2>/dev/null
+        mv -f "$_pl_spool.tmp" "$_pl_spool"
+        _queue_avail "$_pl_next" unavailable "" not-accepted "$_pl_detail"
+        responded=$((responded - 1))
+        total=$((total - 1))
+    done
+}
+
+_pair_floor_capture() {
+    local _fc_row _fc_resp
+    _PAIR_FLOOR=""
+    [ "$_PAIR" = 1 ] && [ -n "${_fl_why:-}" ] || return 0
+    _fc_row="$(tail -n 1 "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" 2>/dev/null)"  # swallow-ok: an empty row reads as not ok
+    [ "$(printf '%s' "$_fc_row" | awk -F '\034' '{print $2}')" = ok ] || return 0
+    _fc_resp="$(printf '%s' "$_fc_row" | awk -F '\034' '{print $3}' | tr -d '\\"')"
+    _PAIR_FLOOR="{\"slug\":\"$_fl_slug\",\"responding_model\":\"$_fc_resp\"}"
+}
+
+_pair_verify() {
+    local _pv_tsv _pv_raiser _pv_ver _pv_total _pv_sent _pv_file _pv_dig _pv_ids
+    local _pv_reason _pv_rec _pv_model _pv_prov _pv_paid _pv_refused _pv_calls _pv_left _pv_secs _pv_to _pv_rc _pv_rfam _pv_rmodel _pv_refuted _pv_idj _pv_out
+    : > "$PANEL_SPOOL_DIR/vsides.jsonl"
+    : > "$PANEL_SPOOL_DIR/amends.tsv"
+    _pv_tsv="$(ROOT="$REVIEW_ROOT" HEAD="$REVIEW_HEAD" SPLITOUT="$PANEL_SPOOL_DIR/split.json" FIRST="$_PAIR_FIRST" SECOND="$_PAIR_SECOND" \
+        DIR="$PANEL_SPOOL_DIR" _pair_js vprep 2>/dev/null)" || return 0
+    while IFS="$_TAB" read -r _pv_raiser _pv_ver _pv_total _pv_sent _pv_file _pv_dig _pv_ids; do
+        [ -n "$_pv_raiser" ] || continue
+        _pv_reason=""; _pv_model=""; _pv_prov=""; _pv_paid=0; _pv_refused=0; _pv_calls=0; _pv_refuted=""
+        _pv_rec="$PANEL_SPOOL_DIR/vrec-${_pv_ver//\//_}.json"
+        if ! node "$_PAIR_PY" dispatch --context "$_PAIR_CTX" --slug "$_pv_ver" > "$_pv_rec" 2>/dev/null; then
+            _pv_reason="no-dispatch"
+            _pv_sent=0
+        else
+            IFS="$_TAB" read -r _pv_model _pv_prov _ <<< "$(REC="$_pv_rec" _pair_js rec)"
+            [ "$_pv_prov" != gemini-api ] || _pv_paid=1
+        fi
+        if [ -z "$_pv_reason" ] && [ "$_pv_sent" -eq 0 ]; then
+            _pv_reason="no-location"
+        fi
+        if [ -z "$_pv_reason" ]; then
+            _pv_left="$(_panel_remaining)" || _pv_left=""
+            if [ -n "$_pv_left" ] && [ "$_pv_left" -lt "$SLOT_MIN_SECS" ]; then
+                _pv_reason="panel-deadline"
+            fi
+        fi
+        if [ -z "$_pv_reason" ]; then
+            _pv_secs="$(_clamp_to_panel_budget "$CRITIC_TIMEOUT_SECS")"
+            _pv_to=()
+            [ -z "$_TIMEOUT_BIN" ] || _pv_to=("$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_pv_secs")
+            _pv_out="$PANEL_SPOOL_DIR/vout-${_pv_ver//\//_}.txt"
+            ${_pv_to[@]+"${_pv_to[@]}"} bash "$CFP" --verify-file "$_pv_file" --dispatch-file "$_pv_rec" --attempt 1 \
+                --model "$_pv_model" --provider "$_pv_prov" --slug "$_pv_ver" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+                < /dev/null > "$_pv_out" 2> "$PANEL_SPOOL_DIR/verr-${_pv_ver//\//_}.txt"
+            _pv_rc=$?
+            [ "$_pv_paid" = 0 ] || _pv_calls=1
+            if [ "$_pv_rc" -eq 12 ]; then
+                _pv_reason="pair-reserve"
+                _pv_refused=1
+            elif [ "$_pv_rc" -ne 0 ]; then
+                _pv_reason="call-failed"
+            else
+                _pv_rmodel="$(_pair_a_model "$_pv_raiser")"
+                _pv_rfam="$(_pair_family_of "$_pv_rmodel")"
+                _pv_refuted="$(PY="$_PAIR_PY" ROOT="$REVIEW_ROOT" HEAD="$REVIEW_HEAD" SPLITOUT="$PANEL_SPOOL_DIR/split.json" IDS="$_pv_ids" \
+                    VOUT="$_pv_out" RUN="$_PAIR_RUN" VERIFIER="$_pv_ver" RESP="$_pv_model" RAISER_FAMILY="$_pv_rfam" AUTHORS="$_fm_families" \
+                    _pair_js vparse 2>/dev/null)"
+                [ -z "$_pv_refuted" ] || printf '%s\n' "$_pv_refuted" >> "$PANEL_SPOOL_DIR/amends.tsv"
+            fi
+        fi
+        _pv_idj="$(printf '%s\n' "$_pv_refuted" | awk -F '\t' 'BEGIN { printf "[" } NF { printf "%s\"%s\"", (n++ ? "," : ""), $1 } END { printf "]" }')"
+        printf '{"verifier_slug":"%s","responding_model":"%s","input_sha256":"%s","sent":%s,"total":%s,"refuted_ids":%s,"reason":"%s","paid":%s,"paid_calls":%s,"refused":%s}\n' \
+            "$_pv_ver" "$_pv_model" "$([ "$_pv_dig" = - ] && echo '' || echo "$_pv_dig")" "$_pv_sent" "$_pv_total" "$_pv_idj" "$_pv_reason" \
+            "$([ "$_pv_paid" = 1 ] && echo true || echo false)" "$_pv_calls" "$([ "$_pv_refused" = 1 ] && echo true || echo false)" \
+            >> "$PANEL_SPOOL_DIR/vsides.jsonl"
+    done <<< "$_pv_tsv"
+}
+
+_pair_split_stage() {
+    local _ss_sum _ss_wrote _ss_n _ss_id _ss_common
+    _PAIR_MET=0
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] && [ -n "$_PAIR_BASE" ] && [ "$_PAIR_INPUTS_BAD" = 0 ] && [ "$(_pair_a_count)" -ge 2 ] || return 0
+    _pair_inputs_ok || { _PAIR_INPUTS_BAD=1; return 0; }
+    _PAIR_MET=1
+    [ -s "$PANEL_SPOOL_DIR/.finding-enriched.jsonl" ] || return 0
+    _PAIR_FIRST="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { print $1; exit }')"
+    _PAIR_SECOND="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { n++; if (n == 2) { print $1; exit } }')"
+    _ss_common="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _ss_common=""  # swallow-ok: an empty common dir skips the advisory file
+    if ! _ss_sum="$(PY="$_PAIR_PY" ENRICHED="$PANEL_SPOOL_DIR/.finding-enriched.jsonl" LEDGER="$PANEL_LEDGER" \
+        CATALOG="$_pair_anchor/scripts/cr/known-findings.json" ACCEPTED="$_PAIR_FIRST,$_PAIR_SECOND" \
+        SIDE="$_ss_common/cr-advisory/$REVIEW_BRANCH.jsonl" BRANCH="$REVIEW_BRANCH" HEAD="$REVIEW_HEAD" RUN="$_PAIR_RUN" \
+        SPLITOUT="$PANEL_SPOOL_DIR/split.json" WITHHELD="$PANEL_SPOOL_DIR/withheld.ids" _pair_js splitwrite 2>/dev/null)"; then
+        echo "critic-panel.sh: the pair consensus filter could not run; every finding stays on the ledger" >&2
+        return 0
+    fi
+    _PAIR_SPLIT=1
+    _ss_wrote="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).wrote))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+    if [ "$_ss_wrote" != true ]; then
+        echo "critic-panel.sh: the advisory side file could not be written; suggestions stay on the ledger as findings" >&2
+    else
+        _ss_n="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).withheld))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+        _PAIR_WITHHELD="${_ss_n:-0}"
+        if [ -s "$PANEL_SPOOL_DIR/withheld.ids" ]; then
+            while IFS= read -r _ss_id; do
+                [ -n "$_ss_id" ] || continue
+                agg_sug="$(printf '%s\n' "$agg_sug" | grep -vF -- "- [$_ss_id]:")"
+            done < "$PANEL_SPOOL_DIR/withheld.ids"
+        fi
+    fi
+    _pair_verify
+}
+
+_pair_amends() {
+    local _am_id _am_reason
+    : > "$PANEL_SPOOL_DIR/amend-fail.ids"
+    [ -s "$PANEL_SPOOL_DIR/amends.tsv" ] || return 0
+    while IFS="$_TAB" read -r _am_id _am_reason; do
+        [ -n "$_am_id" ] || continue
+        CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" amend --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" --id "$_am_id" \
+            --set verdict=disproved --reason "$_am_reason" </dev/null >/dev/null || printf '%s\n' "$_am_id" >> "$PANEL_SPOOL_DIR/amend-fail.ids"
+    done < "$PANEL_SPOOL_DIR/amends.tsv"
+}
+
+_pair_finish() {
+    local _pf_result="" _pf_reason="" _pf_why="" _pf_dec="$PANEL_SPOOL_DIR/decide.json" _pf_fin="$PANEL_SPOOL_DIR/final.json"
+    local _pf_verify="[]" _pf_paid="{}" _pf_first _pf_second _pf_floor _pf_cands
+    [ "$_PAIR" = 1 ] || return 0
+    _pair_amends
+    if [ -z "$_PAIR_BASE" ]; then
+        _pf_result=incomplete; _pf_reason=no-base
+    elif [ -n "$_PAIR_CFG" ]; then
+        _pf_result=incomplete; _pf_reason="$_PAIR_CFG"; _pf_why="$_PAIR_CFG_WHY"
+    else
+        PY="$_PAIR_PY" CTX="$_PAIR_CTX" LEDGER="$PANEL_LEDGER" RUN="$_PAIR_RUN" A="$(_pair_a_json)" FLOOR="$_PAIR_FLOOR" KIND="$_PAIR_KIND" \
+            _pair_js decide > "$_pf_dec" 2>/dev/null || { _pf_result=incomplete; _pf_reason=config-error; }
+        if [ -z "$_pf_result" ]; then
+            _pf_result="$(_pair_jget "$_pf_dec" result)"
+            _pf_reason="$(_pair_jget "$_pf_dec" reason)"
+            _pf_why="$(_pair_jget "$_pf_dec" why)"
+            if [ "$_PAIR_INPUTS_BAD" = 1 ] || ! _pair_inputs_ok; then
+                _pf_result=incomplete; _pf_reason=inputs-changed; _pf_why=""
+            fi
+            if [ -s "$PANEL_SPOOL_DIR/vsides.jsonl" ] || [ -s "$_pf_dec" ]; then
+                VSIDES="$PANEL_SPOOL_DIR/vsides.jsonl" AMENDFAIL="$PANEL_SPOOL_DIR/amend-fail.ids" PAID="$(_pair_jget "$_pf_dec" paid)" \
+                    _pair_js vfinal > "$_pf_fin" 2>/dev/null && {
+                    _pf_verify="$(_pair_jget "$_pf_fin" verify)"
+                    _pf_paid="$(_pair_jget "$_pf_fin" paid)"
+                }
+            fi
+        fi
+    fi
+    set -- pair --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" --run "$_PAIR_RUN" --scope "$_PAIR_KIND" --result "$_pf_result"
+    [ -z "$_pf_reason" ] || set -- "$@" --reason "$_pf_reason"
+    if [ "$_pf_reason" != no-base ]; then
+        [ -z "$_PAIR_HIT" ] || set -- "$@" --hit "$_PAIR_HIT"
+        [ -z "$_PAIR_BASE" ] || set -- "$@" --base "$_PAIR_BASE"
+        if [ "$_PAIR_SNAP" = 1 ]; then
+            set -- "$@" --diff-sha256 "$_PAIR_DIFF_SHA" --context-sha256 "$_PAIR_CTX_SHA"
+        fi
+        if [ -s "$_PAIR_CTX" ]; then
+            set -- "$@" --slot-sha256 "$(_pair_jget "$_PAIR_CTX" slot_sha256)" --authors "$_fm_families"
+        fi
+        if [ -s "$_pf_dec" ] && [ "$_pf_reason" != config-error ] && [ "$_pf_reason" != pair-row-disabled ]; then
+            _pf_first="$(_pair_jget "$_pf_dec" first)"
+            _pf_second="$(_pair_jget "$_pf_dec" second)"
+            _pf_floor="$(_pair_jget "$_pf_dec" floor)"
+            _pf_cands="$(_pair_jget "$_pf_dec" candidates)"
+            [ -z "$_pf_first" ] || set -- "$@" --first "$_pf_first"
+            [ -z "$_pf_second" ] || set -- "$@" --second "$_pf_second"
+            [ -z "$_pf_floor" ] || [ "$_pf_reason" != floor-only ] || set -- "$@" --floor "$_pf_floor"
+            [ -z "$_pf_cands" ] || set -- "$@" --candidates "$_pf_cands"
+            set -- "$@" --verify "$_pf_verify" --paid-calls "$_pf_paid"
+        fi
+    fi
+    if [ "$_pf_result" = incomplete ]; then
+        echo "critic-panel.sh: k=2 pair incomplete (${_pf_reason}${_pf_why:+: $_pf_why}); re-run the panel" >&2
+    fi
+    if ! CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null; then
+        echo "critic-panel.sh: CR-ledger pair append failed; this run is NOT certified" >&2
+        exit 5
+    fi
+}
+
 CRITIC_PARALLEL="${CRITIC_PARALLEL:-0}"
 if [ "$CRITIC_PARALLEL" != "0" ] && [ "$CRITIC_PARALLEL" != "1" ]; then
     echo "critic-panel.sh: CRITIC_PARALLEL=$CRITIC_PARALLEL invalid, using 0" >&2
@@ -837,9 +1489,17 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                     echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (critics_config_slot failed) - dispatching nothing (exit 9)" >&2
                     exit 9
                 fi
+                _pair_resolve_anchor
                 _fm_plan="$(FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_REG="$REG" FM_SLOT="$_fm_slot" FM_LEDGER="$PANEL_LEDGER" \
-                    FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
+                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
                   const fs = require("fs"), e = process.env, mf = require(e.FM_LIB);
+                  const pairOnly = new Set();
+                  try {
+                    const P = require(e.FM_PAIR), b = P.baseRegistry(e.FM_ANCHOR);
+                    for (const r of (Array.isArray(b.standby) ? b.standby : [])) {
+                      if (r && typeof r.slug === "string" && !P.roles(r, b).includes("standby")) pairOnly.add(r.slug);
+                    }
+                  } catch (err) { pairOnly.clear(); }
                   const reg = JSON.parse(fs.readFileSync(e.FM_REG, "utf8"));
                   const list = (k) => (Array.isArray(reg[k]) ? reg[k] : []);
                   const fams = e.FM_FAMILIES.split(",").filter(Boolean);
@@ -858,6 +1518,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                     const names = slot.filter((s) => s[1] === tier).map((s) => s[0]);
                     const order = names.includes(sticky) ? [sticky].concat(names.filter((n) => n !== sticky)) : names;
                     for (const slug of order) {
+                      if (tier === "standby" && pairOnly.has(slug)) continue;
                       const r = list(tier === "hard" ? "panel" : "standby").find((x) => x && x.slug === slug) || {};
                       const chain = (Array.isArray(r.fallback_models) ? r.fallback_models : (r.fallback_model ? [r.fallback_model] : []))
                         .filter((m) => typeof m === "string" && m.length);
@@ -914,8 +1575,10 @@ PANEL_SPOOL_DIR="$(tmpdir)" || {
     echo "critic-panel: mktemp failed" >&2
     exit 2
 }
-trap 'rm -f "$tmp"; [ -n "$_seq_out" ] && rm -f "$_seq_out"; [ -n "${_seq_err:-}" ] && rm -f "$_seq_err"; [ -n "$outdir" ] && rm -rf "$outdir"; [ -n "${PANEL_SPOOL_DIR:-}" ] && rm -rf "$PANEL_SPOOL_DIR"; [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"' EXIT
+trap 'rm -f "$tmp"; [ -n "${_tmp_orig:-}" ] && rm -f "$_tmp_orig"; [ -n "$_seq_out" ] && rm -f "$_seq_out"; [ -n "${_seq_err:-}" ] && rm -f "$_seq_err"; [ -n "$outdir" ] && rm -rf "$outdir"; [ -n "${PANEL_SPOOL_DIR:-}" ] && rm -rf "$PANEL_SPOOL_DIR"; [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"' EXIT
 printf '%s' "$diff_in" > "$tmp"
+_tmp_orig=""
+if [ "$_FM" = 1 ]; then _pair_setup; fi
 
 total=0
 responded=0
@@ -965,8 +1628,16 @@ _queue_finding() {
 }
 
 _queue_attempt() {
-    printf '%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" \
+    printf '%s\034%s\034%s\034%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" "${7:-}" "${8:-}" "${9:-}" \
         >> "$PANEL_SPOOL_DIR/attempt.${1//\//_}"
+}
+
+_pm_attempt() {
+    if [ "$_PAIR" = 1 ]; then
+        _queue_attempt "$_pm_slug" "$1" "$2" "$3" "$4" "$5" "$_PM_RUN" "$_PM_DISP" "$6"
+    else
+        _queue_attempt "$_pm_slug" "$1" "$2" "$3" "$4" "$5"
+    fi
 }
 
 _append_panel_ledger() {
@@ -1035,7 +1706,7 @@ _append_panel_ledger() {
 
     for _apl_spool in "$PANEL_SPOOL_DIR"/attempt.*; do
         [ -f "$_apl_spool" ] || continue
-        while IFS=$'\034' read -r _apl_model _apl_responding _apl_attempt _apl_outcome _apl_duration _apl_detail; do
+        while IFS=$'\034' read -r _apl_model _apl_responding _apl_attempt _apl_outcome _apl_duration _apl_detail _apl_run _apl_disp _apl_reason; do
             [ -n "$_apl_model" ] || continue
             set -- attempt --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
                 --model "$_apl_model" --status "$_apl_outcome"
@@ -1043,6 +1714,9 @@ _append_panel_ledger() {
             [ -n "$_apl_attempt" ] && set -- "$@" --attempt "$_apl_attempt"
             [ -n "$_apl_duration" ] && set -- "$@" --duration-secs "$_apl_duration"
             [ -n "$_apl_detail" ] && set -- "$@" --detail "$_apl_detail"
+            [ -n "$_apl_run" ] && set -- "$@" --run "$_apl_run"
+            [ -n "$_apl_disp" ] && set -- "$@" --dispatch "$_apl_disp"
+            [ -n "$_apl_reason" ] && set -- "$@" --reason "$_apl_reason"
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null || _apl_failed=1
         done < "$_apl_spool"
     done
@@ -1075,12 +1749,12 @@ _run_cfp_member() {
     if [ -n "$_rm_persp" ]; then
         if [ -n "$_TIMEOUT_BIN" ]; then
             "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
-                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" \
+                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" \
+            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
@@ -1088,11 +1762,11 @@ _run_cfp_member() {
     else
         if [ -n "$_TIMEOUT_BIN" ]; then
             "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
-                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         fi
@@ -1118,6 +1792,21 @@ _pm_redact_detail() {
         -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
         -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g' \
         | cut -c1-160
+}
+
+_pm_attempt_reason_of() {
+    local _ar_out="$1" _ar_rc="$2" _ar_of="$3" _ar_ef="$4" _ar_why=""
+    case "$_ar_out" in
+        timeout) printf '%s' timeout ;;
+        error)
+            if [ -n "$_PM_REC" ] && [ "$_ar_rc" -eq 12 ]; then
+                printf '%s' pair-reserve
+            else
+                _ar_why="$(classify_failure "$_ar_rc" "$_ar_of" "$_ar_ef" 2>/dev/null)"  # swallow-ok: an empty class falls back to generic-rc
+                printf '%s' "${_ar_why:-generic-rc-$_ar_rc}"
+            fi
+            ;;
+    esac
 }
 
 process_member() {
@@ -1147,7 +1836,7 @@ process_member() {
         [ -n "$_pm_detail" ] || _pm_detail="critic SKIPPED (rc=5, no stderr captured)"
         echo "panel-availability: $_pm_slug unavailable (rc=5) reason=critic-skipped${_pm_detail:+: $_pm_detail}" >&2
         _queue_avail "$_pm_slug" unavailable "" critic-skipped "$_pm_detail"
-        _queue_attempt "$_pm_slug" "$_pm_model" 1 skipped "" "rc=5: $_pm_detail"
+        _pm_attempt "$_pm_model" 1 skipped "" "rc=5: $_pm_detail" critic-skipped
         return
     fi
 
@@ -1165,7 +1854,11 @@ process_member() {
             _pm_attempt_snip="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
             [ -n "$_pm_attempt_snip" ] && _pm_attempt_detail="rc=$_pm_rc: $_pm_attempt_snip"
         fi
-        _queue_attempt "$_pm_slug" "$_pm_model" 1 "$_pm_attempt_outcome" "$_pm_duration" "$_pm_attempt_detail"
+        _pm_attempt_reason=""
+        if [ "$_PAIR" = 1 ]; then
+            _pm_attempt_reason="$(_pm_attempt_reason_of "$_pm_attempt_outcome" "$_pm_rc" "$_pm_out_file" "$_pm_err_file")"
+        fi
+        _pm_attempt "$_pm_model" 1 "$_pm_attempt_outcome" "$_pm_duration" "$_pm_attempt_detail" "$_pm_attempt_reason"
     fi
 
     _pm_exhaustion_match=0
@@ -1178,6 +1871,7 @@ process_member() {
             _pm_do_fallback=1
         fi
     fi
+    if [ -n "$_PM_REC" ] && [ "$_pm_rc" -eq 12 ]; then _pm_do_fallback=0; fi
 
     if [ "$_pm_is_timeout" -eq 1 ] && [ "$_pm_do_fallback" -eq 0 ]; then
         _pm_timeout_detail=""
@@ -1198,11 +1892,13 @@ process_member() {
                 _fb_attempt_num=$((_fb_attempt_num + 1))
                 if _panel_deadline_passed; then
                     echo "panel-availability: $_pm_slug fallback-chain stopped — total panel deadline reached reason=panel-deadline" >&2
+                    _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" panel-deadline
                     break
                 fi
                 _fb_remaining=$((_fb_deadline - SECONDS))
                 if [ "$_fb_remaining" -le 0 ]; then
                     echo "panel-availability: $_pm_slug fallback-chain budget exhausted (${_pm_timeout}s) — remaining candidates skipped" >&2
+                    _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" fallback-budget
                     break
                 fi
                 _fb_remaining="$(_clamp_to_panel_budget "$_fb_remaining")"
@@ -1217,7 +1913,9 @@ process_member() {
                     exit 2
                 }
                 _fb_start="$(date +%s)"
+                if [ -n "$_PM_REC" ]; then _PM_XARGS=(--dispatch-file "$_PM_REC" --attempt "$_fb_attempt_num"); fi
                 _run_cfp_member "$_fb_model" "$_pm_slug" "$_pm_perspective" "$_fb_out" "$_fb_err" "$_pm_fb_provider"
+                _PM_XARGS=()
                 _fb_rc=$_rm_rc
                 _fb_last_duration="$(( $(date +%s) - _fb_start ))"
                 _fb_attempt_outcome="error"
@@ -1228,7 +1926,11 @@ process_member() {
                     _fb_attempt_snip="$(_pm_redact_detail "$(_pm_err_line "$_fb_err")")"
                     [ -n "$_fb_attempt_snip" ] && _fb_attempt_detail="rc=$_fb_rc: $_fb_attempt_snip"
                 fi
-                _queue_attempt "$_pm_slug" "$_fb_model" "$_fb_attempt_num" "$_fb_attempt_outcome" "$_fb_last_duration" "$_fb_attempt_detail"
+                _fb_attempt_reason=""
+                if [ "$_PAIR" = 1 ]; then
+                    _fb_attempt_reason="$(_pm_attempt_reason_of "$_fb_attempt_outcome" "$_fb_rc" "$_fb_out" "$_fb_err")"
+                fi
+                _pm_attempt "$_fb_model" "$_fb_attempt_num" "$_fb_attempt_outcome" "$_fb_last_duration" "$_fb_attempt_detail" "$_fb_attempt_reason"
                 if _rc_completed "$_fb_rc"; then
                     if [ "$_pm_exhaustion_match" -eq 1 ]; then
                         echo "WARN critic-panel: $_pm_slug quota-exhausted - fell back to $_fb_model" >&2
@@ -1265,6 +1967,7 @@ process_member() {
         else
             _pm_reason="$(classify_failure "$_pm_rc" "$_pm_out_file" "$_pm_err_file" 2>/dev/null)"
             [ -n "$_pm_reason" ] || _pm_reason="generic-rc-$_pm_rc"
+            if [ -n "$_PM_REC" ] && [ "$_pm_rc" -eq 12 ]; then _pm_reason="pair-reserve"; fi
             _pm_detail="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
             echo "panel-availability: $_pm_slug unavailable (rc=$_pm_rc) reason=$_pm_reason${_pm_detail:+: $_pm_detail}" >&2
             _queue_avail "$_pm_slug" unavailable "" "$_pm_reason" "$_pm_detail"
@@ -1494,7 +2197,10 @@ if [ "$_FM" = 1 ]; then
                 rc=$?
             fi
         fi
+        if [ "$_PAIR" = 1 ]; then _PM_DISP="$(_pair_slot_digest "$slug")"; fi
         process_member "$slug" "$_fm_out" "$rc" "$_fm_err" "$fallback_chain" "$perspective" "$model" "$fb_provider" "$fallback_trigger" "$_fm_secs" "$(( $(date +%s) - _fm_start ))"
+        if [ -n "$_PM_DISP" ]; then _pair_tried_add "$slug"; fi
+        _PM_DISP=""
         _fm_spool="$PANEL_SPOOL_DIR/avail.${slug//\//_}"
         _fm_row="$(tail -n 1 "$_fm_spool")"
         _fm_status="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $2}')"
@@ -1504,6 +2210,7 @@ if [ "$_FM" = 1 ]; then
             _fm_resp_fam="$(node "$SCRIPT_DIR/../lib/model-family.cjs" family "$_fm_resp")" || _fm_resp_fam=""
             if [ -n "$_fm_resp_fam" ] && ! grep -qxF -- "$_fm_resp_fam" <<< "$(printf '%s\n' "$_fm_families" | tr ',' '\n')"; then
                 _fm_accepted="$slug"
+                _pair_seed "$slug" "$_fm_resp"
                 continue
             fi
             _fm_detail="responding model ${_fm_resp:-unknown} is ${_fm_resp_fam:-of no known family}"
@@ -1775,6 +2482,11 @@ Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude 
     fi
 fi
 
+if [ "$_PAIR" = 1 ]; then
+    _pair_loop
+    _pair_floor_capture
+fi
+
 _fm_exit9=0
 if [ "$_FM" = 1 ] && [ -z "$_fm_accepted" ]; then
     _fm_floor_ok=0
@@ -1830,6 +2542,8 @@ if [ "$_have_panel_findings" -eq 1 ] && [ "${_SKIP_LEDGER:-0}" != "1" ]; then
             "$PANEL_SPOOL_DIR/.active-imp" "$PANEL_SPOOL_DIR/.active-sug" "$PANEL_SPOOL_DIR/.reraises"
     fi
 fi
+
+if [ "$_PAIR" = 1 ]; then _pair_split_stage; fi
 
 nc=0; ni=0; ns=0; nr=0; nd=0
 [ -n "$agg_crit" ] && nc="$(printf '%s\n' "$agg_crit" | grep -c '^- ')" || nc=0
@@ -1899,6 +2613,9 @@ if [ "$responded" -ge 1 ]; then
     printf '\n'
     printf '## Suggestions (%d found)\n' "$ns"
     [ -n "$agg_sug" ] && printf '%s\n' "$agg_sug"
+    if [ "$_PAIR_WITHHELD" -gt 0 ]; then
+        printf '%s suggestions withheld until the review clears (advisory)\n' "$_PAIR_WITHHELD"
+    fi
     if [ "$nr" -gt 0 ]; then
         printf '\n'
         printf '## Already Dispositioned Re-raises (%d found)\n' "$nr"
@@ -1926,6 +2643,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         echo "critic-panel.sh: CR-ledger append failed; review output was emitted but this run is NOT certified" >&2
         exit 5
     fi
+    _pair_finish
 fi
 
 [ "$_fm_exit9" = 0 ] || exit 9
