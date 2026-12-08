@@ -538,6 +538,7 @@ mt_commit() {
   if [ "$rc" -eq "$want" ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s, want %s): %s\n' "$name" "$rc" "$want" "$out"; failures=$((failures + 1)); fi
 }
 MTH=$(mt_repo)
+mkdir -p "$MTH/.git/hooks"
 printf '%s\n' '#!/bin/sh' "exec bash \"$SCRIPT\" --attest-refuse \"\$1\"" > "$MTH/.git/hooks/commit-msg"
 chmod +x "$MTH/.git/hooks/commit-msg"
 mkdir -p "$MTH/graphify-out"
