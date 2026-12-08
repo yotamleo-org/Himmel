@@ -736,8 +736,10 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   const ctx = deps.ctx ?? buildCtx(REPO_ROOT, process.env);
   const matrix = deps.egressMatrix ?? loadMatrix();
   const resolved = new Set(resolveLanes(registry, ctx).map((l) => l.id));
+  const cooling = activeCooldowns(deps.providerHealth ?? readProviderHealth(), deps.now ?? Date.now());
   const probeGemini = Boolean(
-    ask.provider === 'google-antigravity'
+    cooling.has('anthropic')
+    || ask.provider === 'google-antigravity'
     || String(ask.named_lane ?? '').startsWith('antigravity-t3')
     || ask.exclude_family === 'anthropic',
   );
@@ -759,9 +761,13 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
     }
     snapshot.lanes[rawLane.id] = entry;
   }
-  const cooling = activeCooldowns(deps.providerHealth ?? readProviderHealth(), deps.now ?? Date.now());
   if (cooling.size) {
     snapshot.cooldowns = Object.fromEntries(cooling);
+    if (cooling.has('anthropic')) {
+      for (const id of ['parent', 'api']) {
+        snapshot.lanes[id] = { ...snapshot.lanes[id], up: false, bank: 'spent', cooldown: true };
+      }
+    }
     for (const rawLane of registry.lanes ?? []) {
       const eff = effectiveLane(registry, rawLane);
       if (!cooling.has(eff.provider ?? (eff.class === 'claude-tier' ? 'anthropic' : null))) continue;

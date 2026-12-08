@@ -1855,6 +1855,26 @@ test('table --check-resilience passes on the full table and fails when a slot ke
   assert.equal(rcli(['table', '--check-resilience', '--table', helperOne.path]).status, 1);
 });
 
+test('an Anthropic cooldown also downs the synthetic parent and api entries and probes the Gemini bank', () => {
+  const now = at('2026-12-08T12:00:00Z');
+  const probes = [];
+  const exec = (...a) => { probes.push(a); return ALL_OPEN; };
+  const cool = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now, bankExec: exec, apiUp: true }) });
+  for (const id of ['parent', 'api']) {
+    assert.equal(cool.lanes[id].up, false, id);
+    assert.equal(cool.lanes[id].cooldown, true, id);
+  }
+  const cooledProbes = probes.length;
+  assert.ok(cooledProbes > 1, 'a cooling Anthropic provider requests the Gemini bank probe too');
+  probes.length = 0;
+  const healthy = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: {}, now, bankExec: exec, apiUp: true }) });
+  assert.equal(probes.length, 1, 'a healthy native service keeps the single bank probe');
+  assert.equal(healthy.lanes.parent.up, true);
+  assert.equal(healthy.lanes.api.up, true);
+  const expired = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now: at('2026-12-08T12:30:01Z'), bankExec: () => ALL_OPEN, apiUp: true }) });
+  assert.equal(expired.lanes.parent.up, true);
+});
+
 test('cursor-t3 never ranks standard-class work: its grok-4.7-build-fast is leaf only', () => {
   const table = loadTable();
   const s = familySnap();
@@ -1874,6 +1894,14 @@ test('a Google cooldown marks down every antigravity lane, including design, cre
     assert.equal(s.lanes[id].up, false, id);
     assert.equal(s.lanes[id].cooldown, true, id);
   }
+});
+
+test('a live named harness-smoke request reaches copilot-cli through collect (the lane declares its egress provider)', () => {
+  const copilot = REGISTRY.lanes.find((l) => l.id === 'copilot-cli');
+  assert.equal(copilot.provider, 'copilot-cli');
+  const ctx = { ...CLAUDE_ONLY, env: { COPILOT_CLI_LANE_OK: '1' }, installed: { 'copilot-cli': true }, pathHas: (c) => c === 'copilot' };
+  const s = collect({ kind: 'harness-smoke', class: 'himmel-code', named_lane: 'copilot-cli' }, { deps: deps({ ctx, providerHealth: {}, bankExec: () => ALL_OPEN }) });
+  assert.equal(s.lanes['copilot-cli'].egress, 'allow');
 });
 
 test('copilot-cli is refused for impl, chief and think routes and admitted only for harness-smoke', () => {

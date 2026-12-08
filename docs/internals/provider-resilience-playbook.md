@@ -53,7 +53,10 @@ and the provider otherwise. The slots are declared in the `resilience` block of
 
 1. Write the cooldown: add the provider to `provider-health.json` with a
    `cooldown_until` no more than a few hours ahead. Do not edit `lanes.json`.
-2. Ask the router again (`node scripts/lanes/route.mjs ask --kind <kind>`). New launches
+2. Classify the corpus of the work first (never label private work `himmel-code`), then ask
+   the router again with that class
+   (`node scripts/lanes/route.mjs ask --kind <kind> --class <class>`). Without `--class`
+   the egress matrix denies every non-native lane. New launches
    land on the next family. Work already running on the failed provider is not moved.
 3. When the TTL passes, routing returns to the provider with no further step. To lift
    it early, delete the provider's entry.
@@ -61,12 +64,14 @@ and the provider otherwise. The slots are declared in the `resilience` block of
 ### A2. Mid-wave Chief T3 replacement
 
 1. Write the cooldown for the provider the chief runs on.
-2. Ask `--kind chief`. The answer names the replacement lane and model (for Anthropic
-   down: `antigravity-t3` with `gemini-4-carbon`).
-3. Hand the wave over with `/handover`, then start the replacement chief thread on that
-   lane and model from the handover record. Keep the ticket, branch, worktree and
-   review owed in the record.
-4. Close the old chief thread once the new one has taken the relay. One chief per wave.
+2. Classify the corpus, then ask `--kind chief --class <class>`. The answer names the
+   replacement lane and model (for Anthropic down: `antigravity-t3` with `gemini-4-carbon`).
+3. Hand the wave over with `/handover`, then start the replacement chief thread on the
+   dedicated `antigravity_chief` instance (`antigravity-t3-chief`) with the returned
+   model; a chief on the general Antigravity instance fails verification with
+   `chief-instance`. Keep the ticket, branch, worktree and review owed in the record.
+4. Keep the old chief open until the dedicated instance accepts the handover, then close
+   it. One chief per wave.
 
 ### A3. Permanent de-listing after 30 minutes
 
@@ -90,6 +95,10 @@ Run these seven steps when a vendor ships, renames or reprices a model.
    not yet measured gets `model_class: "none"` and a `measured_by` ticket.
 2. Add its price rows to `scripts/lanes/lib/model-prices.tsv` with the source URL in the
    header comment, and run `node --test scripts/lanes/tests/model-price.test.mjs`.
+   Also add the model, and any family default, to `scripts/models/supported-models.json`
+   (`"priced": false` when it has no price row), then run
+   `bash scripts/models/test-supported-models.sh`; a lane model missing from that catalog
+   fails the suite and a Claudex launch fails its supported-model check.
 3. Keep a model order that puts the preferred model first for a chain, or set
    `prefer_chains` on the model (as `gemini-4-carbon` does for `chief`).
 4. Check the chain: the model's lane must be in the `lanes` list of every chain the model
