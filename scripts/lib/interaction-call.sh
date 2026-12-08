@@ -331,10 +331,13 @@ EOF
     while ! mkdir "$lk" 2> /dev/null; do
         if [ "$stale" -eq 0 ]; then
             stale=1
-            if _ic_lock_stale "$lk" && mkdir "$lk.rec" 2> /dev/null; then
-                if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; fi
-                rmdir "$lk.rec" 2> /dev/null
-                continue
+            if _ic_lock_stale "$lk"; then
+                if _ic_lock_stale "$lk.rec"; then rmdir "$lk.rec" 2> /dev/null; fi
+                if mkdir "$lk.rec" 2> /dev/null; then
+                    if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; fi
+                    rmdir "$lk.rec" 2> /dev/null
+                    continue
+                fi
             fi
         fi
         n=$((n + 1))

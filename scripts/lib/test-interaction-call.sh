@@ -109,6 +109,7 @@ check "IC1 leading-zero bound rc" "$RC" 0
 check "IC1 leading-zero bound result" "$IC_RESULT" pass
 check "IC1 leading-zero bound stderr" "$ERR" ""
 cl call 0000005
+check "IC1 zero-padded bound value" "$(_ic_bound 0000005) $(_ic_bound 08) $(_ic_bound 0) $(_ic_bound 99999999)" "5 8 300 300"
 check "IC1 zero-padded bound rc" "$RC" 0
 check "IC1 zero-padded bound stderr" "$ERR" ""
 INTERACTION_CALL_TIMEOUT=09 cl call 30
@@ -904,6 +905,9 @@ le "IC15 second call within its ceiling" "$EL" 17
 check "IC15 second call writes no line" "$(nlines "$GL")" 0
 INTERACTION_TEST_NOW=$(($(date +%s) + 331)) cl call 2
 check "IC15 stale lock removed and appended" "$(nlines "$GL")/$(lockfree)" 1/free
+fresh15; mkdir "$GL.lock" "$GL.lock.rec"
+INTERACTION_TEST_NOW=$(($(date +%s) + 331)) cl call 2
+check "IC15 orphaned recovery mutex and stale lock recovered" "$(nlines "$GL")/$(lockfree)/$([ -d "$GL.lock.rec" ] && echo held || echo free)" 1/free/free
 fresh15; mkdir "$GL.lock"
 PATH="$NOTIMEOUT" cl call 2; PATH="$SHIM:$PATH0"
 le "IC15 held lock without a tool within its ceiling" "$EL" 17
