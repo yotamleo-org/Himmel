@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """render-readme-charts.py — render the README's overview SVG charts.
 
-Generates three GitHub-safe, light+dark SVG diagrams matching docs/assets/flows.svg:
+Generates four GitHub-safe, light+dark SVG diagrams matching docs/assets/flows.svg:
   - docs/assets/safety-layers.svg     (four layers of protection)
   - docs/assets/modular-tracks.svg    (Guarded Core + optional tracks)
   - docs/assets/measured-metrics.svg  (verified metrics with samples & CIs)
+  - docs/assets/what-runs-where.svg   (adopted repo, ~/himmel engine, optional vault)
 
 Plain CSS inside each SVG (no JavaScript), scoped class prefixes so files render
 cleanly inside GitHub <img> tags and inlined pages alike.
@@ -14,8 +15,9 @@ Edit this script, never the SVGs; then re-render:
     python3 scripts/docs/render-readme-charts.py
     python3 scripts/docs/render-readme-charts.py --out-dir DIR
 
-scripts/docs/test-readme-hygiene.sh fails when any committed SVG differs from
-what this script renders. Stdlib only, deterministic output.
+scripts/docs/test-readme-hygiene.sh and scripts/docs/test-render-readme-charts.sh
+fail when any committed SVG differs from what this script renders. Stdlib only,
+deterministic output.
 """
 
 import argparse
@@ -71,13 +73,17 @@ BASE_CSS = """
 .{cls} .dot {{ fill: var(--hc-line); opacity: 0.42; }}
 .{cls} .hdr {{ fill: var(--hc-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }}
 .{cls} .sub {{ fill: var(--hc-muted); font-size: 11px; }}
+.{cls} .meta {{ fill: var(--hc-muted); font-size: 9.5px; }}
 .{cls} .card {{ fill: var(--hc-node); stroke: var(--hc-line); stroke-width: 1.5; }}
 .{cls} .card-hi {{ fill: var(--hc-node-hi); stroke: var(--hc-accent); stroke-width: 2; }}
+.{cls} .card-ok {{ fill: var(--hc-node); stroke: var(--hc-ok); stroke-width: 1.75; }}
 .{cls} .title {{ fill: var(--hc-ink); font-size: 13.5px; font-weight: 650; }}
 .{cls} .body {{ fill: var(--hc-muted); font-size: 11px; }}
+.{cls} .copy {{ fill: var(--hc-ink); font-size: 11px; }}
 .{cls} .eyebrow {{ font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }}
 .{cls} .divider {{ stroke: var(--hc-line); stroke-width: 1; }}
 .{cls} .wire {{ fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }}
+.{cls} .wire-dash {{ fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; }}
 .{cls} .chip-text {{ font-size: 10.5px; font-weight: 600; }}
 .{cls} .num {{ font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }}
 .{cls} .track {{ fill: var(--hc-track); }}
@@ -310,7 +316,7 @@ def render_modular_tracks():
             f'<text class="title" x="{x + 14}" y="{y + 52}">{title}</text>\n'
             f'<text class="body" x="{x + 14}" y="{y + 70}">{line1}</text>\n'
             f'<text class="body" x="{x + 14}" y="{y + 85}">{line2}</text>\n'
-            f'<text class="sub mono" x="{x + 14}" y="{y + 104}" font-size="9.5">{footer}</text>\n'
+            f'<text class="meta mono" x="{x + 14}" y="{y + 104}">{footer}</text>\n'
         )
 
     return svg_shell(
@@ -331,64 +337,68 @@ def render_modular_tracks():
     )
 
 
-def render_measured_results():
-    height = 356
+def render_measured_metrics():
+    height = 384
     bar_w = 414
 
     cards = [
         (
             22,
             62,
-            "PRs reviewed on himmel",
+            "PRs reviewed",
             "6,260",
             4620 / 6260,
             None,
             "var(--hc-accent)",
-            "4,620 of 6,260 PRs drew 34,641 findings (33,513 ruled)",
-            "PRs building himmel itself · 1,128 unadjudicated · 2026-12-06",
+            "Tested on our own PRs: 4,620 surfaced 34,641 findings.",
+            "33,513 decided by author (fix, defer, reject); 1,128 open.",
+            "PRs building himmel itself · as of 2026-12-06",
         ),
         (
             488,
             62,
-            "Required reviewer agreement",
+            "Useful second-model findings",
             "75.2%",
             0.752,
             (0.730, 0.773),
             "var(--hc-ok)",
-            "Author agreed with 4,116 of 5,477 ruled findings (649 PRs)",
+            "Authors agreed with ~3 in 4 findings — signal, not noise.",
+            "4,116 of 5,477 decided findings across 649 PRs.",
             "codex:gpt-6.2-sol · 95% CI 73.0–77.3% · as of 2026-12-06",
         ),
         (
             22,
-            186,
-            "Cached session input",
+            200,
+            "Context served from cache",
             "97.6%",
             0.976,
             None,
             "var(--hc-ok)",
-            "Prompt-cache reads vs uncached input or cache writes",
-            "166 sessions (0.85B tokens) · hourly drift checks",
+            "Repeated input came from cache instead of re-sending.",
+            "Keeps long runs faster and cheaper; checked hourly.",
+            "166 sessions (0.85B tokens) · cache-health-cadence.sh",
         ),
         (
             488,
-            186,
-            "Hard-escape defect catch",
+            200,
+            "Tricky bugs caught before merge",
             "46.8%",
             0.468,
             (0.333, 0.608),
             "var(--hc-warn)",
-            "Matched 22 of 47 planted &amp; historical escape defects",
-            "claude + codex · 95% CI 33.3–60.8% · as of 2026-11-22",
+            "Caught 22 of 47 hard-to-spot bugs (past escapes + clones).",
+            "Real subtle bugs caught; tests &amp; human review still matter.",
+            "claude + codex · exact-match · 95% CI 33.3–60.8% · 2026-11-22",
         ),
     ]
 
     parts = []
-    for x, y, title, value, ratio, ci, color, line1, line2 in cards:
+    for x, y, title, value, ratio, ci, color, line1, line2, meta in cards:
         bx = x + 18
         by = y + 46
         fill_w = round(bar_w * ratio, 1)
         parts.append(
-            f'<rect class="card" x="{x}" y="{y}" width="450" height="112" rx="10"/>\n'
+            f'<rect class="card" x="{x}" y="{y}" width="450" height="126" rx="10"/>\n'
             f'<text class="title" x="{bx}" y="{y + 30}">{title}</text>\n'
             f'<text class="num" x="{x + 432}" y="{y + 34}" text-anchor="end" fill="{color}">{value}</text>\n'
             f'<rect class="track" x="{bx}" y="{by}" width="{bar_w}" height="12" rx="6"/>\n'
@@ -404,8 +414,9 @@ def render_measured_results():
                 f'<line class="ci" x1="{hi_x}" y1="{by - 2}" x2="{hi_x}" y2="{by + 14}"/>\n'
             )
         parts.append(
-            f'<text x="{bx}" y="{y + 79}" font-size="11" fill="var(--hc-ink)">{line1}</text>\n'
-            f'<text class="sub mono" x="{bx}" y="{y + 97}" font-size="9.5">{line2}</text>\n'
+            f'<text class="copy" x="{bx}" y="{y + 78}">{line1}</text>\n'
+            f'<text class="body" x="{bx}" y="{y + 95}">{line2}</text>\n'
+            f'<text class="meta mono" x="{bx}" y="{y + 114}">{meta}</text>\n'
         )
 
     return svg_shell(
@@ -413,16 +424,133 @@ def render_measured_results():
         height=height,
         title="himmel: measured results on real pull requests",
         desc=(
-            "Four verified metrics from himmel's own development: 6,260 PRs reviewed (4,620 drew 34,641 findings, "
-            "33,513 ruled, 1,128 unadjudicated as of 2026-12-06); 75.2% required reviewer agreement on "
-            "codex:gpt-6.2-sol (4,116 of 5,477 ruled findings across 649 PRs, 95% CI 73.0 to 77.3%); "
-            "97.6% cached session input across 166 sessions (0.85B tokens); and 46.8% hard-escape defect catch "
-            "(22 of 47 planted and historical escape defects, 95% CI 33.3 to 60.8%, as of 2026-11-22)."
+            "Four verified metrics from himmel's own development: 6,260 PRs reviewed (4,620 surfaced 34,641 findings, "
+            "33,513 decided by the author and 1,128 open as of 2026-12-06); 75.2% useful second-model findings on "
+            "codex:gpt-6.2-sol (4,116 of 5,477 decided findings across 649 PRs, 95% CI 73.0 to 77.3%); "
+            "97.6% context served from cache across 166 sessions (0.85B tokens); and 46.8% tricky bugs caught "
+            "before merge (22 of 47 hard-to-spot bugs matched on an exact-match check, 95% CI 33.3 to 60.8%, as of 2026-11-22)."
         ),
         header_left="Measured on real PRs, not promised",
         header_right="Real sample counts · 95% confidence intervals",
-        footer_left="Includes what review misses (46.8% on hard escapes). Token counts only — never guessed dollar savings.",
+        footer_left="Catches 46.8% of hard-to-spot bugs (53.2% still need tests and humans). Token counts only — no guessed dollars.",
         footer_right="docs/evals/README.md",
+        body="".join(parts),
+    )
+
+
+def render_what_runs_where():
+    height = 368
+    defs = (
+        '  <marker id="hw-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">\n'
+        '    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--hc-wire)"/>\n'
+        '  </marker>\n'
+    )
+
+    parts = []
+    parts.append(
+        '<path class="wire" d="M 304 170 H 335" marker-end="url(#hw-arr)"/>\n'
+        '<path class="wire" d="M 339 198 H 308" marker-end="url(#hw-arr)"/>\n'
+        '<path class="wire-dash" d="M 621 184 H 652" marker-end="url(#hw-arr)" marker-start="url(#hw-arr)"/>\n'
+        '<text class="meta mono" x="638.5" y="174" text-anchor="middle">opt</text>\n'
+    )
+
+    places = [
+        (
+            22,
+            "card-hi",
+            False,
+            "1 · YOUR PROJECT",
+            138,
+            "var(--hc-accent)",
+            "var(--hc-accent-bg)",
+            "Your Adopted Repo",
+            "--scope project",
+            [
+                "Local hooks (.env, rm -rf, main)",
+                "Isolated git worktrees per task",
+                "Commit &amp; push safety checks",
+                "PR CI &amp; reviewer merge gate",
+            ],
+            "Lightweight guards inside each repo",
+        ),
+        (
+            339,
+            "card-ok",
+            False,
+            "2 · SHARED ENGINE",
+            144,
+            "var(--hc-ok)",
+            "var(--hc-ok-bg)",
+            "Shared ~/himmel Clone",
+            "installed once on your machine",
+            [
+                "Local web UI (himmelctl ui)",
+                "/pr-check cross-model review",
+                "Chief, parallel fleet &amp; /afk-shift",
+                "Install, upgrade &amp; clean uninstall",
+            ],
+            "Shared tools &amp; orchestration",
+        ),
+        (
+            656,
+            "card",
+            True,
+            "3 · OPTIONAL · luna vault",
+            188,
+            "var(--hc-warn)",
+            "var(--hc-warn-bg)",
+            "Optional Second Brain",
+            "luna install profile",
+            [
+                "Cross-project Obsidian vault",
+                "Cross-session markdown handovers",
+                "Local qmd search &amp; graphify maps",
+                "Optional Telegram mobile alerts",
+            ],
+            "Not required — turn on anytime",
+        ),
+    ]
+
+    for x, card_cls, dashed, badge, bw, color, bg, title, sub, items, pill in places:
+        dash_attr = ' stroke-dasharray="5 3"' if dashed else ""
+        parts.append(
+            f'<rect class="{card_cls}" x="{x}" y="64" width="282" height="238" rx="11"{dash_attr}/>\n'
+            f'<rect x="{x + 14}" y="78" width="{bw}" height="20" rx="10" fill="{bg}" stroke="{color}" stroke-width="1"/>\n'
+            f'<text class="eyebrow mono" x="{x + 14 + bw / 2:.1f}" y="91" text-anchor="middle" fill="{color}">{badge}</text>\n'
+            f'<text x="{x + 14}" y="121" font-size="14.5" font-weight="700" fill="var(--hc-ink)">{title}</text>\n'
+            f'<text class="sub mono" x="{x + 14}" y="138">{sub}</text>\n'
+            f'<line class="divider" x1="{x + 14}" y1="150" x2="{x + 268}" y2="150"/>\n'
+        )
+        for i, item in enumerate(items):
+            iy = 172 + i * 22
+            parts.append(
+                f'<circle cx="{x + 20}" cy="{iy - 3.5}" r="2.8" fill="{color}"/>\n'
+                f'<text class="copy" x="{x + 32}" y="{iy}">{item}</text>\n'
+            )
+        pill_fill = "var(--hc-panel)" if dashed else bg
+        pill_stroke = "var(--hc-line)" if dashed else color
+        pill_text = "var(--hc-muted)" if dashed else color
+        parts.append(
+            f'<rect x="{x + 14}" y="262" width="254" height="26" rx="7" fill="{pill_fill}" stroke="{pill_stroke}" stroke-width="1"/>\n'
+            f'<text class="chip-text" x="{x + 141}" y="279" text-anchor="middle" fill="{pill_text}">{pill}</text>\n'
+        )
+
+    return svg_shell(
+        cls="himmel-where",
+        height=height,
+        title="himmel: what runs where",
+        desc=(
+            "Three places in a himmel setup: Your Adopted Repo (--scope project) holds lightweight local hooks, "
+            "isolated worktrees, commit/push checks, and the PR merge gate; the Shared ~/himmel Clone holds the "
+            "shared engine on your machine (local UI, /pr-check review engine, chief/worker fleet, /afk-shift, "
+            "and install/upgrade/uninstall); and the Optional Second Brain (luna install profile) adds an Obsidian "
+            "vault for cross-session handovers, qmd search, graphify maps, and Telegram mobile alerts."
+        ),
+        header_left="What runs where",
+        header_right="Per-repo guards · shared local engine · optional vault",
+        footer_left="Clone ~/himmel once, protect as many repos as you like, and keep every tool local to your machine.",
+        footer_right="Linux · macOS (Beta)",
+        defs=defs,
         body="".join(parts),
     )
 
@@ -430,7 +558,8 @@ def render_measured_results():
 CHARTS = {
     "safety-layers.svg": render_safety_layers,
     "modular-tracks.svg": render_modular_tracks,
-    "measured-metrics.svg": render_measured_results,
+    "measured-metrics.svg": render_measured_metrics,
+    "what-runs-where.svg": render_what_runs_where,
 }
 
 

@@ -46,8 +46,10 @@ machine. himmel also protects your local checkout and the merge step itself:
 - **Stops agents from merging broken or unreviewed PRs.** On GitHub (and
   Bitbucket Cloud), himmel refuses a Claude Code merge while your CI is red or
   pending, while any review comment is still unanswered against the code, or
-  when the review did not cover the latest commit. In multi-agent runs, a lead
-  agent (the *chief*) must also sign a `GO` for that exact PR and commit.
+  when the review did not cover the latest commit (in an adopted repo, the
+  reviewer merge gate activates after your first recorded review). In
+  multi-agent runs, a lead agent (the *chief*) must also sign a `GO` for that
+  exact PR and commit.
 - **Keeps parallel agents out of each other's way.** Hand a queue of tickets to
   one *chief* session. It dispatches isolated *workers* into separate folders
   (git worktrees) so each file keeps one writer at a time, checks test and
@@ -149,20 +151,20 @@ lists what each capability installs, what it costs, and how to turn it off.
 
 ## Measured, not promised
 
-We measure himmel on the real PRs that build himmel itself, and we report what
-the review panel misses alongside what it catches. Token and byte metrics are
-reported as actual counts, never guessed dollar savings:
+We measure himmel on the real PRs that build himmel itself, and we publish what
+review misses alongside what it catches. Token and byte metrics are reported as
+actual counts, never guessed dollar savings:
 
 <p align="center">
-  <img src="docs/assets/measured-metrics.svg" alt="Four measured results from himmel: 6,260 PRs reviewed on himmel (4,620 drew 34,641 findings, 33,513 ruled, 1,128 unadjudicated as of 2026-12-06); 75.2% required reviewer agreement on codex:gpt-6.2-sol (4,116 of 5,477 ruled findings across 649 PRs, 95% CI 73.0 to 77.3%); 97.6% cached session input across 166 sessions (0.85B tokens); and 46.8% hard-escape defect catch (22 of 47 planted and historical escapes, 95% CI 33.3 to 60.8%, as of 2026-11-22)." width="960">
+  <img src="docs/assets/measured-metrics.svg" alt="Four measured results from himmel: 6,260 PRs reviewed (4,620 surfaced 34,641 findings, 33,513 decided by the author and 1,128 open as of 2026-12-06); 75.2% useful second-model findings on codex:gpt-6.2-sol (4,116 of 5,477 decided findings across 649 PRs, 95% CI 73.0 to 77.3%); 97.6% context served from cache across 166 sessions (0.85B tokens); and 46.8% tricky bugs caught before merge (22 of 47 hard-to-spot bugs matched on an exact-match check, 95% CI 33.3 to 60.8%, as of 2026-11-22)." width="960">
 </p>
 
-| Metric | Measured | Sample & methodology |
+| What we measured | Result | Plain-English breakdown & sample |
 |---|---|---|
-| **PRs reviewed on himmel** | **6,260** | PRs building himmel itself; 4,620 of them drew 34,641 review findings (33,513 ruled, 1,128 unadjudicated) (as of 2026-12-06, [`review-panel.md`](docs/evals/review-panel.md)). |
-| **Required reviewer agreement** | **75.2%** | Author agreed with 4,116 of 5,477 ruled `codex:gpt-6.2-sol` findings across 649 PRs (95% CI 73.0–77.3%, as of 2026-12-06, [`evals`](docs/evals/README.md)). |
-| **Cached session input** | **97.6%** | In a sample of 166 sessions (0.85B tokens), 97.6% of input tokens were prompt-cache reads rather than uncached input or cache writes; `cache-health-cadence.sh` watches for drift hourly ([`evals`](docs/evals/README.md)). |
-| **Hard-escape defect catch** | **46.8%** | `claude` + `codex` matched 22 of 47 planted and historical review-escape defects on a strict key-match proxy (95% CI 33.3–60.8%, as of 2026-11-22; CodeRabbit not in that sweep, [`evals`](docs/evals/README.md)). |
+| **PRs reviewed** | **6,260** | Tested on the PRs that build himmel itself. 4,620 of those PRs surfaced 34,641 review findings: 33,513 were decided by the author (fixed, deferred, or rejected with code proof) and 1,128 remain open (as of 2026-12-06, [`review-panel.md`](docs/evals/review-panel.md)). |
+| **Useful second-model findings** | **75.2%** | Authors agreed with about 3 out of 4 findings from the required second-model reviewer (`codex:gpt-6.2-sol`): 4,116 of 5,477 decided findings across 649 PRs — real signal, not noise (95% CI 73.0–77.3%, as of 2026-12-06, [`evals`](docs/evals/README.md)). |
+| **Context served from cache** | **97.6%** | Across 166 sessions (0.85B tokens), 97.6% of repeated input context came from prompt cache instead of being re-sent uncached, keeping long runs faster and cheaper; `cache-health-cadence.sh` checks hourly for drift ([`evals`](docs/evals/README.md)). |
+| **Tricky bugs caught before merge** | **46.8%** | We re-ran `claude` + `codex` on 47 hard-to-spot bugs (past bugs that slipped past normal review plus planted lookalikes) and checked whether review caught them on a strict exact-match test: 22 of 47 (95% CI 33.3–60.8%, as of 2026-11-22; CodeRabbit excluded). Automated review catches real subtle bugs, while tests and human sign-off still matter ([`evals`](docs/evals/README.md)). |
 
 Full methodology and failure taxonomy live in
 [`docs/evals/README.md`](docs/evals/README.md) and
@@ -216,9 +218,14 @@ variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 
 ## What runs where
 
-himmel uses a two-part layout: your cloned `~/himmel` folder holds the shared
-orchestration and tooling, while each repository you adopt gets lightweight
-local guards and worktree scripts.
+himmel uses a two-part layout (plus an optional vault): your cloned `~/himmel`
+folder holds the shared orchestration and tooling on your machine, each
+repository you adopt gets lightweight local guards and worktree scripts, and an
+optional `luna` vault stores cross-session notes if you turn it on.
+
+<p align="center">
+  <img src="docs/assets/what-runs-where.svg" alt="What runs where in himmel: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit and push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine including the local web UI, /pr-check review engine, chief and worker fleet, /afk-shift, and install/upgrade/uninstall; the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, local qmd search, graphify maps, and Telegram mobile alerts." width="960">
+</p>
 
 | Capability | Adopted repo (`--scope project`) | Shared `~/himmel` clone | Optional vault (`luna` install profile) |
 |---|---|---|---|

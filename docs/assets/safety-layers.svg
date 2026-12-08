@@ -53,13 +53,17 @@
 .himmel-layers .dot { fill: var(--hc-line); opacity: 0.42; }
 .himmel-layers .hdr { fill: var(--hc-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
 .himmel-layers .sub { fill: var(--hc-muted); font-size: 11px; }
+.himmel-layers .meta { fill: var(--hc-muted); font-size: 9.5px; }
 .himmel-layers .card { fill: var(--hc-node); stroke: var(--hc-line); stroke-width: 1.5; }
 .himmel-layers .card-hi { fill: var(--hc-node-hi); stroke: var(--hc-accent); stroke-width: 2; }
+.himmel-layers .card-ok { fill: var(--hc-node); stroke: var(--hc-ok); stroke-width: 1.75; }
 .himmel-layers .title { fill: var(--hc-ink); font-size: 13.5px; font-weight: 650; }
 .himmel-layers .body { fill: var(--hc-muted); font-size: 11px; }
+.himmel-layers .copy { fill: var(--hc-ink); font-size: 11px; }
 .himmel-layers .eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }
 .himmel-layers .divider { stroke: var(--hc-line); stroke-width: 1; }
 .himmel-layers .wire { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.himmel-layers .wire-dash { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; }
 .himmel-layers .chip-text { font-size: 10.5px; font-weight: 600; }
 .himmel-layers .num { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
 .himmel-layers .track { fill: var(--hc-track); }

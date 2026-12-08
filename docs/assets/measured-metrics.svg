@@ -1,6 +1,6 @@
-<svg class="himmel-metrics" xmlns="http://www.w3.org/2000/svg" width="960" height="356" viewBox="0 0 960 356" role="img" aria-labelledby="himmel-metrics-t himmel-metrics-d">
+<svg class="himmel-metrics" xmlns="http://www.w3.org/2000/svg" width="960" height="384" viewBox="0 0 960 384" role="img" aria-labelledby="himmel-metrics-t himmel-metrics-d">
 <title id="himmel-metrics-t">himmel: measured results on real pull requests</title>
-<desc id="himmel-metrics-d">Four verified metrics from himmel's own development: 6,260 PRs reviewed (4,620 drew 34,641 findings, 33,513 ruled, 1,128 unadjudicated as of 2026-12-06); 75.2% required reviewer agreement on codex:gpt-6.2-sol (4,116 of 5,477 ruled findings across 649 PRs, 95% CI 73.0 to 77.3%); 97.6% cached session input across 166 sessions (0.85B tokens); and 46.8% hard-escape defect catch (22 of 47 planted and historical escape defects, 95% CI 33.3 to 60.8%, as of 2026-11-22).</desc>
+<desc id="himmel-metrics-d">Four verified metrics from himmel's own development: 6,260 PRs reviewed (4,620 surfaced 34,641 findings, 33,513 decided by the author and 1,128 open as of 2026-12-06); 75.2% useful second-model findings on codex:gpt-6.2-sol (4,116 of 5,477 decided findings across 649 PRs, 95% CI 73.0 to 77.3%); 97.6% context served from cache across 166 sessions (0.85B tokens); and 46.8% tricky bugs caught before merge (22 of 47 hard-to-spot bugs matched on an exact-match check, 95% CI 33.3 to 60.8%, as of 2026-11-22).</desc>
 <defs>
   <pattern id="himmel-metrics-dots" width="24" height="24" patternUnits="userSpaceOnUse">
     <circle class="dot" cx="2" cy="2" r="1"/>
@@ -53,57 +53,65 @@
 .himmel-metrics .dot { fill: var(--hc-line); opacity: 0.42; }
 .himmel-metrics .hdr { fill: var(--hc-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
 .himmel-metrics .sub { fill: var(--hc-muted); font-size: 11px; }
+.himmel-metrics .meta { fill: var(--hc-muted); font-size: 9.5px; }
 .himmel-metrics .card { fill: var(--hc-node); stroke: var(--hc-line); stroke-width: 1.5; }
 .himmel-metrics .card-hi { fill: var(--hc-node-hi); stroke: var(--hc-accent); stroke-width: 2; }
+.himmel-metrics .card-ok { fill: var(--hc-node); stroke: var(--hc-ok); stroke-width: 1.75; }
 .himmel-metrics .title { fill: var(--hc-ink); font-size: 13.5px; font-weight: 650; }
 .himmel-metrics .body { fill: var(--hc-muted); font-size: 11px; }
+.himmel-metrics .copy { fill: var(--hc-ink); font-size: 11px; }
 .himmel-metrics .eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }
 .himmel-metrics .divider { stroke: var(--hc-line); stroke-width: 1; }
 .himmel-metrics .wire { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.himmel-metrics .wire-dash { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; }
 .himmel-metrics .chip-text { font-size: 10.5px; font-weight: 600; }
 .himmel-metrics .num { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
 .himmel-metrics .track { fill: var(--hc-track); }
 .himmel-metrics .ci { stroke: var(--hc-ink); stroke-width: 1.75; stroke-linecap: round; opacity: 0.85; }</style>
-<rect class="frame" x="0.5" y="0.5" width="959" height="355" rx="12"/>
-<rect x="1" y="44" width="958" height="268" fill="url(#himmel-metrics-dots)"/>
+<rect class="frame" x="0.5" y="0.5" width="959" height="383" rx="12"/>
+<rect x="1" y="44" width="958" height="296" fill="url(#himmel-metrics-dots)"/>
 <path class="bar" d="M 12 0.5 H 948 Q 959.5 0.5 959.5 12 V 44 H 0.5 V 12 Q 0.5 0.5 12 0.5 Z"/>
 <text class="hdr" x="20" y="27">Measured on real PRs, not promised</text>
 <text class="sub mono" x="940" y="26" text-anchor="end">Real sample counts · 95% confidence intervals</text>
-<rect class="card" x="22" y="62" width="450" height="112" rx="10"/>
-<text class="title" x="40" y="92">PRs reviewed on himmel</text>
+<rect class="card" x="22" y="62" width="450" height="126" rx="10"/>
+<text class="title" x="40" y="92">PRs reviewed</text>
 <text class="num" x="454" y="96" text-anchor="end" fill="var(--hc-accent)">6,260</text>
 <rect class="track" x="40" y="108" width="414" height="12" rx="6"/>
 <rect x="40" y="108" width="305.5" height="12" rx="6" fill="var(--hc-accent)"/>
-<text x="40" y="141" font-size="11" fill="var(--hc-ink)">4,620 of 6,260 PRs drew 34,641 findings (33,513 ruled)</text>
-<text class="sub mono" x="40" y="159" font-size="9.5">PRs building himmel itself · 1,128 unadjudicated · 2026-12-06</text>
-<rect class="card" x="488" y="62" width="450" height="112" rx="10"/>
-<text class="title" x="506" y="92">Required reviewer agreement</text>
+<text class="copy" x="40" y="140">Tested on our own PRs: 4,620 surfaced 34,641 findings.</text>
+<text class="body" x="40" y="157">33,513 decided by author (fix, defer, reject); 1,128 open.</text>
+<text class="meta mono" x="40" y="176">PRs building himmel itself · as of 2026-12-06</text>
+<rect class="card" x="488" y="62" width="450" height="126" rx="10"/>
+<text class="title" x="506" y="92">Useful second-model findings</text>
 <text class="num" x="920" y="96" text-anchor="end" fill="var(--hc-ok)">75.2%</text>
 <rect class="track" x="506" y="108" width="414" height="12" rx="6"/>
 <rect x="506" y="108" width="311.3" height="12" rx="6" fill="var(--hc-ok)"/>
 <line class="ci" x1="808.2" y1="114" x2="826.0" y2="114"/>
 <line class="ci" x1="808.2" y1="106" x2="808.2" y2="122"/>
 <line class="ci" x1="826.0" y1="106" x2="826.0" y2="122"/>
-<text x="506" y="141" font-size="11" fill="var(--hc-ink)">Author agreed with 4,116 of 5,477 ruled findings (649 PRs)</text>
-<text class="sub mono" x="506" y="159" font-size="9.5">codex:gpt-6.2-sol · 95% CI 73.0–77.3% · as of 2026-12-06</text>
-<rect class="card" x="22" y="186" width="450" height="112" rx="10"/>
-<text class="title" x="40" y="216">Cached session input</text>
-<text class="num" x="454" y="220" text-anchor="end" fill="var(--hc-ok)">97.6%</text>
-<rect class="track" x="40" y="232" width="414" height="12" rx="6"/>
-<rect x="40" y="232" width="404.1" height="12" rx="6" fill="var(--hc-ok)"/>
-<text x="40" y="265" font-size="11" fill="var(--hc-ink)">Prompt-cache reads vs uncached input or cache writes</text>
-<text class="sub mono" x="40" y="283" font-size="9.5">166 sessions (0.85B tokens) · hourly drift checks</text>
-<rect class="card" x="488" y="186" width="450" height="112" rx="10"/>
-<text class="title" x="506" y="216">Hard-escape defect catch</text>
-<text class="num" x="920" y="220" text-anchor="end" fill="var(--hc-warn)">46.8%</text>
-<rect class="track" x="506" y="232" width="414" height="12" rx="6"/>
-<rect x="506" y="232" width="193.8" height="12" rx="6" fill="var(--hc-warn)"/>
-<line class="ci" x1="643.9" y1="238" x2="757.7" y2="238"/>
-<line class="ci" x1="643.9" y1="230" x2="643.9" y2="246"/>
-<line class="ci" x1="757.7" y1="230" x2="757.7" y2="246"/>
-<text x="506" y="265" font-size="11" fill="var(--hc-ink)">Matched 22 of 47 planted &amp; historical escape defects</text>
-<text class="sub mono" x="506" y="283" font-size="9.5">claude + codex · 95% CI 33.3–60.8% · as of 2026-11-22</text>
-<path class="bar" d="M 0.5 312 H 959.5 V 344 Q 959.5 355.5 948 355.5 H 12 Q 0.5 355.5 0.5 344 Z"/>
-<text class="sub" x="20" y="338">Includes what review misses (46.8% on hard escapes). Token counts only — never guessed dollar savings.</text>
-<text class="sub mono" x="940" y="338" text-anchor="end">docs/evals/README.md</text>
+<text class="copy" x="506" y="140">Authors agreed with ~3 in 4 findings — signal, not noise.</text>
+<text class="body" x="506" y="157">4,116 of 5,477 decided findings across 649 PRs.</text>
+<text class="meta mono" x="506" y="176">codex:gpt-6.2-sol · 95% CI 73.0–77.3% · as of 2026-12-06</text>
+<rect class="card" x="22" y="200" width="450" height="126" rx="10"/>
+<text class="title" x="40" y="230">Context served from cache</text>
+<text class="num" x="454" y="234" text-anchor="end" fill="var(--hc-ok)">97.6%</text>
+<rect class="track" x="40" y="246" width="414" height="12" rx="6"/>
+<rect x="40" y="246" width="404.1" height="12" rx="6" fill="var(--hc-ok)"/>
+<text class="copy" x="40" y="278">Repeated input came from cache instead of re-sending.</text>
+<text class="body" x="40" y="295">Keeps long runs faster and cheaper; checked hourly.</text>
+<text class="meta mono" x="40" y="314">166 sessions (0.85B tokens) · cache-health-cadence.sh</text>
+<rect class="card" x="488" y="200" width="450" height="126" rx="10"/>
+<text class="title" x="506" y="230">Tricky bugs caught before merge</text>
+<text class="num" x="920" y="234" text-anchor="end" fill="var(--hc-warn)">46.8%</text>
+<rect class="track" x="506" y="246" width="414" height="12" rx="6"/>
+<rect x="506" y="246" width="193.8" height="12" rx="6" fill="var(--hc-warn)"/>
+<line class="ci" x1="643.9" y1="252" x2="757.7" y2="252"/>
+<line class="ci" x1="643.9" y1="244" x2="643.9" y2="260"/>
+<line class="ci" x1="757.7" y1="244" x2="757.7" y2="260"/>
+<text class="copy" x="506" y="278">Caught 22 of 47 hard-to-spot bugs (past escapes + clones).</text>
+<text class="body" x="506" y="295">Real subtle bugs caught; tests &amp; human review still matter.</text>
+<text class="meta mono" x="506" y="314">claude + codex · exact-match · 95% CI 33.3–60.8% · 2026-11-22</text>
+<path class="bar" d="M 0.5 340 H 959.5 V 372 Q 959.5 383.5 948 383.5 H 12 Q 0.5 383.5 0.5 372 Z"/>
+<text class="sub" x="20" y="366">Catches 46.8% of hard-to-spot bugs (53.2% still need tests and humans). Token counts only — no guessed dollars.</text>
+<text class="sub mono" x="940" y="366" text-anchor="end">docs/evals/README.md</text>
 </svg>

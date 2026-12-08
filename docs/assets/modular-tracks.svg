@@ -56,13 +56,17 @@
 .himmel-tracks .dot { fill: var(--hc-line); opacity: 0.42; }
 .himmel-tracks .hdr { fill: var(--hc-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
 .himmel-tracks .sub { fill: var(--hc-muted); font-size: 11px; }
+.himmel-tracks .meta { fill: var(--hc-muted); font-size: 9.5px; }
 .himmel-tracks .card { fill: var(--hc-node); stroke: var(--hc-line); stroke-width: 1.5; }
 .himmel-tracks .card-hi { fill: var(--hc-node-hi); stroke: var(--hc-accent); stroke-width: 2; }
+.himmel-tracks .card-ok { fill: var(--hc-node); stroke: var(--hc-ok); stroke-width: 1.75; }
 .himmel-tracks .title { fill: var(--hc-ink); font-size: 13.5px; font-weight: 650; }
 .himmel-tracks .body { fill: var(--hc-muted); font-size: 11px; }
+.himmel-tracks .copy { fill: var(--hc-ink); font-size: 11px; }
 .himmel-tracks .eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }
 .himmel-tracks .divider { stroke: var(--hc-line); stroke-width: 1; }
 .himmel-tracks .wire { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.himmel-tracks .wire-dash { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; }
 .himmel-tracks .chip-text { font-size: 10.5px; font-weight: 600; }
 .himmel-tracks .num { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
 .himmel-tracks .track { fill: var(--hc-track); }
@@ -99,28 +103,28 @@
 <text class="title" x="376" y="140">Independent Review</text>
 <text class="body" x="376" y="158">Second-model PR review (GPT via Codex)</text>
 <text class="body" x="376" y="173">or Claude alone, plus critic scorecards.</text>
-<text class="sub mono" x="376" y="192" font-size="9.5">/pr-check · /cr-scores · /cr-tune</text>
+<text class="meta mono" x="376" y="192">/pr-check · /cr-scores · /cr-tune</text>
 <rect class="card" x="656" y="88" width="282" height="114" rx="10" stroke-dasharray="5 3"/>
 <rect x="670" y="100" width="116" height="20" rx="10" fill="var(--hc-warn-bg)" stroke="var(--hc-warn)" stroke-width="1"/>
 <text class="eyebrow mono" x="728.0" y="113" text-anchor="middle" fill="var(--hc-warn)">OPT-IN · SHIFTS</text>
 <text class="title" x="670" y="140">Shifts &amp; Spend Guard</text>
 <text class="body" x="670" y="158">Usage-window check before heavy runs,</text>
 <text class="body" x="670" y="173">unattended queues, and one summary.</text>
-<text class="sub mono" x="670" y="192" font-size="9.5">usage-preflight.sh · /afk-shift</text>
+<text class="meta mono" x="670" y="192">usage-preflight.sh · /afk-shift</text>
 <rect class="card" x="362" y="214" width="282" height="114" rx="10" stroke-dasharray="5 3"/>
 <rect x="376" y="226" width="154" height="20" rx="10" fill="var(--hc-ok-bg)" stroke="var(--hc-ok)" stroke-width="1"/>
 <text class="eyebrow mono" x="453.0" y="239" text-anchor="middle" fill="var(--hc-ok)">OPT-IN · MULTI-AGENT</text>
 <text class="title" x="376" y="266">Parallel Fleet</text>
 <text class="body" x="376" y="284">One chief coordinates parallel workers</text>
 <text class="body" x="376" y="299">with commit-pinned GO &amp; live Fleet UI.</text>
-<text class="sub mono" x="376" y="318" font-size="9.5">chief · workers · himmelctl ui</text>
+<text class="meta mono" x="376" y="318">chief · workers · himmelctl ui</text>
 <rect class="card" x="656" y="214" width="282" height="114" rx="10" stroke-dasharray="5 3"/>
 <rect x="670" y="226" width="222" height="20" rx="10" fill="var(--hc-panel)" stroke="var(--hc-muted)" stroke-width="1"/>
 <text class="eyebrow mono" x="781.0" y="239" text-anchor="middle" fill="var(--hc-muted)">OPTIONAL · luna install profile</text>
 <text class="title" x="670" y="266">Second Brain &amp; Mobile</text>
 <text class="body" x="670" y="284">Cross-project Obsidian vault, local</text>
 <text class="body" x="670" y="299">search, code maps, and Telegram alerts.</text>
-<text class="sub mono" x="670" y="318" font-size="9.5">qmd · graphify · Telegram bridge</text>
+<text class="meta mono" x="670" y="318">qmd · graphify · Telegram bridge</text>
 <path class="bar" d="M 0.5 348 H 959.5 V 380 Q 959.5 391.5 948 391.5 H 12 Q 0.5 391.5 0.5 380 Z"/>
 <text class="sub" x="20" y="374">No Obsidian vault or Telegram bot needed to use core guards, cross-model review, or parallel workers.</text>
 <text class="sub mono" x="940" y="374" text-anchor="end">Uninstall removes everything</text>
