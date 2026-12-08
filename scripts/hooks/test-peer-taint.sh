@@ -286,6 +286,13 @@ run_hook "$MARK" "$(jpost sN PostToolUse x "out $flipped")"
 if [ ! -e "$S/taint/sN" ] && [ "$(pending_count sN)" = 0 ]; then pass "an unverified copy does not taint"; else fail "an unverified copy does not taint"; fi
 run_hook "$MARK" "$(jpost sF PostToolUseFailure x "err $GOOD")"
 if [ -e "$S/taint/sF" ]; then pass "PostToolUseFailure with a verified marker taints"; else fail "PostToolUseFailure with a verified marker taints"; fi
+for tn in mcp__t3-code__t3_thread_read mcp__t3-code__t3_thread_list mcp__t3-code__t3_thread_search; do
+    run_hook "$MARK" "$(jpost sI PostToolUse x "out $GOOD" | jq -c --arg t "$tn" ".tool_name=\$t")"
+    if [ "$RC" = 0 ] && [ ! -e "$S/taint/sI" ] && [ "$(pending_count sI)" = 0 ]; then pass "$tn with a verified marker does not taint"; else fail "$tn with a verified marker does not taint" "rc=$RC"; fi
+done
+run_hook "$MARK" "$(jpost sP PostToolUse Bash "out $GOOD")"
+run_hook "$GATE" "$(jf sP Read file_path x)"
+if [ -e "$S/taint/sP" ] && [ "$RC" = 2 ]; then pass "positive control: a Bash read with a verified marker taints and the gate restricts"; else fail "positive control: a Bash read with a verified marker taints and the gate restricts" "rc=$RC"; fi
 stub_hooks pre ''
 run_hook "$SH" "$(jpost sQ PostToolUse 'git status' 'plain output')" STUB_TOUCH="$tmp/node-calls"
 if [ ! -e "$tmp/node-calls" ] && [ "$RC" = 0 ]; then pass "output without the prefix never starts the verifier"; else fail "output without the prefix never starts the verifier"; fi
