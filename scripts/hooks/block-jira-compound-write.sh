@@ -473,15 +473,16 @@ is_help_form() {
 }
 
 raw_help_clean() {
-    local r="$cmd" stmt pre p2
+    local r="$cmd" stmt pre p2 seen=0
     while :; do
-        case "$r" in *scripts/jira/dist/index.js*) ;; *) return 0 ;; esac
+        case "$r" in *scripts/jira/dist/index.js*) ;; *) [ "$seen" = 1 ]; return ;; esac
         r="${r#*scripts/jira/dist/index.js}"
         stmt="${r%%[;|$'\n']*} "
-        pre="${stmt%%[[:space:]]--help[[:space:]]*}"
-        p2="${stmt%%[[:space:]]-h[[:space:]]*}"
+        pre="${stmt%%[[:space:]<>]--help*}"
+        p2="${stmt%%[[:space:]<>]-h*}"
         [ "${#p2}" -lt "${#pre}" ] && pre="$p2"
         [ "$pre" = "$stmt" ] && continue
+        seen=1
         case "$pre" in
             *\'*|*\"*|*'`'*|*'$'*|*\\*) return 1 ;;
         esac
