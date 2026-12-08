@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059  # the ticket-key prefix is spliced into printf format text on purpose
 # PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
+# (pgrep, atq, suite locks, and claudex/konsole); this Bash 3.2 suite
 # exercises that platform-specific script.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
@@ -439,7 +439,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     if mkdir "/tmp/himmel-suite-semaphore-$sd_uid.d" 2>/dev/null; then sd_default="/tmp/himmel-suite-semaphore-$sd_uid.d"; break; fi
 done
 sd_old="$W/sd-tmp/himmel-suite-semaphore.d"
-if [ -z "$sd_default" ]; then fail 'no unclaimed fake-uid semaphore dir under /tmp after 10 tries'; exit 1; fi
+if [ -z "$sd_default" ]; then fail 'no unclaimed fake-uid semaphore dir under the temp dir after 10 tries'; exit 1; fi
 trap 'rm -rf "$W" "$sd_default"' EXIT
 mkdir -p "$W/sd-bin" "$sd_default/slot-1" "$sd_old/slot-1"
 # shellcheck disable=SC2016  # the stub's own $1 and $@ expand when it runs, not here

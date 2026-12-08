@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059  # the ticket-key prefix is spliced into printf format text on purpose
 # PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
+# (pgrep, atq, suite locks, and claudex/konsole); this Bash 3.2 suite
 # exercises that platform-specific script.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
