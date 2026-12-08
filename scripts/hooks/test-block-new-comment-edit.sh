@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-block-new-comment-edit.sh — tests for scripts/hooks/block-new-comment-edit.sh.
-#
-# Usage: bash scripts/hooks/test-block-new-comment-edit.sh
 
 set -uo pipefail
 
@@ -33,7 +30,7 @@ if [ ! -f "$HOOK" ]; then
 fi
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-unset NEW_COMMENT_EDIT_OK
+unset NEW_COMMENT_EDIT_OK PROJ
 
 HASH='#'
 N=0

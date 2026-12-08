@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# PreToolUse workflow check: refuse an Edit, Write or MultiEdit whose result adds a code comment the pre-commit gate would refuse.
-# The decision is the exit of check-new-comments.sh --proposed in the edited file's own repo; this hook counts nothing itself.
-# A workflow nudge, so it fails open on its own errors. Bypass: NEW_COMMENT_EDIT_OK=1 in the launching shell.
 set -uo pipefail
 export LC_ALL=C
 
