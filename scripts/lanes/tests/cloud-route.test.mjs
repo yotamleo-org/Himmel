@@ -221,7 +221,7 @@ test('brief does not promise the context7 MCP (not enabled in a cloud session)',
 test('brief carries every template section, in order', () => {
   const raw = 'ACME-9001\tTask\tTo Do\ttick relayed results only\n\nFix scripts/lanes/example.sh.\nFix versions: v1.0.1';
   const t = { ...parseJiraGet(raw), files: ['scripts/lanes/example.sh'] };
-  const b = buildBrief(t, { consoleId: 'AD', change: 'Do the thing.', date: '2026-10-04', completes: 'yes' });
+  const b = buildBrief(t, { chiefId: 'AD', change: 'Do the thing.', date: '2026-10-04', completes: 'yes' });
   const order = [
     'You are working in a cloud clone of the GitHub repo yotamleo/Himmel.',
     'Atlassian MCP connector (the local jira CLI is absent in the cloud)',
