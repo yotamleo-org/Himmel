@@ -20,6 +20,10 @@ const LEAKS = [
   'sshpass -p SSHPW7 ssh deploy@host.example.com',
   'echo B64LEAK8/ABCD+efgh0123456789 | base64 -d',
   'git log -S PICKSECRET9',
+  'FIRSTTOK10 --version',
+  '/opt/BASENAMESEC11/run.sh deploy',
+  'git SUBCMDSEC14 status',
+  'npx PRIVPKG15 build',
 ];
 const leaky = mode === 'leaks';
 const noisyName = leaky ? 'leaky-guard.sh' : 'noisy-guard.sh';

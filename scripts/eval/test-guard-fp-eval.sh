@@ -95,7 +95,7 @@ check "a dry-run without JIRA_PROJECT_KEY still works" '[ "$RC" -eq 0 ] && grep 
 : >"$TMP/jira-calls"
 OUT="$(run "$TMP/dirty" --epic 2>&1)"; RC=$?; export RC
 check "a flag without its value exits 1 and calls no Jira" '[ "$RC" -eq 1 ] && grep -q "missing value" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
-LEAK_RE="URLPASSWD1|CURLPASSWD2|PRIVTOK3|APIKEY4|JSONPASS5|MYSQLPW6|SSHPW7|B64LEAK8|PICKSECRET9"; export LEAK_RE
+LEAK_RE="URLPASSWD1|CURLPASSWD2|PRIVTOK3|APIKEY4|JSONPASS5|MYSQLPW6|SSHPW7|B64LEAK8|PICKSECRET9|FIRSTTOK10|BASENAMESEC11|SUBCMDSEC14|PRIVPKG15"; export LEAK_RE
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out" "$TMP/created-body" "$TMP/comment-body"
 LEAK_OUT="$(run "$TMP/leaks" --epic TST-7 2>&1)"; export LEAK_OUT
 printf 'TST-123\tTask\tTo Do\tleaky guard tuning\n' >"$TMP/list-out"
@@ -103,7 +103,9 @@ LEAK_OUT2="$(run "$TMP/leaks" 2>&1)"; export LEAK_OUT2
 check "leak shapes (URL creds, curl -u, header tokens, JSON password, mysql -p, sshpass -p, base64 with a slash) never reach the ticket body" '[ -s "$TMP/created-body" ] && ! grep -Eq "$LEAK_RE" "$TMP/created-body"'
 check "leak shapes never reach the comment body" '[ -s "$TMP/comment-body" ] && ! grep -Eq "$LEAK_RE" "$TMP/comment-body"'
 check "leak shapes never reach the console output" '! grep -Eq "$LEAK_RE" <<<"$LEAK_OUT$LEAK_OUT2"'
-check "the bodies still carry the command shapes" 'grep -q "^curl (" "$TMP/created-body" && grep -q "^sshpass (" "$TMP/created-body" && grep -q "^git log (" "$TMP/comment-body"'
+check "the bodies still carry the command shapes" 'grep -q "^curl (" "$TMP/created-body" && grep -q "^git log (" "$TMP/created-body" && grep -q "^(other) (" "$TMP/created-body" && grep -q "^npx (" "$TMP/comment-body"'
+SHAPES="$(node -e 'import("'"$EVAL"'").then((m) => console.log([m.shape("git status -s"), m.shape("git SUBCMDSEC14 x"), m.shape("/opt/BASENAMESEC11/git log"), m.shape("FIRSTTOK10 go"), m.shape("npx PRIVPKG15"), m.shape("A=b ls"), m.shape("cd /x && tail -n 5 f")].join("|")))')"; export SHAPES
+check "shape keeps only a known tool name and a known verb" '[ "$SHAPES" = "git status|git|git log|(other)|npx|(env-assignment)|tail" ]'
 
 check "the eval and the cadence have no path to hook files or settings" '! grep -Eq "scripts/hooks|settings(\.local)?\.json|run-hook-with|hooks\.json" "$EVAL" "$CAD"'
 check "the eval opens files for writing only for its scratch body" '[ "$(grep -c "writeFileSync" "$EVAL")" -eq 3 ] && ! grep -Eq "appendFile|createWriteStream|copyFile|renameSync|chmodSync|symlinkSync" "$EVAL"'

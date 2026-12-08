@@ -14,7 +14,24 @@ const TABLE_ROWS = 20;
 const VALUE_FLAGS = new Set(['--epic', '--now', '--log', '--claude-dir', '--repo']);
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const SUBCOMMAND_TOOLS = new Set(['git', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'gh', 'docker', 'kubectl', 'cargo', 'systemctl', 'pip', 'brew']);
+const WORDS = (list) => new Set(list.split(/\s+/).filter(Boolean));
+const KNOWN_TOOLS = WORDS(`ls cat head tail grep rg find sed awk sort uniq wc cut tr echo printf cd pwd mkdir rm cp mv touch chmod chown ln stat file du df ps kill sleep date env
+  export test true false xargs tee diff patch tar gzip gunzip zip unzip curl wget ssh scp rsync sshpass mysql psql sqlite3 redis-cli git gh npm npx pnpm yarn bun node deno python
+  python3 pip pip3 pytest cargo go make cmake docker kubectl helm terraform bash sh zsh fish jq yq timeout nohup systemctl journalctl brew apt apt-get sudo base64 openssl gpg tmux
+  screen vim nano code claude codex jira shellcheck gitleaks node-gyp tsc eslint prettier vitest jest which type command source read set unset exec nl od xxd realpath dirname
+  basename mktemp readlink Read Write Edit MultiEdit Glob Grep NotebookEdit WebFetch WebSearch Task Agent`);
+const SUBCOMMANDS = {
+  git: WORDS('log status diff show add commit push pull fetch checkout switch branch merge rebase reset stash worktree clone remote tag rev-parse rev-list ls-files ls-tree grep blame config apply cherry-pick restore init describe mv rm clean bisect reflog submodule archive'),
+  npm: WORDS('install ci run test publish audit ls outdated update uninstall exec start build view pack'),
+  pnpm: WORDS('install add run test build remove update exec'),
+  yarn: WORDS('install add run test build remove upgrade'),
+  bun: WORDS('install add run test build remove update x'),
+  gh: WORDS('pr issue run api repo release workflow auth label'),
+  docker: WORDS('ps run build exec logs images pull push compose stop rm start inspect'),
+  kubectl: WORDS('get describe apply delete logs exec rollout'),
+  cargo: WORDS('build test run check clippy fmt doc'),
+  systemctl: WORDS('status start stop restart enable disable reload'),
+};
 
 export function shape(command) {
   let s = String(command ?? '').trim();
@@ -22,8 +39,9 @@ export function shape(command) {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(s)) return '(env-assignment)';
   const words = s.split(/\s+/).filter(Boolean);
   const first = (words[0] ?? '').split('/').pop();
-  if (!/^[A-Za-z][A-Za-z0-9._+-]{0,39}$/.test(first)) return '(other)';
-  return SUBCOMMAND_TOOLS.has(first) && /^[a-z][a-z-]{1,19}$/.test(words[1] ?? '') ? `${first} ${words[1]}` : first;
+  if (/^mcp__/.test(words[0] ?? '')) return 'mcp-tool';
+  if (!KNOWN_TOOLS.has(first)) return '(other)';
+  return SUBCOMMANDS[first]?.has(words[1]) ? `${first} ${words[1]}` : first;
 }
 
 export const windowOf = (now, days = WINDOW_DAYS) => ({
