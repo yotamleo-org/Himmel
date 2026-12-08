@@ -1,22 +1,6 @@
-// scripts/telegram/alibaba-probe-once.ts
-// The deferred LIVE touchpoint for the Alibaba
-// quota-gauge probe (companion to the PURE quota-gauge-alibaba.ts module shipped
-// in PR #950/#951). Invoke-only and PIGGYBACKED on a qwen* dispatch from
-// scripts/hermes/invoke.sh: NO always-on surface (no hook, no daemon, no cron,
-// no poll loop). The probe runs at most ONCE per invocation and self-throttles.
-//
-// Flow: read ALIBABA_QUOTA_{AK,SK,PROM_URL} (process.env -> repo .env ->
-// main-checkout .env); SKIP SILENTLY (rc 0) when any is missing. A freshness
-// marker enforces a MIN 60s gap between probes (stale-skip is rc 0). Query the
-// Prometheus instant endpoint (HTTP Basic base64(AK:SK), `query=model_usage`);
-// on HTTP 429 record a backoff and skip (no in-line retry); on success feed
-// parseModelUsage + resolveGrants + buildAlibabaRows and append every row to the
-// quota-gauge ledger. NEVER prints secret values; the credential pair lives only
-// in the Authorization header passed to the fetch.
-//
-// All I/O (fetch, marker read/write, append) is injected into runProbe so the
-// core is unit-testable with NO network and NO real fs. The thin main() wires
-// the real fetch + fs + appendQuotaGauge and is the only thing that runs live.
+// scripts/telegram/alibaba-probe-once.ts — the live, invoke-only Alibaba quota-gauge probe, piggybacked on a qwen* dispatch from scripts/hermes/invoke.sh (no hook, daemon, cron or poll loop).
+// Runs at most once per invocation with a 60s freshness marker; skips silently (rc 0) without ALIBABA_QUOTA_{AK,SK,PROM_URL}, backs off on HTTP 429, never prints secret values.
+// All I/O is injected into runProbe so the core is testable with no network or real fs; main() wires the real fetch and fs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

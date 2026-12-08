@@ -1,34 +1,7 @@
 #!/usr/bin/env bash
-# auto-action.sh <op> <arg> <time>. Privileged remote auto-action executor (B2).
-#
-# The TRUSTED Telegram bridge invokes this DIRECTLY (argv array) after parsing a
-# structured `/arm` command; the spawned `claude` agent is never in the trust path.
-# This script owns the privileged half: resolve a ticket|path to a resume handover,
-# then shell arm-resume.sh. It runs in the real himmel shell environment (.env,
-# handover-path.sh, py-armor), "inherit the system".
-#
-# Exit-code namespace (kept DISTINCT from arm-resume's own rc space so a dedup/
-# already-armed result doesn't collide with a resolution failure):
-#   0  armed
-#   1  bad input (missing args / bad time)
-#   2  unknown op (closed op allow-list, defense-in-depth)
-#   3  no resume handover / bad path / path outside handover_root
-#   4  ambiguous (>1 genuine handover, never silently pick)
-#   5  already armed (arm-resume dedup rc=3)
-#   6  arm-resume failed (any other non-zero)
-#
-# merge-public is a SEPARATE flow below the op allow-list check:
-# it does NOT share arm-resume's rc space above. This script instead RELAYS
-# merge-public-on-green.sh's own exit code verbatim (0 merged / 1 bad usage /
-# 10-19 refusal codes; see that script's header) after validating PR/SHA shape
-# here (bad shape -> 1, reusing arm-resume's "bad input" code since the two
-# ops' rc spaces never co-occur within one invocation).
-#
-# Args ALWAYS land as the VALUE of `arm-resume --handover`, never a bare positional
-# (so a path like `--force` can't be misread as a flag). Test seams:
-# AUTO_ACTION_ARM_CMD overrides the arm command (default the real arm-resume.sh);
-# AUTO_ACTION_MERGE_PUBLIC_CMD overrides the merge command (default the real
-# merge-public-on-green.sh).
+# auto-action.sh <op> <arg> <time>. Privileged remote auto-action executor (B2): the trusted bridge invokes it directly after parsing a structured `/arm` command; the spawned claude agent is never in the trust path.
+# Resolves a ticket|path to a resume handover and shells arm-resume.sh. Exit: 0 armed, 1 bad input, 2 unknown op, 3 no handover or path outside handover_root, 4 ambiguous, 5 already armed, 6 arm-resume failed.
+# merge-public is a separate flow that relays merge-public-on-green.sh's own exit code (0 merged / 1 bad usage / 10-19 refusals). Seams: AUTO_ACTION_ARM_CMD, AUTO_ACTION_MERGE_PUBLIC_CMD.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

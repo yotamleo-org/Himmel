@@ -1,24 +1,6 @@
-# harden_shell_calls.py -- shell call resolution for harden-graph.py: reads
-# each shell file the graph holds a file node for and turns
-#   bash|sh|source|.|exec <path>   and a bare   <path>.sh   command word
-# into "calls" (bash/sh/exec/direct) or "sources" (source/.) edges between
-# the two file nodes. stdlib only, like harden-graph.py.
-#
-# Resolution rule (never guessed): <path> resolves only from what the SAME
-# file says --
-#   $0, ${BASH_SOURCE[0]}, $BASH_SOURCE          -> the file itself
-#   $(dirname X), ${X%/*}                        -> X's directory
-#   $(cd X && pwd)                               -> X
-#   $(git rev-parse --show-toplevel)             -> the corpus root
-#   $VAR / ${VAR} (incl. for VAR in ...)          -> every resolvable in-file
-#                                                   value of VAR (one edge each)
-#   a literal relative path                      -> corpus-root relative
-#   <unresolved>/a/b.sh (a sandbox copy)         -> the root's a/b.sh, as an
-#                                                   INFERRED edge
-# Anything else ($1, an env var, a path outside the root or with no file
-# node) is skipped and counted unresolved.
-# Comments and heredoc bodies are never read as commands, and a quoted
-# string is only a command where it is a $( ) / backtick substitution.
+# harden_shell_calls.py -- shell call resolution for harden-graph.py: turns bash|sh|source|.|exec <path> and bare <path>.sh command words into "calls"/"sources" edges between file nodes.
+# A path resolves only from what the same file says ($0, dirname, $VAR values, literal relative paths); anything else is skipped and counted unresolved.
+# Comments and heredoc bodies are never read as commands. stdlib only, like harden-graph.py.
 import os
 import posixpath
 import re

@@ -1,30 +1,7 @@
 #!/usr/bin/env bash
-# graph-data-status.sh -- is the graph-data branch behind the live graph? One
-# definition, used by graph-cadence.sh (publish decision and lag alert) and
-# himmel-doctor.sh (C70-graph-data).
-#
-# Reads only local refs: the remote-tracking ref refs/remotes/<remote>/graph-data
-# (no fetch) and the live <out>/graph.json built_at_commit. The tip's
-# built_at_commit is the first line of the tip commit's built_at_commit file.
-#
-# Usage:
-#   graph-data-status.sh --repo <git checkout> --out <graphify-out dir>
-#                        [--remote <name>] [--max-age-days N] [--pause-marker <path>]
-#   --remote defaults to origin, --max-age-days to 2. --pause-marker names the
-#   operator's semantic-pause file; it is only tested for existence.
-#
-# Prints one line, "graph-data: <STATE> ...", and exits:
-#   0 OK      the tip was built at the live graph's commit, or the live graph is
-#             not a descendant of it (nothing newer to publish)
-#   1 LAG     the live graph is newer and the tip is older than the bound; the
-#             line ends "; cause: <why>"
-#   2 UNKNOWN no live graph, or its build commit cannot be compared; also a
-#             usage error (no stdout line then)
-#   4 NEWER   the live graph is newer than the tip (or there is no tip yet) and
-#             the tip is within the bound
-# Every NEWER and LAG line says whether the live graph carries a semantic layer
-# (a semantic-manifest.json with at least one stamped file): only such a graph
-# can be published to graph-data.
+# graph-data-status.sh -- is the graph-data branch behind the live graph? Reads local refs only (no fetch); used by graph-cadence.sh and himmel-doctor.sh (C70-graph-data).
+# Usage: graph-data-status.sh --repo <git checkout> --out <graphify-out dir> [--remote <name>] [--max-age-days N] [--pause-marker <path>]
+# Prints one "graph-data: <STATE> ..." line; exit 0 OK, 1 LAG, 2 UNKNOWN (also a usage error), 4 NEWER.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
