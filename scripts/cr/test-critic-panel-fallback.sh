@@ -23,6 +23,8 @@ PANEL="$HERE/critic-panel.sh"
 tmp="$(mktemp -d -t critic-panel-fallback-test.XXXXXX)"
 # shellcheck disable=SC2064
 trap "rm -rf $tmp" EXIT
+mkdir -p "$tmp/home"
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 fails=0
 _skips=0
 LEDGER_NOOP="$tmp/ledger-noop.sh"
