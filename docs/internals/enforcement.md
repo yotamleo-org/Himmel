@@ -669,11 +669,6 @@ unchanged; only the launcher's own process count falls.
   the runner takes per lane. Each `hook-runs.jsonl` row records the lane's
   decision as `fast: {verdict, reason}`; for now `verdict` is always `none`, with
   reason `lane` outside the Claude lane and `not-consulted` inside it.
-- **`block-jira-compound-write.sh` and help requests.** A segment that is exactly
-  `node <path>/scripts/jira/dist/index.js <verb> [<subverb>] (--help|-h)` is a
-  help request, not a write: the CLI prints help and exits before any action. A
-  descriptor duplication (`2>&1`) or a redirect to `/dev/null` is not a word;
-  any other redirect, flag, word or prefix keeps the segment a write.
 - **`timeout` bounds the WHOLE chain, not each member** — a chain is **serial**,
   so the entry's budget is shared by every member. It is therefore sized for the
   chain, never taken as the max of its members: the members' 15 s fast-guard

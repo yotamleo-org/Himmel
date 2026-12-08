@@ -647,6 +647,12 @@ run_hook Bash "for k in 1 2; do node \$J fix-version HIMMEL-\$k --add v1; done"
 run_hook Bash "cat keys | xargs -n1 node $JIRA get"
 [ "$RC" -eq 0 ] && pass "xargs over a read verb left alone" || fail "xargs read bounced (rc=$RC)"
 
+run_hook Bash "echo ACME-1 | xargs -I -h node $JIRA comment -h -h; node $JIRA versions | grep -v true | head"
+[ "$RC" -eq 2 ] && pass "xargs -I -h with trailing -h bounced" || fail "xargs -I -h write not bounced (rc=$RC)"
+
+run_hook Bash "echo --type=Task | xargs --replace=--help node $JIRA create --help; node $JIRA versions | grep -v true | head"
+[ "$RC" -eq 2 ] && pass "xargs --replace=--help create bounced" || fail "xargs --replace=--help write not bounced (rc=$RC)"
+
 run_hook Bash "echo 'for k in a b; do node $JIRA create --title x; done' > notes.md"
 [ "$RC" -eq 0 ] && pass "loop text inside quotes left alone" || fail "quoted loop text bounced (rc=$RC)"
 
@@ -713,52 +719,6 @@ run_hook Bash "JIRA_BOARD_ID=7 node $JIRA sprint ACME-1 --sprint 3"
 case "$(loop_text)" in *"--board"*) pass "JIRA_BOARD_ID recipe names --board" ;; *) fail "JIRA_BOARD_ID recipe lacks --board" ;; esac
 run_hook Bash "FOO=1 node $JIRA comment ACME-1 --comment-file f.md"
 case "$(loop_text)" in *"do NOT drop it"*) fail "FOO= prefix wrongly told to stop and ask" ;; *) pass "non-JIRA prefix keeps the drop recipe" ;; esac
-
-HELP_TAIL="| sed -n 40,90p; node $JIRA versions | grep -v true | head"
-help_case() {
-  run_hook Bash "$2"
-  case "$1" in
-    ok) [ "$RC" -eq 0 ] && pass "help form is not a write: $2" || fail "help form bounced: $2 (rc=$RC)" ;;
-    bounce) [ "$RC" -eq 2 ] && pass "still a write: $2" || fail "write not bounced: $2 (rc=$RC)" ;;
-  esac
-}
-help_case ok "node $JIRA create --help 2>&1 $HELP_TAIL"
-help_case ok "node $JIRA create -h 2>&1 $HELP_TAIL"
-help_case ok "node $JIRA create --help 2>/dev/null $HELP_TAIL"
-help_case ok "node $JIRA create --help >/dev/null 2>&1 $HELP_TAIL"
-help_case ok "node $JIRA issue list --help 2>&1 $HELP_TAIL"
-help_case ok "node $JIRA worklog add --help 2>&1 $HELP_TAIL"
-help_case ok "node $JIRA create --help && node $JIRA versions"
-help_case ok "node $JIRA create --help 2>&1 | sed -n 40,90p; node $JIRA versions | grep -v true | head"
-help_case bounce "node $JIRA create --summary --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA create --help > f $HELP_TAIL"
-help_case bounce "node $JIRA create --help >> f $HELP_TAIL"
-help_case bounce "node $JIRA create --help < f $HELP_TAIL"
-help_case bounce "node $JIRA create --help 2>&1 --type Task --summary x $HELP_TAIL"
-help_case bounce "node $JIRA create --type Task --summary x 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA create --help foo 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA create sub other --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA create --help 2>&1 | node $JIRA create --type Task --summary x $HELP_TAIL"
-help_case bounce "node scripts/jira/dist/index.js create --type Task --summary x && node scripts/jira/dist/index.js versions | head; echo \"\$(date)\""
-help_case bounce "node $JIRA edit 'ACME-1' '--title' --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA edit \"ACME-1\" \"--title\" --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA comment 'ACME-1' '--' --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA comment \"ACME-1\" \"--\" --help 2>&1 $HELP_TAIL"
-help_case bounce "K=ACME-1 F=--title; node $JIRA edit \$K \$F --help 2>&1 $HELP_TAIL"
-help_case bounce "K=ACME-1; node $JIRA edit \${K} --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA edit ACME-1 -- --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA edit 'ACME-1' '--title' --help>/dev/null $HELP_TAIL"
-help_case bounce "node $JIRA edit 'ACME-1' '--title' -h>/dev/null $HELP_TAIL"
-help_case bounce "node $JIRA edit 'ACME-1' '--title' --help>&2 $HELP_TAIL"
-HELP_LEAD="node $JIRA create --help 2>&1 | head; node $JIRA edit 'ACME-1'"
-help_case bounce "$HELP_LEAD '--description' 'a; b' '--title' --help 2>&1 $HELP_TAIL"
-help_case bounce "$HELP_LEAD '--description' 'x; node $JIRA -h' '--title' --help 2>&1 $HELP_TAIL"
-help_case bounce "$HELP_LEAD '--description' 'a | b' '--title' --help 2>&1 $HELP_TAIL"
-help_case bounce "$HELP_LEAD '--description' 'a"$'\n'"b' '--title' --help 2>&1 $HELP_TAIL"
-help_case bounce "$HELP_LEAD \"--description\" \"a && b\" \"--title\" --help 2>&1 $HELP_TAIL"
-help_case bounce "node $JIRA create --help 2>&1 | sed -n 40,90p; node $JIRA versions | grep -v 'true' | head"
-help_case ok "node $JIRA create --help>/dev/null $HELP_TAIL"
-help_case ok "node $JIRA comment --help 2>&1 $HELP_TAIL"
 
 BASH_ABS="$(command -v bash)"
 EMPTY_PATH_DIR="$(mktemp -d)" || exit 1

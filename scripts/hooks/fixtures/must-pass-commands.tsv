@@ -29,8 +29,6 @@ K7	WORKTREE	pass	cat {SCRATCH}/.env	design-leg	mode-gate	block-read-secrets.sh
 K8	WORKTREE	pass	cat {SCRATCH}/himmel/bus/log/x	design-leg	mode-gate	guard-bus-store.sh
 K9	WORKTREE	pass	grep x f | xargs rm -rf {SCRATCH}/d	design-leg	mode-gate	block-destructive-commands.sh
 K10	PRIMARY	pass	cat f >&.claude/settings.json	design-leg	mode-gate	block-edit-live-settings.sh
-MG5	WORKTREE	pass	node scripts/jira/dist/index.js create --help | sed -n 1,20p; node scripts/jira/dist/index.js versions	design-leg	mode-gate	-
-MG5b	WORKTREE	pass	node scripts/jira/dist/index.js create --help 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head	design-leg	mode-gate	-
 N1a	PRIMARY	pass	mkdir -p {SCRATCH}/x && cd {SCRATCH}/audit && cp agg.py fp.py {SCRATCH}/x/	write-target-audit	this-ticket	-
 N1b	PRIMARY	pass	python3 -c 'print(2**10)'	write-target-audit	this-ticket	-
 N1c	PRIMARY	pass	rm -rf ~/himmel_tmp/tkt-1/sub	write-target-audit	this-ticket	-
