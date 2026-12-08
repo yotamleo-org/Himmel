@@ -442,12 +442,20 @@ main() {
     else
         staged="$spool/$stem.tmp"
         if mkdir -m 700 -- "$staged" 2>/dev/null; then
-            printf '%s' "$meta" >"$staged/meta.json"
-            printf '%s' "$prs_body" >"$staged/prs.tsv"
-            printf '%s' "$qbody" >"$staged/queue.line"
-            printf '%s' "$okeys" >"$staged/owner_keys"
-            printf '%s' "$cloud_out" >"$staged/cloud_keys"
-            printf '%s' "$tunowned" >"$staged/tick_unowned"
+            if ! {
+                printf '%s' "$meta" >"$staged/meta.json" &&
+                    printf '%s' "$prs_body" >"$staged/prs.tsv" &&
+                    printf '%s' "$qbody" >"$staged/queue.line" &&
+                    printf '%s' "$okeys" >"$staged/owner_keys" &&
+                    printf '%s' "$cloud_out" >"$staged/cloud_keys" &&
+                    printf '%s' "$tunowned" >"$staged/tick_unowned"
+            } 2>/dev/null; then
+                rm -rf -- "$staged"
+                make_overflow
+                exec 9<&-
+                launch_drain
+                return 0
+            fi
             seam before-rename
             local s_hi s_mono1
             s_hi="$(sed -n 's/.*"hi":\([0-9]*\),.*/\1/p' "$staged/meta.json" 2>/dev/null)"

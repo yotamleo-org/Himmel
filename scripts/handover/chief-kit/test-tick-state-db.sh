@@ -22,7 +22,8 @@ export TMPDIR="$SCR" LC_ALL=C
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
 
 REAL_NODE="$(command -v node)"
-want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+ran_rows=" "
+want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
 
 export GH_REPO=o/n
 export HIMMEL_STATE_DB_DIR="$W/db" TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_JIRA_MIRROR="$W/mirror"
@@ -203,6 +204,7 @@ require("fs").writeFileSync(process.env.READY, "1");
 setTimeout(() => {}, 25000);' &
     holder=$!
     wait_for 10 test -f "$holder_ready"
+    ok 'TK2 locked: the lock holder holds the write lock before the tick runs' "$([ -f "$holder_ready" ] && echo 1 || echo 0)"  # vacuous-path-ok: the holder writes the marker only after BEGIN IMMEDIATE
     run_case locked marker; check_case locked "$ref_rc" "$ref_wall"
     kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
     drained
@@ -284,9 +286,13 @@ fi
 if want_row TK5; then
     echo "# TK5 nothing wakes on the DB, and only the allowed files name himmel-state"
     same 'TK5 wake-rules.tsv names no state-db' "$(grep -c 'state-db' "$SUITE_HERE/wake-rules.tsv")" 0
-    same 'TK5 chief-wait.sh --rules lists none' "$(bash "$SUITE_HERE/chief-wait.sh" --rules 2>/dev/null | grep -c 'state-db')" 0
+    rules_out="$(bash "$SUITE_HERE/chief-wait.sh" --rules 2>/dev/null)"; rules_rc=$?
+    ok 'TK5 chief-wait.sh --rules runs and prints rules' "$([ "$rules_rc" -eq 0 ] && [ -n "$rules_out" ] && echo 1 || echo 0)"
+    same 'TK5 chief-wait.sh --rules lists none' "$(printf '%s\n' "$rules_out" | grep -c 'state-db')" 0
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
-        names="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' | tr '\n' ' ')"
+        grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
+        ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' | tr '\n' ' ')"
         same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
@@ -954,6 +960,10 @@ if want_row TK14; then
     same "TK14 the owned gap on queue:<doc> has until = the later of the overflow's covers end and D3's at" "$(q "SELECT until FROM open_gaps WHERE scope='queue:$DOC'")" "$want_until"
     same 'TK14 every skip is counted once' "$(q "SELECT coalesce(sum(skips),0) FROM ingest_runs")" 100
 fi
+
+for row in ${TK_ROWS:-}; do
+    case "$ran_rows" in *" $row "*) ;; *) fail "TK_ROWS names $row, which no row in this suite runs" ;; esac
+done
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-state-db.sh'
