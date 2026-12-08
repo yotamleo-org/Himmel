@@ -1773,7 +1773,7 @@ test("source-coverage-names-the-measured-population-and-what-is-not-integrated",
 });
 
 const FP_FX = resolve(import.meta.dir, "../../eval/worker-digest/fixtures/guard-fp");
-const fpWindow = { firstDay: "2026-12-01", lastDay: "2026-12-01", logs: [join(FP_FX, "hook-runs.jsonl")] };
+const fpWindow = { firstDay: "2026-12-01", lastDay: "2026-12-01", logs: [join(FP_FX, "fp-fixture-runs.jsonl")] };
 const fpGuards = (r: any) => Object.fromEntries(r.guards.map((g: any) => [g.member, g]));
 const fpFixture = () => guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: FP_FX }, null, fpWindow);
 
