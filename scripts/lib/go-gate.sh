@@ -645,7 +645,7 @@ go_check_verdict_route() {
 }
 
 go_trust_policy() (
-    local LC_ALL=C lib own own_main co_main work main pol
+    local LC_ALL=C lib own own_main co_main own_list main pol
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
     # shellcheck source=scripts/lib/git-clean.sh
     . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || { printf 'trust policy unreadable: cannot load the git scrub library\n'; return 1; }
@@ -658,16 +658,16 @@ go_trust_policy() (
         printf 'origin/main differs from the own checkout\n'
         return 1
     fi
-    work=$(cat "$own/scripts/ci/ci-trust-paths.txt" 2>/dev/null) || work=""
+    own_list=$(cat "$own/scripts/ci/ci-trust-paths.txt" 2>/dev/null) || own_list=""
     main=$(git_clean -C "$own" show "$own_main:scripts/ci/ci-trust-paths.txt" 2>/dev/null) || main=""
-    work=$(grep -vE '^[[:space:]]*(#|$)' <<< "$work")
+    own_list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$own_list")
     main=$(grep -vE '^[[:space:]]*(#|$)' <<< "$main")
-    if [ -z "$work" ] || [ -z "$main" ]; then
+    if [ -z "$own_list" ] || [ -z "$main" ]; then
         printf 'trust policy unreadable: a trust list source is unreadable or empty\n'
         return 1
     fi
     pol=$(mktemp -t go-trust-policy.XXXXXX) || { printf 'trust policy unreadable: no temp file\n'; return 1; }
-    printf '%s\n%s\n' "$work" "$main" | sort -u > "$pol" || { rm -f "$pol"; printf 'trust policy unreadable: cannot write the policy file\n'; return 1; }
+    printf '%s\n%s\n' "$own_list" "$main" | sort -u > "$pol" || { rm -f "$pol"; printf 'trust policy unreadable: cannot write the policy file\n'; return 1; }
     printf '%s\n' "$pol"
 )
 
