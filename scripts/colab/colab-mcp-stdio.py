@@ -1073,7 +1073,7 @@ def watch_job_progress(
     marker = None
     seen = False
     next_warn = float(warn_after_s)
-    while True:
+    while True:  # t13b-ok: bounded by probe done or the caller's stall window, not a service loop
         try:
             done, current = probe()
         except ColabMcpError:
