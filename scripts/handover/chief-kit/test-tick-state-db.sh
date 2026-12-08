@@ -168,7 +168,7 @@ if want_row TK2; then
     mkdir -p "$NONODE"
     IFS=: read -r -a pdirs <<<"$PATH"
     for d in "${pdirs[@]}"; do
-        [ -d "$d" ] && [ "$d" != "$W/bin" ] || continue
+        [ -d "$d" ] && [ "$d" != "$W/bin" ] && [ "$d" != "${HIMMEL_SUITE_SHIM_DIR:-}" ] || continue
         for f in "$d"/*; do [ -x "$f" ] && [ "${f##*/}" != node ] && [ ! -e "$NONODE/${f##*/}" ] && ln -s "$f" "$NONODE/${f##*/}"; done
     done
     run_case() {
@@ -462,7 +462,7 @@ mk_path_without() {
     local -a pd
     IFS=: read -r -a pd <<<"$PATH"
     for d in "${pd[@]}"; do
-        [ -d "$d" ] && [ "$d" != "$W/bin" ] || continue
+        [ -d "$d" ] && [ "$d" != "$W/bin" ] && [ "$d" != "${HIMMEL_SUITE_SHIM_DIR:-}" ] || continue
         for f in "$d"/*; do [ -x "$f" ] && [ "${f##*/}" != "$tool" ] && [ ! -e "$dir/${f##*/}" ] && ln -s "$f" "$dir/${f##*/}"; done
     done
     return 0
