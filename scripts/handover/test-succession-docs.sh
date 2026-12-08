@@ -173,7 +173,7 @@ before 'template Handing over: RELAYED goes to the successor BEFORE the wrap' "$
 live="$(section "$CHIEF" '^## Live state'; cat "$DOCS/handover/chief-sections/live-state.md")"
 contains 'Live state: a nonce is updated only AFTER the worker quote-back' "$live" 'only after'
 
-running="$(section "$RUNNING" '^## Handing over')"
+running="$(section "$DOCS/handover/chief-sections/handing-over-runbook.md" '^## Handing over')"
 contains 'running-a-chief Handing over: the outgoing chief re-briefs the workers' "$running" 're-brief'
 contains 'running-a-chief Handing over: the relay goes through relay-batch.sh' "$(flat "$running")" 'relay-batch.sh <this doc> --successor <it>'
 contains 'running-a-chief Handing over: the relay-on-live wake path is named' "$running" 'WAKE relay-on-live'

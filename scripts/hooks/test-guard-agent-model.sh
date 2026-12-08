@@ -154,7 +154,7 @@ table_check() {
             close(cmd); exit err
         }' "$1"
 }
-CHIEF_DOC="$HOOKS/../../docs/handover/running-a-chief.md"
+CHIEF_DOC="$HOOKS/../../docs/handover/chief-sections/dispatching-workers.md"
 AGENTS="$HOOKS/../../.claude/agents"
 if tc_out="$(table_check "$CHIEF_DOC" "$AGENTS")"; then
     ok "running-a-chief.md helper table matches .claude/agents frontmatter"
