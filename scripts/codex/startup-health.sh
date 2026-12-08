@@ -61,14 +61,15 @@ case "${1:-}" in
   "") ;;
 esac
 
-ARG_TID=""
+ARG_TID=""; ARG_TID_SET=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --thread-id) [ $# -ge 2 ] || { echo "startup-health: --thread-id needs a value" >&2; exit 2; }; ARG_TID="$2"; shift 2 ;;
-    --thread-id=*) ARG_TID="${1#--thread-id=}"; shift ;;
+    --thread-id) [ $# -ge 2 ] || { echo "startup-health: --thread-id needs a value" >&2; exit 2; }; ARG_TID="$2"; ARG_TID_SET=1; shift 2 ;;
+    --thread-id=*) ARG_TID="${1#--thread-id=}"; ARG_TID_SET=1; shift ;;
     *) echo "startup-health: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+if [ "$ARG_TID_SET" = 1 ] && [ -z "$ARG_TID" ]; then echo "startup-health: --thread-id must not be empty" >&2; exit 2; fi
 case "$ARG_TID" in
   *[!0-9A-Za-z-]*) echo "startup-health: invalid --thread-id: $ARG_TID" >&2; exit 2 ;;
 esac

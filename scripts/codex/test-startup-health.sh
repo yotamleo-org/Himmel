@@ -360,5 +360,10 @@ else
   echo "  skip: python3 absent (SQLite cases)"
 fi
 
+rc=0; out="$(CODEX_HOME="$TMP/none" bash "$DETECT" --thread-id= 2>&1)" || rc=$?
+check_rc 2 "$rc" "empty --thread-id= -> exit 2 (never the newest session)"
+rc=0; out="$(CODEX_HOME="$TMP/none" bash "$DETECT" --thread-id "" 2>&1)" || rc=$?
+check_rc 2 "$rc" "empty --thread-id '' -> exit 2 (never the newest session)"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAIL ($fails)"; exit 1; fi
