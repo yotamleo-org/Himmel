@@ -1262,6 +1262,25 @@ for (const p of providers) {
   }
 }
 
+{
+  const openai = "openai-api";
+  const reach = (c, u) => evaluate(c, openai, u).effective;
+  assert(reach("himmel-code", "inference") === "allow", "himmel-code x openai-api x inference must pass");
+  for (const c of corpora.filter((x) => x !== "himmel-code")) {
+    for (const u of [...purposes, "batch", "unknown-purpose"]) {
+      assert(reach(c, u) === "deny", `${c} x openai-api x ${u} must be denied`);
+    }
+  }
+  for (const c of ["salus", "gmail", "voice-audio"]) {
+    assert(evaluatePolicy(m, c, openai, "inference").verdict === "deny",
+      `the shell evaluator must deny ${c} x openai-api x inference`);
+  }
+  const note = m.providers[openai]?.note ?? "";
+  for (const want of ["OPEN_AI_API_ACCOUNT_A", "100 USD", "27th", "inference", "named account"]) {
+    assert(note.includes(want), `the openai-api provider note must state "${want}"`);
+  }
+}
+
 if (failures > 0) {
   console.error(`egress-matrix: ${failures} invariant failure(s)`);
   process.exit(1);
