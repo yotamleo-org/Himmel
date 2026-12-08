@@ -86,6 +86,24 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   expect(read({ ...env, HIMMEL_EVAL_RUNS_LEDGER: evals }).daily[0].lane).toBe("cloud");
 });
 
+test("a native launch record in the caller's cache does not override the worker doc's cloud lane", () => {
+  const parent = mkdtempSync(join(tmpdir(), "tool-health-parent-")); dirs.push(parent);
+  mkdirSync(join(parent, "launch-logs"));
+  writeFileSync(join(parent, "launch-logs", "worker.log"), "headed-arm-worker: profile=user lane=native model=opus role=resume session=worker launched=2026-11-28T06:41:13Z\n");
+  const saved = { HOME: process.env.HOME, HIMMELCTL_CACHE_DIR: process.env.HIMMELCTL_CACHE_DIR };
+  process.env.HOME = parent; process.env.HIMMELCTL_CACHE_DIR = parent;
+  try {
+    seed(); const dir = dirs[dirs.length - 1];
+    const doc = join(dir, "worker.md"), evals = join(dir, "parent-eval.jsonl");
+    writeFileSync(doc, "# N1 (gpt-6.1-sol, cloud lane, headed)\n");
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", join(dir, "digest0.json"), "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "parent-fail.jsonl"), "--eval-ledger", evals, "--state-dir", join(dir, "parent-state")], { env: isolated(dir) });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(evals, "utf8")).lane).toBe("cloud");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
 test("a session with no tool_health is left out of the denominators and counted, so the window keeps its numbers", () => {
   const env = seed();
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
