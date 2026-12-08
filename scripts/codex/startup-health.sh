@@ -59,7 +59,18 @@ set -uo pipefail
 case "${1:-}" in
   -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
   "") ;;
-  *) echo "startup-health: unknown argument: $1" >&2; exit 2 ;;
+esac
+
+ARG_TID=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --thread-id) [ $# -ge 2 ] || { echo "startup-health: --thread-id needs a value" >&2; exit 2; }; ARG_TID="$2"; shift 2 ;;
+    --thread-id=*) ARG_TID="${1#--thread-id=}"; shift ;;
+    *) echo "startup-health: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+case "$ARG_TID" in
+  *[!0-9A-Za-z-]*) echo "startup-health: invalid --thread-id: $ARG_TID" >&2; exit 2 ;;
 esac
 
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
@@ -81,7 +92,11 @@ if [ -d "$SESSIONS" ]; then
   newest_jsonl="$(find "$SESSIONS" -name 'rollout-*.jsonl' -type f 2>/dev/null | sort | tail -1)"
 fi
 tid=""
-if [ -n "$newest_jsonl" ]; then
+if [ -n "$ARG_TID" ]; then
+  tid="$ARG_TID"
+  newest_jsonl=""
+  [ -d "$SESSIONS" ] && newest_jsonl="$(find "$SESSIONS" -name "rollout-*-$tid.jsonl" -type f 2>/dev/null | sort | tail -1)"
+elif [ -n "$newest_jsonl" ]; then
   tid="$(basename "$newest_jsonl" | sed -nE 's/.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/\1/p')"
 fi
 
@@ -105,8 +120,30 @@ $files
 EOF
 }
 
+sqlite_rows() {
+  python3 -I - "$LOGDB" "$tid" <<'PY'
+import sqlite3, sys, urllib.parse
+path, tid = sys.argv[1], sys.argv[2]
+con = sqlite3.connect("file:" + urllib.parse.quote(path) + "?mode=ro", uri=True, timeout=5)
+cols = {r[1] for r in con.execute("PRAGMA table_info(logs)")}
+if not {"level", "target", "feedback_log_body"} <= cols:
+    sys.exit(3)
+for (b,) in con.execute("SELECT feedback_log_body FROM logs WHERE instr(feedback_log_body, ?) > 0", (tid,)):
+    if b:
+        print(str(b).replace("\n", " "))
+PY
+}
+logdb_is_sqlite() { [ "$(head -c 15 "$LOGDB" 2>/dev/null)" = "SQLite format 3" ]; }
+
 if [ -f "$LOGDB" ] && [ -n "$tid" ]; then
-  runs="$(LC_ALL=C grep -aoE '[[:print:]]{20,}' "$LOGDB" 2>/dev/null | grep -F "$tid" 2>/dev/null || true)"
+  if logdb_is_sqlite; then
+    if command -v python3 >/dev/null 2>&1 && runs="$(sqlite_rows 2>/dev/null)"; then :; else
+      runs=""
+      emit logs-db "unknown — $LOGDB is not readable as the expected SQLite schema (table logs: level/target/feedback_log_body); hook-failure / skill-truncation NOT verified, so this is NOT a clean pass. $scope_note"
+    fi
+  else
+    runs="$(LC_ALL=C grep -aoE '[[:print:]]{20,}' "$LOGDB" 2>/dev/null | grep -F "$tid" 2>/dev/null || true)"
+  fi
   hook_hits="$(printf '%s\n' "$runs" | grep -c 'load_plugins_from_layer_stack: ignoring hooks' 2>/dev/null || true)"
   skill_hits="$(printf '%s\n' "$runs" | grep -cE 'ignoring interface\.defaultPrompt|prompt must be at most|maximum of [0-9]+ prompts' 2>/dev/null || true)"
   hook_hits="${hook_hits//[^0-9]/}";  hook_hits="${hook_hits:-0}"

@@ -314,5 +314,51 @@ check_rc 2 "$rc" "missing CODEX_HOME -> exit 2"
 rc=0; CODEX_HOME="$H" bash "$DETECT" --bogus >/dev/null 2>&1 || rc=$?
 check_rc 2 "$rc" "unknown arg -> exit 2"
 
+if command -v python3 >/dev/null 2>&1; then
+  TID_A="019f3c01-aaaa-7ef3-a689-c5be6d9afde0"
+  TID_B="019f3c01-bbbb-7ef3-a689-c5be6d9afde0"
+  mkdb() { python3 -I - "$1" "$2" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+if sys.argv[2] == "good":
+    con.execute("CREATE TABLE logs (level TEXT, target TEXT, feedback_log_body TEXT)")
+else:
+    con.execute("CREATE TABLE logs (msg TEXT)")
+con.commit(); con.close()
+PY
+  }
+  H="$(make_home sqlite2 "$TID_B" "$SMALL_WAW")"
+  cp "$H/sessions/2026/07/07/rollout-2026-07-07T11-56-16-$TID_B.jsonl" "$H/sessions/2026/07/07/rollout-2026-07-07T11-50-00-$TID_A.jsonl"
+  mkdb "$H/logs_2.sqlite" good
+  python3 -I - "$H/logs_2.sqlite" "$(db_hook_row "$TID_A")" "$(db_skill_row "$TID_B")" <<'PY'
+import os, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("PRAGMA journal_mode=WAL"); con.execute("PRAGMA wal_autocheckpoint=0")
+con.execute("INSERT INTO logs VALUES ('WARN','codex_core_plugins::manifest',?)", (sys.argv[2],))
+con.execute("INSERT INTO logs VALUES ('WARN','codex_core_plugins::manifest',?)", (sys.argv[3],))
+con.commit()
+os._exit(0)  # leave the WAL uncheckpointed
+PY
+  if [ -s "$H/logs_2.sqlite-wal" ]; then pass "fixture rows live only in an uncheckpointed -wal"; else fail "fixture has no -wal"; fi
+  rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "$TID_A" 2>&1)" || rc=$?
+  want_line '^WARN hook-failure:' "$out" "WAL row found for session A via --thread-id"
+  if grepq "$out" '^WARN skill-truncation:'; then fail "session A reported session B's warning (out: $out)"; else pass "session A does not see session B's warning"; fi
+  rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "$TID_B" 2>&1)" || rc=$?
+  want_line '^WARN skill-truncation:' "$out" "WAL row found for session B via --thread-id"
+  if grepq "$out" '^WARN hook-failure:'; then fail "session B reported session A's warning (out: $out)"; else pass "session B does not see session A's warning"; fi
+
+  H="$(make_home sqlitebad "$TID_A" "$SMALL_WAW")"
+  mkdb "$H/logs_2.sqlite" bad
+  rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "$TID_A" 2>&1)" || rc=$?
+  want_line 'unknown' "$out" "wrong SQLite schema -> unknown"
+  if grepq "$out" '^ok'; then fail "unreadable schema printed ok"; else pass "unreadable schema never ok"; fi
+  check_rc 1 "$rc" "wrong SQLite schema -> exit 1 (not a clean pass)"
+  printf 'SQLite format 3\0garbage-not-a-db' > "$H/logs_2.sqlite"
+  rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "$TID_A" 2>&1)" || rc=$?
+  want_line 'unknown' "$out" "corrupt SQLite file -> unknown"
+else
+  echo "  skip: python3 absent (SQLite cases)"
+fi
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAIL ($fails)"; exit 1; fi
