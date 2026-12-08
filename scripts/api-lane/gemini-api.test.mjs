@@ -1471,3 +1471,38 @@ test('F3: marker root followed by backslash-n escape refused', () => withFixture
   const ctrl = await f.run(args());
   assert.equal(ctrl.code, 0, ctrl.stderr);
 }));
+
+const keepArgs = (extra = []) => ['-p', 'say hello', '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
+const jobsOf = (f) => (existsSync(f.ledger) ? Object.keys(f.readLedger().accounts.A?.jobs ?? {}).length : 0);
+
+test('QR1 --keep-headroom-usd refuses ledger: reserve-floor before any HTTP call and reserves at 26.50', async () => {
+  await withFixture({ cap: '25.500000' }, async (f) => {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', '25']));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /^gemini-api: refused: ledger: reserve-floor/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(jobsOf(f), 0);
+  });
+  await withFixture({ cap: '26.500000' }, async (f) => {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', '25']));
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).maximum_usd, '1.000000');
+  });
+});
+
+test('QR1 a malformed --keep-headroom-usd refuses before any reservation', () => withFixture({ cap: '26.500000' }, async (f) => {
+  for (const bad of ['1.1234567', 'abc']) {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', bad]));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --keep-headroom-usd/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(jobsOf(f), 0);
+}));
+
+test('QR2 without --keep-headroom-usd the lane reserves into the reserve as before', () => withFixture({ cap: '25.500000' }, async (f) => {
+  const r = await f.run(keepArgs());
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests.length, 1);
+}));
