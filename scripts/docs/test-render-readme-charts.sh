@@ -13,7 +13,9 @@ fail=0
 ok() { pass=$((pass + 1)); echo "ok - $*"; }
 bad() { fail=$((fail + 1)); echo "not ok - $*"; }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/render-readme-charts.XXXXXX") || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+TMP=$(himmel_tmp_mkdir render-readme-charts) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 if [ ! -f "$GEN" ]; then
@@ -53,11 +55,18 @@ else
       bad "$chart is missing dark mode @media CSS"
     fi
 
-    if grep -qiE '<script|javascript:|on(load|click|error)[[:space:]]*=' "$r1"; then
-      bad "$chart contains embedded JavaScript or event handler"
+    if python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$r1" 2>/dev/null; then
+      ok "$chart is valid XML"
     else
-      ok "$chart contains no embedded JavaScript"
+      bad "$chart failed XML parsing"
     fi
+
+    grep -qiE '<script|javascript:|on(load|click|error)[[:space:]]*=' "$r1"
+    case $? in
+      0) bad "$chart contains embedded JavaScript or event handler" ;;
+      1) ok "$chart contains no embedded JavaScript" ;;
+      *) bad "grep failed on $chart" ;;
+    esac
 
     if grep -q -F "<img src=\"docs/assets/$chart\"" "$README"; then
       ok "README.md embeds docs/assets/$chart"
