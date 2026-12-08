@@ -322,6 +322,9 @@ runner_for() {
         marketplace/plugins/telegram-himmel/*.test.mjs|marketplace/plugins/telegram-himmel/*.test.js|marketplace/plugins/telegram-himmel/*.test.ts)
             rel="${path#marketplace/plugins/telegram-himmel/}"
             printf 'cd marketplace/plugins/telegram-himmel && bun test %q\n' "$rel" ;;
+        marketplace/plugins/luna-mcp/tests/*.test.ts)
+            rel="${path#marketplace/plugins/luna-mcp/tests/}"
+            printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
         *)
             echo "impacted-suites.sh: --runner has no CI-runner mapping for '${path}' — refusing to guess" >&2
             return 2 ;;
@@ -345,6 +348,7 @@ lessons|node-test|scripts/lessons/tests/*.test.mjs
 op-env-observability-mjs|node-test|"scripts/observability/*.test.mjs"
 himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
+luna-mcp|node-test|node-luna-mcp.jsonl
 EOF
 }
 
@@ -1792,7 +1796,7 @@ js_ci_refusal() {
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
     esac
     case "$cmd" in
-        *"node_modules/.bin/vitest"*)
+        *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*)
             [ "$(node_suites_gate)" = true ] ||
                 echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
     esac
@@ -2969,6 +2973,22 @@ if [ -s "$fl_class" ] || [ "$fl_check_warned" -eq 1 ]; then
     case "$fl_read" in invalid|stale|missing) fl_check_reason="$fl_read" ;; esac
     fl_telemetry check "$fl_check_verdict" anchor 0 "$fl_check_reason"
     printf 'FAST-LOCAL DEFERRED total=%s\n' "$fl_deferred" >&2
+fi
+sort -u "$skip_raw" > "$work/skip.sorted" || io_fail "sorting the SKIP verdicts"
+sort -u "$ruled_raw" > "$work/ruled.sorted" || io_fail "sorting the ruled SKIP verdicts"
+sort -u "$pass_raw" > "$work/pass.sorted" || io_fail "sorting the PASS verdicts"
+comm -23 "$work/skip.sorted" "$work/ruled.sorted" | comm -23 - "$work/pass.sorted" | comm -12 "$impacted" - > "$work/skip.bare" || io_fail "finding the bare SKIP verdicts"
+: > "$work/skip.refused"
+while IFS= read -r s; do
+    case "${s##*/}" in test-*.sh) continue ;; esac
+    why=$(js_ci_refusal "$s")
+    [ -n "$why" ] || continue
+    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
+    printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
+done < "$work/skip.bare"
+if [ -s "$work/skip.refused" ]; then
+    sort -u "$work/skip.refused" | comm -23 "$have.local" - > "$have.kept" || io_fail "dropping the refused SKIP verdicts"
+    mv -f -- "$have.kept" "$have.local" || io_fail "dropping the refused SKIP verdicts"
 fi
 sort -u "$have.local" "$ci_ok" > "$have" || io_fail "merging the verdicts"
 missing="$work/missing"
