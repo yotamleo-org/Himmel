@@ -28,7 +28,6 @@ def load_bridge_module():
 
 
 def _isolate_timeout_env(case):
-    """Keep a caller's COLAB_MCP_TIMEOUT_S from changing the localhost transport tests."""
     patcher = mock.patch.dict(os.environ)
     patcher.start()
     case.addCleanup(patcher.stop)

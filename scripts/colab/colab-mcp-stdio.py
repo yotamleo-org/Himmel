@@ -130,7 +130,6 @@ def _pid_is_alive(pid):
 
 
 def _load_state_entries(state_file):
-    """Return journal entries; a missing file is empty, a corrupt one is set aside, an unreadable one raises."""
     if not state_file:
         return []
     try:
@@ -1050,7 +1049,7 @@ class ColabRuntimeSession:
 
 
 class ColabJobStalledError(ColabMcpError):
-    """Raised when a watched Colab job shows no progress for the whole stall window."""
+    pass
 
 
 def watch_job_progress(
@@ -1062,20 +1061,16 @@ def watch_job_progress(
     sleep=time.sleep,
     warn=None,
 ):
-    """Wait for a long Colab job without killing a run that is still making progress.
+    """Wait on probe() -> (done, marker); a changed marker is progress.
 
-    probe() returns (done, marker); the marker is anything comparable (step, epoch,
-    log length). A changed marker is progress. Once the job has run warn_after_s, a
-    warning is emitted every warn_after_s seconds saying whether progress was seen.
-    Only stall_abort_s seconds without progress raise ColabJobStalledError (None never
-    aborts); a probe ColabMcpError counts as no progress. Returns the last marker.
+    Warns every warn_after_s; aborts only after stall_abort_s without progress (None: never).
     """
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
     marker = None
     seen = False
     next_warn = float(warn_after_s)
-    while True:  # t13b-ok: bounded by probe done or the caller's stall window, not a service loop
+    while True:  # t13b-ok: foreground wait that ends when the probe reports done or the stall window passes
         failed = False
         try:
             done, current = probe()

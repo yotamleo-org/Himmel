@@ -834,7 +834,7 @@ def scan_claims(remote_lines, remote_records, out_dir):
 
 
 def default_paths(repo=None):
-    """Resolve repository root, default CR ledger, seeds key, and known-findings paths from repo (or the cwd)."""
+    """Resolve repository root, default CR ledger, seeds key, and known-findings paths."""
     git_env = clean_git_env()
     try:
         top = subprocess.run(
