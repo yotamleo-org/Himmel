@@ -76,13 +76,27 @@ else bad "RUN_HOOK_CHAIN_RUN_LOG override"; fi
 printf '%s' "$PRE" | RUN_HOOK_CHAIN_SKIP_LOG=1 RUN_HOOK_CHAIN_RUN_LOG="$T/both.jsonl" bash "$T/.codex/run-hook.sh" --sandbox deny.sh >/dev/null 2>&1
 is "$(wc -l < "$T/both.jsonl" 2>/dev/null | tr -d ' ')" 1 "RUN_HOOK_CHAIN_RUN_LOG wins when SKIP_LOG is also set"
 
+if command -v timeout >/dev/null 2>&1 && mkfifo "$T/blocked.fifo" 2>/dev/null; then
+  started="$(date +%s)"
+  slow_out="$(printf '%s' "$PRE" | RUN_HOOK_CHAIN_RUN_LOG="$T/blocked.fifo" timeout 20 bash "$T/.codex/run-hook.sh" --sandbox deny.sh 2>/dev/null)"; slow_rc=$?
+  took=$(( $(date +%s) - started ))
+  case "$slow_out" in *'"permissionDecision":"deny"'*) slow_deny=deny;; *) slow_deny=none;; esac
+  is "$slow_rc:$slow_deny" "0:deny" "a log write that blocks forever still returns the refusal"
+  if [ "$took" -lt 10 ]; then ok "a blocked log write is bounded (${took}s)"; else bad "a blocked log write took ${took}s"; fi
+fi
+
 STDIN='{"hook_event_name":"SessionStart","session_id":"sess-1"}' run allow.sh >/dev/null
 is "$(rows)" "$before" "lifecycle events leave no row"
+
+post_out="$(STDIN='{"hook_event_name":"PostToolUse","session_id":"sess-1","tool_use_id":"call_post1","tool_name":"Bash"}' run deny.sh)"
+is "$(rows)" "$before" "a PostToolUse advisory is not logged as a refusal"
+case "$post_out" in *additionalContext*denied-by-fixture*) ok "PostToolUse advisory output is preserved";; *) bad "PostToolUse advisory output changed: $post_out";; esac
 
 BRK="$(fixture_mktemp_dir)" || exit 1
 mkdir -p "$BRK/.codex" "$BRK/scripts/hooks"
 cp "$T/.codex/"* "$BRK/.codex/"; cp "$T/scripts/hooks/"* "$BRK/scripts/hooks/"
-: > "$BRK/.claude"
+: > "$BRK/.claude" || exit 1
+[ -f "$BRK/.claude" ] || { echo "control fixture .claude was not created" >&2; exit 1; }
 want="$(printf '%s' "$PRE" | bash "$T/.codex/run-hook.sh" --sandbox deny.sh 2>/dev/null)"
 got="$(printf '%s' "$PRE" | bash "$BRK/.codex/run-hook.sh" --sandbox deny.sh 2>/dev/null)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$got" = "$want" ] && case "$got" in *'"permissionDecision":"deny"'*) true;; *) false;; esac; then

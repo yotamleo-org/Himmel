@@ -59,6 +59,7 @@ now_ms() {
 }
 
 log_run() {
+  case "$ev" in PreToolUse|PermissionRequest) ;; *) return 0 ;; esac
   [ -n "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || [ -z "${RUN_HOOK_CHAIN_SKIP_LOG:-}" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   local exit_code="$1" file origin=production end_ms inv
@@ -68,7 +69,8 @@ log_run() {
   inv="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
   [ -n "$inv" ] || return 0
   mkdir -p "$(dirname "$file")" || return 0
-  printf '%s' "$input" | jq -c --arg members "$run_members" --arg origin "$origin" \
+  local row
+  row="$(printf '%s' "$input" | jq -c --arg members "$run_members" --arg origin "$origin" \
     --arg inv "$inv" --argjson start "$run_start_ms" --argjson end "$end_ms" \
     --argjson code "$exit_code" '
     def ident($re): if type == "string" and test($re) then . else null end;
@@ -94,7 +96,13 @@ log_run() {
                          + (if $m[2] == "" then {} else {reason: $m[2]} end)])
           | .out),
         harness: "codex"
-      } end' >> "$file"
+      } end')"
+  [ -n "$row" ] || return 0
+  if command -v timeout >/dev/null 2>&1; then
+    printf '%s\n' "$row" | timeout 2 tee -a "$file" >/dev/null
+  else
+    printf '%s\n' "$row" >> "$file"
+  fi
 }
 
 run_log() { ( log_run "$1" ) >/dev/null 2>&1 || :; }
