@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# observe.sh - the end-of-tick producer of the unified state DB: admits one bounded observation into the spool.
 # usage: observe.sh --repo-dir D --read-ok 0|1 --limit N --tick-elapsed S --mono0 UPTIME --doc DOC --grace MIN --tick-unowned LIST --owner-keys LIST --cloud-tsv PATH [--ingest-now]
-# Platform guard: Linux only (/proc/uptime, flock, GNU stat); the test seams are honored only under an accepted HIMMEL_STATE_DB_DIR.
+# Platform guard: Linux only (/proc/uptime, flock, GNU stat).
 set -uo pipefail
 export LC_ALL=C TZ=UTC
 umask 077

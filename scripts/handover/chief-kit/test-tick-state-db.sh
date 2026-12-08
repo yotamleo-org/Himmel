@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: the tick's end-of-tick state DB hook spools one bounded observation per tick through observe.sh, drains it detached, and never changes the tick's printed bytes, exit status or deadline.
-# Hermetic: scratch from himmel_tmp_mkdir; a disposable primary repo with a linked worktree runs the tick; the base tick is git archive b3135fe81b; TK_ROWS="TK1 TK3" runs only those rows.
 # Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
 # shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
 set -uo pipefail
@@ -54,7 +53,6 @@ GHLOG="$W/gh.calls"
 mv "$W/bin/gh" "$W/bin/gh.fixture"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-# counts every `pr list` call, stamping the real time of the read, then answers as the fixture's stub does
 if [ "${1:-}" = pr ] && [ "${2:-}" = list ]; then
     printf '%s\n' "$(date +%s.%N)" >> "$GH_CALL_LOG"
     [ -z "${GH_PR_HOOK:-}" ] || "$GH_PR_HOOK"
