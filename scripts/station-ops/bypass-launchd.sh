@@ -845,6 +845,11 @@ for pend in "$Q"/*.req.pending; do
         mv "$pend" "$req.failed"
         rb=${req##*/}; rb=${rb%.req}
         if [ "$pkind" = t3-maintainer-launch ] || [ "$pkind" = t3-maintainer-send ]; then
+            for pgf in "$W/t3m-$rb".*.pgid; do
+                [ -f "$pgf" ] || continue
+                opg=$(cat "$pgf" 2>/dev/null)
+                [[ "$opg" =~ ^[1-9][0-9]*$ ]] && kill -KILL -- "-$opg" 2>/dev/null
+            done
             rm -f "$W/t3m-$rb".* 2>/dev/null
             what="T3 UI"; [ "$pkind" = t3-maintainer-send ] && what="T3 thread"
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the $pkind call may have run; file a new request)"
