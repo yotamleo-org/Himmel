@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tag an Important finding on code older than the PR.
+"""Tag an Important finding on code older than the PR, and stamp every cited finding.
 
 Reads the panel's merged findings on stdin, writes them on stdout, and tags
 only with --increment, which panel-first-pass.sh passes on a round below the
@@ -14,6 +14,12 @@ bullet's text. If the blamed commit belongs to an earlier round of the PR (an
 ancestor of --from, the last round's head), the line is outside this round's
 delta and the bullet gets the informational tag [outside-delta], with no amend.
 Anything else is left as it is.
+
+Every [file:line] finding of any severity, a Critical, a Suggestion and a [context] finding
+included, also gets an amend row `increment=<value>`: `in` when the line sits in
+a hunk of the reviewed diff, `outside-delta` when blame places it in an earlier round of the PR, and
+`pre-existing` when blame places it in a base ancestor. The stamp is measurement only: it changes no
+bullet's text and gates nothing. A refused stamp is noted on stderr.
 
 A line's age says when it was written, not whether this round's change broke
 it. So a line the critic was shown is never tagged: it is never tagged when it
@@ -47,6 +53,7 @@ OWN_TAGS = re.compile(r"(?:\[(?:pre-existing|outside-delta)\]\s*)+$")
 CONTEXT = re.compile(r"\[context\]\s*$")
 FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 AMEND_REASON = "critic-pre-existing-tag.py: git blame places the cited line before the PR"
+STAMP_REASON = "critic-pre-existing-tag.py: increment stamp (measurement only)"
 
 
 # git-env-ok: CHILD_ENV drops the repository-redirecting GIT_* variables for every child process
@@ -78,15 +85,15 @@ HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _shown = {}
 
 
-def outside_shown_diff(args, path, line):
-    """True only when git says the reviewed diff did not show this line.
+def shown_state(args, path, line):
+    """True when the reviewed diff showed this line, False when git says it did not, None when git cannot say.
 
     The reviewed diff is --from..HEAD when there is a start point, else the
     base...HEAD diff, read with the repository's own context setting, like the
     critic's. Any
     hunk range on the new side counts as shown, context lines included; a hunk
     with no new-side lines (a deletion at the very edge) shows the line beside
-    it. If git fails, the line counts as shown, so nothing is tagged.
+    it.
     """
     if path not in _shown:
         spec = "%s..%s" % (args.from_sha, args.head) if args.from_sha else "%s...%s" % (args.db_sha, args.head)
@@ -102,7 +109,17 @@ def outside_shown_diff(args, path, line):
                     ranges.append((start, start + count - 1 if count else start + 1))
         _shown[path] = ranges
     ranges = _shown[path]
-    return ranges is not None and not any(a <= line <= b for a, b in ranges)
+    if ranges is None:
+        return None
+    return any(a <= line <= b for a, b in ranges)
+
+
+def amend(args, fid, field, value, reason):
+    """Write one amend through ledger-append.sh; True when the ledger accepted it."""
+    r = subprocess.run(["bash", args.ledger_append, "amend", "--branch", args.branch, "--head", args.head,
+                        "--id", fid, "--set", "%s=%s" % (field, value), "--reason", reason],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, env=CHILD_ENV)
+    return r.returncode
 
 
 def main():
@@ -141,20 +158,29 @@ def main():
         if stripped != body:
             body = stripped
             line = body + " " + cite
+        path, n = c.group(1), int(c.group(2))
+        shown = shown_state(args, path, n) if n > 0 else None
+        commit = blame(args.head, path, n) if shown is False else None
+        increment = "in" if shown else None
+        if commit and is_ancestor(commit, args.db_sha):
+            increment = "pre-existing"
+        elif commit and args.from_sha and is_ancestor(commit, args.from_sha):
+            increment = "outside-delta"
         if section == "Important Issues" and not CONTEXT.search(body):
-            path, n = c.group(1), int(c.group(2))
-            commit = blame(args.head, path, n) if n > 0 and outside_shown_diff(args, path, n) else None
-            if commit and is_ancestor(commit, args.db_sha):
-                r = subprocess.run(["bash", args.ledger_append, "amend", "--branch", args.branch, "--head", args.head,
-                                    "--id", b.group(1), "--set", "pre_existing=true", "--reason", AMEND_REASON],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, env=CHILD_ENV)
-                if r.returncode == 0:
+            if increment == "pre-existing":
+                rc = amend(args, b.group(1), "pre_existing", "true", AMEND_REASON)
+                if rc == 0:
                     line = body + " [pre-existing] " + cite
                 else:
                     sys.stderr.write("critic-pre-existing-tag: the ledger refused the pre_existing amend for %s (rc=%d); "
-                                     "the finding stays untagged\n" % (b.group(1), r.returncode))
-            elif commit and args.from_sha and is_ancestor(commit, args.from_sha):
+                                     "the finding stays untagged\n" % (b.group(1), rc))
+            elif increment == "outside-delta":
                 line = body + " [outside-delta] " + cite
+        if increment:
+            rc = amend(args, b.group(1), "increment", increment, STAMP_REASON)
+            if rc != 0:
+                sys.stderr.write("critic-pre-existing-tag: the ledger refused the increment stamp for %s (rc=%d)\n"
+                                 % (b.group(1), rc))
         out.append(line)
     sys.stdout.buffer.write("\n".join(out).encode("utf-8", "surrogateescape"))
     return 0

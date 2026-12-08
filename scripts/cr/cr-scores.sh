@@ -37,6 +37,7 @@ WINDOW=20
 FILTER_ARTIFACT=""
 FILTER_PERSPECTIVE=""
 BY_BRANCH=0
+TOUCH=0
 BRANCH_FILTER=""
 SINCE=""
 UNTIL=""
@@ -48,6 +49,7 @@ while [ $# -gt 0 ]; do
     --since) [ $# -ge 2 ] || { echo "cr-scores.sh: --since requires an ISO-8601 time" >&2; exit 2; }; SINCE="$2"; shift 2;;
     --until) [ $# -ge 2 ] || { echo "cr-scores.sh: --until requires an ISO-8601 time" >&2; exit 2; }; UNTIL="$2"; shift 2;;
     --json) JSON=1; shift;;
+    --suggestion-touch) TOUCH=1; shift;;
     --artifact) [ $# -ge 2 ] || { echo "cr-scores.sh: --artifact requires an argument" >&2; exit 2; }; FILTER_ARTIFACT="$2"; shift 2;;
     --perspective) [ $# -ge 2 ] || { echo "cr-scores.sh: --perspective requires an argument" >&2; exit 2; }; FILTER_PERSPECTIVE="$2"; shift 2;;
     --by-branch)
@@ -61,7 +63,45 @@ done
 
 [ "$JSON" = 1 ] && [ "$BY_BRANCH" = 1 ] && { echo "cr-scores.sh: --json is the quality view; it does not apply to --by-branch" >&2; exit 2; }
 
+[ "$TOUCH" = 1 ] && { [ "$JSON" = 1 ] || [ "$BY_BRANCH" = 1 ]; } && { echo "cr-scores.sh: --suggestion-touch does not combine with --json or --by-branch" >&2; exit 2; }
+
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AUTH="$here/ledger-amend-auth.js"
+# shellcheck disable=SC2016  # JS in single quotes; the scorecard programs below start with it
+INC_JS='
+function incStats(lines, authPath, art, per) {
+  const auth = require(authPath);
+  const SEP = String.fromCharCode(31);
+  const recs = [];
+  for (const l of auth.filterLines(lines)) { try { recs.push(JSON.parse(l)); } catch (_) { /* skip malformed */ } }
+  const round = new Map();
+  for (const r of recs) {
+    if (r.kind !== "round-scope" || !r.branch || !r.head) continue;
+    const k = r.branch + SEP + r.head;
+    round.set(k, Math.max(round.get(k) || 0, Number(r.round) || 0));
+  }
+  const inc = new Map();
+  for (const r of recs) {
+    if (r.kind !== "amend" || !r.set || typeof r.set.increment !== "string") continue;
+    inc.set([r.branch || "", r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP), r.set.increment);
+  }
+  const out = [], seen = new Set();
+  for (const r of recs) {
+    if (r.kind !== "finding" || !r.model || !r.branch) continue;
+    if (art && (r.artifact || "diff") !== art) continue;
+    if (per && (r.perspective || "off") !== per) continue;
+    if ((round.get(r.branch + SEP + r.head) || 0) < 2) continue;
+    const tail = [r.head, r.finding_id, r.artifact || "diff", r.perspective || "off"];
+    const v = inc.get([r.branch].concat(tail).join(SEP)) || inc.get([""].concat(tail).join(SEP));
+    const dk = [r.branch].concat(tail).join(SEP);
+    if (!v || seen.has(dk)) continue;
+    seen.add(dk);
+    out.push({ r, in: v === "in" });
+  }
+  return out;
+}
+'
 crl="$(dirname "${BASH_SOURCE[0]}")/../eval/cr-ledger/cr_ledger_eval.py"
 crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
 [ -n "$SINCE" ] && crl_args+=(--since "$SINCE")
@@ -75,7 +115,105 @@ if [ "$JSON" = 1 ]; then
     exit 0
   fi
   [ -f "$crl" ] || { echo "cr-scores.sh: --json needs $crl, which is not here" >&2; exit 2; }
-  python3 -I "$crl" "${crl_args[@]}" --json
+  qv_json="$(python3 -I "$crl" "${crl_args[@]}" --json)"; qv_rc=$?
+  [ "$qv_rc" -eq 0 ] || { [ -z "$qv_json" ] || printf '%s\n' "$qv_json"; exit "$qv_rc"; }
+  # shellcheck disable=SC2016  # JS in single quotes
+  inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
+const lines = require("fs").readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean);
+const by = {};
+for (const x of incStats(lines, process.env.AUTH, process.env.FILTER_ARTIFACT, process.env.FILTER_PERSPECTIVE)) {
+  const s = by[x.r.model] = by[x.r.model] || { in: 0, n: 0 };
+  s.n++; if (x.in) s.in++;
+}
+console.log(JSON.stringify(by));
+')" || { echo "cr-scores.sh: cannot compute the in-increment share" >&2; exit 2; }
+  printf '%s' "$qv_json" | python3 -I -c 'import json,sys
+d=json.load(sys.stdin); by=json.loads(sys.argv[1])
+for r in d.get("rows", []):
+    s=by.get(r.get("slug"), {"in": 0, "n": 0})
+    r["in_increment_n"]=s["n"]
+    r["in_increment_share"]=round(s["in"]/s["n"], 4) if s["n"] else None
+print(json.dumps(d, indent=2, sort_keys=True))' "$inc_json"
+  exit $?
+fi
+
+if [ "$TOUCH" = 1 ]; then
+  if [ ! -s "$ledger" ]; then
+    echo "no critic scores recorded yet (ledger: $ledger)"
+    exit 0
+  fi
+  # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
+  LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" node -e '
+const fs = require("fs"), cp = require("child_process");
+const auth = require(process.env.AUTH);
+const since = process.env.SINCE || "";
+const SEP = String.fromCharCode(31);
+const rows = [];
+for (const l of fs.readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean)) {
+  try { rows.push(JSON.parse(l)); } catch (_) { /* skip malformed */ }
+}
+let kept;
+try { kept = new Set(auth.filterRows(rows)); } catch (e) { console.error("cr-scores.sh: " + e.message); process.exit(2); }
+const rank = { crit: 3, critical: 3, imp: 2, important: 2, sug: 1, suggestion: 1 };
+const rankOf = (v) => rank[String(v == null ? "" : v).trim().toLowerCase()] || 0;
+const amends = new Map();
+for (const a of rows) {
+  if (a.kind !== "amend" || !a.set || typeof a.set !== "object" || !kept.has(a)) continue;
+  const k = [a.branch || "", a.target_head, a.finding_id, a.artifact || "diff", a.perspective || "off"].join(SEP);
+  amends.set(k, Object.assign({}, amends.get(k) || {}, a.set));
+}
+const effOf = (o) => {
+  const t = [o.head, o.finding_id, o.artifact || "diff", o.perspective || "off"];
+  const legacy = amends.get([""].concat(t).join(SEP)), scoped = amends.get([o.branch || ""].concat(t).join(SEP));
+  return (legacy || scoped) ? Object.assign({}, o, legacy || {}, scoped || {}) : o;
+};
+const heads = Object.create(null);
+for (const r of rows) {
+  if (r.kind !== "avail" || r.status !== "ok" || !r.branch || !r.head) continue;
+  if (["claude", "claude-floor", "codex-adv"].includes(r.model)) continue;
+  const h = heads[r.branch] = heads[r.branch] || [];
+  if (!h.some((x) => x.startsWith(r.head) || r.head.startsWith(x))) h.push(r.head);
+}
+const git = (args) => {
+  try { return cp.execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch (_) { return null; }
+};
+const resolve = (h) => { const o = git(["rev-parse", "-q", "--verify", h + "^{commit}"]); return o === null ? null : o.trim(); };
+const cache = new Map();
+const hunks = (R, N, file) => {
+  const k = [R, N, file].join(SEP);
+  if (!cache.has(k)) {
+    const out = git(["--literal-pathspecs", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", R, N, "--", file]);
+    cache.set(k, out === null ? null : out.split("\n").map((l) => /^@@ -(\d+)(?:,(\d+))? /.exec(l)).filter(Boolean)
+      .map((m) => { const a = Number(m[1]), c = m[2] === undefined ? 1 : Number(m[2]); return c ? [a, a + c - 1] : [a, a + 1]; }));
+  }
+  return cache.get(k);
+};
+let n = 0, touched = 0, unknown = 0, beside = 0, fixedSug = 0;
+const seen = new Set();
+for (const o of rows) {
+  if (o.kind !== "finding" || !o.branch || (since && String(o.ts) < since)) continue;
+  const e = effOf(o), dk = [o.branch, o.head, o.finding_id, o.artifact || "diff", o.perspective || "off"].join(SEP);
+  const file = String(e.file == null ? "" : e.file).trim();
+  if (seen.has(dk) || !file || /^\(.*\)$/.test(file) || Math.max(rankOf(o.severity), rankOf(e.severity)) !== 1) continue;
+  seen.add(dk);
+  if (typeof e.verdict === "string" && e.verdict.trim() === "fixed") fixedSug++;
+  const line = Number(e.line);
+  const hs = heads[o.branch] || [];
+  const i = hs.findIndex((x) => x.startsWith(o.head) || o.head.startsWith(x));
+  if (!Number.isInteger(line) || line < 1 || i < 0 || i + 1 >= hs.length) continue;
+  const R = resolve(o.head), N = resolve(hs[i + 1]);
+  const hk = R && N ? hunks(R, N, file) : null;
+  if (!hk) { unknown++; continue; }
+  n++;
+  if (!hk.some(([a, b]) => a <= line + 3 && b >= line - 3)) continue;
+  touched++;
+  const args = ["suggestion-check", "--branch", o.branch, "--head", o.head, "--id", o.finding_id, "--artifact", o.artifact || "diff", "--perspective", o.perspective || "off"];
+  const r = cp.spawnSync("bash", [process.env.LA].concat(args), { stdio: "ignore", env: Object.assign({}, process.env, { CR_LEDGER: process.env.LEDGER }) });
+  if (r.status === 0) beside++;
+}
+console.log("suggestion-touch: " + touched + "/" + n + " (" + (n ? Math.round(touched * 100 / n) + "%" : "-") + "), unknown " + unknown + "; touched-beside-fix " + beside + "; window ±3");
+console.log("sug-fixed " + fixedSug);
+'
   exit $?
 fi
 
@@ -241,9 +379,9 @@ else
 fi
 
 # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-WINDOW="$WINDOW" LEDGER="$ledger" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
+WINDOW="$WINDOW" LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
 const fs = require("fs");
-const WINDOW_N   = Number(process.env.WINDOW);
+const WINDOW_N  = Number(process.env.WINDOW);
 const ledger     = process.env.LEDGER;
 const filterArtifact    = process.env.FILTER_ARTIFACT || "";
 const filterPerspective = process.env.FILTER_PERSPECTIVE || "";
@@ -315,7 +453,7 @@ for (const r of filteredRecords) {
 
 // Aggregate per model, all-time + windowed.
 function emptyStats() {
-  return { total:0, agreed:0, disproved:0, conflict:0, unaddressed:0, avail_ok:0, avail_total:0 };
+  return { total:0, agreed:0, disproved:0, conflict:0, unaddressed:0, avail_ok:0, avail_total:0, inc_in:0, inc_n:0 };
 }
 const all = {}, win = {};
 // usage: per-model ESTIMATED token tallies. Separate from all/win
@@ -369,6 +507,16 @@ for (const r of filteredRecords) {
 
 function pct(n, d) { return d === 0 ? "n/a" : Math.round(n * 100 / d) + "%"; }
 
+try {
+  for (const x of incStats(lines, process.env.AUTH, filterArtifact, filterPerspective)) {
+    const m = x.r.model;
+    if (!all[m]) continue;
+    all[m].inc_n++; if (x.in) all[m].inc_in++;
+    if (windowUnits.has(unitOf(x.r))) { win[m].inc_n++; if (x.in) win[m].inc_in++; }
+  }
+} catch (e) { console.error("cr-scores.sh: in_inc% skipped: " + e.message); }
+const incCell = (s) => s.inc_n ? pct(s.inc_in, s.inc_n) + " (" + s.inc_n + ")" : "-";
+
 const models = Object.keys(all).sort();
 const usageModels = Object.keys(usage).sort();
 // Exit only when there is nothing of ANY kind to show. A ledger holding ONLY
@@ -376,8 +524,8 @@ const usageModels = Object.keys(usage).sort();
 if (!models.length && !usageModels.length) { console.log("no critic scores recorded yet"); process.exit(0); }
 
 // ── Table ──────────────────────────────────────────────────────────────────
-const cols = ["model","total","accept%","dispr%","conflict","unadd","avail%"];
-const W    = [22,     7,      8,        7,       9,        6,      7];
+const cols = ["model","total","accept%","dispr%","conflict","unadd","avail%","in_inc% (n)"];
+const W    = [22,     7,      8,        7,       9,        6,      7,       11];
 function row(cells) {
   return cells.map((c,i)=>String(c).padEnd(W[i])).join("  ");
 }
@@ -398,6 +546,7 @@ function tableFor(stats, label, note) {
       s.conflict || 0,
       s.unaddressed || 0,
       pct(s.avail_ok, s.avail_total),
+      incCell(s),
     ]));
   }
 }
