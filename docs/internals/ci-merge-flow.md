@@ -168,9 +168,27 @@ and re-running its checks, which loses no recall because the classification stay
 `INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow nothing refuses a merge. The merge paths
-(`merge-on-green.sh`, `dependabot-go.sh`, `pr-merge.sh`, `go-gate.sh`) do not call the
-gate yet; wiring them, and flipping the constant to enforce, are separate later changes.
+prints the next command. In shadow nothing refuses a merge.
+
+`merge-on-green.sh` makes three checks through `scripts/lib/interaction-call.sh`: an
+early gate call after the static re-check, a late tip check plus gate call just before
+the merge, and a final tip check that the head still equals the head the last gate answer
+covered. A restart retry repeats the late and final checks under a `retry-` prefix. Each
+call has a per-call deadline, `MERGE_INTERACTION_TIMEOUT` (default and maximum 300 s),
+shared by the three checks; on a retry it is shortened so the call cannot outlive the
+restart wait's own deadline, and when no time is left the run ends as `restart-deadline`.
+Each run writes one receipt naming the result (`merged`, `not-merged` or `unconfirmed`)
+and the reason, for every exit after the first merge call and every restart termination.
+The static re-check's base is passed to the gate (`INTERACTION_STATIC_BASE`), so the gate
+judges the same base the static re-check saw. Under enforce a refused call, an
+unanswerable call (gate or library unavailable, timeout, malformed answer) or a tip that
+moved after the last gate result exits 30 with nothing merged; under shadow the answer is
+audited and the merge goes on. A `--dry-run` marks the call dry and never merges. The
+residual window is the gap between the final tip check and the forge accepting the merge:
+a push in that gap is caught by the head and base checks after the merge and receipted as
+`head-mismatch` or `base-mismatch`, not prevented. `dependabot-go.sh`, `pr-merge.sh` and
+`go-gate.sh` do not call the gate yet; wiring them, and flipping the constant to enforce,
+are separate later changes.
 
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.
