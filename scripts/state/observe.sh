@@ -250,7 +250,7 @@ write_drop() {
 staged_scopes() {
     local meta repo doc
     sscopes=""
-    meta="$(head -c 65536 -- "$1" 2>/dev/null)" || return 0
+    meta="$(head -c 65536 -- "$1" 2>/dev/null)" || return 0  # read-sink-ok: callers pass only paths enumerated under the private spool dir
     repo="$(printf '%s' "$meta" | sed -n 's/.*"repo_id":"\([^"\\]*\)".*/\1/p')"
     doc="$(printf '%s' "$meta" | sed -n 's/.*"doc":"\(\([^"\\]\|\\.\)*\)".*/\1/p')"
     [ -z "$repo" ] || sscopes="prs:$repo"
