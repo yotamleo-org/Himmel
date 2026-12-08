@@ -12,7 +12,8 @@ assert_eq() {
 }
 flat() { tr '\n' '|' | sed 's/|$//'; }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-himmel-secrets-op.XXXXXX") || exit 1
+. "$(dirname "$0")/himmel-tmp.sh"
+TMP=$(himmel_tmp_mkdir test-himmel-secrets-op) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=fixtures/keyring-stub.sh
 . "$(dirname "$0")/fixtures/keyring-stub.sh"
