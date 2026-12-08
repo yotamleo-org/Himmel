@@ -87,6 +87,19 @@ has "not scanned" "$out" "not scanned"
 echo "report dir is private"
 check "mode 700" 700 "$(stat -c %a "$work/rep" 2>/dev/null || stat -f %Lp "$work/rep")"
 
+echo "unreadable folder is not scanned, never clean"
+mkdir -p "$work/mixed/open" "$work/mixed/locked"
+printf '# ok\n' > "$work/mixed/open/SKILL.md"
+chmod 000 "$work/mixed/locked"
+if [ -r "$work/mixed/locked" ]; then
+    echo "  SKIP  running as a user that can read mode 000"
+else
+    run "$work/mixed"
+    check "exit 2 (unreadable folder)" 2 "$rc"
+    has "names the unread folder" "$out" "folder could not be read"
+fi
+chmod 755 "$work/mixed/locked"
+
 if [ "$fails" -eq 0 ]; then echo "OK"; exit 0; fi
 echo "FAILED: $fails"
 exit 1

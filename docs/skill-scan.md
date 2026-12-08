@@ -41,6 +41,15 @@ the reports like the skill's own files.
 | 2 | Something was **not scanned**: SkillSpector is missing, a path has no skills, or Stage 2 was refused |
 | 4 | Stage 2 found a HIGH finding nobody has acknowledged |
 
+Exit 2 wins over exit 4 when a run has both an unscanned target and an
+unacknowledged HIGH finding.
+
+What counts as a skill: a folder holding a `SKILL.md`, found up to six folders
+below each path. It is scanned as one unit, so skills nested inside it are not
+listed separately. Symbolic links to folders are not followed, so scan a linked
+skill by giving its real path. A folder that cannot be read counts as not
+scanned.
+
 A missing SkillSpector prints `NOT SCANNED` and exits 2. It never reports
 `clean`.
 
@@ -65,4 +74,5 @@ Keys are never read from a `.env` file. Stage 2 never uses a Claude
 subscription: any other provider, an unset provider or a missing key is refused
 and nothing is scanned. A HIGH finding that survives Stage 2 exits 4. Read the
 flagged line in the report, then record its `match_fingerprint` on its own line
-in `<report>.ack` and scan again.
+in `<report>.ack` and scan again with the same `--report-dir`, so the scan finds
+the acknowledgment.

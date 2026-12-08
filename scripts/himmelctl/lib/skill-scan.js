@@ -40,13 +40,13 @@ function parse(argv) {
   return o;
 }
 
-function findSkills(root) {
+function findSkills(root, unreadable) {
   const out = [];
   const walk = (dir, depth) => {
     if (fs.existsSync(path.join(dir, 'SKILL.md'))) { out.push(dir); return; }
     if (depth >= MAX_DEPTH) return;
     let ents;
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (unreadable) unreadable.push(dir); return; }
     for (const e of ents) {
       if (e.isDirectory() && !e.isSymbolicLink() && !SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), depth + 1);
     }
@@ -91,6 +91,7 @@ function runSkillScan(argv, opts) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const reportDir = path.resolve(o.reportDir || path.join(os.homedir(), '.himmel', 'skill-scan', stamp));
   fs.mkdirSync(reportDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(reportDir, 0o700);
 
   const t = { findings: 0, blocked: 0, notScanned: 0 };
   let n = 0;
@@ -100,8 +101,14 @@ function runSkillScan(argv, opts) {
       t.notScanned++;
       continue;
     }
-    const skills = findSkills(root);
+    const unreadable = [];
+    const skills = findSkills(root, unreadable);
+    for (const d of unreadable) {
+      console.log(`  not scanned ${d}: folder could not be read`);
+      t.notScanned++;
+    }
     if (skills.length === 0) {
+      if (unreadable.length) continue;
       console.log(`${root}: not scanned (no skill directory with a SKILL.md found)`);
       t.notScanned++;
       continue;
@@ -120,8 +127,8 @@ function runSkillScan(argv, opts) {
         else c.clean++;
       } else {
         c.notScanned++;
-        const why = (r.stderr || '').split('\n').find((l) => l.trim()) || `rc ${r.status}`;
-        console.log(`  not scanned ${dir}: ${why.replace(/^skillspector-scan: /, '')}`);
+        const why = (r.stderr || '').split('\n').find((l) => l.startsWith('skillspector-scan: '));
+        console.log(`  not scanned ${dir}: ${why ? why.replace(/^skillspector-scan: /, '') : `rc ${r.status}`}`);
       }
     }
     console.log(`${root}: ${skills.length} skill(s): ${c.clean} clean, ${c.findings} with findings, ${c.blocked} blocked, ${c.notScanned} not scanned`);
