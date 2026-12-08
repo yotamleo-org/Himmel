@@ -194,7 +194,6 @@ EOF
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   SESSION_LANE_LIB="$SCRIPT_DIR/../lib/session-lane.sh"
   # shellcheck source=../lib/session-lane.sh
-  # shellcheck disable=SC1091
   if ! { [ -r "$SESSION_LANE_LIB" ] && . "$SESSION_LANE_LIB"; } 2>/dev/null; then
     echo "WARN check-commit-msg: ${SESSION_LANE_LIB} is missing; the model Co-Authored-By check is skipped." >&2
   elif [ -n "${CLAUDECODE:-}" ] || session_lane_signal >/dev/null || [ -n "${T3_THREAD_ID:-}" ] || [ -n "${T3_ACP_MCP_NODE:-}" ]; then
