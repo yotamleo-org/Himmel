@@ -833,23 +833,26 @@ def scan_claims(remote_lines, remote_records, out_dir):
     return len(remote_records), {p: sorted(r) for p, r in flagged.items()}
 
 
-def default_paths():
-    """Resolve repository root, default CR ledger, seeds key, and known-findings paths."""
+def default_paths(repo=None):
+    """Resolve repository root, default CR ledger, seeds key, and known-findings paths from repo (or the cwd)."""
     git_env = clean_git_env()
-    top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=git_env,
-    ).stdout.strip()
-    common = subprocess.run(
-        ["git", "-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=git_env,
-    ).stdout.strip()
+    try:
+        top = subprocess.run(
+            ["git", "-C", repo or ".", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=git_env,
+        ).stdout.strip()
+        common = subprocess.run(
+            ["git", "-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=git_env,
+        ).stdout.strip()
+    except (subprocess.CalledProcessError, OSError) as exc:
+        raise ExportError("cannot find a git repository for the default paths; pass --repo") from exc
     ledger = os.environ.get("CR_LEDGER") or os.path.join(common, "cr-critic-scores.jsonl")
     seeds = os.path.join(top, "scripts", "eval", "review-panel", "key", "seeds.json")
     kf = os.path.join(top, "scripts", "cr", "known-findings.json")
@@ -1249,7 +1252,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     try:
-        def_repo, def_ledger, def_seeds, def_kf = default_paths()
+        explicit = all((args.repo, args.ledger, args.seeds_key, args.known_findings))
+        def_repo, def_ledger, def_seeds, def_kf = (None,) * 4 if explicit else default_paths(args.repo)
         manifest = export_dataset(
             repo=args.repo or def_repo,
             ledger_path=args.ledger or def_ledger,

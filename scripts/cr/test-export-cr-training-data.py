@@ -104,8 +104,10 @@ def run_git(repo, *args):
     env = dict(os.environ)
     for k in GIT_ENV_SCRUB_VARS:
         env.pop(k, None)
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     proc = subprocess.run(
-        ["git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", *args],
+        ["git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+         "-c", f"core.hooksPath={os.devnull}", *args],
         capture_output=True,
         text=True,
         check=True,
@@ -990,6 +992,73 @@ class TestExportCrTrainingData(unittest.TestCase):
         records = self._split_records([(1, 1, "2026-10-01"), (2, 1, "2026-10-02"), (3, 1, "2026-10-03")])
         self._assert_chronological(records)
         self.assertEqual({r["split"] for r in records}, {"train", "val", "test_pr"})
+
+    def test_heavy_final_cluster_still_fills_val(self):
+        records = self._split_records([(1, 1, "2026-10-01"), (2, 1, "2026-10-02"), (3, 20, "2026-10-03")])
+        self._assert_chronological(records)
+        self.assertEqual({r["split"] for r in records}, {"train", "val", "test_pr"})
+
+    def test_defaults_resolve_from_the_selected_repo_outside_a_worktree(self):
+        outside = tempfile.mkdtemp(prefix="cr-export-outside.", dir=self.root)
+        cwd = os.getcwd()
+        os.chdir(outside)
+        try:
+            top, ledger, seeds, kf = self.mod.default_paths(self.repo)
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(os.path.realpath(top), os.path.realpath(self.repo))
+        self.assertEqual(os.path.realpath(ledger),
+                         os.path.realpath(os.path.join(self.repo, ".git", "cr-critic-scores.jsonl")))
+        self.assertEqual(seeds, os.path.join(top, "scripts", "eval", "review-panel", "key", "seeds.json"))
+        self.assertEqual(kf, os.path.join(top, "scripts", "cr", "known-findings.json"))
+
+    def test_explicit_paths_run_outside_any_worktree_without_discovery(self):
+        outside = tempfile.mkdtemp(prefix="cr-export-outside.", dir=self.root)
+        ledger = self._write_ledger("outside-ledger.jsonl", [])
+        argv = ["--repo", self.repo, "--ledger", ledger, "--seeds-key", self.seeds_path,
+                "--known-findings", self.kf_path, "--out-dir", self._out("outside"), "--no-gitleaks"]
+        out, err = io.StringIO(), io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(outside)
+        try:
+            with mock.patch.object(self.mod, "default_paths", side_effect=AssertionError("discovery ran")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = self.mod.main(argv)
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(rc, 0, err.getvalue())
+
+    def test_missing_repo_default_is_a_clean_refusal_not_a_traceback(self):
+        outside = tempfile.mkdtemp(prefix="cr-export-outside.", dir=self.root)
+        err = io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(outside)
+        try:
+            with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.root}), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = self.mod.main(["--out-dir", self._out("norepo")])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(rc, 2)
+        self.assertIn("--repo", err.getvalue())
+
+    def test_fixture_git_ignores_host_config_and_hooks(self):
+        hooks = os.path.join(self.root, "host-hooks")
+        os.makedirs(hooks)
+        marker = os.path.join(self.root, "host-hook-ran")
+        hook = os.path.join(hooks, "pre-commit")
+        with open(hook, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/bin/sh\ntouch {marker}\n")
+        os.chmod(hook, 0o755)
+        gitconfig = os.path.join(self.root, "host-gitconfig")
+        with open(gitconfig, "w", encoding="utf-8") as fh:
+            fh.write(f"[core]\n\thooksPath = {hooks}\n")
+        with open(os.path.join(self.repo, "isolation.txt"), "w", encoding="utf-8") as fh:
+            fh.write("x\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "0"}):
+            run_git(self.repo, "add", ".")
+            run_git(self.repo, "commit", "-q", "-m", "isolation probe")
+        self.assertFalse(os.path.exists(marker))
 
     def test_latest_amend_by_timestamp_supplies_the_reason(self):
         early = "earlier amend: widening the role grants unintended privilege everywhere"
