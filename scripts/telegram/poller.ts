@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
-import { classify, isTicketKey, type Route } from "./router";
+import { classify, brakeClaim, isTicketKey, type BrakeClaim, type Route } from "./router";
+import { brakeTelegramLocked, defaultSpawn, routeBrake, type BrakeMsg } from "./brake-route";
 import { groupChat } from "./routes";
 import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
@@ -23,6 +24,8 @@ import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCa
 import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runConfigWatch } from "./config-restore-route";
 import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type AlertedState, type AlertFn } from "./chief-heartbeat-watch";
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
+
+export const lockedNow = (root: string): boolean => lockdownEnabled(root) || brakeTelegramLocked();
 
 const redactGroupIds = (s: string): string => s.replace(/group_(-?\d+)/g, (_m, id) => `group_${redactChatId(Number(id))}`);
 const logRedacted = (msg: string): void => console.error(redactGroupIds(msg));
@@ -270,7 +273,7 @@ export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number)
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
 export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean; peerReply?: (msg: DeliveredMsg) => Promise<boolean> };
 const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean =>
-  !lockdownEnabled(root) && (auto?.afkSudo?.(msg) === true || auto?.configRestore?.(msg) === true);
+  !lockedNow(root) && (auto?.afkSudo?.(msg) === true || auto?.configRestore?.(msg) === true);
 const takenBeforeRouting = async (root: string, auto: AutoGate | undefined, msg: DeliveredMsg, consoleRoute?: ConsoleRouteGate): Promise<boolean> => {
   if (mfaRouteConsumed(root, auto, msg)) { await noteHeldChiefReply(root, msg, consoleRoute); return true; }
   return (await auto?.peerReply?.(msg)) === true;
@@ -290,7 +293,7 @@ export const PEER_MOVED_LINE = "peer messages now arrive in your chat with the p
 export const makeLegacyPeerReply = (d: { root: string; operatorChat(): number | null; reply(chat: number, text: string): Promise<void> }) => async (msg: DeliveredMsg): Promise<boolean> => {
   if (msg.reply_to_bot !== true || msg.caption === true || msg.text.trimStart().startsWith("/") || !PEER_NOTIFY_LINE1_RE.test(msg.reply_to_text ?? "")) return false;
   const chat = d.operatorChat();
-  if (chat === null || msg.chat_id !== chat || msg.from !== chat || lockdownEnabled(d.root)) return false;
+  if (chat === null || msg.chat_id !== chat || msg.from !== chat || lockedNow(d.root)) return false;
   await d.reply(chat, PEER_MOVED_LINE);
   return true;
 };
@@ -309,7 +312,10 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
 
 export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
-export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
+export type BrakeHook = { botUsername: () => string | null; route: (msg: BrakeMsg, claim: BrakeClaim) => Promise<void> };
+export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>, brake?: BrakeHook): Promise<void> {
+  const claim = brake ? brakeClaim(msg.text, brake.botUsername()) : null;
+  if (claim) { await brake!.route(msg, claim); return; }
   if (await chatRoutes.reply(msg)) return;
   if (await chatRoutes.noModel?.(msg)) return;
   await inbound(msg);
@@ -343,7 +349,7 @@ export function mentionsBot(text: string, botUsername: string): boolean {
 
 export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, update_id: i.update_id });
 
-export const afkTapUnlessLocked = <T>(root: string, tap: (t: T) => boolean) => (t: T): boolean => !lockdownEnabled(root) && tap(t);
+export const afkTapUnlessLocked = <T>(root: string, tap: (t: T) => boolean) => (t: T): boolean => !lockedNow(root) && tap(t);
 
 async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route, tagged: boolean, fromOperator: boolean, consoleRoute?: ConsoleRouteGate, auto?: AutoGate, notifyChat?: NotifyChatFn): Promise<boolean> {
   const eligible = !tagged && consoleRoute && consoleRoute.authorize(msg.from, msg.chat_id) && msg.caption === false && !msg.forwarded;
@@ -354,7 +360,7 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
     await reply(msg.chat_id, "lockdown enabled — all Telegram agent dispatch dropped until reset at the station.");
     return true;
   }
-  if (lockdownEnabled(root)) {
+  if (lockedNow(root)) {
     if (consoleRoute) { if (consoleRoute.authorize(msg.from, msg.chat_id)) await reply(msg.chat_id, "locked, reset at the station"); }
     else if (notifyChat && fromOperator) await notifyChat(msg.chat_id, "locked, reset at the station");
     return true;
@@ -1175,7 +1181,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     return lines.length > 0 && lines.every((l) => { try { return JSON.parse(l).operator === true; } catch { return false; } });
   };
   const runOnce = async (session: string, modelOverride?: ModelOverride): Promise<void> => {
-    if (lockdownEnabled(root)) return;
+    if (lockedNow(root)) return;
     const sd = sessionDir(root, session);
     const parked = await readMeta(root, session);
     if (parked?.status === "failed") {
@@ -1233,12 +1239,12 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     const pr = await prepareProfileRun(root, sd, session, chat, profileRun);
     const legacy = legacyFor(chat);
     const spawnMode = legacy && permissionMode === "dontAsk" ? "bypassPermissions" : permissionMode;
-    if (lockdownEnabled(root)) return;
+    if (lockedNow(root)) return;
     let lockedAtSpawn = false;
     let stoppedAtSpawn = false;
     const res = await runAndSettle(root, session, async () => {
       if (existsSync(join(sd, "stop"))) { stoppedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "stopped by operator" }); }
-      if (lockdownEnabled(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
+      if (lockedNow(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
       const held = await profileRunGate(pr, profileRun);
       if (held) return held;
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
@@ -1707,6 +1713,7 @@ export async function main(): Promise<void> {
   await writeHostNs().catch((e) => console.error(`[poller] could not write the operator fence's host-ns: ${e}; operator verbs refuse until it exists`));
   const root = bridgeRoot();
   await writePollerEpoch(root).catch((e) => console.error(`[poller] could not write or clear poller-epoch: ${e}; fix the bridge root and restart`));
+  if (!(await writeBrakeAwareMarker(root))) console.error("[poller] could not write brake-aware.json; the brake Telegram lock is reported as not enforced");
   const repoCwd = process.env.HIMMEL_REPO ?? process.cwd();
   const bridgeEnv = await loadBridgeEnv();
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
@@ -1823,7 +1830,11 @@ export async function main(): Promise<void> {
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
   const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
-  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockdownEnabled(root), log: logRedacted };
+  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
+  const brakeHook: BrakeHook = {
+    botUsername: () => botUsername ?? null,
+    route: (m, c) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: Date.now, reply: (chat, text) => replyViaOutbox(root, chat, text), audit: appendAuditLine(root), repoRoot: REPO_ROOT }),
+  };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {
       const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
@@ -1898,7 +1909,7 @@ export async function main(): Promise<void> {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate), brakeHook),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
@@ -1922,6 +1933,27 @@ export async function writeHostNs(path?: string, procRoot = "/proc"): Promise<bo
   await mkdir(dirname(target), { recursive: true });
   await atomicWrite(target, `${currentNs(procRoot)}\n`);
   return true;
+}
+
+export async function writeBrakeAwareMarker(root: string, procRoot = "/proc"): Promise<boolean> {
+  try {
+    const boot = readFileSync(join(procRoot, "sys", "kernel", "random", "boot_id"), "utf8").trim();
+    const statLine = readFileSync(join(procRoot, "self", "stat"), "utf8");
+    const startTicks = statLine.slice(statLine.lastIndexOf(")") + 2).split(" ")[19];
+    if (!boot || !/^[0-9]+$/.test(startTicks ?? "")) return false;
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const dest = join(root, "brake-aware.json");
+    const tmp = `${dest}.${randomBytes(6).toString("hex")}.tmp`;
+    const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); // oxlint-disable-line oxc/bad-bitwise-operator -- integer open(2) flags
+    try {
+      await fh.writeFile(JSON.stringify({ v: 1, pid: process.pid, start: `${boot}:${startTicks}`, boot_id: boot }) + "\n", "utf8");
+      await fh.sync();
+    } finally { await fh.close(); }
+    try { await rename(tmp, dest); } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
+    const dir = await open(root, "r");
+    try { await dir.sync(); } finally { await dir.close(); }
+    return true;
+  } catch { return false; }
 }
 
 export async function writePollerEpoch(root: string, epochFile = join(REPO_ROOT, "scripts", "telegram", "bridge-envelope-epoch.txt")): Promise<boolean> {

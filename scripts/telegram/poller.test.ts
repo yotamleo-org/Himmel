@@ -4253,3 +4253,155 @@ test("under lockdown the clippings chat saves nothing and the gate is not consul
     expect(c.calls()).toBe(0);
   } finally { c.done(); }
 });
+
+import { routeInbound, lockedNow, afkTapUnlessLocked, makeLegacyPeerReply, type BrakeHook } from "./poller";
+import { routeBrake, type BrakeDeps, type SpawnResult } from "./brake-route";
+import { brakeClaim } from "./router";
+
+const BOP = 7;
+const HALT_SOFT = (hold: boolean, pause: boolean) => JSON.stringify({ v: 1, gen: 1, id: "brk-1-20261207T120000Z-ab12", tier: "soft", state: "active", ts: "2026-12-07T12:00:00Z", actor: "cli:test", source: "cli", message: "m", pause_launches: pause, hold_merges: hold, receipt: null, escalated_from: null });
+function brakeHome(state: "none" | "soft" | "hard-ish"): string {
+  const h = mk("brake-home-");
+  const cp = join(h, ".himmel/state/cp");
+  mkdirSync(cp, { recursive: true });
+  if (state === "soft") { writeFileSync(join(cp, "HALT.json"), HALT_SOFT(true, true)); writeFileSync(join(cp, "PAUSE"), "brk-1-20261207T120000Z-ab12\n"); }
+  if (state === "hard-ish") writeFileSync(join(cp, "MERGE_FREEZE"), "x\n");
+  return h;
+}
+async function withHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
+  const prior = process.env.HOME;
+  process.env.HOME = home;
+  try { return await fn(); } finally { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior; }
+}
+type BrakeRig = { hook: BrakeHook; spawned: string[][]; audits: any[]; replies: string[]; routed: string[]; routes: string[]; chatRoutes: any; inboundCalls: string[]; inbound: (m: any) => Promise<void>; deliver: (text: string, over?: any) => Promise<void> };
+function brakeRig(botName: string | null = "ourbot"): BrakeRig {
+  const spawned: string[][] = [], audits: any[] = [], replies: string[] = [], routed: string[] = [], routes: string[] = [], inboundCalls: string[] = [];
+  const claimed = new Set<number>();
+  const spawn = async (argv: string[], opts: { stdin?: string }): Promise<SpawnResult> => {
+    spawned.push(argv.slice(3));
+    const op = argv[3] === "bridge-txn" ? JSON.parse(opts.stdin ?? "{}") : null;
+    let out = "stub";
+    if (op?.op === "claim") { out = JSON.stringify({ ok: !claimed.has(op.update_id), outcome: claimed.has(op.update_id) ? "replay" : "claimed" }); claimed.add(op.update_id); }
+    else if (op?.op === "confirm") out = JSON.stringify({ ok: true, outcome: "ok", digest: "d", receipt: "brk-1-20261207T120000Z-ab12", token_id: "t" });
+    else if (op) out = JSON.stringify({ ok: true, outcome: "retired" });
+    else if (argv.includes("snapshot")) out = JSON.stringify({ digest: "d", confirmed: [], roots: [], spared: [], protected: [], completeness: "complete" });
+    return { code: 0, stdout: out, stderr: "", timedOut: false };
+  };
+  const deps: BrakeDeps = { access: () => ({ allowFrom: [String(BOP)] }), botUsername: () => botName, spawn, nowMs: Date.now, repoRoot: "/repo", reply: async (_c, t) => { replies.push(t); }, audit: async (f) => { audits.push(f); } };
+  const hook: BrakeHook = { botUsername: () => botName, route: async (m, c) => { routed.push(c.kind); await routeBrake("/bridge", m, c, deps); } };
+  const chatRoutes = { reply: async () => { routes.push("reply"); return false; }, noModel: async () => { routes.push("noModel"); return false; } };
+  const inbound = async (m: any) => { inboundCalls.push(m.text); };
+  let uid = 100;
+  const deliver = (text: string, over: any = {}) => routeInbound({ from: BOP, chat_id: BOP, text, ts: Math.floor(Date.now() / 1000), update_id: uid++, forwarded: false, caption: false, ...over }, chatRoutes, inbound, hook);
+  return { hook, spawned, audits, replies, routed, routes, chatRoutes, inboundCalls, inbound, deliver };
+}
+const FIVE = ["/brake x", "/kill why", "/kill confirm 0a1b2c3d", `/resume brk-1-20261207T120000Z-ab12`, "/resume confirm 0a1b2c3d"];
+
+test("PB1: an operator /brake in a private chat reaches the spawn before any other route", async () => {
+  const r = brakeRig();
+  await r.deliver("/brake now");
+  expect(r.spawned.map((a) => a[0])).toEqual(["bridge-txn", "soft-halt"]);
+  expect(r.routes).toEqual([]);
+  expect(r.inboundCalls).toEqual([]);
+});
+
+test("PB2: under the independent lockdown flag, and under a hard brake state, all 5 forms reach routeBrake", async () => {
+  const flagRoot = root();
+  writeFileSync(join(flagRoot, "lockdown"), "locked\n");
+  const hard = brakeHome("hard-ish");
+  await withHome(hard, async () => {
+    expect(lockedNow(flagRoot)).toBe(true);
+    for (const t of FIVE) { const r = brakeRig(); await r.deliver(t); expect(r.routed.length, t).toBe(1); expect(r.inboundCalls, t).toEqual([]); }
+  });
+});
+
+test("PB3: a /kill sent as a reply, or from a profile chat, is claimed before those routes run", async () => {
+  const r = brakeRig();
+  r.chatRoutes.reply = async () => { r.routes.push("reply"); return true; };
+  await r.deliver("/kill why", { reply_to_message_id: 5, reply_to_bot: true, reply_to_text: "peer x · hello" });
+  await r.deliver("/brake", { chat_id: BOP, from: BOP });
+  expect(r.routes).toEqual([]);
+  expect(r.routed).toEqual(["kill", "brake"]);
+});
+
+test("PB4: ineligible brake verbs are consumed and audited with no other dispatch", async () => {
+  const r = brakeRig();
+  await r.deliver("/brake x", { forwarded: true });
+  await r.deliver("/kill y", { from: 99, chat_id: 99 });
+  await r.deliver("/resume nonsense", { caption: true });
+  expect(r.spawned).toEqual([]);
+  expect(r.audits.length).toBe(3);
+  expect(r.inboundCalls).toEqual([]);
+  expect(r.routes).toEqual([]);
+});
+
+test("PB5: a model-tagged brake verb is claimed and refused", async () => {
+  const r = brakeRig();
+  await r.deliver("MODEL: opus /kill");
+  await r.deliver("model:x /brake");
+  expect(r.replies).toEqual(["no model tag on brake verbs", "no model tag on brake verbs"]);
+  expect(r.spawned).toEqual([]);
+  expect(r.inboundCalls).toEqual([]);
+});
+
+test("PB6: a hard or broken brake locks all 8 sites like the independent lockdown; soft and none do not", async () => {
+  const r = root();
+  const hardHome = brakeHome("hard-ish"), softHome = brakeHome("soft"), noneHome = brakeHome("none");
+  const probe = async (home: string) => withHome(home, async () => {
+    const out: Record<string, unknown> = { lockedNow: lockedNow(r) };
+    const taps: number[] = [];
+    afkTapUnlessLocked<number>(r, (t) => { taps.push(t); return true; })(1);
+    out.tap = taps.length;
+    const peer = makeLegacyPeerReply({ root: r, operatorChat: () => 7, reply: async () => {} });
+    out.peer = await peer({ from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · q" } as any);
+    let afk = 0; const notices: string[] = [];
+    const auto = { enabledOps: new Set<string>(), authorize: () => false, fire() {}, afkSudo: () => { afk++; return false; } } as any;
+    await handleInbound(r, { from: 7, chat_id: 7, text: "hello", ts: Math.floor(Date.now() / 1000), update_id: 1 } as any, async () => {}, auto, spawnHighTriage, () => true, async (_c, t) => { notices.push(t); });
+    out.afk = afk; out.notices = notices;
+    const s = "PBS"; await ensureSession(r, s); await writeMeta(r, s, freshMeta(7));
+    await appendLine(join(sessionDir(r, s), "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+    let ran = 0;
+    await makeRunFn(r, "/repo", async () => { ran++; return { code: 0, capped: false, pid: 1 }; })(s);
+    out.ran = ran;
+    return out;
+  });
+  const h = await probe(hardHome), s = await probe(softHome), n = await probe(noneHome);
+  expect(h).toMatchObject({ lockedNow: true, tap: 0, peer: false, afk: 0, ran: 0 });
+  expect(h.notices).toEqual(["locked, reset at the station"]);
+  for (const x of [s, n]) { expect(x).toMatchObject({ lockedNow: false, tap: 1, afk: 1 }); expect(x.notices).toEqual([]); }
+  expect(lockedNow(r)).toBe(false);
+  writeFileSync(join(r, "lockdown"), "locked\n");
+  await withHome(noneHome, async () => { expect(lockedNow(r)).toBe(true); });
+});
+
+test("PB7: poller.ts calls lockdownEnabled( only inside lockedNow, and locks at the 8 sites", () => {
+  const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8");
+  expect(src.match(/lockdownEnabled\(/g)?.length).toBe(1);
+  expect(src).toMatch(/export const lockedNow = \(root: string\): boolean => lockdownEnabled\(root\) \|\| brakeTelegramLocked\(\);/);
+  expect(src.match(/lockedNow\((?:d\.)?root\)/g)?.length).toBe(8);
+  expect(src).toContain("locked: () => lockedNow(root)");
+  expect(src).toContain("writeBrakeAwareMarker(root)");
+});
+
+test("PB8: a redelivered confirm after an ack failure spawns its action exactly once", async () => {
+  const r = brakeRig();
+  const rec = { from: BOP, chat_id: BOP, text: "/kill confirm 0a1b2c3d", ts: Math.floor(Date.now() / 1000), update_id: 77, forwarded: false, caption: false } as any;
+  const handle = (i: any) => routeInbound(i, r.chatRoutes, r.inbound, r.hook);
+  const { handleBatch } = await import("./poller");
+  const failAck = async () => { throw new Error("ack failed"); };
+  await handleBatch([rec], handle, undefined, failAck);
+  await handleBatch([rec], handle, undefined, failAck);
+  expect(r.spawned.filter((a) => a[0] === "hard-kill").length).toBe(1);
+  expect(r.spawned.filter((a) => a[0] === "bridge-txn").length).toBe(3);
+});
+
+test("PB10: a command for another bot keeps its base route, /lockdown still writes the flag", async () => {
+  const r = brakeRig("ourbot");
+  await r.deliver("/brake@otherbot hello");
+  expect(r.routed).toEqual([]);
+  expect(r.inboundCalls).toEqual(["/brake@otherbot hello"]);
+  const dir = root();
+  const gate = { authorize: () => true, reply: async () => {} } as any;
+  await handleInbound(dir, { from: 7, chat_id: 7, text: "/lockdown", ts: Math.floor(Date.now() / 1000), update_id: 5, forwarded: false, caption: false } as any, async () => {}, undefined, undefined, () => true, undefined, undefined, "ourbot", gate);
+  expect(readFileSync(join(dir, "lockdown"), "utf8")).toBe("locked\n");
+});
