@@ -2069,7 +2069,10 @@ fl_fast_local_slots() {
     local n
     case "${HIMMEL_FAST_LOCAL_SLOTS:-}" in
         ''|*[!0-9]*|0*) ;;
-        *) printf '%s\n' "$HIMMEL_FAST_LOCAL_SLOTS"; return ;;
+        *)
+            n="$HIMMEL_FAST_LOCAL_SLOTS"
+            if [ "${#n}" -gt 2 ] || [ "$n" -gt 16 ]; then n=16; fi
+            printf '%s\n' "$n"; return ;;
     esac
     if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then echo 1; return; fi
     n=$(( $(fl_cpus) / 8 ))
@@ -2088,11 +2091,44 @@ fl_jobs() {
     printf '%s\n' "$n"
 }
 
+fl_head_lock_acquire() {
+    local dir="$fl_lock_dir/head-$head_sha.lock" pid deadline=$((SECONDS + FL_LOCK_WAIT))
+    mkdir -p "$fl_lock_dir" || return 2
+    while :; do
+        if mkdir "$dir" 2>/dev/null; then
+            printf '%s\n' "$$" > "$dir/pid" || { rm -rf -- "$dir"; return 2; }
+            fl_head_lock="$dir"
+            return 0
+        fi
+        pid=''
+        if [ -f "$dir/pid" ]; then IFS= read -r pid < "$dir/pid" || pid=''; fi
+        if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || { [ -z "$pid" ] && find "$dir" -maxdepth 0 -mmin +1 | grep -q .; }; then
+            if mv -- "$dir" "$dir.dead.$$" 2>/dev/null; then rm -rf -- "$dir.dead.$$"; fi
+            continue
+        fi
+        [ "$SECONDS" -lt "$deadline" ] || return 75
+        sleep 1
+    done
+}
+
+fl_head_lock_release() {
+    [ -z "${fl_head_lock:-}" ] || rm -rf -- "$fl_head_lock"
+    fl_head_lock=""
+}
+
 fl_mutex_acquire() {
-    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank"
+    fl_head_lock_acquire || return $?
+    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
+    [ "$rc" -eq 0 ] || fl_head_lock_release
+    return "$rc"
+}
+
+fl_mutex_release() {
+    suite_sem_release
+    fl_head_lock_release
 }
 
 fl_resolve_rank() {
@@ -2507,9 +2543,9 @@ fl_cleanup() {
     fi
     if [ "${fl_interrupt_surviving:-0}" -eq 0 ]; then
         fl_remove_base
-        [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
+        [ ! -d "$fl_run_tmp" ] || rm -rf -- "$fl_run_tmp"
     fi
-    suite_sem_release
+    fl_mutex_release
     fl_lock_telemetry
     rm -rf -- "$work"
 }
@@ -2643,8 +2679,10 @@ fl_fast_local() {
     fl_lock_dir="${fl_lock_dir:-$fl_real_home/.himmel/locks/fast-local.sem}"
     fl_state_dir="${fl_state_dir:-$fl_real_home/.himmel/state}"
     case "$fl_lock_dir" in /*) ;; *) return 2 ;; esac
-    fl_tmp="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/tmp"
-    fl_base_wt="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/base"
+    fl_head_tmp="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}"
+    fl_run_tmp="$fl_head_tmp/$fl_run_id"
+    fl_tmp="$fl_run_tmp/tmp"
+    fl_base_wt="$fl_run_tmp/base"
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
     fl_resolve_rank
@@ -2662,10 +2700,10 @@ fl_fast_local() {
     fl_lock_hold_start=$SECONDS
     if ! fl_interrupted_guard; then
         fl_status=invalid; fl_reason='interrupted-survivors'; fl_lock_outcome=survivors
-        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { suite_sem_release; fl_lock_telemetry; return 2; }
-        fl_write_record if-absent || { suite_sem_release; fl_lock_telemetry; return 2; }
+        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { fl_mutex_release; fl_lock_telemetry; return 2; }
+        fl_write_record if-absent || { fl_mutex_release; fl_lock_telemetry; return 2; }
         fl_summary "$fl_published_record"
-        suite_sem_release
+        fl_mutex_release
         fl_lock_telemetry
         return 2
     fi
@@ -2700,6 +2738,16 @@ fl_fast_local() {
         cp "$final_file" "$fl_row_file" || return 2
         fl_unrun_rows "$todo" pending >> "$fl_row_file" || return 2
     fi
+    for fl_stale in "$fl_head_tmp"/*; do
+        [ -e "$fl_stale" ] && [ "$fl_stale" != "$fl_run_tmp" ] || continue
+        fl_stale_base="$fl_stale"
+        [ ! -d "$fl_stale/base" ] || fl_stale_base="$fl_stale/base"
+        if git worktree list --porcelain | grep -Fx "worktree $fl_stale_base" >/dev/null; then
+            git worktree remove --force "$fl_stale_base" 2>/dev/null || :
+        fi
+        rm -rf -- "$fl_stale"
+    done
+    git worktree prune
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then

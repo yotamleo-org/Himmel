@@ -2272,11 +2272,7 @@ if [ "$scenario" = interrupt ] || [ "$scenario" = interrupt-late ]; then
 fi
 if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
     : > "$FL_FIXTURE_RUNS.started"
-    for (( i=0; i<50; i++ )); do
-        if [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ]; then break; fi
-        sleep .1
-    done
-    [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ] || exit 2
+    sleep .5
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
@@ -3121,6 +3117,36 @@ else
 fi
 for fls_i in 1 2 3; do git -C "$FLR" worktree remove --force "$FLH/wt-s$fls_i" 2>/dev/null; done
 
+flr_case fls-same
+fls_same_head=$flr_head
+for fls_i in a b; do
+    git -C "$FLR" worktree add -q --detach "$FLH/wt-same-$fls_i" "$fls_same_head" || exit 1
+done
+FLS_PAR6="$FLH/par6"; mkdir -p "$FLS_PAR6"
+flr_runs="$FLH/fls-same.runs"; : > "$flr_runs"
+flq_bg fls-same-a "$FLH/wt-same-a" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
+fls_pid_a=$flq_pid
+sleep 1
+flq_bg fls-same-b "$FLH/wt-same-b" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
+fls_pid_b=$flq_pid
+wait "$fls_pid_a"; fls_rc_a=$?
+wait "$fls_pid_b"; fls_rc_b=$?
+fls_p1=$(grep -c '^P1' "$flr_runs")
+fls_bad=$(cat "$FLH"/fls-same-?.out | grep -c 'invalid')
+fls_rec="$FLR/.git/fast-local/$fls_same_head.tsv"
+if [ "$fls_rc_a" -eq 0 ] && [ "$fls_rc_b" -eq 0 ] && [ "$fls_p1" -eq 1 ] && [ "$fls_bad" -eq 0 ] \
+   && grep -Eq '^status[[:space:]]+complete$' "$fls_rec"; then
+    pass 'FLS6 two same-commit runs on two slots serialize: both rc 0, one P1 run, record stays complete'
+else
+    fail "FLS6 rc a=$fls_rc_a b=$fls_rc_b p1=$fls_p1 invalid=$fls_bad out=$(cat "$FLH"/fls-same-?.out)"
+fi
+if [ ! -e "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}/tmp" ] && [ -z "$(find "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}" -mindepth 1 2>/dev/null)" ]; then
+    pass 'FLS6 per-run temp dirs are removed after both runs'
+else
+    fail "FLS6 leftover: $(find "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}" -mindepth 1 2>&1)"
+fi
+for fls_i in a b; do git -C "$FLR" worktree remove --force "$FLH/wt-same-$fls_i" 2>/dev/null; done
+
 echo "== fast-local slot count =="
 fls_slots() {
     (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")
@@ -3141,6 +3167,10 @@ fls_got=$(FLS_FIX=1 FLS_ENV='' fls_slots)
 if [ "$fls_got" = 1 ]; then pass 'FLS5 fixture mode defaults to one slot'; else fail "FLS5 got '$fls_got'"; fi
 fls_got=$(FLS_FIX=1 FLS_ENV=2 fls_slots)
 if [ "$fls_got" = 2 ]; then pass 'FLS5 fixture mode honours an explicit slot count'; else fail "FLS5 explicit got '$fls_got'"; fi
+for fls_big in 17 99 4611686018427387904; do
+    fls_got=$(FLS_FIX=0 FLS_ENV="$fls_big" fls_slots)
+    if [ "$fls_got" = 16 ]; then pass "FLS7 HIMMEL_FAST_LOCAL_SLOTS=$fls_big clamps to 16"; else fail "FLS7 $fls_big got '$fls_got'"; fi
+done
 
 flq_hdr_keys() { awk '/^scripts\//{exit} {print $1}' "$1" | LC_ALL=C sort | tr '\n' ' '; }
 flr_case flq2-run; : > "$flq_tel"
@@ -3213,8 +3243,9 @@ rm -f "$FLR/throwaway"
 flq_expect 'FLQ2 dirty tree after acquire' dirty 0 number uncontended null null 2
 
 flr_case flq2-setup
-mkdir -p "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
-: > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
+mkdir -p "$FLH/himmel_tmp/fast-local"
+rm -rf "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
+: > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
 : > "$flq_tel"
 flr_run "${flq_env[@]}"
 flq_expect 'FLQ2 setup error under the EXIT trap (fl_tmp is a regular file)' setup-error 0 number uncontended null null 2
