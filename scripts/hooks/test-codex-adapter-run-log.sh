@@ -72,6 +72,9 @@ if [ "$(jq -r '.origin' "$T/override.jsonl" 2>/dev/null)" = test ] && [ "$(rows)
   ok "RUN_HOOK_CHAIN_RUN_LOG redirects the row and marks origin test"
 else bad "RUN_HOOK_CHAIN_RUN_LOG override"; fi
 
+printf '%s' "$PRE" | RUN_HOOK_CHAIN_SKIP_LOG=1 RUN_HOOK_CHAIN_RUN_LOG="$T/both.jsonl" bash "$T/.codex/run-hook.sh" --sandbox deny.sh >/dev/null 2>&1
+is "$(wc -l < "$T/both.jsonl" 2>/dev/null | tr -d ' ')" 1 "RUN_HOOK_CHAIN_RUN_LOG wins when SKIP_LOG is also set"
+
 STDIN='{"hook_event_name":"SessionStart","session_id":"sess-1"}' run allow.sh >/dev/null
 is "$(rows)" "$before" "lifecycle events leave no row"
 

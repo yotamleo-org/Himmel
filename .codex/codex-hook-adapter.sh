@@ -59,7 +59,7 @@ now_ms() {
 }
 
 log_run() {
-  [ -z "${RUN_HOOK_CHAIN_SKIP_LOG:-}" ] || return 0
+  [ -n "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || [ -z "${RUN_HOOK_CHAIN_SKIP_LOG:-}" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   local exit_code="$1" file origin=production end_ms inv
   file="${RUN_HOOK_CHAIN_RUN_LOG:-$proj/.claude/logs/hook-runs.jsonl}"
